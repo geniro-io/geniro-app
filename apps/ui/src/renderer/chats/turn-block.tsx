@@ -212,7 +212,7 @@ export const TurnBlock = memo(function TurnBlock({
       return null; // turn blocks never nest — the fold is one level deep
     }
     if (isCardEntry(entry)) {
-      return <EntryCard key={entry.id} entry={entry} />;
+      return <EntryCard key={entry.id} entry={entry} nodes={nodes} />;
     }
     const item = entry.item;
     // The block IS the bubble: plain markdown text inside, no extra chrome.

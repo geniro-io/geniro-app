@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useContext } from 'react';
 
+import { ShowAllButton } from '../components/show-all';
 import { CodeBlock } from '../components/ui/code-block';
 import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
@@ -25,6 +26,7 @@ import {
   WorkRows,
 } from './block-shell';
 import { ChatLink } from './browser/chat-link';
+import { EntryCard } from './entry-card';
 import {
   formatScriptDuration,
   maskSecrets,
@@ -45,10 +47,25 @@ import {
   waitingLine,
 } from './script-payload';
 import { TaskOpenContext, ThreadOpenContext } from './thread-title';
+import { useThreadFlag } from './thread-ui-memory';
 import { ToolBodyView } from './tool-body-view';
+import { toolPairStatus } from './tool-group';
+import {
+  type ToolPairElement,
+  toolPairElementOf,
+  ToolPairElementView,
+} from './tool-pair-element';
 import { type ToolBody, toolInputBody } from './tool-render';
 import { plural } from './tool-row-parts';
-import type { ToolPair } from './transcript-groups';
+import {
+  isCardEntry,
+  type ScriptCallLink,
+  type ToolPair,
+  type TranscriptEntry,
+} from './transcript-groups';
+import { TranscriptItem } from './transcript-item';
+import { TranscriptJumpContext } from './transcript-jump-context';
+import type { TranscriptNodeMeta } from './transcript-payload';
 
 /**
  * The `execute` call as one card a person reads without the code: a title
@@ -60,12 +77,26 @@ export function ScriptBlock({
   pair,
   memoryKey,
   defaultOpen = false,
+  nodes,
 }: {
   pair: ToolPair;
   memoryKey?: string;
   defaultOpen?: boolean;
+  nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
 }): React.JSX.Element {
   const view = scriptViewOf(pair);
+  const rows = scriptRowsOf(view, pair);
+  const holdsElement = rows.some(
+    (row) => row.kind === 'entries' || row.kind === 'element',
+  );
+  const [allShown, setAllShown] = useThreadFlag(
+    memoryKey === undefined ? undefined : `${memoryKey}:all`,
+    false,
+  );
+  const shownRows =
+    allShown || rows.length <= SCRIPT_ROWS_SHOWN
+      ? rows
+      : rows.slice(0, SCRIPT_ROWS_SHOWN);
   const summary = summarizeScript(view);
   const issue = issueOf(view);
   const described = view.answer?.described ?? [];
@@ -92,7 +123,7 @@ export function ScriptBlock({
         memoryKey={memoryKey}
         collapsible
         toggleLabel="Script"
-        defaultOpen={defaultOpen}>
+        defaultOpen={defaultOpen || holdsElement}>
         <div data-slot="script-body" className="flex flex-col">
           {outcome === undefined ? null : (
             <div className="flex px-[12px] pt-[8px] pb-[4px] text-[12px] text-muted-foreground">
@@ -107,22 +138,37 @@ export function ScriptBlock({
               {`Read descriptions: ${described.join(', ')}`}
             </div>
           )}
-          {view.calls.length === 0 ? null : (
+          {rows.length === 0 ? null : (
             <WorkRows>
-              {view.calls.map((call, index) => (
-                <ScriptCallRow
-                  key={call.key}
-                  call={call}
+              {shownRows.map((row, index) => (
+                <ScriptRowView
+                  key={row.call.key}
+                  row={row}
                   told={summary.calls[index]}
+                  settled={view.status !== 'running'}
+                  nodes={nodes}
                   memoryKey={
                     memoryKey === undefined
                       ? undefined
-                      : `${memoryKey}:${call.key}`
+                      : `${memoryKey}:${row.call.key}`
                   }
                 />
               ))}
             </WorkRows>
           )}
+          <ShowAllButton
+            total={rows.length}
+            limit={SCRIPT_ROWS_SHOWN}
+            expanded={allShown}
+            onToggle={() => setAllShown(!allShown)}
+            noun="calls"
+            label={
+              allShown
+                ? undefined
+                : `Show ${rows.length - SCRIPT_ROWS_SHOWN} more`
+            }
+            className="mx-[12px] mt-[4px]"
+          />
           <div className="flex flex-col gap-[8px] px-[12px] pt-[4px] pb-[10px]">
             <ScriptFold
               slot="script-code"
@@ -153,6 +199,137 @@ export function ScriptBlock({
         </div>
       </BlockShell>
     </div>
+  );
+}
+
+/** How many of a script's calls the open card shows before Show N more. */
+const SCRIPT_ROWS_SHOWN = 8;
+
+/** One call of a script, as the card draws it. */
+type ScriptRow =
+  | { kind: 'entries'; call: ScriptCallView; entries: TranscriptEntry[] }
+  | {
+      kind: 'element';
+      call: ScriptCallView;
+      pair: ToolPair;
+      element: ToolPairElement;
+    }
+  | { kind: 'link'; call: ScriptCallView; link: ScriptCallLink }
+  | { kind: 'plain'; call: ScriptCallView };
+
+/**
+ * Each call drawn as it would be outside a script: what Geniro drew for it,
+ * else the element its own pair draws, else a line to the card it left in the
+ * flow, else the plain call row. A call the user denied keeps its plain row.
+ */
+function scriptRowsOf(view: ScriptView, pair: ToolPair): ScriptRow[] {
+  const pairs = pair.scriptCalls ?? [];
+  return view.calls.map((call, index): ScriptRow => {
+    const inner = pairs[index];
+    if (inner === undefined || call.state === 'denied') {
+      return { kind: 'plain', call };
+    }
+    if (inner.scriptElements !== undefined && inner.scriptElements.length > 0) {
+      return { kind: 'entries', call, entries: inner.scriptElements };
+    }
+    const element = toolPairElementOf(inner);
+    if (element !== null) {
+      return { kind: 'element', call, pair: inner, element };
+    }
+    return inner.scriptLink === undefined
+      ? { kind: 'plain', call }
+      : { kind: 'link', call, link: inner.scriptLink };
+  });
+}
+
+function ScriptRowView({
+  row,
+  told,
+  settled,
+  nodes,
+  memoryKey,
+}: {
+  row: ScriptRow;
+  told: ScriptCallSummary | undefined;
+  settled: boolean;
+  nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
+  memoryKey?: string;
+}): React.JSX.Element {
+  switch (row.kind) {
+    case 'entries':
+      return (
+        <div
+          data-slot="script-element"
+          data-tool={row.call.tool}
+          className="flex min-w-0 flex-col gap-[6px] px-[12px] py-[8px]">
+          {row.entries.map((entry) =>
+            isCardEntry(entry) ? (
+              <EntryCard key={entry.id} entry={entry} nodes={nodes} />
+            ) : entry.type === 'item' ? (
+              <TranscriptItem
+                key={entry.item.id}
+                item={entry.item}
+                nodes={nodes}
+              />
+            ) : null,
+          )}
+        </div>
+      );
+    case 'element':
+      return (
+        <div
+          data-slot="script-element"
+          data-tool={row.call.tool}
+          className="min-w-0 px-[12px] py-[8px]">
+          <ToolPairElementView
+            pair={row.pair}
+            element={row.element}
+            status={toolPairStatus(row.pair, settled)}
+            nodes={nodes}
+          />
+        </div>
+      );
+    case 'link':
+      return <ScriptLinkRow link={row.link} nodes={nodes} />;
+    case 'plain':
+      return (
+        <ScriptCallRow call={row.call} told={told} memoryKey={memoryKey} />
+      );
+  }
+}
+
+/** A call whose card stays where it is drawn: one line that brings that card into view. */
+function ScriptLinkRow({
+  link,
+  nodes,
+}: {
+  link: ScriptCallLink;
+  nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
+}): React.JSX.Element {
+  const jump = useContext(TranscriptJumpContext);
+  const callee =
+    link.calleeMemberId === null
+      ? 'an agent'
+      : (nodes?.get(link.calleeMemberId)?.name ?? link.calleeMemberId);
+  const words =
+    link.kind === 'question'
+      ? 'Asked you a question'
+      : link.kind === 'call'
+        ? `Called ${callee} — open in Team activity`
+        : 'Raised a card — open it';
+  return (
+    <WorkRow
+      title={
+        <button
+          type="button"
+          data-slot="script-link"
+          disabled={jump === null}
+          onClick={() => jump?.(link.seq)}
+          className="min-w-0 truncate text-left text-foreground underline-offset-2 transition-colors is-hover:underline focus-outline disabled:no-underline">
+          {words}
+        </button>
+      }
+    />
   );
 }
 

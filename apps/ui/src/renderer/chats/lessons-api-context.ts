@@ -19,11 +19,6 @@ export const LessonsApiContext = createContext<DaemonApis['lessons'] | null>(
   null,
 );
 
-/** Scroll the open transcript to a seq, for a lesson's "Show in thread"; null draws no link. */
-export const LessonsJumpContext = createContext<((seq: number) => void) | null>(
-  null,
-);
-
 /** The knowledge API, for a lesson's target picker to list a project's documents; null leaves the picker without them. */
 export const LessonsKnowledgeApiContext = createContext<
   DaemonApis['knowledge'] | null

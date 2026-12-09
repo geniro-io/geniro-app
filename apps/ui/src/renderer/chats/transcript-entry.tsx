@@ -260,7 +260,7 @@ export const TranscriptEntryView = memo(function TranscriptEntryView({
     );
   }
   if (isCardEntry(entry)) {
-    return <EntryCard entry={entry} />;
+    return <EntryCard entry={entry} nodes={nodes} />;
   }
 
   if (entry.continuedIn !== undefined) {

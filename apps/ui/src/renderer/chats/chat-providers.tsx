@@ -32,7 +32,6 @@ import {
 } from './knowledge-tool-row';
 import {
   LessonsApiContext,
-  LessonsJumpContext,
   LessonsKnowledgeApiContext,
 } from './lessons-api-context';
 import { RunActivityContext, RunSettledContext } from './live-row';
@@ -97,6 +96,7 @@ import { ThreadIdentityContext, ThreadOpenContext } from './thread-title';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 import { CollapseToolStepsContext } from './tool-group';
 import type { RunSettleAt, SubagentBlockEntry } from './transcript-groups';
+import { TranscriptJumpContext } from './transcript-jump-context';
 import { type TurnDuration, TurnDurationContext } from './turn-duration';
 import type { ArtifactSharing } from './use-artifact-sharing';
 import { type ChatActions, ChatActionsContext } from './use-chat-actions';
@@ -198,7 +198,7 @@ export function ChatProviders({
   lessonsApi = null,
   lessonsKnowledgeApi = null,
   agentsApi = null,
-  lessonsJump = null,
+  transcriptJump = null,
   taskReader = null,
   threadStartReader = null,
   threadContext = null,
@@ -303,8 +303,8 @@ export function ChatProviders({
   lessonsKnowledgeApi?: DaemonApis['knowledge'] | null;
   /** Model names and prices — see `AgentsApiContext`. */
   agentsApi?: DaemonApis['agents'] | null;
-  /** A lesson's "Show in thread" — see `LessonsJumpContext`. */
-  lessonsJump?: ((seq: number) => void) | null;
+  /** Scroll the transcript to a row — see `TranscriptJumpContext`. */
+  transcriptJump?: ((seq: number) => void) | null;
   /** A `start_thread` card's live board card — see `TaskReaderContext`. */
   taskReader?: TaskReader | null;
   /** A cardless `start_thread` card's live start — see `ThreadStartReaderContext`. */
@@ -355,8 +355,8 @@ export function ChatProviders({
                                                   value={lessonsKnowledgeApi}>
                                                   <AgentsApiContext.Provider
                                                     value={agentsApi}>
-                                                    <LessonsJumpContext.Provider
-                                                      value={lessonsJump}>
+                                                    <TranscriptJumpContext.Provider
+                                                      value={transcriptJump}>
                                                       <TaskReaderContext.Provider
                                                         value={taskReader}>
                                                         <ThreadContextReaderContext.Provider
@@ -377,7 +377,7 @@ export function ChatProviders({
                                                           </SurfaceHostContext.Provider>
                                                         </ThreadContextReaderContext.Provider>
                                                       </TaskReaderContext.Provider>
-                                                    </LessonsJumpContext.Provider>
+                                                    </TranscriptJumpContext.Provider>
                                                   </AgentsApiContext.Provider>
                                                 </LessonsKnowledgeApiContext.Provider>
                                               </LessonsApiContext.Provider>

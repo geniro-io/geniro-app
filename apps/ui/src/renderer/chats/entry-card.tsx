@@ -14,6 +14,7 @@ import { ScriptBlock } from './script-block';
 import { TaskListCard } from './task-list';
 import { ThreadStartCard } from './thread-start-card';
 import type { CardEntry } from './transcript-groups';
+import type { TranscriptNodeMeta } from './transcript-payload';
 import { WorkflowCard } from './workflow-block';
 
 /**
@@ -41,8 +42,11 @@ import { WorkflowCard } from './workflow-block';
  */
 export const EntryCard = memo(function EntryCard({
   entry,
+  nodes,
 }: {
   entry: CardEntry;
+  /** Team member names, for the members a script card's elements name. */
+  nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
 }): React.JSX.Element {
   switch (entry.type) {
     case 'task-list':
@@ -76,7 +80,13 @@ export const EntryCard = memo(function EntryCard({
     case 'thread-start':
       return <ThreadStartCard pair={entry.pair} />;
     case 'script':
-      return <ScriptBlock pair={entry.pair} memoryKey={`script:${entry.id}`} />;
+      return (
+        <ScriptBlock
+          pair={entry.pair}
+          memoryKey={`script:${entry.id}`}
+          nodes={nodes}
+        />
+      );
     case 'artifact':
       return (
         <ArtifactCard

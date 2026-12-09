@@ -327,6 +327,7 @@ describe('settings-0003-code-mode-bridges-on', () => {
     expect(readSettings().codeModeBridges).toEqual({
       files: true,
       shell: false,
+      edits: false,
     });
   });
 

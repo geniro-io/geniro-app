@@ -1729,25 +1729,44 @@ describe('Settings — Geniro tools', () => {
     expect(toolsButton('Code mode').getAttribute('aria-pressed')).toBe('false');
   });
 
-  const bridgeSwitch = (id: 'files' | 'shell'): HTMLButtonElement | null =>
+  const bridgeSwitch = (
+    id: 'files' | 'shell' | 'edits',
+  ): HTMLButtonElement | null =>
     container.querySelector<HTMLButtonElement>(`#settings-code-mode-${id}`);
 
-  it('shows both script bridges on by default under code mode', async () => {
+  it('shows the read and command bridges on and the edits bridge off by default under code mode', async () => {
     await mount('agents');
 
     expect(bridgeSwitch('files')?.getAttribute('aria-checked')).toBe('true');
     expect(bridgeSwitch('shell')?.getAttribute('aria-checked')).toBe('true');
+    expect(bridgeSwitch('edits')?.getAttribute('aria-checked')).toBe('false');
   });
 
   it('shows each bridge as saved', async () => {
     geniro.getSettings.mockResolvedValueOnce({
       ...settings,
-      codeModeBridges: { files: true, shell: false },
+      codeModeBridges: { files: true, shell: false, edits: true },
     });
     await mount('agents');
 
     expect(bridgeSwitch('files')?.getAttribute('aria-checked')).toBe('true');
     expect(bridgeSwitch('shell')?.getAttribute('aria-checked')).toBe('false');
+    expect(bridgeSwitch('edits')?.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('saves a flip of the edits bridge as a patch naming only it', async () => {
+    await mount('agents');
+
+    await act(async () => {
+      bridgeSwitch('edits')!.dispatchEvent(
+        new MouseEvent('click', { bubbles: true }),
+      );
+    });
+
+    expect(geniro.patchSettings).toHaveBeenLastCalledWith({
+      codeModeBridges: { edits: true },
+    });
+    expect(bridgeSwitch('edits')?.getAttribute('aria-checked')).toBe('true');
   });
 
   it('saves a flip of one bridge as a patch naming only that bridge', async () => {
@@ -1788,6 +1807,29 @@ describe('Settings — Geniro tools', () => {
 
     expect(bridgeSwitch('files')).toBeNull();
     expect(bridgeSwitch('shell')).toBeNull();
+    expect(bridgeSwitch('edits')).toBeNull();
+  });
+
+  it('draws the same three switches at phone width', async () => {
+    const original = globalThis.matchMedia;
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: true,
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      })),
+    );
+    try {
+      await mount('agents');
+
+      expect(bridgeSwitch('files')).not.toBeNull();
+      expect(bridgeSwitch('shell')).not.toBeNull();
+      expect(bridgeSwitch('edits')).not.toBeNull();
+    } finally {
+      vi.stubGlobal('matchMedia', original);
+    }
   });
 });
 

@@ -517,3 +517,105 @@ describe('summarizeCall — a phrase for each tool the card knows', () => {
     ]);
   });
 });
+
+describe('summarizeCall — the file edits a code-mode script makes', () => {
+  const PATH = '/chat/notes.ts';
+
+  it('names the file an Edit changed, with no note for a single replacement', () => {
+    const told = summarizeCall(
+      call(
+        'Edit',
+        { file_path: PATH, old_string: 'a', new_string: 'b' },
+        `{"path":"${PATH}","replacements":1}`,
+      ),
+    );
+
+    expect(told).toMatchObject({
+      kind: 'change',
+      phrase: 'Edited file: notes.ts',
+      note: null,
+    });
+  });
+
+  it('counts the replacements an Edit made when there were several', () => {
+    expect(
+      summarizeCall(
+        call(
+          'Edit',
+          {
+            file_path: PATH,
+            old_string: 'a',
+            new_string: 'b',
+            replace_all: true,
+          },
+          `{"path":"${PATH}","replacements":3}`,
+        ),
+      ).note,
+    ).toBe('3 replacements');
+  });
+
+  it('shows only the path of an Edit, never the text it replaced', () => {
+    expect(
+      summarizeCall(
+        call(
+          'Edit',
+          {
+            file_path: PATH,
+            old_string: 'const token = "old"',
+            new_string: 'const token = "new"',
+          },
+          `{"path":"${PATH}","replacements":1}`,
+        ),
+      ).args,
+    ).toBe(`file_path: ${PATH}`);
+  });
+
+  it('reads a Write that created a file as a creation, with its size', () => {
+    expect(
+      summarizeCall(
+        call(
+          'Write',
+          { file_path: '/chat/docs/a.md', content: '# hi' },
+          '{"path":"/chat/docs/a.md","created":true,"bytes":512}',
+        ),
+      ),
+    ).toMatchObject({
+      kind: 'create',
+      phrase: 'Created file: a.md',
+      note: '512 B',
+    });
+  });
+
+  it('reads a Write over an existing file as a change, with its size in KB', () => {
+    expect(
+      summarizeCall(
+        call(
+          'Write',
+          { file_path: '/chat/docs/a.md', content: 'x' },
+          '{"path":"/chat/docs/a.md","created":false,"bytes":2048}',
+        ),
+      ),
+    ).toMatchObject({
+      kind: 'change',
+      phrase: 'Wrote file: a.md',
+      note: '2.0 KB',
+    });
+  });
+
+  it('names an edit still running without an answer', () => {
+    expect(
+      summarizeCall(
+        call(
+          'Edit',
+          { file_path: PATH, old_string: 'a', new_string: 'b' },
+          null,
+          'running',
+        ),
+      ),
+    ).toMatchObject({
+      kind: 'change',
+      phrase: 'Edited file: notes.ts',
+      note: null,
+    });
+  });
+});

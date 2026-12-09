@@ -1,4 +1,4 @@
-import { useContext } from 'react';
+import { useContext, useState } from 'react';
 
 import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
 import type {
@@ -14,6 +14,8 @@ import { ErrorText } from '../components/error-text';
 import { type FigureColumn, FigureTable } from '../components/figure-table';
 import { SettingsGroup } from '../components/settings-group';
 import { Button } from '../components/ui/button';
+import { Row, RowText } from '../components/ui/row';
+import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import {
@@ -26,20 +28,32 @@ import {
 import { useScriptTurns } from './use-script-turns';
 import type { ToolUsageClient } from './use-tool-usage';
 
-const GROUP_LABEL: Record<ScriptTurnGroup['group'], string> = {
-  none: 'No script',
-  script: 'Geniro script',
-  cliScript: 'CLI code mode',
-};
+const GROUP_ORDER: readonly ScriptTurnGroup['group'][] = [
+  'none',
+  'cliScript',
+  'script',
+];
+
+function groupLabel(row: ScriptTurnGroup, agent: string): string {
+  switch (row.group) {
+    case 'none':
+      return 'No scripts';
+    case 'script':
+      return 'Geniro scripts';
+    case 'cliScript':
+      return `${agent} code mode`;
+  }
+}
 
 interface TurnBlock {
-  agentKind: string | null;
-  model: string | null;
+  key: string;
+  agent: string;
   heading: string;
+  turns: number;
   groups: ScriptTurnGroup[];
 }
 
-/** Consecutive groups of one agent and model make one table, under its heading. */
+/** Consecutive groups of one agent and model make one block, picked by its heading. */
 function blocksOf(
   groups: readonly ScriptTurnGroup[],
   identities: readonly AgentIdentityCapability[],
@@ -47,12 +61,10 @@ function blocksOf(
   const blocks: TurnBlock[] = [];
   for (const group of groups) {
     const last = blocks.at(-1);
-    if (
-      last !== undefined &&
-      last.agentKind === group.agentKind &&
-      last.model === group.model
-    ) {
+    const key = JSON.stringify([group.agentKind, group.model]);
+    if (last !== undefined && last.key === key) {
       last.groups.push(group);
+      last.turns += group.turns;
       continue;
     }
     const agent =
@@ -60,13 +72,69 @@ function blocksOf(
         ? 'Unknown agent'
         : agentDisplayName(identities, group.agentKind);
     blocks.push({
-      agentKind: group.agentKind,
-      model: group.model,
+      key,
+      agent,
       heading: `${agent} · ${group.model ?? 'Unknown model'}`,
+      turns: group.turns,
       groups: [group],
     });
   }
+  for (const block of blocks) {
+    block.groups.sort(
+      (a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group),
+    );
+  }
   return blocks;
+}
+
+/** The figures a group is compared by, in the order the table reads them. */
+const FIGURES: readonly {
+  header: string;
+  value: (row: ScriptTurnGroup) => string;
+}[] = [
+  {
+    header: 'Model calls / turn',
+    value: (row) =>
+      row.modelCallsPerTurn === null
+        ? NOT_MEASURED
+        : formatRate(row.modelCallsPerTurn),
+  },
+  {
+    header: 'Actions / call',
+    value: (row) =>
+      row.actionsPerModelCall === null
+        ? NOT_MEASURED
+        : formatRate(row.actionsPerModelCall),
+  },
+  {
+    header: 'Tokens / turn',
+    value: (row) =>
+      row.tokensPerTurn === null
+        ? NOT_MEASURED
+        : formatCount(Math.round(row.tokensPerTurn)),
+  },
+  {
+    header: 'Cost / turn',
+    value: (row) =>
+      row.costPerTurnUsd === null
+        ? NOT_MEASURED
+        : formatUsd(row.costPerTurnUsd),
+  },
+  {
+    header: 'Time / turn',
+    value: (row) => formatMeasuredDuration(row.workedMsPerTurn),
+  },
+  {
+    header: 'Failed',
+    value: (row) =>
+      row.failedShare === null
+        ? NOT_MEASURED
+        : formatPercent(row.failedShare * 100),
+  },
+];
+
+function tooFewText(minComparedTurns: number): string {
+  return `Fewer than ${minComparedTurns} turns — not compared`;
 }
 
 /** A figure of a group the comparison did not reach reads muted, never hidden. */
@@ -77,22 +145,23 @@ function figure(row: ScriptTurnGroup, text: string): React.ReactNode {
 }
 
 function turnColumns(
+  agent: string,
   minComparedTurns: number,
 ): FigureColumn<ScriptTurnGroup>[] {
   return [
     {
       header: 'Group',
       fill: true,
-      truncate: true,
       cell: (row) => (
-        <span className="flex min-w-0 flex-col">
-          <span
-            className={cn('truncate', row.tooFew && 'text-muted-foreground')}>
-            {GROUP_LABEL[row.group]}
+        <span className="flex min-w-[96px] flex-col">
+          <span className={cn(row.tooFew && 'text-muted-foreground')}>
+            {groupLabel(row, agent)}
           </span>
           {row.tooFew ? (
-            <span className="truncate text-[12px] text-muted-foreground">
-              {`Fewer than ${minComparedTurns} turns — not compared`}
+            <span
+              data-slot="script-turns-too-few"
+              className="text-[12px] text-muted-foreground">
+              {tooFewText(minComparedTurns)}
             </span>
           ) : null}
         </span>
@@ -103,74 +172,70 @@ function turnColumns(
       align: 'end',
       cell: (row) => figure(row, formatCount(row.turns)),
     },
-    {
-      header: 'Model calls / turn',
+    ...FIGURES.map((spec): FigureColumn<ScriptTurnGroup> => ({
+      header: spec.header,
       align: 'end',
-      cell: (row) =>
-        figure(
-          row,
-          row.modelCallsPerTurn === null
-            ? NOT_MEASURED
-            : formatRate(row.modelCallsPerTurn),
-        ),
-    },
-    {
-      header: 'Actions / call',
-      align: 'end',
-      cell: (row) =>
-        figure(
-          row,
-          row.actionsPerModelCall === null
-            ? NOT_MEASURED
-            : formatRate(row.actionsPerModelCall),
-        ),
-    },
-    {
-      header: 'Tokens / turn',
-      align: 'end',
-      hideBelow: '32rem',
-      cell: (row) =>
-        figure(
-          row,
-          row.tokensPerTurn === null
-            ? NOT_MEASURED
-            : formatCount(Math.round(row.tokensPerTurn)),
-        ),
-    },
-    {
-      header: 'Cost / turn',
-      align: 'end',
-      cell: (row) =>
-        figure(
-          row,
-          row.costPerTurnUsd === null
-            ? NOT_MEASURED
-            : formatUsd(row.costPerTurnUsd),
-        ),
-    },
-    {
-      header: 'Time / turn',
-      align: 'end',
-      hideBelow: '32rem',
-      cell: (row) => figure(row, formatMeasuredDuration(row.workedMsPerTurn)),
-    },
-    {
-      header: 'Failed',
-      align: 'end',
-      hideBelow: '32rem',
-      cell: (row) =>
-        figure(
-          row,
-          row.failedShare === null
-            ? NOT_MEASURED
-            : formatPercent(row.failedShare * 100),
-        ),
-    },
+      cell: (row) => figure(row, spec.value(row)),
+    })),
   ];
 }
 
 function groupKey(row: ScriptTurnGroup): string {
   return row.group;
+}
+
+/** Below a 32rem block each group is a card of its figures, so none is cut or left out. */
+function TurnCards({
+  block,
+  minComparedTurns,
+}: {
+  block: TurnBlock;
+  minComparedTurns: number;
+}): React.JSX.Element {
+  return (
+    <ul
+      data-slot="script-turns-cards"
+      aria-label={`Turns of ${block.heading}`}
+      className="m-0 flex list-none flex-col p-0 @[32rem]:hidden">
+      {block.groups.map((row) => (
+        <li
+          key={row.group}
+          data-slot="script-turns-card"
+          className={cn(
+            'flex flex-col gap-[4px] border-b border-border/60 py-[8px] text-[13px] last:border-b-0',
+            row.tooFew && 'text-muted-foreground',
+          )}>
+          <Row gap={3} className="justify-between">
+            <RowText className="font-medium">
+              {groupLabel(row, block.agent)}
+            </RowText>
+            <span className="shrink-0 tabular-nums">
+              {`${formatCount(row.turns)} ${row.turns === 1 ? 'turn' : 'turns'}`}
+            </span>
+          </Row>
+          {row.tooFew ? (
+            <p
+              data-slot="script-turns-too-few"
+              className="m-0 text-[12px] text-muted-foreground">
+              {tooFewText(minComparedTurns)}
+            </p>
+          ) : null}
+          <dl className="m-0 grid grid-cols-2 gap-x-[16px] gap-y-[2px] text-[12px]">
+            {FIGURES.map((spec) => (
+              <div
+                key={spec.header}
+                className="flex min-w-0 justify-between gap-[8px]">
+                <dt className="min-w-0 truncate text-muted-foreground">
+                  {spec.header}
+                </dt>
+                <dd className="m-0 shrink-0 tabular-nums">{spec.value(row)}</dd>
+              </div>
+            ))}
+          </dl>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 export function ScriptTurnsGroup({
@@ -186,8 +251,8 @@ export function ScriptTurnsGroup({
   return (
     <SettingsGroup
       title="Scripts and turns"
-      description="What a turn costs and how long it takes, by whether it ran a Geniro script or CLI code mode."
-      hint="Turns are compared only within one agent and model. A turn that called a Geniro script is a Geniro script turn, one that ran inside the CLI's own code mode is a CLI code mode turn, and the others are turns without a script.">
+      description="What a turn costs and how long it takes, by whether it ran a Geniro script or the agent's own code mode."
+      hint="Turns are compared only within one agent and model. A turn that called a Geniro script is a Geniro script turn, one that ran inside the agent's own code mode is a code mode turn, and the others are turns without a script.">
       {error !== null ? (
         <div
           data-slot="script-turns-error"
@@ -216,7 +281,13 @@ function ScriptTurnsBody({
   data: ScriptTurnsDto;
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
+  const [picked, setPicked] = useState<string | null>(null);
   const blocks = blocksOf(data.groups, identities);
+  const busiest = blocks.reduce<TurnBlock | null>(
+    (best, block) => (best === null || block.turns > best.turns ? block : best),
+    null,
+  );
+  const block = blocks.find((each) => each.key === picked) ?? busiest;
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {data.coveredFrom === null ? null : (
@@ -226,28 +297,39 @@ function ScriptTurnsBody({
           {`Turns before ${formatShortDate(data.coveredFrom)} are not counted: the tool log starts there.`}
         </p>
       )}
-      {blocks.length === 0 ? (
+      {block === null ? (
         <EmptyState data-slot="script-turns-empty">
           No turn in this period.
         </EmptyState>
       ) : (
-        blocks.map((block, index) => (
-          <section
-            key={`${index}-${block.heading}`}
-            data-slot="script-turns-block"
-            className="flex min-w-0 flex-col gap-1">
-            <h3 className="m-0 text-[12px] font-medium text-muted-foreground">
-              {block.heading}
-            </h3>
-            <FigureTable
-              columns={turnColumns(data.minComparedTurns)}
-              rows={block.groups}
-              rowKey={groupKey}
-              emptyLabel="No turn."
-              ariaLabel={`Turns of ${block.heading}`}
-            />
-          </section>
-        ))
+        <section
+          data-slot="script-turns-block"
+          className="@container flex min-w-0 flex-col gap-[8px]">
+          <Select
+            aria-label="Agent and model"
+            title="The agent and model whose turns are compared"
+            flexible
+            value={block.key}
+            groups={[
+              {
+                items: blocks.map((each) => ({
+                  value: each.key,
+                  label: each.heading,
+                })),
+              },
+            ]}
+            onValueChange={setPicked}
+          />
+          <FigureTable
+            className="hidden @[32rem]:block"
+            columns={turnColumns(block.agent, data.minComparedTurns)}
+            rows={block.groups}
+            rowKey={groupKey}
+            emptyLabel="No turn."
+            ariaLabel={`Turns of ${block.heading}`}
+          />
+          <TurnCards block={block} minComparedTurns={data.minComparedTurns} />
+        </section>
       )}
     </div>
   );

@@ -43,6 +43,7 @@ import {
   type ToolGroupEntry,
   toolGroupOperations,
   toolGroupSummary,
+  type ToolPair,
   toolResultText,
   type TranscriptEntry,
   transcriptEntryKey,
@@ -2162,6 +2163,178 @@ describe('groupTranscript', () => {
     ]);
 
     expect(entries.map((e) => e.type)).toEqual(['script']);
+  });
+
+  describe("a script's own rows, drawn on the calls they belong to", () => {
+    const SERVER = 'mcp__geniro-run-1__';
+    const QUESTION = {
+      question: 'Which cache should I clear?',
+      header: 'Cache',
+      options: [{ label: 'Redis', description: 'the shared one' }],
+      multiSelect: false,
+    };
+    const elementIds = (pair: ToolPair | undefined): string[] =>
+      (pair?.scriptElements ?? []).map((entry) =>
+        entry.type === 'item' ? entry.item.id : entry.id,
+      );
+
+    it("moves a callee's script rows onto its inner calls, once each, out of the flow", () => {
+      const stage = item(
+        'stage_change',
+        {
+          action: 'complete',
+          stageId: 's1',
+          stageTitle: 'Plan',
+          text: 'Plan agreed',
+          rev: 2,
+          by: { kind: 'agent', nodeId: 'helper' },
+          scriptCallId: 'x7#1',
+        },
+        'helper',
+      );
+      const note = item(
+        'team_note',
+        {
+          kind: 'fact',
+          text: 'Pricing is per seat',
+          supersedes: null,
+          nodeId: 'helper',
+          conversationId: null,
+          callId: null,
+          scriptCallId: 'x7#2',
+        },
+        'helper',
+      );
+      const milestone = item(
+        'milestone',
+        {
+          kind: 'progress',
+          text: 'Drafted',
+          nodeId: 'helper',
+          conversationId: null,
+          scriptCallId: 'x7#2',
+        },
+        'helper',
+      );
+      const entries = groupTranscript([
+        call(`${SERVER}execute`, 'x7', { code: 'return 1' }, 'helper'),
+        tagged(call(`${SERVER}move_stage`, 'x7#1', {}, 'helper'), 'x7'),
+        stage,
+        tagged(call(`${SERVER}team_note`, 'x7#2', {}, 'helper'), 'x7'),
+        note,
+        milestone,
+        result('x7', '{"result":1,"logs":[],"calls":2}', 'helper'),
+      ]);
+
+      expect(entries.map((entry) => entry.type)).toEqual(['script']);
+      const inner = (entries[0] as PairCardEntry).pair.scriptCalls ?? [];
+      expect(inner.map((pair) => elementIds(pair))).toEqual([
+        [stage.id],
+        [note.id, milestone.id],
+      ]);
+    });
+
+    it('draws a show_ui surface and its later updates as one card on its call', () => {
+      const create = item(
+        'show_ui',
+        {
+          surfaceId: 's1',
+          version: 1,
+          op: 'create',
+          title: 'Pricing',
+          scriptCallId: 'x8#1',
+        },
+        'helper',
+      );
+      const update = item(
+        'show_ui',
+        {
+          surfaceId: 's1',
+          version: 2,
+          op: 'update',
+          title: 'Pricing',
+          scriptCallId: 'x8#1',
+        },
+        'helper',
+      );
+      const entries = groupTranscript([
+        call(`${SERVER}execute`, 'x8', { code: 'return 1' }, 'helper'),
+        tagged(call(`${SERVER}show_ui`, 'x8#1', {}, 'helper'), 'x8'),
+        create,
+        update,
+        result('x8', '{"result":1,"logs":[],"calls":1}', 'helper'),
+      ]);
+
+      expect(entries.map((entry) => entry.type)).toEqual(['script']);
+      const [inner] = (entries[0] as PairCardEntry).pair.scriptCalls ?? [];
+      expect(inner?.scriptElements?.map((entry) => entry.type)).toEqual([
+        'surface',
+      ]);
+      expect(elementIds(inner)).toEqual([create.id]);
+    });
+
+    it('leaves a tagged stage change in the flow when no execute call holds it', () => {
+      const stage = item('stage_change', {
+        action: 'complete',
+        stageId: 's1',
+        stageTitle: 'Plan',
+        text: 'Plan agreed',
+        rev: 2,
+        by: { kind: 'agent', nodeId: 'orch' },
+        scriptCallId: 'x9#1',
+      });
+
+      expect(
+        groupTranscript([stage]).map((entry) =>
+          entry.type === 'item' ? entry.item : null,
+        ),
+      ).toEqual([stage]);
+    });
+
+    it('links a question, a card and a call a script raised, each one left in the flow', () => {
+      const question = item('approval_request', {
+        id: 'q1',
+        toolName: 'ask_user_question',
+        input: {},
+        questions: [QUESTION],
+        scriptCallId: 'x10#1',
+      });
+      const card = item('approval_request', {
+        id: 'c1',
+        toolName: 'create_task',
+        input: {},
+        scriptCallId: 'x10#2',
+      });
+      const started = item('call_started', {
+        callId: 'call-2',
+        calleeNodeId: 'helper',
+        scriptCallId: 'x10#3',
+      });
+      const entries = groupTranscript([
+        call(`${SERVER}execute`, 'x10', { code: 'return 1' }),
+        tagged(call(`${SERVER}ask_user_question`, 'x10#1', {}), 'x10'),
+        question,
+        tagged(call(`${SERVER}create_task`, 'x10#2', {}), 'x10'),
+        card,
+        tagged(call(`${SERVER}call_agent`, 'x10#3', {}), 'x10'),
+        started,
+        result('x10', '{"result":1,"logs":[],"calls":3}'),
+      ]);
+
+      const inner = (entries[0] as PairCardEntry).pair.scriptCalls ?? [];
+      expect(inner.map((pair) => pair.scriptLink)).toEqual([
+        { kind: 'question', seq: question.seq, calleeMemberId: null },
+        { kind: 'card', seq: card.seq, calleeMemberId: null },
+        { kind: 'call', seq: started.seq, calleeMemberId: 'helper' },
+      ]);
+      expect(inner.flatMap((pair) => pair.scriptElements ?? [])).toEqual([]);
+      const flow = entries
+        .slice(1)
+        .map((entry) => (entry.type === 'item' ? entry.item.id : entry.id));
+      expect(flow).toEqual(
+        expect.arrayContaining([question.id, card.id, started.id]),
+      );
+    });
   });
 
   it('drops a show_gallery row that names no picture', () => {

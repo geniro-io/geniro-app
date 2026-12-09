@@ -574,6 +574,7 @@ function foldTurns(
       inputTokens: asNumber(usage.inputTokens),
       outputTokens: asNumber(usage.outputTokens),
       cacheReadTokens: asNumber(usage.cacheReadTokens),
+      cacheCreationTokens: asNumber(usage.cacheCreationTokens),
       contextTokens: asNumber(usage.contextTokens),
       contextWindowTokens: asNumber(usage.contextWindowTokens),
     });
@@ -725,6 +726,7 @@ function bracketedTurn(
     inputTokens: null,
     outputTokens: null,
     cacheReadTokens: null,
+    cacheCreationTokens: null,
     contextTokens: null,
     contextWindowTokens: null,
   };

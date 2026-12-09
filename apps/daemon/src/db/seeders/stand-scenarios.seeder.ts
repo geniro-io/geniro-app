@@ -2791,10 +2791,16 @@ const tokensOf = (
   inputTokens: number,
   outputTokens: number,
   cacheReadTokens: number,
-): { inputTokens: number; outputTokens: number; cacheReadTokens: number } => ({
+): {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheCreationTokens: number;
+} => ({
   inputTokens,
   outputTokens,
   cacheReadTokens,
+  cacheCreationTokens: Math.round(inputTokens / 2),
 });
 
 function askUserInput(question: string): Record<string, unknown> {

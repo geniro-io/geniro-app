@@ -49,7 +49,7 @@ import { NodeStateDao } from '../dao/node-state.dao';
 import { RunDao } from '../dao/run.dao';
 import { WallTurnDao } from '../dao/wall-turn.dao';
 import { systemAnalysisTurn } from '../utils/analysed-runs';
-import { hostMcpServerName } from '../utils/host-question';
+import { HOST_MCP_SERVER_NAME } from '../utils/host-question';
 import type { AgentAdapterRegistry } from './agent-adapter.registry';
 import { ChatWaterfallService } from './chat-waterfall.service';
 import type { HeldWorkService } from './held-work.service';
@@ -3332,7 +3332,7 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       await failedCall(
         'source',
         8,
-        `mcp__${hostMcpServerName('source')}__memory_read`,
+        `mcp__${HOST_MCP_SERVER_NAME}__memory_read`,
         'INVALID_ARGS: ids is required',
       );
       await row('source', 10, 'message', { text: 'x'.repeat(1_000) }, 'user');

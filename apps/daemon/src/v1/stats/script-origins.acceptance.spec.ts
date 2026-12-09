@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { hostMcpServerName } from '../agents/utils/host-question';
+import { HOST_MCP_SERVER_NAME } from '../agents/utils/host-question';
 import { Item } from '../runs/entity/item.entity';
 import type { AgentKind } from '../runs/runs.types';
 import { metricLedgerDb } from './__tests__/metric-ledger-db';
@@ -22,7 +22,7 @@ const at = (seconds: number): string =>
   new Date(T0 + seconds * SECOND).toISOString();
 
 function geniroTool(run: string, tool: string): string {
-  return 'mcp__' + hostMcpServerName(run) + '__' + tool;
+  return 'mcp__' + HOST_MCP_SERVER_NAME + '__' + tool;
 }
 
 function rowOf(

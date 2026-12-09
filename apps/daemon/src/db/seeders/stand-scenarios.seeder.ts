@@ -25,6 +25,7 @@ import {
 } from '../../v1/agents/utils/a2ui/a2ui-apply';
 import { readA2uiMessages } from '../../v1/agents/utils/a2ui/a2ui-validate';
 import {
+  HOST_MCP_SERVER_NAME,
   hostCardQuestions,
   hostQuestionCardInput,
 } from '../../v1/agents/utils/host-question';
@@ -3437,7 +3438,7 @@ function writeReleaseChat(
       'Here is the release form. Check the values, then cut the release or run a dry run first.',
     ),
     releaseSurfaceRow(),
-    ...browserScreenshotRows(runId, screenshot),
+    ...browserScreenshotRows(screenshot),
     releaseRecommendations(),
     ...releaseLessons(),
   ];
@@ -3496,12 +3497,11 @@ function writeReleaseSurface(
 
 /** A sign-in tab opened in the chat browser and a screenshot of it, saved at `screenshot`. */
 function browserScreenshotRows(
-  runId: string,
   screenshot: string,
   memberId: string | null = null,
 ): SeedItem[] {
   const browserTool = (tool: string): string =>
-    `mcp__geniro-${runId.slice(0, 8)}__${tool}`;
+    `mcp__${HOST_MCP_SERVER_NAME}__${tool}`;
   const rows: SeedItem[] = [
     {
       kind: 'tool_call',
@@ -4408,7 +4408,7 @@ function richThreadItems(
         { path: screenshot, caption: 'The sign-in page on staging' },
       ]),
     ),
-    ...browserScreenshotRows(runId, screenshot, 'lead'),
+    ...browserScreenshotRows(screenshot, 'lead'),
     leadOf(releaseSurfaceRow()),
     lead('show_artifact', {
       artifactId: RICH_THREAD_ARTIFACT,

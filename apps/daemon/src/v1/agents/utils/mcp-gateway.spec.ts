@@ -39,7 +39,11 @@ describe('parseGatewayToolName', () => {
   });
 
   it.each([
-    ["Geniro's own host tool", 'mcp__geniro-0a1b2c3d__memory_search'],
+    ["Geniro's own host tool", 'mcp__geniro__memory_search'],
+    [
+      "Geniro's own host tool, by an older run's name",
+      'mcp__geniro-0a1b2c3d__memory_search',
+    ],
     ["a CLI's own copy of a server", 'mcp__linear__list_issues'],
     ['a built-in tool', 'Bash'],
     ['a gateway call with no tool', 'mcp__geniro_linear__'],

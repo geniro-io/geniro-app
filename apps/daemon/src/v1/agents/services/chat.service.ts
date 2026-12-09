@@ -202,8 +202,8 @@ import {
 } from '../utils/host-project-instructions';
 import {
   deferredAnswerMessage,
+  HOST_MCP_SERVER_NAME,
   hostCardQuestions,
-  hostMcpServerName,
   hostQuestionCardInput,
   isHostQuestionCall,
 } from '../utils/host-question';
@@ -4985,7 +4985,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             ...(await threadCardFields(
               this.runDao,
               em,
-              hostMcpServerName(runId),
+              HOST_MCP_SERVER_NAME,
               event.toolName,
               event.input,
             )),
@@ -7074,7 +7074,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
        * still has no way to put a published page on its card, and
        * `ask_user_question`'s `artifacts` is that way.
        */
-      const hostServerName = hostMcpServerName(runId);
+      const hostServerName = HOST_MCP_SERVER_NAME;
       const autoApproves = (
         toolName: string,
         mode: ChatApprovalMode | undefined,

@@ -17,6 +17,7 @@ import { GENIRO_MCP_CALL_TOOLS } from '../../agents/adapters/adapter.types';
 import {
   type AnalysisTurn,
   type BrowserRunOutcome,
+  CODE_MODE_DIRECT_TOOLS,
   HISTORY_RESULT_PREFACE,
   HOST_ANALYZED_THREAD_TOOL,
   HOST_ANSWER_REVIEW_COMMENT_TOOL,
@@ -92,6 +93,7 @@ import { ComparisonBroker } from '../../agents/services/comparison.broker';
 import { FlagBroker } from '../../agents/services/flag.broker';
 import { GalleryBroker } from '../../agents/services/gallery.broker';
 import { GalleryImageService } from '../../agents/services/gallery-image.service';
+import type { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import { GlobalChatSearchService } from '../../agents/services/global-chat-search.service';
 import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
 import type { GoalsService } from '../../agents/services/goals.service';
@@ -155,6 +157,7 @@ import { BROWSER_NO_WINDOW_REASON } from '../../browser/services/browser-bridge.
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import type { LessonCheckService } from '../../lessons/services/lesson-check.service';
 import type { LessonFilingService } from '../../lessons/services/lesson-filing.service';
+import type { McpGatewayService } from '../../mcp-registry/services/mcp-gateway.service';
 import { memoryDb } from '../../memory/__tests__/memory-db';
 import type {
   MemoryActor,
@@ -196,11 +199,22 @@ import {
   ANSWERING_WITH_CALLS_OUT,
 } from '../../teams/utils/callee-text';
 import { callerKey } from '../../teams/utils/caller-key';
-import type { McpCallContext, McpTool, McpToolResult } from '../mcp.types';
+import type { CodeModeService } from '../code-mode/code-mode.service';
+import { FilesCapability } from '../code-mode/files/files.capability';
+import { McpCapability } from '../code-mode/mcp/mcp.capability';
+import { ShellCapability } from '../code-mode/shell/shell.capability';
+import type {
+  McpCallContext,
+  McpTool,
+  McpToolListing,
+  McpToolResult,
+} from '../mcp.types';
 import { PAGE_CONTENT_PREFACE } from '../tools/browser-shared/browser-outcome';
 import { createBrowserTools } from '../tools/browser-shared/browser-tools';
+import { EXECUTE_INDEX_BUDGET_CHARS } from '../tools/execute/execute.instructions';
+import { ExecuteTool } from '../tools/execute/execute.tool';
 import { GoalsTool } from '../tools/goals/goals.tool';
-import { createMcpTools } from '../tools/mcp-tools';
+import { createMcpTools, type McpToolDeps } from '../tools/mcp-tools';
 import { MoveStageTool } from '../tools/move-stage/move-stage.tool';
 import { proposePlanInstructions } from '../tools/propose-plan/propose-plan.instructions';
 import { showArtifactInstructions } from '../tools/show-artifact/show-artifact.instructions';
@@ -242,6 +256,7 @@ const HELPER: TeamMember = member('helper', {
 function broker(
   unreadTeamNotes?: (caller: string) => number,
   currentStage?: () => string | null,
+  runIds: readonly string[] = ['run-1'],
 ): CallBroker {
   const capability: RunCallCapability = {
     calleesOf: new Map([['orch', [HELPER]]]),
@@ -267,7 +282,9 @@ function broker(
     ...(currentStage === undefined ? {} : { currentStage }),
   };
   const instance = new CallBroker();
-  instance.registerRun('run-1', capability);
+  for (const runId of runIds) {
+    instance.registerRun(runId, capability);
+  }
   return instance;
 }
 function serviceWith(index: number, value: unknown): McpServerService {
@@ -363,6 +380,8 @@ function service(
   questionPages?: QuestionAttachmentsService,
   // Off unless a case registers a sink: no resource tool is listed.
   resourceCards = new ResourceCardBroker(),
+  // Classic unless a case hands one: every tool is listed by name.
+  codeMode?: McpToolDeps['codeMode'],
 ): McpServerService {
   return new McpServerService(
     createMcpTools({
@@ -425,6 +444,7 @@ function service(
       // Never asked by the cases that list tools.
       resources: {} as ResourceCardService,
       appSettings: {} as AppSettingsSnapshotService,
+      codeMode,
     }),
     {
       token: 'launch',
@@ -8753,5 +8773,141 @@ describe('show_ui description', () => {
     for (const field of fields) {
       expect(entry).toMatch(new RegExp(`\\b${field}\\b`));
     }
+  });
+});
+
+describe("execute's function index", () => {
+  const ON_OFF = [false, true] as const;
+
+  /** The call tools a member with callees is listed, as this endpoint lists them. */
+  async function callTools(): Promise<ToolListing[]> {
+    const listed = (
+      (
+        await post(service(broker()), 'run-1', 'orch', rpc('tools/list', {}))
+      ).json().result as { tools: ToolListing[] }
+    ).tools;
+    return listed.filter((tool) =>
+      (GENIRO_MCP_CALL_TOOLS as readonly string[]).includes(tool.name),
+    );
+  }
+
+  function listedAs(listings: readonly ToolListing[]): McpTool {
+    return {
+      names: () => listings.map((listing) => listing.name),
+      handles: (name) => listings.some((listing) => listing.name === name),
+      list: () => listings as unknown as McpToolListing[],
+      call: () => Promise.resolve({ content: [], isError: false }),
+    };
+  }
+
+  function gateway(servers: readonly string[]): McpGatewayService {
+    return {
+      offeredNames: () => servers,
+      copiesOff: () => new Map(servers.slice(0, 1).map((name) => [name, []])),
+    } as unknown as McpGatewayService;
+  }
+
+  it('lies wholly inside the part of the description Claude Code keeps, with every tool and namespace offered', async () => {
+    const hostTools = await everyHostTool();
+    const teamTools = await callTools();
+    expect(teamTools.map((tool) => tool.name).sort()).toEqual(
+      [...GENIRO_MCP_CALL_TOOLS].sort(),
+    );
+    const context = { runId: 'run-1', memberId: 'agent', conversationId: null };
+    const combos = ON_OFF.flatMap((files) =>
+      ON_OFF.flatMap((shell) =>
+        ON_OFF.flatMap((edits) =>
+          [[], ['linear', 'notion', 'sentry']].flatMap((servers) =>
+            [[], teamTools].map((caller) => ({
+              bridges: { files, shell, edits },
+              servers,
+              caller,
+            })),
+          ),
+        ),
+      ),
+    );
+    for (const { bridges, servers, caller } of combos) {
+      const modes = {
+        mode: 'code',
+        bridges,
+      } as unknown as GeniroToolsModeService;
+      const processes = new ProcessRegistry();
+      const capabilities = [
+        new FilesCapability(modes, processes),
+        new McpCapability(gateway(servers)),
+        new ShellCapability(modes, processes),
+      ].filter((capability) => capability.offered(context));
+      const api = [...hostTools, ...caller];
+      const execute = new ExecuteTool(
+        {
+          offeredCapabilities: () => capabilities,
+        } as unknown as CodeModeService,
+        modes,
+        () => [listedAs(api)],
+      );
+      const description = execute.list(context)[0]?.description ?? '';
+      const indexEnd = description.indexOf('\n\n');
+      expect(indexEnd).toBeGreaterThan(0);
+      const index = description.slice(0, indexEnd);
+      const combo = JSON.stringify({
+        bridges,
+        servers,
+        team: caller.length > 0,
+      });
+      expect(index.length, combo).toBeLessThanOrEqual(
+        EXECUTE_INDEX_BUDGET_CHARS,
+      );
+      const lines = [
+        ...api.map((tool) => `geniro.${tool.name}(`),
+        ...capabilities.flatMap((capability) =>
+          [...capability.functions.keys()].map(
+            (name) => `${capability.namespace}.${name}(`,
+          ),
+        ),
+      ];
+      for (const line of lines) {
+        expect(index, combo).toContain(`\n${line}`);
+      }
+    }
+  });
+
+  it('lists every run the same tools, word for word, execute and the call tools included', async () => {
+    const mode = {
+      mode: 'code',
+      bridges: { files: true, shell: true, edits: true },
+    } as unknown as GeniroToolsModeService;
+    const processes = new ProcessRegistry();
+    const scripts = {
+      offeredCapabilities: (context: {
+        runId: string;
+        memberId: string;
+        conversationId: string | null;
+      }) =>
+        [
+          new FilesCapability(mode, processes),
+          new McpCapability(gateway(['linear'])),
+          new ShellCapability(mode, processes),
+        ].filter((capability) => capability.offered(context)),
+    } as unknown as CodeModeService;
+    const args: unknown[] = [];
+    args[0] = broker(undefined, undefined, ['run-1', 'run-2']);
+    args[24] = fakeMemory(true).service;
+    args[28] = fakeKnowledge(true).service;
+    args[37] = { mode, scripts };
+    const server = service(...(args as Parameters<typeof service>));
+    const listedOn = async (runId: string): Promise<ToolListing[]> =>
+      (
+        (await post(server, runId, 'orch', rpc('tools/list', {}))).json()
+          .result as { tools: ToolListing[] }
+      ).tools;
+
+    const first = await listedOn('run-1');
+    const second = await listedOn('run-2');
+
+    expect(first.map((tool) => tool.name)).toEqual(
+      expect.arrayContaining(['execute', ...CODE_MODE_DIRECT_TOOLS]),
+    );
+    expect(second).toEqual(first);
   });
 });

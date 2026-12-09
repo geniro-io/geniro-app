@@ -15,6 +15,7 @@ import {
   lendSink,
   listingOf,
   post,
+  postOnRun,
   type Reply,
   type Row,
   rpc,
@@ -23,7 +24,7 @@ import {
 import { SCRIPT_RESULT_FORMAT } from './script-result';
 import { ScriptSandbox } from './script-sandbox';
 
-const toolName = (tool: string): string => `mcp__geniro-7f3a9c2e__${tool}`;
+const toolName = (tool: string): string => `mcp__geniro__${tool}`;
 
 function teamCallTools(): BaseMcpTool[] {
   return ['call_agent', 'await_agent', 'message_agent'].map(
@@ -128,10 +129,28 @@ describe('execute — a script of Geniro calls', () => {
     expect(tools[0]?.description).toContain(SCRIPT_RESULT_FORMAT);
     for (const name of ['list_tasks', 'update_task', 'show_chart']) {
       expect(tools[0]?.description).toMatch(
-        new RegExp(`^geniro\\.${name}\\(input\\) — .+$`, 'm'),
+        new RegExp(`^geniro\\.${name}\\(input\\)$`, 'm'),
       );
     }
   });
+
+  it.each(['code', 'classic'] as const)(
+    'lists the same tools, word for word, in every run (%s)',
+    async (mode) => {
+      const other = '0b9d4e17-2c3a-4f5b-8d6e-7a8b9c0d1e2f';
+      const { server } = build(mode, teamCallTools());
+      const first = listingOf(await post(server, rpc('tools/list', {})));
+      const second = listingOf(
+        await postOnRun(server, other, rpc('tools/list', {})),
+      );
+
+      expect(first.length).toBeGreaterThan(0);
+      expect(JSON.stringify(second)).toBe(JSON.stringify(first));
+      for (const runId of [RUN_ID, other]) {
+        expect(JSON.stringify(first)).not.toContain(runId.slice(0, 8));
+      }
+    },
+  );
 
   it('lists execute and the team call tools in code mode when the member has callees', async () => {
     const { server } = build('code', teamCallTools());
@@ -153,7 +172,7 @@ describe('execute — a script of Geniro calls', () => {
 
     for (const name of ['call_agent', 'await_agent', 'message_agent']) {
       expect(execute?.description).toMatch(
-        new RegExp(`^geniro\\.${name}\\(input\\) — .+$`, 'm'),
+        new RegExp(`^geniro\\.${name}\\(input\\)$`, 'm'),
       );
     }
   });

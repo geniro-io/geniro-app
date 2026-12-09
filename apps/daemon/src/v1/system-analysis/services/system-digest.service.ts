@@ -14,9 +14,9 @@ import {
 } from '../../agents/utils/agent-flags';
 import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
 import { failedCallErrors } from '../../agents/utils/failed-call-errors';
+import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import { librarySlugOf } from '../../agents/utils/run-kind';
 import { runSnapshotOf } from '../../agents/utils/run-snapshots';
-import { GENIRO_MCP_SERVER } from '../../agents/utils/tool-metric';
 import { LessonProposalDao } from '../../lessons/dao/lesson-proposal.dao';
 import { readLessonSignals } from '../../lessons/utils/read-lesson-signals';
 import { MetricLedgerDao } from '../../stats/dao/metric-ledger.dao';
@@ -214,7 +214,7 @@ export class SystemDigestService {
     const yieldTurn = eventLoopSlicer();
     for (const runId of runIds) {
       const geniro = (failedByRun.get(runId) ?? []).filter(
-        (call) => call.mcpServer === GENIRO_MCP_SERVER,
+        (call) => call.mcpServer === HOST_MCP_SERVER_NAME,
       );
       if (geniro.length === 0) {
         continue;

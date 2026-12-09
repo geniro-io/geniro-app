@@ -8,7 +8,7 @@ import {
   type FailedCall,
   groupFailures,
 } from '../../agents/utils/failure-groups';
-import { GENIRO_MCP_SERVER } from '../../agents/utils/tool-metric';
+import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import type {
   ToolUsageListWire,
   ToolUsageRowWire,
@@ -146,7 +146,7 @@ export function failedToolCallsByKind(
   for (const call of calls) {
     if (call.mcpServer === null) {
       byKind.shell += 1;
-    } else if (call.mcpServer === GENIRO_MCP_SERVER) {
+    } else if (call.mcpServer === HOST_MCP_SERVER_NAME) {
       byKind.geniro += 1;
     } else {
       byKind.otherMcp += 1;
@@ -205,7 +205,7 @@ function failedToolsOf(
 
 function geniroCallsOf(candidate: DigestCandidate): FailedCall[] {
   return candidate.failedTools
-    .filter((call) => call.mcpServer === GENIRO_MCP_SERVER)
+    .filter((call) => call.mcpServer === HOST_MCP_SERVER_NAME)
     .map((call) => ({
       runId: candidate.runId,
       seq: call.seq,

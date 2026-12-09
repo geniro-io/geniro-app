@@ -8,16 +8,49 @@ import {
 } from '../chat.types';
 import {
   deferredAnswerMessage,
+  HOST_MCP_SERVER_NAME,
   hostCardQuestions,
-  hostMcpServerName,
+  hostMcpServerNamesOf,
   hostQuestionTextOverflow,
+  isHostMcpServerName,
   isHostQuestionCall,
+  legacyHostMcpServerName,
   MAX_HOST_OPTION_DESCRIPTION_LENGTH,
   MAX_HOST_OPTION_LABEL_LENGTH,
   MAX_HOST_QUESTION_TEXT_LENGTH,
   MAX_HOST_QUESTION_TITLE_LENGTH,
   readHostQuestions,
 } from './host-question';
+
+describe('geniro’s own MCP server name', () => {
+  const RUN = '75a31aea-0000-0000-0000-000000000000';
+
+  it('is one name for every run, carrying no run id', () => {
+    expect(HOST_MCP_SERVER_NAME).toBe('geniro');
+  });
+
+  it('still names the per-run form older rows carry, for their readers', () => {
+    expect(legacyHostMcpServerName(RUN)).toBe('geniro-75a31aea');
+    expect(hostMcpServerNamesOf(RUN)).toEqual(['geniro', 'geniro-75a31aea']);
+  });
+
+  it.each(['geniro', 'geniro-75a31aea'])(
+    'recognises %s as geniro’s',
+    (name) => {
+      expect(isHostMcpServerName(name)).toBe(true);
+    },
+  );
+
+  it.each([
+    'geniro_linear',
+    'geniro-mine',
+    'geniro-75a31aea0',
+    'Geniro',
+    'linear',
+  ])('does not take %s for geniro’s', (name) => {
+    expect(isHostMcpServerName(name)).toBe(false);
+  });
+});
 
 describe('hostCardQuestions', () => {
   it('projects geniro’s own questions into the card, option by option', () => {
@@ -288,16 +321,13 @@ describe('hostQuestionTextOverflow', () => {
 });
 
 describe('isHostQuestionCall', () => {
-  const server = hostMcpServerName('75a31aea-0000-0000-0000-000000000000');
+  const server = HOST_MCP_SERVER_NAME;
 
   it('recognises cursor’s own title for the call, `<server>-<tool>: <tool>`', () => {
     // Measured on cursor-agent 2026.08.11-e8db854 in the running app: this is
     // the whole `toolName` a permission request for the tool arrives under.
     expect(
-      isHostQuestionCall(
-        server,
-        'geniro-75a31aea-ask_user_question: ask_user_question',
-      ),
+      isHostQuestionCall(server, 'geniro-ask_user_question: ask_user_question'),
     ).toBe(true);
   });
 
@@ -308,8 +338,7 @@ describe('isHostQuestionCall', () => {
   it('refuses a user’s own server, however it is named', () => {
     expect(isHostQuestionCall(server, 'linear: create_issue')).toBe(false);
     // Both halves are required: a server that merely publishes a tool of the
-    // same name is not geniro's, and the run id in the server name is what
-    // makes that unforgeable.
+    // same name is not geniro's.
     expect(isHostQuestionCall(server, 'somebody-else: ask_user_question')).toBe(
       false,
     );

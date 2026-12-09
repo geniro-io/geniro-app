@@ -1,6 +1,7 @@
 import { Check, Clock3, MessageSquare, OctagonX, X } from 'lucide-react';
 
 import type { BlockStatus } from '../chats/block-shell';
+import { GENIRO_SERVER, legacyServerOf } from '../chats/geniro-tool';
 import { ToolBodyView } from '../chats/tool-body-view';
 import {
   toolInputBody,
@@ -20,14 +21,16 @@ type AgentAction = 'message' | 'cancel';
 /** Only Geniro's own actions; another MCP server can use the same tool names. */
 export function agentActionOf(pair: ToolPair): AgentAction | null {
   const name = payloadString(pair.call.payload, 'name') ?? '';
-  const server = `geniro-${pair.call.runId.slice(0, 8)}`;
+  const servers = [GENIRO_SERVER, legacyServerOf(pair.call.runId)];
   for (const action of ['message', 'cancel'] as const) {
     const tool = `${action}_agent`;
-    if (
-      name === `mcp__${server}__${tool}` ||
-      name.toLowerCase() === `${server}: ${tool}` ||
-      name.toLowerCase() === `${server}: ${tool.replace('_', ' ')}`
-    ) {
+    const named = servers.some(
+      (server) =>
+        name === `mcp__${server}__${tool}` ||
+        name.toLowerCase() === `${server}: ${tool}` ||
+        name.toLowerCase() === `${server}: ${tool.replace('_', ' ')}`,
+    );
+    if (named) {
       return action;
     }
   }

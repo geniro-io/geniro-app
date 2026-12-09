@@ -462,7 +462,8 @@ export function formatToolName(toolName: string): string {
  *
  * A Geniro server reaches the agent as `geniro_<name>`, so its tools read
  * `mcp__geniro_<name>__<tool>`: the server is `<name>`, marked `gateway`.
- * Geniro's own host tools (`mcp__geniro-<8 hex>__…`) are no gateway name.
+ * Geniro's own host tools (`mcp__geniro__…`, and `mcp__geniro-<8 hex>__…` in
+ * older rows) are no gateway name.
  *
  * TWIN: `parseGatewayToolName` in apps/daemon/src/v1/agents/utils/mcp-gateway.ts.
  */

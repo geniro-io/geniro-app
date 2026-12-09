@@ -3830,14 +3830,12 @@ export interface AgentTurnInput {
     url: string;
     token: string;
     /**
-     * The name geniro's own MCP server is published under for this turn.
-     *
-     * Per RUN, and both transports now use it verbatim. The run id in it is
-     * what makes it unforgeable: `--strict-mcp-config` is not passed, so the
-     * user's own servers load beside this one, and a shared name would let ours
-     * silently shadow one of theirs. It is also what the permission gate
-     * matches a call BACK to geniro's tools on (`isHostToolCall`), so a user's
-     * own server can never reach that branch.
+     * The name geniro's own MCP server is published under:
+     * `HOST_MCP_SERVER_NAME`, the same in every run so the CLI's tool list,
+     * and the prompt cache behind it, stays the same across chats. It is what
+     * the permission gate matches a call BACK to geniro's tools on
+     * (`isHostToolCall`). `--strict-mcp-config` is not passed, so a user's own
+     * server named exactly `geniro` loads beside this one under the same name.
      */
     serverName: string;
     /** Override for the CLI's MCP tool timeout (sync calls run minutes). */

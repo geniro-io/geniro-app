@@ -212,8 +212,8 @@ import { subagentsWouldBeCancelled } from '../../agents/utils/follow-up-backgrou
 import { hostEndpointPath } from '../../agents/utils/host-endpoint';
 import { isHostExecuteCall } from '../../agents/utils/host-execute';
 import {
+  HOST_MCP_SERVER_NAME,
   hostCardQuestions,
-  hostMcpServerName,
   hostQuestionCardInput,
 } from '../../agents/utils/host-question';
 import { standingProposalCardId } from '../../agents/utils/host-teams';
@@ -4310,7 +4310,7 @@ export class TeamExecutorService
     for (const dispose of this.codeModeDisposers.get(runId) ?? []) {
       dispose();
     }
-    const serverName = hostMcpServerName(runId);
+    const serverName = HOST_MCP_SERVER_NAME;
     this.codeModeDisposers.set(
       runId,
       hostToolNodes.map((node) =>
@@ -4396,7 +4396,7 @@ export class TeamExecutorService
     if (
       event.type === 'tool_call' &&
       event.parentToolUseId === undefined &&
-      isHostExecuteCall(hostMcpServerName(runId), event.name)
+      isHostExecuteCall(HOST_MCP_SERVER_NAME, event.name)
     ) {
       this.openExecuteCalls.open(key, event.id, event.input);
     } else if (event.type === 'tool_result') {
@@ -7018,8 +7018,7 @@ export class TeamExecutorService
       return {
         url: `http://127.0.0.1:${port}${hostEndpointPath(runId, node.id, conversationId)}`,
         token,
-        // Per-run — see `AgentTurnInput.mcpEndpoint.serverName` for why.
-        serverName: hostMcpServerName(runId),
+        serverName: HOST_MCP_SERVER_NAME,
       };
     };
 
@@ -7115,11 +7114,7 @@ export class TeamExecutorService
       const forgetNotesNotSeen = (event: AgentEvent): void => {
         if (
           event.type === 'tool_call' &&
-          isHostToolCall(
-            hostMcpServerName(runId),
-            event.name,
-            HOST_TEAM_NOTES_TOOL,
-          )
+          isHostToolCall(HOST_MCP_SERVER_NAME, event.name, HOST_TEAM_NOTES_TOOL)
         ) {
           openNoteReads.set(event.id, event.parentToolUseId !== undefined);
           return;
@@ -8343,7 +8338,7 @@ export class TeamExecutorService
             }
             if (
               !isQuestion &&
-              (teamApprovesHostTool(hostMcpServerName(runId), event.toolName) ||
+              (teamApprovesHostTool(HOST_MCP_SERVER_NAME, event.toolName) ||
                 (this.mcpGrants?.allows(runId, event.toolName) ?? false))
             ) {
               handle.respondApproval(event.id, true, event.input);
@@ -8398,7 +8393,7 @@ export class TeamExecutorService
                       ...(await threadCardFields(
                         this.runDao,
                         this.em.fork(),
-                        hostMcpServerName(runId),
+                        HOST_MCP_SERVER_NAME,
                         event.toolName,
                         event.input,
                       )),
@@ -8927,7 +8922,7 @@ export class TeamExecutorService
             adapter.getConfig().questionToolName,
             request.toolName,
           )) ||
-        teamApprovesHostTool(hostMcpServerName(runId), request.toolName) ||
+        teamApprovesHostTool(HOST_MCP_SERVER_NAME, request.toolName) ||
         (this.mcpGrants?.allows(runId, request.toolName) ?? false)
           ? true
           : null;

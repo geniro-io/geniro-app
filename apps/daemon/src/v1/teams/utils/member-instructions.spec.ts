@@ -105,7 +105,7 @@ describe('callSurfaceText', () => {
 
   it('opens by naming the call tool by the shape of its server’s name', () => {
     expect(callSurfaceText([dev], null, false)).toContain(
-      "May call (via the call_agent tool of this app's MCP server, listed as mcp__geniro-<run>__call_agent; await_agent collects async results):",
+      "May call (via the call_agent tool of this app's MCP server, listed as mcp__geniro__call_agent; await_agent collects async results):",
     );
   });
 
@@ -121,7 +121,7 @@ describe('callSurfaceText', () => {
     const text = callSurfaceText([dev], null, false, 'code');
 
     expect(text).toContain(
-      "May call (via the tools of this app's MCP server — call_agent, message_agent, await_agent — listed as mcp__geniro-<run>__<name>, one call each for a single action; several calls go in one execute script as geniro.<name>(input), and answer_agent, cancel_agent and list_agent_threads are reached only as geniro.<name>(input) inside execute):",
+      "May call (via the tools of this app's MCP server — call_agent, message_agent, await_agent — listed as mcp__geniro__<name>, one call each for a single action; several calls go in one execute script as geniro.<name>(input), and answer_agent, cancel_agent and list_agent_threads are reached only as geniro.<name>(input) inside execute):",
     );
     expect(text).not.toContain('await_agent collects async results');
   });
@@ -203,10 +203,8 @@ describe('memberInstructionFields', () => {
     expect(fields.callSurfacePrompt).toBeNull();
   });
 
-  it('names the call tool by the shape of the run’s server name', () => {
-    expect(fieldsOf().callSurfacePrompt).toContain(
-      'mcp__geniro-<run>__call_agent',
-    );
+  it('names the call tool on geniro’s server, the same name in every run', () => {
+    expect(fieldsOf().callSurfacePrompt).toContain('mcp__geniro__call_agent');
   });
 
   it('joins the member’s blocks and lists every other member in the call surface', () => {

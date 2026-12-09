@@ -1,7 +1,10 @@
 import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { hostMcpServerName } from '../../agents/utils/host-question';
+import {
+  HOST_MCP_SERVER_NAME,
+  legacyHostMcpServerName,
+} from '../../agents/utils/host-question';
 import { Run } from '../../runs/entity/run.entity';
 import type { AgentKind } from '../../runs/runs.types';
 import { metricLedgerDb } from '../__tests__/metric-ledger-db';
@@ -183,7 +186,7 @@ describe('ThreadMetricsLedgerService — tool calls', () => {
     await db.row(
       RUN,
       'tool_call',
-      { id: 'h1', name: `mcp__${hostMcpServerName(RUN)}__show_chart` },
+      { id: 'h1', name: `mcp__${HOST_MCP_SERVER_NAME}__show_chart` },
       '2026-11-01T10:00:00.000Z',
     );
     await db.feed(
@@ -200,6 +203,26 @@ describe('ThreadMetricsLedgerService — tool calls', () => {
         memberId: null,
         durationMs: 400,
       },
+    ]);
+  });
+
+  it("files an older row's per-run server name as geniro too", async () => {
+    await db.seedRun(RUN, { agentKind: 'claude' });
+    await db.row(
+      RUN,
+      'tool_call',
+      { id: 'h1', name: `mcp__${legacyHostMcpServerName(RUN)}__show_chart` },
+      '2026-11-01T10:00:00.000Z',
+    );
+    await db.feed(
+      RUN,
+      'tool_result',
+      { id: 'h1', isError: false },
+      '2026-11-01T10:00:00.400Z',
+    );
+
+    expect(await db.ledger.toolCalls({})).toMatchObject([
+      { tool: 'show_chart', mcpServer: 'geniro' },
     ]);
   });
 
@@ -405,7 +428,7 @@ describe('ThreadMetricsLedgerService — stages, calls and outcomes', () => {
 
 describe('usage counters — what the observers count', () => {
   let db: Db;
-  const GENIRO = `mcp__${hostMcpServerName(RUN)}__`;
+  const GENIRO = `mcp__${HOST_MCP_SERVER_NAME}__`;
 
   beforeEach(async () => {
     db = await metricLedgerDb();

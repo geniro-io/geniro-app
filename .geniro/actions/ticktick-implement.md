@@ -2,7 +2,7 @@
 name: ticktick-implement
 description: "Use when a TickTick task URL's items should be implemented in this repo one at a time, each verified in the real Electron dev app with before/after screenshots and an approval gate between items."
 model: inherit
-allowed-tools: [Read, Write, Edit, Glob, Grep, Bash, AskUserQuestion, mcp__ticktick__get_task_by_id, mcp__ticktick__get_comment, mcp__playwright__*, mcp__geniro-*__show_gallery]
+allowed-tools: [Read, Write, Edit, Glob, Grep, Bash, AskUserQuestion, mcp__ticktick__get_task_by_id, mcp__ticktick__get_comment, mcp__playwright__*, mcp__geniro__show_gallery, mcp__geniro-*__show_gallery]
 argument-hint: "[ticktick_task_url]"
 risk_class: low
 created: 2026-08-25

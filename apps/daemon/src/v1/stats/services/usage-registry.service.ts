@@ -1,6 +1,6 @@
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 
-import { GENIRO_MCP_SERVER } from '../../agents/utils/tool-metric';
+import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import { UsageCounterDao } from '../dao/usage-counter.dao';
 import { CAPABILITY_CATALOG } from '../utils/capability-catalog';
 
@@ -36,7 +36,7 @@ export class UsageRegistryService implements OnModuleInit {
       [...new Set(names)].map((subject) => ({
         subjectKind: 'tool' as const,
         subject,
-        source: GENIRO_MCP_SERVER,
+        source: HOST_MCP_SERVER_NAME,
       })),
     );
   }

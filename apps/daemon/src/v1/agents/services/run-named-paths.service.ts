@@ -8,7 +8,7 @@ import { NotFoundException } from '@packages/common';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { isHostExecuteCall } from '../utils/host-execute';
-import { hostMcpServerName } from '../utils/host-question';
+import { hostMcpServerNamesOf } from '../utils/host-question';
 import { asRecord } from '../utils/json-util';
 import {
   formFolder,
@@ -322,7 +322,7 @@ function countsAsNaming(
   if (calls === 'all') {
     return () => true;
   }
-  const serverName = hostMcpServerName(runId);
+  const serverNames = hostMcpServerNamesOf(runId);
   return (payload) => {
     let row: Record<string, unknown> | null;
     try {
@@ -333,7 +333,10 @@ function countsAsNaming(
     return (
       row?.parentCallId === undefined &&
       !(
-        typeof row?.name === 'string' && isHostExecuteCall(serverName, row.name)
+        typeof row?.name === 'string' &&
+        serverNames.some((server) =>
+          isHostExecuteCall(server, row.name as string),
+        )
       )
     );
   };

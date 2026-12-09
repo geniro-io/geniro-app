@@ -25,14 +25,13 @@ import {
  * {@link sweepStaleTurnMcpConfigs} recognize the leftovers of a crashed launch
  * without knowing which turns existed.
  *
- * Published under the endpoint's OWN per-run name, the same value the ACP path
- * uses verbatim. It was a fixed shared key until the name was made to carry the
- * run, and the change is not cosmetic: `--strict-mcp-config` is not passed, so
- * the user's own servers load alongside this one, and an entry of theirs under
- * a shared key was silently dropped in favour of ours (probe-verified on
- * 2.1.220 — ours wins), costing them a server with no word said. A name
- * carrying the run id cannot be one a user has already chosen, so that
- * collision class stops existing rather than being guarded against.
+ * Published under the endpoint's name, `HOST_MCP_SERVER_NAME`, the same value
+ * the ACP path uses verbatim: one name in every run, because claude sends its
+ * tools ahead of the system prompt and a per-run name voided the cached prefix
+ * between chats. `--strict-mcp-config` is not passed, so the user's own servers
+ * load alongside this one; a user entry under the same key is dropped in favour
+ * of ours (probe-verified on 2.1.220 — ours wins), which costs only a user who
+ * named a server of their own `geniro`.
  */
 export function writeTurnMcpConfig(
   dir: string,

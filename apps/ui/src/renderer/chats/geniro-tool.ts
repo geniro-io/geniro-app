@@ -204,36 +204,59 @@ const GENIRO_TOOLS: Readonly<Record<string, GeniroCardKind | null>> = {
 /** The bare tool names, for the matching below. */
 const GENIRO_TOOL_NAMES = Object.keys(GENIRO_TOOLS);
 
+/** geniro's own server name. */
+export const GENIRO_SERVER = 'geniro';
+
 /**
- * The bare name of ANY tool a call names on this run's own geniro server, drawn
- * or not — `list_tasks` in a script's call row, which draws no card of its own.
- * Null for a call on any other server.
+ * The run's legacy server name, `geniro-<runId8>`, which rows written before
+ * the name became {@link GENIRO_SERVER} carry.
+ *
+ * TWIN PARSER: `legacyHostMcpServerName` in
+ * `apps/daemon/src/v1/agents/utils/host-question.ts`.
+ */
+export function legacyServerOf(runId: string): string {
+  return `geniro-${runId.slice(0, 8)}`;
+}
+
+/** Either name of geniro's server, any run's, as a regex source. */
+const ANY_GENIRO_SERVER = `${GENIRO_SERVER}(?:-[0-9a-f]{8})?`;
+
+/**
+ * The bare name of ANY tool a call names on geniro's own server, drawn or not —
+ * `list_tasks` in a script's call row, which draws no card of its own. Null for
+ * a call on any other server.
  *
  * TWIN PARSER: the two spellings of {@link geniroToolOf}, read without its table.
  */
 export function geniroBareToolOf(name: string, runId: string): string | null {
-  const server = `geniro-${runId.slice(0, 8)}`;
-  const claude = new RegExp(`^mcp__${server}__(\\w+)$`).exec(name);
-  if (claude !== null) {
-    return claude[1] ?? null;
+  for (const server of [GENIRO_SERVER, legacyServerOf(runId)]) {
+    const claude = new RegExp(`^mcp__${server}__(\\w+)$`).exec(name);
+    if (claude !== null) {
+      return claude[1] ?? null;
+    }
+    const cursor = new RegExp(`^${server}-(\\w+): \\1$`).exec(name);
+    if (cursor !== null) {
+      return cursor[1] ?? null;
+    }
   }
-  const cursor = new RegExp(`^${server}-(\\w+): \\1$`).exec(name);
-  return cursor?.[1] ?? null;
+  return null;
 }
 
 /**
  * The bare tool a call NAMES, when it is one of geniro's own on geniro's own
- * server — the run's own `geniro-<runId8>` — else null.
+ * server — {@link GENIRO_SERVER}, or the run's legacy `geniro-<runId8>` — else
+ * null.
  *
  * TWIN PARSER: `apps/daemon/src/v1/agents/utils/host-tool.ts` decides the same
  * question daemon-side, for the permission gate, and its doc block carries the
  * two-names contract both sides read from.
  *
- * The per-run half is what covers cursor, whose tool rows carry no `mcp__` name
- * at all — the CLI reports the pair as one prose label around the server name
- * geniro minted. The run id in that name is what makes the SERVER unforgeable;
- * the tool name is required beside it, the daemon's `isHostToolCall` rule,
- * because that server also publishes tools that draw nothing.
+ * cursor's tool rows carry no `mcp__` name: the CLI reports the pair as one
+ * prose label around the server name. The constant name is matched only in its
+ * exact spellings; the legacy name, which carries the run id, also inside a
+ * label that names the tool. The tool name is required beside the server, the
+ * daemon's `isHostToolCall` rule, because that server also publishes tools
+ * that draw nothing.
  */
 export function geniroToolOf(name: string, runId: string): string | null {
   return (
@@ -247,11 +270,18 @@ function namesToolOnRunServer(
   runId: string,
   tool: string,
 ): boolean {
-  const server = `geniro-${runId.slice(0, 8)}`;
+  if (
+    name === `mcp__${GENIRO_SERVER}__${tool}` ||
+    name === `${GENIRO_SERVER}-${tool}: ${tool}` ||
+    name === `${GENIRO_SERVER}: ${tool}`
+  ) {
+    return true;
+  }
+  const legacy = legacyServerOf(runId);
   return (
-    name === `mcp__${server}__${tool}` ||
+    name === `mcp__${legacy}__${tool}` ||
     (!name.startsWith('mcp__') &&
-      name.includes(server) &&
+      name.includes(legacy) &&
       namesWord(name, tool))
   );
 }
@@ -414,7 +444,7 @@ const GENIRO_CARD_KINDS = new Set<string>(
  * Whether a tool call names geniro's `monitor` — kept out of
  * {@link GENIRO_TOOLS} so its row stays visible, so matched here on its own,
  * in the two spellings {@link geniroToolOf} reads (`mcp__<server>__<tool>`, and
- * cursor's `<server>-<tool>: <tool>`) for a server named `geniro-<runId8>` —
+ * cursor's `<server>-<tool>: <tool>`) for a server named `geniro` or `geniro-<runId8>` —
  * and the bare `mcp__<server>` codex names a call it cannot pin to one tool,
  * which may be a monitor.
  *
@@ -424,9 +454,9 @@ const GENIRO_CARD_KINDS = new Set<string>(
  * `apps/daemon/src/v1/agents/adapters/codex/utils/codex-approval.utils.ts`).
  */
 export function namesGeniroMonitor(name: string): boolean {
-  return /^(?:mcp__geniro-[0-9a-f]{8}(?:__monitor)?|geniro-[0-9a-f]{8}-monitor: monitor)$/.test(
-    name,
-  );
+  return new RegExp(
+    `^(?:mcp__${ANY_GENIRO_SERVER}(?:__monitor)?|${ANY_GENIRO_SERVER}-monitor: monitor)$`,
+  ).test(name);
 }
 
 /**
@@ -439,9 +469,9 @@ export function namesGeniroMonitor(name: string): boolean {
  * (`apps/daemon/src/v1/agents/utils/host-tool.ts`).
  */
 export function namesGeniroGallery(name: string): boolean {
-  return /^(?:mcp__geniro-[0-9a-f]{8}(?:__show_gallery)?|geniro-[0-9a-f]{8}-show_gallery: show_gallery)$/.test(
-    name,
-  );
+  return new RegExp(
+    `^(?:mcp__${ANY_GENIRO_SERVER}(?:__show_gallery)?|${ANY_GENIRO_SERVER}-show_gallery: show_gallery)$`,
+  ).test(name);
 }
 
 /** Whether a tool call is one of geniro's own on geniro's own server. */

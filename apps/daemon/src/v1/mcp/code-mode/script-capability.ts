@@ -42,9 +42,9 @@ export interface ScriptCapabilityView {
 export interface ScriptCapabilityFunction {
   /** The call as TypeScript, e.g. `fs.read(path: string): Promise<…>`. */
   readonly signature: string;
-  /** One sentence for `execute`'s index of functions. */
+  /** What `<namespace>.describe(name)` says first below the signature, in one sentence. */
   readonly summary: string;
-  /** What `<namespace>.describe(name)` adds below the signature. */
+  /** What `<namespace>.describe(name)` adds below the summary; empty when nothing. */
   readonly description: string;
   /**
    * Read the script's arguments into the call to make — a relative path read
@@ -115,14 +115,44 @@ export function quotedList(names: readonly string[]): string {
     : `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1) ?? ''}`;
 }
 
-/** `execute`'s index line for one function of a capability. */
+/** The parameters of a signature's parameter list, split at its top-level commas. */
+function topLevelParameters(list: string): string[] {
+  const parameters: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let at = 0; at < list.length; at += 1) {
+    const char = list[at];
+    if (char === '{' || char === '[' || char === '(' || char === '<') {
+      depth += 1;
+    } else if (char === '}' || char === ']' || char === ')' || char === '>') {
+      depth -= 1;
+    } else if (char === ',' && depth === 0) {
+      parameters.push(list.slice(start, at));
+      start = at + 1;
+    }
+  }
+  parameters.push(list.slice(start));
+  return parameters.map((parameter) => parameter.trim()).filter(Boolean);
+}
+
+/** `execute`'s index line for one function of a capability: its name and its parameters' names, `fs.read(path, options?)`. */
 export function capabilityIndexLine(fn: ScriptCapabilityFunction): string {
-  return `${fn.signature} — ${fn.summary}`;
+  const open = fn.signature.indexOf('(');
+  const close = fn.signature.lastIndexOf('): ');
+  if (open === -1 || close < open) {
+    return fn.signature;
+  }
+  const names = topLevelParameters(fn.signature.slice(open + 1, close)).map(
+    (parameter) => parameter.split(':')[0]?.trim() ?? parameter,
+  );
+  return `${fn.signature.slice(0, open)}(${names.join(', ')})`;
 }
 
 /** What `<namespace>.describe(name)` answers. */
 export function describeCapabilityFunction(
   fn: ScriptCapabilityFunction,
 ): string {
-  return `${fn.signature}\n${fn.description}`;
+  return [fn.signature, fn.summary, fn.description]
+    .filter((part) => part !== '')
+    .join('\n');
 }

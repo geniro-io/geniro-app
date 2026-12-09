@@ -13,12 +13,10 @@ import {
 } from '../../agents/chat.types';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import { asRecord, asString } from '../../agents/utils/json-util';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
-import {
-  GENIRO_MCP_SERVER,
-  toolMetricOf,
-} from '../../agents/utils/tool-metric';
+import { toolMetricOf } from '../../agents/utils/tool-metric';
 import type { AgentKind } from '../../runs/runs.types';
 import type { UsageCounterKey } from '../stats.types';
 import type { CapabilityId } from '../utils/capability-catalog';
@@ -465,7 +463,7 @@ function geniroToolKey(
   projectId: string | null,
 ): UsageCounterKey {
   return usageKey(
-    { subjectKind: 'tool', subject: tool, source: GENIRO_MCP_SERVER },
+    { subjectKind: 'tool', subject: tool, source: HOST_MCP_SERVER_NAME },
     agentKind,
     'direct',
     projectId,

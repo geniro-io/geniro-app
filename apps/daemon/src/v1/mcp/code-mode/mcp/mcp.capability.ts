@@ -189,7 +189,7 @@ export class McpCapability implements ScriptCapability {
       prepare: (args: readonly unknown[]) => PreparedScriptCall,
     ): [string, ScriptCapabilityFunction] => [
       name,
-      { signature, summary, description: summary, prepare },
+      { signature, summary, description: '', prepare },
     ];
     return [
       fn(

@@ -41,7 +41,7 @@ const UNNAMED_TOOL = 'tool';
  * Which TOOL a call was, from a row that may have named the CALL instead.
  *
  * `payload.name` is a tool's name on claude (`Bash`, `Edit`,
- * `mcp__geniro-…__await_agent`) and, on the ACP transport, whatever the CLI
+ * `mcp__geniro__await_agent`) and, on the ACP transport, whatever the CLI
  * TITLED the call — which for a shell call is the command itself, backticked.
  * MEASURED on a real database: 3,251 such rows, the longest 37,630 characters,
  * and on the run this was written against a single cursor member produced 64

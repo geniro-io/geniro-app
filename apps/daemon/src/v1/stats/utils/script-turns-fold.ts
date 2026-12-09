@@ -5,7 +5,7 @@ import {
   type ScriptTurnGroup,
   type ScriptTurnGroupWire,
 } from '../../agents/chat.types';
-import { GENIRO_MCP_SERVER } from '../../agents/utils/tool-metric';
+import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import type { ScriptOrigin } from '../stats.types';
 
 /** One finished turn's ledger row, with the figures the comparison reads. */
@@ -110,7 +110,7 @@ function firstAbove<T>(
 
 function isScriptItself(call: TurnCallRow): boolean {
   return (
-    call.tool === HOST_EXECUTE_TOOL && call.mcpServer === GENIRO_MCP_SERVER
+    call.tool === HOST_EXECUTE_TOOL && call.mcpServer === HOST_MCP_SERVER_NAME
   );
 }
 

@@ -3282,6 +3282,7 @@ export const NO_CODE_MODE_BRIDGES: CodeModeBridges = {
 export const DEFAULT_CODE_MODE_BRIDGES: CodeModeBridges = {
   files: true,
   shell: true,
+  edits: false,
 };
 
 /**

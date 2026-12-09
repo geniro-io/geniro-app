@@ -639,6 +639,21 @@ describe('the composed block', () => {
     expect(both.indexOf('`fs.read`')).toBeLessThan(both.indexOf('`sh.run('));
   });
 
+  it('names fs.edit and fs.write in the code-mode preamble only on a turn whose scripts get them', () => {
+    const edits = { files: false, shell: false, edits: true };
+    const named = geniroUiPreamble('code', edits);
+
+    expect(named).toContain('`fs.edit(path, oldText, newText, {all?})`');
+    expect(named).toContain('`fs.write(path, content)`');
+    expect(
+      named.replace(/ A script also changes this chat's files:[^\n]*/, ''),
+    ).toBe(GENIRO_UI_PREAMBLE_CODE_MODE);
+    expect(geniroUiPreamble('code', { files: true, shell: true })).not.toContain(
+      'fs.edit',
+    );
+    expect(geniroUiPreamble('classic', edits)).toBe(GENIRO_UI_PREAMBLE);
+  });
+
   it('joins projectInstructions right after customInstructions', () => {
     const parts = turnInstructionParts({
       customInstructions: 'GLOBAL',

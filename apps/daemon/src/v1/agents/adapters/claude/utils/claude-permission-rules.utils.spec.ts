@@ -176,7 +176,7 @@ describe('ClaudeAdapter.readScriptPermissionRules', () => {
   it('skips an entry it cannot read as a rule', async () => {
     writeJson(join(cwd, '.claude/settings.json'), {
       permissions: {
-        allow: ['Bash(', 'Bash()', 'Read', 'mcp__', '', 'Edit', 42],
+        allow: ['Bash(', 'Bash()', 'Read', 'mcp__', '', 'Edit()', 42],
       },
     });
 

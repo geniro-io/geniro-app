@@ -330,7 +330,7 @@ describe('StatsController — tool usage', () => {
     ).toBe(false);
   });
 
-  it('answers turns with and without scripts over the days asked for, none counted before the tool log starts', async () => {
+  it('answers the turns of the days asked for, and an empty tool log as covering none of them', async () => {
     const answer = await route.readScriptTurns({ days: 7 });
 
     expect(answer).toMatchObject({ days: 7, groups: [], minComparedTurns: 20 });

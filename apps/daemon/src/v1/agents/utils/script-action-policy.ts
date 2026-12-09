@@ -17,10 +17,19 @@ export type ScriptAction =
   | { class: 'read'; path: string }
   /**
    * A file change: `edit` replaces text in an existing file (which reads it
-   * first), `write` writes a whole one. `folder` is the turn's own folder,
-   * the place an "edits in this folder" grant and `acceptEdits` reach.
+   * first), `write` writes a whole one. `path` is where it lands — its real
+   * path once resolved, links followed and letter case as on disk — and
+   * `asked` the path as the script wrote it; `folder` is the turn's own
+   * folder (a real path), the place an "edits in this folder" grant and
+   * `acceptEdits` reach.
    */
-  | { class: 'edit'; path: string; write: boolean; folder: string }
+  | {
+      class: 'edit';
+      path: string;
+      asked: string;
+      write: boolean;
+      folder: string;
+    }
   | { class: 'command'; command: string; cwd: string }
   | { class: 'mcp'; toolName: string; server: string; tool: string };
 
@@ -111,7 +120,7 @@ function decideEdit(
   if (
     input.hook?.kind === 'ask' ||
     ruled === 'ask' ||
-    (input.mode !== 'auto' && protectedPath(action.path))
+    (input.mode !== 'auto' && editsProtectedPath(action))
   ) {
     return { kind: 'card' };
   }
@@ -126,7 +135,8 @@ function decideEdit(
   return { kind: 'card' };
 }
 
-/** Folders whose files steer a tool, a shell or the repository itself. */
+// Geniro's policy for every CLI, modelled on Claude Code's protected paths.
+/** Folders whose files steer a tool, a shell or the repository itself; `.git` also as a worktree's file. */
 const PROTECTED_FOLDERS = new Set([
   '.git',
   '.claude',
@@ -152,23 +162,32 @@ const PROTECTED_FILES = new Set([
 
 /**
  * Whether a change to this path asks the user outside `auto`, whatever lets
- * other changes through — a grant, `acceptEdits`, an allow rule — as the
- * CLI's own edits of such a file ask: a file in `.git`, `.claude` (its
+ * other changes through — a grant, `acceptEdits`, an allow rule: `.git`
+ * (a worktree's `.git` file too) or a file in it, a file in `.claude` (its
  * `worktrees` aside), an editor's settings or a shell's startup files.
+ * Names are compared without letter case, as the Mac's disk reads them.
  */
 export function protectedPath(path: string): boolean {
-  const parts = path.split(sep).filter((part) => part !== '');
+  const parts = path
+    .split(sep)
+    .filter((part) => part !== '')
+    .map((part) => part.toLowerCase());
   const name = parts.at(-1) ?? '';
   return (
     PROTECTED_FILES.has(name) ||
-    parts
-      .slice(0, -1)
-      .some(
-        (part, at) =>
-          PROTECTED_FOLDERS.has(part) &&
-          !(part === '.claude' && parts[at + 1] === 'worktrees'),
-      )
+    parts.some(
+      (part, at) =>
+        PROTECTED_FOLDERS.has(part) &&
+        !(part === '.claude' && parts[at + 1] === 'worktrees'),
+    )
   );
+}
+
+/** Whether a file change reaches a protected path, where it lands or as it was written. */
+function editsProtectedPath(
+  action: Extract<ScriptAction, { class: 'edit' }>,
+): boolean {
+  return protectedPath(action.path) || protectedPath(action.asked);
 }
 
 function editFunction(
@@ -220,7 +239,8 @@ export function ruleVerdict(
   }
   if (
     rules.deny.some((rule) => matches(rule, action)) ||
-    (action.class === 'edit' && readDenied(rules, action.path))
+    (action.class === 'edit' &&
+      (readDenied(rules, action.path) || readDenied(rules, action.asked)))
   ) {
     return 'deny';
   }
@@ -298,7 +318,7 @@ function matches(rule: ScriptPermissionRule, action: ScriptAction): boolean {
       return (
         action.class === 'edit' &&
         (rule.only === undefined || (rule.only === 'write') === action.write) &&
-        pathMatches(rule, action.path)
+        (pathMatches(rule, action.path) || pathMatches(rule, action.asked))
       );
     case 'mcp':
       return (
@@ -872,7 +892,7 @@ export const EDIT_GRANT_OPTION = 'geniro:edits-in-folder';
 export function editGrantOptions(
   action: Extract<ScriptAction, { class: 'edit' }>,
 ): ApprovalOption[] {
-  return editInFolder(action) && !protectedPath(action.path)
+  return editInFolder(action) && !editsProtectedPath(action)
     ? [
         {
           id: EDIT_GRANT_OPTION,

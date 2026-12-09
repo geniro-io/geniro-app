@@ -41,7 +41,6 @@ import {
   decideScriptAction,
   editGrantOptions,
   readDenied,
-  ruleVerdict,
   type ScriptAction,
   type ScriptHookVerdict,
   type ScriptVerdict,
@@ -265,6 +264,19 @@ function writeBudget(): (bytes: number) => void {
   };
 }
 
+/** Each key's works one after another, in the order they were asked for. */
+function oneAtATime(): ScriptCallScope['oneAtATime'] {
+  const tails = new Map<string, Promise<unknown>>();
+  return <T>(key: string, work: () => Promise<T>): Promise<T> => {
+    const done = (tails.get(key) ?? Promise.resolve()).then(() => work());
+    tails.set(
+      key,
+      done.catch(() => undefined),
+    );
+    return done;
+  };
+}
+
 /** Count what one call beside `geniro` did: a change it made, a command or tool it ran, or its refusal. */
 function noteEffect(
   effects: ScriptEffects,
@@ -285,13 +297,8 @@ function noteEffect(
     return;
   }
   switch (action.class) {
-    case 'edit': {
-      const path = isRecord(answer.value) ? answer.value.path : undefined;
-      if (typeof path === 'string' && !effects.filesChanged.includes(path)) {
-        effects.filesChanged.push(path);
-      }
+    case 'edit':
       return;
-    }
     case 'command':
       effects.commands += 1;
       return;
@@ -418,6 +425,12 @@ export class CodeModeService {
     const hooks = new Map<ScriptHookedAction, Promise<ScriptHook[]>>();
     const readRules = (): Promise<ScriptPermissionRules | null> =>
       (rules ??= cliRulesOf(sink.policy(context.caller)));
+    const effects: ScriptEffects = {
+      filesChanged: [],
+      commands: 0,
+      mcpCalls: 0,
+      refused: [],
+    };
     const script: ScriptCall = {
       context,
       sink,
@@ -447,13 +460,12 @@ export class CodeModeService {
           return (path) => readDenied(read, path);
         },
         chargeWrite: writeBudget(),
-        changeDenied: async () => {
-          const read = await readRules();
-          return (path, write) =>
-            read !== null &&
-            ruleVerdict(read, { class: 'edit', path, write, folder: path }) ===
-              'deny';
+        changed: (path) => {
+          if (!effects.filesChanged.includes(path)) {
+            effects.filesChanged.push(path);
+          }
         },
+        oneAtATime: oneAtATime(),
       },
       rowLimit: limit,
       serverName: hostMcpServerName(context.runId),
@@ -479,7 +491,7 @@ export class CodeModeService {
         hooks.set(action, read);
         return read;
       },
-      effects: { filesChanged: [], commands: 0, mcpCalls: 0, refused: [] },
+      effects,
       stopScript: new AbortController(),
       deadlinePassed: false,
     };
@@ -797,11 +809,24 @@ export class CodeModeService {
     prepared: PreparedScriptCall,
     pending: PendingCall,
   ): Promise<{ answer: ScriptCallAnswer; text: string; ran: boolean }> {
-    if (prepared.action !== undefined) {
+    let action = prepared.action;
+    if (action !== undefined && prepared.land !== undefined) {
+      try {
+        action = await prepared.land(script.scope);
+      } catch (err) {
+        const text = this.failureText(script, label, err);
+        return {
+          answer: { ok: false, error: { kind: 'tool', message: text } },
+          text,
+          ran: false,
+        };
+      }
+    }
+    if (action !== undefined) {
       const verdict = await this.judge(
         script,
         `${script.rowPrefix}#${index}`,
-        prepared.action,
+        action,
         prepared.row.input,
       );
       const allowed =
@@ -809,10 +834,10 @@ export class CodeModeService {
           ? await this.ask(script, {
               index,
               toolName: prepared.row.name,
-              args: prepared.row.input,
+              args: cardInputOf(action, prepared.row.input),
               pending,
-              options: grantOptionsOf(prepared.action),
-              action: prepared.action,
+              options: grantOptionsOf(action),
+              action,
             }).catch(() => false)
           : verdict.kind === 'allow';
       if (!allowed) {
@@ -879,7 +904,7 @@ export class CodeModeService {
             : null,
       });
     const unhooked = decide(null);
-    const hooked = hookedOf(action);
+    const hooked = hookedOf(action, toolInput);
     if (hooked === null || unhooked.kind === 'deny') {
       return unhooked;
     }
@@ -897,7 +922,8 @@ export class CodeModeService {
     }
     return decide(
       await runScriptHooks(hooks, {
-        toolInput,
+        toolInput: hooked.input,
+        decides: hooked.decides,
         subject: hooked.subject,
         cwd: hooked.cwd,
         mode: policy.mode,
@@ -1188,17 +1214,64 @@ function grantOptionsOf(action: ScriptAction): ApprovalOption[] {
   }
 }
 
-/** The CLI's own tool a call is held to the hooks of, what a refusal calls it and where the hooks run; null for a call no hook is run for. */
+/**
+ * The input a script's file-change card shows: the path the change lands on,
+ * so the user approves the file that will be written, not a name that leads
+ * to it.
+ */
+function cardInputOf(
+  action: ScriptAction,
+  input: Record<string, unknown>,
+): Record<string, unknown> {
+  return action.class === 'edit' ? { ...input, file_path: action.path } : input;
+}
+
+/**
+ * The CLI's own tool a call is held to the hooks of: the input its hooks read,
+ * shaped as Claude Code's own tool input; the fields a hook's `updatedInput`
+ * may not change; what a refusal calls it and where the hooks run. Null for a
+ * call no hook is run for.
+ */
 function hookedOf(
   action: ScriptAction,
-): { action: ScriptHookedAction; subject: string; cwd: string } | null {
+  rowInput: Record<string, unknown>,
+): {
+  action: ScriptHookedAction;
+  input: Record<string, unknown>;
+  decides: readonly string[];
+  subject: string;
+  cwd: string;
+} | null {
   switch (action.class) {
     case 'command':
-      return { action: 'command', subject: 'the command', cwd: action.cwd };
+      return {
+        action: 'command',
+        input: { command: action.command },
+        decides: ['command'],
+        subject: 'the command',
+        cwd: action.cwd,
+      };
     case 'edit':
       return action.write
-        ? { action: 'write', subject: 'the write', cwd: action.folder }
-        : { action: 'edit', subject: 'the edit', cwd: action.folder };
+        ? {
+            action: 'write',
+            input: { file_path: action.path, content: rowInput.content },
+            decides: ['file_path', 'content'],
+            subject: 'the write',
+            cwd: action.folder,
+          }
+        : {
+            action: 'edit',
+            input: {
+              file_path: action.path,
+              old_string: rowInput.old_string,
+              new_string: rowInput.new_string,
+              replace_all: rowInput.replace_all === true,
+            },
+            decides: ['file_path', 'old_string', 'new_string', 'replace_all'],
+            subject: 'the edit',
+            cwd: action.folder,
+          };
     case 'read':
     case 'mcp':
       return null;

@@ -432,9 +432,10 @@ describe('commandGrantOptions — no prefix for a program that runs other code',
   });
 });
 
-const change = (path: string, write = false) => ({
+const change = (path: string, write = false, asked = path) => ({
   class: 'edit' as const,
   path,
+  asked,
   write,
   folder: '/repo',
 });
@@ -508,13 +509,30 @@ describe('decideScriptAction — file changes and the CLI rules', () => {
   };
 
   it('a deny rule beats auto and a grant, for an edit and a write alike', () => {
+    for (const write of [false, true]) {
+      expect(
+        decide(change('/repo/secret/k.txt', write), {
+          mode: 'auto',
+          granted: true,
+          rules,
+        }),
+      ).toBe('deny');
+    }
+  });
+
+  it('a rule reaches a change by where it lands as well as by the path the script wrote', () => {
     expect(
-      decide(change('/repo/secret/k.txt'), {
+      decide(change('/repo/secret/k.txt', false, '/repo/alias.txt'), {
         mode: 'auto',
-        granted: true,
         rules,
       }),
     ).toBe('deny');
+    expect(
+      decide(change('/repo/docs/a.md', false, '/repo/DOCS/a.md'), {
+        mode: 'auto',
+        rules,
+      }),
+    ).toBe('card');
   });
 
   it("a read deny refuses a change of the file too, as the CLI's edits are refused", () => {
@@ -545,6 +563,11 @@ describe('protectedPath', () => {
       '/Users/me/.zshrc',
       '/repo/.mcp.json',
       '/repo/.claude/worktrees/x/.claude/settings.local.json',
+      '/repo/.GIT/hooks/pre-commit',
+      '/repo/.Claude/settings.json',
+      '/repo/.ZSHRC',
+      '/repo/.git',
+      '/repo/.claude/worktrees/x/.git',
     ]) {
       expect(protectedPath(path)).toBe(true);
     }
@@ -572,6 +595,28 @@ describe('protectedPath', () => {
     expect(decide(settings, { rules: allowAll })).toBe('card');
     expect(decide(settings, { mode: 'auto' })).toBe('allow');
     expect(editGrantOptions(settings)).toEqual([]);
+  });
+
+  it('asks for a change whose path reads as ordinary but lands in .git, and for one written as .git that lands elsewhere', () => {
+    const throughLink = change(
+      '/repo/.git/hooks/pre-commit',
+      true,
+      '/repo/docs/pre-commit',
+    );
+    const named = change('/repo/x/config', true, '/repo/.git/config');
+    for (const action of [throughLink, named]) {
+      expect(decide(action, { mode: 'acceptEdits' })).toBe('card');
+      expect(decide(action, { granted: true })).toBe('card');
+      expect(editGrantOptions(action)).toEqual([]);
+    }
+  });
+
+  it("asks in acceptEdits for a change written inside the turn's folder that lands outside it", () => {
+    expect(
+      decide(change('/worktree/a.ts', false, '/repo/link/a.ts'), {
+        mode: 'acceptEdits',
+      }),
+    ).toBe('card');
   });
 });
 

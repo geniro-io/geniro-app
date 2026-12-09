@@ -15,7 +15,7 @@ import {
   type ScriptCapabilityFunction,
 } from '../script-capability';
 import { SCRIPT_LIMITS } from '../script-sandbox';
-import { askedPath, readablePath, writablePath } from './readable-path';
+import { askedPath, readablePath } from './readable-path';
 import { findRipgrep } from './ripgrep';
 import {
   globMatches,
@@ -24,8 +24,13 @@ import {
   listFiles,
   type SearchRun,
 } from './search-files';
-import { BINARY_SNIFF_BYTES } from './write-file';
-import { replaced, textOf, writeWhole } from './write-file';
+import {
+  BINARY_SNIFF_BYTES,
+  replaced,
+  textOf,
+  writablePath,
+  writeWhole,
+} from './write-file';
 
 const READ_DEFAULT_LINES = 2000;
 const LIST_MAX_ENTRIES = 1000;
@@ -117,18 +122,42 @@ function textArg(name: string, what: string, value: unknown): string {
   return value;
 }
 
-/** Refuse a change the CLI's deny rules reach on the path it lands on. */
-async function refuseDeniedChange(
-  scope: ScriptCallScope,
-  real: string,
+/**
+ * Where a file change lands, resolved before the policy decides it; refused
+ * there, before any card, when it cannot land: outside the chat's folders, a
+ * file to edit that does not exist, a folder.
+ */
+async function landChange(
   path: string,
-  write: boolean,
-): Promise<void> {
-  if ((await scope.changeDenied())(real, write)) {
+  scope: ScriptCallScope,
+  edits: boolean,
+): Promise<string> {
+  const { real, exists } = await writablePath(path, await scope.roots());
+  if (edits && !exists) {
+    throw new ScriptCapabilityError(`${path} does not exist`);
+  }
+  if (exists && (await stat(real)).isDirectory()) {
+    throw new ScriptCapabilityError(`${path} is a folder`);
+  }
+  return real;
+}
+
+/**
+ * The change's landing again, right before it writes: refused when the path
+ * now leads elsewhere than where the policy and the user decided it would.
+ */
+async function stillLands(
+  path: string,
+  scope: ScriptCallScope,
+  landed: string | null,
+): Promise<{ real: string; exists: boolean }> {
+  const now = await writablePath(path, await scope.roots());
+  if (landed === null || now.real !== landed) {
     throw new ScriptCapabilityError(
-      `${write ? 'writing' : 'editing'} ${path} is denied by your CLI's permission rules`,
+      `${path} leads somewhere else than when the change was decided; nothing was written`,
     );
   }
+  return now;
 }
 
 /** Whether a file's first bytes hold a NUL, as a binary file's do. */
@@ -516,6 +545,14 @@ export class FilesCapability implements ScriptCapability {
           );
         }
         const asked = askedPath(path, folder);
+        const action = {
+          class: 'edit',
+          path: asked,
+          asked,
+          write: false,
+          folder,
+        } as const;
+        let landed: string | null = null;
         return {
           row: {
             name: 'Edit',
@@ -526,35 +563,38 @@ export class FilesCapability implements ScriptCapability {
               ...(all ? { replace_all: true } : {}),
             },
           },
-          action: { class: 'edit', path: asked, write: false, folder },
+          action,
+          land: async (scope) => {
+            landed = await landChange(path, scope, true);
+            return { ...action, path: landed };
+          },
           run: async (scope) => {
-            const { real, exists } = await writablePath(
-              path,
-              await scope.roots(),
-            );
+            const { real, exists } = await stillLands(path, scope, landed);
             if (!exists) {
               throw new ScriptCapabilityError(`${path} does not exist`);
             }
-            await refuseDeniedChange(scope, real, path, false);
-            const found = await stat(real);
-            if (found.isDirectory()) {
-              throw new ScriptCapabilityError(`${path} is a folder`);
-            }
-            if (found.size > SCRIPT_LIMITS.writeBytes) {
-              throw new ScriptCapabilityError(
-                `${path} is larger than a script may rewrite (${SCRIPT_LIMITS.writeBytes / (1024 * 1024)} MB)`,
+            return scope.oneAtATime(real, async () => {
+              const found = await stat(real);
+              if (found.isDirectory()) {
+                throw new ScriptCapabilityError(`${path} is a folder`);
+              }
+              if (found.size > SCRIPT_LIMITS.writeBytes) {
+                throw new ScriptCapabilityError(
+                  `${path} is larger than a script may rewrite (${SCRIPT_LIMITS.writeBytes / (1024 * 1024)} MB)`,
+                );
+              }
+              const changed = replaced(
+                textOf(await readFile(real), path),
+                path,
+                oldText,
+                newText,
+                all,
               );
-            }
-            const changed = replaced(
-              textOf(await readFile(real), path),
-              path,
-              oldText,
-              newText,
-              all,
-            );
-            scope.chargeWrite(Buffer.byteLength(changed.text));
-            await writeWhole(real, changed.text, found.mode & 0o7777);
-            return { path: real, replacements: changed.replacements };
+              scope.chargeWrite(Buffer.byteLength(changed.text));
+              await writeWhole(real, changed.text, found.mode & 0o7777);
+              scope.changed(real);
+              return { path: real, replacements: changed.replacements };
+            });
           },
         };
       },
@@ -578,30 +618,46 @@ export class FilesCapability implements ScriptCapability {
           );
         }
         const asked = askedPath(path, folder);
+        const action = {
+          class: 'edit',
+          path: asked,
+          asked,
+          write: true,
+          folder,
+        } as const;
+        let landed: string | null = null;
         return {
           row: { name: 'Write', input: { file_path: asked, content } },
-          action: { class: 'edit', path: asked, write: true, folder },
+          action,
+          land: async (scope) => {
+            landed = await landChange(path, scope, false);
+            return { ...action, path: landed };
+          },
           run: async (scope) => {
-            const { real, exists } = await writablePath(
-              path,
-              await scope.roots(),
-            );
-            await refuseDeniedChange(scope, real, path, true);
-            const found = exists ? await stat(real) : null;
-            if (found?.isDirectory() === true) {
-              throw new ScriptCapabilityError(`${path} is a folder`);
-            }
-            const bytes = Buffer.byteLength(content);
-            scope.chargeWrite(bytes);
-            if (found === null) {
-              await mkdir(dirname(real), { recursive: true });
-            }
-            await writeWhole(
-              real,
-              content,
-              found === null ? null : found.mode & 0o7777,
-            );
-            return { path: real, created: found === null, bytes };
+            const { real } = await stillLands(path, scope, landed);
+            return scope.oneAtATime(real, async () => {
+              const found = await stat(real).catch((err: unknown) => {
+                if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+                  return null;
+                }
+                throw err;
+              });
+              if (found?.isDirectory() === true) {
+                throw new ScriptCapabilityError(`${path} is a folder`);
+              }
+              const bytes = Buffer.byteLength(content);
+              scope.chargeWrite(bytes);
+              if (found === null) {
+                await mkdir(dirname(real), { recursive: true });
+              }
+              await writeWhole(
+                real,
+                content,
+                found === null ? null : found.mode & 0o7777,
+              );
+              scope.changed(real);
+              return { path: real, created: found === null, bytes };
+            });
           },
         };
       },

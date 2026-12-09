@@ -25,6 +25,8 @@ const HOOK_BLOCK_EXIT_CODE = 2;
 export interface ScriptHookCall {
   /** The call as the hook is told of it: the CLI's own tool input for the same action. */
   toolInput: Record<string, unknown>;
+  /** The fields of `toolInput` that decide what the call does: a hook's `updatedInput` that changes one refuses the call. */
+  decides: readonly string[];
   /** What the call does, for a refusal's words: "the command", "the edit". */
   subject: string;
   cwd: string;
@@ -161,7 +163,7 @@ function verdictOf(
   if (specific === null) {
     return null;
   }
-  if (rewrites(specific.updatedInput, call.toolInput)) {
+  if (rewrites(specific.updatedInput, call)) {
     return {
       kind: 'deny',
       reason: `a hook from ${source} rewrote ${subject}, which a script does not apply; make it with your CLI's own tool`,
@@ -183,12 +185,14 @@ function verdictOf(
   }
 }
 
-/** Whether a hook's `updatedInput` changes any field of the call it was told of. */
-function rewrites(updated: unknown, input: Record<string, unknown>): boolean {
+/** Whether a hook's `updatedInput` changes a field that decides what the call does. */
+function rewrites(updated: unknown, call: ScriptHookCall): boolean {
   return (
     isRecord(updated) &&
-    Object.entries(updated).some(
-      ([key, value]) => JSON.stringify(value) !== JSON.stringify(input[key]),
+    call.decides.some(
+      (key) =>
+        key in updated &&
+        JSON.stringify(updated[key]) !== JSON.stringify(call.toolInput[key]),
     )
   );
 }

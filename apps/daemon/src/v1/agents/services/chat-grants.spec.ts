@@ -118,6 +118,7 @@ describe('ChatGrants', () => {
     const edit = (path: string) => ({
       class: 'edit' as const,
       path,
+      asked: path,
       write: false,
       folder: '/repo',
     });
@@ -141,6 +142,7 @@ describe('ChatGrants', () => {
       grants.grant('run-1', 'Edit', EDIT_GRANT_OPTION, {
         class: 'edit',
         path: '/worktree/a.ts',
+        asked: '/repo/link/a.ts',
         write: false,
         folder: '/repo',
       }),
@@ -149,6 +151,7 @@ describe('ChatGrants', () => {
       grants.allowsEdit('run-1', {
         class: 'edit',
         path: '/repo/a.ts',
+        asked: '/repo/a.ts',
         write: false,
         folder: '/repo',
       }),

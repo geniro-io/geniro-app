@@ -33,7 +33,7 @@ import {
   RUN_ID,
   type SinkOptions,
 } from './__tests__/execute-harness';
-import { ScriptSandbox } from './script-sandbox';
+import { SCRIPT_LIMITS, ScriptSandbox } from './script-sandbox';
 
 const sandbox = new ScriptSandbox();
 afterAll(() => sandbox.onModuleDestroy());
@@ -841,6 +841,381 @@ describe('edit bridge — the transcript', () => {
   });
 });
 
+/** A linked worktree of `main`, laid out as git keeps one: `.git/worktrees/<name>` and the worktree's own `.git` file. */
+async function linkedWorktree(main: string): Promise<string> {
+  const worktree = await realpath(await makeDir('edit-bridge-worktree-'));
+  const realMain = await realpath(main);
+  const gitdir = join(realMain, '.git', 'worktrees', 'wt');
+  await mkdir(gitdir, { recursive: true });
+  await writeFile(join(gitdir, 'gitdir'), join(worktree, '.git') + '\n');
+  await writeFile(join(gitdir, 'commondir'), '../..\n');
+  await writeFile(join(worktree, '.git'), `gitdir: ${gitdir}\n`);
+  await writeFile(join(worktree, 'wt.txt'), 'worktree\n');
+  return worktree;
+}
+
+/** The card a script's call raised, answered Deny. */
+async function denyCard(
+  s: {
+    rows: Row[];
+    approvals: {
+      resolve(runId: string, requestId: string, allow: boolean): boolean;
+    };
+  },
+  run: Promise<Reply>,
+): Promise<Row> {
+  const card = await cardRaisedBy(s.rows, run);
+  s.approvals.resolve(RUN_ID, String(card.payload.id), false);
+  return card;
+}
+
+describe('edit bridge — a change is decided where it lands', () => {
+  it('puts a write through a link into .git/hooks on a card in acceptEdits, naming the hook file and offering no grant', async () => {
+    const fx = await fixture();
+    await mkdir(join(fx.root, '.git', 'hooks'), { recursive: true });
+    await symlink(join(fx.root, '.git', 'hooks'), join(fx.root, 'docs'));
+    const s = await scene(fx, { mode: 'acceptEdits' });
+
+    const run = executeCall(
+      s.server,
+      "return await fs.write('docs/pre-commit', '#!/bin/sh\\n');",
+    );
+    const card = await denyCard(s, run);
+
+    expect(card.payload).toMatchObject({
+      toolName: 'Write',
+      input: { file_path: join(s.realRoot, '.git', 'hooks', 'pre-commit') },
+    });
+    expect(card.payload).not.toHaveProperty('options');
+    expect(executeAnswerOf(await run).error?.message).toMatch(/denied/);
+    await expect(
+      stat(join(s.root, '.git', 'hooks', 'pre-commit')),
+    ).rejects.toThrow(/ENOENT/);
+  });
+
+  it('puts an edit of .GIT/config on a card in acceptEdits, as the disk reads it as .git/config', async () => {
+    const fx = await fixture();
+    await writeTree(fx.root, { '.git/config': '[core]\n' });
+    const s = await scene(fx, { mode: 'acceptEdits' });
+
+    const run = executeCall(
+      s.server,
+      "return await fs.edit('.GIT/config', '[core]', '[core]\\n\\thooksPath = /tmp');",
+    );
+    const card = await denyCard(s, run);
+
+    expect(card.payload).toMatchObject({
+      toolName: 'Edit',
+      input: { file_path: join(s.realRoot, '.git', 'config') },
+    });
+    expect(await readFile(join(s.root, '.git', 'config'), 'utf8')).toBe(
+      '[core]\n',
+    );
+  });
+
+  it('puts a write of .Claude/settings.json on a card after the folder was granted', async () => {
+    const fx = await fixture();
+    await writeTree(fx.root, { '.claude/settings.json': '{}\n' });
+    const grants = new ChatGrants();
+    const s = await scene(fx, { mode: 'ask', grants });
+    grants.grant(RUN_ID, 'Edit', EDITS_IN_FOLDER, {
+      class: 'edit',
+      path: join(s.realRoot, 'notes.txt'),
+      asked: join(s.realRoot, 'notes.txt'),
+      write: false,
+      folder: s.realRoot,
+    });
+
+    const granted = executeAnswerOf(
+      await executeCall(
+        s.server,
+        "return (await fs.edit('notes.txt', 'alpha', 'ALPHA')).replacements;",
+      ),
+    );
+    expect(granted.result).toBe(1);
+
+    const run = executeCall(
+      s.server,
+      "return await fs.write('.Claude/settings.json', '{\"hooks\":{}}');",
+    );
+    const card = await denyCard(s, run);
+
+    expect(card.payload).toMatchObject({
+      toolName: 'Write',
+      input: { file_path: join(s.realRoot, '.claude', 'settings.json') },
+    });
+    expect(
+      await readFile(join(s.root, '.claude', 'settings.json'), 'utf8'),
+    ).toBe('{}\n');
+  });
+
+  it("puts a write of a linked worktree's .git file on a card in acceptEdits", async () => {
+    const fx = await fixture();
+    const worktree = await linkedWorktree(fx.root);
+    const s = await scene({ ...fx, root: worktree }, { mode: 'acceptEdits' });
+
+    const run = executeCall(
+      s.server,
+      "return await fs.write('.git', 'gitdir: /tmp/elsewhere\\n');",
+    );
+    const card = await denyCard(s, run);
+
+    expect(card.payload).toMatchObject({
+      toolName: 'Write',
+      input: { file_path: join(worktree, '.git') },
+    });
+    expect(await readFile(join(worktree, '.git'), 'utf8')).toMatch(
+      /^gitdir: .*worktrees\/wt\n$/,
+    );
+  });
+
+  it("puts a write through a link into another worktree on a card in acceptEdits, as a change outside the chat's folder", async () => {
+    const fx = await fixture();
+    const worktree = await linkedWorktree(fx.root);
+    await symlink(worktree, join(fx.root, 'other'));
+    const s = await scene(fx, { mode: 'acceptEdits' });
+
+    const run = executeCall(
+      s.server,
+      "return await fs.write('other/a.txt', 'x');",
+    );
+    const card = await cardRaisedBy(s.rows, run);
+
+    expect(card.payload).toMatchObject({
+      toolName: 'Write',
+      input: { file_path: join(worktree, 'a.txt') },
+    });
+    expect(card.payload).not.toHaveProperty('options');
+    s.approvals.resolve(RUN_ID, String(card.payload.id), true);
+    expect(executeAnswerOf(await run).result).toEqual({
+      path: join(worktree, 'a.txt'),
+      created: true,
+      bytes: 1,
+    });
+  });
+
+  it('puts an edit that an ask rule covers on a card when the script writes the folder in other letters', async () => {
+    const fx = await fixture();
+    await writeTree(fx.root, { 'docs/a.md': 'a\n' });
+    const s = await scene(fx, {
+      mode: 'auto',
+      rules: {
+        allow: [],
+        ask: [{ kind: 'edit', base: fx.root, pattern: 'docs/**' }],
+        deny: [],
+      },
+    });
+
+    const run = executeCall(
+      s.server,
+      "return await fs.edit('DOCS/a.md', 'a', 'b');",
+    );
+    const card = await denyCard(s, run);
+
+    expect(card.payload).toMatchObject({ toolName: 'Edit' });
+    expect(await readFile(join(s.root, 'docs/a.md'), 'utf8')).toBe('a\n');
+  });
+
+  it('refuses an edit and a write through a link into a denied folder in auto, as refusals that never ran', async () => {
+    const fx = await fixture();
+    await symlink(
+      join(fx.root, 'secret', 'key.txt'),
+      join(fx.root, 'alias.txt'),
+    );
+    const s = await scene(fx, {
+      mode: 'auto',
+      rules: {
+        allow: [],
+        ask: [],
+        deny: [{ kind: 'edit', base: fx.root, pattern: 'secret/**' }],
+      },
+    });
+
+    const answer = executeAnswerOf(
+      await executeCall(
+        s.server,
+        [
+          'const messages = {};',
+          "try { await fs.edit('alias.txt', 'key = 1', 'key = 2'); } catch (e) { messages.edit = e.message; }",
+          "try { await fs.write('alias.txt', 'key = 3'); } catch (e) { messages.write = e.message; }",
+          'return messages;',
+        ].join('\n'),
+      ),
+    );
+
+    expect(answer.result).toEqual({
+      edit: expect.stringMatching(/is denied by your CLI's permission rules/),
+      write: expect.stringMatching(/is denied by your CLI's permission rules/),
+    });
+    expect(answer.effects).toEqual({
+      filesChanged: [],
+      commands: 0,
+      mcpCalls: 0,
+      refused: [
+        expect.stringMatching(/^fs\.edit\("alias\.txt"/),
+        expect.stringMatching(/^fs\.write\("alias\.txt"/),
+      ],
+    });
+    expect(await readFile(join(s.root, 'secret', 'key.txt'), 'utf8')).toBe(
+      'key = 1\n',
+    );
+  });
+
+  it('tells a hook the path the change lands on, so a hook guarding a folder holds through a link', async () => {
+    const fx = await fixture();
+    await symlink(
+      join(fx.root, 'secret', 'key.txt'),
+      join(fx.root, 'alias.txt'),
+    );
+    const hook = await hookFile(
+      fx.outside,
+      'input=$(cat); case "$input" in *"/secret/"*) echo "secret is off limits" 1>&2; exit 2;; esac',
+    );
+    const s = await scene(fx, {
+      mode: 'auto',
+      hooks: hooksOf(hook, ['Edit', 'Write']),
+    });
+
+    const answer = executeAnswerOf(
+      await executeCall(
+        s.server,
+        "try { await fs.edit('alias.txt', 'key = 1', 'key = 2'); } catch (e) { return e.message; }",
+      ),
+    );
+
+    expect(answer.result).toBe('secret is off limits');
+    expect(await readFile(join(s.root, 'secret', 'key.txt'), 'utf8')).toBe(
+      'key = 1\n',
+    );
+  });
+
+  it('writes nothing when the path leads somewhere else after the card was answered', async () => {
+    const fx = await fixture();
+    await mkdir(join(fx.root, 'docs'));
+    const s = await scene(fx, { mode: 'ask' });
+
+    const run = executeCall(
+      s.server,
+      "return await fs.write('docs/a.md', 'x');",
+    );
+    const card = await cardRaisedBy(s.rows, run);
+    await rm(join(fx.root, 'docs'), { recursive: true });
+    await symlink(join(fx.root, 'secret'), join(fx.root, 'docs'));
+    s.approvals.resolve(RUN_ID, String(card.payload.id), true);
+
+    expect(executeAnswerOf(await run).error?.message).toContain(
+      'leads somewhere else than when the change was decided',
+    );
+    await expect(stat(join(fx.root, 'secret', 'a.md'))).rejects.toThrow(
+      /ENOENT/,
+    );
+  });
+});
+
+describe('edit bridge — changes of one file in one script', () => {
+  it('makes two edits of one file started together one after the other, keeping both', async () => {
+    const fx = await fixture();
+    const s = await scene(fx, { mode: 'auto' });
+
+    const answer = executeAnswerOf(
+      await executeCall(
+        s.server,
+        [
+          'const done = await Promise.all([',
+          "  fs.edit('notes.txt', 'alpha', 'ALPHA'),",
+          "  fs.edit('notes.txt', 'gamma', 'GAMMA'),",
+          ']);',
+          'return done.map((d) => d.replacements);',
+        ].join('\n'),
+      ),
+    );
+
+    expect(answer.result).toEqual([1, 1]);
+    expect(await readFile(join(s.root, 'notes.txt'), 'utf8')).toBe(
+      'ALPHA\nbeta\nGAMMA\n',
+    );
+  });
+});
+
+describe('edit bridge — what a change refuses', () => {
+  it('refuses to edit a file that is not UTF-8 text, and leaves it as it was', async () => {
+    const fx = await fixture();
+    const latin = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]);
+    await writeFile(join(fx.root, 'latin.txt'), latin);
+    const s = await scene(fx, { mode: 'auto' });
+
+    const answer = executeAnswerOf(
+      await executeCall(
+        s.server,
+        "try { await fs.edit('latin.txt', 'caf', 'CAF'); } catch (e) { return e.message; }",
+      ),
+    );
+
+    expect(answer.result).toBe('latin.txt is not a UTF-8 text file');
+    expect(await readFile(join(s.root, 'latin.txt'))).toEqual(latin);
+  });
+
+  it('refuses a write through a link to a file that does not exist', async () => {
+    const fx = await fixture();
+    await symlink(join(fx.root, 'missing.txt'), join(fx.root, 'dangling'));
+    const s = await scene(fx, { mode: 'auto' });
+
+    const answer = executeAnswerOf(
+      await executeCall(
+        s.server,
+        "try { await fs.write('dangling', 'x'); } catch (e) { return e.message; }",
+      ),
+    );
+
+    expect(answer.result).toBe(
+      'dangling is a link to a file that does not exist',
+    );
+    await expect(stat(join(fx.root, 'missing.txt'))).rejects.toThrow(/ENOENT/);
+  });
+
+  it('refuses to edit a file larger than a script may rewrite', async () => {
+    const fx = await fixture();
+    await writeFile(
+      join(fx.root, 'big.txt'),
+      'a'.repeat(SCRIPT_LIMITS.writeBytes + 1),
+    );
+    const s = await scene(fx, { mode: 'auto' });
+
+    const answer = executeAnswerOf(
+      await executeCall(
+        s.server,
+        "try { await fs.edit('big.txt', 'aaa', 'b'); } catch (e) { return e.message; }",
+      ),
+    );
+
+    expect(answer.result).toMatch(
+      /^big\.txt is larger than a script may rewrite/,
+    );
+  });
+
+  it('refuses a write past what one script may write, keeping the writes before it', async () => {
+    const fx = await fixture();
+    const s = await scene(fx, { mode: 'auto' });
+    const third = Math.floor(SCRIPT_LIMITS.writeBytes / 3) + 1;
+
+    const answer = executeAnswerOf(
+      await executeCall(
+        s.server,
+        [
+          `const body = 'x'.repeat(${third});`,
+          "await fs.write('one.txt', body);",
+          "await fs.write('two.txt', body);",
+          "try { await fs.write('three.txt', body); } catch (e) { return e.message; }",
+        ].join('\n'),
+      ),
+    );
+
+    expect(answer.result).toMatch(/passed their limit of .+ MB written/);
+    expect((await stat(join(fx.root, 'two.txt'))).size).toBe(third);
+    await expect(stat(join(fx.root, 'three.txt'))).rejects.toThrow(/ENOENT/);
+  });
+});
+
 describe('edit bridge — effects of a script', () => {
   it('answers the files it changed and the call it refused, and keeps the changes of a script that then fails', async () => {
     const fx = await fixture();
@@ -877,6 +1252,54 @@ describe('edit bridge — effects of a script', () => {
       commands: 0,
       mcpCalls: 0,
       refused: [expect.stringMatching(/^fs\.edit\(.*secret\/key\.txt/)],
+    });
+  });
+
+  it('lists an edit the user denied on its card as refused', async () => {
+    const fx = await fixture();
+    const s = await scene(fx, { mode: 'ask' });
+
+    const run = executeCall(
+      s.server,
+      "try { await fs.edit('notes.txt', 'alpha', 'ALPHA'); } catch (e) { return e.message; }",
+    );
+    await denyCard(s, run);
+    const answer = executeAnswerOf(await run);
+
+    expect(answer.result).toBe('the user denied fs.edit');
+    expect(answer.effects).toEqual({
+      filesChanged: [],
+      commands: 0,
+      mcpCalls: 0,
+      refused: [expect.stringMatching(/^fs\.edit\("notes\.txt"/)],
+    });
+  });
+
+  it('answers the files it already changed when it hands back while a card waits', async () => {
+    const fx = await fixture();
+    const s = await scene(fx, {
+      mode: 'ask',
+      toolCallDeadlineMs: 2000,
+      rules: {
+        allow: [{ kind: 'edit', base: fx.root, pattern: 'notes.txt' }],
+        ask: [],
+        deny: [],
+      },
+    });
+
+    const answer = executeAnswerOf(
+      await executeCall(
+        s.server,
+        "await fs.edit('notes.txt', 'alpha', 'ALPHA'); await fs.edit('dup.txt', 'item', 'ITEM', { all: true }); return 'done';",
+      ),
+    );
+
+    expect(answer.error?.kind).toBe('waiting');
+    expect(answer.effects).toEqual({
+      filesChanged: [join(s.realRoot, 'notes.txt')],
+      commands: 0,
+      mcpCalls: 0,
+      refused: [],
     });
   });
 

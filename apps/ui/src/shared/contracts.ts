@@ -448,7 +448,7 @@ export interface CodeModeBridgesSettings {
   files: boolean;
   /** The `sh` namespace: one-shot shell commands, held to the chat's approval mode, the CLI's permission rules and Claude's Bash hooks. */
   shell: boolean;
-  /** The `fs` writes: `fs.edit` and `fs.write` in the chat's folders, held to the chat's approval mode and the CLI's rules, as its own edits are. */
+  /** The `fs` writes: `fs.edit` and `fs.write` in the chat's folders, held to the chat's approval mode, the CLI's rules and Claude's hooks, as its own edits are. */
   edits: boolean;
 }
 

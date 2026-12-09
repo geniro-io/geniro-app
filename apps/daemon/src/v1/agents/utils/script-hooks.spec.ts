@@ -15,6 +15,7 @@ function hook(
 function run(...hooks: ScriptHook[]) {
   return runScriptHooks(hooks, {
     toolInput: { command: 'git push' },
+    decides: ['command'],
     subject: 'the command',
     cwd: '/tmp',
     mode: 'ask',
@@ -90,6 +91,7 @@ describe('runScriptHooks', () => {
 
     const verdict = await runScriptHooks([told], {
       toolInput: input,
+      decides: ['file_path', 'old_string', 'new_string'],
       subject: 'the edit',
       cwd: '/tmp',
       mode: 'ask',
@@ -104,6 +106,23 @@ describe('runScriptHooks', () => {
       reason:
         "a hook from settings.json rewrote the edit, which a script does not apply; make it with your CLI's own tool",
     });
+  });
+
+  it('lets a command through a hook whose updatedInput adds a field that does not decide what runs', async () => {
+    expect(
+      await run(
+        printing({
+          hookSpecificOutput: {
+            updatedInput: {
+              command: 'git push',
+              description: 'Push',
+              timeout: 60000,
+              run_in_background: false,
+            },
+          },
+        }),
+      ),
+    ).toBeNull();
   });
 
   it('lets a call through a hook whose updatedInput repeats it unchanged', async () => {

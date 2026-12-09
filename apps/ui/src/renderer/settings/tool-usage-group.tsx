@@ -71,6 +71,13 @@ const ORIGIN_LABEL: Record<ToolUsageSubjectDtoByOriginInner['origin'], string> =
     cliScript: 'CLI code mode',
   };
 
+const ORIGIN_ORDER: readonly ToolUsageSubjectDtoByOriginInner['origin'][] = [
+  'direct',
+  'subagent',
+  'script',
+  'cliScript',
+];
+
 const KIND_FILTERS: { value: KindFilter; label: string }[] = [
   { value: 'all', label: 'All kinds' },
   { value: 'geniro', label: 'Geniro tools' },
@@ -168,6 +175,14 @@ function agentNames(
 /** The calls a row's subject made inside a Geniro script or the CLI's own code mode. */
 function scriptCallsOf(row: ToolUsageRow): number {
   return row.scriptCalls + row.cliScriptCalls;
+}
+
+function callsText(row: ToolUsageRow): string {
+  const split = [`${formatCount(row.subagentCalls)} sub-agent`];
+  if (scriptCallsOf(row) > 0) {
+    split.push(`${formatCount(scriptCallsOf(row))} script`);
+  }
+  return `${formatCount(row.calls)} (${split.join(' · ')})`;
 }
 
 /** Where a row's calls come from, under its name: the CLIs, the MCP server, or Geniro itself. */
@@ -685,13 +700,7 @@ function ToolCardDialog({
           {heading.join(' · ')}
         </p>
         <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
-          <Figure label="Calls">
-            {formatCount(row.calls)} ({formatCount(row.subagentCalls)}{' '}
-            sub-agent)
-            {scriptCallsOf(row) === 0
-              ? null
-              : ` (${formatCount(scriptCallsOf(row))} script)`}
-          </Figure>
+          <Figure label="Calls">{callsText(row)}</Figure>
           <Figure label="Errors">
             {formatCount(row.errors)} ({formatCount(refused)} refused)
           </Figure>
@@ -727,12 +736,18 @@ function ToolCardDialog({
           <>
             <SplitList
               title="Who called"
-              items={data.byOrigin.map((item) => ({
-                key: item.origin,
-                label: ORIGIN_LABEL[item.origin],
-                calls: item.calls,
-                errors: item.errors,
-              }))}
+              items={[...data.byOrigin]
+                .sort(
+                  (a, b) =>
+                    ORIGIN_ORDER.indexOf(a.origin) -
+                    ORIGIN_ORDER.indexOf(b.origin),
+                )
+                .map((item) => ({
+                  key: item.origin,
+                  label: ORIGIN_LABEL[item.origin],
+                  calls: item.calls,
+                  errors: item.errors,
+                }))}
             />
             <SplitList
               title="By CLI"

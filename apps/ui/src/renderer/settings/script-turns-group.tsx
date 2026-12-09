@@ -163,10 +163,14 @@ function turnColumns(
   return [
     {
       header: 'Turns',
-      fill: true,
       cell: (row) => (
         <span className="flex min-w-[96px] flex-col">
-          <span className={cn(row.tooFew && 'text-muted-foreground')}>
+          <span
+            data-slot="script-turns-group-name"
+            className={cn(
+              'font-semibold',
+              row.tooFew && 'text-muted-foreground',
+            )}>
             {groupLabel(row, agent)}
           </span>
           {row.tooFew ? (
@@ -218,7 +222,7 @@ function TurnCards({
             row.tooFew && 'text-muted-foreground',
           )}>
           <Row gap={3} className="justify-between">
-            <RowText className="font-medium">
+            <RowText className="font-semibold">
               {groupLabel(row, block.agent)}
             </RowText>
             <span className="shrink-0 tabular-nums">
@@ -358,6 +362,7 @@ function ScriptTurnsBody({
             rowKey={groupKey}
             emptyLabel="No turn."
             ariaLabel={`Turns of ${block.heading}`}
+            wrapHeaders
           />
           <TurnCards block={block} minComparedTurns={data.minComparedTurns} />
           <p

@@ -561,14 +561,19 @@ describe('ToolUsageGroup', () => {
   });
 
   it('names the script origins among who called a tool, and counts them in Calls', async () => {
-    const bash = row('Bash', 100, { scriptCalls: 30, cliScriptCalls: 20 });
+    const bash = row('Bash', 100, {
+      subagentCalls: 5,
+      scriptCalls: 30,
+      cliScriptCalls: 20,
+    });
     const api = statsApi(async () => listOf({ rows: [bash] }), {
       row: bash,
       byAgent: [],
       byOrigin: [
-        { origin: 'direct', calls: 50, errors: 2 },
-        { origin: 'script', calls: 30, errors: 1 },
         { origin: 'cliScript', calls: 20, errors: 0 },
+        { origin: 'script', calls: 30, errors: 1 },
+        { origin: 'direct', calls: 45, errors: 2 },
+        { origin: 'subagent', calls: 5, errors: 0 },
       ],
       byProject: [],
     });
@@ -579,10 +584,15 @@ describe('ToolUsageGroup', () => {
     const card = document.querySelector<HTMLElement>(
       '[data-slot="tool-card"]',
     )!;
-    const text = card.textContent ?? '';
-    expect(text).toContain('(50 script)');
-    expect(text).toContain('Geniro script');
-    expect(text).toContain('CLI code mode');
+    expect(card.textContent).toContain('100 (5 sub-agent · 50 script)');
+    const whoCalled = [...card.querySelectorAll('section')].find(
+      (section) => section.querySelector('h3')?.textContent === 'Who called',
+    );
+    expect(
+      [...(whoCalled?.querySelectorAll('li > span:first-child') ?? [])].map(
+        (label) => label.textContent,
+      ),
+    ).toEqual(['Direct', 'Sub-agent', 'Geniro script', 'CLI code mode']);
   });
 
   it('says from when calls inside scripts are counted, only when that is later than the counting', async () => {

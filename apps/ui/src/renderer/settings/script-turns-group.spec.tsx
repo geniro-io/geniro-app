@@ -229,6 +229,33 @@ describe('ScriptTurnsGroup', () => {
     expect(text).not.toContain('No scripts');
     expect(text).not.toContain('Model calls / turn');
   });
+
+  it('names each group in bold, in the table and on the cards, and lets the figure headers wrap', async () => {
+    stateOf(turns([group('claude', 'none'), group('claude', 'script')]));
+    await render();
+    const names = [
+      ...container.querySelectorAll('[data-slot="script-turns-group-name"]'),
+      ...container.querySelectorAll(
+        '[data-slot="script-turns-card"] [data-slot="row-text"]',
+      ),
+    ];
+    expect(names).toHaveLength(4);
+    expect(
+      names.every((name) => name.className.includes('font-semibold')),
+    ).toBe(true);
+    const figureHeaders = [...container.querySelectorAll('th')].filter((cell) =>
+      FIGURE_HEADERS.includes(cell.textContent ?? ''),
+    );
+    expect(figureHeaders).toHaveLength(FIGURE_HEADERS.length);
+    expect(
+      figureHeaders.every(
+        (cell) =>
+          cell.className.includes('whitespace-normal') &&
+          !cell.className.includes('whitespace-nowrap'),
+      ),
+    ).toBe(true);
+  });
+
   it('orders the groups no scripts, then code mode, then Geniro scripts', async () => {
     stateOf(
       turns([

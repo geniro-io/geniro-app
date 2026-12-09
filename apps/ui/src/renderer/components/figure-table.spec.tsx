@@ -87,6 +87,32 @@ describe('FigureTable', () => {
     ).toHaveLength(2);
   });
 
+  it('keeps a figure header on one line unless the table lets its headers wrap', () => {
+    draw();
+    expect(header('Calls')?.className).toContain('whitespace-nowrap');
+
+    act(() => {
+      root.render(
+        <FigureTable
+          columns={COLUMNS}
+          rows={ROWS}
+          rowKey={(row) => row.name}
+          emptyLabel="none"
+          ariaLabel="Tools"
+          wrapHeaders
+        />,
+      );
+    });
+
+    const calls = header('Calls')!;
+    expect(calls.className).toContain('whitespace-normal');
+    expect(calls.className).not.toContain('whitespace-nowrap');
+    expect(header('Tool')?.className).toContain('whitespace-normal');
+    expect(container.querySelector('td.text-right')?.className).toContain(
+      'whitespace-nowrap',
+    );
+  });
+
   it('becomes a size container only when a column is left out below a width', () => {
     draw();
     const wrapper = container.firstElementChild!;

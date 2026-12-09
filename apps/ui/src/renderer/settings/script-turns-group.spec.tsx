@@ -16,7 +16,11 @@ import {
   formatPercent,
   NOT_MEASURED,
 } from '../stats/stats-format';
-import { ScriptTurnsGroup } from './script-turns-group';
+import {
+  SCRIPT_TURNS_COPY,
+  ScriptTurnsGroup,
+  tooFewText,
+} from './script-turns-group';
 
 const hook = vi.hoisted(() => ({ useScriptTurns: vi.fn() }));
 
@@ -33,11 +37,11 @@ const IDENTITIES: AgentIdentityCapability[] = [
 
 const FIGURE_HEADERS = [
   'Model calls / turn',
-  'Actions / call',
+  'Actions / model call',
   'Tokens / turn',
   'Cost / turn',
   'Time / turn',
-  'Failed',
+  'Failed calls',
 ];
 
 let container: HTMLDivElement;
@@ -113,7 +117,41 @@ describe('ScriptTurnsGroup', () => {
   it('titles the group Scripts and turns', async () => {
     stateOf(turns([group('claude', 'none')]));
     await render();
-    expect(container.textContent).toContain('Scripts and turns');
+    expect(container.textContent).toContain(SCRIPT_TURNS_COPY.title);
+  });
+
+  it('says how turns are split and that they are compared within one agent and model', async () => {
+    stateOf(turns([group('claude', 'none')]));
+    await render();
+    expect(container.textContent).toContain(SCRIPT_TURNS_COPY.description);
+  });
+
+  it('labels the agent and model picker with visible text tied to it', async () => {
+    stateOf(turns([group('claude', 'none')]));
+    await render();
+    const label = [...container.querySelectorAll('label')].find(
+      (each) => each.textContent === SCRIPT_TURNS_COPY.agentAndModel,
+    );
+    const trigger = container.querySelector<HTMLElement>('[data-menu-trigger]');
+    expect(label?.htmlFor).toBeTruthy();
+    expect(label?.htmlFor).toBe(trigger?.id);
+  });
+
+  it('names the period the answer covers as the analysis period', async () => {
+    stateOf(turns([group('claude', 'none')], { days: 30 }));
+    await render(30);
+    const period = container.querySelector('[data-slot="script-turns-period"]');
+    expect(period?.textContent).toContain('Last 30 days');
+    expect(period?.textContent).toContain(SCRIPT_TURNS_COPY.samePeriod);
+  });
+
+  it('tells the reader to compare per action under the figures', async () => {
+    stateOf(turns([group('claude', 'none')]));
+    await render();
+    expect(
+      container.querySelector('[data-slot="script-turns-read-per-action"]')
+        ?.textContent,
+    ).toBe(SCRIPT_TURNS_COPY.readPerAction);
   });
 
   it('draws one row per group under its label, with the column headers and the figures', async () => {
@@ -129,7 +167,7 @@ describe('ScriptTurnsGroup', () => {
     for (const label of ['No scripts', 'Geniro scripts', 'Claude code mode']) {
       expect(text).toContain(label);
     }
-    for (const header of ['Turns', ...FIGURE_HEADERS]) {
+    for (const header of ['Turns', 'Count', ...FIGURE_HEADERS]) {
       expect(text).toContain(header);
     }
     expect(text).toContain(formatCount(30));
@@ -141,9 +179,7 @@ describe('ScriptTurnsGroup', () => {
   it('says a group under 20 turns is not compared', async () => {
     stateOf(turns([group('claude', 'script', { turns: 7, tooFew: true })]));
     await render();
-    expect(container.textContent).toContain(
-      'Fewer than 20 turns — not compared',
-    );
+    expect(container.textContent).toContain(tooFewText(20));
   });
 
   it('draws NOT_MEASURED where the agent reports no turn count', async () => {
@@ -167,7 +203,7 @@ describe('ScriptTurnsGroup', () => {
     const cellUnder = (header: string): string | undefined =>
       cells[headers.findIndex((text) => text.includes(header))];
     expect(cellUnder('Model calls / turn')).toBe(NOT_MEASURED);
-    expect(cellUnder('Actions / call')).toBe(NOT_MEASURED);
+    expect(cellUnder('Actions / model call')).toBe(NOT_MEASURED);
     expect(cellUnder('Tokens / turn')).toBe(formatCount(1200));
   });
 
@@ -270,9 +306,7 @@ describe('ScriptTurnsGroup', () => {
       ).toEqual(FIGURE_HEADERS);
     }
     expect(items[0]?.textContent).toContain(formatPercent(0.1 * 100));
-    expect(items[1]?.textContent).toContain(
-      'Fewer than 20 turns — not compared',
-    );
+    expect(items[1]?.textContent).toContain(tooFewText(20));
   });
 
   it('lets the not-compared caption wrap instead of cutting it', async () => {

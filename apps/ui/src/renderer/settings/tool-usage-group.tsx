@@ -125,6 +125,8 @@ function formatWhen(iso: string | null): string {
   return iso === null ? NOT_MEASURED : formatRelativeTime(iso);
 }
 
+export const SCRIPT_CALLS_KNOWN_FROM = 'Script calls known from';
+
 /** What the counters started late or left out, under Counted since: one line each. */
 function countingNotes(data: ToolUsageListDto): React.ReactNode {
   const lines: string[] = [];
@@ -138,9 +140,7 @@ function countingNotes(data: ToolUsageListDto): React.ReactNode {
     (data.countingSince === null ||
       Date.parse(data.originsSince) > Date.parse(data.countingSince))
   ) {
-    lines.push(
-      `Calls inside scripts counted since ${formatDate(data.originsSince)}.`,
-    );
+    lines.push(`${SCRIPT_CALLS_KNOWN_FROM} ${formatDate(data.originsSince)}.`);
   }
   if (lines.length === 0) {
     return undefined;

@@ -10143,7 +10143,16 @@ export interface CallSeedRecord {
    * fails it.
    */
   continuedAfterRestart?: true;
+  /**
+   * An async call's result as the transcript holds it: `collected` once an
+   * `await_collected` row follows its newest `call_result`, else that row's
+   * payload, which `await_agent` hands over after a restart.
+   */
+  asyncResult?: CallSeedAsyncResult;
 }
+
+export type CallSeedAsyncResult =
+  { collected: true } | { collected: false; payload: Record<string, unknown> };
 
 /**
  * The AGENT-POOL member a team member's turn ran on, as the turn's usage rows

@@ -621,7 +621,7 @@ function TokenStrip({
                 : formatTokens(figure.value)}
           </div>
           {figure.sub === undefined ? null : (
-            <div className="truncate text-[11px] text-muted-foreground">
+            <div className="truncate text-[11.5px] text-muted-foreground">
               {figure.sub}
             </div>
           )}

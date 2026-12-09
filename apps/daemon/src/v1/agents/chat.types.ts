@@ -3268,6 +3268,17 @@ export const NO_CODE_MODE_BRIDGES: CodeModeBridges = {
 };
 
 /**
+ * What a code-mode script gets until Electron's first push lands.
+ *
+ * TWIN: `DEFAULT_CODE_MODE_BRIDGES` in `apps/ui/src/shared/contracts.ts`, the
+ * settings default (the UI may not import the daemon).
+ */
+export const DEFAULT_CODE_MODE_BRIDGES: CodeModeBridges = {
+  files: true,
+  shell: true,
+};
+
+/**
  * The body of `PUT /v1/agents/geniro-tools`.
  *
  * TWIN PARSER: `GeniroToolsConfig` in `apps/ui/src/main/geniro-tools-push.ts`.

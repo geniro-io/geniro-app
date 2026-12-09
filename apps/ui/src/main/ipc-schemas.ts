@@ -661,6 +661,7 @@ export const settingsPatchSchema = z.strictObject({
  * (`NESTED_SETTINGS_KEYS`) carry only the fields they change.
  */
 export const settingsDeepPatchSchema = settingsPatchSchema.extend({
+  codeModeBridges: codeModeBridgesSchema.partial().optional(),
   memory: memorySchema.partial().optional(),
   knowledge: knowledgeSchema.partial().optional(),
   lessons: lessonsSchema.partial().optional(),

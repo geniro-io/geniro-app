@@ -50,6 +50,7 @@ const geniro = {
   getRemoteAccess: vi.fn(),
   getSettings: vi.fn(),
   updateSettings: vi.fn(),
+  patchSettings: vi.fn(),
   detectClis: vi.fn(),
   pickAgentBinary: vi.fn(),
   getUpdateState: vi.fn(),
@@ -303,6 +304,7 @@ beforeEach(() => {
   geniro.getSettings.mockReset().mockResolvedValue(settings);
   geniro.onSettingsChanged.mockReset().mockReturnValue(() => {});
   geniro.updateSettings.mockReset().mockResolvedValue(settings);
+  geniro.patchSettings.mockReset().mockResolvedValue(settings);
   geniro.detectClis.mockReset().mockResolvedValue([]);
   geniro.openInTerminal.mockReset().mockResolvedValue(undefined);
   geniro.getUpdateState.mockReset().mockResolvedValue(updateState());
@@ -1725,6 +1727,67 @@ describe('Settings — Geniro tools', () => {
       'true',
     );
     expect(toolsButton('Code mode').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  const bridgeSwitch = (id: 'files' | 'shell'): HTMLButtonElement | null =>
+    container.querySelector<HTMLButtonElement>(`#settings-code-mode-${id}`);
+
+  it('shows both script bridges on by default under code mode', async () => {
+    await mount('agents');
+
+    expect(bridgeSwitch('files')?.getAttribute('aria-checked')).toBe('true');
+    expect(bridgeSwitch('shell')?.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('shows each bridge as saved', async () => {
+    geniro.getSettings.mockResolvedValueOnce({
+      ...settings,
+      codeModeBridges: { files: true, shell: false },
+    });
+    await mount('agents');
+
+    expect(bridgeSwitch('files')?.getAttribute('aria-checked')).toBe('true');
+    expect(bridgeSwitch('shell')?.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('saves a flip of one bridge as a patch naming only that bridge', async () => {
+    await mount('agents');
+
+    await act(async () => {
+      bridgeSwitch('shell')!.dispatchEvent(
+        new MouseEvent('click', { bubbles: true }),
+      );
+    });
+
+    expect(geniro.patchSettings).toHaveBeenLastCalledWith({
+      codeModeBridges: { shell: false },
+    });
+    expect(bridgeSwitch('shell')?.getAttribute('aria-checked')).toBe('false');
+    expect(bridgeSwitch('files')?.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('puts a bridge back when its save is refused', async () => {
+    geniro.patchSettings.mockRejectedValueOnce(new Error('refused'));
+    await mount('agents');
+
+    await act(async () => {
+      bridgeSwitch('files')!.dispatchEvent(
+        new MouseEvent('click', { bubbles: true }),
+      );
+    });
+
+    expect(bridgeSwitch('files')?.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('draws no bridge under classic tools', async () => {
+    geniro.getSettings.mockResolvedValueOnce({
+      ...settings,
+      geniroTools: 'classic',
+    });
+    await mount('agents');
+
+    expect(bridgeSwitch('files')).toBeNull();
+    expect(bridgeSwitch('shell')).toBeNull();
   });
 });
 

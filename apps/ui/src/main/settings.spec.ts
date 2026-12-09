@@ -942,49 +942,86 @@ describe('memory settings', () => {
 });
 
 describe('code-mode bridges settings', () => {
-  it('defaults to no bridges and keeps a stored choice', () => {
-    expect(readSettings().codeModeBridges).toEqual({
-      files: false,
-      shell: false,
-    });
-
-    writeRaw({
-      codeModeBridges: { files: true, shell: true },
-      onboardingComplete: true,
-    });
+  it('defaults to both bridges and keeps a stored choice', () => {
     expect(readSettings().codeModeBridges).toEqual({
       files: true,
       shell: true,
     });
+
+    writeRaw({
+      settingsVersion: 3,
+      codeModeBridges: { files: false, shell: false },
+      onboardingComplete: true,
+    });
+    expect(readSettings().codeModeBridges).toEqual({
+      files: false,
+      shell: false,
+    });
   });
 
-  it('reads a file written before the shell bridge with shell off', () => {
-    writeRaw({ codeModeBridges: { files: true }, onboardingComplete: true });
+  it('reads a bridge missing from the file as on', () => {
+    writeRaw({
+      settingsVersion: 3,
+      codeModeBridges: { files: false },
+      onboardingComplete: true,
+    });
     expect(readSettings().codeModeBridges).toEqual({
-      files: true,
-      shell: false,
+      files: false,
+      shell: true,
     });
   });
 
   it('a malformed bridge reads as its default and keeps the other', () => {
     writeRaw({
-      codeModeBridges: { files: 'yes', shell: true },
+      settingsVersion: 3,
+      codeModeBridges: { files: 'yes', shell: false },
       onboardingComplete: true,
     });
     expect(readSettings().codeModeBridges).toEqual({
-      files: false,
-      shell: true,
+      files: true,
+      shell: false,
     });
   });
 
   it('a non-object bridges value reads as the whole default', () => {
     for (const codeModeBridges of ['on', null, 3]) {
-      writeRaw({ codeModeBridges, onboardingComplete: true });
+      writeRaw({
+        settingsVersion: 3,
+        codeModeBridges,
+        onboardingComplete: true,
+      });
       expect(readSettings().codeModeBridges).toEqual({
-        files: false,
-        shell: false,
+        files: true,
+        shell: true,
       });
     }
+  });
+
+  it('turns both bridges on in a file below the version that added the switches', () => {
+    writeRaw({
+      settingsVersion: 2,
+      codeModeBridges: { files: false },
+      onboardingComplete: true,
+    });
+    expect(readSettings().codeModeBridges).toEqual({
+      files: true,
+      shell: true,
+    });
+  });
+
+  it('patches one bridge and keeps the other', () => {
+    writeRaw({
+      settingsVersion: 3,
+      codeModeBridges: { files: false, shell: true },
+      onboardingComplete: true,
+    });
+
+    patchSettings({ codeModeBridges: { shell: false } });
+
+    expect(readSettings().codeModeBridges).toEqual({
+      files: false,
+      shell: false,
+    });
   });
 });
 

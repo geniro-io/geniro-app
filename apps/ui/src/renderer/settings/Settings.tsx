@@ -10,8 +10,10 @@ import type { DaemonHandle } from '../../shared/contracts';
 import {
   CLI_KINDS,
   type CliKind,
+  type CodeModeBridgesSettings,
   type ConfigProfile,
   DAEMON_INSPECT_PORT,
+  DEFAULT_CODE_MODE_BRIDGES,
   DEFAULT_HISTORY_PAGE_SIZE,
   DEFAULT_KEPT_SESSION_IDLE_MINUTES,
   DEFAULT_RESOURCE_ALERTS,
@@ -469,6 +471,8 @@ export function Settings({
   >({});
   const [geniroTools, setGeniroTools] =
     useState<SettingsShape['geniroTools']>('code');
+  const [codeModeBridges, setCodeModeBridges] =
+    useState<CodeModeBridgesSettings>(DEFAULT_CODE_MODE_BRIDGES);
   const customInstructions = useOwnLiveValue('');
   const commandCenterInstructions = useOwnLiveValue('');
   const replyLanguage = useOwnLiveValue('');
@@ -616,6 +620,7 @@ export function Settings({
         setCollapseToolSteps(s.collapseToolSteps ?? false);
         setAgentOptions(s.agentOptions ?? {});
         setGeniroTools(s.geniroTools ?? 'code');
+        setCodeModeBridges(s.codeModeBridges ?? DEFAULT_CODE_MODE_BRIDGES);
       }
       if (!archiveRetentionDirtyRef.current) {
         setArchiveRetentionDays(s.archiveRetentionDays);
@@ -1391,6 +1396,26 @@ export function Settings({
   );
 
   /**
+   * Turn one code-mode bridge on or off. The patch names only that bridge, so
+   * a write of the other one elsewhere is never undone by this screen's copy.
+   */
+  const onToggleCodeModeBridge = useLatestCallback(
+    (bridge: keyof CodeModeBridgesSettings, on: boolean): void => {
+      setCodeModeBridges((current) => ({ ...current, [bridge]: on }));
+      setError(null);
+      void saveState.save
+        .track(() =>
+          window.geniro.patchSettings({ codeModeBridges: { [bridge]: on } }),
+        )
+        .catch((err: unknown) => {
+          setCodeModeBridges((current) => ({ ...current, [bridge]: !on }));
+          setError(String(err));
+        });
+    },
+    [saveState.save],
+  );
+
+  /**
    * Flip one agent's own switch, whichever CLI declared it. Nothing to apply
    * to a running turn: every option is snapshotted onto a run as it is created
    * (or, for one that rides the daemon's own env, applied the next time the
@@ -1676,6 +1701,38 @@ export function Settings({
                           className={narrowViewport ? 'w-full' : undefined}
                         />
                       </SettingsPanelRow>
+                      {geniroTools === 'code' ? (
+                        <>
+                          <SettingsPanelRow
+                            {...settingRow(AGENTS_SETTINGS.codeModeFiles)}
+                            htmlFor="settings-code-mode-files"
+                            description={
+                              AGENTS_SETTINGS.codeModeFiles.description
+                            }>
+                            <Switch
+                              id="settings-code-mode-files"
+                              checked={codeModeBridges.files}
+                              onCheckedChange={(on) =>
+                                onToggleCodeModeBridge('files', on)
+                              }
+                            />
+                          </SettingsPanelRow>
+                          <SettingsPanelRow
+                            {...settingRow(AGENTS_SETTINGS.codeModeShell)}
+                            htmlFor="settings-code-mode-shell"
+                            description={
+                              AGENTS_SETTINGS.codeModeShell.description
+                            }>
+                            <Switch
+                              id="settings-code-mode-shell"
+                              checked={codeModeBridges.shell}
+                              onCheckedChange={(on) =>
+                                onToggleCodeModeBridge('shell', on)
+                              }
+                            />
+                          </SettingsPanelRow>
+                        </>
+                      ) : null}
                     </SettingsPanel>
                   </SettingsGroup>
                   <SettingsGroup title="Kept running">

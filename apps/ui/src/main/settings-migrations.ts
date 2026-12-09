@@ -95,10 +95,29 @@ const onboardingStepIds: SettingsMigration = {
   },
 };
 
+/**
+ * The code-mode bridges are on, whatever the file held: before this step no
+ * control could set them, so a stored `false` is the old default written back,
+ * not a choice.
+ */
+const codeModeBridgesOn: SettingsMigration = {
+  version: 3,
+  id: 'settings-0003-code-mode-bridges-on',
+  migrate(raw) {
+    const held = raw.codeModeBridges;
+    const kept =
+      typeof held === 'object' && held !== null && !Array.isArray(held)
+        ? held
+        : {};
+    return { ...raw, codeModeBridges: { ...kept, files: true, shell: true } };
+  },
+};
+
 /** Every settings migration, in order. Append only. */
 export const SETTINGS_MIGRATIONS: readonly SettingsMigration[] = [
   teamTargets,
   onboardingStepIds,
+  codeModeBridgesOn,
 ];
 
 /** The `settingsVersion` this build writes. */

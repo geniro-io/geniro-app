@@ -15,6 +15,7 @@ import { UsageEventDao } from './dao/usage-event.dao';
 import { HeldWorkSweepService } from './services/held-work-sweep.service';
 import { RecommendationLedgerService } from './services/recommendation-ledger.service';
 import { RunOutcomeLedgerService } from './services/run-outcome-ledger.service';
+import { ScriptTurnsService } from './services/script-turns.service';
 import { StatsService } from './services/stats.service';
 import { TeamHistoryService } from './services/team-history.service';
 import { TeamLedgerService } from './services/team-ledger.service';
@@ -29,6 +30,7 @@ import { UsageCounterService } from './services/usage-counter.service';
 import { UsageCounterBackfillService } from './services/usage-counter-backfill.service';
 import { UsageEventBus } from './services/usage-events.bus';
 import { UsageObserverService } from './services/usage-observer.service';
+import { UsageOriginRecountService } from './services/usage-origin-recount.service';
 import { UsageRecorderService } from './services/usage-recorder.service';
 import { UsageRegistryService } from './services/usage-registry.service';
 import { UsageRunFactsService } from './services/usage-run-facts.service';
@@ -78,9 +80,11 @@ import { UsageRunFactsService } from './services/usage-run-facts.service';
     UsageCounterService,
     UsageRegistryService,
     UsageCounterBackfillService,
+    UsageOriginRecountService,
     UsageObserverService,
     ToolCallLogRetentionService,
     ToolUsageService,
+    ScriptTurnsService,
   ],
   // The bus, and the team history. The WS gateway announces each recorded
   // turn so an open Stats page can refresh, and the MCP host's analysis reader
@@ -96,6 +100,7 @@ import { UsageRunFactsService } from './services/usage-run-facts.service';
     UsageRegistryService,
     ToolUsageService,
     UsageCounterBackfillService,
+    ScriptTurnsService,
   ],
 })
 export class StatsModule {}

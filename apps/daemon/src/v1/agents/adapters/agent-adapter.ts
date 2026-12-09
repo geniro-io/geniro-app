@@ -719,6 +719,12 @@ export abstract class AgentAdapter {
     return { tool: name, server: null };
   }
 
+  /** Whether a tool call id is one this CLI's own code mode made (`codeModeCallIdPrefix`). */
+  isCodeModeCall(callId: string): boolean {
+    const prefix = this.getConfig().codeModeCallIdPrefix;
+    return prefix !== null && callId.startsWith(prefix);
+  }
+
   /**
    * The interactive TUI invocation that mirrors one of this CLI's headless
    * sessions — the same conversation the run produced, reopened in the CLI's

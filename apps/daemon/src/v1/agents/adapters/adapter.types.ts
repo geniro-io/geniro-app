@@ -4913,6 +4913,13 @@ export interface AdapterConfig {
    * apps/ui/src/renderer/chats/artifact-payload.ts.
    */
   readonly artifactToolNames: readonly string[];
+  /**
+   * What the call id of a tool call made inside this CLI's own code mode starts
+   * with. Such calls arrive as ordinary top-level rows, and the tool ledger
+   * counts them apart from direct ones by this prefix. Null for a CLI with no
+   * code mode of its own.
+   */
+  readonly codeModeCallIdPrefix: string | null;
 
   // ── Approval policy ─────────────────────────────────────────────────────
   readonly approval: {

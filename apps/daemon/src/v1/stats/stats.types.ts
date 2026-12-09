@@ -78,13 +78,26 @@ export interface ToolCallLedgerRow {
   mcpServer: string | null;
   ok: boolean;
   durationMs: number | null;
+  /** Null, or absent, for a direct call. */
+  origin?: ScriptOrigin | null;
 }
 
 export { USAGE_SUBJECT_KINDS, type UsageSubjectKind };
 
-/** Whether the agent itself or one of its sub-agents made the call. */
-export const USAGE_ORIGINS = ['direct', 'subagent'] as const;
+/**
+ * Who made the call: the agent itself, one of its sub-agents, a Geniro
+ * code-mode script (`execute`), or the CLI's own code mode.
+ */
+export const USAGE_ORIGINS = [
+  'direct',
+  'subagent',
+  'script',
+  'cliScript',
+] as const;
 export type UsageOrigin = (typeof USAGE_ORIGINS)[number];
+
+/** The origins the tool journal records; a direct call is journaled with none. */
+export type ScriptOrigin = Extract<UsageOrigin, 'script' | 'cliScript'>;
 
 /** The row a usage delta lands on; `''` stands for none in every column. */
 export interface UsageCounterKey {
@@ -131,6 +144,13 @@ export interface ToolCallJournalRow {
   mcpServer: string | null;
   ok: boolean;
   durationMs: number | null;
+  origin: ScriptOrigin | null;
+}
+
+/** A journal row the origin recount reads, with the call id its result row carried. */
+export interface OriginRecountRow extends ToolCallJournalRow {
+  /** Null once the run's rows are gone. */
+  callId: string | null;
 }
 
 /** Where the backfill stands; null cursor before its first window. */
@@ -138,7 +158,17 @@ export interface UsageCounterBackfillState {
   cutoff: number;
   cursor: { occurredAt: number; id: string } | null;
   doneAt: number | null;
+  /** Epoch ms of the oldest journal row the pass reached; null before its first window. */
+  coveredFrom: number | null;
 }
+
+/** The one-time passes over the tool journal, each keyed by its own state row. */
+export const USAGE_JOURNAL_PASSES = {
+  counterBackfill: 'tool_call_events',
+  originRecount: 'tool_call_origins',
+} as const;
+export type UsageJournalPass =
+  (typeof USAGE_JOURNAL_PASSES)[keyof typeof USAGE_JOURNAL_PASSES];
 
 /** Remove may be proposed only for a Geniro tool known this long, offered this often, never called. */
 export const TOOL_REMOVAL_MIN_AGE_DAYS = 30;
@@ -1594,6 +1624,14 @@ export const ToolUsageRowSchema = z
       ),
     calls: z.number(),
     subagentCalls: z.number().describe('of the calls, made by sub-agents'),
+    scriptCalls: z
+      .number()
+      .describe(
+        'of the calls, made inside a Geniro code-mode script (execute)',
+      ),
+    cliScriptCalls: z
+      .number()
+      .describe("of the calls, made inside the CLI's own code mode"),
     agents: z
       .array(z.string())
       .describe('the CLIs that called it, the most calls first'),
@@ -1633,6 +1671,12 @@ export const ToolUsageListSchema = z.object({
     .string()
     .nullable()
     .describe('when live counting began; capabilities count from here'),
+  originsSince: z
+    .string()
+    .nullable()
+    .describe(
+      'calls inside scripts are told apart from direct ones from here; before it they are counted direct',
+    ),
   rows: z.array(ToolUsageRowSchema).describe('every subject with a call'),
   neverCalled: z
     .array(ToolUsageRowSchema)
@@ -1669,6 +1713,13 @@ export const ToolUsageSubjectQuerySchema = z.object({
   subjectKind: UsageSubjectKindSchema,
   subject: z.string().min(1).max(256),
   source: z.string().max(256).default(''),
+});
+
+/** The longest period turns with and without scripts are compared over. */
+export const SCRIPT_TURNS_DAYS_MAX = 90;
+
+export const ScriptTurnsQuerySchema = z.object({
+  days: z.coerce.number().int().min(1).max(SCRIPT_TURNS_DAYS_MAX),
 });
 
 /** Longest journal retention the setting accepts: ten years. */

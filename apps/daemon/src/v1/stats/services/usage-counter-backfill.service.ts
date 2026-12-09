@@ -5,11 +5,14 @@ import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 
 import { RunDao } from '../../agents/dao/run.dao';
 import { UsageCounterDao } from '../dao/usage-counter.dao';
-import type {
-  ToolCallJournalRow,
-  UsageCounterBackfillState,
-  UsageCounterRow,
+import {
+  type ToolCallJournalRow,
+  USAGE_JOURNAL_PASSES,
+  type UsageCounterBackfillState,
+  type UsageCounterRow,
 } from '../stats.types';
+
+const PASS = USAGE_JOURNAL_PASSES.counterBackfill;
 
 /** Journal rows one backfill window reads and folds in one transaction. */
 export const USAGE_BACKFILL_WINDOW = 5000;
@@ -33,7 +36,7 @@ export class UsageCounterBackfillService implements OnModuleInit {
   ) {}
 
   async onModuleInit(): Promise<void> {
-    this.state = await this.dao.ensureBackfill(Date.now());
+    this.state = await this.dao.ensureBackfill(PASS, Date.now());
   }
 
   /** Before it, a journal row belongs to the backfill; null until the boot read it. */
@@ -60,7 +63,8 @@ export class UsageCounterBackfillService implements OnModuleInit {
 
   /** Fold the next window; false once nothing is left. */
   async foldWindow(): Promise<boolean> {
-    const state = this.state ?? (await this.dao.ensureBackfill(Date.now()));
+    const state =
+      this.state ?? (await this.dao.ensureBackfill(PASS, Date.now()));
     this.state = state;
     if (state.doneAt !== null) {
       return false;
@@ -75,7 +79,7 @@ export class UsageCounterBackfillService implements OnModuleInit {
     const last = rows.at(-1);
     if (last === undefined) {
       const at = Date.now();
-      await this.dao.finishBackfill(at, em);
+      await this.dao.finishBackfill(PASS, at, em);
       this.state = { ...state, doneAt: at };
       return false;
     }
@@ -91,9 +95,18 @@ export class UsageCounterBackfillService implements OnModuleInit {
     const cursor = { occurredAt: last.occurredAt, id: last.id };
     await em.transactional(async (tx) => {
       await this.dao.add(counts, tx);
-      await this.dao.moveBackfillCursor(cursor, tx);
+      await this.dao.moveBackfillCursor(
+        PASS,
+        cursor,
+        rows[0]?.occurredAt ?? last.occurredAt,
+        tx,
+      );
     });
-    this.state = { ...state, cursor };
+    this.state = {
+      ...state,
+      cursor,
+      coveredFrom: state.coveredFrom ?? rows[0]?.occurredAt ?? null,
+    };
     return true;
   }
 }
@@ -108,7 +121,7 @@ function journalCount(
     subject: row.tool,
     source: row.mcpServer ?? '',
     agentKind: row.agentKind ?? '',
-    origin: 'direct',
+    origin: row.origin ?? 'direct',
     projectId: projects.get(row.runId) ?? '',
     calls: 1,
     errors: row.ok ? 0 : 1,

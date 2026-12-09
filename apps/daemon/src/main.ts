@@ -70,6 +70,7 @@ import { ShareService } from './v1/shares/services/share.service';
 import { HeldWorkSweepService } from './v1/stats/services/held-work-sweep.service';
 import { TeamLedgerService } from './v1/stats/services/team-ledger.service';
 import { UsageCounterBackfillService } from './v1/stats/services/usage-counter-backfill.service';
+import { UsageOriginRecountService } from './v1/stats/services/usage-origin-recount.service';
 import { StorageService } from './v1/storage/services/storage.service';
 import { TaskSettleService } from './v1/tasks/services/task-settle.service';
 import { RestartContinuationService } from './v1/teams/services/restart-continuation.service';
@@ -162,6 +163,7 @@ let heldWorkSweep: HeldWorkSweepService | null = null;
 let payloadRefs: PayloadRefsSweepService | null = null;
 let memoryUsage: MemoryUsageBackfillService | null = null;
 let toolUsage: UsageCounterBackfillService | null = null;
+let toolOrigins: UsageOriginRecountService | null = null;
 let memoryMarks: MemoryReviewService | null = null;
 let pullRequests: PullRequestCaptureService | null = null;
 bootstrapper.addExtension(
@@ -237,9 +239,6 @@ bootstrapper.addExtension(
         // before the wall ledger existed, and the ledger's per-turn key makes
         // it safe beside the live catch-up.
         void wallWork?.sweepAllQuietly();
-        // The tool journal's history into the usage counters, once, window by
-        // window; live counting already covers everything after its cutoff.
-        void toolUsage?.runQuietly();
         // Off the boot path too: it files the card time inside turns that ended
         // before it was recorded, and only ever raises a hold the live path
         // filed beside it.
@@ -249,10 +248,21 @@ bootstrapper.addExtension(
         // the columns existed — a run it has not reached is read the slow way.
         // The memory usage backfill follows it, since it finds a run's memory
         // calls through those columns and passes over a run not stamped yet.
+        const payloadRefsSwept = payloadRefs?.sweepAllQuietly();
         void (async () => {
-          await payloadRefs?.sweepAllQuietly();
+          await payloadRefsSwept;
           await memoryUsage?.runQuietly();
           await memoryMarks?.sweepQuietly();
+        })();
+        // The tool journal's history into the usage counters, once, window by
+        // window; live counting already covers everything after its cutoff.
+        // Then its calls made inside scripts move to their origin, once: the
+        // recount reads each result row's promoted call id, so it waits for
+        // the sweep above too.
+        void (async () => {
+          await toolUsage?.runQuietly();
+          await payloadRefsSwept;
+          await toolOrigins?.runQuietly();
         })();
         // Off the boot path for the same reason: it re-reads from the start
         // every run scanned under an older pull-request rule — the one pass that
@@ -389,6 +399,7 @@ bootstrapper.addExtension(
       payloadRefs = app.get(PayloadRefsSweepService);
       memoryUsage = app.get(MemoryUsageBackfillService);
       toolUsage = app.get(UsageCounterBackfillService);
+      toolOrigins = app.get(UsageOriginRecountService);
       memoryMarks = app.get(MemoryReviewService);
       pullRequests = app.get(PullRequestCaptureService);
 

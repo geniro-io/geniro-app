@@ -49,6 +49,7 @@ import {
 import type { DaemonClient } from '../daemon-client';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { SYSTEM_ANALYSIS_SETTINGS } from './catalog/system-analysis';
+import { ScriptTurnsGroup } from './script-turns-group';
 import { settingRow } from './settings-catalog';
 import { ToolUsageGroup } from './tool-usage-group';
 import {
@@ -321,6 +322,7 @@ export function SystemAnalysisPage({
       </SettingsGroup>
 
       <ToolUsageGroup api={statsApi} client={client} remote={remote} />
+      <ScriptTurnsGroup api={statsApi} client={client} days={days} />
 
       <SettingsGroup
         title="Past analyses"

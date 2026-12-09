@@ -76,6 +76,7 @@ export function FigureTable<Row>({
   template,
   className,
   sort,
+  wrapHeaders = false,
 }: {
   columns: readonly FigureColumn<Row>[];
   rows: readonly Row[];
@@ -85,6 +86,8 @@ export function FigureTable<Row>({
   template?: string;
   className?: string;
   sort?: FigureTableSort;
+  /** Headers break between words, so a figure column is only as wide as its figures. */
+  wrapHeaders?: boolean;
 }): React.JSX.Element {
   if (rows.length === 0) {
     return (
@@ -133,7 +136,11 @@ export function FigureTable<Row>({
                   key={column.header}
                   scope="col"
                   aria-sort={sorted ? 'descending' : undefined}
-                  className={cn(cellClass(column), 'font-medium')}>
+                  className={cn(
+                    cellClass(column),
+                    'font-medium',
+                    wrapHeaders && 'align-bottom whitespace-normal',
+                  )}>
                   {sortKey === undefined ? (
                     column.header
                   ) : (

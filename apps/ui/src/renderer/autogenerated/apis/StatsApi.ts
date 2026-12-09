@@ -20,6 +20,7 @@ import type {
   LineSnapshotAckDto,
   LineSnapshotDto,
   RestoreTeamVersionDto,
+  ScriptTurnsDto,
   TeamStatsDto,
   TeamVersionRestoredDto,
   TeamVersionsDto,
@@ -29,6 +30,10 @@ import type {
   ToolUsageSubjectDto,
   UsageStatsDto,
 } from '../models/index';
+
+export interface StatsApiReadScriptTurnsRequest {
+    days: number;
+}
 
 export interface StatsApiReadTeamStatsRequest {
     slug: string;
@@ -69,6 +74,54 @@ export interface StatsApiSetToolUsageConfigRequest {
  * 
  */
 export class StatsApi extends runtime.BaseAPI {
+
+    /**
+     * 
+     */
+    async readScriptTurnsRaw(requestParameters: StatsApiReadScriptTurnsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ScriptTurnsDto>> {
+        if (requestParameters['days'] == null) {
+            throw new runtime.RequiredError(
+                'days',
+                'Required parameter "days" was null or undefined when calling readScriptTurns().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['days'] != null) {
+            queryParameters['days'] = requestParameters['days'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/stats/script-turns`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readScriptTurns(requestParameters: StatsApiReadScriptTurnsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ScriptTurnsDto> {
+        const response = await this.readScriptTurnsRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
 
     /**
      * 

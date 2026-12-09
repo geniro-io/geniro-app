@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { metricLedgerDb } from '../__tests__/metric-ledger-db';
+import { USAGE_JOURNAL_PASSES } from '../stats.types';
 import { ToolCallLogRetentionService } from './tool-call-log-retention.service';
 import {
   USAGE_BACKFILL_WINDOW,
   UsageCounterBackfillService,
 } from './usage-counter-backfill.service';
+import { UsageOriginRecountService } from './usage-origin-recount.service';
 
 type Db = Awaited<ReturnType<typeof metricLedgerDb>>;
 
@@ -49,7 +51,10 @@ describe('UsageCounterBackfillService', () => {
   };
 
   const backfillFrom = async (cutoff: number) => {
-    await db.counterDao.ensureBackfill(cutoff);
+    await db.counterDao.ensureBackfill(
+      USAGE_JOURNAL_PASSES.counterBackfill,
+      cutoff,
+    );
     return new UsageCounterBackfillService(db.em, db.counterDao, db.runDao);
   };
 
@@ -136,6 +141,21 @@ describe('ToolCallLogRetentionService', () => {
     await db.orm.close(true);
   });
 
+  const finishedRecount = async (backfill: UsageCounterBackfillService) => {
+    const recount = new UsageOriginRecountService(
+      db.em,
+      db.counterDao,
+      db.runDao,
+      db.adapters,
+      backfill,
+    );
+    await recount.onModuleInit();
+    while (await recount.moveWindow()) {
+      // every window
+    }
+    return recount;
+  };
+
   const now = Date.UTC(2026, 10, 27);
   let seq = 0;
   const journalAt = async (daysAgo: number): Promise<void> => {
@@ -162,7 +182,11 @@ describe('ToolCallLogRetentionService', () => {
     );
     await backfill.onModuleInit();
     await backfill.runQuietly();
-    return new ToolCallLogRetentionService(db.counterDao, backfill);
+    return new ToolCallLogRetentionService(
+      db.counterDao,
+      backfill,
+      await finishedRecount(backfill),
+    );
   };
 
   it('deletes nothing until the desktop app pushed a retention', async () => {
@@ -181,10 +205,42 @@ describe('ToolCallLogRetentionService', () => {
       db.runDao,
     );
     await backfill.onModuleInit();
-    const retention = new ToolCallLogRetentionService(db.counterDao, backfill);
+    const retention = new ToolCallLogRetentionService(
+      db.counterDao,
+      backfill,
+      await finishedRecount(backfill),
+    );
     retention.configure(90);
 
     expect(await retention.sweep(now)).toBe(0);
+  });
+
+  it('deletes nothing while the origin recount has not finished', async () => {
+    await journalAt(400);
+    const backfill = new UsageCounterBackfillService(
+      db.em,
+      db.counterDao,
+      db.runDao,
+    );
+    await backfill.onModuleInit();
+    await backfill.runQuietly();
+    const recount = new UsageOriginRecountService(
+      db.em,
+      db.counterDao,
+      db.runDao,
+      db.adapters,
+      backfill,
+    );
+    await recount.onModuleInit();
+    const retention = new ToolCallLogRetentionService(
+      db.counterDao,
+      backfill,
+      recount,
+    );
+    retention.configure(90);
+
+    expect(await retention.sweep(now)).toBe(0);
+    expect(await db.ledger.toolCalls({})).toHaveLength(1);
   });
 
   it('deletes only rows older than the window, in windows of at most 1,000, and never the counters', async () => {

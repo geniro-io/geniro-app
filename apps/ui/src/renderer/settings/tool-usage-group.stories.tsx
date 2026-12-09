@@ -17,6 +17,8 @@ function row(
     source: '',
     calls,
     subagentCalls: Math.floor(calls / 4),
+    scriptCalls: 0,
+    cliScriptCalls: 0,
     agents: ['claude'],
     errors: Math.floor(calls / 20),
     refused: 0,
@@ -32,8 +34,8 @@ function row(
 }
 
 const ROWS: ToolUsageRow[] = [
-  row('Bash', 4120),
-  row('Read', 3800),
+  row('Bash', 4120, { scriptCalls: 320, cliScriptCalls: 2100 }),
+  row('Read', 3800, { scriptCalls: 150 }),
   row('Edit', 1900),
   row('show_ui', 240, { source: 'geniro', offeredSessions: 310 }),
   row('search_issues', 64, { source: 'github' }),
@@ -59,6 +61,7 @@ const stats = (rows: ToolUsageRow[], fail = false): DaemonApis['stats'] =>
         : Promise.resolve({
             countingSince: '2026-10-01T00:00:00.000Z',
             liveSince: '2026-11-01T00:00:00.000Z',
+            originsSince: '2026-11-15T00:00:00.000Z',
             rows,
             neverCalled: [
               row('save_plugin', 0, { source: 'geniro', firstAt: null }),
@@ -71,6 +74,8 @@ const stats = (rows: ToolUsageRow[], fail = false): DaemonApis['stats'] =>
         byOrigin: [
           { origin: 'direct', calls: 80, errors: 3 },
           { origin: 'subagent', calls: 20, errors: 1 },
+          { origin: 'script', calls: 30, errors: 1 },
+          { origin: 'cliScript', calls: 12, errors: 0 },
         ],
         byProject: [
           { projectId: 'p', name: 'geniro-app', calls: 90, errors: 4 },

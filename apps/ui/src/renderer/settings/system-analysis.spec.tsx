@@ -208,6 +208,14 @@ function statsApiStub(): DaemonApis['stats'] {
       rows: [],
       neverCalled: [],
     })),
+    readScriptTurns: vi.fn(async () => ({
+      days: 7,
+      from: '2026-12-02T00:00:00.000Z',
+      to: '2026-12-09T00:00:00.000Z',
+      coveredFrom: null,
+      minComparedTurns: 20,
+      groups: [],
+    })),
   } as unknown as DaemonApis['stats'];
 }
 
@@ -331,6 +339,18 @@ describe('SystemAnalysisPage', () => {
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(totalsText()).toContain('5 threads with signals');
+  });
+
+  it('reads Scripts and turns over the period picked, and again when it changes', async () => {
+    const statsApi = statsApiStub();
+    await renderPage({ statsApi });
+
+    expect(container.textContent).toContain('Scripts and turns');
+    expect(statsApi.readScriptTurns).toHaveBeenLastCalledWith({ days: 7 });
+
+    await choose('Period of the threads to analyse', 'Last 30 days');
+
+    expect(statsApi.readScriptTurns).toHaveBeenLastCalledWith({ days: 30 });
   });
 
   it('starts with the remembered agent and model for the period picked, saves them, and opens the report it returns', async () => {

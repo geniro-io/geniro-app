@@ -522,6 +522,8 @@ export class CursorAcpAdapter extends AgentAdapter {
       // None of its tool calls publishes an artifact: across a 43k-row run its
       // names were titles (`Read File`, `grep`) or the command it ran.
       artifactToolNames: [],
+      // cursor-agent has no code mode of its own: every tool call is an ACP tool call of the model.
+      codeModeCallIdPrefix: null,
       approval: {
         /**
          * Real, unlike the `-p` transport this replaces:

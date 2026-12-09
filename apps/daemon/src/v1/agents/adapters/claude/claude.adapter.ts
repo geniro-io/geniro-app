@@ -106,6 +106,7 @@ import {
   CLAUDE_BROWSER_TOOLS_ENV,
   CLAUDE_BROWSER_TOOLS_OPTION,
   CLAUDE_BUILT_IN_MCP_SERVERS,
+  CLAUDE_CODE_MODE_CALL_ID_PREFIX,
   CLAUDE_CONFIG_DIR_ENV,
   CLAUDE_CONFIG_FILE_FALLBACK_MODE,
   CLAUDE_CONFIG_LOCK_RETRIES,
@@ -518,6 +519,7 @@ export class ClaudeAdapter extends AgentAdapter {
       },
       // The Artifact tool, whose reply carries the published page's URL.
       artifactToolNames: ['Artifact'],
+      codeModeCallIdPrefix: CLAUDE_CODE_MODE_CALL_ID_PREFIX,
       approval: {
         /** Every `--permission-mode` value the CLI exposes, plus the `auto` bypass. */
         modes: ['auto', 'ask', 'acceptEdits', 'plan'],

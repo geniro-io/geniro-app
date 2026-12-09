@@ -12,6 +12,7 @@ import {
   UsageCounterDao,
 } from '../dao/usage-counter.dao';
 import { UsageCounterBackfillService } from './usage-counter-backfill.service';
+import { UsageOriginRecountService } from './usage-origin-recount.service';
 
 /** The first sweep after a start, then one a day. */
 export const TOOL_CALL_LOG_SWEEP_FIRST_MS = 5 * 60_000;
@@ -22,7 +23,8 @@ const DAY_MS = 24 * 60 * 60_000;
 /**
  * Prunes the per-call tool journal (`tool_call_events`) to the retention the
  * desktop app pushed. Nothing is deleted before the app has pushed a value,
- * nor before the backfill has folded every older row into the counters; the
+ * nor before the backfill has folded every older row into the counters and the
+ * origin recount has moved the calls made inside scripts; the
  * counters themselves are never pruned. Deletes go in windows of at most
  * {@link JOURNAL_DELETE_WINDOW_MAX} rows, with a turn of the event loop
  * between them.
@@ -40,6 +42,7 @@ export class ToolCallLogRetentionService
   constructor(
     private readonly dao: UsageCounterDao,
     private readonly backfill: UsageCounterBackfillService,
+    private readonly recount: UsageOriginRecountService,
   ) {}
 
   onModuleInit(): void {
@@ -84,7 +87,12 @@ export class ToolCallLogRetentionService
 
   private async prune(now: number): Promise<number> {
     const days = this.retentionDays;
-    if (days === undefined || days === null || !this.backfill.done) {
+    if (
+      days === undefined ||
+      days === null ||
+      !this.backfill.done ||
+      !this.recount.done
+    ) {
       return 0;
     }
     const before = now - days * DAY_MS;

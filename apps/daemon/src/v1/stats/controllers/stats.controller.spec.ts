@@ -7,6 +7,7 @@ import {
   teamStatsParamsSchema,
   teamVersionsQuerySchema,
 } from '../dto/stats.dto';
+import { ScriptTurnsService } from '../services/script-turns.service';
 import type { StatsService } from '../services/stats.service';
 import type { TeamStatsService } from '../services/team-stats.service';
 import type { TeamVersionsService } from '../services/team-versions.service';
@@ -39,6 +40,7 @@ describe('StatsController', () => {
         {} as TeamStatsService,
         {} as ToolUsageService,
         {} as ToolCallLogRetentionService,
+        {} as ScriptTurnsService,
       ),
       usage,
     };
@@ -77,6 +79,7 @@ describe('StatsController', () => {
         {} as TeamStatsService,
         {} as ToolUsageService,
         {} as ToolCallLogRetentionService,
+        {} as ScriptTurnsService,
       );
 
       await expect(route.readTeamVersions({ slug: 'dev-team' })).resolves.toBe(
@@ -113,6 +116,7 @@ describe('StatsController', () => {
         { read } as unknown as TeamStatsService,
         {} as ToolUsageService,
         {} as ToolCallLogRetentionService,
+        {} as ScriptTurnsService,
       );
 
       await expect(route.readTeamStats({ slug: 'dev-team' })).resolves.toBe(
@@ -139,6 +143,7 @@ describe('StatsController', () => {
         {} as TeamStatsService,
         {} as ToolUsageService,
         {} as ToolCallLogRetentionService,
+        {} as ScriptTurnsService,
       );
 
       await expect(
@@ -178,6 +183,7 @@ describe('StatsController — tool usage', () => {
       {} as TeamStatsService,
       db.toolUsage,
       db.retention,
+      new ScriptTurnsService(db.em, db.ledger),
     );
   });
 
@@ -322,5 +328,15 @@ describe('StatsController — tool usage', () => {
     expect(
       ToolUsageSubjectQuerySchema.safeParse({ subjectKind: 'tool' }).success,
     ).toBe(false);
+  });
+
+  it('answers the turns of the days asked for, and an empty tool log as covering none of them', async () => {
+    const answer = await route.readScriptTurns({ days: 7 });
+
+    expect(answer).toMatchObject({ days: 7, groups: [], minComparedTurns: 20 });
+    expect(Date.parse(answer.to) - Date.parse(answer.from)).toBe(
+      7 * 86_400_000,
+    );
+    expect(answer.coveredFrom).toBe(answer.to);
   });
 });

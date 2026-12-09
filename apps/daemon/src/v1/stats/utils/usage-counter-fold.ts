@@ -21,7 +21,22 @@ interface SubjectId {
 
 interface SubjectTotals extends SubjectId, UsageCounterDelta {
   subagentCalls: number;
+  scriptCalls: number;
+  cliScriptCalls: number;
   agentCalls: Map<string, number>;
+}
+
+function emptyTotals(subject: SubjectId): SubjectTotals {
+  return {
+    subjectKind: subject.subjectKind,
+    subject: subject.subject,
+    source: subject.source,
+    subagentCalls: 0,
+    scriptCalls: 0,
+    cliScriptCalls: 0,
+    agentCalls: new Map<string, number>(),
+    ...emptyDelta(),
+  };
 }
 
 export interface ToolUsageFold {
@@ -73,17 +88,14 @@ export function subjectTotals(
   const totals = new Map<string, SubjectTotals>();
   for (const row of rows) {
     const id = idOf(row);
-    const held = totals.get(id) ?? {
-      subjectKind: row.subjectKind,
-      subject: row.subject,
-      source: row.source,
-      subagentCalls: 0,
-      agentCalls: new Map<string, number>(),
-      ...emptyDelta(),
-    };
+    const held = totals.get(id) ?? emptyTotals(row);
     const next = addDelta(held, row);
     next.subagentCalls =
       held.subagentCalls + (row.origin === 'subagent' ? row.calls : 0);
+    next.scriptCalls =
+      held.scriptCalls + (row.origin === 'script' ? row.calls : 0);
+    next.cliScriptCalls =
+      held.cliScriptCalls + (row.origin === 'cliScript' ? row.calls : 0);
     if (row.agentKind !== '' && row.calls > 0) {
       next.agentCalls.set(
         row.agentKind,
@@ -107,6 +119,8 @@ function rowOf(
     source: totals.source,
     calls: totals.calls,
     subagentCalls: totals.subagentCalls,
+    scriptCalls: totals.scriptCalls,
+    cliScriptCalls: totals.cliScriptCalls,
     agents: [...totals.agentCalls.entries()]
       .sort(([a, aCalls], [b, bCalls]) => bCalls - aCalls || a.localeCompare(b))
       .map(([agentKind]) => agentKind),
@@ -164,14 +178,7 @@ export function foldToolUsage(input: {
     })
     .map((subject) =>
       rowOf(
-        totals.get(idOf(subject)) ?? {
-          subjectKind: subject.subjectKind,
-          subject: subject.subject,
-          source: subject.source,
-          subagentCalls: 0,
-          agentCalls: new Map<string, number>(),
-          ...emptyDelta(),
-        },
+        totals.get(idOf(subject)) ?? emptyTotals(subject),
         subject,
         true,
         input.now,
@@ -195,12 +202,9 @@ export function foldSubject(input: {
   now: number;
   projectNames: ReadonlyMap<string, string>;
 }): ToolUsageSubjectWire {
-  const total = subjectTotals(input.rows).get(idOf(input.subject)) ?? {
-    ...input.subject,
-    subagentCalls: 0,
-    agentCalls: new Map<string, number>(),
-    ...emptyDelta(),
-  };
+  const total =
+    subjectTotals(input.rows).get(idOf(input.subject)) ??
+    emptyTotals(input.subject);
   const slice = <K extends string>(keyOf: (row: UsageCounterRow) => K) => {
     const by = new Map<K, { calls: number; errors: number }>();
     for (const row of input.rows) {

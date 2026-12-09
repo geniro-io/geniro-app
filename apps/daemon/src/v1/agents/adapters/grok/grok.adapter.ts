@@ -181,6 +181,8 @@ export class GrokAdapter extends AgentAdapter {
       // grok's own tool descriptions tell its agent that a finished background command or sub-agent wakes it; geniro holds and wakes nothing for grok.
       backgroundWork: { agentNote: null },
       artifactToolNames: [],
+      // grok has no code mode of its own: every tool call is an ACP tool call of the model.
+      codeModeCallIdPrefix: null,
       approval: {
         modes: ['auto', 'ask', 'autoReview'],
         probedModes: [],

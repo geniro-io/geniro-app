@@ -11,6 +11,7 @@ import type {
 import { foldSubject, foldToolUsage } from '../utils/usage-counter-fold';
 import { UsageCounterService } from './usage-counter.service';
 import { UsageCounterBackfillService } from './usage-counter-backfill.service';
+import { UsageOriginRecountService } from './usage-origin-recount.service';
 import { UsageRegistryService } from './usage-registry.service';
 
 /**
@@ -25,6 +26,7 @@ export class ToolUsageService {
     private readonly counters: UsageCounterService,
     private readonly registry: UsageRegistryService,
     private readonly backfill: UsageCounterBackfillService,
+    private readonly recount: UsageOriginRecountService,
     private readonly projects: ProjectDao,
   ) {}
 
@@ -47,6 +49,7 @@ export class ToolUsageService {
     return {
       countingSince: since === null ? null : new Date(since).toISOString(),
       liveSince: liveSince === null ? null : new Date(liveSince).toISOString(),
+      originsSince: isoOf(this.recount.originsSince),
       rows: fold.rows,
       neverCalled: fold.neverCalled,
     };
@@ -78,4 +81,8 @@ export class ToolUsageService {
       ),
     });
   }
+}
+
+function isoOf(at: number | null): string | null {
+  return at === null ? null : new Date(at).toISOString();
 }

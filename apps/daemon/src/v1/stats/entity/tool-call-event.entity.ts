@@ -11,6 +11,7 @@ import {
 import { TimestampsEntity } from '@packages/mikroorm';
 
 import type { AgentKind } from '../../runs/runs.types';
+import type { ScriptOrigin } from '../stats.types';
 
 /**
  * One finished tool call of an agent — its own, never a sub-agent's — recorded to
@@ -62,4 +63,8 @@ export class ToolCallEvent extends TimestampsEntity {
   /** From the call row to its result row; null when the call row was not found. */
   @Property({ type: 'integer', nullable: true })
   durationMs: number | null = null;
+
+  /** Made inside a Geniro script or the CLI's own code mode; null for a direct call. */
+  @Property({ type: 'string', nullable: true })
+  origin: ScriptOrigin | null = null;
 }

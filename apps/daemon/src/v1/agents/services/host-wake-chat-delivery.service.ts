@@ -2,6 +2,7 @@ import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { ConflictException } from '@packages/common';
 
 import type { HostWake } from '../chat.types';
+import { isInertRunRefusal } from '../utils/inert-run-refusal';
 import { AgentSessionRegistry } from './agent-session.registry';
 import { ChatService } from './chat.service';
 import {
@@ -138,11 +139,11 @@ export class HostWakeChatDelivery implements OnModuleInit {
         this.putBack(runId, wakes);
         return;
       }
-      const archived =
-        err instanceof ConflictException && err.errorCode === 'RUN_ARCHIVED';
+      // No retry and no warning row in a chat no turn starts in.
+      const refusedForGood = isInertRunRefusal(err);
       const failures = (this.failures.get(runId)?.count ?? 0) + 1;
       this.forgetFailures(runId);
-      if (!archived && !opened && failures < HOST_WAKE_SEND_ATTEMPTS) {
+      if (!refusedForGood && !opened && failures < HOST_WAKE_SEND_ATTEMPTS) {
         this.logger.warn(
           `run ${runId} could not start a turn for ${wakes.length} host wake(s) (attempt ${failures} of ${HOST_WAKE_SEND_ATTEMPTS}), trying again: ${err instanceof Error ? err.message : String(err)}`,
         );
@@ -157,7 +158,7 @@ export class HostWakeChatDelivery implements OnModuleInit {
       }
       this.putBack(runId, wakes);
       this.owe(runId);
-      if (!archived) {
+      if (!refusedForGood) {
         gaveUpOn = err instanceof Error ? err.message : String(err);
       }
     } finally {

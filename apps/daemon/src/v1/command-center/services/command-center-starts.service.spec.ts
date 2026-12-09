@@ -1,6 +1,7 @@
 import { ConflictException, NotFoundException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
 import {
   HOST_START_THREAD_TOOL,
   type StartThreadAnswer,
@@ -11,6 +12,8 @@ import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ChatService } from '../../agents/services/chat.service';
 import type { HostWakeBus } from '../../agents/services/host-wake.bus';
+import type { ProfileIdentityService } from '../../agents/services/profile-identity.service';
+import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { TaskDao } from '../../tasks/dao/task.dao';
@@ -18,13 +21,16 @@ import { Task } from '../../tasks/entity/task.entity';
 import { TaskEventBus } from '../../tasks/services/task-events.bus';
 import type { TaskRunsService } from '../../tasks/services/task-runs.service';
 import type { TasksService } from '../../tasks/services/tasks.service';
+import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { commandCenterDb } from '../__tests__/command-center-db';
 import {
   type RosterReason,
   START_FAILURE_MAX_CHARS,
 } from '../command-center.types';
+import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
 import { CommandCenterThreadStartDao } from '../dao/command-center-thread-start.dao';
 import { CommandCenterThreadStart } from '../entity/command-center-thread-start.entity';
+import { CommandCenterService } from './command-center.service';
 import type {
   CommandCenterChatService,
   RosterThread,
@@ -214,7 +220,19 @@ describe('CommandCenterStartsService', () => {
     agentEvents = new AgentEventBus();
     publishChanged = vi.fn();
 
-    service = new CommandCenterStartsService(
+    service = makeStarts();
+    service.onModuleInit();
+  });
+
+  afterEach(async () => {
+    service.onModuleDestroy();
+    await db.orm.close(true);
+  });
+
+  function makeStarts(
+    profiles?: ProfileIdentityService,
+  ): CommandCenterStartsService {
+    return new CommandCenterStartsService(
       db.em,
       new RunDao(db.em),
       new ItemDao(db.em),
@@ -233,14 +251,20 @@ describe('CommandCenterStartsService', () => {
       { startProjectRun } as unknown as TaskRunsService,
       agentEvents,
       { publishChanged } as unknown as CommandCenterEventBus,
+      new CommandCenterService(
+        db.em,
+        new RunDao(db.em),
+        new ItemDao(db.em),
+        {} as ChatService,
+        {} as TeamExecutorService,
+        {} as ThreadInboxService,
+        taskDao,
+        new CommandCenterRosterDao(db.em),
+        new CommandCenterThreadStartDao(db.em),
+        profiles,
+      ),
     );
-    service.onModuleInit();
-  });
-
-  afterEach(async () => {
-    service.onModuleDestroy();
-    await db.orm.close(true);
-  });
+  }
 
   describe('start', () => {
     it('starts an auto-approved card at once, with no Start card to answer', async () => {
@@ -479,6 +503,31 @@ describe('CommandCenterStartsService', () => {
       const after = await taskOf(task.id);
       expect(after.startRequestedAt).toBeNull();
       expect(after.startRequestedByRunId).toBeNull();
+    });
+  });
+
+  describe('a manager chat copied from another profile', () => {
+    it('tracks none of its Start cards at boot and writes nothing about them', async () => {
+      const owning = makeStarts(profileOwning('own', new RunDao(db.em)));
+      const requestedAt = new Date(1_700_000_000_000);
+      const answered = await seedTask({
+        startRequestedAt: requestedAt,
+        startRequestedByRunId: MANAGER,
+      });
+      await db.seedItem(MANAGER, 1, new Date(), 'approval_verdict', {
+        id: `command-center-start:${answered.id}:${requestedAt.getTime()}`,
+      });
+      const waiting = await seedTask({
+        startRequestedAt: requestedAt,
+        startRequestedByRunId: MANAGER,
+      });
+
+      await (owning as unknown as { rehydrate(): Promise<void> }).rehydrate();
+
+      expect(trackOwnedCard).not.toHaveBeenCalled();
+      expect(announcedIds()).toEqual([]);
+      expect((await taskOf(answered.id)).startRequestedByRunId).toBe(MANAGER);
+      expect((await taskOf(waiting.id)).startRequestedByRunId).toBe(MANAGER);
     });
   });
 
@@ -945,6 +994,31 @@ describe('CommandCenterStartsService', () => {
             },
           ]),
         );
+      });
+
+      it('leaves out every start a manager chat copied from another profile asked for, so none is started here', async () => {
+        await db.seedRun('manager-own', { profileId: 'own' });
+        await seedRequest({ title: 'Copied thread', approvedAt: new Date() });
+        await seedTask({
+          title: 'Copied card',
+          startRequestedAt: new Date(),
+          startRequestedByRunId: MANAGER,
+          startApprovedAt: new Date(),
+        });
+        const own = await seedTask({
+          title: 'Own card',
+          startRequestedAt: new Date(),
+          startRequestedByRunId: 'manager-own',
+          startApprovedAt: new Date(),
+        });
+
+        const starts = await makeStarts(
+          profileOwning('own', new RunDao(db.em)),
+        ).approvedStarts();
+
+        expect(starts).toEqual([
+          expect.objectContaining({ kind: 'card', taskId: own.id }),
+        ]);
       });
     });
 

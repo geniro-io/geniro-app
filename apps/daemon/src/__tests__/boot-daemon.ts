@@ -64,15 +64,21 @@ export function seedProfile(
  * Spawns the REAL daemon from source, exactly as `pnpm daemon:dev` does, on
  * `userData`, and resolves once it prints `GENIRO_DAEMON_READY`. A child process
  * rather than an in-suite container: the suite's transform carries no decorator
- * metadata, and the swc-node loader `daemon:dev` uses does.
+ * metadata, and the swc-node loader `daemon:dev` uses does. `env` is laid over
+ * the launch's own, as the supervisor's settings (`GENIRO_CLI_PATHS`) or a
+ * stand's switch would be.
  */
-export async function bootDaemon(userData: string): Promise<BootedDaemon> {
+export async function bootDaemon(
+  userData: string,
+  env: Record<string, string> = {},
+): Promise<BootedDaemon> {
   let output = '';
   const { args, options } = sourceLaunch('./src/main.ts', {
     GENIRO_USER_DATA: userData,
     GENIRO_PORT: '',
     // An orphan left by a killed test worker shuts itself down.
     GENIRO_IDLE_EXIT_MS: '60000',
+    ...env,
   });
   const child = spawn(process.execPath, args, {
     ...options,

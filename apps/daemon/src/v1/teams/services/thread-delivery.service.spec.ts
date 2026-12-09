@@ -19,6 +19,7 @@ import type { HostWakeBus } from '../../agents/services/host-wake.bus';
 import type { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import type { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import type { ProcessRegistry } from '../../agents/services/process-registry';
+import type { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import {
   THREAD_WAKE_PROMPT,
@@ -106,6 +107,8 @@ function harness(
     running?: boolean;
     wakes?: number;
     joins?: number;
+    /** The runs this profile started, when a test copies one in. */
+    ownRuns?: readonly string[];
   } = {},
 ) {
   const runs = new Map<string, Run>([
@@ -319,6 +322,13 @@ function harness(
     {} as ItemDao,
     {} as ItemCallIndexService,
     { reserve: async () => 1 } as unknown as ItemSeqAllocator,
+    opts.ownRuns === undefined
+      ? undefined
+      : ({
+          ownedIdsOf: async (runIds: readonly string[]) =>
+            runIds.filter((runId) => opts.ownRuns!.includes(runId)),
+          owns: async (run: Pick<Run, 'id'>) => opts.ownRuns!.includes(run.id),
+        } as unknown as ProfileIdentityService),
   );
   service.onModuleInit();
   return {
@@ -444,6 +454,13 @@ describe('ThreadDeliveryService: an idle chat', () => {
     expect(h.published).toEqual([]);
   });
 
+  it('wakes no thread copied from another profile, and keeps the message waiting', async () => {
+    const h = harness({}, { ownRuns: [SENDER] });
+
+    await expect(h.send()).resolves.toMatchObject({ outcome: 'waiting' });
+    expect(h.published).toEqual([]);
+  });
+
   it('wakes an idle thread at the next release for a message stored as sent without waking it', async () => {
     const h = harness();
     const message = h.storeQuiet();
@@ -454,6 +471,16 @@ describe('ThreadDeliveryService: an idle chat', () => {
     expect(h.published[0]!.prompt).toBe(THREAD_WAKE_PROMPT);
     expect(message.reason).toBeNull();
     expect(message.wokeAt).not.toBeNull();
+  });
+
+  it('leaves a copied thread’s waiting message as it was at the boot release', async () => {
+    const h = harness({}, { ownRuns: [SENDER] });
+    const message = h.storeQuiet();
+
+    await h.service.republishOwed();
+
+    expect(h.published).toEqual([]);
+    expect(message.wokeAt).toBeNull();
   });
 
   it('allows the sixth wake of an hour', async () => {

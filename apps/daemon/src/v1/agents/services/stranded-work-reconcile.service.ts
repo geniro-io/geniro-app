@@ -1,11 +1,12 @@
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 
 import type { InterruptCause } from '../../../utils/stop-cause';
 import { RunDao } from '../dao/run.dao';
 import { ActionOutcomeSweep } from './action-outcome-sweep.service';
 import { ChatService } from './chat.service';
 import { MonitorOutcomeSweep } from './monitor-outcome-sweep.service';
+import { ProfileIdentityService } from './profile-identity.service';
 
 /**
  * The boot's close of what a previous daemon left open in-process — background
@@ -29,6 +30,8 @@ export class StrandedWorkReconcileService {
     private readonly chats: ChatService,
     private readonly actions: ActionOutcomeSweep,
     private readonly monitors: MonitorOutcomeSweep,
+    /** Absent (the positional specs): every run is this profile's. */
+    @Optional() private readonly profiles?: ProfileIdentityService,
   ) {}
 
   async reconcile(cause: InterruptCause): Promise<void> {
@@ -40,6 +43,10 @@ export class StrandedWorkReconcileService {
             newestSeq !== reconciledThroughSeq,
         )
         .map(({ runId }) => runId);
+      // A run copied from another profile is left as it was copied.
+      if (this.profiles) {
+        due = await this.profiles.ownedIdsOf(due);
+      }
     } catch (err: unknown) {
       this.logger.error(
         `could not list the runs to reconcile on boot: ${err instanceof Error ? err.message : String(err)}`,

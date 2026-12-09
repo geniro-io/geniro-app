@@ -118,6 +118,16 @@ export const INBOX_TWO_PAGES_RUN_ID = '5eed0000-0000-4000-8000-000000000005';
 /** The Inbox's one-page finished thread, for the same reason. */
 export const INBOX_ONE_PAGE_RUN_ID = '5eed0000-0000-4000-8000-000000000006';
 
+/** The fixture runs whose ids are UUIDs, cleared and stamped by name beside the prefix. */
+export const UUID_FIXTURE_RUN_IDS: readonly string[] = [
+  RICH_THREAD_RUN_ID,
+  INBOX_CARDS_RUN_ID,
+  INBOX_TWO_PAGES_RUN_ID,
+  INBOX_ONE_PAGE_RUN_ID,
+  ANSWERED_CARDS_RUN_ID,
+  README_RELEASE_RUN_ID,
+];
+
 /** Rows keyed by a run the stand scenarios write: the prefix's, and the rich thread's. */
 const STAND_RUN_ROWS = {
   $or: [
@@ -207,14 +217,7 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     em: EntityManager,
     context: StandScenariosContext,
   ): Promise<void> {
-    await clearFixtureRuns(em, STAND_PREFIX, [
-      RICH_THREAD_RUN_ID,
-      INBOX_CARDS_RUN_ID,
-      INBOX_TWO_PAGES_RUN_ID,
-      INBOX_ONE_PAGE_RUN_ID,
-      ANSWERED_CARDS_RUN_ID,
-      README_RELEASE_RUN_ID,
-    ]);
+    await clearFixtureRuns(em, STAND_PREFIX, UUID_FIXTURE_RUN_IDS);
     await em.nativeDelete(UsageEvent, STAND_RUN_ROWS);
     await em.nativeDelete(ArtifactShare, STAND_RUN_ROWS);
     await em.nativeDelete(Task, { id: { $like: `${STAND_PREFIX}%` } });

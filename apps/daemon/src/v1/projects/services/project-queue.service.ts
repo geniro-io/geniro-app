@@ -2,6 +2,7 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { NotFoundException } from '@packages/common';
 
+import { environment } from '../../../environments';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { librarySlugOf } from '../../agents/utils/run-kind';
@@ -66,7 +67,10 @@ export class ProjectQueueService {
     const breakerOpen = isBreakerOpen(project);
     const heldUntil = limitHoldUntil(project);
     const freeSlots = Math.max(0, project.autopilotMaxConcurrent - running);
+    // A stand starts no card by itself (`GENIRO_STAND`): its board may be a
+    // copy of a real one, whose cards name the user's real folders.
     const handOutWork =
+      !environment.standMode &&
       project.autopilotEnabled &&
       !breakerOpen &&
       heldUntil === null &&

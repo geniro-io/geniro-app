@@ -13,6 +13,8 @@ import {
   checkWorktreeFacts,
   descendantsOf,
   isRealProfile,
+  isScratchProfile,
+  parseBootArgs,
   parseLsofCwd,
   parsePsTable,
   parseSlot,
@@ -26,6 +28,8 @@ import {
   standUiEnv,
   slotPorts,
   worktreeKey,
+  withStandMode,
+  STANDS_ROOT,
 } from '../lib.mjs';
 
 const HOME = '/Users/dev';
@@ -76,6 +80,20 @@ describe('profiles', () => {
     );
     assert.equal(
       isRealProfile('/var/folders/x/T/geniro-stands/a-slot0', HOME),
+      false,
+    );
+  });
+
+  it('takes only folders under the stands root as scratch profiles', () => {
+    assert.equal(isScratchProfile(join(STANDS_ROOT, 'a-slot0')), true);
+    assert.equal(isScratchProfile(STANDS_ROOT), false);
+    assert.equal(isScratchProfile(`${STANDS_ROOT}-other/a-slot0`), false);
+    assert.equal(
+      isScratchProfile(join(STANDS_ROOT, '..', 'elsewhere')),
+      false,
+    );
+    assert.equal(
+      isScratchProfile(`${HOME}/Library/Application Support/Geniro`),
       false,
     );
   });
@@ -481,6 +499,61 @@ describe('standUiEnv', () => {
     assert.equal(env.GENIRO_UI_USER_DATA, stand.profile);
     assert.equal(env.GENIRO_USER_DATA, stand.profile);
     assert.equal(env.GENIRO_PORT, '47625');
+  });
+
+  it('marks the daemon as a stand, so it starts nothing by itself', () => {
+    assert.equal(
+      standUiEnv({}, { ...stand, headless: false }).GENIRO_STAND,
+      '1',
+    );
+  });
+
+  it('runs the daemon as a real profile without stand mode, even when the shell sets it', () => {
+    const env = standUiEnv(
+      { GENIRO_STAND: '1', PATH: '/usr/bin' },
+      { ...stand, headless: true, standMode: false },
+    );
+    assert.equal('GENIRO_STAND' in env, false);
+    assert.equal(env.GENIRO_USER_DATA, stand.profile);
+    assert.equal(env.PATH, '/usr/bin');
+  });
+});
+
+describe('withStandMode', () => {
+  it('sets GENIRO_STAND in stand mode and drops it otherwise', () => {
+    assert.equal(withStandMode({}, true).GENIRO_STAND, '1');
+    assert.equal('GENIRO_STAND' in withStandMode({ GENIRO_STAND: '1' }, false), false);
+  });
+
+  it('leaves the base env untouched', () => {
+    const base = { GENIRO_STAND: '1' };
+    withStandMode(base, false);
+    assert.equal(base.GENIRO_STAND, '1');
+  });
+});
+
+describe('parseBootArgs', () => {
+  it('keeps stand mode on by default', () => {
+    const { values, positionals } = parseBootArgs([WT]);
+    assert.deepEqual(positionals, [WT]);
+    assert.equal(values['no-stand-mode'], false);
+  });
+
+  it('reads --no-stand-mode beside the other options', () => {
+    const { values } = parseBootArgs([
+      WT,
+      '--no-stand-mode',
+      '--slot',
+      '3',
+      '--fresh',
+    ]);
+    assert.equal(values['no-stand-mode'], true);
+    assert.equal(values.slot, '3');
+    assert.equal(values.fresh, true);
+  });
+
+  it('refuses an unknown option', () => {
+    assert.throws(() => parseBootArgs([WT, '--real-profile']));
   });
 });
 

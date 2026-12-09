@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 import { BadRequestException, ConflictException } from '@packages/common';
 
 import {
@@ -30,6 +35,7 @@ import { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { ProcessRegistry } from '../../agents/services/process-registry';
+import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { persistItemAndEmit } from '../../agents/utils/persist-item';
@@ -114,6 +120,8 @@ export class ThreadDeliveryService implements OnModuleInit {
     private readonly itemDao: ItemDao,
     private readonly calls: ItemCallIndexService,
     private readonly seqs: ItemSeqAllocator,
+    /** Absent (the positional specs): every run is this profile's. */
+    @Optional() private readonly profiles?: ProfileIdentityService,
   ) {}
 
   onModuleInit(): void {
@@ -317,7 +325,11 @@ export class ThreadDeliveryService implements OnModuleInit {
 
   /** Wake whoever a daemon restart left owed. */
   async republishOwed(): Promise<void> {
-    for (const runId of await this.inbox.owedRunIds()) {
+    const owed = await this.inbox.owedRunIds();
+    // A copied run's waiting messages stay as they were copied.
+    for (const runId of this.profiles
+      ? await this.profiles.ownedIdsOf(owed)
+      : owed) {
       await this.release(runId, true);
     }
   }
@@ -375,7 +387,14 @@ export class ThreadDeliveryService implements OnModuleInit {
   ): Promise<Routed> {
     const run = await this.runDao.getById(runId, this.em.fork());
     const [first] = messages;
-    if (run === null || run.archivedAt !== null || first === undefined) {
+    // A run copied from another profile takes no turn here: its messages
+    // wait as an archived thread's do.
+    if (
+      run === null ||
+      run.archivedAt !== null ||
+      first === undefined ||
+      (this.profiles !== undefined && !(await this.profiles.owns(run)))
+    ) {
       return { outcome: 'waiting', reason: null };
     }
     const creditors = await this.repliesOnCredit(runId, messages);

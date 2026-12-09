@@ -1,6 +1,7 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger } from '@nestjs/common';
 
+import { environment } from '../../../environments';
 import {
   continuesUnattended,
   type InterruptCause,
@@ -242,9 +243,12 @@ export class MonitorOutcomeSweep {
       };
     };
     const live = run.archivedAt === null && run.status !== 'cancelled';
+    // A stand wakes nobody after any stop: a chat's monitors end with a note,
+    // a team run's wait in its record for the user's choice.
+    const unattended = !environment.standMode;
     const owed = readRestartContinuation(run.restartContinuation ?? null);
     const continued = isChat
-      ? live && continuesUnattended(cause) && owed !== null
+      ? live && unattended && continuesUnattended(cause) && owed !== null
       : live;
     if (continued) {
       const monitors: RestartContinuationMonitor[] = cutOff.map((monitor) => ({
@@ -257,7 +261,7 @@ export class MonitorOutcomeSweep {
         restartContinuationColumn(
           mergeRestartContinuations(owed, {
             cause,
-            held: !resumesUnattended(cause),
+            held: !unattended || !resumesUnattended(cause),
             turns: [],
             calls: [],
             failedCalls: [],
@@ -269,7 +273,7 @@ export class MonitorOutcomeSweep {
       );
       return this.writeEnds(runId, cutOff, message, true);
     }
-    if (isChat && live && !UNCHOSEN_STOPS.includes(cause)) {
+    if (isChat && live && unattended && !UNCHOSEN_STOPS.includes(cause)) {
       const [first] = cutOff;
       this.chats.holdInterrupted(
         {

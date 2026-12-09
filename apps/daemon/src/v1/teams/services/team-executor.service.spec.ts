@@ -28,6 +28,7 @@ import type * as stopCauseModule from '../../../utils/stop-cause';
 import type { InterruptCause } from '../../../utils/stop-cause';
 import { type FakeChild, fakeSpawn } from '../../agents/__tests__/fake-child';
 import { fakeEntityManager } from '../../agents/__tests__/fake-entity-manager';
+import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
 import { FakeWallTurnDao } from '../../agents/__tests__/fake-wall-turn-dao';
 import { kindRowsPassthrough } from '../../agents/__tests__/kind-rows-passthrough';
 import { NO_CALL_INDEX } from '../../agents/__tests__/no-call-index';
@@ -124,6 +125,7 @@ import type { MonitorRegistry } from '../../agents/services/monitor.registry';
 import { PartialStreamService } from '../../agents/services/partial-stream.service';
 import { PluginProposalBroker } from '../../agents/services/plugin-proposal.broker';
 import { ProcessRegistry } from '../../agents/services/process-registry';
+import type { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { ProjectInstructionsBroker } from '../../agents/services/project-instructions.broker';
 import type { PromptCacheKeepAliveService } from '../../agents/services/prompt-cache-keep-alive.service';
 import type { PullRequestCaptureService } from '../../agents/services/pull-request-capture.service';
@@ -1411,6 +1413,8 @@ function setup(
     threadInbox?: ThreadInboxService;
     /** The in-app browser's tools, when a test drives them. */
     browser?: BrowserBroker;
+    /** Which runs are this profile's, when a test copies one in. */
+    profiles?: ProfileIdentityService;
     /** `flag_issue` and the daemon's own flags, when a test reads them. */
     flags?: Pick<FlagBroker, 'raiseAutomatic'>;
     /** The lead's `read_teams` / `propose_team` gate, when a test reads it. */
@@ -2012,6 +2016,7 @@ function setup(
     opts.mcpGateway,
     undefined,
     opts.hostWakes,
+    opts.profiles,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -5084,6 +5089,155 @@ describe('TeamExecutorService', () => {
     expect(errorItem).toBeDefined();
   });
 
+  describe('a team run copied in from another profile', () => {
+    const OWN_PROFILE = 'own-profile';
+    const profiles = () => profileOwning(OWN_PROFILE);
+
+    it('stamps a run it starts as this profile’s', async () => {
+      const { service, runDao, storeGet } = setup(undefined, {
+        profiles: profiles(),
+      });
+      storeGet.mockResolvedValue({ slug: 'linear', team: LINEAR });
+
+      const run = await service.startRun({
+        slug: 'linear',
+        team: LINEAR,
+        cwd: dir,
+        prompt: 'first',
+      });
+      await drain();
+
+      expect(runDao.runs.get(run.id)?.profileId).toBe(OWN_PROFILE);
+    });
+
+    it('refuses a message into a copied run and resumes no member', async () => {
+      const { service, runDao, storeGet, claude } = setup(undefined, {
+        profiles: profiles(),
+      });
+      storeGet.mockResolvedValue({ slug: 'linear', team: LINEAR });
+      const run = await service.startRun({
+        slug: 'linear',
+        team: LINEAR,
+        cwd: dir,
+        prompt: 'first',
+      });
+      await drain();
+      completeTurn(claude.starts[0]!, 'A1');
+      await drain();
+      runDao.runs.get(run.id)!.profileId = 'another-profile';
+
+      await expect(service.sendMessage(run.id, 'again')).rejects.toMatchObject({
+        errorCode: 'RUN_FROM_ANOTHER_PROFILE',
+      });
+      await drain();
+      expect(claude.starts).toHaveLength(1);
+    });
+
+    it('refuses a restart continuation of a copied run before any member resumes', async () => {
+      const { service, runDao, storeGet, claude } = setup(undefined, {
+        profiles: profiles(),
+      });
+      storeGet.mockResolvedValue({ slug: 'linear', team: LINEAR });
+      const run = await service.startRun({
+        slug: 'linear',
+        team: LINEAR,
+        cwd: dir,
+        prompt: 'first',
+      });
+      await drain();
+      completeTurn(claude.starts[0]!, 'A1');
+      await drain();
+      runDao.runs.get(run.id)!.profileId = 'another-profile';
+
+      await expect(
+        service.continueAfterRestart(run.id, {
+          cause: 'self-update',
+          held: false,
+          turns: [{ memberId: LINEAR.members[0]!.id }],
+          calls: [],
+          failedCalls: [],
+          monitors: [],
+          commands: [],
+        }),
+      ).rejects.toMatchObject({ errorCode: 'RUN_FROM_ANOTHER_PROFILE' });
+      await drain();
+      expect(claude.starts).toHaveLength(1);
+    });
+
+    it('leaves a copied running run as it was at boot, and closes its own', async () => {
+      const { service, runDao, itemDao } = setup(undefined, {
+        profiles: profiles(),
+      });
+      const own = await runDao.create({
+        teamId: 'ghost',
+        status: 'running',
+        cwd: dir,
+        profileId: OWN_PROFILE,
+      });
+      const copied = await runDao.create({
+        teamId: 'ghost',
+        status: 'running',
+        cwd: dir,
+        profileId: 'another-profile',
+      });
+
+      await service.reconcileOrphanedRuns('unknown');
+
+      expect(runDao.runs.get(own.id)?.status).toBe('failed');
+      expect(runDao.runs.get(copied.id)?.status).toBe('running');
+      expect(
+        runDao.runs.get(copied.id)?.restartContinuation ?? null,
+      ).toBeNull();
+      expect(itemDao.items.filter((i) => i.runId === copied.id)).toEqual([]);
+    });
+
+    it('settles no member of an ended copied run at boot, writing nothing into it', async () => {
+      const { service, runDao, nodeDao, itemDao } = setup(undefined, {
+        profiles: profiles(),
+      });
+      const copied = await runDao.create({
+        teamId: 'hoae',
+        status: 'completed',
+        cwd: dir,
+        profileId: 'another-profile',
+      });
+      await nodeDao.createPending(copied.id, 'middle');
+      await nodeDao.setStatus(copied.id, 'middle', { status: 'running' });
+
+      await service.reconcileOrphanedRuns('unknown');
+
+      expect(nodeDao.row(copied.id, 'middle')?.status).toBe('running');
+      expect(itemDao.items.filter((i) => i.runId === copied.id)).toEqual([]);
+    });
+
+    it('holds its own run for the user’s choice after a quit when the stand switch turns continuation off', async () => {
+      const { service, runDao, nodeDao, itemDao } = setup(undefined, {
+        profiles: profiles(),
+      });
+      const own = await runDao.create({
+        teamId: 'ghost',
+        status: 'running',
+        cwd: dir,
+        profileId: OWN_PROFILE,
+      });
+      await nodeDao.createPending(own.id, 'orch');
+      await nodeDao.setStatus(own.id, 'orch', { status: 'running' });
+      await itemDao.create({
+        runId: own.id,
+        memberId: 'orch',
+        seq: 0,
+        kind: 'status',
+        payload: JSON.stringify({ nodeId: 'orch', status: 'running' }),
+      });
+
+      await service.reconcileOrphanedRuns('quit', null, false);
+
+      const record = runDao.runs.get(own.id)?.restartContinuation;
+      expect(record).toBeTruthy();
+      expect(JSON.parse(record!)).toMatchObject({ held: true });
+    });
+  });
+
   it("spares the lead's standing cards at boot, closing every other unanswered card", async () => {
     const { service, runDao, itemDao } = setup();
     const orphan = await runDao.create({
@@ -5947,8 +6101,11 @@ describe('TeamExecutorService — a usage-limit continue a restart carried over'
   });
 
   /** A run walked to completion — the state a waiting team is in. */
-  async function settledRun(shape: Team = TEAM) {
-    const harness = setup();
+  async function settledRun(
+    shape: Team = TEAM,
+    options?: Parameters<typeof setup>[1],
+  ) {
+    const harness = setup(undefined, options);
     const run = await harness.service.startRun({
       slug: shape.name,
       team: shape,
@@ -6047,6 +6204,23 @@ describe('TeamExecutorService — a usage-limit continue a restart carried over'
 
     expect(claude.starts[walked]!.input.prompt).toContain('thread: "call-3"');
     expect(callBroker.cancelResetWakes(run.id)).toEqual([]);
+  });
+
+  it('arms no promise of a run copied from another profile, and leaves its row as copied', async () => {
+    const { service, callBroker, claude, runDao, run, walked } =
+      await settledRun(TEAM, { profiles: profileOwning('own-profile') });
+    const row = runDao.runs.get(run.id)!;
+    const copiedWakes = JSON.stringify([promised('a')]);
+    row.profileId = 'another-profile';
+    row.resetWakes = copiedWakes;
+
+    await service.rehydrateResetWakes();
+    await elapse();
+    await drain();
+
+    expect(claude.starts).toHaveLength(walked);
+    expect(callBroker.cancelResetWakes(run.id)).toEqual([]);
+    expect(runDao.runs.get(run.id)?.resetWakes).toBe(copiedWakes);
   });
 
   it('writes off, rather than arms, the promise of a run that was archived', async () => {

@@ -2,6 +2,7 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConflictException, NotFoundException } from '@packages/common';
 
+import { environment } from '../../../environments';
 import { RunDao } from '../../agents/dao/run.dao';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { TaskRunsService } from '../../tasks/services/task-runs.service';
@@ -39,6 +40,8 @@ const SKIPPED_BUSY_REASON = 'previous run still working';
 export class ScheduleFiresService {
   private readonly logger = new Logger(ScheduleFiresService.name);
   private queue: Promise<unknown> = Promise.resolve();
+  /** Fires claimed before this are not a stand's own to start. */
+  private readonly launchedAt = new Date();
 
   constructor(
     private readonly em: EntityManager,
@@ -164,7 +167,11 @@ export class ScheduleFiresService {
   ): Promise<{ fires: DueScheduleFire[]; anyEnabled: boolean }> {
     const em = this.em.fork();
     const zone = currentTimeZone();
-    const timed = await this.schedules.listTimed(em);
+    // A stand starts nothing by itself: no schedule comes due there, and only
+    // a Run now pressed in this launch is handed out.
+    const timed = environment.standMode
+      ? []
+      : await this.schedules.listTimed(em);
     const changed = new Map<string, 'fired' | 'skipped' | 'missed'>();
     for (const schedule of timed) {
       if (schedule.nextFireZone !== zone) {
@@ -227,7 +234,10 @@ export class ScheduleFiresService {
       fire.state = 'failed';
       fire.reason = 'Geniro stopped while it was starting';
     }
-    const claimed = await this.fireDao.listClaimed(em);
+    const listed = await this.fireDao.listClaimed(em);
+    const claimed = environment.standMode
+      ? listed.filter((fire) => fire.createdAt >= this.launchedAt)
+      : listed;
     const out: DueScheduleFire[] = [];
     const stale: string[] = [];
     for (const fire of claimed) {

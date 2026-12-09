@@ -428,6 +428,26 @@ export function cliPathsEnv(
     : { GENIRO_CLI_PATHS: JSON.stringify(map) };
 }
 
+/** TWIN: `standMode` in `apps/daemon/src/environments/environment.prod.ts`. */
+export const STAND_ENV = 'GENIRO_STAND';
+
+/**
+ * The environment a daemon is spawned with, before the supervisor's own
+ * keys. A packaged app drops the stand switch: a real profile on a daemon that
+ * read it would take an id of its own, leaving every thread read-only.
+ */
+export function daemonBaseEnv(
+  env: NodeJS.ProcessEnv,
+  isPackaged: boolean,
+): NodeJS.ProcessEnv {
+  if (!isPackaged) {
+    return env;
+  }
+  return Object.fromEntries(
+    Object.entries(env).filter(([key]) => key !== STAND_ENV),
+  );
+}
+
 function migrationFailureText(report: DaemonMigrationError | null): string {
   if (report === null) {
     return `updating your data failed — the daemon left no report (exit code ${DAEMON_MIGRATION_EXIT_CODE})`;
@@ -1026,7 +1046,7 @@ export class DaemonSupervisor {
       : [];
     const child = this.spawn(process.execPath, [...inspectArgs, entry], {
       env: {
-        ...process.env,
+        ...daemonBaseEnv(process.env, app.isPackaged),
         PATH: withWellKnownDirs(process.env.PATH),
         // Run the daemon under Electron's bundled Node — no external runtime.
         ELECTRON_RUN_AS_NODE: '1',

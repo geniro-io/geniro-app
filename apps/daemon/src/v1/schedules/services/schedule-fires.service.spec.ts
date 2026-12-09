@@ -1,9 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as environments from '../../../environments';
 import { schedulesDb } from '../__tests__/schedules-db';
 import { buildSchedules } from '../__tests__/schedules-harness';
 import type { StartScheduleFireInput } from '../dto/schedules.dto';
 import { currentTimeZone } from '../utils/schedule-names';
+
+const stand = vi.hoisted(() => ({ on: false }));
+vi.mock('../../../environments', async (importOriginal) => {
+  const actual = await importOriginal<typeof environments>();
+  return {
+    ...actual,
+    environment: {
+      ...actual.environment,
+      get standMode() {
+        return stand.on;
+      },
+    },
+  };
+});
 
 const at = (hour: number, minute = 0, day = 15): Date =>
   new Date(2030, 0, day, hour, minute);
@@ -357,6 +372,33 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
         nextFireAt: at(9, 0, 16),
         nextFireZone: currentTimeZone(),
       });
+    });
+  });
+
+  describe('on a stand', () => {
+    afterEach(() => {
+      stand.on = false;
+    });
+
+    it('claims nothing that came due and hands out no fire claimed before it started, yet hands out a Run now', async () => {
+      const due = await db.seedSchedule(project.id, { nextFireAt: at(11, 58) });
+      const copied = await db.seedFire(due.id, { state: 'claimed' });
+      const manual = await db.seedSchedule(project.id, {
+        repeatKind: 'manual',
+        repeatTime: null,
+      });
+      vi.setSystemTime(at(12).getTime() + 1000);
+      h = buildSchedules(db);
+      stand.on = true;
+
+      expect((await h.fires.claimDue()).fires).toEqual([]);
+      const pressed = await h.fires.runNow(manual.id);
+      const { fires } = await h.fires.claimDue();
+
+      expect(fires.map((fire) => fire.fireId)).toEqual([pressed.id]);
+      expect(
+        (await db.firesOf(due.id)).map((row) => [row.id, row.state]),
+      ).toEqual([[copied.id, 'claimed']]);
     });
   });
 

@@ -37,6 +37,7 @@ import { failedInside } from '../../agents/services/host-sink.broker';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { PluginProposalBroker } from '../../agents/services/plugin-proposal.broker';
+import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { ProjectInstructionsChangeService } from '../../agents/services/project-instructions-change.service';
 import { QuestionAttachmentsService } from '../../agents/services/question-attachments.service';
 import { ResourceCardService } from '../../agents/services/resource-card.service';
@@ -82,6 +83,7 @@ import {
   teamProjectCardId,
   teamProjectCardTool,
 } from '../../agents/utils/team-project-card';
+import type { Run } from '../../runs/entity/run.entity';
 import type { ItemKind } from '../../runs/runs.types';
 import { StageWakeService } from './stage-wake.service';
 import { TeamExecutorService } from './team-executor.service';
@@ -134,6 +136,8 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     @Optional()
     private readonly questionAttachments?: QuestionAttachmentsService,
     @Optional() private readonly resourceWrites?: ResourceCardService,
+    /** Absent (the positional specs): every run is this profile's. */
+    @Optional() private readonly profiles?: ProfileIdentityService,
   ) {}
 
   onModuleInit(): void {
@@ -545,8 +549,8 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
   async rehydrate(): Promise<void> {
     let runs: Awaited<ReturnType<RunDao['listRunsWithPendingTeamProjectCard']>>;
     try {
-      runs = await this.runDao.listRunsWithPendingTeamProjectCard(
-        this.em.fork(),
+      runs = await this.ownedOf(
+        await this.runDao.listRunsWithPendingTeamProjectCard(this.em.fork()),
       );
     } catch (error) {
       this.logger.error(
@@ -839,11 +843,18 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     }
   }
 
+  /** A copied run's cards are not put back: nothing could answer them. */
+  private async ownedOf<T extends Pick<Run, 'id' | 'profileId'>>(
+    runs: T[],
+  ): Promise<T[]> {
+    return this.profiles ? await this.profiles.ownedOf(runs) : runs;
+  }
+
   private async rehydrateMemberQuestions(): Promise<void> {
     let runs: Awaited<ReturnType<RunDao['listRunsWithPendingMemberQuestions']>>;
     try {
-      runs = await this.runDao.listRunsWithPendingMemberQuestions(
-        this.em.fork(),
+      runs = await this.ownedOf(
+        await this.runDao.listRunsWithPendingMemberQuestions(this.em.fork()),
       );
     } catch (error) {
       this.logger.error(

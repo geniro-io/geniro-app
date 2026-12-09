@@ -46,6 +46,7 @@ import { ChatSearchIndexDao } from './dao/chat-search-index.dao';
 import { GoalDao } from './dao/goal.dao';
 import { ItemDao } from './dao/item.dao';
 import { NodeStateDao } from './dao/node-state.dao';
+import { ProfileIdentityDao } from './dao/profile-identity.dao';
 import { ReviewCommentDao } from './dao/review-comment.dao';
 import { RunDao } from './dao/run.dao';
 import { RunGroupDao } from './dao/run-group.dao';
@@ -155,6 +156,7 @@ import { PlanBroker } from './services/plan.broker';
 import { PluginProposalBroker } from './services/plugin-proposal.broker';
 import { PolledSpendService } from './services/polled-spend.service';
 import { ProcessRegistry } from './services/process-registry';
+import { ProfileIdentityService } from './services/profile-identity.service';
 import { ProjectChatBroker } from './services/project-chat.broker';
 import { ProjectInstructionsBroker } from './services/project-instructions.broker';
 import { ProjectInstructionsChangeService } from './services/project-instructions-change.service';
@@ -700,6 +702,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     ThreadMessageDao,
     ThreadInboxService,
     RunDao,
+    ProfileIdentityDao,
+    ProfileIdentityService,
     RunGroupDao,
     ProjectDao,
     MemoryImportService,
@@ -924,6 +928,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     FreshSessionContextRecorder,
     ThreadInboxService,
     RunDao,
+    ProfileIdentityService,
     RunNoticeWriter,
     AgentAdapterRegistry,
     // Exported for the diagnostics report, which names each CLI and the

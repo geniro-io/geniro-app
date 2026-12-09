@@ -14,6 +14,7 @@ import { FALLBACK_UTF8_LOCALE, SYSTEM_LOCALE_ENV } from './child-locale';
 
 const TOUCHED = [
   'GENIRO_TEST_SECRET',
+  'GENIRO_STAND',
   'CHILD_ENV_SPEC_ISOLATED',
   'CHILD_ENV_SPEC_UNREGISTERED',
   'CHILD_ENV_SPEC_PLAIN',
@@ -34,6 +35,12 @@ describe('buildChildEnv', () => {
 
     expect(env.GENIRO_TEST_SECRET).toBeUndefined();
     expect(env.CHILD_ENV_SPEC_PLAIN).toBe('kept');
+  });
+
+  it('keeps the stand switch from an agent: a daemon it starts is no stand', () => {
+    process.env.GENIRO_STAND = '1';
+
+    expect(buildChildEnv().GENIRO_STAND).toBeUndefined();
   });
 
   it('strips the daemon’s Electron-as-Node switch but keeps the user’s other ELECTRON_ keys', () => {

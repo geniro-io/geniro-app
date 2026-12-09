@@ -10,7 +10,6 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { parseArgs } from 'node:util';
 
 import { betterSqliteUnderElectron } from '../check-native.mjs';
 
@@ -32,9 +31,11 @@ import {
   hasListener,
   isRealProfile,
   isRendererTarget,
+  isScratchProfile,
   isStandAlive,
   listenerPids,
   pageTargets,
+  parseBootArgs,
   parseSlot,
   parseViteUrl,
   pause,
@@ -49,6 +50,7 @@ import {
   splitSeedList,
   standStatePath,
   standUiEnv,
+  withStandMode,
 } from './lib.mjs';
 
 const USAGE = `usage: node scripts/stand/boot.mjs <absolute worktree path> [options]
@@ -63,6 +65,10 @@ const USAGE = `usage: node scripts/stand/boot.mjs <absolute worktree path> [opti
   --working-agent <cli>  the CLI for working-threads: claude (default), codex or cursor-agent
   --timeout <s>     how long to wait for the stand (default 300)
   --no-build        skip building the daemon
+  --no-stand-mode   run the seed and the daemon without GENIRO_STAND, as on a real profile: every boot stamps
+                    the unstamped runs it finds as its own, runs continue after a restart, the autopilot and
+                    schedules run; the profile must still be a scratch one under ${STANDS_ROOT}, never a real
+                    user's profile
   --headed          show the window; by default the stand runs headless: no window, no Dock icon, no focus taken`;
 
 const tail = (path, lines = 25) => {
@@ -141,7 +147,7 @@ function prepareProfile(worktree, slot, values) {
     );
   }
   if (values.fresh) {
-    if (!profile.startsWith(`${STANDS_ROOT}/`)) {
+    if (!isScratchProfile(profile)) {
       fail(`--fresh only wipes profiles under ${STANDS_ROOT}`);
     }
     rmSync(profile, { recursive: true, force: true });
@@ -565,20 +571,7 @@ async function stopWhatWeStarted(parentPid, ports) {
 }
 
 async function main() {
-  const { values, positionals } = parseArgs({
-    allowPositionals: true,
-    options: {
-      slot: { type: 'string' },
-      profile: { type: 'string' },
-      fresh: { type: 'boolean', default: false },
-      seed: { type: 'string' },
-      timeout: { type: 'string', default: '300' },
-      'no-build': { type: 'boolean', default: false },
-      headed: { type: 'boolean', default: false },
-      'working-agent': { type: 'string', default: 'claude' },
-      help: { type: 'boolean' },
-    },
-  });
+  const { values, positionals } = parseBootArgs(process.argv.slice(2));
   if (values.help || positionals.length !== 1) {
     fail(USAGE);
   }
@@ -616,6 +609,10 @@ async function main() {
   }
 
   const { electronVite } = checkInstall(worktree);
+  const standMode = !values['no-stand-mode'];
+  if (!standMode && values.profile && !isScratchProfile(values.profile)) {
+    fail(`--no-stand-mode only runs on profiles under ${STANDS_ROOT}`);
+  }
   const profile = prepareProfile(worktree, slot, values);
   const log = join(profile, 'stand.log');
   writeFileSync(log, '');
@@ -646,11 +643,11 @@ async function main() {
   }
   const seed = splitSeedList(values.seed);
   if (values.seed) {
-    const seedEnv = {
-      ...env,
-      GENIRO_USER_DATA: profile,
-      GENIRO_SEED_CWD: worktree,
-    };
+    // The seed takes the profile's identity the way its daemon will.
+    const seedEnv = withStandMode(
+      { ...env, GENIRO_USER_DATA: profile, GENIRO_SEED_CWD: worktree },
+      standMode,
+    );
     if (seed.rows) {
       seedEnv.GENIRO_SEED_SCENARIOS = seed.rows;
     }
@@ -672,6 +669,7 @@ async function main() {
         profile,
         daemonPort: ports.daemon,
         headless: !values.headed,
+        standMode,
       }),
       detached: true,
       stdio: ['ignore', out, out],
@@ -786,6 +784,7 @@ async function main() {
       slot,
       worktree,
       profile,
+      standMode,
       log,
       pids: { parent: parentPid, electron: electronPid, daemon: daemon.pid },
       ports: {

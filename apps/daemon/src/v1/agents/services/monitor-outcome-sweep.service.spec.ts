@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as environments from '../../../environments';
 import type { InterruptCause } from '../../../utils/stop-cause';
 import type { Item } from '../../runs/entity/item.entity';
 import type { MonitorRowPayload } from '../chat.types';
@@ -12,6 +13,20 @@ import type { MonitorRegistry } from './monitor.registry';
 import type { MonitorChatDelivery } from './monitor-chat-delivery.service';
 import { MonitorOutcomeSweep } from './monitor-outcome-sweep.service';
 import type { MonitorRowWriter } from './monitor-row.writer';
+
+const stand = vi.hoisted(() => ({ on: false }));
+vi.mock('../../../environments', async (importOriginal) => {
+  const actual = await importOriginal<typeof environments>();
+  return {
+    ...actual,
+    environment: {
+      ...actual.environment,
+      get standMode() {
+        return stand.on;
+      },
+    },
+  };
+});
 
 const STARTED_AT = new Date('2026-11-22T10:00:00.000Z');
 const FOUR_MINUTES_IN = new Date(STARTED_AT.getTime() + 4 * 60_000);
@@ -133,6 +148,42 @@ describe('MonitorOutcomeSweep', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('on a stand, writes a chat’s interrupted end and owes it a note, holding no wake', async () => {
+    const h = harness({ teamId: null, archivedAt: null });
+    stand.on = true;
+    try {
+      expect(await h.sweep.sweep('quit', ['run-1'])).toEqual([]);
+    } finally {
+      stand.on = false;
+    }
+
+    expect(h.holdInterrupted).not.toHaveBeenCalled();
+    expect(h.write).toHaveBeenCalledWith(
+      expect.objectContaining({ runId: 'run-1' }),
+      expect.objectContaining({ id: 'm2', event: 'end' }),
+      false,
+    );
+    expect(h.oweKeyNote).toHaveBeenCalledWith(
+      'run-1',
+      expect.stringContaining('It was not started again'),
+    );
+  });
+
+  it('on a stand, holds a team run’s cut-off monitor for the user’s choice even after an update', async () => {
+    const h = harness({ teamId: 'wf', archivedAt: null });
+    stand.on = true;
+    try {
+      await h.sweep.sweep('self-update', ['run-1']);
+    } finally {
+      stand.on = false;
+    }
+
+    expect(recordWritten(h)).toMatchObject({
+      cause: 'self-update',
+      held: true,
+    });
   });
 
   it('matches the rows the writer persists with the pre-filter its DAO query uses', () => {

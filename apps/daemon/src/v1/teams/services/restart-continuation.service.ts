@@ -1,5 +1,10 @@
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 import { ConflictException } from '@packages/common';
 
 import { interruptCauseClause } from '../../../utils/stop-cause';
@@ -7,6 +12,8 @@ import type { ItemWire, RestartContinuation } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { ChatService } from '../../agents/services/chat.service';
+import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
+import { isInertRunRefusal } from '../../agents/utils/inert-run-refusal';
 import { stoppedMonitorsText } from '../../agents/utils/monitor-text';
 import {
   readRestartContinuation,
@@ -18,6 +25,7 @@ import {
   nodeSessionKey,
 } from '../../agents/utils/session-keys';
 import { stoppedCommandsText } from '../../agents/utils/session-replacement-notes';
+import type { Run } from '../../runs/entity/run.entity';
 import type { AnswerHeldRuns, HeldRun, HeldRunsAnswered } from '../teams.types';
 import {
   type HeldRunMessage,
@@ -56,6 +64,8 @@ export class RestartContinuationService implements OnModuleInit {
     private readonly chats: ChatService,
     private readonly teams: TeamExecutorService,
     private readonly sessions: AgentSessionRegistry,
+    /** Absent (the positional specs): every run is this profile's. */
+    @Optional() private readonly profiles?: ProfileIdentityService,
   ) {}
 
   onModuleInit(): void {
@@ -71,9 +81,7 @@ export class RestartContinuationService implements OnModuleInit {
   /** Continue every run holding a record — called once, from `onListening`. */
   async drain(): Promise<void> {
     try {
-      const runs = await this.runDao.listRunsWithRestartContinuation(
-        this.em.fork(),
-      );
+      const runs = await this.ownRunsWithContinuation(this.em.fork());
       for (const run of runs) {
         await this.continueRun(run.id);
       }
@@ -90,7 +98,7 @@ export class RestartContinuationService implements OnModuleInit {
    */
   async holdTeamContinuations(): Promise<void> {
     const em = this.em.fork();
-    for (const run of await this.runDao.listRunsWithRestartContinuation(em)) {
+    for (const run of await this.ownRunsWithContinuation(em)) {
       const record = readRestartContinuation(run.restartContinuation ?? null);
       if (isChatRun(run.teamId) || record === null || record.held) {
         continue;
@@ -103,11 +111,15 @@ export class RestartContinuationService implements OnModuleInit {
     }
   }
 
+  /** The runs holding a record that this profile started; a copied run's record is never acted on. */
+  private async ownRunsWithContinuation(em: EntityManager): Promise<Run[]> {
+    const runs = await this.runDao.listRunsWithRestartContinuation(em);
+    return this.profiles ? await this.profiles.ownedOf(runs) : runs;
+  }
+
   /** Every team run a crash cut off that waits for the user's choice. */
   async listHeld(): Promise<HeldRun[]> {
-    const runs = await this.runDao.listRunsWithRestartContinuation(
-      this.em.fork(),
-    );
+    const runs = await this.ownRunsWithContinuation(this.em.fork());
     return runs.flatMap((run) => {
       const record = readRestartContinuation(run.restartContinuation ?? null);
       return isChatRun(run.teamId) ||
@@ -155,6 +167,11 @@ export class RestartContinuationService implements OnModuleInit {
     const run = await this.runDao.getById(runId, em);
     const stored = readRestartContinuation(run?.restartContinuation ?? null);
     if (run === null || stored === null || !stored.held) {
+      return null;
+    }
+    // Not this profile's: its record stays as it was copied, and the message
+    // is refused where every turn of the run is.
+    if (this.profiles && !(await this.profiles.owns(run))) {
       return null;
     }
     const record: RestartContinuation = { ...stored, held: false };
@@ -301,10 +318,7 @@ export class RestartContinuationService implements OnModuleInit {
       if (err instanceof ConflictException && err.errorCode === 'RUN_BUSY') {
         return leftToUser();
       }
-      if (
-        err instanceof ConflictException &&
-        err.errorCode === 'RUN_ARCHIVED'
-      ) {
+      if (isInertRunRefusal(err)) {
         return 'gone';
       }
       throw err;

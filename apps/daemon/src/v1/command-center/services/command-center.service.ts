@@ -1,10 +1,11 @@
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 
 import type { RunWire, ThreadContact } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { ChatService } from '../../agents/services/chat.service';
+import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
@@ -59,12 +60,33 @@ export class CommandCenterService {
     private readonly taskDao: TaskDao,
     private readonly roster: CommandCenterRosterDao,
     private readonly threadStarts: CommandCenterThreadStartDao,
+    /** Absent (the positional specs): every run is this profile's. */
+    @Optional() private readonly profiles?: ProfileIdentityService,
   ) {}
 
   /** The manager chat's run id, or null while there is none. */
   async managerRunId(): Promise<string | null> {
     const [run] = await this.runDao.listCommandCenterChats(this.em.fork());
     return run?.id ?? null;
+  }
+
+  /**
+   * The manager chat the command center may write into: null while there is
+   * none, or while the one there was copied from another profile — that chat
+   * is left exactly as it was copied.
+   */
+  async ownedManagerRunId(): Promise<string | null> {
+    const managerRunId = await this.managerRunId();
+    return managerRunId !== null && (await this.ownsManager(managerRunId))
+      ? managerRunId
+      : null;
+  }
+
+  async ownsManager(managerRunId: string): Promise<boolean> {
+    return (
+      !this.profiles ||
+      (await this.profiles.ownedIdsOf([managerRunId])).length > 0
+    );
   }
 
   /**

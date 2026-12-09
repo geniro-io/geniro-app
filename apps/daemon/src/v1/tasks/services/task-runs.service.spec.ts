@@ -22,6 +22,7 @@ import {
 } from 'vitest';
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
+import type * as environments from '../../../environments';
 import type { UsageSignal } from '../../agents/chat.types';
 import { type RunWire } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
@@ -72,6 +73,20 @@ import { TaskAttachmentService } from './task-attachment.service';
 import { TaskEventBus } from './task-events.bus';
 import { TaskRunsService } from './task-runs.service';
 import { TasksService } from './tasks.service';
+
+const stand = vi.hoisted(() => ({ on: false }));
+vi.mock('../../../environments', async (importOriginal) => {
+  const actual = await importOriginal<typeof environments>();
+  return {
+    ...actual,
+    environment: {
+      ...actual.environment,
+      get standMode() {
+        return stand.on;
+      },
+    },
+  };
+});
 
 /**
  * Real database and real DAOs, on `tasks.service.spec.ts`'s own reasoning: the
@@ -656,6 +671,23 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       const task = await seedTeamCard();
 
       await service.start(task.id, { ...start(), startedBy: 'autopilot' });
+
+      expect(startTeamRun).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses the autopilot on a stand, and still starts a person’s press there', async () => {
+      teamApprovals = { 'dev-team': 'auto' };
+      const byAutopilot = await seedTeamCard();
+      const byUser = await seedTeamCard();
+      stand.on = true;
+      try {
+        await expect(
+          service.start(byAutopilot.id, { ...start(), startedBy: 'autopilot' }),
+        ).rejects.toMatchObject({ errorCode: 'AUTOPILOT_OFF_ON_STAND' });
+        await service.start(byUser.id, start());
+      } finally {
+        stand.on = false;
+      }
 
       expect(startTeamRun).toHaveBeenCalledTimes(1);
     });

@@ -4,6 +4,7 @@ import { registerEntities } from '@packages/mikroorm';
 import { CallContext } from './entity/call-context.entity';
 import { Item } from './entity/item.entity';
 import { NodeState } from './entity/node-state.entity';
+import { ProfileIdentity } from './entity/profile-identity.entity';
 import { Run } from './entity/run.entity';
 import { RunGroup } from './entity/run-group.entity';
 
@@ -14,6 +15,15 @@ import { RunGroup } from './entity/run-group.entity';
  * controllers / services / DAOs that expose and drive them.
  */
 @Module({
-  imports: [registerEntities([Run, Item, NodeState, CallContext, RunGroup])],
+  imports: [
+    registerEntities([
+      Run,
+      Item,
+      NodeState,
+      CallContext,
+      RunGroup,
+      ProfileIdentity,
+    ]),
+  ],
 })
 export class RunsModule {}

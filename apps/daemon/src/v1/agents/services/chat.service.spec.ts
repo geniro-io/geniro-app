@@ -39,6 +39,7 @@ import type { Run } from '../../runs/entity/run.entity';
 import type { AgentKind } from '../../runs/runs.types';
 import { fakeSpawn } from '../__tests__/fake-child';
 import { fakeEntityManager } from '../__tests__/fake-entity-manager';
+import { profileOwning } from '../__tests__/fake-profile-identity';
 import { FakeWallTurnDao } from '../__tests__/fake-wall-turn-dao';
 import { NO_CALL_INDEX } from '../__tests__/no-call-index';
 import { NO_COMMANDS } from '../__tests__/no-commands';
@@ -179,6 +180,7 @@ import { PartialStreamService } from './partial-stream.service';
 import { PlanBroker } from './plan.broker';
 import { PluginProposalBroker } from './plugin-proposal.broker';
 import { ProcessRegistry } from './process-registry';
+import type { ProfileIdentityService } from './profile-identity.service';
 import { ProjectChatBroker } from './project-chat.broker';
 import { ProjectInstructionsBroker } from './project-instructions.broker';
 import type { ProjectInstructionsChangeService } from './project-instructions-change.service';
@@ -1309,6 +1311,8 @@ function setup(
     commandCenters?: CommandCenterBroker;
     /** The in-app browser's tools, when a test drives them. */
     browser?: BrowserBroker;
+    /** Which runs are this profile's, when a test copies one in. */
+    profiles?: ProfileIdentityService;
     /** Where a wake the chat raises outside its turn is published. */
     hostWakes?: HostWakeBus;
     /** Where the chat reports the rows it could not write, when a test watches. */
@@ -1664,6 +1668,7 @@ function setup(
     opts.mcpGateway,
     opts.mcpGrants,
     opts.hostWakes,
+    opts.profiles,
   );
   // Nest calls this for us in production; a hand-built service gets it here so
   // every spec runs against the same wiring rather than a subset of it.
@@ -11182,6 +11187,100 @@ describe('ChatService', () => {
     expect((await runDao.getById(run.id))?.status).toBe('failed');
     const items = await itemDao.getByRun(run.id);
     expect(items.at(-1)?.kind).toBe('error');
+  });
+
+  describe('a chat copied in from another profile', () => {
+    const OWN_PROFILE = 'own-profile';
+    const profiles = () => profileOwning(OWN_PROFILE);
+
+    it('stamps a chat it creates as this profile’s', async () => {
+      const { service, runDao } = setup({ profiles: profiles() });
+
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+
+      expect(runDao.runs.get(run.id)?.profileId).toBe(OWN_PROFILE);
+    });
+
+    it('refuses a message into a copied chat and starts no CLI', async () => {
+      const { service, runDao, claude } = setup({ profiles: profiles() });
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      runDao.runs.get(run.id)!.profileId = 'another-profile';
+
+      await expect(service.sendMessage(run.id, 'go')).rejects.toMatchObject({
+        errorCode: 'RUN_FROM_ANOTHER_PROFILE',
+      });
+      expect(claude.start).not.toHaveBeenCalled();
+    });
+
+    it('refuses a retry of a copied chat before anything is closed', async () => {
+      const { service, runDao, nodeDao, claude } = setup({
+        profiles: profiles(),
+      });
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      nodeDao.preset('sess-1');
+      await service.sendMessage(run.id, 'the interrupted ask');
+      claude.emit({
+        type: 'turn_complete',
+        usage: null,
+        stopReason: null,
+        finalText: null,
+      });
+      claude.finish();
+      await drain();
+      expect(claude.sessions).toHaveLength(1);
+      runDao.runs.get(run.id)!.profileId = null;
+
+      await expect(service.retry(run.id)).rejects.toMatchObject({
+        errorCode: 'RUN_FROM_ANOTHER_PROFILE',
+      });
+      expect(claude.sessions[0]!.closed).toBe(false);
+      expect(claude.start).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves a copied running chat as it was at boot, and closes its own', async () => {
+      const { service, runDao, itemDao } = setup({ profiles: profiles() });
+      const own = await service.createChat({ agentKind: 'claude', cwd: dir });
+      const copied = await service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+      });
+      runDao.runs.get(copied.id)!.profileId = 'another-profile';
+      await runDao.updateById(own.id, { status: 'running' });
+      await runDao.updateById(copied.id, { status: 'running' });
+
+      await service.reconcileOrphanedRuns('unknown');
+
+      expect((await runDao.getById(own.id))?.status).toBe('failed');
+      expect((await runDao.getById(copied.id))?.status).toBe('running');
+      expect(await itemDao.getByRun(copied.id)).toEqual([]);
+    });
+
+    it('puts no card of a copied chat back at boot, and leaves its column as copied', async () => {
+      const { service, runDao, approvals } = setup({ profiles: profiles() });
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      const copied = runDao.runs.get(run.id)!;
+      copied.profileId = 'another-profile';
+      const column = JSON.stringify({ requestId: 'req-old', title: null });
+      copied.pendingQuestion = column;
+
+      await service.rehydrateDeferredQuestions();
+
+      expect(runDao.runs.get(run.id)?.pendingQuestion).toBe(column);
+      expect(approvals.listByRun(run.id)).toEqual([]);
+    });
+
+    it('closes its own chat after a self-update when the stand switch turns continuation off', async () => {
+      const { service, runDao, itemDao } = setup({ profiles: profiles() });
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await runDao.updateById(run.id, { status: 'running' });
+
+      await service.reconcileOrphanedRuns('self-update', null, false);
+
+      expect((await runDao.getById(run.id))?.restartContinuation).toBeNull();
+      const ending = (await itemDao.getByRun(run.id)).at(-1);
+      expect(ending?.kind).toBe('error');
+      expect(ending?.payload).not.toContain('continues');
+    });
   });
 
   it.each([

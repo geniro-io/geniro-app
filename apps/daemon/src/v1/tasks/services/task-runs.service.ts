@@ -8,6 +8,7 @@ import {
   NotFoundException,
 } from '@packages/common';
 
+import { environment } from '../../../environments';
 import { interruptedReason } from '../../../utils/stop-cause';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
@@ -960,6 +961,12 @@ export class TaskRunsService {
   ): Promise<void> {
     if ((input.startedBy ?? 'user') !== 'autopilot') {
       return;
+    }
+    if (environment.standMode) {
+      throw new ConflictException(
+        'AUTOPILOT_OFF_ON_STAND',
+        `task ${task.id}: the autopilot starts no card on a stand — press Run to start it`,
+      );
     }
     if (task.stoppedAt !== null && task.interruptedBy !== null) {
       throw new ConflictException(

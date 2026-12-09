@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
 import type { RunWire } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
@@ -560,5 +561,47 @@ describe('CommandCenterService.board', () => {
 
     expect(board.manager).toBeNull();
     expect(board.pendingStarts).toBe(0);
+  });
+});
+
+describe('CommandCenterService.ownedManagerRunId', () => {
+  let db: Db;
+
+  beforeEach(async () => {
+    db = await commandCenterDb();
+  });
+
+  afterEach(async () => {
+    await db.orm.close(true);
+  });
+
+  function boardOwnedBy(profileId: string): CommandCenterService {
+    const runDao = new RunDao(db.em);
+    return new CommandCenterService(
+      db.em,
+      runDao,
+      new ItemDao(db.em),
+      {} as ChatService,
+      {} as TeamExecutorService,
+      {} as ThreadInboxService,
+      new TaskDao(db.em),
+      new CommandCenterRosterDao(db.em),
+      new CommandCenterThreadStartDao(db.em),
+      profileOwning(profileId, runDao),
+    );
+  }
+
+  it("answers the manager chat this profile stamped, and null for one another profile's stamp names", async () => {
+    await db.seedRun('manager', { commandCenter: true, profileId: 'own' });
+    const board = boardOwnedBy('own');
+
+    expect(await board.managerRunId()).toBe('manager');
+    expect(await board.ownedManagerRunId()).toBe('manager');
+    expect(await boardOwnedBy('another').ownedManagerRunId()).toBeNull();
+    expect(await boardOwnedBy('another').managerRunId()).toBe('manager');
+  });
+
+  it('answers null while there is no manager chat', async () => {
+    expect(await boardOwnedBy('own').ownedManagerRunId()).toBeNull();
   });
 });

@@ -177,7 +177,7 @@ export class CommandCenterNoticesService
 
   async report(reported: SettingsNoticeReadings): Promise<void> {
     this.lastReported = reported;
-    const managerRunId = await this.board.managerRunId();
+    const managerRunId = await this.board.ownedManagerRunId();
     if (managerRunId === null) {
       return;
     }
@@ -278,7 +278,7 @@ export class CommandCenterNoticesService
 
   async review(kind: 'share-sign-in' | 'memory-conflicts'): Promise<void> {
     try {
-      const managerRunId = await this.board.managerRunId();
+      const managerRunId = await this.board.ownedManagerRunId();
       if (managerRunId !== null) {
         await this.apply(managerRunId, new Set([kind]), () =>
           this.readObserved(kind),

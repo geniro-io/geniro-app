@@ -18,6 +18,7 @@ import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { AgentKind } from '../../runs/runs.types';
+import { profileOwning } from '../__tests__/fake-profile-identity';
 import { kindRowsPassthrough } from '../__tests__/kind-rows-passthrough';
 import type { SubagentRecoveryRef } from '../adapters/adapter.types';
 import { ClaudeAdapter } from '../adapters/claude/claude.adapter';
@@ -169,6 +170,36 @@ describe('SubagentRecoveryService (SQLite)', () => {
         (await items.rowsOfKinds('run', ['subagent_info']))[2]!.payload,
       ).backgroundOutcome,
     ).toBe('failed');
+  });
+
+  it('reads no delegate of a run copied from another profile and writes nothing into it, and still reads its own', async () => {
+    await lost();
+    const recover = vi
+      .spyOn(adapter, 'recoverSubagent')
+      .mockResolvedValue('completed');
+    const owning = new SubagentRecoveryService(
+      orm.em,
+      runs,
+      items,
+      new AgentAdapterRegistry([adapter]),
+      bus,
+      seqs,
+      { inCallOf: async () => 'call-a' } as unknown as ItemCallIndexService,
+      {
+        subagentRecoveryBlocked: () => false,
+      } as unknown as AgentSessionRegistry,
+      kindRowsPassthrough(items),
+      profileOwning('own', runs),
+    );
+
+    expect(await owning.reconcile('run')).toBe(false);
+    expect(recover).not.toHaveBeenCalled();
+    expect(await items.rowsOfKinds('run', ['subagent_info'])).toHaveLength(2);
+
+    await runs.updateById('run', { profileId: 'own' });
+    await owning.reconcile('run');
+    expect(recover).toHaveBeenCalledWith(ref);
+    await owning.onApplicationShutdown();
   });
 
   it('rediscovers persisted references after restart and retries without a renderer request', async () => {

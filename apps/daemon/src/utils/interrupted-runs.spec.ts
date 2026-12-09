@@ -23,6 +23,7 @@ function harness(
     detail: string | null;
   }[] = [];
   const errors: string[] = [];
+  const unattended: boolean[] = [];
   let reads = 0;
   const deps: InterruptedRunsDeps = {
     readStop: () => {
@@ -31,15 +32,17 @@ function harness(
       return stop;
     },
     chats: {
-      reconcileOrphanedRuns: async (cause, detail) => {
+      reconcileOrphanedRuns: async (cause, detail, alone) => {
         calls.push(`chats:${cause}`);
         details.push({ owner: 'chats', cause, detail });
+        unattended.push(alone);
       },
     },
     teams: {
-      reconcileOrphanedRuns: async (cause, detail) => {
+      reconcileOrphanedRuns: async (cause, detail, alone) => {
         calls.push(`teams:${cause}`);
         details.push({ owner: 'teams', cause, detail });
+        unattended.push(alone);
       },
     },
     tasks: {
@@ -50,7 +53,7 @@ function harness(
     },
     logError: (message: string) => errors.push(message),
   };
-  return { deps, calls, details, errors, reads: () => reads };
+  return { deps, calls, details, errors, unattended, reads: () => reads };
 }
 
 describe('closeInterruptedRuns', () => {
@@ -114,6 +117,33 @@ describe('closeInterruptedRuns', () => {
       ]);
     },
   );
+
+  it('on a stand, continues nothing after a self-update: drops the chats’ records, holds the teams’, and tells both reconciles', async () => {
+    const h = harness({ cause: 'self-update', detail: null });
+    const touched: string[] = [];
+
+    await closeInterruptedRuns({
+      ...h.deps,
+      unattended: false,
+      dropChatRestartContinuations: async () => {
+        touched.push('drop');
+      },
+      holdTeamRestartContinuations: async () => {
+        touched.push('hold');
+      },
+    });
+
+    expect(touched).toEqual(['drop', 'hold']);
+    expect(h.unattended).toEqual([false, false]);
+  });
+
+  it('lets a run continue by itself when nothing says otherwise', async () => {
+    const h = harness({ cause: 'self-update', detail: null });
+
+    await closeInterruptedRuns(h.deps);
+
+    expect(h.unattended).toEqual([true, true]);
+  });
 
   it('logs a failed board settle instead of failing the boot', async () => {
     const h = harness(undefined, async () => {

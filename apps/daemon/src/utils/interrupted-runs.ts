@@ -13,12 +13,14 @@ export interface InterruptedRunsDeps {
     reconcileOrphanedRuns: (
       cause: InterruptCause,
       detail: string | null,
+      unattended: boolean,
     ) => Promise<void>;
   };
   teams: {
     reconcileOrphanedRuns: (
       cause: InterruptCause,
       detail: string | null,
+      unattended: boolean,
     ) => Promise<void>;
   };
   tasks: { settleCutOffCards: (projectId: null) => Promise<void> };
@@ -34,6 +36,12 @@ export interface InterruptedRunsDeps {
    */
   holdTeamRestartContinuations?: () => Promise<void>;
   logError: (message: string) => void;
+  /**
+   * False on a stand (`GENIRO_STAND=1`): nothing continues by itself after
+   * any stop — a chat is closed as interrupted and a team run held for the
+   * user's choice, as after a crash.
+   */
+  unattended?: boolean;
 }
 
 /**
@@ -51,24 +59,25 @@ export async function closeInterruptedRuns(
 ): Promise<PreviousStop> {
   const stop = deps.readStop();
   const { cause, detail } = stop;
+  const unattended = deps.unattended ?? true;
   // Before the reconciles: a record left over from an update the daemon then
   // crashed out of must not be continued unasked, nor read as already announced.
-  if (!continuesUnattended(cause)) {
+  if (!unattended || !continuesUnattended(cause)) {
     await deps.dropChatRestartContinuations?.().catch((err: unknown) => {
       deps.logError(
         `could not drop the chat continuations a crash cut short: ${err instanceof Error ? err.message : String(err)}`,
       );
     });
   }
-  if (!resumesUnattended(cause)) {
+  if (!unattended || !resumesUnattended(cause)) {
     await deps.holdTeamRestartContinuations?.().catch((err: unknown) => {
       deps.logError(
         `could not hold the team continuations a crash cut short: ${err instanceof Error ? err.message : String(err)}`,
       );
     });
   }
-  await deps.chats.reconcileOrphanedRuns(cause, detail);
-  await deps.teams.reconcileOrphanedRuns(cause, detail);
+  await deps.chats.reconcileOrphanedRuns(cause, detail, unattended);
+  await deps.teams.reconcileOrphanedRuns(cause, detail, unattended);
   await deps.tasks.settleCutOffCards(null).catch((err: unknown) => {
     deps.logError(
       `boot settle of interrupted task cards failed: ${err instanceof Error ? err.message : String(err)}`,

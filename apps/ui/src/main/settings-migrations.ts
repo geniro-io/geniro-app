@@ -113,11 +113,29 @@ const codeModeBridgesOn: SettingsMigration = {
   },
 };
 
+/**
+ * The edits bridge is on, whatever the file held: it shipped off, and a stored
+ * `false` is that default, not a choice.
+ */
+const codeModeEditsOn: SettingsMigration = {
+  version: 4,
+  id: 'settings-0004-code-mode-edits-on',
+  migrate(raw) {
+    const held = raw.codeModeBridges;
+    const kept =
+      typeof held === 'object' && held !== null && !Array.isArray(held)
+        ? held
+        : {};
+    return { ...raw, codeModeBridges: { ...kept, edits: true } };
+  },
+};
+
 /** Every settings migration, in order. Append only. */
 export const SETTINGS_MIGRATIONS: readonly SettingsMigration[] = [
   teamTargets,
   onboardingStepIds,
   codeModeBridgesOn,
+  codeModeEditsOn,
 ];
 
 /** The `settingsVersion` this build writes. */

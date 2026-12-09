@@ -456,7 +456,7 @@ export interface CodeModeBridgesSettings {
 export const DEFAULT_CODE_MODE_BRIDGES: CodeModeBridgesSettings = {
   files: true,
   shell: true,
-  edits: false,
+  edits: true,
 };
 
 /** TWIN: the bounds of `chatWindowDays` in `EmbeddingConfigSchema`, apps/daemon/src/v1/embeddings/embeddings.types.ts. */

@@ -70,7 +70,7 @@ Sign-in:
 
 Agents and MCP:
 
-- **Geniro tools** (Settings → Agents): Code mode / Classic tools (`geniroTools`), and while Code mode is picked one switch per script bridge (`codeModeBridges.files`, `.shell`, `.edits`), each written through `patchSettings` with only its own field; under Classic tools the bridge rows are not drawn, since no bridge applies there. The same rows on a phone.
+- **Geniro tools** (Settings → Agents): Code mode / Classic tools (`geniroTools`), and while Code mode is picked one switch per script bridge (`codeModeBridges.files`, `.shell`, `.edits`, all on by default), each written through `patchSettings` with only its own field; under Classic tools the bridge rows are not drawn, since no bridge applies there. The same rows on a phone.
 
 - An agent-specific setting lives in that agent's card (`AgentConfigListProps.agentSettings`), passed in by the caller. Onboarding passes none.
 - Agent options are drawn from capabilities `options[]`. No card names a CLI's switch.

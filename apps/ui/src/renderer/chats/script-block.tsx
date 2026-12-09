@@ -45,6 +45,8 @@ import {
   waitingLine,
 } from './script-payload';
 import { TaskOpenContext, ThreadOpenContext } from './thread-title';
+import { ToolBodyView } from './tool-body-view';
+import { type ToolBody, toolInputBody } from './tool-render';
 import { plural } from './tool-row-parts';
 import type { ToolPair } from './transcript-groups';
 
@@ -308,6 +310,7 @@ function ScriptCallRow({
       ? firstLine(call.text)
       : null;
   const response = responsePreview(call.text);
+  const changeBody = editBodyOf(call);
   return (
     <WorkRow
       data-slot="script-call"
@@ -339,12 +342,16 @@ function ScriptCallRow({
       }}>
       <div className="flex flex-col gap-[8px]">
         <div data-slot="script-call-input">
-          <CodeBlock
-            code={JSON.stringify(maskSecrets(call.input ?? null), null, 2)}
-            language="json"
-            header
-            languageLabel={`geniro.${call.tool}`}
-          />
+          {changeBody === null ? (
+            <CodeBlock
+              code={JSON.stringify(maskSecrets(call.input ?? null), null, 2)}
+              language="json"
+              header
+              languageLabel={`geniro.${call.tool}`}
+            />
+          ) : (
+            <ToolBodyView body={changeBody} />
+          )}
         </div>
         {response === null ? null : (
           <div data-slot="script-call-response">
@@ -354,6 +361,12 @@ function ScriptCallRow({
       </div>
     </WorkRow>
   );
+}
+
+/** An Edit or Write call's change, drawn as the transcript draws a native one; null for any other call. */
+function editBodyOf(call: ScriptCallView): ToolBody | null {
+  const body = toolInputBody(call.tool, call.input);
+  return body?.kind === 'diff' ? body : null;
 }
 
 /** A section of the card that stays folded until pressed, remembered per thread. */

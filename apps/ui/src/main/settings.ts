@@ -322,6 +322,9 @@ function salvageCodeModeBridges(value: unknown): CodeModeBridgesSettings {
     shell: codeModeBridgesSchema.shape.shell
       .catch(DEFAULT_CODE_MODE_BRIDGES.shell)
       .parse(record.shell),
+    edits: codeModeBridgesSchema.shape.edits
+      .catch(DEFAULT_CODE_MODE_BRIDGES.edits)
+      .parse(record.edits),
   };
 }
 

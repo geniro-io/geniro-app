@@ -1731,6 +1731,20 @@ export function Settings({
                               }
                             />
                           </SettingsPanelRow>
+                          <SettingsPanelRow
+                            {...settingRow(AGENTS_SETTINGS.codeModeEdits)}
+                            htmlFor="settings-code-mode-edits"
+                            description={
+                              AGENTS_SETTINGS.codeModeEdits.description
+                            }>
+                            <Switch
+                              id="settings-code-mode-edits"
+                              checked={codeModeBridges.edits}
+                              onCheckedChange={(on) =>
+                                onToggleCodeModeBridge('edits', on)
+                              }
+                            />
+                          </SettingsPanelRow>
                         </>
                       ) : null}
                     </SettingsPanel>

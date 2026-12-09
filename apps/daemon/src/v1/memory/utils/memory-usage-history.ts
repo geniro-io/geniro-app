@@ -6,7 +6,7 @@ import {
   type ToolCallTime,
 } from '../../agents/chat.types';
 import type { ItemDao } from '../../agents/dao/item.dao';
-import { hostMcpServerName } from '../../agents/utils/host-question';
+import { hostMcpServerNamesOf } from '../../agents/utils/host-question';
 import {
   hostToolArguments,
   hostToolCallNames,
@@ -32,23 +32,24 @@ export interface MemoryHistoryRow {
 
 /**
  * The stored (lowercased) names a run's own memory_read and memory_search
- * calls carry: claude's `mcp__geniro-<run8>__<tool>`, cursor's
- * `geniro-<run8>: <tool>` measured on stored rows, and the
- * `geniro-<run8>-<tool>: <tool>` title older cursor builds gave the call. A
- * name in any other spelling counts nothing.
+ * calls carry, under either name of geniro's server (`hostMcpServerNamesOf`):
+ * claude's `mcp__<server>__<tool>`, cursor's `<server>: <tool>` measured on
+ * stored rows, and the `<server>-<tool>: <tool>` title older cursor builds
+ * gave the call. A name in any other spelling counts nothing.
  */
 export function memoryHistoryToolNames(
   runId: string,
 ): Map<string, HistoryTool> {
-  const server = hostMcpServerName(runId).toLowerCase();
   const names = new Map<string, HistoryTool>();
   const tools: HistoryTool[] = [HOST_MEMORY_READ_TOOL, HOST_MEMORY_SEARCH_TOOL];
-  for (const tool of tools) {
-    for (const name of [
-      ...hostToolCallNames(server, tool),
-      `${server}: ${tool}`,
-    ]) {
-      names.set(name, tool);
+  for (const server of hostMcpServerNamesOf(runId)) {
+    for (const tool of tools) {
+      for (const name of [
+        ...hostToolCallNames(server.toLowerCase(), tool),
+        `${server.toLowerCase()}: ${tool}`,
+      ]) {
+        names.set(name, tool);
+      }
     }
   }
   return names;

@@ -7,7 +7,7 @@ import {
   type GeniroToolsMode,
 } from '../../agents/chat.types';
 import { TURN_INSTRUCTION_SEPARATOR } from '../../agents/utils/agent-instructions';
-import { HOST_MCP_SERVER_PREFIX } from '../../agents/utils/host-question';
+import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import {
   type ComposedInstructionBlock,
   INSTRUCTION_BLOCK_EVERYONE,
@@ -92,9 +92,7 @@ export function callSurfaceText(
   /** How the caller reaches geniro's tools; absent reads `classic`. */
   geniroTools?: GeniroToolsMode,
 ): string {
-  // The server's name carries the run's id; spelled as a shape so the block
-  // reads the same in every run.
-  const tool = `mcp__${HOST_MCP_SERVER_PREFIX}<run>__`;
+  const tool = `mcp__${HOST_MCP_SERVER_NAME}__`;
   const via =
     geniroTools === 'code'
       ? `via the tools of this app's MCP server — ${CODE_MODE_DIRECT_TOOLS.join(', ')} — listed as ${tool}<name>, one call each for a single action; several calls go in one execute script as geniro.<name>(input), and answer_agent, cancel_agent and list_agent_threads are reached only as geniro.<name>(input) inside execute`

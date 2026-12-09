@@ -1,4 +1,4 @@
-import { GENIRO_MCP_SERVER } from '../../agents/utils/tool-metric';
+import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import {
   TOOL_REMOVAL_MIN_AGE_DAYS,
   TOOL_REMOVAL_MIN_OFFERED_SESSIONS,
@@ -55,7 +55,9 @@ function iso(at: number | null): string | null {
 }
 
 function isGeniroTool(subject: SubjectId): boolean {
-  return subject.subjectKind === 'tool' && subject.source === GENIRO_MCP_SERVER;
+  return (
+    subject.subjectKind === 'tool' && subject.source === HOST_MCP_SERVER_NAME
+  );
 }
 
 /**

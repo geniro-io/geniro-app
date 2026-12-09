@@ -2,10 +2,7 @@ import { redactSecrets } from '../../diagnostics/utils/redact';
 import type { AgentKind } from '../../runs/runs.types';
 import type { ToolCallMetric } from '../adapters/adapter.types';
 import type { AgentAdapterRegistry } from '../services/agent-adapter.registry';
-import { hostMcpServerName } from './host-question';
-
-/** geniro's own MCP server as a count names it, whatever its per-run name. */
-export const GENIRO_MCP_SERVER = 'geniro';
+import { HOST_MCP_SERVER_NAME, hostMcpServerNamesOf } from './host-question';
 
 /** What a tool's name may look like to be counted under it; anything else is counted by its kind. */
 const TOOL_NAME = /^[\w.:-]{1,64}$/;
@@ -40,10 +37,9 @@ export function toolMetricOf(
   if (mcp !== undefined && mcp.server !== null && TOOL_NAME.test(mcp.tool)) {
     return {
       tool: mcp.tool,
-      server:
-        mcp.server === hostMcpServerName(runId)
-          ? GENIRO_MCP_SERVER
-          : redactSecrets(mcp.server).slice(0, SERVER_NAME_MAX),
+      server: hostMcpServerNamesOf(runId).includes(mcp.server)
+        ? HOST_MCP_SERVER_NAME
+        : redactSecrets(mcp.server).slice(0, SERVER_NAME_MAX),
     };
   }
   const tool = own?.tool ?? name;

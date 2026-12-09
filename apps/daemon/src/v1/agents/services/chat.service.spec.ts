@@ -111,7 +111,10 @@ import type { RunDao } from '../dao/run.dao';
 import type { WallTurnDao } from '../dao/wall-turn.dao';
 import { LEFT_RUNNING_COMMAND_MAX } from '../utils/command-text';
 import { hostPluginResultText } from '../utils/host-plugin';
-import { hostCardQuestions, hostMcpServerName } from '../utils/host-question';
+import {
+  HOST_MCP_SERVER_NAME,
+  hostCardQuestions,
+} from '../utils/host-question';
 import { hostResourceResultText } from '../utils/host-resource-card';
 import { MCP_GRANT_TOOL_OPTION } from '../utils/mcp-gateway';
 import {
@@ -8642,7 +8645,7 @@ describe('ChatService', () => {
       claude.emit({
         type: 'approval_request',
         id: 'p-msg',
-        toolName: `mcp__${hostMcpServerName(run.id)}__message_thread`,
+        toolName: `mcp__${HOST_MCP_SERVER_NAME}__message_thread`,
         input: { thread: target.id, message: 'the schema moved' },
       });
       await drain();
@@ -8675,7 +8678,7 @@ describe('ChatService', () => {
       claude.emit({
         type: 'approval_request',
         id: 'p-msg',
-        toolName: `mcp__${hostMcpServerName(run.id)}__message_thread`,
+        toolName: `mcp__${HOST_MCP_SERVER_NAME}__message_thread`,
         input: { thread: target.id, message: 'the schema moved' },
       });
       await drain();
@@ -8709,7 +8712,7 @@ describe('ChatService', () => {
       claude.emit({
         type: 'approval_request',
         id: 'p-msg',
-        toolName: `mcp__${hostMcpServerName(run.id)}__message_thread`,
+        toolName: `mcp__${HOST_MCP_SERVER_NAME}__message_thread`,
         input,
       });
       await drain();
@@ -8739,7 +8742,7 @@ describe('ChatService', () => {
       claude.emit({
         type: 'approval_request',
         id: 'p-list',
-        toolName: `mcp__${hostMcpServerName(run.id)}__list_threads`,
+        toolName: `mcp__${HOST_MCP_SERVER_NAME}__list_threads`,
         input: {},
       });
       await drain();
@@ -8763,7 +8766,7 @@ describe('ChatService', () => {
       claude.emit({
         type: 'approval_request',
         id: 'p-step',
-        toolName: `mcp__${hostMcpServerName(run.id)}__${HOST_MILESTONE_TOOL}`,
+        toolName: `mcp__${HOST_MCP_SERVER_NAME}__${HOST_MILESTONE_TOOL}`,
         input,
       });
       claude.emit({
@@ -14218,7 +14221,7 @@ describe('ChatService — approval modes (parity M1)', () => {
     claude.emit({
       type: 'approval_request',
       id: 'p-answers',
-      toolName: `mcp__${hostMcpServerName(run.id)}__artifact_answers`,
+      toolName: `mcp__${HOST_MCP_SERVER_NAME}__artifact_answers`,
       input: {},
     });
     await drain();
@@ -14250,7 +14253,7 @@ describe('ChatService — approval modes (parity M1)', () => {
     claude.emit({
       type: 'approval_request',
       id: 'p-chart',
-      toolName: `mcp__${hostMcpServerName(run.id)}__show_chart`,
+      toolName: `mcp__${HOST_MCP_SERVER_NAME}__show_chart`,
       input: { title: 'T' },
     });
     await drain();
@@ -14280,7 +14283,7 @@ describe('ChatService — approval modes (parity M1)', () => {
     claude.emit({
       type: 'approval_request',
       id: 'p-question',
-      toolName: `mcp__${hostMcpServerName(run.id)}__${HOST_QUESTION_TOOL}`,
+      toolName: `mcp__${HOST_MCP_SERVER_NAME}__${HOST_QUESTION_TOOL}`,
       input,
     });
     await drain();
@@ -14304,7 +14307,7 @@ describe('ChatService — approval modes (parity M1)', () => {
       approval: 'ask',
     });
     await service.sendMessage(run.id, 'hi');
-    const server = hostMcpServerName(run.id);
+    const server = HOST_MCP_SERVER_NAME;
     for (const [id, tool] of [
       ['p-read', 'read_analyzed_thread'],
       ['p-report', 'report_recommendations'],
@@ -14341,7 +14344,7 @@ describe('ChatService — approval modes (parity M1)', () => {
       },
     });
     await service.sendMessage(run.id, 'hi');
-    const server = hostMcpServerName(run.id);
+    const server = HOST_MCP_SERVER_NAME;
     for (const [id, tool] of [
       ['p-read', `mcp__${server}__read_analyzed_thread`],
       ['p-lessons', `mcp__${server}__propose_lessons`],
@@ -14578,7 +14581,7 @@ describe('ChatService — approval modes (parity M1)', () => {
       approval: 'ask',
     });
     await service.sendMessage(run.id, 'hi');
-    const server = hostMcpServerName(run.id);
+    const server = HOST_MCP_SERVER_NAME;
     for (const tool of HOST_MEMORY_TOOLS) {
       claude.emit({
         type: 'approval_request',
@@ -14604,7 +14607,7 @@ describe('ChatService — approval modes (parity M1)', () => {
       approval: 'ask',
     });
     await service.sendMessage(run.id, 'hi');
-    const server = hostMcpServerName(run.id);
+    const server = HOST_MCP_SERVER_NAME;
     for (const tool of HOST_BROWSER_TOOLS) {
       claude.emit({
         type: 'approval_request',
@@ -14635,7 +14638,7 @@ describe('ChatService — approval modes (parity M1)', () => {
       approval: 'ask',
     });
     await service.sendMessage(run.id, 'hi');
-    const server = hostMcpServerName(run.id);
+    const server = HOST_MCP_SERVER_NAME;
     cursor.emit({
       type: 'approval_request',
       id: 'n:7',
@@ -14657,7 +14660,7 @@ describe('ChatService — approval modes (parity M1)', () => {
       approval: 'ask',
     });
     await service.sendMessage(run.id, 'hi');
-    const server = hostMcpServerName(run.id);
+    const server = HOST_MCP_SERVER_NAME;
     cursor.emit({
       type: 'approval_request',
       id: 'n:8',
@@ -14687,7 +14690,7 @@ describe('ChatService — approval modes (parity M1)', () => {
       claude.emit({
         type: 'approval_request',
         id: `p-${tool}`,
-        toolName: `mcp__${hostMcpServerName(run.id)}__${tool}`,
+        toolName: `mcp__${HOST_MCP_SERVER_NAME}__${tool}`,
         input: { file_path: 'a.ts' },
       });
       await drain();
@@ -14712,7 +14715,7 @@ describe('ChatService — approval modes (parity M1)', () => {
       claude.emit({
         type: 'approval_request',
         id: `p-${tool}`,
-        toolName: `mcp__${hostMcpServerName(run.id)}__${tool}`,
+        toolName: `mcp__${HOST_MCP_SERVER_NAME}__${tool}`,
         input: { label: 'x' },
       });
     }
@@ -14745,7 +14748,7 @@ describe('ChatService — approval modes (parity M1)', () => {
       claude.emit({
         type: 'approval_request',
         id: `p-${tool}`,
-        toolName: `mcp__${hostMcpServerName(run.id)}__${tool}`,
+        toolName: `mcp__${HOST_MCP_SERVER_NAME}__${tool}`,
         input: {},
       });
     }
@@ -14765,7 +14768,7 @@ describe('ChatService — approval modes (parity M1)', () => {
       itemDao.items
         .filter((i) => i.kind === 'approval_request')
         .map((i) => (JSON.parse(i.payload) as { toolName: unknown }).toolName),
-    ).toEqual([`mcp__${hostMcpServerName(run.id)}__${HOST_READ_TEAMS_TOOL}`]);
+    ).toEqual([`mcp__${HOST_MCP_SERVER_NAME}__${HOST_READ_TEAMS_TOOL}`]);
     expect(approvals.listByRun(run.id)).toHaveLength(1);
   });
 
@@ -14792,7 +14795,7 @@ describe('ChatService — approval modes (parity M1)', () => {
         claude.emit({
           type: 'approval_request',
           id: `p-${tool}`,
-          toolName: `mcp__${hostMcpServerName(run.id)}__${tool}`,
+          toolName: `mcp__${HOST_MCP_SERVER_NAME}__${tool}`,
           input: {},
         });
       }
@@ -14830,7 +14833,7 @@ describe('ChatService — approval modes (parity M1)', () => {
         claude.emit({
           type: 'approval_request',
           id: `p-${tool}`,
-          toolName: `mcp__${hostMcpServerName(run.id)}__${tool}`,
+          toolName: `mcp__${HOST_MCP_SERVER_NAME}__${tool}`,
           input: {},
         });
       }
@@ -14856,7 +14859,7 @@ describe('ChatService — approval modes (parity M1)', () => {
     claude.emit({
       type: 'approval_request',
       id: 'p-cmp',
-      toolName: `mcp__${hostMcpServerName(run.id)}__${HOST_COMPARISON_TOOL}`,
+      toolName: `mcp__${HOST_MCP_SERVER_NAME}__${HOST_COMPARISON_TOOL}`,
       input,
     });
     await drain();
@@ -14882,28 +14885,24 @@ describe('ChatService — approval modes (parity M1)', () => {
     });
     await service.sendMessage(asked.id, 'hi');
     await drain();
-    const named = (runId: string, tool: string): string =>
-      `mcp__${hostMcpServerName(runId)}__${tool}`;
+    const named = (tool: string): string =>
+      `mcp__${HOST_MCP_SERVER_NAME}__${tool}`;
     const sink = codeModeSinks.sinkFor(asked.id, SINGLE_AGENT_NODE);
     expect(sink).toBeDefined();
-    expect(
-      sink!.decide('agent', named(asked.id, 'delete_task'), {}),
-    ).toBeNull();
-    expect(
-      sink!.decide('agent', named(asked.id, HOST_COMPARISON_TOOL), {}),
-    ).toBe(true);
+    expect(sink!.decide('agent', named('delete_task'), {})).toBeNull();
+    expect(sink!.decide('agent', named(HOST_COMPARISON_TOOL), {})).toBe(true);
     expect(sink!.toolCallDeadlineMs('agent')).toBe(300_000);
 
     claude.emit({
       type: 'approval_request',
       id: 'p-exec',
-      toolName: named(asked.id, 'execute'),
+      toolName: named('execute'),
       input: { code: 'return 1;' },
     });
     claude.emit({
       type: 'tool_call',
       id: 'tu-exec',
-      name: named(asked.id, 'execute'),
+      name: named('execute'),
       input: { code: 'return 1;' },
     });
     await drain();
@@ -14921,7 +14920,7 @@ describe('ChatService — approval modes (parity M1)', () => {
     claude.emit({
       type: 'tool_result',
       id: 'tu-exec',
-      name: named(asked.id, 'execute'),
+      name: named('execute'),
       result: '{}',
       isError: false,
     });
@@ -14938,7 +14937,7 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(
       codeModeSinks
         .sinkFor(unattended.id, SINGLE_AGENT_NODE)!
-        .decide('agent', named(unattended.id, 'delete_task'), {}),
+        .decide('agent', named('delete_task'), {}),
     ).toBe(true);
   });
 
@@ -15054,7 +15053,7 @@ describe('ChatService — approval modes (parity M1)', () => {
       claude.emit({
         type: 'approval_request',
         id: `p-${tool}`,
-        toolName: `mcp__${hostMcpServerName(run.id)}__${tool}`,
+        toolName: `mcp__${HOST_MCP_SERVER_NAME}__${tool}`,
         input: {},
       });
     }
@@ -15084,7 +15083,7 @@ describe('ChatService — approval modes (parity M1)', () => {
     claude.emit({
       type: 'approval_request',
       id: 'p-delete',
-      toolName: `mcp__${hostMcpServerName(asked.id)}__delete_task`,
+      toolName: `mcp__${HOST_MCP_SERVER_NAME}__delete_task`,
       input: { task: 'GEN-1' },
     });
     await drain();
@@ -15106,7 +15105,7 @@ describe('ChatService — approval modes (parity M1)', () => {
     claude.emit({
       type: 'approval_request',
       id: 'p-delete-auto',
-      toolName: `mcp__${hostMcpServerName(unattended.id)}__delete_task`,
+      toolName: `mcp__${HOST_MCP_SERVER_NAME}__delete_task`,
       input: { task: 'GEN-1' },
     });
     await drain();
@@ -15130,7 +15129,7 @@ describe('ChatService — approval modes (parity M1)', () => {
       claude.emit({
         type: 'approval_request',
         id: `p-${tool}`,
-        toolName: `mcp__${hostMcpServerName(run.id)}__${tool}`,
+        toolName: `mcp__${HOST_MCP_SERVER_NAME}__${tool}`,
         input: {},
       });
     }
@@ -15155,7 +15154,7 @@ describe('ChatService — approval modes (parity M1)', () => {
     claude.emit({
       type: 'approval_request',
       id: 'p-metrics',
-      toolName: `mcp__${hostMcpServerName(run.id)}__${HOST_METRICS_TOOL}`,
+      toolName: `mcp__${HOST_MCP_SERVER_NAME}__${HOST_METRICS_TOOL}`,
       input,
     });
     await drain();
@@ -15188,7 +15187,7 @@ describe('ChatService — approval modes (parity M1)', () => {
     claude.emit({
       type: 'approval_request',
       id: 'p-gallery',
-      toolName: `mcp__${hostMcpServerName(run.id)}__${HOST_GALLERY_TOOL}`,
+      toolName: `mcp__${HOST_MCP_SERVER_NAME}__${HOST_GALLERY_TOOL}`,
       input,
     });
     await drain();
@@ -15217,7 +15216,7 @@ describe('ChatService — approval modes (parity M1)', () => {
     claude.emit({
       type: 'approval_request',
       id: 'p-gallery',
-      toolName: `mcp__${hostMcpServerName(run.id)}__${HOST_GALLERY_TOOL}`,
+      toolName: `mcp__${HOST_MCP_SERVER_NAME}__${HOST_GALLERY_TOOL}`,
       input: {
         images: [{ path: '/tmp/a.png' }, { url: 'https://cdn.example/b.png' }],
       },
@@ -15247,7 +15246,7 @@ describe('ChatService — approval modes (parity M1)', () => {
     claude.emit({
       type: 'approval_request',
       id: 'p-gallery',
-      toolName: `mcp__${hostMcpServerName(run.id)}__${HOST_GALLERY_TOOL}`,
+      toolName: `mcp__${HOST_MCP_SERVER_NAME}__${HOST_GALLERY_TOOL}`,
       input,
     });
     await drain();
@@ -15274,7 +15273,7 @@ describe('ChatService — approval modes (parity M1)', () => {
     claude.emit({
       type: 'approval_request',
       id: 'p-plan',
-      toolName: `mcp__${hostMcpServerName(run.id)}__${HOST_PLAN_TOOL}`,
+      toolName: `mcp__${HOST_MCP_SERVER_NAME}__${HOST_PLAN_TOOL}`,
       input,
     });
     await drain();
@@ -18687,7 +18686,7 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
     });
     await service.sendMessage(run.id, 'go');
     await drain();
-    const name = `mcp__${hostMcpServerName(run.id)}__execute`;
+    const name = `mcp__${HOST_MCP_SERVER_NAME}__execute`;
 
     claude.emit({
       type: 'tool_call',
@@ -18723,7 +18722,7 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
     claude.emit({
       type: 'tool_call',
       id: 't1',
-      name: `mcp__${hostMcpServerName(run.id)}__show_chart`,
+      name: `mcp__${HOST_MCP_SERVER_NAME}__show_chart`,
       input: {},
     });
     await drain();
@@ -20709,7 +20708,7 @@ describe('ChatService — the command center manager', () => {
     claude.emit({
       type: 'approval_request',
       id: 'p-tell',
-      toolName: `mcp__${hostMcpServerName(run.id)}__tell_threads`,
+      toolName: `mcp__${HOST_MCP_SERVER_NAME}__tell_threads`,
       input: TELL,
     });
     await drain();
@@ -20738,7 +20737,7 @@ describe('ChatService — the command center manager', () => {
     claude.emit({
       type: 'approval_request',
       id: 'p-message',
-      toolName: `mcp__${hostMcpServerName(run.id)}__message_thread`,
+      toolName: `mcp__${HOST_MCP_SERVER_NAME}__message_thread`,
       input: { thread: 'thread-1', message: 'the schema moved' },
     });
     await drain();
@@ -20759,7 +20758,7 @@ describe('ChatService — the command center manager', () => {
     claude.emit({
       type: 'approval_request',
       id: 'p-tell',
-      toolName: `mcp__${hostMcpServerName(run.id)}__tell_threads`,
+      toolName: `mcp__${HOST_MCP_SERVER_NAME}__tell_threads`,
       input: TELL,
     });
     await drain();
@@ -20785,7 +20784,7 @@ describe('ChatService — the command center manager', () => {
     claude.emit({
       type: 'approval_request',
       id: 'p-start',
-      toolName: `mcp__${hostMcpServerName(run.id)}__start_thread`,
+      toolName: `mcp__${HOST_MCP_SERVER_NAME}__start_thread`,
       input: START,
     });
     await drain();
@@ -20813,7 +20812,7 @@ describe('ChatService — the command center manager', () => {
     claude.emit({
       type: 'approval_request',
       id: 'p-start',
-      toolName: `mcp__${hostMcpServerName(run.id)}__start_thread`,
+      toolName: `mcp__${HOST_MCP_SERVER_NAME}__start_thread`,
       input: START,
     });
     await drain();
@@ -20920,7 +20919,7 @@ describe('ChatService — card values and the pictures a card draws', () => {
     claude.emit({
       type: 'approval_request',
       id: 'p-ui',
-      toolName: `mcp__${hostMcpServerName(run.id)}__${HOST_UI_TOOL}`,
+      toolName: `mcp__${HOST_MCP_SERVER_NAME}__${HOST_UI_TOOL}`,
       input,
     });
     await drain();
@@ -20944,7 +20943,7 @@ describe('ChatService — card values and the pictures a card draws', () => {
     claude.emit({
       type: 'approval_request',
       id: 'p-ui',
-      toolName: `mcp__${hostMcpServerName(run.id)}__${HOST_UI_TOOL}`,
+      toolName: `mcp__${HOST_MCP_SERVER_NAME}__${HOST_UI_TOOL}`,
       input: {
         messages: [
           {

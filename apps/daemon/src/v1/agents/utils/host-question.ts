@@ -12,43 +12,37 @@ import { cardQuestions } from './card-questions';
 import { isHostToolCall } from './host-tool';
 
 /**
- * The name geniro's own MCP server carries for one run.
+ * The name geniro's own MCP server carries in every run.
  *
- * Per RUN — see `AgentTurnInput.mcpEndpoint.serverName` — and spelled here
- * because two things need it and they are in different modules: the turn that
- * hands the endpoint over, and the permission gate that has to recognise a
- * call BACK to it.
+ * One name for every run, because Claude sends the tool list ahead of the
+ * system prompt: a per-run name changes every tool name and voids the prompt
+ * cache between chats. Runs never shared an endpoint through it — each turn's
+ * URL (`/v1/mcp/<runId>/<memberId>[/<conversationId>]`) and call token pick the
+ * run, and each CLI process, codex thread or ACP session is handed its own copy.
  */
-export const HOST_MCP_SERVER_PREFIX = 'geniro-';
+export const HOST_MCP_SERVER_NAME = 'geniro';
 
-export function hostMcpServerName(runId: string): string {
-  return `${HOST_MCP_SERVER_PREFIX}${runId.slice(0, 8)}`;
+/** The per-run name runs used before {@link HOST_MCP_SERVER_NAME}; stored rows still carry it. */
+export function legacyHostMcpServerName(runId: string): string {
+  return `geniro-${runId.slice(0, 8)}`;
+}
+
+/** Every name a stored row of this run may give geniro's own server. */
+export function hostMcpServerNamesOf(runId: string): readonly string[] {
+  return [HOST_MCP_SERVER_NAME, legacyHostMcpServerName(runId)];
 }
 
 /**
- * Whether a server name is one {@link hostMcpServerName} minted — geniro's OWN
- * endpoint, handed to the CLI for this turn.
+ * Whether a server name is geniro's own endpoint, as a CLI reports it back.
  *
- * It exists because the CLI reports that endpoint back as an ordinary loaded
- * server: `system/init`'s `mcp_servers` names every server the session holds,
- * geniro's included, and the harvest that panel is drawn from is exactly that
- * list. So the MCP panel listed a row called `geniro-a87569e3` among the user's
- * own servers — REPORTED as "some wired geniro mcp", and confirmed in their
- * harvest file, which held one per folder (`geniro-e78a9cb6`, `geniro-1011f42f`,
- * `geniro-0350ba40`, `geniro-1ed44b97`). It is not the user's to see and not
- * theirs to switch off: the name is a RUN id, so it is a different row every
- * conversation, and turning it off would take the app's own question and render
- * tools down.
- *
- * Matched on the SHAPE rather than on the `geniro-` prefix alone — eight
- * lowercase hex characters, which is what a UUID's first segment is and what a
- * user naming their own server would have to hit exactly. The residual risk is
- * one hidden row for a user who names a server `geniro-` plus eight hex digits;
- * the alternative, threading the run id down to every harvest writer, puts the
- * same fact in two places and lets a third writer forget it.
+ * `system/init`'s `mcp_servers` lists it among the user's servers, and the MCP
+ * panel is drawn from that list; the row is not the user's to see or switch
+ * off. The legacy shape is matched exactly (eight lowercase hex characters, a
+ * UUID's first segment), so a user's `geniro-<word>` server stays listed. A
+ * user's own server named exactly `geniro` is hidden with ours.
  */
 export function isHostMcpServerName(name: string): boolean {
-  return /^geniro-[0-9a-f]{8}$/.test(name);
+  return name === HOST_MCP_SERVER_NAME || /^geniro-[0-9a-f]{8}$/.test(name);
 }
 
 /**

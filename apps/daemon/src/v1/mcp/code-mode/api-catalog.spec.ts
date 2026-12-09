@@ -2,12 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { withSynonymProperties } from '../../../utils/tool-arg-synonyms';
 import type { McpListContext, McpTool, McpToolListing } from '../mcp.types';
-import {
-  apiIndex,
-  describeFunction,
-  firstSentence,
-  offeredFunctions,
-} from './api-catalog';
+import { apiIndex, describeFunction, offeredFunctions } from './api-catalog';
 import { SCRIPT_RESULT_FORMAT } from './script-result';
 
 const context: McpListContext = {
@@ -48,12 +43,9 @@ describe('api catalog', () => {
     expect([...functions.keys()]).toEqual(['list_tasks']);
   });
 
-  it('indexes each function by its first sentence', () => {
+  it('indexes each function by its name alone, leaving its description to describe', () => {
     const functions = offeredFunctions([tool([listTasks])], context);
-    expect(apiIndex(functions)).toBe(
-      'geniro.list_tasks(input) — List the board tasks.',
-    );
-    expect(firstSentence('x'.repeat(400))).toHaveLength(160);
+    expect(apiIndex(functions)).toBe('geniro.list_tasks(input)');
   });
 
   it('names the keys a function cannot do without, a key a synonym may stand in for included', () => {
@@ -75,8 +67,8 @@ describe('api catalog', () => {
     };
     const functions = offeredFunctions([tool([callAgent, listTasks])], context);
     expect(apiIndex(functions).split('\n')).toEqual([
-      'geniro.call_agent({agent, message}) — Invoke another member.',
-      'geniro.list_tasks(input) — List the board tasks.',
+      'geniro.call_agent({agent, message})',
+      'geniro.list_tasks(input)',
     ]);
   });
 
@@ -109,7 +101,7 @@ describe('api catalog', () => {
     };
     const functions = offeredFunctions([tool([goals])], context);
     expect(apiIndex(functions)).toBe(
-      'geniro.goals({action, goals?: [{text, source}]}) — Record the goals.',
+      'geniro.goals({action, goals?: [{text, source}]})',
     );
   });
 

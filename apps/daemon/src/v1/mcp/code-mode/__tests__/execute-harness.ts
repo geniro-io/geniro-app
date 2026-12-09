@@ -128,8 +128,16 @@ export function post(
   server: McpServerService,
   payload: unknown,
 ): Promise<Reply> {
-  return postJsonRpc(`/v1/mcp/${RUN_ID}/${MEMBER_ID}`, payload, (req, reply) =>
-    server.handlePost(RUN_ID, MEMBER_ID, req, reply),
+  return postOnRun(server, RUN_ID, payload);
+}
+
+export function postOnRun(
+  server: McpServerService,
+  runId: string,
+  payload: unknown,
+): Promise<Reply> {
+  return postJsonRpc(`/v1/mcp/${runId}/${MEMBER_ID}`, payload, (req, reply) =>
+    server.handlePost(runId, MEMBER_ID, req, reply),
   );
 }
 

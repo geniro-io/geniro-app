@@ -10,9 +10,12 @@ import { mcpToolName } from './mcp-tool-name';
  * tool is the end of the question, whatever a request spells.
  *
  * Past that, the name must be EXACTLY one of the two spellings the shipped
- * CLIs are measured to send. Both see the server under the same per-run name
- * (`geniro-<runId8>`), and the run id in it is what a user's own server cannot
- * be named:
+ * CLIs are measured to send, on the server name `HOST_MCP_SERVER_NAME` the
+ * turn was given (rows stored before it was one constant carry the run's
+ * `geniro-<runId8>`, which their readers pass here). A user's own CLI server
+ * named exactly `geniro` would match too; on claude the `--mcp-config` entry
+ * replaces a user entry under the same key, on the other CLIs that is
+ * unmeasured:
  *
  * - claude names an MCP tool `mcp__<server>__<tool>`, a fixed template.
  * - cursor's ACP permission request carries no tool NAME, only a TITLE, which

@@ -1489,10 +1489,9 @@ export class ClaudeAdapter extends AgentAdapter {
     };
     try {
       if (input.mcpEndpoint) {
-        // No collision check: the endpoint's name carries this run's id, so it
-        // cannot be a name the user has already given one of their own servers
-        // — which is what the check that used to stand here was protecting
-        // them from, `--strict-mcp-config` not being passed.
+        // No collision check: the endpoint's entry replaces a user server under
+        // the same key (`writeTurnMcpConfig`), so only a server the user named
+        // `geniro` is lost to it, `--strict-mcp-config` not being passed.
         const path = writeTurnMcpConfig(
           dir,
           input.mcpEndpoint,
@@ -2720,9 +2719,8 @@ export class ClaudeAdapter extends AgentAdapter {
       // MCP servers a fresh claude session in that folder sees, PLUS geniro's
       // call surface — they combine. Restricting the turn to our config alone
       // would also make the MCP switch meaningless for a caller member, since
-      // there would be no project servers loaded to switch off. What keeps the
-      // two unambiguous is the NAME: geniro's server carries this run's id, so
-      // it cannot be one the user has already given a server of their own.
+      // there would be no project servers loaded to switch off. geniro's entry
+      // wins a shared key (`writeTurnMcpConfig`), so the two never mix.
       args.push(CLAUDE_MCP_CONFIG_FLAG, mcpConfigPath);
       if (input.readOnly === true) {
         args.push(CLAUDE_STRICT_MCP_CONFIG_FLAG);

@@ -323,6 +323,14 @@ describe('mcpToolParts', () => {
     });
   });
 
+  it('never takes geniro’s own server for a gateway server', () => {
+    expect(mcpToolParts('mcp__geniro__memory_search')).toEqual({
+      server: 'geniro',
+      tool: 'memory_search',
+      gateway: false,
+    });
+  });
+
   it('is null for a name that is not an MCP tool', () => {
     expect(mcpToolParts('Bash')).toBeNull();
   });

@@ -157,7 +157,7 @@ import {
   callMembershipOf,
   OUTSIDE_ANY_CALL,
 } from '../../agents/utils/call-membership';
-import { hostMcpServerName } from '../../agents/utils/host-question';
+import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import type { ModelPriceLookup } from '../../agents/utils/model-prices';
 import {
   type AttentionMemory,
@@ -2944,8 +2944,8 @@ describe('TeamExecutorService', () => {
         ],
         { name: 'calls' },
       );
-    const messageCall = (runId: string): string =>
-      `mcp__${hostMcpServerName(runId)}__message_thread`;
+    const messageCall = (): string =>
+      `mcp__${HOST_MCP_SERVER_NAME}__message_thread`;
 
     it('answers busy for a join while the lead compacts its conversation', async () => {
       const { service, claude } = setup();
@@ -2984,7 +2984,7 @@ describe('TeamExecutorService', () => {
       claude.starts[0]!.emit({
         type: 'approval_request',
         id: 'p-msg',
-        toolName: messageCall(run.id),
+        toolName: messageCall(),
         input,
       });
       await drain();
@@ -3014,7 +3014,7 @@ describe('TeamExecutorService', () => {
       claude.starts[0]!.emit({
         type: 'approval_request',
         id: 'p-msg',
-        toolName: messageCall(run.id),
+        toolName: messageCall(),
         input: { thread: target.id, message: 'the schema moved' },
       });
       await drain();
@@ -4453,7 +4453,7 @@ describe('TeamExecutorService', () => {
     claude.starts[0]!.emit({
       type: 'approval_request',
       id: 'req-mem',
-      toolName: `mcp__${hostMcpServerName(run.id)}__${HOST_MEMORY_SAVE_TOOL}`,
+      toolName: `mcp__${HOST_MCP_SERVER_NAME}__${HOST_MEMORY_SAVE_TOOL}`,
       input,
     });
     claude.starts[0]!.emit({
@@ -4491,7 +4491,7 @@ describe('TeamExecutorService', () => {
     claude.starts[0]!.emit({
       type: 'approval_request',
       id: 'req-answers',
-      toolName: `mcp__${hostMcpServerName(run.id)}__${HOST_ARTIFACT_ANSWERS_TOOL}`,
+      toolName: `mcp__${HOST_MCP_SERVER_NAME}__${HOST_ARTIFACT_ANSWERS_TOOL}`,
       input: {},
     });
     await drain();
@@ -4511,7 +4511,7 @@ describe('TeamExecutorService', () => {
     const askFlow: Team = teamOf([member('a', { approval: 'ask' })], {
       name: 'ask',
     });
-    const run = await service.startRun({
+    await service.startRun({
       slug: 'ask',
       team: askFlow,
       cwd: dir,
@@ -4524,7 +4524,7 @@ describe('TeamExecutorService', () => {
 
     expect(
       node.betweenTurnApproval({
-        toolName: `mcp__${hostMcpServerName(run.id)}__${HOST_MEMORY_SAVE_TOOL}`,
+        toolName: `mcp__${HOST_MCP_SERVER_NAME}__${HOST_MEMORY_SAVE_TOOL}`,
       }),
     ).toBe(true);
     expect(node.betweenTurnApproval({ toolName: 'Bash' })).toBeNull();
@@ -4541,7 +4541,7 @@ describe('TeamExecutorService', () => {
     await drain();
     const node = claude.starts[0]!;
     const input = { url: 'https://example.com' };
-    const browserCall = `mcp__${hostMcpServerName(run.id)}__${HOST_BROWSER_OPEN_TOOL}`;
+    const browserCall = `mcp__${HOST_MCP_SERVER_NAME}__${HOST_BROWSER_OPEN_TOOL}`;
 
     node.emit({
       type: 'approval_request',
@@ -4582,7 +4582,7 @@ describe('TeamExecutorService', () => {
       await drain();
       const node = claude.starts[0]!;
       const input = { text: 'Found the cause' };
-      const stepCall = `mcp__${hostMcpServerName(run.id)}__${HOST_MILESTONE_TOOL}`;
+      const stepCall = `mcp__${HOST_MCP_SERVER_NAME}__${HOST_MILESTONE_TOOL}`;
 
       node.emit({
         type: 'approval_request',
@@ -4624,8 +4624,8 @@ describe('TeamExecutorService', () => {
     await drain();
     const node = claude.starts[0]!;
     const input = {};
-    const proposeCall = `mcp__${hostMcpServerName(run.id)}__${HOST_PROPOSE_TEAM_TOOL}`;
-    const projectCall = `mcp__${hostMcpServerName(run.id)}__${HOST_PROJECT_INSTRUCTIONS_TOOL}`;
+    const proposeCall = `mcp__${HOST_MCP_SERVER_NAME}__${HOST_PROPOSE_TEAM_TOOL}`;
+    const projectCall = `mcp__${HOST_MCP_SERVER_NAME}__${HOST_PROJECT_INSTRUCTIONS_TOOL}`;
 
     node.emit({
       type: 'approval_request',
@@ -8074,11 +8074,9 @@ describe('TeamExecutorService — agent calls', () => {
     expect(caller.input.systemPrompt).toBe('You orchestrate.');
     expect(caller.input.callSurfacePrompt).toContain('May call');
     expect(caller.input.callSurfacePrompt).toContain(
-      'mcp__geniro-<run>__call_agent',
+      `mcp__${HOST_MCP_SERVER_NAME}__call_agent`,
     );
-    expect(caller.input.callSurfacePrompt).not.toContain(
-      hostMcpServerName(run.id),
-    );
+    expect(caller.input.callSurfacePrompt).not.toContain(run.id.slice(0, 8));
     expect(caller.input.callSurfacePrompt).toContain(
       'Helper (agent id: helper)',
     );
@@ -9365,7 +9363,7 @@ describe('TeamExecutorService — agent calls', () => {
       const teamNotesCall = (id: string, parentToolUseId?: string) => ({
         type: 'tool_call' as const,
         id,
-        name: `mcp__${hostMcpServerName(run.id)}__team_notes`,
+        name: `mcp__${HOST_MCP_SERVER_NAME}__team_notes`,
         input: {},
         ...(parentToolUseId === undefined ? {} : { parentToolUseId }),
       });
@@ -16352,7 +16350,7 @@ describe('TeamExecutorService — code-mode sinks', () => {
     });
     await drain();
 
-    const server = hostMcpServerName(run.id);
+    const server = HOST_MCP_SERVER_NAME;
     const sink = ctx.codeModeSinks.sinkFor(run.id, 'a');
     expect(sink).toBeDefined();
     expect(sink!.decide('a', `mcp__${server}__delete_task`, {})).toBeNull();
@@ -16397,7 +16395,7 @@ describe('TeamExecutorService — code-mode sinks', () => {
 
     const sink = ctx.codeModeSinks.sinkFor(run.id, 'a');
     expect(
-      sink!.decide('a', `mcp__${hostMcpServerName(run.id)}__delete_task`, {}),
+      sink!.decide('a', `mcp__${HOST_MCP_SERVER_NAME}__delete_task`, {}),
     ).toBe(true);
     completeTurn(ctx.claude.starts[0]!, 'done');
     await drain();
@@ -16415,7 +16413,7 @@ describe('TeamExecutorService — code-mode sinks', () => {
 
     const turn = ctx.claude.starts[0]!;
     const sink = ctx.codeModeSinks.sinkFor(run.id, 'a')!;
-    const execute = `mcp__${hostMcpServerName(run.id)}__execute`;
+    const execute = `mcp__${HOST_MCP_SERVER_NAME}__execute`;
     expect(sink.openExecuteCall('a', 'return 1;')).toBeNull();
 
     turn.emit({ type: 'tool_call', id: 'tu-x', name: execute, input: {} });
@@ -16448,7 +16446,7 @@ describe('TeamExecutorService — code-mode sinks', () => {
     const sink = ctx.codeModeSinks.sinkFor(run.id, 'a')!;
     const seq = await sink.persist('a', 'tool_call', null, {
       id: 'tu-p',
-      name: `mcp__${hostMcpServerName(run.id)}__execute`,
+      name: `mcp__${HOST_MCP_SERVER_NAME}__execute`,
     });
 
     const row = ctx.itemDao.items.find(
@@ -26413,7 +26411,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
         prompt: 'go',
       });
       await drain();
-      const toolName = `${hostMcpServerName(run.id)}-${HOST_QUESTION_TOOL}: ${HOST_QUESTION_TOOL}`;
+      const toolName = `${HOST_MCP_SERVER_NAME}-${HOST_QUESTION_TOOL}: ${HOST_QUESTION_TOOL}`;
       const turn = cursor.starts[0]!;
       turn.emit({
         type: 'approval_request',

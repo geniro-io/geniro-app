@@ -4,9 +4,6 @@ import type { McpListContext, McpTool, McpToolListing } from '../mcp.types';
 import { jsonSchemaToTypeScript } from './json-schema-to-ts';
 import { SCRIPT_RESULT_FORMAT } from './script-result';
 
-/** The longest first sentence the index line keeps of a tool's description. */
-const INDEX_SUMMARY_MAX = 160;
-
 /** One function of the `geniro` object: the tool that serves it and what it is listed as. */
 export interface ApiFunction {
   tool: McpTool;
@@ -31,16 +28,6 @@ export function offeredFunctions(
     }
   }
   return functions;
-}
-
-/** The first sentence of a description, on one line. */
-export function firstSentence(description: string): string {
-  const line = description.trim().split('\n')[0]?.trim() ?? '';
-  const end = line.search(/[.!?](\s|$)/);
-  const sentence = end === -1 ? line : line.slice(0, end + 1);
-  return sentence.length > INDEX_SUMMARY_MAX
-    ? `${sentence.slice(0, INDEX_SUMMARY_MAX - 1)}…`
-    : sentence;
 }
 
 /** The keys a schema cannot do without, a key a synonym may stand in for included. */
@@ -89,12 +76,16 @@ function indexInput(inputSchema: Record<string, unknown>): string {
   return parts.length === 0 ? 'input' : `{${parts.join(', ')}}`;
 }
 
-/** One line per function, as `execute`'s description lists them. */
+/**
+ * One line per function, as `execute`'s description lists them: its name and
+ * the keys its input needs, short enough that the whole index stays inside
+ * the part of the description every CLI passes on.
+ */
 export function apiIndex(functions: ReadonlyMap<string, ApiFunction>): string {
   return [...functions.entries()]
     .map(
       ([name, { listing }]) =>
-        `geniro.${name}(${indexInput(listing.inputSchema)}) — ${firstSentence(listing.description)}`,
+        `geniro.${name}(${indexInput(listing.inputSchema)})`,
     )
     .join('\n');
 }

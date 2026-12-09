@@ -12,6 +12,8 @@ import {
   isGeniroFlagToolCall,
   isGeniroToolName,
   isTeamProposalTool,
+  namesGeniroGallery,
+  namesGeniroMonitor,
   RUN_TEAM,
   standsAcrossTurns,
   THREAD_QUESTION_CARD,
@@ -62,6 +64,23 @@ describe('geniro’s own tool calls', () => {
       false,
     );
     expect(isGeniroToolName('mcp__geniro__deploy', RUN)).toBe(false);
+  });
+
+  it.each([
+    'mcp__geniro__show_artifact',
+    'geniro-show_artifact: show_artifact',
+    'geniro: show_artifact',
+  ])('recognises the server name every run shares, as %s', (name) => {
+    expect(isGeniroToolName(name, RUN)).toBe(true);
+    expect(isGeniroToolName(name, 'ffffffff-0000')).toBe(true);
+  });
+
+  it('reads the shared server name only in its exact spellings, never inside other text', () => {
+    expect(isGeniroToolName('Geniro geniro: show_chart', RUN)).toBe(false);
+    expect(isGeniroToolName('`echo geniro-show_chart: show_chart`', RUN)).toBe(
+      false,
+    );
+    expect(isGeniroToolName('mcp__geniro_linear__show_chart', RUN)).toBe(false);
   });
 
   it('refuses another RUN’s server, which is what makes the name unforgeable', () => {
@@ -283,7 +302,38 @@ describe('execute', () => {
     expect(geniroBareToolOf(`${SERVER}-list_tasks: list_tasks`, RUN)).toBe(
       'list_tasks',
     );
+    expect(geniroBareToolOf('mcp__geniro__list_tasks', RUN)).toBe('list_tasks');
+    expect(geniroBareToolOf('geniro-list_tasks: list_tasks', RUN)).toBe(
+      'list_tasks',
+    );
+    expect(geniroBareToolOf('mcp__geniro_linear__list_tasks', RUN)).toBeNull();
     expect(geniroBareToolOf(`mcp__geniro-mine__list_tasks`, RUN)).toBeNull();
     expect(geniroBareToolOf(`mcp__linear__list_tasks`, RUN)).toBeNull();
+  });
+});
+
+describe('monitor and gallery calls', () => {
+  it.each([
+    'mcp__geniro__monitor',
+    'geniro-monitor: monitor',
+    'mcp__geniro',
+    `mcp__${SERVER}__monitor`,
+    `${SERVER}-monitor: monitor`,
+  ])('names geniro’s monitor in %s', (name) => {
+    expect(namesGeniroMonitor(name)).toBe(true);
+  });
+
+  it.each(['mcp__geniro_linear__monitor', 'mcp__geniro-mine__monitor'])(
+    'does not take %s for geniro’s monitor',
+    (name) => {
+      expect(namesGeniroMonitor(name)).toBe(false);
+    },
+  );
+
+  it('names geniro’s gallery under the shared and the per-run name', () => {
+    expect(namesGeniroGallery('mcp__geniro__show_gallery')).toBe(true);
+    expect(namesGeniroGallery('geniro-show_gallery: show_gallery')).toBe(true);
+    expect(namesGeniroGallery(`mcp__${SERVER}__show_gallery`)).toBe(true);
+    expect(namesGeniroGallery('mcp__geniro_linear__show_gallery')).toBe(false);
   });
 });

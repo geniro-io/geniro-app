@@ -27,7 +27,7 @@ import {
   maskBrowserCookies,
 } from '../../agents/utils/host-browser';
 import { hostEndpointPath } from '../../agents/utils/host-endpoint';
-import { hostMcpServerName } from '../../agents/utils/host-question';
+import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import { hostToolCallNames } from '../../agents/utils/host-tool';
 import {
   lateRefusalText,
@@ -469,7 +469,7 @@ export class CodeModeService {
         oneAtATime: oneAtATime(),
       },
       rowLimit: limit,
-      serverName: hostMcpServerName(context.runId),
+      serverName: HOST_MCP_SERVER_NAME,
       rowPrefix: parentCallId ?? randomUUID(),
       parentCallId,
       purpose,

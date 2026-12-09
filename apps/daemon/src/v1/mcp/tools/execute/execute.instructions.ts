@@ -6,9 +6,13 @@ import {
 import { SCRIPT_RESULT_FORMAT } from '../../code-mode/script-result';
 import { SCRIPT_LIMITS } from '../../code-mode/script-sandbox';
 
+/** Claude Code cuts an MCP tool's description after this many characters. */
+export const EXECUTE_INDEX_BUDGET_CHARS = 4096;
+
 /**
- * What a model reads about `execute`: the contract, a paragraph per namespace
- * beside `geniro` it is offered, then one line per function it can call.
+ * What a model reads about `execute`: one line per function it can call
+ * first, so the whole index lies inside `EXECUTE_INDEX_BUDGET_CHARS`, then
+ * the contract and a paragraph per namespace beside `geniro` it is offered.
  */
 export function executeInstructions(
   index: string,
@@ -23,9 +27,19 @@ export function executeInstructions(
   const reach =
     capabilities.length === 0
       ? 'no network, files, modules, process or timers'
-      : 'no network, modules, process or timers, and files only through the functions below';
+      : 'no network, modules, process or timers, and files only through the functions above';
+  const describers = [
+    'geniro',
+    ...capabilities
+      .filter((capability) => !capability.functions.has('describe'))
+      .map((capability) => capability.namespace),
+  ].map((namespace) => `${namespace}.describe(name)`);
+  const describe = `${quotedList(describers)} ${describers.length === 1 ? 'returns' : 'each return'}`;
   return [
-    `Run a script against Geniro's own API. Every Geniro tool is a function of the \`geniro\` object, called as \`await geniro.<name>(input)\` with the same input the tool takes. ${SCRIPT_RESULT_FORMAT} It throws a \`GeniroToolError\` (\`kind\`: \`tool\` or \`denied\`) when the tool refuses or the user denies it. Use one script for several calls — read, filter, act and summarise in code. Put every Geniro call of one step into ONE script, with \`Promise.all\` for calls that do not wait on each other, rather than several \`execute\` calls at once; and find a thing with a tool's search rather than reading a whole list page by page. A Geniro tool your list shows beside \`execute\` is also called directly for a single call.`,
+    `Run a script against Geniro's own API. Its functions, with the keys their input needs (${describe} one's full input type and rules: read it before a call you are unsure of):`,
+    index,
+    '',
+    `Every Geniro tool is a function of the \`geniro\` object, called as \`await geniro.<name>(input)\` with the same input the tool takes. ${SCRIPT_RESULT_FORMAT} It throws a \`GeniroToolError\` (\`kind\`: \`tool\` or \`denied\`) when the tool refuses or the user denies it. Use one script for several calls — read, filter, act and summarise in code. Put every Geniro call of one step into ONE script, with \`Promise.all\` for calls that do not wait on each other, rather than several \`execute\` calls at once; and find a thing with a tool's search rather than reading a whole list page by page. A Geniro tool your list shows beside \`execute\` is also called directly for a single call.`,
     '',
     'Always pass `description`: one line, in plain words, saying what the script does and why. The user sees it as the title of the script on screen; without it they see only your code.',
     '',
@@ -37,9 +51,6 @@ export function executeInstructions(
       capability.instructions(caller),
       '',
     ]),
-    "The answer is JSON: `{result, logs, calls, error?: {kind, message, line?}, waiting?, described?}`, where `described` lists the functions whose descriptions the script read. `geniro.describe(name)` returns one function's full input type and usage rules — read it before calling a function whose input you are not sure of.",
-    '',
-    'Functions:',
-    index,
+    'The answer is JSON: `{result, logs, calls, error?: {kind, message, line?}, waiting?, described?}`, where `described` lists the functions whose descriptions the script read.',
   ].join('\n');
 }

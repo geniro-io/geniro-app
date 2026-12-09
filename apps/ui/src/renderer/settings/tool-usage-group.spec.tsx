@@ -585,6 +585,10 @@ describe('ToolUsageGroup', () => {
       '[data-slot="tool-card"]',
     )!;
     expect(card.textContent).toContain('100 (5 sub-agent · 50 script)');
+    const calls = [
+      ...card.querySelectorAll<HTMLElement>('[data-slot="tool-card-figure"]'),
+    ].find((figure) => figure.querySelector('dt')?.textContent === 'Calls');
+    expect(calls?.className).toContain('col-span-2');
     const whoCalled = [...card.querySelectorAll('section')].find(
       (section) => section.querySelector('h3')?.textContent === 'Who called',
     );

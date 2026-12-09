@@ -633,13 +633,17 @@ function ShowAllList({
 
 function Figure({
   label,
+  wide = false,
   children,
 }: {
   label: string;
+  wide?: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <div className="flex min-w-0 flex-col gap-0.5">
+    <div
+      data-slot="tool-card-figure"
+      className={cn('flex min-w-0 flex-col gap-0.5', wide && 'col-span-2')}>
       <dt className="text-[12px] text-muted-foreground">{label}</dt>
       <dd className="m-0 text-[13px] tabular-nums">{children}</dd>
     </div>
@@ -700,7 +704,9 @@ function ToolCardDialog({
           {heading.join(' · ')}
         </p>
         <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
-          <Figure label="Calls">{callsText(row)}</Figure>
+          <Figure label="Calls" wide>
+            {callsText(row)}
+          </Figure>
           <Figure label="Errors">
             {formatCount(row.errors)} ({formatCount(refused)} refused)
           </Figure>

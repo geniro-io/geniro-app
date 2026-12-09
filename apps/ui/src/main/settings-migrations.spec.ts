@@ -288,9 +288,50 @@ describe('settings-0002-onboarding-step-ids', () => {
     expect(result?.to).toBe(SETTINGS_VERSION);
     expect(readRaw().remoteAccessEnabled).toBe(false);
   });
+});
+
+describe('settings-0003-code-mode-bridges-on', () => {
+  it.each([
+    ['no codeModeBridges key', undefined],
+    ['files written off', { files: false }],
+    ['both written off', { files: false, shell: false }],
+    ['a malformed value', 'off'],
+  ])('turns both bridges on in a file with %s', (_label, saved) => {
+    writeRaw(
+      JSON.stringify({
+        settingsVersion: 2,
+        geniroTools: 'classic',
+        ...(saved === undefined ? {} : { codeModeBridges: saved }),
+      }),
+    );
+
+    const result = migrateSettingsFile(mocks.userData, undefined, NOW);
+
+    expect(result).toMatchObject({ from: 2, to: 3 });
+    expect(readRaw()).toEqual({
+      settingsVersion: 3,
+      geniroTools: 'classic',
+      codeModeBridges: { files: true, shell: true },
+    });
+  });
+
+  it('leaves a choice made after it alone', () => {
+    writeRaw(
+      JSON.stringify({
+        settingsVersion: 3,
+        codeModeBridges: { files: true, shell: false },
+      }),
+    );
+
+    expect(migrateSettingsFile(mocks.userData, undefined, NOW)).toBeNull();
+    expect(readSettings().codeModeBridges).toEqual({
+      files: true,
+      shell: false,
+    });
+  });
 
   it('is the version this build writes', () => {
-    expect(SETTINGS_VERSION).toBe(2);
+    expect(SETTINGS_VERSION).toBe(3);
   });
 });
 

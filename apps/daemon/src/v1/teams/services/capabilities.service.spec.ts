@@ -6,6 +6,7 @@ import { ClaudeAdapter } from '../../agents/adapters/claude/claude.adapter';
 import type { ClaudeModeProbe } from '../../agents/adapters/claude/claude.types';
 import { CodexAdapter } from '../../agents/adapters/codex/codex.adapter';
 import { CursorAcpAdapter } from '../../agents/adapters/cursor-acp/cursor-acp.adapter';
+import { NO_CODE_MODE_BRIDGES } from '../../agents/chat.types';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import {
@@ -97,6 +98,11 @@ describe('CapabilitiesService', () => {
       tools,
     );
 
+    const preamble = subject.capabilitiesWire().hostPreamble;
+    expect(preamble).toContain('`fs.read`');
+    expect(preamble).toContain('`sh.run(command');
+
+    tools.set('code', NO_CODE_MODE_BRIDGES);
     expect(subject.capabilitiesWire().hostPreamble).toBe(
       GENIRO_UI_PREAMBLE_CODE_MODE,
     );

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 
 import {
   type CodeModeBridges,
+  DEFAULT_CODE_MODE_BRIDGES,
   DEFAULT_GENIRO_TOOLS_MODE,
   type GeniroToolsMode,
   NO_CODE_MODE_BRIDGES,
@@ -16,11 +17,11 @@ import {
 @Injectable()
 export class GeniroToolsModeService {
   private pushed: GeniroToolsMode = DEFAULT_GENIRO_TOOLS_MODE;
-  private pushedBridges: CodeModeBridges = NO_CODE_MODE_BRIDGES;
+  private pushedBridges: CodeModeBridges = DEFAULT_CODE_MODE_BRIDGES;
 
   set(
     mode: GeniroToolsMode,
-    bridges: CodeModeBridges = NO_CODE_MODE_BRIDGES,
+    bridges: CodeModeBridges = DEFAULT_CODE_MODE_BRIDGES,
   ): void {
     this.pushed = mode;
     this.pushedBridges = { ...bridges };

@@ -450,9 +450,10 @@ export interface CodeModeBridgesSettings {
   shell: boolean;
 }
 
+/** TWIN: `DEFAULT_CODE_MODE_BRIDGES` in `apps/daemon/src/v1/agents/chat.types.ts`, what the daemon offers before the first push. */
 export const DEFAULT_CODE_MODE_BRIDGES: CodeModeBridgesSettings = {
-  files: false,
-  shell: false,
+  files: true,
+  shell: true,
 };
 
 /** TWIN: the bounds of `chatWindowDays` in `EmbeddingConfigSchema`, apps/daemon/src/v1/embeddings/embeddings.types.ts. */
@@ -1099,6 +1100,7 @@ export function runSettingsOf(
 
 /** The setting objects {@link GeniroApi.patchSettings} merges one level deep. */
 export const NESTED_SETTINGS_KEYS = [
+  'codeModeBridges',
   'memory',
   'knowledge',
   'lessons',

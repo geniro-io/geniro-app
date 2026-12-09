@@ -893,29 +893,26 @@ describe('edit bridge — a change is decided where it lands', () => {
     ).rejects.toThrow(/ENOENT/);
   });
 
-  it('puts an edit of .GIT/config on a card in acceptEdits, as the disk reads it as .git/config', async () => {
+  it('puts a write of .GIT/config on a card in acceptEdits, as names are compared without letter case', async () => {
     const fx = await fixture();
-    await writeTree(fx.root, { '.git/config': '[core]\n' });
     const s = await scene(fx, { mode: 'acceptEdits' });
 
     const run = executeCall(
       s.server,
-      "return await fs.edit('.GIT/config', '[core]', '[core]\\n\\thooksPath = /tmp');",
+      "return await fs.write('.GIT/config', '[core]\\n\\thooksPath = /tmp\\n');",
     );
     const card = await denyCard(s, run);
 
     expect(card.payload).toMatchObject({
-      toolName: 'Edit',
-      input: { file_path: join(s.realRoot, '.git', 'config') },
+      toolName: 'Write',
+      input: { file_path: join(s.realRoot, '.GIT', 'config') },
     });
-    expect(await readFile(join(s.root, '.git', 'config'), 'utf8')).toBe(
-      '[core]\n',
-    );
+    expect(card.payload).not.toHaveProperty('options');
+    await expect(stat(join(s.root, '.GIT'))).rejects.toThrow(/ENOENT/);
   });
 
   it('puts a write of .Claude/settings.json on a card after the folder was granted', async () => {
     const fx = await fixture();
-    await writeTree(fx.root, { '.claude/settings.json': '{}\n' });
     const grants = new ChatGrants();
     const s = await scene(fx, { mode: 'ask', grants });
     grants.grant(RUN_ID, 'Edit', EDITS_IN_FOLDER, {
@@ -942,11 +939,9 @@ describe('edit bridge — a change is decided where it lands', () => {
 
     expect(card.payload).toMatchObject({
       toolName: 'Write',
-      input: { file_path: join(s.realRoot, '.claude', 'settings.json') },
+      input: { file_path: join(s.realRoot, '.Claude', 'settings.json') },
     });
-    expect(
-      await readFile(join(s.root, '.claude', 'settings.json'), 'utf8'),
-    ).toBe('{}\n');
+    await expect(stat(join(s.root, '.Claude'))).rejects.toThrow(/ENOENT/);
   });
 
   it("puts a write of a linked worktree's .git file on a card in acceptEdits", async () => {

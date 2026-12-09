@@ -1,5 +1,6 @@
 import { HOST_RECORD_OUTCOME_TOOL } from '../../../agents/chat.types';
 import type { RunOutcomeBroker } from '../../../agents/services/run-outcome.broker';
+import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type {
   McpCallContext,
   McpListContext,
@@ -38,8 +39,10 @@ export class RecordOutcomeTool extends BaseMcpTool {
 
   protected async run(
     args: Record<string, unknown>,
-    { runId, memberId, caller }: McpCallContext,
+    context: McpCallContext,
   ): Promise<McpToolResult> {
+    const { runId, memberId, caller } = context;
+    const origin = rowOriginOf(context);
     if (isThreadOutcomeCall(args)) {
       const thread = readThreadOutcomeCall(args);
       if ('error' in thread) {
@@ -50,6 +53,7 @@ export class RecordOutcomeTool extends BaseMcpTool {
         memberId,
         caller,
         thread,
+        origin,
       );
       return recorded.status === 'refused'
         ? this.invalidArgs(recorded.reason)
@@ -59,7 +63,13 @@ export class RecordOutcomeTool extends BaseMcpTool {
     if ('error' in input) {
       return this.invalidArgs(input.error);
     }
-    const outcome = await this.outcomes.record(runId, memberId, caller, input);
+    const outcome = await this.outcomes.record(
+      runId,
+      memberId,
+      caller,
+      input,
+      origin,
+    );
     return outcome.status === 'refused'
       ? this.invalidArgs(outcome.reason)
       : this.answerTo(outcome, recordOutcomeResultText(outcome));

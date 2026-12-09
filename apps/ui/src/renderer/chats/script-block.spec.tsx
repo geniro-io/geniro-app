@@ -275,6 +275,29 @@ describe('ScriptBlock', () => {
   });
 });
 
+describe('ScriptBlock — a call whose card stays in the flow', () => {
+  it('draws the link line as a press in its row title type, capped at its row text, so a long line ends in an ellipsis inside the card', () => {
+    const asked: ToolPair = {
+      call: callCall('x1#1', 'mcp__geniro-abc12345__call_agent'),
+      result: callResult('x1#1', '{"status":"ok"}'),
+      scriptLink: { kind: 'call', seq: 7, calleeMemberId: null },
+    };
+    const container = render(
+      <ScriptBlock
+        pair={scriptPair(JSON.stringify({ result: 1, logs: [], calls: 1 }), [
+          asked,
+        ])}
+        defaultOpen
+      />,
+    );
+    const link = container.querySelector('[data-slot="script-link"]')!;
+    expect(link.parentElement!.getAttribute('data-slot')).toBe('row-text');
+    expect(link.className.split(' ')).toEqual(
+      expect.arrayContaining(['max-w-full', 'truncate', '[font:inherit]']),
+    );
+  });
+});
+
 describe('ScriptBlock — what a script read', () => {
   it('says what it read when it made no Geniro calls, never 0 calls', () => {
     const one = render(

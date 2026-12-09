@@ -352,6 +352,15 @@ describe('StageChangeRow', () => {
     expect(readThreadFlag('run-1', AGENTS_PANEL_COLLAPSED_FLAG)).toBe(false);
   });
 
+  it('caps its press at the row text, so a long stage line ends in an ellipsis inside the row', () => {
+    render({}, {}, 'run-1');
+    const reveal = container.querySelector('[data-slot="stage-reveal"]')!;
+    expect(reveal.parentElement!.getAttribute('data-slot')).toBe('row-text');
+    expect(reveal.className.split(' ')).toEqual(
+      expect.arrayContaining(['max-w-full', 'truncate']),
+    );
+  });
+
   it('marks, dims and says "superseded" only when a later move superseded it', () => {
     const word = (row: HTMLElement) =>
       row.querySelector('[data-slot="stage-superseded"]')?.textContent ?? null;

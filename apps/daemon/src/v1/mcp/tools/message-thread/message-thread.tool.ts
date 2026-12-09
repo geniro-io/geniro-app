@@ -1,6 +1,7 @@
 import { BaseException } from '@packages/common';
 
 import { HOST_MESSAGE_THREAD_TOOL } from '../../../agents/chat.types';
+import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type { ThreadDeliveryService } from '../../../teams/services/thread-delivery.service';
 import type {
   McpCallContext,
@@ -46,8 +47,9 @@ export class MessageThreadTool extends BaseMcpTool {
 
   protected async run(
     args: Record<string, unknown>,
-    { runId, memberId, conversationId, caller }: McpCallContext,
+    context: McpCallContext,
   ): Promise<McpToolResult> {
+    const { runId, memberId, conversationId, caller } = context;
     const read = readMessageThreadArgs(args);
     if (!read.ok) {
       return this.invalidArgs(read.error);
@@ -63,6 +65,7 @@ export class MessageThreadTool extends BaseMcpTool {
             from: { runId, memberId, conversationId, caller, target },
             toRunId: read.query.thread,
             text: read.query.message,
+            origin: rowOriginOf(context),
           }),
         ),
       );

@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 
-import type { HostQuestion, HostQuestionOutcome } from '../chat.types';
+import type {
+  HostQuestion,
+  HostQuestionOutcome,
+  RowOrigin,
+} from '../chat.types';
 import { HostSinkBroker } from './host-sink.broker';
 
 /**
@@ -19,6 +23,7 @@ export type HostQuestionAsker = (
   title: string | null,
   signal?: AbortSignal,
   artifacts?: readonly string[],
+  origin?: RowOrigin,
 ) => Promise<HostQuestionOutcome>;
 
 @Injectable()
@@ -43,13 +48,14 @@ export class UserQuestionBroker extends HostSinkBroker<HostQuestionAsker> {
     title: string | null,
     signal?: AbortSignal,
     artifacts: readonly string[] = [],
+    origin?: RowOrigin,
   ): Promise<HostQuestionOutcome> {
     return this.deliver(
       runId,
       memberId,
       'no turn is running that could put this question on screen',
       'ask the user',
-      (asker) => asker(questions, title, signal, artifacts),
+      (asker) => asker(questions, title, signal, artifacts, origin),
     );
   }
 }

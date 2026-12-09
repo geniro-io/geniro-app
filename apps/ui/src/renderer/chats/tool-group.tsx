@@ -1,23 +1,17 @@
 import { ChevronRight } from 'lucide-react';
 import { createContext, memo, useContext } from 'react';
 
-import {
-  AgentActionBlock,
-  agentActionOf,
-} from '../components/agent-action-block';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { type BlockStatus } from './block-shell';
 import { browserToolEntryOf, BrowserToolRow } from './browser-tool-row';
-import { flagToolEntryOf, FlagToolRow } from './flag-tool-row';
 import { jumpAnchorProps } from './jump-target';
-import { knowledgeToolEntryOf, KnowledgeToolRow } from './knowledge-tool-row';
 import { RunSettledContext } from './live-row';
-import { memoryToolEntryOf, MemoryToolRow } from './memory-tool-row';
 import { NestedThreadContext } from './subagent-context';
 import { useThreadOverride } from './thread-ui-memory';
 import { ToolBodyView } from './tool-body-view';
 import { ToolCallIcon, ToolOperationIcon, toolRowAccent } from './tool-icon';
+import { liftedToolElementOf, ToolPairElementView } from './tool-pair-element';
 import {
   formatToolName,
   shortenPath,
@@ -493,21 +487,8 @@ export const ToolGroup = memo(function ToolGroup({
   nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
 }): React.JSX.Element {
   const runSettled = useContext(RunSettledContext) !== null;
-  const lifted = group.pairs.map((pair) => ({
-    action: agentActionOf(pair),
-    memory: memoryToolEntryOf(pair),
-    knowledge: knowledgeToolEntryOf(pair),
-    flag: flagToolEntryOf(pair),
-  }));
-  if (
-    lifted.every(
-      ({ action, memory, knowledge, flag }) =>
-        action === null &&
-        memory === null &&
-        knowledge === null &&
-        flag === null,
-    )
-  ) {
+  const lifted = group.pairs.map(liftedToolElementOf);
+  if (lifted.every((element) => element === null)) {
     return <GroupedTools group={group} />;
   }
   const rows: React.ReactNode[] = [];
@@ -521,41 +502,21 @@ export const ToolGroup = memo(function ToolGroup({
     run = [];
   };
   group.pairs.forEach((pair, index) => {
-    const { action, memory, knowledge, flag } = lifted[index]!;
-    const status = toolPairStatus(pair, group.closed || runSettled);
-    if (action !== null) {
-      flush();
-      rows.push(
-        <AgentActionBlock
-          key={pair.call.id}
-          pair={pair}
-          action={action}
-          status={status}
-          nodes={nodes}
-        />,
-      );
-    } else if (memory !== null) {
-      flush();
-      rows.push(
-        <MemoryToolRow key={pair.call.id} entry={memory} status={status} />,
-      );
-    } else if (knowledge !== null) {
-      flush();
-      rows.push(
-        <KnowledgeToolRow
-          key={pair.call.id}
-          entry={knowledge}
-          status={status}
-        />,
-      );
-    } else if (flag !== null) {
-      flush();
-      rows.push(
-        <FlagToolRow key={pair.call.id} entry={flag} status={status} />,
-      );
-    } else {
+    const element = lifted[index] ?? null;
+    if (element === null) {
       run.push(pair);
+      return;
     }
+    flush();
+    rows.push(
+      <ToolPairElementView
+        key={pair.call.id}
+        pair={pair}
+        element={element}
+        status={toolPairStatus(pair, group.closed || runSettled)}
+        nodes={nodes}
+      />,
+    );
   });
   flush();
   return <div className="flex min-w-0 flex-col gap-3">{rows}</div>;

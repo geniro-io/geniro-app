@@ -150,11 +150,51 @@ describe('ProposeScheduleTool', () => {
     expect(propose).toHaveBeenCalledWith(
       'run-1',
       expect.objectContaining({ action: 'create', repeat: daily }),
+      undefined,
     );
     expect(result.isError).toBe(false);
     expect(result.content[0]).toMatchObject({
       text: expect.stringContaining('Nothing changes until they approve'),
     });
+  });
+
+  it('raises the card of a script call with that call’s origin', async () => {
+    const propose = vi.fn(async (..._args: unknown[]) => ({
+      status: 'refused' as const,
+      code: 'SCHEDULE_INVALID',
+      message: 'that date and time is already past',
+    }));
+    const tool = new ProposeScheduleTool(gate(true), {
+      propose,
+    } as unknown as ScheduleProposalsService);
+
+    await tool.call(
+      'propose_schedule',
+      {
+        action: 'create',
+        name: 'Nightly',
+        prompt: 'tidy',
+        repeat: { kind: 'daily', time: '09:00' },
+      },
+      { ...context, scriptCallId: 'x1#5' },
+    );
+    await tool.call(
+      'propose_schedule',
+      {
+        action: 'create',
+        name: 'Nightly',
+        prompt: 'tidy',
+        repeat: { kind: 'daily', time: '09:00' },
+      },
+      context,
+    );
+
+    expect(propose.mock.calls[0]).toEqual([
+      'run-1',
+      expect.objectContaining({ action: 'create' }),
+      { scriptCallId: 'x1#5' },
+    ]);
+    expect(propose.mock.calls[1]![2]).toBeUndefined();
   });
 
   it('answers a refusal as an error with no card', async () => {

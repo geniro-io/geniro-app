@@ -654,6 +654,7 @@ export class CodeModeService {
     };
     const run = this.decideAndServe(script, fn, {
       index,
+      rowId,
       name,
       mcpName,
       args,
@@ -971,6 +972,8 @@ export class CodeModeService {
     fn: ApiFunction,
     call: {
       index: number;
+      /** The id of the call's own `tool_call` row. */
+      rowId: string;
       name: string;
       mcpName: string;
       args: Record<string, unknown>;
@@ -997,6 +1000,8 @@ export class CodeModeService {
     fn: ApiFunction,
     call: {
       index: number;
+      /** The id of the call's own `tool_call` row. */
+      rowId: string;
       name: string;
       mcpName: string;
       args: Record<string, unknown>;
@@ -1004,7 +1009,7 @@ export class CodeModeService {
     },
   ): Promise<{ result: McpToolResult | null; text: string; ran: boolean }> {
     const { context, sink } = script;
-    const { index, name, mcpName, args } = call;
+    const { index, rowId, name, mcpName, args } = call;
     const decision = sink.decide(context.caller, mcpName, args);
     const allowed =
       decision === null
@@ -1035,6 +1040,7 @@ export class CodeModeService {
       gone: script.innerStop.signal,
       remote: context.remote,
       whileCancellable: (call) => call(script.innerStop.signal),
+      ...(script.parentCallId === null ? {} : { scriptCallId: rowId }),
     };
     const result = await serveToolCall(
       { toolFailures: this.toolFailures, bus: this.bus },

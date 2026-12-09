@@ -20,7 +20,20 @@ function call(
   text: string | null = null,
   state: ScriptCallView['state'] = 'done',
 ): ScriptCallView {
-  return { key: tool, tool, state, input, text };
+  const pair = {
+    call: {
+      id: tool,
+      runId: 'run-1',
+      memberId: null,
+      seq: 1,
+      kind: 'tool_call' as const,
+      role: null,
+      payload: { id: tool, name: tool, input },
+      createdAt: '2026-12-09T10:00:00.000Z',
+    },
+    result: null,
+  };
+  return { key: tool, pair, tool, state, input, text };
 }
 
 function view(

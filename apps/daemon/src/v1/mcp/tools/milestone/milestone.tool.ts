@@ -1,5 +1,6 @@
 import { HOST_MILESTONE_TOOL } from '../../../agents/chat.types';
 import type { MilestoneBroker } from '../../../agents/services/milestone.broker';
+import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type {
   McpCallContext,
   McpListContext,
@@ -32,8 +33,9 @@ export class MilestoneTool extends BaseMcpTool {
 
   protected async run(
     args: Record<string, unknown>,
-    { runId, memberId, caller }: McpCallContext,
+    context: McpCallContext,
   ): Promise<McpToolResult> {
+    const { runId, memberId, caller } = context;
     const input = readMilestone(args);
     if ('error' in input) {
       return this.invalidArgs(input.error);
@@ -43,6 +45,7 @@ export class MilestoneTool extends BaseMcpTool {
       memberId,
       caller,
       input,
+      rowOriginOf(context),
     );
     return outcome.status === 'refused'
       ? this.invalidArgs(outcome.reason)

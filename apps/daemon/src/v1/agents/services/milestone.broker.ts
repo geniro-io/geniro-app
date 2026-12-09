@@ -8,10 +8,12 @@ import {
   type MilestoneInput,
   type MilestonePayload,
   type MilestoneWriteOutcome,
+  type RowOrigin,
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { asRecord, asString, parseJsonColumn } from '../utils/json-util';
 import { KeyedChain } from '../utils/keyed-chain';
+import { originFields } from '../utils/row-origin';
 import { HostSinkBroker, type HostSinkUnavailable } from './host-sink.broker';
 
 /** The conversation behind a `milestone` call. */
@@ -66,6 +68,7 @@ export class MilestoneBroker extends HostSinkBroker<MilestoneSink> {
     memberId: string,
     caller: string,
     input: MilestoneInput,
+    origin?: RowOrigin,
   ): Promise<MilestoneWriteOutcome | HostSinkUnavailable> {
     return this.deliver(
       runId,
@@ -74,7 +77,7 @@ export class MilestoneBroker extends HostSinkBroker<MilestoneSink> {
       'record a step',
       (sink) =>
         this.writes.run(runId, () =>
-          this.recordNow(runId, memberId, caller, input, sink),
+          this.recordNow(runId, memberId, caller, input, sink, origin),
         ),
     );
   }
@@ -89,6 +92,7 @@ export class MilestoneBroker extends HostSinkBroker<MilestoneSink> {
     caller: string,
     input: MilestoneInput,
     sink: MilestoneSink,
+    origin: RowOrigin | undefined,
   ): Promise<MilestoneWriteOutcome> {
     const steps = await this.itemDao.newestRowsOfKinds(
       runId,
@@ -127,6 +131,7 @@ export class MilestoneBroker extends HostSinkBroker<MilestoneSink> {
       nodeId: writer.memberId,
       conversationId: writer.conversationId,
       ...(writer.callId === null ? {} : { callId: writer.callId }),
+      ...originFields(origin),
     };
     const item = await sink.persistItem(memberId, 'milestone', null, payload);
     return { status: 'recorded', seq: item.seq };

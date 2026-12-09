@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
-import type { HostMetrics, HostMetricsOutcome } from '../chat.types';
+import type { HostMetrics, HostMetricsOutcome, RowOrigin } from '../chat.types';
 import { HostSinkBroker } from './host-sink.broker';
 
 /**
@@ -13,6 +13,7 @@ import { HostSinkBroker } from './host-sink.broker';
  */
 export type MetricsDrawer = (
   metrics: HostMetrics,
+  origin?: RowOrigin,
 ) => Promise<HostMetricsOutcome>;
 
 @Injectable()
@@ -27,13 +28,14 @@ export class MetricsBroker extends HostSinkBroker<MetricsDrawer> {
     runId: string,
     memberId: string,
     metrics: HostMetrics,
+    origin?: RowOrigin,
   ): Promise<HostMetricsOutcome> {
     return this.deliver(
       runId,
       memberId,
       'no turn is running that could draw it',
       'draw a scorecard',
-      (drawer) => drawer(metrics),
+      (drawer) => drawer(metrics, origin),
     );
   }
 }

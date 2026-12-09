@@ -1,5 +1,6 @@
 import { HOST_PUBLISH_ACTION_TOOL } from '../../../agents/chat.types';
 import type { ActionBroker } from '../../../agents/services/action.broker';
+import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type {
   McpCallContext,
   McpListContext,
@@ -35,13 +36,20 @@ export class PublishActionTool extends BaseMcpTool {
 
   protected async run(
     args: Record<string, unknown>,
-    { runId, memberId, caller }: McpCallContext,
+    context: McpCallContext,
   ): Promise<McpToolResult> {
+    const { runId, memberId, caller } = context;
     const input = readPublishAction(args);
     if ('error' in input) {
       return this.invalidArgs(input.error);
     }
-    const outcome = await this.actions.publish(runId, memberId, input, caller);
+    const outcome = await this.actions.publish(
+      runId,
+      memberId,
+      input,
+      caller,
+      rowOriginOf(context),
+    );
     // A refusal is the call's own fault (a cap, a character, a missing kind),
     // so it reads as one; an unavailable channel is an answer to carry on from.
     return outcome.status === 'refused'

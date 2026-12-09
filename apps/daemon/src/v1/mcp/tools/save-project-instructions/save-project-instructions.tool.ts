@@ -5,6 +5,7 @@ import type { AnalysisBroker } from '../../../agents/services/analysis.broker';
 import type { ProjectChatBroker } from '../../../agents/services/project-chat.broker';
 import type { ProjectInstructionsBroker } from '../../../agents/services/project-instructions.broker';
 import type { ProjectInstructionsChangeService } from '../../../agents/services/project-instructions-change.service';
+import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type {
   McpCallContext,
   McpListContext,
@@ -128,7 +129,13 @@ export class SaveProjectInstructionsTool extends BaseMcpTool {
     try {
       const answer = await context.whileCancellable((signal) =>
         this.changes.save({ turn, ...change, ids }, (card) =>
-          this.cards.propose(runId, memberId, card, signal),
+          this.cards.propose(
+            runId,
+            memberId,
+            card,
+            signal,
+            rowOriginOf(context),
+          ),
         ),
       );
       const result = projectInstructionsResultText(answer);
@@ -151,7 +158,13 @@ export class SaveProjectInstructionsTool extends BaseMcpTool {
     try {
       const answer = await context.whileCancellable((signal) =>
         this.changes.saveForChat({ chatRunId: runId, ...change }, (card) =>
-          this.cards.propose(runId, memberId, card, signal),
+          this.cards.propose(
+            runId,
+            memberId,
+            card,
+            signal,
+            rowOriginOf(context),
+          ),
         ),
       );
       const result = projectInstructionsResultText(answer);

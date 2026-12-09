@@ -5662,17 +5662,26 @@ describe('McpServerService — what the descriptions tell a model', () => {
     const noTeam = await call({ edits, ...account });
 
     expect(proposeOverlay.mock.calls).toEqual([
-      ['run-1', { projectId: 'p1', overlay, ...account }],
-      ['run-1', { projectId: 'p2', overlay, ...account }],
+      ['run-1', { projectId: 'p1', overlay, ...account }, undefined],
+      ['run-1', { projectId: 'p2', overlay, ...account }, undefined],
     ]);
     expect(proposeEdits.mock.calls).toEqual([
-      ['run-1', { slug: 'billing', edits, projectId: null, ...account }],
+      [
+        'run-1',
+        { slug: 'billing', edits, projectId: null, ...account },
+        undefined,
+      ],
       [
         'run-1',
         { slug: 'billing', edits, overlay, projectId: 'p1', ...account },
+        undefined,
       ],
     ]);
-    expect(propose).toHaveBeenCalledWith('run-1', { team: { name: 'New' } });
+    expect(propose).toHaveBeenCalledWith(
+      'run-1',
+      { team: { name: 'New' } },
+      undefined,
+    );
     expect(noTeam.isError).toBe(true);
     expect(noTeam.content[0]!.text).toContain('`replaces`');
   });
@@ -6006,8 +6015,16 @@ describe('McpServerService — what the descriptions tell a model', () => {
       expect(result.isError).toBe(false);
       expect(result.content[0]!.text).toContain('End your turn now');
       expect(proposals.proposeChange.mock.calls).toEqual([
-        ['run-1', { slug: 'team', projectId: null, edits, ...account }],
-        ['run-1', { slug: 'team', projectId: null, edits, ...account }],
+        [
+          'run-1',
+          { slug: 'team', projectId: null, edits, ...account },
+          undefined,
+        ],
+        [
+          'run-1',
+          { slug: 'team', projectId: null, edits, ...account },
+          undefined,
+        ],
       ]);
       expect(proposals.proposeEdits).not.toHaveBeenCalled();
     });
@@ -6024,13 +6041,11 @@ describe('McpServerService — what the descriptions tell a model', () => {
 
       expect(result.isError).toBe(false);
       expect(proposals.proposeChange).toHaveBeenCalledTimes(1);
-      expect(proposals.proposeChange).toHaveBeenCalledWith('run-1', {
-        slug: 'team',
-        edits,
-        overlay,
-        projectId: 'p1',
-        ...account,
-      });
+      expect(proposals.proposeChange).toHaveBeenCalledWith(
+        'run-1',
+        { slug: 'team', edits, overlay, projectId: 'p1', ...account },
+        undefined,
+      );
       expect(proposals.proposeOverlay).not.toHaveBeenCalled();
     });
 
@@ -6041,34 +6056,32 @@ describe('McpServerService — what the descriptions tell a model', () => {
       await call({ overlay, overlayProjectId: 'p2', ...account });
       await call({ team: { name: 'x' }, replaces: 'other' });
 
-      expect(proposals.proposeEdits).toHaveBeenCalledWith('run-1', {
-        slug: 'billing',
-        projectId: null,
-        edits,
-        ...account,
-      });
-      expect(proposals.proposeOverlay).toHaveBeenCalledWith('run-1', {
-        projectId: 'p2',
-        overlay,
-        ...account,
-      });
-      expect(proposals.propose).toHaveBeenCalledWith('run-1', {
-        team: { name: 'x' },
-        replaces: 'other',
-      });
+      expect(proposals.proposeEdits).toHaveBeenCalledWith(
+        'run-1',
+        { slug: 'billing', projectId: null, edits, ...account },
+        undefined,
+      );
+      expect(proposals.proposeOverlay).toHaveBeenCalledWith(
+        'run-1',
+        { projectId: 'p2', overlay, ...account },
+        undefined,
+      );
+      expect(proposals.propose).toHaveBeenCalledWith(
+        'run-1',
+        { team: { name: 'x' }, replaces: 'other' },
+        undefined,
+      );
       expect(proposals.proposeChange).not.toHaveBeenCalled();
     });
 
     it('keeps an overlay naming no project on the project the chat is bound to, and asks where it has none', async () => {
       const bound = toolOf('p-bound');
       await bound.call({ overlay, ...account });
-      expect(bound.proposals.proposeChange).toHaveBeenCalledWith('run-1', {
-        slug: 'team',
-        edits: [],
-        overlay,
-        projectId: 'p-bound',
-        ...account,
-      });
+      expect(bound.proposals.proposeChange).toHaveBeenCalledWith(
+        'run-1',
+        { slug: 'team', edits: [], overlay, projectId: 'p-bound', ...account },
+        undefined,
+      );
 
       const shared = toolOf(null);
       const refused = await shared.call({ overlay, ...account });
@@ -6142,10 +6155,11 @@ describe('McpServerService — what the descriptions tell a model', () => {
       { runId: 'run-1', memberId: 'agent' } as Parameters<typeof tool.call>[2],
     );
 
-    expect(propose).toHaveBeenCalledWith('run-1', {
-      team,
-      replaces: 'team',
-    });
+    expect(propose).toHaveBeenCalledWith(
+      'run-1',
+      { team, replaces: 'team' },
+      undefined,
+    );
     expect(result).toEqual({
       content: [
         {
@@ -6299,12 +6313,16 @@ describe('McpServerService — what the descriptions tell a model', () => {
         context('run-1'),
       );
 
-      expect(proposeOverlay).toHaveBeenCalledWith('run-1', {
-        projectId: 'p3',
-        overlay,
-        summary: 'Agent thinks harder',
-        reason: 'asked',
-      });
+      expect(proposeOverlay).toHaveBeenCalledWith(
+        'run-1',
+        {
+          projectId: 'p3',
+          overlay,
+          summary: 'Agent thinks harder',
+          reason: 'asked',
+        },
+        undefined,
+      );
       expect(propose).not.toHaveBeenCalled();
       expect(result).toMatchObject({ isError: true });
       expect(result.content[0]!.text).toContain('PROJECT_HAS_NO_TEAM');

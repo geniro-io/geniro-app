@@ -11307,7 +11307,7 @@ export function Chats({
           lessonsApi={apis.lessons}
           lessonsKnowledgeApi={apis.knowledge}
           agentsApi={agentsApi}
-          lessonsJump={jumpToSeq}
+          transcriptJump={jumpToSeq}
           taskReader={taskReader}
           threadStartReader={threadStartReader}
           threadContext={threadContext}

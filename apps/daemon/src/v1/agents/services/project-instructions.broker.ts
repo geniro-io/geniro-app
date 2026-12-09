@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import type {
   HostProjectInstructions,
   HostProjectInstructionsOutcome,
+  RowOrigin,
 } from '../chat.types';
 import { HostSinkBroker } from './host-sink.broker';
 
@@ -10,6 +11,7 @@ import { HostSinkBroker } from './host-sink.broker';
 export type ProjectInstructionsProposer = (
   change: HostProjectInstructions,
   signal?: AbortSignal,
+  origin?: RowOrigin,
 ) => Promise<HostProjectInstructionsOutcome>;
 
 /** The rendezvous behind `save_project_instructions`' card; it parks like `PlanBroker`. */
@@ -32,13 +34,14 @@ export class ProjectInstructionsBroker extends HostSinkBroker<ProjectInstruction
     memberId: string,
     change: HostProjectInstructions,
     signal?: AbortSignal,
+    origin?: RowOrigin,
   ): Promise<HostProjectInstructionsOutcome> {
     return this.deliver(
       runId,
       memberId,
       'no turn is running that could put it on screen',
       'propose a change to project instructions',
-      (proposer) => proposer(change, signal),
+      (proposer) => proposer(change, signal, origin),
     );
   }
 }

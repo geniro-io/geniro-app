@@ -1,3 +1,4 @@
+import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type { CallEnvelope, CallMode } from '../../../teams/teams.types';
 import {
   CALLEE_DESCRIPTION_MAX,
@@ -58,6 +59,7 @@ export class CallAgentTool extends CallMcpTool {
           ...(args.member !== undefined
             ? { member: poolMemberArg(args.member)! }
             : {}),
+          origin: rowOriginOf(context),
         },
         signal,
       ),

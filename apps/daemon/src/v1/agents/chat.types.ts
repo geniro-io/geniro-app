@@ -424,6 +424,7 @@ export interface OwnedCardHost {
     requestId: string,
     card: DeferredCard,
     respond: DeferredCardResponder,
+    origin?: RowOrigin,
   ): Promise<void>;
   trackOwnedCard(
     runId: string,
@@ -1432,6 +1433,7 @@ export const RecommendationsPayloadSchema = RecommendationsReportSchema.extend({
   sourceKind: z.enum(['team', 'chat', 'system']),
   timing: RecommendationsTimingSchema.nullable(),
   teamStats: RecommendationsTeamStatsSchema.nullable().optional().catch(null),
+  scriptCallId: z.string().optional(),
 });
 export type RecommendationsPayload = z.infer<
   typeof RecommendationsPayloadSchema
@@ -2018,6 +2020,7 @@ export interface AnalysisSink {
     call: RecommendationsCall,
     versionIndex: TeamVersionIndexReader | null,
     population: TeamPopulationReader | null,
+    origin?: RowOrigin,
   ): Promise<AnalysisFiled>;
   mark(marks: RecommendationMarks): Promise<AnalysisFiled>;
 }
@@ -5470,6 +5473,7 @@ export const TeamNotePayloadSchema = z.object({
   nodeId: z.string(),
   conversationId: z.string().nullable(),
   callId: z.string().optional(),
+  scriptCallId: z.string().optional(),
 });
 export type TeamNotePayload = z.infer<typeof TeamNotePayloadSchema>;
 
@@ -5710,6 +5714,7 @@ export const RunOutcomePayloadSchema = z.object({
   nodeId: z.string(),
   conversationId: z.string().nullable(),
   callId: z.string().optional(),
+  scriptCallId: z.string().optional(),
 });
 export type RunOutcomePayload = z.infer<typeof RunOutcomePayloadSchema>;
 
@@ -5743,6 +5748,7 @@ export const MilestonePayloadSchema = z.object({
   nodeId: z.string(),
   conversationId: z.string().nullable(),
   callId: z.string().optional(),
+  scriptCallId: z.string().optional(),
 });
 export type MilestonePayload = z.infer<typeof MilestonePayloadSchema>;
 
@@ -5796,6 +5802,7 @@ export const StageChangePayloadSchema = z.object({
     .string()
     .optional()
     .describe('a hand-off: the member that leads the run from this move on'),
+  scriptCallId: z.string().optional(),
 });
 export type StageChangePayload = z.infer<typeof StageChangePayloadSchema>;
 
@@ -6389,8 +6396,21 @@ export const ThreadOutcomePayloadSchema = z.object({
   callId: z.string().optional(),
   needsYou: z.string().optional(),
   mainPage: z.string().optional(),
+  scriptCallId: z.string().optional(),
 });
 export type ThreadOutcomePayload = z.infer<typeof ThreadOutcomePayloadSchema>;
+
+/**
+ * The code-mode script call a row of Geniro's own was written for: the `id` of
+ * that call's own `tool_call` row (`<execute call id>#<n>`). Carried on the row
+ * as `payload.scriptCallId`, top level, so the transcript draws the row inside
+ * the script's card; a row of a call made outside any script carries none.
+ *
+ * TWIN PARSER: `scriptElementRowsOf` in apps/ui/src/renderer/chats/transcript-groups.ts.
+ */
+export interface RowOrigin {
+  scriptCallId: string;
+}
 
 /** A thread's outcome as `Run.threadOutcome` stores it, before the goals are read against it. */
 export const StoredThreadOutcomeSchema = z.object({
@@ -10322,6 +10342,8 @@ export interface CallStartedPayload {
    * conversation's, written on every call of it; absent for the run's folder.
    */
   folder?: string;
+  /** The code-mode script call this call was made from ({@link RowOrigin}). */
+  scriptCallId?: string;
 }
 
 /** A `call_result` row's payload, beside the settled envelope's own keys. */

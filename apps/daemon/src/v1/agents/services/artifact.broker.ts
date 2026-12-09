@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 
-import type { HostArtifact, HostArtifactOutcome } from '../chat.types';
+import type {
+  HostArtifact,
+  HostArtifactOutcome,
+  RowOrigin,
+} from '../chat.types';
 import { HostSinkBroker } from './host-sink.broker';
 
 /**
@@ -20,6 +24,7 @@ export type ArtifactPublisher = (
    * team member it came from.
    */
   caller: string,
+  origin?: RowOrigin,
 ) => Promise<HostArtifactOutcome>;
 
 @Injectable()
@@ -58,13 +63,14 @@ export class ArtifactBroker extends HostSinkBroker<ArtifactPublisher> {
     memberId: string,
     artifact: HostArtifact,
     caller: string,
+    origin?: RowOrigin,
   ): Promise<HostArtifactOutcome> {
     return this.deliver(
       runId,
       memberId,
       'no turn is running that could show it',
       'publish an artifact',
-      (publisher) => publisher(artifact, caller),
+      (publisher) => publisher(artifact, caller, origin),
     );
   }
 }

@@ -172,6 +172,23 @@ export interface ToolPair {
    * nobody has answered yet; the script still waits on it after it handed back.
    */
   scriptCardOpen?: boolean;
+  /**
+   * A script call's own transcript elements — what Geniro drew for it (a stage
+   * line, a milestone, a card), moved here out of the flow so the script's
+   * card draws them in place of the call's plain row. Absent on every other pair.
+   */
+  scriptElements?: TranscriptEntry[];
+  /** A script call whose card stays in the flow: where that card is, for the link line. */
+  scriptLink?: ScriptCallLink;
+}
+
+/** A card a script call raised that stays where it is drawn today. */
+export interface ScriptCallLink {
+  kind: 'question' | 'card' | 'call';
+  /** The card's row, which the link line jumps to. */
+  seq: number;
+  /** The member a `call_agent` call reached. */
+  calleeMemberId: string | null;
 }
 
 /** A run of tool calls collapsed into one expandable transcript row. */
@@ -1168,6 +1185,108 @@ function scriptCallRowsOf(items: readonly ChatItem[]): Map<string, ChatItem[]> {
     }
   }
   return rows;
+}
+
+/** The rows a script call's card is drawn from, which stay in the flow and get a link line instead. */
+const SCRIPT_LINK_KINDS = new Set([
+  'approval_request',
+  'action',
+  'call_started',
+]);
+
+/**
+ * Geniro's own rows written for a script's calls (`payload.scriptCallId`, the
+ * call's own `tool_call` row id), by that id: the rows to move into the
+ * script's card, and the cards that stay in the flow, for its link lines. A row
+ * whose call is not in these rows claims nothing and stays where it is.
+ *
+ * TWIN PARSER: `RowOrigin` in apps/daemon/src/v1/agents/chat.types.ts.
+ */
+function scriptElementRowsOf(
+  items: readonly ChatItem[],
+  scriptCallRows: ReadonlyMap<string, ChatItem[]>,
+): { moved: Map<string, string>; links: Map<string, ScriptCallLink> } {
+  const innerIds = new Set<string>();
+  for (const rows of scriptCallRows.values()) {
+    for (const row of rows) {
+      const id = payloadString(row.payload, 'id');
+      if (row.kind === 'tool_call' && id !== null) {
+        innerIds.add(id);
+      }
+    }
+  }
+  const moved = new Map<string, string>();
+  const links = new Map<string, ScriptCallLink>();
+  if (innerIds.size === 0) {
+    return { moved, links };
+  }
+  for (const item of items) {
+    const callId = payloadString(item.payload, 'scriptCallId');
+    if (callId === null || !innerIds.has(callId)) {
+      continue;
+    }
+    if (SCRIPT_LINK_KINDS.has(item.kind)) {
+      if (!links.has(callId)) {
+        links.set(callId, {
+          kind:
+            item.kind === 'call_started'
+              ? 'call'
+              : item.kind === 'approval_request' &&
+                  Array.isArray(recordOf(item.payload)?.questions)
+                ? 'question'
+                : 'card',
+          seq: item.seq,
+          calleeMemberId:
+            item.kind === 'call_started'
+              ? payloadString(item.payload, 'calleeNodeId')
+              : null,
+        });
+      }
+      continue;
+    }
+    moved.set(item.id, callId);
+  }
+  return { moved, links };
+}
+
+/**
+ * Take each script call's elements out of the flow and onto its pair, once
+ * every entry has been built from the whole window.
+ */
+function moveScriptElements(
+  entries: TranscriptEntry[],
+  elements: ReturnType<typeof scriptElementRowsOf>,
+): TranscriptEntry[] {
+  if (elements.moved.size === 0 && elements.links.size === 0) {
+    return entries;
+  }
+  const inner = new Map<string, ToolPair>();
+  for (const entry of entries) {
+    if (entry.type !== 'script') {
+      continue;
+    }
+    for (const pair of entry.pair.scriptCalls ?? []) {
+      const id = payloadString(pair.call.payload, 'id');
+      if (id === null) {
+        continue;
+      }
+      inner.set(id, pair);
+      const link = elements.links.get(id);
+      if (link !== undefined) {
+        pair.scriptLink = link;
+      }
+    }
+  }
+  return entries.filter((entry) => {
+    const rowId = entry.type === 'item' ? entry.item.id : entry.id;
+    const callId = elements.moved.get(rowId);
+    const pair = callId === undefined ? undefined : inner.get(callId);
+    if (pair === undefined) {
+      return true;
+    }
+    (pair.scriptElements ??= []).push(entry);
+    return false;
+  });
 }
 
 /**
@@ -3289,6 +3408,7 @@ export function groupTranscript(
   const claimed = new Set<string>();
   const scriptCallRows = scriptCallRowsOf(items);
   const scriptCardsOpen = executeCallsWithOpenCard(items);
+  const scriptElements = scriptElementRowsOf(items, scriptCallRows);
   for (const rows of scriptCallRows.values()) {
     for (const row of rows) {
       claimed.add(row.id);
@@ -3865,9 +3985,10 @@ export function groupTranscript(
   for (const card of lastArtifact.values()) {
     card.latest = true;
   }
+  const flow = moveScriptElements(entries, scriptElements);
   return anchorIds === undefined || anchorIds.size === 0
-    ? entries
-    : entries.filter(
+    ? flow
+    : flow.filter(
         (entry) => entry.type !== 'item' || !anchorIds.has(entry.item.id),
       );
 }

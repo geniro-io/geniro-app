@@ -1,5 +1,6 @@
 import { HOST_RUN_TEAM_TOOL } from '../../../agents/chat.types';
 import type { TeamProposalBroker } from '../../../agents/services/team-proposal.broker';
+import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type { ChatTeamService } from '../../../teams/services/chat-team.service';
 import type { TeamProposalService } from '../../../teams/services/team-proposal.service';
 import type {
@@ -66,8 +67,10 @@ export class RunTeamTool extends BaseMcpTool {
       if (!read.ok) {
         return this.invalidArgs(read.error);
       }
-      const outcome = await this.proposals.proposeRunTeam(runId, () =>
-        this.chatTeams.prepareStart(runId, read.query),
+      const outcome = await this.proposals.proposeRunTeam(
+        runId,
+        () => this.chatTeams.prepareStart(runId, read.query),
+        rowOriginOf(context),
       );
       return this.answerTo(
         outcome,
@@ -85,8 +88,10 @@ export class RunTeamTool extends BaseMcpTool {
     }
     const query =
       remark === null ? read.query : { ...read.query, edits: remark.rest };
-    const outcome = await this.proposals.proposeRunTeam(runId, () =>
-      this.chatTeams.prepareChange(runId, query),
+    const outcome = await this.proposals.proposeRunTeam(
+      runId,
+      () => this.chatTeams.prepareChange(runId, query),
+      rowOriginOf(context),
     );
     const card = runTeamResultText(outcome);
     return this.answerTo(

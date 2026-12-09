@@ -1,12 +1,17 @@
 import { Injectable } from '@nestjs/common';
 
-import type { HostResourceCard, HostResourceOutcome } from '../chat.types';
+import type {
+  HostResourceCard,
+  HostResourceOutcome,
+  RowOrigin,
+} from '../chat.types';
 import { HostSinkBroker } from './host-sink.broker';
 
 /** Puts a prepared resource card on screen and resolves with what became of it. */
 export type ResourceCardProposer = (
   card: HostResourceCard,
   signal?: AbortSignal,
+  origin?: RowOrigin,
 ) => Promise<HostResourceOutcome>;
 
 /** The rendezvous behind every resource tool's card; it parks like `PluginProposalBroker`. */
@@ -29,13 +34,14 @@ export class ResourceCardBroker extends HostSinkBroker<ResourceCardProposer> {
     memberId: string,
     card: HostResourceCard,
     signal?: AbortSignal,
+    origin?: RowOrigin,
   ): Promise<HostResourceOutcome> {
     return this.deliver(
       runId,
       memberId,
       'no turn is running that could put it on screen',
       'put a resource card on screen',
-      (proposer) => proposer(card, signal),
+      (proposer) => proposer(card, signal, origin),
     );
   }
 }

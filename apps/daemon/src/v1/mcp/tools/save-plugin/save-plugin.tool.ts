@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import { HOST_PLUGIN_TOOL } from '../../../agents/chat.types';
 import type { PluginProposalBroker } from '../../../agents/services/plugin-proposal.broker';
 import { hostPluginResultText } from '../../../agents/utils/host-plugin';
+import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type { PluginProposalService } from '../../../plugins/services/plugin-proposal.service';
 import type {
   McpCallContext,
@@ -67,7 +68,13 @@ export class SavePluginTool extends BaseMcpTool {
         return this.invalidArgs(prepared.error);
       }
       const outcome = await context.whileCancellable((signal) =>
-        this.cards.propose(runId, memberId, prepared.proposal, signal),
+        this.cards.propose(
+          runId,
+          memberId,
+          prepared.proposal,
+          signal,
+          rowOriginOf(context),
+        ),
       );
       return this.answerTo(
         outcome,

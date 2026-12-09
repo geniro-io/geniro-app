@@ -1,5 +1,6 @@
 import { HOST_UI_TOOL } from '../../../agents/chat.types';
 import type { SurfaceBroker } from '../../../agents/services/surface.broker';
+import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type {
   McpCallContext,
   McpListContext,
@@ -49,6 +50,7 @@ export class ShowUiTool extends BaseMcpTool {
         context.gone === undefined
           ? cancel
           : AbortSignal.any([cancel, context.gone]),
+        rowOriginOf(context),
       ),
     );
     if (outcome.status === 'invalid') {

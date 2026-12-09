@@ -1,5 +1,6 @@
 import { HOST_CHART_TOOL } from '../../../agents/chat.types';
 import type { ChartBroker } from '../../../agents/services/chart.broker';
+import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type {
   McpCallContext,
   McpListContext,
@@ -45,7 +46,12 @@ export class ShowChartTool extends BaseMcpTool {
         "nothing plottable — 'labels' must be a non-empty array, and 'series' must hold at least one entry with a 'name' and one measured number in 'values'.",
       );
     }
-    const outcome = await this.charts.draw(runId, memberId, chart);
+    const outcome = await this.charts.draw(
+      runId,
+      memberId,
+      chart,
+      rowOriginOf(context),
+    );
     // Same reading as the findings tool: an unavailable channel is an
     // answer, not a failure — the agent still holds the numbers.
     return this.answerTo(outcome, hostChartResultText(outcome));

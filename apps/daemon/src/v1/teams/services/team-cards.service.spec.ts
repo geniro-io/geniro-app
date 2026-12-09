@@ -310,6 +310,42 @@ describe('TeamCardsService', () => {
     );
   });
 
+  it.each([
+    [
+      'project',
+      (
+        s: ReturnType<typeof harness>['service'],
+        origin?: { scriptCallId: string },
+      ) => s.proposeProjectInstructions(RUN, CHANGE, origin),
+    ],
+    [
+      'plugin',
+      (
+        s: ReturnType<typeof harness>['service'],
+        origin?: { scriptCallId: string },
+      ) => s.proposePlugin(RUN, PLUGIN, origin),
+    ],
+  ] as const)(
+    "stamps the lead's %s card with the origin of the script call that raised it",
+    async (_kind, raise) => {
+      const stamped = harness();
+      const plain = harness();
+
+      expect(await raise(stamped.service, { scriptCallId: 'x1#4' })).toEqual(
+        POSTED,
+      );
+      expect(await raise(plain.service)).toEqual(POSTED);
+
+      expect(stamped.rowsOf('approval_request')[0]!.payload).toMatchObject({
+        nodeId: 'lead',
+        scriptCallId: 'x1#4',
+      });
+      expect(plain.rowsOf('approval_request')[0]!.payload).not.toHaveProperty(
+        'scriptCallId',
+      );
+    },
+  );
+
   it('writes nothing on Reject and tells the lead it was rejected', async () => {
     const { service, rowsOf, approvals, wakeLead, writeChange } = harness();
     await service.proposeProjectInstructions(RUN, CHANGE);
@@ -703,6 +739,30 @@ describe('TeamCardsService — a member’s own question', () => {
         ],
       },
     });
+  });
+
+  it('stamps a member’s deferred question with the origin of the script call that asked it', async () => {
+    const stamped = harness();
+    const plain = harness();
+
+    await stamped.service.askMember(
+      RUN,
+      'worker',
+      QUESTIONS,
+      null,
+      undefined,
+      [],
+      { scriptCallId: 'x1#9' },
+    );
+    await plain.service.askMember(RUN, 'worker', QUESTIONS, null);
+
+    expect(stamped.rowsOf('approval_request')[0]!.payload).toMatchObject({
+      toolName: HOST_QUESTION_TOOL,
+      scriptCallId: 'x1#9',
+    });
+    expect(plain.rowsOf('approval_request')[0]!.payload).not.toHaveProperty(
+      'scriptCallId',
+    );
   });
 
   it('puts the card in the asking member’s flow, answers at once and keeps one per member', async () => {

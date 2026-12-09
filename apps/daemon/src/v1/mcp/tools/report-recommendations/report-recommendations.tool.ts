@@ -1,5 +1,6 @@
 import { HOST_RECOMMENDATIONS_TOOL } from '../../../agents/chat.types';
 import type { AnalysisBroker } from '../../../agents/services/analysis.broker';
+import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type { KnowledgeService } from '../../../knowledge/services/knowledge.service';
 import type { MemoryService } from '../../../memory/services/memory.service';
 import type { TeamHistoryService } from '../../../stats/services/team-history.service';
@@ -49,8 +50,9 @@ export class ReportRecommendationsTool extends BaseMcpTool {
 
   protected async run(
     args: Record<string, unknown>,
-    { runId, memberId }: McpCallContext,
+    context: McpCallContext,
   ): Promise<McpToolResult> {
+    const { runId, memberId } = context;
     const read = readRecommendationsCall(args);
     if (!read.ok) {
       return this.invalidArgs(read.error);
@@ -61,6 +63,7 @@ export class ReportRecommendationsTool extends BaseMcpTool {
       read.query,
       (slug) => this.history.versionIndex(slug),
       (slug) => this.history.population(slug),
+      rowOriginOf(context),
     );
     const result = recommendationsResultText(outcome);
     return this.answerTo(outcome, result.text, result.isError);

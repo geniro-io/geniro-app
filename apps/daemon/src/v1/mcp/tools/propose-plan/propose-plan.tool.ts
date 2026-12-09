@@ -1,5 +1,6 @@
 import { HOST_PLAN_TOOL } from '../../../agents/chat.types';
 import type { PlanBroker } from '../../../agents/services/plan.broker';
+import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type {
   McpCallContext,
   McpListContext,
@@ -46,7 +47,13 @@ export class ProposePlanTool extends BaseMcpTool {
     // will not hold the call open, when the sink answers `posted` at once and
     // the verdict arrives as the run's next message.
     const outcome = await context.whileCancellable((signal) =>
-      this.plans.propose(runId, memberId, read.plan, signal),
+      this.plans.propose(
+        runId,
+        memberId,
+        read.plan,
+        signal,
+        rowOriginOf(context),
+      ),
     );
     // A rejection is not a tool failure: the user exercised the gate this
     // tool exists to offer them, and flagging it as an error is how a

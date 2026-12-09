@@ -69,4 +69,10 @@ function RowText({
   );
 }
 
-export { Row, RowText, rowVariants };
+/**
+ * A press that holds a {@link RowText}'s words: capped at the text's width, so
+ * it is cut with its own ellipsis instead of growing past the row.
+ */
+const ROW_TEXT_PRESS_CLASS = 'max-w-full min-w-0 truncate text-left';
+
+export { Row, ROW_TEXT_PRESS_CLASS, RowText, rowVariants };

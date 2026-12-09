@@ -93,6 +93,28 @@ describe('SaveProjectTool', () => {
     expect(textOf(result)).toContain('id: p1');
   });
 
+  it('puts the card of a script call up with that call’s origin, and none outside a script', async () => {
+    const { tool, propose } = harness({ status: 'declined' });
+
+    await tool.call(
+      'save_project',
+      { name: 'Atlas', folder: '/work/atlas' },
+      {
+        ...context,
+        scriptCallId: 'x1#2',
+      },
+    );
+    await tool.call(
+      'save_project',
+      { name: 'Atlas', folder: '/work/atlas' },
+      context,
+    );
+
+    const calls = propose.mock.calls as unknown[][];
+    expect(calls[0]?.[4]).toEqual({ scriptCallId: 'x1#2' });
+    expect(calls[1]?.[4]).toBeUndefined();
+  });
+
   it('reports nothing changed when the user declines', async () => {
     const { tool } = harness({ status: 'declined' });
 

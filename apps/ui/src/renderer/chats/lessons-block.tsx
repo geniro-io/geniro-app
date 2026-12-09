@@ -21,12 +21,12 @@ import {
   described,
   documentsReaderOf,
   LessonsApiContext,
-  LessonsJumpContext,
   LessonsKnowledgeApiContext,
   WAITING_LESSON_STATUSES,
 } from './lessons-api-context';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 import type { LessonsEntry } from './transcript-groups';
+import { TranscriptJumpContext } from './transcript-jump-context';
 import { useModelDisplayName } from './use-model-display-name';
 
 const LOOK: LessonsLook = {
@@ -162,7 +162,7 @@ export function LessonsBlock({
 }): React.JSX.Element {
   const api = useContext(LessonsApiContext);
   const knowledgeApi = useContext(LessonsKnowledgeApiContext);
-  const jump = useContext(LessonsJumpContext);
+  const jump = useContext(TranscriptJumpContext);
   const identities = useContext(AgentIdentityContext);
   const sourceRunId = useContext(ThreadUiMemoryContext);
   const { card } = entry;

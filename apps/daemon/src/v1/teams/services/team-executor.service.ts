@@ -68,6 +68,7 @@ import {
   type RestartContinuation,
   type RestartContinuationCall,
   type ReviewPayload,
+  type RowOrigin,
   type RunCallSeed,
   type RunListPage,
   type RunWire,
@@ -264,6 +265,7 @@ import {
 } from '../../agents/utils/polled-spend-ledger';
 import { resolveValidConfigDir } from '../../agents/utils/resolve-config-dir';
 import { resolveValidCwd } from '../../agents/utils/resolve-cwd';
+import { originFields } from '../../agents/utils/row-origin';
 import {
   assertTeamRun,
   CHAT_TEAM_ORIGIN,
@@ -1334,6 +1336,7 @@ export class TeamExecutorService
     | ((
         runId: string,
         change: HostProjectInstructions,
+        origin?: RowOrigin,
       ) => Promise<HostProjectInstructionsOutcome>)
     | null = null;
 
@@ -1342,12 +1345,17 @@ export class TeamExecutorService
     | ((
         runId: string,
         proposal: HostPluginProposal,
+        origin?: RowOrigin,
       ) => Promise<HostPluginOutcome>)
     | null = null;
 
   /** How the lead's resource cards are raised — set by `TeamCardsService`. */
   private leadResourceCards:
-    | ((runId: string, card: HostResourceCard) => Promise<HostResourceOutcome>)
+    | ((
+        runId: string,
+        card: HostResourceCard,
+        origin?: RowOrigin,
+      ) => Promise<HostResourceOutcome>)
     | null = null;
 
   /** How a member's deferred question card is raised and retired — set by `TeamCardsService`. */
@@ -3579,6 +3587,7 @@ export class TeamExecutorService
           async (
             artifact: HostArtifact,
             caller: string,
+            origin?: RowOrigin,
           ): Promise<HostArtifactOutcome> => {
             const stored = await store.publish(runId, artifact);
             if (!stored.ok) {
@@ -3606,12 +3615,11 @@ export class TeamExecutorService
                     version: row.version,
                   });
             try {
-              await persistItem(
-                memberId,
-                'show_artifact',
-                null,
-                callId === null ? row : { ...row, callId },
-              );
+              await persistItem(memberId, 'show_artifact', null, {
+                ...row,
+                ...(callId === null ? {} : { callId }),
+                ...originFields(origin),
+              });
             } catch (err) {
               unnote();
               // Logged and kept here, on the chat's rule: a persist failure
@@ -3662,7 +3670,7 @@ export class TeamExecutorService
     const disposers: (() => void)[] = [];
     for (const node of nodes) {
       disposers.push(
-        broker.register(runId, node.id, (call, caller, stop) => {
+        broker.register(runId, node.id, (call, caller, stop, origin) => {
           const conversationId = callerConversationOf(caller) ?? '';
           const callId = this.callBroker.callAnsweredBy(runId, caller);
           const unattributed =
@@ -3678,12 +3686,11 @@ export class TeamExecutorService
             call,
             async (payload) =>
               (
-                await persistItem(
-                  node.id,
-                  'show_ui',
-                  null,
-                  callId === null ? payload : { ...payload, callId },
-                )
+                await persistItem(node.id, 'show_ui', null, {
+                  ...payload,
+                  ...(callId === null ? {} : { callId }),
+                  ...originFields(origin),
+                })
               ).seq,
             stop,
           );
@@ -3750,8 +3757,8 @@ export class TeamExecutorService
       };
       disposers.push(
         broker.register(runId, node.id, {
-          publish: (input, caller) =>
-            publisher.publish(contextOf(caller), input),
+          publish: (input, caller, origin) =>
+            publisher.publish(contextOf(caller), input, origin),
           remove: (actionId, caller) =>
             publisher.remove(contextOf(caller), actionId),
         }),
@@ -3957,6 +3964,7 @@ export class TeamExecutorService
       nodeId: node.id,
       toolName: HOST_BROWSER_HOST_CARD,
       input,
+      ...originFields(ask.origin),
     });
     const answered = async (
       allow: boolean,
@@ -4061,7 +4069,7 @@ export class TeamExecutorService
           this.projectInstructionCards.register(
             runId,
             node.id,
-            (change) => propose(runId, change),
+            (change, _signal, origin) => propose(runId, change, origin),
             { offeredTo, answersAtOnce: true },
           ),
         );
@@ -4072,7 +4080,8 @@ export class TeamExecutorService
           this.pluginCards.register(
             runId,
             node.id,
-            (proposal) => proposePlugin(runId, proposal),
+            (proposal, _signal, origin) =>
+              proposePlugin(runId, proposal, origin),
             { offeredTo, answersAtOnce: true },
           ),
         );
@@ -4083,7 +4092,7 @@ export class TeamExecutorService
           this.resourceCards.register(
             runId,
             node.id,
-            (card) => proposeResource(runId, card),
+            (card, _signal, origin) => proposeResource(runId, card, origin),
             { offeredTo, answersAtOnce: true },
           ),
         );
@@ -4097,6 +4106,7 @@ export class TeamExecutorService
     propose: (
       runId: string,
       change: HostProjectInstructions,
+      origin?: RowOrigin,
     ) => Promise<HostProjectInstructionsOutcome>,
   ): void {
     this.leadProjectCards = propose;
@@ -4107,6 +4117,7 @@ export class TeamExecutorService
     propose: (
       runId: string,
       proposal: HostPluginProposal,
+      origin?: RowOrigin,
     ) => Promise<HostPluginOutcome>,
   ): void {
     this.leadPluginCards = propose;
@@ -4117,6 +4128,7 @@ export class TeamExecutorService
     propose: (
       runId: string,
       card: HostResourceCard,
+      origin?: RowOrigin,
     ) => Promise<HostResourceOutcome>,
   ): void {
     this.leadResourceCards = propose;
@@ -4156,6 +4168,7 @@ export class TeamExecutorService
     questions: HostQuestion[],
     title: string | null,
     artifacts: readonly string[],
+    origin: RowOrigin | undefined,
   ): Promise<HostQuestionOutcome> {
     return (
       this.memberQuestionCards?.ask(
@@ -4165,6 +4178,7 @@ export class TeamExecutorService
         title,
         undefined,
         artifacts,
+        origin,
       ) ??
       Promise.resolve({
         status: 'unavailable',
@@ -7309,6 +7323,7 @@ export class TeamExecutorService
         title: string | null,
         signal?: AbortSignal,
         artifacts: readonly string[] = [],
+        origin?: RowOrigin,
       ): Promise<HostQuestionOutcome> => {
         const key = StandingQuestions.keyFor(title, questions);
         const input = hostQuestionCardInput(title, questions);
@@ -7330,6 +7345,7 @@ export class TeamExecutorService
                   artifacts,
                 )),
                 nodeId: node.id,
+                ...originFields(origin),
               });
             } catch (err) {
               return {
@@ -8947,7 +8963,7 @@ export class TeamExecutorService
           ? this.userQuestions.register(
               runId,
               caller,
-              (questions, title, signal, artifacts = []) =>
+              (questions, title, signal, artifacts = [], origin) =>
                 callContext !== undefined
                   ? askCaller(
                       callContext.callId,
@@ -8963,8 +8979,9 @@ export class TeamExecutorService
                         questions,
                         title,
                         artifacts,
+                        origin,
                       )
-                    : askUser(questions, title, signal, artifacts),
+                    : askUser(questions, title, signal, artifacts, origin),
               { answersAtOnce: deferQuestions },
             )
           : null;

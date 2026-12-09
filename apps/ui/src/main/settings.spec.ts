@@ -975,6 +975,20 @@ describe('code-mode bridges settings', () => {
     expect(readSettings().settingsVersion).toBe(3);
   });
 
+  it('reads the shell bridge missing from a v3 file as on, and the edits bridge missing as off', () => {
+    writeRaw({
+      settingsVersion: 3,
+      codeModeBridges: { files: false },
+      onboardingComplete: true,
+    });
+    expect(readSettings().codeModeBridges).toEqual({
+      files: false,
+      shell: true,
+      edits: false,
+    });
+    expect(readSettings().settingsVersion).toBe(3);
+  });
+
   it('a malformed bridge reads as its default and keeps the other', () => {
     writeRaw({
       settingsVersion: 3,

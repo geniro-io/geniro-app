@@ -6,12 +6,18 @@ import { BaseDao } from '@packages/mikroorm';
 
 import { idBatches } from '../../agents/utils/id-batches';
 import { ToolCallEvent } from '../entity/tool-call-event.entity';
-import type {
-  CallLedgerRow,
-  StageLedgerRow,
-  ThreadOutcomeLedgerRow,
-  ToolCallLedgerRow,
+import {
+  type CallLedgerRow,
+  POLLED_SPEND_SEQ,
+  type StageLedgerRow,
+  type ThreadOutcomeLedgerRow,
+  type ToolCallLedgerRow,
 } from '../stats.types';
+import type {
+  ScriptTurnRow,
+  TurnCallRow,
+  TurnEnd,
+} from '../utils/script-turns-fold';
 import type { ActivityDatabase } from './usage-activity.dao';
 
 /**
@@ -34,8 +40,26 @@ interface MetricDatabase {
     mcp_server: ToolCallEvent['mcpServer'];
     ok: number;
     duration_ms: ToolCallEvent['durationMs'];
+    origin: ToolCallEvent['origin'];
   };
   usage_activity: ActivityDatabase['usage_activity'];
+  usage_events: {
+    run_id: string;
+    member_id: string | null;
+    seq: number;
+    occurred_at: number;
+    agent_kind: string | null;
+    model: string | null;
+    cost_usd: number | null;
+    input_tokens: number | null;
+    output_tokens: number | null;
+    cache_read_tokens: number | null;
+    cache_creation_tokens: number | null;
+    duration_ms: number | null;
+    held_ms: number | null;
+    num_turns: number | null;
+    deleted_at: number | null;
+  };
 }
 
 /** Which rows a fold reads: every team run, or one team's, over a period or for good. */
@@ -89,9 +113,114 @@ export class MetricLedgerDao extends BaseDao<ToolCallEvent> {
         mcp_server: row.mcpServer,
         ok: row.ok ? 1 : 0,
         duration_ms: row.durationMs,
+        origin: row.origin ?? null,
       })
       .onConflict((conflict) => conflict.columns(['run_id', 'seq']).doNothing())
       .execute();
+  }
+
+  /** When the oldest journaled tool call happened; null for an empty journal. */
+  async oldestToolCallAt(txEm?: EntityManager): Promise<number | null> {
+    const row = await this.db(txEm)
+      .selectFrom('tool_call_events')
+      .select((eb) => eb.fn.min('occurred_at').as('oldest'))
+      .where('deleted_at', 'is', null)
+      .executeTakeFirst();
+    return row?.oldest === null || row?.oldest === undefined
+      ? null
+      : Number(row.oldest);
+  }
+
+  /** Every finished turn in `[from, to)`; money with no turn behind it is left out. */
+  async turnsBetween(
+    from: number,
+    to: number,
+    txEm?: EntityManager,
+  ): Promise<ScriptTurnRow[]> {
+    const rows = await this.db(txEm)
+      .selectFrom('usage_events')
+      .select([
+        'run_id',
+        'member_id',
+        'seq',
+        'agent_kind',
+        'model',
+        'cost_usd',
+        'input_tokens',
+        'output_tokens',
+        'cache_read_tokens',
+        'cache_creation_tokens',
+        'duration_ms',
+        'held_ms',
+        'num_turns',
+      ])
+      .where('deleted_at', 'is', null)
+      .where('occurred_at', '>=', from)
+      .where('occurred_at', '<', to)
+      .where('seq', '>', POLLED_SPEND_SEQ)
+      .execute();
+    return rows.map((row) => ({
+      runId: row.run_id,
+      memberId: row.member_id,
+      seq: Number(row.seq),
+      agentKind: row.agent_kind,
+      model: row.model,
+      costUsd: row.cost_usd,
+      inputTokens: row.input_tokens,
+      outputTokens: row.output_tokens,
+      cacheReadTokens: row.cache_read_tokens,
+      cacheCreationTokens: row.cache_creation_tokens,
+      durationMs: row.duration_ms,
+      heldMs: row.held_ms,
+      numTurns: row.num_turns,
+    }));
+  }
+
+  /** Where every finished turn of these runs ended, whenever it happened. */
+  async turnEnds(
+    runIds: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<TurnEnd[]> {
+    if (runIds.length === 0) {
+      return [];
+    }
+    const rows = await this.db(txEm)
+      .selectFrom('usage_events')
+      .select(['run_id', 'member_id', 'seq'])
+      .where('deleted_at', 'is', null)
+      .where('run_id', 'in', [...runIds])
+      .where('seq', '>', POLLED_SPEND_SEQ)
+      .execute();
+    return rows.map((row) => ({
+      runId: row.run_id,
+      memberId: row.member_id,
+      seq: Number(row.seq),
+    }));
+  }
+
+  /** Every journaled tool call of these runs. */
+  async turnCalls(
+    runIds: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<TurnCallRow[]> {
+    if (runIds.length === 0) {
+      return [];
+    }
+    const rows = await this.db(txEm)
+      .selectFrom('tool_call_events')
+      .select(['run_id', 'member_id', 'seq', 'tool', 'mcp_server', 'ok', 'origin'])
+      .where('deleted_at', 'is', null)
+      .where('run_id', 'in', [...runIds])
+      .execute();
+    return rows.map((row) => ({
+      runId: row.run_id,
+      memberId: row.member_id,
+      seq: Number(row.seq),
+      tool: row.tool,
+      mcpServer: row.mcp_server,
+      ok: row.ok !== 0,
+      origin: row.origin,
+    }));
   }
 
   async insertStage(row: StageLedgerRow, txEm?: EntityManager): Promise<void> {

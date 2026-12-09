@@ -826,6 +826,16 @@ export const ToolUsageFiguresSchema = z
       .describe("the MCP server (geniro for this app's own); empty otherwise"),
     calls: z.number().int(),
     subagent: z.number().int().describe('of the calls, made by sub-agents'),
+    script: z
+      .number()
+      .int()
+      .optional()
+      .describe('of the calls, made inside a Geniro code-mode script (execute)'),
+    cliScript: z
+      .number()
+      .int()
+      .optional()
+      .describe("of the calls, made inside the CLI's own code mode"),
     errors: z.number().int(),
     refused: z
       .number()
@@ -858,6 +868,69 @@ export const ToolUsageFiguresSchema = z
   .meta({ id: 'ToolUsageFigures' });
 export type ToolUsageFigures = z.infer<typeof ToolUsageFiguresSchema>;
 
+/** What a turn did, for comparing turns with and without scripts. */
+export const SCRIPT_TURN_GROUPS = ['none', 'script', 'cliScript'] as const;
+export type ScriptTurnGroup = (typeof SCRIPT_TURN_GROUPS)[number];
+
+/** A group with fewer turns than this is shown but not compared. */
+export const MIN_COMPARED_TURNS = 20;
+
+/** One agent and model's turns of one group, and what they cost on average. */
+export const ScriptTurnGroupSchema = z
+  .object({
+    agentKind: z.string().nullable(),
+    model: z.string().nullable(),
+    group: z
+      .enum(SCRIPT_TURN_GROUPS)
+      .describe(
+        "script: the turn made a call inside a Geniro script; cliScript: none, but one inside the CLI's own code mode; none: neither",
+      ),
+    turns: z.number().int(),
+    tooFew: z
+      .boolean()
+      .describe(`fewer than ${MIN_COMPARED_TURNS} turns: not compared`),
+    actions: z
+      .number()
+      .int()
+      .describe('tool calls the turns made; a Geniro script itself is not one'),
+    failedActions: z.number().int(),
+    modelCallsPerTurn: z
+      .number()
+      .nullable()
+      .describe('model requests per turn; null where the CLI does not report them'),
+    actionsPerModelCall: z.number().nullable(),
+    tokensPerTurn: z.number().nullable(),
+    costPerTurnUsd: z.number().nullable(),
+    workedMsPerTurn: z
+      .number()
+      .nullable()
+      .describe("the CLI's own working time, less what cards held"),
+    failedShare: z
+      .number()
+      .nullable()
+      .describe('failed tool calls over all of them, 0 to 1'),
+  })
+  .meta({ id: 'ScriptTurnGroup' });
+export type ScriptTurnGroupWire = z.infer<typeof ScriptTurnGroupSchema>;
+
+/** Turns with and without scripts over a period, per agent and model. */
+export const ScriptTurnsSchema = z.object({
+  days: z.number().int(),
+  from: z.iso.datetime(),
+  to: z.iso.datetime(),
+  coveredFrom: z.iso
+    .datetime()
+    .nullable()
+    .describe(
+      "turns before it are left out, since the tool log starts there; null when the log covers the whole period",
+    ),
+  minComparedTurns: z.number().int(),
+  groups: z
+    .array(ScriptTurnGroupSchema)
+    .describe('by agent, then model, then group'),
+});
+export type ScriptTurnsWire = z.infer<typeof ScriptTurnsSchema>;
+
 /** The usage counters as a system analysis reads them (`view=digest` `toolUsage`). */
 export const DigestToolUsageSchema = z
   .object({
@@ -868,6 +941,13 @@ export const DigestToolUsageSchema = z
       .nullable()
       .describe(
         'capabilities, sub-agent calls and offers are counted from here',
+      ),
+    originsSince: z.iso
+      .datetime()
+      .nullable()
+      .optional()
+      .describe(
+        'calls inside scripts are told apart from direct ones from here; before it they sit among the direct calls',
       ),
     subjects: z.number().int().describe('subjects with at least one call'),
     calls: z.number().int(),

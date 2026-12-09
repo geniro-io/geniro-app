@@ -20381,6 +20381,146 @@ export interface SchedulesDto {
 /**
  * 
  * @export
+ * @interface ScriptTurnGroup
+ */
+export interface ScriptTurnGroup {
+    /**
+     * 
+     * @type {string}
+     * @memberof ScriptTurnGroup
+     */
+    agentKind: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScriptTurnGroup
+     */
+    model: string | null;
+    /**
+     * script: the turn made a call inside a Geniro script; cliScript: none, but one inside the CLI's own code mode; none: neither
+     * @type {string}
+     * @memberof ScriptTurnGroup
+     */
+    group: ScriptTurnGroupGroupEnum;
+    /**
+     * 
+     * @type {number}
+     * @memberof ScriptTurnGroup
+     */
+    turns: number;
+    /**
+     * fewer than 20 turns: not compared
+     * @type {boolean}
+     * @memberof ScriptTurnGroup
+     */
+    tooFew: boolean;
+    /**
+     * tool calls the turns made; a Geniro script itself is not one
+     * @type {number}
+     * @memberof ScriptTurnGroup
+     */
+    actions: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ScriptTurnGroup
+     */
+    failedActions: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ScriptTurnGroup
+     */
+    modelCallsPerTurn: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ScriptTurnGroup
+     */
+    actionsPerModelCall: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ScriptTurnGroup
+     */
+    tokensPerTurn: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ScriptTurnGroup
+     */
+    costPerTurnUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ScriptTurnGroup
+     */
+    workedMsPerTurn: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ScriptTurnGroup
+     */
+    failedShare: number | null;
+}
+
+
+/**
+ * @export
+ */
+export const ScriptTurnGroupGroupEnum = {
+    None: 'none',
+    Script: 'script',
+    CliScript: 'cliScript'
+} as const;
+export type ScriptTurnGroupGroupEnum = typeof ScriptTurnGroupGroupEnum[keyof typeof ScriptTurnGroupGroupEnum];
+
+/**
+ * 
+ * @export
+ * @interface ScriptTurnsDto
+ */
+export interface ScriptTurnsDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof ScriptTurnsDto
+     */
+    days: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScriptTurnsDto
+     */
+    from: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScriptTurnsDto
+     */
+    to: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScriptTurnsDto
+     */
+    coveredFrom: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ScriptTurnsDto
+     */
+    minComparedTurns: number;
+    /**
+     * by agent, then model, then group
+     * @type {Array<ScriptTurnGroup>}
+     * @memberof ScriptTurnsDto
+     */
+    groups: Array<ScriptTurnGroup>;
+}
+/**
+ * 
+ * @export
  * @interface SendMessageDto
  */
 export interface SendMessageDto {
@@ -25929,6 +26069,12 @@ export interface ToolUsageListDto {
      */
     liveSince: string | null;
     /**
+     * 
+     * @type {string}
+     * @memberof ToolUsageListDto
+     */
+    originsSince: string | null;
+    /**
      * every subject with a call
      * @type {Array<ToolUsageRow>}
      * @memberof ToolUsageListDto
@@ -25977,6 +26123,18 @@ export interface ToolUsageRow {
      * @memberof ToolUsageRow
      */
     subagentCalls: number;
+    /**
+     * of the calls, made inside a Geniro code-mode script (execute)
+     * @type {number}
+     * @memberof ToolUsageRow
+     */
+    scriptCalls: number;
+    /**
+     * of the calls, made inside the CLI's own code mode
+     * @type {number}
+     * @memberof ToolUsageRow
+     */
+    cliScriptCalls: number;
     /**
      * the CLIs that called it, the most calls first
      * @type {Array<string>}
@@ -26139,7 +26297,9 @@ export interface ToolUsageSubjectDtoByOriginInner {
  */
 export const ToolUsageSubjectDtoByOriginInnerOriginEnum = {
     Direct: 'direct',
-    Subagent: 'subagent'
+    Subagent: 'subagent',
+    Script: 'script',
+    CliScript: 'cliScript'
 } as const;
 export type ToolUsageSubjectDtoByOriginInnerOriginEnum = typeof ToolUsageSubjectDtoByOriginInnerOriginEnum[keyof typeof ToolUsageSubjectDtoByOriginInnerOriginEnum];
 

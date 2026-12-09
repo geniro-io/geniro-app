@@ -6,6 +6,7 @@ import {
 
 import mikroOrmConfig from '../../../db/mikro-orm.config';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
+import { CLAUDE_CODE_MODE_CALL_ID_PREFIX } from '../../agents/adapters/claude/claude.const';
 import { claudeToolCallMetric } from '../../agents/adapters/claude/utils/claude-mcp-tool-name.utils';
 import { codexToolCallMetric } from '../../agents/adapters/codex/utils/codex-items.utils';
 import { cursorToolCallMetric } from '../../agents/adapters/cursor-acp/utils/cursor-tool-metric.utils';
@@ -28,6 +29,7 @@ import { ToolCallEvent } from '../entity/tool-call-event.entity';
 import { UsageActivity } from '../entity/usage-activity.entity';
 import { UsageCounter } from '../entity/usage-counter.entity';
 import { UsageCounterBackfill } from '../entity/usage-counter-backfill.entity';
+import { UsageEvent } from '../entity/usage-event.entity';
 import { UsageSubject } from '../entity/usage-subject.entity';
 import { ThreadMetricsLedgerService } from '../services/thread-metrics-ledger.service';
 import { ToolCallLogRetentionService } from '../services/tool-call-log-retention.service';
@@ -35,6 +37,7 @@ import { ToolUsageService } from '../services/tool-usage.service';
 import { UsageCounterService } from '../services/usage-counter.service';
 import { UsageCounterBackfillService } from '../services/usage-counter-backfill.service';
 import { UsageObserverService } from '../services/usage-observer.service';
+import { UsageOriginRecountService } from '../services/usage-origin-recount.service';
 import { UsageRegistryService } from '../services/usage-registry.service';
 import { UsageRunFactsService } from '../services/usage-run-facts.service';
 
@@ -66,6 +69,7 @@ export async function metricLedgerDb() {
         UsageCounter,
         UsageSubject,
         UsageCounterBackfill,
+        UsageEvent,
       ],
       allowGlobalContext: true,
       namingStrategy: UnderscoreNamingStrategy,
@@ -78,6 +82,8 @@ export async function metricLedgerDb() {
   const adapterOf = (kind: AgentKind) => ({
     toolCallMetric: (name: string, toolKind: string | null) =>
       METRICS[kind](name, toolKind),
+    isCodeModeCall: (callId: string) =>
+      kind === 'claude' && callId.startsWith(CLAUDE_CODE_MODE_CALL_ID_PREFIX),
   });
   const adapters = {
     for: adapterOf,
@@ -98,6 +104,13 @@ export async function metricLedgerDb() {
   const counters = new UsageCounterService(counterDao);
   const registry = new UsageRegistryService(counterDao);
   const backfill = new UsageCounterBackfillService(em, counterDao, runDao);
+  const recount = new UsageOriginRecountService(
+    em,
+    counterDao,
+    runDao,
+    adapters,
+    backfill,
+  );
   const service = new ThreadMetricsLedgerService(
     em,
     bus,
@@ -122,9 +135,14 @@ export async function metricLedgerDb() {
     counters,
     registry,
     backfill,
+    recount,
     new ProjectDao(em),
   );
-  const retention = new ToolCallLogRetentionService(counterDao, backfill);
+  const retention = new ToolCallLogRetentionService(
+    counterDao,
+    backfill,
+    recount,
+  );
   const seedRun = async (id: string, extra: Partial<Run> = {}) => {
     const fork = em.fork();
     fork.persist(
@@ -213,10 +231,12 @@ export async function metricLedgerDb() {
     counters,
     registry,
     backfill,
+    recount,
     observer,
     toolUsage,
     retention,
     runDao,
+    adapters,
     seedRun,
     seedMember,
     row,

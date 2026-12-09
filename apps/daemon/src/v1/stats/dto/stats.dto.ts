@@ -1,6 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
+import { ScriptTurnsSchema } from '../../agents/chat.types';
 import { SLUG_RE } from '../../teams/teams.types';
 import {
   TeamStatsWireSchema,
@@ -8,6 +9,7 @@ import {
   TeamVersionsWireSchema,
   ToolUsageConfigAckSchema,
   ToolUsageConfigSchema,
+  ScriptTurnsQuerySchema,
   ToolUsageListSchema,
   ToolUsageSubjectQuerySchema,
   ToolUsageSubjectSchema,
@@ -82,6 +84,11 @@ export const restoreTeamVersionSchema = z.object({
 export class RestoreTeamVersionDto extends createZodDto(
   restoreTeamVersionSchema,
 ) {}
+
+/** Turns with and without scripts — see {@link ScriptTurnsSchema}. */
+export class ScriptTurnsDto extends createZodDto(ScriptTurnsSchema) {}
+
+export class ScriptTurnsQueryDto extends createZodDto(ScriptTurnsQuerySchema) {}
 
 /** The usage counters' brief — see {@link ToolUsageListSchema}. */
 export class ToolUsageListDto extends createZodDto(ToolUsageListSchema) {}

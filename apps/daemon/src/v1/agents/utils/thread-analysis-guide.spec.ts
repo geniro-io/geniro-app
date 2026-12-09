@@ -15,6 +15,7 @@ import {
 } from '../chat.types';
 import {
   builderChatAnalysisGuide,
+  systemAnalysisGuide,
   teamAnalysisBrief,
   teamAnalysisGuide,
   threadAnalysisBrief,
@@ -494,6 +495,28 @@ describe('teamAnalysisGuide', () => {
   it("adds the user's focus as its own section", () => {
     expect(teamAnalysisGuide(' cheaper reviews ', true)).toContain(
       "## The user's focus for this analysis\n\ncheaper reviews",
+    );
+  });
+});
+
+describe('systemAnalysisGuide', () => {
+  it('reads who made each call and since when scripts are told apart, and never judges a tool called from scripts by its direct calls', () => {
+    const guide = systemAnalysisGuide(false);
+
+    expect(guide).toContain('(`script`: the calls an `execute` script made');
+    expect(guide).toContain("inside the CLI's own code mode (`cliScript`)");
+    expect(guide).toContain('Before `originsSince` the calls made inside scripts sit among the direct ones');
+    expect(guide).toContain('never propose removing it for those');
+  });
+
+  it('judges code mode by the turn comparison within one agent and model, leaving out groups with too few turns', () => {
+    const guide = systemAnalysisGuide(false);
+
+    expect(guide).toContain('3. Scripts and turns. The digest\'s `scriptTurns`');
+    expect(guide).toContain('within one agent and model only, never by call counts');
+    expect(guide).toContain('a group marked `tooFew` is not compared');
+    expect(guide.indexOf('3. Scripts and turns.')).toBeLessThan(
+      guide.indexOf('4. Earlier proposals.'),
     );
   });
 });

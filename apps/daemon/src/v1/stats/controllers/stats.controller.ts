@@ -20,6 +20,8 @@ import {
 } from '../dto/line-snapshot.dto';
 import {
   RestoreTeamVersionDto,
+  ScriptTurnsDto,
+  ScriptTurnsQueryDto,
   TeamStatsDto,
   TeamStatsParamsDto,
   TeamVersionRestoredDto,
@@ -33,6 +35,8 @@ import {
   UsageStatsDto,
   UsageStatsQueryDto,
 } from '../dto/stats.dto';
+import type { ScriptTurnsWire } from '../../agents/chat.types';
+import { ScriptTurnsService } from '../services/script-turns.service';
 import { StatsService } from '../services/stats.service';
 import { TeamStatsService } from '../services/team-stats.service';
 import { TeamVersionsService } from '../services/team-versions.service';
@@ -64,6 +68,7 @@ export class StatsController {
     private readonly teamStats: TeamStatsService,
     private readonly toolUsage: ToolUsageService,
     private readonly toolLog: ToolCallLogRetentionService,
+    private readonly scriptTurns: ScriptTurnsService,
   ) {}
 
   @Get('tool-usage')
@@ -80,6 +85,13 @@ export class StatsController {
     @Query() query: ToolUsageSubjectQueryDto,
   ): Promise<ToolUsageSubjectWire> {
     return this.toolUsage.subject(query);
+  }
+
+  @Get('script-turns')
+  @ApiOperation({ operationId: 'readScriptTurns' })
+  @ZodResponse({ status: 200, type: ScriptTurnsDto })
+  readScriptTurns(@Query() query: ScriptTurnsQueryDto): Promise<ScriptTurnsWire> {
+    return this.scriptTurns.read(query.days);
   }
 
   /** Desktop only: the value is Electron main's to push from settings.json. */

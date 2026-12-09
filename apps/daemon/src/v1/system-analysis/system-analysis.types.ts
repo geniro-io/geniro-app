@@ -7,6 +7,7 @@ import {
   ItemWireSchema,
   RecommendationIdSchema,
   RunWireSchema,
+  ScriptTurnsSchema,
 } from '../agents/chat.types';
 import {
   analyzeThreadSchema,
@@ -167,6 +168,8 @@ export const SystemDigestSchema = z
     geniroToolErrors: z.array(PeriodToolErrorSchema).optional(),
     /** Every tool and capability's use, counted for good rather than over the period. */
     toolUsage: DigestToolUsageSchema.optional(),
+    /** Turns with and without scripts over the period, per agent and model. */
+    scriptTurns: ScriptTurnsSchema.optional(),
     threads: z.array(DigestThreadSchema),
   })
   .meta({ id: 'SystemDigest' });

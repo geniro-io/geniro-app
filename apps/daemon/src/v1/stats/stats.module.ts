@@ -27,6 +27,8 @@ import { UsageActivityRecorderService } from './services/usage-activity-recorder
 import { UsageBackfillService } from './services/usage-backfill.service';
 import { UsageCounterService } from './services/usage-counter.service';
 import { UsageCounterBackfillService } from './services/usage-counter-backfill.service';
+import { UsageOriginRecountService } from './services/usage-origin-recount.service';
+import { ScriptTurnsService } from './services/script-turns.service';
 import { UsageEventBus } from './services/usage-events.bus';
 import { UsageObserverService } from './services/usage-observer.service';
 import { UsageRecorderService } from './services/usage-recorder.service';
@@ -78,9 +80,11 @@ import { UsageRunFactsService } from './services/usage-run-facts.service';
     UsageCounterService,
     UsageRegistryService,
     UsageCounterBackfillService,
+    UsageOriginRecountService,
     UsageObserverService,
     ToolCallLogRetentionService,
     ToolUsageService,
+    ScriptTurnsService,
   ],
   // The bus, and the team history. The WS gateway announces each recorded
   // turn so an open Stats page can refresh, and the MCP host's analysis reader
@@ -96,6 +100,7 @@ import { UsageRunFactsService } from './services/usage-run-facts.service';
     UsageRegistryService,
     ToolUsageService,
     UsageCounterBackfillService,
+    ScriptTurnsService,
   ],
 })
 export class StatsModule {}

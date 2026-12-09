@@ -5,9 +5,12 @@ import { BaseDao } from '@packages/mikroorm';
 import { UsageCounter } from '../entity/usage-counter.entity';
 import { UsageSubject } from '../entity/usage-subject.entity';
 import type {
+  OriginRecountRow,
+  ScriptOrigin,
   ToolCallJournalRow,
   UsageCounterBackfillState,
   UsageCounterRow,
+  UsageJournalPass,
   UsageSubjectKind,
   UsageSubjectRow,
 } from '../stats.types';
@@ -52,6 +55,7 @@ interface UsageCounterDatabase {
     cursor_occurred_at: number | null;
     cursor_id: string | null;
     done_at: number | null;
+    covered_from: number | null;
     created_at: number;
     updated_at: number;
     deleted_at: number | null;
@@ -59,21 +63,26 @@ interface UsageCounterDatabase {
   tool_call_events: {
     id: string;
     run_id: string;
+    seq: number;
     occurred_at: number;
     agent_kind: string | null;
     tool: string;
     mcp_server: string | null;
     ok: number;
     duration_ms: number | null;
+    origin: ScriptOrigin | null;
     deleted_at: number | null;
+  };
+  items: {
+    run_id: string;
+    seq: number;
+    kind: string;
+    payload_id: string | null;
   };
 }
 
 /** Rows per {@link UsageCounterDao.add} statement — 19 bound values each. */
 export const USAGE_COUNTER_ADD_BATCH = 500;
-
-/** The journal the backfill folds and the retention sweep prunes. */
-const JOURNAL_SOURCE = 'tool_call_events';
 
 /** Most journal rows one retention delete removes. */
 export const JOURNAL_DELETE_WINDOW_MAX = 1000;
@@ -265,12 +274,13 @@ export class UsageCounterDao extends BaseDao<UsageCounter> {
   }
 
   async backfillState(
+    pass: UsageJournalPass,
     txEm?: EntityManager,
   ): Promise<UsageCounterBackfillState | null> {
     const row = await this.db(txEm)
       .selectFrom('usage_counter_backfill')
       .selectAll()
-      .where('source', '=', JOURNAL_SOURCE)
+      .where('source', '=', pass)
       .executeTakeFirst();
     if (row === undefined) {
       return null;
@@ -282,52 +292,63 @@ export class UsageCounterDao extends BaseDao<UsageCounter> {
           ? null
           : { occurredAt: Number(row.cursor_occurred_at), id: row.cursor_id },
       doneAt: row.done_at === null ? null : Number(row.done_at),
+      coveredFrom: row.covered_from === null ? null : Number(row.covered_from),
     };
   }
 
-  /** The backfill's row, written with this cutoff unless one already stands. */
+  /** A pass's row, written with this cutoff unless one already stands. */
   async ensureBackfill(
+    pass: UsageJournalPass,
     cutoff: number,
     txEm?: EntityManager,
   ): Promise<UsageCounterBackfillState> {
     await this.db(txEm)
       .insertInto('usage_counter_backfill')
       .values({
-        source: JOURNAL_SOURCE,
+        source: pass,
         cutoff,
         cursor_occurred_at: null,
         cursor_id: null,
         done_at: null,
+        covered_from: null,
         created_at: cutoff,
         updated_at: cutoff,
         deleted_at: null,
       })
       .onConflict((conflict) => conflict.column('source').doNothing())
       .execute();
-    const state = await this.backfillState(txEm);
-    return state ?? { cutoff, cursor: null, doneAt: null };
+    const state = await this.backfillState(pass, txEm);
+    return state ?? { cutoff, cursor: null, doneAt: null, coveredFrom: null };
   }
 
+  /** Move a pass's cursor; the first window also records where the pass began. */
   async moveBackfillCursor(
+    pass: UsageJournalPass,
     cursor: { occurredAt: number; id: string },
+    coveredFrom: number,
     txEm: EntityManager,
   ): Promise<void> {
     await this.db(txEm)
       .updateTable('usage_counter_backfill')
-      .set({
+      .set((eb) => ({
         cursor_occurred_at: cursor.occurredAt,
         cursor_id: cursor.id,
+        covered_from: eb.fn.coalesce('covered_from', eb.val(coveredFrom)),
         updated_at: Date.now(),
-      })
-      .where('source', '=', JOURNAL_SOURCE)
+      }))
+      .where('source', '=', pass)
       .execute();
   }
 
-  async finishBackfill(at: number, txEm?: EntityManager): Promise<void> {
+  async finishBackfill(
+    pass: UsageJournalPass,
+    at: number,
+    txEm?: EntityManager,
+  ): Promise<void> {
     await this.db(txEm)
       .updateTable('usage_counter_backfill')
       .set({ done_at: at, updated_at: at })
-      .where('source', '=', JOURNAL_SOURCE)
+      .where('source', '=', pass)
       .execute();
   }
 
@@ -349,6 +370,7 @@ export class UsageCounterDao extends BaseDao<UsageCounter> {
         'mcp_server',
         'ok',
         'duration_ms',
+        'origin',
       ])
       .where('deleted_at', 'is', null)
       .where('occurred_at', '<', cutoff);
@@ -377,7 +399,161 @@ export class UsageCounterDao extends BaseDao<UsageCounter> {
       mcpServer: row.mcp_server,
       ok: row.ok !== 0,
       durationMs: row.duration_ms,
+      origin: row.origin,
     }));
+  }
+
+  /**
+   * The next journal rows before `cutoff` that record no origin, after
+   * `cursor` in `(occurred_at, id)` order, each with the call id its result
+   * row carried (the promoted `payload_id`; null once the run's rows are gone).
+   */
+  async originRecountWindow(
+    cutoff: number,
+    cursor: { occurredAt: number; id: string } | null,
+    limit: number,
+    txEm?: EntityManager,
+  ): Promise<OriginRecountRow[]> {
+    let query = this.db(txEm)
+      .selectFrom('tool_call_events as call')
+      .leftJoin('items as result', (join) =>
+        join
+          .onRef('result.run_id', '=', 'call.run_id')
+          .onRef('result.seq', '=', 'call.seq')
+          .on('result.kind', '=', 'tool_result'),
+      )
+      .select([
+        'call.id as id',
+        'call.run_id as run_id',
+        'call.occurred_at as occurred_at',
+        'call.agent_kind as agent_kind',
+        'call.tool as tool',
+        'call.mcp_server as mcp_server',
+        'call.ok as ok',
+        'call.duration_ms as duration_ms',
+        'result.payload_id as call_id',
+      ])
+      .where('call.deleted_at', 'is', null)
+      .where('call.origin', 'is', null)
+      .where('call.occurred_at', '<', cutoff);
+    if (cursor !== null) {
+      query = query.where((eb) =>
+        eb.or([
+          eb('call.occurred_at', '>', cursor.occurredAt),
+          eb.and([
+            eb('call.occurred_at', '=', cursor.occurredAt),
+            eb('call.id', '>', cursor.id),
+          ]),
+        ]),
+      );
+    }
+    const rows = await query
+      .orderBy('call.occurred_at', 'asc')
+      .orderBy('call.id', 'asc')
+      .limit(limit)
+      .execute();
+    return rows.map((row) => ({
+      id: row.id,
+      runId: row.run_id,
+      occurredAt: Number(row.occurred_at),
+      agentKind: row.agent_kind,
+      tool: row.tool,
+      mcpServer: row.mcp_server,
+      ok: row.ok !== 0,
+      durationMs: row.duration_ms,
+      origin: null,
+      callId: row.call_id,
+    }));
+  }
+
+  async setJournalOrigin(
+    ids: readonly string[],
+    origin: ScriptOrigin,
+    txEm: EntityManager,
+  ): Promise<void> {
+    if (ids.length === 0) {
+      return;
+    }
+    await this.db(txEm)
+      .updateTable('tool_call_events')
+      .set({ origin })
+      .where('id', 'in', [...ids])
+      .execute();
+  }
+
+  /**
+   * Move calls counted `direct` onto the origin each move names, never more
+   * than the direct row holds: what comes off the direct row goes onto the
+   * origin's. Result sizes stay where they were counted. Answers what moved.
+   */
+  async moveOrigin(
+    moves: readonly UsageCounterRow[],
+    txEm: EntityManager,
+  ): Promise<UsageCounterRow[]> {
+    const db = this.db(txEm);
+    const moved: UsageCounterRow[] = [];
+    for (const move of mergeCounterRows(moves)) {
+      const key = {
+        subject_kind: move.subjectKind,
+        subject: move.subject,
+        source: move.source,
+        agent_kind: move.agentKind,
+        project_id: move.projectId,
+      } as const;
+      const direct = await db
+        .selectFrom('usage_counters')
+        .select(['calls', 'errors', 'duration_ms_total', 'timed_calls'])
+        .where('subject_kind', '=', key.subject_kind)
+        .where('subject', '=', key.subject)
+        .where('source', '=', key.source)
+        .where('agent_kind', '=', key.agent_kind)
+        .where('origin', '=', 'direct')
+        .where('project_id', '=', key.project_id)
+        .executeTakeFirst();
+      const calls = Math.min(move.calls, Number(direct?.calls ?? 0));
+      if (direct === undefined || calls <= 0) {
+        continue;
+      }
+      const errors = Math.min(move.errors, Number(direct.errors), calls);
+      const durationMsTotal = Math.min(
+        move.durationMsTotal,
+        Number(direct.duration_ms_total),
+      );
+      const timedCalls = Math.min(
+        move.timedCalls,
+        Number(direct.timed_calls),
+        calls,
+      );
+      await db
+        .updateTable('usage_counters')
+        .set((eb) => ({
+          calls: eb('calls', '-', calls),
+          errors: eb('errors', '-', errors),
+          duration_ms_total: eb('duration_ms_total', '-', durationMsTotal),
+          timed_calls: eb('timed_calls', '-', timedCalls),
+          updated_at: Date.now(),
+        }))
+        .where('subject_kind', '=', key.subject_kind)
+        .where('subject', '=', key.subject)
+        .where('source', '=', key.source)
+        .where('agent_kind', '=', key.agent_kind)
+        .where('origin', '=', 'direct')
+        .where('project_id', '=', key.project_id)
+        .execute();
+      moved.push({
+        ...move,
+        calls,
+        errors,
+        refused: 0,
+        durationMsTotal,
+        timedCalls,
+        resultCharsTotal: 0,
+        sizedCalls: 0,
+        offeredSessions: 0,
+      });
+    }
+    await this.add(moved, txEm);
+    return moved;
   }
 
   /** Delete at most `limit` journal rows older than `before`; how many went. */

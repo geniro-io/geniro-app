@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AgentFlagRunKind, AgentFlagWire } from '../../agents/chat.types';
+import {
+  type AgentFlagRunKind,
+  type AgentFlagWire,
+  DigestToolUsageSchema,
+} from '../../agents/chat.types';
 import {
   SYSTEM_ANALYSIS_MAX_THREADS,
   SYSTEM_DIGEST_GONE_FLAGS,
@@ -659,6 +663,8 @@ describe('digestToolUsage', () => {
     source: '',
     calls,
     subagentCalls: 0,
+    scriptCalls: 0,
+    cliScriptCalls: 0,
     agents: [],
     errors: 0,
     refused: 0,
@@ -680,6 +686,7 @@ describe('digestToolUsage', () => {
       {
         countingSince: '2026-10-01T00:00:00.000Z',
         liveSince: '2026-11-20T00:00:00.000Z',
+        originsSince: null,
         rows,
         neverCalled: [
           { ...row('note_thread', 0), source: 'geniro', removalEligible: true },
@@ -699,6 +706,67 @@ describe('digestToolUsage', () => {
         source: 'geniro',
       }),
     ]);
+  });
+
+  it('freezes who made the calls: sub-agents, Geniro scripts and the CLI code mode, and since when scripts are told apart', () => {
+    const usage = digestToolUsage(
+      {
+        countingSince: '2026-10-01T00:00:00.000Z',
+        liveSince: '2026-11-20T00:00:00.000Z',
+        originsSince: '2026-11-05T00:00:00.000Z',
+        rows: [
+          {
+            ...row('Bash', 40),
+            subagentCalls: 3,
+            scriptCalls: 10,
+            cliScriptCalls: 20,
+          },
+        ],
+        neverCalled: [],
+      },
+      '2026-11-27T10:00:00.000Z',
+    );
+
+    expect(usage.originsSince).toBe('2026-11-05T00:00:00.000Z');
+    expect(usage.rows[0]).toMatchObject({
+      name: 'Bash',
+      calls: 40,
+      subagent: 3,
+      script: 10,
+      cliScript: 20,
+    });
+  });
+
+  it('still reads tool usage frozen before calls were split by origin', () => {
+    expect(
+      DigestToolUsageSchema.safeParse({
+        asOf: '2026-11-27T10:00:00.000Z',
+        countingSince: null,
+        liveSince: null,
+        subjects: 1,
+        calls: 4,
+        leftOut: 0,
+        rows: [
+          {
+            kind: 'tool',
+            name: 'Read',
+            source: '',
+            calls: 4,
+            subagent: 0,
+            errors: 0,
+            refused: 0,
+            avgMs: null,
+            avgChars: null,
+            firstAt: null,
+            lastAt: null,
+            knownSince: null,
+            offered: null,
+            removable: false,
+          },
+        ],
+        neverCalled: [],
+      }).success,
+    ).toBe(true);
   });
 
   it('still reads a digest frozen before tool usage existed', () => {

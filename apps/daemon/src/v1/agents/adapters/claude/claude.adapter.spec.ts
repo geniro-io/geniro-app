@@ -1190,6 +1190,13 @@ describe('ClaudeAdapter approval seam (ask mode)', () => {
     ]);
   });
 
+  it('tells a call its Code Mode made by the call id alone', () => {
+    const adapter = new ClaudeAdapter();
+
+    expect(adapter.isCodeModeCall('toolu_cc_01AbC')).toBe(true);
+    expect(adapter.isCodeModeCall('toolu_01AbC')).toBe(false);
+  });
+
   it('degrades a PROVEN-unsupported acceptEdits to ask, and says so', () => {
     const resolved = new ClaudeAdapter().resolveApprovalMode('acceptEdits', {
       supported: { acceptEdits: false },

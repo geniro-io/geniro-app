@@ -4,6 +4,7 @@ import { AgentFlagDao } from '../../agents/dao/agent-flag.dao';
 import { GoalDao } from '../../agents/dao/goal.dao';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
+import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { LessonProposalDao } from '../../lessons/dao/lesson-proposal.dao';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Item } from '../../runs/entity/item.entity';
@@ -11,9 +12,12 @@ import { Run } from '../../runs/entity/run.entity';
 import { MetricLedgerDao } from '../../stats/dao/metric-ledger.dao';
 import { UsageCounterDao } from '../../stats/dao/usage-counter.dao';
 import { ToolCallEvent } from '../../stats/entity/tool-call-event.entity';
+import { UsageEvent } from '../../stats/entity/usage-event.entity';
+import { ScriptTurnsService } from '../../stats/services/script-turns.service';
 import { ToolUsageService } from '../../stats/services/tool-usage.service';
 import { UsageCounterService } from '../../stats/services/usage-counter.service';
 import { UsageCounterBackfillService } from '../../stats/services/usage-counter-backfill.service';
+import { UsageOriginRecountService } from '../../stats/services/usage-origin-recount.service';
 import { UsageRegistryService } from '../../stats/services/usage-registry.service';
 import { emptyDelta } from '../../stats/utils/usage-counter-delta';
 import {
@@ -84,6 +88,11 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
     const em = db.em.fork();
     counterDao = new UsageCounterDao(db.em);
     registry = new UsageRegistryService(counterDao);
+    const backfill = new UsageCounterBackfillService(
+      db.em,
+      counterDao,
+      new RunDao(em),
+    );
     digests = new SystemDigestService(
       db.em,
       new RunDao(em),
@@ -97,9 +106,17 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
         counterDao,
         new UsageCounterService(counterDao),
         registry,
-        new UsageCounterBackfillService(db.em, counterDao, new RunDao(em)),
+        backfill,
+        new UsageOriginRecountService(
+          db.em,
+          counterDao,
+          new RunDao(em),
+          { all: () => new Map() } as unknown as AgentAdapterRegistry,
+          backfill,
+        ),
         new ProjectDao(db.em),
       ),
+      new ScriptTurnsService(db.em, new MetricLedgerDao(em)),
     );
   });
 
@@ -152,6 +169,60 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
       calls: 10,
       neverCalled: digest.toolUsage?.neverCalled.length,
     });
+  });
+
+  it("freezes the period's turns with and without scripts, read over the digest's own period", async () => {
+    const fork = db.em.fork();
+    fork.persist([
+      Object.assign(new ToolCallEvent(), {
+        runId: 'older-chat',
+        seq: 1,
+        occurredAt: new Date('2026-10-01T00:00:00.000Z'),
+        tool: 'Read',
+        mcpServer: null,
+        ok: true,
+      }),
+      Object.assign(new ToolCallEvent(), {
+        runId: 'script-chat',
+        seq: 4,
+        occurredAt: AT,
+        tool: 'Bash',
+        mcpServer: null,
+        ok: true,
+        origin: 'script',
+      }),
+      Object.assign(new UsageEvent(), {
+        runId: 'script-chat',
+        seq: 5,
+        occurredAt: AT,
+        agentKind: 'claude',
+        model: 'claude-test',
+        numTurns: 2,
+      }),
+      Object.assign(new UsageEvent(), {
+        runId: 'script-chat',
+        seq: 9,
+        occurredAt: LATER,
+        agentKind: 'claude',
+        model: 'claude-test',
+        numTurns: 3,
+      }),
+    ]);
+    await fork.flush();
+
+    const { digest } = await digests.build(PERIOD);
+
+    expect(digest.scriptTurns).toMatchObject({
+      days: 7,
+      to: PERIOD.to.toISOString(),
+      coveredFrom: null,
+    });
+    expect(
+      digest.scriptTurns?.groups.map((group) => [group.group, group.turns, group.actions]),
+    ).toEqual([
+      ['none', 1, 0],
+      ['script', 1, 1],
+    ]);
   });
 
   afterEach(async () => {

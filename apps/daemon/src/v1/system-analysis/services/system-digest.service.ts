@@ -20,6 +20,7 @@ import { GENIRO_MCP_SERVER } from '../../agents/utils/tool-metric';
 import { LessonProposalDao } from '../../lessons/dao/lesson-proposal.dao';
 import { readLessonSignals } from '../../lessons/utils/read-lesson-signals';
 import { MetricLedgerDao } from '../../stats/dao/metric-ledger.dao';
+import { ScriptTurnsService } from '../../stats/services/script-turns.service';
 import { ToolUsageService } from '../../stats/services/tool-usage.service';
 import {
   SYSTEM_DIGEST_PAYLOAD_CANDIDATES,
@@ -65,6 +66,7 @@ export class SystemDigestService {
     private readonly ledger: MetricLedgerDao,
     private readonly lessonProposals: LessonProposalDao,
     private readonly toolUsage: ToolUsageService,
+    private readonly scriptTurns: ScriptTurnsService,
   ) {}
 
   /** The digest, and the threads it ranks pinned at their snapshots: what a system analysis reads. */
@@ -157,6 +159,10 @@ export class SystemDigestService {
       calls: usage.calls,
       neverCalled: usage.neverCalled.length,
     };
+    digest.scriptTurns = await this.scriptTurns.read(
+      period.days,
+      period.to.getTime(),
+    );
     const runs: AnalysedRun[] = [];
     for (const thread of digest.threads) {
       const snapshot = await runSnapshotOf(

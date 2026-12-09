@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { ScriptTurnsWire } from '../../agents/chat.types';
 import { Run } from '../../runs/entity/run.entity';
 import { metricLedgerDb } from '../__tests__/metric-ledger-db';
 import {
@@ -7,6 +8,7 @@ import {
   teamStatsParamsSchema,
   teamVersionsQuerySchema,
 } from '../dto/stats.dto';
+import { ScriptTurnsService } from '../services/script-turns.service';
 import type { StatsService } from '../services/stats.service';
 import type { TeamStatsService } from '../services/team-stats.service';
 import type { TeamVersionsService } from '../services/team-versions.service';
@@ -39,6 +41,7 @@ describe('StatsController', () => {
         {} as TeamStatsService,
         {} as ToolUsageService,
         {} as ToolCallLogRetentionService,
+        {} as ScriptTurnsService,
       ),
       usage,
     };
@@ -77,6 +80,7 @@ describe('StatsController', () => {
         {} as TeamStatsService,
         {} as ToolUsageService,
         {} as ToolCallLogRetentionService,
+        {} as ScriptTurnsService,
       );
 
       await expect(route.readTeamVersions({ slug: 'dev-team' })).resolves.toBe(
@@ -113,6 +117,7 @@ describe('StatsController', () => {
         { read } as unknown as TeamStatsService,
         {} as ToolUsageService,
         {} as ToolCallLogRetentionService,
+        {} as ScriptTurnsService,
       );
 
       await expect(route.readTeamStats({ slug: 'dev-team' })).resolves.toBe(
@@ -139,6 +144,7 @@ describe('StatsController', () => {
         {} as TeamStatsService,
         {} as ToolUsageService,
         {} as ToolCallLogRetentionService,
+        {} as ScriptTurnsService,
       );
 
       await expect(
@@ -178,6 +184,7 @@ describe('StatsController — tool usage', () => {
       {} as TeamStatsService,
       db.toolUsage,
       db.retention,
+      new ScriptTurnsService(db.em, db.ledger),
     );
   });
 
@@ -322,5 +329,21 @@ describe('StatsController — tool usage', () => {
     expect(
       ToolUsageSubjectQuerySchema.safeParse({ subjectKind: 'tool' }).success,
     ).toBe(false);
+  });
+
+  it('answers turns with and without scripts over the days asked for', async () => {
+    const answer = { days: 7, groups: [] } as unknown as ScriptTurnsWire;
+    const read = vi.fn(async () => answer);
+    const route = new StatsController(
+      {} as StatsService,
+      {} as TeamVersionsService,
+      {} as TeamStatsService,
+      {} as ToolUsageService,
+      {} as ToolCallLogRetentionService,
+      { read } as unknown as ScriptTurnsService,
+    );
+
+    await expect(route.readScriptTurns({ days: 7 })).resolves.toBe(answer);
+    expect(read).toHaveBeenCalledWith(7);
   });
 });

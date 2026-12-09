@@ -22,6 +22,7 @@ import { ToolCallEvent } from '../../stats/entity/tool-call-event.entity';
 import { UsageActivity } from '../../stats/entity/usage-activity.entity';
 import { UsageCounter } from '../../stats/entity/usage-counter.entity';
 import { UsageCounterBackfill } from '../../stats/entity/usage-counter-backfill.entity';
+import { UsageEvent } from '../../stats/entity/usage-event.entity';
 import { UsageSubject } from '../../stats/entity/usage-subject.entity';
 import { Task } from '../../tasks/entity/task.entity';
 
@@ -43,6 +44,7 @@ export async function systemAnalysisDb() {
         UsageCounter,
         UsageSubject,
         UsageCounterBackfill,
+        UsageEvent,
         TeamRecommendation,
         Project,
         Task,

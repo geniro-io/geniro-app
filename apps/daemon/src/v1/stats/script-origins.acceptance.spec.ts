@@ -1,21 +1,13 @@
-/**
- * Приёмочные тесты (чёрный ящик) происхождения вызова и статистики ходов — контракт заметки 24304.
- * Пишутся до кода: падают, пока не появится реализация. Имена из контракта, которых ещё нет:
- *  - UsageOriginRecountService — services/usage-origin-recount.service.ts; new (em, counterDao, backfill, adapters), runQuietly().
- *  - ScriptTurnsService — services/script-turns.service.ts; new (em), read(days) → ScriptTurnsWire.
- *  - ToolCallEvent.origin, ToolUsageRow.scriptCalls / cliScriptCalls, ToolUsageList.originsSince — поля, которых пока нет.
- * Харнес metricLedgerDb должен знать UsageEvent и отдавать адаптерам isCodeModeCall — это правка харнеса в коде.
- */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { AgentAdapterRegistry } from '../agents/services/agent-adapter.registry';
 import { hostMcpServerName } from '../agents/utils/host-question';
 import { Item } from '../runs/entity/item.entity';
 import type { AgentKind } from '../runs/runs.types';
 import { metricLedgerDb } from './__tests__/metric-ledger-db';
 import { ToolCallEvent } from './entity/tool-call-event.entity';
 import { UsageEvent } from './entity/usage-event.entity';
-import type { ToolUsageRowWire } from './stats.types';
+import { ScriptTurnsService } from './services/script-turns.service';
+import { PROMPT_CACHE_WARMUP_SEQ, type ToolUsageRowWire } from './stats.types';
 
 type Db = Awaited<ReturnType<typeof metricLedgerDb>>;
 
@@ -140,13 +132,6 @@ describe('UsageOriginRecountService', () => {
   const RUN_GONE = 'run-recount-gone';
   let db: Db;
 
-  const adapters = {
-    for: (kind: AgentKind) => ({
-      isCodeModeCall: (id: string) => kind === 'claude' && id.startsWith('toolu_cc_'),
-    }),
-    all: () => new Map(),
-  } as unknown as AgentAdapterRegistry;
-
   beforeEach(async () => {
     db = await metricLedgerDb();
     await db.seedRun(RUN_A);
@@ -201,8 +186,7 @@ describe('UsageOriginRecountService', () => {
   it('moves past direct calls into script and cliScript from the items each journal row names', async () => {
     await db.backfill.runQuietly();
     expect(db.backfill.done).toBe(true);
-    const { UsageOriginRecountService } = await import('./services/usage-origin-recount.service');
-    await new UsageOriginRecountService(db.em, db.counterDao, db.backfill, adapters).runQuietly();
+    await db.recount.runQuietly();
 
     const list = await db.toolUsage.list();
     expect(rowOf(list.rows, 'Read', '')).toMatchObject({ calls: 2, scriptCalls: 1, cliScriptCalls: 0 });
@@ -218,8 +202,7 @@ describe('UsageOriginRecountService', () => {
 
   it('changes nothing on a second run', async () => {
     await db.backfill.runQuietly();
-    const { UsageOriginRecountService } = await import('./services/usage-origin-recount.service');
-    const recount = new UsageOriginRecountService(db.em, db.counterDao, db.backfill, adapters);
+    const recount = db.recount;
     await recount.runQuietly();
     const before = await db.toolUsage.list();
     const originsBefore = (await journal(db)).map((row) => row.origin);
@@ -232,16 +215,14 @@ describe('UsageOriginRecountService', () => {
 
   it('reports the oldest journal row as originsSince', async () => {
     await db.backfill.runQuietly();
-    const { UsageOriginRecountService } = await import('./services/usage-origin-recount.service');
-    await new UsageOriginRecountService(db.em, db.counterDao, db.backfill, adapters).runQuietly();
+    await db.recount.runQuietly();
 
     const oldest = (await journal(db))[0];
     expect((await db.toolUsage.list()).originsSince).toBe(oldest?.occurredAt.toISOString());
   });
 
   it('waits for the backfill: leaves the journal alone until it is done', async () => {
-    const { UsageOriginRecountService } = await import('./services/usage-origin-recount.service');
-    await new UsageOriginRecountService(db.em, db.counterDao, db.backfill, adapters).runQuietly();
+    await db.recount.runQuietly();
 
     expect((await journal(db)).map((row) => row.origin)).toEqual([null, null, null, null]);
   });
@@ -255,11 +236,33 @@ describe('ScriptTurnsService', () => {
   beforeEach(async () => {
     db = await metricLedgerDb();
     now = Date.now();
+    await journalStart();
   });
 
   afterEach(async () => {
     await db.orm.close(true);
   });
+
+  /** The tool log of another thread, kept for 30 days: every turn of the tests falls inside it. */
+  async function journalStart(): Promise<void> {
+    const fork = db.em.fork();
+    fork.persist(
+      fork.create(ToolCallEvent, {
+        runId: 'run-older',
+        seq: 1,
+        occurredAt: new Date(now - 30 * DAY),
+        teamSlug: null,
+        memberId: null,
+        agentKind: 'claude',
+        tool: 'Grep',
+        mcpServer: null,
+        ok: true,
+        durationMs: null,
+        origin: null,
+      } as ToolCallEvent),
+    );
+    await fork.flush();
+  }
 
   async function turn(o: { seq: number; hoursAgo: number; agentKind?: AgentKind; model?: string; numTurns?: number | null; purpose?: string | null }): Promise<void> {
     const fork = db.em.fork();
@@ -304,19 +307,18 @@ describe('ScriptTurnsService', () => {
   }
 
   async function read(days: number) {
-    const { ScriptTurnsService } = await import('./services/script-turns.service');
-    return new ScriptTurnsService(db.em).read(days);
+    return new ScriptTurnsService(db.em, db.ledger).read(days);
   }
 
   it('groups turns by what their actions were, and states the figures of each group', async () => {
-    await turn({ seq: 1, hoursAgo: 30 });
-    await turn({ seq: 2, hoursAgo: 10 });
-    await action({ seq: 101, hoursAgo: 8, tool: 'Read', origin: 'script', ok: true });
-    await action({ seq: 102, hoursAgo: 7, tool: 'list_tasks', mcpServer: 'geniro', origin: 'script', ok: false });
-    await action({ seq: 103, hoursAgo: 7.5, tool: 'execute', mcpServer: 'geniro', origin: null, ok: true });
-    await turn({ seq: 3, hoursAgo: 5 });
-    await action({ seq: 104, hoursAgo: 3, tool: 'Bash', origin: 'cliScript', ok: true });
-    await turn({ seq: 4, hoursAgo: 1 });
+    await turn({ seq: 10, hoursAgo: 30 });
+    await turn({ seq: 20, hoursAgo: 10 });
+    await action({ seq: 21, hoursAgo: 8, tool: 'Read', origin: 'script', ok: true });
+    await action({ seq: 22, hoursAgo: 7, tool: 'list_tasks', mcpServer: 'geniro', origin: 'script', ok: false });
+    await action({ seq: 23, hoursAgo: 7.5, tool: 'execute', mcpServer: 'geniro', origin: null, ok: true });
+    await turn({ seq: 30, hoursAgo: 5 });
+    await action({ seq: 31, hoursAgo: 3, tool: 'Bash', origin: 'cliScript', ok: true });
+    await turn({ seq: 40, hoursAgo: 1 });
 
     const turns = await read(7);
     expect(Date.parse(turns.to) - Date.parse(turns.from)).toBe(7 * DAY);
@@ -381,7 +383,7 @@ describe('ScriptTurnsService', () => {
   });
 
   it('does not count a cache warm-up as a turn, though it is spend', async () => {
-    await turn({ seq: 600, hoursAgo: 1, numTurns: null, purpose: 'cache_warmup' });
+    await turn({ seq: PROMPT_CACHE_WARMUP_SEQ - 1, hoursAgo: 1, numTurns: null, purpose: 'cache_warmup' });
     await turn({ seq: 601, hoursAgo: 2 });
 
     const turns = await read(7);
@@ -391,16 +393,14 @@ describe('ScriptTurnsService', () => {
   it('reports the day the journal starts as coveredFrom when the window reaches before it, and none when it does not', async () => {
     await turn({ seq: 1, hoursAgo: 2 });
     await turn({ seq: 2, hoursAgo: 1 });
-    const journalStart = new Date(now - 30 * DAY);
-    await action({ seq: 110, hoursAgo: 30 * 24, tool: 'Grep', origin: null, ok: true });
 
-    expect((await read(90)).coveredFrom).toBe(journalStart.toISOString());
+    expect((await read(90)).coveredFrom).toBe(new Date(now - 30 * DAY).toISOString());
     expect((await read(7)).coveredFrom).toBeNull();
   });
 
   it('counts a turn whose actions lie outside the page window, from the turn before it', async () => {
     await turn({ seq: 1, hoursAgo: 25 * 24 });
-    await turn({ seq: 2, hoursAgo: 2 * 24 });
+    await turn({ seq: 200, hoursAgo: 2 * 24 });
     await action({ seq: 105, hoursAgo: 20 * 24, tool: 'Read', origin: 'script', ok: true });
 
     const turns = await read(7);

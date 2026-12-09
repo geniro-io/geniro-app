@@ -21,6 +21,7 @@ import { usageFiguresFrom } from '../../agents/utils/usage-figures';
 import { MetricLedgerDao } from '../dao/metric-ledger.dao';
 import type { CapabilityId } from '../utils/capability-catalog';
 import { usageKey, useDelta } from '../utils/usage-counter-delta';
+import { journaledOrigin, toolCallOrigin } from '../utils/tool-call-origin';
 import { resultCharsOf } from '../utils/usage-observation';
 import { UsageCounterService } from './usage-counter.service';
 import { UsageCounterBackfillService } from './usage-counter-backfill.service';
@@ -168,6 +169,7 @@ export class ThreadMetricsLedgerService implements OnModuleInit {
       name,
       call?.kind ?? null,
     );
+    const origin = toolCallOrigin(this.adapters, agentKind, id, parent);
     const at = Date.parse(item.createdAt);
     const ok = payload?.isError !== true;
     const durationMs =
@@ -185,6 +187,7 @@ export class ThreadMetricsLedgerService implements OnModuleInit {
           mcpServer: metric.server,
           ok,
           durationMs,
+          origin: journaledOrigin(origin),
         },
         em,
       );
@@ -202,7 +205,7 @@ export class ThreadMetricsLedgerService implements OnModuleInit {
           source: metric.server ?? '',
         },
         agentKind,
-        parent === null ? 'direct' : 'subagent',
+        origin,
         run.projectId,
       ),
       {

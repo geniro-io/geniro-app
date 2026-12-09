@@ -46,6 +46,7 @@ import {
   type ScriptVerdict,
 } from '../../agents/utils/script-action-policy';
 import { runScriptHooks } from '../../agents/utils/script-hooks';
+import { scriptRowId } from '../../agents/utils/script-row-id';
 import { unanswerablePayload } from '../../agents/utils/unanswerable';
 import type {
   McpCallContext,
@@ -632,7 +633,7 @@ export class CodeModeService {
     }
     const index = ++script.calls;
     const args = isRecord(input) ? input : {};
-    const rowId = `${script.rowPrefix}#${index}`;
+    const rowId = scriptRowId(script.rowPrefix, index);
     const mcpName = hostToolCallNames(script.serverName, name)[0] ?? name;
     const shown = carriesBrowserCookies(name) ? maskBrowserCookies(args) : args;
     const tag =
@@ -745,7 +746,7 @@ export class CodeModeService {
         error: { kind: 'tool', message: this.failureText(script, label, err) },
       };
     }
-    const rowId = `${script.rowPrefix}#${index}`;
+    const rowId = scriptRowId(script.rowPrefix, index);
     const tag =
       script.parentCallId === null ? {} : { parentCallId: script.parentCallId };
     const caller = script.context.caller;
@@ -825,7 +826,7 @@ export class CodeModeService {
     if (action !== undefined) {
       const verdict = await this.judge(
         script,
-        `${script.rowPrefix}#${index}`,
+        scriptRowId(script.rowPrefix, index),
         action,
         prepared.row.input,
       );
@@ -1086,7 +1087,9 @@ export class CodeModeService {
     },
   ): Promise<boolean> {
     const { context, sink } = script;
-    const cardId = this.approvals.mintCardId(`${script.rowPrefix}#${index}`);
+    const cardId = this.approvals.mintCardId(
+      scriptRowId(script.rowPrefix, index),
+    );
     pending.card = cardId;
     return new Promise<boolean>((resolve, reject) => {
       const shown = carriesBrowserCookies(toolName)

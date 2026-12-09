@@ -175,6 +175,12 @@ export const CLAUDE_CODE_MODE_SESSION_LINE_TYPE = 'repl-mode';
 /** How much of a transcript's head is read for that line; it is the first one. */
 export const CLAUDE_CODE_MODE_SESSION_HEAD_BYTES = 4096;
 /**
+ * The call id of every tool call Code Mode's REPL makes starts with this,
+ * measured on 2.1.339: all 5,190 calls of the chats with Code Mode on carried
+ * it, and none of 72 chats without.
+ */
+export const CLAUDE_CODE_MODE_CALL_ID_PREFIX = 'toolu_cc_';
+/**
  * How far back a resumed transcript is read for the `<host-context>` block its
  * conversation holds (`heldSessionContext`). A compaction lands well inside it:
  * the window between two compactions is a few MB of transcript at most.

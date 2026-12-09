@@ -1734,12 +1734,12 @@ describe('Settings — Geniro tools', () => {
   ): HTMLButtonElement | null =>
     container.querySelector<HTMLButtonElement>(`#settings-code-mode-${id}`);
 
-  it('shows the read and command bridges on and the edits bridge off by default under code mode', async () => {
+  it('shows every bridge on by default under code mode', async () => {
     await mount('agents');
 
     expect(bridgeSwitch('files')?.getAttribute('aria-checked')).toBe('true');
     expect(bridgeSwitch('shell')?.getAttribute('aria-checked')).toBe('true');
-    expect(bridgeSwitch('edits')?.getAttribute('aria-checked')).toBe('false');
+    expect(bridgeSwitch('edits')?.getAttribute('aria-checked')).toBe('true');
   });
 
   it('shows each bridge as saved', async () => {
@@ -1764,9 +1764,9 @@ describe('Settings — Geniro tools', () => {
     });
 
     expect(geniro.patchSettings).toHaveBeenLastCalledWith({
-      codeModeBridges: { edits: true },
+      codeModeBridges: { edits: false },
     });
-    expect(bridgeSwitch('edits')?.getAttribute('aria-checked')).toBe('true');
+    expect(bridgeSwitch('edits')?.getAttribute('aria-checked')).toBe('false');
   });
 
   it('saves a flip of one bridge as a patch naming only that bridge', async () => {

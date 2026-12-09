@@ -307,32 +307,93 @@ describe('settings-0003-code-mode-bridges-on', () => {
 
     const result = migrateSettingsFile(mocks.userData, undefined, NOW);
 
-    expect(result).toMatchObject({ from: 2, to: 3 });
+    expect(result).toMatchObject({ from: 2, to: SETTINGS_VERSION });
     expect(readRaw()).toEqual({
-      settingsVersion: 3,
+      settingsVersion: SETTINGS_VERSION,
       geniroTools: 'classic',
-      codeModeBridges: { files: true, shell: true },
+      codeModeBridges: { files: true, shell: true, edits: true },
     });
   });
 
   it('leaves a choice made after it alone', () => {
     writeRaw(
       JSON.stringify({
-        settingsVersion: 3,
+        settingsVersion: SETTINGS_VERSION,
         codeModeBridges: { files: true, shell: false },
+      }),
+    );
+
+    expect(migrateSettingsFile(mocks.userData, undefined, NOW)).toBeNull();
+    expect(readSettings().codeModeBridges).toMatchObject({
+      files: true,
+      shell: false,
+    });
+  });
+});
+
+describe('settings-0004-code-mode-edits-on', () => {
+  it.each([
+    ['no codeModeBridges key', undefined, { edits: true }],
+    [
+      'edits written off',
+      { files: false, shell: true, edits: false },
+      { files: false, shell: true, edits: true },
+    ],
+    [
+      'no edits key',
+      { files: true, shell: false },
+      { files: true, shell: false, edits: true },
+    ],
+    ['a malformed value', 'off', { edits: true }],
+  ])(
+    'turns the edits bridge on and keeps the others in a file with %s',
+    (_label, saved, expected) => {
+      const original = JSON.stringify({
+        settingsVersion: 3,
+        geniroTools: 'code',
+        ...(saved === undefined ? {} : { codeModeBridges: saved }),
+      });
+      writeRaw(original);
+
+      const result = migrateSettingsFile(mocks.userData, undefined, NOW);
+
+      expect(result).toEqual({
+        from: 3,
+        to: 4,
+        backup: join(
+          mocks.userData,
+          SETTINGS_BACKUPS_DIR,
+          'settings-0004-code-mode-edits-on-2026-11-01T10-20-30.000Z',
+          'settings.json',
+        ),
+      });
+      expect(readFileSync(result?.backup ?? '', 'utf8')).toBe(original);
+      expect(readRaw()).toEqual({
+        settingsVersion: 4,
+        geniroTools: 'code',
+        codeModeBridges: expected,
+      });
+    },
+  );
+
+  it('runs once: an edits bridge switched off after it stays off', () => {
+    writeRaw(
+      JSON.stringify({
+        settingsVersion: 4,
+        codeModeBridges: { files: true, shell: true, edits: false },
       }),
     );
 
     expect(migrateSettingsFile(mocks.userData, undefined, NOW)).toBeNull();
     expect(readSettings().codeModeBridges).toEqual({
       files: true,
-      shell: false,
+      shell: true,
       edits: false,
     });
   });
 
   it('is the version this build writes', () => {
-    expect(SETTINGS_VERSION).toBe(3);
+    expect(SETTINGS_VERSION).toBe(4);
   });
 });
 

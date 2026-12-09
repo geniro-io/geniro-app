@@ -1235,7 +1235,7 @@ async function withRealBases(
   const out: ScriptPermissionRule[] = [];
   for (const rule of rules) {
     out.push(rule);
-    if (rule.kind === 'read') {
+    if (rule.kind === 'read' || rule.kind === 'edit') {
       const real = await realpath(rule.base).catch(() => rule.base);
       if (real !== rule.base) {
         out.push({ ...rule, base: real });

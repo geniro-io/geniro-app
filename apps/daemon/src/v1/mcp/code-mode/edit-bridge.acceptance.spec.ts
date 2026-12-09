@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
-import type { ScriptShellHook } from '../../agents/adapters/adapter.types';
+import type { ScriptHook } from '../../agents/adapters/adapter.types';
 import { ChatGrants } from '../../agents/services/chat-grants';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import type { McpGatewayService } from '../../mcp-registry/services/mcp-gateway.service';
@@ -140,8 +140,15 @@ async function cardRaisedBy(rows: Row[], run: Promise<Reply>): Promise<Row> {
   ]);
 }
 
-function hookOf(command: string): ScriptShellHook {
-  return { command, timeoutMs: 5000, env: {}, source: 'settings.json' };
+/** One hook command read for each tool its matcher names, as Claude Code's `Edit|Write` matcher reads it. */
+function hooksOf(command: string, toolNames: string[]): ScriptHook[] {
+  return toolNames.map((toolName) => ({
+    command,
+    timeoutMs: 5000,
+    env: {},
+    source: 'settings.json',
+    toolName,
+  }));
 }
 
 async function hookFile(dir: string, body: string): Promise<string> {
@@ -614,7 +621,7 @@ describe("edit bridge — the CLI's own permission rules", () => {
     ).toHaveLength(0);
   });
 
-  it('refuses an edit of a file a deny rule covers for reading, and a write of that file goes on', async () => {
+  it('refuses an edit and a write of a file a deny rule covers for reading, as the CLI refuses both', async () => {
     const fx = await fixture();
     const s = await scene(fx, {
       mode: 'auto',
@@ -631,19 +638,22 @@ describe("edit bridge — the CLI's own permission rules", () => {
         [
           'let refused = null;',
           "try { await fs.edit('notes.txt', 'alpha', 'ALPHA'); } catch (e) { refused = e.message; }",
-          "const written = await fs.write('notes.txt', 'rewritten\\n');",
-          'return { refused, created: written.created };',
+          'let written = null;',
+          "try { await fs.write('notes.txt', 'rewritten\\n'); } catch (e) { written = e.message; }",
+          'return { refused, written };',
         ].join('\n'),
       ),
     );
 
     expect(answer.result).toEqual({
-      refused: expect.stringMatching(/denied by your CLI's permission rules/),
-      created: false,
+      refused: expect.stringMatching(
+        /editing .+ is denied by your CLI's permission rules/,
+      ),
+      written: expect.stringMatching(
+        /writing .+ is denied by your CLI's permission rules/,
+      ),
     });
-    expect(await readFile(join(s.root, 'notes.txt'), 'utf8')).toBe(
-      'rewritten\n',
-    );
+    expect(await readFile(join(s.root, 'notes.txt'), 'utf8')).toBe(NOTES);
   });
 });
 
@@ -662,7 +672,7 @@ describe('edit bridge — PreToolUse hooks', () => {
         'exit 0',
       ].join('\n'),
     );
-    const s = await scene(fx, { mode: 'auto', hooks: [hookOf(hook)] });
+    const s = await scene(fx, { mode: 'auto', hooks: hooksOf(hook, ['Edit', 'Write']) });
 
     const answer = executeAnswerOf(
       await executeCall(
@@ -693,7 +703,7 @@ describe('edit bridge — PreToolUse hooks', () => {
         seen +
         '\'; echo \'{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask"}}\'',
     );
-    const s = await scene(fx, { mode: 'auto', hooks: [hookOf(hook)] });
+    const s = await scene(fx, { mode: 'auto', hooks: hooksOf(hook, ['Edit']) });
 
     const run = executeCall(
       s.server,
@@ -733,7 +743,7 @@ describe('edit bridge — PreToolUse hooks', () => {
         'exit 0',
       ].join('\n'),
     );
-    const s = await scene(fx, { mode: 'auto', hooks: [hookOf(hook)] });
+    const s = await scene(fx, { mode: 'auto', hooks: hooksOf(hook, ['Edit', 'Write']) });
 
     const answer = executeAnswerOf(
       await executeCall(

@@ -5,13 +5,12 @@ import { metricLedgerDb } from '../__tests__/metric-ledger-db';
 import { ToolCallEvent } from '../entity/tool-call-event.entity';
 import { USAGE_JOURNAL_PASSES } from '../stats.types';
 import { emptyDelta } from '../utils/usage-counter-delta';
-import { UsageOriginRecountService } from './usage-origin-recount.service';
 
 type Db = Awaited<ReturnType<typeof metricLedgerDb>>;
 
 const DAY = 24 * 60 * 60_000;
 
-describe('UsageOriginRecountService', () => {
+describe('UsageOriginRecountService (through the ledger harness)', () => {
   let db: Db;
   const occurredAt = new Date(Date.now() - DAY);
 

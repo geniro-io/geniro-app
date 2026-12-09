@@ -5,6 +5,7 @@ import type { ActionBroker } from '../../agents/services/action.broker';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import type { MilestoneBroker } from '../../agents/services/milestone.broker';
 import type { RunOutcomeBroker } from '../../agents/services/run-outcome.broker';
+import { scriptRowId } from '../../agents/utils/script-row-id';
 import type { BaseMcpTool } from '../tools/base-mcp-tool';
 import { MilestoneTool } from '../tools/milestone/milestone.tool';
 import { PublishActionTool } from '../tools/publish-action/publish-action.tool';
@@ -92,18 +93,18 @@ describe('a script of Geniro calls stamps the rows its calls write', () => {
     expect(openExecuteCall).toHaveBeenCalledTimes(1);
     const calls = rows.filter((row) => row.kind === 'tool_call');
     expect(calls.map((row) => row.payload.id)).toEqual([
-      `${EXECUTE_CALL}#1`,
-      `${EXECUTE_CALL}#2`,
-      `${EXECUTE_CALL}#3`,
+      scriptRowId(EXECUTE_CALL, 1),
+      scriptRowId(EXECUTE_CALL, 2),
+      scriptRowId(EXECUTE_CALL, 3),
     ]);
     expect(originOf(milestone.record)).toEqual({
-      scriptCallId: `${EXECUTE_CALL}#1`,
+      scriptCallId: scriptRowId(EXECUTE_CALL, 1),
     });
     expect(originOf(outcomes.recordThread)).toEqual({
-      scriptCallId: `${EXECUTE_CALL}#2`,
+      scriptCallId: scriptRowId(EXECUTE_CALL, 2),
     });
     expect(originOf(actions.publish)).toEqual({
-      scriptCallId: `${EXECUTE_CALL}#3`,
+      scriptCallId: scriptRowId(EXECUTE_CALL, 3),
     });
   });
 

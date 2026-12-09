@@ -1,4 +1,9 @@
-import type { ScriptCallView, ScriptView } from './script-payload';
+import { formatBytes } from '../format-bytes';
+import type {
+  ScriptCallState,
+  ScriptCallView,
+  ScriptView,
+} from './script-payload';
 import { recordOf } from './tool-result-text';
 
 /**
@@ -24,6 +29,7 @@ export type ScriptRef =
 
 export interface ScriptCallSummary {
   kind: ScriptActionKind;
+  state: ScriptCallState;
   phrase: string;
   /** The call's key arguments on one line, secrets masked; null with none. */
   args: string | null;
@@ -146,8 +152,12 @@ export function formatScriptDuration(ms: number): string {
 
 export function summarizeScript(view: ScriptView): ScriptSummary {
   const calls = view.calls.map(summarizeCall);
+  const finished = calls.filter((call) => call.state === 'done');
   const lead =
-    calls.find((call) => WRITING_KINDS.has(call.kind)) ?? calls[0] ?? null;
+    finished.find((call) => WRITING_KINDS.has(call.kind)) ??
+    finished[0] ??
+    calls[0] ??
+    null;
   const composed =
     lead === null
       ? 'Script'
@@ -167,14 +177,15 @@ export function summarizeCall(call: ScriptCallView): ScriptCallSummary {
   const input = recordOf(call.input) ?? {};
   const answer = call.state === 'done' ? answerValueOf(call.text) : null;
   const describe = DESCRIBERS[call.tool];
-  const told = describe?.(input, answer) ?? {
+  const told = describe?.(input, answer, call.state) ?? {
     kind: 'generic' as const,
     phrase: `Called ${spaced(call.tool)}`,
   };
   return {
     kind: told.kind,
+    state: call.state,
     phrase: told.phrase,
-    args: argsLine(input),
+    args: told.args === undefined ? argsLine(input) : told.args,
     note: told.note ?? null,
     refs: uniqueRefs([...(told.refs ?? []), ...pullRequestRefs(answer)]),
   };
@@ -185,9 +196,15 @@ interface Told {
   phrase: string;
   note?: string | null;
   refs?: ScriptRef[];
+  /** The arguments line, when the call's own input is not the right one to show; absent shows {@link argsLine}. */
+  args?: string | null;
 }
 
-type Describer = (input: Record<string, unknown>, answer: unknown) => Told;
+type Describer = (
+  input: Record<string, unknown>,
+  answer: unknown,
+  state: ScriptCallState,
+) => Told;
 
 function str(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null;
@@ -321,7 +338,66 @@ function fsNote(note: string, answer: Record<string, unknown> | null): string {
   return answer?.truncated === true ? `${note} (truncated)` : note;
 }
 
+/** An edit's own line: a file's name in the phrase, its whole path here. */
+function fileArgs(path: string | null): string | null {
+  return path === null ? null : `file_path: ${clip(path)}`;
+}
+
+function fileNamed(start: string, path: string | null): string {
+  return path === null ? start : `${start}: ${fileName(path)}`;
+}
+
+function unmadeFile(
+  verb: string,
+  state: ScriptCallState,
+  path: string | null,
+): Told | null {
+  if (state !== 'denied' && state !== 'failed') {
+    return null;
+  }
+  const verdict = state === 'denied' ? 'refused' : 'failed';
+  return {
+    kind: 'generic',
+    phrase: fileNamed(`${verb} ${verdict}`, path),
+    args: fileArgs(path),
+  };
+}
+
 const DESCRIBERS: Readonly<Record<string, Describer>> = {
+  Edit: (input, answer, state) => {
+    const path = str(input.file_path);
+    const unmade = unmadeFile('Edit', state, path);
+    if (unmade !== null) {
+      return unmade;
+    }
+    const replacements = recordOf(answer)?.replacements;
+    return {
+      kind: 'change',
+      phrase: fileNamed('Edited file', path),
+      note:
+        typeof replacements === 'number' && replacements > 1
+          ? `${replacements} replacements`
+          : null,
+      args: fileArgs(path),
+    };
+  },
+  Write: (input, answer, state) => {
+    const path = str(input.file_path);
+    const unmade = unmadeFile('Write', state, path);
+    if (unmade !== null) {
+      return unmade;
+    }
+    const record = recordOf(answer);
+    const created = record?.created === true;
+    return {
+      kind: created ? 'create' : 'change',
+      phrase: fileNamed(created ? 'Created file' : 'Wrote file', path),
+      note: formatBytes(
+        typeof record?.bytes === 'number' ? record.bytes : null,
+      ),
+      args: fileArgs(path),
+    };
+  },
   start_thread: (input, answer) => ({
     kind: 'create',
     phrase: named('Started thread', input.title),

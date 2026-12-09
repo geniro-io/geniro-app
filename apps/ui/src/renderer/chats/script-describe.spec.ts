@@ -394,6 +394,46 @@ describe('summarizeScript', () => {
     expect(summary.kind).toBe('create');
   });
 
+  it('leads with a change that was made, not an edit the script was refused', () => {
+    const summary = summarizeScript(
+      view([
+        call(
+          'Edit',
+          { file_path: '/chat/notes.ts', old_string: 'a', new_string: 'b' },
+          null,
+          'denied',
+        ),
+        call(
+          'Read',
+          { file_path: '/chat/app.ts' },
+          '{"path":"/chat/app.ts","startLine":1,"endLine":3,"totalLines":3}',
+        ),
+      ]),
+    );
+    expect(summary.title).toBe('Read file: app.ts and 1 more');
+    expect(summary.kind).toBe('read');
+  });
+
+  it('leads with an edit that was made when another edit was refused', () => {
+    const summary = summarizeScript(
+      view([
+        call(
+          'Edit',
+          { file_path: '/chat/notes.ts', old_string: 'a', new_string: 'b' },
+          null,
+          'denied',
+        ),
+        call(
+          'Edit',
+          { file_path: '/chat/app.ts', old_string: 'a', new_string: 'b' },
+          '{"path":"/chat/app.ts","replacements":1}',
+        ),
+      ]),
+    );
+    expect(summary.title).toBe('Edited file: app.ts and 1 more');
+    expect(summary.kind).toBe('change');
+  });
+
   it('is a script when it made no call', () => {
     expect(summarizeScript(view([])).title).toBe('Script');
   });
@@ -515,5 +555,156 @@ describe('summarizeCall — a phrase for each tool the card knows', () => {
     ).toEqual([
       { kind: 'thread', key: 'thread:r1', label: 'Old', runId: 'r1' },
     ]);
+  });
+});
+
+describe('summarizeCall — the file edits a code-mode script makes', () => {
+  const PATH = '/chat/notes.ts';
+
+  it('names the file an Edit changed, with no note for a single replacement', () => {
+    const told = summarizeCall(
+      call(
+        'Edit',
+        { file_path: PATH, old_string: 'a', new_string: 'b' },
+        `{"path":"${PATH}","replacements":1}`,
+      ),
+    );
+
+    expect(told).toMatchObject({
+      kind: 'change',
+      phrase: 'Edited file: notes.ts',
+      note: null,
+    });
+  });
+
+  it('counts the replacements an Edit made when there were several', () => {
+    expect(
+      summarizeCall(
+        call(
+          'Edit',
+          {
+            file_path: PATH,
+            old_string: 'a',
+            new_string: 'b',
+            replace_all: true,
+          },
+          `{"path":"${PATH}","replacements":3}`,
+        ),
+      ).note,
+    ).toBe('3 replacements');
+  });
+
+  it('shows only the path of an Edit, never the text it replaced', () => {
+    expect(
+      summarizeCall(
+        call(
+          'Edit',
+          {
+            file_path: PATH,
+            old_string: 'const token = "old"',
+            new_string: 'const token = "new"',
+          },
+          `{"path":"${PATH}","replacements":1}`,
+        ),
+      ).args,
+    ).toBe(`file_path: ${PATH}`);
+  });
+
+  it('reads a Write that created a file as a creation, with its size', () => {
+    expect(
+      summarizeCall(
+        call(
+          'Write',
+          { file_path: '/chat/docs/a.md', content: '# hi' },
+          '{"path":"/chat/docs/a.md","created":true,"bytes":512}',
+        ),
+      ),
+    ).toMatchObject({
+      kind: 'create',
+      phrase: 'Created file: a.md',
+      note: '512 B',
+    });
+  });
+
+  it('reads a Write over an existing file as a change, with its size in KB', () => {
+    expect(
+      summarizeCall(
+        call(
+          'Write',
+          { file_path: '/chat/docs/a.md', content: 'x' },
+          '{"path":"/chat/docs/a.md","created":false,"bytes":2048}',
+        ),
+      ),
+    ).toMatchObject({
+      kind: 'change',
+      phrase: 'Wrote file: a.md',
+      note: '2.0 KB',
+    });
+  });
+
+  it('words an Edit the script was refused as refused, never as a change', () => {
+    expect(
+      summarizeCall(
+        call(
+          'Edit',
+          { file_path: PATH, old_string: 'a', new_string: 'b' },
+          null,
+          'denied',
+        ),
+      ),
+    ).toMatchObject({
+      kind: 'generic',
+      phrase: 'Edit refused: notes.ts',
+      note: null,
+    });
+  });
+
+  it('words an Edit that failed as failed, naming the file', () => {
+    expect(
+      summarizeCall(
+        call(
+          'Edit',
+          { file_path: PATH, old_string: 'a', new_string: 'b' },
+          null,
+          'failed',
+        ),
+      ),
+    ).toMatchObject({
+      kind: 'generic',
+      phrase: 'Edit failed: notes.ts',
+    });
+  });
+
+  it('words a Write that failed as failed, naming the file', () => {
+    expect(
+      summarizeCall(
+        call(
+          'Write',
+          { file_path: '/chat/docs/a.md', content: '# hi' },
+          null,
+          'failed',
+        ),
+      ),
+    ).toMatchObject({
+      kind: 'generic',
+      phrase: 'Write failed: a.md',
+    });
+  });
+
+  it('names an edit still running without an answer', () => {
+    expect(
+      summarizeCall(
+        call(
+          'Edit',
+          { file_path: PATH, old_string: 'a', new_string: 'b' },
+          null,
+          'running',
+        ),
+      ),
+    ).toMatchObject({
+      kind: 'change',
+      phrase: 'Edited file: notes.ts',
+      note: null,
+    });
   });
 });

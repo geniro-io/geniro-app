@@ -195,6 +195,10 @@ const CODE_MODE_LAST_SENTENCE =
 const CODE_MODE_FILES_LINE =
   " A script also reads this chat's files: `fs.read`, `fs.list`, `fs.glob` and `fs.grep` read and search the chat's folder and the worktrees it has worked in, so a batch of reads and searches is one script rather than one tool call each; `fs.describe(name)` returns each one's input.";
 
+/** The code-mode preamble's line on `fs.edit` and `fs.write`, for a turn whose scripts get them. */
+const CODE_MODE_EDITS_LINE =
+  " A script also changes this chat's files: `fs.edit(path, oldText, newText, {all?})` replaces text that occurs exactly once, as your own edit tool does, and `fs.write(path, content)` writes a whole file, each held to this chat's approval mode, your CLI's own permission rules and its hooks, so several edits are one script; `execute`'s answer lists the files a script changed under `effects`, also when it stopped midway.";
+
 /** The code-mode preamble's line on `sh`, for a turn whose scripts get it. */
 const CODE_MODE_SHELL_LINE =
   " A script also runs one-shot shell commands: `sh.run(command, {cwd?, timeoutMs?})` runs a command in the chat's folder and returns its exit code and output, held to this chat's approval mode, your CLI's own permission rules and its hooks; a long-running, background or interactive command still goes through your own shell tool or `geniro.monitor`; `sh.describe(name)` returns its input.";
@@ -207,7 +211,7 @@ export function geniroUiPreamble(
   if (mode !== 'code') {
     return GENIRO_UI_PREAMBLE;
   }
-  const lines = `${bridges.files ? CODE_MODE_FILES_LINE : ''}${bridges.shell ? CODE_MODE_SHELL_LINE : ''}`;
+  const lines = `${bridges.files ? CODE_MODE_FILES_LINE : ''}${bridges.edits === true ? CODE_MODE_EDITS_LINE : ''}${bridges.shell ? CODE_MODE_SHELL_LINE : ''}`;
   return lines
     ? GENIRO_UI_PREAMBLE_CODE_MODE.replace(
         CODE_MODE_LAST_SENTENCE,

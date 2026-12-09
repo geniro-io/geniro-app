@@ -1354,6 +1354,22 @@ describe('AgentAdapter sessions separate on the Geniro tools mode', () => {
     ).toBeNull();
   });
 
+  it('refuses to serve a turn after only the edits bridge was switched', async () => {
+    const session = await sessionIn('code');
+
+    expect(
+      session.startTurn(
+        {
+          prompt: 'second',
+          cwd: '/proj',
+          geniroTools: 'code',
+          codeModeBridges: { files: false, shell: false, edits: true },
+        },
+        () => {},
+      ),
+    ).toBeNull();
+  });
+
   it('still reuses the process while the mode is unchanged', async () => {
     const session = await sessionIn('code');
 

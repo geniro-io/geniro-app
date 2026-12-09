@@ -140,6 +140,40 @@ describe('ScriptBlock', () => {
     ]);
   });
 
+  it('draws an Edit call as its diff under its fold, not its JSON arguments', () => {
+    const edit: ToolPair = {
+      call: item('tool_call', {
+        id: 'x1#1',
+        name: 'Edit',
+        input: {
+          file_path: '/chat/notes.ts',
+          old_string: 'const a = 1;',
+          new_string: 'const a = 2;',
+        },
+      }),
+      result: callResult('x1#1', '{"path":"/chat/notes.ts","replacements":1}'),
+    };
+    const container = render(
+      <ScriptBlock
+        pair={scriptPair(JSON.stringify({ result: 1, logs: [], calls: 1 }), [
+          edit,
+        ])}
+        defaultOpen
+      />,
+    );
+    const toggle = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Details of Edit"]',
+    );
+    act(() => {
+      toggle?.click();
+    });
+
+    const input = container.querySelector('[data-slot="script-call-input"]');
+    expect(input?.textContent).toContain('const a = 1;');
+    expect(input?.textContent).toContain('const a = 2;');
+    expect(input?.textContent).not.toContain('old_string');
+  });
+
   it('is running while its result is out, with no issue to name', () => {
     const container = render(
       <ScriptBlock pair={scriptPair(null, TWO_CALLS.slice(0, 1))} />,

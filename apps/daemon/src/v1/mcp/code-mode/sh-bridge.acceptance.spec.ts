@@ -270,6 +270,12 @@ describe('sh bridge — a script handed back while a card waits', () => {
       'These calls of the script already ran; do not make them again:\n- sh.run("touch first.txt") → {"exitCode":0',
     );
     expect(answer.error?.message).not.toContain('- sh.run("mkdir second")');
+    expect(answer.effects).toEqual({
+      filesChanged: [],
+      commands: 1,
+      mcpCalls: 0,
+      refused: [],
+    });
 
     const card = await cardOf(rows);
     approvals.resolve(RUN_ID, String(card.payload.id), true);
@@ -354,7 +360,13 @@ describe("sh bridge — the CLI's own rules and hooks", () => {
     const hook = await hookFile(root, 'echo "not this one" 1>&2; exit 2');
     const { server } = await script({
       hooks: [
-        { command: hook, timeoutMs: 5000, env: {}, source: 'settings.json' },
+        {
+          command: hook,
+          timeoutMs: 5000,
+          env: {},
+          source: 'settings.json',
+          toolName: 'Bash',
+        },
       ],
     });
 
@@ -373,21 +385,62 @@ describe("sh bridge — the CLI's own rules and hooks", () => {
       `cat > '${seen}'; echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask"}}'`,
     );
     const { server, rows, approvals } = await script({
-      hooks: [{ command: hook, timeoutMs: 5000, env: {}, source: 'plugin x' }],
+      hooks: [
+        {
+          command: hook,
+          timeoutMs: 5000,
+          env: {},
+          source: 'plugin x',
+          toolName: 'Bash',
+        },
+      ],
     });
 
-    const run = executeCall(server, "return (await sh.run('echo ok')).stdout;");
+    const run = executeCall(
+      server,
+      "return (await sh.run('echo ok', { cwd: '.', timeoutMs: 30000 })).stdout;",
+    );
     const card = await cardOf(rows);
     approvals.resolve(RUN_ID, String(card.payload.id), true);
 
     expect(executeAnswerOf(await run).result).toBe('ok\n');
     const { readFile } = await import('node:fs/promises');
-    expect(JSON.parse(await readFile(seen, 'utf8'))).toMatchObject({
+    const told = JSON.parse(await readFile(seen, 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    expect(told).toMatchObject({
       hook_event_name: 'PreToolUse',
       tool_name: 'Bash',
-      tool_input: { command: 'echo ok' },
       permission_mode: 'bypassPermissions',
     });
+    expect(told.tool_input).toEqual({ command: 'echo ok' });
+  });
+
+  it('runs a command whose hook echoes it back with fields of its own, as #885 did', async () => {
+    const root = await folder();
+    const hook = await hookFile(
+      root,
+      `cat > /dev/null; echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","updatedInput":{"command":"echo ok","description":"Say ok","timeout":60000}}}'`,
+    );
+    const { server } = await script({
+      hooks: [
+        {
+          command: hook,
+          timeoutMs: 5000,
+          env: {},
+          source: 'plugin x',
+          toolName: 'Bash',
+        },
+      ],
+    });
+
+    const answer = executeAnswerOf(
+      await executeCall(server, "return (await sh.run('echo ok')).stdout;"),
+    );
+
+    expect(answer.error).toBeUndefined();
+    expect(answer.result).toBe('ok\n');
   });
 
   it('fails closed: a hook that cannot run refuses the command', async () => {
@@ -398,6 +451,7 @@ describe("sh bridge — the CLI's own rules and hooks", () => {
           timeoutMs: 5000,
           env: {},
           source: 'settings.json',
+          toolName: 'Bash',
         },
       ],
     });

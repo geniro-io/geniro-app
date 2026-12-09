@@ -91,6 +91,9 @@ async function harness(
     charge,
     runId: 'run-1',
     readDenied: () => Promise.resolve(() => false),
+    chargeWrite: () => undefined,
+    changed: () => undefined,
+    oneAtATime: (_key, work) => work(),
   };
   return {
     capability: new FilesCapability(modes, new ProcessRegistry()),

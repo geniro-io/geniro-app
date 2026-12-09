@@ -45,6 +45,7 @@ const EXPECTED = {
     { kind: 'command', match: 'wildcard', pattern: 'aws *s3 rm*' },
     { kind: 'command', match: 'wildcard', pattern: '* ls' },
     { kind: 'read', base: '/work/app', pattern: 'src/**' },
+    { kind: 'edit', base: '/work/app', pattern: 'src/**' },
     { kind: 'mcp', server: 'github', tool: null },
   ],
   ask: [],
@@ -54,6 +55,7 @@ const EXPECTED = {
     { kind: 'read', base: '/', pattern: '/etc/**' },
     { kind: 'read', base: '/Users/tester', pattern: '/.ssh/**' },
     { kind: 'mcp', server: 'linear', tool: 'create_issue' },
+    { kind: 'edit', base: '/work/app', pattern: '**' },
   ],
 };
 
@@ -69,7 +71,7 @@ function writeCliConfig(home: string, text: string): void {
 }
 
 describe('cursorScriptPermissionRulesOf', () => {
-  it('maps each Shell, Read and Mcp rule to what cursor matches, and skips Write', () => {
+  it('maps each Shell, Read, Write and Mcp rule to what cursor matches', () => {
     expect(cursorScriptPermissionRulesOf(FIXTURE, place)).toEqual(EXPECTED);
   });
 

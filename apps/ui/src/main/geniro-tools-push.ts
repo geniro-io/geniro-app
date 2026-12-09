@@ -16,6 +16,7 @@ export function geniroToolsConfigOf(
     bridges: {
       files: settings.codeModeBridges.files,
       shell: settings.codeModeBridges.shell,
+      edits: settings.codeModeBridges.edits,
     },
   };
 }

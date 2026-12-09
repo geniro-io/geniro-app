@@ -2078,6 +2078,12 @@ export type ScriptPermissionRule =
    * absolute folder. A path outside `base` never matches.
    */
   | { kind: 'read'; base: string; pattern: string }
+  /**
+   * A file change, read like a read rule: `pattern` in gitignore syntax
+   * against `base`, an absolute folder. `only` narrows it to edits of
+   * existing text or to whole-file writes; absent, it reaches both.
+   */
+  | { kind: 'edit'; base: string; pattern: string; only?: 'edit' | 'write' }
   /** An MCP server's tool, or every tool of it when `tool` is null. */
   | { kind: 'mcp'; server: string; tool: string | null };
 
@@ -2097,12 +2103,15 @@ export interface ScriptPolicyPlace {
   configDir: string | null;
 }
 
+/** A script's call that the CLI's own hooks are run for, as before its own tool for the same action. */
+export type ScriptHookedAction = 'command' | 'edit' | 'write';
+
 /**
- * One hook the CLI runs before a shell command of its own
- * (`AgentAdapter.readScriptShellHooks`), run by Geniro before a script's
- * `sh.run` the same way.
+ * One hook the CLI runs before one of its own tools
+ * (`AgentAdapter.readScriptHooks`), run by Geniro before a script's call
+ * for the same action — `sh.run`, `fs.edit`, `fs.write` — the same way.
  */
-export interface ScriptShellHook {
+export interface ScriptHook {
   /** The command line, run through a shell as the CLI runs it. */
   command: string;
   timeoutMs: number;
@@ -2110,6 +2119,8 @@ export interface ScriptShellHook {
   env: Record<string, string>;
   /** Where it was read from, for a refusal's words: a settings file or a plugin. */
   source: string;
+  /** The CLI's own name for the tool the hook was read for, which the hook is told it runs before. */
+  toolName: string;
 }
 
 /**

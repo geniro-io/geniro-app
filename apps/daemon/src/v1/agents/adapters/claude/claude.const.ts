@@ -517,6 +517,17 @@ export const CLAUDE_SHELL_TOOL_NAME = 'Bash';
 
 export const CLAUDE_FILE_READ_TOOL_NAME = 'Read';
 
+/** The tools a script's file edit and file write are matched against, rules and hooks alike. */
+export const CLAUDE_FILE_EDIT_TOOL_NAME = 'Edit';
+export const CLAUDE_FILE_WRITE_TOOL_NAME = 'Write';
+
+/** Claude Code's own tool for each action a script's call is held to its hooks for. */
+export const CLAUDE_HOOKED_TOOL_NAMES = {
+  command: CLAUDE_SHELL_TOOL_NAME,
+  edit: CLAUDE_FILE_EDIT_TOOL_NAME,
+  write: CLAUDE_FILE_WRITE_TOOL_NAME,
+} as const;
+
 /** The administrator's settings file on macOS; absent on a machine without one. */
 export const CLAUDE_MANAGED_SETTINGS_FILE =
   '/Library/Application Support/ClaudeCode/managed-settings.json';

@@ -2,8 +2,9 @@ import { vi } from 'vitest';
 
 import type { RuntimeInfo } from '../../../../auth/runtime';
 import type {
+  ScriptHook,
+  ScriptHookedAction,
   ScriptPermissionRules,
-  ScriptShellHook,
 } from '../../../agents/adapters/adapter.types';
 import type { AgentAdapter } from '../../../agents/adapters/agent-adapter';
 import type { ChatApprovalMode } from '../../../agents/chat.types';
@@ -228,12 +229,19 @@ export interface SinkOptions {
   /** The CLI's own permission rules; none when not given. A function that throws stands for an unreadable file. */
   rules?: ScriptPermissionRules | (() => ScriptPermissionRules);
   /** The hooks the CLI runs before a command; none when not given. */
-  hooks?: ScriptShellHook[];
+  hooks?: ScriptHook[];
   /** Why the CLI refuses a script's command in this mode (codex outside auto). */
   shellRefusal?: string;
 }
 
-/** A CLI as the policy reads it: its rules, its hooks, its word on commands. */
+/** The tool a hook is read for, by the action a script's call takes, as Claude Code names it. */
+const HOOKED_TOOL_NAMES: Record<ScriptHookedAction, string> = {
+  command: 'Bash',
+  edit: 'Edit',
+  write: 'Write',
+};
+
+/** A CLI as the policy reads it: its rules, its hooks (each for the tool it names), its word on commands. */
 export function policyAdapter(options: SinkOptions): AgentAdapter {
   return {
     readScriptPermissionRules: () => {
@@ -243,7 +251,12 @@ export function policyAdapter(options: SinkOptions): AgentAdapter {
         rules === undefined ? { unavailableReason: 'none kept' } : { rules },
       );
     },
-    readScriptShellHooks: () => Promise.resolve(options.hooks ?? []),
+    readScriptHooks: (_place: unknown, action: ScriptHookedAction) =>
+      Promise.resolve(
+        (options.hooks ?? []).filter(
+          (hook) => hook.toolName === HOOKED_TOOL_NAMES[action],
+        ),
+      ),
     scriptShellRefusal: () => options.shellRefusal ?? null,
   } as unknown as AgentAdapter;
 }

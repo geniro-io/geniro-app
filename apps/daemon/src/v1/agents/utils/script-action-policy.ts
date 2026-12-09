@@ -1,4 +1,4 @@
-import { isAbsolute, relative, sep } from 'node:path';
+import { basename, isAbsolute, relative, sep } from 'node:path';
 
 import ignore from 'ignore';
 
@@ -15,6 +15,21 @@ import type { ChatApprovalMode } from '../chat.types';
  */
 export type ScriptAction =
   | { class: 'read'; path: string }
+  /**
+   * A file change: `edit` replaces text in an existing file (which reads it
+   * first), `write` writes a whole one. `path` is where it lands — its real
+   * path once resolved, links followed and letter case as on disk — and
+   * `asked` the path as the script wrote it; `folder` is the turn's own
+   * folder (a real path), the place an "edits in this folder" grant and
+   * `acceptEdits` reach.
+   */
+  | {
+      class: 'edit';
+      path: string;
+      asked: string;
+      write: boolean;
+      folder: string;
+    }
   | { class: 'command'; command: string; cwd: string }
   | { class: 'mcp'; toolName: string; server: string; tool: string };
 
@@ -35,7 +50,7 @@ export interface ScriptPolicyInput {
   shellRefusal: string | null;
   /** The CLI's own permission rules, or null when it keeps none Geniro reads. */
   rules: ScriptPermissionRules | null;
-  /** Commands only: what the CLI's hooks said. */
+  /** Commands and file changes: what the CLI's hooks said. */
   hook: ScriptHookVerdict;
   /** The user allowed this class of call here for the rest of the chat. */
   granted: boolean;
@@ -77,7 +92,116 @@ export function decideScriptAction(input: ScriptPolicyInput): ScriptVerdict {
         : { kind: 'card' };
     case 'command':
       return decideCommand(input, ruled);
+    case 'edit':
+      return decideEdit(input, action, ruled);
   }
+}
+
+/**
+ * A file change: what refuses or asks first, as for a command; then the
+ * approval mode — `acceptEdits` lets a change inside the turn's own folder
+ * through, as the CLI's own edits are accepted inside its working folder —
+ * a grant from this chat, or the CLI's allow rule.
+ */
+function decideEdit(
+  input: ScriptPolicyInput,
+  action: Extract<ScriptAction, { class: 'edit' }>,
+  ruled: 'ask' | 'allow' | null,
+): ScriptVerdict {
+  if (input.readOnly || input.mode === 'plan') {
+    return {
+      kind: 'deny',
+      reason: `${editFunction(action)} is not allowed while this chat ${input.readOnly ? 'only reads' : 'plans'}`,
+    };
+  }
+  if (input.hook?.kind === 'deny') {
+    return { kind: 'deny', reason: input.hook.reason };
+  }
+  if (
+    input.hook?.kind === 'ask' ||
+    ruled === 'ask' ||
+    (input.mode !== 'auto' && editsProtectedPath(action))
+  ) {
+    return { kind: 'card' };
+  }
+  if (
+    input.mode === 'auto' ||
+    (input.mode === 'acceptEdits' && editInFolder(action)) ||
+    input.granted ||
+    ruled === 'allow'
+  ) {
+    return { kind: 'allow' };
+  }
+  return { kind: 'card' };
+}
+
+// Geniro's policy for every CLI, modelled on Claude Code's protected paths.
+/** Folders whose files steer a tool, a shell or the repository itself; `.git` also as a worktree's file. */
+const PROTECTED_FOLDERS = new Set([
+  '.git',
+  '.claude',
+  '.husky',
+  '.idea',
+  '.vscode',
+]);
+
+/** Files that set up a shell, git or a CLI. */
+const PROTECTED_FILES = new Set([
+  '.bash_profile',
+  '.bashrc',
+  '.claude.json',
+  '.gitconfig',
+  '.gitmodules',
+  '.mcp.json',
+  '.npmrc',
+  '.profile',
+  '.zprofile',
+  '.zshenv',
+  '.zshrc',
+]);
+
+/**
+ * Whether a change to this path asks the user outside `auto`, whatever lets
+ * other changes through — a grant, `acceptEdits`, an allow rule: `.git`
+ * (a worktree's `.git` file too) or a file in it, a file in `.claude` (its
+ * `worktrees` aside), an editor's settings or a shell's startup files.
+ * Names are compared without letter case, as the Mac's disk reads them.
+ */
+export function protectedPath(path: string): boolean {
+  const parts = path
+    .split(sep)
+    .filter((part) => part !== '')
+    .map((part) => part.toLowerCase());
+  const name = parts.at(-1) ?? '';
+  return (
+    PROTECTED_FILES.has(name) ||
+    parts.some(
+      (part, at) =>
+        PROTECTED_FOLDERS.has(part) &&
+        !(part === '.claude' && parts[at + 1] === 'worktrees'),
+    )
+  );
+}
+
+/** Whether a file change reaches a protected path, where it lands or as it was written. */
+function editsProtectedPath(
+  action: Extract<ScriptAction, { class: 'edit' }>,
+): boolean {
+  return protectedPath(action.path) || protectedPath(action.asked);
+}
+
+function editFunction(
+  action: Extract<ScriptAction, { class: 'edit' }>,
+): string {
+  return action.write ? 'fs.write' : 'fs.edit';
+}
+
+/** Whether a file change lies in the turn's own folder. */
+export function editInFolder(
+  action: Extract<ScriptAction, { class: 'edit' }>,
+): boolean {
+  const rel = relative(action.folder, action.path);
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
 }
 
 function decideCommand(
@@ -113,7 +237,11 @@ export function ruleVerdict(
   if (action.class === 'command') {
     return commandVerdict(rules, action.command);
   }
-  if (rules.deny.some((rule) => matches(rule, action))) {
+  if (
+    rules.deny.some((rule) => matches(rule, action)) ||
+    (action.class === 'edit' &&
+      (readDenied(rules, action.path) || readDenied(rules, action.asked)))
+  ) {
     return 'deny';
   }
   if (rules.ask.some((rule) => matches(rule, action))) {
@@ -185,7 +313,13 @@ function matches(rule: ScriptPermissionRule, action: ScriptAction): boolean {
     case 'command':
       return false;
     case 'read':
-      return action.class === 'read' && readMatches(rule, action.path);
+      return action.class === 'read' && pathMatches(rule, action.path);
+    case 'edit':
+      return (
+        action.class === 'edit' &&
+        (rule.only === undefined || (rule.only === 'write') === action.write) &&
+        (pathMatches(rule, action.path) || pathMatches(rule, action.asked))
+      );
     case 'mcp':
       return (
         action.class === 'mcp' &&
@@ -224,8 +358,8 @@ function wildcardRegExp(pattern: string): RegExp {
   return new RegExp(`^${body}$`, 's');
 }
 
-function readMatches(
-  rule: Extract<ScriptPermissionRule, { kind: 'read' }>,
+function pathMatches(
+  rule: Extract<ScriptPermissionRule, { kind: 'read' | 'edit' }>,
   path: string,
 ): boolean {
   const rel = relative(rule.base, path);
@@ -743,5 +877,29 @@ function actionLabel(action: ScriptAction): string {
       return `the command \`${action.command}\``;
     case 'mcp':
       return `mcp.${action.server}.${action.tool}`;
+    case 'edit':
+      return `${action.write ? 'writing' : 'editing'} ${action.path}`;
   }
+}
+
+export const EDIT_GRANT_OPTION = 'geniro:edits-in-folder';
+
+/**
+ * The card's "in this chat" answer for a script's file change: every change
+ * inside the turn's own folder, the place the grant names; none for a file
+ * outside it.
+ */
+export function editGrantOptions(
+  action: Extract<ScriptAction, { class: 'edit' }>,
+): ApprovalOption[] {
+  return editInFolder(action) && !editsProtectedPath(action)
+    ? [
+        {
+          id: EDIT_GRANT_OPTION,
+          label: `Allow edits in ${basename(action.folder)} in this chat`,
+          allow: true,
+          scope: 'session',
+        },
+      ]
+    : [];
 }

@@ -67,6 +67,14 @@ export interface PreparedScriptCall {
    * ask. Absent: the call is held to nothing (a local answer, a prompt read).
    */
   action?: ScriptAction;
+  /**
+   * The action where the call lands, resolved before the policy decides it —
+   * a file change on its real path, links followed and letter case as on
+   * disk — so the policy and the card judge what will be written. Throws a
+   * {@link ScriptCapabilityError} for a call that cannot land; absent: the
+   * policy decides {@link action} as written.
+   */
+  land?(scope: ScriptCallScope): Promise<ScriptAction>;
   /** Resolves with what the script gets back, or throws a {@link ScriptCapabilityError}. */
   run(scope: ScriptCallScope): Promise<unknown>;
 }
@@ -86,6 +94,12 @@ export interface ScriptCallScope {
    * a listing or search never hands it to the script.
    */
   readDenied(): Promise<(path: string) => boolean>;
+  /** Count bytes the script writes; throws once its write budget is spent. */
+  chargeWrite(bytes: number): void;
+  /** Record a file the script changed, by its real path, for `execute`'s `effects`. */
+  changed(path: string): void;
+  /** Run `work` after every earlier work of this script under the same key has settled: one file's changes one at a time. */
+  oneAtATime<T>(key: string, work: () => Promise<T>): Promise<T>;
 }
 
 /** A refusal the script is told about as it is, as a `GeniroToolError` of kind `tool`. */

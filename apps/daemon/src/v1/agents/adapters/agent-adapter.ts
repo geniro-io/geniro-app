@@ -109,9 +109,10 @@ import type {
   NativeMemoryReading,
   NO_PLAN_LIMITS,
   RecoveredSubagentOutcome,
+  ScriptHook,
+  ScriptHookedAction,
   ScriptPermissionRulesReading,
   ScriptPolicyPlace,
-  ScriptShellHook,
   SessionPullRequest,
   SessionPullRequestsInput,
   SessionResumability,
@@ -1180,12 +1181,16 @@ export abstract class AgentAdapter {
   }
 
   /**
-   * The hooks this CLI runs before a shell command of its own, for a turn in
-   * `place`: a script's `sh.run` runs them first. Reads only; a file that
-   * cannot be read throws, since a command must not run past a hook nobody
-   * could read. The default: this CLI runs no hooks before a command.
+   * The hooks this CLI runs before its own tool for `action` (a shell
+   * command, a file edit, a file write), for a turn in `place`: a script's
+   * call for the same action runs them first. Reads only; a file that cannot
+   * be read throws, since a call must not run past a hook nobody could read.
+   * The default: this CLI runs no hooks before its tools.
    */
-  readScriptShellHooks(_place: ScriptPolicyPlace): Promise<ScriptShellHook[]> {
+  readScriptHooks(
+    _place: ScriptPolicyPlace,
+    _action: ScriptHookedAction,
+  ): Promise<ScriptHook[]> {
     return Promise.resolve([]);
   }
 
@@ -2816,6 +2821,7 @@ export abstract class AgentAdapter {
       input.geniroTools ?? null,
       input.codeModeBridges?.files === true,
       input.codeModeBridges?.shell === true,
+      input.codeModeBridges?.edits === true,
       // Decides whether the host preamble is composed, so it is argv too. No
       // internal probe uses a kept session today (they all call `start()`),
       // which is exactly why it belongs here now rather than after the first

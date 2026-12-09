@@ -4250,6 +4250,12 @@ export interface CodeModeBridges {
      * @memberof CodeModeBridges
      */
     shell: boolean;
+    /**
+     * Scripts may change and create files in the chat folders, held to the chat's approval mode, the CLI's permission rules and hooks; absent is off
+     * @type {boolean}
+     * @memberof CodeModeBridges
+     */
+    edits?: boolean;
 }
 /**
  * 

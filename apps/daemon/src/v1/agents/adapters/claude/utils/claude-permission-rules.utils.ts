@@ -4,7 +4,9 @@ import type {
   ScriptPermissionRules,
 } from '../../adapter.types';
 import {
+  CLAUDE_FILE_EDIT_TOOL_NAME,
   CLAUDE_FILE_READ_TOOL_NAME,
+  CLAUDE_FILE_WRITE_TOOL_NAME,
   CLAUDE_MCP_TOOL_PREFIX,
   CLAUDE_PERMISSION_LIST_KEYS,
   CLAUDE_PERMISSIONS_SETTING_KEY,
@@ -74,7 +76,19 @@ function ruleOf(
     return shellRuleOf(content);
   }
   if (tool === CLAUDE_FILE_READ_TOOL_NAME) {
-    return content === undefined ? null : readRuleOf(content, folder, folders);
+    return content === undefined
+      ? null
+      : pathRuleOf('read', content, folder, folders);
+  }
+  if (tool === CLAUDE_FILE_EDIT_TOOL_NAME) {
+    return content === undefined
+      ? everyChange('edit')
+      : pathRuleOf('edit', content, folder, folders);
+  }
+  if (tool === CLAUDE_FILE_WRITE_TOOL_NAME) {
+    // A path in a Write rule matches nothing for the CLI (its docs point to
+    // Edit(…)); the bare name is the Write tool itself.
+    return content === undefined ? everyChange('write') : null;
   }
   if (tool.startsWith(CLAUDE_MCP_TOOL_PREFIX)) {
     return content === undefined
@@ -106,13 +120,20 @@ function shellRuleOf(content: string | undefined): ScriptPermissionRule | null {
   return { kind: 'command', match: 'exact', command: content };
 }
 
-function readRuleOf(
+/** A bare `Edit` or `Write`: every change its own tool makes, anywhere. */
+function everyChange(only: 'edit' | 'write'): ScriptPermissionRule {
+  return { kind: 'edit', base: '/', pattern: '**', only };
+}
+
+/** A `Read(…)` or `Edit(…)` rule's path, read against the folder it names. */
+function pathRuleOf(
+  kind: 'read' | 'edit',
   content: string,
   folder: string,
   folders: ClaudePermissionFolders,
 ): ScriptPermissionRule | null {
   const read = (base: string, pattern: string): ScriptPermissionRule | null =>
-    pattern === '' ? null : { kind: 'read', base, pattern };
+    pattern === '' ? null : { kind, base, pattern };
   if (content.startsWith('//')) {
     return read('/', content.slice(1));
   }

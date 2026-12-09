@@ -448,12 +448,15 @@ export interface CodeModeBridgesSettings {
   files: boolean;
   /** The `sh` namespace: one-shot shell commands, held to the chat's approval mode, the CLI's permission rules and Claude's Bash hooks. */
   shell: boolean;
+  /** The `fs` writes: `fs.edit` and `fs.write` in the chat's folders, held to the chat's approval mode, the CLI's rules and Claude's hooks, as its own edits are. */
+  edits: boolean;
 }
 
 /** TWIN: `DEFAULT_CODE_MODE_BRIDGES` in `apps/daemon/src/v1/agents/chat.types.ts`, what the daemon offers before the first push. */
 export const DEFAULT_CODE_MODE_BRIDGES: CodeModeBridgesSettings = {
   files: true,
   shell: true,
+  edits: false,
 };
 
 /** TWIN: the bounds of `chatWindowDays` in `EmbeddingConfigSchema`, apps/daemon/src/v1/embeddings/embeddings.types.ts. */

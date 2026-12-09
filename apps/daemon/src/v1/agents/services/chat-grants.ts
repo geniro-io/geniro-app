@@ -9,6 +9,9 @@ import {
   COMMAND_GRANT_OPTION,
   commandGranted,
   commandGrantPrefix,
+  EDIT_GRANT_OPTION,
+  editInFolder,
+  type ScriptAction,
 } from '../utils/script-action-policy';
 
 interface RunGrants {
@@ -16,12 +19,14 @@ interface RunGrants {
   servers: Set<string>;
   /** Command prefixes a script's `sh.run` may run without a card. */
   commands: Set<string>;
+  /** Folders a script's `fs.edit` and `fs.write` may change files in without a card. */
+  editFolders: Set<string>;
 }
 
 /**
  * "Allow in this chat": a class of call and its place that no longer asks in
- * this run — a gateway tool or a whole registry server, and a script's
- * commands starting with one prefix. Memory only — a grant ends with the
+ * this run — a gateway tool or a whole registry server, a script's commands
+ * starting with one prefix, and a script's file changes in one folder. Memory only — a grant ends with the
  * daemon, and with the run.
  */
 @Injectable()
@@ -47,19 +52,40 @@ export class ChatGrants {
     );
   }
 
+  /** Whether a script's file change needs no card in this run. */
+  allowsEdit(
+    runId: string,
+    action: Extract<ScriptAction, { class: 'edit' }>,
+  ): boolean {
+    const grants = this.runs.get(runId);
+    return (
+      grants !== undefined &&
+      editInFolder(action) &&
+      grants.editFolders.has(action.folder)
+    );
+  }
+
   /**
    * Record the grant an option names; true when `optionId` was one of
-   * Geniro's own options (so it is not the CLI's to remember). `command` is
-   * the command line a script's card was raised for.
+   * Geniro's own options (so it is not the CLI's to remember). `action` is
+   * the script's call a card was raised for.
    */
   grant(
     runId: string,
     toolName: string,
     optionId: string | undefined,
-    command?: string,
+    action?: ScriptAction,
   ): boolean {
+    if (optionId === EDIT_GRANT_OPTION) {
+      if (action?.class !== 'edit' || !editInFolder(action)) {
+        return false;
+      }
+      this.grantsOf(runId).editFolders.add(action.folder);
+      return true;
+    }
     if (optionId === COMMAND_GRANT_OPTION) {
-      const prefix = command === undefined ? null : commandGrantPrefix(command);
+      const prefix =
+        action?.class === 'command' ? commandGrantPrefix(action.command) : null;
       if (prefix === null) {
         return false;
       }
@@ -89,6 +115,7 @@ export class ChatGrants {
       tools: new Set(),
       servers: new Set(),
       commands: new Set(),
+      editFolders: new Set(),
     };
     this.runs.delete(runId);
     this.runs.set(runId, grants);

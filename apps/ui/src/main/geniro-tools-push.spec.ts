@@ -25,7 +25,7 @@ describe('GeniroToolsPush', () => {
     const http = recordingFetch();
     await new GeniroToolsPush(() => undefined, http.fetchImpl).push(HANDLE, {
       mode: 'classic',
-      bridges: { files: true, shell: false },
+      bridges: { files: true, shell: false, edits: true },
     });
 
     expect(http.calls).toHaveLength(1);
@@ -37,7 +37,7 @@ describe('GeniroToolsPush', () => {
     });
     expect(JSON.parse(String(call?.init.body))).toEqual({
       mode: 'classic',
-      bridges: { files: true, shell: false },
+      bridges: { files: true, shell: false, edits: true },
     });
   });
 
@@ -46,7 +46,7 @@ describe('GeniroToolsPush', () => {
     const push = new GeniroToolsPush(() => undefined, http.fetchImpl);
     const code = {
       mode: 'code',
-      bridges: { files: false, shell: false },
+      bridges: { files: false, shell: false, edits: false },
     } as const;
     await push.push(HANDLE, code);
 
@@ -56,7 +56,7 @@ describe('GeniroToolsPush', () => {
     expect(http.calls).toHaveLength(2);
     expect(JSON.parse(String(http.calls[1]?.init.body))).toEqual({
       mode: 'classic',
-      bridges: { files: false, shell: false },
+      bridges: { files: false, shell: false, edits: false },
     });
   });
 
@@ -65,18 +65,38 @@ describe('GeniroToolsPush', () => {
     const push = new GeniroToolsPush(() => undefined, http.fetchImpl);
     await push.pushIfChanged(HANDLE, {
       mode: 'code',
-      bridges: { files: false, shell: false },
+      bridges: { files: false, shell: false, edits: false },
     });
 
     await push.pushIfChanged(HANDLE, {
       mode: 'code',
-      bridges: { files: true, shell: false },
+      bridges: { files: true, shell: false, edits: false },
     });
 
     expect(http.calls).toHaveLength(2);
     expect(JSON.parse(String(http.calls[1]?.init.body))).toEqual({
       mode: 'code',
-      bridges: { files: true, shell: false },
+      bridges: { files: true, shell: false, edits: false },
+    });
+  });
+
+  it('sends again when only the edits bridge changes', async () => {
+    const http = recordingFetch();
+    const push = new GeniroToolsPush(() => undefined, http.fetchImpl);
+    await push.pushIfChanged(HANDLE, {
+      mode: 'code',
+      bridges: { files: true, shell: true, edits: false },
+    });
+
+    await push.pushIfChanged(HANDLE, {
+      mode: 'code',
+      bridges: { files: true, shell: true, edits: true },
+    });
+
+    expect(http.calls).toHaveLength(2);
+    expect(JSON.parse(String(http.calls[1]?.init.body))).toEqual({
+      mode: 'code',
+      bridges: { files: true, shell: true, edits: true },
     });
   });
 
@@ -85,18 +105,18 @@ describe('GeniroToolsPush', () => {
     const push = new GeniroToolsPush(() => undefined, http.fetchImpl);
     await push.pushIfChanged(HANDLE, {
       mode: 'code',
-      bridges: { files: false, shell: false },
+      bridges: { files: false, shell: false, edits: false },
     });
 
     await push.pushIfChanged(HANDLE, {
       mode: 'code',
-      bridges: { files: false, shell: true },
+      bridges: { files: false, shell: true, edits: false },
     });
 
     expect(http.calls).toHaveLength(2);
     expect(JSON.parse(String(http.calls[1]?.init.body))).toEqual({
       mode: 'code',
-      bridges: { files: false, shell: true },
+      bridges: { files: false, shell: true, edits: false },
     });
   });
 
@@ -109,7 +129,7 @@ describe('GeniroToolsPush', () => {
     );
     const classic = {
       mode: 'classic',
-      bridges: { files: false, shell: false },
+      bridges: { files: false, shell: false, edits: false },
     } as const;
 
     await push.push(HANDLE, classic);
@@ -127,8 +147,11 @@ describe('geniroToolsConfigOf', () => {
     expect(
       geniroToolsConfigOf({
         geniroTools: 'code',
-        codeModeBridges: { files: true, shell: true },
+        codeModeBridges: { files: true, shell: true, edits: true },
       }),
-    ).toEqual({ mode: 'code', bridges: { files: true, shell: true } });
+    ).toEqual({
+      mode: 'code',
+      bridges: { files: true, shell: true, edits: true },
+    });
   });
 });

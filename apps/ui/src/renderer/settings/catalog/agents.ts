@@ -27,6 +27,12 @@ export const AGENTS_SETTINGS = defineSettings('agents', {
     description: "A script can run shell commands, asked like the agent's own.",
     hint: "Code mode only. A script runs one-shot shell commands in the chat's folder, held to the chat's approval mode, the agent's own permission rules and Claude's Bash hooks, as the agent's own shell tool is. Off, agents run commands with their own shell tool. Applies from each chat's next turn.",
   },
+  codeModeEdits: {
+    label: 'Scripts edit files',
+    description:
+      "A script can edit and create files, asked like the agent's own edits.",
+    hint: "Code mode only. A script changes and creates files in the chat's folders, held to the chat's approval mode, the agent's own permission rules and Claude's hooks, as the agent's own edit tools are. Off, agents edit files with their own tools. Applies from each chat's next turn.",
+  },
   preventSleep: {
     label: 'Keep the Mac awake while agents work',
     description: 'No idle sleep mid-task; a closed lid still sleeps.',

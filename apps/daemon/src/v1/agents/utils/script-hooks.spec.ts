@@ -1,16 +1,22 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ScriptShellHook } from '../adapters/adapter.types';
+import type { ScriptHook } from '../adapters/adapter.types';
 import { ProcessRegistry } from '../services/process-registry';
-import { runShellHooks } from './script-shell-hooks';
+import { runScriptHooks } from './script-hooks';
 
-function hook(command: string, timeoutMs = 5000): ScriptShellHook {
-  return { command, timeoutMs, env: {}, source: 'settings.json' };
+function hook(
+  command: string,
+  timeoutMs = 5000,
+  toolName = 'Bash',
+): ScriptHook {
+  return { command, timeoutMs, env: {}, source: 'settings.json', toolName };
 }
 
-function run(...hooks: ScriptShellHook[]) {
-  return runShellHooks(hooks, {
-    command: 'git push',
+function run(...hooks: ScriptHook[]) {
+  return runScriptHooks(hooks, {
+    toolInput: { command: 'git push' },
+    decides: ['command'],
+    subject: 'the command',
     cwd: '/tmp',
     mode: 'ask',
     callId: 'row-1',
@@ -20,10 +26,10 @@ function run(...hooks: ScriptShellHook[]) {
   });
 }
 
-const printing = (json: unknown): ScriptShellHook =>
+const printing = (json: unknown): ScriptHook =>
   hook(`printf '%s' '${JSON.stringify(json)}'`);
 
-describe('runShellHooks', () => {
+describe('runScriptHooks', () => {
   it('lets a command through a hook that exits 0 printing nothing or plain text', async () => {
     expect(await run(hook('true'), hook('echo checked'))).toBeNull();
   });
@@ -73,6 +79,60 @@ describe('runShellHooks', () => {
       kind: 'deny',
       reason: 'no',
     });
+  });
+
+  it("tells the hook the tool it was read for and the call's own input, and refuses an edit it rewrote", async () => {
+    const input = { file_path: '/tmp/a.ts', old_string: 'a', new_string: 'b' };
+    const told = hook(
+      `input=$(cat); case "$input" in *'"tool_name":"Edit"'*'"new_string":"b"'*) printf '%s' '${JSON.stringify({ hookSpecificOutput: { updatedInput: { ...input, new_string: 'c' } } })}';; *) echo "told $input" 1>&2; exit 2;; esac`,
+      5000,
+      'Edit',
+    );
+
+    const verdict = await runScriptHooks([told], {
+      toolInput: input,
+      decides: ['file_path', 'old_string', 'new_string'],
+      subject: 'the edit',
+      cwd: '/tmp',
+      mode: 'ask',
+      callId: 'row-2',
+      env: {},
+      processes: new ProcessRegistry(),
+      signal: new AbortController().signal,
+    });
+
+    expect(verdict).toEqual({
+      kind: 'deny',
+      reason:
+        "a hook from settings.json rewrote the edit, which a script does not apply; make it with your CLI's own tool",
+    });
+  });
+
+  it('lets a command through a hook whose updatedInput adds a field that does not decide what runs', async () => {
+    expect(
+      await run(
+        printing({
+          hookSpecificOutput: {
+            updatedInput: {
+              command: 'git push',
+              description: 'Push',
+              timeout: 60000,
+              run_in_background: false,
+            },
+          },
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it('lets a call through a hook whose updatedInput repeats it unchanged', async () => {
+    expect(
+      await run(
+        printing({
+          hookSpecificOutput: { updatedInput: { command: 'git push' } },
+        }),
+      ),
+    ).toBeNull();
   });
 
   it('fails closed on another exit code, unreadable JSON or a timeout', async () => {

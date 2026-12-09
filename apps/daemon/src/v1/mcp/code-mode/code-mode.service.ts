@@ -5,9 +5,10 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 
 import type {
   ApprovalOption,
+  ScriptHook,
+  ScriptHookedAction,
   ScriptPermissionRule,
   ScriptPermissionRules,
-  ScriptShellHook,
 } from '../../agents/adapters/adapter.types';
 import { claudeMcpOutputLimitChars } from '../../agents/adapters/claude/claude.const';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
@@ -38,12 +39,13 @@ import { runTagEnv } from '../../agents/utils/run-process-scan';
 import {
   commandGrantOptions,
   decideScriptAction,
+  editGrantOptions,
   readDenied,
   type ScriptAction,
   type ScriptHookVerdict,
   type ScriptVerdict,
 } from '../../agents/utils/script-action-policy';
-import { runShellHooks } from '../../agents/utils/script-shell-hooks';
+import { runScriptHooks } from '../../agents/utils/script-hooks';
 import { unanswerablePayload } from '../../agents/utils/unanswerable';
 import type {
   McpCallContext,
@@ -105,6 +107,23 @@ export interface ExecuteAnswer {
   described?: string[];
   error?: ScriptError;
   waiting?: { tool: string; card: string | null };
+  /** What the script's acting calls did; absent when it made none. */
+  effects?: ScriptEffects;
+}
+
+/**
+ * What a script's calls beside `geniro` changed or were refused, so a script
+ * that stopped midway tells the agent what already happened.
+ */
+export interface ScriptEffects {
+  /** Real paths of the files its `fs.edit` and `fs.write` changed, in order. */
+  filesChanged: string[];
+  /** `sh.run` commands that ran. */
+  commands: number;
+  /** `mcp` tool calls that ran. */
+  mcpCalls: number;
+  /** Acting calls refused — by the policy or the user — as the script wrote them. */
+  refused: string[];
 }
 
 /** One call the script made that has not settled yet. */
@@ -148,8 +167,9 @@ interface ScriptCall {
   ran: Map<number, string>;
   /** The CLI's own permission rules, read once per script on first need (null: it keeps none). */
   rules: () => Promise<ScriptPermissionRules | null>;
-  /** The hooks the CLI runs before a shell command, read once per script on first need. */
-  shellHooks: () => Promise<ScriptShellHook[]>;
+  /** The hooks the CLI runs before its tool for an action, read once per script and action on first need. */
+  hooks: (action: ScriptHookedAction) => Promise<ScriptHook[]>;
+  effects: ScriptEffects;
   /** Stops the script itself; the calls it made go on unless `innerStop` trips. */
   stopScript: AbortController;
   /**
@@ -229,6 +249,70 @@ export function capAnswer(text: string, limit: number): string {
   const marker = (cut: number): string => `\n[truncated ${cut} chars]`;
   const keep = Math.max(0, limit - marker(text.length).length);
   return `${text.slice(0, keep)}${marker(text.length - keep)}`;
+}
+
+/** The write budget of one script, spent by its `fs.edit` and `fs.write` calls. */
+function writeBudget(): (bytes: number) => void {
+  let left = SCRIPT_LIMITS.writeBytes;
+  return (bytes) => {
+    if (bytes > left) {
+      throw new ScriptCapabilityError(
+        `this script's fs calls passed their limit of ${SCRIPT_LIMITS.writeBytes / (1024 * 1024)} MB written (writeBytes): change fewer or smaller files per script`,
+      );
+    }
+    left -= bytes;
+  };
+}
+
+/** Each key's works one after another, in the order they were asked for. */
+function oneAtATime(): ScriptCallScope['oneAtATime'] {
+  const tails = new Map<string, Promise<unknown>>();
+  return <T>(key: string, work: () => Promise<T>): Promise<T> => {
+    const done = (tails.get(key) ?? Promise.resolve()).then(() => work());
+    tails.set(
+      key,
+      done.catch(() => undefined),
+    );
+    return done;
+  };
+}
+
+/** Count what one call beside `geniro` did: a change it made, a command or tool it ran, or its refusal. */
+function noteEffect(
+  effects: ScriptEffects,
+  prepared: PreparedScriptCall,
+  call: string,
+  answer: ScriptCallAnswer,
+  ran: boolean,
+): void {
+  const action = prepared.action;
+  if (action === undefined || action.class === 'read') {
+    return;
+  }
+  if (!ran) {
+    effects.refused.push(call);
+    return;
+  }
+  if (!answer.ok) {
+    return;
+  }
+  switch (action.class) {
+    case 'edit':
+      return;
+    case 'command':
+      effects.commands += 1;
+      return;
+    case 'mcp':
+      effects.mcpCalls += 1;
+  }
+}
+
+/** The effects of a script, when it made any acting call. */
+function effectsOf(script: ScriptCall): Pick<ExecuteAnswer, 'effects'> {
+  const { filesChanged, commands, mcpCalls, refused } = script.effects;
+  return filesChanged.length + commands + mcpCalls + refused.length === 0
+    ? {}
+    : { effects: { ...script.effects } };
 }
 
 /** The read budget of one script, spent by every capability call it makes. */
@@ -338,9 +422,15 @@ export class CodeModeService {
     const innerStop = new AbortController();
     let roots: Promise<string[]> | null = null;
     let rules: Promise<ScriptPermissionRules | null> | null = null;
-    let shellHooks: Promise<ScriptShellHook[]> | null = null;
+    const hooks = new Map<ScriptHookedAction, Promise<ScriptHook[]>>();
     const readRules = (): Promise<ScriptPermissionRules | null> =>
       (rules ??= cliRulesOf(sink.policy(context.caller)));
+    const effects: ScriptEffects = {
+      filesChanged: [],
+      commands: 0,
+      mcpCalls: 0,
+      refused: [],
+    };
     const script: ScriptCall = {
       context,
       sink,
@@ -369,6 +459,13 @@ export class CodeModeService {
           const read = await readRules().catch(() => null);
           return (path) => readDenied(read, path);
         },
+        chargeWrite: writeBudget(),
+        changed: (path) => {
+          if (!effects.filesChanged.includes(path)) {
+            effects.filesChanged.push(path);
+          }
+        },
+        oneAtATime: oneAtATime(),
       },
       rowLimit: limit,
       serverName: hostMcpServerName(context.runId),
@@ -384,13 +481,17 @@ export class CodeModeService {
       handedBack: false,
       ran: new Map(),
       rules: readRules,
-      shellHooks: () => {
+      hooks: (action) => {
         const { adapter, place } = sink.policy(context.caller);
-        return (shellHooks ??=
-          place === null
+        const read =
+          hooks.get(action) ??
+          (place === null
             ? Promise.resolve([])
-            : adapter.readScriptShellHooks(place));
+            : adapter.readScriptHooks(place, action));
+        hooks.set(action, read);
+        return read;
       },
+      effects,
       stopScript: new AbortController(),
       deadlinePassed: false,
     };
@@ -442,12 +543,14 @@ export class CodeModeService {
               logs,
               calls: script.calls,
               ...describedOf(script),
+              ...effectsOf(script),
             }
           : {
               logs,
               calls: script.calls,
               error: outcome.error,
               ...describedOf(script),
+              ...effectsOf(script),
             };
       } finally {
         if (handBack !== null) {
@@ -508,6 +611,7 @@ export class CodeModeService {
       },
       waiting: { tool: first?.tool ?? '', card: first?.card ?? null },
       ...describedOf(script),
+      ...effectsOf(script),
     };
   }
 
@@ -676,7 +780,8 @@ export class CodeModeService {
       }
     }
     try {
-      const { answer, text } = await outcome;
+      const { answer, text, ran } = await outcome;
+      noteEffect(script.effects, prepared, call, answer, ran);
       await script.sink
         .persist(caller, 'tool_result', null, {
           id: rowId,
@@ -704,24 +809,35 @@ export class CodeModeService {
     prepared: PreparedScriptCall,
     pending: PendingCall,
   ): Promise<{ answer: ScriptCallAnswer; text: string; ran: boolean }> {
-    if (prepared.action !== undefined) {
+    let action = prepared.action;
+    if (action !== undefined && prepared.land !== undefined) {
+      try {
+        action = await prepared.land(script.scope);
+      } catch (err) {
+        const text = this.failureText(script, label, err);
+        return {
+          answer: { ok: false, error: { kind: 'tool', message: text } },
+          text,
+          ran: false,
+        };
+      }
+    }
+    if (action !== undefined) {
       const verdict = await this.judge(
         script,
         `${script.rowPrefix}#${index}`,
-        prepared.action,
+        action,
+        prepared.row.input,
       );
       const allowed =
         verdict.kind === 'card'
           ? await this.ask(script, {
               index,
               toolName: prepared.row.name,
-              args: prepared.row.input,
+              args: cardInputOf(action, prepared.row.input),
               pending,
-              options: grantOptionsOf(prepared.action),
-              command:
-                prepared.action.class === 'command'
-                  ? prepared.action.command
-                  : undefined,
+              options: grantOptionsOf(action),
+              action,
             }).catch(() => false)
           : verdict.kind === 'allow';
       if (!allowed) {
@@ -760,6 +876,7 @@ export class CodeModeService {
     script: ScriptCall,
     rowId: string,
     action: ScriptAction,
+    toolInput: Record<string, unknown>,
   ): Promise<ScriptVerdict> {
     const { context, sink } = script;
     const policy = sink.policy(context.caller);
@@ -787,25 +904,28 @@ export class CodeModeService {
             : null,
       });
     const unhooked = decide(null);
-    if (action.class !== 'command' || unhooked.kind === 'deny') {
+    const hooked = hookedOf(action, toolInput);
+    if (hooked === null || unhooked.kind === 'deny') {
       return unhooked;
     }
-    let hooks: ScriptShellHook[];
+    let hooks: ScriptHook[];
     try {
-      hooks = await script.shellHooks();
+      hooks = await script.hooks(hooked.action);
     } catch (err) {
       return {
         kind: 'deny',
-        reason: `your CLI's hooks could not be read, so the command was not run: ${errorText(err)}`,
+        reason: `your CLI's hooks could not be read, so ${hooked.subject} was refused: ${errorText(err)}`,
       };
     }
     if (hooks.length === 0) {
       return unhooked;
     }
     return decide(
-      await runShellHooks(hooks, {
-        command: action.command,
-        cwd: action.cwd,
+      await runScriptHooks(hooks, {
+        toolInput: hooked.input,
+        decides: hooked.decides,
+        subject: hooked.subject,
+        cwd: hooked.cwd,
         mode: policy.mode,
         callId: rowId,
         env: runTagEnv(context.runId, currentRunOwner()),
@@ -822,6 +942,8 @@ export class CodeModeService {
         return this.grants?.allowsCommand(runId, action.command) ?? false;
       case 'mcp':
         return this.grants?.allows(runId, action.toolName) ?? false;
+      case 'edit':
+        return this.grants?.allowsEdit(runId, action) ?? false;
       case 'read':
         return false;
     }
@@ -950,7 +1072,7 @@ export class CodeModeService {
       args,
       pending,
       options,
-      command,
+      action,
     }: {
       index: number;
       /** What the card is drawn as: a Geniro tool's MCP name, or the native tool a capability call is shaped as. */
@@ -959,8 +1081,8 @@ export class CodeModeService {
       pending: PendingCall;
       /** Geniro's own "in this chat" answers on the card. */
       options: readonly ApprovalOption[];
-      /** The command line a script's `sh.run` card was raised for. */
-      command?: string;
+      /** The script's call beside `geniro` the card was raised for, which an "in this chat" answer grants by. */
+      action?: ScriptAction;
     },
   ): Promise<boolean> {
     const { context, sink } = script;
@@ -1009,7 +1131,7 @@ export class CodeModeService {
             respond: (allow, _answer, optionId) => {
               script.innerStop.signal.removeEventListener('abort', onStop);
               if (allow) {
-                this.grants?.grant(context.runId, toolName, optionId, command);
+                this.grants?.grant(context.runId, toolName, optionId, action);
               }
               void sink
                 .persist(context.caller, 'approval_verdict', null, {
@@ -1085,8 +1207,74 @@ function grantOptionsOf(action: ScriptAction): ApprovalOption[] {
       return commandGrantOptions(action.command);
     case 'mcp':
       return mcpGrantOptions(action.toolName);
+    case 'edit':
+      return editGrantOptions(action);
     case 'read':
       return [];
+  }
+}
+
+/**
+ * The input a script's file-change card shows: the path the change lands on,
+ * so the user approves the file that will be written, not a name that leads
+ * to it.
+ */
+function cardInputOf(
+  action: ScriptAction,
+  input: Record<string, unknown>,
+): Record<string, unknown> {
+  return action.class === 'edit' ? { ...input, file_path: action.path } : input;
+}
+
+/**
+ * The CLI's own tool a call is held to the hooks of: the input its hooks read,
+ * shaped as Claude Code's own tool input; the fields a hook's `updatedInput`
+ * may not change; what a refusal calls it and where the hooks run. Null for a
+ * call no hook is run for.
+ */
+function hookedOf(
+  action: ScriptAction,
+  rowInput: Record<string, unknown>,
+): {
+  action: ScriptHookedAction;
+  input: Record<string, unknown>;
+  decides: readonly string[];
+  subject: string;
+  cwd: string;
+} | null {
+  switch (action.class) {
+    case 'command':
+      return {
+        action: 'command',
+        input: { command: action.command },
+        decides: ['command'],
+        subject: 'the command',
+        cwd: action.cwd,
+      };
+    case 'edit':
+      return action.write
+        ? {
+            action: 'write',
+            input: { file_path: action.path, content: rowInput.content },
+            decides: ['file_path', 'content'],
+            subject: 'the write',
+            cwd: action.folder,
+          }
+        : {
+            action: 'edit',
+            input: {
+              file_path: action.path,
+              old_string: rowInput.old_string,
+              new_string: rowInput.new_string,
+              replace_all: rowInput.replace_all === true,
+            },
+            decides: ['file_path', 'old_string', 'new_string', 'replace_all'],
+            subject: 'the edit',
+            cwd: action.folder,
+          };
+    case 'read':
+    case 'mcp':
+      return null;
   }
 }
 
@@ -1120,7 +1308,7 @@ async function withRealBases(
   const out: ScriptPermissionRule[] = [];
   for (const rule of rules) {
     out.push(rule);
-    if (rule.kind === 'read') {
+    if (rule.kind === 'read' || rule.kind === 'edit') {
       const real = await realpath(rule.base).catch(() => rule.base);
       if (real !== rule.base) {
         out.push({ ...rule, base: real });

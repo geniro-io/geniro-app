@@ -7,6 +7,8 @@ import {
   commandGrantOptions,
   commandGrantPrefix,
   decideScriptAction,
+  editGrantOptions,
+  protectedPath,
   readDenied,
   type ScriptAction,
   type ScriptPolicyInput,
@@ -427,5 +429,207 @@ describe('commandGrantOptions — no prefix for a program that runs other code',
   it('never lets an earlier grant run a program that runs other code', () => {
     expect(commandGranted('env', 'env mkdir x')).toBe(false);
     expect(commandGranted('git', 'git push')).toBe(true);
+  });
+});
+
+const change = (path: string, write = false, asked = path) => ({
+  class: 'edit' as const,
+  path,
+  asked,
+  write,
+  folder: '/repo',
+});
+
+describe('decideScriptAction — file changes by approval mode', () => {
+  const cases: [ChatApprovalMode, string, string][] = [
+    ['auto', '/repo/a.ts', 'allow'],
+    ['auto', '/worktree/a.ts', 'allow'],
+    ['acceptEdits', '/repo/src/a.ts', 'allow'],
+    ['acceptEdits', '/worktree/a.ts', 'card'],
+    ['ask', '/repo/a.ts', 'card'],
+    ['autoReview', '/repo/a.ts', 'card'],
+    ['plan', '/repo/a.ts', 'deny'],
+  ];
+  for (const [mode, path, verdict] of cases) {
+    it(`${mode}, ${path} → ${verdict}`, () => {
+      expect(decide(change(path), { mode })).toBe(verdict);
+      expect(decide(change(path, true), { mode })).toBe(verdict);
+    });
+  }
+
+  it('refuses a change on a read-only run even in auto, naming the function', () => {
+    expect(
+      decideScriptAction({
+        action: change('/repo/a.ts', true),
+        mode: 'auto',
+        readOnly: true,
+        shellRefusal: 'use your own shell',
+        rules: NO_RULES,
+        hook: null,
+        granted: true,
+        hostDecision: null,
+      }),
+    ).toEqual({
+      kind: 'deny',
+      reason: 'fs.write is not allowed while this chat only reads',
+    });
+  });
+
+  it("lets a change through on a grant, and ignores the CLI's command refusal", () => {
+    expect(
+      decide(change('/repo/a.ts'), {
+        granted: true,
+        shellRefusal: 'use your own shell',
+      }),
+    ).toBe('allow');
+  });
+
+  it("follows the CLI's hooks: a deny refuses even in auto, an ask carries a card", () => {
+    expect(
+      decide(change('/repo/a.ts'), {
+        mode: 'auto',
+        hook: { kind: 'deny', reason: 'no' },
+      }),
+    ).toBe('deny');
+    expect(
+      decide(change('/repo/a.ts'), { mode: 'auto', hook: { kind: 'ask' } }),
+    ).toBe('card');
+  });
+});
+
+describe('decideScriptAction — file changes and the CLI rules', () => {
+  const rules: ScriptPermissionRules = {
+    deny: [
+      { kind: 'edit', base: '/repo', pattern: 'secret/**' },
+      { kind: 'read', base: '/repo', pattern: '.env' },
+      { kind: 'edit', base: '/', pattern: '**', only: 'write' },
+    ],
+    ask: [{ kind: 'edit', base: '/repo', pattern: 'docs/**' }],
+    allow: [{ kind: 'edit', base: '/repo', pattern: 'src/**' }],
+  };
+
+  it('a deny rule beats auto and a grant, for an edit and a write alike', () => {
+    for (const write of [false, true]) {
+      expect(
+        decide(change('/repo/secret/k.txt', write), {
+          mode: 'auto',
+          granted: true,
+          rules,
+        }),
+      ).toBe('deny');
+    }
+  });
+
+  it('a rule reaches a change by where it lands as well as by the path the script wrote', () => {
+    expect(
+      decide(change('/repo/secret/k.txt', false, '/repo/alias.txt'), {
+        mode: 'auto',
+        rules,
+      }),
+    ).toBe('deny');
+    expect(
+      decide(change('/repo/docs/a.md', false, '/repo/DOCS/a.md'), {
+        mode: 'auto',
+        rules,
+      }),
+    ).toBe('card');
+  });
+
+  it("a read deny refuses a change of the file too, as the CLI's edits are refused", () => {
+    expect(decide(change('/repo/.env'), { mode: 'auto', rules })).toBe('deny');
+  });
+
+  it('a rule narrowed to writes refuses a write and leaves an edit alone', () => {
+    expect(decide(change('/repo/src/a.ts', true), { rules })).toBe('deny');
+    expect(decide(change('/repo/src/a.ts'), { rules })).toBe('allow');
+  });
+
+  it('an ask rule puts a change on a card even in auto, and an allow rule lets one through where the chat asks', () => {
+    expect(decide(change('/repo/docs/a.md'), { mode: 'auto', rules })).toBe(
+      'card',
+    );
+    expect(decide(change('/repo/src/a.ts'), { mode: 'ask', rules })).toBe(
+      'allow',
+    );
+  });
+});
+
+describe('protectedPath', () => {
+  it('marks files in .git, .claude and editor folders and shell startup files', () => {
+    for (const path of [
+      '/repo/.git/hooks/pre-commit',
+      '/repo/.claude/settings.json',
+      '/repo/.vscode/settings.json',
+      '/Users/me/.zshrc',
+      '/repo/.mcp.json',
+      '/repo/.claude/worktrees/x/.claude/settings.local.json',
+      '/repo/.GIT/hooks/pre-commit',
+      '/repo/.Claude/settings.json',
+      '/repo/.ZSHRC',
+      '/repo/.git',
+      '/repo/.claude/worktrees/x/.git',
+    ]) {
+      expect(protectedPath(path)).toBe(true);
+    }
+  });
+
+  it('leaves a worktree under .claude/worktrees and ordinary files alone', () => {
+    for (const path of [
+      '/repo/.claude/worktrees/x/src/a.ts',
+      '/repo/src/.gitignore',
+      '/repo/github/a.ts',
+    ]) {
+      expect(protectedPath(path)).toBe(false);
+    }
+  });
+
+  it('asks outside auto even where acceptEdits, a grant or an allow rule would let a change through, and offers no grant', () => {
+    const settings = change('/repo/.claude/settings.json', true);
+    const allowAll: ScriptPermissionRules = {
+      allow: [{ kind: 'edit', base: '/', pattern: '**' }],
+      ask: [],
+      deny: [],
+    };
+    expect(decide(settings, { mode: 'acceptEdits' })).toBe('card');
+    expect(decide(settings, { granted: true })).toBe('card');
+    expect(decide(settings, { rules: allowAll })).toBe('card');
+    expect(decide(settings, { mode: 'auto' })).toBe('allow');
+    expect(editGrantOptions(settings)).toEqual([]);
+  });
+
+  it('asks for a change whose path reads as ordinary but lands in .git, and for one written as .git that lands elsewhere', () => {
+    const throughLink = change(
+      '/repo/.git/hooks/pre-commit',
+      true,
+      '/repo/docs/pre-commit',
+    );
+    const named = change('/repo/x/config', true, '/repo/.git/config');
+    for (const action of [throughLink, named]) {
+      expect(decide(action, { mode: 'acceptEdits' })).toBe('card');
+      expect(decide(action, { granted: true })).toBe('card');
+      expect(editGrantOptions(action)).toEqual([]);
+    }
+  });
+
+  it("asks in acceptEdits for a change written inside the turn's folder that lands outside it", () => {
+    expect(
+      decide(change('/worktree/a.ts', false, '/repo/link/a.ts'), {
+        mode: 'acceptEdits',
+      }),
+    ).toBe('card');
+  });
+});
+
+describe('editGrantOptions', () => {
+  it('offers edits in the turn folder for a change inside it, and nothing for one outside', () => {
+    expect(editGrantOptions(change('/repo/src/a.ts'))).toEqual([
+      {
+        id: 'geniro:edits-in-folder',
+        label: 'Allow edits in repo in this chat',
+        allow: true,
+        scope: 'session',
+      },
+    ]);
+    expect(editGrantOptions(change('/worktree/a.ts'))).toEqual([]);
   });
 });

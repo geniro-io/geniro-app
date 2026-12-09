@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ScriptPolicyPlace } from '../../adapter.types';
 import { ClaudeAdapter } from '../claude.adapter';
 import type { ClaudeSettingsFile } from './claude-permission-rules.utils';
-import { shellHooksOf } from './claude-shell-hooks.utils';
+import { toolHooksOf } from './claude-tool-hooks.utils';
 
 let root: string;
 let home: string;
@@ -36,7 +36,7 @@ function placeIn(configDir: string | null = null): ScriptPolicyPlace {
 
 const adapter = (): ClaudeAdapter => new ClaudeAdapter({ homeDir: home });
 
-describe('ClaudeAdapter.readScriptShellHooks', () => {
+describe('ClaudeAdapter.readScriptHooks', () => {
   it('runs the settings hooks that match Bash, with the default timeout', async () => {
     const projectSettings = join(cwd, '.claude/settings.json');
     writeJson(projectSettings, {
@@ -52,14 +52,21 @@ describe('ClaudeAdapter.readScriptShellHooks', () => {
       },
     });
 
-    expect(await adapter().readScriptShellHooks(placeIn())).toEqual([
+    expect(await adapter().readScriptHooks(placeIn(), 'command')).toEqual([
       {
         command: 'guard.sh',
         timeoutMs: 60_000,
         env: {},
         source: projectSettings,
+        toolName: 'Bash',
       },
-      { command: 'all.sh', timeoutMs: 5_000, env: {}, source: projectSettings },
+      {
+        command: 'all.sh',
+        timeoutMs: 5_000,
+        env: {},
+        source: projectSettings,
+        toolName: 'Bash',
+      },
     ]);
   });
 
@@ -111,20 +118,54 @@ describe('ClaudeAdapter.readScriptShellHooks', () => {
       },
     });
 
-    expect(await adapter().readScriptShellHooks(placeIn())).toEqual([
+    expect(await adapter().readScriptHooks(placeIn(), 'command')).toEqual([
       {
         command: '${CLAUDE_PLUGIN_ROOT}/guard.sh',
         timeoutMs: 60_000,
         env: { CLAUDE_PLUGIN_ROOT: geniroRoot },
         source: 'plugin geniro-claude-harness@geniro',
+        toolName: 'Bash',
       },
       {
         command: 'gk.sh',
         timeoutMs: 60_000,
         env: { CLAUDE_PLUGIN_ROOT: gitkrakenRoot },
         source: 'plugin gitkraken@market',
+        toolName: 'Bash',
       },
     ]);
+  });
+
+  it('reads the hooks matching Edit for a file edit and Write for a file write, each told its tool', async () => {
+    const projectSettings = join(cwd, '.claude/settings.json');
+    writeJson(projectSettings, {
+      hooks: {
+        PreToolUse: [
+          { matcher: 'Bash', hooks: [{ type: 'command', command: 'sh.sh' }] },
+          {
+            matcher: 'Edit|MultiEdit',
+            hooks: [{ type: 'command', command: 'edit.sh' }],
+          },
+          {
+            matcher: 'Write',
+            hooks: [{ type: 'command', command: 'write.sh' }],
+          },
+        ],
+      },
+    });
+
+    expect(
+      (await adapter().readScriptHooks(placeIn(), 'edit')).map((hook) => [
+        hook.command,
+        hook.toolName,
+      ]),
+    ).toEqual([['edit.sh', 'Edit']]);
+    expect(
+      (await adapter().readScriptHooks(placeIn(), 'write')).map((hook) => [
+        hook.command,
+        hook.toolName,
+      ]),
+    ).toEqual([['write.sh', 'Write']]);
   });
 
   it('reads nothing when a settings file disables every hook', async () => {
@@ -137,7 +178,7 @@ describe('ClaudeAdapter.readScriptShellHooks', () => {
       disableAllHooks: true,
     });
 
-    expect(await adapter().readScriptShellHooks(placeIn())).toEqual([]);
+    expect(await adapter().readScriptHooks(placeIn(), 'command')).toEqual([]);
   });
 
   it('refuses a matching hook of a type Geniro cannot run, naming its source', async () => {
@@ -150,22 +191,22 @@ describe('ClaudeAdapter.readScriptShellHooks', () => {
       },
     });
 
-    await expect(adapter().readScriptShellHooks(placeIn())).rejects.toThrow(
-      /settings\.json runs a prompt hook/,
-    );
+    await expect(
+      adapter().readScriptHooks(placeIn(), 'command'),
+    ).rejects.toThrow(/settings\.json runs a prompt hook/);
   });
 
   it('refuses a settings file that cannot be parsed', async () => {
     mkdirSync(join(home, '.claude'), { recursive: true });
     writeFileSync(join(home, '.claude/settings.json'), '{ "hooks": ');
 
-    await expect(adapter().readScriptShellHooks(placeIn())).rejects.toThrow(
-      /settings\.json/,
-    );
+    await expect(
+      adapter().readScriptHooks(placeIn(), 'command'),
+    ).rejects.toThrow(/settings\.json/);
   });
 });
 
-describe('shellHooksOf', () => {
+describe('toolHooksOf', () => {
   const file = (
     path: string,
     settings: Record<string, unknown>,
@@ -199,7 +240,9 @@ describe('shellHooksOf', () => {
     };
 
     expect(
-      shellHooksOf([managed, user], [plugin]).map((hook) => hook.command),
+      toolHooksOf([managed, user], [plugin], 'Bash').map(
+        (hook) => hook.command,
+      ),
     ).toEqual(['managed.sh']);
   });
 
@@ -214,10 +257,10 @@ describe('shellHooksOf', () => {
       });
 
     expect(
-      shellHooksOf([hook('Bash|Monitor')], []).map((h) => h.command),
+      toolHooksOf([hook('Bash|Monitor')], [], 'Bash').map((h) => h.command),
     ).toEqual(['Bash|Monitor']);
-    expect(shellHooksOf([hook('Edit')], [])).toEqual([]);
-    expect(shellHooksOf([hook('(')], [])).toEqual([]);
+    expect(toolHooksOf([hook('Edit')], [], 'Bash')).toEqual([]);
+    expect(toolHooksOf([hook('(')], [], 'Bash')).toEqual([]);
   });
 
   it('defaults a timeout that is not a positive number', () => {
@@ -228,19 +271,19 @@ describe('shellHooksOf', () => {
         },
       });
 
-    expect(shellHooksOf([timed(0)], []).map((h) => h.timeoutMs)).toEqual([
-      60_000,
-    ]);
-    expect(shellHooksOf([timed('soon')], []).map((h) => h.timeoutMs)).toEqual([
-      60_000,
-    ]);
-    expect(shellHooksOf([timed(2)], []).map((h) => h.timeoutMs)).toEqual([
-      2_000,
-    ]);
+    expect(toolHooksOf([timed(0)], [], 'Bash').map((h) => h.timeoutMs)).toEqual(
+      [60_000],
+    );
+    expect(
+      toolHooksOf([timed('soon')], [], 'Bash').map((h) => h.timeoutMs),
+    ).toEqual([60_000]);
+    expect(toolHooksOf([timed(2)], [], 'Bash').map((h) => h.timeoutMs)).toEqual(
+      [2_000],
+    );
   });
 });
 
-describe('ClaudeAdapter.readScriptShellHooks, plugins without hooks', () => {
+describe('ClaudeAdapter.readScriptHooks, plugins without hooks', () => {
   it('reads an enabled plugin that ships no hooks file, or has no install record, as no hooks', async () => {
     writeJson(join(home, '.claude/settings.json'), {
       enabledPlugins: { 'bare@market': true, 'ghost@market': true },
@@ -251,11 +294,11 @@ describe('ClaudeAdapter.readScriptShellHooks, plugins without hooks', () => {
       },
     });
 
-    expect(await adapter().readScriptShellHooks(placeIn())).toEqual([]);
+    expect(await adapter().readScriptHooks(placeIn(), 'command')).toEqual([]);
   });
 });
 
-describe('shellHooksOf, malformed input', () => {
+describe('toolHooksOf, malformed input', () => {
   it('skips a malformed group, hook or command rather than running it', () => {
     const malformed = {
       path: '/s.json',
@@ -278,14 +321,15 @@ describe('shellHooksOf, malformed input', () => {
       },
     };
 
-    expect(shellHooksOf([malformed], [])).toEqual([]);
+    expect(toolHooksOf([malformed], [], 'Bash')).toEqual([]);
   });
 
   it('reads a plugin file with no hooks object as no hooks', () => {
     expect(
-      shellHooksOf(
+      toolHooksOf(
         [],
         [{ key: 'm@m', installPath: '/m', file: { modules: [] } }],
+        'Bash',
       ),
     ).toEqual([]);
   });
@@ -304,6 +348,6 @@ describe('shellHooksOf, malformed input', () => {
       },
     };
 
-    expect(shellHooksOf([numeric], [])).toEqual([]);
+    expect(toolHooksOf([numeric], [], 'Bash')).toEqual([]);
   });
 });

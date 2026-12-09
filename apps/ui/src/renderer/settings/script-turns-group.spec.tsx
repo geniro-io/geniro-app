@@ -67,7 +67,7 @@ function stateOf(data: ScriptTurnsDto | null): void {
 
 async function render(days = 7): Promise<void> {
   await act(async () => {
-    root.render(<ScriptTurnsGroup days={days} />);
+    root.render(<ScriptTurnsGroup api={null} client={null} days={days} />);
   });
 }
 
@@ -149,9 +149,9 @@ describe('ScriptTurnsGroup', () => {
   it('asks again with the new days when the window changes', async () => {
     stateOf(turns([group('claude', 'none')]));
     await render(7);
-    expect(hook.useScriptTurns).toHaveBeenLastCalledWith(7);
+    expect(hook.useScriptTurns).toHaveBeenLastCalledWith(null, null, 7);
     await render(30);
-    expect(hook.useScriptTurns).toHaveBeenLastCalledWith(30);
+    expect(hook.useScriptTurns).toHaveBeenLastCalledWith(null, null, 30);
   });
 
   it('notes the day the journal starts when the window reaches before it', async () => {

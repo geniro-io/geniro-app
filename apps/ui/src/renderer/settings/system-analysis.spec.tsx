@@ -341,6 +341,18 @@ describe('SystemAnalysisPage', () => {
     expect(totalsText()).toContain('5 threads with signals');
   });
 
+  it('reads Scripts and turns over the period picked, and again when it changes', async () => {
+    const statsApi = statsApiStub();
+    await renderPage({ statsApi });
+
+    expect(container.textContent).toContain('Scripts and turns');
+    expect(statsApi.readScriptTurns).toHaveBeenLastCalledWith({ days: 7 });
+
+    await choose('Period of the threads to analyse', 'Last 30 days');
+
+    expect(statsApi.readScriptTurns).toHaveBeenLastCalledWith({ days: 30 });
+  });
+
   it('starts with the remembered agent and model for the period picked, saves them, and opens the report it returns', async () => {
     const api = fakeApi();
     const onOpenReport = vi.fn();

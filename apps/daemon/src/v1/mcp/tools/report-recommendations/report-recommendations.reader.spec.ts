@@ -158,11 +158,14 @@ function setup(
     },
     knowledge,
   );
-  const report = (args: Record<string, unknown>) =>
+  const report = (
+    args: Record<string, unknown>,
+    context: McpCallContext = CONTEXT,
+  ) =>
     tool.call(
       'report_recommendations',
       args.patch === undefined ? { hotspots: [], ...args } : args,
-      CONTEXT,
+      context,
     );
   const description = () => tool.list(CONTEXT)[0]?.description ?? '';
   return { report, description, written, checked };
@@ -320,6 +323,27 @@ describe('ReportRecommendationsTool', () => {
         sinks: [{ label: 'reviewer', ms: 300_000 }],
       },
     });
+  });
+
+  it('stamps the card a script call files with that call’s scriptCallId', async () => {
+    const { report, written } = setup('dev-team');
+
+    await report(
+      { items: [item('W-1')] },
+      { ...CONTEXT, scriptCallId: 'x1#4' },
+    );
+
+    expect(written).toHaveLength(1);
+    expect(written[0]!.payload).toMatchObject({ scriptCallId: 'x1#4' });
+  });
+
+  it('files the card of a call made outside any script with no scriptCallId', async () => {
+    const { report, written } = setup('dev-team');
+
+    await report({ items: [item('W-1')] });
+
+    expect(written).toHaveLength(1);
+    expect(written[0]!.payload).not.toHaveProperty('scriptCallId');
   });
 
   it("files a team thread's member assessments and counts them in the receipt", async () => {

@@ -223,8 +223,8 @@ type ScriptRow =
 
 /**
  * Each call drawn as it would be outside a script: what Geniro drew for it,
- * else the element its own pair draws, else a line to the card it left in the
- * flow, else the plain call row. A call the user denied keeps its plain row.
+ * else a line to the card it left in the flow, else the element its own pair
+ * draws, else the plain call row. A call the user denied keeps its plain row.
  */
 function scriptRowsOf(view: ScriptView): ScriptRow[] {
   return view.calls.map((call): ScriptRow => {
@@ -235,13 +235,13 @@ function scriptRowsOf(view: ScriptView): ScriptRow[] {
     if (inner.scriptElements !== undefined && inner.scriptElements.length > 0) {
       return { kind: 'entries', call, entries: inner.scriptElements };
     }
-    const element = toolPairElementOf(inner);
-    if (element !== null) {
-      return { kind: 'element', call, pair: inner, element };
+    if (inner.scriptLink !== undefined) {
+      return { kind: 'link', call, link: inner.scriptLink };
     }
-    return inner.scriptLink === undefined
+    const element = toolPairElementOf(inner);
+    return element === null
       ? { kind: 'plain', call }
-      : { kind: 'link', call, link: inner.scriptLink };
+      : { kind: 'element', call, pair: inner, element };
   });
 }
 

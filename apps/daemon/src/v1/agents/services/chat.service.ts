@@ -1803,6 +1803,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     requestId: string,
     card: DeferredCard,
     respond: DeferredCardResponder,
+    origin?: RowOrigin,
   ): Promise<void> {
     const em = this.em.fork();
     // An archived chat never takes the verdict's message, and its card would
@@ -1819,7 +1820,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       await this.seqs.reserve(runId),
       'approval_request',
       null,
-      { id: requestId, toolName: card.toolName, input: card.input },
+      {
+        id: requestId,
+        toolName: card.toolName,
+        input: card.input,
+        ...originFields(origin),
+      },
     );
     this.trackOwnedCard(runId, requestId, card, respond);
     // Not into a running turn: the card does not count while one runs, and
@@ -1973,6 +1979,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 op: ask.op,
               });
             },
+            ask.origin,
           );
         } catch (err) {
           if (
@@ -2386,9 +2393,16 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     questions: HostQuestion[],
     title: string | null,
     artifacts: readonly string[],
+    origin: RowOrigin | undefined,
   ): Promise<HostQuestionOutcome> {
     return this.withDeferredClaim(runId, key, () =>
-      this.raiseDeferredQuestion(em, runId, key, questions, title, artifacts),
+      this.raiseDeferredQuestion(
+        em,
+        runId,
+        key,
+        { questions, title, artifacts },
+        origin,
+      ),
     );
   }
 
@@ -2428,10 +2442,22 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     em: EntityManager,
     runId: string,
     plan: HostPlan,
+    origin: RowOrigin | undefined,
   ): Promise<HostPlanOutcome> {
     const key = deferredPlanKey(plan);
     return this.withDeferredClaim(runId, key, () =>
-      this.raiseDeferredPlan(em, runId, key, plan),
+      this.raiseDeferredCard(
+        em,
+        runId,
+        key,
+        async (requestId) => ({
+          kind: 'plan',
+          requestId,
+          title: plan.title,
+          steps: plan.steps,
+        }),
+        origin,
+      ),
     );
   }
 
@@ -2439,10 +2465,17 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     em: EntityManager,
     runId: string,
     change: HostProjectInstructions,
+    origin: RowOrigin | undefined,
   ): Promise<HostProjectInstructionsOutcome> {
     const key = projectInstructionsCardKey(change);
     return this.withDeferredClaim(runId, key, () =>
-      this.raiseDeferredProjectInstructions(em, runId, key, change),
+      this.raiseDeferredCard(
+        em,
+        runId,
+        key,
+        async (requestId) => ({ kind: 'project', requestId, change }),
+        origin,
+      ),
     );
   }
 
@@ -2450,14 +2483,17 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     em: EntityManager,
     runId: string,
     proposal: HostPluginProposal,
+    origin: RowOrigin | undefined,
   ): Promise<HostPluginOutcome> {
     const key = pluginCardKey(proposal);
     return this.withDeferredClaim(runId, key, () =>
-      this.raiseDeferredCard(em, runId, key, async (requestId) => ({
-        kind: 'plugin',
-        requestId,
-        proposal,
-      })),
+      this.raiseDeferredCard(
+        em,
+        runId,
+        key,
+        async (requestId) => ({ kind: 'plugin', requestId, proposal }),
+        origin,
+      ),
     );
   }
 
@@ -2465,14 +2501,17 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     em: EntityManager,
     runId: string,
     card: HostResourceCard,
+    origin: RowOrigin | undefined,
   ): Promise<HostResourceOutcome> {
     const key = resourceCardKey(card);
     return this.withDeferredClaim(runId, key, () =>
-      this.raiseDeferredCard(em, runId, key, async (requestId) => ({
-        kind: 'resource',
-        requestId,
-        card,
-      })),
+      this.raiseDeferredCard(
+        em,
+        runId,
+        key,
+        async (requestId) => ({ kind: 'resource', requestId, card }),
+        origin,
+      ),
     );
   }
 
@@ -2535,9 +2574,16 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     em: EntityManager,
     runId: string,
     key: string,
-    questions: HostQuestion[],
-    title: string | null,
-    artifacts: readonly string[],
+    {
+      questions,
+      title,
+      artifacts,
+    }: {
+      questions: HostQuestion[];
+      title: string | null;
+      artifacts: readonly string[];
+    },
+    origin: RowOrigin | undefined,
   ): Promise<HostQuestionOutcome> {
     const standing = await this.standingCard(em, runId, key);
     if (standing !== null) {
@@ -2565,38 +2611,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           cardQuestions,
           artifacts,
         )),
+        ...originFields(origin),
       },
       'the question card could not be written',
     );
-  }
-
-  /** {@link proposePlanDeferred}'s body, once the run's claim is held. */
-  private raiseDeferredPlan(
-    em: EntityManager,
-    runId: string,
-    key: string,
-    plan: HostPlan,
-  ): Promise<HostPlanOutcome> {
-    return this.raiseDeferredCard(em, runId, key, async (requestId) => ({
-      kind: 'plan',
-      requestId,
-      title: plan.title,
-      steps: plan.steps,
-    }));
-  }
-
-  /** {@link proposeProjectInstructionsDeferred}'s body, once the run's claim is held. */
-  private raiseDeferredProjectInstructions(
-    em: EntityManager,
-    runId: string,
-    key: string,
-    change: HostProjectInstructions,
-  ): Promise<HostProjectInstructionsOutcome> {
-    return this.raiseDeferredCard(em, runId, key, async (requestId) => ({
-      kind: 'project',
-      requestId,
-      change,
-    }));
   }
 
   /**
@@ -2608,6 +2626,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     runId: string,
     key: string,
     snapshotOf: (requestId: string) => Promise<PendingCardSnapshot>,
+    origin: RowOrigin | undefined,
   ): Promise<{ status: 'posted' } | HostSinkUnavailable> {
     const standing = await this.standingCard(em, runId, key);
     if (standing !== null) {
@@ -2622,6 +2641,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         id: snapshot.requestId,
         toolName: deferredCardTool(snapshot),
         input: deferredCardInput(snapshot),
+        ...originFields(origin),
       },
       'the card could not be written',
     );
@@ -7706,6 +7726,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             questions,
             title,
             artifacts,
+            origin,
           );
         }
         const input = hostQuestionCardInput(title, questions);
@@ -7810,6 +7831,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       const parkWriteCard = async <TOutcome>(card: {
         toolName: string;
         input: unknown;
+        origin: RowOrigin | undefined;
         /** What the card is, for the log line when it cannot be written. */
         what: string;
         outstanding: Set<(outcome: TOutcome) => boolean>;
@@ -7831,7 +7853,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             await this.seqs.reserve(runId),
             'approval_request',
             null,
-            { id: requestId, toolName: card.toolName, input: card.input },
+            {
+              id: requestId,
+              toolName: card.toolName,
+              input: card.input,
+              ...originFields(card.origin),
+            },
           );
         } catch (err) {
           // The card is what the user answers through, so a card that was never
@@ -7925,13 +7952,20 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       const proposeProjectInstructions = async (
         change: HostProjectInstructions,
         signal?: AbortSignal,
+        origin?: RowOrigin,
       ): Promise<HostProjectInstructionsOutcome> => {
         if (adapter.getConfig().hostQuestionDeferredReason !== null) {
-          return this.proposeProjectInstructionsDeferred(em, runId, change);
+          return this.proposeProjectInstructionsDeferred(
+            em,
+            runId,
+            change,
+            origin,
+          );
         }
         return parkWriteCard({
           toolName: HOST_PROJECT_INSTRUCTIONS_TOOL,
           input: projectInstructionsCardInput(change),
+          origin,
           what: 'a project-instructions card',
           outstanding: outstandingProjectChanges,
           write: () => this.writeProjectInstructions(runId, change),
@@ -7949,13 +7983,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       const proposePlugin = async (
         proposal: HostPluginProposal,
         signal?: AbortSignal,
+        origin?: RowOrigin,
       ): Promise<HostPluginOutcome> => {
         if (adapter.getConfig().hostQuestionDeferredReason !== null) {
-          return this.proposePluginDeferred(em, runId, proposal);
+          return this.proposePluginDeferred(em, runId, proposal, origin);
         }
         return parkWriteCard({
           toolName: HOST_PLUGIN_TOOL,
           input: pluginCardInput(proposal),
+          origin,
           what: 'a plugin card',
           outstanding: outstandingPlugins,
           write: () => this.writePlugin(proposal),
@@ -7973,13 +8009,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       const proposeResource = async (
         card: HostResourceCard,
         signal?: AbortSignal,
+        origin?: RowOrigin,
       ): Promise<HostResourceOutcome> => {
         if (adapter.getConfig().hostQuestionDeferredReason !== null) {
-          return this.proposeResourceDeferred(em, runId, card);
+          return this.proposeResourceDeferred(em, runId, card, origin);
         }
         return parkWriteCard({
           toolName: card.toolName,
           input: card.input,
+          origin,
           what: 'a resource card',
           outstanding: outstandingResources,
           write: (press) => this.writeResource(runId, card, press),
@@ -8014,7 +8052,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         // Same deferral as {@link proposeProjectInstructions}: the call returns `posted`
         // and the verdict arrives as the run's next message.
         if (adapter.getConfig().hostQuestionDeferredReason !== null) {
-          return this.proposePlanDeferred(em, runId, plan);
+          return this.proposePlanDeferred(em, runId, plan, origin);
         }
         const requestId = randomUUID();
         const input = { title: plan.title, steps: plan.steps };

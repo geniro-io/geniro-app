@@ -31,6 +31,7 @@ import {
   type DeferredCardResponder,
   HOST_PROPOSE_TEAM_TOOL,
   HOST_RUN_TEAM_TOOL,
+  type RowOrigin,
   type TeamProposalOutcome,
 } from '../../agents/chat.types';
 import type { ItemDao } from '../../agents/dao/item.dao';
@@ -210,6 +211,7 @@ function fakeChats(approvals: ApprovalRegistry) {
         requestId: string,
         card: DeferredCard,
         respond: DeferredCardResponder,
+        _origin?: RowOrigin,
       ) => {
         track(runId, requestId, card, respond);
         return Promise.resolve();
@@ -396,6 +398,7 @@ describe('TeamProposalService', () => {
       expect.any(String),
       expect.objectContaining({ toolName: HOST_PROPOSE_TEAM_TOOL }),
       expect.any(Function),
+      undefined,
     );
     expect(chats.raiseOwnedCard).not.toHaveBeenCalled();
 
@@ -462,6 +465,7 @@ describe('TeamProposalService', () => {
           input: runTeam,
         }),
         expect.any(Function),
+        undefined,
       );
       const card = standingCard('run-1');
 
@@ -1821,6 +1825,17 @@ describe('TeamProposalService', () => {
       expect(standingCard('run-2')).toBe(second);
     });
 
+    it('raises the card of a script call under that call’s origin, and one outside a script under none', async () => {
+      await service.propose('run-1', { team: TEAM }, { scriptCallId: 'x1#7' });
+      await service.propose('run-2', { team: TEAM });
+
+      const calls = vi.mocked(chats.raiseOwnedCard).mock.calls;
+      expect(calls.map((call) => call[4])).toEqual([
+        { scriptCallId: 'x1#7' },
+        undefined,
+      ]);
+    });
+
     it('raises a valid proposal on a card that stands durably, and an invalid one on none', async () => {
       await expect(
         service.propose('run-1', { team: { name: 'x' } }),
@@ -1842,6 +1857,7 @@ describe('TeamProposalService', () => {
           input: shown.status === 'shown' ? shown.proposal : null,
         },
         expect.any(Function),
+        undefined,
       );
       expect(JSON.parse(runs.column.get('run-1')!)).toMatchObject({
         requestId,

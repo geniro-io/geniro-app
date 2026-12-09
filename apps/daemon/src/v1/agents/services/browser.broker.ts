@@ -3,7 +3,12 @@ import { Injectable } from '@nestjs/common';
 import type { BrowserOp, BrowserOutcome } from '../../browser/browser.types';
 import { BrowserBridgeService } from '../../browser/services/browser-bridge.service';
 import { BrowserHostApprovals } from '../../browser/services/browser-host-approvals.service';
-import type { BrowserRunOutcome, HostWake, HostWakeOwner } from '../chat.types';
+import type {
+  BrowserRunOutcome,
+  HostWake,
+  HostWakeOwner,
+  RowOrigin,
+} from '../chat.types';
 import { HostSinkBroker } from './host-sink.broker';
 import { HostWakeBus } from './host-wake.bus';
 
@@ -43,6 +48,8 @@ export interface BrowserSink {
     host: string;
     url: string;
     op: BrowserOp;
+    /** The script call that asked, stamped on the card's row. */
+    origin?: RowOrigin;
   }): Promise<
     | { status: 'asked' }
     | { status: 'standing' }
@@ -92,6 +99,7 @@ export class BrowserBroker extends HostSinkBroker<BrowserSink> {
     memberId: string,
     op: BrowserOp,
     signal?: AbortSignal,
+    origin?: RowOrigin,
   ): Promise<BrowserRunOutcome> {
     return this.deliver(
       runId,
@@ -116,6 +124,7 @@ export class BrowserBroker extends HostSinkBroker<BrowserSink> {
               host: target.host,
               url: op.url,
               op,
+              origin,
             });
             if (asked.status === 'standing') {
               return {

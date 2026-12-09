@@ -1336,6 +1336,7 @@ export class TeamExecutorService
     | ((
         runId: string,
         change: HostProjectInstructions,
+        origin?: RowOrigin,
       ) => Promise<HostProjectInstructionsOutcome>)
     | null = null;
 
@@ -1344,12 +1345,17 @@ export class TeamExecutorService
     | ((
         runId: string,
         proposal: HostPluginProposal,
+        origin?: RowOrigin,
       ) => Promise<HostPluginOutcome>)
     | null = null;
 
   /** How the lead's resource cards are raised — set by `TeamCardsService`. */
   private leadResourceCards:
-    | ((runId: string, card: HostResourceCard) => Promise<HostResourceOutcome>)
+    | ((
+        runId: string,
+        card: HostResourceCard,
+        origin?: RowOrigin,
+      ) => Promise<HostResourceOutcome>)
     | null = null;
 
   /** How a member's deferred question card is raised and retired — set by `TeamCardsService`. */
@@ -3958,6 +3964,7 @@ export class TeamExecutorService
       nodeId: node.id,
       toolName: HOST_BROWSER_HOST_CARD,
       input,
+      ...originFields(ask.origin),
     });
     const answered = async (
       allow: boolean,
@@ -4062,7 +4069,7 @@ export class TeamExecutorService
           this.projectInstructionCards.register(
             runId,
             node.id,
-            (change) => propose(runId, change),
+            (change, _signal, origin) => propose(runId, change, origin),
             { offeredTo, answersAtOnce: true },
           ),
         );
@@ -4073,7 +4080,8 @@ export class TeamExecutorService
           this.pluginCards.register(
             runId,
             node.id,
-            (proposal) => proposePlugin(runId, proposal),
+            (proposal, _signal, origin) =>
+              proposePlugin(runId, proposal, origin),
             { offeredTo, answersAtOnce: true },
           ),
         );
@@ -4084,7 +4092,7 @@ export class TeamExecutorService
           this.resourceCards.register(
             runId,
             node.id,
-            (card) => proposeResource(runId, card),
+            (card, _signal, origin) => proposeResource(runId, card, origin),
             { offeredTo, answersAtOnce: true },
           ),
         );
@@ -4098,6 +4106,7 @@ export class TeamExecutorService
     propose: (
       runId: string,
       change: HostProjectInstructions,
+      origin?: RowOrigin,
     ) => Promise<HostProjectInstructionsOutcome>,
   ): void {
     this.leadProjectCards = propose;
@@ -4108,6 +4117,7 @@ export class TeamExecutorService
     propose: (
       runId: string,
       proposal: HostPluginProposal,
+      origin?: RowOrigin,
     ) => Promise<HostPluginOutcome>,
   ): void {
     this.leadPluginCards = propose;
@@ -4118,6 +4128,7 @@ export class TeamExecutorService
     propose: (
       runId: string,
       card: HostResourceCard,
+      origin?: RowOrigin,
     ) => Promise<HostResourceOutcome>,
   ): void {
     this.leadResourceCards = propose;
@@ -4157,6 +4168,7 @@ export class TeamExecutorService
     questions: HostQuestion[],
     title: string | null,
     artifacts: readonly string[],
+    origin: RowOrigin | undefined,
   ): Promise<HostQuestionOutcome> {
     return (
       this.memberQuestionCards?.ask(
@@ -4166,6 +4178,7 @@ export class TeamExecutorService
         title,
         undefined,
         artifacts,
+        origin,
       ) ??
       Promise.resolve({
         status: 'unavailable',
@@ -8966,6 +8979,7 @@ export class TeamExecutorService
                         questions,
                         title,
                         artifacts,
+                        origin,
                       )
                     : askUser(questions, title, signal, artifacts, origin),
               { answersAtOnce: deferQuestions },

@@ -424,6 +424,7 @@ export interface OwnedCardHost {
     requestId: string,
     card: DeferredCard,
     respond: DeferredCardResponder,
+    origin?: RowOrigin,
   ): Promise<void>;
   trackOwnedCard(
     runId: string,
@@ -1432,6 +1433,7 @@ export const RecommendationsPayloadSchema = RecommendationsReportSchema.extend({
   sourceKind: z.enum(['team', 'chat', 'system']),
   timing: RecommendationsTimingSchema.nullable(),
   teamStats: RecommendationsTeamStatsSchema.nullable().optional().catch(null),
+  scriptCallId: z.string().optional(),
 });
 export type RecommendationsPayload = z.infer<
   typeof RecommendationsPayloadSchema
@@ -2018,6 +2020,7 @@ export interface AnalysisSink {
     call: RecommendationsCall,
     versionIndex: TeamVersionIndexReader | null,
     population: TeamPopulationReader | null,
+    origin?: RowOrigin,
   ): Promise<AnalysisFiled>;
   mark(marks: RecommendationMarks): Promise<AnalysisFiled>;
 }

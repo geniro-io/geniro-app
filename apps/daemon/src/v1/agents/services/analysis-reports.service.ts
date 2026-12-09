@@ -29,6 +29,7 @@ import {
   RecommendationsReportSchema,
   type RecommendationsTeamStats,
   type RecommendationsTiming,
+  type RowOrigin,
   SYSTEM_RECOMMENDATION_TARGETS,
   type TeamPopulationReader,
   type TeamVersionIndexReader,
@@ -52,6 +53,7 @@ import {
 } from '../utils/recommendations-card';
 import { patchedCard, readableEntriesOf } from '../utils/recommendations-patch';
 import { existingDirectory } from '../utils/resolve-directory';
+import { originFields } from '../utils/row-origin';
 import { type CardPullRequest, teamCardStats } from '../utils/team-runs-fold';
 import { analysedThreadKindOf } from '../utils/thread-analysis-guide';
 import { ThreadReaderService } from './thread-reader.service';
@@ -143,7 +145,7 @@ export class AnalysisReportsService {
     let kept: Record<string, unknown> | null = null;
     return {
       turn,
-      report: async (call, versionIndex, population) => {
+      report: async (call, versionIndex, population, origin) => {
         if (turn.purpose === 'lessons' || turn.purpose === 'lessons_check') {
           return refused(LESSONS_REFLECTION_REFUSAL);
         }
@@ -162,6 +164,7 @@ export class AnalysisReportsService {
             versionIndex,
             population,
             'patch',
+            origin,
           );
           if (filed.status === 'recorded' && kept === held) {
             kept = null;
@@ -177,6 +180,7 @@ export class AnalysisReportsService {
           versionIndex,
           population,
           'whole',
+          origin,
         );
         if (filed.status === 'recorded' && kept === card) {
           kept = null;
@@ -197,6 +201,7 @@ export class AnalysisReportsService {
     versionIndex: TeamVersionIndexReader | null,
     population: TeamPopulationReader | null,
     sent: 'whole' | 'patch',
+    origin?: RowOrigin,
   ): Promise<AnalysisFiled> {
     const parsed = RecommendationsReportSchema.strict().safeParse(card);
     if (!parsed.success) {
@@ -243,6 +248,7 @@ export class AnalysisReportsService {
       sourceKind,
       timing: reading === null ? null : timingOf(reading.timeline),
       teamStats,
+      ...originFields(origin),
     };
     const row = await write('recommendations', payload);
     return {

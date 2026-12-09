@@ -1,5 +1,6 @@
 import type { BrowserRunOutcome } from '../../../agents/chat.types';
 import type { BrowserBroker } from '../../../agents/services/browser.broker';
+import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type { BrowserOp } from '../../../browser/browser.types';
 import type {
   McpCallContext,
@@ -52,6 +53,7 @@ export abstract class BrowserTool extends BaseMcpTool {
         memberId,
         read.query,
         gone === undefined ? cancel : AbortSignal.any([cancel, gone]),
+        rowOriginOf(context),
       ),
     );
     if (outcome.status === 'done') {

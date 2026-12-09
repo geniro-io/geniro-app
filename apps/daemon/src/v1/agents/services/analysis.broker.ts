@@ -6,6 +6,7 @@ import type {
   AnalysisTurn,
   RecommendationMarks,
   RecommendationsCall,
+  RowOrigin,
   TeamPopulationReader,
   TeamVersionIndexReader,
 } from '../chat.types';
@@ -66,13 +67,14 @@ export class AnalysisBroker extends HostSinkBroker<AnalysisSink> {
     call: RecommendationsCall,
     versionIndex: TeamVersionIndexReader | null = null,
     population: TeamPopulationReader | null = null,
+    origin?: RowOrigin,
   ): Promise<AnalysisFiled | HostSinkUnavailable> {
     return this.deliver(
       runId,
       memberId,
       'no analysis turn is running that could record them',
       'record recommendations',
-      (sink) => sink.report(call, versionIndex, population),
+      (sink) => sink.report(call, versionIndex, population, origin),
     );
   }
 

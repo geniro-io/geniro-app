@@ -2344,6 +2344,90 @@ describe('groupTranscript', () => {
       ).toEqual([stage]);
     });
 
+    it.each([
+      ['propose_team'],
+      ['run_team'],
+      ['propose_schedule'],
+      ['save_project'],
+      ['save_settings'],
+      ['save_plugin'],
+      ['save_project_instructions'],
+      ['propose_plan'],
+      ['browser_host'],
+    ])(
+      'leaves the %s card a script raised in the flow and links it from the call',
+      (toolName) => {
+        const card = item('approval_request', {
+          id: 'c1',
+          toolName,
+          input: {},
+          scriptCallId: 'x11#1',
+        });
+        const entries = groupTranscript([
+          call(`${SERVER}execute`, 'x11', { code: 'return 1' }),
+          tagged(call(`${SERVER}${toolName}`, 'x11#1', {}), 'x11'),
+          card,
+          result('x11', '{"result":1,"logs":[],"calls":1}'),
+        ]);
+
+        const [inner] = (entries[0] as PairCardEntry).pair.scriptCalls ?? [];
+        expect(inner?.scriptLink).toEqual({
+          kind: 'card',
+          seq: card.seq,
+          calleeMemberId: null,
+        });
+        expect(inner?.scriptElements).toBeUndefined();
+        expect(
+          entries.some(
+            (entry) => entry.type === 'item' && entry.item.id === card.id,
+          ),
+        ).toBe(true);
+      },
+    );
+
+    it('draws the recommendations card a script call files inside the script, not again in the flow', () => {
+      const card = item('recommendations', {
+        summary: 'Nothing to change',
+        items: [],
+        sourceRunId: 'source',
+        sourceKind: 'chat',
+        timing: null,
+        scriptCallId: 'x12#1',
+      });
+      const entries = groupTranscript([
+        call(`${SERVER}execute`, 'x12', { code: 'return 1' }),
+        tagged(call(`${SERVER}report_recommendations`, 'x12#1', {}), 'x12'),
+        card,
+        result('x12', '{"result":1,"logs":[],"calls":1}'),
+      ]);
+
+      expect(entries.map((entry) => entry.type)).toEqual(['script']);
+      const [inner] = (entries[0] as PairCardEntry).pair.scriptCalls ?? [];
+      expect(inner?.scriptElements?.map((entry) => entry.type)).toEqual([
+        'recommendations',
+      ]);
+      expect(elementIds(inner)).toEqual([card.id]);
+    });
+
+    it('links a deferred question a script asked as a question', () => {
+      const question = item('approval_request', {
+        id: 'q2',
+        toolName: 'ask_user_question',
+        input: {},
+        questions: [QUESTION],
+        scriptCallId: 'x13#1',
+      });
+      const entries = groupTranscript([
+        call(`${SERVER}execute`, 'x13', { code: 'return 1' }),
+        tagged(call(`${SERVER}ask_user_question`, 'x13#1', {}), 'x13'),
+        result('x13', '{"result":1,"logs":[],"calls":1}'),
+        question,
+      ]);
+
+      const [inner] = (entries[0] as PairCardEntry).pair.scriptCalls ?? [];
+      expect(inner?.scriptLink?.kind).toBe('question');
+    });
+
     it('links a question, a card and a call a script raised, each one left in the flow', () => {
       const question = item('approval_request', {
         id: 'q1',

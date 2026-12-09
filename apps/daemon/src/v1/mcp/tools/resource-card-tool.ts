@@ -4,6 +4,7 @@ import type { HostResourceCardTool } from '../../agents/chat.types';
 import type { ResourceCardBroker } from '../../agents/services/resource-card.broker';
 import type { ResourceCardService } from '../../agents/services/resource-card.service';
 import { hostResourceResultText } from '../../agents/utils/host-resource-card';
+import { rowOriginOf } from '../../agents/utils/row-origin';
 import type {
   McpCallContext,
   McpListContext,
@@ -70,7 +71,13 @@ export abstract class ResourceCardTool<TArgs> extends BaseMcpTool {
         return this.text(`${prepared.code}: ${prepared.message}`, true);
       }
       const outcome = await context.whileCancellable((signal) =>
-        this.cards.propose(runId, memberId, prepared.card, signal),
+        this.cards.propose(
+          runId,
+          memberId,
+          prepared.card,
+          signal,
+          rowOriginOf(context),
+        ),
       );
       return this.answerTo(
         outcome,

@@ -19,6 +19,7 @@ import {
   type HostToolFailure,
   PendingOwnedCardSchema,
   type PersistedResetWake,
+  type RowOrigin,
   type StageActor,
   type StageChangePayload,
   type StageMoveAction,
@@ -2054,6 +2055,7 @@ export interface MemberQuestionCards {
     title: string | null,
     onScreen?: string,
     artifacts?: readonly string[],
+    origin?: RowOrigin,
   ): Promise<HostQuestionOutcome>;
   /** The user wrote to the run instead of answering: close every standing one. */
   retireForUserMessage(runId: string): Promise<void>;

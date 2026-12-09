@@ -9630,6 +9630,45 @@ describe('TeamExecutorService — agent calls', () => {
       expect(projectInstructionCards.canPropose(run.id, 'a', null)).toBe(false);
     });
 
+    it('hands the lead’s project and plugin cards the origin of the script call that raised them', async () => {
+      const { service, projectInstructionCards, pluginCards, team } =
+        leadSetup();
+      const origins: unknown[] = [];
+      service.useLeadProjectCards(async (_runId, _change, origin) => {
+        origins.push(origin);
+        return { status: 'posted' };
+      });
+      service.useLeadPluginCards(async (_runId, _proposal, origin) => {
+        origins.push(origin);
+        return { status: 'posted' };
+      });
+      const run = await service.startRun({
+        slug: 'lead',
+        team,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+
+      await projectInstructionCards.propose(
+        run.id,
+        'a',
+        PROJECT_CHANGE,
+        undefined,
+        { scriptCallId: 'x1#1' },
+      );
+      await pluginCards.propose(run.id, 'a', PLUGIN, undefined, {
+        scriptCallId: 'x1#2',
+      });
+      await projectInstructionCards.propose(run.id, 'a', PROJECT_CHANGE);
+
+      expect(origins).toEqual([
+        { scriptCallId: 'x1#1' },
+        { scriptCallId: 'x1#2' },
+        undefined,
+      ]);
+    });
+
     it('refuses them to the lead between its turns, as an idle chat is refused, and offers them again in its next turn', async () => {
       const { service, claude, teamProposals, projectInstructionCards, team } =
         leadSetup();
@@ -9874,6 +9913,32 @@ describe('TeamExecutorService — agent calls', () => {
         },
       ]);
       expect(approvals.listByRun(run.id)).toEqual([]);
+    });
+
+    it('stamps the browser_host card a member’s script call raises with its origin', async () => {
+      const { service, browser, itemDao } = browserSetup();
+      const run = await service.startRun({
+        slug: 'ask',
+        team: teamOf([member('a', { approval: 'ask', name: 'Builder' })], {
+          name: 'ask',
+        }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+
+      await browser.run(run.id, 'a', OPEN, undefined, { scriptCallId: 'x1#3' });
+
+      const cardRow = itemDao.items.find(
+        (item) =>
+          item.runId === run.id &&
+          item.kind === 'approval_request' &&
+          item.payload.includes('browser_host'),
+      );
+      expect(JSON.parse(String(cardRow?.payload))).toMatchObject({
+        nodeId: 'a',
+        scriptCallId: 'x1#3',
+      });
     });
 
     it('keeps the card across the member’s turn ending, and drops it with the run', async () => {
@@ -25463,6 +25528,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     }[] = [];
     const retired: string[] = [];
     const deferredArtifacts: (readonly string[])[] = [];
+    const deferredOrigins: unknown[] = [];
     harness.service.useMemberQuestionCards({
       ask: async (
         _runId,
@@ -25471,8 +25537,10 @@ describe("TeamExecutorService — geniro's own question tool", () => {
         title,
         onScreen,
         artifacts = [],
+        origin,
       ) => {
         deferredArtifacts.push([...artifacts]);
+        deferredOrigins.push(origin);
         deferred.push({
           memberId,
           title,
@@ -25484,8 +25552,33 @@ describe("TeamExecutorService — geniro's own question tool", () => {
         retired.push(runId);
       },
     });
-    return { ...harness, userQuestions, deferred, retired, deferredArtifacts };
+    return {
+      ...harness,
+      userQuestions,
+      deferred,
+      retired,
+      deferredArtifacts,
+      deferredOrigins,
+    };
   }
+
+  it('hands a deferred member question the origin of the script call that asked it', async () => {
+    const { service, userQuestions, deferredOrigins } = questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 'q' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+
+    await userQuestions.ask(run.id, 'a', QUESTIONS, null, undefined, [], {
+      scriptCallId: 'x1#8',
+    });
+    await userQuestions.ask(run.id, 'a', QUESTIONS, 'Other');
+
+    expect(deferredOrigins).toEqual([{ scriptCallId: 'x1#8' }, undefined]);
+  });
 
   it('offers it to every member, a claude member beside its own AskUserQuestion included', async () => {
     const { service, userQuestions } = questionSetup();

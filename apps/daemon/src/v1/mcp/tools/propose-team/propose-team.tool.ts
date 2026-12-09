@@ -3,6 +3,7 @@ import type { AnalysisBroker } from '../../../agents/services/analysis.broker';
 import type { ProjectChatBroker } from '../../../agents/services/project-chat.broker';
 import type { TeamBuilderBroker } from '../../../agents/services/team-builder.broker';
 import type { TeamProposalBroker } from '../../../agents/services/team-proposal.broker';
+import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type { TeamProposalService } from '../../../teams/services/team-proposal.service';
 import type { ProposalOutcome } from '../../../teams/teams.types';
 import type {
@@ -90,8 +91,9 @@ export class ProposeTeamTool extends BaseMcpTool {
       return this.invalidArgs(read.error);
     }
     const query = read.query;
+    const origin = rowOriginOf(context);
     if ('team' in query) {
-      return this.answer(await this.proposals.propose(runId, query));
+      return this.answer(await this.proposals.propose(runId, query, origin));
     }
     let ownTeam: string | null = null;
     let ownProject =
@@ -115,13 +117,17 @@ export class ProposeTeamTool extends BaseMcpTool {
     const ids = recommendationIds === undefined ? {} : { recommendationIds };
     if (target.kind === 'overlay') {
       return this.answer(
-        await this.proposals.proposeOverlay(runId, {
-          projectId: target.projectId,
-          overlay: target.overlay,
-          summary,
-          reason,
-          ...ids,
-        }),
+        await this.proposals.proposeOverlay(
+          runId,
+          {
+            projectId: target.projectId,
+            overlay: target.overlay,
+            summary,
+            reason,
+            ...ids,
+          },
+          origin,
+        ),
       );
     }
     const change = {
@@ -136,8 +142,8 @@ export class ProposeTeamTool extends BaseMcpTool {
     };
     return this.answer(
       target.slug === ownTeam
-        ? await this.proposals.proposeChange(runId, change)
-        : await this.proposals.proposeEdits(runId, change),
+        ? await this.proposals.proposeChange(runId, change, origin)
+        : await this.proposals.proposeEdits(runId, change, origin),
     );
   }
 

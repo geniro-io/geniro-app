@@ -1,5 +1,6 @@
 import { HOST_PROPOSE_SCHEDULE_TOOL } from '../../../agents/chat.types';
 import type { TeamProposalBroker } from '../../../agents/services/team-proposal.broker';
+import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type { ScheduleProposalsService } from '../../../schedules/services/schedule-proposals.service';
 import type {
   McpCallContext,
@@ -61,7 +62,11 @@ export class ProposeScheduleTool extends BaseMcpTool {
     if (!read.ok) {
       return this.invalidArgs(read.error);
     }
-    const outcome = await this.proposals.propose(context.runId, read.query);
+    const outcome = await this.proposals.propose(
+      context.runId,
+      read.query,
+      rowOriginOf(context),
+    );
     return this.answerTo(
       outcome,
       proposeScheduleResultText(outcome),

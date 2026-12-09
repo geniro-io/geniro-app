@@ -24,6 +24,7 @@ import {
   type HostResourceCard,
   type HostResourceOutcome,
   type OwnedCardHost,
+  type RowOrigin,
   type TeamProposalOutcome,
   type UnanswerableWire,
 } from '../../agents/chat.types';
@@ -66,6 +67,7 @@ import {
   QUESTION_ALREADY_STANDING,
 } from '../../agents/utils/pending-question';
 import { persistItemAndEmit } from '../../agents/utils/persist-item';
+import { originFields } from '../../agents/utils/row-origin';
 import { StandingQuestions } from '../../agents/utils/standing-questions';
 import {
   memberQuestionIds,
@@ -135,18 +137,26 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
   ) {}
 
   onModuleInit(): void {
-    this.executor.useLeadProjectCards((runId, change) =>
-      this.proposeProjectInstructions(runId, change),
+    this.executor.useLeadProjectCards((runId, change, origin) =>
+      this.proposeProjectInstructions(runId, change, origin),
     );
-    this.executor.useLeadPluginCards((runId, proposal) =>
-      this.proposePlugin(runId, proposal),
+    this.executor.useLeadPluginCards((runId, proposal, origin) =>
+      this.proposePlugin(runId, proposal, origin),
     );
-    this.executor.useLeadResourceCards((runId, card) =>
-      this.proposeResource(runId, card),
+    this.executor.useLeadResourceCards((runId, card, origin) =>
+      this.proposeResource(runId, card, origin),
     );
     this.executor.useMemberQuestionCards({
-      ask: (runId, memberId, questions, title, onScreen, artifacts) =>
-        this.askMember(runId, memberId, questions, title, onScreen, artifacts),
+      ask: (runId, memberId, questions, title, onScreen, artifacts, origin) =>
+        this.askMember(
+          runId,
+          memberId,
+          questions,
+          title,
+          onScreen,
+          artifacts,
+          origin,
+        ),
       retireForUserMessage: (runId) => this.retireMemberQuestions(runId),
     });
   }
@@ -156,6 +166,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     requestId: string,
     card: DeferredCard,
     respond: DeferredCardResponder,
+    origin?: RowOrigin,
   ): Promise<void> {
     if (await this.isArchived(runId)) {
       throw new ConflictException('RUN_ARCHIVED', 'this team run is archived');
@@ -166,6 +177,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       ...(lead === null ? {} : { nodeId: lead }),
       toolName: card.toolName,
       input: card.input,
+      ...originFields(origin),
     });
     this.track(runId, lead, requestId, card, respond);
   }
@@ -265,29 +277,33 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
   proposeProjectInstructions(
     runId: string,
     change: HostProjectInstructions,
+    origin?: RowOrigin,
   ): Promise<HostProjectInstructionsOutcome> {
-    return this.proposeLeadCard(runId, { kind: 'project', change });
+    return this.proposeLeadCard(runId, { kind: 'project', change }, origin);
   }
 
   /** The lead's `save_plugin`, on {@link proposeProjectInstructions}' terms. */
   proposePlugin(
     runId: string,
     proposal: HostPluginProposal,
+    origin?: RowOrigin,
   ): Promise<HostPluginOutcome> {
-    return this.proposeLeadCard(runId, { kind: 'plugin', proposal });
+    return this.proposeLeadCard(runId, { kind: 'plugin', proposal }, origin);
   }
 
   /** The lead's resource tools (`save_project`, `delete_team`, …), on {@link proposeProjectInstructions}' terms. */
   proposeResource(
     runId: string,
     card: HostResourceCard,
+    origin?: RowOrigin,
   ): Promise<HostResourceOutcome> {
-    return this.proposeLeadCard(runId, { kind: 'resource', card });
+    return this.proposeLeadCard(runId, { kind: 'resource', card }, origin);
   }
 
   private proposeLeadCard(
     runId: string,
     card: LeadCardBody,
+    origin: RowOrigin | undefined,
   ): Promise<LeadCardRaised> {
     const key = leadCardKey(card);
     const inFlight = this.raising.get(runId);
@@ -299,7 +315,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
             reason: QUESTION_ALREADY_STANDING,
           });
     }
-    const outcome = this.raiseLeadCard(runId, key, card);
+    const outcome = this.raiseLeadCard(runId, key, card, origin);
     this.raising.set(runId, { key, outcome });
     return outcome.finally(() => {
       if (this.raising.get(runId)?.outcome === outcome) {
@@ -312,6 +328,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     runId: string,
     key: string,
     body: LeadCardBody,
+    origin: RowOrigin | undefined,
   ): Promise<LeadCardRaised> {
     const em = this.em.fork();
     const standing = readTeamProjectCard(
@@ -330,6 +347,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
         card.requestId,
         leadCard(card),
         this.leadResponder(runId, card),
+        origin,
       );
       raised = true;
       // AFTER the row: a pointer written first would survive a failed write as
@@ -586,6 +604,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     title: string | null,
     onScreen?: string,
     artifacts: readonly string[] = [],
+    origin?: RowOrigin,
   ): Promise<HostQuestionOutcome> {
     const key = StandingQuestions.keyFor(title, questions);
     const claim = `${runId}::${memberId}`;
@@ -603,6 +622,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       title,
       onScreen,
       artifacts,
+      origin,
     );
     this.asking.set(claim, { key, outcome });
     return outcome.finally(() => {
@@ -620,6 +640,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     title: string | null,
     onScreen: string | undefined,
     artifacts: readonly string[],
+    origin: RowOrigin | undefined,
   ): Promise<HostQuestionOutcome> {
     const standing = (await this.memberQuestions(runId)).find(
       (entry) => entry.memberId === memberId,
@@ -659,6 +680,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
             hostCardQuestions(questions),
             artifacts,
           )),
+          ...originFields(origin),
         });
         raised = true;
       }

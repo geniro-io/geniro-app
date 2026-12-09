@@ -1,12 +1,17 @@
 import { Injectable } from '@nestjs/common';
 
-import type { HostPluginOutcome, HostPluginProposal } from '../chat.types';
+import type {
+  HostPluginOutcome,
+  HostPluginProposal,
+  RowOrigin,
+} from '../chat.types';
 import { HostSinkBroker } from './host-sink.broker';
 
 /** Puts a proposed plugin on a card and resolves with the user's answer. */
 export type PluginProposer = (
   proposal: HostPluginProposal,
   signal?: AbortSignal,
+  origin?: RowOrigin,
 ) => Promise<HostPluginOutcome>;
 
 /** Writes an approved plugin; provided by `v1/plugins`, which `v1/agents` must not import. */
@@ -50,13 +55,14 @@ export class PluginProposalBroker extends HostSinkBroker<PluginProposer> {
     memberId: string,
     proposal: HostPluginProposal,
     signal?: AbortSignal,
+    origin?: RowOrigin,
   ): Promise<HostPluginOutcome> {
     return this.deliver(
       runId,
       memberId,
       'no turn is running that could put it on screen',
       'propose a plugin',
-      (proposer) => proposer(proposal, signal),
+      (proposer) => proposer(proposal, signal, origin),
     );
   }
 }

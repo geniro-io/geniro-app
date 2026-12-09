@@ -9,6 +9,7 @@ import {
   type DeferredCardResponder,
   HOST_PROPOSE_SCHEDULE_TOOL,
   type HostToolFailure,
+  type RowOrigin,
 } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import { ChatService } from '../../agents/services/chat.service';
@@ -141,6 +142,7 @@ export class ScheduleProposalsService {
   async propose(
     runId: string,
     request: ScheduleProposalRequest,
+    origin?: RowOrigin,
   ): Promise<ScheduleProposalOutcome> {
     const run = await this.runDao.getById(runId, this.em.fork());
     if (run === null) {
@@ -183,6 +185,7 @@ export class ScheduleProposalsService {
         requestId,
         { toolName: HOST_PROPOSE_SCHEDULE_TOOL, input: card },
         this.responderFor(runId, requestId, card, apply),
+        origin,
       );
     } catch (error) {
       if (

@@ -444,6 +444,85 @@ describe('C3 — a question and a call stay in the flow, and the card links to t
   });
 });
 
+describe('C12 — a proposal card stays in the flow and links from the card; a recommendations card draws inside it', () => {
+  it('keeps the team, project and browser cards outside the script card with a link to each, and draws the recommendations card inside it', () => {
+    const jump = vi.fn();
+    const proposals = [
+      row('approval_request', {
+        id: 'req-team',
+        toolName: 'propose_team',
+        input: {},
+        scriptCallId: 'p12#1',
+      }),
+      row('approval_request', {
+        id: 'req-project',
+        toolName: 'save_project',
+        input: {},
+        scriptCallId: 'p12#2',
+      }),
+      row('approval_request', {
+        id: 'req-host',
+        toolName: 'browser_host',
+        input: {},
+        scriptCallId: 'p12#3',
+      }),
+    ];
+    const recommendations = row('recommendations', {
+      summary: 'Nothing to change',
+      items: [],
+      sourceRunId: 'source',
+      sourceKind: 'chat',
+      timing: null,
+      scriptCallId: 'p12#4',
+    });
+    const el = drawn(
+      [
+        executeCall('p12', [
+          'propose_team',
+          'save_project',
+          'browser_open',
+          'report_recommendations',
+        ]),
+        innerCall('p12', 'p12#1', 'propose_team', {}),
+        proposals[0]!,
+        innerResult('p12', 'p12#1', 'Card shown'),
+        innerCall('p12', 'p12#2', 'save_project', {}),
+        proposals[1]!,
+        innerResult('p12', 'p12#2', 'Card shown'),
+        innerCall('p12', 'p12#3', 'browser_open', { url: 'https://x.dev' }),
+        proposals[2]!,
+        innerResult('p12', 'p12#3', 'Awaiting approval'),
+        innerCall('p12', 'p12#4', 'report_recommendations', {}),
+        recommendations,
+        innerResult('p12', 'p12#4', 'Recorded'),
+        executeResult('p12', 4),
+      ],
+      jump,
+    );
+
+    const card = cardOf(el);
+    const outside = all(el, '[data-testid="question-body"]');
+    expect(outside.map((node) => node.textContent)).toEqual(
+      proposals.map((request) => request.id),
+    );
+    expect(outside.some((node) => card.contains(node))).toBe(false);
+    expect(card.contains(one(el, '[data-slot="recommendations-card"]'))).toBe(
+      true,
+    );
+
+    const links = all(card, '[data-slot="script-link"]');
+    expect(links.map((node) => node.textContent)).toEqual([
+      'Raised a card — open it',
+      'Raised a card — open it',
+      'Raised a card — open it',
+    ]);
+    for (const [index, link] of links.entries()) {
+      clickOn(link);
+      expect(jump).toHaveBeenLastCalledWith(proposals[index]!.seq);
+    }
+  });
+});
+
 describe('C3-edge — a link needs its card row, and a call without one stays a call row', () => {
   it('draws no link for a question whose execute card is not in the rows, and keeps a call without its card row as a call row', () => {
     const orphan = drawn([questionRow('req-z9', 'z9#1')]);

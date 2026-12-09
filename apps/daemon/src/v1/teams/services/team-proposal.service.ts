@@ -15,6 +15,7 @@ import {
   HOST_RUN_TEAM_TOOL,
   type OwnedCardHost,
   type RecommendationApply,
+  type RowOrigin,
   type TeamProposalOutcome,
   type TeamProposalVerdict,
 } from '../../agents/chat.types';
@@ -165,8 +166,9 @@ export class TeamProposalService {
   propose(
     runId: string,
     request: TeamProposalRequest,
+    origin?: RowOrigin,
   ): Promise<ProposalOutcome> {
-    return this.raiseSerialized(runId, () => this.prepare(request));
+    return this.raiseSerialized(runId, () => this.prepare(request), origin);
   }
 
   /**
@@ -176,8 +178,9 @@ export class TeamProposalService {
   proposeRunTeam(
     runId: string,
     prepare: () => Promise<PreparedProposal>,
+    origin?: RowOrigin,
   ): Promise<ProposalOutcome> {
-    return this.raiseSerialized(runId, prepare);
+    return this.raiseSerialized(runId, prepare, origin);
   }
 
   /**
@@ -188,33 +191,45 @@ export class TeamProposalService {
   proposeChange(
     runId: string,
     request: TeamChangeProposalRequest,
+    origin?: RowOrigin,
   ): Promise<ProposalOutcome> {
-    return this.raiseSerialized(runId, () =>
-      this.carrying(runId, request.recommendationIds, () =>
-        this.prepareChange(request),
-      ),
+    return this.raiseSerialized(
+      runId,
+      () =>
+        this.carrying(runId, request.recommendationIds, () =>
+          this.prepareChange(request),
+        ),
+      origin,
     );
   }
 
   proposeEdits(
     runId: string,
     request: TeamEditsProposalRequest,
+    origin?: RowOrigin,
   ): Promise<ProposalOutcome> {
-    return this.raiseSerialized(runId, () =>
-      this.carrying(runId, request.recommendationIds, () =>
-        this.prepareEdits(request),
-      ),
+    return this.raiseSerialized(
+      runId,
+      () =>
+        this.carrying(runId, request.recommendationIds, () =>
+          this.prepareEdits(request),
+        ),
+      origin,
     );
   }
 
   proposeOverlay(
     runId: string,
     request: TeamOverlayProposalRequest,
+    origin?: RowOrigin,
   ): Promise<ProposalOutcome> {
-    return this.raiseSerialized(runId, () =>
-      this.carrying(runId, request.recommendationIds, () =>
-        this.prepareOverlay(request),
-      ),
+    return this.raiseSerialized(
+      runId,
+      () =>
+        this.carrying(runId, request.recommendationIds, () =>
+          this.prepareOverlay(request),
+        ),
+      origin,
     );
   }
 
@@ -290,11 +305,12 @@ export class TeamProposalService {
   private async raiseSerialized(
     runId: string,
     prepare: () => Promise<PreparedProposal>,
+    origin: RowOrigin | undefined,
   ): Promise<ProposalOutcome> {
     const previous = this.raising.get(runId) ?? Promise.resolve();
     const next = previous
       .catch(() => undefined)
-      .then(() => this.proposeNow(runId, prepare));
+      .then(() => this.proposeNow(runId, prepare, origin));
     this.raising.set(runId, next);
     try {
       return await next;
@@ -308,6 +324,7 @@ export class TeamProposalService {
   private async proposeNow(
     runId: string,
     prepare: () => Promise<PreparedProposal>,
+    origin: RowOrigin | undefined,
   ): Promise<ProposalOutcome> {
     const prepared = await prepare();
     if (!prepared.ok) {
@@ -349,6 +366,7 @@ export class TeamProposalService {
         requestId,
         { toolName: cardToolOf(proposal), input: proposal },
         this.responderFor(runId, requestId, proposal),
+        origin,
       );
       done.raised = true;
       // AFTER the row: the column points at it, and a pointer written first

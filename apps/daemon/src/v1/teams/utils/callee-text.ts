@@ -1,4 +1,4 @@
-import { maskedCommand } from '../../agents/utils/command-text';
+import { flattenText } from '../../agents/utils/command-text';
 import type { TeamMember } from '../teams.types';
 import { poolMemberLabel, poolMembersOf, poolSize } from './agent-pool';
 
@@ -56,40 +56,6 @@ export const CALL_RESULT_ACTIONS =
 export const PUBLISHED_ACTIONS_NOTE =
   'The buttons in "actions" were put in the user\'s chat for the user to press, and may have been pressed or dismissed since. ' +
   'Mention one by its label when the user needs it instead of publishing it again.';
-
-/**
- * How much of each command a call left running its caller is shown — enough
- * to recognise `pnpm dev:web` behind its `cd` prefix, short enough that a
- * fan-out of servers cannot swamp the result text it sits beside.
- */
-export const LEFT_RUNNING_COMMAND_MAX = 160;
-
-/**
- * A command a callee left running, as its caller is shown it — on one line,
- * capped and masked ({@link maskedCommand}). The words go to the CALLER's
- * provider, which need not be the callee's.
- */
-export function quotedCommand(command: string): string {
-  return flattenText(maskedCommand(command), LEFT_RUNNING_COMMAND_MAX);
-}
-
-/**
- * Collapse free-form member text to a single line, capped at `max` characters
- * with a trailing ellipsis when longer. Every caller-facing surface embeds it
- * inline, where a newline or a runaway length would corrupt the surrounding
- * structure (a tool description, a system-prompt block, a call result's
- * note). Empty/absent → ''.
- */
-export function flattenText(
-  text: string | undefined | null,
-  max: number,
-): string {
-  if (!text) {
-    return '';
-  }
-  const flat = text.replaceAll(/\s+/g, ' ').trim();
-  return flat.length > max ? `${flat.slice(0, max)}…` : flat;
-}
 
 /**
  * The ONE line a caller may be told about another member: how to address it

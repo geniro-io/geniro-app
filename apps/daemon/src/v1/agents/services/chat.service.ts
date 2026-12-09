@@ -96,6 +96,7 @@ import {
   type McpTurnLoadout,
   type ProjectChatSource,
   type RecommendationApply,
+  type RestartContinuationCommand,
   type ReviewPayload,
   type RunAwaiting,
   type RunGroupColor,
@@ -138,7 +139,13 @@ import {
   autoCompactNotice,
 } from '../utils/auto-compact';
 import { BackgroundWorkCounts } from '../utils/background-work-counts';
+import {
+  CALL_RECORDS,
+  callConversation,
+  readCallSeed,
+} from '../utils/call-seed';
 import { withCarriedContext } from '../utils/carried-context';
+import { quotedCommand } from '../utils/command-text';
 import { CompactionRows } from '../utils/compaction-rows';
 import {
   COMPACTING_ACTIVITY,
@@ -239,8 +246,13 @@ import {
 } from '../utils/open-delegates';
 import { OpenExecuteCalls } from '../utils/open-execute-calls';
 import {
+  isShutdownClose,
+  launchingCallOf,
   shellCloseEvent,
+  shellCommandOf,
   type ShellRow,
+  shellsStoppedByShutdown,
+  type StrandedShell,
   strandedShells,
 } from '../utils/open-shells';
 import {
@@ -263,7 +275,11 @@ import {
 } from '../utils/run-restart-continuation';
 import { teamRunSnapshots } from '../utils/run-snapshots';
 import { type RunStatusAnnounce, writeRunStatus } from '../utils/run-status';
-import { isSlashCommand } from '../utils/session-replacement-notes';
+import { callSessionKey, nodeSessionKey } from '../utils/session-keys';
+import {
+  isSlashCommand,
+  shutdownStoppedNote,
+} from '../utils/session-replacement-notes';
 import { createSessionIdSaver } from '../utils/session-saver';
 import {
   askThroughStanding,
@@ -1149,6 +1165,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 calls: [],
                 failedCalls: [],
                 monitors: [],
+                commands: [],
               }),
             ),
             em,
@@ -6170,7 +6187,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * open command on disk is stranded by construction. Answers the runs it
    * could not close.
    */
-  async reconcileStrandedShells(runIds: readonly string[]): Promise<string[]> {
+  async reconcileStrandedShells(
+    runIds: readonly string[],
+    cause: InterruptCause,
+  ): Promise<string[]> {
     try {
       const em = this.em.fork();
       const byRun = new Map<string, ShellRow[]>();
@@ -6206,6 +6226,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         if (stranded.length > 0) {
           repaired += 1;
         }
+        if (stranded.length > 0 || rows.some(isShutdownClose)) {
+          await this.noteStoppedCommands(em, runId, rows, stranded, cause);
+        }
       }
       if (repaired > 0) {
         this.logger.warn(
@@ -6218,6 +6241,155 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         `boot reconcile of stranded background commands failed: ${err instanceof Error ? err.message : String(err)}`,
       );
       return [...runIds];
+    }
+  }
+
+  /**
+   * Tell each conversation of a live run which of its commands the stop
+   * ended — those the shutdown closed since the last boot's reconcile, and
+   * those no close was written for. A run the boot keeps for its drain gets
+   * them in its continuation record; any other is told now
+   * ({@link tellStoppedCommands}).
+   */
+  private async noteStoppedCommands(
+    em: EntityManager,
+    runId: string,
+    rows: readonly ShellRow[],
+    stranded: readonly StrandedShell[],
+    cause: InterruptCause,
+  ): Promise<void> {
+    const run = await this.runDao.getById(runId, em);
+    if (run === null || run.archivedAt !== null || run.status === 'cancelled') {
+      return;
+    }
+    const owed = readRestartContinuation(run.restartContinuation ?? null);
+    const stopped = [
+      ...shellsStoppedByShutdown(rows, run.reconciledThroughSeq ?? -1),
+      ...stranded,
+    ];
+    if (stopped.length === 0) {
+      return;
+    }
+    const launching = await this.itemDao.toolCallsByIds(
+      runId,
+      stopped.flatMap((shell) =>
+        shell.toolCallId === null ? [] : [shell.toolCallId],
+      ),
+      em,
+    );
+    const commands = stopped.flatMap((shell) => {
+      const call = launchingCallOf(shell, launching);
+      const command = call === undefined ? null : shellCommandOf(call.payload);
+      return command === null
+        ? []
+        : [
+            {
+              memberId: run.teamId === null ? null : shell.memberId,
+              callId: shell.callId,
+              command: quotedCommand(command),
+            },
+          ];
+    });
+    if (commands.length === 0) {
+      return;
+    }
+    if (owed === null) {
+      await this.tellStoppedCommands(runId, commands, cause, em);
+      return;
+    }
+    await this.runDao.setRestartContinuation(
+      runId,
+      restartContinuationColumn(
+        mergeRestartContinuations(owed, {
+          cause: owed.cause,
+          held: owed.held,
+          turns: [],
+          calls: [],
+          failedCalls: [],
+          monitors: [],
+          commands,
+        }),
+      ),
+      em,
+    );
+  }
+
+  /**
+   * Tell each conversation that is not continued which of its background
+   * commands a stop ended: a warning row where it reads, and its next turn's
+   * note. A team call's commands go to its conversation, read off the call
+   * records.
+   */
+  async tellStoppedCommands(
+    runId: string,
+    commands: readonly RestartContinuationCommand[],
+    cause: InterruptCause,
+    em: EntityManager = this.em.fork(),
+  ): Promise<void> {
+    if (commands.length === 0) {
+      return;
+    }
+    const seed = commands.some((entry) => entry.callId !== null)
+      ? readCallSeed(
+          (
+            await this.itemDao.rowsOfKinds(
+              runId,
+              CALL_RECORDS.kinds,
+              undefined,
+              em,
+            )
+          ).filter((row) => CALL_RECORDS.keep?.(row) ?? true),
+        ).records
+      : [];
+    const groups = new Map<
+      string,
+      { memberId: string | null; callId: string | null; commands: string[] }
+    >();
+    for (const entry of commands) {
+      const key =
+        entry.memberId === null
+          ? runId
+          : entry.callId === null
+            ? nodeSessionKey(runId, entry.memberId)
+            : callSessionKey(
+                runId,
+                callConversation(seed, entry.callId)?.conversationId ??
+                  entry.callId,
+              );
+      const group = groups.get(key) ?? {
+        memberId: entry.memberId,
+        callId: entry.callId,
+        commands: [],
+      };
+      group.commands.push(entry.command);
+      groups.set(key, group);
+    }
+    for (const [key, group] of groups) {
+      const note = shutdownStoppedNote(
+        interruptCauseClause(cause),
+        group.commands,
+      );
+      const mapped = mapEventToItem({
+        type: 'notice',
+        message: note.transcript,
+        severity: 'warning',
+        caption: note.caption,
+      });
+      if (mapped !== null) {
+        await this.persist(
+          em,
+          runId,
+          await this.seqs.reserve(runId),
+          mapped.kind,
+          mapped.role,
+          {
+            ...mapped.payload,
+            ...(group.callId === null ? {} : { callId: group.callId }),
+          },
+          group.memberId,
+        );
+      }
+      this.sessions.oweKeyNote(key, note.prompt);
     }
   }
 

@@ -2763,6 +2763,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
       toolCallId,
       workId: event.id,
       ...(event.ending === undefined ? {} : { ending: event.ending }),
+      ...(event.stoppedByShutdown === true ? { stoppedByShutdown: true } : {}),
     };
     // To whoever can carry it, on the same rule as the delegate announcement:
     // a background command routinely OUTLIVES the turn that launched it, so
@@ -3914,6 +3915,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
         // map in the first place.
         unit: 'other',
         toolCallId: null,
+        ...(closeCause === 'shutdown' ? { stoppedByShutdown: true } : {}),
       });
     }
     // Nothing can report now, so nothing is being waited for: whatever was held

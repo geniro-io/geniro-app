@@ -17,6 +17,7 @@ import {
   callSessionKey,
   nodeSessionKey,
 } from '../../agents/utils/session-keys';
+import { stoppedCommandsText } from '../../agents/utils/session-replacement-notes';
 import type { AnswerHeldRuns, HeldRun, HeldRunsAnswered } from '../teams.types';
 import {
   type HeldRunMessage,
@@ -208,6 +209,7 @@ export class RestartContinuationService implements OnModuleInit {
         `[geniro] ${clause.charAt(0).toUpperCase()}${clause.slice(1)}, which stopped your monitors. ${stoppedMonitorsText(monitors)}`,
       );
     }
+    await this.chats.tellStoppedCommands(runId, record.commands, record.cause);
     if (run.status === 'running') {
       await this.teams.abandonRestartContinuation(runId, record.cause, true);
     }
@@ -257,11 +259,18 @@ export class RestartContinuationService implements OnModuleInit {
     record: RestartContinuation,
   ): Promise<'continued' | 'busy' | 'gone'> {
     const clause = interruptCauseClause(record.cause);
+    const commands = record.commands.map((entry) => entry.command);
     const leftToUser = (): 'gone' => {
-      if (record.monitors.length > 0) {
+      if (record.monitors.length > 0 || commands.length > 0) {
         this.sessions.oweKeyNote(
           runId,
-          `[geniro] ${clause.charAt(0).toUpperCase()}${clause.slice(1)}, which stopped your monitors. ${stoppedMonitorsText(record.monitors)}`,
+          [
+            `[geniro] ${clause.charAt(0).toUpperCase()}${clause.slice(1)}${record.monitors.length > 0 ? ', which stopped your monitors' : ''}.`,
+            ...(record.monitors.length > 0
+              ? [stoppedMonitorsText(record.monitors)]
+              : []),
+            ...(commands.length > 0 ? [stoppedCommandsText(commands)] : []),
+          ].join(' '),
         );
       }
       return 'gone';
@@ -276,6 +285,7 @@ export class RestartContinuationService implements OnModuleInit {
           working: record.turns.length > 0 ? 'turn' : 'idle',
           calls: [],
           monitors: record.monitors,
+          commands,
         }),
         [],
         {

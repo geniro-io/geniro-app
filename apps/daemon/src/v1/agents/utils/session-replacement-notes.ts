@@ -12,6 +12,8 @@ import type { AgentTurnInput } from '../adapters/adapter.types';
 export interface SessionNote {
   transcript: string;
   prompt: string;
+  /** The transcript row's caption, where the row's level would misname it. */
+  caption?: string;
 }
 
 /** The tag a prompt line is wrapped in, so it never reads as the user's words. */
@@ -74,6 +76,36 @@ export function stoppedCommandsNote(
     prompt:
       `The process behind this conversation was closed before this turn (${why}). That ` +
       `stopped ${count} still running in it:\n${list}\nStart again any you still need.`,
+  };
+}
+
+/**
+ * The background commands a daemon stop ended, as the conversation that ran
+ * them is told when it continues: they are gone, and nothing restarts them.
+ */
+export function stoppedCommandsText(commands: readonly string[]): string {
+  return (
+    `The stop also ended ${commandCount(commands.length)} you had running:\n` +
+    `${commandList(commands, commands.length)}\nThey were not started again: ` +
+    `check whether each is still running before you start it again.`
+  );
+}
+
+/**
+ * The background commands a daemon stop ended in a conversation that is not
+ * continued, as `clause` (`the daemon was restarted`) names the stop.
+ */
+export function shutdownStoppedNote(
+  clause: string,
+  commands: readonly string[],
+): SessionNote {
+  const head = `${clause.charAt(0).toUpperCase()}${clause.slice(1)}`;
+  return {
+    transcript:
+      `${head}, which stopped ${commandCount(commands.length)}:\n` +
+      `${commandList(commands, commands.length)}\nThey were not started again.`,
+    prompt: `[geniro] ${head}. ${stoppedCommandsText(commands)}`,
+    caption: 'commands stopped',
   };
 }
 

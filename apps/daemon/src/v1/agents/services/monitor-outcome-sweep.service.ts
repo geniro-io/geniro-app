@@ -262,6 +262,7 @@ export class MonitorOutcomeSweep {
             calls: [],
             failedCalls: [],
             monitors,
+            commands: [],
           }),
         ),
         em,

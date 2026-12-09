@@ -371,6 +371,12 @@ describe('LessonProposalRow row layout', () => {
     ]);
   });
 
+  it('takes no hover tint, since the row has no press of its own', async () => {
+    const entryRow = await renderRow(lessonsApiMock([]), 'row');
+    expect(entryRow.className).not.toContain('hover:bg-accent');
+    expect(entryRow.className).not.toContain('focus-within:bg-accent');
+  });
+
   it('saves to its own target from the Save button on the row', async () => {
     const api = lessonsApiMock([]);
     const row = await renderRow(api, 'row');

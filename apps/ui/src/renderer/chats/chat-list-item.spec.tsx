@@ -882,6 +882,14 @@ describe('ChatListItem', () => {
     expect(container.textContent).toContain('5m');
   });
 
+  it('draws a plain row’s time in text-muted-foreground and keeps its hover swap', async () => {
+    const container = await mount(<ChatListItem {...props()} />);
+    const time = container.querySelector('time')!;
+    expect(time.className.split(' ')).toContain('text-muted-foreground');
+    expect(time.className.split(' ')).not.toContain('text-hint');
+    expect(time.className.split(' ')).toContain('group-hover:opacity-0');
+  });
+
   it('pins the relative time to the dates it stands for, on hover', async () => {
     // REPORTED against the archive: rows read "just now" and nothing said when
     // a thread was created, last worked in, or shelved.

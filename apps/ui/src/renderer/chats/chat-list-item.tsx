@@ -817,7 +817,7 @@ export const ChatListItem = memo(function ChatListItem({
               <time
                 dateTime={lastActivityAt}
                 title={runDatesTitle({ lastActivityAt, createdAt, archivedAt })}
-                className="col-start-1 row-start-1 text-[11.5px] whitespace-nowrap text-hint tabular-nums transition-opacity duration-fast ease-standard group-hover:opacity-0 group-focus-within:opacity-0 max-sm:group-hover:opacity-100 pointer-coarse:group-hover:opacity-100">
+                className="col-start-1 row-start-1 text-[11.5px] whitespace-nowrap text-muted-foreground tabular-nums transition-opacity duration-fast ease-standard group-hover:opacity-0 group-focus-within:opacity-0 max-sm:group-hover:opacity-100 pointer-coarse:group-hover:opacity-100">
                 {formatRelativeTime(lastActivityAt)}
               </time>
             )}

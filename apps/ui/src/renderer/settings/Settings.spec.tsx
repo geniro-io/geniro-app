@@ -3013,6 +3013,13 @@ describe('Settings — sections as separate pages on a phone', () => {
     );
 
     expect(pane().contains(back())).toBe(true);
+    // The back button sits in a title-line box, so it centres on the title
+    // and not across the title and its "Settings" subline.
+    const phoneHeader = pane().querySelector<HTMLElement>(
+      '[data-slot="settings-phone-header"]',
+    )!;
+    expect(phoneHeader.className).toContain('items-start');
+    expect(back()!.parentElement?.dataset.slot).toBe('title-line');
     await act(async () => {
       back()!.click();
     });

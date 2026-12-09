@@ -9204,6 +9204,8 @@ export interface RestartContinuation {
   failedCalls: RestartContinuationFailedCall[];
   /** Monitors the stop ended, told to their owner in its continuation. */
   monitors: RestartContinuationMonitor[];
+  /** Background commands the stop ended, told to their owner in its continuation. */
+  commands: RestartContinuationCommand[];
 }
 
 export interface RestartContinuationTurn {
@@ -9245,6 +9247,15 @@ export interface RestartContinuationMonitor {
   command: string | null;
   /** Approximate time it had left when the daemon stopped, null when unknown. */
   remainingMs: number | null;
+}
+
+export interface RestartContinuationCommand {
+  /** The member that started it; null in a chat. */
+  memberId: string | null;
+  /** The call it was started in, null for a member's own conversation. */
+  callId: string | null;
+  /** One line, masked and capped (`quotedCommand`). */
+  command: string;
 }
 
 export const TaskStatusSchema = z.enum(['pending', 'in_progress', 'completed']);

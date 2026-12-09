@@ -25,6 +25,7 @@ const TEAM_RECORD: RestartContinuation = {
   calls: [],
   failedCalls: [],
   monitors: [],
+  commands: [],
 };
 
 const CHAT_RECORD: RestartContinuation = {
@@ -43,6 +44,7 @@ const CHAT_RECORD: RestartContinuation = {
       remainingMs: 360_000,
     },
   ],
+  commands: [],
 };
 
 function setup(runs: Partial<Run>[]) {
@@ -65,6 +67,7 @@ function setup(runs: Partial<Run>[]) {
     hostTurnHold: vi.fn((): 'wait' | 'closing' | null => null),
     sendMessage: vi.fn(async () => ({})),
     abandonRestartContinuation: vi.fn(async () => undefined),
+    tellStoppedCommands: vi.fn(async () => undefined),
   };
   const teams = {
     continueAfterRestart: vi.fn(
@@ -212,6 +215,40 @@ describe('RestartContinuationService', () => {
     expect(ctx.rows.get('chat-1')!.restartContinuation).toBeNull();
   });
 
+  it('names the background commands the stop ended in the chat’s continuation, or in its owed note when the chat is left to the user', async () => {
+    const commands = [{ memberId: null, callId: null, command: 'pnpm dev' }];
+    const named =
+      'The stop also ended 1 background command you had running:\n- pnpm dev\n';
+    const continued = setup([
+      {
+        id: 'chat-1',
+        teamId: null,
+        restartContinuation: JSON.stringify({ ...CHAT_RECORD, commands }),
+      },
+    ]);
+    await continued.service.drain();
+    expect(continued.chats.sendMessage).toHaveBeenCalledWith(
+      'chat-1',
+      expect.stringContaining(named),
+      [],
+      expect.anything(),
+    );
+
+    const left = setup([
+      {
+        id: 'chat-1',
+        teamId: null,
+        restartContinuation: JSON.stringify({ ...CHAT_RECORD, commands }),
+      },
+    ]);
+    left.chats.hostTurnHold.mockReturnValue('wait');
+    await left.service.drain();
+    expect(left.sessions.oweKeyNote).toHaveBeenCalledWith(
+      'chat-1',
+      expect.stringContaining(named),
+    );
+  });
+
   it.each([
     ['a turn runs or a card waits', 'hold'],
     ['the user’s message took the chat first', 'busy'],
@@ -314,6 +351,7 @@ const HELD_RECORD: RestartContinuation = {
       remainingMs: null,
     },
   ],
+  commands: [],
 };
 
 describe('RestartContinuationService with runs a crash cut off', () => {
@@ -454,6 +492,28 @@ describe('RestartContinuationService with runs a crash cut off', () => {
     expect(ctx.sessions.oweKeyNote).toHaveBeenCalledWith(
       callSessionKey('team-2', 'call-2'),
       expect.stringContaining('m2 — CI — `gh run watch 9`'),
+    );
+  });
+
+  it('tells a declined run which background commands the stop ended', async () => {
+    const commands = [
+      { memberId: 'builder', callId: 'call-2', command: 'pnpm dev' },
+    ];
+    const ctx = setup([
+      heldRun('team-4', {
+        restartContinuation: JSON.stringify({ ...HELD_RECORD, commands }),
+      }),
+    ]);
+
+    await ctx.service.answerHeld({
+      continueRunIds: [],
+      declineRunIds: ['team-4'],
+    });
+
+    expect(ctx.chats.tellStoppedCommands).toHaveBeenCalledWith(
+      'team-4',
+      commands,
+      HELD_RECORD.cause,
     );
   });
 

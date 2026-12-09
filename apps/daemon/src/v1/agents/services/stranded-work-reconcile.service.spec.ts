@@ -94,7 +94,7 @@ describe('StrandedWorkReconcileService', () => {
 
     const due = ['written', 'new', 'shrunk'];
     expect(h.reconcileStrandedDelegates).toHaveBeenCalledWith(due);
-    expect(h.reconcileStrandedShells).toHaveBeenCalledWith(due);
+    expect(h.reconcileStrandedShells).toHaveBeenCalledWith(due, 'quit');
     expect(h.actionSweep).toHaveBeenCalledWith(due);
     expect(h.monitorSweep).toHaveBeenCalledWith('quit', due);
     const order = [

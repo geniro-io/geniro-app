@@ -1278,7 +1278,13 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
       this.endingForShutdown.add(entry);
     }
     for (const [runId, entry] of [...this.entries]) {
-      this.closeEntry(runId, entry, 'the daemon is shutting down');
+      this.closeEntry(
+        runId,
+        entry,
+        'the daemon is shutting down',
+        true,
+        entry.session.closeCause ?? 'shutdown',
+      );
       this.endingForShutdown.add(entry);
     }
     const ended = Promise.all(

@@ -2,6 +2,7 @@ import { ChevronLeft } from 'lucide-react';
 import * as React from 'react';
 
 import { Button } from './ui/button';
+import { TitleLine } from './ui/title-line';
 import { cn } from './ui/utils';
 import { useNarrowViewport } from './use-narrow-viewport';
 
@@ -26,9 +27,10 @@ export const WIDE_PAGE_COLUMN =
  * the page's 52px title row: a 22px title and no hairline. Given `onBack`,
  * the first parent is a press back to it, and a phone draws a ‹ before the
  * title instead of the parents. Given `phoneSub` as well, a phone draws a
- * detail page's bar: 54px with its hairline, a 15px title over a 12px line.
- * The band is the `page-header` container, so actions can fold their labels
- * by the band's own width when a side panel narrows the page.
+ * detail page's bar: 54px with its hairline, a 15px title over a 12px line
+ * that starts under the title's text. The ‹ and the actions centre on the
+ * title's line. The band is the `page-header` container, so actions can fold
+ * their labels by the band's own width when a side panel narrows the page.
  */
 export function PageHeader({
   title,
@@ -63,16 +65,108 @@ export function PageHeader({
 }): React.JSX.Element {
   const narrow = useNarrowViewport();
   const stacked = phoneSub !== undefined && narrow;
+  const hasLead = titleLead !== undefined && titleLead !== null;
+  const lineHeight = stacked ? 'h-[22px]' : 'h-[28px]';
   const heading = (
     <h2
       className={cn(
         'min-w-0 truncate text-foreground',
         stacked
-          ? 'text-[15px] font-semibold'
+          ? 'text-[15px] leading-[22px] font-semibold'
           : 'type-page-header max-sm:type-phone-title',
       )}>
       {title}
     </h2>
+  );
+  const titleView =
+    titleTail === undefined || titleTail === null ? (
+      heading
+    ) : (
+      <div
+        data-slot="page-header-title-line"
+        className={cn(
+          'flex min-w-0 flex-wrap content-start items-center gap-x-[10px] overflow-hidden',
+          lineHeight,
+        )}>
+        <span className={cn('flex min-w-0 items-center', lineHeight)}>
+          {heading}
+        </span>
+        <span className={cn('flex shrink-0 items-center', lineHeight)}>
+          {titleTail}
+        </span>
+      </div>
+    );
+  const countView =
+    count === null || count === undefined ? null : (
+      <span className="shrink-0 text-[13px] font-normal text-hint tabular-nums">
+        {count}
+      </span>
+    );
+  const backButton =
+    onBack === undefined ? null : (
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label={`Back to ${parents[0] ?? 'the list'}`}
+        className="-ml-[8px] hidden size-touch max-sm:inline-flex"
+        onClick={onBack}>
+        <ChevronLeft className="size-[20px]" />
+      </Button>
+    );
+  const backSlot =
+    backButton === null || !stacked ? (
+      backButton
+    ) : (
+      <TitleLine>{backButton}</TitleLine>
+    );
+  const actionsSlot =
+    actions === undefined ? null : stacked ? (
+      <TitleLine className="ml-auto gap-[8px]">{actions}</TitleLine>
+    ) : (
+      <div className="ml-auto flex shrink-0 items-center gap-[8px]">
+        {actions}
+      </div>
+    );
+  const titleBlock = stacked ? (
+    <div
+      className={cn(
+        'grid min-w-0 flex-1 gap-x-[10px]',
+        hasLead
+          ? 'grid-cols-[auto_minmax(0,1fr)]'
+          : 'grid-cols-[minmax(0,1fr)]',
+      )}>
+      {hasLead ? (
+        <span className="row-start-1 col-start-1 flex h-[22px] items-center">
+          {titleLead}
+        </span>
+      ) : null}
+      <div
+        className={cn(
+          'row-start-1 flex h-[22px] min-w-0 items-center gap-[10px]',
+          hasLead && 'col-start-2',
+        )}>
+        {titleView}
+        {countView}
+      </div>
+      <span
+        className={cn(
+          'row-start-2 flex min-w-0 items-center gap-[4px] truncate text-[12px] text-muted-foreground',
+          hasLead && 'col-start-2',
+        )}>
+        {phoneSub}
+        {saveState}
+      </span>
+    </div>
+  ) : (
+    <div className="flex min-w-0 items-center gap-[10px]">
+      <div className="flex max-w-full min-w-0 items-center gap-[10px]">
+        {titleLead}
+        {titleView}
+        {countView}
+        {saveState}
+      </div>
+    </div>
   );
   return (
     <header
@@ -84,21 +178,13 @@ export function PageHeader({
       )}>
       <div
         className={cn(
-          'flex h-full items-center',
-          stacked ? 'gap-[6px]' : 'gap-[10px]',
+          'flex h-full',
+          stacked
+            ? 'items-start gap-[6px] pt-[10px]'
+            : 'items-center gap-[10px]',
           column,
         )}>
-        {onBack === undefined ? null : (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={`Back to ${parents[0] ?? 'the list'}`}
-            className="-ml-[8px] hidden size-touch max-sm:inline-flex"
-            onClick={onBack}>
-            <ChevronLeft className="size-[20px]" />
-          </Button>
-        )}
+        {backSlot}
         {parents.map((parent, index) => (
           <React.Fragment key={parent}>
             {index === 0 && onBack !== undefined ? (
@@ -128,47 +214,8 @@ export function PageHeader({
             </span>
           </React.Fragment>
         ))}
-        <div
-          className={cn(
-            'flex min-w-0 items-center gap-[10px]',
-            phoneSub !== undefined &&
-              'max-sm:flex-1 max-sm:flex-col max-sm:items-start max-sm:gap-0',
-          )}>
-          <div className="flex max-w-full min-w-0 items-center gap-[10px]">
-            {titleLead}
-            {titleTail === undefined || titleTail === null ? (
-              heading
-            ) : (
-              <div
-                data-slot="page-header-title-line"
-                className="flex h-[28px] min-w-0 flex-wrap content-start items-center gap-x-[10px] overflow-hidden">
-                <span className="flex h-[28px] min-w-0 items-center">
-                  {heading}
-                </span>
-                <span className="flex h-[28px] shrink-0 items-center">
-                  {titleTail}
-                </span>
-              </div>
-            )}
-            {count === null || count === undefined ? null : (
-              <span className="shrink-0 text-[13px] font-normal text-hint tabular-nums">
-                {count}
-              </span>
-            )}
-            {stacked ? null : saveState}
-          </div>
-          {stacked ? (
-            <span className="flex min-w-0 items-center gap-[4px] truncate text-[12px] text-muted-foreground">
-              {phoneSub}
-              {saveState}
-            </span>
-          ) : null}
-        </div>
-        {actions === undefined ? null : (
-          <div className="ml-auto flex shrink-0 items-center gap-[8px]">
-            {actions}
-          </div>
-        )}
+        {titleBlock}
+        {actionsSlot}
       </div>
     </header>
   );

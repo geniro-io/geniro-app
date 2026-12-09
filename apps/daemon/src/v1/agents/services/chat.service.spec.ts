@@ -108,6 +108,7 @@ import type { ItemDao } from '../dao/item.dao';
 import type { NodeStateDao } from '../dao/node-state.dao';
 import type { RunDao } from '../dao/run.dao';
 import type { WallTurnDao } from '../dao/wall-turn.dao';
+import { LEFT_RUNNING_COMMAND_MAX } from '../utils/command-text';
 import { hostPluginResultText } from '../utils/host-plugin';
 import { hostCardQuestions, hostMcpServerName } from '../utils/host-question';
 import { hostResourceResultText } from '../utils/host-resource-card';
@@ -118,6 +119,7 @@ import {
 } from '../utils/pending-question';
 import { NO_ATTENTION_MEMORY, readAttention } from '../utils/run-attention';
 import { readRestartContinuation } from '../utils/run-restart-continuation';
+import { callSessionKey, nodeSessionKey } from '../utils/session-keys';
 import {
   CHAT_WALL_CLOCK_ROW_KINDS,
   type WallClockRow,
@@ -784,9 +786,27 @@ class FakeItemDao {
       .sort((a, b) => a.runId.localeCompare(b.runId) || a.seq - b.seq)
       .map((i) => ({ runId: i.runId, payload: i.payload }));
   }
+  async toolCallsByIds(
+    runId: string,
+    ids: readonly string[],
+  ): Promise<Pick<Item, 'payload' | 'memberId' | 'createdAt'>[]> {
+    return this.items
+      .filter(
+        (i) =>
+          i.runId === runId &&
+          i.kind === 'tool_call' &&
+          ids.includes(String((JSON.parse(i.payload) as { id?: unknown }).id)),
+      )
+      .sort((a, b) => a.seq - b.seq)
+      .map((i) => ({
+        payload: i.payload,
+        memberId: i.memberId,
+        createdAt: i.createdAt,
+      }));
+  }
   async shellRowsOfRuns(
     runIds: readonly string[],
-  ): Promise<Pick<Item, 'runId' | 'kind' | 'payload' | 'memberId'>[]> {
+  ): Promise<Pick<Item, 'runId' | 'kind' | 'seq' | 'payload' | 'memberId'>[]> {
     return this.items
       .filter(
         (i) =>
@@ -797,6 +817,7 @@ class FakeItemDao {
       .map((i) => ({
         runId: i.runId,
         kind: i.kind,
+        seq: i.seq,
         payload: i.payload,
         memberId: i.memberId,
       }));
@@ -10913,6 +10934,7 @@ describe('ChatService', () => {
         calls: [],
         failedCalls: [],
         monitors: [],
+        commands: [],
       });
     },
   );
@@ -11158,7 +11180,7 @@ describe('ChatService', () => {
       });
     }
 
-    await service.reconcileStrandedShells([run.id]);
+    await service.reconcileStrandedShells([run.id], 'restart');
 
     const closes = (await itemDao.getByRun(run.id)).filter(
       (i) => i.kind === 'shell_info' && i.seq >= rows.length,
@@ -11170,6 +11192,244 @@ describe('ChatService', () => {
       workId: 'b-left',
       nodeId: 'manager',
     });
+  });
+
+  it('boot reconcile names the commands it closed in the continuation record of a run that continues', async () => {
+    const { service, runDao, itemDao } = setup();
+    const owed = {
+      cause: 'restart',
+      held: false,
+      turns: [{ memberId: 'manager' }],
+      calls: [],
+      failedCalls: [],
+      monitors: [],
+      commands: [],
+    };
+    const run = await runDao.create({
+      teamId: 'wf-1',
+      status: 'running',
+      restartContinuation: JSON.stringify(owed),
+    });
+    const quiet = await runDao.create({ teamId: 'wf-1', status: 'running' });
+    for (const target of [run, quiet]) {
+      await itemDao.create({
+        runId: target.id,
+        memberId: 'manager',
+        seq: 0,
+        kind: 'tool_call',
+        payload: JSON.stringify({
+          id: 'toolu_dev',
+          name: 'Bash',
+          input: { command: 'GITHUB_TOKEN=abc pnpm dev' },
+        }),
+      });
+      await itemDao.create({
+        runId: target.id,
+        memberId: 'manager',
+        seq: 1,
+        kind: 'shell_open',
+        payload: JSON.stringify({ id: 'toolu_dev', workId: 'b-dev' }),
+      });
+    }
+
+    await service.reconcileStrandedShells([run.id, quiet.id], 'restart');
+
+    expect(
+      JSON.parse((await runDao.getById(run.id))!.restartContinuation!),
+    ).toEqual({
+      ...owed,
+      commands: [
+        {
+          memberId: 'manager',
+          callId: null,
+          command: 'GITHUB_TOKEN=… pnpm dev',
+        },
+      ],
+    });
+    expect((await runDao.getById(quiet.id))!.restartContinuation ?? null).toBe(
+      null,
+    );
+  });
+
+  it('boot reconcile keeps a team command’s member and call, and clips a long one, in the record', async () => {
+    const { service, runDao, itemDao } = setup();
+    const owed = {
+      cause: 'restart',
+      held: false,
+      turns: [{ memberId: 'lead' }],
+      calls: [],
+      failedCalls: [],
+      monitors: [],
+      commands: [],
+    };
+    const run = await runDao.create({
+      teamId: 'wf-1',
+      status: 'running',
+      restartContinuation: JSON.stringify(owed),
+    });
+    const long = `pnpm build ${'x'.repeat(300)}`;
+    await itemDao.create({
+      runId: run.id,
+      memberId: 'builder',
+      seq: 0,
+      kind: 'tool_call',
+      payload: JSON.stringify({
+        id: 'toolu_build',
+        callId: 'call-2',
+        name: 'Bash',
+        input: { command: long },
+      }),
+    });
+    await itemDao.create({
+      runId: run.id,
+      memberId: 'builder',
+      seq: 1,
+      kind: 'shell_open',
+      payload: JSON.stringify({
+        id: 'toolu_build',
+        workId: 'b-build',
+        callId: 'call-2',
+      }),
+    });
+
+    await service.reconcileStrandedShells([run.id], 'restart');
+
+    const [entry] = JSON.parse(
+      (await runDao.getById(run.id))!.restartContinuation!,
+    ).commands as { memberId: string; callId: string; command: string }[];
+    expect(entry).toMatchObject({ memberId: 'builder', callId: 'call-2' });
+    expect(entry!.command).toBe(`${long.slice(0, LEFT_RUNNING_COMMAND_MAX)}…`);
+  });
+
+  it('boot reconcile names the commands the last shutdown closed, and none an earlier one closed', async () => {
+    const { service, runDao, itemDao } = setup();
+    const owed = {
+      cause: 'restart',
+      held: false,
+      turns: [{ memberId: 'manager' }],
+      calls: [],
+      failedCalls: [],
+      monitors: [],
+      commands: [],
+    };
+    const run = await runDao.create({
+      teamId: 'wf-1',
+      status: 'running',
+      restartContinuation: JSON.stringify(owed),
+      reconciledThroughSeq: 3,
+    });
+    const rows = [
+      [
+        'tool_call',
+        { id: 'toolu_old', name: 'Bash', input: { command: 'pnpm old' } },
+      ],
+      ['shell_open', { id: 'toolu_old', workId: 'b-old' }],
+      ['shell_info', { id: null, workId: 'b-old', stoppedByShutdown: true }],
+      ['message', { text: 'go on' }],
+      [
+        'tool_call',
+        { id: 'toolu_dev', name: 'Bash', input: { command: 'pnpm dev' } },
+      ],
+      ['shell_open', { id: 'toolu_dev', workId: 'b-dev' }],
+      ['shell_info', { id: null, workId: 'b-dev', stoppedByShutdown: true }],
+    ] as const;
+    for (const [seq, [kind, payload]] of rows.entries()) {
+      await itemDao.create({
+        runId: run.id,
+        memberId: 'manager',
+        seq,
+        kind,
+        payload: JSON.stringify(payload),
+      });
+    }
+
+    await service.reconcileStrandedShells([run.id], 'restart');
+
+    expect(
+      JSON.parse((await runDao.getById(run.id))!.restartContinuation!).commands,
+    ).toEqual([{ memberId: 'manager', callId: null, command: 'pnpm dev' }]);
+  });
+
+  it('boot reconcile tells a chat that is not continued which commands the shutdown ended, in its transcript and its next turn', async () => {
+    const { service, runDao, itemDao, sessions } = setup();
+    const run = await runDao.create({ teamId: null, status: 'completed' });
+    const owe = vi.spyOn(sessions, 'oweKeyNote');
+    const rows = [
+      [
+        'tool_call',
+        {
+          id: 'toolu_dev',
+          name: 'Bash',
+          input: { command: 'psql postgres://qa:PASSWORD@db/app' },
+        },
+      ],
+      ['shell_open', { id: 'toolu_dev', workId: 'b-dev' }],
+      ['shell_info', { id: null, workId: 'b-dev', stoppedByShutdown: true }],
+    ] as const;
+    for (const [seq, [kind, payload]] of rows.entries()) {
+      await itemDao.create({
+        runId: run.id,
+        memberId: null,
+        seq,
+        kind,
+        payload: JSON.stringify(payload),
+      });
+    }
+
+    await service.reconcileStrandedShells([run.id], 'restart');
+
+    const note = (await itemDao.getByRun(run.id)).find(
+      (i) => i.kind === 'system' && i.seq >= rows.length,
+    );
+    expect(JSON.parse(note!.payload)).toMatchObject({
+      message:
+        'The daemon was restarted, which stopped 1 background command:\n- psql postgres://qa:…@db/app\nThey were not started again.',
+      severity: 'warning',
+      caption: 'commands stopped',
+    });
+    expect(owe).toHaveBeenCalledWith(
+      run.id,
+      expect.stringContaining('- psql postgres://qa:…@db/app\n'),
+    );
+    expect((await runDao.getById(run.id))!.restartContinuation ?? null).toBe(
+      null,
+    );
+  });
+
+  it('tells each team conversation its own stopped commands: a member’s own, and a call’s', async () => {
+    const { service, runDao, itemDao, sessions } = setup();
+    const run = await runDao.create({ teamId: 'wf-1', status: 'completed' });
+    const owe = vi.spyOn(sessions, 'oweKeyNote');
+
+    await service.tellStoppedCommands(
+      run.id,
+      [
+        { memberId: 'lead', callId: null, command: 'pnpm dev' },
+        { memberId: 'builder', callId: 'call-2', command: 'pnpm watch' },
+      ],
+      'unknown',
+    );
+
+    expect(owe).toHaveBeenCalledWith(
+      nodeSessionKey(run.id, 'lead'),
+      expect.stringContaining('- pnpm dev\n'),
+    );
+    expect(owe).toHaveBeenCalledWith(
+      callSessionKey(run.id, 'call-2'),
+      expect.stringContaining('- pnpm watch\n'),
+    );
+    const notes = (await itemDao.getByRun(run.id)).filter(
+      (i) => i.kind === 'system',
+    );
+    expect(
+      notes.map((i) => [
+        i.memberId,
+        (JSON.parse(i.payload) as { callId?: string }).callId ?? null,
+      ]),
+    ).toEqual([
+      ['lead', null],
+      ['builder', 'call-2'],
+    ]);
   });
 
   it('boot reconcile reads only the runs it is handed', async () => {
@@ -11191,7 +11451,9 @@ describe('ChatService', () => {
     });
 
     expect(await service.reconcileStrandedDelegates(['other-run'])).toEqual([]);
-    expect(await service.reconcileStrandedShells(['other-run'])).toEqual([]);
+    expect(
+      await service.reconcileStrandedShells(['other-run'], 'restart'),
+    ).toEqual([]);
 
     expect(await itemDao.getByRun(run.id)).toHaveLength(2);
   });
@@ -11224,10 +11486,9 @@ describe('ChatService', () => {
       new Error('disk I/O error'),
     );
 
-    expect(await service.reconcileStrandedShells(['a', 'b'])).toEqual([
-      'a',
-      'b',
-    ]);
+    expect(
+      await service.reconcileStrandedShells(['a', 'b'], 'restart'),
+    ).toEqual(['a', 'b']);
     expect(await service.reconcileStrandedDelegates(['a'])).toEqual(['a']);
   });
 

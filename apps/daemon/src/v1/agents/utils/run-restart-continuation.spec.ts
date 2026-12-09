@@ -49,6 +49,7 @@ const record: RestartContinuation = {
   calls: [call],
   failedCalls: [failed],
   monitors: [monitor],
+  commands: [],
 };
 
 describe('readRestartContinuation', () => {
@@ -120,6 +121,7 @@ describe('readRestartContinuation', () => {
       calls: [],
       failedCalls: [],
       monitors: [monitor],
+      commands: [],
     };
     expect(readRestartContinuation(JSON.stringify(monitorsOnly))).toEqual(
       monitorsOnly,
@@ -149,6 +151,7 @@ describe('readRestartContinuation', () => {
       calls: [call],
       failedCalls: [],
       monitors: [monitor],
+      commands: [],
     });
   });
 
@@ -179,6 +182,7 @@ describe('readRestartContinuation', () => {
         },
       ],
       monitors: [],
+      commands: [],
     });
   });
 
@@ -204,6 +208,7 @@ describe('readRestartContinuation', () => {
       ],
       failedCalls: [],
       monitors: [],
+      commands: [],
     });
   });
 
@@ -227,6 +232,7 @@ describe('readRestartContinuation', () => {
         { ...monitor, remainingMs: null },
         { ...monitor, id: 'm2', remainingMs: null },
       ],
+      commands: [],
     });
   });
 
@@ -272,6 +278,7 @@ describe('readRestartContinuation', () => {
           remainingMs: null,
         },
       ],
+      commands: [],
     });
   });
 });
@@ -287,6 +294,7 @@ describe('restartContinuationColumn', () => {
         calls: [],
         failedCalls: [],
         monitors: [],
+        commands: [],
       }),
     ).toBeNull();
   });
@@ -306,6 +314,7 @@ describe('isEmptyContinuation', () => {
     calls: [],
     failedCalls: [],
     monitors: [],
+    commands: [],
   };
 
   it('is true only when no turn, call or monitor is owed', () => {
@@ -332,6 +341,7 @@ describe('mergeRestartContinuations', () => {
       calls: [call],
       failedCalls: [],
       monitors: [monitor],
+      commands: [],
     };
     const newer: RestartContinuation = {
       cause: 'restart',
@@ -346,6 +356,7 @@ describe('mergeRestartContinuations', () => {
         { ...monitor, remainingMs: 120_000 },
         { ...monitor, id: 'm2' },
       ],
+      commands: [],
     };
 
     expect(mergeRestartContinuations(older, newer)).toEqual({
@@ -361,6 +372,7 @@ describe('mergeRestartContinuations', () => {
         { ...monitor, remainingMs: 120_000 },
         { ...monitor, id: 'm2' },
       ],
+      commands: [],
     });
   });
 });
@@ -373,6 +385,7 @@ describe('mergeRestartContinuations of a held record', () => {
     calls: [],
     failedCalls: [],
     monitors: [],
+    commands: [],
   };
 
   it('keeps a crash record waiting, under its cause, when a later quit adds to it', () => {
@@ -408,6 +421,7 @@ describe('mergeRestartContinuations with failed calls', () => {
       calls: [call],
       failedCalls: [],
       monitors: [],
+      commands: [],
     };
     const newer: RestartContinuation = {
       cause: 'restart',
@@ -416,6 +430,7 @@ describe('mergeRestartContinuations with failed calls', () => {
       calls: [],
       failedCalls: [{ ...failed, callId: 'call-3' }],
       monitors: [],
+      commands: [],
     };
     const merged = mergeRestartContinuations(older, newer);
     expect(merged.calls).toEqual([]);
@@ -573,5 +588,75 @@ describe('restartContinuationPrompt', () => {
     ).toBe(
       '[geniro] The daemon was restarted while you were waiting. Stopped monitors (not started again): m1 — CI — `npm test` (~10 min were left); start them again with monitor if you still need them.',
     );
+  });
+  it('names at most ten stopped commands and counts the rest', () => {
+    const commands = Array.from({ length: 12 }, (_, n) => `job-${n + 1}`);
+    const prompt = restartContinuationPrompt('restart', {
+      working: 'turn',
+      calls: [],
+      monitors: [],
+      commands,
+    });
+    expect(prompt).toContain('The stop also ended 12 background commands');
+    expect(prompt.match(/^- job-\d+$/gm)).toHaveLength(10);
+    expect(prompt).toContain('\n- and 2 more\n');
+    expect(prompt).not.toContain('job-11');
+  });
+
+  it('names the background commands the stop ended, each on its own line, and that they were not started again', () => {
+    expect(
+      restartContinuationPrompt('restart', {
+        working: 'turn',
+        calls: [],
+        monitors: [],
+        commands: ['pnpm dev', 'tail -f build.log'],
+      }),
+    ).toMatch(
+      /The stop also ended 2 background commands you had running:\n- pnpm dev\n- tail -f build\.log\nThey were not started again: check whether each is still running before you start it again\.$/,
+    );
+  });
+});
+
+describe('restart continuation commands', () => {
+  it('reads each command with its owner, drops one with no text, and reads an older record with none as none', () => {
+    const read = readRestartContinuation(
+      JSON.stringify({
+        cause: 'restart',
+        turns: [{ memberId: 'agent' }],
+        commands: [
+          { memberId: 'agent', callId: 'call-2', command: 'pnpm dev' },
+          { memberId: 'agent', callId: null, command: '' },
+          { memberId: null },
+        ],
+      }),
+    );
+    expect(read?.commands).toEqual([
+      { memberId: 'agent', callId: 'call-2', command: 'pnpm dev' },
+    ]);
+    expect(
+      readRestartContinuation(
+        JSON.stringify({ cause: 'restart', turns: [{ memberId: 'agent' }] }),
+      )?.commands,
+    ).toEqual([]);
+  });
+
+  it('keeps each command once when a second boot adds what the first already recorded', () => {
+    const dev = { memberId: 'agent', callId: null, command: 'pnpm dev' };
+    const watch = { memberId: 'agent', callId: null, command: 'pnpm watch' };
+    const merged = mergeRestartContinuations(
+      { ...record, commands: [dev] },
+      { ...record, commands: [dev, watch] },
+    );
+    expect(merged.commands).toEqual([dev, watch]);
+  });
+
+  it('keeps two identical commands one boot recorded, since both were running', () => {
+    const dev = { memberId: 'agent', callId: null, command: 'pnpm dev' };
+    expect(
+      mergeRestartContinuations(
+        { ...record, commands: [] },
+        { ...record, commands: [dev, dev] },
+      ).commands,
+    ).toEqual([dev, dev]);
   });
 });

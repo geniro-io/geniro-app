@@ -291,7 +291,10 @@ import {
   nodeSessionKey,
   runSessionKeyPrefix,
 } from '../../agents/utils/session-keys';
-import { isSlashCommand } from '../../agents/utils/session-replacement-notes';
+import {
+  isSlashCommand,
+  stoppedCommandsText,
+} from '../../agents/utils/session-replacement-notes';
 import { createSessionIdSaver } from '../../agents/utils/session-saver';
 import {
   snapshotNodePoolProfiles,
@@ -1866,6 +1869,35 @@ export class TeamExecutorService
           monitor.memberId === memberId &&
           monitor.conversationId === conversationId,
       );
+    const seedRecords =
+      record.commands.length === 0
+        ? []
+        : readCallSeed(
+            await this.kindRows.rowsOfView(runId, CALL_RECORDS, 'fresh'),
+          ).records;
+    const commandOwners = record.commands.flatMap((entry) =>
+      entry.memberId === null
+        ? []
+        : [
+            {
+              memberId: entry.memberId,
+              conversationId:
+                entry.callId === null
+                  ? null
+                  : (callConversation(seedRecords, entry.callId)
+                      ?.conversationId ?? entry.callId),
+              command: entry.command,
+            },
+          ],
+    );
+    const commandsOf = (memberId: string, conversationId: string | null) =>
+      commandOwners
+        .filter(
+          (owner) =>
+            owner.memberId === memberId &&
+            owner.conversationId === conversationId,
+        )
+        .map((owner) => owner.command);
     const callsOf = (memberId: string, conversationId: string | null) =>
       record.calls
         .filter(
@@ -1902,6 +1934,7 @@ export class TeamExecutorService
         calls: callsOf(memberId, null),
         failedCalls: failedOf(memberId, null),
         monitors: monitorsOf(memberId, null),
+        commands: commandsOf(memberId, null),
         fresh: !sessionOf.get(memberId),
       });
       return sessionOf.get(memberId)
@@ -1933,6 +1966,7 @@ export class TeamExecutorService
             calls: callsOf(call.calleeMemberId, call.conversationId),
             failedCalls: failedOf(call.calleeMemberId, call.conversationId),
             monitors: monitorsOf(call.calleeMemberId, call.conversationId),
+            commands: commandsOf(call.calleeMemberId, call.conversationId),
             fresh: call.sessionId === null,
             brief: resumable.missingBrief,
           });
@@ -1981,7 +2015,12 @@ export class TeamExecutorService
     ): void => {
       const monitors = monitorsOf(memberId, conversationId);
       const failed = failedOf(memberId, conversationId);
-      if (monitors.length === 0 && failed.length === 0) {
+      const commands = commandsOf(memberId, conversationId);
+      if (
+        monitors.length === 0 &&
+        failed.length === 0 &&
+        commands.length === 0
+      ) {
         return;
       }
       this.sessions.oweKeyNote(
@@ -1992,6 +2031,7 @@ export class TeamExecutorService
           `[geniro] ${clause.charAt(0).toUpperCase()}${clause.slice(1)}${monitors.length > 0 ? ', which stopped your monitors' : ''}.`,
           ...(failed.length > 0 ? [failedCallsText(failed)] : []),
           ...(monitors.length > 0 ? [stoppedMonitorsText(monitors)] : []),
+          ...(commands.length > 0 ? [stoppedCommandsText(commands)] : []),
         ].join(' '),
       );
     };
@@ -2002,6 +2042,7 @@ export class TeamExecutorService
     const afterRegister = (): void => {
       for (const owner of [
         ...record.monitors,
+        ...commandOwners,
         ...record.failedCalls.map((call) => ({
           memberId: call.callerMemberId,
           conversationId: call.callerConversationId,
@@ -5131,6 +5172,7 @@ export class TeamExecutorService
           : [],
       ),
       monitors: [],
+      commands: [],
     });
     if (isEmptyContinuation(record)) {
       return null;

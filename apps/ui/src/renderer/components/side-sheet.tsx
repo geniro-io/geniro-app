@@ -4,6 +4,7 @@ import * as React from 'react';
 import { useBottomTabBarShown } from './bottom-tab-bar';
 import { Button } from './ui/button';
 import { pushEscapeLayer } from './ui/escape-layers';
+import { TitleLine } from './ui/title-line';
 import { PANEL_EXIT_MS, usePresence } from './ui/use-presence';
 import { cn } from './ui/utils';
 import { useLatestCallback } from './use-latest-callback';
@@ -263,18 +264,5 @@ export function SideSheet({
         )}
       </aside>
     </>
-  );
-}
-
-/** One title line tall: a taller control overflows it evenly, so it centres on the title. */
-function TitleLine({
-  children,
-}: {
-  children: React.ReactNode;
-}): React.JSX.Element {
-  return (
-    <div className="flex h-[22px] shrink-0 items-center gap-[6px]">
-      {children}
-    </div>
   );
 }

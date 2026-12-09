@@ -29,6 +29,7 @@ export interface ShellRow {
   /** The column as stored — JSON text. */
   payload: unknown;
   memberId: string | null;
+  seq?: number;
 }
 
 /**
@@ -44,6 +45,42 @@ export interface StrandedShell {
 }
 
 export function strandedShells(rows: readonly ShellRow[]): StrandedShell[] {
+  return [...foldShells(rows, () => undefined).values()];
+}
+
+/**
+ * The detached commands whose close the daemon's shutdown wrote after
+ * `afterSeq`: what the last stop ended.
+ */
+export function shellsStoppedByShutdown(
+  rows: readonly ShellRow[],
+  afterSeq: number,
+): StrandedShell[] {
+  const stopped: StrandedShell[] = [];
+  foldShells(rows, (shell, row) => {
+    if (isShutdownClose(row) && (row.seq ?? -1) > afterSeq) {
+      stopped.push(shell);
+    }
+  });
+  return stopped;
+}
+
+/** A close the daemon's shutdown wrote for a command it ended. */
+export function isShutdownClose(row: ShellRow): boolean {
+  return (
+    row.kind === 'shell_info' &&
+    asRecord(parseJsonColumn(row.payload))?.stoppedByShutdown === true
+  );
+}
+
+/**
+ * The shells still open after `rows`, each close handed to `onClose` with
+ * the shell it retired.
+ */
+function foldShells(
+  rows: readonly ShellRow[],
+  onClose: (shell: StrandedShell, row: ShellRow) => void,
+): Map<string, StrandedShell> {
   // Keyed by member and work id, which every open carries — a work id is the
   // CLI's per-process counter, as `BackgroundWorkCounts` keys it too. The
   // launching call is an alias a close may name instead.
@@ -76,12 +113,14 @@ export function strandedShells(rows: readonly ShellRow[]): StrandedShell[] {
       const target =
         (toolCallId === null ? undefined : workIdOfCall.get(key(toolCallId))) ??
         (workId === null ? null : key(workId));
-      if (target !== null) {
+      const shell = target === null ? undefined : open.get(target);
+      if (target !== null && shell !== undefined) {
         open.delete(target);
+        onClose(shell, row);
       }
     }
   }
-  return [...open.values()];
+  return open;
 }
 
 /**

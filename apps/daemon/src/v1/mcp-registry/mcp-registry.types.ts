@@ -588,3 +588,61 @@ export interface McpRegistryChangedEvent {
   /** `checked`: only a connection's outcome moved, so what the CLIs hold reads the same; `changed`: anything else. */
   reason: 'changed' | 'checked';
 }
+
+/** Where an agent's MCP tool call points: Geniro's global list or a project's. */
+export interface McpAgentPlaceArgs {
+  name: string;
+  scope?: 'global' | 'project';
+  /** A project named by id; absent means the run's own. */
+  project?: string;
+}
+
+/** `save_mcp_server`'s arguments, read by its tool. Secret values never pass through an agent. */
+export interface McpAgentSaveArgs extends McpAgentPlaceArgs {
+  command?: string;
+  args?: string[];
+  /** Settings written into the file; a value that looks like a key is refused. */
+  env?: Record<string, string>;
+  /** Env names whose values the user types in Settings, kept in the Keychain. */
+  secretEnv?: string[];
+  url?: string;
+  transport?: McpTransport;
+  /** Header names; every header value is a key the user types in Settings. */
+  headers?: string[];
+  auth?: (typeof MCP_AUTH_KINDS)[number];
+  enabled?: boolean;
+}
+
+/** `switch_mcp_server`'s arguments. */
+export interface McpAgentSwitchArgs extends McpAgentPlaceArgs {
+  on: boolean;
+  /** `everywhere`: the server's own switch; `project`: a global server in one project. */
+  where: 'everywhere' | 'project';
+}
+
+/** One server `move_mcp_servers` moves from the CLIs, by the `key` `read_mcp_servers` gave it. */
+export interface McpAgentMoveItem {
+  key: string;
+  name?: string;
+  to?: 'global' | 'project';
+  project?: string;
+}
+
+export interface McpAgentMoveArgs {
+  servers: McpAgentMoveItem[];
+}
+
+export interface McpAgentReadArgs {
+  project?: string;
+  includeCli?: boolean;
+}
+
+/** A refusal an agent's call is answered with, by code. */
+export interface McpAgentRefusal {
+  ok: false;
+  code: string;
+  message: string;
+}
+
+/** The answer a move card's ticked Copy keys press sends with its verdict. */
+export const MCP_MOVE_COPY_KEYS_ANSWER = 'copy-keys';

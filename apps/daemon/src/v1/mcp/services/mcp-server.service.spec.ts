@@ -61,6 +61,8 @@ import {
   HOST_QUESTION_TOOL,
   HOST_READ_CHAT_CONTEXT_TOOL,
   HOST_READ_SETTINGS_TOOL,
+  HOST_READ_MCP_SERVERS_TOOL,
+  HOST_CHECK_MCP_SERVER_TOOL,
   HOST_READ_TEAMS_TOOL,
   HOST_RECOMMENDATION_MARKS_TOOL,
   HOST_RECOMMENDATIONS_TOOL,
@@ -152,6 +154,7 @@ import {
 import { pagesNamedIn } from '../../agents/utils/question-attachments';
 import { RemoteImageError } from '../../agents/utils/remote-image';
 import type { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
+import type { McpAgentToolsService } from '../../mcp-registry/services/mcp-agent-tools.service';
 import type { BrowserOp } from '../../browser/browser.types';
 import { BROWSER_NO_WINDOW_REASON } from '../../browser/services/browser-bridge.service';
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
@@ -444,6 +447,8 @@ function service(
       // Never asked by the cases that list tools.
       resources: {} as ResourceCardService,
       appSettings: {} as AppSettingsSnapshotService,
+      // Never asked by the cases that list tools.
+      mcpServers: {} as McpAgentToolsService,
       codeMode,
     }),
     {
@@ -1341,6 +1346,8 @@ describe('McpServerService', () => {
       HOST_READ_CHAT_CONTEXT_TOOL,
       HOST_LIST_THREADS_TOOL,
       HOST_MESSAGE_THREAD_TOOL,
+      HOST_READ_MCP_SERVERS_TOOL,
+      HOST_CHECK_MCP_SERVER_TOOL,
     ]);
     expect(tools[0]!.description).toContain('Helper');
     // Each callee's own description is the caller's routing signal — the
@@ -1746,6 +1753,8 @@ describe('McpServerService', () => {
       HOST_READ_CHAT_CONTEXT_TOOL,
       HOST_LIST_THREADS_TOOL,
       HOST_MESSAGE_THREAD_TOOL,
+      HOST_READ_MCP_SERVERS_TOOL,
+      HOST_CHECK_MCP_SERVER_TOOL,
     ]);
   });
 

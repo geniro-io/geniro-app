@@ -1,0 +1,73 @@
+import { z } from 'zod';
+
+import {
+  MCP_AUTH_KINDS,
+  MCP_TRANSPORTS,
+} from '../../../mcp-registry/mcp-registry.types';
+import {
+  mcpServerNameArg,
+  mcpServerProjectArg,
+  mcpServerScopeArg,
+} from '../mcp-server-args';
+import { toolInputSchema } from '../tool-args';
+
+const ENV_NAME = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/);
+const HEADER_NAME = z.string().regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$/);
+
+export const saveMcpServerArgsSchema = z
+  .object({
+    name: mcpServerNameArg,
+    scope: mcpServerScopeArg.describe(
+      'global: every chat and team gets it; project: this chat\'s project, or the one project names',
+    ),
+    project: mcpServerProjectArg.optional(),
+    command: z
+      .string()
+      .min(1)
+      .max(4096)
+      .optional()
+      .describe('A command server: the program to start, e.g. npx'),
+    args: z
+      .array(z.string().max(4096))
+      .max(200)
+      .optional()
+      .describe("The command's arguments; they replace the current ones"),
+    env: z
+      .record(ENV_NAME, z.string().max(4096))
+      .optional()
+      .describe(
+        'Settings written into the file (paths, flags, addresses); replaces the current ones. A key goes in secret_env instead',
+      ),
+    secret_env: z
+      .array(ENV_NAME)
+      .max(50)
+      .optional()
+      .describe(
+        'Env names whose values are keys: the user types each in Settings → MCP servers, and it is kept in the macOS Keychain',
+      ),
+    url: z
+      .url()
+      .max(2048)
+      .optional()
+      .describe('A remote server: its http(s) address'),
+    transport: z.enum(MCP_TRANSPORTS).optional(),
+    headers: z
+      .array(HEADER_NAME)
+      .max(50)
+      .optional()
+      .describe(
+        'Header names for a remote server; every value is a key the user types in Settings → MCP servers',
+      ),
+    auth: z
+      .enum(MCP_AUTH_KINDS)
+      .optional()
+      .describe(
+        'oauth: the user signs in with the service from Settings; key: a key in a header; none',
+      ),
+    enabled: z.boolean().optional(),
+  })
+  .strict();
+
+export function saveMcpServerSchema(): Record<string, unknown> {
+  return toolInputSchema(saveMcpServerArgsSchema);
+}

@@ -6,6 +6,7 @@ import {
   type LucideIcon,
   PanelLeft,
   Pencil,
+  Plug,
   Puzzle,
   SlidersHorizontal,
   Tag as TagIcon,
@@ -50,10 +51,17 @@ const SETTINGS_ACK_WAIT_MS = 30_000;
  * A resource card's `approval_request` input, read defensively.
  *
  * TWIN PARSER: apps/daemon/src/v1/agents/chat.types.ts `ResourceCardInput`
- * (with `ResourceCardSettingsApply`). A shape change there must be mirrored here.
+ * (with `ResourceCardSettingsApply` and `ResourceCardOption`). A shape change
+ * there must be mirrored here.
  */
 export type ResourceCardResource =
-  'project' | 'label_instructions' | 'group' | 'team' | 'plugin' | 'settings';
+  | 'project'
+  | 'label_instructions'
+  | 'group'
+  | 'team'
+  | 'plugin'
+  | 'settings'
+  | 'mcp_server';
 export type ResourceCardAction =
   'create' | 'change' | 'delete' | 'import' | 'export';
 type ChangeTag = 'added' | 'changed' | 'removed';
@@ -108,6 +116,14 @@ export interface ResourceCardSettingsApply {
   macOnly: string[];
 }
 
+/** A card's one opt-in tick, off until the user ticks it. */
+export interface ResourceCardOption {
+  /** What a ticked primary press sends with its verdict. */
+  answer: string;
+  label: string;
+  detail: string | null;
+}
+
 export interface ResourceCard {
   resource: ResourceCardResource;
   action: ResourceCardAction;
@@ -121,6 +137,9 @@ export interface ResourceCard {
   path: string | null;
   notices: string[];
   settings: ResourceCardSettingsApply | null;
+  /** Its primary button answers only from the Mac. */
+  macOnly: boolean;
+  option: ResourceCardOption | null;
 }
 
 const RESOURCE_NOUNS: Readonly<Record<ResourceCardResource, string>> = {
@@ -130,6 +149,7 @@ const RESOURCE_NOUNS: Readonly<Record<ResourceCardResource, string>> = {
   team: 'team',
   plugin: 'plugin',
   settings: 'settings',
+  mcp_server: 'MCP server',
 };
 const RESOURCE_KINDS: readonly ResourceCardResource[] = [
   'project',
@@ -138,6 +158,7 @@ const RESOURCE_KINDS: readonly ResourceCardResource[] = [
   'team',
   'plugin',
   'settings',
+  'mcp_server',
 ];
 const RESOURCE_ACTIONS: readonly ResourceCardAction[] = [
   'create',
@@ -298,6 +319,15 @@ function settingsApplyOf(value: unknown): ResourceCardSettingsApply | null {
     : { patch, expected, macOnly: stringsOf(record.macOnly) };
 }
 
+function optionOf(value: unknown): ResourceCardOption | null {
+  const record = recordOf(value);
+  const answer = textOf(record?.answer);
+  const label = textOf(record?.label);
+  return record === null || answer === null || label === null
+    ? null
+    : { answer, label, detail: textOf(record.detail) };
+}
+
 /** The card a resource tool's input describes, or null when it is not a readable resource card. */
 export function resourceCardOf(input: unknown): ResourceCard | null {
   const record = recordOf(input);
@@ -380,6 +410,8 @@ export function resourceCardOf(input: unknown): ResourceCard | null {
     path: textOf(record.path),
     notices: stringsOf(record.notices),
     settings: settingsApplyOf(record.settings),
+    macOnly: record.macOnly === true,
+    option: optionOf(record.option),
   };
 }
 
@@ -412,6 +444,15 @@ export function resourceHeaderOf(
         meta: null,
       };
     case 'import':
+      if (card.resource === 'mcp_server') {
+        return {
+          title:
+            card.rows.length === 1
+              ? `${requester} wants to move ${noun} ${card.name} into Geniro`
+              : `${requester} wants to move ${card.name} into Geniro`,
+          meta: null,
+        };
+      }
       return {
         title: `${requester} wants to import team ${card.name}`,
         meta: null,
@@ -433,6 +474,9 @@ const RESOURCE_ICON_OF: Readonly<Partial<Record<string, LucideIcon>>> = {
   'plugin:create': Puzzle,
   'plugin:delete': Puzzle,
   'settings:change': SlidersHorizontal,
+  'mcp_server:create': Plug,
+  'mcp_server:change': Plug,
+  'mcp_server:import': Plug,
 };
 const ACTION_ICON_OF: Readonly<Record<ResourceCardAction, LucideIcon>> = {
   create: FolderPlus,
@@ -463,6 +507,14 @@ export function settingsWaitForMac(
   settings: ResourceCardSettingsApply | null,
 ): boolean {
   return settings !== null && settings.macOnly.length > 0 && isRemoteRuntime();
+}
+
+/** Whether a card's primary button is withheld here: a phone cannot make a write only the Mac may make. */
+export function resourceWaitsForMac(card: ResourceCard | null): boolean {
+  return (
+    card !== null &&
+    ((card.macOnly && isRemoteRuntime()) || settingsWaitForMac(card.settings))
+  );
 }
 
 function memberLine(member: ResourceCardMember): string {

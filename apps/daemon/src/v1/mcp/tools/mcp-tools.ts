@@ -56,8 +56,15 @@ import type { TeamProposalService } from '../../teams/services/team-proposal.ser
 import type { TeamStoreService } from '../../teams/services/team-store.service';
 import type { ThreadDeliveryService } from '../../teams/services/thread-delivery.service';
 import type { CodeModeService } from '../code-mode/code-mode.service';
+import type { McpAgentToolsService } from '../../mcp-registry/services/mcp-agent-tools.service';
 import type { McpTool } from '../mcp.types';
 import { AnswerAgentTool } from './answer-agent/answer-agent.tool';
+import { CheckMcpServerTool } from './check-mcp-server/check-mcp-server.tool';
+import { DeleteMcpServerTool } from './delete-mcp-server/delete-mcp-server.tool';
+import { MoveMcpServersTool } from './move-mcp-servers/move-mcp-servers.tool';
+import { ReadMcpServersTool } from './read-mcp-servers/read-mcp-servers.tool';
+import { SaveMcpServerTool } from './save-mcp-server/save-mcp-server.tool';
+import { SwitchMcpServerTool } from './switch-mcp-server/switch-mcp-server.tool';
 import { AnswerReviewCommentTool } from './answer-review-comment/answer-review-comment.tool';
 import { ArchiveThreadsTool } from './archive-threads/archive-threads.tool';
 import { ArtifactAnswersTool } from './artifact-answers/artifact-answers.tool';
@@ -199,6 +206,8 @@ export interface McpToolDeps {
   resources?: ResourceCardService;
   /** The settings copy the window pushed, for `read_settings`; optional for the positional specs. */
   appSettings?: AppSettingsSnapshotService;
+  /** Geniro's MCP registry as agents reach it; optional for the positional specs. */
+  mcpServers?: McpAgentToolsService;
   /**
    * Code mode: the user's pick and the script runner behind `execute`. Without
    * them every tool is listed by name, as the positional specs expect.
@@ -326,7 +335,31 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
     ),
     new SavePluginTool(deps.pluginCards, deps.pluginProposals),
     ...resourceTools(deps),
+    ...mcpServerTools(deps),
     new NotifyUserTool(deps.notices),
+  ];
+}
+
+/**
+ * Geniro's MCP server tools: the read and the check for every member, the
+ * four writes behind their cards where a card can be raised.
+ */
+function mcpServerTools(deps: McpToolDeps): McpTool[] {
+  const { mcpServers, resourceCards: cards, resources } = deps;
+  if (mcpServers === undefined) {
+    return [];
+  }
+  return [
+    new ReadMcpServersTool(mcpServers),
+    new CheckMcpServerTool(mcpServers),
+    ...(cards === undefined || resources === undefined
+      ? []
+      : [
+          new SaveMcpServerTool(cards, resources),
+          new SwitchMcpServerTool(cards, resources),
+          new DeleteMcpServerTool(cards, resources),
+          new MoveMcpServersTool(cards, resources),
+        ]),
   ];
 }
 

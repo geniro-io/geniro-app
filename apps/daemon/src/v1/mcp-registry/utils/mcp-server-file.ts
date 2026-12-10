@@ -3,6 +3,7 @@ import { Document, isMap, parseDocument } from 'yaml';
 import {
   type McpServerFile,
   McpServerFileSchema,
+  type McpServerInput,
   type McpSignInMethod,
 } from '../mcp-registry.types';
 
@@ -127,4 +128,62 @@ export function signInOf(server: McpServerFile): McpSignInMethod {
     return 'unknown';
   }
   return server.auth === 'key' ? 'header_key' : 'none';
+}
+
+/** The file for an Add or an Edit, and the secret values that go to the Keychain. */
+export function mcpServerFileOf(
+  name: string,
+  input: McpServerInput,
+  current: McpServerFile | null,
+): {
+  file: McpServerFile;
+  secrets: { env: Record<string, string>; headers: Record<string, string> };
+} {
+  const secrets = {
+    env: {} as Record<string, string>,
+    headers: {} as Record<string, string>,
+  };
+  const values = (
+    entries: McpServerInput['env'],
+    into: Record<string, string>,
+    previous: McpServerFile['env'],
+  ): McpServerFile['env'] => {
+    if (entries === undefined || Object.keys(entries).length === 0) {
+      return undefined;
+    }
+    const out: NonNullable<McpServerFile['env']> = {};
+    for (const [key, entry] of Object.entries(entries)) {
+      if (entry.secret) {
+        out[key] = { secret: true };
+        if (entry.value !== null && entry.value.length > 0) {
+          into[key] = entry.value;
+        }
+      } else {
+        const kept = previous?.[key];
+        out[key] = entry.value ?? (typeof kept === 'string' ? kept : '');
+      }
+    }
+    return out;
+  };
+  const remote = input.kind === 'remote';
+  const file: McpServerFile = {
+    name,
+    kind: input.kind,
+    ...(remote
+      ? {
+          url: input.url,
+          transport: input.transport ?? 'auto',
+          headers: values(input.headers, secrets.headers, current?.headers),
+        }
+      : {
+          command: input.command,
+          args: input.args?.length ? input.args : undefined,
+          env: values(input.env, secrets.env, current?.env),
+        }),
+    auth: input.auth,
+    ...(current?.oauth ? { oauth: current.oauth } : {}),
+    enabled: input.enabled ?? current?.enabled ?? true,
+    ...(current?.movedFrom ? { movedFrom: current.movedFrom } : {}),
+  };
+  return { file, secrets };
 }

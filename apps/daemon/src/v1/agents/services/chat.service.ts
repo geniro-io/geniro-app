@@ -213,6 +213,7 @@ import {
   resourceCardKey,
   resourceVerdict,
 } from '../utils/host-resource-card';
+import { isHostMcpServersCall } from '../utils/host-mcp-servers';
 import { isHostAnswerReviewCommentCall } from '../utils/host-review-comments';
 import { isHostScheduleCall } from '../utils/host-schedules';
 import {
@@ -7113,6 +7114,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         isHostPluginCall(hostServerName, toolName) ||
         // The resource tools on the same reading: each write's card is the gate.
         isHostResourceCall(hostServerName, toolName) ||
+        // Reading Geniro's MCP list and checking an approved server, whose
+        // writes are those resource cards.
+        isHostMcpServersCall(hostServerName, toolName) ||
         // The plan tool, on the same reading and one step further from the
         // disk: proposing a plan does not even offer to change a file. Its card
         // is the gate; a permission card in front of it would ask the user to

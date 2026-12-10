@@ -1,6 +1,7 @@
 import {
   HOST_READ_SETTINGS_TOOL,
   HOST_RESOURCE_CARD_TOOLS,
+  HOST_THREAD_QUESTION_CARD,
   type HostResourceCard,
   type HostResourceCardTool,
   type HostResourceOutcome,
@@ -64,6 +65,25 @@ export function readHostResourceCard(value: unknown): HostResourceCard | null {
     plan,
     input: input as unknown as ResourceCardInput,
   };
+}
+
+/**
+ * Whether a pending card's Approve may come only from the Mac: a resource card
+ * marked `macOnly`, or the command center's relay of one (whose own Approve
+ * answers the thread's card).
+ */
+export function cardWaitsForMac(toolName: string, input: unknown): boolean {
+  const record = asRecord(input);
+  if (record === null) {
+    return false;
+  }
+  if (toolName === HOST_THREAD_QUESTION_CARD) {
+    return (
+      typeof record.toolName === 'string' &&
+      cardWaitsForMac(record.toolName, record.input)
+    );
+  }
+  return isResourceCardTool(toolName) && record.macOnly === true;
 }
 
 /** What identifies a deferred resource card, so an identical re-ask adopts it. */

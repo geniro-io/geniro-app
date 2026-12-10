@@ -3,6 +3,7 @@ import { isHostBrowserCall } from '../../agents/utils/host-browser';
 import { isHostExecuteCall } from '../../agents/utils/host-execute';
 import { isHostFlagIssueCall } from '../../agents/utils/host-flag-issue';
 import { isHostKnowledgeCall } from '../../agents/utils/host-knowledge';
+import { isHostMcpServersCall } from '../../agents/utils/host-mcp-servers';
 import { isHostMemoryCall } from '../../agents/utils/host-memory';
 import { isHostMilestoneCall } from '../../agents/utils/host-milestone';
 import { isHostProjectInstructionsCall } from '../../agents/utils/host-project-instructions';
@@ -18,7 +19,8 @@ import { isHostTeamProposalCall } from '../../agents/utils/host-teams';
  * own page answers (`isHostArtifactAnswersCall`); a step, which writes only
  * its own row (`isHostMilestoneCall`); the lead's `propose_team`,
  * `save_project_instructions` and resource tools, whose own card is the gate;
- * and `execute`, whose every call is held to this rule on its own.
+ * reading Geniro's MCP list and checking an approved server
+ * (`isHostMcpServersCall`); and `execute`, whose every call is held to this rule on its own.
  */
 export function teamApprovesHostTool(
   serverName: string,
@@ -36,6 +38,7 @@ export function teamApprovesHostTool(
     isHostTeamProposalCall(serverName, toolName) ||
     isHostProjectInstructionsCall(serverName, toolName) ||
     isHostResourceCall(serverName, toolName) ||
+    isHostMcpServersCall(serverName, toolName) ||
     isHostExecuteCall(serverName, toolName)
   );
 }

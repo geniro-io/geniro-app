@@ -26,6 +26,7 @@ import {
   useCardLayout,
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
+import { Checkbox } from '../components/ui/checkbox';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { type OptionArity, OptionList } from '../components/ui/option-list';
 import { Row, RowText } from '../components/ui/row';
@@ -63,8 +64,8 @@ import {
   resourceHeaderOf,
   resourceIconOf,
   resourceVerbOf,
+  resourceWaitsForMac,
   SETTINGS_APPLY_ANSWER,
-  settingsWaitForMac,
   wasAppliedByThisWindow,
 } from './resource-change-card';
 import { ScheduleProposalCard } from './schedule-proposal-card';
@@ -1514,6 +1515,8 @@ function PermissionCard({
       : null;
   const showsInput = disclosesInput(input);
   const [showRaw, setShowRaw] = useState(false);
+  const [optionTicked, setOptionTicked] = useState(false);
+  const waitsForMac = resourceWaitsForMac(resource);
   const rawFields = visibleFieldsOf(input);
   const showsRawToggle =
     showsInput && rawFields !== null && rawFields.length > 0;
@@ -1662,7 +1665,18 @@ function PermissionCard({
           not depend on which arm happened to render. */}
           <HazardWarning hazards={gate.hazards} subject="this input" />
           {resource !== null ? (
-            <ResourceChangeBody card={resource} pending={verdict === null} />
+            <>
+              <ResourceChangeBody card={resource} pending={verdict === null} />
+              {resource.option !== null && verdict === null && !expired ? (
+                <Checkbox
+                  checked={optionTicked}
+                  onCheckedChange={setOptionTicked}
+                  label={resource.option.label}
+                  description={resource.option.detail ?? undefined}
+                  disabled={waitsForMac}
+                />
+              ) : null}
+            </>
           ) : diff ? (
             <div className="flex flex-col gap-1.5">
               {filePath ? (
@@ -1709,7 +1723,13 @@ function PermissionCard({
           respond={(allow) =>
             respond(
               allow,
-              allow && resource?.settings ? SETTINGS_APPLY_ANSWER : undefined,
+              !allow
+                ? undefined
+                : resource?.settings
+                  ? SETTINGS_APPLY_ANSWER
+                  : optionTicked
+                    ? resource?.option?.answer
+                    : undefined,
             )
           }
           primaryLabel={resource?.primary}
@@ -1722,9 +1742,7 @@ function PermissionCard({
                 : 'Decline'
           }
           primaryUnavailable={
-            settingsWaitForMac(resource?.settings ?? null)
-              ? 'Waits for the Mac'
-              : undefined
+            waitsForMac ? 'Waits for the Mac' : undefined
           }
           optionButtons={
             options.length === 0

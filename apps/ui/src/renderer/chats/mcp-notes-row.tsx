@@ -7,7 +7,7 @@ import { ChatLink } from './browser/chat-link';
 import type { McpNotesPlaces } from './system-payload';
 
 const LINK_CLASS =
-  'block w-fit whitespace-nowrap text-primary underline underline-offset-2';
+  'block w-fit whitespace-nowrap rounded-sm text-primary underline decoration-primary/40 underline-offset-2 transition-colors is-hover:decoration-primary focus-outline';
 
 /**
  * The daemon's line about the Geniro MCP servers left out of a turn, or kept

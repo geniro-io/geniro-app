@@ -206,6 +206,21 @@ describe('McpNotesRow', () => {
     expect(links[1]?.textContent).toBe('Open MCP servers');
   });
 
+  it('gives every link a hover tone and a focus ring, the global one and each project’s alike', () => {
+    const row = renderRow(
+      'Not working this turn: linear (not signed in), codegraph in ManifestOS (command not found).',
+      { projects: [{ id: 'p-1', name: 'ManifestOS' }], global: true },
+    );
+
+    const links = [...row.querySelectorAll('a')];
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link.className).toContain('is-hover:decoration-primary');
+      expect(link.className).toContain('decoration-primary/40');
+      expect(link.className).toContain('focus-outline');
+    }
+  });
+
   it('cuts a long project name to one line, its full label in the title', () => {
     const name = 'A very long project name that would widen the row on a phone';
     const row = renderRow('Not working this turn: codegraph in A very long.', {

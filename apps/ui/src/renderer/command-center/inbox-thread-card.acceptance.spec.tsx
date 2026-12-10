@@ -729,6 +729,14 @@ describe('the Inbox thread card, as the user meets it', () => {
     expect(dismiss).toHaveBeenCalledExactlyOnceWith('p-1', null);
   });
 
+  it('draws no action slot when no New popup window can open', async () => {
+    const el = await draw(finishedCard('p-2'), 'p-2', {
+      destinations: { openChat: vi.fn(), popOut: null, goToPage: vi.fn() },
+    });
+    expect(el.querySelector('[data-slot="inbox-card-status"]')).not.toBeNull();
+    expect(el.querySelector('[data-slot="inbox-card-action"]')).toBeNull();
+  });
+
   it('a solo failed card leads with Retry and keeps Archive apart; a team run has no Retry, leads with Reply and has no apart action', async () => {
     const onRetry = vi.fn(() => Promise.resolve());
     const solo = await draw(failedCard('f-1'), 'f-1', { onRetry });

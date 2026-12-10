@@ -151,7 +151,9 @@ export function ThreadHead({
       : linkPullRequest(pullRequestUrl, pullRequestLabel);
   const trailing =
     aside === undefined ? null : (
-      <span className="ml-auto flex shrink-0 items-center gap-1.5">
+      <span
+        data-slot={`${slot}-aside`}
+        className="ml-auto flex shrink-0 items-center gap-1.5">
         {aside}
       </span>
     );

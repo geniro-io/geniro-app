@@ -679,6 +679,11 @@ describe('ThreadEventCard — the manager chat footer and links', () => {
     expect(el.querySelector('[data-slot="thread-event-more"]')).toBeNull();
   });
 
+  it('draws no aside on the title line when there is no New popup window and no archive icon', () => {
+    const el = drawDone(null, null);
+    expect(el.querySelector('[data-slot="thread-event-aside"]')).toBeNull();
+  });
+
   describe('on a phone', () => {
     afterEach(() => {
       vi.unstubAllGlobals();
@@ -1426,6 +1431,28 @@ describe('ThreadEventCard — archived Done card', () => {
 
     act(() => slot(el, 'thread-event-unarchive')!.click());
     expect(unarchive).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws no action row when it offers no way in: no thread to open and no Unarchive', () => {
+    const el = render(
+      <ThreadArchivedContext.Provider
+        value={
+          new Map([
+            ['r-otter', { archivedAt: '2026-11-20T10:00:00Z', title: 'Otter' }],
+          ])
+        }>
+        <ThreadEventCard
+          kind="done"
+          runId="r-otter"
+          title="Otter"
+          text="Frozen summary"
+        />
+      </ThreadArchivedContext.Provider>,
+    );
+    expect(
+      el.querySelector('[data-slot="thread-event-archived"]'),
+    ).not.toBeNull();
+    expect(el.querySelector('[data-slot="thread-event-actions"]')).toBeNull();
   });
 
   it('names the thread by the title the daemon reads now, not the one its Done row recorded', () => {

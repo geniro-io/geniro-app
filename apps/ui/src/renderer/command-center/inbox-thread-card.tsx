@@ -222,11 +222,13 @@ export function InboxThreadCard({
           identity={identity}
           at={at}
           action={
-            <ThreadPopOutButton
-              slot="inbox-card"
-              title={title}
-              onPopOut={openers.onPopOut}
-            />
+            openers.onPopOut === null ? undefined : (
+              <ThreadPopOutButton
+                slot="inbox-card"
+                title={title}
+                onPopOut={openers.onPopOut}
+              />
+            )
           }
         />
         <InboxCardOutcome

@@ -84,6 +84,16 @@ describe('AttentionCardBody in the gallery', () => {
     go!.click();
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
+
+  it('draws no action slot when no New popup window can open', () => {
+    const container = drawGalleryQuestion(vi.fn());
+    expect(
+      container.querySelector('[data-slot="inbox-card-status"]'),
+    ).not.toBeNull();
+    expect(
+      container.querySelector('[data-slot="inbox-card-action"]'),
+    ).toBeNull();
+  });
 });
 
 describe('AttentionCardBody — a failed thread', () => {

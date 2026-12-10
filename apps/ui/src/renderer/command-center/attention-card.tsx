@@ -41,11 +41,13 @@ function RequestBody({
             identity={identity}
             at={request.item.createdAt}
             action={
-              <ThreadPopOutButton
-                slot="attention-request"
-                title={identity.title}
-                onPopOut={openers.onPopOut}
-              />
+              openers.onPopOut === null ? undefined : (
+                <ThreadPopOutButton
+                  slot="attention-request"
+                  title={identity.title}
+                  onPopOut={openers.onPopOut}
+                />
+              )
             }
           />
         }

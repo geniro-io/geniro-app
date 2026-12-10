@@ -55,6 +55,7 @@ import {
 import { useThreadReplyParts } from './thread-reply';
 import { rowFateOf, rowFateWords } from './thread-row-fate';
 import {
+  hasOpeners,
   ThreadOpenContext,
   useThreadCardOpeners,
   useThreadIdentity,
@@ -195,24 +196,26 @@ export const ThreadEventCard = memo(function ThreadEventCard({
             </p>
           }
           actions={
-            <>
-              <ThreadCardActions
-                slot="thread-event"
-                title={name}
-                onOpen={openers.onOpen}
-                onGoTo={openers.onGoTo}
-                secondary={
-                  unarchive === null
-                    ? []
-                    : [unarchiveThreadAction(name, unarchive)]
-                }
-              />
-              <ThreadPopOutButton
-                slot="thread-event"
-                title={name}
-                onPopOut={openers.onPopOut}
-              />
-            </>
+            hasOpeners(openers) || unarchive !== null ? (
+              <>
+                <ThreadCardActions
+                  slot="thread-event"
+                  title={name}
+                  onOpen={openers.onOpen}
+                  onGoTo={openers.onGoTo}
+                  secondary={
+                    unarchive === null
+                      ? []
+                      : [unarchiveThreadAction(name, unarchive)]
+                  }
+                />
+                <ThreadPopOutButton
+                  slot="thread-event"
+                  title={name}
+                  onPopOut={openers.onPopOut}
+                />
+              </>
+            ) : undefined
           }
           data={{ 'data-run': runId }}
         />
@@ -230,6 +233,21 @@ export const ThreadEventCard = memo(function ThreadEventCard({
       secondary.push(archiveThreadAction(identity.title, archive));
     }
   }
+  const archiveIcon =
+    archive === null || kind === 'done' ? null : (
+      <ArchiveThreadIcon title={identity.title} onArchive={archive} />
+    );
+  const headAside =
+    openers.onPopOut === null && archiveIcon === null ? undefined : (
+      <>
+        <ThreadPopOutButton
+          slot="thread-event"
+          title={identity.title}
+          onPopOut={openers.onPopOut}
+        />
+        {archiveIcon}
+      </>
+    );
   const doneActions = (
     <ThreadCardActions
       slot="thread-event"
@@ -251,18 +269,7 @@ export const ThreadEventCard = memo(function ThreadEventCard({
       onOpen={open === null ? undefined : () => open(runId)}
       fullHead={kind === 'done'}
       linkPullRequest={linkPullRequest}
-      headAside={
-        <>
-          <ThreadPopOutButton
-            slot="thread-event"
-            title={identity.title}
-            onPopOut={openers.onPopOut}
-          />
-          {archive === null || kind === 'done' ? null : (
-            <ArchiveThreadIcon title={identity.title} onArchive={archive} />
-          )}
-        </>
-      }
+      headAside={headAside}
       lead={
         reply === '' ? null : (
           <p

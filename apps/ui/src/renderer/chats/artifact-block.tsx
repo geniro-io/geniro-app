@@ -256,7 +256,7 @@ export function LoadingArtifactCard({
       title={`${title} · v${version}`}
       className={cn(COMPACT_CARD_CLASS, 'text-muted-foreground')}>
       <CompactCardLine
-        icon={<Skeleton variant="block" className="size-full rounded-md" />}
+        icon={<Skeleton variant="block" className="size-[14px] rounded-sm" />}
         title={title}
         version={version}
       />

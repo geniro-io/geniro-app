@@ -4823,7 +4823,8 @@ function richWorkflowRows(): SeedItem[] {
 
 /**
  * The builder's rows that draw as notes, closing the root flow: a
- * `geniro.call_agent` note with no call of its own, the same note inside the
+ * `geniro.call_agent` note with no call of its own between two user messages,
+ * the same note inside the
  * builder's open turn, a wake row the transcript reads, and the note inside
  * the call it answers. Each lands after the one before, and after the rows
  * above, which `richThreadItems` spreads over thirty minutes.
@@ -4847,6 +4848,11 @@ function richMemberNoteRows(afterSecondsAgo: number): SeedItem[] {
       payload: { text: 'Please check the build' },
     },
     builder('system', note),
+    {
+      kind: 'message',
+      role: 'user',
+      payload: { text: 'And the tests?' },
+    },
     builder('message', { text: 'Running the build now.' }, 'assistant'),
     builder('system', note),
     builder('message', { text: 'Build is green.' }, 'assistant'),

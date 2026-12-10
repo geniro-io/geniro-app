@@ -1181,6 +1181,7 @@ describe('StandScenariosSeeder', () => {
       ).toEqual([
         ['message', null, ''],
         ['system', 'builder', ''],
+        ['message', null, ''],
         ['message', 'builder', ''],
         ['system', 'builder', ''],
         ['message', 'builder', ''],
@@ -1198,11 +1199,11 @@ describe('StandScenariosSeeder', () => {
         woke: false,
       };
       expect(payloads[1]).toEqual(note);
-      expect(payloads[3]).toEqual(note);
-      expect(payloads[6]).toMatchObject({
+      expect(payloads[4]).toEqual(note);
+      expect(payloads[7]).toMatchObject({
         wake: [{ callId: 'call-1', reason: 'finished' }],
       });
-      expect(payloads[7]).toEqual({ ...note, callId: 'call-1' });
+      expect(payloads[8]).toEqual({ ...note, callId: 'call-1' });
       const times = rows.map((row) => new Date(row.createdAt).getTime());
       const lastBefore = times[at - 1] ?? 0;
       expect(times.slice(at).every((time) => time > lastBefore)).toBe(true);

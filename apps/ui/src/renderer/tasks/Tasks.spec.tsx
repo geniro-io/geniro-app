@@ -19,6 +19,10 @@ import type { WaitState } from '../chats/waiting';
 import type * as daemonApiModule from '../daemon-api';
 import { DaemonClient } from '../daemon-client';
 import type { ProjectTab } from '../projects/project-detail';
+import {
+  PROJECT_MEANING,
+  PROJECT_MEANING_MORE,
+} from '../projects/project-meaning';
 import { aProject, aTask } from './__tests__/fixtures';
 
 const mocks = vi.hoisted(() => ({
@@ -1400,6 +1404,15 @@ describe('the column surface', () => {
         node.textContent?.includes('New task'),
       ),
     ).toBe(false);
+  });
+
+  it('says what a project is on the empty board', async () => {
+    mocks.listProjects.mockResolvedValue([]);
+    const el = await board();
+
+    expect(
+      [...el.querySelectorAll('p')].map((node) => node.textContent),
+    ).toContain(`${PROJECT_MEANING} ${PROJECT_MEANING_MORE}`);
   });
 
   // A sentence naming the next step, with the control for it hidden inside a

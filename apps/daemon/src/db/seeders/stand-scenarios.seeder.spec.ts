@@ -30,6 +30,7 @@ import { HeldWorkService } from '../../v1/agents/services/held-work.service';
 import type { PolledSpendService } from '../../v1/agents/services/polled-spend.service';
 import type { RunKindRowsCache } from '../../v1/agents/services/run-kind-rows.cache';
 import { readPendingQuestion } from '../../v1/agents/utils/pending-question';
+import { parseRecommendationsPayload } from '../../v1/agents/utils/recommendations-card';
 import { readRunOutcomes } from '../../v1/agents/utils/run-outcomes';
 import { CommandCenterNotice } from '../../v1/command-center/entity/command-center-notice.entity';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
@@ -460,6 +461,8 @@ describe('StandScenariosSeeder', () => {
         ['R-1', 'repo'],
         ['K-1', 'knowledge'],
       ]);
+      const parsed = parseRecommendationsPayload(card);
+      expect(parsed.success ? [] : parsed.error.issues).toEqual([]);
       const run = await db.em.fork().findOne(Run, {
         id: `${PREFIX}pinned-cards`,
       });

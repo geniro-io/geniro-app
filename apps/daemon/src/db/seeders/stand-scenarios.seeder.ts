@@ -2585,7 +2585,7 @@ function writePinnedCards(em: EntityManager, cwd: string): void {
 
 /** The release card's knowledge document beside one repository instruction. */
 function pinnedRecommendations(): SeedItem {
-  const card = releaseRecommendations();
+  const card = releaseRecommendations(fixtureId(`${PINNED_CARDS_CHAT}-source`));
   const payload = card.payload as { items: { target: unknown }[] };
   return {
     ...card,
@@ -3456,20 +3456,20 @@ function analysisItem(
     location: 'Team instructions',
     change: fields.title,
     rootCause: 'The payment test waited on the live gateway until its timeout.',
-    minutesSaved: 15,
-    costSavedUsd: null,
-    outcome: null,
-    basis: 'The same wait happened on two payment tests in this thread.',
-    confidence: 0.8,
-    risk: 'low',
-    riskNote: 'Changes only what the agent is told before it starts.',
-    addressesFlags: [],
+    impact: {
+      minutesSaved: 15,
+      costSavedUsd: null,
+      basis: 'The same wait happened on two payment tests in this thread.',
+      confidence: 4,
+      outcome: 'Payment tests stop waiting on the live gateway.',
+    },
+    risk: {
+      level: 'low',
+      note: 'Changes only what the agent is told before it starts.',
+    },
     evidence: [
       {
-        runId: null,
         seq: 12,
-        ts: null,
-        nodeId: null,
         quote: 'The payment test waited on the live gateway until the timeout.',
       },
     ],
@@ -3494,7 +3494,7 @@ function writeReleaseChat(
     ),
     releaseSurfaceRow(),
     ...browserScreenshotRows(screenshot),
-    releaseRecommendations(),
+    releaseRecommendations(runId),
     ...releaseLessons(),
   ];
   writeChat(em, {
@@ -3601,11 +3601,13 @@ function browserScreenshotRows(
 }
 
 /** A thread analysis's card: two team instructions and one knowledge document. */
-function releaseRecommendations(): SeedItem {
+function releaseRecommendations(sourceRunId: string): SeedItem {
   return {
     kind: 'recommendations',
     payload: {
-      summary: null,
+      sourceRunId,
+      summary:
+        'Two waits on the live gateway and a key rule worth writing down.',
       timing: null,
       teamStats: null,
       hotspots: [],
@@ -3613,14 +3615,14 @@ function releaseRecommendations(): SeedItem {
       sourceKind: 'chat',
       items: [
         analysisItem({
-          id: 'R-1',
+          id: 'W-1',
           target: 'team',
           kind: 'instruction',
           location: 'QA',
           title: 'Tell QA to add a gateway fake before writing payment tests.',
         }),
         analysisItem({
-          id: 'R-2',
+          id: 'W-2',
           target: 'team',
           kind: 'instruction',
           location: 'Manager',
@@ -3635,7 +3637,6 @@ function releaseRecommendations(): SeedItem {
           change: 'New document: How idempotency keys are built',
           document: {
             place: 'project',
-            handle: null,
             title: 'How idempotency keys are built',
           },
         }),
@@ -4545,14 +4546,14 @@ function richThreadItems(
       by: { kind: 'user', via: 'desktop' },
     }),
   );
-  const cardSeq = add(leadOf(releaseRecommendations()));
+  const cardSeq = add(leadOf(releaseRecommendations(RICH_THREAD_RUN_ID)));
   add(
     lead('recommendation_outcome', {
       cardSeq,
       outcomes: [
-        { id: 'R-1', status: 'applied', note: 'Added to the QA instructions.' },
+        { id: 'W-1', status: 'applied', note: 'Added to the QA instructions.' },
         {
-          id: 'R-2',
+          id: 'W-2',
           status: 'skipped',
           note: 'The brief already names the order.',
         },

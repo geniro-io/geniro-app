@@ -71,7 +71,7 @@ import {
   subagentRef,
 } from './subagent-payload';
 import { isMcpNotesRow } from './system-payload';
-import { readSystemRowView } from './system-row-view';
+import { isPlainNoteRow } from './system-row-view';
 import type { AgentTaskRow, TaskAnnouncement } from './task-payload';
 import {
   combineTaskLists,
@@ -1438,15 +1438,6 @@ function entryCreatedAt(entry: TranscriptEntry): string {
     return entry.pairs[0]?.call.createdAt ?? '';
   }
   return entry.createdAt;
-}
-
-/** A system row that draws as a plain note: prose a CLI or the daemon wrote, never a card. */
-function isPlainNoteRow(item: ChatItem): boolean {
-  if (item.kind !== 'system') {
-    return false;
-  }
-  const { kind } = readSystemRowView(item.payload);
-  return kind === 'cli-note' || kind === 'info-note';
 }
 
 /**

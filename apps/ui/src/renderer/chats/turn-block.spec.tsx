@@ -821,6 +821,41 @@ describe('a turn end the run owns', () => {
   });
 });
 
+describe("a member's lone plain note", () => {
+  it('sits in the member column as a note, with no avatar or sender line', () => {
+    const entries = buildTurnBlocks(
+      groupTranscript([
+        item('message', { text: 'Please check the build' }, null, 'user'),
+        item(
+          'system',
+          { severity: 'info', message: 'A script call finished', woke: false },
+          'fox',
+        ),
+        item('message', { text: 'And the tests?' }, null, 'user'),
+      ]),
+    );
+    act(() => {
+      root.render(
+        <>
+          {entries.map((entry, index) => (
+            <TranscriptEntryView
+              key={index}
+              entry={entry}
+              nodes={NODES}
+              soloNodeId={null}
+            />
+          ))}
+        </>,
+      );
+    });
+
+    const column = container.querySelector('[data-slot="member-column"]');
+    expect(column?.textContent).toBe('A script call finished');
+    expect(container.querySelector('[data-slot="avatar"]')).toBeNull();
+    expect(container.querySelector('[data-role="turn-block"]')).toBeNull();
+  });
+});
+
 describe('a turn block draws no figures line, and a turn cut in two', () => {
   function renderRows(rows: ChatItem[], soloAgent = false): void {
     const entries = buildTurnBlocks(groupTranscript(rows));

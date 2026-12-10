@@ -50,6 +50,18 @@ export type SystemRowView =
     }
   | { readonly kind: 'failure'; readonly message: string };
 
+/** A system row that draws as a plain note: prose a CLI or the daemon wrote, never a card. */
+export function isPlainNoteRow(item: {
+  readonly kind: string;
+  readonly payload: unknown;
+}): boolean {
+  if (item.kind !== 'system') {
+    return false;
+  }
+  const { kind } = readSystemRowView(item.payload);
+  return kind === 'cli-note' || kind === 'info-note';
+}
+
 export function readSystemRowView(payload: unknown): SystemRowView {
   const message = payloadString(payload, 'message');
   if (message === null) {

@@ -10,6 +10,7 @@ import { SenderRow } from './sender-row';
 import { SubagentBlock } from './subagent-block';
 import { NestedThreadContext } from './subagent-context';
 import { isMcpNotesRow } from './system-payload';
+import { isPlainNoteRow } from './system-row-view';
 import { ToolGroup } from './tool-group';
 import {
   type CallBlockEntry,
@@ -174,10 +175,13 @@ export const TranscriptEntryView = memo(function TranscriptEntryView({
       (entry.type === 'item' && entry.item.kind !== 'call_question'));
   // A member's move to another pool member names the member in its own words,
   // so it is a note in the flow, never a sender frame around one line. A
-  // Geniro server's note is one too: it names its server in its own words.
+  // Geniro server's note is one too: it names its server in its own words, and
+  // so is any plain note a member's id rides on.
   const memberNote =
     entry.type === 'item' &&
-    (isPoolHandOff(entry.item) || isMcpNotesRow(entry.item.payload));
+    (isPoolHandOff(entry.item) ||
+      isMcpNotesRow(entry.item.payload) ||
+      isPlainNoteRow(entry.item));
   const solo =
     soloAgent ||
     nested ||

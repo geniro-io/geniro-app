@@ -3801,12 +3801,14 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
 
   /**
    * Write an Apply row and start no turn: a system analysis's press that picked
-   * only items Geniro files itself. Persisted, then emitted, like any row.
+   * only items Geniro files itself, or a keep as report. Persisted, then
+   * emitted, like any row.
    */
   async recordApply(
     runId: string,
     text: string,
-    apply: SystemRecommendationApply,
+    apply:
+      SystemRecommendationApply | (RecommendationApply & { action: 'report' }),
   ): Promise<ItemWire> {
     const em = this.em.fork();
     return this.persist(

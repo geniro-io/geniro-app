@@ -12,6 +12,7 @@ import { CardLayoutProvider } from '../components/transcript-card';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { cn } from '../components/ui/utils';
 import { DOCK_COLUMN_GUTTER } from './chat-column';
+import { threadQuestionRelayOfRow } from './thread-question-card';
 import { useThreadFlag } from './thread-ui-memory';
 
 export const pinnedRequestsFoldedKey = (pinnedId: string): string =>
@@ -22,8 +23,14 @@ interface RequestQuestion {
   question?: unknown;
 }
 
+/** What a request asks: a relayed one's own request in the managed thread, else its own payload. */
+function askedOf(item: { payload?: unknown }): unknown {
+  return threadQuestionRelayOfRow(item.payload) ?? item.payload;
+}
+
 function questionsOf(item: { payload?: unknown }): RequestQuestion[] {
-  const questions = (item.payload as { questions?: unknown } | null)?.questions;
+  const questions = (askedOf(item) as { questions?: unknown } | null)
+    ?.questions;
   return Array.isArray(questions)
     ? questions.filter(
         (entry): entry is RequestQuestion =>
@@ -47,26 +54,43 @@ export function awaitingKindOf(
   return requests.some(isQuestionRequest) ? 'question' : 'approval';
 }
 
-/** The transcript's note for a request still open: which kind it waits on, and whether its card is pinned. */
-export function waitingNoteOf(
-  request: { payload?: unknown },
-  pinned: boolean,
-): string {
-  const question = isQuestionRequest(request);
-  const glyph = question ? '❓' : '🛡';
-  const asks = question ? 'your answer' : 'your approval';
-  return pinned
-    ? `${glyph} waiting on ${asks} — the card is pinned below`
-    : `${glyph} waiting on ${asks} — its card opens below once it has a place`;
+/**
+ * One card in the dock: an open question or approval request, an analysis's
+ * recommendations card, or a reflection's lessons card.
+ */
+export interface DockCard {
+  id: string;
+  kind: 'request' | 'recommendations' | 'lessons';
+  /** A request's own payload: its questions, its tool. */
+  payload?: unknown;
+  /** The items on a recommendations card; the lessons still undecided on a lessons card. */
+  count?: number;
 }
 
-export function waitingOnYouLabel(
-  questions: number,
-  approvals: number,
-): string {
-  const count = questions + approvals;
-  const noun =
-    approvals === 0 ? 'question' : questions === 0 ? 'approval' : 'request';
+/** The feed's note in the slot of a card that waits in the dock. */
+export function waitingNoteOf(waiting: DockCard): string {
+  if (waiting.kind !== 'request') {
+    return '⏳ waiting on you — the card is pinned below';
+  }
+  const question = isQuestionRequest(waiting);
+  const glyph = question ? '❓' : '🛡';
+  const asks = question ? 'your answer' : 'your approval';
+  return `${glyph} waiting on ${asks} — the card is pinned below`;
+}
+
+function onlyQuestions(cards: readonly DockCard[]): boolean {
+  return cards.every(
+    (card) => card.kind === 'request' && isQuestionRequest(card),
+  );
+}
+
+/** Counts the questions when every docked card asks some, else the docked cards. */
+export function waitingOnYouLabel(cards: readonly DockCard[]): string {
+  const questions = onlyQuestions(cards);
+  const count = questions
+    ? cards.reduce((total, card) => total + questionsOf(card).length, 0)
+    : cards.length;
+  const noun = questions ? 'question' : 'request';
   return `Waiting on you · ${count} ${noun}${count === 1 ? '' : 's'}`;
 }
 
@@ -80,21 +104,37 @@ function shortLine(text: string): string {
 }
 
 function toolNameOf(item: { payload?: unknown }): string {
-  const name = (item.payload as { toolName?: unknown } | null)?.toolName;
+  const name = (askedOf(item) as { toolName?: unknown } | null)?.toolName;
   return typeof name === 'string' && name !== '' ? name : 'Approval';
 }
 
+const CARD_TAB_NAME = {
+  recommendations: 'Recommendations',
+  lessons: 'Lessons',
+} as const;
+
 /**
- * One tab per docked request, oldest first: a question names its questions by
- * their headers, an approval its tool. Who asks leads the label only when the
+ * One tab per docked card, oldest first: a question names its questions by
+ * their headers, an approval its tool, a recommendations or lessons card what
+ * it holds and how many wait. Who asks leads a request's label only when the
  * docked requests come from more than one asker.
  */
-export function dockTabsOf<T extends { id: string; payload?: unknown }>(
-  requests: readonly T[],
+export function dockTabsOf<T extends DockCard>(
+  cards: readonly T[],
   askerOf: (request: T) => string | null,
 ): TabStripTab<string>[] {
-  const askers = new Set(requests.map(askerOf));
-  return requests.map((request) => {
+  const askers = new Set(
+    cards.filter((card) => card.kind === 'request').map(askerOf),
+  );
+  return cards.map((request) => {
+    if (request.kind !== 'request') {
+      const name = CARD_TAB_NAME[request.kind];
+      return {
+        id: request.id,
+        label: `${name} · ${request.count ?? 0}`,
+        title: `${name} waiting on you`,
+      };
+    }
     const questions = questionsOf(request);
     const asker = askerOf(request);
     const what =
@@ -152,8 +192,8 @@ export function useDockSelection(
 }
 
 /**
- * Every open request lifted out of the transcript, above the composer, under
- * one header row that folds them all to a line. With several, a row of tabs
+ * Every card that waits on the user lifted out of the transcript, above the
+ * composer, under one header row that folds them all to a line. With several, a row of tabs
  * picks which card is on screen; the rest stay mounted and `hidden`. Open,
  * the header and the card stand on one tonal panel darker than the chat, so
  * the block reads as its own surface; folded, the line stands on the chat.
@@ -164,7 +204,7 @@ export function useDockSelection(
  * The fold is remembered for the newest request, so one that arrives later
  * opens a folded dock, and then it is the one shown.
  */
-export function PinnedRequests<T extends { id: string; payload?: unknown }>({
+export function PinnedRequests<T extends DockCard>({
   requests,
   renderCard,
   askerOf,
@@ -174,11 +214,7 @@ export function PinnedRequests<T extends { id: string; payload?: unknown }>({
   /** Who raised a request (a team member, else the chat's agent), named on its tab. */
   askerOf: (request: T) => string | null;
 }): React.JSX.Element {
-  const questions = requests.reduce(
-    (total, request) => total + questionsOf(request).length,
-    0,
-  );
-  const approvals = requests.filter((r) => !isQuestionRequest(r)).length;
+  const questions = onlyQuestions(requests);
   const newestId = requests.at(-1)?.id ?? '';
   const [folded, setFolded] = useThreadFlag(
     pinnedRequestsFoldedKey(newestId),
@@ -187,19 +223,24 @@ export function PinnedRequests<T extends { id: string; payload?: unknown }>({
   const [shownId, show] = useDockSelection(requests);
   const wasFolded = useRef(folded);
   const seenNewest = useRef(newestId);
+  // A question or approval that arrives over a card asking nothing is shown at
+  // once: the turn now waits on it, and the composer says so.
+  const newestIsRequest = requests.at(-1)?.kind === 'request';
+  const shownIsRequest =
+    requests.find((card) => card.id === shownId)?.kind === 'request';
   useEffect(() => {
     if (seenNewest.current !== newestId) {
       seenNewest.current = newestId;
-      if (wasFolded.current) {
+      if (wasFolded.current || (newestIsRequest && !shownIsRequest)) {
         show(newestId);
       }
     }
     wasFolded.current = folded;
-  }, [newestId, folded, show]);
+  }, [newestId, folded, show, newestIsRequest, shownIsRequest]);
   const idPrefix = useId();
   const tabbed = requests.length > 1;
   const action = folded
-    ? approvals === 0
+    ? questions
       ? 'Show the question'
       : 'Show the request'
     : 'Fold to one line';
@@ -211,14 +252,14 @@ export function PinnedRequests<T extends { id: string; payload?: unknown }>({
       // is full of controls, and announcing it on every keystroke is worse.
       role="region"
       aria-label={
-        approvals === 0
+        questions
           ? 'Question waiting on your answer'
           : 'Request waiting on your answer'
       }
-      // Half of the chat column at most, so the conversation keeps the rest; on
-      // a phone the whole card, which the fold hands back to the conversation.
+      // Half of the chat column at most, on a phone too, so the conversation
+      // keeps the rest; a taller card scrolls inside.
       style={DOCK_COLUMN_GUTTER}
-      className="flex max-h-[50%] min-h-0 shrink flex-col max-sm:max-h-none">
+      className="flex max-h-[50%] min-h-0 shrink flex-col">
       <div
         data-slot="pinned-request-panel"
         data-open={folded ? undefined : ''}
@@ -241,7 +282,7 @@ export function PinnedRequests<T extends { id: string; payload?: unknown }>({
             className="size-[14px] shrink-0"
           />
           <span className="min-w-0 flex-1 truncate">
-            {waitingOnYouLabel(questions, approvals)}
+            {waitingOnYouLabel(requests)}
           </span>
           <FoldChevron
             open={!folded}

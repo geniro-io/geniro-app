@@ -774,6 +774,7 @@ export function writeChat(
         | 'contextEstimated'
         | 'stageProgress'
         | 'goals'
+        | 'analysisSourceRunId'
       >
     >;
   },

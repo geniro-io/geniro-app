@@ -903,6 +903,93 @@ describe('RunStateService (in-memory sqlite)', () => {
     expect(state.surfaces).toEqual(cards);
   });
 
+  describe('the cards still waiting on the user', () => {
+    const card = { items: [{ id: 'W-1' }] };
+    const lessons = (...ids: string[]) => ({
+      proposals: ids.map((id) => ({ id })),
+    });
+    const waiting = async (): Promise<number[]> =>
+      (await service().read('run-a')).waitingCards.map((row) => row.seq);
+    const apply = (seq: number, cardSeq: number, action?: string) =>
+      insert(
+        seq,
+        'message',
+        { text: 'x', apply: { cardSeq, ids: ['W-1'], action } },
+        { role: 'user' },
+      );
+
+    beforeEach(() => createRun('completed'));
+
+    it('lists a recommendations card no Apply names, however far back it sits', async () => {
+      await insert(1, 'recommendations', card);
+      await insert(2, 'message', { text: 'later' }, { role: 'user' });
+      await insert(
+        3,
+        'message',
+        { text: 'later still' },
+        { role: 'assistant' },
+      );
+
+      expect(await waiting()).toEqual([1]);
+    });
+
+    it.each([
+      ['applied', 'cards'],
+      ['kept as report', 'report'],
+    ])('does not list a card that was %s', async (_name, action) => {
+      await insert(1, 'recommendations', card);
+      await apply(2, 1, action);
+
+      expect(await waiting()).toEqual([]);
+    });
+
+    it('lists only the newest recommendations card, nothing when that one is applied', async () => {
+      await insert(1, 'recommendations', card);
+      await insert(2, 'recommendations', card);
+
+      expect(await waiting()).toEqual([2]);
+
+      await apply(3, 2);
+
+      expect(await waiting()).toEqual([]);
+    });
+
+    it('does not list a recommendations card with no items', async () => {
+      await insert(1, 'recommendations', { items: [] });
+
+      expect(await waiting()).toEqual([]);
+    });
+
+    it('lists a lessons card with an undecided lesson beside the outcomes already written for it', async () => {
+      await insert(1, 'lessons', lessons('a', 'b'));
+      await insert(2, 'lesson_outcome', { proposalId: 'a', status: 'saved' });
+
+      expect(await waiting()).toEqual([1, 2]);
+    });
+
+    it('does not list a lessons card whose every lesson is settled', async () => {
+      await insert(1, 'lessons', lessons('a', 'b'));
+      await insert(2, 'lesson_outcome', {
+        proposalId: 'a',
+        status: 'rejected',
+      });
+      await insert(3, 'lesson_outcome', { proposalId: 'b', status: 'saved' });
+
+      expect(await waiting()).toEqual([]);
+    });
+
+    it('keeps listing a lessons card while a lesson is saved and awaits its Approve, until a later outcome settles it', async () => {
+      await insert(1, 'lessons', lessons('a'));
+      await insert(2, 'lesson_outcome', { proposalId: 'a', status: 'pending' });
+
+      expect(await waiting()).toEqual([1, 2]);
+
+      await insert(3, 'lesson_outcome', { proposalId: 'a', status: 'saved' });
+
+      expect(await waiting()).toEqual([]);
+    });
+  });
+
   it('serves no cards when there is no surface service', async () => {
     await createRun('running');
 

@@ -271,6 +271,39 @@ describe('RecommendationLedgerService (in-memory sqlite)', () => {
       });
     });
 
+    it('files a card kept as a report as skipped, with nothing selected', async () => {
+      publish('analysis-1', 5, 'recommendations', card(['W-1', 'R-1']));
+      publish('analysis-1', 6, 'recommendation_outcome', {
+        cardSeq: 5,
+        outcomes: [
+          { id: 'W-1', status: 'skipped', note: 'Kept as report' },
+          { id: 'R-1', status: 'skipped', note: 'Kept as report' },
+        ],
+      } satisfies RecommendationMarks);
+      publish(
+        'analysis-1',
+        7,
+        'message',
+        {
+          text: 'Kept as report',
+          apply: { cardSeq: 5, ids: ['W-1', 'R-1'], action: 'report' },
+        },
+        'user',
+      );
+      await service.settled();
+
+      expect(
+        (await dao.rowsOf('dev-team')).map((row) => [
+          row.itemId,
+          row.selectedAt,
+          row.outcome,
+        ]),
+      ).toEqual([
+        ['W-1', null, 'skipped'],
+        ['R-1', null, 'skipped'],
+      ]);
+    });
+
     it("files a builder chat's card under the team it edits", async () => {
       publish('builder-1', 3, 'recommendations', card(['W-1']));
       await service.settled();

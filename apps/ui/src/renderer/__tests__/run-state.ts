@@ -13,6 +13,7 @@ export function emptyRunState(): RunStateDto {
     actions: [],
     surfaces: [],
     openToolCalls: [],
+    waitingCards: [],
     throughSeq: -1,
     turnStartedAt: null,
     turnHeldMs: 0,

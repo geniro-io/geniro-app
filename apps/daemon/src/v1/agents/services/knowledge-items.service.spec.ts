@@ -70,6 +70,7 @@ const dao = (options: {
   items: RecommendationItem[];
   ids?: string[];
   applies?: boolean;
+  keptAfter?: boolean;
   marks?: { id: string; status: string }[][];
 }): ItemDao =>
   ({
@@ -86,6 +87,20 @@ const dao = (options: {
                 },
               }),
             },
+            ...(options.keptAfter === true
+              ? [
+                  {
+                    payload: JSON.stringify({
+                      text: 'Kept as report',
+                      apply: {
+                        cardSeq: CARD_SEQ + 1,
+                        ids: options.items.map((entry) => entry.id),
+                        action: 'report',
+                      },
+                    }),
+                  },
+                ]
+              : []),
           ],
     rowAtSeq: async () => ({
       kind: 'recommendations',
@@ -134,6 +149,18 @@ describe('KnowledgeItemsService', () => {
       body: 'The whole guide.',
       reason: 'Keep the guide as a document',
     });
+  });
+
+  it('keeps the Apply a later keep as report follows writable, and lets the keep authorise nothing', async () => {
+    await expect(
+      carryOut(dao({ items: [ADD], keptAfter: true }), 'K-1'),
+    ).resolves.not.toMatchObject({ kind: 'item-refused' });
+    expect(applyRecommended).toHaveBeenCalledTimes(1);
+
+    await expect(
+      carryOut(dao({ items: [ADD], ids: ['R-1'], keptAfter: true }), 'K-1'),
+    ).resolves.toMatchObject({ kind: 'item-refused', code: 'NOT_SELECTED' });
+    expect(applyRecommended).toHaveBeenCalledTimes(1);
   });
 
   it.each([

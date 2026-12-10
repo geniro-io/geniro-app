@@ -30,6 +30,7 @@ import { HeldWorkService } from '../../v1/agents/services/held-work.service';
 import type { PolledSpendService } from '../../v1/agents/services/polled-spend.service';
 import type { RunKindRowsCache } from '../../v1/agents/services/run-kind-rows.cache';
 import { readPendingQuestion } from '../../v1/agents/utils/pending-question';
+import { parseRecommendationsPayload } from '../../v1/agents/utils/recommendations-card';
 import { readRunOutcomes } from '../../v1/agents/utils/run-outcomes';
 import { CommandCenterNotice } from '../../v1/command-center/entity/command-center-notice.entity';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
@@ -131,6 +132,7 @@ describe('standScenariosFrom', () => {
       'rich-thread',
       'relay-thread',
       'crowded-threads',
+      'pinned-cards',
     ]);
   });
 
@@ -433,6 +435,38 @@ describe('StandScenariosSeeder', () => {
       expect(manager.commandCenter).toBe(true);
       const kinds = (await itemsOf(MANAGER)).map((item) => item.kind);
       expect(kinds).not.toContain('approval_request');
+    });
+  });
+
+  describe('pinned-cards', () => {
+    it('writes a recommendations card and a lessons card, one lesson pending, above a tail longer than a page', async () => {
+      await seed(['pinned-cards']);
+      const rows = await itemsOf(`${PREFIX}pinned-cards`);
+
+      expect(rows.slice(1, 4).map((row) => row.kind)).toEqual([
+        'recommendations',
+        'lessons',
+        'lesson_outcome',
+      ]);
+      expect(JSON.parse(rows[3]?.payload ?? 'null')).toMatchObject({
+        proposalId: 'stand-lesson-keys',
+        status: 'pending',
+      });
+      expect(rows.length).toBeGreaterThan(200);
+
+      const card = JSON.parse(rows[1]?.payload ?? 'null') as {
+        items: { id: string; target: string }[];
+      };
+      expect(card.items.map((item) => [item.id, item.target])).toEqual([
+        ['R-1', 'repo'],
+        ['K-1', 'knowledge'],
+      ]);
+      const parsed = parseRecommendationsPayload(card);
+      expect(parsed.success ? [] : parsed.error.issues).toEqual([]);
+      const run = await db.em.fork().findOne(Run, {
+        id: `${PREFIX}pinned-cards`,
+      });
+      expect(run?.analysisSourceRunId).toBe(`${PREFIX}pinned-cards-source`);
     });
   });
 
@@ -838,6 +872,8 @@ describe('StandScenariosSeeder', () => {
         'tool_call',
         'tool_result',
         'recommendations',
+        'recommendation_outcome',
+        'message',
         'lessons',
         'lesson_outcome',
         'lesson_outcome',
@@ -987,6 +1023,20 @@ describe('StandScenariosSeeder', () => {
           (kind) => !kinds.has(kind) && !undrawn.includes(kind),
         ),
       ).toEqual([]);
+    });
+
+    it('settles every recommendations card it writes outside an analysis chat, so none waits on an Apply the daemon refuses there', async () => {
+      await seed(['rich-thread', 'chat-cards']);
+      for (const runId of [RICH_THREAD_RUN_ID, `${PREFIX}cards-release`]) {
+        const rows = await itemsOf(runId);
+        const card = rows.find((row) => row.kind === 'recommendations');
+        const applied = payloadsOf(rows, 'message').flatMap((payload) => {
+          const apply = payload.apply as { cardSeq: number } | undefined;
+          return apply === undefined ? [] : [apply.cardSeq];
+        });
+        expect(card).toBeDefined();
+        expect(applied).toEqual([card?.seq]);
+      }
     });
 
     it("follows the lead's milestone with claude's own question sequence, ids matching", async () => {

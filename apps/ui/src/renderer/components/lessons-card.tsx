@@ -171,6 +171,10 @@ const EVERY_PLACE: LessonPlaces = {
 };
 
 const TITLE_MAX_CHARS = 120;
+
+/** A compact row's title keeps at least this much width; narrower, the actions wrap under it. */
+const LESSON_TITLE_CLASS =
+  'm-0 min-w-[min(14rem,100%)] flex-1 text-sm break-words';
 const RULE_MAX_CHARS = 300;
 const REJECT_REASON_MAX_CHARS = 300;
 
@@ -854,7 +858,7 @@ export function DecidedRow({
         data-slot="decided-lesson-row"
         className="flex min-w-0 flex-col gap-1">
         <div
-          className="flex min-w-0 items-center gap-2"
+          className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
           title={outcome.status === 'saved' ? statusText : undefined}>
           {outcome.status === 'saved' ? (
             <Check
@@ -875,17 +879,19 @@ export function DecidedRow({
           <p
             className={
               muted
-                ? 'm-0 min-w-0 flex-1 text-sm break-words text-muted-foreground'
-                : 'm-0 min-w-0 flex-1 text-sm break-words'
+                ? `${LESSON_TITLE_CLASS} text-muted-foreground`
+                : LESSON_TITLE_CLASS
             }>
             {outcome.title}
           </p>
-          {outcome.status === 'saved' ? null : (
-            <span className="shrink-0 text-xs text-muted-foreground">
-              {statusText}
-            </span>
-          )}
-          {decisionButtons}
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {outcome.status === 'saved' ? null : (
+              <span className="text-xs text-muted-foreground">
+                {statusText}
+              </span>
+            )}
+            {decisionButtons}
+          </div>
         </div>
         {error === null ? null : (
           <ErrorBanner
@@ -1664,16 +1670,14 @@ export function LessonRow({
     return (
       <div data-slot="lesson-row" className="flex min-w-0 flex-col gap-1">
         <div
-          className="flex min-w-0 items-center gap-2"
+          className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
           title={`${lesson.rule} — ${selected?.label ?? targetWords(lesson.target, places)}`}>
           <CircleDashed
             aria-hidden="true"
             className="size-3.5 shrink-0 text-muted-foreground"
           />
-          <p className="m-0 min-w-0 flex-1 text-sm break-words">
-            {lesson.title}
-          </p>
-          <div className="flex shrink-0 items-center gap-1">
+          <p className={LESSON_TITLE_CLASS}>{lesson.title}</p>
+          <div className="ml-auto flex shrink-0 items-center gap-1">
             {primary}
             {action === 'moveUp' ? null : (
               <Button

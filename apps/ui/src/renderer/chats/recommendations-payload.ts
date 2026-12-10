@@ -54,10 +54,19 @@ export interface RecommendationOutcomes {
   outcomes: Record<string, RecommendationOutcomeView>;
 }
 
+export type RecommendationApplyAction = 'cards' | 'implement' | 'report';
+
 export interface RecommendationApplyData {
   cardSeq: number;
   ids: string[];
+  action: RecommendationApplyAction | null;
 }
+
+const APPLY_ACTIONS: readonly RecommendationApplyAction[] = [
+  'cards',
+  'implement',
+  'report',
+];
 
 const RISKS: readonly RecommendationRisk[] = ['low', 'medium', 'high'];
 const TERRITORIES: readonly RecommendationTerritory[] = ['process', 'domain'];
@@ -614,5 +623,7 @@ export function readApply(item: ChatItem): RecommendationApplyData | null {
     return null;
   }
   const ids = apply.ids.filter((id): id is string => typeof id === 'string');
-  return ids.length === 0 ? null : { cardSeq, ids };
+  return ids.length === 0
+    ? null
+    : { cardSeq, ids, action: oneOf(apply.action, APPLY_ACTIONS) };
 }

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseRecommendationsPayload } from './recommendations-card';
+import {
+  newestWritableApply,
+  parseRecommendationsPayload,
+} from './recommendations-card';
 
 const ITEM = {
   id: 'W-1',
@@ -83,5 +86,16 @@ describe('parseRecommendationsPayload', () => {
   it('refuses what is no card at all', () => {
     expect(parseRecommendationsPayload(null).success).toBe(false);
     expect(parseRecommendationsPayload([]).success).toBe(false);
+  });
+});
+
+describe('newestWritableApply', () => {
+  it('is the newest Apply that is not a keep as report, and none when every Apply is one', () => {
+    const first = { cardSeq: 3, ids: ['W-1'] };
+    const picked = { cardSeq: 3, ids: ['W-2'], action: 'cards' as const };
+    const kept = { cardSeq: 5, ids: ['W-1', 'W-2'], action: 'report' as const };
+
+    expect(newestWritableApply([first, picked, kept])).toBe(picked);
+    expect(newestWritableApply([kept])).toBeUndefined();
   });
 });

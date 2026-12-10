@@ -64,6 +64,8 @@ function build(
   } = {},
 ) {
   const sendMessage = vi.fn(() => Promise.resolve({ seq: 9 } as ItemWire));
+  const recordAnalysisRow = vi.fn(() => Promise.resolve({} as ItemWire));
+  const recordApply = vi.fn(() => Promise.resolve({ seq: 10 } as ItemWire));
   const service = new RecommendationsApplyService(
     { fork: () => ({}) } as unknown as EntityManager,
     {
@@ -100,9 +102,9 @@ function build(
           })),
         ),
     } as unknown as ItemDao,
-    { sendMessage } as unknown as ChatService,
+    { sendMessage, recordAnalysisRow, recordApply } as unknown as ChatService,
   );
-  return { service, sendMessage };
+  return { service, sendMessage, recordAnalysisRow, recordApply };
 }
 
 describe('RecommendationsApplyService.apply', () => {
@@ -297,5 +299,87 @@ describe('RecommendationsApplyService.apply', () => {
       }),
     ).resolves.toEqual({ seq: 9 });
     expect(sendMessage).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('RecommendationsApplyService.keep', () => {
+  it('marks every item skipped as kept, records a report Apply naming every id, and sends no turn', async () => {
+    const { service, sendMessage, recordAnalysisRow, recordApply } = build();
+
+    const row = await service.keep('analysis', 5);
+
+    expect(row).toEqual({ seq: 10 });
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(recordAnalysisRow).toHaveBeenCalledWith(
+      'analysis',
+      'recommendation_outcome',
+      {
+        cardSeq: 5,
+        outcomes: [
+          { id: 'W-1', status: 'skipped', note: 'Kept as report' },
+          { id: 'R-1', status: 'skipped', note: 'Kept as report' },
+        ],
+      },
+    );
+    expect(recordApply).toHaveBeenCalledWith('analysis', 'Kept as report', {
+      cardSeq: 5,
+      ids: ['W-1', 'R-1'],
+      action: 'report',
+    });
+  });
+
+  it("keeps a team builder chat's card too", async () => {
+    const { service, recordApply } = build({ analysis: false, builder: true });
+
+    await service.keep('analysis', 5);
+
+    expect(recordApply).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a chat that is no analysis', { analysis: false }, 'NOT_AN_ANALYSIS'],
+    ['a missing card', { card: null }, 'RECOMMENDATIONS_NOT_FOUND'],
+    ['a card already applied', { appliedCards: [5] }, 'ALREADY_APPLIED'],
+    [
+      "a system analysis's card",
+      { card: { payload: JSON.stringify({ ...CARD, sourceKind: 'system' }) } },
+      'NOT_AN_ANALYSIS',
+    ],
+    [
+      'a card with no items',
+      { card: { payload: JSON.stringify({ ...CARD, items: [] }) } },
+      'NOTHING_TO_KEEP',
+    ],
+  ])('refuses %s and writes nothing', async (_name, options, code) => {
+    const { service, recordAnalysisRow, recordApply } = build(options);
+
+    await expect(service.keep('analysis', 5)).rejects.toMatchObject({
+      errorCode: code,
+    });
+    expect(recordAnalysisRow).not.toHaveBeenCalled();
+    expect(recordApply).not.toHaveBeenCalled();
+  });
+
+  it('refuses an Apply or a second keep of a card while a keep of it is being written', async () => {
+    const { service, sendMessage, recordApply } = build();
+
+    const keeping = service.keep('analysis', 5);
+    const racing = [
+      service.apply('analysis', {
+        cardSeq: 5,
+        ids: ['W-1'],
+        clientMessageId: 'press-1',
+      }),
+      service.keep('analysis', 5),
+    ];
+
+    await expect(keeping).resolves.toEqual({ seq: 10 });
+    for (const press of racing) {
+      await expect(press).rejects.toMatchObject({
+        errorCode: 'ALREADY_APPLIED',
+      });
+    }
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(recordApply).toHaveBeenCalledTimes(1);
   });
 });

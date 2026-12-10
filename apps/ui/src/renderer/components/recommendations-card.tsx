@@ -22,6 +22,7 @@ import { SplitButton } from './split-button';
 import {
   TranscriptCard,
   TranscriptCardBody,
+  TranscriptCardFooter,
   TranscriptCardHeader,
 } from './transcript-card';
 import { Button } from './ui/button';
@@ -1041,6 +1042,8 @@ export function RecommendationsCard({
   folds,
   selection,
   onApply,
+  onKeep,
+  keptAsReport = false,
   actions,
   onDismissError,
 }: {
@@ -1064,6 +1067,10 @@ export function RecommendationsCard({
   selection?: RecommendationsSelection;
   /** Absent draws the card read-only (no Apply). */
   onApply?: (ids: string[]) => void;
+  /** Settles the card as a report, applying nothing; drawn beside Apply. */
+  onKeep?: () => void;
+  /** The card was settled by Keep as report rather than applied. */
+  keptAsReport?: boolean;
   /**
    * A system analysis's card: its button files the ticked items as cards, or
    * starts them, in a project chosen in a dialog; it replaces `onApply`.
@@ -1096,7 +1103,10 @@ export function RecommendationsCard({
         return next;
       }),
   };
-  const selected = applied ?? picked;
+  const selected =
+    applied === null
+      ? picked
+      : applied.filter((id) => outcomes[id]?.status !== 'skipped');
   const canAct = actions !== undefined || onApply !== undefined;
   const locked = applied !== null || sending || !canAct;
   const pending =
@@ -1198,9 +1208,11 @@ export function RecommendationsCard({
                 : 'Analysis of this thread'
         }
         meta={
-          actions !== undefined || teamStats !== null || team
-            ? undefined
-            : `${items.length} recommendation${items.length === 1 ? '' : 's'}`
+          keptAsReport
+            ? 'You kept it as a report'
+            : actions !== undefined || teamStats !== null || team
+              ? undefined
+              : `${items.length} recommendation${items.length === 1 ? '' : 's'}`
         }
       />
       <TranscriptCardBody className="flex min-w-0 flex-col gap-4">
@@ -1301,9 +1313,9 @@ export function RecommendationsCard({
           />
         )}
         {items.length === 0 || applied !== null || !canAct ? null : (
-          <div
+          <TranscriptCardFooter
             data-slot="recommendations-footer"
-            className="flex flex-wrap items-center gap-2">
+            className="px-0 pb-0">
             {actions === undefined ? null : (
               <>
                 <span className="mr-auto text-xs text-muted-foreground">
@@ -1327,11 +1339,22 @@ export function RecommendationsCard({
                 </Button>
               </>
             )}
+            {actions === undefined && onKeep !== undefined ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="max-[420px]:flex-1"
+                disabled={sending}
+                onClick={onKeep}>
+                Keep as report
+              </Button>
+            ) : null}
             {actions === undefined ? (
               <Button
                 type="button"
                 size="sm"
-                className="max-[420px]:w-full"
+                className="max-[420px]:flex-1"
                 disabled={sending || selected.length === 0}
                 onClick={() => onApply?.([...selected])}>
                 {sending
@@ -1360,7 +1383,7 @@ export function RecommendationsCard({
                 {SYSTEM_ACTION_LABEL[systemAction]}
               </SplitButton>
             )}
-          </div>
+          </TranscriptCardFooter>
         )}
         {actions === undefined || choosing === null ? null : (
           <ChooseProjectDialog

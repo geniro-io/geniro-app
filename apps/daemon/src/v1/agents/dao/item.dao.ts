@@ -2055,6 +2055,34 @@ export class ItemDao extends BaseDao<Item> {
     );
   }
 
+  /**
+   * The `cardSeq` of every Apply the run's live user messages after `afterSeq`
+   * carry, oldest first — only that field leaves the database.
+   */
+  async applyCardSeqsAfter(
+    runId: string,
+    afterSeq: number,
+    txEm?: EntityManager,
+  ): Promise<number[]> {
+    const rows = await (txEm ?? this.em.fork())
+      .getKysely<ChatTextDatabase>({ convertValues: false })
+      .selectFrom('items')
+      .select((eb) =>
+        payloadField<number | null>(eb, '$.apply.cardSeq').as('card_seq'),
+      )
+      .where('run_id', '=', runId)
+      .where('kind', '=', 'message')
+      .where('role', '=', 'user')
+      .where('seq', '>', afterSeq)
+      .where('deleted_at', 'is', null)
+      .where((eb) => payloadField(eb, '$.apply.cardSeq'), 'is not', null)
+      .orderBy('seq', 'asc')
+      .execute();
+    return rows.flatMap((row) =>
+      typeof row.card_seq === 'number' ? [row.card_seq] : [],
+    );
+  }
+
   /** One row of a run by seq, or null. */
   async rowAtSeq(
     runId: string,
@@ -3299,6 +3327,60 @@ export class ItemDao extends BaseDao<Item> {
   }
 
   /**
+   * The first user message after `afterSeq` that opens a turn. A card kept as
+   * a report is a user message that starts none, so it is passed over.
+   */
+  private async firstTurnOpenerAfter(
+    runId: string,
+    afterSeq: number | undefined,
+    txEm?: EntityManager,
+  ): Promise<Pick<Item, 'seq' | 'createdAt'> | undefined> {
+    let after = afterSeq;
+    for (;;) {
+      const [opener] = await this.getRepo(txEm).find(
+        {
+          runId,
+          memberId: null,
+          kind: 'message',
+          role: 'user',
+          ...(after === undefined ? {} : { seq: { $gt: after } }),
+        },
+        {
+          orderBy: { seq: 'asc' },
+          limit: 1,
+          fields: ['seq', 'createdAt'],
+          disableIdentityMap: true,
+        },
+      );
+      if (
+        opener === undefined ||
+        !(await this.keptAsReport(runId, opener.seq, txEm))
+      ) {
+        return opener;
+      }
+      after = opener.seq;
+    }
+  }
+
+  /** Whether the row at `seq` is a recommendations card's Keep as report. */
+  private async keptAsReport(
+    runId: string,
+    seq: number,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const row = await (txEm ?? this.em.fork())
+      .getKysely<ChatTextDatabase>({ convertValues: false })
+      .selectFrom('items')
+      .select((eb) =>
+        payloadField<string | null>(eb, '$.apply.action').as('action'),
+      )
+      .where('run_id', '=', runId)
+      .where('seq', '=', seq)
+      .executeTakeFirst();
+    return row?.action === 'report';
+  }
+
+  /**
    * When a 1:1 chat's open turn began: its first user message after the run's
    * last turn ending, else the start of the work the agent took up on its own
    * since ({@link offTurnStartedAt}), or null when there is neither.
@@ -3330,21 +3412,7 @@ export class ItemDao extends BaseDao<Item> {
       .orderBy('seq', 'desc')
       .limit(1)
       .executeTakeFirst();
-    const [opener] = await this.getRepo(txEm).find(
-      {
-        runId,
-        memberId: null,
-        kind: 'message',
-        role: 'user',
-        ...(ending === undefined ? {} : { seq: { $gt: ending.seq } }),
-      },
-      {
-        orderBy: { seq: 'asc' },
-        limit: 1,
-        fields: ['seq', 'createdAt'],
-        disableIdentityMap: true,
-      },
-    );
+    const opener = await this.firstTurnOpenerAfter(runId, ending?.seq, txEm);
     if (opener === undefined) {
       return ending === undefined
         ? null

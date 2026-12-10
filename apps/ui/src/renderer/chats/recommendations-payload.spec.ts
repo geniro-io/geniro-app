@@ -677,7 +677,17 @@ describe('recommendations payload readers', () => {
     const apply = { cardSeq: 5, ids: ['W-1'] };
     expect(
       readApply(item(6, 'message', { text: 'apply', apply }, 'user')),
-    ).toEqual(apply);
+    ).toEqual({ ...apply, action: null });
+    expect(
+      readApply(
+        item(
+          6,
+          'message',
+          { text: 'Kept as report', apply: { ...apply, action: 'report' } },
+          'user',
+        ),
+      )?.action,
+    ).toBe('report');
     expect(
       readApply(item(6, 'message', { text: 'apply', apply }, 'assistant')),
     ).toBeNull();

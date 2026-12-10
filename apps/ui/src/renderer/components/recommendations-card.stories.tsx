@@ -20,6 +20,7 @@ import { RecommendationsCard } from './recommendations-card';
 /** Selecting, with a working Apply that moves the card to "applying". */
 function SelectingDemo(): React.JSX.Element {
   const [applied, setApplied] = useState<string[] | null>(null);
+  const [kept, setKept] = useState(false);
   return (
     <div className="w-[600px]">
       <RecommendationsCard
@@ -33,7 +34,12 @@ function SelectingDemo(): React.JSX.Element {
         items={ITEMS}
         applied={applied}
         outcomes={{}}
+        keptAsReport={kept}
         onApply={setApplied}
+        onKeep={() => {
+          setKept(true);
+          setApplied(ITEMS.map((item) => item.id));
+        }}
       />
     </div>
   );
@@ -73,6 +79,25 @@ export const Applied: Story = {
             backup: null,
           },
         }}
+      />
+    </div>
+  ),
+};
+
+export const KeptAsReport: Story = {
+  render: () => (
+    <div className="w-[560px]">
+      <RecommendationsCard
+        look={LOOK}
+        summary={null}
+        timing={null}
+        teamStats={TEAM_STATS}
+        hotspots={HOTSPOTS}
+        team
+        items={ITEMS}
+        applied={ITEMS.map((item) => item.id)}
+        keptAsReport
+        outcomes={{}}
       />
     </div>
   ),

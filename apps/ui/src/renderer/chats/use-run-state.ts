@@ -8,6 +8,7 @@ import type {
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonClient, RunStatusEvent } from '../daemon-client';
 import { isArtifactToolName } from './artifact-payload';
+import { readApply } from './recommendations-payload';
 import { createRunCache, type RunCache } from './run-cache';
 import { isAgentToolName } from './tool-kind';
 
@@ -15,7 +16,8 @@ import { isAgentToolName } from './tool-kind';
  * Rows whose arrival can change what the run holds as a whole — a card opening
  * or closing, a call or delegate starting or ending, a command detaching or
  * finishing, a workflow announcing itself, an agent's button appearing or
- * being pressed, an agent's card drawn or redrawn.
+ * being pressed, an agent's card drawn or redrawn, an analysis or lessons
+ * card arriving or decided.
  */
 const STRUCTURAL_KINDS = new Set<ChatItem['kind']>([
   'approval_request',
@@ -30,6 +32,10 @@ const STRUCTURAL_KINDS = new Set<ChatItem['kind']>([
   'action',
   'action_outcome',
   'show_ui',
+  'recommendations',
+  'recommendation_outcome',
+  'lessons',
+  'lesson_outcome',
 ]);
 
 /**
@@ -39,7 +45,7 @@ const STRUCTURAL_KINDS = new Set<ChatItem['kind']>([
  * and a sync delegate writes no declaration to announce itself.
  */
 function movesStructure(item: ChatItem, listed: ReadonlySet<string>): boolean {
-  if (STRUCTURAL_KINDS.has(item.kind)) {
+  if (STRUCTURAL_KINDS.has(item.kind) || readApply(item) !== null) {
     return true;
   }
   const payload = item.payload as { name?: unknown } | null;
@@ -104,6 +110,7 @@ const EMPTY: RunStateDto = {
   actions: [],
   surfaces: [],
   openToolCalls: [],
+  waitingCards: [],
   // Nothing read yet: no ending is the daemon's to state.
   throughSeq: -1,
   turnStartedAt: null,

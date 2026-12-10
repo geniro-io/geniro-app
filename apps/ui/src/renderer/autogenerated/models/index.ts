@@ -8757,6 +8757,19 @@ export type ItemKind = typeof ItemKind[keyof typeof ItemKind];
 /**
  * 
  * @export
+ * @interface KeepRecommendationsDto
+ */
+export interface KeepRecommendationsDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof KeepRecommendationsDto
+     */
+    cardSeq: number;
+}
+/**
+ * 
+ * @export
  * @interface KeptAgents
  */
 export interface KeptAgents {
@@ -19102,6 +19115,12 @@ export interface RunStateDto {
      */
     openToolCalls: Array<ChatHistoryDtoItemsInner>;
     /**
+     * the cards still waiting on the user, in seq order: the run's newest recommendations card when no Apply names it, each lessons card with a lesson no outcome names yet, and the outcome rows already written for those lessons cards
+     * @type {Array<ChatHistoryDtoItemsInner>}
+     * @memberof RunStateDto
+     */
+    waitingCards: Array<ChatHistoryDtoItemsInner>;
+    /**
      * the run's newest seq when this was read: what it says ended, ended — for anything that started at or before it
      * @type {number}
      * @memberof RunStateDto
@@ -26006,6 +26025,12 @@ export interface ThreadOverviewDtoState {
      * @memberof ThreadOverviewDtoState
      */
     openToolCalls: Array<ChatHistoryDtoItemsInner>;
+    /**
+     * the cards still waiting on the user, in seq order: the run's newest recommendations card when no Apply names it, each lessons card with a lesson no outcome names yet, and the outcome rows already written for those lessons cards
+     * @type {Array<ChatHistoryDtoItemsInner>}
+     * @memberof ThreadOverviewDtoState
+     */
+    waitingCards: Array<ChatHistoryDtoItemsInner>;
     /**
      * the run's newest seq when this was read: what it says ended, ended — for anything that started at or before it
      * @type {number}

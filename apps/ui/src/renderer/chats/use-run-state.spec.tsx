@@ -37,6 +37,7 @@ const state = (calls: number): RunStateDto => ({
   actions: [],
   surfaces: [],
   openToolCalls: [],
+  waitingCards: [],
   throughSeq: -1,
   turnStartedAt: null,
   turnHeldMs: 0,
@@ -145,6 +146,51 @@ describe('useRunState', () => {
     });
     await settle();
     expect(h.api.readRunState.mock.calls.length).toBe(before + 2);
+  });
+
+  it.each([
+    'recommendations',
+    'recommendation_outcome',
+    'lessons',
+    'lesson_outcome',
+  ] as const)(
+    're-reads when an analysis or lessons card row arrives (%s)',
+    async (kind) => {
+      const h = harness('r1');
+      await h.render('r1');
+      const before = h.api.readRunState.mock.calls.length;
+
+      await act(async () => {
+        h.emitItem({ kind });
+      });
+      await settle();
+      expect(h.api.readRunState.mock.calls.length).toBe(before + 1);
+    },
+  );
+
+  it('re-reads on a user message carrying an Apply, and not on a plain one', async () => {
+    const h = harness('r1');
+    await h.render('r1');
+    const before = h.api.readRunState.mock.calls.length;
+
+    await act(async () => {
+      h.emitItem({ kind: 'message', role: 'user', payload: { text: 'hi' } });
+    });
+    await settle();
+    expect(h.api.readRunState.mock.calls.length).toBe(before);
+
+    await act(async () => {
+      h.emitItem({
+        kind: 'message',
+        role: 'user',
+        payload: {
+          text: 'Kept as report',
+          apply: { cardSeq: 3, ids: ['W-1'], action: 'report' },
+        },
+      });
+    });
+    await settle();
+    expect(h.api.readRunState.mock.calls.length).toBe(before + 1);
   });
 
   it('re-reads when a delegate is launched — a sync one declares nothing', async () => {

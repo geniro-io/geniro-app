@@ -258,6 +258,15 @@ describe('ConfigProfileList', () => {
     expect(tail?.className).toContain('truncate');
   });
 
+  it('cuts a long name with an ellipsis in its fixed cell', () => {
+    const { el } = render([
+      profile({ name: 'Manifest personal research configuration' }),
+    ]);
+    const input = byLabel(el, 'Name for /Users/x/.claude-work');
+    expect(input.className).toContain('truncate');
+    expect(input.className).toContain('w-[112px]');
+  });
+
   it('takes the colour from the PALETTE, never an inline value', () => {
     // `renderer-design-system.md` makes a raw colour an eslint error, and the
     // eight `--color-group-*` tokens are the app's one palette — the same ones

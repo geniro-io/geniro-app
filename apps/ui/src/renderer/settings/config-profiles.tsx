@@ -451,7 +451,7 @@ function ProfileNameField({
     <LiveInput
       aria-label={`Name for ${shortenPath(profile.dir)}`}
       title="The name shown when you pick this configuration for a chat. Saved when you leave the field."
-      className="h-[26px] w-[112px] shrink-0 border-transparent bg-transparent px-[6px] text-[12.5px] font-medium shadow-none hover:bg-accent max-sm:w-[104px]"
+      className="h-[26px] w-[112px] shrink-0 truncate border-transparent bg-transparent px-[6px] text-[12.5px] font-medium shadow-none hover:bg-accent max-sm:w-[104px]"
       maxLength={MAX_CONFIG_PROFILE_NAME}
       text={text}
       onBlur={() => {

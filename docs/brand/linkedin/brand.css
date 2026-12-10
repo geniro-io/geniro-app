@@ -1,0 +1,260 @@
+:root {
+  --cream-top: #f9f0e3;
+  --cream-mid: #f3e4cf;
+  --cream-low: #ebd6bb;
+  --ink: #1e1a16;
+  --ink-soft: #5e4c3b;
+  --copper: #b5622f;
+  --copper-light: #d58b54;
+  --teal-dark: #1d6c6d;
+  --chrome: #efebe6;
+  font-family:
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html,
+body {
+  background: var(--cream-mid);
+}
+
+.slide {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  width: 1080px;
+  height: 1350px;
+  padding: 58px 72px 0;
+  color: var(--ink);
+  background: linear-gradient(
+    165deg,
+    var(--cream-top) 0%,
+    var(--cream-mid) 58%,
+    var(--cream-low) 100%
+  );
+  break-after: page;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  height: 64px;
+}
+
+.brand .wordmark {
+  height: 112px;
+  margin-left: -14px;
+}
+
+.brand .count {
+  margin-left: auto;
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.title {
+  margin-top: 44px;
+  font-size: 78px;
+  font-weight: 800;
+  line-height: 1.04;
+  letter-spacing: -0.028em;
+  text-wrap: balance;
+}
+
+.title em {
+  font-style: normal;
+  color: var(--copper);
+}
+
+.subtitle {
+  margin-top: 24px;
+  font-size: 33px;
+  line-height: 1.32;
+  color: var(--ink-soft);
+  text-wrap: pretty;
+}
+
+.stage {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  margin: 48px -32px 56px;
+}
+
+.window {
+  flex: none;
+  overflow: hidden;
+  border-radius: 24px;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgba(90, 55, 20, 0.14),
+    0 36px 90px rgba(120, 70, 30, 0.28);
+}
+
+.window .chrome {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 42px;
+  padding: 0 18px;
+  background: var(--chrome);
+  border-bottom: 1px solid rgba(90, 55, 20, 0.1);
+}
+
+.window .chrome i {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #e0796a;
+}
+
+.window .chrome i:nth-child(2) {
+  background: #e2b455;
+}
+
+.window .chrome i:nth-child(3) {
+  background: #7fb869;
+}
+
+.window img {
+  display: block;
+  width: 0;
+}
+
+.phone {
+  align-self: center;
+  margin: 48px 0 0;
+  padding: 16px;
+  border-radius: 64px;
+  background: #1a1a1a;
+  box-shadow: 0 36px 90px rgba(120, 70, 30, 0.3);
+}
+
+.phone img {
+  display: block;
+  width: 0;
+  border-radius: 48px;
+}
+
+.swipe {
+  position: absolute;
+  right: 56px;
+  bottom: 48px;
+  padding: 16px 28px;
+  border-radius: 999px;
+  font-size: 26px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--ink);
+  box-shadow: 0 12px 30px rgba(30, 26, 22, 0.3);
+}
+
+.cta {
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 80px;
+  text-align: center;
+}
+
+.cta .disc {
+  position: relative;
+  width: 320px;
+  height: 320px;
+  margin-bottom: 44px;
+  overflow: hidden;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1px rgba(90, 55, 20, 0.12),
+    0 30px 80px rgba(120, 70, 30, 0.22);
+}
+
+.cta .disc img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 512px;
+  height: 512px;
+  transform: translate(-50%, -50%);
+}
+
+.cta .title {
+  margin-top: 0;
+}
+
+.cta .url {
+  margin-top: 56px;
+  font-size: 40px;
+  font-weight: 700;
+  color: var(--copper);
+}
+
+.cta .note {
+  margin-top: 18px;
+  font-size: 28px;
+  color: var(--ink-soft);
+}
+
+.cta .brand {
+  position: absolute;
+  top: 58px;
+  right: 72px;
+  left: 72px;
+}
+
+.social {
+  width: 1200px;
+}
+
+.social.wide {
+  flex-direction: row;
+  align-items: stretch;
+  height: 628px;
+  padding: 0 0 0 64px;
+  gap: 48px;
+}
+
+.social.wide .text {
+  display: flex;
+  flex: 0 0 400px;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.social.wide .title {
+  margin-top: 28px;
+  font-size: 52px;
+}
+
+.social.wide .subtitle {
+  margin-top: 18px;
+  font-size: 24px;
+}
+
+.social.wide .stage {
+  align-items: center;
+  margin: 36px 36px 36px 0;
+}
+
+.social.square {
+  height: 1200px;
+}
+
+.social.square .title {
+  font-size: 84px;
+}

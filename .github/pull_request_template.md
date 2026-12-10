@@ -39,4 +39,4 @@ Closes #
 - [ ] Tests cover the new or changed behaviour
 - [ ] A changelog fragment is added in `changelog/unreleased/`
 - [ ] I've read the whole diff and can explain every change in it
-- [ ] Docs (`README.md`, `docs/`, `AGENTS.md`) are updated if behaviour changed
+- [ ] Docs (the feature's page under `docs/features/`, `README.md` for a headline feature, `AGENTS.md`) are updated if behaviour changed

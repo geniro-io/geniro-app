@@ -9,6 +9,7 @@ import { Project } from '../../v1/projects/entity/project.entity';
 import { Run } from '../../v1/runs/entity/run.entity';
 import { RunGroup } from '../../v1/runs/entity/run-group.entity';
 import { AgentKind } from '../../v1/runs/runs.types';
+import { Schedule } from '../../v1/schedules/entity/schedule.entity';
 import { ArtifactShare } from '../../v1/shares/entity/artifact-share.entity';
 import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
 import { UsageActivity } from '../../v1/stats/entity/usage-activity.entity';
@@ -94,6 +95,9 @@ describe('the readme scenario', () => {
       usage: await em.count(UsageEvent, readmeUsage),
       activity: await em.count(UsageActivity, readmeUsage),
       shares: await em.count(ArtifactShare, { runId: README_RELEASE_RUN_ID }),
+      schedules: await em.count(Schedule, {
+        id: { $like: `${README_PREFIX}%` },
+      }),
     };
   }
 
@@ -134,8 +138,71 @@ describe('the readme scenario', () => {
       const runs = await orm.em.fork().find(Run, { teamId: 'dev-team' });
       expect(runs.map((run) => run.title).sort()).toEqual([
         'Export orders as CSV',
+        'Partial refunds on the order page',
         'Saved searches on the orders page',
       ]);
+    });
+
+    it('leaves the partial refunds run waiting on the user after Plan and Build, Review still open', async () => {
+      await seed(['readme']);
+      const run = await orm.em
+        .fork()
+        .findOneOrFail(Run, fixtureId('stand-readme-partial-refunds'));
+      expect(run.pendingQuestion).toContain('captured amount');
+      const stages = JSON.parse(run.stageProgress ?? '{}') as {
+        stages?: { id: string; status: string }[];
+      };
+      expect(
+        Object.fromEntries(
+          (stages.stages ?? []).map((stage) => [stage.id, stage.status]),
+        ),
+      ).toMatchObject({ plan: 'done', build: 'done' });
+      expect(
+        (stages.stages ?? []).find((stage) => stage.id === 'review')?.status,
+      ).not.toBe('done');
+    });
+
+    it('gives the Inbox two finished threads, each saying what it needs from the user', async () => {
+      await seed(['readme']);
+      const em = orm.em.fork();
+      const threads = await em.find(Run, {
+        id: {
+          $in: [
+            fixtureId('stand-readme-sdk-upgrade'),
+            fixtureId('stand-readme-checkout-a11y'),
+          ],
+        },
+      });
+      expect(threads).toHaveLength(2);
+      for (const thread of threads) {
+        expect(thread.threadOutcome).toContain('needsYou');
+        expect(thread.projectId).not.toBeNull();
+      }
+    });
+
+    it('writes the command center manager chat', async () => {
+      await seed(['readme']);
+      const manager = await orm.em
+        .fork()
+        .findOneOrFail(Run, fixtureId('stand-readme-manager'));
+      expect(manager.commandCenter).toBe(true);
+    });
+
+    it('writes two weekly schedules on acme-web, the nearer one at least two days away', async () => {
+      await seed(['readme']);
+      const schedules = await orm.em.fork().find(Schedule, {
+        id: { $like: `${README_PREFIX}%` },
+      });
+      expect(schedules.map((schedule) => schedule.projectId)).toEqual([
+        WEB_PROJECT,
+        WEB_PROJECT,
+      ]);
+      for (const schedule of schedules) {
+        expect(schedule.repeatKind).toBe('weekly');
+        expect(schedule.nextFireAt?.getTime() ?? 0).toBeGreaterThan(
+          Date.now() + 2 * 86_400_000,
+        );
+      }
     });
 
     it('writes ten acme-web cards, and card 8 is the release dashboard both ways, with its report', async () => {
@@ -244,10 +311,25 @@ describe('the readme scenario', () => {
       );
       const activity = await em.find(UsageActivity, {
         runId: { $like: `${README_PREFIX}history-%` },
+        kind: 'thread',
       });
       expect(historyRuns.size).toBeGreaterThan(0);
       expect(activity).toHaveLength(historyRuns.size);
       expect(new Set(activity.map((row) => row.runId))).toEqual(historyRuns);
+    });
+
+    it('records a pull request for every third history thread, so Stats counts some', async () => {
+      await seed(['readme']);
+      const em = orm.em.fork();
+      const threads = await em.count(UsageActivity, {
+        runId: { $like: `${README_PREFIX}history-%` },
+        kind: 'thread',
+      });
+      const pullRequests = await em.count(UsageActivity, {
+        runId: { $like: `${README_PREFIX}history-%` },
+        kind: 'pull_request',
+      });
+      expect(pullRequests).toBe(Math.ceil(threads / 3));
     });
 
     it('keeps the settings it already held and adds the README look', async () => {
@@ -271,6 +353,23 @@ describe('the readme scenario', () => {
       expect(settings.sharing.autoRevokeAfterDays).toBe(30);
       expect(settings.runConfigs).toHaveLength(3);
       expect(settings.fastActions).toHaveLength(4);
+      expect(settings).toMatchObject({
+        featureGuideShown: true,
+        mcpMigrationOffered: true,
+        practice: { offerShown: true, startedAt: null },
+      });
+    });
+
+    it('pairs one phone, stored the way the remote access list reads it', async () => {
+      await seed(['readme']);
+      const devices = JSON.parse(
+        readFileSync(join(userDataRoot, 'remote-devices.json'), 'utf8'),
+      ) as { label: string; tokenHash: string }[];
+      expect(devices).toHaveLength(1);
+      expect(devices[0]).toMatchObject({
+        label: 'iPhone',
+        tokenHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      });
     });
   });
 
@@ -278,7 +377,12 @@ describe('the readme scenario', () => {
     it('replaces the README world on a second seed rather than doubling it', async () => {
       await seed(['readme']);
       const first = await readmeCounts();
-      expect(first).toMatchObject({ projects: 2, cards: 10, shares: 1 });
+      expect(first).toMatchObject({
+        projects: 2,
+        cards: 10,
+        shares: 1,
+        schedules: 2,
+      });
       expect(first.usage).toBeGreaterThan(0);
       expect(first.activity).toBeGreaterThan(0);
 
@@ -304,6 +408,7 @@ describe('the readme scenario', () => {
         usage: 0,
         activity: before.activity,
         shares: 0,
+        schedules: 0,
       });
     });
   });

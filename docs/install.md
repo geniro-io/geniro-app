@@ -1,0 +1,10 @@
+# Install and first run
+
+The install commands are in the [README](../README.md#install).
+
+> [!NOTE]
+> The app is signed but not notarized. Both methods above handle macOS quarantine, so install with one of them. Updates install from inside the app. If an update fails, Settings → General → Updates says at which step and why (no internet, a proxy or VPN in the way, not enough disk space, no permission to change the app's folder, a download that does not match its checksum, and so on) and what to do, with **Retry**, **Download manually**, **Copy details** and **Open update log**; the update log is `~/Library/Application Support/Geniro/logs/update.log`. A slow or interrupted download continues where it stopped on the next try. If an update cannot replace your copy, run `brew upgrade --cask geniro` or the script again.
+
+**First run:** a six-step setup guide says what Geniro is and starts with the choices that bring your work in — shared memory, importing the notes your CLIs already keep, one notebook instead of each CLI's own, and search by meaning — then plays a short animated tour of its main features (chats, your agents, teams, teams on the fly, the command center, the task board, memory and knowledge, lessons and analysis), connects your agent CLIs, sets up profiles, lets you switch the important settings on or off — each with a one-line explanation and a **Why?** — and starts your first chat or team, or, on the Mac, **Learn by doing**: a hands-on practice on sample items. A missing CLI installs with one press, from onboarding or from Settings. No terminal needed. The tour opens again any time from **Help → Geniro guide**, and the whole setup from **Settings → General → Run onboarding again**, on the Mac or a paired phone: it starts at the first step, shows every setting as it is now, changes nothing you do not change there, and **Close setup** takes you back at any step. On a phone, the settings only the Mac may change show their value, locked.
+
+![The practice beside Chats: the Practice column at 0 of 7 done, Pin a thread as the next step with its example, Show me and Skip, and the six steps after it](screenshots/practice.png)

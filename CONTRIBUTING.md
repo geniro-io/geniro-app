@@ -33,8 +33,12 @@ request from your fork.
    ```
 
 3. Make your change. Keep the pull request focused on one thing. If it adds a
-   feature or changes how one behaves for users, update `README.md` in the
-   same pull request. Every pull request also adds one changelog note,
+   feature or changes how one behaves for users, update that feature's page
+   under `docs/features/` (or add a page and list it in
+   `docs/features/README.md`) in the same pull request. `README.md` changes
+   only when one of its six headline features, the install steps or the agents
+   table change; a removed feature leaves its page, and the README too if it
+   was a headline. Every pull request also adds one changelog note,
    `changelog/unreleased/<short-name>.md`, saying what changed in a user's
    words, with a short description under each new feature — see
    `.claude/rules/changelog.md` for the format.

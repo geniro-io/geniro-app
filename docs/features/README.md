@@ -1,0 +1,43 @@
+# Geniro features
+
+Every feature, with a page of its own. Back to the [README](../../README.md).
+
+## What's inside
+
+- [**💬 Chats**](chats.md): Pick the agent, model, effort, context window, Fast mode (where the CLI offers it for that model), Claude Code's experimental Code mode (one script that calls many tools; set per chat, team member, project, task or run configuration, and kept for the life of each conversation) and approval mode (Grok Build also offers Auto review: its own reviewer approves routine tool calls and asks you about risky ones). (More on its page.)
+- [**🧩 Teams**](teams.md): Give each member a face, a role and its own instructions. A lead takes your message; any member can call, message, question and cancel any other. The lead is marked as the lead in the member list, the agents panel and the chat header.
+- [**🏊 Agent pools**](teams.md#-agent-pools): Give one agent up to 8 setups: other accounts, models or CLIs. When one hits its usage limit, the next one takes over.
+- [**📋 Task board**](task-board.md): Each card gets its own worktree and branch, and runs a chat or a team. Autopilot works the queue, and a merged pull request or GitLab merge request closes the card. Each project has its own page, with standing instructions every agent run in it receives.
+- [**🎨 Artifacts**](artifacts-and-sharing.md): Agents publish live HTML pages that open next to the chat, with audio, video, folder buttons, and answers the agent can read back. Share one as an encrypted link to a bucket you own.
+- [**🃏 Rich cards**](rich-cards.md): Charts, comparisons, scorecards, image galleries, plans, questions, buttons and A2UI cards you fill in, instead of a wall of text.
+- [**🔬 Thread analyzer**](thread-analyzer.md): An agent studies a finished run, or a team's runs over a period you pick, shows where the time and money went and why, and proposes fixes with what each should save — including to the project's instructions. Tick the ones you like and press **Apply selected**. A **system analysis** in Settings reads every troubled thread of a period, Geniro's own analyses included, and files what Geniro itself should fix as cards on your board.
+- [**📊 Stats**](stats-cost-and-cpu-ram.md): Spend, tokens, cache hits, agent time, lines changed and pull requests, broken down by agent, model, project and thread.
+- [**🧮 CPU & RAM**](stats-cost-and-cpu-ram.md): See which thread is chewing through your Mac, down to each agent's processes, stop the leftovers, and get warned before a runaway command or a full disk takes the Mac down.
+- [**⚡ Fast actions & run configs**](fast-actions-and-tidy-threads.md): Your own prompt buttons under the message box, and saved new-chat setups you apply in one click.
+- [**🗂 Folders, colours & groups**](fast-actions-and-tidy-threads.md): Every chat runs in a folder and branch you pick. Colour your threads, file them into groups and keep notes on them.
+- [**🦙 Local models**](local-models.md): Run tool-capable Ollama models through Claude Code or Codex, offline if you want to.
+- [**🔌 Accounts & MCP**](bring-your-own-agents.md): Named profiles for several accounts on one CLI. Keep MCP servers in Geniro once for every agent, or add, edit and toggle each CLI's own. Use skills and slash commands right in the composer.
+- [**📱 Phone**](your-phone.md): Pair your phone on Wi-Fi and follow or steer live sessions from the couch, or from anywhere through your own tunnel.
+- **⌨️ Terminal**: In-app terminal tabs. Or reopen a conversation in your own terminal with its model, profile and session.
+- **🆕 What's new**: After an update, Geniro opens a dialog in the middle of the window with the versions you moved between and every change since the one you last saw, as one list, each new feature with a short description. The full changelog, with search and a jump to any version, is in Settings → What's new, and works offline.
+- [**🔍 Review changes**](review-changes.md): Press a thread's changes chip to read everything it changed as a GitHub-style diff with line numbers and highlighting. (More on its page.)
+- [**⌨️ Keyboard shortcuts**](keyboard-shortcuts.md): The same keys as Claude Code: ⌘N for a new thread, ⌘W to close one, ⇧⌘] and ⇧⌘[ to move between them, ⌘B for the chat list, ⌘J for the terminal, Esc to stop the agent. ⌘/ lists them all.
+- **🧭 Geniro guide**: Help → Geniro guide opens the onboarding's feature tour over the app: each main feature as a short scene on sample data, with an example and where to find it. After the update that brings it, it opens once by itself.
+- [**🎓 Learn by doing**](learn-by-doing.md): Onboarding's last step offers **Learn by doing** first, **Help → Practice with sample items** and **Settings → General → Practice with sample items** start it any time, and a profile that finished onboarding before the practice existed is offered it once, on a small card (**Not now** hides it for good). (More on its page.)
+
+## And more
+
+- [Scheduled tasks](scheduled-tasks.md): A project's prompt that runs by itself.
+- [Browser](browser.md): A browser beside every chat, for your preview stands and any other page.
+- [Plugins](plugins.md): Ask an agent for a block that shows something from your Mac, such as "last prod deploys".
+- [Goals and outcomes](goals-and-outcomes.md): Every chat and team run can say what it set out to do and whether it did it.
+- [Messages between threads](messages-between-threads.md): An agent in one thread can tell another thread something while it works: a finding, a decision, a warning.
+- [Command center](command-center.md)
+- [Knowledge](knowledge.md): Long guides do not belong in instructions every run pays for.
+- [Shared memory](shared-memory.md): Every agent shares one memory, whatever its CLI.
+- [Search by meaning](search-by-meaning.md): Word search finds an entry only when it shares your words.
+- [Lessons](lessons.md): Agents repeat mistakes from one thread to the next.
+- [Bring your own agents](bring-your-own-agents.md): Geniro drives each agent headlessly through its own CLI.
+- [Local-first, for real](local-first.md): Geniro has **no cloud backend, no account and no telemetry**.
+
+Also: [Install and first run](../install.md).

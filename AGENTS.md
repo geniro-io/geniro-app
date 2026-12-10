@@ -30,7 +30,7 @@ Agents may file issues and open pull requests. The human version is [`CONTRIBUTI
 2. The PR title is the release: squash-merge PRs so semantic-release reads the title (a merge commit makes it read the branch's own commit messages instead), so use `type(scope): subject` (`fix(ui): …`, `feat(daemon): …`). Commit messages use the same format.
 3. Every PR body follows `.github/pull_request_template.md`. `gh pr create --body` replaces the template, so write its headings yourself, in order: `## Why` (with `Closes #N` when there is an issue), `## What changed`, `## How it was verified`, `## Not in this PR` ("nothing" when empty), `## AI assistance` (name the agent), `## Checklist` (tick only what was actually done).
 4. Before pushing, `pnpm full-check` passes; it runs `lint` as CI does, without fixing. When lint reports a problem, run `pnpm lint:fix` and commit what it changed. A changed daemon route or wire schema also needs `pnpm generate:api` with the regenerated client committed.
-5. A change that adds a user-facing feature or changes how one behaves also updates `README.md` in the same PR: the matching section of *What's inside* (or a new one), its wording, and any figure or screenshot it cites. A removed feature leaves the README with it. Internal refactors, fixes that change nothing a user sees, and docs-only changes need no README edit.
+5. A change that adds a user-facing feature or changes how one behaves also updates that feature's page under `docs/features/` (or adds a page and lists it in `docs/features/README.md`), with any figure or screenshot it cites. `README.md` changes only when one of its six headline features, the install steps or the agents table change. A removed feature leaves its page, and the README too if it was a headline. Internal refactors, fixes that change nothing a user sees, and docs-only changes need no feature-page edit.
 6. Every PR adds one changelog fragment, `changelog/unreleased/<short-slug>.md`: what changed, in a user's words, under `### New` (each with a short description under it), `### Improved`, `### Fixed` or `### Internal` (nothing user-visible). Never edit `CHANGELOG.md` or write a version in a feature PR; the release that carries the fragment is read from git at build time. Format and rules: `.claude/rules/changelog.md`.
 7. One concern per PR; open it with `--draft` while unfinished.
 
@@ -126,7 +126,17 @@ GENIRO_USER_DATA="$HOME/Library/Application Support/Geniro-dev" \
   pnpm --filter @geniro/daemon seed
 ```
 
-Seed rules: `apps/daemon/AGENTS.md`. `GENIRO_SEED_SCENARIOS=waiting-question,working-threads,long-transcript,waterfall-figures` (or `all`) adds those states to the default fixtures; `rich-thread` is one thread with every transcript element, for judging the chat design in one scroll; `relay-thread` is a run whose history holds a hand-off row, with the three run-level turn ends; `inbox-cards` is the Inbox's four states (a decision with a plan and an acceptance page, a finish with no action, a question and a failure); `crowded-threads` is fourteen threads waiting on the user, each on a card of one project, for the command center's long threads list; `readme` alone is the world the README's screenshots are shot from (`docs/screenshots/`), with no default fixtures beside it; `all` leaves it out.
+Seed rules: `apps/daemon/AGENTS.md`. `GENIRO_SEED_SCENARIOS=waiting-question,working-threads,long-transcript,waterfall-figures` (or `all`) adds those states to the default fixtures; `rich-thread` is one thread with every transcript element, for judging the chat design in one scroll; `relay-thread` is a run whose history holds a hand-off row, with the three run-level turn ends; `inbox-cards` is the Inbox's four states (a decision with a plan and an acceptance page, a finish with no action, a question and a failure); `crowded-threads` is fourteen threads waiting on the user, each on a card of one project, for the command center's long threads list; `readme` alone is the world the README's, the `docs/features/` pages' and the LinkedIn images' screenshots are shot from (`docs/screenshots/`, `docs/brand/linkedin/shots/`), with no default fixtures beside it; `all` leaves it out.
+
+### Brand images and README screenshots
+
+```bash
+node scripts/stand/boot.mjs <worktree> --seed readme      # a stand on the README world
+node scripts/brand/shoot.mjs <cdp port>                   # re-shoot docs/screenshots and docs/brand/linkedin/shots
+node scripts/brand/render.mjs                             # slides, carousel PDF and covers into docs/brand/linkedin/out
+```
+
+- The templates live in `docs/brand/linkedin/`: one `slide.html` drawn once per entry of `slides.json` (the ten slides and the covers), with the shared `brand.css`. A new slide is a new `slides.json` entry.
 
 ### A local stand (macOS)
 

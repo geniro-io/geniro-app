@@ -19,6 +19,7 @@ import { RunGroup } from '../../../v1/runs/entity/run-group.entity';
 import { ThreadMessage } from '../../../v1/runs/entity/thread-message.entity';
 import { UiSurface } from '../../../v1/runs/entity/ui-surface.entity';
 import { WallTurn } from '../../../v1/runs/entity/wall-turn.entity';
+import { Schedule } from '../../../v1/schedules/entity/schedule.entity';
 import { ArtifactShare } from '../../../v1/shares/entity/artifact-share.entity';
 import { LineBaseline } from '../../../v1/stats/entity/line-baseline.entity';
 import { MemberAssessmentRecord } from '../../../v1/stats/entity/member-assessment.entity';
@@ -33,8 +34,8 @@ import { GENIRO_ORM_RUNTIME } from '../../sqlite.driver';
 
 /**
  * The stand scenarios' database: the command center's tables plus the spend
- * ledger, the executor's own tables, the sidebar groups and the shared pages,
- * on the production schema. The shared `commandCenterDb` has no ledger, and
+ * ledger, the executor's own tables, the sidebar groups, the shared pages and
+ * the schedules, on the production schema. The shared `commandCenterDb` has no ledger, and
  * the scenarios write one.
  */
 export async function standFixtureDb() {
@@ -67,6 +68,7 @@ export async function standFixtureDb() {
         TeamVersion,
         UiSurface,
         LessonProposal,
+        Schedule,
       ],
       allowGlobalContext: true,
       namingStrategy: UnderscoreNamingStrategy,

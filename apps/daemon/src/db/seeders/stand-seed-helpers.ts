@@ -3,13 +3,31 @@ import { join } from 'node:path';
 
 import type { EntityManager } from '@mikro-orm/sqlite';
 
+import {
+  HOST_QUESTION_TOOL,
+  type HostQuestion,
+  SINGLE_AGENT_NODE,
+  type StoredThreadOutcome,
+} from '../../v1/agents/chat.types';
+import {
+  hostCardQuestions,
+  hostQuestionCardInput,
+} from '../../v1/agents/utils/host-question';
+import { serializePendingQuestion } from '../../v1/agents/utils/pending-question';
+import { writeThreadOutcome } from '../../v1/agents/utils/run-goals';
 import { Project } from '../../v1/projects/entity/project.entity';
 import { PROJECT_DEFAULT_MAX_CONCURRENT } from '../../v1/projects/projects.types';
 import { Run } from '../../v1/runs/entity/run.entity';
 import { AgentKind } from '../../v1/runs/runs.types';
 import { Task } from '../../v1/tasks/entity/task.entity';
 import type { TaskPriority, TaskStatus } from '../../v1/tasks/tasks.types';
-import { fixtureId } from './ui-fixtures.seeder';
+import {
+  fixtureId,
+  reply,
+  type SeedItem,
+  turnComplete,
+  writeChat,
+} from './ui-fixtures.seeder';
 
 /** One card: its run is `stand-board-<key>` and the card itself `stand-board-card-<key>`. */
 export interface BoardCard {
@@ -207,4 +225,105 @@ export function updateStandSettings(
     }
   }
   writeFileSync(file, `${JSON.stringify(change(settings), null, 2)}\n`);
+}
+
+/** A question card held open on its thread: the approval request a boot makes answerable. */
+export function questionCardItem(
+  requestId: string,
+  questions: HostQuestion[],
+): SeedItem {
+  return {
+    kind: 'approval_request',
+    payload: {
+      id: requestId,
+      toolName: HOST_QUESTION_TOOL,
+      input: hostQuestionCardInput(null, questions),
+      questions: hostCardQuestions(questions),
+    },
+  };
+}
+
+/** The run's pointer to its open question card: a boot reads it back to make the card answerable. */
+export function waitingQuestionExtra(
+  requestId: string,
+  questions: HostQuestion[],
+): { pendingQuestion: string } {
+  return {
+    pendingQuestion: serializePendingQuestion({
+      kind: 'question',
+      requestId,
+      title: null,
+      questions,
+    }),
+  };
+}
+
+/**
+ * A thread that ended on its recorded outcome: the outcome row the transcript
+ * draws, the run's own column that the Done card and the Inbox read, and the
+ * final reply the folded report shows. A `needsYou` left out is an outcome
+ * stored before its agent said what it needed: the key is absent, not empty.
+ */
+export function writeFinishedThread(
+  em: EntityManager,
+  cwd: string,
+  spec: {
+    id: string;
+    runId?: string;
+    title: string;
+    minutesAgo: number;
+    before: SeedItem[];
+    summary: string;
+    needsYou?: string;
+    mainPage?: string;
+    report: string;
+    extra?: Parameters<typeof writeChat>[1]['extra'];
+    closingTurn?: SeedItem;
+  },
+): SeedItem[] {
+  const outcomeItem: SeedItem = {
+    kind: 'thread_outcome',
+    payload: {
+      kind: 'success',
+      summary: spec.summary,
+      teamSlug: null,
+      nodeId: SINGLE_AGENT_NODE,
+      conversationId: null,
+      ...(spec.needsYou === undefined ? {} : { needsYou: spec.needsYou }),
+      ...(spec.mainPage === undefined ? {} : { mainPage: spec.mainPage }),
+    },
+  };
+  const items = [
+    ...spec.before,
+    outcomeItem,
+    reply(spec.report),
+    spec.closingTurn ?? turnComplete(),
+  ];
+  writeChat(em, {
+    id: spec.id,
+    runId: spec.runId,
+    title: spec.title,
+    minutesAgo: spec.minutesAgo,
+    cwd,
+    items,
+    extra: spec.extra,
+  });
+  const runId = spec.runId ?? fixtureId(spec.id);
+  const run = em.getUnitOfWork().getById(Run, runId);
+  if (run === undefined) {
+    throw new Error(
+      `the seeded run ${runId} was not written before its outcome`,
+    );
+  }
+  const outcome: StoredThreadOutcome = {
+    kind: 'success',
+    summary: spec.summary,
+    source: 'recorded',
+    seq: items.indexOf(outcomeItem) + 1,
+    at: new Date(Date.now() - spec.minutesAgo * 60_000).toISOString(),
+    ...(spec.needsYou === undefined ? {} : { needsYou: spec.needsYou }),
+    ...(spec.mainPage === undefined ? {} : { mainPage: spec.mainPage }),
+  };
+  run.threadOutcome = writeThreadOutcome(outcome);
+  return items;
 }

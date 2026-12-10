@@ -1,10 +1,9 @@
 import { KeyRound, X } from 'lucide-react';
 
 import { Button } from '../../components/ui/button';
-import { Row, RowText } from '../../components/ui/row';
+import { Row } from '../../components/ui/row';
 
-const COPY =
-  "Choose “Try another way” to use your password or a code — passkeys don't work here yet.";
+const COPY = "Passkeys don't work here yet — use “Try another way”.";
 
 /** A dismissed hint is remembered by its tab and the page it sat on. */
 export function passkeyHintKey(tab: {
@@ -27,9 +26,12 @@ export function BrowserPasskeyHint({
       className="shrink-0 px-[8px] pb-[8px]">
       <Row gap={1.5}>
         <KeyRound aria-hidden className="size-[14px] shrink-0 text-info" />
-        <RowText className="text-[12px] text-muted-foreground" title={COPY}>
+        <span
+          data-slot="browser-passkey-hint-text"
+          className="line-clamp-2 min-w-0 text-[12px] text-muted-foreground"
+          title={COPY}>
           {COPY}
-        </RowText>
+        </span>
         <Button
           type="button"
           variant="ghost"

@@ -399,7 +399,15 @@ describe('BrowserPane', () => {
     showState(run([tab({ url: PASSKEY_URL })]));
     await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
 
-    expect(passkeyHint()?.textContent).toContain('Choose “Try another way”');
+    const text = passkeyHint()?.querySelector(
+      '[data-slot="browser-passkey-hint-text"]',
+    );
+    expect(text?.textContent).toBe(
+      "Passkeys don't work here yet — use “Try another way”.",
+    );
+    expect(text?.getAttribute('title')).toBe(text?.textContent);
+    expect(text?.className).toContain('line-clamp-2');
+    expect(text?.className).not.toContain('truncate');
 
     emit({
       state: run([tab({ url: PASSWORD_URL })]),

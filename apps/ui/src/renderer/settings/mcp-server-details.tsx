@@ -191,8 +191,9 @@ function ServerHint({
   );
 }
 
-/** The press that settles a problem, in its button's words. */
+/** The press that settles a problem, in its button's words; none where the problem already says to sign in. */
 function problemPress(
+  problem: string | null,
   need: McpNeed | null,
   keyNeeded: boolean,
   signedIn: boolean,
@@ -211,6 +212,9 @@ function problemPress(
   if (need === 'sign_in') {
     if (remote) {
       return 'Sign in on your Mac.';
+    }
+    if (problem !== null && /\bsign in\b/i.test(problem)) {
+      return '';
     }
     return `Press ${signedIn ? 'Sign in again' : 'Sign in'}.`;
   }
@@ -368,6 +372,7 @@ export function McpServerDetails({
           : 'Change key';
   const duplicate = duplicateOf(server, copies, actions);
   const pressLine = problemPress(
+    problem,
     need,
     keyNeeded,
     server.signedIn,

@@ -1,7 +1,5 @@
 import {
   Bot as SubagentIcon,
-  ChevronDown,
-  ChevronUp,
   Cpu,
   Download,
   FileText,
@@ -1551,7 +1549,7 @@ function InstanceBlock({
             data-slot="agent-instance-collapse"
             onClick={onToggle}
             className="flex items-center gap-1 self-start rounded py-0.5 text-[11px] font-normal text-muted-foreground transition-colors hover:text-foreground">
-            <ChevronUp aria-hidden="true" className="size-3" />
+            <FoldChevron open className="size-3" />
             Hide details
           </button>
         </div>
@@ -2963,11 +2961,10 @@ export function AgentsTab({
                             aria-expanded={allInstancesShown}
                             className="mt-1 flex items-center gap-1 rounded-control py-1 text-left text-xs text-muted-foreground hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                             onClick={() => toggleAllInstances(agent.id)}>
-                            {allInstancesShown ? (
-                              <ChevronUp aria-hidden className="size-3.5" />
-                            ) : (
-                              <ChevronDown aria-hidden className="size-3.5" />
-                            )}
+                            <FoldChevron
+                              open={allInstancesShown}
+                              className="size-3.5"
+                            />
                             {allInstancesShown
                               ? 'Show only the latest finished'
                               : `Show ${visible.folded} earlier finished`}

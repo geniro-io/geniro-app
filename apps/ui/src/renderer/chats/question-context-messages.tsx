@@ -1,7 +1,7 @@
-import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useContext, useEffect, useRef, useState } from 'react';
 
 import { ThreadActionButton } from '../components/thread-head';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { MarkdownContent } from './markdown-content';
 import { MarkdownImage } from './markdown-image';
@@ -242,13 +242,7 @@ export function QuestionContextMessages({
               ? 'Show only the last message'
               : 'Show the last few messages of the thread before it asked'
           }
-          icon={
-            open ? (
-              <ChevronUp aria-hidden="true" />
-            ) : (
-              <ChevronDown aria-hidden="true" />
-            )
-          }
+          icon={<FoldChevron open={open} />}
           onClick={toggle}>
           {open ? 'Hide messages' : 'Show messages'}
         </ThreadActionButton>

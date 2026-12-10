@@ -15,8 +15,6 @@ import {
   useStore,
 } from '@xyflow/react';
 import {
-  ChevronDown,
-  ChevronUp,
   LayoutGrid,
   Maximize,
   Minus,
@@ -37,6 +35,7 @@ import {
 
 import type { ThreadAttention } from '../components/thread-labels';
 import { Button } from '../components/ui/button';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { Row } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
 import { useElementSize } from '../components/use-element-size';
@@ -484,11 +483,7 @@ function MoreNode({ data }: NodeProps<MoreFlowNode>): React.JSX.Element {
         }
         className="nodrag nopan text-[12.5px]"
         onClick={() => toggleMore(data.blockId)}>
-        {shown ? (
-          <ChevronUp aria-hidden="true" />
-        ) : (
-          <ChevronDown aria-hidden="true" />
-        )}
+        <FoldChevron open={shown} />
         {shown ? 'Show fewer' : `Show ${data.hidden} more`}
       </Button>
     </div>

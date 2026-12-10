@@ -76,4 +76,30 @@ describe('SettingsGroup', () => {
       ) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
+
+  it('lets the group actions wrap inside their own box, so a row wider than the page wraps instead of overflowing', () => {
+    act(() => {
+      root.render(
+        <SettingsGroup
+          title="Servers"
+          actions={
+            <>
+              <button type="button">Re-check</button>
+              <button type="button">Add server</button>
+              <button type="button">Move from your CLIs…</button>
+            </>
+          }>
+          <p>rows</p>
+        </SettingsGroup>,
+      );
+    });
+
+    const actions = container.querySelector(
+      '[data-slot="settings-group-actions"]',
+    );
+    expect(actions?.className).toContain('flex-wrap');
+    expect(actions?.className).toContain('max-w-full');
+    expect(actions?.className).toContain('min-w-0');
+    expect(actions?.className).not.toContain('shrink-0');
+  });
 });

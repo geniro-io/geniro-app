@@ -155,7 +155,28 @@ const KEYED = aFound({
   sources: [aSource({ id: 'src-git' })],
 });
 
-const LIST = [LINEAR, RENAMED, NOTES, SCRATCH, SENTRY, IN_GENIRO, KEYED];
+const FIGMA = aFound({
+  key: 'k-figma',
+  name: 'figma',
+  target: 'https://mcp.figma.com/mcp',
+  blocked: 'Figma lets only clients in its catalog connect.',
+});
+
+const LONG = aFound({
+  key: 'k-long',
+  name: 'northwind-traders-inventory-and-billing',
+  target:
+    'https://mcp.northwind-traders.example.test/inventory/and/billing/mcp',
+  sources: [
+    aSource({
+      id: 'src-long',
+      profile: '/Users/me/.claude-northwind-traders-staging',
+      profileName: 'Northwind traders staging',
+    }),
+  ],
+});
+
+const LIST = [LINEAR, RENAMED, NOTES, SCRATCH, SENTRY, IN_GENIRO, KEYED, FIGMA];
 
 /** Answers after a beat, as the daemon does. The list after a move drops what moved. */
 function storyApi(
@@ -263,9 +284,23 @@ export const Unticked: Story = {
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(
-      await body.findByRole('checkbox', { name: 'linear' }),
+      await body.findByRole('switch', { name: 'Move linear' }),
     );
   },
+};
+
+/** Opened after a CLI profile was added: the window starts on that profile. */
+export const OneProfile: Story = {
+  args: { only: { agentKind: 'claude', dir: '/Users/me/.claude-work' } },
+};
+
+/** Opened from a project's page: the project is the place in the head. */
+export const FromProject: Story = {
+  args: { into: { kind: 'project', projectId: 'p-web', name: 'acme-web' } },
+};
+
+export const LongNames: Story = {
+  args: { api: storyApi([LONG, LINEAR, SENTRY], []) },
 };
 
 export const Loading: Story = {
@@ -299,7 +334,9 @@ export const AfterMove: Story = {
   args: { api: storyApi(LIST, [SCRATCH]) },
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(await body.findByRole('button', { name: /^Review/ }));
+    await userEvent.click(
+      await body.findByRole('button', { name: 'Next: Review' }),
+    );
     await userEvent.click(
       await body.findByRole('button', { name: 'Move 6 servers' }),
     );

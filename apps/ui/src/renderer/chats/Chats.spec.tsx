@@ -5407,6 +5407,55 @@ describe('Chats — what the transcript says the agent is doing', () => {
     answer(emptyRunState());
   });
 
+  it('does not badge a re-opened thread as waiting on a question the daemon no longer holds, while its state read is out', async () => {
+    // The row says the card is no longer awaited; the kept state still lists it
+    // open. Until this opening's own read lands, the row's word stands.
+    const run2: ChatRun = { ...run1, id: 'r2', title: 'Second chat' };
+    api.listChats.mockResolvedValue([{ ...run1, awaiting: 'question' }, run2]);
+    const asked = approval('r1', 0, 'req-open');
+    api.listRunItems.mockResolvedValue([asked]);
+    api.readRunState.mockResolvedValueOnce({
+      ...emptyRunState(),
+      openRequests: [asked],
+    });
+    const { client, emitRunStatus } = makeClient();
+    Object.assign(client, {
+      onUsageRecorded: () => () => undefined,
+      onSharesChanged: () => () => undefined,
+    });
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await clickRun(container, 'Second chat');
+    await act(async () => {
+      emitRunStatus({
+        runId: 'r1',
+        status: 'completed',
+        activity: null,
+        awaiting: null,
+        monitorsOpen: 1,
+      });
+    });
+
+    let answer: (state: ReturnType<typeof emptyRunState>) => void = () =>
+      undefined;
+    api.readRunState.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await clickRun(container, 'My chat');
+
+    const myChat = [
+      ...container.querySelectorAll<HTMLElement>('li[draggable="true"]'),
+    ].find((el) => el.textContent?.includes('My chat'));
+    expect(rowStatus(myChat)).not.toBe('needs-input');
+    expect(
+      container.querySelectorAll('[data-status="needs-input"]'),
+    ).toHaveLength(0);
+    answer(emptyRunState());
+  });
+
   it('reads the pictures of a thread’s newest messages before its first frame, and draws each at its own size', async () => {
     let answer: (image: { mediaType: string; data: string }) => void = () =>
       undefined;

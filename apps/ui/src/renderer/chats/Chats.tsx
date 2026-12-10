@@ -5699,6 +5699,7 @@ export function Chats({
     state: runState,
     refresh: refreshRunState,
     loaded: runStateLoaded,
+    fresh: runStateFresh,
   } = useRunState(chatApi, client, activeRunId, reconnectNonce);
   const pressRaisedWorkingRef = useRef(false);
   const beforeHostedPress = useLatestCallback(
@@ -7559,10 +7560,10 @@ export function Chats({
             status: activeRun.status,
             streaming,
             // The run row's own reading too, which every OTHER sidebar row
-            // already takes: a card the daemon holds open is a question
-            // whether or not this client has drawn it yet.
+            // already takes. A card the daemon holds open is a question once
+            // this opening's own read has said so.
             awaitingAnswer:
-              awaitingAnswer.size > 0 ||
+              (runStateFresh && awaitingAnswer.size > 0) ||
               (activeRun.awaiting !== null &&
                 activeRun.awaiting !== undefined) ||
               heldRunIds.has(activeRun.id),
@@ -7575,6 +7576,7 @@ export function Chats({
       activeRun,
       streaming,
       awaitingAnswer,
+      runStateFresh,
       subagentRunning,
       holding,
       rootsIdle,
@@ -7588,7 +7590,7 @@ export function Chats({
             status: activeRun.status,
             streaming,
             awaitingAnswer:
-              awaitingAnswer.size > 0 ||
+              (runStateFresh && awaitingAnswer.size > 0) ||
               (activeRun.awaiting !== null &&
                 activeRun.awaiting !== undefined) ||
               heldRunIds.has(activeRun.id),
@@ -7610,6 +7612,7 @@ export function Chats({
       activeRun,
       streaming,
       awaitingAnswer,
+      runStateFresh,
       subagentRunning,
       holding,
       shellsOut,

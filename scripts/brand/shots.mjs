@@ -312,6 +312,8 @@ const tick = (id) => {
 
 const BESIDE_PANEL = { width: 1024, height: 900 };
 const DESK = { width: 1100, height: 900 };
+const NARROW_DESK = { width: 700, height: 900 };
+const FULL_WIDTH_PANEL = { width: 480, height: 1000 };
 const slot = (name, nth) =>
   `[data-slot="${name}"]${nth === undefined ? '' : `@${nth}`}`;
 
@@ -343,21 +345,20 @@ const SLIDE_SHOTS = [
   ),
   slide(
     'member',
-    DESK,
+    NARROW_DESK,
     [{ go: '#/teams/dev-team' }, { waitText: 'tokens of instructions' }],
-    [slot('settings-group', 0)],
-    [6, 0, 10, 8],
-    { width: 530 },
+    [slot('settings-group', 0), slot('stage-card', 2)],
+    [6, 8, 0, 8],
   ),
   slide(
     'team',
-    BESIDE_PANEL,
+    FULL_WIDTH_PANEL,
     [
       { go: chat('saved-searches') },
       { waitText: 'Both halves fit together' },
       ...sidePanel,
     ],
-    [slot('agent-head', 1), slot('agent-head', 3)],
+    [slot('agent-head', 0), slot('agent-head', 3)],
     [4, 8, 4, 8],
   ),
   slide(
@@ -395,7 +396,7 @@ const SLIDE_SHOTS = [
   ),
   slide(
     'fixes',
-    DESK,
+    NARROW_DESK,
     [
       { go: chat('analysis-release-notes') },
       { waitText: 'Where the time goes' },
@@ -403,9 +404,8 @@ const SLIDE_SHOTS = [
       ...tick('W-1'),
       { hover: [10, 890] },
     ],
-    [slot('recommendation-row', 0), slot('analysis-projection-row', 1)],
-    [60, 0, 3, 8],
-    { width: 480 },
+    [slot('recommendation-row', 0), slot('recommendations-footer', 0)],
+    [60, 8, 12, 8],
   ),
   {
     name: 'slide-phone',

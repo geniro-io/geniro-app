@@ -34,7 +34,7 @@ export function BrowserPasskeyHint({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-5 shrink-0 text-muted-foreground"
+          className="size-[20px] shrink-0 text-muted-foreground"
           aria-label="Dismiss"
           title="Dismiss"
           onClick={onDismiss}>

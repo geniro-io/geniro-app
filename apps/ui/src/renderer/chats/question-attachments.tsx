@@ -137,13 +137,15 @@ function PageCompactCard({
       }
       className="min-w-0">
       {page === null ? (
-        <LoadingArtifactCard title={attachment.title} />
+        <LoadingArtifactCard
+          title={attachment.title}
+          version={attachment.version}
+        />
       ) : page === 'gone' ? (
         <UnavailableArtifactCard
           title={attachment.title}
           version={attachment.version}
           note={PAGE_UNAVAILABLE_TEXT}
-          className="w-[280px]"
         />
       ) : (
         <ArtifactCard artifact={page} compact />

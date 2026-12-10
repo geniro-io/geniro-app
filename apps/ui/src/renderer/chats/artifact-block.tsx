@@ -89,14 +89,17 @@ export function ArtifactCard({
   );
 }
 
-/** The compact card's frame, 40px: the ground every state of it shares. */
+/**
+ * The compact card's frame, 40px: the ground and the one width rule every state
+ * of it shares — as wide as its title line, at least 200px, cut by the row.
+ */
 const COMPACT_CARD_CLASS =
-  'flex min-h-[40px] max-w-full min-w-0 items-center gap-[8px] rounded-lg bg-window py-[8px] pr-[10px] pl-[8px] text-left text-[12.5px]';
+  'flex min-h-[40px] max-w-full min-w-[min(200px,100%)] items-center gap-[8px] rounded-lg bg-window py-[8px] pr-[10px] pl-[8px] text-left text-[12.5px]';
 
 /**
  * A compact card's line: the kind icon in its square, the title (cut first),
- * the version, then whatever the state adds — a note under the title, a mark
- * at the end.
+ * the version and the end mark's slot, the same in every state so the card
+ * keeps its width; a note under the title wraps inside that width.
  */
 function CompactCardLine({
   icon,
@@ -135,14 +138,20 @@ function CompactCardLine({
             </Tag>
           ) : null}
           <span
-            data-slot="question-attachment-version"
+            data-slot="artifact-compact-version"
             className="shrink-0 text-[12px] text-hint type-figures">
             {shared ? `v${version} · shared` : `v${version}`}
           </span>
         </span>
-        {note}
+        {note === undefined ? null : (
+          <span className="w-0 min-w-full text-[12px]">{note}</span>
+        )}
       </span>
-      {end}
+      <span
+        aria-hidden="true"
+        className="flex size-[14px] shrink-0 items-center justify-center text-hint [&_svg]:size-[14px]">
+        {end}
+      </span>
     </>
   );
 }
@@ -180,12 +189,7 @@ function CompactArtifactCard({
           version={artifact.version}
           shared={shared}
           main={main}
-          end={
-            <Maximize2
-              aria-hidden="true"
-              className="size-[14px] shrink-0 text-hint"
-            />
-          }
+          end={<Maximize2 />}
         />
       </button>
       <ArtifactDialog
@@ -220,34 +224,41 @@ export function UnavailableArtifactCard({
 }): React.JSX.Element {
   return (
     <div
-      data-slot="question-attachment-unavailable"
+      data-slot="artifact-compact-unavailable"
       title={`${title} · v${version}`}
       className={cn(COMPACT_CARD_CLASS, 'text-muted-foreground', className)}>
       <CompactCardLine
         icon={<FileX />}
         title={title}
         version={version}
-        note={<span className="text-[12px]">{note}</span>}
+        note={note}
       />
     </div>
   );
 }
 
-/** A compact card's place while its page is read: static, at its final size. */
+/**
+ * A compact card's place while its page is read: the card's own line at its
+ * final width, the kind icon a static skeleton until the page is known.
+ */
 export function LoadingArtifactCard({
   title,
+  version,
 }: {
   title: string;
+  version: number;
 }): React.JSX.Element {
   return (
     <div
       role="status"
       aria-label={`Loading ${title}`}
-      data-slot="question-attachment-loading"
-      className="min-w-0">
-      <Skeleton
-        variant="block"
-        className="h-[40px] w-[220px] max-w-full rounded-lg"
+      data-slot="artifact-compact-loading"
+      title={`${title} · v${version}`}
+      className={cn(COMPACT_CARD_CLASS, 'text-muted-foreground')}>
+      <CompactCardLine
+        icon={<Skeleton variant="block" className="size-full rounded-md" />}
+        title={title}
+        version={version}
       />
     </div>
   );

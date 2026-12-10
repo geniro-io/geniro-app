@@ -171,7 +171,7 @@ describe('QuestionAttachments preview variant', () => {
     expect(container.textContent).toContain(PAGE_UNAVAILABLE_TEXT);
     expect(
       container.querySelector(
-        '[data-slot="question-attachment-unavailable"] [data-slot="question-attachment-version"]',
+        '[data-slot="artifact-compact-unavailable"] [data-slot="artifact-compact-version"]',
       )?.textContent,
     ).toBe('v2');
     expect(document.querySelector('iframe')).toBeNull();
@@ -307,7 +307,7 @@ describe('QuestionAttachments compact variant', () => {
     );
     expect(cards()[0]?.getAttribute('title')).toBe('Plan for the cache · v2');
     expect(
-      cards()[0]?.querySelector('[data-slot="question-attachment-version"]')
+      cards()[0]?.querySelector('[data-slot="artifact-compact-version"]')
         ?.textContent,
     ).toBe('v2');
     expect(document.querySelector('iframe')).toBeNull();
@@ -381,14 +381,14 @@ describe('QuestionAttachments compact variant', () => {
     expect(cards()).toHaveLength(0);
     expect(pages()[0]?.textContent).toContain('Plan for the cache');
     expect(
-      pages()[0]?.querySelector('[data-slot="question-attachment-version"]')
+      pages()[0]?.querySelector('[data-slot="artifact-compact-version"]')
         ?.textContent,
     ).toBe('v2');
     expect(pages()[0]?.textContent).toContain(PAGE_UNAVAILABLE_TEXT);
     expect(document.querySelector('iframe')).toBeNull();
   });
 
-  it("holds a page's place with a static placeholder while the listing is read", async () => {
+  it("holds a page's place with its own title line while the listing is read, so the card keeps its width", async () => {
     await draw(
       <QuestionAttachments
         threadRunId="thread-1"
@@ -404,6 +404,18 @@ describe('QuestionAttachments compact variant', () => {
     expect(
       pages()[0]?.querySelector('[role="status"]')?.getAttribute('aria-label'),
     ).toBe('Loading Plan for the cache');
+    const placeholder = pages()[0]?.querySelector(
+      '[data-slot="artifact-compact-loading"]',
+    );
+    expect(
+      placeholder?.querySelector('[data-slot="artifact-compact-title"]')
+        ?.textContent,
+    ).toBe('Plan for the cache');
+    expect(
+      placeholder?.querySelector('[data-slot="artifact-compact-version"]')
+        ?.textContent,
+    ).toBe(`v${PLAN_SET.attachments[0]?.version}`);
+    expect(placeholder?.querySelector('[data-slot="skeleton"]')).not.toBeNull();
     expect(cards()).toHaveLength(0);
   });
 

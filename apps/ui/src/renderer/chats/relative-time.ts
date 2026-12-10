@@ -30,6 +30,28 @@ export function formatRelativeTime(
   return formatShortDate(iso, now);
 }
 
+function lazyFormatter(
+  options: Intl.DateTimeFormatOptions,
+): () => Intl.DateTimeFormat {
+  let formatter: Intl.DateTimeFormat | undefined;
+  return () => (formatter ??= new Intl.DateTimeFormat('en-US', options));
+}
+
+const shortDate = lazyFormatter({ month: 'short', day: 'numeric' });
+const shortDateWithYear = lazyFormatter({
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+});
+const dateTime = lazyFormatter({
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
 /** A day as "Jul 12", with its year when it is not this one: "Jul 12, 2025". Empty when unparseable. */
 export function formatShortDate(iso: string, now: number = Date.now()): string {
   const date = new Date(iso);
@@ -37,11 +59,7 @@ export function formatShortDate(iso: string, now: number = Date.now()): string {
     return '';
   }
   const sameYear = date.getFullYear() === new Date(now).getFullYear();
-  return date.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    ...(sameYear ? {} : { year: 'numeric' }),
-  });
+  return (sameYear ? shortDate() : shortDateWithYear()).format(date);
 }
 
 /**
@@ -54,14 +72,7 @@ export function formatDateTime(iso: string): string {
   if (Number.isNaN(date.getTime())) {
     return '';
   }
-  return date.toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
+  return dateTime().format(date);
 }
 
 /**

@@ -4709,7 +4709,7 @@ export function Chats({
    * sidebar. The dialog still says which of the two it is asking about — only
    * the running arm loses anything, and only it is drawn destructive.
    */
-  const archiveFlow = useArchiveThread({
+  const { ask: askArchive, dialog: archiveDialog } = useArchiveThread({
     lessonsApi: apis.lessons,
     agentsApi,
     teamsApi: teamApi,
@@ -4722,14 +4722,14 @@ export function Chats({
       if (!run) {
         return;
       }
-      archiveFlow.ask({
+      askArchive({
         id: run.id,
         label: runLabel(run, teamNames),
         work: archiveWorkOf(run),
         isTeam: run.teamId !== null && run.teamId !== undefined,
       });
     },
-    [runRowOf, archiveFlow, teamNames],
+    [runRowOf, askArchive, teamNames],
   );
 
   /**
@@ -13439,7 +13439,7 @@ export function Chats({
                         Keep it queued and it goes out when this turn ends.
                       </ConfirmDialog>
 
-                      {archiveFlow.dialog}
+                      {archiveDialog}
 
                       <ConfirmDialog
                         open={deleting !== null}

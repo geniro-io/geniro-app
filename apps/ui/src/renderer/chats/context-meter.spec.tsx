@@ -534,6 +534,7 @@ describe('the expanded readout the meter opens onto', () => {
     planReason: 'plan limits are read from the running agent',
     takenAt: null,
     planTakenAt: null,
+    planAccount: null,
     totals: TOTALS,
   };
 
@@ -886,6 +887,7 @@ describe('the expanded readout the meter opens onto', () => {
       },
       planReason: null,
       planTakenAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+      planAccount: null,
     };
   }
 
@@ -1190,6 +1192,7 @@ describe('the expanded readout the meter opens onto', () => {
         planReason: 'cursor-agent does not report its plan limits',
         takenAt: null,
         planTakenAt: null,
+        planAccount: null,
         totals: TOTALS,
       }),
     );
@@ -1569,6 +1572,7 @@ describe('the expanded readout the meter opens onto', () => {
         planReason: null,
         takenAt: null,
         planTakenAt: null,
+        planAccount: null,
       }),
     );
     openMeter();
@@ -1576,7 +1580,7 @@ describe('the expanded readout the meter opens onto', () => {
 
     const text = container.textContent ?? '';
     expect(text).toContain('Plan limits');
-    expect(text).toContain('max');
+    expect(text).toContain('Max plan');
     expect(text).toContain('Current session');
     expect(text).toContain('43% · resets in 3h 50m');
     // The second window, and the DAY tier — a seven-day reset is routinely
@@ -1607,6 +1611,7 @@ describe('the expanded readout the meter opens onto', () => {
         planReason: null,
         takenAt: null,
         planTakenAt: null,
+        planAccount: null,
       }),
     );
     openMeter();
@@ -1670,6 +1675,7 @@ describe('the expanded readout the meter opens onto', () => {
         planReason: null,
         takenAt: null,
         planTakenAt: null,
+        planAccount: null,
       }),
     );
     openMeter();
@@ -1697,6 +1703,7 @@ describe('the expanded readout the meter opens onto', () => {
         planReason: 'cursor-agent does not report its plan limits',
         takenAt: null,
         planTakenAt: null,
+        planAccount: null,
       }),
     );
     openMeter();
@@ -1752,6 +1759,7 @@ describe('the readout’s layout', () => {
     planReason: null,
     takenAt: null,
     planTakenAt: null,
+    planAccount: null,
     totals: {
       turns: 1,
       costedTurns: 1,

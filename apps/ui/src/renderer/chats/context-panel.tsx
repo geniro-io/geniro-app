@@ -1,6 +1,7 @@
 import { Check, RefreshCw, X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef } from 'react';
 
+import { AgentIdentityContext } from '../agent-identity';
 import type {
   ChatMetricsDto,
   ContextBreakdown,
@@ -29,6 +30,8 @@ import { type LiveCost, withLiveCost } from './call-context';
 import {
   contextCategoryColor,
   formatTimeUntil,
+  type PlanAccountLabel,
+  planAccountLabel,
   planReadingIsStale,
 } from './chat-metrics';
 import { shortenPath } from './directory-select';
@@ -102,6 +105,8 @@ export function ContextPanel({
   compaction?: ContextCompaction;
 }): React.JSX.Element {
   const full = layout === 'full';
+  const identities = useContext(AgentIdentityContext);
+  const account = planAccountLabel(identities, metrics?.planAccount ?? null);
   // The model the agent runs as, where the breakdown does not already name it:
   // drawn with the plan the subscription is, or on its own without one.
   const unnamedModel =
@@ -118,6 +123,7 @@ export function ContextPanel({
     error,
     settledPresses,
     onRefresh,
+    account,
   };
   return (
     // Ordered by what a reader came for, not by where the figures came from.
@@ -660,6 +666,36 @@ function pressOutcomeText(
   }
 }
 
+/** The CLI's word for the subscription, given a plan's name: `max` reads "Max plan". */
+function planTagOf(plan: string): string {
+  return `${plan.charAt(0).toUpperCase()}${plan.slice(1)} plan`;
+}
+
+/**
+ * Whose allowance the block shows, in one line: the CLI and the profile folder,
+ * so "plan" here cannot be read as a Geniro plan. Only the profile gives way to
+ * an ellipsis; the words around it stay whole.
+ */
+function PlanAccountLine({
+  account,
+}: {
+  account: PlanAccountLabel;
+}): React.JSX.Element {
+  return (
+    <Row
+      data-slot="plan-limits-account"
+      title={account.path ?? undefined}
+      gap={0}
+      className="text-[11px] text-muted-foreground">
+      <span className="shrink-0 whitespace-pre">
+        Your {account.agent} account ·{' '}
+      </span>
+      <RowText>{account.profile}</RowText>
+      <span className="shrink-0 whitespace-pre"> · not a Geniro plan</span>
+    </Row>
+  );
+}
+
 interface PlanHeaderState {
   refreshing: boolean;
   outcome: PressOutcome | null;
@@ -669,6 +705,8 @@ interface PlanHeaderState {
   settledPresses: number;
   /** Retake the limits by hand; absent draws the plain spinner instead. */
   onRefresh?: () => void;
+  /** Whose limits these are; null keeps the plain heading and no source line. */
+  account: PlanAccountLabel | null;
 }
 
 /**
@@ -684,6 +722,7 @@ function PlanHeader({
   settledPresses,
   onRefresh,
   plan,
+  account,
 }: PlanHeaderState & {
   /** The CLI's word for the subscription, or null. */
   plan: string | null;
@@ -691,7 +730,9 @@ function PlanHeader({
   return (
     <>
       <div className="flex items-center gap-1.5">
-        <span className="font-medium text-foreground">Plan limits</span>
+        <span className="font-medium text-foreground">
+          {account === null ? 'Plan limits' : `${account.agent} plan limits`}
+        </span>
         {onRefresh ? (
           <PlanRefreshButton
             refreshing={refreshing}
@@ -715,14 +756,13 @@ function PlanHeader({
             {pressOutcomeText(outcome, takenAt)}
           </span>
         )}
-        {plan === null ? null : (
-          // The CLI's own word for the subscription, cased as a plan name
-          // rather than reworded into one: 'max' is what it said.
-          <span className="ml-auto shrink-0 uppercase text-muted-foreground">
-            {plan}
+        {plan ? (
+          <span className="ml-auto shrink-0 text-muted-foreground">
+            {planTagOf(plan)}
           </span>
-        )}
+        ) : null}
       </div>
+      {account === null ? null : <PlanAccountLine account={account} />}
       {outcome === 'failed' && error !== null ? (
         <ErrorText className="text-[11px]">{error}</ErrorText>
       ) : null}

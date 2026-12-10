@@ -2279,6 +2279,43 @@ describe('ChatMetricsService — plan limits are the ACCOUNT’s', () => {
     expect(other.plan?.estimated).toBe(false);
   });
 
+  it('names the account its limits were read under: the CLI and the profile folder', async () => {
+    const { service } = build({
+      planReading: { kind: 'reads', channel: 'live-process' },
+      liveSession: {},
+      configDir: '/Users/x/workspace/.claude-price-field',
+      readPlanLimits: () => Promise.resolve(reading(40, false)),
+    });
+
+    const metrics = await service.read('run-1');
+
+    expect(metrics.planAccount).toEqual({
+      agent: 'claude',
+      configDir: '/Users/x/workspace/.claude-price-field',
+    });
+  });
+
+  it('names the default profile by a null folder, even where the CLI reported no limits', async () => {
+    const { service } = build({
+      planReading: { kind: 'reads', channel: 'live-process' },
+      liveSession: {},
+      readPlanLimits: () => Promise.resolve(NO_PLAN_LIMITS),
+    });
+
+    const metrics = await service.read('run-1');
+
+    expect(metrics.plan).toBeNull();
+    expect(metrics.planAccount).toEqual({ agent: 'claude', configDir: null });
+  });
+
+  it('names no account for a chat with no agent', async () => {
+    const { service } = build({ agentKind: null });
+
+    const metrics = await service.read('run-1');
+
+    expect(metrics.planAccount).toBeNull();
+  });
+
   it('gives a chat whose agent is closed the account’s reading from another chat', async () => {
     const { service } = build({
       planReading: { kind: 'reads', channel: 'live-process' },

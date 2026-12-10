@@ -4541,6 +4541,38 @@ describe('toolResultText', () => {
 });
 
 describe('buildTurnBlocks', () => {
+  it("draws nothing for a late script result's row, alone or inside a member's open turn", () => {
+    const late = {
+      severity: 'info',
+      message:
+        'geniro.call_agent finished after the script stopped waiting — its result (1 KB) went to the agent.',
+      woke: false,
+      lateResult: true,
+    };
+    const alone = buildTurnBlocks(
+      groupTranscript([
+        item('message', { text: 'ask' }, null, 'user'),
+        item('system', late, 'orch'),
+      ]),
+    );
+    const inside = buildTurnBlocks(
+      groupTranscript([
+        item('message', { text: 'ask' }, null, 'user'),
+        item('message', { text: 'building' }, 'orch'),
+        item('system', late, 'orch'),
+        item('message', { text: 'built' }, 'orch'),
+      ]),
+    );
+
+    expect(alone.map((e) => e.type)).toEqual(['item']);
+    expect(inside.map((e) => e.type)).toEqual(['item', 'turn-block']);
+    const block = inside[1];
+    if (block?.type !== 'turn-block') {
+      throw new Error('expected a turn block');
+    }
+    expect(block.entries.map((e) => e.type)).toEqual(['item', 'item']);
+  });
+
   it("a member's plain info note alone stays a quiet line, never opening a turn block", () => {
     const entries = buildTurnBlocks(
       groupTranscript([

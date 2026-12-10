@@ -49,6 +49,28 @@ describe('joinHostWakes', () => {
 
     expect(row).not.toHaveProperty('threadDone');
   });
+
+  it('leaves a late script result out of a row it shares with a wake that is drawn', () => {
+    const { row } = joinHostWakes([
+      wake('late', { lateResult: true }),
+      wake('share', {}),
+    ]);
+
+    expect(row.message).toBe('message share');
+    expect(row).not.toHaveProperty('lateResult');
+  });
+
+  it('keeps the mark when every wake joined is a late script result', () => {
+    const { row } = joinHostWakes([
+      wake('a', { lateResult: true }),
+      wake('b', { lateResult: true }),
+    ]);
+
+    expect(row).toMatchObject({
+      lateResult: true,
+      message: 'message a message b',
+    });
+  });
 });
 
 describe('lateResultWake', () => {
@@ -75,6 +97,7 @@ describe('lateResultWake', () => {
       severity: 'info',
       message: 'geniro.read_analyzed_thread finished',
       woke: true,
+      lateResult: true,
     });
     expect(JSON.stringify(wake.row)).not.toContain('records');
   });

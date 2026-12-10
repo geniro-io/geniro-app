@@ -4822,15 +4822,15 @@ function richWorkflowRows(): SeedItem[] {
 }
 
 /**
- * The builder's rows that draw as notes, closing the root flow: a
- * `geniro.call_agent` note with no call of its own between two user messages,
- * the same note inside the
- * builder's open turn, a wake row the transcript reads, and the note inside
- * the call it answers. Each lands after the one before, and after the rows
- * above, which `richThreadItems` spreads over thirty minutes.
+ * The builder's rows that draw as notes or not at all, closing the root flow:
+ * a CLI note with no call of its own between two user messages, a late script
+ * result's row inside the builder's open turn as rows were stored before they
+ * were marked, a wake row the transcript reads, and a marked late result row.
+ * Neither late result row is drawn. Each lands after the one before, and after
+ * the rows above, which `richThreadItems` spreads over thirty minutes.
  */
 function richMemberNoteRows(afterSecondsAgo: number): SeedItem[] {
-  const note = {
+  const late = {
     severity: 'info',
     message:
       'geniro.call_agent finished after the script stopped waiting — its result (1 KB) went to the agent.',
@@ -4847,14 +4847,17 @@ function richMemberNoteRows(afterSecondsAgo: number): SeedItem[] {
       role: 'user',
       payload: { text: 'Please check the build' },
     },
-    builder('system', note),
+    builder('system', {
+      origin: 'cli',
+      message: 'Build cache warmed in the background.',
+    }),
     {
       kind: 'message',
       role: 'user',
       payload: { text: 'And the tests?' },
     },
     builder('message', { text: 'Running the build now.' }, 'assistant'),
-    builder('system', note),
+    builder('system', late),
     builder('message', { text: 'Build is green.' }, 'assistant'),
     {
       kind: 'message',
@@ -4874,7 +4877,7 @@ function richMemberNoteRows(afterSecondsAgo: number): SeedItem[] {
         },
       ],
     }),
-    builder('system', { ...note, callId: 'call-1' }),
+    builder('system', { ...late, woke: true, lateResult: true }),
   ];
   return rows.map((row, index) => ({
     ...row,

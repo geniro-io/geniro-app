@@ -6625,6 +6625,14 @@ export interface HostRowWire {
   monitors?: MonitorRowPayload[];
   shares?: ShareRowPayload[];
   woke: boolean;
+  /**
+   * A call's result that reached the agent after its `execute` script stopped
+   * waiting: written so the turn has its opening row, never drawn.
+   *
+   * TWIN PARSER: read by `isLateResultNotice` in
+   * `apps/ui/src/renderer/chats/system-payload.ts`.
+   */
+  lateResult?: true;
   callId?: string;
   /** The callee conversation the monitor belongs to — what a restart's note is owed to. */
   conversationId?: string;

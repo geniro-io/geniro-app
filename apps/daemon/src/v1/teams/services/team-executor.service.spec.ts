@@ -11589,8 +11589,8 @@ describe('TeamExecutorService — agent calls', () => {
     );
     const engIn = callerKey('eng', 'call-1');
 
-    async function engineerDelegating(pooled = false, hostWakes?: HostWakeBus) {
-      const harness = setup(undefined, { hostWakes });
+    async function engineerDelegating(pooled = false) {
+      const harness = setup();
       const { service, claude, callBroker } = harness;
       const run = await service.startRun({
         slug: 'chain',
@@ -11733,39 +11733,6 @@ describe('TeamExecutorService — agent calls', () => {
       await drain();
       completeTurn(claude.starts[0]!, 'done');
       await drain();
-    });
-
-    it("files a script result that joins the callee's running turn under the call that turn answers", async () => {
-      const hostWakes = new HostWakeBus();
-      const { codeModeSinks, eng, itemDao, run } = await engineerDelegating(
-        false,
-        hostWakes,
-      );
-
-      await codeModeSinks
-        .sinkFor(run.id, 'eng')!
-        .deliverLater(
-          engIn,
-          'build finished: 0 errors',
-          'A script call finished',
-        );
-      await drain();
-
-      expect(eng.sendUserMessage).toHaveBeenCalledWith(
-        expect.objectContaining({ text: 'build finished: 0 errors' }),
-      );
-      const rows = itemDao.items.filter(
-        (item) =>
-          item.runId === run.id &&
-          item.kind === 'system' &&
-          item.payload.includes('A script call finished'),
-      );
-      expect(rows).toHaveLength(1);
-      expect(rows[0]!.memberId).toBe('eng');
-      expect(JSON.parse(rows[0]!.payload)).toMatchObject({
-        callId: 'call-1',
-        woke: false,
-      });
     });
 
     describe('work a held callee’s process does by itself', () => {
@@ -16556,7 +16523,6 @@ describe('TeamExecutorService — code-mode sinks', () => {
       expect(rows).toHaveLength(1);
       expect(rows[0]!.memberId).toBe('a');
       expect(JSON.parse(rows[0]!.payload)).toMatchObject({ woke: false });
-      expect(JSON.parse(rows[0]!.payload)).not.toHaveProperty('callId');
       expect(userTexts(itemDao, run.id)).toEqual(['go']);
       expect(published).toEqual([]);
       completeTurn(claude.starts[0]!, 'done');

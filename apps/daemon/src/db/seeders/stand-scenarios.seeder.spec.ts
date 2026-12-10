@@ -1165,7 +1165,7 @@ describe('StandScenariosSeeder', () => {
       ).toEqual(expect.arrayContaining(['info', 'warning']));
     });
 
-    it("ends the root flow with a member's lone note, a note in its open turn, a wake row and a note inside the call it answers", async () => {
+    it("ends the root flow with a member's lone note, a late result row in its open turn, a wake row and a marked late result row", async () => {
       await seed(['rich-thread']);
       const rows = await itemsOf(RICH_THREAD_RUN_ID);
       const at = rows.findIndex(
@@ -1187,23 +1187,26 @@ describe('StandScenariosSeeder', () => {
         ['message', 'builder', ''],
         ['message', null, ''],
         ['system', 'builder', ''],
-        ['system', 'builder', 'call-1'],
+        ['system', 'builder', ''],
       ]);
       const payloads = appended.map(
         (row) => JSON.parse(row.payload) as Record<string, unknown>,
       );
-      const note = {
+      const late = {
         severity: 'info',
         message:
           'geniro.call_agent finished after the script stopped waiting — its result (1 KB) went to the agent.',
         woke: false,
       };
-      expect(payloads[1]).toEqual(note);
-      expect(payloads[4]).toEqual(note);
+      expect(payloads[1]).toEqual({
+        origin: 'cli',
+        message: 'Build cache warmed in the background.',
+      });
+      expect(payloads[4]).toEqual(late);
       expect(payloads[7]).toMatchObject({
         wake: [{ callId: 'call-1', reason: 'finished' }],
       });
-      expect(payloads[8]).toEqual({ ...note, callId: 'call-1' });
+      expect(payloads[8]).toEqual({ ...late, woke: true, lateResult: true });
       const times = rows.map((row) => new Date(row.createdAt).getTime());
       const lastBefore = times[at - 1] ?? 0;
       expect(times.slice(at).every((time) => time > lastBefore)).toBe(true);

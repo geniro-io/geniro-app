@@ -61,7 +61,7 @@ export function lateResultWake(
 
 /** The geniro row a late script result arrives under, woke when it opens a turn rather than joins one. */
 export function lateResultRow(notice: string, woke: boolean): HostRowWire {
-  return { severity: 'info', message: notice, woke };
+  return { severity: 'info', message: notice, woke, lateResult: true };
 }
 
 /** The session key a wake's note is owed under: a chat's run, a member, or a callee conversation. */
@@ -97,11 +97,17 @@ export function joinHostWakes(wakes: readonly HostWake[]): {
   const threadWake = wakes.find((wake) => wake.row.threadWake !== undefined)
     ?.row.threadWake;
   const threadDone = wakes.flatMap((wake) => wake.row.threadDone ?? []);
+  const shown = wakes.filter((wake) => wake.row.lateResult !== true);
   return {
     prompt: wakes.map((wake) => wake.prompt).join('\n\n'),
     row: {
       severity: 'info',
-      message: [...new Set(wakes.map((wake) => wake.row.message))].join(' '),
+      message: [
+        ...new Set(
+          (shown.length === 0 ? wakes : shown).map((wake) => wake.row.message),
+        ),
+      ].join(' '),
+      ...(shown.length === 0 ? { lateResult: true as const } : {}),
       shares: wakes.flatMap((wake) => wake.row.shares ?? []),
       woke: true,
       ...(threadWake === undefined ? {} : { threadWake }),

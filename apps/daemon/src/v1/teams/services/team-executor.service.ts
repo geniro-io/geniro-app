@@ -4338,9 +4338,11 @@ export class TeamExecutorService
             };
           },
           persist: async (caller, kind, role, payload) => {
+            const callId = this.callBroker.callAnsweredBy(runId, caller);
             const row = await persistItem(node.id, kind, role, {
-              ...this.withAnsweredCall(runId, caller, payload),
+              ...payload,
               nodeId: node.id,
+              ...(callId === null ? {} : { callId }),
             });
             return row.seq;
           },
@@ -4382,16 +4384,6 @@ export class TeamExecutorService
         }),
       ),
     );
-  }
-
-  /** A row a caller's conversation writes, tagged with the call that conversation answers when it answers one. */
-  private withAnsweredCall<P extends object>(
-    runId: string,
-    caller: string,
-    payload: P,
-  ): P | (P & { callId: string }) {
-    const callId = this.callBroker.callAnsweredBy(runId, caller);
-    return callId === null ? payload : { ...payload, callId };
   }
 
   /** Track one member's open `execute` calls from the events its CLI streams. */
@@ -11893,12 +11885,7 @@ export class TeamExecutorService
           return false;
         }
         enqueue(async () => {
-          await persistItem(
-            callerNodeOf(caller),
-            'system',
-            null,
-            this.withAnsweredCall(runId, caller, join.row),
-          );
+          await persistItem(callerNodeOf(caller), 'system', null, join.row);
         });
         return true;
       },

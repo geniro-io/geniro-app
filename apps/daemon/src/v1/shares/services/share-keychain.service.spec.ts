@@ -61,9 +61,9 @@ describe('ShareKeychain', () => {
       expect(call.command).toBe('/usr/bin/security');
       expect(call.args.join(' ')).not.toContain(KEY);
     }
-    expect(security.calls[0]?.stdin).toContain(
-      `-s geniro.share -a ${ID} -w ${KEY}`,
-    );
+    expect(
+      security.calls.find((call) => call.args[0] === '-i')?.stdin,
+    ).toContain(`-s geniro.share -a ${ID} -w ${KEY}`);
   });
 
   it('fails a write the Keychain did not keep, judged by reading it back', async () => {

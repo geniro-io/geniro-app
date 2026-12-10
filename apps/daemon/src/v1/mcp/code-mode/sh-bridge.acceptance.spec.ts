@@ -355,6 +355,20 @@ describe("sh bridge — the CLI's own rules and hooks", () => {
     expect(executeAnswerOf(await run).error?.message).toMatch(/denied/);
   });
 
+  it('runs a loop with a parameter and a redirection in auto with no card while the rules stand', async () => {
+    const { server, rows } = await script({ rules });
+
+    const answer = executeAnswerOf(
+      await executeCall(
+        server,
+        'return await sh.run(\'for n in 1 2; do echo "#$n"; done 2>/dev/null\');',
+      ),
+    );
+
+    expect((answer.result as RunResult).stdout).toBe('#1\n#2\n');
+    expect(rows.some((row) => row.kind === 'approval_request')).toBe(false);
+  });
+
   it("a hook that exits 2 refuses the command with the hook's own words; the command never runs", async () => {
     const root = await folder();
     const hook = await hookFile(root, 'echo "not this one" 1>&2; exit 2');

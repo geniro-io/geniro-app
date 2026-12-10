@@ -388,7 +388,7 @@ describe("decideScriptAction — a deny rule holds as it does for the CLI's own 
       'python3 -c "import os"',
       'perl -e 1',
       'source ./env.sh',
-      'echo "$(date)"',
+      'echo "$(date $(whoami))"',
     ]) {
       expect([line, decide(command(line), { mode: 'auto', rules })]).toEqual([
         line,
@@ -631,5 +631,283 @@ describe('editGrantOptions', () => {
       },
     ]);
     expect(editGrantOptions(change('/worktree/a.ts'))).toEqual([]);
+  });
+});
+
+describe('decideScriptAction — shell syntax no reading misses runs in auto beside rules that do not reach it', () => {
+  const ask = (command: string) =>
+    ({ kind: 'command', match: 'prefix', command }) as const;
+  const rules: ScriptPermissionRules = {
+    deny: [],
+    ask: [
+      ask('gcloud sql import'),
+      ask('gcloud sql export'),
+      ask('gsutil rm'),
+      ask('gsutil -m rm'),
+      ask('gcloud storage rm'),
+      ask('gh workflow run break-glass.yml'),
+    ],
+    allow: [],
+  };
+  const inAuto = (line: string): string =>
+    decide(command(line), { mode: 'auto', rules });
+
+  it('runs the lines that went on a card in auto', () => {
+    for (const line of [
+      `for n in 9979 10331; do gh pr view $n -R manifestlaw-labs/ManifestOS --json number,title,author,mergedAt,headRefName,url -q '"#\\(.number) \\(.author.login) \\(.headRefName) \\(.mergedAt) \\(.url) — \\(.title)"'; done`,
+      "git log --oneline -15 origin/main -- 'apps/web/src/**/*new-case*' 'apps/web/src/**/*needs-review*' 2>/dev/null | head; rg -l 'Assigned to me' apps/web/src | head -20",
+      'curl -s -o /dev/null -w "%{http_code}" -X PUT --data-binary @"/tmp/clip one.mp4" -H "content-type: video/mp4" -H "Content-Disposition: attachment; filename=\\"clip one.mp4\\"" "https://storage.example.com/b/clip.mp4?sig=abc"',
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'allow']);
+    }
+  });
+
+  it('runs parameters, redirections, escapes, loops, groups and clean substitutions', () => {
+    for (const line of [
+      'echo $1 $@ $HOME',
+      'ls "${HOME}/x" ${TMPDIR:-/tmp}',
+      'git status 2>/dev/null >out.txt',
+      'git log >>log.txt 2>&1',
+      'wc -l <in.txt',
+      'ls &>all.txt',
+      'echo x >|f',
+      'cat <<<word',
+      'echo \\" \\\\ \\$x',
+      'echo "a \\" \\\\ \\$x"',
+      'while read l; do echo "$l"; done <list.txt',
+      'echo "$(git rev-parse HEAD)"',
+      `echo \`date\``,
+      '(cd src && ls)',
+      '{ ls; pwd; }',
+      'mkdir -p a/{b,c}',
+      'echo "Привет, мир"',
+      'ls # a note',
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'allow']);
+    }
+  });
+
+  it('still asks for a command an ask rule reaches, inside a loop or a substitution too', () => {
+    for (const line of [
+      'gsutil rm gs://b/x',
+      'for f in a b; do gsutil rm gs://b/$f; done',
+      'echo "$(gcloud sql export sql db gs://b/x)"',
+      'ls 2>/dev/null; gh workflow run break-glass.yml',
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'card']);
+    }
+  });
+
+  it('puts on a card a command whose expanded word an ask rule may reach', () => {
+    for (const line of [
+      'gsutil $OP gs://b/x',
+      'gcloud sql $VERB x',
+      'gcloud $X',
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'card']);
+    }
+    expect(inAuto('gcloud run $X')).toBe('allow');
+    expect(inAuto('gh pr view $n')).toBe('allow');
+  });
+
+  it('puts on a card an expanded word a wildcard or an any rule may reach', () => {
+    const wildcard: ScriptPermissionRules = {
+      deny: [],
+      ask: [{ kind: 'command', match: 'wildcard', pattern: 'gcloud * rm' }],
+      allow: [],
+    };
+    expect(
+      decide(command('gcloud $X rm'), { mode: 'auto', rules: wildcard }),
+    ).toBe('card');
+    expect(
+      decide(command('gh pr view $n'), { mode: 'auto', rules: wildcard }),
+    ).toBe('allow');
+    const any: ScriptPermissionRules = {
+      deny: [],
+      ask: [{ kind: 'command', match: 'any' }],
+      allow: [],
+    };
+    expect(decide(command('echo $n'), { mode: 'auto', rules: any })).toBe(
+      'card',
+    );
+  });
+
+  it('puts on a card an expansion in a line eval or a shell parses again', () => {
+    for (const line of [
+      "X='x; gsutil rm gs://b/y'; eval echo $X",
+      'bash -c "echo $X"',
+      "sh -c 'ls $1' _ a",
+      'env -S "echo $X"',
+      'eval "echo `id`"',
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'card']);
+    }
+    expect(inAuto("bash -c 'ls -la'")).toBe('allow');
+  });
+
+  it('still puts on a card code no reading follows', () => {
+    for (const line of [
+      'python3 -c "print(1)"',
+      'node -e 1',
+      'bash x.sh',
+      "echo 'unclosed",
+      'echo "$(echo $(whoami))"',
+      'echo $((1 + 2))',
+      'echo `echo \\`date\\``',
+      'cat <<EOF',
+      'ls *(e:x:)',
+      'echo ${(e)x}',
+      'echo $~x',
+      'diff =(ls) b',
+      'diff <(ls) b',
+      'tee >(cat) <f',
+      'echo ${x:-$(id)}',
+      'echo a\u0007b',
+      'ls )',
+      'ls (',
+      "echo ${x:-'}'}; gsutil rm x; echo \\'",
+      'echo ${x:-"a"}',
+      '{ true } always { gsutil rm x }',
+      'repeat 1 { gsutil rm x }',
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'card']);
+    }
+  });
+
+  it('runs that code unasked where no rule stands', () => {
+    expect(
+      decide(command('python3 -c "print(1)"'), {
+        mode: 'auto',
+        rules: NO_RULES,
+      }),
+    ).toBe('allow');
+  });
+
+  it('asks in the stricter modes and refuses in plan and read-only', () => {
+    const line = 'for n in 1 2; do echo $n; done 2>/dev/null';
+    for (const mode of ['ask', 'acceptEdits', 'autoReview'] as const) {
+      expect([mode, decide(command(line), { mode, rules })]).toEqual([
+        mode,
+        'card',
+      ]);
+    }
+    expect(decide(command(line), { mode: 'plan', rules })).toBe('deny');
+    expect(decide(command(line), { mode: 'auto', rules, readOnly: true })).toBe(
+      'deny',
+    );
+  });
+
+  it("keeps a hook's answer in auto", () => {
+    const line = 'echo $n 2>/dev/null';
+    expect(
+      decide(command(line), { mode: 'auto', rules, hook: { kind: 'ask' } }),
+    ).toBe('card');
+    expect(
+      decide(command(line), {
+        mode: 'auto',
+        rules,
+        hook: { kind: 'deny', reason: 'no' },
+      }),
+    ).toBe('deny');
+  });
+});
+
+describe('decideScriptAction — a deny rule beside expansions in arguments', () => {
+  const rules: ScriptPermissionRules = {
+    deny: [
+      { kind: 'command', match: 'prefix', command: 'git push --force' },
+      { kind: 'command', match: 'wildcard', pattern: 'rm -rf *' },
+    ],
+    ask: [],
+    allow: [],
+  };
+  const inAuto = (line: string): string =>
+    decide(command(line), { mode: 'auto', granted: true, rules });
+
+  it('refuses what it reaches by name, through a loop, a redirection or a substitution', () => {
+    for (const line of [
+      'git push --force origin x 2>&1',
+      'for b in a; do git push --force origin $b; done',
+      'echo "$(rm -rf build)"',
+      'ls >f; rm -rf "$HOME/x"',
+      '>f rm -rf x',
+      '2>/dev/null rm -rf x',
+      'git push >f --force origin',
+      'echo 2>&1# ; rm -rf x',
+      'noglob rm -rf x',
+      'nocorrect rm -rf x',
+      'repeat 1 rm -rf x',
+      'repeat 2 { rm -rf x }',
+      '- rm -rf x',
+      'coproc rm -rf x',
+      'cat <&0#;rm -rf x',
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'deny']);
+    }
+  });
+
+  it('reads a quoted number before a redirection as an argument, not a descriptor', () => {
+    const exact: ScriptPermissionRules = {
+      deny: [{ kind: 'command', match: 'exact', command: 'rm -rf 1' }],
+      ask: [],
+      allow: [],
+    };
+    expect(
+      decide(command('rm -rf "1">f'), { mode: 'auto', rules: exact }),
+    ).toBe('deny');
+    expect(decide(command('rm -rf 1>f'), { mode: 'auto', rules: exact })).toBe(
+      'allow',
+    );
+  });
+
+  it('refuses a program its words do not name', () => {
+    for (const line of ['$CMD x', '${X} y', '"$P" --force']) {
+      expect([line, inAuto(line)]).toEqual([line, 'deny']);
+    }
+  });
+
+  it('puts on a card an expansion in a line eval or a shell parses again', () => {
+    for (const line of ["X='x; rm -rf /'; eval echo $X", 'bash -c "echo $X"']) {
+      expect([line, inAuto(line)]).toEqual([line, 'card']);
+    }
+  });
+
+  it('puts on a card what it may reach once an argument expands', () => {
+    for (const line of [
+      'git push $F origin',
+      'git $SUB --force',
+      'rm $FLAGS x',
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'card']);
+    }
+    expect(inAuto('git push --forc{e,e} origin')).toBe('card');
+    expect(inAuto('gh pr view $n 2>/dev/null')).toBe('allow');
+    expect(inAuto('git log $REV')).toBe('allow');
+  });
+});
+
+describe('allow rules and grants stay strict about shell syntax', () => {
+  const rules: ScriptPermissionRules = {
+    deny: [],
+    ask: [],
+    allow: [{ kind: 'command', match: 'prefix', command: 'git status' }],
+  };
+
+  it('an allow rule lets through only a plain command', () => {
+    expect(decide(command('git status -s'), { rules })).toBe('allow');
+    for (const line of [
+      'git status $(rm -rf x)',
+      'git status 2>/dev/null',
+      'git status $X',
+      'git status \\; rm x',
+    ]) {
+      expect([line, decide(command(line), { rules })]).toEqual([line, 'card']);
+    }
+  });
+
+  it('a grant prefix covers only a plain command', () => {
+    expect(commandGrantPrefix('git status 2>/dev/null')).toBeNull();
+    expect(commandGranted('git status', 'git status $(rm -rf x)')).toBe(false);
+    expect(commandGranted('git status', 'git status -s')).toBe(true);
   });
 });

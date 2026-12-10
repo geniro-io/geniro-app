@@ -24098,7 +24098,9 @@ describe('Chats — system chats', () => {
       await pressAnalyze(container);
     });
 
-    expect(container.textContent).toContain('no run: r1');
+    expect(container.textContent).toContain(
+      "Couldn't open the thread analysis: it no longer exists.",
+    );
     expect(document.querySelector('[data-slot="analyze-thread"]')).toBeNull();
   });
 

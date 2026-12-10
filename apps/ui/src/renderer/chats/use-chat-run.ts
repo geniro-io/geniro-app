@@ -23,6 +23,11 @@ import {
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonClient, RunStatusEvent } from '../daemon-client';
 import { reportRendererIssue } from '../debug/report-ui-errors';
+import {
+  clearFailureFrom,
+  stripFailureOf,
+  type StripMessage,
+} from '../strip-failure';
 
 /**
  * How much of the archive a chat listing covers.
@@ -520,8 +525,8 @@ export interface ChatRunState {
   reconnectNonce: number;
   streaming: boolean;
   setStreaming: Dispatch<SetStateAction<boolean>>;
-  error: string | null;
-  setError: Dispatch<SetStateAction<string | null>>;
+  error: StripMessage | null;
+  setError: Dispatch<SetStateAction<StripMessage | null>>;
   activities: ReadonlyMap<string, string>;
   holding: ReadonlyMap<string, number>;
   /**
@@ -882,7 +887,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    */
   const renamedRuns = useRef(new Set<string>());
   const [streaming, setStreaming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<StripMessage | null>(null);
 
   const activeRunIdRef = useRef<string | null>(null);
   /**
@@ -1288,10 +1293,18 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       if (queueMayDrainAfterReplay(run, last) && hasQueuedMessages(runId)) {
         drainQueueRef.current(runId);
       }
+      if (activeRunIdRef.current === runId) {
+        setError(clearFailureFrom('history'));
+      }
     },
     onReplayFailed: (runId, err) => {
       if (activeRunIdRef.current === runId) {
-        setError(String(err));
+        setError(
+          stripFailureOf(err, {
+            action: 'catch this chat up after the connection came back',
+            source: 'history',
+          }),
+        );
       }
     },
   });
@@ -1633,13 +1646,16 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         setRuns([row]);
         setOffScopeRuns(NO_OFF_SCOPE_RUNS);
         seedRowFacts([row], true);
+        setError(clearFailureFrom('runs'));
         if (activeRunIdRef.current !== row.id) {
           void activateRun(row.id);
         }
       })
       .catch((err: unknown) => {
         if (generation === refreshGenerationRef.current) {
-          setError(err instanceof Error ? err.message : String(err));
+          setError(
+            stripFailureOf(err, { action: 'load this chat', source: 'runs' }),
+          );
         }
       })
       .finally(() => {
@@ -1786,13 +1802,16 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         // window saw deleted is let go.
         setOffScopeRuns(kept.length === 0 ? NO_OFF_SCOPE_RUNS : kept);
         seedRowFacts(seeded, true);
+        setError(clearFailureFrom('runs'));
       })
       .catch((err: unknown) => {
         // Superseded on both arms, not only the happy one: a failed fetch of
         // the side the user has already left must not put its error on screen
         // over a listing that loaded fine.
         if (generation === refreshGenerationRef.current) {
-          setError(String(err));
+          setError(
+            stripFailureOf(err, { action: 'load your chats', source: 'runs' }),
+          );
         }
       })
       // Either way the first fetch settled — "No chats yet" is reserved for a
@@ -1879,10 +1898,16 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
               : left;
         });
         seedRowFacts(reached, false);
+        setError(clearFailureFrom('runs'));
       })
       .catch((err: unknown) => {
         if (generation === refreshGenerationRef.current) {
-          setError(String(err));
+          setError(
+            stripFailureOf(err, {
+              action: 'load older chats',
+              source: 'runs',
+            }),
+          );
         }
       })
       .finally(() => {
@@ -1935,9 +1960,15 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
             setOffScopeRuns((prev) => replace(prev));
           }
           seedRowFacts([row], false);
+          setError(clearFailureFrom('runs'));
         })
         .catch((err: unknown) => {
-          setError(String(err));
+          setError(
+            stripFailureOf(err, {
+              action: 'show a chat that started working',
+              source: 'runs',
+            }),
+          );
         });
     },
     [chatApi, teamApi, seedRowFacts],
@@ -2440,10 +2471,16 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         }
         if (activeRunIdRef.current === runId) {
           openedRunIdRef.current = runId;
+          setError(clearFailureFrom('history'));
         }
       } catch (err) {
         if (activeRunIdRef.current === runId) {
-          setError(String(err));
+          setError(
+            stripFailureOf(err, {
+              action: 'open this chat',
+              source: 'history',
+            }),
+          );
         }
       } finally {
         // Only for the thread still open: a switch made while this was in

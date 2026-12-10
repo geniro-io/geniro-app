@@ -361,6 +361,22 @@ describe('describeDaemonError on a request the client gave up on', () => {
     );
   });
 
+  it('names the method and route of a request that got no answer, never the runtime’s interceptor boilerplate', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockRejectedValue(new TypeError('Failed to fetch')),
+    );
+
+    const err = await createDaemonApis(handle)
+      .teams.listTeams()
+      .catch((caught: unknown) => caught);
+
+    expect(String(err)).toBe(
+      'FetchError: daemon GET /v1/teams failed (no answer): Failed to fetch',
+    );
+    expect(daemonErrorStatus(err)).toBeNull();
+  });
+
   it('keeps the daemon’s own sentence and a plain error’s message as they were', () => {
     expect(
       describeDaemonError(

@@ -331,6 +331,8 @@ afterEach(() => {
 
 interface Harness {
   state: () => ChatRunState;
+  /** Every state the hook rendered, in order: what each commit drew. */
+  frames: () => ChatRunState[];
   swapDraft: ReturnType<typeof vi.fn>;
   resetSteerStatus: ReturnType<typeof vi.fn>;
   drain: ReturnType<typeof vi.fn>;
@@ -351,6 +353,7 @@ async function mount(
   pinned?: PinnedRun,
 ): Promise<Harness> {
   let latest: ChatRunState | null = null;
+  const frames: ChatRunState[] = [];
   const swapDraft = vi.fn();
   const resetSteerStatus = vi.fn();
   const drain = vi.fn();
@@ -373,6 +376,7 @@ async function mount(
       pageCap,
       pinned,
     });
+    frames.push(latest);
     return null;
   }
   container = document.createElement('div');
@@ -382,6 +386,7 @@ async function mount(
     root?.render(<Probe />);
   });
   return {
+    frames: () => frames,
     state: () => {
       if (latest === null) {
         throw new Error('the hook has not rendered');
@@ -5463,13 +5468,22 @@ describe('re-opening a thread from its window', () => {
     ).toHaveLength(1);
   });
 
-  it('falls back to the newest page when more than a page arrived, and that page replaces the window', async () => {
-    const { client } = makeClient();
+  /**
+   * r1 holds rows 1–2 in its window, and rows 3–5 arrive while it is away, so
+   * its delta is past a page of 2. The newest page is held until a test lands it.
+   */
+  function holdNewestPageOfR1(): {
+    newest: Record<string, ChatItem[]>;
+    hold: () => void;
+    failNewest: () => void;
+    land: (rows: ChatItem[]) => void;
+  } {
     const newest: Record<string, ChatItem[]> = {
       r1: [msg('r1', 1, 'user', 'a'), msg('r1', 2, 'assistant', 'b')],
       r2: [msg('r2', 1, 'user', 'c')],
     };
     let holdNewest = false;
+    let failing = false;
     let landNewest: (rows: ChatItem[]) => void = () => {};
     chatApi.listRunItems.mockImplementation(
       (args: { runId: string; afterSeq?: number }) => {
@@ -5480,6 +5494,9 @@ describe('re-opening a thread from its window', () => {
             msg('r1', 5, 'user', 'z'),
           ];
         }
+        if (failing) {
+          return Promise.reject(new Error('daemon down'));
+        }
         if (holdNewest) {
           return new Promise<ChatItem[]>((resolve) => {
             landNewest = resolve;
@@ -5488,26 +5505,104 @@ describe('re-opening a thread from its window', () => {
         return newest[args.runId] ?? [];
       },
     );
+    return {
+      newest,
+      hold: () => {
+        holdNewest = true;
+      },
+      failNewest: () => {
+        failing = true;
+      },
+      land: (rows) => {
+        landNewest(rows);
+      },
+    };
+  }
+
+  it('falls back to the newest page when more than a page arrived, and that page replaces the window in one commit', async () => {
+    const { client } = makeClient();
+    const page = holdNewestPageOfR1();
     const harness = await mount(client, 2);
     await open(harness, 'r1');
     await open(harness, 'r2');
-    newest.r1 = [msg('r1', 4, 'assistant', 'd'), msg('r1', 5, 'user', 'e')];
-    holdNewest = true;
+    page.newest.r1 = [
+      msg('r1', 4, 'assistant', 'd'),
+      msg('r1', 5, 'user', 'e'),
+    ];
+    page.hold();
+    const from = harness.frames().length;
 
     let reopening: Promise<void> = Promise.resolve();
     await act(async () => {
       reopening = harness.state().activateRun('r1');
     });
     expect(readsOf('r1', true)).toBe(1);
-    expect(harness.state().loadingHistory).toBe(true);
+    expect(harness.state().items.map((item) => item.seq)).toEqual([1, 2]);
+    expect(harness.state().loadingHistory).toBe(false);
 
     await act(async () => {
-      landNewest(newest.r1 ?? []);
+      page.land(page.newest.r1 ?? []);
       await reopening;
     });
     expect(harness.state().items.map((item) => item.seq)).toEqual([4, 5]);
     expect(readsOf('r1', false)).toBe(2);
     expect(harness.state().loadingHistory).toBe(false);
+    const drawn = harness
+      .frames()
+      .slice(from)
+      .map(
+        (frame) =>
+          (frame.loadingHistory ? 'loading ' : '') +
+          frame.items.map((item) => item.seq).join(','),
+      );
+    expect([...new Set(drawn)]).toEqual(['1,2', '4,5']);
+  });
+
+  it('keeps a row that goes live while the newest page is read, once, and shows it after the page lands', async () => {
+    const { client, emitItem } = makeClient();
+    const page = holdNewestPageOfR1();
+    const harness = await mount(client, 2);
+    await open(harness, 'r1');
+    await open(harness, 'r2');
+    page.newest.r1 = [
+      msg('r1', 4, 'assistant', 'd'),
+      msg('r1', 5, 'user', 'e'),
+    ];
+    page.hold();
+
+    let reopening: Promise<void> = Promise.resolve();
+    await act(async () => {
+      reopening = harness.state().activateRun('r1');
+    });
+    const live = msg('r1', 6, 'assistant', 'live');
+    await act(async () => {
+      emitItem(live);
+    });
+    expect(harness.state().items.map((item) => item.seq)).toEqual([1, 2, 6]);
+
+    await act(async () => {
+      page.land(page.newest.r1 ?? []);
+      await reopening;
+    });
+    expect(harness.state().items.map((item) => item.seq)).toEqual([4, 5, 6]);
+    expect(
+      harness.state().items.filter((item) => item.id === live.id),
+    ).toHaveLength(1);
+  });
+
+  it('keeps the window on screen and shows the error when the newest page cannot be read', async () => {
+    const { client } = makeClient();
+    const page = holdNewestPageOfR1();
+    const harness = await mount(client, 2);
+    await open(harness, 'r1');
+    await open(harness, 'r2');
+    page.failNewest();
+
+    await open(harness, 'r1');
+
+    expect(harness.state().items.map((item) => item.seq)).toEqual([1, 2]);
+    expect(harness.state().loadingHistory).toBe(false);
+    expect(harness.state().error).toContain('daemon down');
   });
 
   it('falls back to the newest page when the delta read fails', async () => {

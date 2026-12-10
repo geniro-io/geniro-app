@@ -1117,6 +1117,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     arrivals,
     commitArrivals,
     forgetAnchorAsks,
+    replaceWindow,
     itemsRef,
     anchorsRef,
     callRowsRef,
@@ -2304,9 +2305,17 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     }
   };
 
-  /** The newest page of a thread, replacing the window: the full open. */
-  const openFromNewestPage = async (runId: string): Promise<void> => {
+  /**
+   * The newest page of a thread. Opening a thread stands the page in for an
+   * empty transcript; a re-open with a window on screen (`replacing`) keeps the
+   * window until the page lands and swaps it in one commit.
+   */
+  const openFromNewestPage = async (
+    runId: string,
+    replacing: boolean,
+  ): Promise<void> => {
     const pageSize = pageSizeRef.current;
+    const heldThrough = lastSeqRef.current;
     const { items: history, anchors: historyAnchors } =
       await chatApi.listRunItems({
         runId,
@@ -2328,15 +2337,30 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     if (!awayFromTailRef.current) {
       setHasOlder(history.length === pageSize);
     }
-    history.forEach((item) => addItem(item, false));
-    // Merged, never replaced: a live row that landed during the fetch may
-    // already have asked for — and been answered — anchors this page does
-    // not carry, and its keys stay asked. `prev` was emptied at the switch,
-    // so it can only hold this thread's answers. Skipped when a jump moved
-    // the reader off the tail while the page loaded: `addItem` refused its
-    // rows, so the calls they refer to are not this window's.
-    if (!awayFromTailRef.current) {
-      commitAnchors((prev) => mergeAnchorRows(historyAnchors, prev));
+    if (replacing) {
+      // Skipped when a jump moved the reader off the tail while the page
+      // loaded: the window on screen is that jump's, and this page is not.
+      if (!awayFromTailRef.current) {
+        replaceWindow(
+          {
+            items: history.filter((item) => !isCallRow(item)),
+            callRows: history.filter(isCallRow),
+            anchors: historyAnchors,
+          },
+          heldThrough,
+        );
+      }
+    } else {
+      history.forEach((item) => addItem(item, false));
+      // Merged, never replaced: a live row that landed during the fetch may
+      // already have asked for — and been answered — anchors this page does
+      // not carry, and its keys stay asked. `prev` was emptied at the switch,
+      // so it can only hold this thread's answers. Skipped when a jump moved
+      // the reader off the tail while the page loaded: `addItem` refused its
+      // rows, so the calls they refer to are not this window's.
+      if (!awayFromTailRef.current) {
+        commitAnchors((prev) => mergeAnchorRows(historyAnchors, prev));
+      }
     }
     settleOpen(runId, history);
   };
@@ -2460,14 +2484,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
             ),
           );
         } else {
-          if (cached !== undefined) {
-            commitItems([]);
-            commitCallRows([]);
-            commitAnchors([]);
-            forgetAnchorAsks();
-            setLoadingHistory(true);
-          }
-          await openFromNewestPage(runId);
+          await openFromNewestPage(runId, cached !== undefined);
         }
         if (activeRunIdRef.current === runId) {
           openedRunIdRef.current = runId;

@@ -81,17 +81,8 @@ function leadInNotice(summary: string): string {
 
 function appendToAnswer(input: unknown, notice: string): unknown {
   const root = asRecord(input);
-  if (!root) {
+  if (!root || typeof root.response !== 'string') {
     return input;
   }
-  if (typeof root.response === 'string') {
-    return { ...root, response: `${root.response}\n\n${notice}` };
-  }
-  const answers = asRecord(root.answers);
-  const [question, ...rest] = answers ? Object.keys(answers) : [];
-  const answer = question === undefined ? undefined : answers?.[question];
-  if (question === undefined || rest.length > 0 || typeof answer !== 'string') {
-    return input;
-  }
-  return { ...root, answers: { [question]: `${answer}\n\n${notice}` } };
+  return { ...root, response: `${root.response}\n\n${notice}` };
 }

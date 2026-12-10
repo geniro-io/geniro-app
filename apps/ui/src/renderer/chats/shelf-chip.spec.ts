@@ -11,7 +11,10 @@ const tokens = (classes: string): string[] => classes.split(' ');
 describe('shelfChip — one chip look in two roles', () => {
   it('draws a reading on the card ground with its hairline and a press on the button ground', () => {
     expect(tokens(SHELF_COUNTER_CLASS)).toEqual(
-      expect.arrayContaining(['bg-card', 'shadow-[inset_0_0_0_1px_var(--border)]']),
+      expect.arrayContaining([
+        'bg-card',
+        'shadow-[inset_0_0_0_1px_var(--border)]',
+      ]),
     );
     expect(tokens(SHELF_COUNTER_CLASS)).not.toContain('bg-accent');
     expect(tokens(SHELF_ACTION_CLASS)).toEqual(

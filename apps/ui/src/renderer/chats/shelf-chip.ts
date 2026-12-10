@@ -32,7 +32,8 @@ const SHELF_CHIP_BASE =
 export const shelfChip = cva(SHELF_CHIP_BASE, {
   variants: {
     role: {
-      counter: 'font-normal text-foreground shadow-[inset_0_0_0_1px_var(--border)]',
+      counter:
+        'font-normal text-foreground shadow-[inset_0_0_0_1px_var(--border)]',
       action:
         'bg-accent font-medium text-foreground is-hover:bg-card is-hover:shadow-[inset_0_0_0_1px_var(--border)] aria-expanded:bg-card aria-expanded:shadow-[inset_0_0_0_1px_var(--border)]',
     },

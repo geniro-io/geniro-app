@@ -77,9 +77,7 @@ function renderCorner(threads: readonly WorkingThread[]): HTMLElement {
   document.body.append(container);
   root = createRoot(container);
   act(() => {
-    root.render(
-      <WorkingThreadsCorner threads={createLiveValue(threads)} />,
-    );
+    root.render(<WorkingThreadsCorner threads={createLiveValue(threads)} />);
   });
   return container;
 }

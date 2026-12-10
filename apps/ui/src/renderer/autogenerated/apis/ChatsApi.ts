@@ -41,6 +41,7 @@ import type {
   ForgottenInstructionsDto,
   GlobalChatSearchResultDto,
   ItemDto,
+  KeepRecommendationsDto,
   LocalImageDto,
   NamedPathsDto,
   NamedPathsResultDto,
@@ -167,6 +168,11 @@ export interface ChatsApiExportChatRequest {
 
 export interface ChatsApiGetThreadAnalysisRequest {
     runId: string;
+}
+
+export interface ChatsApiKeepRecommendationsAsReportRequest {
+    runId: string;
+    keepRecommendationsDto: KeepRecommendationsDto;
 }
 
 export interface ChatsApiKillChatShellRequest {
@@ -1350,6 +1356,61 @@ export class ChatsApi extends runtime.BaseAPI {
      */
     async getThreadAnalysis(requestParameters: ChatsApiGetThreadAnalysisRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ThreadAnalysisDto> {
         const response = await this.getThreadAnalysisRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async keepRecommendationsAsReportRaw(requestParameters: ChatsApiKeepRecommendationsAsReportRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ItemDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling keepRecommendationsAsReport().'
+            );
+        }
+
+        if (requestParameters['keepRecommendationsDto'] == null) {
+            throw new runtime.RequiredError(
+                'keepRecommendationsDto',
+                'Required parameter "keepRecommendationsDto" was null or undefined when calling keepRecommendationsAsReport().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/recommendations/keep`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['keepRecommendationsDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async keepRecommendationsAsReport(requestParameters: ChatsApiKeepRecommendationsAsReportRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ItemDto> {
+        const response = await this.keepRecommendationsAsReportRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

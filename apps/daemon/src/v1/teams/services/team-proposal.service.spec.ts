@@ -1628,6 +1628,24 @@ describe('TeamProposalService', () => {
         { recommendationIds: ['W-3'] },
       ],
       [
+        'an id only a newer keep as report names',
+        'NOT_SELECTED',
+        () =>
+          applyRows.set('run-1', [
+            JSON.stringify({
+              apply: { cardSeq: CARD_SEQ, ids: ['W-2', 'P-1', 'O-1'] },
+            }),
+            JSON.stringify({
+              apply: {
+                cardSeq: CARD_SEQ + 1,
+                ids: ['W-2', 'W-3', 'P-1', 'O-1'],
+                action: 'report',
+              },
+            }),
+          ]),
+        { recommendationIds: ['W-3'] },
+      ],
+      [
         'a repo id, which no team card carries',
         'NOT_ON_THIS_CARD',
         () => undefined,

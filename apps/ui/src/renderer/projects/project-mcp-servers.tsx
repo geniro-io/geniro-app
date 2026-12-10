@@ -278,7 +278,7 @@ function ProjectServerRow({
   /** A global server this project's own server of the same name replaces here. */
   replacedBy: boolean;
   onSwitch: (on: boolean) => void;
-  /** Asks before the switch turns on a server that is off for every agent. */
+  /** Asks before the switch turns on a server that is off in Geniro. */
   onTurnOnEverywhere: () => void;
   row: Omit<McpRegistryRowProps, 'server'>;
 }): React.JSX.Element {
@@ -286,7 +286,7 @@ function ProjectServerRow({
   const line = replacedBy
     ? 'Replaced here by this project’s own ' + server.name
     : offEverywhere && shared
-      ? 'Off for every agent · ' + addressOf(server.target)
+      ? 'Off in Geniro · ' + addressOf(server.target)
       : [shared && !on ? 'Off for this project' : '', addressOf(server.target)]
           .filter((part) => part !== '')
           .join(' · ');

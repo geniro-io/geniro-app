@@ -21,7 +21,7 @@ describe('summaryOf', () => {
     ).toBe(1);
   });
 
-  it('leaves out a server off for every agent and one the project switched off, and names the latter', () => {
+  it('leaves out a server off in Geniro and one the project switched off, and names the latter', () => {
     const summary = summaryOf({
       servers: [
         aRegistryServer({ id: 'global/linear', name: 'linear' }),

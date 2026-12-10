@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useContext } from 'react';
 
 import { SurfaceCard } from './a2ui-surface';
 import { ActionCard } from './action-card';
@@ -6,9 +6,12 @@ import { ArtifactCard } from './artifact-block';
 import { BrowserScreenshotCard } from './browser-screenshot-card';
 import { ChartCard } from './chart-block';
 import { ComparisonCard } from './comparison-block';
+import { DockedCardsContext } from './docked-cards-context';
 import { GalleryCard } from './gallery-block';
 import { LessonsBlock } from './lessons-block';
+import { MessageBubble } from './message-bubble';
 import { MetricsCard } from './metrics-block';
+import { waitingNoteOf } from './pinned-requests';
 import { RecommendationsBlock } from './recommendations-block';
 import { ScriptBlock } from './script-block';
 import { TaskListCard } from './task-list';
@@ -48,6 +51,17 @@ export const EntryCard = memo(function EntryCard({
   /** Team member names, for the members a script card's elements name. */
   nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
 }): React.JSX.Element {
+  const docked = useContext(DockedCardsContext);
+  if (
+    (entry.type === 'recommendations' || entry.type === 'lessons') &&
+    docked.has(entry.id)
+  ) {
+    return (
+      <MessageBubble variant="note">
+        {waitingNoteOf({ id: entry.id, kind: entry.type })}
+      </MessageBubble>
+    );
+  }
   switch (entry.type) {
     case 'task-list':
       return <TaskListCard entry={entry} />;

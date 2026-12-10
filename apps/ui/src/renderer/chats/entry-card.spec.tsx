@@ -3,7 +3,9 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { ITEMS } from '../__fixtures__/recommendations';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
+import { DockedCardsContext } from './docked-cards-context';
 import { EntryCard } from './entry-card';
 import type { CardEntry } from './transcript-groups';
 
@@ -204,5 +206,50 @@ describe('EntryCard', () => {
         },
       }),
     ).toContain('ScreenshotTaking a screenshot');
+  });
+});
+
+describe('EntryCard — a card that waits in the dock', () => {
+  const recommendations: CardEntry = {
+    ...base,
+    type: 'recommendations',
+    runId: 'run-1',
+    card: {
+      summary: null,
+      timing: null,
+      teamStats: null,
+      hotspots: [],
+      members: [],
+      sourceKind: 'team',
+      items: ITEMS,
+    },
+    applied: null,
+    appliedAction: null,
+    outcomes: {},
+  };
+
+  it('leaves a note in its slot instead of a second live card', () => {
+    act(() =>
+      root.render(
+        <DockedCardsContext.Provider value={new Set(['e1'])}>
+          <EntryCard entry={recommendations} />
+        </DockedCardsContext.Provider>,
+      ),
+    );
+
+    expect(container.textContent).toBe(
+      '⏳ waiting on you — the card is pinned below',
+    );
+    expect(
+      container.querySelector('[data-slot="recommendations-card"]'),
+    ).toBeNull();
+  });
+
+  it('draws the card itself once it is not docked', () => {
+    draw(recommendations);
+
+    expect(
+      container.querySelector('[data-slot="recommendations-card"]'),
+    ).not.toBeNull();
   });
 });

@@ -28,6 +28,7 @@ import {
   hostCardQuestions,
   hostQuestionCardInput,
 } from '../../v1/agents/utils/host-question';
+import { KEPT_AS_REPORT } from '../../v1/agents/utils/keep-as-report';
 import { pullRequestOutcomeKey } from '../../v1/agents/utils/pull-request-capture';
 import {
   carriesUsage,
@@ -163,6 +164,7 @@ export const STAND_SCENARIO_NAMES = [
   'rich-thread',
   'relay-thread',
   'crowded-threads',
+  'pinned-cards',
   'readme',
 ] as const;
 
@@ -410,6 +412,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'rich-thread': writeRichThread,
   'relay-thread': writeRelayThread,
   'crowded-threads': writeCrowdedThreads,
+  'pinned-cards': writePinnedCards,
   readme: writeReadme,
 };
 
@@ -2530,6 +2533,80 @@ function writeLongTranscript(em: EntityManager, cwd: string): void {
   });
 }
 
+/** The pinned-cards chat's id, before {@link fixtureId}. */
+export const PINNED_CARDS_CHAT = 'stand-pinned-cards';
+
+/**
+ * An analysis chat whose recommendations card and lessons card both still wait
+ * on the user — one lesson undecided, one saved and awaiting its Approve — with
+ * a long tail after them, so both rows sit above the transcript's first page.
+ * It analyses a short release chat of its own, and carries only items a chat
+ * with no team draws.
+ */
+function writePinnedCards(em: EntityManager, cwd: string): void {
+  writeChat(em, {
+    id: `${PINNED_CARDS_CHAT}-source`,
+    title: 'Release checklist',
+    minutesAgo: 30,
+    cwd,
+    items: [
+      say('Cut release 4.12.0 once the payment tests pass.'),
+      reply(
+        'The payment tests waited on the live gateway; released after a retry.',
+      ),
+      turnComplete(),
+    ],
+  });
+  const [lessonsCard] = releaseLessons();
+  const items: SeedItem[] = [
+    say('Analyse the release thread and file what to change.'),
+    pinnedRecommendations(),
+    ...(lessonsCard === undefined ? [] : [lessonsCard]),
+    lessonSaved(
+      'stand-lesson-keys',
+      'Idempotency keys belong to the order and the attempt group.',
+      'project',
+      'project',
+      'pending',
+    ),
+  ];
+  for (let step = 1; step <= LONG_TRANSCRIPT_STEPS; step += 1) {
+    items.push(say(`Check step ${step}.`), reply(`Step ${step} is clean.`));
+  }
+  items.push(reply('Both cards above are waiting on you.'), turnComplete());
+  writeChat(em, {
+    id: PINNED_CARDS_CHAT,
+    title: 'Pinned cards — far above',
+    minutesAgo: 3,
+    cwd,
+    extra: { analysisSourceRunId: fixtureId(`${PINNED_CARDS_CHAT}-source`) },
+    items,
+  });
+}
+
+/** The release card's knowledge document beside one repository instruction. */
+function pinnedRecommendations(): SeedItem {
+  const card = releaseRecommendations(fixtureId(`${PINNED_CARDS_CHAT}-source`));
+  const payload = card.payload as { items: { target: unknown }[] };
+  return {
+    ...card,
+    payload: {
+      ...payload,
+      items: [
+        analysisItem({
+          id: 'R-1',
+          target: 'repo',
+          kind: 'instruction',
+          location: 'AGENTS.md',
+          title:
+            'Say in AGENTS.md that payment tests run against the gateway fake.',
+        }),
+        ...payload.items.filter((item) => item.target === 'knowledge'),
+      ],
+    },
+  };
+}
+
 const LARGE_TEAM_ID = 'stand-large-team';
 
 /** The large team thread's id, before {@link fixtureId}. */
@@ -3380,20 +3457,20 @@ function analysisItem(
     location: 'Team instructions',
     change: fields.title,
     rootCause: 'The payment test waited on the live gateway until its timeout.',
-    minutesSaved: 15,
-    costSavedUsd: null,
-    outcome: null,
-    basis: 'The same wait happened on two payment tests in this thread.',
-    confidence: 0.8,
-    risk: 'low',
-    riskNote: 'Changes only what the agent is told before it starts.',
-    addressesFlags: [],
+    impact: {
+      minutesSaved: 15,
+      costSavedUsd: null,
+      basis: 'The same wait happened on two payment tests in this thread.',
+      confidence: 4,
+      outcome: 'Payment tests stop waiting on the live gateway.',
+    },
+    risk: {
+      level: 'low',
+      note: 'Changes only what the agent is told before it starts.',
+    },
     evidence: [
       {
-        runId: null,
         seq: 12,
-        ts: null,
-        nodeId: null,
         quote: 'The payment test waited on the live gateway until the timeout.',
       },
     ],
@@ -3411,6 +3488,7 @@ function writeReleaseChat(
     join(userDataDir, 'attachments', runId),
     'stand-sign-in.png',
   );
+  const card = releaseRecommendations(runId);
   const items: SeedItem[] = [
     say('Cut release 4.12.0 on the stable channel once the checks are green.'),
     reply(
@@ -3418,9 +3496,9 @@ function writeReleaseChat(
     ),
     releaseSurfaceRow(),
     ...browserScreenshotRows(screenshot),
-    releaseRecommendations(),
-    ...releaseLessons(),
+    card,
   ];
+  items.push(...keptAsReportRows(card, items.length), ...releaseLessons());
   writeChat(em, {
     id: 'stand-cards-release',
     title: 'Release cards',
@@ -3525,11 +3603,13 @@ function browserScreenshotRows(
 }
 
 /** A thread analysis's card: two team instructions and one knowledge document. */
-function releaseRecommendations(): SeedItem {
+function releaseRecommendations(sourceRunId: string): SeedItem {
   return {
     kind: 'recommendations',
     payload: {
-      summary: null,
+      sourceRunId,
+      summary:
+        'Two waits on the live gateway and a key rule worth writing down.',
       timing: null,
       teamStats: null,
       hotspots: [],
@@ -3537,14 +3617,14 @@ function releaseRecommendations(): SeedItem {
       sourceKind: 'chat',
       items: [
         analysisItem({
-          id: 'R-1',
+          id: 'W-1',
           target: 'team',
           kind: 'instruction',
           location: 'QA',
           title: 'Tell QA to add a gateway fake before writing payment tests.',
         }),
         analysisItem({
-          id: 'R-2',
+          id: 'W-2',
           target: 'team',
           kind: 'instruction',
           location: 'Manager',
@@ -3559,13 +3639,45 @@ function releaseRecommendations(): SeedItem {
           change: 'New document: How idempotency keys are built',
           document: {
             place: 'project',
-            handle: null,
             title: 'How idempotency keys are built',
           },
         }),
       ],
     },
   };
+}
+
+/**
+ * Keep as report on the card at `cardSeq`: every item skipped, then the
+ * Apply row naming them all. Only an analysis chat files a card, so one seeded
+ * into any other chat is settled, or it would wait on an Apply the daemon
+ * refuses there.
+ */
+function keptAsReportRows(card: SeedItem, cardSeq: number): SeedItem[] {
+  const ids = (card.payload as { items: { id: string }[] }).items.map(
+    (item) => item.id,
+  );
+  return [
+    {
+      kind: 'recommendation_outcome',
+      payload: {
+        cardSeq,
+        outcomes: ids.map((id) => ({
+          id,
+          status: 'skipped',
+          note: KEPT_AS_REPORT,
+        })),
+      },
+    },
+    {
+      kind: 'message',
+      role: 'user',
+      payload: {
+        text: KEPT_AS_REPORT,
+        apply: { cardSeq, ids, action: 'report' },
+      },
+    },
+  ];
 }
 
 /** A reflection's three lessons, two of them saved to memory. */
@@ -3644,12 +3756,13 @@ function lessonSaved(
   title: string,
   scope: string,
   type: string,
+  status: 'saved' | 'pending' = 'saved',
 ): SeedItem {
   return {
     kind: 'lesson_outcome',
     payload: {
       proposalId,
-      status: 'saved',
+      status,
       by: 'auto',
       title,
       rule: title,
@@ -4468,14 +4581,22 @@ function richThreadItems(
       by: { kind: 'user', via: 'desktop' },
     }),
   );
-  const cardSeq = add(leadOf(releaseRecommendations()));
+  const cardSeq = add(leadOf(releaseRecommendations(RICH_THREAD_RUN_ID)));
   add(
+    {
+      kind: 'message',
+      role: 'user',
+      payload: {
+        text: 'Apply W-1 and W-2.',
+        apply: { cardSeq, ids: ['W-1', 'W-2'] },
+      },
+    },
     lead('recommendation_outcome', {
       cardSeq,
       outcomes: [
-        { id: 'R-1', status: 'applied', note: 'Added to the QA instructions.' },
+        { id: 'W-1', status: 'applied', note: 'Added to the QA instructions.' },
         {
-          id: 'R-2',
+          id: 'W-2',
           status: 'skipped',
           note: 'The brief already names the order.',
         },

@@ -13,6 +13,7 @@ import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.regist
 import {
   appliesOf,
   moveOrderRefusal,
+  newestWritableApply,
   readCard,
   unappliedRefusal,
 } from '../../agents/utils/recommendations-card';
@@ -743,7 +744,9 @@ export class TeamChangeService {
     runId: string,
   ): Promise<RecommendationApply | null> {
     return (
-      (await appliesOf(this.itemDao, runId, this.em.fork())).at(-1) ?? null
+      newestWritableApply(
+        await appliesOf(this.itemDao, runId, this.em.fork()),
+      ) ?? null
     );
   }
 }

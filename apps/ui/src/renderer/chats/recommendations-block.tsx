@@ -10,6 +10,7 @@ import { formatDuration, formatPercent } from '../stats/stats-format';
 import { formatUsd } from './agent-activity';
 import {
   RecommendationsApplyContext,
+  RecommendationsKeepContext,
   SystemRecommendationsApplyContext,
 } from './recommendations-apply-context';
 import { useThreadFlags } from './thread-ui-memory';
@@ -35,11 +36,29 @@ export function RecommendationsBlock({
   entry: RecommendationsEntry;
 }): React.JSX.Element {
   const apply = useContext(RecommendationsApplyContext);
+  const keep = useContext(RecommendationsKeepContext);
   const systemApply = useContext(SystemRecommendationsApplyContext);
   const system = entry.card.sourceKind === 'system';
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState<string[] | null>(null);
+  const [keptHere, setKeptHere] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const allIds = entry.card.items.map((item) => item.id);
+  const send = (
+    press: Promise<unknown>,
+    ids: string[],
+    kept: boolean,
+  ): void => {
+    setSending(true);
+    setError(null);
+    press
+      .then(() => {
+        setSent(ids);
+        setKeptHere(kept);
+      })
+      .catch((err: unknown) => setError(describeDaemonError(err)))
+      .finally(() => setSending(false));
+  };
   const flags = useThreadFlags();
   const foldKey = (key: string): string => `recommendations:${entry.id}:${key}`;
   return (
@@ -68,6 +87,9 @@ export function RecommendationsBlock({
       team={entry.card.sourceKind === 'team'}
       items={entry.card.items}
       applied={entry.applied ?? sent}
+      keptAsReport={
+        entry.applied === null ? keptHere : entry.appliedAction === 'report'
+      }
       outcomes={entry.outcomes}
       sending={sending}
       error={error}
@@ -89,6 +111,7 @@ export function RecommendationsBlock({
                   .then(({ recorded }) => {
                     if (recorded) {
                       setSent(sentIds);
+                      setKeptHere(action === 'report');
                     }
                   })
                   .catch((err: unknown) => setError(describeDaemonError(err)))
@@ -99,14 +122,12 @@ export function RecommendationsBlock({
       onApply={
         apply === null || system
           ? undefined
-          : (ids) => {
-              setSending(true);
-              setError(null);
-              apply(entry.runId, entry.seq, ids)
-                .then(() => setSent(ids))
-                .catch((err: unknown) => setError(describeDaemonError(err)))
-                .finally(() => setSending(false));
-            }
+          : (ids) => send(apply(entry.runId, entry.seq, ids), ids, false)
+      }
+      onKeep={
+        keep === null || system || allIds.length === 0
+          ? undefined
+          : () => send(keep(entry.runId, entry.seq), allIds, true)
       }
     />
   );

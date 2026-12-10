@@ -24,6 +24,7 @@ import {
 } from './call-message-box';
 import { CliLoginContext, type SignInResolver } from './cli-login-context';
 import { CommandConfirmDialog } from './command-confirm-dialog';
+import { DockedCardsContext } from './docked-cards-context';
 import {
   type KnowledgeLoader,
   KnowledgeLoaderContext,
@@ -63,6 +64,8 @@ import { QueuedMessagesContext } from './queued-messages-context';
 import {
   type RecommendationsApplier,
   RecommendationsApplyContext,
+  RecommendationsKeepContext,
+  type RecommendationsKeeper,
   type SystemRecommendationsApplier,
   SystemRecommendationsApplyContext,
 } from './recommendations-apply-context';
@@ -155,6 +158,8 @@ export interface TranscriptValues {
   waitingItems?: WaitingItemsStore | null;
   /** Host rows a loaded card already says — see `RowsShownOnCardsContext`. */
   rowsShownOnCards?: ReadonlySet<string>;
+  /** The card rows the dock draws — see `DockedCardsContext`. */
+  dockedCards?: ReadonlySet<string>;
 }
 
 /**
@@ -190,6 +195,7 @@ export function ChatProviders({
   liveText = null,
   jumpMark = null,
   applyRecommendations = null,
+  keepRecommendations = null,
   applySystemRecommendations = null,
   notSent = null,
   chatActions = null,
@@ -277,6 +283,11 @@ export function ChatProviders({
    * Absent draws the card read-only.
    */
   applyRecommendations?: RecommendationsApplier | null;
+  /**
+   * A recommendations card's Keep as report — see `RecommendationsKeepContext`.
+   * Absent draws no Keep button.
+   */
+  keepRecommendations?: RecommendationsKeeper | null;
   /**
    * A system analysis report's button — see `SystemRecommendationsApplyContext`.
    * Absent draws a system card read-only.
@@ -371,7 +382,12 @@ export function ChatProviders({
                                                                 value={
                                                                   queuedMessages
                                                                 }>
-                                                                {children}
+                                                                <RecommendationsKeepContext.Provider
+                                                                  value={
+                                                                    keepRecommendations
+                                                                  }>
+                                                                  {children}
+                                                                </RecommendationsKeepContext.Provider>
                                                               </QueuedMessagesContext.Provider>
                                                             </ThreadStartReaderContext.Provider>
                                                           </SurfaceHostContext.Provider>
@@ -430,6 +446,7 @@ export function ChatProviders({
 
 const NO_THREAD_IDENTITIES: ReadonlyMap<string, ThreadIdentity> = new Map();
 const NO_ROWS_SHOWN_ON_CARDS: ReadonlySet<string> = new Set();
+const NO_DOCKED_CARDS: ReadonlySet<string> = new Set();
 
 /** Provides the {@link TranscriptValues} — see there for who passes them where. */
 export function TranscriptContexts({
@@ -454,6 +471,7 @@ export function TranscriptContexts({
   threadReports = null,
   waitingItems = null,
   rowsShownOnCards = NO_ROWS_SHOWN_ON_CARDS,
+  dockedCards = NO_DOCKED_CARDS,
   children,
 }: TranscriptValues & { children: React.ReactNode }): React.JSX.Element {
   return (
@@ -488,7 +506,10 @@ export function TranscriptContexts({
                                             value={waitingItems}>
                                             <RowsShownOnCardsContext.Provider
                                               value={rowsShownOnCards}>
-                                              {children}
+                                              <DockedCardsContext.Provider
+                                                value={dockedCards}>
+                                                {children}
+                                              </DockedCardsContext.Provider>
                                             </RowsShownOnCardsContext.Provider>
                                           </WaitingItemsContext.Provider>
                                         </ThreadReportsContext.Provider>

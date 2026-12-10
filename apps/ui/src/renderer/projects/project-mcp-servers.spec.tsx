@@ -346,8 +346,8 @@ describe('ProjectMcpServers — what the rows say and open', () => {
   });
 });
 
-describe('ProjectMcpServers — a server off for every agent', () => {
-  it('shows its switch off but working, and turns it on for every project only once asked', async () => {
+describe('ProjectMcpServers — a server off in Geniro', () => {
+  it('says it is off in Geniro, shows its switch off but working, and turns it on in Geniro only once asked', async () => {
     const setEnabled = vi
       .fn()
       .mockResolvedValue(aRegistryServer({ name: 'stand-off' }));
@@ -365,11 +365,17 @@ describe('ProjectMcpServers — a server off for every agent', () => {
     expect(toggle?.getAttribute('aria-checked')).toBe('false');
     expect(toggle?.disabled).toBe(false);
     expect(toggle?.title).toBe(OFF_EVERYWHERE_HINT);
+    expect(OFF_EVERYWHERE_HINT).toBe(
+      'Off in Geniro; turning it on here turns it on in Geniro',
+    );
+    expect(document.body.textContent).toContain('Off in Geniro · ');
+    expect(document.body.textContent).not.toContain('every agent');
 
     await press('stand-off');
     expect(setEnabled).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('Turn stand-off on in Geniro?');
     expect(document.body.textContent).toContain(
-      'Turn stand-off on for every project?',
+      'stand-off is off in Geniro now. Turning it on here turns it on in every project',
     );
     await act(async () => {
       [...document.querySelectorAll('button')]

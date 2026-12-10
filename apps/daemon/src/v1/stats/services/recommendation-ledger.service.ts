@@ -269,7 +269,8 @@ export class RecommendationLedgerService implements OnModuleInit {
       return;
     }
     const apply = row.role === 'user' ? applyIn(row.payload) : null;
-    if (apply !== null) {
+    // A card kept as a report selected nothing; its marks say it was skipped.
+    if (apply !== null && apply.action !== 'report') {
       await this.ledger.markSelected(
         chatRunId,
         apply.cardSeq,

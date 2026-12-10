@@ -574,7 +574,7 @@ describe('McpSection — Geniro servers', () => {
     expect(onSetEnabled).toHaveBeenCalledWith(server.id, true);
   });
 
-  it('locks the switch of a Geniro server off for every agent only where the surface cannot turn it on', () => {
+  it('locks the switch of a Geniro server off in Geniro only where the surface cannot turn it on', () => {
     const onSetEnabled = vi.fn();
     const server = aRegistryServer({
       id: 'global/stand-off',
@@ -601,7 +601,7 @@ describe('McpSection — Geniro servers', () => {
     expect(onSetEnabled).not.toHaveBeenCalled();
   });
 
-  it('turns a Geniro server off for every agent on from a member window, after asking, and clears the member’s own switch', () => {
+  it('turns a Geniro server off in Geniro on from a member window, after asking, and clears the member’s own switch', () => {
     const onSetEnabled = vi.fn();
     const onTurnOnEverywhere = vi.fn();
     const server = aRegistryServer({
@@ -628,9 +628,7 @@ describe('McpSection — Geniro servers', () => {
 
     press(sw);
     expect(onTurnOnEverywhere).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain(
-      'Turn stand-off on for every project?',
-    );
+    expect(document.body.textContent).toContain('Turn stand-off on in Geniro?');
     press(
       [...document.querySelectorAll('button')].find(
         (button) => button.textContent?.trim() === 'Turn on',

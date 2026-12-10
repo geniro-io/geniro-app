@@ -353,7 +353,12 @@ describe('save_project_instructions (in-memory sqlite)', () => {
     expect(published).toEqual([]);
   });
 
-  const applyAgain = async (seq: number, cardSeq: number, ids: string[]) => {
+  const applyAgain = async (
+    seq: number,
+    cardSeq: number,
+    ids: string[],
+    action?: 'report',
+  ) => {
     const fork = orm.em.fork();
     fork.persist(
       Object.assign(new Item(), {
@@ -363,12 +368,34 @@ describe('save_project_instructions (in-memory sqlite)', () => {
         role: 'user',
         payload: JSON.stringify({
           text: `Apply ${ids.join(', ')}`,
-          apply: { cardSeq, ids },
+          apply: { cardSeq, ids, action },
         }),
       }),
     );
     await fork.flush();
   };
+
+  it('reads past a newer Keep as report: it neither grants its ids nor takes back the Apply', async () => {
+    await applyAgain(6, CARD_SEQ, ['P-1', 'P-2'], 'report');
+
+    const kept = await call({
+      projectId,
+      blocks: [
+        { id: 'b1', title: '', text: 'Use pnpm. Name the test command.' },
+      ],
+      baseRevision: 0,
+      ids: ['P-2'],
+    });
+    expect(kept.answer).toMatchObject({ error: 'NOT_SELECTED' });
+
+    const applied = await call({
+      projectId,
+      blocks: [{ id: 'b1', title: '', text: 'Use pnpm. Run pnpm test:unit.' }],
+      baseRevision: 0,
+      ids: ['P-1'],
+    });
+    expect(applied.answer).toMatchObject({ saved: true, carriedOut: ['P-1'] });
+  });
 
   it('acts on the newest Apply only', async () => {
     await applyAgain(6, CARD_SEQ, ['P-2']);

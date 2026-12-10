@@ -9,6 +9,7 @@ import {
   bareThreadIdentity,
   type ThreadIdentity,
 } from '../components/thread-head';
+import { CardLayoutProvider } from '../components/transcript-card';
 import type { DaemonApis } from '../daemon-api';
 import type { RunStatusEvent } from '../daemon-client';
 import { ApprovalCard } from './approval-card';
@@ -297,6 +298,54 @@ describe('a thread question relayed into the manager chat', () => {
         '[data-slot="thread-question-context"]',
       )?.dataset.state,
     ).toBe('failed');
+  });
+
+  it('docked above the composer, draws the question and its answers before the thread, whose messages wait for Show messages', async () => {
+    const reader = vi
+      .fn()
+      .mockResolvedValue([
+        { seq: 5, role: 'assistant', text: 'Two caches could be meant' },
+      ]);
+    act(() =>
+      root.render(
+        <CardLayoutProvider value="docked">
+          <ThreadContextReaderContext.Provider
+            value={stubThreadContextReader(reader)}>
+            <ApprovalCard
+              toolName={THREAD_QUESTION_CARD}
+              input={RELAYED_QUESTION}
+              requestId="relay-1"
+              verdict={null}
+              onRespond={vi.fn()}
+            />
+          </ThreadContextReaderContext.Provider>
+        </CardLayoutProvider>,
+      ),
+    );
+    const question = container.querySelector('[data-slot="question-card"]')!;
+    expect(question.textContent).toContain('Which cache should I clear?');
+    expect(question.textContent).toContain('Redis');
+    for (const slot of ['thread-question-label', 'thread-question-head']) {
+      const after = container.querySelector(`[data-slot="${slot}"]`)!;
+      expect(
+        question.compareDocumentPosition(after) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+    expect(reader).not.toHaveBeenCalled();
+
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="thread-question-show-context"]',
+        )!
+        .click(),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(reader).toHaveBeenCalledExactlyOnceWith('thread-1', 'req-1');
+    expect(container.textContent).toContain('Two caches could be meant');
   });
 
   it('draws no Open chat and no messages where the view can neither open the thread nor read it', () => {

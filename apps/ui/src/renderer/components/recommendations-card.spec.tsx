@@ -19,6 +19,7 @@ import {
 } from '../__fixtures__/recommendations';
 import type { ProjectRef } from '../projects/use-projects';
 import { RecommendationsCard, systemOutcomeOf } from './recommendations-card';
+import { CardLayoutProvider } from './transcript-card';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -92,6 +93,31 @@ function projectionRows(el: HTMLElement): string[] {
 }
 
 describe('RecommendationsCard', () => {
+  it('puts Keep as report and Apply in the card footer, which docked above the composer holds them at the dock’s foot', () => {
+    const el = render(
+      <CardLayoutProvider value="docked">
+        <RecommendationsCard
+          look={LOOK}
+          summary={null}
+          timing={TIMING}
+          team
+          items={ITEMS}
+          applied={null}
+          outcomes={{}}
+          onApply={vi.fn()}
+          onKeep={vi.fn()}
+        />
+      </CardLayoutProvider>,
+    );
+    const bar = el.querySelector<HTMLElement>(
+      '[data-slot="recommendations-footer"]',
+    )!;
+    expect(bar.dataset.layout).toBe('docked');
+    expect(bar.className).toContain('sticky');
+    expect(bar.contains(button(el, 'Keep as report'))).toBe(true);
+    expect(bar.contains(button(el, APPLY))).toBe(true);
+  });
+
   it('counts the selection on its Apply button, and applies only what was ticked', () => {
     const onApply = vi.fn();
     const el = render(
@@ -116,6 +142,27 @@ describe('RecommendationsCard', () => {
     expect(projection(el)).toContain('with the 2 selected');
     click(button(el, APPLY));
     expect(onApply).toHaveBeenCalledWith(['W-1', 'R-1']);
+  });
+
+  it('offers Keep as report beside Apply, which needs no selection', () => {
+    const onKeep = vi.fn();
+    const el = render(
+      <RecommendationsCard
+        look={LOOK}
+        summary={null}
+        timing={TIMING}
+        team
+        items={ITEMS}
+        applied={null}
+        outcomes={{}}
+        onApply={vi.fn()}
+        onKeep={onKeep}
+      />,
+    );
+
+    expect(button(el, APPLY).disabled).toBe(true);
+    click(button(el, 'Keep as report'));
+    expect(onKeep).toHaveBeenCalledOnce();
   });
 
   describe('a move', () => {
@@ -266,6 +313,56 @@ describe('RecommendationsCard', () => {
     expect(outcome('R-1')).toBe('Failed');
     expect(el.textContent).toContain('already parallel');
     expect(el.textContent).toContain('file moved');
+  });
+
+  it('leaves a skipped item unticked once settled, after Keep as report and after an Apply that took only some', () => {
+    const ticked = (el: HTMLElement): string[] =>
+      [...el.querySelectorAll<HTMLElement>('[data-slot="recommendation-row"]')]
+        .filter(
+          (row) =>
+            row.querySelector('button')?.getAttribute('aria-pressed') ===
+            'true',
+        )
+        .map((row) => row.dataset.id ?? '');
+    const el = render(
+      <RecommendationsCard
+        look={LOOK}
+        summary={null}
+        timing={null}
+        team
+        items={ITEMS}
+        applied={ITEMS.map((item) => item.id)}
+        outcomes={Object.fromEntries(
+          ITEMS.map((item) => [
+            item.id,
+            {
+              status: 'skipped' as const,
+              note: 'Kept as report',
+              backup: null,
+            },
+          ]),
+        )}
+        keptAsReport
+      />,
+    );
+    expect(ticked(el)).toEqual([]);
+    act(() => {
+      root!.render(
+        <RecommendationsCard
+          look={LOOK}
+          summary={null}
+          timing={null}
+          team
+          items={ITEMS}
+          applied={['W-1', 'R-1']}
+          outcomes={{
+            'W-1': { status: 'applied', note: null, backup: null },
+            'R-1': { status: 'skipped', note: 'already there', backup: null },
+          }}
+        />,
+      );
+    });
+    expect(ticked(el)).toEqual(['W-1']);
   });
 
   it('says nothing was found worth changing when there is nothing to recommend', () => {

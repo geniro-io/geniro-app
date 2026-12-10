@@ -1499,6 +1499,7 @@ export type RecommendationMarks = z.infer<typeof RecommendationMarksSchema>;
 export const RecommendationApplySchema = z.object({
   cardSeq: z.number().int().min(0),
   ids: z.array(RecommendationIdSchema).min(1).max(MAX_RECOMMENDATIONS),
+  action: z.enum(['cards', 'implement', 'report']).optional(),
 });
 export type RecommendationApply = z.infer<typeof RecommendationApplySchema>;
 
@@ -7454,6 +7455,11 @@ export const RunStateWireSchema = z.object({
     .array(ItemWireSchema)
     .describe(
       "the unanswered tool calls of every conversation's open turn — the commands running in the foreground, whatever page a client holds",
+    ),
+  waitingCards: z
+    .array(ItemWireSchema)
+    .describe(
+      "the cards still waiting on the user, in seq order: the run's newest recommendations card when no Apply names it, each lessons card with a lesson no outcome names yet, and the outcome rows already written for those lessons cards",
     ),
   throughSeq: z
     .number()

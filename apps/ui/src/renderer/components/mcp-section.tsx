@@ -64,7 +64,7 @@ export interface MemberRegistryGroup {
   unavailableReason?: string | null;
   /** Absent where the surface cannot write the member's switches; the rows then stay read-only. */
   onSetEnabled?: (id: string, enabled: boolean) => void;
-  /** Turns a server that is off for every agent on again; absent, its switch here stays locked. */
+  /** Turns a server that is off in Geniro on again; absent, its switch here stays locked. */
   onTurnOnEverywhere?: (server: McpRegistryServer) => void;
   /** The CLI servers that copy Geniro servers, by the CLI server's name. */
   copies?: ReadonlyMap<string, CliCopy>;

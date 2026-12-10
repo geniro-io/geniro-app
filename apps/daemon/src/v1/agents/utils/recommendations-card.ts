@@ -102,6 +102,16 @@ export async function appliesOf(
     .filter((apply): apply is RecommendationApply => apply !== null);
 }
 
+/**
+ * The newest Apply that authorises a write. A keep as report carries every id
+ * of its card but selects nothing, so it neither authorises nor revokes.
+ */
+export function newestWritableApply(
+  applies: readonly RecommendationApply[],
+): RecommendationApply | undefined {
+  return applies.findLast((apply) => apply.action !== 'report');
+}
+
 const WRITTEN_ITEMS = {
   team: {
     code: 'NOT_A_TEAM_ITEM',

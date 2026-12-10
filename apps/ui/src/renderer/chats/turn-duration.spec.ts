@@ -163,6 +163,21 @@ describe('turnDurations', () => {
     expect(turnDurations(items).get(items[2]!.id)?.ms).toBe(60_000);
   });
 
+  it('starts no clock at a card kept as a report, which opens no turn', () => {
+    const items = [
+      item('message', '2026-08-14T10:00:00.000Z', {
+        role: 'user',
+        payload: {
+          text: 'Kept as report',
+          apply: { cardSeq: 1, ids: ['W-1'], action: 'report' },
+        },
+      }),
+      userAt('2026-08-14T11:00:00.000Z'),
+      untimedDone('2026-08-14T11:00:20.000Z'),
+    ];
+    expect(turnDurations(items).get(items[2]!.id)?.ms).toBe(20_000);
+  });
+
   it('measures each turn separately across a multi-turn thread', () => {
     const items = [
       userAt('2026-08-14T10:00:00.000Z'),

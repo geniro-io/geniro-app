@@ -161,11 +161,11 @@ export function registryStatus(
   }
 }
 
-/** The line a switch carries while a server is off for every agent. */
+/** The line a switch carries while a server is off in Geniro. */
 export const OFF_EVERYWHERE_HINT =
-  'Off for every agent; turning it on here turns it on everywhere';
+  'Off in Geniro; turning it on here turns it on in Geniro';
 
-/** A server switched off for every agent, whichever project or member it is seen from. */
+/** A server switched off in Geniro, whichever project or member it is seen from. */
 export function isOffEverywhere(
   server: Pick<McpRegistryServer, 'status'>,
 ): boolean {
@@ -220,7 +220,22 @@ export function registryScopeOf(
 /** The profile a CLI runs with when none is chosen, as every MCP surface names it. */
 export const DEFAULT_PROFILE_NAME = 'Default profile';
 
-/** A CLI copy's row label: `claude · Default · linear`, with a plugin's or a connector's scope after it. */
+/** The last part of a path, `work` for `/profiles/work/`; the whole value when no part is left. */
+export function lastSegmentOf(path: string): string {
+  return (
+    path
+      .split('/')
+      .filter((part) => part !== '')
+      .at(-1) ?? path
+  );
+}
+
+/** The name a copy's profile is shown by: `Default profile` for the CLI's own configuration, else its folder's name. */
+export function profileNameOf(profile: string | null): string {
+  return profile === null ? DEFAULT_PROFILE_NAME : lastSegmentOf(profile);
+}
+
+/** A CLI copy's row label: `claude · Default profile · linear`, with a plugin's or a connector's scope after it. */
 export function copyLabelOf(copy: {
   cli: string;
   profile: string | null;
@@ -231,14 +246,7 @@ export function copyLabelOf(copy: {
     copy.scope === 'plugin' || copy.scope === 'connector'
       ? ` · ${copy.scope}`
       : '';
-  const profile =
-    copy.profile === null
-      ? 'Default'
-      : (copy.profile
-          .split('/')
-          .filter((part) => part !== '')
-          .at(-1) ?? copy.profile);
-  return `${copy.cli} · ${profile} · ${copy.name}${scope}`;
+  return `${copy.cli} · ${profileNameOf(copy.profile)} · ${copy.name}${scope}`;
 }
 
 /** A CLI copy as the registry request names it. */

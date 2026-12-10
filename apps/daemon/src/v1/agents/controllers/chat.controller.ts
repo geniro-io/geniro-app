@@ -76,6 +76,7 @@ import {
   ForgottenInstructionsDto,
   HistoryQueryDto,
   ItemDto,
+  KeepRecommendationsDto,
   ListChatsQueryDto,
   LocalImageDto,
   LocalImageQueryDto,
@@ -684,6 +685,22 @@ export class ChatController {
     @Body() dto: ApplyRecommendationsDto,
   ): Promise<ItemWire> {
     return this.recommendations.apply(runId, dto);
+  }
+
+  /**
+   * The recommendations card's Keep as report: every item is marked skipped and
+   * an Apply row records the keep. No turn starts, so there is no `RUN_BUSY`.
+   * 409 `NOT_AN_ANALYSIS` (also a system analysis's card), `ALREADY_APPLIED`,
+   * `NOTHING_TO_KEEP` or `RECOMMENDATIONS_UNREADABLE`.
+   */
+  @Post(':runId/recommendations/keep')
+  @ApiOperation({ operationId: 'keepRecommendationsAsReport' })
+  @ZodResponse({ status: 201, type: ItemDto })
+  keepRecommendationsAsReport(
+    @Param('runId') runId: string,
+    @Body() dto: KeepRecommendationsDto,
+  ): Promise<ItemWire> {
+    return this.recommendations.keep(runId, dto.cardSeq);
   }
 
   /**

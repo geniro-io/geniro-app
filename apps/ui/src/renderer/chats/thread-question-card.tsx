@@ -268,8 +268,6 @@ export function ThreadQuestionCard({
 }): React.JSX.Element {
   const state = stateOf(verdict, expired);
   const meta = STATE_META[state];
-  // Docked above the composer, the question and its answers come first; the
-  // card's state and the thread it came from follow, its messages folded.
   const questionFirst = useCardLayout() === 'docked' && state !== 'closed';
   const note = verdict === null ? null : deliveryNote(outcome);
   const noteLine =
@@ -332,7 +330,6 @@ export function ThreadQuestionCard({
       data-slot="thread-question-card"
       data-state={state}
       data-run={relay.threadRunId}
-      data-question-first={questionFirst ? '' : undefined}
       needsYou={state === 'waiting'}
       className="flex w-full min-w-0 flex-col gap-[10px] px-[12px] pt-[10px] pb-[12px]">
       {questionFirst ? (

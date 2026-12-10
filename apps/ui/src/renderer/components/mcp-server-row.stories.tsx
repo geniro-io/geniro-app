@@ -93,6 +93,21 @@ function CompactRows(): React.JSX.Element {
       <McpServerRow
         slot="story"
         density="compact"
+        name="stand-oauth-keychain-failed"
+        tag="Geniro"
+        tone="warn"
+        word="Needs sign-in"
+        open={{ title: 'Show details', onPress: noop, expanded: false }}
+        fix={
+          <Button type="button" variant="outline" size="sm">
+            Sign in again
+          </Button>
+        }
+        control={<Switch size="sm" checked onCheckedChange={noop} />}
+      />
+      <McpServerRow
+        slot="story"
+        density="compact"
         name="stand-echo"
         tag="Geniro"
         tone="ok"

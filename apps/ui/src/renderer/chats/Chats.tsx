@@ -1702,6 +1702,7 @@ export function Chats({
     loadingOlder,
     loadingHistory,
     restoredRunId,
+    openedRunId,
     joinedRunId,
     arrivals,
     loadOlder,
@@ -5699,6 +5700,7 @@ export function Chats({
     state: runState,
     refresh: refreshRunState,
     loaded: runStateLoaded,
+    fresh: runStateFresh,
   } = useRunState(chatApi, client, activeRunId, reconnectNonce);
   const pressRaisedWorkingRef = useRef(false);
   const beforeHostedPress = useLatestCallback(
@@ -5789,20 +5791,28 @@ export function Chats({
     refreshRunState,
     pressHooks,
   );
+  // Counts only once this opening's state read has landed; the window's own cards
+  // join only once this opening's rows have landed too.
   /**
    * The card rows to read open requests from: the window's, and every card the
    * daemon still holds open that the window does not — a question asked above
    * the loaded page is still a question, and still the one the turn waits on.
    */
-  const requestRows = useMemo(
-    () =>
-      // Off the tail the window is HISTORY: a card in it may have been answered
-      // by a verdict below the page, so only the daemon can say what is open.
-      awayFromTail
-        ? runState.openRequests
-        : withAnchors(items, runState.openRequests),
-    [items, runState.openRequests, awayFromTail],
-  );
+  const requestRows = useMemo(() => {
+    if (!runStateFresh) {
+      return NO_OPEN_REQUESTS;
+    }
+    return awayFromTail || openedRunId !== activeRunId
+      ? runState.openRequests
+      : withAnchors(items, runState.openRequests);
+  }, [
+    items,
+    runState.openRequests,
+    awayFromTail,
+    runStateFresh,
+    openedRunId,
+    activeRunId,
+  ]);
   const awaitingAnswer = useMemo(() => {
     const keys = new Set<string>();
     for (const item of requestRows) {
@@ -7558,9 +7568,6 @@ export function Chats({
         ? displayRunStatus({
             status: activeRun.status,
             streaming,
-            // The run row's own reading too, which every OTHER sidebar row
-            // already takes: a card the daemon holds open is a question
-            // whether or not this client has drawn it yet.
             awaitingAnswer:
               awaitingAnswer.size > 0 ||
               (activeRun.awaiting !== null &&

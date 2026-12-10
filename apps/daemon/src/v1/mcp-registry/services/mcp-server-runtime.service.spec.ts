@@ -243,9 +243,9 @@ describe('McpServerRuntime.stateOf', () => {
     });
   });
 
-  it('says plainly that the server rejected its key, with no sign-in to offer', async () => {
+  it('names the key the server did not accept when the server offers no sign-in of its own', async () => {
     const h = harness();
-    const guarded = await startFakeOAuthServer();
+    const guarded = await startFakeOAuthServer({ protectedResource: false });
     try {
       await putServer(h.store, null, 'keyed', {
         kind: 'remote',
@@ -262,8 +262,156 @@ describe('McpServerRuntime.stateOf', () => {
 
       expect(await stateOf(h, null, 'keyed')).toMatchObject({
         status: 'needs_sign_in',
-        detail: 'The server rejected its key. Replace it in Details.',
+        detail:
+          'keyed did not accept the key in Authorization. Paste a new one.',
+        signInOffered: false,
       });
+    } finally {
+      await guarded.close();
+    }
+  });
+
+  it('asks a key server for its sign-in when a check gets a 401, and asks nothing more on the state reads after it', async () => {
+    const h = harness();
+    const guarded = await startFakeOAuthServer();
+    try {
+      await putServer(h.store, null, 'datadog', {
+        kind: 'remote',
+        url: guarded.mcpUrl,
+        transport: 'streamable-http',
+        auth: 'key',
+        headers: { 'X-Datadog-MCP-Toolsets': { secret: true } },
+      });
+      await h.secrets.putSecrets(mcpServerId(null, 'datadog'), {
+        headers: { 'X-Datadog-MCP-Toolsets': 'core' },
+      });
+      const asks = (): number =>
+        guarded.requests.filter((request) =>
+          request.path.startsWith('/.well-known/oauth-protected-resource'),
+        ).length;
+
+      expect(await stateOf(h, null, 'datadog')).toMatchObject({
+        signInOffered: false,
+      });
+      await h.runtime.check(null, 'datadog');
+      const afterCheck = asks();
+      await stateOf(h, null, 'datadog');
+      await stateOf(h, null, 'datadog');
+
+      expect(afterCheck).toBeGreaterThan(0);
+      expect(asks()).toBe(afterCheck);
+    } finally {
+      await guarded.close();
+    }
+  });
+
+  it('names every key the server did not accept', async () => {
+    const h = harness();
+    const guarded = await startFakeOAuthServer({ protectedResource: false });
+    try {
+      await putServer(h.store, null, 'keyed', {
+        kind: 'remote',
+        url: guarded.mcpUrl,
+        transport: 'streamable-http',
+        auth: 'key',
+        headers: {
+          'X-Api-Key': { secret: true },
+          'X-Api-Secret': { secret: true },
+        },
+      });
+      await h.secrets.putSecrets(mcpServerId(null, 'keyed'), {
+        headers: { 'X-Api-Key': 'wrong', 'X-Api-Secret': 'wrong' },
+      });
+
+      await h.runtime.check(null, 'keyed');
+
+      expect(await stateOf(h, null, 'keyed')).toMatchObject({
+        status: 'needs_sign_in',
+        detail:
+          'keyed did not accept the keys in X-Api-Key and X-Api-Secret. Paste new ones.',
+      });
+    } finally {
+      await guarded.close();
+    }
+  });
+
+  it('asks for a sign-in, not a key, when a server set to keys answers 401 and offers its own OAuth sign-in', async () => {
+    const h = harness();
+    const guarded = await startFakeOAuthServer();
+    try {
+      await putServer(h.store, null, 'datadog', {
+        kind: 'remote',
+        url: guarded.mcpUrl,
+        transport: 'streamable-http',
+        auth: 'key',
+        headers: { 'X-Datadog-MCP-Toolsets': { secret: true } },
+      });
+      await h.secrets.putSecrets(mcpServerId(null, 'datadog'), {
+        headers: { 'X-Datadog-MCP-Toolsets': 'core' },
+      });
+
+      await h.runtime.check(null, 'datadog');
+
+      expect(await stateOf(h, null, 'datadog')).toMatchObject({
+        status: 'needs_sign_in',
+        detail: 'Not signed in',
+        signInOffered: true,
+      });
+    } finally {
+      await guarded.close();
+    }
+  });
+
+  it('asks for a sign-in when a server set to none answers 401 and offers its own OAuth sign-in', async () => {
+    const h = harness();
+    const guarded = await startFakeOAuthServer();
+    try {
+      await putServer(h.store, null, 'datadog', {
+        kind: 'remote',
+        url: guarded.mcpUrl,
+        transport: 'streamable-http',
+        auth: 'none',
+        headers: { 'X-Datadog-MCP-Toolsets': 'core,visualizations' },
+      });
+
+      await h.runtime.check(null, 'datadog');
+
+      expect(await stateOf(h, null, 'datadog')).toMatchObject({
+        status: 'needs_sign_in',
+        detail: 'Not signed in',
+        signInOffered: true,
+      });
+    } finally {
+      await guarded.close();
+    }
+  });
+
+  it('connects again on a pressed check after a 401, while a turn still gets no server that refused it', async () => {
+    const h = harness();
+    const guarded = await startFakeOAuthServer({ protectedResource: false });
+    try {
+      await putServer(h.store, null, 'keyed', {
+        kind: 'remote',
+        url: guarded.mcpUrl,
+        transport: 'streamable-http',
+        auth: 'key',
+        headers: { 'X-Api-Key': { secret: true } },
+      });
+      await h.secrets.putSecrets(mcpServerId(null, 'keyed'), {
+        headers: { 'X-Api-Key': 'wrong' },
+      });
+      const calls = (): number =>
+        guarded.requests.filter((request) => request.path === '/mcp').length;
+
+      await h.runtime.check(null, 'keyed');
+      const first = calls();
+      await h.runtime.check(null, 'keyed');
+
+      expect(first).toBeGreaterThan(0);
+      expect(calls()).toBeGreaterThan(first);
+      await expect(
+        h.runtime.launch(null, 'keyed', '/tmp'),
+      ).rejects.toMatchObject({ code: 'MCP_SERVER_NOT_READY' });
     } finally {
       await guarded.close();
     }

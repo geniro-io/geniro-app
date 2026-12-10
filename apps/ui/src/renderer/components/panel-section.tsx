@@ -1,5 +1,6 @@
-import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
+
+import { FoldChevron } from './ui/fold-chevron';
 
 /**
  * A titled block at the foot of a side panel — Artifacts, Pull requests.
@@ -59,11 +60,7 @@ export function PanelSection({
         className={`${captionClass} min-w-0 rounded-control text-left focus-outline hover:text-foreground`}
         onMouseDown={(event) => event.preventDefault()}
         onClick={onToggle}>
-        {open ? (
-          <ChevronDown aria-hidden className="size-3 shrink-0 self-center" />
-        ) : (
-          <ChevronRight aria-hidden className="size-3 shrink-0 self-center" />
-        )}
+        <FoldChevron open={open === true} className="size-3 self-center" />
         <span className="truncate">{label}</span>
         {count === undefined ? null : (
           <span

@@ -777,7 +777,7 @@ Page `redesign-step-13` (file `step-13-design-system.html`, screenshots `shots/s
 | 6 Settings | thirteen sections, search across settings |
 | 7 Service screens | startup, onboarding, pairing, update control, What's new |
 
-Each part is one pull request: `pnpm full-check`, stand screenshots at desktop and phone width, the alignment review, `README.md` and a changelog fragment.
+Each part is one pull request: `pnpm full-check`, stand screenshots at desktop and phone width, the alignment review, the feature's page under `docs/features/` and a changelog fragment.
 
 New features inside the redesign (not redraws): search across settings; the logo on the pairing screen; "Copy details" on a failed start and on a crashed screen; "Open Storage" on the low-disk alert; onboarding wording without "graph".
 
@@ -879,7 +879,7 @@ The card drafts listed 42 unclear or contradictory points. Twelve were put to th
 - **Knowledge.** "Search only" is derived in one place for the row tag and the document's meta line. Preview renders on a press, never live (256 KB must not re-render per key).
 - **Tasks.** The task panel opens 420px wide and keeps its resize handle; on a phone a task is a full-screen page. Projects and tasks for a stand are created through its API (seeds make none).
 - **Frame.** `TRAFFIC_LIGHT_INSET.y` is re-measured for the 38px bar. `windowBackground` in `shared/themes.ts` becomes the window surface (`#0d0d0d · #e9e9e9`). The `sidebarCollapsed` settings key is left in place, unused. The alert strip, its "N more" list and the "Open Storage" button on the low-disk alert are all part 1; the button shows only on the desktop, since Settings → Storage is hidden on a paired phone.
-- **Service screens.** The onboarding choice keeps its stored value `graph`; only its wording changes. `docs/screenshots/workflow-canvas.png` is not referenced by the README and is left alone.
+- **Service screens.** The onboarding choice keeps its stored value `graph`; only its wording changes.
 - **Order.** The design-system card (shared components and rules) goes before part 1; part 1 before the rest; the row primitive is built once, by the design-system card.
 
 ## Implementation constraints already known
@@ -888,4 +888,4 @@ The card drafts listed 42 unclear or contradictory points. Twelve were put to th
 - No remote fonts or assets in the renderer (Chromium lockdown); a new typeface ships inside the app bundle.
 - Shared pieces go token -> primitive (`components/ui/`) -> shared component (`components/`) -> screen; every shared component has a story.
 - The phone layout is the same renderer below `sm`, served over the LAN gateway (plain http, no secure-context APIs).
-- User-facing changes update `README.md` and add a changelog fragment.
+- User-facing changes update the feature's page under `docs/features/` and add a changelog fragment.

@@ -23,6 +23,11 @@ import {
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonClient, RunStatusEvent } from '../daemon-client';
 import { reportRendererIssue } from '../debug/report-ui-errors';
+import {
+  clearFailureFrom,
+  stripFailureOf,
+  type StripMessage,
+} from '../strip-failure';
 
 /**
  * How much of the archive a chat listing covers.
@@ -459,6 +464,8 @@ export interface ChatRunState {
   loadingHistory: boolean;
   /** The run opened from its kept window, which draws before the daemon answers; null for a full open. */
   restoredRunId: string | null;
+  /** The run whose open has landed its own rows in this window; null until then. */
+  openedRunId: string | null;
   /** The open run once its room's join has settled; null before then. */
   joinedRunId: string | null;
   /** See `RunStream.arrivals`. */
@@ -520,8 +527,8 @@ export interface ChatRunState {
   reconnectNonce: number;
   streaming: boolean;
   setStreaming: Dispatch<SetStateAction<boolean>>;
-  error: string | null;
-  setError: Dispatch<SetStateAction<string | null>>;
+  error: StripMessage | null;
+  setError: Dispatch<SetStateAction<StripMessage | null>>;
   activities: ReadonlyMap<string, string>;
   holding: ReadonlyMap<string, number>;
   /**
@@ -822,10 +829,12 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   const openedRunIdRef = useRef<string | null>(null);
   /** The run opened from its kept window rather than the daemon's newest page; null for a full open. */
   const [restoredRunId, setRestoredRunId] = useState<string | null>(null);
+  const [openedRunId, setOpenedRunId] = useState<string | null>(null);
   useEffect(() => {
     threadWindows.clear();
     // Ahead of the reconnect below, which re-activates the open thread and must read it in full.
     openedRunIdRef.current = null;
+    setOpenedRunId(null);
   }, [client, chatApi, threadWindows]);
   /**
    * The newest page of the thread being opened is in flight. REPORTED as a
@@ -882,7 +891,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    */
   const renamedRuns = useRef(new Set<string>());
   const [streaming, setStreaming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<StripMessage | null>(null);
 
   const activeRunIdRef = useRef<string | null>(null);
   /**
@@ -1112,6 +1121,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     arrivals,
     commitArrivals,
     forgetAnchorAsks,
+    replaceWindow,
     itemsRef,
     anchorsRef,
     callRowsRef,
@@ -1288,10 +1298,18 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       if (queueMayDrainAfterReplay(run, last) && hasQueuedMessages(runId)) {
         drainQueueRef.current(runId);
       }
+      if (activeRunIdRef.current === runId) {
+        setError(clearFailureFrom('history'));
+      }
     },
     onReplayFailed: (runId, err) => {
       if (activeRunIdRef.current === runId) {
-        setError(String(err));
+        setError(
+          stripFailureOf(err, {
+            action: 'catch this chat up after the connection came back',
+            source: 'history',
+          }),
+        );
       }
     },
   });
@@ -1633,13 +1651,16 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         setRuns([row]);
         setOffScopeRuns(NO_OFF_SCOPE_RUNS);
         seedRowFacts([row], true);
+        setError(clearFailureFrom('runs'));
         if (activeRunIdRef.current !== row.id) {
           void activateRun(row.id);
         }
       })
       .catch((err: unknown) => {
         if (generation === refreshGenerationRef.current) {
-          setError(err instanceof Error ? err.message : String(err));
+          setError(
+            stripFailureOf(err, { action: 'load this chat', source: 'runs' }),
+          );
         }
       })
       .finally(() => {
@@ -1786,13 +1807,16 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         // window saw deleted is let go.
         setOffScopeRuns(kept.length === 0 ? NO_OFF_SCOPE_RUNS : kept);
         seedRowFacts(seeded, true);
+        setError(clearFailureFrom('runs'));
       })
       .catch((err: unknown) => {
         // Superseded on both arms, not only the happy one: a failed fetch of
         // the side the user has already left must not put its error on screen
         // over a listing that loaded fine.
         if (generation === refreshGenerationRef.current) {
-          setError(String(err));
+          setError(
+            stripFailureOf(err, { action: 'load your chats', source: 'runs' }),
+          );
         }
       })
       // Either way the first fetch settled — "No chats yet" is reserved for a
@@ -1879,10 +1903,16 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
               : left;
         });
         seedRowFacts(reached, false);
+        setError(clearFailureFrom('runs'));
       })
       .catch((err: unknown) => {
         if (generation === refreshGenerationRef.current) {
-          setError(String(err));
+          setError(
+            stripFailureOf(err, {
+              action: 'load older chats',
+              source: 'runs',
+            }),
+          );
         }
       })
       .finally(() => {
@@ -1935,9 +1965,15 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
             setOffScopeRuns((prev) => replace(prev));
           }
           seedRowFacts([row], false);
+          setError(clearFailureFrom('runs'));
         })
         .catch((err: unknown) => {
-          setError(String(err));
+          setError(
+            stripFailureOf(err, {
+              action: 'show a chat that started working',
+              source: 'runs',
+            }),
+          );
         });
     },
     [chatApi, teamApi, seedRowFacts],
@@ -2273,9 +2309,17 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     }
   };
 
-  /** The newest page of a thread, replacing the window: the full open. */
-  const openFromNewestPage = async (runId: string): Promise<void> => {
+  /**
+   * The newest page of a thread. Opening a thread stands the page in for an
+   * empty transcript; a re-open with a window on screen (`replacing`) keeps the
+   * window until the page lands and swaps it in one commit.
+   */
+  const openFromNewestPage = async (
+    runId: string,
+    replacing: boolean,
+  ): Promise<void> => {
     const pageSize = pageSizeRef.current;
+    const heldThrough = lastSeqRef.current;
     const { items: history, anchors: historyAnchors } =
       await chatApi.listRunItems({
         runId,
@@ -2297,15 +2341,30 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     if (!awayFromTailRef.current) {
       setHasOlder(history.length === pageSize);
     }
-    history.forEach((item) => addItem(item, false));
-    // Merged, never replaced: a live row that landed during the fetch may
-    // already have asked for — and been answered — anchors this page does
-    // not carry, and its keys stay asked. `prev` was emptied at the switch,
-    // so it can only hold this thread's answers. Skipped when a jump moved
-    // the reader off the tail while the page loaded: `addItem` refused its
-    // rows, so the calls they refer to are not this window's.
-    if (!awayFromTailRef.current) {
-      commitAnchors((prev) => mergeAnchorRows(historyAnchors, prev));
+    if (replacing) {
+      // Skipped when a jump moved the reader off the tail while the page
+      // loaded: the window on screen is that jump's, and this page is not.
+      if (!awayFromTailRef.current) {
+        replaceWindow(
+          {
+            items: history.filter((item) => !isCallRow(item)),
+            callRows: history.filter(isCallRow),
+            anchors: historyAnchors,
+          },
+          heldThrough,
+        );
+      }
+    } else {
+      history.forEach((item) => addItem(item, false));
+      // Merged, never replaced: a live row that landed during the fetch may
+      // already have asked for — and been answered — anchors this page does
+      // not carry, and its keys stay asked. `prev` was emptied at the switch,
+      // so it can only hold this thread's answers. Skipped when a jump moved
+      // the reader off the tail while the page loaded: `addItem` refused its
+      // rows, so the calls they refer to are not this window's.
+      if (!awayFromTailRef.current) {
+        commitAnchors((prev) => mergeAnchorRows(historyAnchors, prev));
+      }
     }
     settleOpen(runId, history);
   };
@@ -2332,6 +2391,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         releaseRoom();
       }
       openedRunIdRef.current = null;
+      setOpenedRunId(null);
       // Only on a genuine CHANGE of thread. `activateRun` is also called to
       // re-open the thread already showing (a refresh, a re-select), and
       // swapping a draft out and back through that path would hand the
@@ -2429,21 +2489,21 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
             ),
           );
         } else {
-          if (cached !== undefined) {
-            commitItems([]);
-            commitCallRows([]);
-            commitAnchors([]);
-            forgetAnchorAsks();
-            setLoadingHistory(true);
-          }
-          await openFromNewestPage(runId);
+          await openFromNewestPage(runId, cached !== undefined);
         }
         if (activeRunIdRef.current === runId) {
           openedRunIdRef.current = runId;
+          setOpenedRunId(runId);
+          setError(clearFailureFrom('history'));
         }
       } catch (err) {
         if (activeRunIdRef.current === runId) {
-          setError(String(err));
+          setError(
+            stripFailureOf(err, {
+              action: 'open this chat',
+              source: 'history',
+            }),
+          );
         }
       } finally {
         // Only for the thread still open: a switch made while this was in
@@ -2470,6 +2530,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     const previous = activeRunIdRef.current;
     keepWindow(previous);
     openedRunIdRef.current = null;
+    setOpenedRunId(null);
     releaseRoom();
     swapDraft(previous, null);
     activeRunIdRef.current = null;
@@ -3593,6 +3654,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     loadingOlder,
     loadingHistory,
     restoredRunId,
+    openedRunId,
     joinedRunId,
     arrivals,
     loadOlder,

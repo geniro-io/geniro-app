@@ -1,6 +1,6 @@
-import { ChevronRight } from 'lucide-react';
 import { createContext, memo, useContext } from 'react';
 
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { type BlockStatus } from './block-shell';
@@ -184,13 +184,7 @@ function ToolRow({
           'flex min-h-[26px] w-full items-center gap-2 pl-2 text-left text-[12.5px] text-muted-foreground transition-colors hover:text-foreground',
           toolRowAccent(payload, status === 'error'),
         )}>
-        <ChevronRight
-          aria-hidden="true"
-          className={cn(
-            'size-3 shrink-0 transition-transform',
-            open && 'rotate-90',
-          )}
-        />
+        <FoldChevron open={open} className="size-3" />
         <ToolCallIcon payload={payload} status={status} className="size-3.5" />
         <span
           className={cn(
@@ -411,13 +405,7 @@ const GroupedTools = memo(function GroupedTools({
         aria-expanded={open}
         onClick={() => setOverride(!open)}
         className="flex items-center gap-[7px] text-left text-[12.5px] text-muted-foreground transition-colors hover:text-foreground">
-        <ChevronRight
-          aria-hidden="true"
-          className={cn(
-            'size-3.5 shrink-0 transition-transform',
-            open && 'rotate-90',
-          )}
-        />
+        <FoldChevron open={open} className="size-3.5" />
         {/*
           Said out loud, because the alternative is what the user reported:
           rows of commands nobody in this conversation asked for, with nothing

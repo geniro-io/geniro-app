@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
 import { openFold, pressFold } from '../__tests__/receipt';
-import { pressRowMenuItem } from '../__tests__/row-menu';
 import {
   bareThreadIdentity,
   type ThreadIdentity,
@@ -664,7 +663,7 @@ describe('the presses into the thread of a relayed question', () => {
     );
   }
 
-  it('with destinations, Open chat opens in the chat window, New popup pops out from the ⋯ menu and Go to thread goes to the page, each with the thread', async () => {
+  it('with destinations, Open chat opens in the chat window, New popup pops out from its top and Go to thread goes to the page, each with the thread', () => {
     const open = vi.fn();
     const destinations = {
       openChat: vi.fn(),
@@ -677,12 +676,7 @@ describe('the presses into the thread of a relayed question', () => {
     expect(destinations.openChat).toHaveBeenCalledExactlyOnceWith('thread-1');
     expect(open).not.toHaveBeenCalled();
 
-    await pressRowMenuItem(
-      container.querySelector<HTMLElement>(
-        '[data-slot="thread-question-more"]',
-      )!,
-      'New popup',
-    );
+    pressSlot('thread-question-new-popup');
     expect(destinations.popOut).toHaveBeenCalledExactlyOnceWith('thread-1');
     expect(open).not.toHaveBeenCalled();
 
@@ -699,10 +693,13 @@ describe('the presses into the thread of a relayed question', () => {
     expect(open).toHaveBeenCalledExactlyOnceWith('thread-1');
   });
 
-  it('draws no ⋯ menu where the view cannot pop a thread out', () => {
+  it('draws no New popup where the view cannot pop a thread out', () => {
     draw(vi.fn(), { openChat: vi.fn(), popOut: null, goToPage: vi.fn() });
     expect(button('Open chat')).toBeDefined();
     expect(button('Go to thread')).toBeDefined();
+    expect(
+      container.querySelector('[data-slot="thread-question-new-popup"]'),
+    ).toBeNull();
     expect(
       container.querySelector('[data-slot="thread-question-more"]'),
     ).toBeNull();

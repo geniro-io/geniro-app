@@ -235,7 +235,27 @@ describe('McpServerDetails', () => {
     );
   });
 
-  it('names the key to replace for a server that refused its key', () => {
+  it('adds no Press Sign in when the problem itself says to sign in again', () => {
+    renderDetails(
+      aServer({
+        kind: 'remote',
+        signIn: 'oauth',
+        status: 'needs_sign_in',
+        detail: 'The sign-in expired — sign in again',
+        signedIn: true,
+      }),
+    );
+
+    expect(problemLine().textContent).toBe(
+      'The sign-in expired — sign in again.',
+    );
+    const press = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Sign in again',
+    );
+    expect(press).toBeDefined();
+  });
+
+  it('says what the server answered and asks for no press the line already names, for a key it did not accept', () => {
     renderDetails(
       aServer({
         kind: 'remote',
@@ -246,7 +266,11 @@ describe('McpServerDetails', () => {
       }),
     );
 
-    expect(problemLine().textContent).toBe('Unauthorized. Press Replace key.');
+    expect(problemLine().textContent).toBe('Unauthorized.');
+    const press = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Paste new key',
+    );
+    expect(press).toBeDefined();
   });
 
   it('shows no problem line for a ready server', () => {
@@ -427,7 +451,7 @@ describe('McpServerDetails', () => {
     expect(document.body.textContent).not.toContain('CLI copies');
   });
 
-  it('draws the access buttons in one row, after the facts and before the CLI copies', () => {
+  it('draws the links row after the facts and the CLI copies, with the sign-in buttons in it', () => {
     renderDetails(
       aServer({
         kind: 'remote',
@@ -439,29 +463,27 @@ describe('McpServerDetails', () => {
       }),
     );
 
-    const access = document.querySelector<HTMLElement>(
-      '[data-slot="mcp-server-access"]',
+    const links = document.querySelector<HTMLElement>(
+      '[data-slot="mcp-server-links"]',
     );
-    expect(
-      [...(access?.querySelectorAll('button') ?? [])].map((button) =>
-        button.textContent?.trim(),
-      ),
-    ).toEqual(['Sign in', 'Client ID…']);
     const facts = document.querySelector('[data-slot="mcp-server-facts"]');
     const copies = document.querySelector('[data-slot="mcp-server-copies"]');
+    const labels = [...(links?.querySelectorAll('button') ?? [])].map(
+      (button) => button.textContent?.trim(),
+    );
+    expect(labels).toEqual(expect.arrayContaining(['Sign in', 'Client ID…']));
     expect(
       Boolean(
         facts &&
-        access &&
-        facts.compareDocumentPosition(access) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
+        links &&
+        facts.compareDocumentPosition(links) & Node.DOCUMENT_POSITION_FOLLOWING,
       ),
     ).toBe(true);
     expect(
       Boolean(
-        access &&
         copies &&
-        access.compareDocumentPosition(copies) &
+        links &&
+        copies.compareDocumentPosition(links) &
           Node.DOCUMENT_POSITION_FOLLOWING,
       ),
     ).toBe(true);
@@ -474,14 +496,16 @@ describe('McpServerDetails', () => {
     ).toBeNull();
   });
 
-  it('docks Check now, Edit…, Move or add… and Delete in the footer, Delete last', () => {
+  it('puts Check now, Edit…, Move or add… and Delete in the links row, Delete last', () => {
     renderDetails(aServer({ name: 'notion' }), [], {
       places: [{ id: 'p-api', name: 'acme-api' }],
     });
 
-    const footer = document.querySelector('[data-slot="side-sheet-footer"]');
+    const links = document.querySelector<HTMLElement>(
+      '[data-slot="mcp-server-links"]',
+    );
     expect(
-      [...(footer?.querySelectorAll('button') ?? [])].map((button) =>
+      [...(links?.querySelectorAll('button') ?? [])].map((button) =>
         button.textContent?.trim(),
       ),
     ).toEqual(['Check now', 'Edit…', 'Move or add…', 'Delete']);

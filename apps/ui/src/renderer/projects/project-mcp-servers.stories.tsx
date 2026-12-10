@@ -46,6 +46,7 @@ function fakeRegistry(
 ): ProjectMcpClient {
   let disabled = projectDisabled;
   const client: Partial<ProjectMcpClient> = {
+    listDiscoveredMcpServers: async () => ({ servers: [], unreadable: [] }),
     listMcpRegistryServers: async () => ({
       servers,
       projectDisabled: disabled,
@@ -73,6 +74,8 @@ export const OwnSharedAndOff: Story = {
   args: {
     api: fakeRegistry(SERVERS, ['notion']),
     projectId: 'p1',
+    projectName: 'acme-web',
+    readProfiles: async () => [],
   },
 };
 
@@ -80,5 +83,7 @@ export const NoServers: Story = {
   args: {
     api: fakeRegistry([], []),
     projectId: 'p1',
+    projectName: 'acme-web',
+    readProfiles: async () => [],
   },
 };

@@ -338,7 +338,7 @@ describe('the editor of a server in Geniro', () => {
     });
   });
 
-  it('reads {"secret": true} as kept, a new header value as a secret, and an env value that looks like a key as one', () => {
+  it('reads {"secret": true} as kept, and a header or env value that looks like a key as a secret, a plain one as written', () => {
     const { body, error } = inputOfJson(
       JSON.stringify({
         command: 'npx',
@@ -360,13 +360,19 @@ describe('the editor of a server in Geniro', () => {
     const remote = inputOfJson(
       JSON.stringify({
         url: 'https://mcp.notion.com/mcp',
-        headers: { Authorization: 'sk-new' },
+        headers: {
+          Authorization: 'sk-new',
+          'X-Datadog-MCP-Toolsets': 'all',
+          'X-Workspace': 'sk-live-0123456789abcdef0123',
+        },
         auth: 'key',
       }),
       'notion',
     );
     expect(remote.body?.headers).toEqual({
       Authorization: { value: 'Bearer sk-new', secret: true },
+      'X-Datadog-MCP-Toolsets': { value: 'all', secret: false },
+      'X-Workspace': { value: 'sk-live-0123456789abcdef0123', secret: true },
     });
   });
 

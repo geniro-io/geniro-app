@@ -26,12 +26,27 @@ async function settle(): Promise<void> {
 
 /** The project page's registry client, stubbed only where a test reads it. */
 function stub(api: Partial<ProjectMcpClient>): ProjectMcpClient {
-  return api as ProjectMcpClient;
+  return {
+    listDiscoveredMcpServers: vi
+      .fn()
+      .mockResolvedValue({ servers: [], unreadable: [] }),
+    ...api,
+  } as ProjectMcpClient;
 }
+
+const NO_PROFILES = (): Promise<never[]> => Promise.resolve([]);
 
 async function renderPanel(api: Partial<ProjectMcpClient>): Promise<void> {
   await act(async () => {
-    root?.render(<ProjectMcpServers api={stub(api)} projectId="p1" />);
+    root?.render(
+      <ProjectMcpServers
+        api={stub(api)}
+        projectId="p1"
+        projectName="acme-web"
+        readProfiles={NO_PROFILES}
+        remote={false}
+      />,
+    );
   });
   await settle();
 }
@@ -98,7 +113,15 @@ describe('ProjectMcpServers', () => {
         .mockResolvedValue({ names: ['linear'] }),
     };
     await act(async () => {
-      root?.render(<ProjectMcpServers api={stub(api)} projectId="p1" />);
+      root?.render(
+        <ProjectMcpServers
+          api={stub(api)}
+          projectId="p1"
+          projectName="acme-web"
+          readProfiles={NO_PROFILES}
+          remote={false}
+        />,
+      );
     });
 
     const toggle = container?.querySelector<HTMLButtonElement>(
@@ -201,6 +224,38 @@ describe('ProjectMcpServers', () => {
     expect(switchOf('linear')?.getAttribute('aria-checked')).toBe('false');
     expect(switchOf('github')?.getAttribute('aria-checked')).toBe('true');
     expect(container?.textContent).toContain('write refused');
+  });
+});
+
+describe('ProjectMcpServers — adding and moving into the project', () => {
+  it('offers Add server and Move from your CLIs… for this project, and neither on a paired phone', async () => {
+    const api = {
+      listMcpRegistryServers: vi
+        .fn()
+        .mockResolvedValue({ servers: twoShared(), projectDisabled: [] }),
+    };
+    await renderPanel(api);
+    const labels = (): string[] =>
+      [...(container?.querySelectorAll('button') ?? [])].map(
+        (button) => button.textContent?.trim() ?? '',
+      );
+    expect(labels()).toContain('Add server');
+    expect(labels()).toContain('Move from your CLIs…');
+
+    await act(async () => {
+      root?.render(
+        <ProjectMcpServers
+          api={stub(api)}
+          projectId="p1"
+          projectName="acme-web"
+          readProfiles={NO_PROFILES}
+          remote
+        />,
+      );
+    });
+    await settle();
+    expect(labels()).not.toContain('Add server');
+    expect(labels()).not.toContain('Move from your CLIs…');
   });
 });
 

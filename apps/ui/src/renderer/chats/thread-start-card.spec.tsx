@@ -3,7 +3,6 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { pressRowMenuItem } from '../__tests__/row-menu';
 import {
   type CommandCenterThreadStartState,
   type ItemDto as ChatItem,
@@ -528,13 +527,22 @@ describe('ThreadStartCard — a thread filed with no board card', () => {
 
       expect(brief()?.classList.contains('line-clamp-3')).toBe(true);
       expect(toggle()?.textContent).toBe(' Show more');
-      expect(toggle()?.querySelector('svg')).not.toBeNull();
+      expect(
+        toggle()
+          ?.querySelector('[data-slot="fold-chevron"]')
+          ?.getAttribute('data-state'),
+      ).toBe('closed');
 
       await act(async () => {
         toggle()?.click();
       });
       expect(brief()?.classList.contains('line-clamp-3')).toBe(false);
       expect(toggle()?.textContent).toBe(' Show less');
+      expect(
+        toggle()
+          ?.querySelector('[data-slot="fold-chevron"]')
+          ?.getAttribute('data-state'),
+      ).toBe('open');
 
       await act(async () => {
         root.render(null);
@@ -628,7 +636,7 @@ describe('ThreadStartCard — a thread filed with no board card', () => {
           .click(),
       );
 
-    it('with destinations, Open chat opens in the chat window, New popup pops out from the ⋯ menu and Go to thread goes to the page, each with the run', async () => {
+    it('with destinations, Open chat opens in the chat window, New popup pops out from its top line and Go to thread goes to the page, each with the run', async () => {
       const open = vi.fn<(runId: string) => void>();
       const destinations = {
         openChat: vi.fn<(runId: string) => void>(),
@@ -641,12 +649,7 @@ describe('ThreadStartCard — a thread filed with no board card', () => {
       expect(destinations.openChat).toHaveBeenCalledExactlyOnceWith('run-7');
       expect(open).not.toHaveBeenCalled();
 
-      await pressRowMenuItem(
-        container.querySelector<HTMLElement>(
-          '[data-slot="thread-start-more"]',
-        )!,
-        'New popup',
-      );
+      pressSlot('thread-start-new-popup');
       expect(destinations.popOut).toHaveBeenCalledExactlyOnceWith('run-7');
       expect(open).not.toHaveBeenCalled();
 
@@ -667,12 +670,15 @@ describe('ThreadStartCard — a thread filed with no board card', () => {
       expect(open).toHaveBeenCalledExactlyOnceWith('run-7');
     });
 
-    it('draws no ⋯ menu where the view cannot pop a thread out', async () => {
+    it('draws no New popup where the view cannot pop a thread out', async () => {
       await renderThread(startedReader(), vi.fn(), {
         openChat: vi.fn(),
         popOut: null,
         goToPage: vi.fn(),
       });
+      expect(
+        container.querySelector('[data-slot="thread-start-new-popup"]'),
+      ).toBeNull();
       expect(
         container.querySelector('[data-slot="thread-start-more"]'),
       ).toBeNull();

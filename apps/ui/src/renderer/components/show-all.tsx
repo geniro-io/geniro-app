@@ -1,7 +1,7 @@
-import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 
 import { Button } from './ui/button';
+import { FoldChevron } from './ui/fold-chevron';
 import { cn } from './ui/utils';
 
 /**
@@ -81,13 +81,7 @@ export function ShowAllButton({
       aria-controls={controls}
       className={cn('gap-1.5 self-start text-muted-foreground', className)}
       onClick={onToggle}>
-      <ChevronDown
-        aria-hidden="true"
-        className={cn(
-          'size-3.5 transition-transform',
-          expanded && 'rotate-180',
-        )}
-      />
+      <FoldChevron open={expanded} className="size-3.5" />
       {label}
     </Button>
   );

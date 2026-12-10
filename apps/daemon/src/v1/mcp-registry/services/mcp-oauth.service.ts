@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 
 import {
   discoverAuthorizationServerMetadata,
+  discoverOAuthProtectedResourceMetadata,
   discoverOAuthServerInfo,
   exchangeAuthorization,
   refreshAuthorization,
@@ -22,13 +23,14 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { BadRequestException } from '@packages/common';
 
 import { RUNTIME_TOKEN, type RuntimeInfo } from '../../../auth/runtime';
-import type {
-  McpOAuthClient,
-  McpOAuthTokens,
-  McpSecretBundle,
-  McpServerFile,
-  McpSignInStart,
-  McpSignInState,
+import {
+  MCP_SIGN_IN_OFFER_AUTHS,
+  type McpOAuthClient,
+  type McpOAuthTokens,
+  type McpSecretBundle,
+  type McpServerFile,
+  type McpSignInStart,
+  type McpSignInState,
 } from '../mcp-registry.types';
 import { mcpServerFileText } from '../utils/mcp-server-file';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
@@ -42,6 +44,14 @@ export const MCP_OAUTH_CALLBACK_PATH = '/v1/mcp/oauth/callback';
 
 const SIGN_IN_TTL_MS = 10 * 60_000;
 const CLIENT_METADATA_TIMEOUT_MS = 10_000;
+/** OAuth error codes a provider sends back when it refused Geniro as a client. */
+const CLIENT_REFUSALS: ReadonlySet<string> = new Set([
+  'invalid_client',
+  'unauthorized_client',
+]);
+const KEYCHAIN_SAVE_FAILED =
+  'Geniro could not save the sign-in to the macOS Keychain.';
+const SIGN_IN_OFFER_TIMEOUT_MS = 5_000;
 /** An access token this close to its end is refreshed before it is used. */
 const REFRESH_MARGIN_MS = 60_000;
 
@@ -61,6 +71,7 @@ interface PendingSignIn {
 interface SignInRecord {
   state: McpSignInState['state'];
   error: string | null;
+  problem: McpSignInState['problem'];
   expiresAt: number;
 }
 
@@ -77,6 +88,7 @@ interface RefreshFailure {
 /** What a finished callback tells the page and the caller. */
 export interface McpSignInCompletion {
   ok: boolean;
+  /** The browser page's text: plain words, never an error's own text. */
   message: string;
   server: { projectId: string | null; name: string } | null;
 }
@@ -100,6 +112,15 @@ export class McpOAuthService {
   /** Why the provider refused a server's last sign-in, until one succeeds or its client changes. */
   private readonly refusedSignIns = new Map<string, string>();
   private readonly refreshing = new Map<string, Promise<string>>();
+  /** Whether a server set to keys or none publishes an OAuth sign-in, as its last check found. */
+  private readonly offers = new Map<
+    string,
+    { url: string; offered: boolean }
+  >();
+  private readonly asking = new Map<
+    string,
+    { url: string; offered: Promise<boolean> }
+  >();
 
   constructor(
     private readonly store: McpServerStoreService,
@@ -200,7 +221,12 @@ export class McpOAuthService {
       resource,
       expiresAt,
     });
-    this.signIns.set(signInId, { state: 'waiting', error: null, expiresAt });
+    this.signIns.set(signInId, {
+      state: 'waiting',
+      error: null,
+      problem: null,
+      expiresAt,
+    });
     return {
       signInId,
       authorizeUrl: authorizationUrl.toString(),
@@ -213,9 +239,14 @@ export class McpOAuthService {
     this.sweep();
     const record = this.signIns.get(signInId);
     if (record === undefined) {
-      return { signInId, state: 'expired', error: null };
+      return { signInId, state: 'expired', error: null, problem: null };
     }
-    return { signInId, state: record.state, error: record.error };
+    return {
+      signInId,
+      state: record.state,
+      error: record.error,
+      problem: record.problem,
+    };
   }
 
   /**
@@ -241,13 +272,21 @@ export class McpOAuthService {
     }
     this.pending.delete(query.state);
     const server = { projectId: pending.projectId, name: pending.name };
-    const fail = (message: string): McpSignInCompletion => {
-      this.finish(pending.signInId, 'failed', message);
-      return { ok: false, message, server };
+    const fail = (
+      page: string,
+      detail: string,
+      problem: McpSignInState['problem'],
+    ): McpSignInCompletion => {
+      this.finish(pending.signInId, 'failed', detail, problem);
+      return { ok: false, message: page, server };
     };
     if (query.error !== undefined || query.code === undefined) {
       return fail(
+        `The sign-in to ${pending.name} was not finished. Return to Geniro to see why and try again.`,
         `The sign-in was not finished: ${query.error_description ?? query.error ?? 'no code came back'}`,
+        query.error !== undefined && CLIENT_REFUSALS.has(query.error)
+          ? 'client'
+          : null,
       );
     }
     let tokens: OAuthTokens;
@@ -267,7 +306,11 @@ export class McpOAuthService {
         scope: pending.projectId ?? 'global',
         reason: 'changed',
       });
-      return fail(`The server refused the sign-in: ${errorText(error)}`);
+      return fail(
+        `${pending.name} did not accept the sign-in. Return to Geniro to see why and try again.`,
+        `The server refused the sign-in: ${errorText(error)}`,
+        refusedTheClient(error) ? 'client' : null,
+      );
     }
     try {
       const bundle = (await this.secrets.read(pending.id)) ?? {};
@@ -276,14 +319,32 @@ export class McpOAuthService {
         client: pending.client,
         tokens: tokensOf(tokens, pending.resource),
       });
-      this.refreshFailures.delete(pending.id);
-      this.rejected.delete(pending.id);
-      this.refusedSignIns.delete(pending.id);
-      await this.settleAuth(pending.projectId, pending.name, 'oauth');
     } catch (error) {
-      return fail(`The sign-in could not be saved: ${errorText(error)}`);
+      this.logger.warn(
+        `could not save the sign-in of MCP server ${pending.id}: ${errorText(error)}`,
+      );
+      return fail(
+        `${KEYCHAIN_SAVE_FAILED} Return to Geniro and sign in again.`,
+        KEYCHAIN_SAVE_FAILED,
+        'keychain',
+      );
     }
-    this.finish(pending.signInId, 'done', null);
+    this.refreshFailures.delete(pending.id);
+    this.rejected.delete(pending.id);
+    this.refusedSignIns.delete(pending.id);
+    try {
+      await this.settleAuth(pending.projectId, pending.name, 'oauth', [
+        'unknown',
+        ...MCP_SIGN_IN_OFFER_AUTHS,
+      ]);
+    } catch (error) {
+      return fail(
+        'Geniro could not finish the sign-in. Return to Geniro and sign in again.',
+        `The sign-in could not be saved: ${errorText(error)}`,
+        null,
+      );
+    }
+    this.finish(pending.signInId, 'done', null, null);
     this.events.publish({
       scope: pending.projectId ?? 'global',
       reason: 'changed',
@@ -370,7 +431,7 @@ export class McpOAuthService {
     if (tokens === undefined) {
       return {
         final: true,
-        detail: this.refusedSignIns.get(id) ?? 'Not signed in yet',
+        detail: this.refusedSignIns.get(id) ?? 'Not signed in',
       };
     }
     if (!sameResource(tokens.resource, server.url)) {
@@ -414,7 +475,7 @@ export class McpOAuthService {
     if (tokens === undefined || (problem !== null && problem.final)) {
       throw new BadRequestException(
         'MCP_SERVER_NOT_SIGNED_IN',
-        problem?.detail ?? 'Not signed in yet',
+        problem?.detail ?? 'Not signed in',
       );
     }
     const due =
@@ -480,16 +541,64 @@ export class McpOAuthService {
   forget(id: string): void {
     this.refreshFailures.delete(id);
     this.rejected.delete(id);
+    this.offers.delete(id);
+  }
+
+  /**
+   * Whether the server at `url` publishes an OAuth sign-in, as the last
+   * {@link askSignInOffer} found; false until one asked. Reads no network.
+   */
+  signInOffered(id: string, url: string): boolean {
+    const known = this.offers.get(id);
+    return known?.url === url && known.offered;
+  }
+
+  /**
+   * Ask the server whether its protected-resource metadata names an
+   * authorization server, and keep the answer for {@link signInOffered}. Only
+   * a check, a turn's call or a Sign in press asks; an unreachable answer is no.
+   */
+  askSignInOffer(id: string, url: string): Promise<boolean> {
+    const running = this.asking.get(id);
+    if (running?.url === url) {
+      return running.offered;
+    }
+    const offered = this.probeSignInOffer(id, url).finally(() => {
+      if (this.asking.get(id)?.offered === offered) {
+        this.asking.delete(id);
+      }
+    });
+    this.asking.set(id, { url, offered });
+    return offered;
+  }
+
+  private async probeSignInOffer(id: string, url: string): Promise<boolean> {
+    const offered = await discoverOAuthProtectedResourceMetadata(
+      url,
+      undefined,
+      (input, init) =>
+        fetchWithoutRedirects(input, {
+          ...init,
+          signal: AbortSignal.timeout(SIGN_IN_OFFER_TIMEOUT_MS),
+        }),
+    ).then(
+      (metadata) => (metadata.authorization_servers?.length ?? 0) > 0,
+      () => false,
+    );
+    this.offers.set(id, { url, offered });
+    return offered;
   }
 
   /**
    * Write what a connection or a sign-in learned of a server moved with an
-   * unknown sign-in. The approval stays: Geniro made the change, not a hand.
+   * unknown sign-in — or, after a finished sign-in, of one set to keys or none
+   * (`from`). The approval stays: Geniro made the change, not a hand.
    */
   async settleAuth(
     projectId: string | null,
     name: string,
     auth: 'oauth' | 'none',
+    from: readonly McpServerFile['auth'][] = ['unknown'],
   ): Promise<void> {
     const files = this.store.files(projectId);
     const stored = await files.get(name);
@@ -498,7 +607,7 @@ export class McpOAuthService {
       stored === null ||
       server === null ||
       server === undefined ||
-      server.auth !== 'unknown'
+      !from.includes(server.auth)
     ) {
       return;
     }
@@ -736,7 +845,15 @@ export class McpOAuthService {
     }
     if (
       server.kind !== 'remote' ||
-      (server.auth !== 'oauth' && server.auth !== 'unknown')
+      (server.auth !== 'oauth' &&
+        server.auth !== 'unknown' &&
+        !(
+          MCP_SIGN_IN_OFFER_AUTHS.includes(server.auth) &&
+          (await this.askSignInOffer(
+            mcpServerId(projectId, name),
+            server.url ?? '',
+          ))
+        ))
     ) {
       throw new BadRequestException(
         'MCP_SIGN_IN_UNSUPPORTED',
@@ -754,10 +871,12 @@ export class McpOAuthService {
     signInId: string,
     state: 'done' | 'failed',
     error: string | null,
+    problem: McpSignInState['problem'],
   ): void {
     this.signIns.set(signInId, {
       state,
       error,
+      problem,
       expiresAt: Date.now() + SIGN_IN_TTL_MS,
     });
   }
@@ -770,6 +889,7 @@ export class McpOAuthService {
         this.signIns.set(pending.signInId, {
           state: 'expired',
           error: null,
+          problem: null,
           expiresAt: now + SIGN_IN_TTL_MS,
         });
       }
@@ -854,10 +974,19 @@ function scopeOfId(id: string): string {
 
 /** The status a refused code exchange leaves: a wrong client ID or secret said as such. */
 function refusedSignInDetail(error: unknown): string {
-  const text = errorText(error);
-  return /invalid_client|client authentication/i.test(text)
+  return refusedTheClient(error)
     ? 'The provider refused the client ID or secret — correct them and sign in again'
-    : `The provider refused the last sign-in: ${text}`;
+    : `The provider refused the last sign-in: ${errorText(error)}`;
+}
+
+function refusedTheClient(error: unknown): boolean {
+  return (
+    error instanceof InvalidClientError ||
+    error instanceof UnauthorizedClientError ||
+    /invalid_client|unauthorized_client|client authentication/i.test(
+      errorText(error),
+    )
+  );
 }
 
 function errorText(error: unknown): string {

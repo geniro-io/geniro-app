@@ -21,6 +21,18 @@ function flagValue(args: readonly string[], flag: string): string {
   return args[args.indexOf(flag) + 1] ?? '';
 }
 
+/** `security -i` reads its input 4095 bytes at a time, so a longer line is cut into several commands. */
+const SECURITY_LINE_BYTES = 4095;
+
+function securityLines(stdin: string): string[] {
+  return stdin
+    .split('\n')
+    .flatMap(
+      (line) =>
+        line.match(new RegExp(`.{1,${SECURITY_LINE_BYTES}}`, 'g')) ?? [],
+    );
+}
+
 /** A fake `security` over an in-memory Keychain, recording every call. */
 export function fakeKeychain(): FakeKeychain {
   const items = new Map<string, string>();
@@ -29,15 +41,21 @@ export function fakeKeychain(): FakeKeychain {
     calls.push(call);
     const [verb] = call.args;
     if (verb === '-i') {
-      const match = /-s (\S+) -a (\S+) -w (\S+)\n$/.exec(call.stdin ?? '');
-      if (
-        match?.[1] !== undefined &&
-        match[2] !== undefined &&
-        match[3] !== undefined
-      ) {
-        items.set(`${match[1]}|${match[2]}`, match[3]);
+      const unknown: string[] = [];
+      for (const line of securityLines(call.stdin ?? '')) {
+        const match =
+          /^add-generic-password -U -s (\S+) -a (\S+) -w (\S+)$/.exec(line);
+        if (
+          match?.[1] !== undefined &&
+          match[2] !== undefined &&
+          match[3] !== undefined
+        ) {
+          items.set(`${match[1]}|${match[2]}`, match[3]);
+        } else {
+          unknown.push(`security: unknown command "${line}"`);
+        }
       }
-      return Promise.resolve(keychainResult({}));
+      return Promise.resolve(keychainResult({ stderr: unknown.join('\n') }));
     }
     const key = `${flagValue(call.args, '-s')}|${flagValue(call.args, '-a')}`;
     if (verb === 'find-generic-password') {

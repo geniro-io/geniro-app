@@ -3744,6 +3744,12 @@ export interface ChatMetricsDto {
     planTakenAt: string | null;
     /**
      * 
+     * @type {PlanAccount}
+     * @memberof ChatMetricsDto
+     */
+    planAccount: PlanAccount | null;
+    /**
+     * 
      * @type {ChatTotals}
      * @memberof ChatMetricsDto
      */
@@ -12572,6 +12578,12 @@ export interface McpSignInStateDto {
      * @memberof McpSignInStateDto
      */
     error: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpSignInStateDto
+     */
+    problem: McpSignInStateDtoProblemEnum | null;
 }
 
 
@@ -12585,6 +12597,15 @@ export const McpSignInStateDtoStateEnum = {
     Expired: 'expired'
 } as const;
 export type McpSignInStateDtoStateEnum = typeof McpSignInStateDtoStateEnum[keyof typeof McpSignInStateDtoStateEnum];
+
+/**
+ * @export
+ */
+export const McpSignInStateDtoProblemEnum = {
+    Client: 'client',
+    Keychain: 'keychain'
+} as const;
+export type McpSignInStateDtoProblemEnum = typeof McpSignInStateDtoProblemEnum[keyof typeof McpSignInStateDtoProblemEnum];
 
 /**
  * 
@@ -15508,6 +15529,27 @@ export interface PausedSpan {
      */
     endMs: number | null;
 }
+/**
+ * 
+ * @export
+ * @interface PlanAccount
+ */
+export interface PlanAccount {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof PlanAccount
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof PlanAccount
+     */
+    configDir: string | null;
+}
+
+
 /**
  * 
  * @export

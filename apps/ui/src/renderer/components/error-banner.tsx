@@ -1,6 +1,7 @@
 import { CircleAlert, TriangleAlert, X } from 'lucide-react';
 import * as React from 'react';
 
+import { CopyButton } from './copy-button';
 import { ErrorText } from './error-text';
 import { Button } from './ui/button';
 import { cn } from './ui/utils';
@@ -110,7 +111,9 @@ export function ErrorBanner({
                 type="button"
                 data-slot="error-banner-details"
                 aria-expanded={detailOpen}
-                className="cursor-pointer text-muted-foreground underline underline-offset-2 focus-outline is-hover:text-foreground"
+                // The app gives every button its own 15px type; this one sits in a
+                // sentence, so it takes the sentence's and keeps its line height.
+                className="cursor-pointer text-muted-foreground underline underline-offset-2 [font:inherit] focus-outline is-hover:text-foreground"
                 onClick={() => setDetailOpen((open) => !open)}>
                 {detailOpen ? 'Hide details' : 'Details'}
               </button>
@@ -118,11 +121,18 @@ export function ErrorBanner({
           )}
         </ErrorText>
         {detail !== null && detailOpen ? (
-          <p
-            data-slot="error-banner-detail"
-            className={cn(text, 'type-mono text-muted-foreground')}>
-            {detail}
-          </p>
+          <div className="flex min-w-0 items-start gap-1">
+            <p
+              data-slot="error-banner-detail"
+              className={cn(text, 'type-mono flex-1 text-muted-foreground')}>
+              {detail}
+            </p>
+            <CopyButton
+              text={detail}
+              label="Copy details"
+              className={cn('shrink-0', sm ? 'size-4' : 'size-5')}
+            />
+          </div>
         ) : null}
       </div>
       {action !== null ? <span className={slot}>{action}</span> : null}

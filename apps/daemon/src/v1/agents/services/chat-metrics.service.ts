@@ -466,6 +466,10 @@ export class ChatMetricsService implements OnModuleInit {
         planReading === null
           ? null
           : new Date(planReading.takenAt).toISOString(),
+      planAccount:
+        target.agentKind === null
+          ? null
+          : { agent: target.agentKind, configDir: target.account?.dir ?? null },
       // The rule every figure obeys — null until SOME turn reported it, so a
       // chat on a CLI that reports no usage reads as "not measured" and never
       // as "cost nothing" — lives once in `utils/usage-figures`, which the

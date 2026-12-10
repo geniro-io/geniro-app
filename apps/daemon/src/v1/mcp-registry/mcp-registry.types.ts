@@ -28,6 +28,9 @@ export type McpTransport = (typeof MCP_TRANSPORTS)[number];
 export const MCP_AUTH_KINDS = ['oauth', 'key', 'none'] as const;
 /** `unknown`: moved from a CLI with no key and no sign-in record, so only a connection can tell. */
 export const MCP_FILE_AUTH_KINDS = [...MCP_AUTH_KINDS, 'unknown'] as const;
+/** A remote server set to these signs in with OAuth once a 401 shows it publishes a sign-in. */
+export const MCP_SIGN_IN_OFFER_AUTHS: readonly (typeof MCP_FILE_AUTH_KINDS)[number][] =
+  ['key', 'none'];
 export const MCP_SIGN_IN_METHODS = [
   'oauth',
   'header_key',
@@ -545,10 +548,18 @@ export const MCP_SIGN_IN_STATES = [
   'expired',
 ] as const;
 
+export const MCP_SIGN_IN_PROBLEMS = ['client', 'keychain'] as const;
+
 export const McpSignInStateSchema = z.object({
   signInId: z.string(),
   state: z.enum(MCP_SIGN_IN_STATES),
   error: z.string().nullable(),
+  problem: z
+    .enum(MCP_SIGN_IN_PROBLEMS)
+    .nullable()
+    .describe(
+      'Why a failed sign-in failed, when a different next step helps: `client` — the provider refused Geniro as a client, so a client ID registered by hand may help; `keychain` — the sign-in could not be saved to the macOS Keychain. Null otherwise',
+    ),
 });
 export type McpSignInState = z.infer<typeof McpSignInStateSchema>;
 

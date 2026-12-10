@@ -30,6 +30,8 @@ export interface McpGatewayTurnNote {
   /** The CLI copy left on in its place; null when none is. */
   copy: string | null;
   reason: string;
+  /** The project whose own Geniro server this is; absent for a global one. */
+  project?: { id: string; name: string };
 }
 
 /** CLI copies a turn loads beside a working Geniro server at the same address. */

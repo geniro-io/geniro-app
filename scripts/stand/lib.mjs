@@ -567,6 +567,58 @@ export const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 export const CDP_TIMEOUT_MS = 15_000;
 
+export async function pointerClick(call, box) {
+  await call('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: box.x,
+    y: box.y,
+  });
+  await call('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    x: box.x,
+    y: box.y,
+    button: 'left',
+    clickCount: 1,
+  });
+  await call('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x: box.x,
+    y: box.y,
+    button: 'left',
+    clickCount: 1,
+  });
+}
+
+export async function tap(call, box) {
+  const point = [{ x: box.x, y: box.y }];
+  await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point });
+  await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+export const cssFinder = (selector) =>
+  `() => [...document.querySelectorAll(${JSON.stringify(selector)})].filter((e) => e.checkVisibility())`;
+
+export const textFinder = (text) => `() => {
+  const wanted = ${JSON.stringify(text)}.trim();
+  const clickable = 'button, a, [role="button"], [role="option"], [role="menuitem"], [role="tab"], label, summary';
+  const reads = (e) =>
+    (e.innerText ?? '').trim() === wanted ||
+    e.getAttribute('aria-label') === wanted ||
+    [...e.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('').trim() === wanted;
+  const scopes = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]'), ...document.querySelectorAll('main'), document.body];
+  const found = [];
+  for (const scope of scopes) {
+    if (!scope.checkVisibility()) continue;
+    const hits = [...scope.querySelectorAll('*')].filter((e) => e.checkVisibility() && reads(e));
+    const deepest = hits.filter((e) => !hits.some((other) => other !== e && e.contains(other)));
+    for (const e of deepest) {
+      const target = e.closest(clickable) ?? e;
+      if (!found.includes(target)) found.push(target);
+    }
+  }
+  return [...found.filter((e) => e.matches(clickable)), ...found.filter((e) => !e.matches(clickable))];
+}`;
+
 /**
  * The page-side probe behind `cdp.mjs click`: scroll the first match into
  * view, then read its centre again until it holds still across reads, so a
@@ -625,15 +677,24 @@ export async function pageTargets(port) {
   return (await response.json()).filter((target) => target.type === 'page');
 }
 
-/** One websocket session on a page target; every call fails after 15 s. */
+/** One websocket session on a page target; every call fails after 15 s, and `on` hears its events. */
 export async function cdpSession(target) {
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   let id = 0;
   const pending = new Map();
+  const listeners = new Map();
   ws.onmessage = (event) => {
     const message = JSON.parse(String(event.data));
+    if (message.method) {
+      for (const listener of listeners.get(message.method) ?? []) listener(message.params);
+      return;
+    }
     pending.get(message.id)?.(message);
     pending.delete(message.id);
+  };
+  const on = (method, listener) => {
+    listeners.set(method, [...(listeners.get(method) ?? []), listener]);
+    return () => listeners.set(method, (listeners.get(method) ?? []).filter((l) => l !== listener));
   };
   await new Promise((done, fail) => {
     ws.onopen = done;
@@ -674,7 +735,7 @@ export async function cdpSession(target) {
     }
     return result.result?.value;
   };
-  return { call, evaluate, close: () => ws.close() };
+  return { call, evaluate, on, close: () => ws.close() };
 }
 
 export async function closeBrowser(cdpPort, timeoutMs = 5000) {

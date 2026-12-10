@@ -1,4 +1,5 @@
 import type { PracticeStepId } from '../../shared/contracts';
+import { PROJECT_MEANING } from '../projects/project-meaning';
 
 export interface PracticeStepContent {
   id: PracticeStepId;
@@ -70,8 +71,7 @@ export const PRACTICE_STEPS: readonly PracticeStepContent[] = [
     id: 'project',
     title: 'Create a project',
     rowTitle: 'Create a project',
-    sentence:
-      'A project is one code folder with its own board, rules and defaults. New chats and cards in it start with the agent and model you pick.',
+    sentence: `${PROJECT_MEANING} New chats and cards in it start with the agent and model you pick.`,
     example: '“Shop website” always uses Claude Code with Sonnet.',
     result: 'New cards here now run as your pick, marked “from the project”.',
     resultLine: 'New cards run as your pick',

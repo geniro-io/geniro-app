@@ -149,7 +149,8 @@ export function unsentReason(payload: unknown): string | null {
  * MCP server it could not use: `mcpNotes` lists each server.
  *
  * TWIN PARSER: `apps/daemon/src/v1/agents/utils/mcp-gateway.ts` (`gatewayNotesRow`)
- * writes the `mcpNotes` key this reads.
+ * writes the `mcpNotes` key this reads, and each note's `project` that
+ * `mcpNotesPlaces` reads.
  */
 export function isMcpNotesRow(payload: unknown): boolean {
   if (payload === null || typeof payload !== 'object') {
@@ -157,4 +158,55 @@ export function isMcpNotesRow(payload: unknown): boolean {
   }
   const notes = (payload as { mcpNotes?: unknown }).mcpNotes;
   return Array.isArray(notes) && notes.length > 0;
+}
+
+/** A project whose own Geniro server a note names. */
+export interface McpNoteProject {
+  id: string;
+  name: string;
+}
+
+/** Where an `mcpNotes` row's servers live: each project named once, and whether a global server is named. */
+export interface McpNotesPlaces {
+  projects: McpNoteProject[];
+  global: boolean;
+}
+
+/**
+ * The projects and the global list an `mcpNotes` row names. A note with no
+ * `project`, or one whose `project` is malformed, names a global server; a row
+ * from before projects names only global servers.
+ *
+ * TWIN PARSER: `apps/daemon/src/v1/agents/utils/mcp-gateway.ts` (`gatewayNotesRow`)
+ * writes each note's `project` this reads.
+ */
+export function mcpNotesPlaces(payload: unknown): McpNotesPlaces {
+  const places: McpNotesPlaces = { projects: [], global: false };
+  if (!isMcpNotesRow(payload)) {
+    return places;
+  }
+  const notes = (payload as { mcpNotes: unknown[] }).mcpNotes;
+  for (const note of notes) {
+    const project = projectOfNote(note);
+    if (project === null) {
+      places.global = true;
+    } else if (!places.projects.some((known) => known.id === project.id)) {
+      places.projects.push(project);
+    }
+  }
+  return places;
+}
+
+function projectOfNote(note: unknown): McpNoteProject | null {
+  const project = (note as { project?: unknown } | null)?.project;
+  if (project === null || typeof project !== 'object') {
+    return null;
+  }
+  const { id, name } = project as { id?: unknown; name?: unknown };
+  return typeof id === 'string' &&
+    id !== '' &&
+    typeof name === 'string' &&
+    name !== ''
+    ? { id, name }
+    : null;
 }

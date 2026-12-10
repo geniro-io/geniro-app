@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Geniro slide</title>
+    <link rel="stylesheet" href="brand.css" />
+    <style>
+      @page {
+        margin: 0;
+        size: 1080px 1350px;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="pages"></main>
+    <script>
+      const ICON = '../../../apps/ui/resources/icon.png';
+      const WORDMARK = '../../../apps/ui/src/renderer/assets/logo.png';
+      const MAX_ZOOM = 2.6;
+      const CHROME = 42;
+      const SHOTS = 'shots/';
+
+      const escape = (text) =>
+        text.replace(
+          /[&<>"]/g,
+          (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c],
+        );
+      const emphasis = (text) =>
+        escape(text).replace(/\*([^*]+)\*/g, '<em>$1</em>');
+
+      const brand = (count) =>
+        `<div class="brand"><img class="wordmark" src="${WORDMARK}" alt="Geniro.io" />${count ? `<span class="count">${count}</span>` : ''}</div>`;
+      const words = (slide) =>
+        `<h1 class="title">${emphasis(slide.title)}</h1><p class="subtitle">${emphasis(slide.subtitle)}</p>`;
+      const frame = (shot) =>
+        `<div class="stage"><div class="window"><div class="chrome"><i></i><i></i><i></i></div><img src="${SHOTS}${shot}.png" alt="" /></div></div>`;
+
+      function page(slide, index, total) {
+        const count = `${index + 1} / ${total}`;
+        if (slide.kind === 'cta')
+          return `<section class="slide cta">${brand(count)}<div class="disc"><img src="${ICON}" alt="" /></div>${words(slide)}<p class="url">${escape(slide.url)}</p><p class="note">${escape(slide.note)}</p></section>`;
+        if (slide.kind === 'phone')
+          return `<section class="slide">${brand(count)}${words(slide)}<div class="phone" data-zoom="${slide.zoom}"><img src="${SHOTS}${slide.shot}.png" alt="" /></div></section>`;
+        const swipe =
+          slide.kind === 'cover' ? '<div class="swipe">Swipe →</div>' : '';
+        return `<section class="slide">${brand(count)}${words(slide)}${frame(slide.shot)}${swipe}</section>`;
+      }
+
+      function cover(spec) {
+        const shape = spec.width > spec.height ? 'wide' : 'square';
+        const style = `style="width:${spec.width}px;height:${spec.height}px"`;
+        if (shape === 'wide')
+          return `<section class="slide social wide" ${style}><div class="text">${brand()}${words(spec)}</div>${frame(spec.shot)}</section>`;
+        return `<section class="slide social square" ${style}>${brand()}${words(spec)}${frame(spec.shot)}</section>`;
+      }
+
+      function fit(section, shotScale) {
+        const zooms = [];
+        for (const stage of section.querySelectorAll('.stage')) {
+          const img = stage.querySelector('img');
+          const width = img.naturalWidth / shotScale;
+          const height = img.naturalHeight / shotScale;
+          const zoom = Math.min(
+            MAX_ZOOM,
+            stage.clientWidth / width,
+            (stage.clientHeight - CHROME) / height,
+          );
+          img.style.width = `${width * zoom}px`;
+          zooms.push(zoom);
+        }
+        for (const phone of section.querySelectorAll('.phone')) {
+          const img = phone.querySelector('img');
+          const zoom = Number(phone.dataset.zoom);
+          img.style.width = `${(img.naturalWidth / shotScale) * zoom}px`;
+          zooms.push(zoom);
+        }
+        return zooms;
+      }
+
+      /** Called by scripts/brand/render.mjs: draws the slides, or one cover, sizes each shot to its stage, and resolves once every picture has loaded. */
+      window.draw = async ({ slides, cover: spec, shotScale }) => {
+        const pages = document.getElementById('pages');
+        pages.innerHTML = spec
+          ? cover(spec)
+          : slides
+              .map((slide, index) => page(slide, index, slides.length))
+              .join('');
+        await document.fonts.ready;
+        await Promise.all(
+          [...document.images].map((img) =>
+            img.complete && img.naturalWidth > 0
+              ? null
+              : new Promise((done, fail) => {
+                  img.onload = done;
+                  img.onerror = () =>
+                    fail(new Error(`cannot load ${img.getAttribute('src')}`));
+                }),
+          ),
+        );
+        const zooms = [...pages.children].map((section) =>
+          fit(section, shotScale),
+        );
+        return [...pages.children].map((section, index) => {
+          const box = section.getBoundingClientRect();
+          return {
+            x: box.left,
+            y: box.top,
+            width: box.width,
+            height: box.height,
+            zooms: zooms[index],
+          };
+        });
+      };
+    </script>
+  </body>
+</html>

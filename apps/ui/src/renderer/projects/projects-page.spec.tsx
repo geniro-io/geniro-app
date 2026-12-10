@@ -108,6 +108,7 @@ vi.mock('../daemon-api', async (importOriginal) => {
 
 const { Projects } = await import('./Projects');
 const { LIST_UNREAD } = await import('./projects-library');
+const { PROJECT_MEANING } = await import('./project-meaning');
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -2479,10 +2480,28 @@ describe('Projects page', () => {
 
     const el = await mount();
 
-    expect(el.textContent).toContain(
-      'No projects yet — a project binds a folder; its tasks become that folder’s board, and its instructions go to every agent run in it',
-    );
+    const empty = el.querySelector('[data-slot="empty-state"]');
+    expect(empty).not.toBeNull();
+    expect(
+      [...empty!.querySelectorAll('p')].some(
+        (node) => node.textContent === 'No projects yet',
+      ),
+    ).toBe(true);
+    expect(
+      [...empty!.querySelectorAll('p')].map((node) => node.textContent),
+    ).toContain(PROJECT_MEANING);
     expect(rows(el)).toHaveLength(0);
+  });
+
+  it('says what a project is above the gallery once there are projects', async () => {
+    projectsApi.listProjects.mockResolvedValue([
+      aProject({ id: 'p1', name: 'Geniro', folder: '/Users/me/code/geniro' }),
+    ]);
+
+    const el = await mount();
+
+    expect(el.textContent).toContain(PROJECT_MEANING);
+    expect(el.querySelector('[data-slot="empty-state"]')).toBeNull();
   });
 
   it('says the list could not be read instead of loading, on the gallery and on a page, after the banner is dismissed too', async () => {

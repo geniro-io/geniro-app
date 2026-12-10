@@ -31,23 +31,28 @@ export function AgentsTile({
   face: AgentsTileFace;
   others: number;
   activity: TileActivity;
-  /** `chip` fits a 24px shelf chip; `card` is the floating card's 32px tile. */
-  size?: 'card' | 'chip';
+  /**
+   * `chip` fits a 24px shelf chip; `pill` is the compact pill's 24px tile with
+   * its +N under the face; `card` is the floating card's 32px tile.
+   */
+  size?: 'card' | 'chip' | 'pill';
 }): React.JSX.Element {
-  const chip = size === 'chip';
+  const small = size !== 'card';
+  const pill = size === 'pill';
   return (
     <span
       data-slot="working-agents-tile"
       data-activity={activity}
+      data-size={size}
       className={cn(
         'relative grid',
-        chip ? 'size-[24px]' : 'size-8',
-        others > 0 ? 'place-items-start p-px' : 'place-items-center',
+        small ? 'size-[24px]' : 'size-8',
+        pill || others === 0 ? 'place-items-center' : 'place-items-start p-px',
       )}>
       <span
         className={cn(
           'relative flex items-center justify-center',
-          chip ? 'size-[24px]' : 'size-7',
+          small ? 'size-[24px]' : 'size-7',
         )}>
         {activity === 'idle' ? null : (
           <span
@@ -62,7 +67,7 @@ export function AgentsTile({
           />
         )}
         <MemberAvatar
-          size={chip ? 20 : 24}
+          size={small ? 20 : 24}
           name={face.name}
           colorKey={face.colorKey}
           avatar={face.avatar}
@@ -73,7 +78,12 @@ export function AgentsTile({
       {others > 0 ? (
         <span
           data-slot="working-agents-tile-more"
-          className="absolute right-px bottom-px rounded-full bg-popover px-0.5 text-[9px] leading-[10px] font-medium text-foreground tabular-nums">
+          className={cn(
+            'rounded-full bg-popover text-[9px] font-medium text-foreground tabular-nums',
+            pill
+              ? 'absolute left-1/2 -bottom-[4px] -translate-x-1/2 px-[3px] leading-[9px]'
+              : 'absolute right-px bottom-px px-0.5 leading-[10px]',
+          )}>
           +{others}
         </span>
       ) : null}

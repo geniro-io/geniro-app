@@ -5,7 +5,7 @@
  * TWIN of `apps/ui/src/shared/secret-like.ts`: everything below this comment
  * is byte-identical to it, which that file's spec checks.
  */
-export const SECRET_NAME = /key|token|secret|passw|auth|sig/i;
+export const SECRET_NAME = /key|token|secret|passw|auth|sig|cookie/i;
 
 const TOKEN_PREFIX =
   /^(?:sk-|sk_(?:live|test)_|[pr]k_(?:live|test)_|gh[pousr]_|github_pat_|glpat-|xox[abposr]-|npm_|lin_api_|hf_|ya29\.|AIza)[\w.-]{16,}$/;

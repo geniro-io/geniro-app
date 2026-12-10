@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Mail, Reply } from 'lucide-react';
+import { Mail, Reply } from 'lucide-react';
 import { memo, useContext } from 'react';
 
 import { boardAttentionOf } from '../command-center/board-attention';
@@ -16,6 +16,7 @@ import {
   dismissCardAction,
   ThreadCardActions,
   type ThreadCardSecondaryAction,
+  ThreadPopOutButton,
 } from '../components/thread-card-actions';
 import {
   bareThreadIdentity,
@@ -24,6 +25,7 @@ import {
 } from '../components/thread-head';
 import type { ThreadPullRequest } from '../components/thread-labels';
 import { EventRow } from '../components/transcript-card';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import {
   AgentEventCard,
   AgentEventStack,
@@ -54,6 +56,7 @@ import {
 import { useThreadReplyParts } from './thread-reply';
 import { rowFateOf, rowFateWords } from './thread-row-fate';
 import {
+  hasOpeners,
   ThreadOpenContext,
   useThreadCardOpeners,
   useThreadIdentity,
@@ -194,16 +197,26 @@ export const ThreadEventCard = memo(function ThreadEventCard({
             </p>
           }
           actions={
-            <ThreadCardActions
-              slot="thread-event"
-              title={name}
-              {...openers}
-              secondary={
-                unarchive === null
-                  ? []
-                  : [unarchiveThreadAction(name, unarchive)]
-              }
-            />
+            hasOpeners(openers) || unarchive !== null ? (
+              <>
+                <ThreadCardActions
+                  slot="thread-event"
+                  title={name}
+                  onOpen={openers.onOpen}
+                  onGoTo={openers.onGoTo}
+                  secondary={
+                    unarchive === null
+                      ? []
+                      : [unarchiveThreadAction(name, unarchive)]
+                  }
+                />
+                <ThreadPopOutButton
+                  slot="thread-event"
+                  title={name}
+                  onPopOut={openers.onPopOut}
+                />
+              </>
+            ) : undefined
           }
           data={{ 'data-run': runId }}
         />
@@ -221,12 +234,28 @@ export const ThreadEventCard = memo(function ThreadEventCard({
       secondary.push(archiveThreadAction(identity.title, archive));
     }
   }
+  const archiveIcon =
+    archive === null || kind === 'done' ? null : (
+      <ArchiveThreadIcon title={identity.title} onArchive={archive} />
+    );
+  const headAside =
+    openers.onPopOut === null && archiveIcon === null ? undefined : (
+      <>
+        <ThreadPopOutButton
+          slot="thread-event"
+          title={identity.title}
+          onPopOut={openers.onPopOut}
+        />
+        {archiveIcon}
+      </>
+    );
   const doneActions = (
     <ThreadCardActions
       slot="thread-event"
       title={identity.title}
       lead={replyParts.button}
-      {...openers}
+      onOpen={openers.onOpen}
+      onGoTo={openers.onGoTo}
       secondary={secondary}
     />
   );
@@ -241,11 +270,7 @@ export const ThreadEventCard = memo(function ThreadEventCard({
       onOpen={open === null ? undefined : () => open(runId)}
       fullHead={kind === 'done'}
       linkPullRequest={linkPullRequest}
-      headAside={
-        archive === null || kind === 'done' ? undefined : (
-          <ArchiveThreadIcon title={identity.title} onArchive={archive} />
-        )
-      }
+      headAside={headAside}
       lead={
         reply === '' ? null : (
           <p
@@ -379,7 +404,6 @@ function EarlierFinishCard({
     `thread-done-earlier:${runId}:${seq}`,
     false,
   );
-  const Chevron = open ? ChevronDown : ChevronRight;
   return (
     <AgentEventCard
       kind="done"
@@ -392,10 +416,7 @@ function EarlierFinishCard({
           title={`${name} ${hint}`}
           onClick={() => setOpen((current) => !current)}
           className="-mx-1 flex w-full min-w-0 items-center gap-1.5 rounded-sm px-1 text-left text-xs leading-5 transition-colors duration-fast hover:bg-muted/60 focus-outline max-sm:min-h-11">
-          <Chevron
-            aria-hidden="true"
-            className="size-3.5 shrink-0 text-muted-foreground"
-          />
+          <FoldChevron open={open} className="size-3.5 text-muted-foreground" />
           <span
             data-slot="thread-event-earlier-title"
             className="min-w-0 truncate font-medium text-foreground">

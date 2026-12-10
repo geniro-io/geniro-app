@@ -1,9 +1,8 @@
-import { ChevronDown } from 'lucide-react';
-
 import {
   TranscriptCardHeader,
   useCardLayout,
 } from '../components/transcript-card';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { cn } from '../components/ui/utils';
 import { useThreadOverride } from './thread-ui-memory';
 
@@ -173,13 +172,10 @@ export function SettledCardHeader({
         aside={
           <>
             {fold.collapsed ? null : aside}
-            <ChevronDown
-              aria-hidden="true"
-              data-slot="settled-card-chevron"
-              className={cn(
-                'size-[14px] transition-transform duration-fast ease-standard',
-                fold.collapsed && 'rotate-180',
-              )}
+            <FoldChevron
+              open={!fold.collapsed}
+              slot="settled-card-chevron"
+              className="size-[14px]"
             />
           </>
         }

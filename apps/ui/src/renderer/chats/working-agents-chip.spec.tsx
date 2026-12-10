@@ -199,7 +199,7 @@ describe('WorkingAgentsChip', () => {
       'h-[24px]',
       'rounded-md',
       'bg-card',
-      'shadow-[0_0_0_1px_var(--border)]',
+      'shadow-[inset_0_0_0_1px_var(--border)]',
     ]) {
       expect(toggle.classList).toContain(token);
     }

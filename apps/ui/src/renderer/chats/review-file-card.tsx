@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, MessageSquarePlus } from 'lucide-react';
+import { MessageSquarePlus } from 'lucide-react';
 import {
   Fragment,
   type ReactNode,
@@ -20,6 +20,7 @@ import { DiffFigures } from '../components/diff-figures';
 import { Button } from '../components/ui/button';
 import { Checkbox } from '../components/ui/checkbox';
 import { languageForPath } from '../components/ui/code-language';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { highlightLines } from '../components/ui/highlight-lines';
 import { cn } from '../components/ui/utils';
 import { DIFF_ROW_LIMIT } from './diff-view';
@@ -193,8 +194,6 @@ export function ReviewFileCard({
   const openCount = comments.filter(
     (comment) => comment.status !== 'resolved',
   ).length;
-  const Chevron = open ? ChevronDown : ChevronRight;
-
   const add = async (input: Omit<ReviewCommentInput, 'folder' | 'path'>) => {
     await review.add({ folder, path: change.path, ...input });
   };
@@ -211,7 +210,7 @@ export function ReviewFileCard({
           aria-label={open ? `Fold ${change.path}` : `Unfold ${change.path}`}
           className="cursor-pointer text-muted-foreground"
           onClick={() => onToggleOpen(!open)}>
-          <Chevron className="size-4" aria-hidden />
+          <FoldChevron open={open} className="size-4" />
         </button>
         <span className="min-w-0 font-mono text-xs break-all text-foreground">
           {place === null ? null : (

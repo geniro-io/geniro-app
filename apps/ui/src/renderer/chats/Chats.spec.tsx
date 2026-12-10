@@ -51,6 +51,7 @@ import {
 import { BROWSER_PANE_OPEN_KEY } from './browser/browser-pane-store';
 import { CHAT_COLUMN_PX } from './chat-column';
 import type * as chatHeaderModule from './chat-header';
+import type * as chatListItemModule from './chat-list-item';
 import { Chats } from './Chats';
 import { COMPOSER_MAX_LINES } from './composer-card';
 import { PARKED_SEND_TITLE } from './follow-up-delivery';
@@ -301,6 +302,27 @@ vi.mock('./turn-block', async (importOriginal) => {
       const id = props.block.id;
       turnBlockRenders.byId.set(id, (turnBlockRenders.byId.get(id) ?? 0) + 1);
       return createElement(actual.TurnBlock, props);
+    }),
+  };
+});
+// Counts each chat-list row's renders, memoized like the real row, so a test
+// sees exactly the re-renders the real row's memo would let through.
+const chatListItemRenders = vi.hoisted(() => ({
+  byId: new Map<string, number>(),
+}));
+vi.mock('./chat-list-item', async (importOriginal) => {
+  const actual = await importOriginal<typeof chatListItemModule>();
+  const { createElement, memo } = await import('react');
+  return {
+    ...actual,
+    ChatListItem: memo(function CountingChatListItem(
+      props: Parameters<typeof actual.ChatListItem>[0],
+    ) {
+      chatListItemRenders.byId.set(
+        props.runId,
+        (chatListItemRenders.byId.get(props.runId) ?? 0) + 1,
+      );
+      return createElement(actual.ChatListItem, props);
     }),
   };
 });
@@ -5407,6 +5429,115 @@ describe('Chats — what the transcript says the agent is doing', () => {
     answer(emptyRunState());
   });
 
+  it('does not badge a re-opened thread as waiting on a question the daemon no longer holds, while its state read is out', async () => {
+    // The row says the card is no longer awaited; the kept state still lists it
+    // open. Until this opening's own read lands, the row's word stands.
+    const run2: ChatRun = { ...run1, id: 'r2', title: 'Second chat' };
+    api.listChats.mockResolvedValue([{ ...run1, awaiting: 'question' }, run2]);
+    const asked = approval('r1', 0, 'req-open');
+    api.listRunItems.mockResolvedValue([asked]);
+    api.readRunState.mockResolvedValueOnce({
+      ...emptyRunState(),
+      openRequests: [asked],
+    });
+    const { client, emitRunStatus } = makeClient();
+    Object.assign(client, {
+      onUsageRecorded: () => () => undefined,
+      onSharesChanged: () => () => undefined,
+    });
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await clickRun(container, 'Second chat');
+    await act(async () => {
+      emitRunStatus({
+        runId: 'r1',
+        status: 'completed',
+        activity: null,
+        awaiting: null,
+        monitorsOpen: 1,
+      });
+    });
+
+    let answer: (state: ReturnType<typeof emptyRunState>) => void = () =>
+      undefined;
+    api.readRunState.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await clickRun(container, 'My chat');
+
+    const myChat = [
+      ...container.querySelectorAll<HTMLElement>('li[draggable="true"]'),
+    ].find((el) => el.textContent?.includes('My chat'));
+    expect(rowStatus(myChat)).not.toBe('needs-input');
+    expect(
+      container.querySelectorAll('[data-status="needs-input"]'),
+    ).toHaveLength(0);
+    answer(emptyRunState());
+  });
+
+  it('does not badge a re-opened thread for a card its window still holds, once its state read has landed and its delta has not', async () => {
+    // The window keeps the card unanswered; the daemon answered it elsewhere, so
+    // the state read says nothing is open. The verdict only arrives with the delta.
+    const run2: ChatRun = { ...run1, id: 'r2', title: 'Second chat' };
+    api.listChats.mockResolvedValue([run1, run2]);
+    const asked = approval('r1', 0, 'req-answered');
+    const verdict = {
+      id: 'r1-verdict-1',
+      runId: 'r1',
+      memberId: null,
+      seq: 1,
+      kind: 'approval_verdict' as const,
+      role: null,
+      payload: { id: 'req-answered', allow: true },
+      createdAt: 'now',
+    };
+    api.listRunItems.mockResolvedValue([asked]);
+    api.readRunState.mockResolvedValueOnce({
+      ...emptyRunState(),
+      openRequests: [asked],
+    });
+    const { client } = makeClient();
+    Object.assign(client, {
+      onUsageRecorded: () => () => undefined,
+      onSharesChanged: () => () => undefined,
+    });
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await clickRun(container, 'Second chat');
+
+    let landDelta: (items: ChatItem[]) => void = () => undefined;
+    api.listRunItems.mockImplementation((args: { afterSeq?: number }) =>
+      args.afterSeq === undefined
+        ? [asked]
+        : new Promise<ChatItem[]>((resolve) => {
+            landDelta = resolve;
+          }),
+    );
+    api.readRunState.mockResolvedValueOnce(emptyRunState());
+    await clickRun(container, 'My chat');
+    await flushChats();
+
+    const myChat = [
+      ...container.querySelectorAll<HTMLElement>('li[draggable="true"]'),
+    ].find((el) => el.textContent?.includes('My chat'));
+    expect(rowStatus(myChat)).not.toBe('needs-input');
+    expect(
+      container.querySelectorAll('[data-status="needs-input"]'),
+    ).toHaveLength(0);
+
+    await act(async () => {
+      landDelta([verdict]);
+    });
+    await flushChats();
+    expect(rowStatus(myChat)).not.toBe('needs-input');
+    expect(
+      container.querySelectorAll('[data-status="needs-input"]'),
+    ).toHaveLength(0);
+  });
+
   it('reads the pictures of a thread’s newest messages before its first frame, and draws each at its own size', async () => {
     let answer: (image: { mediaType: string; data: string }) => void = () =>
       undefined;
@@ -8228,6 +8359,38 @@ describe('Chats — opening a team run reads its whole-run lists once', () => {
     await flushChats();
 
     expect(reads()).toEqual(ONCE);
+  });
+
+  it('shows no member or header as waiting on a card while this opening’s state read is out', async () => {
+    // The window still holds an unanswered card of a member's; until the read
+    // says what is open, neither a member's card nor the header may say so.
+    api.listRunItems.mockResolvedValue([
+      ...FIRST_PAGE,
+      { ...approval('w9', 5, 'req-eng'), memberId: 'eng' },
+    ]);
+    let answerState: (state: RunStateDto) => void = () => undefined;
+    api.readRunState.mockImplementation(
+      () =>
+        new Promise<RunStateDto>((resolve) => {
+          answerState = resolve;
+        }),
+    );
+    const { client } = makeClient();
+    const container = await openDevTeam(client);
+    setInspectorOpen('w9', true);
+    await flushChats();
+
+    expect(
+      container.querySelectorAll('[data-status="needs-input"]'),
+    ).toHaveLength(0);
+
+    await act(async () => {
+      answerState(emptyRunState());
+    });
+    await flushChats();
+    expect(
+      container.querySelectorAll('[data-status="needs-input"]').length,
+    ).toBeGreaterThan(0);
   });
 
   it('draws only the placeholder over a team run until its nodes answer, even once its page has landed', async () => {
@@ -23109,6 +23272,22 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     expect(open.at(-1)).toBe('r1');
   });
 
+  it('redraws no other row of the list when back closes a thread', async () => {
+    const run2: ChatRun = { ...run1, id: 'r2', title: 'Second chat' };
+    api.listChats.mockResolvedValue([run1, run2]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    stubNarrowMatchMedia(true);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    chatListItemRenders.byId.clear();
+
+    await pressBack(container);
+
+    expect(listHidden(container)).toBe(false);
+    expect(chatListItemRenders.byId.get('r2') ?? 0).toBe(0);
+  });
+
   it('answers the phone’s own back gesture on a thread page by closing the thread to the list', async () => {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     stubNarrowMatchMedia(true);
@@ -24098,7 +24277,9 @@ describe('Chats — system chats', () => {
       await pressAnalyze(container);
     });
 
-    expect(container.textContent).toContain('no run: r1');
+    expect(container.textContent).toContain(
+      "Couldn't open the thread analysis: it no longer exists.",
+    );
     expect(document.querySelector('[data-slot="analyze-thread"]')).toBeNull();
   });
 

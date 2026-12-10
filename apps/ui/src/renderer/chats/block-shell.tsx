@@ -1,6 +1,7 @@
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { createContext, useContext, useLayoutEffect, useRef } from 'react';
 
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
 import { Row, RowText } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
@@ -624,7 +625,7 @@ export function BlockToolFooter({
           data-slot="block-footer-collapse"
           onClick={collapse}
           className="-ml-1 flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-[12px] text-muted-foreground transition-colors duration-fast hover:bg-accent hover:text-foreground focus-outline">
-          <ChevronUp aria-hidden="true" className="size-[14px]" />
+          <FoldChevron open className="size-[14px]" />
           Collapse
         </button>
       )}
@@ -790,13 +791,7 @@ export function BlockShell({
   const identity = (
     <>
       {collapsible ? (
-        <ChevronDown
-          aria-hidden="true"
-          className={cn(
-            'size-[14px] shrink-0 text-hint transition-transform duration-fast ease-standard',
-            !open && '-rotate-90',
-          )}
-        />
+        <FoldChevron open={open} className="size-[14px] text-hint" />
       ) : null}
       {kindIcon}
       <RowText className="font-medium text-foreground">{title}</RowText>

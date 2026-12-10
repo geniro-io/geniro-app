@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { boardCard } from '../__fixtures__/board-cards';
 import { questionRequest } from '../__fixtures__/open-requests';
-import { pressRowMenuItem } from '../__tests__/row-menu';
 import { readReplyDraft, ThreadReplyContext } from '../chats/thread-reply';
 import {
   ThreadDestinationsContext,
@@ -85,6 +84,16 @@ describe('AttentionCardBody in the gallery', () => {
     go!.click();
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
+
+  it('draws no action slot when no New popup window can open', () => {
+    const container = drawGalleryQuestion(vi.fn());
+    expect(
+      container.querySelector('[data-slot="inbox-card-status"]'),
+    ).not.toBeNull();
+    expect(
+      container.querySelector('[data-slot="inbox-card-action"]'),
+    ).toBeNull();
+  });
 });
 
 describe('AttentionCardBody — a failed thread', () => {
@@ -143,7 +152,7 @@ describe('AttentionCardBody — a failed thread', () => {
         `[data-slot="inbox-card-${name}"]`,
       );
 
-    it('offers Open chat and Go to thread, and New popup from the ⋯ menu, when destinations are provided, each reaching its own place', async () => {
+    it('offers Open chat and Go to thread, and New popup on the status line, when destinations are provided, each reaching its own place', async () => {
       const onOpen = vi.fn();
       const openChat = vi.fn();
       const popOut = vi.fn();
@@ -166,9 +175,12 @@ describe('AttentionCardBody — a failed thread', () => {
       expect(onOpen).not.toHaveBeenCalled();
       expect(popOut).not.toHaveBeenCalled();
       expect(goToPage).not.toHaveBeenCalled();
-      await pressRowMenuItem(slot(container, 'more')!, 'New popup');
+      expect(slot(container, 'more')).toBeNull();
+
+      act(() => slot(container, 'new-popup')!.click());
       expect(popOut).toHaveBeenCalledWith('f-1');
       expect(goToPage).not.toHaveBeenCalled();
+
       act(() => slot(container, 'go')!.click());
       expect(goToPage).toHaveBeenCalledWith('f-1');
     });

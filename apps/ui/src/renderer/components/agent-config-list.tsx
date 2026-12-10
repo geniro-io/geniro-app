@@ -1,4 +1,3 @@
-import { ChevronDown } from 'lucide-react';
 import { type ReactNode, useContext, useState } from 'react';
 
 import {
@@ -28,6 +27,7 @@ import { SettingsPanel } from './settings-panel';
 import { StatusDot, type StatusTone } from './status-dot';
 import { Button } from './ui/button';
 import { Expand } from './ui/expand';
+import { FoldChevron } from './ui/fold-chevron';
 import { PaletteDot } from './ui/palette-dot';
 import { Row, RowText } from './ui/row';
 import { Skeleton } from './ui/skeleton';
@@ -426,13 +426,7 @@ function MoreSettings({
         className="-ml-[8px] w-fit"
         onClick={() => setOpen((next) => !next)}>
         More settings
-        <ChevronDown
-          aria-hidden="true"
-          className={cn(
-            'size-4 transition-transform duration-base ease-standard',
-            open && 'rotate-180',
-          )}
-        />
+        <FoldChevron open={open} className="size-4" />
       </Button>
       <Expand open={open} id={id}>
         {present.mounted ? (
@@ -706,13 +700,7 @@ function AgentRowGroup({
           aria-label={`${isOpen ? 'Hide' : 'Show'} ${name}`}
           onClick={() => onToggle(kind)}
           className="flex size-[28px] shrink-0 items-center justify-center rounded-control text-hint is-hover:bg-accent is-hover:text-muted-foreground">
-          <ChevronDown
-            aria-hidden="true"
-            className={cn(
-              'size-4 transition-transform duration-base ease-standard',
-              !isOpen && 'rotate-180',
-            )}
-          />
+          <FoldChevron open={isOpen} className="size-4" />
         </button>
       </Row>
       <Expand open={isOpen} id={detailId}>

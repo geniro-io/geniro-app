@@ -1,6 +1,4 @@
 import {
-  ChevronDown,
-  ChevronRight,
   FolderOpen,
   Loader2,
   MoreHorizontal,
@@ -18,6 +16,7 @@ import type {
 import { LiveInput } from '../components/live-text-fields';
 import { useOwnLiveValue } from '../components/live-value';
 import { Button } from '../components/ui/button';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { Menu } from '../components/ui/menu';
 import { Popover } from '../components/ui/popover';
 import { Select } from '../components/ui/select';
@@ -232,17 +231,10 @@ export const GroupHeader = memo(function GroupHeader({
             onToggle(group.id, !group.collapsed);
           }
         }}>
-        {group.collapsed ? (
-          <ChevronRight
-            aria-hidden="true"
-            className="size-[12px] shrink-0 text-hint"
-          />
-        ) : (
-          <ChevronDown
-            aria-hidden="true"
-            className="size-[12px] shrink-0 text-hint"
-          />
-        )}
+        <FoldChevron
+          open={!group.collapsed}
+          className="size-[12px] text-hint"
+        />
         {/* The dot IS the colour, so the dot is what changes it — which also
             keeps the options menu short enough to show every row at once. It
             was one menu of fourteen rows, and measured in the real sidebar

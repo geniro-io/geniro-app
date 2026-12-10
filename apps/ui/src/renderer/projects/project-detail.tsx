@@ -687,7 +687,9 @@ export function ProjectDetail({
               <ProjectMcpServers
                 api={apis.mcpRegistry}
                 projects={apis.projects}
+                teams={apis.teams}
                 projectId={project.id}
+                projectName={project.name}
                 client={client}
               />
             ) : null}

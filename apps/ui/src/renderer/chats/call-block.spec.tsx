@@ -2195,6 +2195,7 @@ describe('CallBlock', () => {
       planReason: null,
       takenAt: null,
       planTakenAt: null,
+      planAccount: null,
       totals: {
         turns: 1,
         costedTurns: 0,

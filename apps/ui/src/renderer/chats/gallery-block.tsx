@@ -1,10 +1,4 @@
-import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ImageOff,
-  Images,
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight, ImageOff, Images } from 'lucide-react';
 import { useContext, useEffect, useRef, useState } from 'react';
 
 import {
@@ -12,6 +6,7 @@ import {
   TranscriptCardHeader,
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import {
   ImageViewer,
   ZOOMABLE_TRIGGER_CLASS,
@@ -262,13 +257,7 @@ export function GalleryCard({
             aria-label={`${open ? 'Fold' : 'Unfold'} ${heading}`}
             onClick={() => setOpen((v) => !v)}
             className="flex size-[24px] items-center justify-center rounded-md text-hint focus-outline">
-            <ChevronDown
-              aria-hidden="true"
-              className={cn(
-                'size-[14px] transition-transform duration-fast ease-standard',
-                !open && 'rotate-180',
-              )}
-            />
+            <FoldChevron open={open} className="size-[14px]" />
           </button>
         }
       />

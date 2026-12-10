@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, FileText, Plus, Trash2 } from 'lucide-react';
+import { FileText, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
 import { formatTokens } from '../chats/agent-activity';
@@ -7,6 +7,7 @@ import { ExpandableTextarea } from './expandable-textarea';
 import { ReadOnlyText } from './read-only-text';
 import { SettingsList } from './settings-panel';
 import { Button } from './ui/button';
+import { FoldChevron } from './ui/fold-chevron';
 import { Input } from './ui/input';
 import { cn } from './ui/utils';
 
@@ -144,10 +145,7 @@ export function InstructionBlockCard({
               {sizeText}
             </span>
           )}
-          <ChevronDown
-            aria-hidden="true"
-            className="size-[14px] shrink-0 text-hint"
-          />
+          <FoldChevron open={false} className="size-[14px] text-hint" />
         </button>
       </li>
     );
@@ -184,7 +182,7 @@ export function InstructionBlockCard({
           aria-label="Shut block"
           title="Shut block"
           onClick={() => setOpen(false)}>
-          <ChevronUp />
+          <FoldChevron open />
         </Button>
       </div>
       {at('title').map((issue) => (

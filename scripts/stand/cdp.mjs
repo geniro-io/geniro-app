@@ -4,8 +4,12 @@ import { writeFileSync } from 'node:fs';
 import {
   cdpSession,
   clickTargetProbe,
+  cssFinder,
   isRendererTarget,
   pageTargets,
+  pointerClick,
+  tap,
+  textFinder,
 } from './lib.mjs';
 
 const USAGE = `usage: node scripts/stand/cdp.mjs <cdp port> [tab <n>] [width|phone <px>[x<px>]] [cpu <rate>] <command> [then <command> …]
@@ -75,61 +79,9 @@ if (!portArg || !/^\d+$/.test(portArg) || argv.length === 0) {
   process.exit(2);
 }
 
-async function pointerClick(call, box) {
-  await call('Input.dispatchMouseEvent', {
-    type: 'mouseMoved',
-    x: box.x,
-    y: box.y,
-  });
-  await call('Input.dispatchMouseEvent', {
-    type: 'mousePressed',
-    x: box.x,
-    y: box.y,
-    button: 'left',
-    clickCount: 1,
-  });
-  await call('Input.dispatchMouseEvent', {
-    type: 'mouseReleased',
-    x: box.x,
-    y: box.y,
-    button: 'left',
-    clickCount: 1,
-  });
-}
-
-async function tap(call, box) {
-  const point = [{ x: box.x, y: box.y }];
-  await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point });
-  await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-}
-
 const SETTLE_MS = 1200;
 
 const SETTLE = `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, ${SETTLE_MS}))))`;
-
-const cssFinder = (selector) =>
-  `() => [...document.querySelectorAll(${JSON.stringify(selector)})].filter((e) => e.checkVisibility())`;
-
-const textFinder = (text) => `() => {
-  const wanted = ${JSON.stringify(text)}.trim();
-  const clickable = 'button, a, [role="button"], [role="option"], [role="menuitem"], [role="tab"], label, summary';
-  const reads = (e) =>
-    (e.innerText ?? '').trim() === wanted ||
-    e.getAttribute('aria-label') === wanted ||
-    [...e.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('').trim() === wanted;
-  const scopes = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]'), ...document.querySelectorAll('main'), document.body];
-  const found = [];
-  for (const scope of scopes) {
-    if (!scope.checkVisibility()) continue;
-    const hits = [...scope.querySelectorAll('*')].filter((e) => e.checkVisibility() && reads(e));
-    const deepest = hits.filter((e) => !hits.some((other) => other !== e && e.contains(other)));
-    for (const e of deepest) {
-      const target = e.closest(clickable) ?? e;
-      if (!found.includes(target)) found.push(target);
-    }
-  }
-  return [...found.filter((e) => e.matches(clickable)), ...found.filter((e) => !e.matches(clickable))];
-}`;
 
 async function run(session, command, args) {
   const { call, evaluate } = session;

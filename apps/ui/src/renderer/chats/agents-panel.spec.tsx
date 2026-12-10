@@ -3679,6 +3679,11 @@ describe('AgentsTab — the instances of a called agent', () => {
     );
     const more = el.querySelector('[data-slot="agent-instances-more"]');
     expect(more).not.toBeNull();
+    expect(
+      more!
+        .querySelector('[data-slot="fold-chevron"]')
+        ?.getAttribute('data-state'),
+    ).toBe('closed');
     expect([...more!.classList].filter((name) => /^px-/.test(name))).toEqual(
       [],
     );

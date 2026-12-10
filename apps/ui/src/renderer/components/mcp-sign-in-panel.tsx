@@ -24,7 +24,7 @@ function clientSetupOf(
     case 'client':
       return { required: phase.required, redirectUri: phase.redirectUri };
     case 'failed':
-      return phase.redirectUri === null
+      return phase.problem !== 'client' || phase.redirectUri === null
         ? null
         : { required: CLIENT_ID_NEEDED, redirectUri: phase.redirectUri };
     default:
@@ -34,7 +34,8 @@ function clientSetupOf(
 
 /**
  * What a sign-in offers in its phase: open the provider's page again, set the
- * client the provider wants (in its own dialog), try again, cancel. Cancel
+ * client the provider wants (in its own dialog, only when it refused Geniro as
+ * a client), try again, cancel. Cancel
  * stops a sign-in the daemon waits on before it closes.
  */
 export function McpSignInActions({
@@ -84,7 +85,9 @@ export function McpSignInActions({
           size="sm"
           title="Start the sign-in again"
           onClick={signIn.retry}>
-          Try again
+          {phase.kind === 'failed' && phase.problem === 'keychain'
+            ? 'Sign in again'
+            : 'Try again'}
         </Button>
       ) : null}
       <Button
@@ -105,6 +108,16 @@ export function McpSignInActions({
         />
       ) : null}
     </>
+  );
+}
+
+export function McpSignInOnMac(): React.JSX.Element {
+  return (
+    <span
+      data-slot="mcp-sign-in-on-mac"
+      className="text-[12.5px] text-muted-foreground">
+      Sign in on your Mac
+    </span>
   );
 }
 

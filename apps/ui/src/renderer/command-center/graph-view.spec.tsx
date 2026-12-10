@@ -507,6 +507,11 @@ describe('GraphView', () => {
     const before = drawnIn();
     expect(before).toBeLessThan(members.length);
     expect(press.getAttribute('aria-expanded')).toBe('false');
+    expect(
+      press
+        .querySelector('[data-slot="fold-chevron"]')
+        ?.getAttribute('data-state'),
+    ).toBe('closed');
 
     act(() => press.click());
     await settle();
@@ -516,6 +521,11 @@ describe('GraphView', () => {
       (button) => button.textContent === 'Show fewer',
     )!;
     expect(fewer.getAttribute('aria-expanded')).toBe('true');
+    expect(
+      fewer
+        .querySelector('[data-slot="fold-chevron"]')
+        ?.getAttribute('data-state'),
+    ).toBe('open');
 
     act(() => fewer.click());
     await settle();

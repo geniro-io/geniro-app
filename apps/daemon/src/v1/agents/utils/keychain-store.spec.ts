@@ -14,10 +14,30 @@ const OPTIONS: KeychainStoreOptions = {
   code: 'TEST_KEYCHAIN',
   accountName: 'test id',
   account: /^[a-z0-9-]{1,40}$/,
-  value: /^[A-Za-z0-9+/]{4,200}={0,2}$/,
+  value: /^[A-Za-z0-9+/]{4,20000}={0,2}$/,
 };
 const ACCOUNT = 'acct-1';
 const VALUE = 'c2VjcmV0dmFsdWUxMjM0NTY3OA==';
+const LONG_VALUE = `${'QUJD'.repeat(2500)}YQ==`;
+const OTHER_LONG_VALUE = `${'WFla'.repeat(1000)}YQ==`;
+const VARIED_LONG_VALUE = Buffer.from(
+  Array.from({ length: 4800 }, (_, index) => (index * 37 + 11) % 256),
+).toString('base64');
+
+function expectNoPartOf(message: string, value: string): void {
+  for (let start = 0; start + 8 <= value.length; start++) {
+    expect(message).not.toContain(value.slice(start, start + 8));
+  }
+}
+
+async function messageOf(pending: Promise<unknown>): Promise<string> {
+  const thrown = await pending.then(
+    () => null,
+    (error: unknown) => error,
+  );
+  expect(thrown).toBeInstanceOf(Error);
+  return (thrown as Error).message;
+}
 
 describe('KeychainStore', () => {
   // The redaction registry is process-wide: each case starts with none, so a
@@ -30,7 +50,7 @@ describe('KeychainStore', () => {
     await new KeychainStore(keychain.run, OPTIONS).write(ACCOUNT, VALUE);
 
     expect(keychain.items.get(`geniro.test|${ACCOUNT}`)).toBe(VALUE);
-    expect(keychain.calls[0]?.stdin).toBe(
+    expect(keychain.calls.find((call) => call.args[0] === '-i')?.stdin).toBe(
       `add-generic-password -U -s geniro.test -a ${ACCOUNT} -w ${VALUE}\n`,
     );
     for (const call of keychain.calls) {
@@ -38,6 +58,106 @@ describe('KeychainStore', () => {
       expect(call.args.join(' ')).not.toContain(VALUE);
     }
   });
+
+  it('keeps a value longer than one security line, and reads the same value back', async () => {
+    const keychain = fakeKeychain();
+    const store = new KeychainStore(keychain.run, OPTIONS);
+
+    await store.write(ACCOUNT, LONG_VALUE);
+
+    expect(await store.read(ACCOUNT)).toBe(LONG_VALUE);
+    for (const call of keychain.calls) {
+      expect(call.args.join(' ')).not.toContain('QUJD');
+    }
+  });
+
+  it('leaves nothing of a long value behind once a short one replaces it or it is deleted', async () => {
+    const keychain = fakeKeychain();
+    const store = new KeychainStore(keychain.run, OPTIONS);
+
+    await store.write(ACCOUNT, LONG_VALUE);
+    await store.write(ACCOUNT, VALUE);
+
+    expect([...keychain.items]).toEqual([[`geniro.test|${ACCOUNT}`, VALUE]]);
+
+    await store.write(ACCOUNT, LONG_VALUE);
+    await store.delete(ACCOUNT);
+
+    expect(keychain.items.size).toBe(0);
+  });
+
+  it('fails the read of a long value that lost one of its parts', async () => {
+    const keychain = fakeKeychain();
+    const store = new KeychainStore(keychain.run, OPTIONS);
+    await store.write(ACCOUNT, LONG_VALUE);
+    const [part] = [...keychain.items.keys()].filter(
+      (key) => key !== `geniro.test|${ACCOUNT}`,
+    );
+    keychain.items.delete(part ?? '');
+
+    await expect(store.read(ACCOUNT)).rejects.toThrow(/could not be read/);
+  });
+
+  it('masks every part of a long value before the Keychain is asked to keep it', async () => {
+    const lines: string[] = [];
+    const forgetful: KeychainCommandRunner = (call) => {
+      lines.push(...(call.stdin ?? '').split('\n'));
+      return Promise.resolve(keychainResult({}));
+    };
+
+    await expect(
+      new KeychainStore(forgetful, OPTIONS).write(ACCOUNT, LONG_VALUE),
+    ).rejects.toThrow();
+
+    const parts = lines
+      .map((line) => / -w ([A-Za-z0-9+/=]{12,})$/.exec(line)?.[1])
+      .filter((part) => part !== undefined);
+    expect(parts.length).toBeGreaterThan(1);
+    for (const part of parts) {
+      expect(redactSecrets(`part ${part}`)).not.toContain(part);
+    }
+  });
+
+  it('keeps the long value it had when a write of another is cut short', async () => {
+    const keychain = fakeKeychain();
+    const store = new KeychainStore(keychain.run, OPTIONS);
+    await store.write(ACCOUNT, LONG_VALUE);
+    const cutShort: KeychainCommandRunner = (call) =>
+      call.args[0] === '-i'
+        ? keychain
+            .run({ ...call, stdin: (call.stdin ?? '').split('\n')[0] })
+            .then(() => keychainResult({ code: 1, stderr: 'killed' }))
+        : keychain.run(call);
+
+    await expect(
+      new KeychainStore(cutShort, OPTIONS).write(ACCOUNT, OTHER_LONG_VALUE),
+    ).rejects.toThrow(/could not be saved to the Keychain/);
+
+    expect(await store.read(ACCOUNT)).toBe(LONG_VALUE);
+  });
+
+  it('replaces a long value with a shorter long one, keeping only the new parts', async () => {
+    const keychain = fakeKeychain();
+    const store = new KeychainStore(keychain.run, OPTIONS);
+
+    await store.write(ACCOUNT, LONG_VALUE);
+    await store.write(ACCOUNT, OTHER_LONG_VALUE);
+
+    expect(await store.read(ACCOUNT)).toBe(OTHER_LONG_VALUE);
+    expect([...keychain.items.values()].join('')).not.toContain('QUJD');
+  });
+
+  it.each([2999, 3000, 3001, 6000, 6001, 19996])(
+    'reads back a value of %i characters',
+    async (length) => {
+      const store = new KeychainStore(fakeKeychain().run, OPTIONS);
+      const value = 'Wg'.repeat(length).slice(0, length);
+
+      await store.write(ACCOUNT, value);
+
+      expect(await store.read(ACCOUNT)).toBe(value);
+    },
+  );
 
   it('fails a write the Keychain did not keep, judged by reading the item back', async () => {
     const keychain = fakeKeychain();
@@ -64,7 +184,26 @@ describe('KeychainStore', () => {
 
     await expect(
       new KeychainStore(failing, OPTIONS).write(ACCOUNT, VALUE),
-    ).rejects.toThrow(/bad line/);
+    ).rejects.toThrow(/could not be saved to the Keychain/);
+  });
+
+  it('never quotes what security printed, so no part of the value reaches the error', async () => {
+    const value =
+      'QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ejAxMjM0NTY3ODk=';
+    const echoing: KeychainCommandRunner = (call) =>
+      Promise.resolve(
+        keychainResult({
+          code: 1,
+          stderr: `security: unknown command "${(call.stdin ?? '').slice(60, 120)}"\n`,
+        }),
+      );
+
+    const message = await messageOf(
+      new KeychainStore(echoing, OPTIONS).write(ACCOUNT, value),
+    );
+
+    expect(message).toMatch(/could not be saved to the Keychain/);
+    expectNoPartOf(message, value);
   });
 
   it('refuses a malformed account or value before the Keychain is called', async () => {
@@ -125,12 +264,95 @@ describe('KeychainStore', () => {
     expect(keychain.items.has(`geniro.test|${ACCOUNT}`)).toBe(false);
   });
 
+  it('quotes no part of a value kept in parts when writing, reading or removing one of them fails', async () => {
+    const echo = (text: string) =>
+      keychainResult({
+        code: 1,
+        stderr: `security: unknown command "${text}"\n`,
+      });
+    const keychain = fakeKeychain();
+    await new KeychainStore(keychain.run, OPTIONS).write(
+      ACCOUNT,
+      VARIED_LONG_VALUE,
+    );
+    const secondPart = (args: string[]) =>
+      args.includes(`${ACCOUNT}.1.2`)
+        ? keychain.items.get(`geniro.test|${ACCOUNT}.1.2`)
+        : undefined;
+
+    const writing: KeychainCommandRunner = (call) =>
+      call.args[0] === '-i'
+        ? Promise.resolve(echo((call.stdin ?? '').slice(3100, 3300)))
+        : keychain.run(call);
+    const reading: KeychainCommandRunner = (call) => {
+      const part = secondPart(call.args);
+      return call.args[0] === 'find-generic-password' && part !== undefined
+        ? Promise.resolve(echo(part.slice(0, 200)))
+        : keychain.run(call);
+    };
+    const removing: KeychainCommandRunner = (call) => {
+      const part = secondPart(call.args);
+      return call.args[0] === 'delete-generic-password' && part !== undefined
+        ? Promise.resolve(echo(part.slice(0, 200)))
+        : keychain.run(call);
+    };
+
+    const messages = [
+      await messageOf(
+        new KeychainStore(writing, OPTIONS).write(ACCOUNT, OTHER_LONG_VALUE),
+      ),
+      await messageOf(new KeychainStore(reading, OPTIONS).read(ACCOUNT)),
+      await messageOf(new KeychainStore(removing, OPTIONS).delete(ACCOUNT)),
+    ];
+
+    expect(messages).toEqual([
+      'the test secret could not be saved to the Keychain (security exited with code 1)',
+      'the test secret could not be read from the Keychain (security exited with code 1)',
+      'the test secret could not be removed from the Keychain (security exited with code 1)',
+    ]);
+    for (const message of messages) {
+      expectNoPartOf(message, VARIED_LONG_VALUE);
+      expectNoPartOf(message, OTHER_LONG_VALUE.slice(3000, 3400));
+    }
+  });
+
+  it('a delete also removes the parts a write cut short left under the other generation', async () => {
+    const keychain = fakeKeychain();
+    const store = new KeychainStore(keychain.run, OPTIONS);
+    await store.write(ACCOUNT, LONG_VALUE);
+    const cutShort: KeychainCommandRunner = (call) =>
+      call.args[0] === '-i'
+        ? keychain.run({
+            ...call,
+            stdin: (call.stdin ?? '').split('\n').slice(0, 2).join('\n') + '\n',
+          })
+        : keychain.run(call);
+    await expect(
+      new KeychainStore(cutShort, OPTIONS).write(ACCOUNT, OTHER_LONG_VALUE),
+    ).rejects.toThrow(/could not be saved/);
+    expect(
+      [...keychain.items.keys()].filter((key) =>
+        key.startsWith(`geniro.test|${ACCOUNT}.2.`),
+      ),
+    ).toHaveLength(2);
+
+    await store.delete(ACCOUNT);
+
+    expect(
+      [...keychain.items.keys()].filter((key) =>
+        key.startsWith(`geniro.test|${ACCOUNT}`),
+      ),
+    ).toEqual([]);
+  });
+
   it('fails a delete the Keychain refused for another reason', async () => {
     const refusing: KeychainCommandRunner = () =>
       Promise.resolve(keychainResult({ code: 1, stderr: 'locked' }));
 
     await expect(
       new KeychainStore(refusing, OPTIONS).delete(ACCOUNT),
-    ).rejects.toThrow(/could not be removed from the Keychain: locked/);
+    ).rejects.toThrow(
+      /could not be removed from the Keychain \(security exited with code 1\)$/,
+    );
   });
 });

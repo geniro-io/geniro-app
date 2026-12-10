@@ -3,6 +3,11 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const { writeClipboardMock } = vi.hoisted(() => ({
+  writeClipboardMock: vi.fn(() => Promise.resolve()),
+}));
+vi.mock('../clipboard', () => ({ writeClipboard: writeClipboardMock }));
+
 import { ErrorBanner } from './error-banner';
 
 (
@@ -255,6 +260,36 @@ describe('ErrorBanner detail', () => {
       container.querySelector('[data-slot="error-banner-detail"]')?.textContent,
     ).toBe('FetchError: boom');
     expect(toggle.textContent).toBe('Hide details');
+  });
+
+  it('copies the technical text whole from beside it', async () => {
+    render({
+      message: 'Couldn’t load your chats.',
+      detail: 'daemon GET /v1/chats failed (no answer): Failed to fetch',
+    });
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="error-banner-details"]')!
+        .click(),
+    );
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Copy details"]')!
+        .click();
+    });
+
+    expect(writeClipboardMock).toHaveBeenCalledWith(
+      'daemon GET /v1/chats failed (no answer): Failed to fetch',
+    );
+  });
+
+  it('sets Details in the sentence’s own type, so the line keeps its height', () => {
+    render({ size: 'sm', message: 'Could not send.', detail: 'boom' });
+
+    expect(
+      container.querySelector('[data-slot="error-banner-details"]')?.className,
+    ).toContain('[font:inherit]');
   });
 
   it('offers no Details without a detail', () => {

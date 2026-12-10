@@ -116,6 +116,19 @@ export interface RunStream {
   commitArrivals: (update: RowsUpdate) => void;
   /** Forget which anchors the live rows have asked for — the thread changed. */
   forgetAnchorAsks: () => void;
+  /**
+   * Swaps a page read in for the rows, anchors and call rows at or below its
+   * newest seq, in one commit; rows held above it stay. The window keeps
+   * drawing until this call.
+   */
+  replaceWindow: (
+    page: {
+      items: readonly ChatItem[];
+      callRows: readonly ChatItem[];
+      anchors: readonly ChatItem[];
+    },
+    heldThrough: number,
+  ) => void;
   /** Mirror of {@link items}, for readers that run outside a render. */
   itemsRef: RefObject<ChatItem[]>;
   /** The newest seq taken into the window — the replay cursor when a socket drops. */
@@ -265,6 +278,55 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     askAnchorsRef.current = anchorAsks.ask;
   }, [anchorAsks.ask]);
 
+  const clearContextReadings = useLatestCallback((): void => {
+    setLiveText((prev) => {
+      const next = new Map(prev);
+      for (const [key, state] of next) {
+        next.set(key, { ...state, contextTokens: null });
+      }
+      return next;
+    });
+  }, []);
+
+  /**
+   * Swaps a page read in for the window while the window stays on screen, in
+   * one commit. The window's rows at or below `heldThrough` (its newest seq when
+   * the page was asked for) are replaced by the page; a row above it arrived
+   * while the page was read, and stays. The anchors held stay too, the page's
+   * copy winning where both carry one: an answer to a live row's ask may have
+   * landed while the page was read, and its row is still on screen.
+   */
+  const replaceWindow = useLatestCallback(
+    (
+      page: {
+        items: readonly ChatItem[];
+        callRows: readonly ChatItem[];
+        anchors: readonly ChatItem[];
+      },
+      heldThrough: number,
+    ): void => {
+      let newest = -1;
+      for (const row of [...page.items, ...page.callRows]) {
+        newest = Math.max(newest, row.seq);
+      }
+      const keepNewer = (prev: ChatItem[]): ChatItem[] =>
+        prev.filter((row) => row.seq > heldThrough);
+      commitItems((prev) => mergeAnchorRows(page.items, keepNewer(prev)));
+      commitCallRows((prev) => mergeAnchorRows(page.callRows, keepNewer(prev)));
+      commitAnchors((prev) => mergeAnchorRows(prev, page.anchors));
+      if (newest > lastSeqRef.current) {
+        lastSeqRef.current = newest;
+      }
+      if (page.items.some(discardsContextReading)) {
+        clearContextReadings();
+      }
+      for (const row of [...page.items, ...page.callRows]) {
+        optionsRef.current.onRow?.(row, false);
+      }
+    },
+    [commitItems, commitCallRows, commitAnchors, clearContextReadings],
+  );
+
   const ingest = useLatestCallback(
     (item: ChatItem, live: boolean): void => {
       if (item.runId !== runIdRef.current) {
@@ -317,17 +379,11 @@ export function useRunStream(options: RunStreamOptions): RunStream {
       // own, and the transcript fold resets at the row. The window (the model's)
       // is not cleared — a compaction does not change it.
       if (discardsContextReading(item)) {
-        setLiveText((prev) => {
-          const next = new Map(prev);
-          for (const [key, state] of next) {
-            next.set(key, { ...state, contextTokens: null });
-          }
-          return next;
-        });
+        clearContextReadings();
       }
       optionsRef.current.onRow?.(item, live);
     },
-    [runIdRef, commitItems, commitCallRows],
+    [runIdRef, commitItems, commitCallRows, clearContextReadings],
   );
 
   useEffect(() => {
@@ -441,6 +497,7 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     commitCallRows,
     commitArrivals,
     forgetAnchorAsks,
+    replaceWindow,
     itemsRef,
     anchorsRef,
     callRowsRef,

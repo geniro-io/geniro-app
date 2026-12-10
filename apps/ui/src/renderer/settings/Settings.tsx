@@ -1,9 +1,4 @@
-import {
-  ChevronLeft,
-  ChevronRight,
-  ExternalLink,
-  RefreshCw,
-} from 'lucide-react';
+import { ChevronLeft, ExternalLink, RefreshCw } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { DaemonHandle } from '../../shared/contracts';
@@ -69,6 +64,7 @@ import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { ShortcutsDialog } from '../components/shortcuts-dialog';
 import { Button } from '../components/ui/button';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { Kbd } from '../components/ui/kbd';
 import { Label } from '../components/ui/label';
 import { ProgressBar } from '../components/ui/progress-bar';
@@ -242,6 +238,26 @@ const FOUND_HIGHLIGHT_MS = 2500;
 
 /** How long a search jump waits for its row to be drawn (a section reads its data first). */
 const FOUND_WAIT_MS = 3000;
+
+function PreambleDisclosure({
+  children,
+}: {
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  return (
+    <details
+      data-slot="host-preamble"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="flex min-h-row cursor-pointer list-none items-center justify-between gap-[16px] px-[14px] py-[10px] text-[13px] leading-[1.4] font-medium [&::-webkit-details-marker]:hidden">
+        Geniro already tells every agent this first
+        <FoldChevron open={open} className="size-[14px] text-hint" />
+      </summary>
+      {children}
+    </details>
+  );
+}
 
 /**
  * Post-onboarding configuration. Reuses the onboarding agent-config UI
@@ -1901,14 +1917,7 @@ export function Settings({
                         ) : null}
                       </SettingsPanelRow>
                       {hostPreamble ? (
-                        <details data-slot="host-preamble" className="group">
-                          <summary className="flex min-h-row cursor-pointer list-none items-center justify-between gap-[16px] px-[14px] py-[10px] text-[13px] leading-[1.4] font-medium [&::-webkit-details-marker]:hidden">
-                            Geniro already tells every agent this first
-                            <ChevronRight
-                              aria-hidden="true"
-                              className="size-[14px] shrink-0 text-hint transition-transform duration-fast ease-standard group-open:rotate-90"
-                            />
-                          </summary>
+                        <PreambleDisclosure>
                           <div className="flex flex-col gap-[8px] px-[14px] pb-[10px]">
                             <p className="text-xs text-muted-foreground">
                               The CLIs are built for a terminal and say so in
@@ -1934,7 +1943,7 @@ export function Settings({
                               />
                             ))}
                           </div>
-                        </details>
+                        </PreambleDisclosure>
                       ) : null}
                     </SettingsPanel>
                   </SettingsGroup>
@@ -2297,11 +2306,10 @@ export function Settings({
                 <McpRegistrySettings
                   api={apis?.mcpRegistry ?? null}
                   projects={apis?.projects ?? null}
+                  projectList={projects}
                   teams={apis?.teams ?? null}
                   client={client}
-                  onOpenMigration={
-                    remote ? undefined : () => setMigration({ only: null })
-                  }
+                  remote={remote}
                   addRequest={addByHand ?? mcpAddRequest}
                   onAddRequestDone={() => {
                     setAddByHand(null);

@@ -98,9 +98,8 @@ const DAEMON_TIMED_OUT =
 const DAEMON_UNREACHABLE = 'Could not reach the daemon';
 
 /**
- * What the transport actually threw: the generated runtime re-throws every
- * fetch rejection as a `FetchError` whose own message is boilerplate about
- * interceptors, with the real error on `.cause`.
+ * What the transport actually threw: every fetch rejection reaches a caller as
+ * a `FetchError` naming the request, with the real error on `.cause`.
  */
 export function transportCause(err: unknown): unknown {
   return err instanceof FetchError ? err.cause : err;
@@ -131,6 +130,14 @@ const uniformErrors: Middleware = {
     throw new Error(
       `daemon ${init.method ?? 'GET'} ${routeOf(url)} failed (${response.status})` +
         `${detail ? `: ${detail}` : ''}`,
+    );
+  },
+  // The runtime's own FetchError names no request; this one does.
+  async onError({ url, init, error }) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new FetchError(
+      error instanceof Error ? error : new Error(reason),
+      `daemon ${init.method ?? 'GET'} ${routeOf(url)} failed (no answer): ${reason}`,
     );
   },
 };

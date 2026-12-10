@@ -155,7 +155,12 @@ export function useRunState(
   client: Pick<DaemonClient, 'onItem' | 'onRunStatus'> | null,
   runId: string | null,
   reconnectNonce: number,
-): { state: RunStateDto; refresh: () => void; loaded: boolean } {
+): {
+  state: RunStateDto;
+  refresh: () => void;
+  loaded: boolean;
+  fresh: boolean;
+} {
   const [read, setRead] = useState<Stamped>(() => ({
     runId,
     state: EMPTY,
@@ -268,5 +273,8 @@ export function useRunState(
     state: own ? read.state : (kept ?? EMPTY),
     refresh,
     loaded: own ? read.answered : kept !== undefined,
+    // Only this opening's own read says what the run holds now; the window and
+    // the kept state may be older.
+    fresh: own && read.answered,
   };
 }

@@ -55,7 +55,7 @@ describe('registryStatus', () => {
     });
   });
 
-  it('names a key a server refused, and keeps Needs sign-in for a server that signs in', () => {
+  it('says a server did not accept its keys, and keeps Needs sign-in for a server that signs in', () => {
     const refused = {
       status: 'needs_sign_in' as const,
       toolCount: null,
@@ -64,7 +64,7 @@ describe('registryStatus', () => {
     };
     expect(registryStatus({ ...refused, signIn: 'header_key' })).toEqual({
       tone: 'bad',
-      word: 'Keys refused',
+      word: 'Keys not accepted',
     });
     expect(registryStatus({ ...refused, signIn: 'oauth' })).toEqual({
       tone: 'warn',

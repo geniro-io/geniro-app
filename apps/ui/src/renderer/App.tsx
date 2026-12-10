@@ -259,7 +259,7 @@ export function App(): React.JSX.Element {
   const [projectRequest, setProjectRequest] = useState<ProjectsRequest | null>(
     () =>
       initialRoute?.view === 'projects' && initialRoute.projectId !== null
-        ? { projectId: initialRoute.projectId }
+        ? { projectId: initialRoute.projectId, tab: initialRoute.tab }
         : null,
   );
   const [shownProjectId, setShownProjectId] = useState<string | null>(() =>
@@ -1176,7 +1176,7 @@ export function App(): React.JSX.Element {
         setThreadRequest(route.runId);
       }
       if (route.view === 'projects') {
-        setProjectRequest({ projectId: route.projectId });
+        setProjectRequest({ projectId: route.projectId, tab: route.tab });
       }
       if (route.view === 'scheduled') {
         setScheduleRequest({ scheduleId: route.scheduleId });

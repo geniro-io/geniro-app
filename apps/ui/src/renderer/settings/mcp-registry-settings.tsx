@@ -25,7 +25,7 @@ import {
   type TeamsClient,
 } from './cli-profile-dirs';
 import { McpCliBanner } from './mcp-cli-banner';
-import { McpRegistryRow, registryLineOf } from './mcp-registry-row';
+import { McpRegistryRow } from './mcp-registry-row';
 import type { McpAddInitial } from './mcp-server-draft';
 import { needOf } from './mcp-server-needs';
 import type { McpPlaceProjects } from './use-mcp-place-tools';
@@ -201,16 +201,13 @@ export function McpRegistrySettings({
   );
 }
 
-/** A global server's line: the projects that switched it off first, when any did. */
-function globalLineOf(
+/** The projects that switched a global server off, when any did. */
+function offInOf(
   server: McpRegistryServer,
   offIn: ReadonlyMap<string, readonly string[]>,
-): string {
+): string | null {
   const projects = offIn.get(server.name) ?? [];
-  const line = registryLineOf(server);
-  return projects.length === 0
-    ? line
-    : `Off in: ${namesList(projects)} · ${line}`;
+  return projects.length === 0 ? null : `Off in: ${namesList(projects)}`;
 }
 
 function GlobalServers({
@@ -292,7 +289,7 @@ function GlobalServers({
                 remote={remote}
                 api={api}
                 actions={actions}
-                line={globalLineOf(server, offIn)}
+                lineLead={offInOf(server, offIn)}
               />
             ))}
           </SettingsList>
@@ -345,7 +342,7 @@ function GlobalServers({
                   remote={remote}
                   api={api}
                   actions={actions}
-                  line={globalLineOf(server, offIn)}
+                  lineLead={offInOf(server, offIn)}
                 />
               ))}
             </SettingsList>

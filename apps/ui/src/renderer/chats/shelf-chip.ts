@@ -24,14 +24,15 @@ const SHELF_CHIP_BASE =
 /**
  * COUNTER — a reading (what the thread produced or runs): the card ground and
  * hairline the composer card and the working-threads pill share, a soft hue
- * fill only while its subject needs the user. ACTION — a press that does
+ * fill only while its subject needs the user. The hairline is drawn inside the
+ * box: the shelf's fade mask clips everything outside a chip's border box. ACTION — a press that does
  * something: the button sheet's secondary ground, so every action on the
  * shelf reads as one kind of button and none as a reading.
  */
 export const shelfChip = cva(SHELF_CHIP_BASE, {
   variants: {
     role: {
-      counter: 'font-normal text-foreground shadow-[0_0_0_1px_var(--border)]',
+      counter: 'font-normal text-foreground shadow-[inset_0_0_0_1px_var(--border)]',
       action:
         'bg-accent font-medium text-foreground is-hover:bg-card is-hover:shadow-[inset_0_0_0_1px_var(--border)] aria-expanded:bg-card aria-expanded:shadow-[inset_0_0_0_1px_var(--border)]',
     },

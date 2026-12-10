@@ -231,6 +231,14 @@ function moveWindowText(): string {
   return document.querySelector('[role="dialog"]')?.textContent ?? '';
 }
 
+function placeShown(): string {
+  return (
+    document.querySelector(
+      '[data-slot="mcp-migration-place-bar"] [data-menu-trigger]',
+    )?.textContent ?? ''
+  );
+}
+
 function cardOf(name: string): HTMLElement {
   const card = document.querySelector<HTMLElement>(
     `[data-slot="mcp-registry-row"]:not([data-need=""])[data-mcp-server="${name}"]`,
@@ -553,19 +561,23 @@ describe('McpRegistrySettings', () => {
     const banner = document.querySelector<HTMLElement>(
       '[data-slot="mcp-cli-banner"]',
     );
-    expect(banner?.textContent).toContain(
-      '2 servers your CLIs use aren’t in Geniro yet',
-    );
+    expect(
+      banner?.querySelector('[data-slot="mcp-cli-banner-title"]')?.textContent,
+    ).toBe('2 servers can be moved to Geniro');
     expect(banner?.textContent).toContain('github, grafana');
     expect(banner?.textContent).not.toContain('figma');
+    expect(
+      banner?.querySelector('[data-slot="mcp-cli-banner-more"]')?.textContent,
+    ).toBe('1 can’t be moved');
     await press(buttonIn(banner!, 'Review and move…'));
-    expect(moveWindowText()).toContain('Move your MCP servers into Global');
+    expect(moveWindowText()).toContain('Move your MCP servers to Geniro');
+    expect(placeShown()).toContain('Global — every project');
     expect(document.body.textContent).toContain(
       "Geniro doesn't read grok's own MCP configuration.",
     );
   });
 
-  it('opens the move window for a CLI server with a key in its address, the one way to add it by hand', async () => {
+  it('shows no banner for a CLI server that cannot move, and Move from your CLIs… lists it with Add by hand', async () => {
     api.listDiscoveredMcpServers.mockResolvedValue({
       servers: [
         aFound({
@@ -579,14 +591,16 @@ describe('McpRegistrySettings', () => {
     });
     await renderPage();
 
-    const banner = document.querySelector<HTMLElement>(
-      '[data-slot="mcp-cli-banner"]',
+    expect(document.querySelector('[data-slot="mcp-cli-banner"]')).toBeNull();
+    await press(buttonIn(document.body, 'Move from your CLIs…'));
+    await press(
+      document.querySelector<HTMLButtonElement>(
+        'section[aria-label="Can’t be moved"] button[aria-expanded]',
+      )!,
     );
-    expect(banner?.textContent).toContain(
-      '1 server your CLIs use isn’t in Geniro yet',
-    );
-    await press(buttonIn(banner!, 'Review and move…'));
-    expect(moveWindowText()).toContain('Move your MCP servers into Global');
+    const row = document.querySelector<HTMLElement>('[data-mcp-key="k-keyed"]');
+    expect(row?.dataset.group).toBe('blocked');
+    expect(buttonIn(row!, 'Add by hand…')).toBeDefined();
   });
 
   it('shows the section in Settings while the constant is on', () => {
@@ -1802,9 +1816,9 @@ describe('Places: the global list and each project', () => {
     const banner = document.querySelector<HTMLElement>(
       '[data-slot="mcp-cli-banner"]',
     );
-    expect(banner?.textContent).toContain(
-      '1 server your CLIs use isn’t in Geniro yet',
-    );
+    expect(
+      banner?.querySelector('[data-slot="mcp-cli-banner-title"]')?.textContent,
+    ).toBe('1 server in this project’s folder can be moved to Geniro');
     expect(banner?.textContent).toContain('webtool');
     expect(banner?.textContent).not.toContain('github');
 
@@ -1885,12 +1899,12 @@ describe('Places: the global list and each project', () => {
     await renderPlaces();
 
     await press(buttonIn(document.body, 'Move from your CLIs…'));
-    expect(moveWindowText()).toContain('Move your MCP servers into Global');
-    await press(buttonIn(document.body, 'Not now'));
+    expect(placeShown()).toContain('Global — every project');
+    await press(buttonIn(document.body, 'Close'));
 
     await press(tabNamed('acme-web'));
     await renderPlaces();
     await press(buttonIn(document.body, 'Move from your CLIs…'));
-    expect(moveWindowText()).toContain('Move your MCP servers into acme-web');
+    expect(placeShown()).toContain('acme-web');
   });
 });

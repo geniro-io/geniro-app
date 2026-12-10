@@ -217,6 +217,9 @@ export function registryScopeOf(
     : 'global';
 }
 
+/** The profile a CLI runs with when none is chosen, as every MCP surface names it. */
+export const DEFAULT_PROFILE_NAME = 'Default profile';
+
 /** A CLI copy's row label: `claude · Default · linear`, with a plugin's or a connector's scope after it. */
 export function copyLabelOf(copy: {
   cli: string;

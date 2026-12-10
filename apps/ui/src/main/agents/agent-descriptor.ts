@@ -1,4 +1,4 @@
-import type { CliKind } from '../../shared/contracts';
+import type { CliAccount, CliKind } from '../../shared/contracts';
 
 /**
  * Everything the Electron MAIN process knows about ONE agent CLI — the facts
@@ -60,6 +60,13 @@ export interface CliInstaller {
   readonly env?: Readonly<Record<string, string>>;
 }
 
+/** What a CLI printed to one login-state question. */
+export interface LoginReply {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+}
+
 /** One login-state question put to a CLI binary. */
 export interface LoginProbe {
   readonly args: readonly string[];
@@ -69,11 +76,13 @@ export interface LoginProbe {
    * exiting non-zero, and `stderr` because some write their status there; a
    * reader that cannot tell must answer null.
    */
-  readonly read: (reply: {
-    stdout: string;
-    stderr: string;
-    exitCode: number;
-  }) => boolean | null;
+  readonly read: (reply: LoginReply) => boolean | null;
+  /**
+   * Which account a signed-in reply names, from the same reply — never a token
+   * or a credential file. Asked only when {@link read} said true. The address
+   * goes through {@link maskEmail} here, since the answer reaches a paired phone.
+   */
+  readonly account?: (reply: LoginReply) => CliAccount | null;
   /**
    * The env that runs this CLI under one named configuration's ACCOUNT, so one
    * probe per configuration answers whether THAT account is signed in.
@@ -134,6 +143,70 @@ export interface RecordedLatestProbe {
   readonly freshForMs: number;
   /** Said on the card when no record answers — none, or a stale one. */
   readonly unansweredReason: string;
+}
+
+/** `sergey@example.com` → `ser…@example.com`; null for anything that is not an address. */
+export function maskEmail(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const at = value.lastIndexOf('@');
+  const local = value.slice(0, at);
+  const domain = value.slice(at + 1);
+  if (at <= 0 || domain === '' || /\s/.test(value)) {
+    return null;
+  }
+  return `${local.slice(0, local.length > 3 ? 3 : 1)}…@${domain}`;
+}
+
+/** An account from its parts, or null when none of them is known. */
+export function cliAccount(account: CliAccount): CliAccount | null {
+  return account.email === null &&
+    account.organization === null &&
+    account.plan === null
+    ? null
+    : account;
+}
+
+/** A non-empty string field of a parsed reply, else null. */
+export function textField(
+  row: Record<string, unknown> | null | undefined,
+  field: string,
+): string | null {
+  const value = row?.[field];
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+}
+
+/**
+ * An organization or team name from a reply, left out when it holds an `@`:
+ * a personal account's organization is named after its address
+ * (`<email>'s Organization`), which would carry the address unmasked.
+ */
+export function organizationName(
+  row: Record<string, unknown> | null | undefined,
+  field: string,
+): string | null {
+  const name = textField(row, field);
+  return name !== null && !name.includes('@') ? name : null;
+}
+
+/**
+ * The account of a reply shaped `{"userInfo": {"email", "teamName", …}}` —
+ * the one cursor-agent's `status` and grok's `whoami` both print. Only the
+ * masked address and the team name are taken; nothing else of `userInfo` is
+ * read, logged or kept.
+ */
+export function readUserInfoAccount({ stdout }: LoginReply): CliAccount | null {
+  const info = parseJsonObject(stdout)?.['userInfo'];
+  const row =
+    typeof info === 'object' && info !== null && !Array.isArray(info)
+      ? (info as Record<string, unknown>)
+      : null;
+  return cliAccount({
+    email: maskEmail(row?.['email']),
+    organization: organizationName(row, 'teamName'),
+    plan: null,
+  });
 }
 
 /** A CLI's JSON reply as an object, or null when it is not one. */

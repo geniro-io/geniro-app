@@ -3,10 +3,12 @@ import { promisify } from 'node:util';
 
 import {
   CLI_KINDS,
+  type CliAccount,
   type CliDetection,
   type CliKind,
   type Settings,
 } from '../shared/contracts';
+import type { LoginProbe, LoginReply } from './agents/agent-descriptor';
 import { descriptorFor } from './agents/agent-descriptors';
 import { probeUpdate, UNKNOWN_CLI_UPDATE } from './cli-update';
 import { probeVersion } from './cli-version';
@@ -36,16 +38,17 @@ const execFileAsync = promisify(execFile);
  * onboarding, before any daemon.
  *
  * `configDir` points the probe at one named configuration; omitted, the CLI
- * answers for its own default profile.
+ * answers for its own default profile. The account comes from the same reply,
+ * and only from one that said signed in.
  */
 async function probeLogin(
   kind: CliKind,
   path: string,
   configDir?: string,
-): Promise<boolean | null> {
+): Promise<LoginAnswer> {
   const probe = descriptorFor(kind).loginProbe;
   if (!probe) {
-    return null;
+    return UNKNOWN_LOGIN;
   }
   const env = {
     ...probeEnv(kind),
@@ -58,7 +61,7 @@ async function probeLogin(
       timeout: 5000,
       env,
     });
-    return probe.read({ stdout, stderr, exitCode: 0 });
+    return answerOf(probe, { stdout, stderr, exitCode: 0 });
   } catch (error) {
     const failure = error as {
       code?: unknown;
@@ -68,13 +71,28 @@ async function probeLogin(
     // A numeric `code` is the binary's own exit status — it ran and answered.
     // Anything else (ENOENT, a timeout's kill) is a question that failed.
     return typeof failure.code === 'number'
-      ? probe.read({
+      ? answerOf(probe, {
           stdout: typeof failure.stdout === 'string' ? failure.stdout : '',
           stderr: typeof failure.stderr === 'string' ? failure.stderr : '',
           exitCode: failure.code,
         })
-      : null;
+      : UNKNOWN_LOGIN;
   }
+}
+
+interface LoginAnswer {
+  loggedIn: boolean | null;
+  account: CliAccount | null;
+}
+
+const UNKNOWN_LOGIN: LoginAnswer = { loggedIn: null, account: null };
+
+function answerOf(probe: LoginProbe, reply: LoginReply): LoginAnswer {
+  const loggedIn = probe.read(reply);
+  return {
+    loggedIn,
+    account: loggedIn === true ? (probe.account?.(reply) ?? null) : null,
+  };
 }
 
 /**
@@ -91,16 +109,26 @@ async function probeProfileLogins(
   kind: CliKind,
   path: string,
   settings: Settings,
-): Promise<Record<string, boolean | null>> {
+): Promise<{
+  logins: Record<string, boolean | null>;
+  accounts: Record<string, CliAccount | null>;
+}> {
   if (descriptorFor(kind).loginProbe?.profileEnv === undefined) {
-    return {};
+    return { logins: {}, accounts: {} };
   }
   const answers = await Promise.all(
     profileDirs(kind, settings).map(
       async (dir) => [dir, await probeLogin(kind, path, dir)] as const,
     ),
   );
-  return Object.fromEntries(answers);
+  return {
+    logins: Object.fromEntries(
+      answers.map(([dir, answer]) => [dir, answer.loggedIn]),
+    ),
+    accounts: Object.fromEntries(
+      answers.map(([dir, answer]) => [dir, answer.account]),
+    ),
+  };
 }
 
 /**
@@ -190,6 +218,8 @@ export async function detectClis(settings: Settings): Promise<CliDetection[]> {
           version: null,
           loggedIn: null,
           profileLogins: {},
+          account: null,
+          profileAccounts: {},
           update: UNKNOWN_CLI_UPDATE,
         };
       }
@@ -198,7 +228,7 @@ export async function detectClis(settings: Settings): Promise<CliDetection[]> {
       // The update probe is handed the version as a PROMISE: only a probe that
       // reads a recorded check against it waits on it.
       const versionRead = probeVersion(kind, path);
-      const [version, loggedIn, profileLogins, update] = await Promise.all([
+      const [version, login, profiles, update] = await Promise.all([
         versionRead,
         probeLogin(kind, path),
         probeProfileLogins(kind, path, settings),
@@ -212,8 +242,10 @@ export async function detectClis(settings: Settings): Promise<CliDetection[]> {
         found: version !== null,
         path,
         version,
-        loggedIn,
-        profileLogins,
+        loggedIn: login.loggedIn,
+        profileLogins: profiles.logins,
+        account: login.account,
+        profileAccounts: profiles.accounts,
         update,
       };
     }),

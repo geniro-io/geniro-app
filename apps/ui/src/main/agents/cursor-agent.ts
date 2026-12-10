@@ -5,6 +5,7 @@ import {
   type CliAgentDescriptor,
   jsonBooleanField,
   parseJsonObject,
+  readUserInfoAccount,
 } from './agent-descriptor';
 
 /** What the main process knows about `cursor-agent`. */
@@ -23,6 +24,7 @@ export const CURSOR_AGENT_DESCRIPTOR: CliAgentDescriptor = {
   loginProbe: {
     args: ['status', '--format', 'json'],
     read: jsonBooleanField('isAuthenticated'),
+    account: readUserInfoAccount,
     profileEnv: (dir) => ({
       HOME: dir,
       AGENT_CLI_CREDENTIAL_STORE: 'file',

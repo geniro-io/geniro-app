@@ -3,8 +3,15 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { CliKind, ConfigProfile } from '../../shared/contracts';
-import { pressMemoryRowAction } from '../__tests__/memory-row-menu';
+import type {
+  CliAccount,
+  CliKind,
+  ConfigProfile,
+} from '../../shared/contracts';
+import {
+  memoryRowActions,
+  pressMemoryRowAction,
+} from '../__tests__/memory-row-menu';
 import {
   addConfigProfile,
   ConfigProfileList,
@@ -421,6 +428,7 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
       signingIn?: string | null;
       busy?: boolean;
       logins?: Record<string, boolean | null>;
+      accounts?: Record<string, CliAccount | null>;
     } = {},
   ): { el: HTMLElement; signIns: string[]; signOuts: string[] } {
     container = document.createElement('div');
@@ -445,6 +453,7 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
           signingIn={auth.signingIn ?? null}
           busy={auth.busy ?? false}
           logins={auth.logins ?? {}}
+          accounts={auth.accounts ?? {}}
         />,
       );
     });
@@ -481,6 +490,63 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
     expect(signOuts).toEqual(['/Users/x/.claude-home']);
   });
 
+  it('signs in AGAIN to the account of the row that was pressed, from its menu', async () => {
+    const { el, signIns, signOuts } = renderAuth(two(), {
+      logins: {
+        '/Users/x/.claude-work': true,
+        '/Users/x/.claude-home': true,
+      },
+    });
+    await pressMemoryRowAction(rowAt(el, 1), 'Sign in again');
+    expect(signIns).toEqual(['/Users/x/.claude-home']);
+    expect(signOuts).toEqual([]);
+  });
+
+  it('lists Sign in again before Sign out, and Remove last', async () => {
+    const { el } = renderAuth(two(), {
+      logins: { '/Users/x/.claude-work': true },
+    });
+    expect(await memoryRowActions(rowAt(el, 0))).toEqual([
+      'Sign in again',
+      'Sign out',
+      'Remove',
+    ]);
+  });
+
+  it('offers no Sign in again where the screen gives no sign-in', async () => {
+    const { el } = renderAuth(two(), {
+      withHandlers: false,
+      logins: { '/Users/x/.claude-work': true },
+    });
+    expect(await memoryRowActions(rowAt(el, 0))).toEqual(['Remove']);
+  });
+
+  it('shows the account under a signed-in row only', () => {
+    const { el } = renderAuth(two(), {
+      logins: {
+        '/Users/x/.claude-work': true,
+        '/Users/x/.claude-home': false,
+      },
+      accounts: {
+        '/Users/x/.claude-work': {
+          email: 'ser…@example.com',
+          organization: 'Corp Labs',
+          plan: 'Max 5x',
+        },
+        '/Users/x/.claude-home': {
+          email: 'old…@example.com',
+          organization: null,
+          plan: null,
+        },
+      },
+    });
+    const captionOf = (index: number): string | null =>
+      rowAt(el, index).querySelector('[data-slot="account-caption"]')
+        ?.textContent ?? null;
+    expect(captionOf(0)).toBe('ser…@example.com · Corp Labs · Max 5x');
+    expect(captionOf(1)).toBeNull();
+  });
+
   it('offers ONE verb per row, chosen by what the CLI said about that account', () => {
     // Both drawn side by side — two mirror-image arrow icons — would leave
     // the user to guess which one applies. A signed-in account's sign-out sits
@@ -515,6 +581,16 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
     expect(signIns).toEqual([]);
     await pressMemoryRowAction(rowAt(el, 0), 'Sign out');
     expect(signOuts).toEqual([]);
+  });
+
+  it('holds Sign in again too while any sign-in owns the card', async () => {
+    const { el, signIns } = renderAuth(two(), {
+      signingIn: null,
+      busy: true,
+      logins: { '/Users/x/.claude-work': true },
+    });
+    await pressMemoryRowAction(rowAt(el, 0), 'Sign in again');
+    expect(signIns).toEqual([]);
   });
 
   it('spins only the row whose sign-in is starting', () => {

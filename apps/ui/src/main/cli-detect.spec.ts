@@ -180,6 +180,9 @@ describe('detectClis', () => {
       loggedIn: true,
       // No named configurations in these settings, so none were asked about.
       profileLogins: {},
+      // The reply named no account, so there is none to show.
+      account: null,
+      profileAccounts: {},
       // Nothing was ASKED about updates — claude has no check that stops short
       // of installing — and the card is told why rather than left to render a
       // blank, which would read as "there is no update".
@@ -203,6 +206,8 @@ describe('detectClis', () => {
       version: null,
       loggedIn: null,
       profileLogins: {},
+      account: null,
+      profileAccounts: {},
       // A CLI that is not installed is asked nothing, and claims nothing — not
       // even the reason a found claude carries, which would be a second answer
       // to a question the "not found on PATH" line already settled.
@@ -285,6 +290,8 @@ describe('detectClis', () => {
       version: null,
       loggedIn: null,
       profileLogins: {},
+      account: null,
+      profileAccounts: {},
       // The update answer is independent of the version probe: it is a fact
       // about the CLI rather than a reading taken from this binary, so a
       // timed-out `--version` does not erase it.
@@ -328,6 +335,18 @@ describe('detectClis', () => {
         expect(claude?.loggedIn).toBe(expected);
       },
     );
+
+    it('names no account for a signed-out profile, even when its reply still carries an address', async () => {
+      const binDir = sandboxDir('bin');
+      fakeBinary(binDir, 'claude');
+      vi.stubEnv('PATH', binDir);
+      stubClaude('{"loggedIn":false,"email":"stale@old.com","orgName":"Old"}');
+
+      const [claude] = await detectClis(settingsWith({}));
+
+      expect(claude?.loggedIn).toBe(false);
+      expect(claude?.account).toBeNull();
+    });
 
     it('asks with `auth status --json`, not the bare status the sibling CLI uses', async () => {
       // The two CLIs spell this differently — `claude auth status --json` vs
@@ -429,6 +448,80 @@ describe('detectClis', () => {
         '/p/lab': false,
       });
       expect(cursor?.profileLogins ?? {}).toEqual({});
+    });
+
+    it("reads each configuration's account from its own reply, and none for a signed-out one", async () => {
+      const binDir = sandboxDir('bin');
+      fakeBinary(binDir, 'claude');
+      vi.stubEnv('PATH', binDir);
+      const replies: Record<string, object> = {
+        default: {
+          loggedIn: true,
+          email: 'sergey@example.com',
+          orgName: "sergey@example.com's Organization",
+          subscriptionType: 'max',
+          planTier: 'max_5x',
+        },
+        '/p/work': {
+          loggedIn: true,
+          email: 'dev@corp.com',
+          orgName: 'Corp Labs',
+          subscriptionType: 'team',
+        },
+        '/p/lab': { loggedIn: false, email: 'stale@old.com' },
+      };
+      mocks.execFile.mockImplementation(
+        (
+          file: string,
+          args: string[],
+          opts: { env?: NodeJS.ProcessEnv } | undefined,
+          cb: ExecFileCallback,
+        ) => {
+          mocks.calls.push({ path: file, args, options: opts });
+          if (args[0] !== 'auth') {
+            cb(null, { stdout: '2.1.280 (Claude Code)\n', stderr: '' });
+            return;
+          }
+          const dir = opts?.env?.CLAUDE_CONFIG_DIR ?? 'default';
+          cb(null, { stdout: JSON.stringify(replies[dir]), stderr: '' });
+        },
+      );
+
+      const [claude] = await detectClis({
+        ...settingsWith({}),
+        configProfiles: [
+          {
+            id: 'a',
+            name: 'work',
+            agent: 'claude',
+            dir: '/p/work',
+            color: 'blue',
+          },
+          {
+            id: 'b',
+            name: 'lab',
+            agent: 'claude',
+            dir: '/p/lab',
+            color: 'green',
+          },
+        ],
+      });
+
+      expect(claude?.account).toEqual({
+        email: 'ser…@example.com',
+        organization: null,
+        plan: 'Max 5x',
+      });
+      expect(claude?.profileAccounts).toEqual({
+        '/p/work': {
+          email: 'd…@corp.com',
+          organization: 'Corp Labs',
+          plan: 'Team',
+        },
+        '/p/lab': null,
+      });
+      // A whole address must never reach the renderer, nor a paired phone.
+      expect(JSON.stringify(claude)).not.toMatch(/sergey@|dev@corp|stale@/);
     });
 
     it('asks each CLI only about ITS OWN named configurations, each under its own variable', async () => {

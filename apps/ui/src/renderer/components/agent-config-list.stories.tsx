@@ -26,6 +26,7 @@ const READY_CLIS: CliDetection[] = [
     path: '/usr/local/bin/claude',
     version: '2.1.235',
     loggedIn: true,
+    account: { email: 'ser…@example.com', organization: null, plan: 'Max 5x' },
     update: NO_UPDATE_INFO,
   },
   {
@@ -34,6 +35,7 @@ const READY_CLIS: CliDetection[] = [
     path: '/usr/local/bin/cursor-agent',
     version: '2026.08.11',
     loggedIn: true,
+    account: { email: 'gra…@team.dev', organization: 'Platform', plan: null },
     update: NO_UPDATE_INFO,
   },
 ];

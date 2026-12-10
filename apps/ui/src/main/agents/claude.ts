@@ -1,4 +1,47 @@
-import { type CliAgentDescriptor, jsonBooleanField } from './agent-descriptor';
+import type { CliAccount } from '../../shared/contracts';
+import {
+  cliAccount,
+  type CliAgentDescriptor,
+  jsonBooleanField,
+  type LoginProbe,
+  maskEmail,
+  organizationName,
+  parseJsonObject,
+  textField,
+} from './agent-descriptor';
+
+/**
+ * The account in `claude auth status --json`: `email`, `orgName`,
+ * `subscriptionType` and `planTier` (2.1.341).
+ */
+export const readClaudeAccount: NonNullable<LoginProbe['account']> = ({
+  stdout,
+}): CliAccount | null => {
+  const row = parseJsonObject(stdout);
+  return cliAccount({
+    email: maskEmail(row?.['email']),
+    organization: organizationName(row, 'orgName'),
+    plan: claudePlan(
+      textField(row, 'subscriptionType'),
+      textField(row, 'planTier'),
+    ),
+  });
+};
+
+/** `max` + `max_5x` → `Max 5x`; `team` + `other` → `Team`. */
+function claudePlan(
+  subscription: string | null,
+  tier: string | null,
+): string | null {
+  if (subscription === null) {
+    return null;
+  }
+  const words =
+    tier !== null && tier.startsWith(`${subscription}_`)
+      ? tier.replace(/_/g, ' ')
+      : subscription;
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
 
 /** What the main process knows about `claude` (Claude Code). */
 export const CLAUDE_DESCRIPTOR: CliAgentDescriptor = {
@@ -42,6 +85,7 @@ export const CLAUDE_DESCRIPTOR: CliAgentDescriptor = {
   loginProbe: {
     args: ['auth', 'status', '--json'],
     read: jsonBooleanField('loggedIn'),
+    account: readClaudeAccount,
     profileEnv: (dir) => ({ CLAUDE_CONFIG_DIR: dir }),
   },
   // Measured three ways on 2.1.251: `claude update` checks and installs in one

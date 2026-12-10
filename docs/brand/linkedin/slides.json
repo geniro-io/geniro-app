@@ -1,0 +1,83 @@
+{
+  "carousel": [
+    {
+      "kind": "cover",
+      "title": "Your coding agents, *working as a team.*",
+      "subtitle": "Claude Code, Codex, Grok Build and Cursor in one Mac app. Free, open source, no cloud.",
+      "shot": "team-run"
+    },
+    {
+      "kind": "shot",
+      "title": "Four CLIs, four terminals. *One desk.*",
+      "subtitle": "Geniro drives the agents you already pay for — through their own CLIs and your own logins.",
+      "shot": "chat"
+    },
+    {
+      "kind": "shot",
+      "title": "Build a team: planner, builder, tester, *reviewer.*",
+      "subtitle": "Each member has a role, its own instructions and its own model. Any member can call any other.",
+      "shot": "member"
+    },
+    {
+      "kind": "shot",
+      "title": "One team, *different CLIs.*",
+      "subtitle": "Ada plans on Claude, Linus builds on Codex, Margaret tests on Cursor — each on the model it does best.",
+      "shot": "team"
+    },
+    {
+      "kind": "shot",
+      "title": "Hand them a board. *Go make coffee.*",
+      "subtitle": "Every card gets its own branch and worktree. Autopilot works the queue; a merged PR closes the card.",
+      "shot": "board"
+    },
+    {
+      "kind": "shot",
+      "title": "One manager for *every thread.*",
+      "subtitle": "Say it in plain words. It sends the work to the right threads and shows you only what needs you.",
+      "shot": "command-center"
+    },
+    {
+      "kind": "shot",
+      "title": "Know what *every task costs.*",
+      "subtitle": "Money, tokens and time by agent, model, project and thread — plus live CPU and RAM per thread.",
+      "shot": "stats"
+    },
+    {
+      "kind": "shot",
+      "title": "An agent reviews the run and *finds the waste.*",
+      "subtitle": "It shows where the time and money went and what each fix should save. Tick it, apply it.",
+      "shot": "fixes"
+    },
+    {
+      "kind": "phone",
+      "title": "Steer it *from your phone.*",
+      "subtitle": "Pair on Wi-Fi, or reach your Mac from anywhere through your own tunnel.",
+      "shot": "phone"
+    },
+    {
+      "kind": "cta",
+      "title": "Free. Open source. *Runs on your Mac.*",
+      "subtitle": "No account, no telemetry, no cloud. Your agents keep their own logins.",
+      "url": "github.com/geniro-io/geniro-app",
+      "note": "macOS · Apple Silicon · Apache-2.0"
+    }
+  ],
+  "covers": [
+    {
+      "name": "cover-1200x628",
+      "width": 1200,
+      "height": 628,
+      "title": "Your coding agents, *working as a team.*",
+      "subtitle": "Claude Code, Codex, Grok Build and Cursor in one Mac app. Free, open source, no cloud.",
+      "shot": "team-run"
+    },
+    {
+      "name": "cover-1200x1200",
+      "width": 1200,
+      "height": 1200,
+      "title": "Your coding agents, *working as a team.*",
+      "subtitle": "Claude Code, Codex, Grok Build and Cursor in one Mac app. Free, open source, no cloud.",
+      "shot": "team-run"
+    }
+  ]
+}

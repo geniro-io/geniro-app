@@ -4,6 +4,10 @@
 /dist
 dist/
 out/
+# The carousel PDF and covers are committed; its single slides are not, since
+# the PDF carries the same pages.
+!docs/brand/linkedin/out/
+docs/brand/linkedin/out/slides/
 /tmp
 .turbo/
 tsconfig.build.tsbuildinfo

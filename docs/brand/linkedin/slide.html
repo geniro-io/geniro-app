@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Geniro slide</title>
+    <link rel="stylesheet" href="brand.css" />
+    <style>
+      @page {
+        margin: 0;
+        size: 1080px 1350px;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="pages"></main>
+    <script>
+      const ICON = '../../../apps/ui/resources/icon.png';
+      const SHOTS = 'shots/';
+
+      const escape = (text) =>
+        text.replace(
+          /[&<>"]/g,
+          (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c],
+        );
+      const emphasis = (text) =>
+        escape(text).replace(/\*([^*]+)\*/g, '<em>$1</em>');
+
+      const brand = (count) =>
+        `<div class="brand"><img src="${ICON}" alt="" />Geniro${count ? `<span class="count">${count}</span>` : ''}</div>`;
+      const words = (slide) =>
+        `<h1 class="title">${emphasis(slide.title)}</h1><p class="subtitle">${emphasis(slide.subtitle)}</p>`;
+      const frame = (shot, narrow) =>
+        `<div class="window${narrow ? ' narrow' : ''}"><div class="chrome"><i></i><i></i><i></i></div><img src="${SHOTS}${shot}.png" alt="" /></div>`;
+
+      function page(slide, index, total) {
+        const count = `${index + 1} / ${total}`;
+        if (slide.kind === 'cta')
+          return `<section class="slide cta">${brand(count)}<div class="disc"><img src="${ICON}" alt="" /></div>${words(slide)}<p class="url">${escape(slide.url)}</p><p class="note">${escape(slide.note)}</p></section>`;
+        if (slide.kind === 'phone')
+          return `<section class="slide">${brand(count)}${words(slide)}<div class="phone"><img src="${SHOTS}${slide.shot}.png" alt="" /></div></section>`;
+        const swipe =
+          slide.kind === 'cover' ? '<div class="swipe">Swipe →</div>' : '';
+        return `<section class="slide">${brand(count)}${words(slide)}${frame(slide.shot, slide.narrow)}${swipe}</section>`;
+      }
+
+      function cover(spec) {
+        const shape = spec.width > spec.height ? 'wide' : 'square';
+        const style = `style="width:${spec.width}px;height:${spec.height}px"`;
+        if (shape === 'wide')
+          return `<section class="slide social wide" ${style}><div class="text">${brand()}${words(spec)}</div>${frame(spec.shot)}</section>`;
+        return `<section class="slide social square" ${style}>${brand()}${words(spec)}${frame(spec.shot)}</section>`;
+      }
+
+      /** Called by scripts/brand/render.mjs: draws the slides, or one cover, and resolves once every picture has loaded. */
+      window.draw = async ({ slides, cover: spec }) => {
+        const pages = document.getElementById('pages');
+        pages.innerHTML = spec
+          ? cover(spec)
+          : slides
+              .map((slide, index) => page(slide, index, slides.length))
+              .join('');
+        await document.fonts.ready;
+        await Promise.all(
+          [...document.images].map((img) =>
+            img.complete && img.naturalWidth > 0
+              ? null
+              : new Promise((done, fail) => {
+                  img.onload = done;
+                  img.onerror = () =>
+                    fail(new Error(`cannot load ${img.getAttribute('src')}`));
+                }),
+          ),
+        );
+        return [...pages.children].map((section) => {
+          const box = section.getBoundingClientRect();
+          return {
+            x: box.left,
+            y: box.top,
+            width: box.width,
+            height: box.height,
+          };
+        });
+      };
+    </script>
+  </body>
+</html>

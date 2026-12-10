@@ -1,16 +1,23 @@
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { EntityManager } from '@mikro-orm/sqlite';
 
 import { mintToken } from '../../auth/mint-token';
-import type { RecommendationsPayload } from '../../v1/agents/chat.types';
+import type {
+  HostQuestion,
+  RecommendationsPayload,
+} from '../../v1/agents/chat.types';
 import { RunDao } from '../../v1/agents/dao/run.dao';
 import { writeAnalysedRuns } from '../../v1/agents/utils/analysed-runs';
 import { writeRunStageProgress } from '../../v1/agents/utils/stage-progress';
 import { Run } from '../../v1/runs/entity/run.entity';
 import { RunGroup } from '../../v1/runs/entity/run-group.entity';
 import { AgentKind, type ItemKind } from '../../v1/runs/runs.types';
+import { Schedule } from '../../v1/schedules/entity/schedule.entity';
+import type { ScheduleRepeat } from '../../v1/schedules/schedules.types';
+import { nextFireAfter } from '../../v1/schedules/utils/next-fire';
 import { ArtifactShare } from '../../v1/shares/entity/artifact-share.entity';
 import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
@@ -25,9 +32,12 @@ import { foldStages } from '../../v1/teams/utils/stage-fold';
 import { teamSnapshotOf } from '../../v1/teams/utils/team-snapshot';
 import {
   patchRun,
+  questionCardItem,
   updateStandSettings,
+  waitingQuestionExtra,
   writeBoardCard,
   writeBoardProject,
+  writeFinishedThread,
 } from './stand-seed-helpers';
 import {
   fixtureId,
@@ -44,7 +54,8 @@ import {
  * The README's world: the fictional acme-web and acme-api projects, their
  * chats, a team and its runs, a board, a month of spend, two team analyses,
  * shared pages and saved run configurations — everything the screenshots in
- * `docs/screenshots/` show, and nothing else, so a stand seeded with it alone
+ * `docs/screenshots/` and `docs/brand/linkedin/shots/` show, and nothing
+ * else, so a stand seeded with it alone
  * looks like a user's own profile.
  */
 
@@ -123,6 +134,7 @@ interface ChatSpec {
   model: string;
   items: SeedItem[];
   context?: { tokens: number; windowTokens: number };
+  pendingQuestion?: { requestId: string; questions: HostQuestion[] };
 }
 
 /** The model each member of a seeded team run turns on, for its ledger rows. */
@@ -200,6 +212,12 @@ function writeReadmeChat(
     items: spec.items,
     extra: {
       groupId: place.groupId,
+      ...(spec.pendingQuestion === undefined
+        ? {}
+        : waitingQuestionExtra(
+            spec.pendingQuestion.requestId,
+            spec.pendingQuestion.questions,
+          )),
       ...(spec.context === undefined
         ? {}
         : {
@@ -586,13 +604,22 @@ interface StageSpec {
   text: string;
 }
 
+/** How a run's lead last spoke: its report, or a question the run now waits on. */
+type TeamRunEnd =
+  | { kind: 'report'; closing: string; leadTurn: Turn }
+  | {
+      kind: 'question';
+      text: string;
+      requestId: string;
+      questions: HostQuestion[];
+    };
+
 interface TeamRunSpec {
   lead: string;
   request: string;
   opening: SeedItem[];
   steps: (CallSpec | StageSpec)[];
-  closing: string;
-  leadTurn: Turn;
+  end: TeamRunEnd;
   /** When the run's last row landed. */
   endSecondsAgo: number;
 }
@@ -721,11 +748,19 @@ function teamRunItems(spec: TeamRunSpec): {
       }),
     );
   }
-  items.push(lead('message', { text: spec.closing }, 'assistant'), {
-    ...turnDone(spec.leadTurn),
-    memberId: spec.lead,
-    secondsAgo: at(1),
-  });
+  if (spec.end.kind === 'report') {
+    items.push(lead('message', { text: spec.end.closing }, 'assistant'), {
+      ...turnDone(spec.end.leadTurn),
+      memberId: spec.lead,
+      secondsAgo: at(1),
+    });
+  } else {
+    items.push(lead('message', { text: spec.end.text }, 'assistant'), {
+      ...questionCardItem(spec.end.requestId, spec.end.questions),
+      memberId: spec.lead,
+      secondsAgo: at(1),
+    });
+  }
   return { items, moves };
 }
 
@@ -764,6 +799,9 @@ function writeReadmeTeamRun(
     items,
     extra: {
       ...(spec.groupId === undefined ? {} : { groupId: spec.groupId }),
+      ...(spec.run.end.kind === 'question'
+        ? waitingQuestionExtra(spec.run.end.requestId, spec.run.end.questions)
+        : {}),
       ...(spec.team.doc.stages === undefined ||
       spec.team.doc.stages.length === 0
         ? {}
@@ -1056,14 +1094,17 @@ function savedSearchesRun(): TeamRunSpec {
         text: 'Draft pull request #482 is open.',
       },
     ],
-    closing:
-      'Both halves fit together. Two small findings, neither blocking — no cap on saved searches, and an empty name is accepted. The draft pull request #482 is open.',
-    leadTurn: {
-      costUsd: 0.48,
-      durationMs: 55_000,
-      inputTokens: 16_000,
-      outputTokens: 2_800,
-      cacheReadTokens: 120_000,
+    end: {
+      kind: 'report',
+      closing:
+        'Both halves fit together. Two small findings, neither blocking — no cap on saved searches, and an empty name is accepted. The draft pull request #482 is open.',
+      leadTurn: {
+        costUsd: 0.48,
+        durationMs: 55_000,
+        inputTokens: 16_000,
+        outputTokens: 2_800,
+        cacheReadTokens: 120_000,
+      },
     },
     endSecondsAgo: 60 * 60,
   };
@@ -1174,16 +1215,235 @@ function csvExportRun(): TeamRunSpec {
         text: 'Draft pull request #471 is open.',
       },
     ],
-    closing: 'The CSV export is in a draft pull request, #471.',
-    leadTurn: {
-      costUsd: 0.31,
-      durationMs: 38_000,
-      inputTokens: 11_000,
-      outputTokens: 1_800,
-      cacheReadTokens: 80_000,
+    end: {
+      kind: 'report',
+      closing: 'The CSV export is in a draft pull request, #471.',
+      leadTurn: {
+        costUsd: 0.31,
+        durationMs: 38_000,
+        inputTokens: 11_000,
+        outputTokens: 1_800,
+        cacheReadTokens: 80_000,
+      },
     },
     endSecondsAgo: 2 * 24 * 60 * 60,
   };
+}
+
+const REFUND_QUESTIONS: HostQuestion[] = [
+  {
+    header: 'Review',
+    question:
+      'Grace found that a refund larger than the captured amount is accepted. Fix it before the pull request, or open it and fix this next?',
+    options: [
+      {
+        label: 'Fix it first',
+        description:
+          'Linus caps the refund at the captured amount; about ten minutes.',
+      },
+      {
+        label: 'Open the PR now',
+        description: 'Ship the flow as it is and file the cap as its own card.',
+      },
+    ],
+  },
+];
+
+function partialRefundsRun(): TeamRunSpec {
+  return {
+    lead: 'ada',
+    request:
+      'Let support refund part of an order from the order page: pick the lines, see the total, confirm.',
+    opening: [
+      {
+        kind: 'message',
+        role: 'assistant',
+        payload: {
+          text: 'A Refund panel on the order page with a checkbox per line and the running total. Linus builds it on the payments API, Margaret tests it, Grace reviews.',
+        },
+      },
+    ],
+    steps: [
+      {
+        kind: 'stage',
+        id: 'plan',
+        title: 'Plan',
+        next: 'build',
+        text: 'Plan agreed.',
+      },
+      {
+        kind: 'call',
+        callee: 'linus',
+        callId: 'call-1',
+        title: 'Build the refund panel',
+        brief:
+          'Add POST /v1/orders/:id/refunds for chosen lines and the Refund panel on the order page.',
+        work: [
+          ...tool(
+            'readme-refund-test',
+            'Bash',
+            { command: 'pnpm test src/orders/refunds' },
+            'Tests  12 passed (12)',
+          ),
+        ],
+        answer: 'The panel refunds the chosen lines; twelve tests pass.',
+        turn: {
+          costUsd: 0.71,
+          durationMs: 156_000,
+          inputTokens: 22_000,
+          outputTokens: 4_600,
+          cacheReadTokens: 160_000,
+        },
+      },
+      {
+        kind: 'call',
+        callee: 'margaret',
+        callId: 'call-2',
+        title: 'Test the partial refunds',
+        brief: 'Cover one line, every line, and a refund after a discount.',
+        work: [
+          ...tool(
+            'readme-refund-spec',
+            'Bash',
+            { command: 'pnpm test src/orders' },
+            'Tests  51 passed (51)',
+          ),
+        ],
+        answer: 'One line, all lines and discounted orders are covered.',
+        turn: {
+          costUsd: 0.41,
+          durationMs: 94_000,
+          inputTokens: 13_000,
+          outputTokens: 2_800,
+          cacheReadTokens: 96_000,
+        },
+      },
+      {
+        kind: 'stage',
+        id: 'build',
+        title: 'Build',
+        next: 'review',
+        text: 'Built and tested.',
+      },
+      {
+        kind: 'call',
+        callee: 'grace',
+        callId: 'call-3',
+        title: 'Review the partial refunds',
+        brief: 'Review the refund route and the panel.',
+        work: [],
+        answer:
+          'One high finding: a refund above the captured amount is accepted. The rest is clean.',
+        turn: {
+          costUsd: 0.55,
+          durationMs: 78_000,
+          inputTokens: 16_000,
+          outputTokens: 2_100,
+          cacheReadTokens: 118_000,
+        },
+      },
+    ],
+    end: {
+      kind: 'question',
+      text: 'Review found one problem. I need your call before the pull request.',
+      requestId: fixtureId('stand-readme-refunds-request'),
+      questions: REFUND_QUESTIONS,
+    },
+    endSecondsAgo: 3 * 60,
+  };
+}
+
+const RETRY_QUESTIONS: HostQuestion[] = [
+  {
+    header: 'Retries',
+    question: 'How should the webhook queue retry a failed delivery?',
+    options: [
+      {
+        label: 'Exponential',
+        description: '1 s, 2 s, 4 s … up to an hour, eight tries.',
+      },
+      {
+        label: 'Fixed',
+        description: 'Every 30 seconds, twenty tries.',
+      },
+    ],
+  },
+];
+
+/** The command center's manager chat, as it reads after the user asked what needs them. */
+function managerItems(): SeedItem[] {
+  return [
+    say('What needs me today?'),
+    reply(
+      [
+        'Three things wait on you:',
+        '',
+        '- **Partial refunds** — Grace found one problem in review; the team needs your call before the pull request.',
+        '- **Webhook retries** — pick a retry policy.',
+        '- **Payment SDK v5** — the draft pull request #489 is ready for your read.',
+        '',
+        'Everything else is quiet.',
+      ].join('\n'),
+    ),
+    turnDone({
+      costUsd: 0.09,
+      durationMs: 14_000,
+      inputTokens: 6_000,
+      outputTokens: 400,
+      cacheReadTokens: 30_000,
+    }),
+  ];
+}
+
+/** Two weekly prompts on acme-web, due days away so a stand never fires one. */
+function writeSchedules(em: EntityManager, projectId: string): void {
+  const now = new Date();
+  const weekly = (
+    key: string,
+    name: string,
+    prompt: string,
+    daysAhead: number,
+    time: string,
+  ): void => {
+    const repeat: ScheduleRepeat = {
+      kind: 'weekly',
+      time,
+      date: null,
+      weekday: (now.getDay() + daysAhead) % 7,
+      everyHours: null,
+    };
+    em.create(Schedule, {
+      id: fixtureId(`stand-readme-schedule-${key}`),
+      projectId,
+      name,
+      prompt,
+      agentKind: AgentKind.Claude,
+      model: SONNET,
+      repeatKind: repeat.kind,
+      repeatTime: repeat.time,
+      repeatWeekday: repeat.weekday,
+      enabled: true,
+      failureStreak: 0,
+      missedCount: 0,
+      nextFireAt: nextFireAfter(repeat, now),
+      createdAt: new Date(now.getTime() - 9 * 86_400_000),
+      updatedAt: new Date(now.getTime() - 9 * 86_400_000),
+    });
+  };
+  weekly(
+    'dependency-audit',
+    'Weekly dependency audit',
+    'Check every dependency for a security advisory or a major release, and open one card per upgrade worth doing.',
+    3,
+    '09:00',
+  );
+  weekly(
+    'release-notes',
+    'Draft the release notes',
+    'Draft the release notes from the pull requests merged this week, grouped by area.',
+    5,
+    '16:00',
+  );
 }
 
 const RELEASE_NOTES_TEAM = TeamSchema.parse({
@@ -1310,13 +1570,16 @@ function releaseNotesRun(version: string, endSecondsAgo: number): TeamRunSpec {
         },
       },
     ],
-    closing: `The ${version} notes are ready.`,
-    leadTurn: {
-      costUsd: 0.39,
-      durationMs: 30_000,
-      inputTokens: 9_000,
-      outputTokens: 2_400,
-      cacheReadTokens: 60_000,
+    end: {
+      kind: 'report',
+      closing: `The ${version} notes are ready.`,
+      leadTurn: {
+        costUsd: 0.39,
+        durationMs: 30_000,
+        inputTokens: 9_000,
+        outputTokens: 2_400,
+        cacheReadTokens: 60_000,
+      },
     },
     endSecondsAgo,
   };
@@ -1367,13 +1630,16 @@ function docsRun(page: string, endSecondsAgo: number): TeamRunSpec {
         },
       },
     ],
-    closing: `The ${page} page is ready.`,
-    leadTurn: {
-      costUsd: 0.27,
-      durationMs: 24_000,
-      inputTokens: 8_000,
-      outputTokens: 2_200,
-      cacheReadTokens: 50_000,
+    end: {
+      kind: 'report',
+      closing: `The ${page} page is ready.`,
+      leadTurn: {
+        costUsd: 0.27,
+        durationMs: 24_000,
+        inputTokens: 8_000,
+        outputTokens: 2_200,
+        cacheReadTokens: 50_000,
+      },
     },
     endSecondsAgo,
   };
@@ -2170,6 +2436,79 @@ const SHARE_PLACES = [
   },
 ] as const;
 
+const INBOX_TURN: Turn = {
+  costUsd: 0.58,
+  durationMs: 132_000,
+  inputTokens: 18_000,
+  outputTokens: 3_200,
+  cacheReadTokens: 140_000,
+};
+
+/** A thread that finished and left the user one thing to do, as the Inbox shows it. */
+function writeInboxThread(
+  em: EntityManager,
+  place: { projectId: string; groupId: string },
+  spec: {
+    id: string;
+    title: string;
+    minutesAgo: number;
+    cwd: string;
+    request: string;
+    summary: string;
+    needsYou: string;
+    report: string;
+  },
+): void {
+  const items = writeFinishedThread(em, spec.cwd, {
+    id: spec.id,
+    title: spec.title,
+    minutesAgo: spec.minutesAgo,
+    before: [say(spec.request)],
+    summary: spec.summary,
+    needsYou: spec.needsYou,
+    report: spec.report,
+    extra: { groupId: place.groupId },
+    closingTurn: turnDone(INBOX_TURN),
+  });
+  patchRun(em, fixtureId(spec.id), {
+    projectId: place.projectId,
+    projectSource: 'folder',
+  });
+  Object.assign(em.getUnitOfWork().getById(Run, fixtureId(spec.id)) ?? {}, {
+    model: SONNET,
+  });
+  recordTurns(em, {
+    runId: fixtureId(spec.id),
+    minutesAgo: spec.minutesAgo,
+    cwd: spec.cwd,
+    items,
+    agentKind: AgentKind.Claude,
+    model: SONNET,
+  });
+}
+
+/** One paired phone in the Electron side's device list; its token is invented, so it opens nothing. */
+function writePairedPhone(userDataDir: string): void {
+  const now = Date.now();
+  writeFileSync(
+    join(userDataDir, 'remote-devices.json'),
+    JSON.stringify(
+      [
+        {
+          id: 'readme-iphone',
+          tokenHash: createHash('sha256').update('readme-iphone').digest('hex'),
+          label: 'iPhone',
+          pairedAt: new Date(now - 6 * 86_400_000).toISOString(),
+          lastSeenAt: new Date(now - 4 * 60_000).toISOString(),
+        },
+      ],
+      null,
+      2,
+    ),
+    { mode: 0o600 },
+  );
+}
+
 /** What the README's settings shots show: sharing places, run configurations and fast actions, in the light theme. */
 function writeReadmeSettings(userDataDir: string): void {
   const runConfig = (
@@ -2195,6 +2534,25 @@ function writeReadmeSettings(userDataDir: string): void {
   updateStandSettings(userDataDir, (settings) => ({
     ...settings,
     theme: 'light',
+    featureGuideShown: true,
+    mcpMigrationOffered: true,
+    practice: {
+      startedAt: null,
+      steps: {},
+      sample: {
+        folder: null,
+        runIds: [],
+        groupIds: [],
+        groupIdsAtStart: [],
+        projectId: null,
+        configIds: [],
+        teamSlug: null,
+      },
+      outcome: 'open',
+      panelHidden: false,
+      offerShown: true,
+      chipRemoved: false,
+    },
     sharing: {
       destinations: SHARE_PLACES,
       defaultDestinationId: 'readme-gcs',
@@ -2463,9 +2821,87 @@ export function writeReadme(
     applied: ['W-1'],
   });
 
+  writeReadmeTeamRun(em, {
+    id: 'stand-readme-partial-refunds',
+    title: 'Partial refunds on the order page',
+    cwd: ACME_WEB,
+    team: DEV_TEAM_REF,
+    run: partialRefundsRun(),
+    groupId: webPlace.groupId,
+    projectId: web.id,
+  });
+  const retryRequest = fixtureId('stand-readme-retry-request');
+  writeReadmeChat(
+    em,
+    {
+      id: 'stand-readme-retry-policy',
+      title: 'Retry policy for the webhook queue',
+      minutesAgo: 9,
+      cwd: ACME_API,
+      agentKind: AgentKind.Claude,
+      model: SONNET,
+      items: [
+        say('Failed webhook deliveries are dropped. Add retries to the queue.'),
+        reply(
+          'The queue can retry in two ways. I need your choice before I change the worker.',
+        ),
+        questionCardItem(retryRequest, RETRY_QUESTIONS),
+      ],
+      pendingQuestion: { requestId: retryRequest, questions: RETRY_QUESTIONS },
+    },
+    apiPlace,
+  );
+  writeInboxThread(em, apiPlace, {
+    id: 'stand-readme-sdk-upgrade',
+    title: 'Upgrade the payment SDK to v5',
+    minutesAgo: 12,
+    cwd: ACME_API,
+    request: 'Upgrade the payment SDK to v5 and keep the webhooks working.',
+    summary:
+      'The payment SDK is on v5 and every webhook test passes. Draft pull request #489 is open.',
+    needsYou: 'Read the migration note in #489 and mark it ready for review.',
+    report:
+      'Done. v5 renames two webhook events; the handlers now accept both names, and the migration note in #489 explains the switch-over.',
+  });
+  writeInboxThread(em, webPlace, {
+    id: 'stand-readme-checkout-a11y',
+    title: 'Accessibility pass on checkout',
+    minutesAgo: 35,
+    cwd: ACME_WEB,
+    request: 'Run an accessibility pass on the checkout and fix what you find.',
+    summary: 'Fixed 14 of 16 contrast and label problems on the checkout.',
+    needsYou:
+      'Decide on the last two: both need a darker brand orange on buttons.',
+    report:
+      'Fourteen problems are fixed. The last two need the brand orange darkened on buttons, which is a design call.',
+  });
+  const managerTurns = managerItems();
+  writeChat(em, {
+    id: 'stand-readme-manager',
+    title: 'Command center',
+    minutesAgo: 2,
+    cwd: ACME_WEB,
+    items: managerTurns,
+    extra: { commandCenter: true },
+  });
+  Object.assign(
+    em.getUnitOfWork().getById(Run, fixtureId('stand-readme-manager')) ?? {},
+    { model: SONNET },
+  );
+  recordTurns(em, {
+    runId: fixtureId('stand-readme-manager'),
+    minutesAgo: 2,
+    cwd: ACME_WEB,
+    items: managerTurns,
+    agentKind: AgentKind.Claude,
+    model: SONNET,
+  });
+  writeSchedules(em, web.id);
+
   writeBoard(em, web, offline);
   writeSpendHistory(em);
   writeReadmeSettings(userDataDir);
+  writePairedPhone(userDataDir);
 }
 
 /** The team library with the lead's picture, the shared page, and a thread row for each deleted thread of the spend history. */
@@ -2519,5 +2955,22 @@ export async function finishReadme(
   );
   for (const row of rows) {
     await activity.insertThreadOnce(row.runId, row.occurredAt, em);
+  }
+  const opened = [...rows]
+    .sort((a, b) => a.runId.localeCompare(b.runId))
+    .filter((_, index) => index % 3 === 0);
+  for (const [index, row] of opened.entries()) {
+    const number = 440 + index * 3;
+    await activity.insertPullRequestOnce(
+      {
+        runId: row.runId,
+        owner: 'acme',
+        repo: 'acme-web',
+        number,
+        url: `https://github.com/acme/acme-web/pull/${number}`,
+        occurredAt: row.occurredAt,
+      },
+      em,
+    );
   }
 }

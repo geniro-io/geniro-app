@@ -15,7 +15,6 @@ import {
   type HostQuestion,
   type RunOutcomePayload,
   SINGLE_AGENT_NODE,
-  type StoredThreadOutcome,
 } from '../../v1/agents/chat.types';
 import { NodeStateDao } from '../../v1/agents/dao/node-state.dao';
 import { RunDao } from '../../v1/agents/dao/run.dao';
@@ -29,9 +28,7 @@ import {
   hostCardQuestions,
   hostQuestionCardInput,
 } from '../../v1/agents/utils/host-question';
-import { serializePendingQuestion } from '../../v1/agents/utils/pending-question';
 import { pullRequestOutcomeKey } from '../../v1/agents/utils/pull-request-capture';
-import { writeThreadOutcome } from '../../v1/agents/utils/run-goals';
 import {
   carriesUsage,
   usageFiguresFrom,
@@ -47,6 +44,7 @@ import { Run } from '../../v1/runs/entity/run.entity';
 import { ThreadMessage } from '../../v1/runs/entity/thread-message.entity';
 import { UiSurface } from '../../v1/runs/entity/ui-surface.entity';
 import { AgentKind, type ItemKind } from '../../v1/runs/runs.types';
+import { Schedule } from '../../v1/schedules/entity/schedule.entity';
 import { ArtifactShare } from '../../v1/shares/entity/artifact-share.entity';
 import { TeamVersionDao } from '../../v1/stats/dao/team-version.dao';
 import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
@@ -73,10 +71,13 @@ import {
   type BoardCard,
   linkRun,
   patchSeededRun,
+  questionCardItem,
   type RunPatch,
   updateStandSettings,
+  waitingQuestionExtra,
   writeBoardCard,
   writeBoardProject,
+  writeFinishedThread,
 } from './stand-seed-helpers';
 import {
   clearFixtureRuns,
@@ -236,6 +237,7 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     await em.nativeDelete(ThreadMessage, {
       id: { $like: `${STAND_PREFIX}%` },
     });
+    await em.nativeDelete(Schedule, { id: { $like: `${STAND_PREFIX}%` } });
     const cwd = seedCwd();
     const userDataDir = context.userDataDir ?? environment.userDataDir;
     for (const store of ['attachments', 'artifacts']) {
@@ -452,7 +454,7 @@ function writeWaitingQuestion(em: EntityManager, cwd: string): void {
     minutesAgo: 6,
     cwd,
     items: waitingQuestionItems(requestId),
-    extra: waitingQuestionExtra(requestId),
+    extra: waitingQuestionExtra(requestId, WAITING_QUESTIONS),
   });
   const joinedAt = new Date();
   em.create(
@@ -494,37 +496,6 @@ function waitingQuestionItems(requestId: string): SeedItem[] {
     ),
     questionCardItem(requestId, WAITING_QUESTIONS),
   ];
-}
-
-/** A question card held open on its thread: the approval request a boot makes answerable. */
-function questionCardItem(
-  requestId: string,
-  questions: HostQuestion[],
-): SeedItem {
-  return {
-    kind: 'approval_request',
-    payload: {
-      id: requestId,
-      toolName: HOST_QUESTION_TOOL,
-      input: hostQuestionCardInput(null, questions),
-      questions: hostCardQuestions(questions),
-    },
-  };
-}
-
-/** The run's pointer to its open question card: a boot reads it back to make the card answerable. */
-function waitingQuestionExtra(
-  requestId: string,
-  questions: HostQuestion[] = WAITING_QUESTIONS,
-): { pendingQuestion: string } {
-  return {
-    pendingQuestion: serializePendingQuestion({
-      kind: 'question',
-      requestId,
-      title: null,
-      questions,
-    }),
-  };
 }
 
 const RELEASE_TONE_QUESTIONS: HostQuestion[] = [
@@ -770,7 +741,7 @@ function writeBoardStates(em: EntityManager, cwd: string): void {
     minutesAgo: 6,
     cwd,
     items: waitingQuestionItems(questionId),
-    extra: waitingQuestionExtra(questionId),
+    extra: waitingQuestionExtra(questionId, WAITING_QUESTIONS),
   });
   writeBoardCard(
     em,
@@ -1606,7 +1577,7 @@ function writeCommandCenter(
     minutesAgo: 6,
     cwd: atlasFolder,
     items: waitingQuestionItems(questionId),
-    extra: waitingQuestionExtra(questionId),
+    extra: waitingQuestionExtra(questionId, WAITING_QUESTIONS),
   });
   patchSeededRun(em, 'stand-cc-question', onAtlas);
   em.create(
@@ -2235,72 +2206,6 @@ function writeInboxCards(
   writeManagerChat(em, cwd);
 }
 
-/**
- * A thread that ended on its recorded outcome: the outcome row the transcript
- * draws, the run's own column that the Done card and the Inbox read, and the
- * final reply the folded report shows. A `needsYou` left out is an outcome
- * stored before its agent said what it needed: the key is absent, not empty.
- */
-function writeFinishedThread(
-  em: EntityManager,
-  cwd: string,
-  spec: {
-    id: string;
-    runId?: string;
-    title: string;
-    minutesAgo: number;
-    before: SeedItem[];
-    summary: string;
-    needsYou?: string;
-    mainPage?: string;
-    report: string;
-  },
-): void {
-  const outcomeItem: SeedItem = {
-    kind: 'thread_outcome',
-    payload: {
-      kind: 'success',
-      summary: spec.summary,
-      teamSlug: null,
-      nodeId: SINGLE_AGENT_NODE,
-      conversationId: null,
-      ...(spec.needsYou === undefined ? {} : { needsYou: spec.needsYou }),
-      ...(spec.mainPage === undefined ? {} : { mainPage: spec.mainPage }),
-    },
-  };
-  const items = [
-    ...spec.before,
-    outcomeItem,
-    reply(spec.report),
-    turnComplete(),
-  ];
-  writeChat(em, {
-    id: spec.id,
-    runId: spec.runId,
-    title: spec.title,
-    minutesAgo: spec.minutesAgo,
-    cwd,
-    items,
-  });
-  const runId = spec.runId ?? fixtureId(spec.id);
-  const run = em.getUnitOfWork().getById(Run, runId);
-  if (run === undefined) {
-    throw new Error(
-      `the seeded run ${runId} was not written before its outcome`,
-    );
-  }
-  const outcome: StoredThreadOutcome = {
-    kind: 'success',
-    summary: spec.summary,
-    source: 'recorded',
-    seq: items.indexOf(outcomeItem) + 1,
-    at: new Date(Date.now() - spec.minutesAgo * 60_000).toISOString(),
-    ...(spec.needsYou === undefined ? {} : { needsYou: spec.needsYou }),
-    ...(spec.mainPage === undefined ? {} : { mainPage: spec.mainPage }),
-  };
-  run.threadOutcome = writeThreadOutcome(outcome);
-}
-
 /** A `show_artifact` row announcing a page of a solo thread, with the kind it was published as. */
 function pageRow(
   artifactId: string,
@@ -2387,7 +2292,7 @@ function writeCrowdedThreads(em: EntityManager, cwd: string): void {
       cwd: project.folder,
       ...(index % 2 === 0 ? { team: CROWDED_TEAM_RUN } : {}),
       items: waitingQuestionItems(requestId),
-      extra: waitingQuestionExtra(requestId),
+      extra: waitingQuestionExtra(requestId, WAITING_QUESTIONS),
     });
     writeBoardCard(
       em,

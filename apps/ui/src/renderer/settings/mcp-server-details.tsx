@@ -368,8 +368,10 @@ function CopyGroups({
           CLI copies <span>{server.movedFrom.length}</span>
         </p>
         <p className="text-[12px] text-hint">
-          Off: that CLI skips its own copy on Geniro’s turns, since Geniro runs
-          this server.
+          {'Off: that CLI skips its own copy on Geniro’s turns' +
+            (server.status === 'disabled'
+              ? '.'
+              : ', since Geniro runs this server.')}
         </p>
       </div>
       {clis.map((cli) => {
@@ -599,7 +601,7 @@ export function McpServerDetails({
       footer={
         <Row
           gap={2}
-          className="flex-wrap max-sm:[&_[data-slot=button][data-size=sm]]:h-touch">
+          className="flex-wrap max-sm:gap-[6px] max-sm:[&_[data-slot=button][data-size=sm]]:h-touch max-sm:[&_[data-slot=button][data-size=sm]]:px-[10px]">
           <Button
             type="button"
             variant="secondary"

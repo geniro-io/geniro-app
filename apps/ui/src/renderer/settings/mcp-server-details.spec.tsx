@@ -240,6 +240,23 @@ describe('McpServerDetails', () => {
     ).toBe('claude · Default · linear on Geniro’s turns');
   });
 
+  it('explains the Off line with why it happens only while the server is on', () => {
+    renderDetails(aServer({ movedFrom: [copy('claude', null)] }));
+    expect(document.body.textContent).toContain(
+      'Off: that CLI skips its own copy on Geniro’s turns, since Geniro runs this server.',
+    );
+
+    renderDetails(
+      aServer({ status: 'disabled', movedFrom: [copy('claude', null)] }),
+    );
+    expect(document.body.textContent).toContain(
+      'Off: that CLI skips its own copy on Geniro’s turns.',
+    );
+    expect(document.body.textContent).not.toContain(
+      'since Geniro runs this server',
+    );
+  });
+
   it('warns about a copy that is on only while the server is on for every agent', () => {
     renderDetails(
       aServer({

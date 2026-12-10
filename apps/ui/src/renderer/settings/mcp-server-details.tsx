@@ -22,6 +22,7 @@ import {
   copyLabelOf,
   copyRequestOf,
   DEFAULT_PROFILE_NAME,
+  isOffEverywhere,
   keyRefused,
   lastSegmentOf,
   profileNameOf,
@@ -118,11 +119,14 @@ function PlaceMenuButton({
   );
 }
 
-/** Where the server works, in words: the global list, or the one project it belongs to. */
+/** Where the server works, in words: nowhere while it is off in Geniro, else the global list or the one project it belongs to. */
 function placeOf(
   server: McpRegistryServer,
   places: readonly McpPlace[] | null,
 ): string {
+  if (isOffEverywhere(server)) {
+    return 'Nowhere — it is off in Geniro';
+  }
   if (server.scope === 'global') {
     return 'Global — every project, unless one switches it off';
   }

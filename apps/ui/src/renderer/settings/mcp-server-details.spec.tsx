@@ -804,6 +804,14 @@ describe('McpServerDetails — edit and move', () => {
     expect(actions.move).toHaveBeenCalledWith(server, 'p-web');
   });
 
+  it('says an off server works nowhere, not in every project', () => {
+    renderDetails(aRegistryServer({ name: 'notion', status: 'disabled' }));
+    expect(document.body.textContent).toContain(
+      'Nowhere — it is off in Geniro',
+    );
+    expect(document.body.textContent).not.toContain('every project');
+  });
+
   it('offers its own copy to every other project, and calls the one picked', () => {
     const server = aRegistryServer({
       id: 'project/p-web/notion',

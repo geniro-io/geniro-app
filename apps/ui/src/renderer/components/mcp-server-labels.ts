@@ -161,11 +161,11 @@ export function registryStatus(
   }
 }
 
-/** The line a switch carries while a server is off for every agent. */
+/** The line a switch carries while a server is off in Geniro. */
 export const OFF_EVERYWHERE_HINT =
-  'Off for every agent; turning it on here turns it on everywhere';
+  'Off in Geniro; turning it on here turns it on in Geniro';
 
-/** A server switched off for every agent, whichever project or member it is seen from. */
+/** A server switched off in Geniro, whichever project or member it is seen from. */
 export function isOffEverywhere(
   server: Pick<McpRegistryServer, 'status'>,
 ): boolean {

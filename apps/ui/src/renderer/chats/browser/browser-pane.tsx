@@ -32,6 +32,8 @@ import { useLatestCallback } from '../../components/use-latest-callback';
 import { BrowserAddressField } from './browser-address-field';
 import { BrowserNewTabPage } from './browser-new-tab-page';
 import { BrowserAuthPrompt, BrowserLoadFailed } from './browser-tab-notice';
+import { isPasskeyChallengeUrl } from './passkey-challenge';
+import { BrowserPasskeyHint, passkeyHintKey } from './passkey-hint';
 import { useBrowserState } from './use-browser-state';
 import { useBrowserView } from './use-browser-view';
 
@@ -182,6 +184,9 @@ export function BrowserPane({
   const [expandOpen, setExpandOpen] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [passkeyDismissed, setPasskeyDismissed] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
 
   useEffect(() => setRenaming(null), [runId]);
   const [compact, setCompact] = useState(false);
@@ -524,6 +529,17 @@ export function BrowserPane({
           <Tag>{active.ownCookiesLabel} · own cookies</Tag>
         </div>
       )}
+      {active !== null &&
+      isPasskeyChallengeUrl(active.url) &&
+      !passkeyDismissed.has(passkeyHintKey(active)) ? (
+        <BrowserPasskeyHint
+          onDismiss={() =>
+            setPasskeyDismissed((dismissed) =>
+              new Set(dismissed).add(passkeyHintKey(active)),
+            )
+          }
+        />
+      ) : null}
       {failure === null ? null : (
         <ErrorBanner
           message={failure}

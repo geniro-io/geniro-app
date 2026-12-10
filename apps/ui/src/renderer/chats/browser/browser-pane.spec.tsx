@@ -168,9 +168,12 @@ function button(label: string): HTMLButtonElement {
   return found;
 }
 
-const PASSKEY_URL = 'https://accounts.google.com/v3/signin/challenge/pk?TL=first';
-const PASSKEY_RETRY_URL = 'https://accounts.google.com/v3/signin/challenge/pk?TL=second';
-const PASSWORD_URL = 'https://accounts.google.com/v3/signin/challenge/pwd?TL=first';
+const PASSKEY_URL =
+  'https://accounts.google.com/v3/signin/challenge/pk?TL=first';
+const PASSKEY_RETRY_URL =
+  'https://accounts.google.com/v3/signin/challenge/pk?TL=second';
+const PASSWORD_URL =
+  'https://accounts.google.com/v3/signin/challenge/pwd?TL=first';
 
 function passkeyHint(): HTMLElement | null {
   return container.querySelector<HTMLElement>(
@@ -435,7 +438,9 @@ describe('BrowserPane', () => {
     expect(passkeyHint()).toBeNull();
 
     emit({
-      state: run([tab({ url: PASSKEY_URL, title: 'Sign in - Google Accounts' })]),
+      state: run([
+        tab({ url: PASSKEY_URL, title: 'Sign in - Google Accounts' }),
+      ]),
       agentOpenedTabId: null,
       dockedBack: false,
     });

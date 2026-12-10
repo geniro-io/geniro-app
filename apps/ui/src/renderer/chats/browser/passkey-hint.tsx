@@ -1,0 +1,46 @@
+import { KeyRound, X } from 'lucide-react';
+
+import { Button } from '../../components/ui/button';
+import { Row, RowText } from '../../components/ui/row';
+
+const COPY =
+  "Passkeys don't work here yet — choose “Try another way” to use your password or a code.";
+
+/** A dismissed hint is remembered by its tab and the page it sat on. */
+export function passkeyHintKey(tab: {
+  readonly id: string;
+  readonly url: string;
+}): string {
+  return `${tab.id} ${tab.url}`;
+}
+
+/** One quiet line above a passkey challenge page, pointing to its other sign-in option. */
+export function BrowserPasskeyHint({
+  onDismiss,
+}: {
+  onDismiss: () => void;
+}): React.JSX.Element {
+  return (
+    <div
+      data-slot="browser-passkey-hint"
+      role="status"
+      className="shrink-0 px-[8px] pb-[8px]">
+      <Row gap={1.5}>
+        <KeyRound aria-hidden className="size-[14px] shrink-0 text-info" />
+        <RowText className="text-[12px] text-muted-foreground" title={COPY}>
+          {COPY}
+        </RowText>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-5 shrink-0 text-muted-foreground"
+          aria-label="Dismiss"
+          title="Dismiss"
+          onClick={onDismiss}>
+          <X className="size-[14px]" />
+        </Button>
+      </Row>
+    </div>
+  );
+}

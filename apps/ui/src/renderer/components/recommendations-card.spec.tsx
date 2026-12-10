@@ -315,6 +315,56 @@ describe('RecommendationsCard', () => {
     expect(el.textContent).toContain('file moved');
   });
 
+  it('leaves a skipped item unticked once settled, after Keep as report and after an Apply that took only some', () => {
+    const ticked = (el: HTMLElement): string[] =>
+      [...el.querySelectorAll<HTMLElement>('[data-slot="recommendation-row"]')]
+        .filter(
+          (row) =>
+            row.querySelector('button')?.getAttribute('aria-pressed') ===
+            'true',
+        )
+        .map((row) => row.dataset.id ?? '');
+    const el = render(
+      <RecommendationsCard
+        look={LOOK}
+        summary={null}
+        timing={null}
+        team
+        items={ITEMS}
+        applied={ITEMS.map((item) => item.id)}
+        outcomes={Object.fromEntries(
+          ITEMS.map((item) => [
+            item.id,
+            {
+              status: 'skipped' as const,
+              note: 'Kept as report',
+              backup: null,
+            },
+          ]),
+        )}
+        keptAsReport
+      />,
+    );
+    expect(ticked(el)).toEqual([]);
+    act(() => {
+      root!.render(
+        <RecommendationsCard
+          look={LOOK}
+          summary={null}
+          timing={null}
+          team
+          items={ITEMS}
+          applied={['W-1', 'R-1']}
+          outcomes={{
+            'W-1': { status: 'applied', note: null, backup: null },
+            'R-1': { status: 'skipped', note: 'already there', backup: null },
+          }}
+        />,
+      );
+    });
+    expect(ticked(el)).toEqual(['W-1']);
+  });
+
   it('says nothing was found worth changing when there is nothing to recommend', () => {
     const el = render(
       <RecommendationsCard

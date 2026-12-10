@@ -1103,7 +1103,10 @@ export function RecommendationsCard({
         return next;
       }),
   };
-  const selected = applied ?? picked;
+  const selected =
+    applied === null
+      ? picked
+      : applied.filter((id) => outcomes[id]?.status !== 'skipped');
   const canAct = actions !== undefined || onApply !== undefined;
   const locked = applied !== null || sending || !canAct;
   const pending =

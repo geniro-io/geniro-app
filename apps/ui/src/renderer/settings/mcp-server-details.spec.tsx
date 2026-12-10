@@ -589,6 +589,31 @@ describe('McpServerDetails', () => {
     expect(actions.setCopy).not.toHaveBeenCalled();
   });
 
+  it('gives Switch off and Switch off all the phone’s touch height', () => {
+    renderDetails(
+      aServer({
+        name: 'linear',
+        movedFrom: [copy('claude', null, true), copy('codex', null, true)],
+      }),
+      [aDiscovered({})],
+      { identities: PUBLISHED_IDENTITIES },
+    );
+    const loaded = groupNamed('Loaded twice');
+    const presses = [...(loaded?.querySelectorAll('button') ?? [])].filter(
+      (button) => button.textContent?.trim().startsWith('Switch off'),
+    );
+
+    expect(presses.map((button) => button.textContent?.trim())).toEqual([
+      'Switch off all',
+      'Switch off',
+      'Switch off',
+      'Switch off',
+    ]);
+    for (const button of presses) {
+      expect(button.className).toContain('max-sm:h-touch');
+    }
+  });
+
   it('lists a CLI copy Geniro has not linked under Loaded twice, and moves it in with its Switch off', () => {
     const found = aDiscovered({});
     const actions = renderDetails(aServer({ name: 'linear' }), [found], {

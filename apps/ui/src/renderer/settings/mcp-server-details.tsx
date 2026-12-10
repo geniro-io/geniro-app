@@ -272,8 +272,10 @@ function whereOf(folder: string | null, named: string): string {
     .join(' · ');
 }
 
-const LOADED_OFF_CLASS =
+const COPY_CONTROL_CLASS =
   'shrink-0 max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1';
+
+const SWITCH_OFF_CLASS = cn(COPY_CONTROL_CLASS, 'max-sm:h-touch');
 
 function CopyRowFrame({
   cli,
@@ -394,7 +396,7 @@ function CopyRow({
             type="button"
             variant="secondary"
             size="sm"
-            className={LOADED_OFF_CLASS}
+            className={SWITCH_OFF_CLASS}
             title={stop}
             onClick={() => actions.setCopy(server, copyRequestOf(copy), false)}>
             Switch off
@@ -407,7 +409,7 @@ function CopyRow({
                 ? stop
                 : `Let ${agent} load its own ${server.name} in Geniro’s chats too`
             }
-            className={LOADED_OFF_CLASS}
+            className={COPY_CONTROL_CLASS}
             checked={copy.on === true}
             onCheckedChange={(on) =>
               actions.setCopy(server, copyRequestOf(copy), on)
@@ -459,7 +461,7 @@ function FoundCopyRow({
           type="button"
           variant="secondary"
           size="sm"
-          className={LOADED_OFF_CLASS}
+          className={SWITCH_OFF_CLASS}
           title={`Stop ${agents} loading ${new Set(unmoved.map((source) => source.cli)).size > 1 ? 'their' : 'its'} own ${server.name} in Geniro’s chats`}
           onClick={() => actions.moveCopy(found)}>
           Switch off
@@ -499,6 +501,7 @@ function LoadedTwice({
             type="button"
             variant="secondary"
             size="sm"
+            className="max-sm:h-touch"
             title="Switch off every copy listed here"
             onClick={() =>
               actions.switchOffCopies(

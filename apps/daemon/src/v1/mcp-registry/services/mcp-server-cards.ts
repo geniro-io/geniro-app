@@ -543,6 +543,8 @@ export class SwitchMcpServerCard
 
 interface MovePlanItem {
   item: McpMoveItem;
+  /** The server's name as the card showed it. */
+  name: string;
   target: string;
   /** What the move writes for this server, as the card showed it. */
   file: string;
@@ -677,14 +679,15 @@ export class MoveMcpServersCard
           message: `${server.name} is taken in its list: pass another name`,
         };
       }
+      const label = wanted.name ?? server.name;
       plan.push({
         item,
+        name: label,
         target: server.target,
         file: movedFileHashOf(server),
       });
       commands ||= server.kind === 'command';
       keys ||= server.secretCount > 0;
-      const label = wanted.name ?? server.name;
       names.push(label);
       rows.push({
         label,
@@ -764,7 +767,7 @@ export class MoveMcpServersCard
       const { candidates } = await this.discovery.candidates(profiles);
       const skipped: string[] = [];
       const moving: McpMoveItem[] = [];
-      for (const { item, target, file } of items) {
+      for (const { item, name, target, file } of items) {
         const server = candidates.find(
           (entry) => entry.key === item.key && !entry.moved,
         );
@@ -773,9 +776,7 @@ export class MoveMcpServersCard
           server.target !== target ||
           movedFileHashOf(server) !== file
         ) {
-          skipped.push(
-            `${item.name ?? item.key}: changed in the CLI since the card was shown`,
-          );
+          skipped.push(`${name}: changed in the CLI since the card was shown`);
         } else {
           moving.push(item);
         }
@@ -785,7 +786,10 @@ export class MoveMcpServersCard
           ? { moved: [], skipped: [] }
           : await this.registry.move(moving, profiles);
       skipped.push(
-        ...result.skipped.map((entry) => `${entry.key}: ${entry.reason}`),
+        ...result.skipped.map(
+          (entry) =>
+            `${items.find(({ item }) => item.key === entry.key)?.name ?? entry.key}: ${entry.reason}`,
+        ),
       );
       const copied: string[] = [];
       if (press.answer === MCP_MOVE_COPY_KEYS_ANSWER) {

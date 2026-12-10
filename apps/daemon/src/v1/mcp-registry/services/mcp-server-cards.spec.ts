@@ -955,7 +955,7 @@ describe('MoveMcpServersCard', () => {
 
     expect(await h.move.write(card.plan, PRESS)).toEqual({
       status: 'saved',
-      note: 'Moved: docs. Not moved: k2: changed in the CLI since the card was shown.',
+      note: 'Moved: docs. Not moved: other: changed in the CLI since the card was shown.',
     });
     expect(h.registry.move).toHaveBeenCalledWith([{ key: 'k1' }], []);
   });
@@ -1094,9 +1094,25 @@ describe('MoveMcpServersCard', () => {
 
     expect(await h.move.write(card.plan, PRESS)).toEqual({
       status: 'not-saved',
-      reason: 'k1: changed in the CLI since the card was shown',
+      reason: 'docs: changed in the CLI since the card was shown',
     });
     expect(h.registry.move).not.toHaveBeenCalled();
+  });
+
+  it('names a server the registry would not move by its name, not its key', async () => {
+    const h = harness({ servers: [found()] });
+    const card = cardOf(
+      await h.move.prepare({ servers: [{ key: 'k1' }] }, CONTEXT),
+    );
+    h.registry.move.mockResolvedValueOnce({
+      moved: [],
+      skipped: [{ key: 'k1', reason: 'docs is already in your list' }],
+    });
+
+    expect(await h.move.write(card.plan, PRESS)).toEqual({
+      status: 'not-saved',
+      reason: 'docs: docs is already in your list',
+    });
   });
 
   it('refuses a move when every server changed after the card, and moves nothing', async () => {
@@ -1111,7 +1127,7 @@ describe('MoveMcpServersCard', () => {
 
     expect(await h.move.write(card.plan, PRESS)).toEqual({
       status: 'not-saved',
-      reason: 'k1: changed in the CLI since the card was shown',
+      reason: 'docs: changed in the CLI since the card was shown',
     });
     expect(h.registry.move).not.toHaveBeenCalled();
   });

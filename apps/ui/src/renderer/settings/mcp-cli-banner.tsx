@@ -13,6 +13,12 @@ function serversWord(count: number): string {
   return count === 1 ? '1 server' : `${count} servers`;
 }
 
+function stillOnInCli(count: number): string {
+  return count === 1
+    ? '1 already in Geniro, its copy still on in a CLI'
+    : `${count} already in Geniro, their copies still on in a CLI`;
+}
+
 /**
  * What the move window would show, in one line: how many servers can be moved,
  * then how many Geniro already has while a CLI still runs its own copy and how
@@ -45,7 +51,7 @@ export function McpCliBanner({
   const listed = counts.ready > 0 ? counts.readyNames : counts.inGeniroNames;
   const more = [
     counts.ready > 0 && counts.inGeniro > 0
-      ? `${counts.inGeniro} already in Geniro, its copy still on in a CLI`
+      ? stillOnInCli(counts.inGeniro)
       : null,
     counts.blocked > 0 ? `${counts.blocked} can’t be moved` : null,
   ].filter((part) => part !== null);

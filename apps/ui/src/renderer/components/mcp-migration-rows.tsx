@@ -18,7 +18,11 @@ import {
   registryStatus,
   signsIn,
 } from './mcp-server-labels';
-import { type McpSignInClient, McpSignInPanel } from './mcp-sign-in-panel';
+import {
+  type McpSignInClient,
+  McpSignInOnMac,
+  McpSignInPanel,
+} from './mcp-sign-in-panel';
 import { StatusDot, type StatusTone } from './status-dot';
 import { Button } from './ui/button';
 import { Checkbox } from './ui/checkbox';
@@ -707,9 +711,7 @@ export function MovedRow({
   const keyed = !done.joined && done.server.secretCount > 0;
   const signInStep = signInNeeded ? (
     remote ? (
-      <span className="text-[12.5px] text-muted-foreground">
-        Sign in on your Mac
-      </span>
+      <McpSignInOnMac />
     ) : (
       <Button
         type="button"

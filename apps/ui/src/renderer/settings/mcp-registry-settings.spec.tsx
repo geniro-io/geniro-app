@@ -577,6 +577,42 @@ describe('McpRegistrySettings', () => {
     );
   });
 
+  it.each([
+    [1, '1 already in Geniro, its copy still on in a CLI · 1 can’t be moved'],
+    [
+      2,
+      '2 already in Geniro, their copies still on in a CLI · 1 can’t be moved',
+    ],
+  ])(
+    'counts %i server(s) Geniro already has in the banner’s small line, in the right number',
+    async (held, line) => {
+      api.listDiscoveredMcpServers.mockResolvedValue({
+        servers: [
+          aFound({ key: 'k-github', name: 'github' }),
+          ...Array.from({ length: held }, (_, at) =>
+            aFound({
+              key: `k-held-${at}`,
+              name: `held-${at}`,
+              inGeniro: `global/held-${at}`,
+            }),
+          ),
+          aFound({
+            key: 'k-keyed',
+            name: 'keyed',
+            blocked: 'Its address holds a key, so Geniro does not copy it.',
+          }),
+        ],
+        unreadable: [],
+      });
+      await renderPage();
+
+      expect(
+        document.querySelector('[data-slot="mcp-cli-banner-more"]')
+          ?.textContent,
+      ).toBe(line);
+    },
+  );
+
   it('shows no banner for a CLI server that cannot move, and Move from your CLIs… lists it with Add by hand', async () => {
     api.listDiscoveredMcpServers.mockResolvedValue({
       servers: [

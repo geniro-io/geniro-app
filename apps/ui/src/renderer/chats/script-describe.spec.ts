@@ -339,6 +339,58 @@ describe('summarizeCall — the file rows a code-mode script runs', () => {
     expect(told.note).toBe('exit 1 (output truncated)');
   });
 
+  it('says nothing of a Bash call that exited 0', () => {
+    const told = summarizeCall(
+      call(
+        'Bash',
+        { command: 'git status' },
+        JSON.stringify({
+          exitCode: 0,
+          stdout: '',
+          stderr: '',
+          truncated: false,
+          timedOut: false,
+        }),
+      ),
+    );
+    expect(told.phrase).toBe('Ran command: git status');
+    expect(told.note).toBeNull();
+  });
+
+  it('says only that the output was cut for a Bash call that exited 0', () => {
+    const told = summarizeCall(
+      call(
+        'Bash',
+        { command: 'pnpm build' },
+        JSON.stringify({
+          exitCode: 0,
+          stdout: 'x',
+          stderr: '',
+          truncated: true,
+          timedOut: false,
+        }),
+      ),
+    );
+    expect(told.note).toBe('output truncated');
+  });
+
+  it('still names the exit code of a Bash call that failed', () => {
+    const told = summarizeCall(
+      call(
+        'Bash',
+        { command: 'pnpm lint' },
+        JSON.stringify({
+          exitCode: 2,
+          stdout: '',
+          stderr: 'error',
+          truncated: false,
+          timedOut: false,
+        }),
+      ),
+    );
+    expect(told.note).toBe('exit 2');
+  });
+
   it('says a Bash call was stopped at its time limit', () => {
     const told = summarizeCall(
       call(

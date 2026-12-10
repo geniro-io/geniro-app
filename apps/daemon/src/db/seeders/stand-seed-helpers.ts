@@ -14,6 +14,7 @@ import {
   hostQuestionCardInput,
 } from '../../v1/agents/utils/host-question';
 import { serializePendingQuestion } from '../../v1/agents/utils/pending-question';
+import type { QuestionAttachment } from '../../v1/agents/utils/question-attachments';
 import { writeThreadOutcome } from '../../v1/agents/utils/run-goals';
 import { Project } from '../../v1/projects/entity/project.entity';
 import { PROJECT_DEFAULT_MAX_CONCURRENT } from '../../v1/projects/projects.types';
@@ -231,6 +232,7 @@ export function updateStandSettings(
 export function questionCardItem(
   requestId: string,
   questions: HostQuestion[],
+  attachments?: QuestionAttachment[],
 ): SeedItem {
   return {
     kind: 'approval_request',
@@ -239,6 +241,7 @@ export function questionCardItem(
       toolName: HOST_QUESTION_TOOL,
       input: hostQuestionCardInput(null, questions),
       questions: hostCardQuestions(questions),
+      ...(attachments === undefined ? {} : { attachments }),
     },
   };
 }

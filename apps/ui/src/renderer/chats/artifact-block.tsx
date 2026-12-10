@@ -1,4 +1,11 @@
-import { Download, Ellipsis, Link2, Maximize2, PanelTop } from 'lucide-react';
+import {
+  Download,
+  Ellipsis,
+  FileX,
+  Link2,
+  Maximize2,
+  PanelTop,
+} from 'lucide-react';
 import { useContext, useRef, useState } from 'react';
 
 import { ErrorText } from '../components/error-text';
@@ -10,6 +17,8 @@ import {
 import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Menu } from '../components/ui/menu';
+import { Skeleton } from '../components/ui/skeleton';
+import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { useTouchDevice } from '../components/use-touch-device';
@@ -23,6 +32,7 @@ import {
   ArtifactShareStrip,
 } from './artifact-share';
 import { SectionLabel } from './block-shell';
+import { pageKindLook } from './page-kind';
 import {
   ArtifactUrlContext,
   type PublishedArtifact,
@@ -37,6 +47,8 @@ import { useThreadOverride } from './thread-ui-memory';
  */
 export function ArtifactCard({
   labelledFullScreen = false,
+  compact = false,
+  main = false,
   ...props
 }: {
   artifact: PublishedArtifact;
@@ -48,18 +60,207 @@ export function ArtifactCard({
   answersSaved?: number | null;
   /** The page is shared: its card says so and carries the link mark. */
   shared?: boolean;
-  /** The header alone, without the preview: the shared list's variant. */
+  /**
+   * The page as a compact card: its icon, title and version, the whole card a
+   * press that opens it full screen. A question's attached pages use it.
+   */
   compact?: boolean;
+  /** A compact card of the first of several pages a list holds: a Main tag follows its title. */
+  main?: boolean;
   /**
    * Frames the live page inline instead of drawing the thumbnail. A question
    * card passes it, since the reader answers from the page itself.
    */
   labelledFullScreen?: boolean;
 }): React.JSX.Element {
+  if (compact) {
+    return (
+      <CompactArtifactCard
+        artifact={props.artifact}
+        shared={props.shared}
+        main={main}
+      />
+    );
+  }
   return labelledFullScreen ? (
     <FramedArtifactCard labelledFullScreen {...props} />
   ) : (
     <PreviewArtifactCard {...props} />
+  );
+}
+
+/**
+ * The compact card's frame, 40px: the ground and the one width rule every state
+ * of it shares — as wide as its title line, at least 200px, cut by the row.
+ */
+const COMPACT_CARD_CLASS =
+  'flex min-h-[40px] max-w-full min-w-[min(200px,100%)] items-center gap-[8px] rounded-lg bg-window py-[8px] pr-[10px] pl-[8px] text-left text-[12.5px]';
+
+/**
+ * A compact card's line: the kind icon in its square, the title (cut first),
+ * the version and the end mark's slot, the same in every state so the card
+ * keeps its width; a note under the title wraps inside that width.
+ */
+function CompactCardLine({
+  icon,
+  title,
+  version,
+  shared = false,
+  main = false,
+  note,
+  end,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  version: number;
+  shared?: boolean;
+  main?: boolean;
+  note?: React.ReactNode;
+  end?: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        className="flex size-[24px] shrink-0 items-center justify-center self-start rounded-md bg-card text-muted-foreground [&_svg]:size-[14px]">
+        {icon}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
+        <span className="flex min-h-[24px] min-w-0 items-center gap-[6px]">
+          <span
+            data-slot="artifact-compact-title"
+            className="min-w-0 truncate font-medium text-foreground">
+            {title}
+          </span>
+          {main ? (
+            <Tag variant="solid" data-slot="artifact-compact-main">
+              Main
+            </Tag>
+          ) : null}
+          <span
+            data-slot="artifact-compact-version"
+            className="shrink-0 text-[12px] text-hint type-figures">
+            {shared ? `v${version} · shared` : `v${version}`}
+          </span>
+        </span>
+        {note === undefined ? null : (
+          <span className="w-0 min-w-full text-[12px]">{note}</span>
+        )}
+      </span>
+      <span
+        aria-hidden="true"
+        className="flex size-[14px] shrink-0 items-center justify-center text-hint [&_svg]:size-[14px]">
+        {end}
+      </span>
+    </>
+  );
+}
+
+/** A page as a compact card: a press opens it full screen, where Save and Share live. */
+function CompactArtifactCard({
+  artifact,
+  shared = false,
+  main = false,
+}: {
+  artifact: PublishedArtifact;
+  shared?: boolean;
+  main?: boolean;
+}): React.JSX.Element {
+  const [full, setFull] = useState(false);
+  const saver = useArtifactSaver();
+  const kind = pageKindLook(artifact.kind);
+  const KindIcon = kind?.icon ?? PanelTop;
+  return (
+    <>
+      <button
+        type="button"
+        data-slot="artifact-card"
+        data-variant="compact"
+        title={`${kind === null ? '' : `${kind.word} · `}${artifact.title} · v${artifact.version}`}
+        aria-label={`${kind === null ? '' : `${kind.word}, `}${artifact.title}, version ${artifact.version}${main ? ', Main' : ''}`}
+        onClick={() => setFull(true)}
+        className={cn(
+          COMPACT_CARD_CLASS,
+          'cursor-pointer transition-colors is-hover:bg-card is-active:bg-secondary focus-outline',
+        )}>
+        <CompactCardLine
+          icon={<KindIcon />}
+          title={artifact.title}
+          version={artifact.version}
+          shared={shared}
+          main={main}
+          end={<Maximize2 />}
+        />
+      </button>
+      <ArtifactDialog
+        artifact={artifact}
+        open={full}
+        onClose={() => setFull(false)}
+        action={
+          <>
+            <ArtifactSaveButton artifact={artifact} saver={saver} />
+            <ArtifactShareButton artifact={artifact} />
+          </>
+        }
+      />
+    </>
+  );
+}
+
+/**
+ * A page that is not there to open, in the compact card's frame: its title and
+ * version, and `note` under them saying why.
+ */
+export function UnavailableArtifactCard({
+  title,
+  version,
+  note,
+  className,
+}: {
+  title: string;
+  version: number;
+  note: string;
+  className?: string;
+}): React.JSX.Element {
+  return (
+    <div
+      data-slot="artifact-compact-unavailable"
+      title={`${title} · v${version}`}
+      className={cn(COMPACT_CARD_CLASS, 'text-muted-foreground', className)}>
+      <CompactCardLine
+        icon={<FileX />}
+        title={title}
+        version={version}
+        note={note}
+      />
+    </div>
+  );
+}
+
+/**
+ * A compact card's place while its page is read: the card's own line at its
+ * final width, the kind icon a static skeleton until the page is known.
+ */
+export function LoadingArtifactCard({
+  title,
+  version,
+}: {
+  title: string;
+  version: number;
+}): React.JSX.Element {
+  return (
+    <div
+      role="status"
+      aria-label={`Loading ${title}`}
+      data-slot="artifact-compact-loading"
+      title={`${title} · v${version}`}
+      className={cn(COMPACT_CARD_CLASS, 'text-muted-foreground')}>
+      <CompactCardLine
+        icon={<Skeleton variant="block" className="size-[14px] rounded-sm" />}
+        title={title}
+        version={version}
+      />
+    </div>
   );
 }
 
@@ -77,13 +278,11 @@ function PreviewArtifactCard({
   updatedAt = null,
   answersSaved = null,
   shared = false,
-  compact = false,
 }: {
   artifact: PublishedArtifact;
   updatedAt?: string | null;
   answersSaved?: number | null;
   shared?: boolean;
-  compact?: boolean;
   /**
    * Whether this is the newest card for this artifact. A superseded one starts
    * with its preview folded; the reader's own press outranks it.
@@ -106,7 +305,7 @@ function PreviewArtifactCard({
   // act on the same document, so they share a busy flag and a failure line.
   const saver = useArtifactSaver();
   // The reader's own press outranks the derived default.
-  const open = (override ?? latest) && !compact;
+  const open = override ?? latest;
   const facts = [
     updatedAt === null || updatedAt === ''
       ? null

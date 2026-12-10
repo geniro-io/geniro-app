@@ -113,7 +113,7 @@ describe('RequestCard', () => {
 
     const chips = [
       ...container.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="question-attachment-chip"]',
+        '[data-slot="question-attachment"] button',
       ),
     ];
     expect(chips.map((chip) => chip.textContent)).toEqual(['Q2 pagev1']);
@@ -179,7 +179,7 @@ describe('RequestCard', () => {
 
     const chips = [
       ...container.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="question-attachment-chip"]',
+        '[data-slot="question-attachment"] button',
       ),
     ];
     expect(chips.map((chip) => chip.textContent)).toEqual([

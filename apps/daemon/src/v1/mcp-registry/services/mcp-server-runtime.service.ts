@@ -56,6 +56,7 @@ export interface McpServerState {
   remembered: boolean;
   /** A server set to keys or none answered 401 and publishes an OAuth sign-in: it signs in instead. */
   signInOffered: boolean;
+  signInProblem: McpRegistryServer['signInProblem'];
 }
 
 /** States in which the gateway still offers a server: it may be reached. */
@@ -182,7 +183,10 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         ? this.oauth.signInProblem(id, server, bundle)
         : null;
     if (signIn?.final === true) {
-      return this.state('needs_sign_in', signIn.detail, [], null, null);
+      return {
+        ...this.state('needs_sign_in', signIn.detail, [], null, null),
+        signInProblem: signIn.problem,
+      };
     }
     const revision = revisionOf(id, stored, bundle);
     const live = this.pool.lastOutcome(id);
@@ -201,16 +205,18 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
           MCP_SIGN_IN_OFFER_AUTHS.includes(server.auth) &&
           this.oauth.signInOffered(id, server.url ?? '')
         ) {
+          const offered = this.oauth.signInProblem(id, server, bundle);
           return {
             ...this.state(
               'needs_sign_in',
-              'Not signed in',
+              offered?.detail ?? 'Not signed in',
               [],
               current,
               null,
               remembered,
             ),
             signInOffered: true,
+            signInProblem: offered?.problem ?? null,
           };
         }
         const keys = secretNamesOf(server);
@@ -489,6 +495,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     | 'promptCount'
     | 'resourceCount'
     | 'lastCheckedAt'
+    | 'signInProblem'
   > {
     return {
       status: state.status,
@@ -501,6 +508,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       promptCount: state.inventory?.prompts ?? null,
       resourceCount: state.inventory?.resources ?? null,
       lastCheckedAt: state.outcome?.at ?? null,
+      signInProblem: state.signInProblem,
     };
   }
 
@@ -592,6 +600,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       inventory,
       remembered,
       signInOffered: false,
+      signInProblem: null,
     };
   }
 

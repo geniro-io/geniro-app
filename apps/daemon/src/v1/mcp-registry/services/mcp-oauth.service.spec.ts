@@ -77,6 +77,7 @@ interface Harness {
   oauth: McpOAuthService;
   registry: McpRegistryService;
   gateway: McpGatewayService;
+  events: McpRegistryEventBus;
 }
 
 function harness(
@@ -138,7 +139,38 @@ function harness(
     discovery,
   );
   gateway.onModuleInit();
-  return { store, keychain, pool, oauth, registry, gateway };
+  return { store, keychain, pool, oauth, registry, gateway, events };
+}
+
+/** A harness whose Keychain refuses every write while `refuse` holds, keeping what it was asked to save. */
+function fragileHarness(): {
+  h: Harness;
+  attempted: string[];
+  refuse: (on: boolean) => void;
+} {
+  let refusing = false;
+  const attempted: string[] = [];
+  const h = harness((keychain) => (call) => {
+    if (!refusing || call.args[0] !== '-i') {
+      return keychain.run(call);
+    }
+    const line = call.stdin ?? '';
+    const value = line.slice(line.indexOf(' -w ') + 4).trim();
+    attempted.push(value);
+    return Promise.resolve(
+      keychainResult({
+        code: 1,
+        stderr: `security: unknown command "${value.slice(0, 100)}"\n`,
+      }),
+    );
+  });
+  return {
+    h,
+    attempted,
+    refuse: (on) => {
+      refusing = on;
+    },
+  };
 }
 
 interface StoredTokens {
@@ -576,6 +608,7 @@ describe('McpOAuthService sign-in', () => {
       status: 'needs_sign_in',
       detail:
         'The provider refused the client ID or secret — correct them and sign in again',
+      signInProblem: 'client',
     });
 
     await h.oauth.setManualClient(
@@ -586,33 +619,19 @@ describe('McpOAuthService sign-in', () => {
     );
     expect(await h.registry.get(null, 'remote-tools')).toMatchObject({
       detail: 'Not signed in',
+      signInProblem: null,
     });
   });
 
   it('a sign-in the Keychain cannot keep says so in plain words, quotes nothing security printed, and asks for no client ID', async () => {
-    let refuseWrites = false;
-    const attempted: string[] = [];
-    const fragile = harness((keychain) => (call) => {
-      if (!refuseWrites || call.args[0] !== '-i') {
-        return keychain.run(call);
-      }
-      const line = call.stdin ?? '';
-      const value = line.slice(line.indexOf(' -w ') + 4).trim();
-      attempted.push(value);
-      return Promise.resolve(
-        keychainResult({
-          code: 1,
-          stderr: `security: unknown command "${value.slice(0, 100)}"\n`,
-        }),
-      );
-    });
+    const { h: fragile, attempted, refuse } = fragileHarness();
     await putRemote(fragile, fake, 'remote-tools');
     const { signInId, authorizeUrl } = await startSignIn(
       fragile,
       'remote-tools',
     );
     const { code, state } = await approveInBrowser(authorizeUrl);
-    refuseWrites = true;
+    refuse(true);
     const warned = vi.spyOn(Logger.prototype, 'warn');
 
     const done = await fragile.oauth.complete({ state, code });
@@ -645,28 +664,211 @@ describe('McpOAuthService sign-in', () => {
     fragile.pool.onApplicationShutdown();
   });
 
-  it('a renewal the Keychain cannot keep is said without any part of the tokens it tried to save', async () => {
-    let refuseWrites = false;
-    const attempted: string[] = [];
-    const fragile = harness((keychain) => (call) => {
-      if (!refuseWrites || call.args[0] !== '-i') {
-        return keychain.run(call);
-      }
-      const line = call.stdin ?? '';
-      const value = line.slice(line.indexOf(' -w ') + 4).trim();
-      attempted.push(value);
-      return Promise.resolve(
-        keychainResult({
-          code: 1,
-          stderr: `security: unknown command "${value.slice(0, 100)}"\n`,
-        }),
-      );
+  it('the server itself keeps saying the Keychain could not keep its sign-in, after the sign-in record is gone', async () => {
+    const { h: fragile, refuse } = fragileHarness();
+    await putRemote(fragile, fake, 'remote-tools', { auth: 'oauth' });
+    const { signInId, authorizeUrl } = await startSignIn(
+      fragile,
+      'remote-tools',
+    );
+    const { code, state } = await approveInBrowser(authorizeUrl);
+    refuse(true);
+    const published: unknown[] = [];
+    const watching = fragile.events
+      .allChanges()
+      .subscribe((event) => published.push(event));
+    await fragile.oauth.complete({ state, code });
+    watching.unsubscribe();
+    expect(published).toContainEqual({ scope: 'global', reason: 'changed' });
+    vi.useFakeTimers({ toFake: ['Date'] });
+
+    vi.setSystemTime(Date.now() + 2 * SIGN_IN_TTL_MS);
+
+    expect(fragile.oauth.status(signInId).state).toBe('expired');
+    expect(await fragile.registry.get(null, 'remote-tools')).toMatchObject({
+      status: 'needs_sign_in',
+      detail: 'Geniro could not save the sign-in to the macOS Keychain.',
+      signInProblem: 'keychain',
+      signedIn: false,
     });
+    fragile.pool.onApplicationShutdown();
+  });
+
+  it('forgets a Keychain failure once the server is signed out, forgotten or signed in, and never says it of a sign-in that still works', async () => {
+    const { h: fragile, refuse } = fragileHarness();
+    await putRemote(fragile, fake, 'remote-tools', { auth: 'oauth' });
+    const failSignIn = async (): Promise<void> => {
+      const { authorizeUrl } = await startSignIn(fragile, 'remote-tools');
+      const { code, state } = await approveInBrowser(authorizeUrl);
+      refuse(true);
+      await fragile.oauth.complete({ state, code });
+      refuse(false);
+    };
+    const row = () => fragile.registry.get(null, 'remote-tools');
+
+    await failSignIn();
+    expect(await row()).toMatchObject({ signInProblem: 'keychain' });
+    await fragile.oauth.signOut(null, 'remote-tools');
+    expect(await row()).toMatchObject({
+      detail: 'Not signed in',
+      signInProblem: null,
+    });
+
+    await failSignIn();
+    expect(await row()).toMatchObject({ signInProblem: 'keychain' });
+    fragile.oauth.forget('global/remote-tools');
+    expect(await row()).toMatchObject({
+      detail: 'Not signed in',
+      signInProblem: null,
+    });
+
+    await failSignIn();
+    expect(await row()).toMatchObject({ signInProblem: 'keychain' });
+    expect(await signIn(fragile, 'remote-tools')).toMatchObject({ ok: true });
+    expect(await row()).toMatchObject({ signedIn: true, signInProblem: null });
+
+    await failSignIn();
+    expect(await row()).toMatchObject({ signedIn: true, signInProblem: null });
+    expect((await row()).status).not.toBe('needs_sign_in');
+    fragile.pool.onApplicationShutdown();
+  });
+
+  it('says why a held sign-in stopped working, not a Keychain failure from while it still worked', async () => {
+    const { h: fragile, refuse } = fragileHarness();
+    await putRemote(fragile, fake, 'remote-tools', { auth: 'oauth' });
+    fake.options.expiresIn = 1;
+    expect(await signIn(fragile, 'remote-tools')).toMatchObject({ ok: true });
+    fake.options.expiresIn = 3600;
+    const { authorizeUrl } = await startSignIn(fragile, 'remote-tools');
+    const { code, state } = await approveInBrowser(authorizeUrl);
+    refuse(true);
+    await fragile.oauth.complete({ state, code });
+    refuse(false);
+    fake.options.refreshRefused = true;
+
+    await checkMayRefuse(fragile, 'remote-tools');
+
+    const row = await fragile.registry.get(null, 'remote-tools');
+    expect(row.status).toBe('needs_sign_in');
+    expect(row.signInProblem).toBeNull();
+    expect(row.detail).not.toBe(
+      'Geniro could not save the sign-in to the macOS Keychain.',
+    );
+    fragile.pool.onApplicationShutdown();
+  });
+
+  it('drops a Keychain failure from while it was signed in once a changed address drops its tokens', async () => {
+    const { h: fragile, refuse } = fragileHarness();
+    await putRemote(fragile, fake, 'remote-tools', { auth: 'oauth' });
+    expect(await signIn(fragile, 'remote-tools')).toMatchObject({ ok: true });
+    const { authorizeUrl } = await startSignIn(fragile, 'remote-tools');
+    const { code, state } = await approveInBrowser(authorizeUrl);
+    refuse(true);
+    await fragile.oauth.complete({ state, code });
+    refuse(false);
+    await rewriteServer(
+      fragile.store,
+      null,
+      'remote-tools',
+      {
+        kind: 'remote',
+        url: `${fake.url}/moved/mcp`,
+        transport: 'auto',
+        auth: 'oauth',
+        enabled: true,
+      },
+      true,
+    );
+
+    await fragile.oauth.dropStaleTokens(null, 'remote-tools');
+
+    expect(await fragile.registry.get(null, 'remote-tools')).toMatchObject({
+      status: 'needs_sign_in',
+      detail: 'Not signed in',
+      signInProblem: null,
+    });
+    fragile.pool.onApplicationShutdown();
+  });
+
+  it('says the Keychain could not keep a new sign-in of a server whose old one had already expired', async () => {
+    const { h: fragile, refuse } = fragileHarness();
+    await putRemote(fragile, fake, 'remote-tools', { auth: 'oauth' });
+    fake.options.expiresIn = 1;
+    expect(await signIn(fragile, 'remote-tools')).toMatchObject({ ok: true });
+    fake.options.expiresIn = 3600;
+    fake.options.refreshRefused = true;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 5_000);
+    await checkMayRefuse(fragile, 'remote-tools');
+    expect(await fragile.registry.get(null, 'remote-tools')).toMatchObject({
+      status: 'needs_sign_in',
+      detail: 'The sign-in expired — sign in again',
+    });
+    vi.setSystemTime(Date.now() + 1_000);
+    const { authorizeUrl } = await startSignIn(fragile, 'remote-tools');
+    const { code, state } = await approveInBrowser(authorizeUrl);
+    refuse(true);
+    await fragile.oauth.complete({ state, code });
+    refuse(false);
+    vi.setSystemTime(Date.now() + 2 * SIGN_IN_TTL_MS);
+
+    expect(await fragile.registry.get(null, 'remote-tools')).toMatchObject({
+      status: 'needs_sign_in',
+      detail: 'Geniro could not save the sign-in to the macOS Keychain.',
+      signInProblem: 'keychain',
+    });
+    fragile.pool.onApplicationShutdown();
+  });
+
+  it('a changed address forgets a Keychain failure from the old one, though no tokens were held', async () => {
+    const { h: fragile, refuse } = fragileHarness();
+    await putRemote(fragile, fake, 'remote-tools', { auth: 'oauth' });
+    const { authorizeUrl } = await startSignIn(fragile, 'remote-tools');
+    const { code, state } = await approveInBrowser(authorizeUrl);
+    refuse(true);
+    await fragile.oauth.complete({ state, code });
+    refuse(false);
+    const row = () => fragile.registry.get(null, 'remote-tools');
+    const moveTo = (url: string) =>
+      rewriteServer(
+        fragile.store,
+        null,
+        'remote-tools',
+        {
+          kind: 'remote',
+          url,
+          transport: 'auto',
+          auth: 'oauth',
+          enabled: true,
+        },
+        true,
+      );
+    expect(await row()).toMatchObject({ signInProblem: 'keychain' });
+
+    await moveTo(`${fake.url}/moved/mcp`);
+    expect(await row()).toMatchObject({
+      status: 'needs_sign_in',
+      detail: 'Not signed in',
+      signInProblem: null,
+    });
+    await fragile.oauth.dropStaleTokens(null, 'remote-tools');
+    await moveTo(fake.mcpUrl);
+
+    expect(await row()).toMatchObject({
+      status: 'needs_sign_in',
+      detail: 'Not signed in',
+      signInProblem: null,
+    });
+    fragile.pool.onApplicationShutdown();
+  });
+
+  it('a renewal the Keychain cannot keep is said without any part of the tokens it tried to save', async () => {
+    const { h: fragile, attempted, refuse } = fragileHarness();
     await putRemote(fragile, fake, 'remote-tools');
     fake.options.expiresIn = 1;
     await signIn(fragile, 'remote-tools');
     fake.options.expiresIn = 3600;
-    refuseWrites = true;
+    refuse(true);
 
     await checkMayRefuse(fragile, 'remote-tools');
     const detail = (await fragile.registry.get(null, 'remote-tools')).detail;
@@ -946,6 +1148,32 @@ describe('McpOAuthService sign-in', () => {
     expect(await h.registry.check(null, 'datadog')).toMatchObject({
       status: 'ready',
     });
+  });
+
+  it('keeps saying the Keychain could not keep the sign-in of a server set to keys that offers its own', async () => {
+    const { h: fragile, refuse } = fragileHarness();
+    await putRemote(fragile, fake, 'datadog', {
+      auth: 'key',
+      headers: { 'X-Datadog-MCP-Toolsets': { secret: true } },
+    });
+    await new McpSecretsService(fragile.keychain.run).putSecrets(
+      'global/datadog',
+      { headers: { 'X-Datadog-MCP-Toolsets': 'core' } },
+    );
+    await checkMayRefuse(fragile, 'datadog');
+    const { authorizeUrl } = await startSignIn(fragile, 'datadog');
+    const { code, state } = await approveInBrowser(authorizeUrl);
+    refuse(true);
+    await fragile.oauth.complete({ state, code });
+    refuse(false);
+
+    expect(await fragile.registry.get(null, 'datadog')).toMatchObject({
+      status: 'needs_sign_in',
+      signIn: 'oauth',
+      detail: 'Geniro could not save the sign-in to the macOS Keychain.',
+      signInProblem: 'keychain',
+    });
+    fragile.pool.onApplicationShutdown();
   });
 
   it('refuses to start a sign-in for a server set to keys that offers no OAuth sign-in', async () => {

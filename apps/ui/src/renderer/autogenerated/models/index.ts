@@ -11894,6 +11894,12 @@ export interface McpRegistryServer {
      * @memberof McpRegistryServer
      */
     signedIn: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryServer
+     */
+    signInProblem: McpRegistryServerSignInProblemEnum | null;
 }
 
 
@@ -11952,6 +11958,15 @@ export const McpRegistryServerStatusEnum = {
     Failed: 'failed'
 } as const;
 export type McpRegistryServerStatusEnum = typeof McpRegistryServerStatusEnum[keyof typeof McpRegistryServerStatusEnum];
+
+/**
+ * @export
+ */
+export const McpRegistryServerSignInProblemEnum = {
+    Client: 'client',
+    Keychain: 'keychain'
+} as const;
+export type McpRegistryServerSignInProblemEnum = typeof McpRegistryServerSignInProblemEnum[keyof typeof McpRegistryServerSignInProblemEnum];
 
 /**
  * 

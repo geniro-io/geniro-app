@@ -737,6 +737,32 @@ describe('McpSection — a Geniro server’s sign-in', () => {
     ).toBeDefined();
   });
 
+  it('offers Sign in again on a Geniro server whose last sign-in the Keychain could not keep', () => {
+    const keychainFailed = aRegistryServer({
+      id: 'global/remote-tools',
+      name: 'remote-tools',
+      kind: 'remote',
+      signIn: 'oauth',
+      status: 'needs_sign_in',
+      signedIn: false,
+      signInProblem: 'keychain',
+      detail: 'Geniro could not save the sign-in to the macOS Keychain.',
+    });
+    const el = render({
+      listing: listing(),
+      loading: false,
+      registry: {
+        servers: [keychainFailed],
+        disabled: [],
+        warning: null,
+        signIn: signInClient(),
+      },
+    });
+    const row = geniroRowOf(el, 'remote-tools');
+    expect(buttonNamed(row, 'Sign in again')).toBeDefined();
+    expect(buttonNamed(row, 'Sign in')).toBeUndefined();
+  });
+
   it('offers Sign in on a Geniro server the member has switched off', () => {
     const el = render({
       listing: listing(),

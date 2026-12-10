@@ -4,10 +4,11 @@ import { cn } from './ui/utils';
 
 /**
  * One named group of a settings page: a title row (13/600, at least 28px, an
- * optional count in the hint colour and the group's own actions at the right),
- * an optional one-line note, then its rows — a `SettingsPanel`, the tonal block
- * whose rows a hairline separates. The title carries no "?"; its explanation is
- * the title's tooltip.
+ * optional count in the hint colour and the group's own actions at the right,
+ * or under the title when they do not fit beside it), an optional one-line
+ * note, then its rows — a `SettingsPanel`, the tonal block whose rows a
+ * hairline separates. The title carries no "?"; its explanation is the title's
+ * tooltip.
  */
 export function SettingsGroup({
   title,
@@ -57,7 +58,7 @@ export function SettingsGroup({
         {actions === undefined || actions === null ? null : (
           <div
             data-slot="settings-group-actions"
-            className="ml-auto flex shrink-0 items-center gap-[8px]">
+            className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-[8px]">
             {actions}
           </div>
         )}

@@ -326,6 +326,19 @@ describe('TeamChangeService', () => {
     expect(await change()).toMatchObject({ error: 'NOT_APPLIED' });
   });
 
+  it('lets a keep as report newer than an Apply neither authorise its ids nor revoke the Apply', async () => {
+    applies = [
+      { cardSeq: 3, ids: ['W-1'] },
+      { cardSeq: 5, ids: ['W-1', 'W-2'], action: 'report' },
+    ];
+
+    expect(await change({ ids: ['W-2'] })).toMatchObject({
+      saved: false,
+      error: 'NOT_SELECTED',
+    });
+    expect(await change({ ids: ['W-1'] })).toMatchObject({ saved: true });
+  });
+
   it('refuses a repo or user item even when the user applied it', async () => {
     applies = [{ cardSeq: 3, ids: ['R-1', 'U-1'] }];
 

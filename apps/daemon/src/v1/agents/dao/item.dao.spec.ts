@@ -1776,6 +1776,23 @@ describe('ItemDao (in-memory sqlite)', () => {
     });
   });
 
+  describe('applyCardSeqsAfter', () => {
+    it('reads the cardSeq of the user messages after the seq that carry an Apply, skipping other roles, other rows and unreadable payloads', async () => {
+      const add = (seq: number, role: string, payload: string) =>
+        dao.create({ runId: 'run-a', seq, kind: 'message', role, payload });
+      const apply = (cardSeq: number) =>
+        JSON.stringify({ text: 'x', apply: { cardSeq, ids: ['W-1'] } });
+      await add(1, 'user', apply(0));
+      await add(3, 'user', apply(2));
+      await add(4, 'user', JSON.stringify({ text: 'plain' }));
+      await add(5, 'assistant', apply(9));
+      await add(6, 'user', 'not json');
+      await add(7, 'user', apply(4));
+
+      expect(await dao.applyCardSeqsAfter('run-a', 2)).toEqual([2, 4]);
+    });
+  });
+
   describe('analysisPage', () => {
     it('reads only the rows of the role asked for, so a page is not cut from every message', async () => {
       const add = (seq: number, role: string) =>
@@ -3166,6 +3183,21 @@ describe('ItemDao (in-memory sqlite)', () => {
       await chatRow('run-o', 1, 'turn_complete', 2_000);
 
       expect(await dao.openTurnStartedAt('run-o')).toBeNull();
+    });
+
+    it('starts at the message after a card kept as a report, which opens no turn', async () => {
+      await chatRow('run-o', 0, 'turn_complete', 1_000);
+      await chatRow(
+        'run-o',
+        1,
+        'message',
+        2_000,
+        { apply: { cardSeq: 0, ids: ['W-1'], action: 'report' } },
+        { role: 'user' },
+      );
+      await chatRow('run-o', 2, 'message', 3_000, {}, { role: 'user' });
+
+      expect(await dao.openTurnStartedAt('run-o')).toEqual(new Date(3_000));
     });
 
     it('starts at the first message after the last ending of the chat itself', async () => {

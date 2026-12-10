@@ -1,9 +1,28 @@
 import { describe, expect, it } from 'vitest';
 
-import { awaitingKindOf, dockTabsOf, waitingNoteOf } from './pinned-requests';
+import {
+  awaitingKindOf,
+  dockTabsOf,
+  waitingNoteOf,
+  waitingOnYouLabel,
+} from './pinned-requests';
 
-const approval = { payload: { toolName: 'Bash' } };
-const question = { payload: { questions: [{ question: 'Which font size?' }] } };
+const approval = {
+  id: 'a',
+  kind: 'request' as const,
+  payload: { toolName: 'Bash' },
+};
+const question = {
+  id: 'q',
+  kind: 'request' as const,
+  payload: { questions: [{ question: 'Which font size?' }] },
+};
+const recommendations = {
+  id: 'r',
+  kind: 'recommendations' as const,
+  count: 3,
+};
+const lessons = { id: 'l', kind: 'lessons' as const, count: 2 };
 
 describe('awaitingKindOf', () => {
   it('reads docked approvals as an approval and any docked question as a question', () => {
@@ -19,23 +38,55 @@ describe('awaitingKindOf', () => {
 });
 
 describe('waitingNoteOf', () => {
-  it('names an approval as the thing waited on, whether its card is pinned or not', () => {
-    expect(waitingNoteOf(approval, true)).toBe(
+  it('names an approval as the thing waited on', () => {
+    expect(waitingNoteOf(approval)).toBe(
       '🛡 waiting on your approval — the card is pinned below',
-    );
-    expect(waitingNoteOf(approval, false)).toBe(
-      '🛡 waiting on your approval — its card opens below once it has a place',
     );
   });
 
   it('keeps the answer wording for a question', () => {
-    expect(waitingNoteOf(question, true)).toBe(
+    expect(waitingNoteOf(question)).toBe(
       '❓ waiting on your answer — the card is pinned below',
+    );
+  });
+
+  it('points an analysis or lessons card at the dock without naming an answer', () => {
+    expect(waitingNoteOf(recommendations)).toBe(
+      '⏳ waiting on you — the card is pinned below',
+    );
+    expect(waitingNoteOf(lessons)).toBe(
+      '⏳ waiting on you — the card is pinned below',
     );
   });
 });
 
+describe('waitingOnYouLabel', () => {
+  it('counts the questions while every docked card asks some', () => {
+    expect(waitingOnYouLabel([question])).toBe('Waiting on you · 1 question');
+  });
+
+  it('counts the docked cards once an approval or a card that asks nothing joins', () => {
+    expect(waitingOnYouLabel([question, recommendations])).toBe(
+      'Waiting on you · 2 requests',
+    );
+    expect(waitingOnYouLabel([approval])).toBe('Waiting on you · 1 request');
+  });
+});
+
 describe('dockTabsOf', () => {
+  it('names a recommendations or lessons card by what it holds and how many wait', () => {
+    const tabs = dockTabsOf([recommendations, lessons], () => null);
+
+    expect(tabs).toEqual([
+      {
+        id: 'r',
+        label: 'Recommendations · 3',
+        title: 'Recommendations waiting on you',
+      },
+      { id: 'l', label: 'Lessons · 2', title: 'Lessons waiting on you' },
+    ]);
+  });
+
   const asker = (by: Record<string, string>) => (request: { id: string }) =>
     by[request.id] ?? null;
 
@@ -44,6 +95,7 @@ describe('dockTabsOf', () => {
       [
         {
           id: 'q1',
+          kind: 'request' as const,
           payload: {
             questions: [
               { header: 'Fix', question: 'Which fix?' },
@@ -53,6 +105,7 @@ describe('dockTabsOf', () => {
         },
         {
           id: 'q2',
+          kind: 'request' as const,
           payload: {
             questions: [
               {
@@ -62,7 +115,7 @@ describe('dockTabsOf', () => {
             ],
           },
         },
-        { id: 'a1', payload: { toolName: 'Bash' } },
+        { id: 'a1', kind: 'request' as const, payload: { toolName: 'Bash' } },
       ],
       asker({ q1: 'claude', q2: 'claude', a1: 'claude' }),
     );
@@ -80,10 +133,12 @@ describe('dockTabsOf', () => {
     const requests = [
       {
         id: 'q1',
+        kind: 'request' as const,
         payload: { questions: [{ header: 'Scope', question: 'a' }] },
       },
       {
         id: 'q2',
+        kind: 'request' as const,
         payload: { questions: [{ header: 'Owner', question: 'b' }] },
       },
     ];

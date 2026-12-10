@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ITEMS, SYSTEM_ITEMS } from '../__fixtures__/recommendations';
 import {
   RecommendationsApplyContext,
+  RecommendationsKeepContext,
   type SystemRecommendationsApplier,
   SystemRecommendationsApplyContext,
 } from './recommendations-apply-context';
@@ -47,6 +48,7 @@ const ENTRY: RecommendationsEntry = {
     items: ITEMS,
   },
   applied: null,
+  appliedAction: null,
   outcomes: {},
 };
 
@@ -202,5 +204,73 @@ describe('RecommendationsBlock', () => {
         .querySelector('[data-slot="recommendations-card"]')!
         .getAttribute('data-state'),
     ).toBe('applying');
+  });
+});
+
+describe('RecommendationsBlock — Keep as report', () => {
+  async function renderKept(
+    keep: (runId: string, cardSeq: number) => Promise<void>,
+  ): Promise<HTMLDivElement> {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <RecommendationsApplyContext.Provider value={vi.fn()}>
+          <RecommendationsKeepContext.Provider value={keep}>
+            <RecommendationsBlock entry={ENTRY} />
+          </RecommendationsKeepContext.Provider>
+        </RecommendationsApplyContext.Provider>,
+      );
+    });
+    return container;
+  }
+
+  it('keeps the whole card for its own run and then says it was kept', async () => {
+    const keep = vi.fn().mockResolvedValue(undefined);
+    const el = await renderKept(keep);
+
+    await click(button(el, 'Keep as report'));
+
+    expect(keep).toHaveBeenCalledWith('analysis', 5);
+    expect(el.textContent).toContain('You kept it as a report');
+    expect(button(el, 'Keep as report')).toBeUndefined();
+  });
+
+  it("stays open with the daemon's sentence when the keep is refused", async () => {
+    const keep = vi
+      .fn()
+      .mockRejectedValue(
+        new Error(
+          'daemon POST /v1/chats/analysis/recommendations/keep failed (409): {"code":"ALREADY_APPLIED","message":"the card at seq 5 has already been applied"}',
+        ),
+      );
+    const el = await renderKept(keep);
+
+    await click(button(el, 'Keep as report'));
+
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain(
+      'already been applied',
+    );
+    expect(button(el, 'Keep as report')).toBeDefined();
+  });
+
+  it('reads a card settled by an earlier keep as kept, not applied', async () => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <RecommendationsBlock
+          entry={{
+            ...ENTRY,
+            applied: ITEMS.map((item) => item.id),
+            appliedAction: 'report',
+          }}
+        />,
+      );
+    });
+
+    expect(container.textContent).toContain('You kept it as a report');
   });
 });

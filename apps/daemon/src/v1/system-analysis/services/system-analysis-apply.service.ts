@@ -8,7 +8,6 @@ import {
 
 import type {
   CardRecommendationItem,
-  RecommendationMarks,
   RecommendationsPayload,
   SystemRecommendationApply,
 } from '../../agents/chat.types';
@@ -16,6 +15,10 @@ import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { ChatService } from '../../agents/services/chat.service';
 import { composeApplyMessage } from '../../agents/services/recommendations-apply.service';
+import {
+  keepCardAsReport,
+  recordCardMarks,
+} from '../../agents/utils/keep-as-report';
 import { appliesOf, readCard } from '../../agents/utils/recommendations-card';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
@@ -30,8 +33,6 @@ import type {
   SystemApplyResult,
 } from '../system-analysis.types';
 import { SystemAnalysisEventBus } from './system-analysis-events.bus';
-
-const KEPT_AS_REPORT = 'Kept as report';
 
 /** Where a filed card's brief says it came from; the same item is never filed twice. */
 export function systemSourceRef(
@@ -267,29 +268,20 @@ export class SystemAnalysisApplyService {
     input: SystemApply,
     card: RecommendationsPayload,
   ): Promise<SystemApplyResult> {
-    const ids = card.items.map((item) => item.id);
-    const outcomes: SystemApplyOutcome[] = ids.map((id) => ({
-      id,
-      status: 'skipped',
-      reason: KEPT_AS_REPORT,
-    }));
-    if (outcomes.length > 0) {
-      await this.mark(runId, input.cardSeq, outcomes);
-    }
+    const { apply, ids, outcomes } = await keepCardAsReport(
+      this.chats,
+      runId,
+      input.cardSeq,
+      card,
+      { projectId: null, filed: [] },
+    );
     for (const id of ids) {
       await this.ledger.markApplied(runId, input.cardSeq, id, {
         taskId: null,
         applyAction: 'kept',
       });
     }
-    const row = await this.chats.recordApply(runId, KEPT_AS_REPORT, {
-      cardSeq: input.cardSeq,
-      ids,
-      action: 'report',
-      projectId: null,
-      filed: [],
-    });
-    return { apply: row, outcomes };
+    return { apply, outcomes };
   }
 
   private async mark(
@@ -297,17 +289,7 @@ export class SystemAnalysisApplyService {
     cardSeq: number,
     outcomes: readonly SystemApplyOutcome[],
   ): Promise<void> {
-    const marks: RecommendationMarks = {
-      cardSeq,
-      outcomes: outcomes.map((outcome) => ({
-        id: outcome.id,
-        status: outcome.status,
-        ...(outcome.reason === undefined
-          ? {}
-          : { note: outcome.reason.slice(0, 600) }),
-      })),
-    };
-    await this.chats.recordAnalysisRow(runId, 'recommendation_outcome', marks);
+    await recordCardMarks(this.chats, runId, cardSeq, outcomes);
   }
 }
 

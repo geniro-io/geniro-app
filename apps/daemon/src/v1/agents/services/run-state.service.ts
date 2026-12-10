@@ -23,6 +23,10 @@ import {
   foldRunDelegates,
   turnEndingOf,
 } from '../utils/run-state-folds';
+import {
+  foldWaitingCards,
+  newestRecommendationsSeq,
+} from '../utils/waiting-cards.fold';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
 import { ApprovalRegistry } from './approval-registry';
 import { ChatShellsService } from './chat-shells.service';
@@ -229,10 +233,28 @@ export class RunStateService {
         : ((await this.itemDao.openTurnStartedAt(runId, em))?.toISOString() ??
           null);
 
+    const cardRows = wire(
+      await this.kindRows.rowsOf(
+        runId,
+        ['recommendations', 'lessons', 'lesson_outcome'],
+        throughSeq,
+      ),
+    );
+    const newestCard = newestRecommendationsSeq(cardRows);
+    const waitingCards = foldWaitingCards(
+      cardRows,
+      new Set(
+        newestCard === null
+          ? []
+          : await this.itemDao.applyCardSeqsAfter(runId, newestCard, em),
+      ),
+    );
+
     return {
       openRequests,
       openToolCalls: wire(await this.openToolCalls(runId, run.teamId, em)),
       throughSeq,
+      waitingCards,
       calls,
       delegates,
       workflowRows,

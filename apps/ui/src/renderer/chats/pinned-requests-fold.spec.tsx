@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { PinnedRequests } from './pinned-requests';
+import { type DockCard, PinnedRequests } from './pinned-requests';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -25,6 +25,7 @@ afterEach(() => {
 
 const question = {
   id: 'pinned-chevron-question',
+  kind: 'request' as const,
   payload: { questions: [{ question: 'Which colour should the header be?' }] },
 };
 
@@ -59,5 +60,61 @@ describe('PinnedRequests fold chevron', () => {
 
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
     expect(chevronState()).toBe('closed');
+  });
+});
+
+describe('PinnedRequests with an analysis card beside a question', () => {
+  const recommendations = {
+    id: 'pinned-recommendations',
+    kind: 'recommendations' as const,
+    count: 3,
+  };
+
+  it('counts both cards and tabs each', () => {
+    act(() => {
+      root.render(
+        <PinnedRequests
+          requests={[question, recommendations]}
+          renderCard={(card) => <div>{card.id}</div>}
+          askerOf={() => null}
+        />,
+      );
+    });
+
+    expect(toggle().textContent).toContain('Waiting on you · 2 requests');
+    expect(
+      [...container.querySelectorAll('[role="tab"]')].map(
+        (tab) => tab.textContent,
+      ),
+    ).toEqual(['Which colour should the header be?', 'Recommendations · 3']);
+  });
+
+  it('shows a question that arrives while a card asking nothing is on screen', () => {
+    const lessons = {
+      id: 'pinned-lessons',
+      kind: 'lessons' as const,
+      count: 1,
+    };
+    const later = { ...question, id: 'pinned-later-question' };
+    const draw = (cards: DockCard[]) =>
+      act(() => {
+        root.render(
+          <PinnedRequests
+            requests={cards}
+            renderCard={(card) => <div>{card.id}</div>}
+            askerOf={() => null}
+          />,
+        );
+      });
+    const shown = () =>
+      [...container.querySelectorAll<HTMLElement>('[role="tabpanel"]')].find(
+        (panel) => !panel.hidden,
+      )?.textContent;
+
+    draw([recommendations, lessons]);
+    expect(shown()).toBe('pinned-lessons');
+
+    draw([recommendations, lessons, later]);
+    expect(shown()).toBe('pinned-later-question');
   });
 });

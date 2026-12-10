@@ -14,6 +14,7 @@ import {
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { isAnalysisRun } from '../utils/analysed-runs';
+import { keepCardAsReport } from '../utils/keep-as-report';
 import { appliesOf, readCard } from '../utils/recommendations-card';
 import { ChatService } from './chat.service';
 
@@ -36,6 +37,9 @@ export interface ApplyRecommendations {
  */
 @Injectable()
 export class RecommendationsApplyService {
+  /** `runId:cardSeq` of each card an Apply or a keep is settling right now. */
+  private readonly settling = new Set<string>();
+
   constructor(
     private readonly em: EntityManager,
     private readonly runDao: RunDao,
@@ -43,7 +47,46 @@ export class RecommendationsApplyService {
     private readonly chats: ChatService,
   ) {}
 
-  async apply(runId: string, input: ApplyRecommendations): Promise<ItemWire> {
+  apply(runId: string, input: ApplyRecommendations): Promise<ItemWire> {
+    return this.oncePerCard(runId, input.cardSeq, () =>
+      this.applyNow(runId, input),
+    );
+  }
+
+  /**
+   * Keep the card as a report: every item skipped, an Apply row naming them all
+   * with `action: 'report'`, no turn. A system analysis keeps through its own
+   * route, which also settles its ledger.
+   */
+  keep(runId: string, cardSeq: number): Promise<ItemWire> {
+    return this.oncePerCard(runId, cardSeq, () => this.keepNow(runId, cardSeq));
+  }
+
+  /** One settling press per card at a time: two at once would both pass `ALREADY_APPLIED`. */
+  private async oncePerCard(
+    runId: string,
+    cardSeq: number,
+    work: () => Promise<ItemWire>,
+  ): Promise<ItemWire> {
+    const key = `${runId}:${cardSeq}`;
+    if (this.settling.has(key)) {
+      throw new ConflictException(
+        'ALREADY_APPLIED',
+        `the card at seq ${cardSeq} is already being applied`,
+      );
+    }
+    this.settling.add(key);
+    try {
+      return await work();
+    } finally {
+      this.settling.delete(key);
+    }
+  }
+
+  private async applyNow(
+    runId: string,
+    input: ApplyRecommendations,
+  ): Promise<ItemWire> {
     const em = this.em.fork();
     const run = await this.runDao.getById(runId, em);
     if (run === null) {
@@ -100,6 +143,41 @@ export class RecommendationsApplyService {
         apply: { cardSeq: input.cardSeq, ids },
       },
     );
+  }
+
+  private async keepNow(runId: string, cardSeq: number): Promise<ItemWire> {
+    const em = this.em.fork();
+    const run = await this.runDao.getById(runId, em);
+    if (run === null) {
+      throw new NotFoundException('RUN_NOT_FOUND', `no run: ${runId}`);
+    }
+    if (!isAnalysisRun(run) && run.editsTeamSlug === null) {
+      throw new ConflictException(
+        'NOT_AN_ANALYSIS',
+        "recommendations are kept only in an analysis chat or a team's builder chat",
+      );
+    }
+    const card = await readCard(this.itemDao, runId, cardSeq, em);
+    if (card.sourceKind === 'system') {
+      throw new ConflictException(
+        'NOT_AN_ANALYSIS',
+        'a system analysis keeps its card through its own route',
+      );
+    }
+    if (card.items.length === 0) {
+      throw new ConflictException(
+        'NOTHING_TO_KEEP',
+        `the card at seq ${cardSeq} has no items`,
+      );
+    }
+    const applies = await appliesOf(this.itemDao, runId, em);
+    if (applies.some((apply) => apply.cardSeq === cardSeq)) {
+      throw new ConflictException(
+        'ALREADY_APPLIED',
+        `the card at seq ${cardSeq} has already been applied`,
+      );
+    }
+    return (await keepCardAsReport(this.chats, runId, cardSeq, card)).apply;
   }
 }
 

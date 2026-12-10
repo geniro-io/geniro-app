@@ -293,6 +293,14 @@ export class ApplyRecommendationsDto extends createZodDto(
   applyRecommendationsSchema,
 ) {}
 
+/** `POST /v1/chats/:runId/recommendations/keep` — the card kept as a report. */
+export const keepRecommendationsSchema = z.object({
+  cardSeq: z.number().int().min(0),
+});
+export class KeepRecommendationsDto extends createZodDto(
+  keepRecommendationsSchema,
+) {}
+
 /** `POST /v1/chats/:runId/actions/:seq/press` — one press of an agent's button. */
 export const pressActionSchema = z.object({
   clientMessageId: z

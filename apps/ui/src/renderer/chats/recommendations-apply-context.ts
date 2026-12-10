@@ -16,6 +16,19 @@ export type RecommendationsApplier = (
 export const RecommendationsApplyContext =
   createContext<RecommendationsApplier | null>(null);
 
+/**
+ * Keeps a thread's or team's recommendations card as a report
+ * (`POST /v1/chats/:runId/recommendations/keep`): every item is marked kept,
+ * nothing is applied and no turn starts. Provided by `Chats` beside the Apply.
+ */
+export type RecommendationsKeeper = (
+  runId: string,
+  cardSeq: number,
+) => Promise<void>;
+
+export const RecommendationsKeepContext =
+  createContext<RecommendationsKeeper | null>(null);
+
 export type SystemApplyAction = 'cards' | 'implement' | 'report';
 
 /**

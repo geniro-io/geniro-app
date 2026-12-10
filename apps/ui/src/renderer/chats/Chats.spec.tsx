@@ -62,10 +62,6 @@ import {
   revealInspectorTab,
   setInspectorOpen,
 } from './panel-flags';
-import {
-  COLUMN_SETTLE_MS,
-  PIN_QUESTION_MIN_COLUMN_PX,
-} from './question-placement';
 import { RUN_LIST_PAGE } from './run-list-pages';
 import { FRAME_GESTURE_EVENT, TOUCH_SETTLE_MS } from './scroll-follow';
 import {
@@ -129,6 +125,7 @@ const api = vi.hoisted(() => ({
   getThreadAnalysis: vi.fn(),
   analyzeThread: vi.fn(),
   applyRecommendations: vi.fn(),
+  keepRecommendationsAsReport: vi.fn(),
   retryChat: vi.fn(),
 }));
 /** `api` answering `listRunItems` with pages, built once like the mock it wraps. */
@@ -219,6 +216,7 @@ const projectsApi = vi.hoisted(() => ({
 }));
 const lessonsApi = vi.hoisted(() => ({
   getThreadLessonsState: vi.fn(),
+  getLessonReflection: vi.fn(),
   reflectLessons: vi.fn(),
   estimateLessons: vi.fn(),
   listLessonSegments: vi.fn(),
@@ -18654,46 +18652,63 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
     );
   });
 
-  describe('on a chat column shorter than the pin threshold', () => {
-    // jsdom lays nothing out, so the column height is handed to the chat
-    // screen's measure the way the browser would: through its ResizeObserver.
-    let columnHeight = 0;
-    let touchDevice = true;
-    const sized: { callback: ResizeObserverCallback; target: Element }[] = [];
-    class SizedResizeObserver {
-      constructor(private readonly callback: ResizeObserverCallback) {}
-      observe(target: Element): void {
-        if (target.tagName !== 'SECTION') {
-          return;
-        }
-        sized.push({ callback: this.callback, target });
-        this.callback(
-          [{ contentRect: { width: 900, height: columnHeight } }] as never,
-          this,
-        );
-      }
-      unobserve(): void {}
-      disconnect(): void {}
-    }
-    const resize = (height: number): void => {
-      columnHeight = height;
-      act(() => {
-        for (const { callback } of sized) {
-          callback(
-            [{ contentRect: { width: 900, height } }] as never,
-            {} as never,
-          );
-        }
-      });
-    };
+  it('lays the pinned card in the chat column, at the width of the composer beneath it', async () => {
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      approval('r1', 1, 'req-1'),
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    const dock = container
+      .querySelector('[data-slot="composer-shelf"]')
+      ?.closest<HTMLElement>('[style]');
+    expect(pinned(container)?.getAttribute('style')).toContain(
+      'calc((100% - 960px) / 2)',
+    );
+    expect(pinned(container)?.getAttribute('style')).toBe(
+      dock?.getAttribute('style'),
+    );
+  });
+
+  it('centres the transcript on the same 960px column as the dock', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(CHAT_COLUMN_PX).toBe(960);
+    expect(
+      container
+        .querySelector('[data-slot="transcript"]')
+        ?.getAttribute('style'),
+    ).toContain('max(16px, calc((100% - 960px) / 2))');
+  });
+
+  it('names a pinned approval as an approval in the header and the transcript', async () => {
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      approval('r1', 1, 'req-1'),
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(container.querySelector('h2')!.parentElement!.textContent).toContain(
+      'Needs your approval',
+    );
+    expect(transcript(container).textContent).toContain(
+      'waiting on your approval',
+    );
+  });
+
+  describe('on a phone', () => {
     beforeEach(() => {
-      sized.length = 0;
-      vi.stubGlobal('ResizeObserver', SizedResizeObserver);
-      touchDevice = true;
       vi.stubGlobal(
         'matchMedia',
         vi.fn((query: string) => ({
-          matches: touchDevice && query === TOUCH_DEVICE_QUERY,
+          matches: query === TOUCH_DEVICE_QUERY,
           addEventListener: () => undefined,
           removeEventListener: () => undefined,
         })),
@@ -18702,251 +18717,34 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
     afterEach(() => {
       vi.unstubAllGlobals();
     });
-    const settle = async (): Promise<void> => {
+
+    it('pins the open question at half height, and its toggle folds it to one line', async () => {
+      api.listRunItems.mockResolvedValue([
+        msg(0, 'user', 'hi'),
+        approval('r1', 1, 'req-1'),
+      ]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+
+      expect(pinned(container)).not.toBeNull();
+      expect(classesOf(pinned(container)!)).toContain('max-h-[50%]');
+      expect(classesOf(pinned(container)!)).not.toContain('max-sm:max-h-none');
+      expect(pinnedToggle(container).getAttribute('aria-expanded')).toBe(
+        'true',
+      );
+
       await act(async () => {
-        await new Promise((resolve) => {
-          setTimeout(resolve, COLUMN_SETTLE_MS + 20);
-        });
+        pinnedToggle(container).click();
       });
-    };
-    const approveButtons = (root: HTMLElement): HTMLButtonElement[] =>
-      [...root.querySelectorAll('button')].filter(
-        (b) => b.textContent === 'Approve',
+
+      expect(pinnedToggle(container).getAttribute('aria-expanded')).toBe(
+        'false',
       );
-
-    it('draws the open card at its own row in the feed, not pinned', async () => {
-      columnHeight = PIN_QUESTION_MIN_COLUMN_PX - 1;
-      api.listRunItems.mockResolvedValue([
-        msg(0, 'user', 'hi'),
-        approval('r1', 1, 'req-1'),
-      ]);
-      const { client } = makeClient();
-      const container = await mount(client);
-      await clickRun(container, 'My chat');
-      await settle();
-
-      expect(pinned(container)).toBeNull();
-      expect(approveButtons(transcript(container))).toHaveLength(1);
-      expect(approveButtons(container)).toHaveLength(1);
-      expect(transcript(container).textContent).not.toContain(
-        'waiting on your answer',
-      );
-    });
-
-    it('never draws the card pinned while the column is settling on a touch device', async () => {
-      columnHeight = PIN_QUESTION_MIN_COLUMN_PX - 1;
-      api.listRunItems.mockResolvedValue([
-        msg(0, 'user', 'hi'),
-        approval('r1', 1, 'req-1'),
-      ]);
-      const { client } = makeClient();
-      const container = await mount(client);
-      await clickRun(container, 'My chat');
-
-      expect(pinned(container)).toBeNull();
-      expect(approveButtons(container)).toHaveLength(0);
-      expect(transcript(container).textContent).not.toContain(
-        'waiting on your answer',
-      );
-
-      await settle();
-
-      expect(pinned(container)).toBeNull();
-      expect(approveButtons(transcript(container))).toHaveLength(1);
-    });
-
-    it('lays the pinned card in the chat column, at the width of the composer beneath it', async () => {
-      columnHeight = PIN_QUESTION_MIN_COLUMN_PX;
-      api.listRunItems.mockResolvedValue([
-        msg(0, 'user', 'hi'),
-        approval('r1', 1, 'req-1'),
-      ]);
-      const { client } = makeClient();
-      const container = await mount(client);
-      await clickRun(container, 'My chat');
-      await settle();
-
-      const dock = container
-        .querySelector('[data-slot="composer-shelf"]')
-        ?.closest<HTMLElement>('[style]');
-      expect(pinned(container)?.getAttribute('style')).toContain(
-        'calc((100% - 960px) / 2)',
-      );
-      expect(pinned(container)?.getAttribute('style')).toBe(
-        dock?.getAttribute('style'),
-      );
-    });
-
-    it('centres the transcript on the same 960px column as the dock', async () => {
-      api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
-      const { client } = makeClient();
-      const container = await mount(client);
-      await clickRun(container, 'My chat');
-      await settle();
-
-      expect(CHAT_COLUMN_PX).toBe(960);
-      expect(
-        container
-          .querySelector('[data-slot="transcript"]')
-          ?.getAttribute('style'),
-      ).toContain('max(16px, calc((100% - 960px) / 2))');
-    });
-
-    it('names a pinned approval as an approval in the header and the transcript', async () => {
-      columnHeight = PIN_QUESTION_MIN_COLUMN_PX;
-      api.listRunItems.mockResolvedValue([
-        msg(0, 'user', 'hi'),
-        approval('r1', 1, 'req-1'),
-      ]);
-      const { client } = makeClient();
-      const container = await mount(client);
-      await clickRun(container, 'My chat');
-      await settle();
-
-      expect(
-        container.querySelector('h2')!.parentElement!.textContent,
-      ).toContain('Needs your approval');
-      expect(transcript(container).textContent).toContain(
-        'waiting on your approval',
-      );
-    });
-
-    it('pins the open card as before off a touch device, however low the column', async () => {
-      touchDevice = false;
-      columnHeight = PIN_QUESTION_MIN_COLUMN_PX - 300;
-      api.listRunItems.mockResolvedValue([
-        msg(0, 'user', 'hi'),
-        approval('r1', 1, 'req-1'),
-      ]);
-      const { client } = makeClient();
-      const container = await mount(client);
-      await clickRun(container, 'My chat');
-      await settle();
-
-      expect(approveButtons(pinned(container)!)).toHaveLength(1);
-      expect(approveButtons(transcript(container))).toHaveLength(0);
-    });
-
-    it('pins the open card as before on a column at the threshold', async () => {
-      columnHeight = PIN_QUESTION_MIN_COLUMN_PX;
-      api.listRunItems.mockResolvedValue([
-        msg(0, 'user', 'hi'),
-        approval('r1', 1, 'req-1'),
-      ]);
-      const { client } = makeClient();
-      const container = await mount(client);
-      await clickRun(container, 'My chat');
-      await settle();
-
-      expect(approveButtons(pinned(container)!)).toHaveLength(1);
-      expect(approveButtons(transcript(container))).toHaveLength(0);
-      expect(transcript(container).textContent).toContain(
-        'the card is pinned below',
-      );
-    });
-
-    it('still pins a question whose row is above the loaded window', async () => {
-      columnHeight = PIN_QUESTION_MIN_COLUMN_PX - 1;
-      api.readRunState.mockResolvedValue({
-        ...emptyRunState(),
-        openRequests: [approval('r1', 1, 'req-above')],
-      });
-      api.listRunItems.mockResolvedValue([msg(900, 'user', 'hi')]);
-      const { client } = makeClient();
-      const container = await mount(client);
-      await clickRun(container, 'My chat');
-      await settle();
-
-      expect(approveButtons(pinned(container)!)).toHaveLength(1);
-    });
-
-    it('keeps a card in the feed when the column grows past the threshold', async () => {
-      columnHeight = PIN_QUESTION_MIN_COLUMN_PX - 1;
-      api.listRunItems.mockResolvedValue([
-        msg(0, 'user', 'hi'),
-        approval('r1', 1, 'req-1'),
-      ]);
-      const { client } = makeClient();
-      const container = await mount(client);
-      await clickRun(container, 'My chat');
-      await settle();
-      const card = approveButtons(transcript(container))[0];
-
-      resize(PIN_QUESTION_MIN_COLUMN_PX + 400);
-      await settle();
-
-      expect(pinned(container)).toBeNull();
-      expect(approveButtons(transcript(container))[0]).toBe(card);
-    });
-
-    it('keeps a pinned card pinned when the column shrinks past the threshold', async () => {
-      columnHeight = PIN_QUESTION_MIN_COLUMN_PX;
-      api.listRunItems.mockResolvedValue([
-        msg(0, 'user', 'hi'),
-        approval('r1', 1, 'req-1'),
-      ]);
-      const { client } = makeClient();
-      const container = await mount(client);
-      await clickRun(container, 'My chat');
-      await settle();
-      const card = approveButtons(pinned(container)!)[0];
-
-      resize(PIN_QUESTION_MIN_COLUMN_PX - 100);
-      await settle();
-
-      expect(approveButtons(pinned(container)!)[0]).toBe(card);
-      expect(approveButtons(transcript(container))).toHaveLength(0);
-    });
-
-    it('leaves a swipe up where it is while new rows arrive under a card in the feed', async () => {
-      columnHeight = PIN_QUESTION_MIN_COLUMN_PX - 1;
-      api.listRunItems.mockResolvedValue([
-        msg(0, 'user', 'hi'),
-        approval('r1', 1, 'req-1'),
-      ]);
-      const { client, emitItem } = makeClient();
-      const container = await mount(client);
-      await clickRun(container, 'My chat');
-      await settle();
-      const scroller = transcript(container);
-      expect(approveButtons(scroller)).toHaveLength(1);
-      Object.defineProperty(scroller, 'scrollHeight', {
-        value: 2_000,
-        configurable: true,
-      });
-      Object.defineProperty(scroller, 'clientHeight', {
-        value: 500,
-        configurable: true,
-      });
-      const scrollTo = vi.fn();
-      scroller.scrollTo = scrollTo;
-      scroller.scrollTop = 1_500;
-      await act(async () => {
-        scroller.dispatchEvent(new Event('scroll'));
-        await Promise.resolve();
-      });
-      await act(async () => {
-        emitItem(msg(2, 'assistant', 'still following'));
-      });
-      expect(scrollTo).toHaveBeenCalled();
-      scrollTo.mockClear();
-
-      scroller.dispatchEvent(new Event('touchstart'));
-      scroller.scrollTop = 1_400;
-      await act(async () => {
-        scroller.dispatchEvent(new Event('scroll'));
-        await Promise.resolve();
-      });
-      await act(async () => {
-        emitItem(msg(3, 'assistant', 'a row arriving mid-swipe'));
-      });
-
-      expect(scrollTo).not.toHaveBeenCalled();
-      expect(scroller.scrollTop).toBe(1_400);
     });
   });
 
-  it('bounds the pinned card to half the chat column, whole on a phone, and lets it scroll', async () => {
+  it('bounds the pinned card to half the chat column, phone included, and lets it scroll', async () => {
     // Half of the chat column, not of the window, so a short column (the
     // command center's manager window, a tablet browser) always leaves the
     // transcript the other half. The CLASSES, because jsdom lays nothing out.
@@ -18961,9 +18759,8 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
     const classes = classesOf(pinned(container)!);
     expect(classes).toContain('max-h-[50%]');
     expect(classes).not.toContain('max-h-[60vh]');
-    // A phone's column is too short for half of it to hold a question card,
-    // so there the card is never cut: it is as tall as it needs.
-    expect(classes).toContain('max-sm:max-h-none');
+    // A phone pins the card at the same half of its column.
+    expect(classes).not.toContain('max-sm:max-h-none');
     expect(classes).not.toContain('max-sm:max-h-[60%]');
     expect(
       classesOf(
@@ -19152,7 +18949,7 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
       await clickRun(container, 'My chat');
 
       expect(pinnedToggle(container).textContent).toBe(
-        'Waiting on you · 1 approval',
+        'Waiting on you · 1 request',
       );
       expect(pinnedToggle(container).getAttribute('aria-expanded')).toBe(
         'true',
@@ -19164,7 +18961,7 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
       });
 
       expect(pinnedToggle(container).textContent).toBe(
-        'Waiting on you · 2 approvals',
+        'Waiting on you · 2 requests',
       );
     });
 
@@ -19500,6 +19297,482 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
         'false',
       );
     });
+  });
+});
+
+describe('Chats — every card that waits on the user is pinned', () => {
+  const ANALYSIS_TITLE = 'Analysis: Planning notes';
+  const ANALYSIS_RUN: ChatRun = {
+    ...run1,
+    id: 'analysis-1',
+    title: ANALYSIS_TITLE,
+    status: 'completed',
+    systemKind: 'thread_analysis',
+    analysisSourceRunId: 'r1',
+  };
+  const QUESTION_PLACEHOLDER =
+    'Answer the question above — or write to move on…';
+  const WAITING_NOTE = '⏳ waiting on you — the card is pinned below';
+
+  const dockOf = (container: HTMLElement): HTMLElement | null =>
+    container.querySelector<HTMLElement>('[data-slot="pinned-request"]');
+
+  const dockNow = (container: HTMLElement): HTMLElement => {
+    const dock = dockOf(container);
+    if (dock === null) {
+      throw new Error('no pinned dock is drawn');
+    }
+    return dock;
+  };
+
+  const dockTabs = (container: HTMLElement): string[] =>
+    [
+      ...container.querySelectorAll<HTMLElement>(
+        '[data-slot="pinned-request"] [role="tablist"][aria-label="Waiting requests"] [role="tab"]',
+      ),
+    ].map((tab) => tab.textContent ?? '');
+
+  const feedOf = (container: HTMLElement): HTMLElement =>
+    container.querySelector<HTMLElement>('[data-slot="transcript"]')!;
+
+  const headerOf = (container: HTMLElement): string =>
+    container.querySelector('h2')!.parentElement!.textContent ?? '';
+
+  const buttonWhere = (
+    root: HTMLElement,
+    matches: (text: string) => boolean,
+  ): HTMLButtonElement | undefined =>
+    [...root.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+      matches((button.textContent ?? '').trim()),
+    );
+
+  const analysisMsg = (
+    seq: number,
+    role: 'user' | 'assistant',
+    text: string,
+  ): ChatItem => ({
+    ...msg(seq, role, text),
+    id: 'analysis-msg-' + seq,
+    runId: 'analysis-1',
+  });
+
+  const recommendationsRow = (
+    runId: string,
+    seq: number,
+    ids: string[] = ['R-1'],
+  ): ChatItem =>
+    ({
+      id: runId + '-cards-' + seq,
+      runId,
+      memberId: null,
+      seq,
+      kind: 'recommendations',
+      role: null,
+      payload: {
+        sourceRunId: 'r1',
+        sourceKind: 'chat',
+        summary: 'the thread repeated one step twice',
+        timing: null,
+        items: ids.map((id) => ({
+          id,
+          target: 'repo',
+          territory: 'process',
+          kind: 'ADD',
+          location: 'AGENTS.md',
+          title: 'Advice ' + id,
+          change: 'WHEN the step repeats → name it (' + id + ')',
+          evidence: [{ seq: 2, quote: 'Done.' }],
+          rootCause: 'termination',
+          impact: {
+            minutesSaved: 1,
+            basis: 'one follow-up turn',
+            confidence: 2,
+          },
+          risk: { level: 'low', note: 'longer replies' },
+        })),
+      },
+      createdAt: '2026-10-15T00:00:07.000Z',
+    }) as unknown as ChatItem;
+
+  const questionRow = (
+    runId: string,
+    seq: number,
+    id: string,
+    header: string,
+    question: string,
+  ): ChatItem => ({
+    ...approval(runId, seq, id),
+    payload: {
+      id,
+      toolName: 'AskUserQuestion',
+      input: { questions: [{ header, question, options: [] }] },
+      questions: [{ header, question, options: [] }],
+    },
+  });
+
+  const lessonProposal = (id: string) => ({
+    id,
+    title: 'WHEN lesson ' + id + ' repeats → keep it',
+    rule: 'Keep lesson ' + id + '.',
+    why: 'It repeats across threads.',
+    signalKind: 'user_correction',
+    evidence: { seq: 31, quote: 'не делай так' },
+    target: { kind: 'memory', scope: 'project', type: 'feedback' },
+    dedup: { verdict: 'new', handle: null },
+  });
+
+  const lessonsRow = (runId: string, seq: number, ids: string[]): ChatItem =>
+    ({
+      id: runId + '-lessons-' + seq,
+      runId,
+      memberId: null,
+      seq,
+      kind: 'lessons',
+      role: null,
+      payload: {
+        reflectionRunId: 'refl-1',
+        segmentId: 'seg-1',
+        fromSeq: 1,
+        toSeq: 40,
+        agentKind: 'claude',
+        model: 'claude-haiku-5-5',
+        proposals: ids.map(lessonProposal),
+        places: {
+          project: true,
+          team: false,
+          projectId: 'proj-1',
+          members: [{ id: 'member-reviewer', name: 'Reviewer' }],
+        },
+        check: null,
+      },
+      createdAt: 'now',
+    }) as unknown as ChatItem;
+
+  const lessonOutcome = (
+    runId: string,
+    seq: number,
+    proposalId: string,
+    status: 'saved' | 'pending' = 'saved',
+  ): ChatItem =>
+    ({
+      id: runId + '-outcome-' + seq,
+      runId,
+      memberId: null,
+      seq,
+      kind: 'lesson_outcome',
+      role: null,
+      payload: {
+        proposalId,
+        status,
+        by: 'user',
+        title: 'WHEN lesson ' + proposalId + ' repeats → keep it',
+        rule: 'Keep lesson ' + proposalId + '.',
+        target: { kind: 'memory', scope: 'project', type: 'feedback' },
+        memoryHandle: status === 'saved' ? 'm40' : null,
+        resultRef: null,
+        reason: null,
+      },
+      createdAt: 'now',
+    }) as unknown as ChatItem;
+
+  const applyRow = (
+    runId: string,
+    seq: number,
+    apply: { cardSeq: number; ids: string[]; action?: 'report' },
+  ): ChatItem =>
+    ({
+      id: runId + '-apply-' + seq,
+      runId,
+      memberId: null,
+      seq,
+      kind: 'message',
+      role: 'user',
+      payload: { text: 'apply', apply },
+      createdAt: 'now',
+    }) as unknown as ChatItem;
+
+  const LESSON_FACTS = {
+    reflectionRunId: 'refl-1',
+    agentKind: 'claude',
+    model: 'claude-haiku-5-5',
+    effort: 'high',
+    working: false,
+    startedAt: '2026-11-12T10:00:00.000Z',
+    durationMs: 38000,
+    costUsd: 0.02,
+    tokens: 4200,
+  };
+
+  const runStateWaiting = (waitingCards: ChatItem[]): RunStateDto => ({
+    ...emptyRunState(),
+    waitingCards,
+  });
+
+  beforeEach(() => {
+    api.applyRecommendations.mockReset().mockResolvedValue(undefined);
+    api.keepRecommendationsAsReport.mockReset().mockResolvedValue(undefined);
+    lessonsApi.getLessonReflection.mockReset().mockResolvedValue(LESSON_FACTS);
+  });
+
+  it('docks the newest unapplied recommendations card of an analysis chat, and its feed row points at the dock', async () => {
+    api.listChats.mockResolvedValue([ANALYSIS_RUN]);
+    api.listRunItems.mockResolvedValue([
+      analysisMsg(0, 'user', 'hi'),
+      recommendationsRow('analysis-1', 7),
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, ANALYSIS_TITLE);
+
+    expect(dockNow(container).textContent).toContain('Advice R-1');
+    expect(feedOf(container).textContent).toContain(WAITING_NOTE);
+    expect(feedOf(container).textContent).not.toContain('Advice R-1');
+  });
+
+  it('titles the recommendations tab with its item count, beside another docked card', async () => {
+    api.listChats.mockResolvedValue([ANALYSIS_RUN]);
+    api.listRunItems.mockResolvedValue([
+      analysisMsg(0, 'user', 'hi'),
+      recommendationsRow('analysis-1', 7, ['R-1', 'R-2']),
+      questionRow('analysis-1', 8, 'req-fix', 'Fix', 'Which fix?'),
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, ANALYSIS_TITLE);
+
+    expect(dockTabs(container)).toContain('Recommendations · 2');
+    expect(dockTabs(container)).toContain('Fix');
+  });
+
+  it('docks only the newest recommendations card of a run, and the older one stays live in the feed', async () => {
+    api.listChats.mockResolvedValue([ANALYSIS_RUN]);
+    api.listRunItems.mockResolvedValue([
+      analysisMsg(0, 'user', 'hi'),
+      recommendationsRow('analysis-1', 7, ['R-1']),
+      recommendationsRow('analysis-1', 9, ['R-2']),
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, ANALYSIS_TITLE);
+
+    expect(dockNow(container).textContent).toContain('Advice R-2');
+    expect(dockNow(container).textContent).not.toContain('Advice R-1');
+    expect(feedOf(container).textContent).toContain('Advice R-1');
+  });
+
+  it('docks a recommendations card that run state lists above the loaded page', async () => {
+    api.listChats.mockResolvedValue([ANALYSIS_RUN]);
+    api.listRunItems.mockResolvedValue([analysisMsg(900, 'user', 'hi')]);
+    api.readRunState.mockResolvedValue(
+      runStateWaiting([recommendationsRow('analysis-1', 7)]),
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, ANALYSIS_TITLE);
+
+    expect(dockNow(container).textContent).toContain('Advice R-1');
+  });
+
+  it('Apply from the dock sends the chosen ids, and the Apply row takes the card out of the dock', async () => {
+    api.listChats.mockResolvedValue([ANALYSIS_RUN]);
+    api.listRunItems.mockResolvedValue([
+      analysisMsg(0, 'user', 'hi'),
+      recommendationsRow('analysis-1', 7),
+    ]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, ANALYSIS_TITLE);
+
+    await act(async () => {
+      dockNow(container)
+        .querySelector<HTMLButtonElement>('button[aria-label^="R-1 "]')!
+        .click();
+    });
+    await act(async () => {
+      buttonWhere(dockNow(container), (text) =>
+        /^Apply( \d+)? selected$/.test(text),
+      )!.click();
+    });
+
+    expect(api.applyRecommendations).toHaveBeenCalledWith({
+      runId: 'analysis-1',
+      applyRecommendationsDto: expect.objectContaining({
+        cardSeq: 7,
+        ids: ['R-1'],
+      }),
+    });
+
+    await act(async () => {
+      emitItem(applyRow('analysis-1', 8, { cardSeq: 7, ids: ['R-1'] }));
+    });
+
+    expect(dockOf(container)).toBeNull();
+    expect(feedOf(container).textContent).not.toContain(WAITING_NOTE);
+    expect(feedOf(container).textContent).toContain('Advice R-1');
+  });
+
+  it('Keep as report starts no turn, and the report row takes the card out of the dock', async () => {
+    api.listChats.mockResolvedValue([ANALYSIS_RUN]);
+    api.listRunItems.mockResolvedValue([
+      analysisMsg(0, 'user', 'hi'),
+      recommendationsRow('analysis-1', 7),
+    ]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, ANALYSIS_TITLE);
+
+    await act(async () => {
+      buttonWhere(
+        dockNow(container),
+        (text) => text === 'Keep as report',
+      )!.click();
+    });
+
+    expect(api.keepRecommendationsAsReport).toHaveBeenCalledWith({
+      runId: 'analysis-1',
+      keepRecommendationsDto: { cardSeq: 7 },
+    });
+    expect(api.sendChatMessage).not.toHaveBeenCalled();
+    expect(dockOf(container)).not.toBeNull();
+
+    await act(async () => {
+      emitItem(
+        applyRow('analysis-1', 8, {
+          cardSeq: 7,
+          ids: ['R-1'],
+          action: 'report',
+        }),
+      );
+    });
+
+    expect(dockOf(container)).toBeNull();
+    expect(feedOf(container).textContent).toContain('You kept it as a report');
+  });
+
+  it('docks a lessons card while one of its lessons is undecided, counted in its tab', async () => {
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      lessonsRow('r1', 5, ['p1', 'p2']),
+      questionRow('r1', 6, 'req-fix', 'Fix', 'Which fix?'),
+    ]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(dockTabs(container)).toContain('Lessons · 2');
+    expect(feedOf(container).textContent).toContain(WAITING_NOTE);
+
+    await act(async () => {
+      emitItem(lessonOutcome('r1', 7, 'p1'));
+    });
+
+    expect(dockTabs(container)).toContain('Lessons · 1');
+  });
+
+  it('takes a lessons card out of the dock once its last lesson is decided', async () => {
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      lessonsRow('r1', 5, ['p1']),
+    ]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(dockOf(container)).not.toBeNull();
+
+    await act(async () => {
+      emitItem(lessonOutcome('r1', 6, 'p1'));
+    });
+
+    expect(dockOf(container)).toBeNull();
+    expect(feedOf(container).textContent).not.toContain(WAITING_NOTE);
+  });
+
+  it('does not keep a lessons card docked for a lesson saved to memory review', async () => {
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      lessonsRow('r1', 5, ['p1']),
+    ]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(dockOf(container)).not.toBeNull();
+
+    await act(async () => {
+      emitItem(lessonOutcome('r1', 6, 'p1', 'pending'));
+    });
+
+    expect(dockOf(container)).toBeNull();
+  });
+
+  it('docks a lessons card that run state lists, counting only the lessons its outcome rows leave waiting', async () => {
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      questionRow('r1', 9, 'req-fix', 'Fix', 'Which fix?'),
+    ]);
+    api.readRunState.mockResolvedValue(
+      runStateWaiting([
+        lessonsRow('r1', 5, ['p1', 'p2']),
+        lessonOutcome('r1', 6, 'p1'),
+      ]),
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(dockTabs(container)).toContain('Lessons · 1');
+  });
+
+  it('with only a recommendations card docked, the composer keeps its usual placeholder and the header shows no awaiting pill', async () => {
+    api.listChats.mockResolvedValue([ANALYSIS_RUN]);
+    api.listRunItems.mockResolvedValue([
+      analysisMsg(0, 'user', 'hi'),
+      recommendationsRow('analysis-1', 7),
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, ANALYSIS_TITLE);
+
+    expect(dockOf(container)).not.toBeNull();
+    expect(container.querySelector('textarea')).not.toBeNull();
+    expect(container.querySelector('textarea')!.placeholder).not.toBe(
+      QUESTION_PLACEHOLDER,
+    );
+    expect(headerOf(container)).not.toContain('Needs your');
+  });
+
+  it('with a question docked, the composer and the header ask for the answer as before', async () => {
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      questionRow('r1', 1, 'req-fix', 'Fix', 'Which fix?'),
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(container.querySelector('textarea')).not.toBeNull();
+    expect(container.querySelector('textarea')!.placeholder).toBe(
+      QUESTION_PLACEHOLDER,
+    );
+    expect(headerOf(container)).toContain('Needs your');
+  });
+
+  it('reads requests, not questions, in the header when a question sits beside a recommendations card', async () => {
+    api.listChats.mockResolvedValue([ANALYSIS_RUN]);
+    api.listRunItems.mockResolvedValue([
+      analysisMsg(0, 'user', 'hi'),
+      recommendationsRow('analysis-1', 7),
+      questionRow('analysis-1', 8, 'req-fix', 'Fix', 'Which fix?'),
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, ANALYSIS_TITLE);
+
+    expect(
+      container.querySelector('[data-slot="pinned-request-toggle"]')
+        ?.textContent,
+    ).toBe('Waiting on you · 2 requests');
   });
 });
 
@@ -25738,7 +26011,7 @@ describe('Chats — one hosted conversation', () => {
     ).toBeNull();
   });
 
-  it('draws the manager’s own open question at its place in the conversation, never pinned above the composer', async () => {
+  it('pins the open question of the manager chat in the dock, with a marker in the conversation', async () => {
     const asked: ChatItem = {
       ...approval('h1', 1, 'req-1'),
       payload: {
@@ -25767,13 +26040,22 @@ describe('Chats — one hosted conversation', () => {
       hosted: hostedThread({ commandCenterManager: true }),
     });
 
-    expect(manager.querySelector('[data-slot="pinned-request"]')).toBeNull();
+    expect(
+      manager.querySelector('[data-slot="pinned-request"]')?.textContent,
+    ).toContain('Which looks right?');
     expect(
       manager.querySelector(
         '[data-slot="transcript"] [data-slot="question-card"]',
-      )?.textContent,
-    ).toContain('Which looks right?');
-    expect(manager.textContent).not.toContain('waiting on your answer');
+      ),
+    ).toBeNull();
+    expect(
+      manager.querySelector('[data-slot="transcript"]')?.textContent,
+    ).toContain('the card is pinned below');
+    expect(
+      manager.querySelector<HTMLTextAreaElement>(
+        'textarea[aria-label="Ask for a team change"]',
+      )?.placeholder,
+    ).toBe('Describe the change…');
 
     const other = await mount(makeClient().client, undefined, {
       hosted: hostedThread(),

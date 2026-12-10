@@ -85,14 +85,11 @@ import { MenuAnchorContext } from '../components/ui/menu-anchor';
 import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
-import { useElementSize } from '../components/use-element-size';
 import { typingAt, useShortcuts } from '../components/use-global-chord';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useMediaQuery } from '../components/use-media-query';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
-import { useSettledValue } from '../components/use-settled-value';
-import { useTouchDevice } from '../components/use-touch-device';
 import {
   createDaemonApis,
   daemonErrorCode,
@@ -276,6 +273,7 @@ import {
   type KnowledgeLookup,
   type KnowledgeOpenTarget,
 } from './knowledge-tool-row';
+import { LessonsBlock } from './lessons-block';
 import { CHAT_LIVE_KEY, liveTextKey, partialOwnerKey } from './live-text';
 import {
   imageSizeOf,
@@ -315,6 +313,7 @@ import {
 } from './panel-flags';
 import {
   awaitingKindOf,
+  type DockCard,
   PinnedRequests,
   waitingNoteOf,
 } from './pinned-requests';
@@ -326,18 +325,15 @@ import {
   artifactUrlBuilder,
 } from './published-artifact';
 import { questionAttachmentSetOf } from './question-attachments-payload';
-import {
-  COLUMN_SETTLE_MS,
-  placeOpenQuestions,
-  type QuestionPlacement,
-} from './question-placement';
 import { QueuedStrip, QueueSummary } from './queued-strip';
 import { readRunById } from './read-run';
 import { holdReadingPlace } from './reading-anchor';
 import type {
   RecommendationsApplier,
+  RecommendationsKeeper,
   SystemRecommendationsApplier,
 } from './recommendations-apply-context';
+import { RecommendationsBlock } from './recommendations-block';
 import { formatClockTime } from './relative-time';
 import {
   applySettingsWhenAcked,
@@ -477,10 +473,10 @@ import {
   collectSubagentBlocks,
   conversationHead,
   conversationRoot,
-  drawnRequestRowIds,
   entryStartSeq,
   groupCallActivity,
   indexCallBlocks,
+  lessonsWaitingCount,
   openCallBlocks,
   resolveCallChains,
   runningCallCallees,
@@ -593,6 +589,12 @@ import {
   waitReadings,
   waitsOnUser,
 } from './waiting';
+import {
+  cardSettled,
+  decisionsOn,
+  waitingCardEntries,
+  type WaitingCardEntry,
+} from './waiting-cards';
 import { WaitingMessagesStrip } from './waiting-messages-strip';
 import { WaitingStatus } from './waiting-status';
 import { WherePill, type WhereProject } from './where-pill';
@@ -669,6 +671,14 @@ const NO_PROJECTS: ProjectTargetRef[] = [];
 const NO_NOTIFIED_RUNS: ChatRun[] = [];
 const NO_ENTRIES: TranscriptEntry[] = [];
 const NO_OPEN_REQUESTS: readonly ChatItem[] = [];
+
+/** A card pinned above the composer: an open request, or a waiting analysis or lessons card. */
+interface ChatDockCard extends DockCard {
+  seq: number;
+  row: ChatItem;
+  /** The drawn card for an analysis or lessons card; null for a request. */
+  entry: WaitingCardEntry | null;
+}
 
 const THREAD_MIN_PX = 560;
 const INSPECTOR_COLUMN_PX = 360;
@@ -2757,6 +2767,17 @@ export function Chats({
       }
     },
     [chatApi, startHostedTurn, refuseHostedTurn],
+  );
+
+  /** A recommendations card's Keep as report, for `RecommendationsKeepContext`. */
+  const keepRecommendations = useLatestCallback<RecommendationsKeeper>(
+    async (runId, cardSeq) => {
+      await chatApi.keepRecommendationsAsReport({
+        runId,
+        keepRecommendationsDto: { cardSeq },
+      });
+    },
+    [chatApi],
   );
 
   /** A system analysis report's button, for `SystemRecommendationsApplyContext`. */
@@ -5850,12 +5871,6 @@ export function Chats({
    * live copy, because two sets of buttons over one one-shot verdict channel is
    * a race the card cannot win.
    *
-   * The exception is a short chat column on a touch device
-   * (`questionPlacements`): there the pinned card would leave the conversation
-   * a strip a finger cannot scroll, so a
-   * question whose row is drawn keeps its live card at that row instead, and
-   * only that one copy exists.
-   *
    * Derived from the persisted items, so it survives a chat switch and a
    * reload the same way the transcript does.
    */
@@ -6115,21 +6130,8 @@ export function Chats({
     (activeRunId !== null &&
       restoredRunId !== activeRunId &&
       imagesReadRunId !== activeRunId);
-  const [measureChatColumn, chatColumn] = useElementSize<HTMLElement>();
-  const touchDevice = useTouchDevice();
-  const chatColumnHeight = useSettledValue(
-    chatColumn.height,
-    COLUMN_SETTLE_MS,
-    0,
-  );
-  // On a touch screen an open question's place depends on the column height,
-  // so the first frame waits for it too: drawn earlier, the card would start
-  // pinned and then move into the feed.
-  const awaitingColumn =
-    touchDevice && openRequests.length > 0 && chatColumnHeight === 0;
   const threadOpening =
-    loadingHistory ||
-    (activeRunId !== drawnRunId && (awaitingFirstReads || awaitingColumn));
+    loadingHistory || (activeRunId !== drawnRunId && awaitingFirstReads);
   useEffect(() => {
     if (loadingHistory) {
       setDrawnRunId(null);
@@ -7666,7 +7668,7 @@ export function Chats({
       threadOpening
         ? NO_ENTRIES
         : withLiveText(
-            withCardsOffWindow(durableEntries, answeredOffWindow),
+            withCardsOffWindow(durableEntries, answeredOffWindow, items),
             liveText,
             workingAgents,
             activeRun?.id ?? null,
@@ -7707,58 +7709,79 @@ export function Chats({
         : items.filter((item) => item.seq > awayFromSeq).length,
     [items, awayFromSeq],
   );
-  const questionPlacementsRef = useRef<ReadonlyMap<string, QuestionPlacement>>(
-    new Map(),
+  /**
+   * The analysis and lessons cards still waiting on the user, docked beside the
+   * open requests: an undecided card scrolled away as a request did.
+   */
+  const waitingEntries = useMemo(
+    () => waitingCardEntries(items, runState.waitingCards, !awayFromTail),
+    [items, runState.waitingCards, awayFromTail],
   );
-  const questionPlacements = useMemo(() => {
-    const drawn = drawnRequestRowIds(transcriptEntries);
-    const placed = placeOpenQuestions(
-      questionPlacementsRef.current,
-      openRequests.map((request) => request.id),
-      threadOpening ? null : drawn,
-      chatColumnHeight,
-      touchDevice,
-      !managerChat,
-    );
-    questionPlacementsRef.current = placed;
-    return placed;
-  }, [
-    openRequests,
-    transcriptEntries,
-    threadOpening,
-    chatColumnHeight,
-    touchDevice,
-    managerChat,
-  ]);
-  const pinnedRequests = useMemo(
-    () =>
-      managerChat
-        ? NO_OPEN_REQUESTS
-        : openRequests.filter((request) => {
-            const placement = questionPlacements.get(request.id);
-            // On a touch screen an undecided question waits for its place rather
-            // than being pinned first and moved.
-            return placement === undefined
-              ? !touchDevice
-              : placement === 'pinned';
-          }),
-    [openRequests, questionPlacements, touchDevice, managerChat],
+  const cardRows = useMemo(
+    () => withAnchors(items, runState.waitingCards),
+    [items, runState.waitingCards],
   );
-  const docked = pinnedRequests.length > 0;
+  const dockCards = useMemo((): ChatDockCard[] => {
+    const requests = openRequests.map((row): ChatDockCard => ({
+      id: row.id,
+      kind: 'request',
+      payload: row.payload,
+      seq: row.seq,
+      row,
+      entry: null,
+    }));
+    const cards = waitingEntries.flatMap((entry): ChatDockCard[] => {
+      const row = cardRows.find((candidate) => candidate.id === entry.id);
+      if (row === undefined) {
+        return [];
+      }
+      return [
+        {
+          id: entry.id,
+          kind: entry.type,
+          count:
+            entry.type === 'lessons'
+              ? lessonsWaitingCount(entry)
+              : entry.card.items.length,
+          seq: entry.seq,
+          row,
+          entry,
+        },
+      ];
+    });
+    return [...requests, ...cards].sort((a, b) => a.seq - b.seq);
+  }, [openRequests, waitingEntries, cardRows]);
+  /** The requests the composer and the header speak of; the manager chat answers its own. */
+  const awaitingRequests = managerChat ? NO_OPEN_REQUESTS : openRequests;
+  const docked = dockCards.length > 0;
   // A card answered from the dock keeps a place in the feed even when its row
   // is above the loaded page (`withCardsOffWindow`).
-  const pinnedBeforeRef = useRef<readonly ChatItem[]>(NO_OPEN_REQUESTS);
+  const dockedBeforeRef = useRef<readonly ChatDockCard[]>([]);
+  const listedBeforeRef = useRef<readonly ChatItem[]>([]);
   useEffect(() => {
-    const before = pinnedBeforeRef.current;
-    pinnedBeforeRef.current = pinnedRequests;
-    const answered = before.filter(
-      (request) =>
-        request.runId === activeRunId &&
-        !pinnedRequests.some((pinned) => pinned.id === request.id) &&
-        verdicts.has(payloadString(request.payload, 'id') ?? '') &&
-        !transcriptRows.some((row) => row.id === request.id),
-    );
-    if (answered.length === 0) {
+    const before = dockedBeforeRef.current;
+    dockedBeforeRef.current = dockCards;
+    // The decisions above the page come only from what run state listed, and a
+    // re-read drops them once the card stops waiting: keep the previous list too.
+    const settling = [
+      ...items,
+      ...runState.waitingCards,
+      ...listedBeforeRef.current,
+    ];
+    listedBeforeRef.current = runState.waitingCards;
+    const settled = before
+      .filter(
+        (card) =>
+          card.row.runId === activeRunId &&
+          !dockCards.some((still) => still.id === card.id) &&
+          !transcriptRows.some((row) => row.id === card.id) &&
+          (card.kind === 'request'
+            ? verdicts.has(payloadString(card.row.payload, 'id') ?? '')
+            : cardSettled(card.row, settling)),
+      )
+      .map((card) => card.row);
+    const answered = [...settled, ...decisionsOn(settled, settling)];
+    if (settled.length === 0) {
       return;
     }
     setAnsweredFromDock((held) => {
@@ -7771,10 +7794,35 @@ export function Chats({
         ],
       };
     });
-  }, [pinnedRequests, verdicts, activeRunId, transcriptRows]);
+  }, [
+    dockCards,
+    verdicts,
+    activeRunId,
+    transcriptRows,
+    items,
+    runState.waitingCards,
+  ]);
   const dockedIds = useMemo(
-    () => new Set(pinnedRequests.map((request) => request.id)),
-    [pinnedRequests],
+    () => new Set(dockCards.map((card) => card.id)),
+    [dockCards],
+  );
+  const renderDockCard = useLatestCallback(
+    (card: ChatDockCard): React.JSX.Element => {
+      if (card.entry === null) {
+        return approvalCardFor(card.row);
+      }
+      return card.entry.type === 'recommendations' ? (
+        <RecommendationsBlock entry={card.entry} />
+      ) : (
+        <LessonsBlock entry={card.entry} />
+      );
+    },
+    [approvalCardFor],
+  );
+  const dockAskerOf = useLatestCallback(
+    (card: ChatDockCard) =>
+      card.kind === 'request' ? requesterOf(card.row) : null,
+    [requesterOf],
   );
   // EVERY open request's card lives above the composer, so every one of them
   // leaves a marker in the transcript. Keyed on openness rather than on the
@@ -7782,20 +7830,23 @@ export function Chats({
   // card in the scroller, which is the failure the pin exists to end. Leaving
   // the live card there too would put two sets of buttons over one one-shot
   // verdict channel; leaving nothing would silently drop a row out of the
-  // conversation's order. A question placed in the feed draws its one live
-  // card there instead.
+  // conversation's order.
   const approvalRequestWaitsInDock = (item: ChatItem): boolean =>
-    openRequestId(item) !== null && questionPlacements.get(item.id) !== 'feed';
+    openRequestId(item) !== null;
   const approvalRequestBody = useLatestCallback(
     (item: ChatItem): React.JSX.Element =>
       approvalRequestWaitsInDock(item) ? (
         <MessageBubble variant="note">
-          {waitingNoteOf(item, dockedIds.has(item.id))}
+          {waitingNoteOf({
+            id: item.id,
+            kind: 'request',
+            payload: item.payload,
+          })}
         </MessageBubble>
       ) : (
         <div className="w-full">{approvalCardFor(item)}</div>
       ),
-    [approvalCardFor, openRequestId, questionPlacements, dockedIds],
+    [approvalCardFor, openRequestId],
   );
   // A freshly opened thread lands on its tail in the frame that first draws
   // it — a layout effect, so no frame is painted at the top of the page.
@@ -11382,6 +11433,7 @@ export function Chats({
           delegateConversations={delegateConversations}
           liveText={liveText}
           applyRecommendations={applyRecommendations}
+          keepRecommendations={keepRecommendations}
           applySystemRecommendations={applySystemRecommendations}
           notSent={notSent}
           chatActions={chatActions}
@@ -12228,7 +12280,6 @@ export function Chats({
                         </MenuAnchorContext.Provider>
                       ) : (
                         <section
-                          ref={measureChatColumn}
                           className={
                             narrowViewport && inspectorOpen
                               ? 'hidden'
@@ -12289,7 +12340,7 @@ export function Chats({
                                 heldRunIds.has(activeRun.id)
                                   ? 'continue'
                                   : (activeRun.awaiting ??
-                                    awaitingKindOf(pinnedRequests))
+                                    awaitingKindOf(awaitingRequests))
                               }
                               lastActivityAt={lastActivityOf(activeRun)}
                               workedMs={threadTotalsShown.ms}
@@ -12514,6 +12565,7 @@ export function Chats({
                     overflow past the scroll origin, where it cannot be reached
                     by scrolling up. The margin has no such failure mode. */}
                           <TranscriptContexts
+                            dockedCards={dockedIds}
                             callAnswerPairs={callAnswerPairs}
                             runOutcomes={activeRunOutcomes}
                             runStages={activeRun?.stages ?? null}
@@ -12787,9 +12839,9 @@ export function Chats({
                               {docked ? (
                                 <PinnedRequests
                                   key={activeRunId ?? undefined}
-                                  requests={pinnedRequests}
-                                  renderCard={approvalCardFor}
-                                  askerOf={requesterOf}
+                                  requests={dockCards}
+                                  renderCard={renderDockCard}
+                                  askerOf={dockAskerOf}
                                 />
                               ) : null}
                             </SettingsNoticesScope>
@@ -12935,22 +12987,23 @@ export function Chats({
                                     'aria-label':
                                       hosted?.composerLabel ??
                                       'Message the agent',
-                                    placeholder: docked
-                                      ? questionWaitingPlaceholder(
-                                          narrowViewport,
-                                          awaitingKindOf(pinnedRequests) ===
-                                            'approval',
-                                        )
-                                      : hosted !== null &&
-                                          (!streaming || compactComposer)
-                                        ? hosted.composerPlaceholder
-                                        : followUpPlaceholder({
-                                            archived: false,
-                                            working:
-                                              streaming && !activeRunHeld,
-                                            team: Boolean(activeRun?.teamId),
-                                            narrow: narrowViewport,
-                                          }),
+                                    placeholder:
+                                      awaitingRequests.length > 0
+                                        ? questionWaitingPlaceholder(
+                                            narrowViewport,
+                                            awaitingKindOf(awaitingRequests) ===
+                                              'approval',
+                                          )
+                                        : hosted !== null &&
+                                            (!streaming || compactComposer)
+                                          ? hosted.composerPlaceholder
+                                          : followUpPlaceholder({
+                                              archived: false,
+                                              working:
+                                                streaming && !activeRunHeld,
+                                              team: Boolean(activeRun?.teamId),
+                                              narrow: narrowViewport,
+                                            }),
                                     onKeyDown: (event) => {
                                       if (handleSkillMenuKeys(event)) {
                                         return;

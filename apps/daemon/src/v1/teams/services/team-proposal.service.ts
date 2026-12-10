@@ -31,6 +31,7 @@ import {
 import {
   appliesOf,
   moveOrderRefusal,
+  newestWritableApply,
   readCard,
   unappliedRefusal,
 } from '../../agents/utils/recommendations-card';
@@ -253,7 +254,7 @@ export class TeamProposalService {
     }
     const { proposal } = prepared;
     const em = this.em.fork();
-    const apply = (await appliesOf(this.itemDao, runId, em)).at(-1);
+    const apply = newestWritableApply(await appliesOf(this.itemDao, runId, em));
     if (apply === undefined) {
       return {
         ok: false,

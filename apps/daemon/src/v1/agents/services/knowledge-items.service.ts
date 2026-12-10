@@ -12,6 +12,7 @@ import {
   appliedMarksOf,
   appliesOf,
   knowledgeWriteOf,
+  newestWritableApply,
   readCard,
   unappliedRefusal,
 } from '../utils/recommendations-card';
@@ -43,8 +44,8 @@ export class KnowledgeItemsService {
     id: string,
   ): Promise<KnowledgeItemAnswer> {
     const em = this.em.fork();
-    const apply = (await appliesOf(this.itemDao, turn.analysisRunId, em)).at(
-      -1,
+    const apply = newestWritableApply(
+      await appliesOf(this.itemDao, turn.analysisRunId, em),
     );
     if (apply === undefined) {
       return refused(

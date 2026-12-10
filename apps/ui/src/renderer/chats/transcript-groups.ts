@@ -56,6 +56,8 @@ import {
   readApply,
   readRecommendationOutcomes,
   readRecommendations,
+  type RecommendationApplyAction,
+  type RecommendationApplyData,
   type RecommendationsCardData,
 } from './recommendations-payload';
 import { unwrapSingleCalls } from './script-payload';
@@ -763,6 +765,8 @@ export interface RecommendationsEntry {
   card: RecommendationsCardData;
   /** The newest Apply sent for this card, or null while none has been. */
   applied: string[] | null;
+  /** Which button that Apply was: `report` keeps the card as a report and starts nothing. */
+  appliedAction: RecommendationApplyAction | null;
   outcomes: Record<string, RecommendationOutcomeView>;
 }
 
@@ -3231,6 +3235,100 @@ export function questionToolCallIdsOf(items: readonly ChatItem[]): Set<string> {
   return claimed;
 }
 
+/** What has settled each analysis card in these rows: its newest Apply and each item's outcome, by card seq. */
+export interface RecommendationsSettlement {
+  applied: ReadonlyMap<number, RecommendationApplyData>;
+  outcomes: ReadonlyMap<number, Record<string, RecommendationOutcomeView>>;
+}
+
+/** An analysis card's Apply and outcomes come in rows AFTER it, oldest first, so the last one read is the newest. */
+export function recommendationsSettlementOf(
+  items: readonly ChatItem[],
+): RecommendationsSettlement {
+  const applied = new Map<number, RecommendationApplyData>();
+  const outcomes = new Map<number, Record<string, RecommendationOutcomeView>>();
+  for (const item of items) {
+    const apply = readApply(item);
+    if (apply !== null) {
+      applied.set(apply.cardSeq, apply);
+      continue;
+    }
+    if (item.kind === 'recommendation_outcome') {
+      const marks = readRecommendationOutcomes(item);
+      if (marks !== null) {
+        outcomes.set(marks.cardSeq, {
+          ...outcomes.get(marks.cardSeq),
+          ...marks.outcomes,
+        });
+      }
+    }
+  }
+  return { applied, outcomes };
+}
+
+/** A `recommendations` row as its entry, settled by what `settlement` read; null for any other row. */
+export function recommendationsEntryOf(
+  item: ChatItem,
+  settlement: RecommendationsSettlement,
+): RecommendationsEntry | null {
+  const card =
+    item.kind === 'recommendations' ? readRecommendations(item) : null;
+  if (card === null) {
+    return null;
+  }
+  const apply = settlement.applied.get(item.seq) ?? null;
+  return {
+    type: 'recommendations',
+    id: item.id,
+    createdAt: item.createdAt,
+    seq: item.seq,
+    memberId: item.memberId,
+    parentToolUseId: subagentIdOf(item),
+    runId: item.runId,
+    card,
+    applied: apply?.ids ?? null,
+    appliedAction: apply?.action ?? null,
+    outcomes: settlement.outcomes.get(item.seq) ?? {},
+  };
+}
+
+/** A `lessons` row as its entry, with the decisions `outcomes` holds; null for any other row. */
+export function lessonsEntryOf(
+  item: ChatItem,
+  outcomes: Readonly<Record<string, LessonOutcomeView>>,
+): LessonsEntry | null {
+  const card = item.kind === 'lessons' ? readLessons(item) : null;
+  if (card === null) {
+    return null;
+  }
+  return {
+    type: 'lessons',
+    id: item.id,
+    createdAt: item.createdAt,
+    seq: item.seq,
+    memberId: item.memberId,
+    parentToolUseId: subagentIdOf(item),
+    card,
+    outcomes,
+  };
+}
+
+/** A recommendations card waits on the user while nothing has been applied or kept from it, and it has something to pick. */
+export function recommendationsWaiting(entry: RecommendationsEntry): boolean {
+  return entry.applied === null && entry.card.items.length > 0;
+}
+
+/**
+ * The lessons on a card no decision names yet. The daemon's run state reads
+ * the same rows the same way (`waiting-cards.fold.ts`), so both agree on
+ * which card waits.
+ */
+export function lessonsWaitingCount(entry: LessonsEntry): number {
+  return entry.card.proposals.filter(
+    (lesson) => entry.outcomes[lesson.id] === undefined,
+  ).length;
+}
+
 /**
  * Fold a transcript into render entries: agent calls collapse into nested
  * call blocks, tool calls collapse into per-node groups (Claude/Cursor-style
@@ -3278,12 +3376,7 @@ export function groupTranscript(
   } = {},
 ): TranscriptEntry[] {
   const items = unwrapSingleCalls(rows);
-  // An analysis card's Apply and outcomes come in rows AFTER it; read once.
-  const appliedByCard = new Map<number, string[]>();
-  const outcomesByCard = new Map<
-    number,
-    Record<string, RecommendationOutcomeView>
-  >();
+  const settlement = recommendationsSettlementOf(items);
   const outcomesByAction = new Map<number, ActionOutcomeView>();
   const lessonOutcomes: Readonly<Record<string, LessonOutcomeView>> =
     foldLessonOutcomes(items);
@@ -3293,21 +3386,6 @@ export function groupTranscript(
     if (actionOutcome !== null) {
       // Oldest first, so the last one read is the newest.
       outcomesByAction.set(actionOutcome.actionSeq, actionOutcome);
-      continue;
-    }
-    const apply = readApply(item);
-    if (apply !== null) {
-      appliedByCard.set(apply.cardSeq, apply.ids);
-      continue;
-    }
-    if (item.kind === 'recommendation_outcome') {
-      const marks = readRecommendationOutcomes(item);
-      if (marks !== null) {
-        outcomesByCard.set(marks.cardSeq, {
-          ...outcomesByCard.get(marks.cardSeq),
-          ...marks.outcomes,
-        });
-      }
     }
   }
   // Pass 1 — collect the call shells and claim each callee sub-turn's items.
@@ -3717,22 +3795,13 @@ export function groupTranscript(
       continue;
     }
     if (item.kind === 'lessons') {
-      const card = readLessons(item);
-      if (card === null) {
+      const entry = lessonsEntryOf(item, lessonOutcomes);
+      if (entry === null) {
         continue;
       }
       openGroups.delete(groupKey(item));
       openTaskCards.delete(groupKey(item));
-      entries.push({
-        type: 'lessons',
-        id: item.id,
-        createdAt: item.createdAt,
-        seq: item.seq,
-        memberId: item.memberId,
-        parentToolUseId: subagentIdOf(item),
-        card,
-        outcomes: lessonOutcomes,
-      });
+      entries.push(entry);
       continue;
     }
     if (item.kind === 'action') {
@@ -3757,25 +3826,14 @@ export function groupTranscript(
       continue;
     }
     if (item.kind === 'recommendations') {
-      const card = readRecommendations(item);
-      if (card === null) {
+      const entry = recommendationsEntryOf(item, settlement);
+      if (entry === null) {
         continue;
       }
       // Closes both open runs, as every card does.
       openGroups.delete(groupKey(item));
       openTaskCards.delete(groupKey(item));
-      entries.push({
-        type: 'recommendations',
-        id: item.id,
-        createdAt: item.createdAt,
-        seq: item.seq,
-        memberId: item.memberId,
-        parentToolUseId: subagentIdOf(item),
-        runId: item.runId,
-        card,
-        applied: appliedByCard.get(item.seq) ?? null,
-        outcomes: outcomesByCard.get(item.seq) ?? {},
-      });
+      entries.push(entry);
       continue;
     }
     if (item.kind === 'show_chart') {
@@ -6093,10 +6151,11 @@ function attach(
 }
 
 /**
- * The ids of the card rows the transcript draws: rows of its own, and rows
- * inside a member's turn block, which draws its cards in place.
+ * The ids of the card rows the transcript draws — requests, recommendations
+ * and lessons: rows of its own, and rows inside a member's turn block, which
+ * draws its cards in place.
  */
-export function drawnRequestRowIds(
+export function drawnCardRowIds(
   entries: readonly TranscriptEntry[],
 ): Set<string> {
   const drawn = new Set<string>();
@@ -6104,6 +6163,8 @@ export function drawnRequestRowIds(
     for (const entry of list) {
       if (entry.type === 'item' && entry.item.kind === 'approval_request') {
         drawn.add(entry.item.id);
+      } else if (entry.type === 'recommendations' || entry.type === 'lessons') {
+        drawn.add(entry.id);
       } else if (entry.type === 'turn-block') {
         walk(entry.entries);
       }
@@ -6121,22 +6182,38 @@ export function drawnRequestRowIds(
 export function withCardsOffWindow(
   entries: readonly TranscriptEntry[],
   answered: readonly ChatItem[],
+  rows: readonly ChatItem[],
 ): readonly TranscriptEntry[] {
   if (answered.length === 0) {
     return entries;
   }
-  const drawn = drawnRequestRowIds(entries);
-  const missing = answered.filter((row) => !drawn.has(row.id));
+  const drawn = drawnCardRowIds(entries);
+  const missing = answered.filter(
+    (row) =>
+      !drawn.has(row.id) &&
+      (row.kind === 'approval_request' ||
+        row.kind === 'recommendations' ||
+        row.kind === 'lessons'),
+  );
   if (missing.length === 0) {
     return entries;
   }
+  // An answered analysis card is settled by rows the window holds (its Apply)
+  // and rows kept with it when it left the dock (decisions above the page).
+  const settling = [...answered, ...rows];
+  const settlement = recommendationsSettlementOf(settling);
+  const lessonOutcomes = foldLessonOutcomes(settling);
   const shown = cardIdsOf(missing);
   return [
     ...entries.filter(
       (entry) =>
         entry.type !== 'item' || !shown.has(answeredCardOf(entry.item) ?? ''),
     ),
-    ...missing.map((item): ItemEntry => ({ type: 'item', item })),
+    ...missing.map(
+      (item): TranscriptEntry =>
+        recommendationsEntryOf(item, settlement) ??
+        lessonsEntryOf(item, lessonOutcomes) ?? { type: 'item', item },
+    ),
   ];
 }
 

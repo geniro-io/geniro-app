@@ -118,6 +118,27 @@ describe('RecommendationsCard', () => {
     expect(onApply).toHaveBeenCalledWith(['W-1', 'R-1']);
   });
 
+  it('offers Keep as report beside Apply, which needs no selection', () => {
+    const onKeep = vi.fn();
+    const el = render(
+      <RecommendationsCard
+        look={LOOK}
+        summary={null}
+        timing={TIMING}
+        team
+        items={ITEMS}
+        applied={null}
+        outcomes={{}}
+        onApply={vi.fn()}
+        onKeep={onKeep}
+      />,
+    );
+
+    expect(button(el, APPLY).disabled).toBe(true);
+    click(button(el, 'Keep as report'));
+    expect(onKeep).toHaveBeenCalledOnce();
+  });
+
   describe('a move', () => {
     const MOVE = [
       { ...ITEMS[0]!, id: 'P-1', target: 'project' as const },

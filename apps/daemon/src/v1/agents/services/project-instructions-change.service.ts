@@ -31,6 +31,7 @@ import { hostProjectInstructionsResultText } from '../utils/host-project-instruc
 import {
   appliesOf,
   moveOrderRefusal,
+  newestWritableApply,
   readCard,
   unappliedRefusal,
 } from '../utils/recommendations-card';
@@ -94,9 +95,9 @@ export class ProjectInstructionsChangeService {
     card: ProjectInstructionsCard,
   ): Promise<Answer> {
     const em = this.em.fork();
-    const apply = (
-      await appliesOf(this.itemDao, change.turn.analysisRunId, em)
-    ).at(-1);
+    const apply = newestWritableApply(
+      await appliesOf(this.itemDao, change.turn.analysisRunId, em),
+    );
     if (apply === undefined) {
       return refuse(
         'NOT_APPLIED',

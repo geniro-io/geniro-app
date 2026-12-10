@@ -236,6 +236,46 @@ describe('QuestionAttachments preview variant', () => {
 });
 
 describe('QuestionAttachments compact variant', () => {
+  it('lays the cards in a wrapping row, each as wide as its content and its title cut only by the row', async () => {
+    await draw(
+      <QuestionAttachments
+        threadRunId="thread-1"
+        set={PLAN_SET}
+        variant="compact"
+      />,
+      readerWith([PLAN]),
+    );
+
+    const row = document.querySelector<HTMLElement>(
+      '[data-slot="question-attachments"]',
+    );
+    expect(row?.className).toContain('flex-wrap');
+    expect(row?.className).not.toContain('grid');
+    expect(cards()[0]?.classList.contains('w-full')).toBe(false);
+    expect(cards()[0]?.className).toContain('max-w-full');
+    expect(
+      document.querySelector('[data-slot="artifact-compact-title"]')?.className,
+    ).toContain('truncate');
+  });
+
+  it('names a page with its kind in its tooltip and its name', async () => {
+    await draw(
+      <QuestionAttachments
+        threadRunId="thread-1"
+        set={PLAN_SET}
+        variant="compact"
+      />,
+      readerWith([{ ...PLAN, kind: 'plan' }]),
+    );
+
+    expect(cards()[0]?.getAttribute('aria-label')).toBe(
+      'Plan, Plan for the cache, version 2',
+    );
+    expect(cards()[0]?.getAttribute('title')).toBe(
+      'Plan · Plan for the cache · v2',
+    );
+  });
+
   it('draws one compact card per page, named by its full title, and loads no page until it is pressed', async () => {
     await draw(
       <QuestionAttachments

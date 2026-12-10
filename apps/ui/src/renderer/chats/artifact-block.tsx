@@ -18,6 +18,7 @@ import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Menu } from '../components/ui/menu';
 import { Skeleton } from '../components/ui/skeleton';
+import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { useTouchDevice } from '../components/use-touch-device';
@@ -31,6 +32,7 @@ import {
   ArtifactShareStrip,
 } from './artifact-share';
 import { SectionLabel } from './block-shell';
+import { pageKindLook } from './page-kind';
 import {
   ArtifactUrlContext,
   type PublishedArtifact,
@@ -46,6 +48,7 @@ import { useThreadOverride } from './thread-ui-memory';
 export function ArtifactCard({
   labelledFullScreen = false,
   compact = false,
+  main = false,
   ...props
 }: {
   artifact: PublishedArtifact;
@@ -62,6 +65,8 @@ export function ArtifactCard({
    * press that opens it full screen. A question's attached pages use it.
    */
   compact?: boolean;
+  /** A compact card of the first of several pages a list holds: a Main tag follows its title. */
+  main?: boolean;
   /**
    * Frames the live page inline instead of drawing the thumbnail. A question
    * card passes it, since the reader answers from the page itself.
@@ -70,7 +75,11 @@ export function ArtifactCard({
 }): React.JSX.Element {
   if (compact) {
     return (
-      <CompactArtifactCard artifact={props.artifact} shared={props.shared} />
+      <CompactArtifactCard
+        artifact={props.artifact}
+        shared={props.shared}
+        main={main}
+      />
     );
   }
   return labelledFullScreen ? (
@@ -82,7 +91,7 @@ export function ArtifactCard({
 
 /** The compact card's frame, 40px: the ground every state of it shares. */
 const COMPACT_CARD_CLASS =
-  'flex min-h-[40px] w-full min-w-0 items-center gap-[8px] rounded-lg bg-window py-[8px] pr-[10px] pl-[8px] text-left text-[12.5px]';
+  'flex min-h-[40px] max-w-full min-w-0 items-center gap-[8px] rounded-lg bg-window py-[8px] pr-[10px] pl-[8px] text-left text-[12.5px]';
 
 /**
  * A compact card's line: the kind icon in its square, the title (cut first),
@@ -94,6 +103,7 @@ function CompactCardLine({
   title,
   version,
   shared = false,
+  main = false,
   note,
   end,
 }: {
@@ -101,6 +111,7 @@ function CompactCardLine({
   title: string;
   version: number;
   shared?: boolean;
+  main?: boolean;
   note?: React.ReactNode;
   end?: React.ReactNode;
 }): React.JSX.Element {
@@ -118,6 +129,11 @@ function CompactCardLine({
             className="min-w-0 truncate font-medium text-foreground">
             {title}
           </span>
+          {main ? (
+            <Tag variant="solid" data-slot="artifact-compact-main">
+              Main
+            </Tag>
+          ) : null}
           <span
             data-slot="question-attachment-version"
             className="shrink-0 text-[12px] text-hint type-figures">
@@ -135,30 +151,35 @@ function CompactCardLine({
 function CompactArtifactCard({
   artifact,
   shared = false,
+  main = false,
 }: {
   artifact: PublishedArtifact;
   shared?: boolean;
+  main?: boolean;
 }): React.JSX.Element {
   const [full, setFull] = useState(false);
   const saver = useArtifactSaver();
+  const kind = pageKindLook(artifact.kind);
+  const KindIcon = kind?.icon ?? PanelTop;
   return (
     <>
       <button
         type="button"
         data-slot="artifact-card"
         data-variant="compact"
-        title={`${artifact.title} · v${artifact.version}`}
-        aria-label={`${artifact.title}, version ${artifact.version}`}
+        title={`${kind === null ? '' : `${kind.word} · `}${artifact.title} · v${artifact.version}`}
+        aria-label={`${kind === null ? '' : `${kind.word}, `}${artifact.title}, version ${artifact.version}${main ? ', Main' : ''}`}
         onClick={() => setFull(true)}
         className={cn(
           COMPACT_CARD_CLASS,
           'cursor-pointer transition-colors is-hover:bg-accent focus-outline',
         )}>
         <CompactCardLine
-          icon={<PanelTop />}
+          icon={<KindIcon />}
           title={artifact.title}
           version={artifact.version}
           shared={shared}
+          main={main}
           end={
             <Maximize2
               aria-hidden="true"
@@ -190,16 +211,18 @@ export function UnavailableArtifactCard({
   title,
   version,
   note,
+  className,
 }: {
   title: string;
   version: number;
   note: string;
+  className?: string;
 }): React.JSX.Element {
   return (
     <div
       data-slot="question-attachment-unavailable"
       title={`${title} · v${version}`}
-      className={cn(COMPACT_CARD_CLASS, 'text-muted-foreground')}>
+      className={cn(COMPACT_CARD_CLASS, 'text-muted-foreground', className)}>
       <CompactCardLine
         icon={<FileX />}
         title={title}
@@ -222,7 +245,10 @@ export function LoadingArtifactCard({
       aria-label={`Loading ${title}`}
       data-slot="question-attachment-loading"
       className="min-w-0">
-      <Skeleton variant="block" className="h-[40px] w-full rounded-lg" />
+      <Skeleton
+        variant="block"
+        className="h-[40px] w-[220px] max-w-full rounded-lg"
+      />
     </div>
   );
 }

@@ -143,11 +143,65 @@ function PageCompactCard({
           title={attachment.title}
           version={attachment.version}
           note={PAGE_UNAVAILABLE_TEXT}
+          className="w-[280px]"
         />
       ) : (
         <ArtifactCard artifact={page} compact />
       )}
     </div>
+  );
+}
+
+/**
+ * The wrapping row a list of compact page cards sits in: each card as wide as
+ * its content, and cut only when it would overrun the row.
+ */
+export function CompactPageRow({
+  children,
+}: {
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div
+      data-slot="question-attachments"
+      data-variant="compact"
+      className="flex w-full min-w-0 flex-wrap gap-[6px]">
+      {children}
+    </div>
+  );
+}
+
+/**
+ * A thread's pages as compact cards, in the order given. `markMain` tags the
+ * first of several with Main. Draws nothing without the thread's reader.
+ */
+export function CompactPageList({
+  threadRunId,
+  pages,
+  markMain = false,
+}: {
+  threadRunId: string;
+  pages: readonly PublishedArtifact[];
+  markMain?: boolean;
+}): React.JSX.Element | null {
+  const reader = useContext(ThreadContextReaderContext);
+  if (reader === null || pages.length === 0) {
+    return null;
+  }
+  return (
+    <ThreadRunBindings reader={reader} threadRunId={threadRunId}>
+      <CompactPageRow>
+        {pages.map((page, index) => (
+          <div key={page.artifactId} className="min-w-0">
+            <ArtifactCard
+              artifact={page}
+              compact
+              main={markMain && pages.length > 1 && index === 0}
+            />
+          </div>
+        ))}
+      </CompactPageRow>
+    </ThreadRunBindings>
   );
 }
 
@@ -165,10 +219,7 @@ function AttachmentList({
   const pages = usePages(reader, threadRunId, set);
   if (variant === 'compact') {
     return (
-      <div
-        data-slot="question-attachments"
-        data-variant="compact"
-        className="grid w-full min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,220px),1fr))] gap-[6px]">
+      <CompactPageRow>
         {set.attachments.map((attachment) => (
           <PageCompactCard
             key={attachment.artifactId}
@@ -176,7 +227,7 @@ function AttachmentList({
             pages={pages}
           />
         ))}
-      </div>
+      </CompactPageRow>
     );
   }
   return (

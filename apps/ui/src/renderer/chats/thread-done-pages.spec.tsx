@@ -51,9 +51,9 @@ afterEach(() => {
 });
 
 function chipTitles(): string[] {
-  return [
-    ...container.querySelectorAll('[data-slot="question-attachment"] button'),
-  ].map((chip) => chip.textContent ?? '');
+  return [...container.querySelectorAll('[data-slot="artifact-card"]')].map(
+    (chip) => chip.textContent ?? '',
+  );
 }
 
 describe('ThreadDonePages', () => {

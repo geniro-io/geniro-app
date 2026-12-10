@@ -3809,7 +3809,7 @@ describe('a call’s figures in the team activity header', () => {
     expect(container.querySelector('[data-slot="call-totals"]')).toBeNull();
   });
 
-  it('presses each row’s figures right in two lines, the agent over a clock that leads its readings with no reserved width', () => {
+  it('presses each row’s figures right in two lines on a desktop and a phone, the agent over a clock that leads its readings with no reserved width', () => {
     renderCalls(
       callsOf([
         { callId: 'call-1', status: 'running' },
@@ -3848,6 +3848,10 @@ describe('a call’s figures in the team activity header', () => {
       expect(cell.className).toContain('flex-col');
       expect(cell.className).toContain('items-end');
       expect(cell.className).toContain('max-sm:flex-row');
+      expect(cell.parentElement?.getAttribute('data-slot')).toBe(
+        'work-row-figures',
+      );
+      expect(cell.parentElement?.className).toContain('max-sm:ml-auto');
       const line = cell.querySelector('[data-slot="call-header-readings"]');
       expect(line?.parentElement).toBe(cell);
       expect(line?.firstElementChild?.getAttribute('data-slot')).toBe(

@@ -96,6 +96,24 @@ function placeOfDestination(
   return into.kind === 'global' ? GLOBAL_PLACE : into.projectId;
 }
 
+/**
+ * A row's edit with the popup's destination as its place, unless the row
+ * picked its own, the server was found in a project's folder (it goes to that
+ * project) or Geniro already holds it (only its CLI copies are switched off).
+ */
+function withDestination(
+  server: McpDiscoveredServer,
+  edit: RowEdit | undefined,
+  intoPlace: string | undefined,
+): RowEdit | undefined {
+  return intoPlace === undefined ||
+    edit?.place !== undefined ||
+    server.destination === 'project' ||
+    server.inGeniro !== null
+    ? edit
+    : { ...edit, place: intoPlace };
+}
+
 /** What the person changed on one row. A row with no entry keeps what the daemon found. */
 interface RowEdit {
   name?: string;
@@ -1367,11 +1385,7 @@ export function McpMigrationDialog({
       const edit = edits[server.key];
       const plan = planOf(
         server,
-        intoPlace === undefined ||
-          edit?.place !== undefined ||
-          server.destination === 'project'
-          ? edit
-          : { ...edit, place: intoPlace },
+        withDestination(server, edit, intoPlace),
         taken,
       );
       return {

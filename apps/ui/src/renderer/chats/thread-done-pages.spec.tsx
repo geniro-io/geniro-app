@@ -52,7 +52,7 @@ afterEach(() => {
 
 function chipTitles(): string[] {
   return [
-    ...container.querySelectorAll('[data-slot="question-attachment-chip"]'),
+    ...container.querySelectorAll('[data-slot="question-attachment"] button'),
   ].map((chip) => chip.textContent ?? '');
 }
 
@@ -94,7 +94,7 @@ describe('ThreadDonePages', () => {
     expect(chipTitles()[0]).toContain('Release notes');
   });
 
-  it('lays the pages out as chips in the manager chat', async () => {
+  it('lays the pages out as compact cards in the manager chat', async () => {
     const reader = threadContextReaderOf(
       {
         listRunItems: vi.fn(),
@@ -125,5 +125,10 @@ describe('ThreadDonePages', () => {
       container.querySelector<HTMLElement>('[data-slot="thread-done-pages"]')!
         .className,
     ).toBe('min-w-0');
+    expect(
+      container
+        .querySelector('[data-slot="question-attachments"]')
+        ?.getAttribute('data-variant'),
+    ).toBe('compact');
   });
 });

@@ -1,4 +1,11 @@
-import { Download, Ellipsis, Link2, Maximize2, PanelTop } from 'lucide-react';
+import {
+  Download,
+  Ellipsis,
+  FileX,
+  Link2,
+  Maximize2,
+  PanelTop,
+} from 'lucide-react';
 import { useContext, useRef, useState } from 'react';
 
 import { ErrorText } from '../components/error-text';
@@ -10,6 +17,7 @@ import {
 import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Menu } from '../components/ui/menu';
+import { Skeleton } from '../components/ui/skeleton';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { useTouchDevice } from '../components/use-touch-device';
@@ -37,6 +45,7 @@ import { useThreadOverride } from './thread-ui-memory';
  */
 export function ArtifactCard({
   labelledFullScreen = false,
+  compact = false,
   ...props
 }: {
   artifact: PublishedArtifact;
@@ -48,7 +57,10 @@ export function ArtifactCard({
   answersSaved?: number | null;
   /** The page is shared: its card says so and carries the link mark. */
   shared?: boolean;
-  /** The header alone, without the preview: the shared list's variant. */
+  /**
+   * The page as a compact card: its icon, title and version, the whole card a
+   * press that opens it full screen. A question's attached pages use it.
+   */
   compact?: boolean;
   /**
    * Frames the live page inline instead of drawing the thumbnail. A question
@@ -56,10 +68,162 @@ export function ArtifactCard({
    */
   labelledFullScreen?: boolean;
 }): React.JSX.Element {
+  if (compact) {
+    return (
+      <CompactArtifactCard artifact={props.artifact} shared={props.shared} />
+    );
+  }
   return labelledFullScreen ? (
     <FramedArtifactCard labelledFullScreen {...props} />
   ) : (
     <PreviewArtifactCard {...props} />
+  );
+}
+
+/** The compact card's frame, 40px: the ground every state of it shares. */
+const COMPACT_CARD_CLASS =
+  'flex min-h-[40px] w-full min-w-0 items-center gap-[8px] rounded-lg bg-window py-[6px] pr-[10px] pl-[8px] text-left text-[12.5px]';
+
+/**
+ * A compact card's line: the kind icon in its square, the title (cut first),
+ * the version, then whatever the state adds — a note under the title, a mark
+ * at the end.
+ */
+function CompactCardLine({
+  icon,
+  title,
+  version,
+  shared = false,
+  note,
+  end,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  version: number;
+  shared?: boolean;
+  note?: React.ReactNode;
+  end?: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        className="flex size-[24px] shrink-0 items-center justify-center self-start rounded-md bg-card text-muted-foreground [&_svg]:size-[14px]">
+        {icon}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
+        <span className="flex min-h-[24px] min-w-0 items-center gap-[6px]">
+          <span
+            data-slot="artifact-compact-title"
+            className="min-w-0 truncate font-medium text-foreground">
+            {title}
+          </span>
+          <span
+            data-slot="question-attachment-version"
+            className="shrink-0 text-[12px] text-hint type-figures">
+            {shared ? `v${version} · shared` : `v${version}`}
+          </span>
+        </span>
+        {note}
+      </span>
+      {end}
+    </>
+  );
+}
+
+/** A page as a compact card: a press opens it full screen, where Save and Share live. */
+function CompactArtifactCard({
+  artifact,
+  shared = false,
+}: {
+  artifact: PublishedArtifact;
+  shared?: boolean;
+}): React.JSX.Element {
+  const [full, setFull] = useState(false);
+  const saver = useArtifactSaver();
+  return (
+    <>
+      <button
+        type="button"
+        data-slot="artifact-card"
+        data-variant="compact"
+        title={`${artifact.title} · v${artifact.version}`}
+        aria-label={`${artifact.title}, version ${artifact.version}`}
+        onClick={() => setFull(true)}
+        className={cn(
+          COMPACT_CARD_CLASS,
+          'cursor-pointer transition-colors is-hover:bg-accent focus-outline',
+        )}>
+        <CompactCardLine
+          icon={<PanelTop />}
+          title={artifact.title}
+          version={artifact.version}
+          shared={shared}
+          end={
+            <Maximize2
+              aria-hidden="true"
+              className="size-[14px] shrink-0 text-hint"
+            />
+          }
+        />
+      </button>
+      <ArtifactDialog
+        artifact={artifact}
+        open={full}
+        onClose={() => setFull(false)}
+        action={
+          <>
+            <ArtifactSaveButton artifact={artifact} saver={saver} />
+            <ArtifactShareButton artifact={artifact} />
+          </>
+        }
+      />
+    </>
+  );
+}
+
+/**
+ * A page that is not there to open, in the compact card's frame: its title and
+ * version, and `note` under them saying why.
+ */
+export function UnavailableArtifactCard({
+  title,
+  version,
+  note,
+}: {
+  title: string;
+  version: number;
+  note: string;
+}): React.JSX.Element {
+  return (
+    <div
+      data-slot="question-attachment-unavailable"
+      title={`${title} · v${version}`}
+      className={cn(COMPACT_CARD_CLASS, 'text-muted-foreground')}>
+      <CompactCardLine
+        icon={<FileX />}
+        title={title}
+        version={version}
+        note={<span className="text-[12px]">{note}</span>}
+      />
+    </div>
+  );
+}
+
+/** A compact card's place while its page is read: static, at its final size. */
+export function LoadingArtifactCard({
+  title,
+}: {
+  title: string;
+}): React.JSX.Element {
+  return (
+    <div
+      role="status"
+      aria-label={`Loading ${title}`}
+      data-slot="question-attachment-loading"
+      className="min-w-0">
+      <Skeleton variant="block" className="h-[40px] w-full rounded-lg" />
+    </div>
   );
 }
 
@@ -77,13 +241,11 @@ function PreviewArtifactCard({
   updatedAt = null,
   answersSaved = null,
   shared = false,
-  compact = false,
 }: {
   artifact: PublishedArtifact;
   updatedAt?: string | null;
   answersSaved?: number | null;
   shared?: boolean;
-  compact?: boolean;
   /**
    * Whether this is the newest card for this artifact. A superseded one starts
    * with its preview folded; the reader's own press outranks it.
@@ -106,7 +268,7 @@ function PreviewArtifactCard({
   // act on the same document, so they share a busy flag and a failure line.
   const saver = useArtifactSaver();
   // The reader's own press outranks the derived default.
-  const open = (override ?? latest) && !compact;
+  const open = override ?? latest;
   const facts = [
     updatedAt === null || updatedAt === ''
       ? null

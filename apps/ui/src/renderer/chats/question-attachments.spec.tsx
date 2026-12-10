@@ -104,10 +104,18 @@ function buttonsNamed(name: string): HTMLButtonElement[] {
   );
 }
 
-function chips(): HTMLButtonElement[] {
+function cards(): HTMLButtonElement[] {
   return [
     ...document.querySelectorAll<HTMLButtonElement>(
-      '[data-slot="question-attachment-chip"]',
+      '[data-slot="question-attachment"] button',
+    ),
+  ];
+}
+
+function pages(): HTMLElement[] {
+  return [
+    ...document.querySelectorAll<HTMLElement>(
+      '[data-slot="question-attachment"]',
     ),
   ];
 }
@@ -227,58 +235,58 @@ describe('QuestionAttachments preview variant', () => {
   });
 });
 
-describe('QuestionAttachments chips variant', () => {
-  it('draws one chip per page, named by its full title, and loads no page until it is pressed', async () => {
+describe('QuestionAttachments compact variant', () => {
+  it('draws one compact card per page, named by its full title, and loads no page until it is pressed', async () => {
     await draw(
       <QuestionAttachments
         threadRunId="thread-1"
         set={PLAN_SET}
-        variant="chips"
+        variant="compact"
       />,
       readerWith([PLAN]),
     );
 
-    expect(chips()).toHaveLength(1);
-    expect(chips()[0]?.getAttribute('aria-label')).toBe(
+    expect(cards()).toHaveLength(1);
+    expect(cards()[0]?.getAttribute('aria-label')).toBe(
       'Plan for the cache, version 2',
     );
-    expect(chips()[0]?.getAttribute('title')).toBe('Plan for the cache · v2');
+    expect(cards()[0]?.getAttribute('title')).toBe('Plan for the cache · v2');
     expect(
-      chips()[0]?.querySelector('[data-slot="question-attachment-version"]')
+      cards()[0]?.querySelector('[data-slot="question-attachment-version"]')
         ?.textContent,
     ).toBe('v2');
     expect(document.querySelector('iframe')).toBeNull();
 
-    act(() => chips()[0]?.click());
+    act(() => cards()[0]?.click());
 
     expect(document.querySelector('iframe')).not.toBeNull();
   });
 
-  it('closes the full-screen page and opens it again from the same chip', async () => {
+  it('closes the full-screen page and opens it again from the same card', async () => {
     await draw(
       <QuestionAttachments
         threadRunId="thread-1"
         set={PLAN_SET}
-        variant="chips"
+        variant="compact"
       />,
       readerWith([PLAN]),
     );
 
-    act(() => chips()[0]?.click());
+    act(() => cards()[0]?.click());
     const close = [...document.querySelectorAll('button')].find(
       (button) => button.getAttribute('aria-label') === 'Close',
     );
     act(() => close?.click());
 
     expect(document.querySelector('iframe')).toBeNull();
-    expect(chips()).toHaveLength(1);
+    expect(cards()).toHaveLength(1);
 
-    act(() => chips()[0]?.click());
+    act(() => cards()[0]?.click());
 
     expect(document.querySelector('iframe')).not.toBeNull();
   });
 
-  it('draws one chip for each page the set names, in its order', async () => {
+  it('draws one card for each page the set names, in its order', async () => {
     await draw(
       <QuestionAttachments
         threadRunId="thread-1"
@@ -293,32 +301,55 @@ describe('QuestionAttachments chips variant', () => {
             { ...PLAN_SET.attachments[0]! },
           ],
         }}
-        variant="chips"
+        variant="compact"
       />,
       readerWith([PLAN, REPORT]),
     );
 
-    expect(chips().map((chip) => chip.getAttribute('aria-label'))).toEqual([
+    expect(cards().map((chip) => chip.getAttribute('aria-label'))).toEqual([
       `Report, version ${REPORT.version}`,
       'Plan for the cache, version 2',
     ]);
   });
 
-  it('reads an unavailable chip as the title with "unavailable"', async () => {
+  it('draws an unavailable page in the same frame, with its title, version and note and nothing to press', async () => {
     await draw(
       <QuestionAttachments
         threadRunId="thread-1"
         set={PLAN_SET}
-        variant="chips"
+        variant="compact"
       />,
       readerWith([]),
     );
 
-    expect(chips()[0]?.getAttribute('aria-label')).toBe(
-      'Plan for the cache, version 2, unavailable',
-    );
-    expect(chips()[0]?.disabled).toBe(true);
+    expect(pages().map((page) => page.dataset.state)).toEqual(['unavailable']);
+    expect(cards()).toHaveLength(0);
+    expect(pages()[0]?.textContent).toContain('Plan for the cache');
+    expect(
+      pages()[0]?.querySelector('[data-slot="question-attachment-version"]')
+        ?.textContent,
+    ).toBe('v2');
+    expect(pages()[0]?.textContent).toContain(PAGE_UNAVAILABLE_TEXT);
     expect(document.querySelector('iframe')).toBeNull();
+  });
+
+  it("holds a page's place with a static placeholder while the listing is read", async () => {
+    await draw(
+      <QuestionAttachments
+        threadRunId="thread-1"
+        set={PLAN_SET}
+        variant="compact"
+      />,
+      stubThreadContextReader(() => Promise.resolve([]), {
+        artifacts: () => new Promise(() => {}),
+      }),
+    );
+
+    expect(pages().map((page) => page.dataset.state)).toEqual(['loading']);
+    expect(
+      pages()[0]?.querySelector('[role="status"]')?.getAttribute('aria-label'),
+    ).toBe('Loading Plan for the cache');
+    expect(cards()).toHaveLength(0);
   });
 
   it("draws no page in the thread's own card when the question names none", async () => {
@@ -326,12 +357,12 @@ describe('QuestionAttachments chips variant', () => {
       <QuestionAttachments
         threadRunId="thread-1"
         set={{ attachments: [] }}
-        variant="chips"
+        variant="compact"
       />,
       readerWith([PLAN]),
     );
 
-    expect(chips()).toHaveLength(0);
+    expect(cards()).toHaveLength(0);
     expect(document.querySelector('iframe')).toBeNull();
   });
 
@@ -340,7 +371,7 @@ describe('QuestionAttachments chips variant', () => {
       <QuestionAttachments
         threadRunId="thread-1"
         set={PLAN_SET}
-        variant="chips"
+        variant="compact"
       />,
       null,
     );

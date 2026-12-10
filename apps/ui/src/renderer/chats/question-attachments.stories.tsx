@@ -65,15 +65,68 @@ export const PreviewPageGone: Story = {
   decorators: [withPages([])],
 };
 
-export const Chips: Story = {
-  args: { variant: 'chips' },
-  decorators: [withPages([PAGE])],
+const LONG_PAGE: PublishedArtifact = {
+  artifactId: 'cache-plan',
+  version: 12,
+  title:
+    'Plan for moving the session cache to Redis, with the rollout and the fallback when the primary is down',
+  summary: null,
+  key: 'l'.repeat(64),
 };
 
-export const ChipsPageGone: Story = {
-  args: {
-    variant: 'chips',
-    set: { attachments: [ATTACHED.attachments[0]!] },
-  },
-  decorators: [withPages([])],
+const SEVERAL: QuestionAttachmentSet = {
+  attachments: [
+    ATTACHED.attachments[0]!,
+    {
+      kind: 'artifact',
+      artifactId: LONG_PAGE.artifactId,
+      title: LONG_PAGE.title,
+      version: LONG_PAGE.version,
+    },
+    { kind: 'artifact', artifactId: 'removed', title: 'Old draft', version: 1 },
+  ],
+};
+
+/** Inside a question card's ground, as the card draws them. */
+function onCard(story: () => React.JSX.Element): React.JSX.Element {
+  return <div className="rounded-card bg-card p-[12px]">{story()}</div>;
+}
+
+export const Compact: Story = {
+  args: { variant: 'compact' },
+  decorators: [onCard, withPages([PAGE])],
+};
+
+export const CompactSeveral: Story = {
+  args: { variant: 'compact', set: SEVERAL },
+  decorators: [onCard, withPages([PAGE, LONG_PAGE])],
+};
+
+export const CompactPhone: Story = {
+  args: { variant: 'compact', set: SEVERAL },
+  decorators: [
+    onCard,
+    withPages([PAGE, LONG_PAGE]),
+    (story) => <div className="w-[300px]">{story()}</div>,
+  ],
+};
+
+export const CompactLoading: Story = {
+  args: { variant: 'compact', set: SEVERAL },
+  decorators: [
+    onCard,
+    (story) => (
+      <ThreadContextReaderContext.Provider
+        value={stubThreadContextReader(() => Promise.resolve([]), {
+          artifacts: () => new Promise(() => {}),
+        })}>
+        {story()}
+      </ThreadContextReaderContext.Provider>
+    ),
+  ],
+};
+
+export const CompactPageGone: Story = {
+  args: { variant: 'compact' },
+  decorators: [onCard, withPages([])],
 };

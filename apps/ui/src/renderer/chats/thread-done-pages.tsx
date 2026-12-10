@@ -5,7 +5,7 @@ import { QuestionAttachments } from './question-attachments';
 import type { QuestionAttachmentSet } from './question-attachments-payload';
 import { ThreadContextReaderContext } from './thread-question-context';
 
-/** A finished thread's published pages as a set its card draws as chips, newest listing order kept. */
+/** A finished thread's published pages as a set its card draws as compact cards, newest listing order kept. */
 function donePagesSetOf(
   pages: readonly PublishedArtifact[],
 ): QuestionAttachmentSet {
@@ -62,7 +62,7 @@ export function useThreadDonePages(
 }
 
 /**
- * The pages a finished thread published, as chips that open each one — so the
+ * The pages a finished thread published, as compact cards that open each one — so the
  * card shows what the thread made without opening its chat. Draws nothing
  * while the listing is read, when it cannot be, or when the thread published
  * none.
@@ -83,7 +83,7 @@ export function ThreadDonePages({
       <QuestionAttachments
         threadRunId={runId}
         set={donePagesSetOf(pages)}
-        variant="chips"
+        variant="compact"
       />
     </div>
   );

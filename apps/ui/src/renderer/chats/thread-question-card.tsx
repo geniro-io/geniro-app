@@ -19,7 +19,6 @@ import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { EventLine, type EventTone } from './agent-event-card';
 import { THREAD_QUESTION_CARD } from './geniro-tool';
-import { QuestionAttachments } from './question-attachments';
 import {
   type QuestionAttachmentSet,
   readQuestionAttachmentSet,
@@ -230,7 +229,7 @@ export function ThreadRequestContext({
         threadRunId={threadRunId}
         threadRequestId={threadRequestId}
         attachments={attached}
-        attachmentsVariant="chips"
+        attachmentsVariant="compact"
         folded={closed}
       />
     </>
@@ -280,13 +279,6 @@ export function ThreadQuestionCard({
         data-folded={true}
         className="flex w-full min-w-0 flex-col gap-1.5">
         {children}
-        {relay.attached === undefined ? null : (
-          <QuestionAttachments
-            threadRunId={relay.threadRunId}
-            set={relay.attached}
-            variant="chips"
-          />
-        )}
         {noteLine}
       </article>
     );

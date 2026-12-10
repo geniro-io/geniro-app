@@ -5,7 +5,10 @@ import { FoldChevron } from '../components/ui/fold-chevron';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { MarkdownContent } from './markdown-content';
 import { MarkdownImage } from './markdown-image';
-import { QuestionAttachments } from './question-attachments';
+import {
+  type AttachmentsVariant,
+  QuestionAttachments,
+} from './question-attachments';
 import type { QuestionAttachmentSet } from './question-attachments-payload';
 import {
   type ThreadContextMessage,
@@ -160,7 +163,7 @@ export function QuestionContextMessages({
   threadRequestId: string | null;
   /** Undefined for a question written before attachments existed. */
   attachments?: QuestionAttachmentSet;
-  attachmentsVariant?: 'preview' | 'chips';
+  attachmentsVariant?: AttachmentsVariant;
   /** Starts with nothing read until the toggle is pressed. */
   folded?: boolean;
 }): React.JSX.Element | null {

@@ -1,9 +1,10 @@
-import { FileText, FileX } from 'lucide-react';
 import { useContext, useEffect, useState } from 'react';
 
-import { Chip } from '../components/ui/chip';
-import { ArtifactCard } from './artifact-block';
-import { ArtifactDialog } from './artifact-dialog';
+import {
+  ArtifactCard,
+  LoadingArtifactCard,
+  UnavailableArtifactCard,
+} from './artifact-block';
 import type { PublishedArtifact } from './published-artifact';
 import type {
   QuestionAttachment,
@@ -89,31 +90,6 @@ function pageOf(attachment: QuestionAttachment, pages: Pages): Page {
   return pages.get(attachment.artifactId) ?? 'gone';
 }
 
-function PageGone({
-  title,
-  version,
-}: {
-  title: string;
-  version: number;
-}): React.JSX.Element {
-  return (
-    <div
-      data-slot="question-attachment-unavailable"
-      className="flex min-w-0 items-start gap-[8px] rounded-lg bg-accent px-[10px] py-[7px] text-[12px] text-muted-foreground">
-      <FileX aria-hidden="true" className="mt-px size-[14px] shrink-0" />
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="flex min-w-0 items-baseline gap-[6px]">
-          <span className="truncate font-medium text-foreground" title={title}>
-            {title}
-          </span>
-          <PageVersion version={version} />
-        </span>
-        <span>{PAGE_UNAVAILABLE_TEXT}</span>
-      </span>
-    </div>
-  );
-}
-
 function PagePreview({
   attachment,
   pages,
@@ -130,22 +106,18 @@ function PagePreview({
     );
   }
   if (page === 'gone') {
-    return <PageGone title={attachment.title} version={attachment.version} />;
+    return (
+      <UnavailableArtifactCard
+        title={attachment.title}
+        version={attachment.version}
+        note={PAGE_UNAVAILABLE_TEXT}
+      />
+    );
   }
   return <ArtifactCard artifact={page} labelledFullScreen />;
 }
 
-function PageVersion({ version }: { version: number }): React.JSX.Element {
-  return (
-    <span
-      data-slot="question-attachment-version"
-      className="shrink-0 text-muted-foreground type-figures">
-      v{version}
-    </span>
-  );
-}
-
-function PageChip({
+function PageCompactCard({
   attachment,
   pages,
 }: {
@@ -153,37 +125,29 @@ function PageChip({
   pages: Pages;
 }): React.JSX.Element {
   const page = pageOf(attachment, pages);
-  const [viewing, setViewing] = useState(false);
-  const gone = page === 'gone';
-  const titled = `${attachment.title}, version ${attachment.version}`;
-  const name = gone ? `${titled}, unavailable` : titled;
   return (
-    <>
-      <Chip asChild interactive tone={gone ? 'muted' : 'active'}>
-        <button
-          type="button"
-          data-slot="question-attachment-chip"
-          data-state={
-            gone ? 'unavailable' : page === null ? 'loading' : 'available'
-          }
-          title={`${attachment.title} · v${attachment.version}`}
-          aria-label={name}
-          disabled={page === null || gone}
-          onClick={() => setViewing(true)}
-          className="max-w-full">
-          <FileText aria-hidden="true" />
-          <span className="min-w-0 truncate">{attachment.title}</span>
-          <PageVersion version={attachment.version} />
-        </button>
-      </Chip>
-      {page === null || gone ? null : (
-        <ArtifactDialog
-          artifact={page}
-          open={viewing}
-          onClose={() => setViewing(false)}
+    <div
+      data-slot="question-attachment"
+      data-state={
+        page === null
+          ? 'loading'
+          : page === 'gone'
+            ? 'unavailable'
+            : 'available'
+      }
+      className="min-w-0">
+      {page === null ? (
+        <LoadingArtifactCard title={attachment.title} />
+      ) : page === 'gone' ? (
+        <UnavailableArtifactCard
+          title={attachment.title}
+          version={attachment.version}
+          note={PAGE_UNAVAILABLE_TEXT}
         />
+      ) : (
+        <ArtifactCard artifact={page} compact />
       )}
-    </>
+    </div>
   );
 }
 
@@ -196,17 +160,17 @@ function AttachmentList({
   reader: ThreadContextReader;
   threadRunId: string;
   set: QuestionAttachmentSet;
-  variant: 'preview' | 'chips';
+  variant: AttachmentsVariant;
 }): React.JSX.Element {
   const pages = usePages(reader, threadRunId, set);
-  if (variant === 'chips') {
+  if (variant === 'compact') {
     return (
       <div
         data-slot="question-attachments"
-        data-variant="chips"
-        className="flex min-w-0 flex-wrap items-center gap-1.5">
+        data-variant="compact"
+        className="grid w-full min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,220px),1fr))] gap-[6px]">
         {set.attachments.map((attachment) => (
-          <PageChip
+          <PageCompactCard
             key={attachment.artifactId}
             attachment={attachment}
             pages={pages}
@@ -231,15 +195,19 @@ function AttachmentList({
   );
 }
 
+/** How a question card draws its pages: framed inline, or as compact cards. */
+export type AttachmentsVariant = 'preview' | 'compact';
+
 /**
  * The pages a question was asked about, drawn on its card; nothing when it was
  * asked about none.
  *
- * `preview` draws each page inline with its labelled full-screen button; `chips`
- * draws one chip per page and loads nothing but the thread's listing until a
- * chip is pressed, which then opens the page. A page the listing does not hold —
- * or a listing that cannot be read — is unavailable: a placeholder, or an
- * "unavailable" chip. Bound to the thread's run, as the reader's pages are.
+ * `preview` draws each page inline with its labelled full-screen button;
+ * `compact` draws one compact page card per page and loads nothing but the
+ * thread's listing until a card is pressed, which then opens the page. A page
+ * the listing does not hold — or a listing that cannot be read — is unavailable,
+ * drawn in the same frame with its note. Bound to the thread's run, as the
+ * reader's pages are.
  */
 export function QuestionAttachments({
   threadRunId,
@@ -248,7 +216,7 @@ export function QuestionAttachments({
 }: {
   threadRunId: string;
   set: QuestionAttachmentSet;
-  variant: 'preview' | 'chips';
+  variant: AttachmentsVariant;
 }): React.JSX.Element | null {
   const reader = useContext(ThreadContextReaderContext);
   if (reader === null || set.attachments.length === 0) {

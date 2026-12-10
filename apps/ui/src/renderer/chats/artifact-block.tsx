@@ -82,7 +82,7 @@ export function ArtifactCard({
 
 /** The compact card's frame, 40px: the ground every state of it shares. */
 const COMPACT_CARD_CLASS =
-  'flex min-h-[40px] w-full min-w-0 items-center gap-[8px] rounded-lg bg-window py-[6px] pr-[10px] pl-[8px] text-left text-[12.5px]';
+  'flex min-h-[40px] w-full min-w-0 items-center gap-[8px] rounded-lg bg-window py-[8px] pr-[10px] pl-[8px] text-left text-[12.5px]';
 
 /**
  * A compact card's line: the kind icon in its square, the title (cut first),

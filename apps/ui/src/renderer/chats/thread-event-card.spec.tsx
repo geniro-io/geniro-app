@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
-import { pressRowMenuItem, rowMenuLabels } from '../__tests__/row-menu';
+import { rowMenuLabels } from '../__tests__/row-menu';
 import {
   ThreadArchiveContext,
   type ThreadArchiveOf,
@@ -222,7 +222,7 @@ describe('ThreadEventCard', () => {
       });
     };
 
-    it('with destinations, Open chat opens in the chat window, New popup pops out from the ⋯ menu and Go to thread goes to its page', async () => {
+    it('with destinations, Open chat opens in the chat window, New popup pops out from the top of the card and Go to thread goes to its page', async () => {
       const open = vi.fn();
       const destinations = {
         openChat: vi.fn(),
@@ -244,10 +244,7 @@ describe('ThreadEventCard', () => {
       expect(destinations.openChat).toHaveBeenCalledExactlyOnceWith('r-otter');
       expect(open).not.toHaveBeenCalled();
 
-      await pressRowMenuItem(
-        el.querySelector<HTMLElement>('[data-slot="thread-event-more"]')!,
-        'New popup',
-      );
+      press(el, 'thread-event-new-popup');
       expect(destinations.popOut).toHaveBeenCalledExactlyOnceWith('r-otter');
       expect(destinations.goToPage).not.toHaveBeenCalled();
       expect(open).not.toHaveBeenCalled();
@@ -271,13 +268,16 @@ describe('ThreadEventCard', () => {
       expect(open).toHaveBeenCalledExactlyOnceWith('r-otter');
     });
 
-    it('draws no ⋯ menu where the view cannot pop a thread out', () => {
+    it('draws no New popup where the view cannot pop a thread out', () => {
       const el = render(
         <CommandCenterThreads
           destinations={{ openChat: vi.fn(), popOut: null, goToPage: vi.fn() }}>
           <ThreadEventCard kind="done" runId="r-otter" title="Otter" />
         </CommandCenterThreads>,
       );
+      expect(
+        el.querySelector('[data-slot="thread-event-new-popup"]'),
+      ).toBeNull();
       expect(el.querySelector('[data-slot="thread-event-more"]')).toBeNull();
       expect(
         el.querySelector('[data-slot="thread-event-open-chat"]'),
@@ -612,7 +612,10 @@ describe('ThreadEventCard — the manager chat footer and links', () => {
   const ADDRESS =
     'https://docs.example.com/atlas/crawler/queue-design/revision-four/retry-budget-and-backoff-table';
 
-  function drawDone(text: string | null): HTMLElement {
+  function drawDone(
+    text: string | null,
+    popOut: ((runId: string) => void) | null = vi.fn(),
+  ): HTMLElement {
     const dismissals: ThreadDoneDismissals = {
       through: new Map(),
       finishes: new Map(),
@@ -621,7 +624,8 @@ describe('ThreadEventCard — the manager chat footer and links', () => {
     };
     const node = (
       <ThreadIdentityContext.Provider value={DONE_IDENTITIES}>
-        <CommandCenterThreads>
+        <CommandCenterThreads
+          destinations={{ openChat: vi.fn(), popOut, goToPage: vi.fn() }}>
           <ThreadDoneDismissalsContext.Provider value={dismissals}>
             <ThreadArchiveContext.Provider value={() => vi.fn()}>
               <ThreadEventCard
@@ -644,6 +648,7 @@ describe('ThreadEventCard — the manager chat footer and links', () => {
       .map((button) => button.dataset.slot)
       .filter(
         (slot) =>
+          slot === 'thread-event-new-popup' ||
           slot === 'thread-event-archive' ||
           slot === 'thread-event-open-chat' ||
           slot === 'thread-event-more' ||
@@ -662,15 +667,16 @@ describe('ThreadEventCard — the manager chat footer and links', () => {
     return link;
   }
 
-  it('keeps the thread openers first, then Dismiss and Archive, and the ⋯ menu last in the manager chat', () => {
+  it('puts New popup at the top of the Done card, and the two ways in, Dismiss and Archive in its foot, with no ⋯', () => {
     const el = drawDone(null);
     expect(actionSlots(el)).toEqual([
+      'thread-event-new-popup',
       'thread-event-open-chat',
       'thread-event-go',
       'thread-event-dismiss',
       'thread-event-archive',
-      'thread-event-more',
     ]);
+    expect(el.querySelector('[data-slot="thread-event-more"]')).toBeNull();
   });
 
   describe('on a phone', () => {
@@ -678,9 +684,9 @@ describe('ThreadEventCard — the manager chat footer and links', () => {
       vi.unstubAllGlobals();
     });
 
-    it('keeps the two ways in on the row and moves Dismiss and Archive into ⋯', async () => {
+    it('keeps the two ways in on the row and moves Dismiss and Archive into ⋯, with no New popup', async () => {
       stubPhoneViewport();
-      const el = drawDone(null);
+      const el = drawDone(null, null);
       expect(actionSlots(el)).toEqual([
         'thread-event-open-chat',
         'thread-event-go',
@@ -689,7 +695,7 @@ describe('ThreadEventCard — the manager chat footer and links', () => {
       const labels = await rowMenuLabels(
         el.querySelector<HTMLElement>('[data-slot="thread-event-more"]')!,
       );
-      expect(labels.slice(0, 2)).toEqual(['Dismiss', 'Archive']);
+      expect(labels).toEqual(['Dismiss', 'Archive']);
     });
   });
 

@@ -16,6 +16,7 @@ import {
   dismissCardAction,
   ThreadCardActions,
   type ThreadCardSecondaryAction,
+  ThreadPopOutButton,
 } from '../components/thread-card-actions';
 import {
   bareThreadIdentity,
@@ -194,16 +195,24 @@ export const ThreadEventCard = memo(function ThreadEventCard({
             </p>
           }
           actions={
-            <ThreadCardActions
-              slot="thread-event"
-              title={name}
-              {...openers}
-              secondary={
-                unarchive === null
-                  ? []
-                  : [unarchiveThreadAction(name, unarchive)]
-              }
-            />
+            <>
+              <ThreadCardActions
+                slot="thread-event"
+                title={name}
+                onOpen={openers.onOpen}
+                onGoTo={openers.onGoTo}
+                secondary={
+                  unarchive === null
+                    ? []
+                    : [unarchiveThreadAction(name, unarchive)]
+                }
+              />
+              <ThreadPopOutButton
+                slot="thread-event"
+                title={name}
+                onPopOut={openers.onPopOut}
+              />
+            </>
           }
           data={{ 'data-run': runId }}
         />
@@ -226,7 +235,8 @@ export const ThreadEventCard = memo(function ThreadEventCard({
       slot="thread-event"
       title={identity.title}
       lead={replyParts.button}
-      {...openers}
+      onOpen={openers.onOpen}
+      onGoTo={openers.onGoTo}
       secondary={secondary}
     />
   );
@@ -242,9 +252,16 @@ export const ThreadEventCard = memo(function ThreadEventCard({
       fullHead={kind === 'done'}
       linkPullRequest={linkPullRequest}
       headAside={
-        archive === null || kind === 'done' ? undefined : (
-          <ArchiveThreadIcon title={identity.title} onArchive={archive} />
-        )
+        <>
+          <ThreadPopOutButton
+            slot="thread-event"
+            title={identity.title}
+            onPopOut={openers.onPopOut}
+          />
+          {archive === null || kind === 'done' ? null : (
+            <ArchiveThreadIcon title={identity.title} onArchive={archive} />
+          )}
+        </>
       }
       lead={
         reply === '' ? null : (

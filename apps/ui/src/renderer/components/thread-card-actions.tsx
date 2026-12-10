@@ -7,13 +7,12 @@ import {
   STACKED_ACTION_VARIANT,
   ThreadActionButton,
   type ThreadActionForm,
+  ThreadHeadIcon,
 } from './thread-head';
 import { cn } from './ui/utils';
 import { useNarrowViewport } from './use-narrow-viewport';
 
 type Emphasis = 'secondary' | 'quiet';
-
-const NEW_POPUP = 'new-popup';
 
 /**
  * A card's press after its ways into the thread — Dismiss, Archive, Retry: a
@@ -53,17 +52,17 @@ export function dismissCardAction(
  * A thread card's action row, in the one order every card uses: `lead` (the
  * card's main press, Reply where it has one), Open chat (the thread shown where
  * the page shows threads), Go to thread (its page in Chats), the secondary
- * presses, then the ⋯ menu. On a phone the secondary presses move into the ⋯
- * menu, so the row keeps the main press and the two ways in; on a wide screen
- * the menu holds New popup, where the view can pop a thread out. Each part is
- * drawn only when given; none given draws nothing.
+ * presses, then the ⋯ menu. On a wide screen the secondary presses are buttons
+ * of the row and no ⋯ is drawn; on a phone they move into the ⋯ menu, so the row
+ * keeps the main press and the two ways in. New popup is not in the row: each
+ * card draws `ThreadPopOutButton` at its top. Each part is drawn only when
+ * given; none given draws nothing.
  */
 export function ThreadCardActions({
   slot,
   title,
   lead,
   onOpen,
-  onPopOut,
   onGoTo,
   secondary = [],
   emphasis,
@@ -74,7 +73,6 @@ export function ThreadCardActions({
   title: string;
   lead?: React.ReactNode;
   onOpen: (() => void) | null;
-  onPopOut: (() => void) | null;
   onGoTo: (() => void) | null;
   secondary?: readonly ThreadCardSecondaryAction[];
   /** How the presses stand among a Needs you gallery card's footer buttons. */
@@ -87,7 +85,6 @@ export function ThreadCardActions({
   if (
     (lead ?? null) === null &&
     onOpen === null &&
-    onPopOut === null &&
     onGoTo === null &&
     secondary.length === 0
   ) {
@@ -129,17 +126,48 @@ export function ThreadCardActions({
           form={form}
         />
       ))}
-      <ThreadCardMoreMenu
-        slot={`${slot}-more`}
-        title={title}
-        actions={inMenu}
-        onPopOut={onPopOut}
-        variant={form === 'stacked' ? STACKED_ACTION_VARIANT : undefined}
-        className={
-          form === 'stacked' ? cn(STACKED_ACTION_HEIGHT, 'w-[44px]') : undefined
-        }
-      />
+      {inMenu.length === 0 ? null : (
+        <ThreadCardMoreMenu
+          slot={`${slot}-more`}
+          title={title}
+          actions={inMenu}
+          variant={form === 'stacked' ? STACKED_ACTION_VARIANT : undefined}
+          className={
+            form === 'stacked'
+              ? cn(STACKED_ACTION_HEIGHT, 'w-[44px]')
+              : undefined
+          }
+        />
+      )}
     </>
+  );
+}
+
+/**
+ * New popup: the thread's chat in a window of its own, drawn at the top of a
+ * card. Null where the view cannot pop a thread out (a phone).
+ */
+export function ThreadPopOutButton({
+  slot,
+  title,
+  onPopOut,
+}: {
+  slot: string;
+  /** The thread's title, which the button's label names. */
+  title: string;
+  onPopOut: (() => void) | null;
+}): React.JSX.Element | null {
+  if (onPopOut === null) {
+    return null;
+  }
+  return (
+    <ThreadHeadIcon
+      slot={`${slot}-new-popup`}
+      label={`Open ${title} in a new popup`}
+      title="Open this thread's chat in a window of its own"
+      icon={<AppWindow aria-hidden="true" />}
+      onClick={onPopOut}
+    />
   );
 }
 
@@ -170,16 +198,11 @@ export function ThreadCardSecondaryButton({
   );
 }
 
-/**
- * The ⋯ menu of a thread card: `actions`, then New popup (the thread's chat
- * in a window of its own) where `onPopOut` is given. Drawn only when it holds
- * an entry.
- */
+/** The ⋯ menu of a phone's card: its secondary presses, each as an entry. */
 function ThreadCardMoreMenu({
   slot,
   title,
   actions,
-  onPopOut,
   variant,
   className,
 }: {
@@ -187,40 +210,22 @@ function ThreadCardMoreMenu({
   /** The thread's title, which the trigger's label and tooltip name. */
   title: string;
   actions: readonly ThreadCardSecondaryAction[];
-  onPopOut: (() => void) | null;
   variant?: ComponentProps<typeof RowActionsMenu>['variant'];
   className?: string;
 }): React.JSX.Element | null {
-  const items = [
-    ...actions.map((action) => ({
-      value: action.value,
-      label: action.word,
-      icon: action.icon,
-      title: action.title,
-    })),
-    ...(onPopOut === null
-      ? []
-      : [
-          {
-            value: NEW_POPUP,
-            label: 'New popup',
-            icon: <AppWindow aria-hidden="true" />,
-            title: "Open this thread's chat in a window of its own",
-          },
-        ]),
-  ];
   return (
     <RowActionsMenu
       slot={slot}
       label={`More actions for ${title}`}
-      items={items}
-      onSelect={(value) => {
-        if (value === NEW_POPUP) {
-          onPopOut?.();
-          return;
-        }
-        actions.find((action) => action.value === value)?.onPress();
-      }}
+      items={actions.map((action) => ({
+        value: action.value,
+        label: action.word,
+        icon: action.icon,
+        title: action.title,
+      }))}
+      onSelect={(value) =>
+        actions.find((action) => action.value === value)?.onPress()
+      }
       variant={variant}
       className={className}
     />

@@ -191,8 +191,11 @@ export function addressOf(target: string | null): string {
 }
 
 /** The CLIs a list of sources came from, each once, in the order they came: `claude and codex`. */
-export function cliNames(sources: readonly { cli: string }[]): string {
-  const clis = [...new Set(sources.map((source) => source.cli))];
+export function cliNames(
+  sources: readonly { cli: string }[],
+  nameOf: (cli: string) => string = (cli) => cli,
+): string {
+  const clis = [...new Set(sources.map((source) => source.cli))].map(nameOf);
   return clis.length <= 1
     ? (clis[0] ?? '')
     : `${clis.slice(0, -1).join(', ')} and ${clis[clis.length - 1]}`;

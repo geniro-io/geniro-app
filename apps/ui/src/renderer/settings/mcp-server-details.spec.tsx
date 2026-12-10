@@ -421,6 +421,128 @@ describe('McpServerDetails', () => {
     );
   });
 
+  it('says how many copies are on in the folded line, and that those profiles get the server twice', () => {
+    renderDetails(
+      aServer({
+        name: 'linear',
+        movedFrom: [copy('claude', null, true), copy('codex', null)],
+      }),
+    );
+    act(() =>
+      document
+        .querySelector<HTMLButtonElement>('[data-slot="show-all"]')
+        ?.click(),
+    );
+
+    expect(document.body.textContent).toContain(
+      '1 of 2 are on beside Geniro’s linear, so those profiles get it twice.',
+    );
+    expect(document.body.textContent).not.toContain('All 2 are off');
+
+    renderDetails(
+      aServer({
+        name: 'linear',
+        status: 'disabled',
+        movedFrom: [copy('claude', null, true), copy('codex', null)],
+      }),
+    );
+    expect(document.body.textContent).toContain(
+      '1 of 2 are on and Geniro’s linear is off, so only those profiles load it.',
+    );
+  });
+
+  it('says a single copy that is on is on in the folded line', () => {
+    renderDetails(
+      aServer({ name: 'linear', movedFrom: [copy('claude', null, true)] }),
+      [],
+      { identities: PUBLISHED_IDENTITIES },
+    );
+    act(() =>
+      document
+        .querySelector<HTMLButtonElement>('[data-slot="show-all"]')
+        ?.click(),
+    );
+
+    expect(document.body.textContent).toContain(
+      'Claude (long name)’s own linear is on beside Geniro’s, so Claude (long name) gets it twice.',
+    );
+    expect(document.body.textContent).not.toContain('is off');
+  });
+
+  it('says in the open section that a copy switched on loads the server a second time', () => {
+    renderDetails(
+      aServer({
+        name: 'linear',
+        movedFrom: [copy('claude', null, true), copy('codex', null)],
+      }),
+    );
+
+    expect(document.body.textContent).toContain(
+      'The profiles switched on here load their own copy too, so they get linear twice.',
+    );
+    expect(document.body.textContent).not.toContain('those are off');
+  });
+
+  it('says in the open section of a server that is off that only the copies switched on load it', () => {
+    renderDetails(
+      aServer({
+        name: 'linear',
+        status: 'disabled',
+        movedFrom: [copy('claude', null, true), copy('codex', null)],
+      }),
+    );
+
+    expect(document.body.textContent).toContain(
+      'Geniro’s is off, so only the profiles switched on here load it in Geniro’s chats.',
+    );
+    expect(document.body.textContent).not.toContain('Switch one on');
+  });
+
+  it('names the agents as Geniro lists them in Moved from and in the doubled-copy warning', () => {
+    renderDetails(
+      aServer({
+        name: 'linear',
+        movedFrom: [copy('claude', null, true), copy('cursor-agent', null)],
+      }),
+      [],
+      { identities: PUBLISHED_IDENTITIES },
+    );
+
+    expect(factValue('Moved from').textContent).toBe(
+      'Claude (long name) and Cursor (long name)',
+    );
+    expect(document.body.textContent).toContain(
+      'Agents get it twice: Claude (long name)’s own copy is on too.',
+    );
+    expect(document.body.textContent).not.toContain('cursor-agent');
+  });
+
+  it('keeps a plugin copy’s profile on a line of its own, its plugin tag on the line under it', () => {
+    renderDetails(
+      aServer({
+        name: 'codegraph',
+        movedFrom: [
+          {
+            cli: 'claude',
+            profile: null,
+            scope: 'plugin',
+            name: 'plugin:codegraph:codegraph',
+            on: false,
+          },
+        ],
+      }),
+    );
+
+    const row = document.querySelector('[data-slot="mcp-copy-row"]');
+    const profile = row?.querySelector('[data-slot="row-text"]');
+    expect(profile?.textContent).toBe('Default profile');
+    const under = profile?.nextElementSibling;
+    expect(under?.querySelector('[data-slot="tag"]')?.textContent).toBe(
+      'plugin',
+    );
+    expect(under?.textContent).toBe('pluginFrom the codegraph plugin');
+  });
+
   it('groups the CLI copies by agent, in the order Geniro lists its agents, one profile to a row', () => {
     renderDetails(
       aServer({

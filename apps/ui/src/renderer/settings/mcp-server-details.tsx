@@ -243,6 +243,7 @@ function duplicateOf(
   server: McpRegistryServer,
   copies: readonly McpDiscoveredServer[],
   actions: McpServerActions,
+  agentOf: (cli: string) => string,
 ): { cli: string; switchOff: () => void } | null {
   if (server.status === 'disabled') {
     return null;
@@ -250,7 +251,7 @@ function duplicateOf(
   const moved = server.movedFrom.find((copy) => copy.on === true);
   if (moved !== undefined) {
     return {
-      cli: moved.cli,
+      cli: agentOf(moved.cli),
       switchOff: () => actions.setCopy(server, copyRequestOf(moved), false),
     };
   }
@@ -262,7 +263,10 @@ function duplicateOf(
     return null;
   }
   return {
-    cli: cliNames(found.sources.filter((source) => !source.moved)),
+    cli: cliNames(
+      found.sources.filter((source) => !source.moved),
+      agentOf,
+    ),
     switchOff: () => actions.moveCopy(found),
   };
 }
@@ -351,20 +355,22 @@ function CopyRow({
         gap={3}
         className="min-h-row px-[14px] py-[10px] max-sm:min-h-[52px]">
         <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
-          <Row gap={1.5}>
-            <RowText
-              className="text-[13px] font-medium max-sm:text-[15px]"
-              title={copy.profile ?? 'Default profile'}>
-              {profileTitleOf(copy)}
-            </RowText>
-            {loose ? <Tag>{copy.scope}</Tag> : null}
-          </Row>
-          {where === '' ? null : (
-            <RowText
-              className="text-[12px] text-hint"
-              title={copy.folder || undefined}>
-              {where}
-            </RowText>
+          <RowText
+            className="text-[13px] font-medium max-sm:text-[15px]"
+            title={copy.profile ?? 'Default profile'}>
+            {profileTitleOf(copy)}
+          </RowText>
+          {where === '' && !loose ? null : (
+            <Row gap={1.5}>
+              {loose ? <Tag>{copy.scope}</Tag> : null}
+              {where === '' ? null : (
+                <RowText
+                  className="text-[12px] text-hint"
+                  title={copy.folder || undefined}>
+                  {where}
+                </RowText>
+              )}
+            </Row>
           )}
           <span
             data-slot="mcp-copy-state"
@@ -406,18 +412,51 @@ function CopyRow({
   );
 }
 
-/** The one line a folded copies section shows: how many there are, and that they are all off. */
-function foldedSummaryOf(server: McpRegistryServer, agent: string): string {
+/**
+ * The line under the copies section's title: what its copies are while it is
+ * open, how they stand in one line while it is folded, and what that means
+ * for the agents — each said from which copies are on and whether Geniro's
+ * server is.
+ */
+function copiesLineOf(
+  server: McpRegistryServer,
+  open: boolean,
+  agentOf: (cli: string) => string,
+): string {
+  const name = server.name;
   const count = server.movedFrom.length;
+  const on = server.movedFrom.filter((copy) => copy.on === true).length;
   const geniroOff = server.status === 'disabled';
-  if (count === 1) {
+  if (open) {
+    const lead = `Your agents also have ${name} in their own settings.`;
+    if (on === 0) {
+      return geniroOff
+        ? `${lead} Switch one on to let that agent load it in Geniro’s chats.`
+        : `${lead} In Geniro’s chats those are off, so each agent gets ${name} once — from Geniro.`;
+    }
     return geniroOff
-      ? `${agent}’s own ${server.name} is off, and Geniro’s is off too: ${agent} gets no ${server.name}.`
-      : `${agent}’s own ${server.name} is off, so ${agent} uses Geniro’s.`;
+      ? `${lead} Geniro’s is off, so only the profiles switched on here load it in Geniro’s chats.`
+      : `${lead} The profiles switched on here load their own copy too, so they get ${name} twice.`;
+  }
+  if (count === 1) {
+    const agent = agentOf(server.movedFrom[0]?.cli ?? '');
+    if (on === 1) {
+      return geniroOff
+        ? `${agent}’s own ${name} is on and Geniro’s is off, so ${agent} loads its own.`
+        : `${agent}’s own ${name} is on beside Geniro’s, so ${agent} gets it twice.`;
+    }
+    return geniroOff
+      ? `${agent}’s own ${name} is off, and Geniro’s is off too: ${agent} gets no ${name}.`
+      : `${agent}’s own ${name} is off, so ${agent} uses Geniro’s.`;
+  }
+  if (on > 0) {
+    return geniroOff
+      ? `${on} of ${count} are on and Geniro’s ${name} is off, so only those profiles load it.`
+      : `${on} of ${count} are on beside Geniro’s ${name}, so those profiles get it twice.`;
   }
   return geniroOff
-    ? `All ${count} are off, and Geniro’s ${server.name} is off too: no agent gets it.`
-    : `All ${count} are off, so your agents use Geniro’s ${server.name}.`;
+    ? `All ${count} are off, and Geniro’s ${name} is off too: no agent gets it.`
+    : `All ${count} are off, so your agents use Geniro’s ${name}.`;
 }
 
 /**
@@ -449,11 +488,9 @@ function CopyGroups({
     }
   }
   const bodyId = useId();
-  const description = open
-    ? server.status === 'disabled'
-      ? `Your agents also have ${server.name} in their own settings. Switch one on to let that agent load it in Geniro’s chats.`
-      : `Your agents also have ${server.name} in their own settings. In Geniro’s chats those are off, so each agent gets ${server.name} once — from Geniro.`
-    : foldedSummaryOf(server, agentDisplayName(identities, clis[0] ?? ''));
+  const description = copiesLineOf(server, open, (cli) =>
+    agentDisplayName(identities, cli),
+  );
   return (
     <SettingsGroup
       title="In your agents’ own settings"
@@ -566,6 +603,8 @@ export function McpServerDetails({
     .filter((place) => place.id !== server.projectId)
     .map((place) => ({ value: place.id, label: place.name }));
   const [clientOpen, setClientOpen] = useState(false);
+  const identities = useContext(AgentIdentityContext);
+  const agentOf = (cli: string): string => agentDisplayName(identities, cli);
   const status = registryStatus(server);
   const need = needOf(server);
   const problem =
@@ -578,7 +617,7 @@ export function McpServerDetails({
   const offers = offersOf(server);
   const checked = checkedAgo(server.lastCheckedAt);
   const offersSignIn = signsIn(server);
-  const clis = cliNames(server.movedFrom);
+  const clis = cliNames(server.movedFrom, agentOf);
   const keyNeeded = need === 'key' || keyRefused(server);
   const keyWord =
     server.secretsMissing.length === 0
@@ -586,7 +625,7 @@ export function McpServerDetails({
       : server.secretsMissing.length > 1
         ? 'Add keys'
         : 'Add key';
-  const duplicate = duplicateOf(server, copies, actions);
+  const duplicate = duplicateOf(server, copies, actions, agentOf);
   const pressLine = problemPress(
     need,
     keyNeeded,
@@ -833,7 +872,7 @@ export function McpServerDetails({
       )}
       {offCopy === undefined ? null : (
         <ServerHint
-          text={`Agents get neither: it’s off here and in ${offCopy.cli}.`}>
+          text={`Agents get neither: it’s off here and in ${agentOf(offCopy.cli)}.`}>
           <Button
             type="button"
             variant="secondary"

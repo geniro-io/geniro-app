@@ -382,7 +382,10 @@ describe('McpRegistrySettings', () => {
     expect(buttonIn(cardOf('sentry'), 'Sign in')).toBeDefined();
     expect(cardOf('stripe').textContent).toContain('Key missing');
     expect(cardOf('stripe').querySelector('[data-tone="warn"]')).not.toBeNull();
-    expect(buttonIn(cardOf('stripe'), 'Copy key')).toBeDefined();
+    expect(buttonIn(cardOf('stripe'), 'Copy key from codex')).toBeDefined();
+    expect(cardOf('stripe').textContent).toContain(
+      'Its key is still in codex’s settings. Copy it into the macOS Keychain to finish the move.',
+    );
     expect(cardOf('playwright').textContent).toContain(
       'Geniro doesn’t use it until you approve its file.',
     );
@@ -398,7 +401,7 @@ describe('McpRegistrySettings', () => {
     expect(text).not.toContain('Switch off in');
   });
 
-  it('says a key server refused its key, without promising a sign-in', async () => {
+  it('names the key a server did not accept, without promising a sign-in', async () => {
     api.listMcpRegistryServers.mockResolvedValue(
       listOf(
         aServer({
@@ -406,7 +409,8 @@ describe('McpRegistrySettings', () => {
           name: 'billing',
           signIn: 'header_key',
           status: 'needs_sign_in',
-          detail: 'The server rejected its key. Replace it in Details.',
+          detail:
+            'billing did not accept the key in Authorization. Paste a new one.',
           secretNames: { env: [], headers: ['Authorization'] },
           toolCount: null,
         }),
@@ -415,13 +419,81 @@ describe('McpRegistrySettings', () => {
     await renderPage();
 
     const card = cardOf('billing');
-    expect(card.textContent).toContain('Key refused');
+    expect(card.textContent).toContain('Key not accepted');
     expect(card.textContent).toContain(
-      'The server rejected its key. Replace it in Details.',
+      'billing did not accept the key in Authorization. Paste a new one.',
     );
     expect(card.textContent).not.toContain('Needs sign-in');
     expect(buttonIn(card, 'Sign in')).toBeUndefined();
+    expect(buttonIn(card, 'Check again')).toBeUndefined();
     expect(card.querySelector('[data-tone="bad"]')).not.toBeNull();
+
+    await press(buttonIn(card, 'Paste new key'));
+    expect(buttonIn(sheet(), 'Paste new key')).toBeDefined();
+  });
+
+  it('counts the agents a moved server’s keys stayed with, and names only the key on a phone', async () => {
+    api.listMcpRegistryServers.mockResolvedValue(
+      listOf(
+        aServer({
+          id: 'global/billing',
+          name: 'billing',
+          signIn: 'header_key',
+          status: 'keys_missing',
+          secretNames: { env: [], headers: ['Authorization', 'X-Api-Secret'] },
+          secretsMissing: ['Authorization', 'X-Api-Secret'],
+          movedFrom: [
+            { cli: 'claude', profile: null, scope: 'user', name: 'billing' },
+            { cli: 'codex', profile: null, scope: 'user', name: 'billing' },
+            {
+              cli: 'cursor-agent',
+              profile: null,
+              scope: 'user',
+              name: 'billing',
+            },
+          ],
+          toolCount: null,
+        }),
+      ),
+    );
+    await renderPage();
+
+    const copy = buttonIn(cardOf('billing'), 'Copy keys from 3 agents');
+    expect(copy?.getAttribute('title')).toBe(
+      'Copy the keys from claude, codex and cursor-agent’s settings into the macOS Keychain',
+    );
+    expect(
+      copy?.querySelector('[data-slot="mcp-copy-source"]')?.className,
+    ).toContain('max-sm:hidden');
+  });
+
+  it('offers Sign in, not a key, for a server set to keys whose own sign-in the daemon found', async () => {
+    api.listMcpRegistryServers.mockResolvedValue(
+      listOf(
+        aServer({
+          id: 'global/datadog',
+          name: 'datadog',
+          signIn: 'oauth',
+          status: 'needs_sign_in',
+          detail: 'Not signed in',
+          secretNames: { env: [], headers: ['X-Datadog-MCP-Toolsets'] },
+          toolCount: null,
+        }),
+      ),
+    );
+    await renderPage();
+
+    const card = cardOf('datadog');
+    expect(card.textContent).toContain('Needs sign-in');
+    expect(card.textContent).toContain('Not signed in');
+    expect(card.textContent).not.toContain('Key not accepted');
+    expect(buttonIn(card, 'Sign in')).toBeDefined();
+    await press(
+      card.querySelector<HTMLElement>('button[title="Details of datadog"]'),
+    );
+    expect(buttonIn(sheet(), 'Paste new key')).toBeUndefined();
+    expect(buttonIn(sheet(), 'Change key')).toBeDefined();
+    expect(buttonIn(sheet(), 'Sign in')).toBeDefined();
   });
 
   it('copies a moved server’s key into the Keychain, busy until the daemon answers', async () => {
@@ -429,15 +501,16 @@ describe('McpRegistrySettings', () => {
     api.copyMcpRegistryServerSecrets.mockReturnValue(answer.promise);
     await renderPage();
 
-    await press(buttonIn(cardOf('stripe'), 'Copy key'));
+    await press(buttonIn(cardOf('stripe'), 'Copy key from codex'));
 
     expect(api.copyMcpRegistryServerSecrets).toHaveBeenCalledWith({
       scope: 'global',
       name: 'stripe',
     });
     expect(
-      buttonIn(cardOf('stripe'), 'Copy key')?.getAttribute('aria-busy') ??
-        buttonIn(cardOf('stripe'), 'Copy key')?.disabled,
+      buttonIn(cardOf('stripe'), 'Copy key from codex')?.getAttribute(
+        'aria-busy',
+      ) ?? buttonIn(cardOf('stripe'), 'Copy key from codex')?.disabled,
     ).toBeTruthy();
     await act(async () => {
       answer.resolve(STRIPE);
@@ -538,8 +611,8 @@ describe('Checking servers', () => {
     );
     await renderPage();
 
-    await press(buttonIn(cardOf('postgres'), 'Retry'));
-    await press(buttonIn(cardOf('redis'), 'Retry'));
+    await press(buttonIn(cardOf('postgres'), 'Check again'));
+    await press(buttonIn(cardOf('redis'), 'Check again'));
     await act(async () => {
       fast.resolve(aServer({ ...POSTGRES, id: 'global/redis', name: 'redis' }));
       await fast.promise;
@@ -764,13 +837,14 @@ describe('Server details', () => {
     expect(sheet().querySelector('[data-slot="mcp-key-panel"]')).toBeNull();
   });
 
-  it('offers Replace key for a refused key, and says the key changes on the Mac on a paired phone', async () => {
+  it('offers Paste new keys for keys a server did not accept, and says the key changes on the Mac on a paired phone', async () => {
     const BILLING = aServer({
       id: 'global/billing',
       name: 'billing',
       signIn: 'header_key',
       status: 'needs_sign_in',
-      detail: 'The server rejected its key. Replace it in Details.',
+      detail:
+        'billing did not accept the key in Authorization. Paste a new one.',
       secretNames: { env: ['BILLING_TOKEN'], headers: ['Authorization'] },
       toolCount: null,
     });
@@ -781,7 +855,7 @@ describe('Server details', () => {
         'button[title="Details of billing"]',
       ),
     );
-    await press(buttonIn(sheet(), 'Replace key'));
+    await press(buttonIn(sheet(), 'Paste new keys'));
 
     const labels = [
       ...sheet().querySelectorAll('[data-slot="mcp-key-panel"] label'),
@@ -791,7 +865,7 @@ describe('Server details', () => {
     expect(sheet().querySelector('[data-slot="mcp-key-panel"]')).toBeNull();
 
     await renderPage({ remote: true });
-    expect(buttonIn(sheet(), 'Replace key')).toBeUndefined();
+    expect(buttonIn(sheet(), 'Paste new keys')).toBeUndefined();
     expect(sheet().textContent).toContain('Change the key on your Mac');
   });
 
@@ -980,7 +1054,7 @@ describe('Stale copies, client IDs and failed sign-ins', () => {
       name: 'figma',
       signIn: 'oauth',
       status: 'needs_sign_in',
-      detail: 'Not signed in yet',
+      detail: 'Not signed in',
       toolCount: null,
     });
     api.listMcpRegistryServers.mockResolvedValue({
@@ -1031,7 +1105,7 @@ describe('Stale copies, client IDs and failed sign-ins', () => {
   });
 
   it('shows the card’s own state again once its sign-in has failed, with the words its details show', async () => {
-    const sentry = aServer({ ...SENTRY, detail: 'Not signed in yet' });
+    const sentry = aServer({ ...SENTRY, detail: 'Not signed in' });
     api.listMcpRegistryServers.mockResolvedValue(listOf(sentry));
     api.signInMcpRegistryServer.mockResolvedValue({
       signInId: 'sign-1',
@@ -1054,7 +1128,7 @@ describe('Stale copies, client IDs and failed sign-ins', () => {
     });
 
     expect(cardOf('sentry').textContent).toContain('Needs sign-in');
-    expect(cardOf('sentry').textContent).toContain('Not signed in yet');
+    expect(cardOf('sentry').textContent).toContain('Not signed in');
     expect(cardOf('sentry').textContent).not.toContain('didn’t finish');
     expect(cardOf('sentry').textContent).not.toContain('Waiting for browser');
     expect(buttonIn(cardOf('sentry'), 'Set client ID')).toBeUndefined();
@@ -1064,7 +1138,7 @@ describe('Stale copies, client IDs and failed sign-ins', () => {
       document.querySelector<HTMLElement>('[title="Details of sentry"]'),
     );
     expect(sheet().textContent).toContain('Needs sign-in');
-    expect(sheet().textContent).toContain('Not signed in yet');
+    expect(sheet().textContent).toContain('Not signed in');
   });
 
   it('says on the card that the Keychain could not keep the sign-in, with one Sign in again and no client ID to set', async () => {
@@ -1099,6 +1173,37 @@ describe('Stale copies, client IDs and failed sign-ins', () => {
         (button) => button.textContent?.trim() === 'Sign in again',
       ),
     ).toHaveLength(1);
+  });
+
+  it('names no Sign in press on the details’ problem line while a sign-in started there runs or failed', async () => {
+    const sentry = aServer({ ...SENTRY, detail: 'Not signed in' });
+    api.listMcpRegistryServers.mockResolvedValue(listOf(sentry));
+    api.signInMcpRegistryServer.mockResolvedValue({
+      signInId: 'sign-1',
+      authorizeUrl: 'https://auth.example.test/authorize',
+      redirectUri: REDIRECT,
+      clientRequired: null,
+    });
+    api.getMcpSignIn.mockResolvedValue({
+      signInId: 'sign-1',
+      state: 'failed',
+      error: 'Geniro could not save the sign-in to the macOS Keychain.',
+      problem: 'keychain',
+    });
+    await renderPage();
+    await press(
+      document.querySelector<HTMLElement>('[title="Details of sentry"]'),
+    );
+    expect(sheet().textContent).toContain('Not signed in. Press Sign in.');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    await press(buttonIn(sheet(), 'Sign in'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+
+    expect(buttonIn(sheet(), 'Sign in again')).toBeDefined();
+    expect(sheet().textContent).not.toContain('Press Sign in');
   });
 });
 

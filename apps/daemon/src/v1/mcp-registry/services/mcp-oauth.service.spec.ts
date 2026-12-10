@@ -585,7 +585,7 @@ describe('McpOAuthService sign-in', () => {
       'new-secret',
     );
     expect(await h.registry.get(null, 'remote-tools')).toMatchObject({
-      detail: 'Not signed in yet',
+      detail: 'Not signed in',
     });
   });
 
@@ -919,6 +919,49 @@ describe('McpOAuthService sign-in', () => {
       state: 'approved',
       value: { auth: 'oauth' },
     });
+  });
+
+  it('offers a sign-in for a server set to keys whose 401 names its own OAuth sign-in, and keeps it on OAuth once signed in', async () => {
+    await putRemote(h, fake, 'datadog', {
+      auth: 'key',
+      headers: { 'X-Datadog-MCP-Toolsets': { secret: true } },
+    });
+    await new McpSecretsService(h.keychain.run).putSecrets('global/datadog', {
+      headers: { 'X-Datadog-MCP-Toolsets': 'core' },
+    });
+    await checkMayRefuse(h, 'datadog');
+
+    expect(await h.registry.get(null, 'datadog')).toMatchObject({
+      status: 'needs_sign_in',
+      signIn: 'oauth',
+      detail: 'Not signed in',
+    });
+
+    expect(await signIn(h, 'datadog')).toMatchObject({ ok: true });
+
+    expect(await h.store.files(null).get('datadog')).toMatchObject({
+      state: 'approved',
+      value: { auth: 'oauth' },
+    });
+    expect(await h.registry.check(null, 'datadog')).toMatchObject({
+      status: 'ready',
+    });
+  });
+
+  it('refuses to start a sign-in for a server set to keys that offers no OAuth sign-in', async () => {
+    const keysOnly = await startFakeOAuthServer({ protectedResource: false });
+    try {
+      await putRemote(h, keysOnly, 'keyed', {
+        auth: 'key',
+        headers: { 'X-Api-Key': { secret: true } },
+      });
+
+      await expect(h.oauth.start(null, 'keyed')).rejects.toMatchObject({
+        message: 'keyed does not sign in with OAuth',
+      });
+    } finally {
+      await keysOnly.close();
+    }
   });
 
   it('registers the access and refresh tokens it stores for redaction', async () => {

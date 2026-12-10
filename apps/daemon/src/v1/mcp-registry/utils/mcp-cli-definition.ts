@@ -95,19 +95,20 @@ export function readCliMcpDefinition(
 
 /**
  * Whether a value written in the CLI's config is a secret, kept only in the
- * Keychain: every header value, and an env value that looks like a key by its
- * name or its value. A reference the CLI fills from its environment is no
- * secret of the file's.
+ * Keychain: an env or header value that looks like a key by its name or its
+ * value. A reference the CLI fills from its environment is no secret of the
+ * file's.
  */
-export function isSecretValue(
-  where: 'env' | 'header',
-  name: string,
-  value: string,
-): boolean {
+function isSecretValue(name: string, value: string): boolean {
   if (value.length === 0 || REFERENCE.test(value)) {
     return false;
   }
-  return where === 'header' || looksSecret(name, value);
+  return looksSecret(name, value);
+}
+
+/** A header the file keeps in the Keychain: a key, or one written empty for a key to fill in. */
+function secretHeader(name: string, value: string): boolean {
+  return value === '' || isSecretValue(name, value);
 }
 
 /** The secret values written in the definition, by where they go. */
@@ -115,15 +116,15 @@ export function literalSecretsOf(definition: CliMcpDefinition): {
   env: Record<string, string>;
   headers: Record<string, string>;
 } {
-  const pick = (where: 'env' | 'header', values: Record<string, string>) =>
+  const pick = (values: Record<string, string>) =>
     Object.fromEntries(
       Object.entries(values).filter(([name, value]) =>
-        isSecretValue(where, name, value),
+        isSecretValue(name, value),
       ),
     );
   return {
-    env: pick('env', definition.env),
-    headers: pick('header', definition.headers),
+    env: pick(definition.env),
+    headers: pick(definition.headers),
   };
 }
 
@@ -134,15 +135,16 @@ export function cliSignInOf(
 ): McpSignInMethod {
   if (definition.kind === 'remote') {
     return definition.keyFromEnvironment ||
-      Object.keys(definition.headers).length > 0
+      Object.entries(definition.headers).some(
+        ([name, value]) => secretHeader(name, value) || REFERENCE.test(value),
+      )
       ? 'header_key'
       : needsSignIn
         ? 'oauth'
         : 'unknown';
   }
   return Object.entries(definition.env).some(
-    ([name, value]) =>
-      isSecretValue('env', name, value) || REFERENCE.test(value),
+    ([name, value]) => isSecretValue(name, value) || REFERENCE.test(value),
   )
     ? 'env_secrets'
     : 'none';
@@ -155,15 +157,13 @@ export function registryFileOf(
   signIn: McpSignInMethod,
   movedFrom: McpServerFile['movedFrom'],
 ): McpServerFile {
-  const marked = (where: 'env' | 'header', values: Record<string, string>) =>
+  const marked = (values: Record<string, string>) =>
     Object.keys(values).length === 0
       ? undefined
       : Object.fromEntries(
           Object.entries(values).map(([key, value]) => [
             key,
-            isSecretValue(where, key, value)
-              ? { secret: true as const }
-              : value,
+            isSecretValue(key, value) ? { secret: true as const } : value,
           ]),
         );
   const headers = {
@@ -183,7 +183,7 @@ export function registryFileOf(
               : Object.fromEntries(
                   Object.entries(headers).map(([key, value]) => [
                     key,
-                    value === '' || isSecretValue('header', key, value)
+                    secretHeader(key, value)
                       ? { secret: true as const }
                       : value,
                   ]),
@@ -192,7 +192,7 @@ export function registryFileOf(
       : {
           command: definition.resolvedCommand ?? definition.command,
           args: definition.args?.length ? definition.args : undefined,
-          env: marked('env', definition.env),
+          env: marked(definition.env),
         }),
     auth:
       signIn === 'oauth' || signIn === 'unknown'

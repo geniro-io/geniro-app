@@ -636,7 +636,7 @@ function McpRow(props: RowProps): React.JSX.Element {
                 className="gap-[4px] px-[6px] text-[11px]"
                 onClick={onRetry}>
                 <RefreshCw aria-hidden="true" className="size-[12px]" />
-                Retry
+                Check again
               </Button>
             ) : null}
           </span>

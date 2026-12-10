@@ -16,13 +16,13 @@ function Rows(): React.JSX.Element {
         slot="story"
         name="acme-search"
         tag="Global"
-        line="Its key stayed in claude’s config. Copy it to the Keychain to finish the move."
+        line="Its key is still in claude’s settings. Copy it into the macOS Keychain to finish the move."
         tone="warn"
         word="Key missing"
         open={{ title: 'Details', onPress: noop }}
         fix={
           <Button type="button" variant="secondary" size="sm">
-            Copy key
+            Copy key from claude
           </Button>
         }
         edits={edits}
@@ -39,7 +39,7 @@ function Rows(): React.JSX.Element {
         open={{ title: 'Details', onPress: noop }}
         fix={
           <Button type="button" variant="secondary" size="sm">
-            Retry
+            Check again
           </Button>
         }
         edits={edits}

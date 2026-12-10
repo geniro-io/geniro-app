@@ -28,6 +28,9 @@ export type McpTransport = (typeof MCP_TRANSPORTS)[number];
 export const MCP_AUTH_KINDS = ['oauth', 'key', 'none'] as const;
 /** `unknown`: moved from a CLI with no key and no sign-in record, so only a connection can tell. */
 export const MCP_FILE_AUTH_KINDS = [...MCP_AUTH_KINDS, 'unknown'] as const;
+/** A remote server set to these signs in with OAuth once a 401 shows it publishes a sign-in. */
+export const MCP_SIGN_IN_OFFER_AUTHS: readonly (typeof MCP_FILE_AUTH_KINDS)[number][] =
+  ['key', 'none'];
 export const MCP_SIGN_IN_METHODS = [
   'oauth',
   'header_key',

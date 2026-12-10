@@ -493,7 +493,7 @@ export function inputOfJson(
       if (typeof value === 'string') {
         out[key] = {
           value: field === 'headers' ? headerValueOf(key, value) : value,
-          secret: field === 'headers' || looksSecret(key, value),
+          secret: looksSecret(key, value),
         };
       } else if (
         typeof value === 'object' &&

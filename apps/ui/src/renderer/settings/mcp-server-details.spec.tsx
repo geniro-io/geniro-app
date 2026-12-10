@@ -156,7 +156,27 @@ describe('McpServerDetails', () => {
     );
   });
 
-  it('names the key to replace for a server that refused its key', () => {
+  it('adds no Press Sign in when the problem itself says to sign in again', () => {
+    renderDetails(
+      aServer({
+        kind: 'remote',
+        signIn: 'oauth',
+        status: 'needs_sign_in',
+        detail: 'The sign-in expired — sign in again',
+        signedIn: true,
+      }),
+    );
+
+    expect(problemLine().textContent).toBe(
+      'The sign-in expired — sign in again.',
+    );
+    const press = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Sign in again',
+    );
+    expect(press).toBeDefined();
+  });
+
+  it('says what the server answered and asks for no press the line already names, for a key it did not accept', () => {
     renderDetails(
       aServer({
         kind: 'remote',
@@ -167,7 +187,11 @@ describe('McpServerDetails', () => {
       }),
     );
 
-    expect(problemLine().textContent).toBe('Unauthorized. Press Replace key.');
+    expect(problemLine().textContent).toBe('Unauthorized.');
+    const press = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Paste new key',
+    );
+    expect(press).toBeDefined();
   });
 
   it('shows no problem line for a ready server', () => {

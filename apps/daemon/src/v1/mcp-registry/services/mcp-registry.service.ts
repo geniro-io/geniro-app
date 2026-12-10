@@ -42,7 +42,10 @@ import { McpDiscoveryService, movedKey } from './mcp-discovery.service';
 import { McpOAuthService } from './mcp-oauth.service';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpSecretsService } from './mcp-secrets.service';
-import { McpServerRuntime } from './mcp-server-runtime.service';
+import {
+  McpServerRuntime,
+  type McpServerState,
+} from './mcp-server-runtime.service';
 import {
   mcpServerId,
   McpServerStoreService,
@@ -834,7 +837,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       name: stored.key,
       kind: server?.kind ?? null,
       target: server === null ? null : targetOf(server),
-      signIn: server === null ? null : signInLabelOf(server, state.status),
+      signIn: server === null ? null : signInLabelOf(server, state),
       approval: stored.state,
       hash: stored.hash,
       text: stored.text,
@@ -849,12 +852,18 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
   }
 }
 
-/** A server moved with an unknown sign-in reads as what its connection showed. */
+/**
+ * A server moved with an unknown sign-in reads as what its connection showed,
+ * and one set to keys or none that offers its own sign-in as OAuth.
+ */
 function signInLabelOf(
   server: McpServerFile,
-  status: McpRegistryServer['status'],
+  { status, signInOffered }: McpServerState,
 ): McpRegistryServer['signIn'] {
   const label = signInOf(server);
+  if (signInOffered) {
+    return 'oauth';
+  }
   if (label !== 'unknown') {
     return label;
   }

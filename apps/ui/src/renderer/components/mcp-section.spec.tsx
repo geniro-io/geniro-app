@@ -308,7 +308,7 @@ describe('McpSection — groups', () => {
 });
 
 describe('McpSection — a server that does not answer', () => {
-  it('turns a server still connecting into slow to answer, with Retry, once the wait runs out', () => {
+  it('turns a server still connecting into slow to answer, with Check again, once the wait runs out', () => {
     vi.useFakeTimers();
     try {
       const onRefresh = vi.fn();
@@ -324,7 +324,7 @@ describe('McpSection — a server that does not answer', () => {
       expect(groupOf(el, 'slow')).toBe('Need you');
       const row = openRow(el, 'slow');
       expect(row.textContent).toContain('Slow to answer');
-      press(buttonNamed(row, 'Retry'));
+      press(buttonNamed(row, 'Check again'));
       expect(onRefresh).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();

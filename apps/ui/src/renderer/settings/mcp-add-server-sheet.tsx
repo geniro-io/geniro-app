@@ -477,7 +477,7 @@ export function McpAddServerSheet({
             htmlFor="mcp-server-json"
             hint={
               editing === null
-                ? 'A header value goes to the Keychain; so does an env value that looks like a key, or one written as {"secret": "…"}.'
+                ? 'A header or env value that looks like a key goes to the Keychain, and so does one written as {"secret": "…"}.'
                 : '{"secret": true} keeps the value the Keychain holds; write a new value to replace it.'
             }>
             <CodeEditor

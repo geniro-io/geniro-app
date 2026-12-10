@@ -29,6 +29,8 @@ export interface FakeOAuthOptions {
   clientRefused: boolean;
   /** The tools the protected MCP server offers. */
   tools: readonly string[];
+  /** Publish the protected-resource metadata and name it in a 401; off, the endpoint takes keys only and answers its well-known paths 404. */
+  protectedResource: boolean;
 }
 
 export interface FakeRequest {
@@ -74,6 +76,7 @@ const DEFAULT_OPTIONS: FakeOAuthOptions = {
   refreshRefused: false,
   clientRefused: false,
   tools: ['echo', 'add', 'ping'],
+  protectedResource: true,
 };
 
 /**
@@ -137,8 +140,9 @@ export async function startFakeOAuthServer(
     requests.push({ method, path: url.pathname, authorization, params, body });
 
     if (
-      url.pathname === '/.well-known/oauth-protected-resource' ||
-      url.pathname === '/.well-known/oauth-protected-resource/mcp'
+      options.protectedResource &&
+      (url.pathname === '/.well-known/oauth-protected-resource' ||
+        url.pathname === '/.well-known/oauth-protected-resource/mcp')
     ) {
       return sendJson(response, 200, {
         resource: `${base}/mcp`,
@@ -352,7 +356,9 @@ export async function startFakeOAuthServer(
       response
         .writeHead(401, {
           'content-type': 'application/json',
-          'www-authenticate': `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"`,
+          'www-authenticate': options.protectedResource
+            ? `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"`
+            : 'Bearer',
         })
         .end(JSON.stringify({ error: 'unauthorized' }));
       return;

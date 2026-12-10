@@ -10,7 +10,7 @@ import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { ProjectCard, type ProjectTeam } from './project-card';
-import { PROJECT_MEANING, PROJECT_MEANING_MORE } from './project-meaning';
+import { PROJECT_MEANING } from './project-meaning';
 import type { ProjectQueueReading } from './use-project-queues';
 
 export const LIST_UNREAD = 'The projects could not be read.';
@@ -103,7 +103,7 @@ export function ProjectsLibrary({
                   New project
                 </Button>
               }>
-              {`${PROJECT_MEANING} ${PROJECT_MEANING_MORE}`}
+              {PROJECT_MEANING}
             </EmptyState>
           ) : (
             <ul

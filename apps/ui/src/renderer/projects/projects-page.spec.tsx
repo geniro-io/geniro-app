@@ -108,8 +108,7 @@ vi.mock('../daemon-api', async (importOriginal) => {
 
 const { Projects } = await import('./Projects');
 const { LIST_UNREAD } = await import('./projects-library');
-const { PROJECT_MEANING, PROJECT_MEANING_MORE } =
-  await import('./project-meaning');
+const { PROJECT_MEANING } = await import('./project-meaning');
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -2488,9 +2487,9 @@ describe('Projects page', () => {
         (node) => node.textContent === 'No projects yet',
       ),
     ).toBe(true);
-    expect(empty!.textContent).toContain(
-      `${PROJECT_MEANING} ${PROJECT_MEANING_MORE}`,
-    );
+    expect(
+      [...empty!.querySelectorAll('p')].map((node) => node.textContent),
+    ).toContain(PROJECT_MEANING);
     expect(rows(el)).toHaveLength(0);
   });
 

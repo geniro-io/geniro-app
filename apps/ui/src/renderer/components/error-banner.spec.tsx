@@ -284,6 +284,14 @@ describe('ErrorBanner detail', () => {
     );
   });
 
+  it('sets Details in the sentence’s own type, so the line keeps its height', () => {
+    render({ size: 'sm', message: 'Could not send.', detail: 'boom' });
+
+    expect(
+      container.querySelector('[data-slot="error-banner-details"]')?.className,
+    ).toContain('[font:inherit]');
+  });
+
   it('offers no Details without a detail', () => {
     render();
 

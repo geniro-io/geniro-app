@@ -111,7 +111,9 @@ export function ErrorBanner({
                 type="button"
                 data-slot="error-banner-details"
                 aria-expanded={detailOpen}
-                className="cursor-pointer text-muted-foreground underline underline-offset-2 focus-outline is-hover:text-foreground"
+                // The app gives every button its own 15px type; this one sits in a
+                // sentence, so it takes the sentence's and keeps its line height.
+                className="cursor-pointer text-muted-foreground underline underline-offset-2 [font:inherit] focus-outline is-hover:text-foreground"
                 onClick={() => setDetailOpen((open) => !open)}>
                 {detailOpen ? 'Hide details' : 'Details'}
               </button>

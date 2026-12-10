@@ -295,6 +295,14 @@ export class DeleteMcpServerCard
     );
     const consequences: ResourceCardConsequence[] = [
       {
+        kind: 'affected',
+        label: 'Agents lose its tools',
+        detail:
+          projectName === null
+            ? 'Every chat and team'
+            : `Chats and teams in ${projectName}`,
+      },
+      {
         kind: 'deleted',
         label: 'Its file, its approved copy and their backups',
       },

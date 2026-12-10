@@ -372,7 +372,7 @@ export function WorkRow({
         {hasFigures ? (
           <span
             data-slot="work-row-figures"
-            className="flex min-w-0 shrink-0 items-center gap-[8px] text-[12px] text-hint max-sm:order-3 max-sm:shrink">
+            className="flex min-w-0 shrink-0 items-center gap-[8px] text-[12px] text-hint max-sm:order-3 max-sm:ml-auto max-sm:shrink">
             {figures}
           </span>
         ) : null}
@@ -828,7 +828,10 @@ export function BlockShell({
         {hasFigures ? (
           <span
             data-slot="block-figures"
-            className="flex min-w-0 items-center max-sm:order-4">
+            className={cn(
+              'flex min-w-0 items-center max-sm:order-4',
+              stateMark === null && 'max-sm:ml-auto',
+            )}>
             {figures}
           </span>
         ) : null}

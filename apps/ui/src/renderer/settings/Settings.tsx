@@ -970,6 +970,15 @@ export function Settings({
   }, [cliUpdates.forget, refreshClis]);
 
   /**
+   * A fresh reading put over the one on screen, without the skeleton
+   * {@link refreshClis} shows: the rows stay mounted, so a menu open on one of
+   * them stays open and reads the new state.
+   */
+  const redetectClis = useLatestCallback((): void => {
+    void window.geniro.detectClis().then(showClis);
+  }, [showClis]);
+
+  /**
    * Re-probe when this window regains focus.
    *
    * The in-app flows re-probe themselves when they settle, so this is not their
@@ -996,12 +1005,9 @@ export function Settings({
    * reading it briefly keeps is the one already on screen.
    */
   useEffect(() => {
-    const onFocus = (): void => {
-      void window.geniro.detectClis().then(showClis);
-    };
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, [showClis]);
+    window.addEventListener('focus', redetectClis);
+    return () => window.removeEventListener('focus', redetectClis);
+  }, [redetectClis]);
 
   const browse = useLatestCallback(
     async (kind: CliKind): Promise<void> => {
@@ -1031,11 +1037,11 @@ export function Settings({
    * `configDir`). This label is what keeps the two from being confused.
    */
   /**
-   * The in-place sign-in. `refreshClis` is its settle handler: the daemon only
+   * The in-place sign-in. `redetectClis` is its settle handler: the daemon only
    * reports that the command completed, so the authoritative answer comes from
    * re-asking the CLI — the same probe the card's status line already reads.
    */
-  const login = useCliLogin(apis, () => void refreshClis());
+  const login = useCliLogin(apis, redetectClis);
 
   /**
    * Install a missing CLI, then set it up: re-detect so the card finds it, and
@@ -1670,6 +1676,10 @@ export function Settings({
                               logins={
                                 clis?.find((cli) => cli.kind === kind)
                                   ?.profileLogins
+                              }
+                              accounts={
+                                clis?.find((cli) => cli.kind === kind)
+                                  ?.profileAccounts
                               }
                             />
                           ) : null,

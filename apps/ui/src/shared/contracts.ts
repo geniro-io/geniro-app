@@ -1615,6 +1615,16 @@ export interface CliInstallResult {
   reason: string | null;
 }
 
+/** The account a CLI profile is signed in to, for the user to recognise it. */
+export interface CliAccount {
+  /** The whole address (`sergey@example.com`). */
+  email: string | null;
+  /** The team or organization, when it is not the account's personal one. */
+  organization: string | null;
+  /** The plan, or how it is signed in when the CLI names no plan (`ChatGPT`). */
+  plan: string | null;
+}
+
 /** Result of probing the host for a single CLI agent. */
 export interface CliDetection {
   kind: CliKind;
@@ -1646,6 +1656,14 @@ export interface CliDetection {
    * reads exactly like "not asked".
    */
   profileLogins?: Record<string, boolean | null>;
+  /**
+   * Which account the default profile is signed in to, as the CLI's own status
+   * reply names it — null when it is not signed in or names none. Absent from
+   * a detection built by anything but `detectClis`, like {@link profileLogins}.
+   */
+  account?: CliAccount | null;
+  /** The same per named configuration, keyed by directory. */
+  profileAccounts?: Record<string, CliAccount | null>;
   /** Whether this CLI has a newer version of itself to install. */
   update: CliUpdateState;
 }

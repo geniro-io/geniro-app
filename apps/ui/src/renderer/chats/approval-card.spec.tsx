@@ -3432,7 +3432,7 @@ describe("a question the thread asked, on the thread's own card", () => {
     });
   }
 
-  it('draws its pages as chips, and no page content, while the question is open', async () => {
+  it('draws its pages as compact cards, and no page content, while the question is open', async () => {
     const reader = stubThreadContextReader(() => Promise.resolve([]), {
       artifacts: () => Promise.resolve([PLAN]),
     });
@@ -3461,12 +3461,12 @@ describe("a question the thread asked, on the thread's own card", () => {
     await flush();
 
     expect(
-      el.querySelectorAll('[data-slot="question-attachment-chip"]'),
+      el.querySelectorAll('[data-slot="question-attachment"] button'),
     ).toHaveLength(1);
     expect(el.querySelector('iframe')).toBeNull();
   });
 
-  it('draws no chip for a question written before attachments existed', async () => {
+  it('draws no page for a question written before attachments existed', async () => {
     const reader = stubThreadContextReader(() => Promise.resolve([]), {
       artifacts: () => Promise.resolve([PLAN]),
     });
@@ -3485,11 +3485,11 @@ describe("a question the thread asked, on the thread's own card", () => {
     await flush();
 
     expect(
-      el.querySelectorAll('[data-slot="question-attachment-chip"]'),
+      el.querySelectorAll('[data-slot="question-attachment"] button'),
     ).toHaveLength(0);
   });
 
-  it('draws a chip for each page a question row attached, in the order the question names them', async () => {
+  it('draws a compact card for each page a question row attached, in the order the question names them', async () => {
     const reader = stubThreadContextReader(() => Promise.resolve([]), {
       artifacts: () => Promise.resolve([PLAN, NOTES]),
     });
@@ -3525,7 +3525,7 @@ describe("a question the thread asked, on the thread's own card", () => {
 
     const chips = [
       ...el.querySelectorAll<HTMLElement>(
-        '[data-slot="question-attachment-chip"]',
+        '[data-slot="question-attachment"] button',
       ),
     ];
     expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
@@ -3535,7 +3535,7 @@ describe("a question the thread asked, on the thread's own card", () => {
     expect(el.querySelector('iframe')).toBeNull();
   });
 
-  it('keeps the page chips of an answered question once it is folded', async () => {
+  it('keeps the page cards of an answered question once it is folded', async () => {
     const reader = stubThreadContextReader(() => Promise.resolve([]), {
       artifacts: () => Promise.resolve([PLAN, NOTES]),
     });
@@ -3577,7 +3577,7 @@ describe("a question the thread asked, on the thread's own card", () => {
     ).toBe('false');
     const chips = [
       ...el.querySelectorAll<HTMLElement>(
-        '[data-slot="question-attachment-chip"]',
+        '[data-slot="question-attachment"] button',
       ),
     ];
     expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([

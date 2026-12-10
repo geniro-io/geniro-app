@@ -914,9 +914,13 @@ function QuestionCard({
       }
     />
   );
-  const attachmentChips =
+  const attachmentCards =
     attached === undefined || !runId ? null : (
-      <QuestionAttachments threadRunId={runId} set={attached} variant="chips" />
+      <QuestionAttachments
+        threadRunId={runId}
+        set={attached}
+        variant="compact"
+      />
     );
   const card = (
     <TranscriptCard
@@ -943,7 +947,7 @@ function QuestionCard({
       )}
       {collapsed && settled ? (
         <TranscriptCardBody className="flex flex-col gap-[8px]">
-          {attachmentChips}
+          {attachmentCards}
           <ClampedText
             text={summary}
             lines={3}
@@ -959,7 +963,7 @@ function QuestionCard({
         </TranscriptCardBody>
       ) : (
         <TranscriptCardBody className="flex flex-col gap-[8px]">
-          {attachmentChips}
+          {attachmentCards}
           {collapsed ? (
             <div className="flex min-w-0 flex-col gap-0.5">
               <p
@@ -2275,6 +2279,10 @@ function RelayedRequestCard({
         verdictOption={verdictOption}
         answer={answer}
         fold={fold}
+        // Folded, the relay is the thread's card alone, so its pages are drawn
+        // inside it; open, the relay draws them under the thread's messages.
+        attached={fold.collapsed ? relay.attached : undefined}
+        runId={relay.threadRunId}
         onRespond={onRespond}
       />
     </ThreadQuestionCard>

@@ -308,7 +308,7 @@ describe('the Inbox thread card, as the user meets it', () => {
     expect(el.querySelector('[data-slot="inbox-card-no-action"]')).toBeNull();
   });
 
-  it('the main page comes first, tagged Main with its kind word; a kind-less page reads Page; one page carries no Main tag', async () => {
+  it('the main page comes first and is tagged Main; each page names its kind; one page carries no Main tag', async () => {
     const el = await draw(
       finishedCard('r-pages', {
         outcome: { summary: 'The badge shipped.', mainPage: 'acc-1' },
@@ -323,17 +323,19 @@ describe('the Inbox thread card, as the user meets it', () => {
     );
     const pages = [
       ...slot(el, 'inbox-card-pages').querySelectorAll<HTMLElement>(
-        '[data-slot="inbox-card-page"]',
+        '[data-slot="artifact-card"]',
       ),
     ];
     const [main, other] = pages;
     expect(pages).toHaveLength(2);
-    expect(main?.dataset.main).toBe('true');
-    expect(main?.textContent).toContain('Main');
-    expect(main?.textContent).toContain('Acceptance report');
-    expect(other?.dataset.main).not.toBe('true');
-    expect(other?.textContent).not.toContain('Main');
-    expect(other?.textContent).toContain('Plan');
+    expect(
+      main?.querySelector('[data-slot="artifact-compact-main"]')?.textContent,
+    ).toBe('Main');
+    expect(main?.getAttribute('aria-label')).toContain('Acceptance report');
+    expect(
+      other?.querySelector('[data-slot="artifact-compact-main"]'),
+    ).toBeNull();
+    expect(other?.getAttribute('aria-label')).toContain('Plan');
 
     const lone = await draw(
       finishedCard('r-lone', { outcome: { summary: 'The badge shipped.' } }),
@@ -342,13 +344,15 @@ describe('the Inbox thread card, as the user meets it', () => {
     );
     const only = [
       ...slot(lone, 'inbox-card-pages').querySelectorAll<HTMLElement>(
-        '[data-slot="inbox-card-page"]',
+        '[data-slot="artifact-card"]',
       ),
     ];
     const [single] = only;
     expect(only).toHaveLength(1);
-    expect(single?.textContent).toContain('Page');
-    expect(single?.textContent).not.toContain('Main');
+    expect(single?.getAttribute('aria-label')).toContain('Loose notes');
+    expect(
+      single?.querySelector('[data-slot="artifact-compact-main"]'),
+    ).toBeNull();
   });
 
   it.each([
@@ -371,14 +375,18 @@ describe('the Inbox thread card, as the user meets it', () => {
       );
       const [first, second] = [
         ...slot(el, 'inbox-card-pages').querySelectorAll<HTMLElement>(
-          '[data-slot="inbox-card-page"]',
+          '[data-slot="artifact-card"]',
         ),
       ];
-      expect(first?.dataset.main).toBe('true');
-      expect(first?.textContent).toContain('Main');
-      expect(first?.textContent).toContain('Acceptance, second pass');
-      expect(second?.dataset.main).not.toBe('true');
-      expect(second?.textContent).not.toContain('Main');
+      expect(
+        first?.querySelector('[data-slot="artifact-compact-main"]'),
+      ).not.toBeNull();
+      expect(first?.getAttribute('aria-label')).toContain(
+        'Acceptance, second pass',
+      );
+      expect(
+        second?.querySelector('[data-slot="artifact-compact-main"]'),
+      ).toBeNull();
     },
   );
 

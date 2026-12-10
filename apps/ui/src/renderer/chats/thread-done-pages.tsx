@@ -1,23 +1,8 @@
 import { useContext, useEffect, useState } from 'react';
 
 import type { PublishedArtifact } from './published-artifact';
-import { QuestionAttachments } from './question-attachments';
-import type { QuestionAttachmentSet } from './question-attachments-payload';
+import { CompactPageList } from './question-attachments';
 import { ThreadContextReaderContext } from './thread-question-context';
-
-/** A finished thread's published pages as a set its card draws as chips, newest listing order kept. */
-function donePagesSetOf(
-  pages: readonly PublishedArtifact[],
-): QuestionAttachmentSet {
-  return {
-    attachments: pages.map((page) => ({
-      kind: 'artifact',
-      artifactId: page.artifactId,
-      title: page.title,
-      version: page.version,
-    })),
-  };
-}
 
 /**
  * The pages a finished thread published, newest first, read from the thread's
@@ -62,7 +47,7 @@ export function useThreadDonePages(
 }
 
 /**
- * The pages a finished thread published, as chips that open each one — so the
+ * The pages a finished thread published, as compact cards that open each one — so the
  * card shows what the thread made without opening its chat. Draws nothing
  * while the listing is read, when it cannot be, or when the thread published
  * none.
@@ -80,11 +65,7 @@ export function ThreadDonePages({
   }
   return (
     <div data-slot="thread-done-pages" className="min-w-0">
-      <QuestionAttachments
-        threadRunId={runId}
-        set={donePagesSetOf(pages)}
-        variant="chips"
-      />
+      <CompactPageList threadRunId={runId} pages={pages} />
     </div>
   );
 }

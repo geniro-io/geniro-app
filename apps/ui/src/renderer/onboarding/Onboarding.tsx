@@ -806,6 +806,10 @@ export function Onboarding({
                               clis?.find((cli) => cli.kind === kind)
                                 ?.profileLogins ?? {}
                             }
+                            accounts={
+                              clis?.find((cli) => cli.kind === kind)
+                                ?.profileAccounts ?? {}
+                            }
                           />
                         ) : null;
                       const summary = loading

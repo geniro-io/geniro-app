@@ -129,13 +129,13 @@ describe('copyLabelOf', () => {
         scope: 'connector',
         name: 'claude.ai Linear',
       }),
-    ).toBe('claude · Default · claude.ai Linear · connector');
+    ).toBe('claude · Default profile · claude.ai Linear · connector');
   });
 });
 
 describe('profileNameOf and lastSegmentOf', () => {
   it('names a copy’s own configuration Default, and any other by its folder’s last name', () => {
-    expect(profileNameOf(null)).toBe('Default');
+    expect(profileNameOf(null)).toBe('Default profile');
     expect(profileNameOf('/Users/me/configs/claude/work/')).toBe('work');
     expect(profileNameOf('work')).toBe('work');
   });

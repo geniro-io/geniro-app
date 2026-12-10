@@ -73,6 +73,7 @@ import {
 import {
   INBOX_CARDS_RUN_ID,
   INBOX_ONE_PAGE_RUN_ID,
+  INBOX_QUESTION_PAGES_RUN_ID,
   INBOX_TWO_PAGES_RUN_ID,
   RICH_THREAD_RUN_ID,
   STAND_STUB_PROMPTS,
@@ -1196,7 +1197,10 @@ describe('StandScenariosSeeder', () => {
       expect(JSON.parse(finished.threadOutcome ?? 'null')).toMatchObject({
         needsYou: '',
       });
-      const question = await runs.findOneOrFail(Run, `${PREFIX}inbox-question`);
+      const question = await runs.findOneOrFail(
+        Run,
+        INBOX_QUESTION_PAGES_RUN_ID,
+      );
       expect(readPendingQuestion(question.pendingQuestion)).toMatchObject({
         kind: 'question',
         questions: [{ options: [{}, {}, {}] }],
@@ -1257,6 +1261,24 @@ describe('StandScenariosSeeder', () => {
       await expectPages(INBOX_ONE_PAGE_RUN_ID, [['invoice-report', 'report']]);
     });
 
+    it("attaches two of the format thread's own pages to its question card, each published under its kind", async () => {
+      await seed(['inbox-cards']);
+      const card = (await itemsOf(INBOX_QUESTION_PAGES_RUN_ID)).find(
+        (row) => row.kind === 'approval_request',
+      );
+      expect(JSON.parse(card?.payload ?? 'null')).toMatchObject({
+        toolName: 'ask_user_question',
+        attachments: [
+          { kind: 'artifact', artifactId: 'export-format-samples', version: 1 },
+          { kind: 'artifact', artifactId: 'export-format-sizes', version: 1 },
+        ],
+      });
+      await expectPages(INBOX_QUESTION_PAGES_RUN_ID, [
+        ['export-format-samples', 'comparison'],
+        ['export-format-sizes', 'report'],
+      ]);
+    });
+
     it('writes a second waiting question beside the first, with its own options', async () => {
       await seed(['inbox-cards']);
       const timeZone = await db.em
@@ -1287,7 +1309,12 @@ describe('StandScenariosSeeder', () => {
       expect(
         existsSync(join(userDataRoot, 'artifacts', INBOX_CARDS_RUN_ID)),
       ).toBe(false);
-      for (const runId of [INBOX_TWO_PAGES_RUN_ID, INBOX_ONE_PAGE_RUN_ID]) {
+      for (const runId of [
+        INBOX_TWO_PAGES_RUN_ID,
+        INBOX_ONE_PAGE_RUN_ID,
+        INBOX_QUESTION_PAGES_RUN_ID,
+      ]) {
+        expect(await db.em.fork().count(Run, { id: runId })).toBe(0);
         expect(existsSync(join(userDataRoot, 'artifacts', runId))).toBe(false);
       }
     });

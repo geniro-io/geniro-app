@@ -3,8 +3,15 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { CliKind, ConfigProfile } from '../../shared/contracts';
-import { pressMemoryRowAction } from '../__tests__/memory-row-menu';
+import type {
+  CliAccount,
+  CliKind,
+  ConfigProfile,
+} from '../../shared/contracts';
+import {
+  memoryRowActions,
+  pressMemoryRowAction,
+} from '../__tests__/memory-row-menu';
 import {
   addConfigProfile,
   ConfigProfileList,
@@ -235,7 +242,7 @@ describe('ConfigProfileList', () => {
     expect(el.textContent).not.toContain('Desktop');
   });
 
-  it('keeps the folder’s own name whole and lets only the head give way', () => {
+  it('lets the head give way before the folder’s own name', () => {
     const { el } = render([
       profile({
         dir: '/tmp/stands/redesign-settings-04c71e44-slot3/claude-work',
@@ -245,8 +252,19 @@ describe('ConfigProfileList', () => {
     const [head, tail] = Array.from(path?.children ?? []);
     expect(head?.textContent).toBe('…/redesign-settings-04c71e44-slot3');
     expect(head?.className).toContain('truncate');
+    expect(head?.className).toContain('shrink-[1000]');
     expect(tail?.textContent).toBe('/claude-work');
-    expect(tail?.className).toContain('shrink-0');
+    // Cut only once the head is gone, so it never runs over the row's state.
+    expect(tail?.className).toContain('truncate');
+  });
+
+  it('cuts a long name with an ellipsis in its fixed cell', () => {
+    const { el } = render([
+      profile({ name: 'Manifest personal research configuration' }),
+    ]);
+    const input = byLabel(el, 'Name for /Users/x/.claude-work');
+    expect(input.className).toContain('truncate');
+    expect(input.className).toContain('w-[112px]');
   });
 
   it('takes the colour from the PALETTE, never an inline value', () => {
@@ -421,20 +439,27 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
       signingIn?: string | null;
       busy?: boolean;
       logins?: Record<string, boolean | null>;
+      accounts?: Record<string, CliAccount | null>;
     } = {},
-  ): { el: HTMLElement; signIns: string[]; signOuts: string[] } {
+  ): {
+    el: HTMLElement;
+    signIns: string[];
+    signOuts: string[];
+    changes: ConfigProfile[][];
+  } {
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
     const signIns: string[] = [];
     const signOuts: string[] = [];
+    const changes: ConfigProfile[][] = [];
     const withHandlers = auth.withHandlers ?? true;
     act(() => {
       root.render(
         <ConfigProfileList
           agent="claude"
           profiles={profiles}
-          onChange={() => undefined}
+          onChange={(next) => changes.push(next)}
           onPickDirectory={async () => null}
           {...(withHandlers
             ? {
@@ -445,10 +470,11 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
           signingIn={auth.signingIn ?? null}
           busy={auth.busy ?? false}
           logins={auth.logins ?? {}}
+          accounts={auth.accounts ?? {}}
         />,
       );
     });
-    return { el: container, signIns, signOuts };
+    return { el: container, signIns, signOuts, changes };
   }
 
   const two = (): ConfigProfile[] => [
@@ -479,6 +505,78 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
     });
     await pressMemoryRowAction(rowAt(el, 1), 'Sign out');
     expect(signOuts).toEqual(['/Users/x/.claude-home']);
+  });
+
+  it('signs in AGAIN to the account of the row that was pressed, from its menu', async () => {
+    const { el, signIns, signOuts } = renderAuth(two(), {
+      logins: {
+        '/Users/x/.claude-work': true,
+        '/Users/x/.claude-home': true,
+      },
+    });
+    await pressMemoryRowAction(rowAt(el, 1), 'Sign in again');
+    expect(signIns).toEqual(['/Users/x/.claude-home']);
+    expect(signOuts).toEqual([]);
+  });
+
+  it('moves a signed-out row’s state under its name on a phone', () => {
+    const { el } = renderAuth(two(), {
+      logins: { '/Users/x/.claude-home': false },
+    });
+    const row = rowAt(el, 1);
+    const inline = row.querySelector('[data-slot="config-signed-out"]');
+    const below = row.querySelector('[data-slot="config-signed-out-caption"]');
+    expect(inline?.className).toContain('max-sm:hidden');
+    expect(below?.className).toContain('sm:hidden');
+    expect(below?.textContent).toContain('Not signed in');
+    expect(
+      rowAt(el, 0).querySelector('[data-slot="config-signed-out-caption"]'),
+    ).toBeNull();
+  });
+
+  it('lists Sign in again before Sign out, and Remove last', async () => {
+    const { el } = renderAuth(two(), {
+      logins: { '/Users/x/.claude-work': true },
+    });
+    expect(await memoryRowActions(rowAt(el, 0))).toEqual([
+      'Sign in again',
+      'Sign out',
+      'Remove',
+    ]);
+  });
+
+  it('offers no Sign in again where the screen gives no sign-in', async () => {
+    const { el } = renderAuth(two(), {
+      withHandlers: false,
+      logins: { '/Users/x/.claude-work': true },
+    });
+    expect(await memoryRowActions(rowAt(el, 0))).toEqual(['Remove']);
+  });
+
+  it('shows the account under a signed-in row only', () => {
+    const { el } = renderAuth(two(), {
+      logins: {
+        '/Users/x/.claude-work': true,
+        '/Users/x/.claude-home': false,
+      },
+      accounts: {
+        '/Users/x/.claude-work': {
+          email: 'sergey@example.com',
+          organization: 'Corp Labs',
+          plan: 'Max 5x',
+        },
+        '/Users/x/.claude-home': {
+          email: 'old.account@example.com',
+          organization: null,
+          plan: null,
+        },
+      },
+    });
+    const captionOf = (index: number): string | null =>
+      rowAt(el, index).querySelector('[data-slot="account-caption"]')
+        ?.textContent ?? null;
+    expect(captionOf(0)).toBe('sergey@example.com · Corp Labs · Max 5x');
+    expect(captionOf(1)).toBeNull();
   });
 
   it('offers ONE verb per row, chosen by what the CLI said about that account', () => {
@@ -515,6 +613,27 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
     expect(signIns).toEqual([]);
     await pressMemoryRowAction(rowAt(el, 0), 'Sign out');
     expect(signOuts).toEqual([]);
+  });
+
+  it('holds Sign in again too while any sign-in owns the card', async () => {
+    const { el, signIns } = renderAuth(two(), {
+      signingIn: null,
+      busy: true,
+      logins: { '/Users/x/.claude-work': true },
+    });
+    await pressMemoryRowAction(rowAt(el, 0), 'Sign in again');
+    expect(signIns).toEqual([]);
+  });
+
+  it('holds Remove too while any sign-in owns the card', async () => {
+    const { el, changes } = renderAuth(two(), {
+      signingIn: null,
+      busy: true,
+      logins: { '/Users/x/.claude-work': true },
+    });
+    await pressMemoryRowAction(rowAt(el, 0), 'Remove');
+    await pressMemoryRowAction(rowAt(el, 1), 'Remove');
+    expect(changes).toEqual([]);
   });
 
   it('spins only the row whose sign-in is starting', () => {

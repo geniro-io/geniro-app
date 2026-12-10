@@ -1962,6 +1962,34 @@ describe('Settings — CLI sign-in', () => {
     expect(container.textContent).toContain('Waiting for you to finish');
   });
 
+  it('re-reads the CLIs when a sign-in ends without taking the card off screen', async () => {
+    geniro.detectClis.mockResolvedValue([
+      det('claude'),
+      det('cursor-agent', { loggedIn: false }),
+    ]);
+    cliAuthApi.startCliLogin.mockResolvedValue({
+      id: 'login-1',
+      agent: 'cursor-agent',
+      status: 'succeeded',
+      url: null,
+      message: null,
+    });
+    await mount('agents');
+    await expandCursorRow();
+    const row = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.includes('cursor-agent'),
+    )!;
+    const before = geniro.detectClis.mock.calls.length;
+    geniro.detectClis.mockReturnValue(new Promise(() => {}));
+
+    await act(async () => {
+      signInButton()!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(geniro.detectClis.mock.calls.length).toBeGreaterThan(before);
+    expect(row.isConnected).toBe(true);
+  });
+
   it('runs the sign-out in place and re-probes, instead of opening a window', async () => {
     // Probe-verified headless (claude 2.1.228, stdin closed, exit 0), so there is
     // nothing a window would add. The re-probe is the part the user sees: it is

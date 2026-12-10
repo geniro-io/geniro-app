@@ -120,12 +120,17 @@ export const INBOX_TWO_PAGES_RUN_ID = '5eed0000-0000-4000-8000-000000000005';
 /** The Inbox's one-page finished thread, for the same reason. */
 export const INBOX_ONE_PAGE_RUN_ID = '5eed0000-0000-4000-8000-000000000006';
 
+/** The Inbox's format question, whose card attaches two of its thread's pages: a UUID for the same reason. */
+export const INBOX_QUESTION_PAGES_RUN_ID =
+  '5eed0000-0000-4000-8000-000000000007';
+
 /** The fixture runs whose ids are UUIDs, cleared and stamped by name beside the prefix. */
 export const UUID_FIXTURE_RUN_IDS: readonly string[] = [
   RICH_THREAD_RUN_ID,
   INBOX_CARDS_RUN_ID,
   INBOX_TWO_PAGES_RUN_ID,
   INBOX_ONE_PAGE_RUN_ID,
+  INBOX_QUESTION_PAGES_RUN_ID,
   ANSWERED_CARDS_RUN_ID,
   README_RELEASE_RUN_ID,
 ];
@@ -138,6 +143,7 @@ const STAND_RUN_ROWS = {
     { runId: INBOX_CARDS_RUN_ID },
     { runId: INBOX_TWO_PAGES_RUN_ID },
     { runId: INBOX_ONE_PAGE_RUN_ID },
+    { runId: INBOX_QUESTION_PAGES_RUN_ID },
     { runId: ANSWERED_CARDS_RUN_ID },
     { runId: README_RELEASE_RUN_ID },
   ],
@@ -246,6 +252,7 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
         INBOX_CARDS_RUN_ID,
         INBOX_TWO_PAGES_RUN_ID,
         INBOX_ONE_PAGE_RUN_ID,
+        INBOX_QUESTION_PAGES_RUN_ID,
         README_RELEASE_RUN_ID,
       ]) {
         rmSync(join(userDataDir, store, runId), {
@@ -1901,6 +1908,25 @@ const INBOX_ACCEPTANCE_PAGE = 'billing-acceptance';
 const INBOX_REPORT_PAGE = 'nightly-report';
 const INBOX_COMPARISON_PAGE = 'nightly-comparison';
 const INBOX_INVOICE_PAGE = 'invoice-report';
+const INBOX_FORMAT_SAMPLES_PAGE = 'export-format-samples';
+const INBOX_FORMAT_SAMPLES_TITLE =
+  'Samples — the same three invoices written as CSV, JSON and Parquet, side by side';
+const INBOX_FORMAT_SIZES_PAGE = 'export-format-sizes';
+const INBOX_FORMAT_SIZES_TITLE = 'Sizes — export formats';
+
+const INBOX_FORMAT_SAMPLES_HTML = [
+  '<!doctype html>',
+  `<html lang="en"><head><meta charset="utf-8"><title>${INBOX_FORMAT_SAMPLES_TITLE}</title></head>`,
+  `<body><h1>${INBOX_FORMAT_SAMPLES_TITLE}</h1>`,
+  '<p>CSV: one row per invoice line. JSON: one object per invoice. Parquet: one column per field.</p></body></html>',
+].join('\n');
+
+const INBOX_FORMAT_SIZES_HTML = [
+  '<!doctype html>',
+  `<html lang="en"><head><meta charset="utf-8"><title>${INBOX_FORMAT_SIZES_TITLE}</title></head>`,
+  `<body><h1>${INBOX_FORMAT_SIZES_TITLE}</h1>`,
+  '<table><tr><th>Format</th><th>Size</th></tr><tr><td>CSV</td><td>4.1 MB</td></tr><tr><td>JSON</td><td>6.8 MB</td></tr><tr><td>Parquet</td><td>1.2 MB</td></tr></table></body></html>',
+].join('\n');
 
 const INBOX_PLAN_HTML = [
   '<!doctype html>',
@@ -2158,16 +2184,58 @@ function writeInboxCards(
     summary: 'Vendor contacts updated from the March sheet.',
     report: 'The vendor contact list now matches the March sheet.',
   });
+  const samplesKey = writeSeededPage(
+    userDataDir,
+    INBOX_QUESTION_PAGES_RUN_ID,
+    INBOX_FORMAT_SAMPLES_PAGE,
+    INBOX_FORMAT_SAMPLES_HTML,
+    'comparison',
+  );
+  const sizesKey = writeSeededPage(
+    userDataDir,
+    INBOX_QUESTION_PAGES_RUN_ID,
+    INBOX_FORMAT_SIZES_PAGE,
+    INBOX_FORMAT_SIZES_HTML,
+    'report',
+  );
   const questionId = fixtureId('stand-inbox-question-request');
   writeChat(em, {
     id: 'stand-inbox-question',
+    runId: INBOX_QUESTION_PAGES_RUN_ID,
     title: 'Pick the billing export format',
     minutesAgo: 6,
     cwd,
     items: [
       say('Export the billing data for the accountant.'),
+      pageRow(
+        INBOX_FORMAT_SAMPLES_PAGE,
+        INBOX_FORMAT_SAMPLES_TITLE,
+        'Three invoices in each format.',
+        samplesKey,
+        'comparison',
+      ),
+      pageRow(
+        INBOX_FORMAT_SIZES_PAGE,
+        INBOX_FORMAT_SIZES_TITLE,
+        'File size of a month in each format.',
+        sizesKey,
+        'report',
+      ),
       reply('Which format should I write? I need your choice before I start.'),
-      questionCardItem(questionId, INBOX_FORMAT_QUESTIONS),
+      questionCardItem(questionId, INBOX_FORMAT_QUESTIONS, [
+        {
+          kind: 'artifact',
+          artifactId: INBOX_FORMAT_SAMPLES_PAGE,
+          title: INBOX_FORMAT_SAMPLES_TITLE,
+          version: 1,
+        },
+        {
+          kind: 'artifact',
+          artifactId: INBOX_FORMAT_SIZES_PAGE,
+          title: INBOX_FORMAT_SIZES_TITLE,
+          version: 1,
+        },
+      ]),
     ],
     extra: waitingQuestionExtra(questionId, INBOX_FORMAT_QUESTIONS),
   });

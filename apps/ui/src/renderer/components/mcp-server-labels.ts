@@ -217,6 +217,9 @@ export function registryScopeOf(
     : 'global';
 }
 
+/** The profile a CLI runs with when none is chosen, as every MCP surface names it. */
+export const DEFAULT_PROFILE_NAME = 'Default profile';
+
 /** The last part of a path, `work` for `/profiles/work/`; the whole value when no part is left. */
 export function lastSegmentOf(path: string): string {
   return (
@@ -227,12 +230,12 @@ export function lastSegmentOf(path: string): string {
   );
 }
 
-/** The name a copy's profile is shown by: `Default` for the CLI's own configuration, else its folder's name. */
+/** The name a copy's profile is shown by: `Default profile` for the CLI's own configuration, else its folder's name. */
 export function profileNameOf(profile: string | null): string {
-  return profile === null ? 'Default' : lastSegmentOf(profile);
+  return profile === null ? DEFAULT_PROFILE_NAME : lastSegmentOf(profile);
 }
 
-/** A CLI copy's row label: `claude · Default · linear`, with a plugin's or a connector's scope after it. */
+/** A CLI copy's row label: `claude · Default profile · linear`, with a plugin's or a connector's scope after it. */
 export function copyLabelOf(copy: {
   cli: string;
   profile: string | null;

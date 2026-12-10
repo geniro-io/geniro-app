@@ -585,13 +585,10 @@ describe('a thread question relayed into the manager chat', () => {
         setTimeout(resolve, 0);
       });
     });
-    const chip = container.querySelector(
-      '[data-slot="question-attachment-chip"]',
-    );
+    const chip = container.querySelector('[data-slot="question-attachment"]');
     expect(chip?.getAttribute('data-state')).toBe('unavailable');
-    expect(chip?.getAttribute('aria-label')).toBe(
-      'Plan, version 1, unavailable',
-    );
+    expect(chip?.textContent).toContain('Plan');
+    expect(chip?.querySelector('button')).toBeNull();
     expect(container.querySelector('iframe')).toBeNull();
     const redis = [...container.querySelectorAll('button')].find((candidate) =>
       candidate.textContent?.startsWith('Redis'),
@@ -777,7 +774,7 @@ describe('a relayed question once settled', () => {
     ).toHaveLength(1);
   });
 
-  it('draws the pages a folded answered card was asked about as chips under it, and none for a relay written before attachments', async () => {
+  it('draws the pages a folded answered card was asked about inside its question card, and none for a relay written before attachments', async () => {
     const reader = stubThreadContextReader(() => Promise.resolve([]), {
       artifacts: () =>
         Promise.resolve([
@@ -820,20 +817,26 @@ describe('a relayed question once settled', () => {
       });
     });
     expect(card().dataset.folded).toBe('true');
-    const chips = card().querySelectorAll(
-      '[data-slot="question-attachment-chip"]',
+    const pages = card().querySelectorAll(
+      '[data-slot="question-card"] [data-slot="question-attachment"] button',
     );
-    expect(chips).toHaveLength(1);
-    expect(chips[0]?.getAttribute('aria-label')).toBe('Plan, version 1');
+    expect(pages).toHaveLength(1);
+    expect(pages[0]?.getAttribute('aria-label')).toBe('Plan, version 1');
+    expect(
+      card().querySelectorAll('[data-slot="question-attachments"]'),
+    ).toHaveLength(1);
+    expect(
+      card().querySelector(':scope > [data-slot="question-attachments"]'),
+    ).toBeNull();
     expect(card().querySelector('iframe')).toBeNull();
 
     draw(RELAYED_QUESTION);
     expect(
-      card().querySelectorAll('[data-slot="question-attachment-chip"]'),
+      card().querySelectorAll('[data-slot="question-attachment"]'),
     ).toHaveLength(0);
   });
 
-  it('draws every page of an open relay as its own chip, in the order it was asked', async () => {
+  it('draws every page of an open relay as its own compact card, in the order it was asked', async () => {
     const reader = stubThreadContextReader(() => Promise.resolve([]), {
       artifacts: () =>
         Promise.resolve([
@@ -888,13 +891,14 @@ describe('a relayed question once settled', () => {
     });
     const chips = [
       ...card().querySelectorAll<HTMLElement>(
-        '[data-slot="question-attachment-chip"]',
+        '[data-slot="question-attachment"]',
       ),
     ];
-    expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
-      'Notes, version 1',
-      'Plan, version 1',
-    ]);
+    expect(
+      chips.map((chip) =>
+        chip.querySelector('button')?.getAttribute('aria-label'),
+      ),
+    ).toEqual(['Notes, version 1', 'Plan, version 1']);
     expect(chips.map((chip) => chip.getAttribute('data-state'))).toEqual([
       'available',
       'available',
@@ -961,7 +965,7 @@ describe('a relayed question once settled', () => {
     expect(card().dataset.folded).toBe('true');
     const chips = [
       ...card().querySelectorAll<HTMLElement>(
-        '[data-slot="question-attachment-chip"]',
+        '[data-slot="question-attachment"] button',
       ),
     ];
     expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
@@ -971,7 +975,7 @@ describe('a relayed question once settled', () => {
     expect(card().querySelector('iframe')).toBeNull();
   });
 
-  it('draws the pages of an open card as chips, never an embedded page, and opens one full screen on a press', async () => {
+  it('draws the pages of an open card as compact cards, never an embedded page, and opens one full screen on a press', async () => {
     const reader = stubThreadContextReader(() => Promise.resolve([]), {
       artifacts: () =>
         Promise.resolve([
@@ -1013,7 +1017,7 @@ describe('a relayed question once settled', () => {
       });
     });
     const chip = card().querySelector<HTMLButtonElement>(
-      '[data-slot="question-attachment-chip"]',
+      '[data-slot="question-attachment"] button',
     );
     expect(chip?.getAttribute('aria-label')).toBe('Plan, version 1');
     expect(document.querySelector('iframe')).toBeNull();
@@ -1024,7 +1028,7 @@ describe('a relayed question once settled', () => {
     ).not.toBeNull();
   });
 
-  it('draws the pages of a card closed with no answer as chips, loading no page', async () => {
+  it('draws the pages of a card closed with no answer as compact cards, loading no page', async () => {
     const reader = stubThreadContextReader(() => Promise.resolve([]), {
       artifacts: () =>
         Promise.resolve([
@@ -1066,9 +1070,7 @@ describe('a relayed question once settled', () => {
       });
     });
     expect(container.textContent).toContain('No longer open');
-    const chips = card().querySelectorAll(
-      '[data-slot="question-attachment-chip"]',
-    );
+    const chips = card().querySelectorAll('[data-slot="question-attachment"]');
     expect(chips).toHaveLength(1);
     expect(chips[0]?.getAttribute('data-state')).toBe('available');
     expect(card().querySelector('iframe')).toBeNull();
@@ -1117,7 +1119,7 @@ describe('a relayed question once settled', () => {
     });
     expect(container.textContent).toContain('No longer open');
     expect(
-      card().querySelectorAll('[data-slot="question-attachment-chip"]'),
+      card().querySelectorAll('[data-slot="question-attachment"]'),
     ).toHaveLength(0);
   });
 

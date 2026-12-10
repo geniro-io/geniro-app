@@ -21,6 +21,7 @@ import {
   cliNames,
   copyLabelOf,
   copyRequestOf,
+  DEFAULT_PROFILE_NAME,
   keyRefused,
   lastSegmentOf,
   profileNameOf,
@@ -249,13 +250,6 @@ function copySourceOf(
   return copy.name === server.name ? '' : `Named ${copy.name} there`;
 }
 
-/** A copy's profile as a person reads it: `Default profile`, or the profile folder's name. */
-function profileTitleOf(copy: McpMovedFrom): string {
-  return copy.profile === null
-    ? 'Default profile'
-    : profileNameOf(copy.profile);
-}
-
 function copyKeyOf(copy: McpMovedFrom): string {
   return JSON.stringify([
     copy.cli,
@@ -370,9 +364,11 @@ function CopyRow({
     <CopyRowFrame
       cli={loaded ? copy.cli : null}
       title={
-        loaded ? `${agent} · ${profileTitleOf(copy)}` : profileTitleOf(copy)
+        loaded
+          ? `${agent} · ${profileNameOf(copy.profile)}`
+          : profileNameOf(copy.profile)
       }
-      titleHint={copy.profile ?? 'Default profile'}
+      titleHint={copy.profile ?? DEFAULT_PROFILE_NAME}
       scope={copy.scope}
       where={whereOf(copy.folder ?? null, copySourceOf(copy, server))}
       folder={copy.folder ?? null}
@@ -436,7 +432,7 @@ function FoundCopyRow({
   const [first] = unmoved;
   const agents = cliNames(unmoved, agentOf);
   const names = unmoved
-    .map((source) => source.profileName ?? 'Default profile')
+    .map((source) => source.profileName ?? DEFAULT_PROFILE_NAME)
     .join(', ');
   const title = `${agents} · ${names}`;
   return (

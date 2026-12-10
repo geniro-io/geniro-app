@@ -610,9 +610,11 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
           ? null
           : ran.timedOut === true
             ? 'stopped at its time limit'
-            : typeof exitCode === 'number'
+            : typeof exitCode === 'number' && exitCode !== 0
               ? `exit ${exitCode}${ran.truncated === true ? ' (output truncated)' : ''}`
-              : null,
+              : ran.truncated === true
+                ? 'output truncated'
+                : null,
     };
   },
   Grep: (input, answer) => {

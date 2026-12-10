@@ -248,7 +248,7 @@ describe('AnswerPopover', () => {
 
     const chips = [
       ...panel()!.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="question-attachment-chip"]',
+        '[data-slot="question-attachment"] button',
       ),
     ];
     expect(chips.map((chip) => chip.textContent)).toEqual([

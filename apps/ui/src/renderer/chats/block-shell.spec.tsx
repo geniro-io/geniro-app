@@ -850,6 +850,33 @@ describe('BlockShell figures', () => {
     expect(lineBreak?.className).toContain('max-sm:basis-full');
   });
 
+  it('right-aligns the figures on a phone when no state mark stands beside them', () => {
+    act(() =>
+      root.render(
+        <BlockShell
+          eyebrow="Team"
+          eyebrowIcon={<span />}
+          title="Team activity"
+          figures={<span>total</span>}>
+          <p>body</p>
+        </BlockShell>,
+      ),
+    );
+
+    const figures = container.querySelector('[data-slot="block-figures"]');
+    expect(figures?.className).toContain('max-sm:ml-auto');
+  });
+
+  it('leaves the figures beside a state mark, which takes the right edge on a phone', () => {
+    renderShell(<span>total</span>);
+
+    const figures = container.querySelector('[data-slot="block-figures"]');
+    expect(figures?.className).not.toContain('max-sm:ml-auto');
+    expect(figures?.parentElement?.lastElementChild?.className).toContain(
+      'max-sm:ml-auto',
+    );
+  });
+
   it('draws no line break and does not wrap the header without figures', () => {
     renderShell();
 

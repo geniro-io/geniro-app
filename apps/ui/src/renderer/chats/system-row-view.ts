@@ -1,0 +1,95 @@
+import { readAgentCallEvents } from './agent-event-payload';
+import { compactionFacts } from './compaction-payload';
+import { readMonitorNotice } from './monitor-payload';
+import { readSettingsNoticeRow } from './settings-notice-payload';
+import {
+  isCliAuthored,
+  isInfoNotice,
+  isMcpNotesRow,
+  isWarningNotice,
+  mcpNotesPlaces,
+  noticeCaption,
+} from './system-payload';
+import { readThreadMessageRow } from './thread-message-payload';
+import { payloadString } from './transcript-payload';
+
+type SettingsNoticeOf = NonNullable<ReturnType<typeof readSettingsNoticeRow>>;
+type ThreadRowOf = NonNullable<ReturnType<typeof readThreadMessageRow>>;
+type AgentCallEventsOf = NonNullable<ReturnType<typeof readAgentCallEvents>>;
+type MonitorNoticeOf = NonNullable<ReturnType<typeof readMonitorNotice>>;
+type CompactionOf = NonNullable<ReturnType<typeof compactionFacts>>;
+type McpPlacesOf = ReturnType<typeof mcpNotesPlaces>;
+
+/**
+ * What a `system` row draws. One reader decides it for every place that reads a
+ * row: the transcript draws it, and the turn grouping asks whether it is a plain
+ * note. The first reader that matches wins.
+ */
+export type SystemRowView =
+  | { readonly kind: 'empty' }
+  | { readonly kind: 'settings-notice'; readonly row: SettingsNoticeOf }
+  | {
+      readonly kind: 'mcp-notes';
+      readonly message: string;
+      readonly places: McpPlacesOf;
+    }
+  | { readonly kind: 'thread'; readonly row: ThreadRowOf }
+  | { readonly kind: 'agent-call'; readonly events: AgentCallEventsOf }
+  | { readonly kind: 'monitor'; readonly notice: MonitorNoticeOf }
+  | {
+      readonly kind: 'compaction';
+      readonly message: string;
+      readonly facts: CompactionOf;
+    }
+  | { readonly kind: 'cli-note'; readonly message: string }
+  | { readonly kind: 'info-note'; readonly message: string }
+  | {
+      readonly kind: 'warning';
+      readonly message: string;
+      readonly caption: string;
+    }
+  | { readonly kind: 'failure'; readonly message: string };
+
+export function readSystemRowView(payload: unknown): SystemRowView {
+  const message = payloadString(payload, 'message');
+  if (message === null) {
+    return { kind: 'empty' };
+  }
+  const settingsNotice = readSettingsNoticeRow(payload);
+  if (settingsNotice !== null) {
+    return { kind: 'settings-notice', row: settingsNotice };
+  }
+  if (isMcpNotesRow(payload)) {
+    return { kind: 'mcp-notes', message, places: mcpNotesPlaces(payload) };
+  }
+  const threadRow = readThreadMessageRow(payload);
+  if (threadRow !== null) {
+    return { kind: 'thread', row: threadRow };
+  }
+  const events = readAgentCallEvents(payload);
+  if (events !== null) {
+    return { kind: 'agent-call', events };
+  }
+  const notice = readMonitorNotice(payload);
+  if (notice !== null) {
+    return { kind: 'monitor', notice };
+  }
+  const facts = compactionFacts(payload);
+  if (facts !== null) {
+    return { kind: 'compaction', message, facts };
+  }
+  if (isCliAuthored(payload)) {
+    return { kind: 'cli-note', message };
+  }
+  if (isInfoNotice(payload)) {
+    return { kind: 'info-note', message };
+  }
+  if (isWarningNotice(payload)) {
+    return {
+      kind: 'warning',
+      message,
+      caption: noticeCaption(payload) ?? 'not applied',
+    };
+  }
+  return { kind: 'failure', message };
+}

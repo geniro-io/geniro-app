@@ -71,6 +71,7 @@ import {
   subagentRef,
 } from './subagent-payload';
 import { isMcpNotesRow } from './system-payload';
+import { readSystemRowView } from './system-row-view';
 import type { AgentTaskRow, TaskAnnouncement } from './task-payload';
 import {
   combineTaskLists,
@@ -1399,7 +1400,8 @@ function ownerOf(entry: TranscriptEntry): EntryOwner | typeof NO_OWNER {
     item.kind === 'error' ||
     (item.kind === 'system' &&
       !isPoolHandOff(item) &&
-      !isMcpNotesRow(item.payload))
+      !isMcpNotesRow(item.payload) &&
+      !isPlainNoteRow(item))
   ) {
     return { memberId: item.memberId, subagentId: subagentIdOf(item) };
   }
@@ -1438,12 +1440,21 @@ function entryCreatedAt(entry: TranscriptEntry): string {
   return entry.createdAt;
 }
 
+/** A system row that draws as a plain note: prose a CLI or the daemon wrote, never a card. */
+function isPlainNoteRow(item: ChatItem): boolean {
+  if (item.kind !== 'system') {
+    return false;
+  }
+  const { kind } = readSystemRowView(item.payload);
+  return kind === 'cli-note' || kind === 'info-note';
+}
+
 /**
  * The member whose open turn a row no agent owns still belongs to: its
  * milestone, its question or approval card, the note that it moved to another
- * pool member. Such a row joins that member's
- * block while the block is open around it, and never opens one. A call stays
- * its own card: a block around it is a second frame holding one card.
+ * pool member, a plain note. Such a row joins that member's block while the
+ * block is open around it, and never opens one. A call stays its own card: a
+ * block around it is a second frame holding one card.
  */
 function turnRowOwnerOf(entry: TranscriptEntry): EntryOwner | null {
   if (entry.type !== 'item' || entry.continuedIn !== undefined) {
@@ -1454,7 +1465,8 @@ function turnRowOwnerOf(entry: TranscriptEntry): EntryOwner | null {
     item.kind === 'milestone' ||
     item.kind === 'approval_request' ||
     item.kind === 'approval_verdict' ||
-    isPoolHandOff(item)
+    isPoolHandOff(item) ||
+    isPlainNoteRow(item)
   ) {
     return { memberId: item.memberId, subagentId: subagentIdOf(item) };
   }

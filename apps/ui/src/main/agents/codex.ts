@@ -1,6 +1,28 @@
 import { join } from 'node:path';
 
-import { type CliAgentDescriptor, parseJsonObject } from './agent-descriptor';
+import type { CliAccount } from '../../shared/contracts';
+import {
+  type CliAgentDescriptor,
+  type LoginProbe,
+  parseJsonObject,
+} from './agent-descriptor';
+
+/**
+ * How `codex login status` says it is signed in — `Logged in using ChatGPT`
+ * or `Logged in using an API key - sk-…` — as the only account it names: it
+ * prints no address. Matched whole, so the key's tail is never carried.
+ */
+export const readCodexAccount: NonNullable<LoginProbe['account']> = ({
+  stderr,
+}): CliAccount | null => {
+  const text = stderr.trim().toLowerCase();
+  const plan = text.startsWith('logged in using chatgpt')
+    ? 'ChatGPT'
+    : text.startsWith('logged in using an api key')
+      ? 'API key'
+      : null;
+  return plan === null ? null : { email: null, organization: null, plan };
+};
 
 /**
  * codex's OWN ordering, mirrored from codex-rs `update_versions.rs`: the first
@@ -54,6 +76,7 @@ export const CODEX_DESCRIPTOR: CliAgentDescriptor = {
   loginProbe: {
     args: ['login', 'status'],
     profileEnv: (dir) => ({ CODEX_HOME: dir }),
+    account: readCodexAccount,
     read: ({ stderr, exitCode }) => {
       const text = stderr.trim().toLowerCase();
       if (exitCode === 0 && text.startsWith('logged in')) {

@@ -2,6 +2,7 @@ import { FolderPlus, Plus } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 
 import {
+  type CliAccount,
   type CliKind,
   type ConfigProfile,
   MAX_CONFIG_PROFILE_NAME,
@@ -11,9 +12,15 @@ import {
 } from '../../shared/contracts';
 import { shortenPath } from '../chats/directory-select';
 import { AccountButton } from '../components/account-button';
+import { AccountCaption } from '../components/account-caption';
 import { LiveInput } from '../components/live-text-fields';
 import { useOwnLiveValue } from '../components/live-value';
 import { RowActionsMenu } from '../components/row-actions-menu';
+import {
+  SIGN_IN_AGAIN,
+  SIGN_OUT,
+  signedInMenu,
+} from '../components/signed-in-menu';
 import { StatusDot } from '../components/status-dot';
 import { Button } from '../components/ui/button';
 import { PALETTE_LABEL } from '../components/ui/palette';
@@ -58,6 +65,7 @@ export function ConfigProfileList({
   signingIn = null,
   busy = false,
   logins = {},
+  accounts = {},
   compact = false,
 }: {
   /**
@@ -142,6 +150,8 @@ export function ConfigProfileList({
    * harmless, while offering only Sign out to a lapsed one leaves no cure.
    */
   logins?: Readonly<Record<string, boolean | null>>;
+  /** Which account each signed-in configuration holds, keyed by directory (`CliDetection.profileAccounts`). */
+  accounts?: Readonly<Record<string, CliAccount | null>>;
 }): React.JSX.Element {
   const replace = (id: string, patch: Partial<ConfigProfile>): void => {
     onChange(
@@ -161,101 +171,129 @@ export function ConfigProfileList({
           {profiles.map((profile) => {
             const loggedIn = logins[profile.dir] ?? null;
             const menu = [
-              ...(loggedIn === true && onSignOut
-                ? [{ value: 'sign-out', label: 'Sign out', disabled: busy }]
+              ...(loggedIn === true
+                ? signedInMenu({
+                    name: agent,
+                    busy,
+                    canSignIn: onSignIn !== undefined,
+                    canSignOut: onSignOut !== undefined,
+                  })
                 : []),
               {
                 value: 'remove',
                 label: 'Remove',
                 tone: 'destructive' as const,
+                disabled: busy,
               },
             ];
             return (
               <li
                 key={profile.id}
                 data-slot="config-profile-row"
-                // One centre line on every width: the directory gives way with an
-                // ellipsis, the identity at its start (the name) and its state at
-                // its end stay whole.
-                className="flex min-h-[40px] min-w-0 items-center gap-[9px] text-[12.5px] first:border-t-0 border-t border-border">
-                {/* The app's ONE dropdown — never a native `<select>`, whose OS
+                className="flex min-w-0 flex-col first:border-t-0 border-t border-border">
+                {/* One centre line on every width: the directory gives way with an
+                    ellipsis, the identity at its start (the name) and its state at
+                    its end stay whole. */}
+                <div className="flex min-h-[40px] min-w-0 items-center gap-[9px] text-[12.5px]">
+                  {/* The app's ONE dropdown — never a native `<select>`, whose OS
                     menu ignores every token and cannot draw a swatch at all. The
                     dot is the colour; its NAME rides the menu and the label the
                     screen reader hears. A fixed cell, so the names after it line
                     up on every row. */}
-                <Select
-                  aria-label={`Colour for ${profile.name} (${PALETTE_LABEL[profile.color]})`}
-                  title="The colour that marks this configuration wherever it is picked."
-                  value={profile.color}
-                  variant="ghost"
-                  className="w-[24px] shrink-0 justify-start px-0"
-                  leadingIcon={<PaletteDot color={profile.color} size="sm" />}
-                  triggerLabel=""
-                  groups={[
-                    {
-                      label: 'Colour',
-                      items: PROFILE_COLORS.map((color) => ({
-                        value: color,
-                        label: PALETTE_LABEL[color],
-                        icon: <PaletteDot color={color} size="lg" />,
-                      })),
-                    },
-                  ]}
-                  onValueChange={(color) =>
-                    replace(profile.id, { color: color as ProfileColor })
-                  }
-                />
-                <ProfileNameField
-                  profile={profile}
-                  onRename={(name) => replace(profile.id, { name })}
-                />
-                {/* The path is the identity and cannot be typed — a hand-edited
+                  <Select
+                    aria-label={`Colour for ${profile.name} (${PALETTE_LABEL[profile.color]})`}
+                    title="The colour that marks this configuration wherever it is picked."
+                    value={profile.color}
+                    variant="ghost"
+                    className="w-[24px] shrink-0 justify-start px-0"
+                    leadingIcon={<PaletteDot color={profile.color} size="sm" />}
+                    triggerLabel=""
+                    groups={[
+                      {
+                        label: 'Colour',
+                        items: PROFILE_COLORS.map((color) => ({
+                          value: color,
+                          label: PALETTE_LABEL[color],
+                          icon: <PaletteDot color={color} size="lg" />,
+                        })),
+                      },
+                    ]}
+                    onValueChange={(color) =>
+                      replace(profile.id, { color: color as ProfileColor })
+                    }
+                  />
+                  <ProfileNameField
+                    profile={profile}
+                    onRename={(name) => replace(profile.id, { name })}
+                  />
+                  {/* The path is the identity and cannot be typed — a hand-edited
                     one is a directory that may not exist, and the picker is the
                     only thing that can answer that. Pressing it re-picks. */}
-                <button
-                  type="button"
-                  title={`${profile.dir} — press to point this configuration somewhere else`}
-                  aria-label={`Change the directory for ${profile.name}`}
-                  className="type-mono flex min-w-0 flex-1 items-center gap-[6px] rounded-md px-[6px] py-[2px] text-left text-hint is-hover:bg-accent is-hover:text-muted-foreground"
-                  onClick={() => {
-                    void onPickDirectory().then((dir) => {
-                      if (
-                        dir !== null &&
-                        !isListed(profiles, dir, profile.id)
-                      ) {
-                        replace(profile.id, { dir });
+                  <button
+                    type="button"
+                    title={`${profile.dir} — press to point this configuration somewhere else`}
+                    aria-label={`Change the directory for ${profile.name}`}
+                    className="type-mono flex min-w-0 flex-1 items-center gap-[6px] rounded-md px-[6px] py-[2px] text-left text-hint is-hover:bg-accent is-hover:text-muted-foreground"
+                    onClick={() => {
+                      void onPickDirectory().then((dir) => {
+                        if (
+                          dir !== null &&
+                          !isListed(profiles, dir, profile.id)
+                        ) {
+                          replace(profile.id, { dir });
+                        }
+                      });
+                    }}>
+                    <DirectoryPath path={shortenPath(profile.dir, 2)} />
+                  </button>
+                  {loggedIn === false ? (
+                    <span
+                      data-slot="config-signed-out"
+                      className="shrink-0 max-sm:hidden">
+                      <StatusDot tone="warn" word="Not signed in" />
+                    </span>
+                  ) : null}
+                  {loggedIn === true ? null : (
+                    <AccountButton
+                      account={profile.name}
+                      loggedIn={loggedIn}
+                      signingIn={signingIn === profile.dir}
+                      busy={busy}
+                      onSignIn={
+                        onSignIn ? () => onSignIn(profile.dir) : undefined
                       }
-                    });
-                  }}>
-                  <DirectoryPath path={shortenPath(profile.dir, 2)} />
-                </button>
+                    />
+                  )}
+                  <RowActionsMenu
+                    label={`Actions for ${profile.name}`}
+                    items={menu}
+                    onSelect={(value) => {
+                      if (value === SIGN_IN_AGAIN) {
+                        onSignIn?.(profile.dir);
+                        return;
+                      }
+                      if (value === SIGN_OUT) {
+                        onSignOut?.(profile.dir);
+                        return;
+                      }
+                      onChange(profiles.filter((row) => row.id !== profile.id));
+                    }}
+                  />
+                </div>
+                {loggedIn === true ? (
+                  <AccountCaption
+                    account={accounts[profile.dir]}
+                    className="-mt-[6px] pb-[6px] pl-[39px]"
+                  />
+                ) : null}
+                {/* A phone has no room for the state on the row's line. */}
                 {loggedIn === false ? (
-                  <span data-slot="config-signed-out" className="shrink-0">
+                  <span
+                    data-slot="config-signed-out-caption"
+                    className="-mt-[6px] pb-[6px] pl-[39px] sm:hidden">
                     <StatusDot tone="warn" word="Not signed in" />
                   </span>
                 ) : null}
-                {loggedIn === true ? null : (
-                  <AccountButton
-                    account={profile.name}
-                    loggedIn={loggedIn}
-                    signingIn={signingIn === profile.dir}
-                    busy={busy}
-                    onSignIn={
-                      onSignIn ? () => onSignIn(profile.dir) : undefined
-                    }
-                  />
-                )}
-                <RowActionsMenu
-                  label={`Actions for ${profile.name}`}
-                  items={menu}
-                  onSelect={(value) => {
-                    if (value === 'sign-out') {
-                      onSignOut?.(profile.dir);
-                      return;
-                    }
-                    onChange(profiles.filter((row) => row.id !== profile.id));
-                  }}
-                />
               </li>
             );
           })}
@@ -389,8 +427,8 @@ function DirectoryPath({ path }: { path: string }): React.JSX.Element {
   const tail = cut > 0 ? path.slice(cut) : path;
   return (
     <span data-slot="config-dir" className="flex min-w-0">
-      <span className="min-w-0 truncate">{head}</span>
-      <span className="shrink-0">{tail}</span>
+      <span className="min-w-0 shrink-[1000] truncate">{head}</span>
+      <span className="min-w-0 truncate">{tail}</span>
     </span>
   );
 }
@@ -414,7 +452,7 @@ function ProfileNameField({
     <LiveInput
       aria-label={`Name for ${shortenPath(profile.dir)}`}
       title="The name shown when you pick this configuration for a chat. Saved when you leave the field."
-      className="h-[26px] w-[112px] shrink-0 border-transparent bg-transparent px-[6px] text-[12.5px] font-medium shadow-none hover:bg-accent max-sm:w-[104px]"
+      className="h-[26px] w-[112px] shrink-0 truncate border-transparent bg-transparent px-[6px] text-[12.5px] font-medium shadow-none hover:bg-accent max-sm:w-[104px]"
       maxLength={MAX_CONFIG_PROFILE_NAME}
       text={text}
       onBlur={() => {

@@ -2,13 +2,14 @@ import {
   type CliAgentDescriptor,
   type LoginProbe,
   parseJsonObject,
+  readUserInfoAccount,
 } from './agent-descriptor';
 
 /**
  * `grok whoami --format json` answers `{"status": "authenticated",
  * "isAuthenticated": true, …, "userInfo": {…}}`; signed out it prints
- * `Not logged in`, which is not JSON. `userInfo` is the user's account and is
- * never read, logged or stored here.
+ * `Not logged in`, which is not JSON. Of `userInfo` only the address
+ * and the team name are read (`readUserInfoAccount`), and nothing is stored.
  */
 export const readGrokLogin: LoginProbe['read'] = ({ stdout, stderr }) => {
   const value = parseJsonObject(stdout)?.['isAuthenticated'];
@@ -55,6 +56,7 @@ export const GROK_DESCRIPTOR: CliAgentDescriptor = {
   loginProbe: {
     args: ['whoami', '--format', 'json'],
     read: readGrokLogin,
+    account: readUserInfoAccount,
     profileEnv: (dir) => ({ GROK_HOME: dir }),
   },
   latestProbe: {

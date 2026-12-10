@@ -354,6 +354,97 @@ describe('AgentConfigList — the account control matches the reported state', (
     expect(onSignIn).not.toHaveBeenCalled();
   });
 
+  it('offers SIGN IN AGAIN to the signed-in default setup, behind its ⋯ menu', async () => {
+    const onSignIn = vi.fn();
+    const onSignOut = vi.fn();
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[det('claude', { loggedIn: true })]}
+        onSignIn={onSignIn}
+        onSignOut={onSignOut}
+      />,
+    );
+
+    await pressMemoryRowAction(defaultSetupRow(el, 0), 'Sign in again');
+    expect(onSignIn).toHaveBeenCalledWith('claude');
+    expect(onSignOut).not.toHaveBeenCalled();
+  });
+
+  it('holds Sign in again while another sign-in owns the screen', async () => {
+    const onSignIn = vi.fn();
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[
+          det('claude', { loggedIn: true }),
+          det('cursor-agent', { loggedIn: false }),
+        ]}
+        onSignIn={onSignIn}
+        onSignOut={vi.fn()}
+        signingIn="cursor-agent"
+      />,
+    );
+
+    await pressMemoryRowAction(defaultSetupRow(el, 0), 'Sign in again');
+    expect(onSignIn).not.toHaveBeenCalled();
+  });
+
+  it('keeps the default setup’s menu, held, while its own sign-in runs', async () => {
+    const onSignIn = vi.fn();
+    const onSignOut = vi.fn();
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[det('claude', { loggedIn: true })]}
+        onSignIn={onSignIn}
+        onSignOut={onSignOut}
+        login={{
+          kind: 'claude',
+          session: {
+            id: 'login-1',
+            agent: 'claude',
+            status: 'waiting',
+            url: null,
+            message: null,
+          },
+          error: null,
+          onSubmitCode: vi.fn(),
+          onCancel: vi.fn(),
+          onDismiss: vi.fn(),
+        }}
+      />,
+    );
+
+    await pressMemoryRowAction(defaultSetupRow(el, 0), 'Sign in again');
+    expect(onSignIn).not.toHaveBeenCalled();
+  });
+
+  it('names the account the default setup is signed in to, and none when signed out', () => {
+    const account = {
+      email: 'sergey@example.com',
+      organization: null,
+      plan: 'Max 5x',
+    };
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[
+          det('claude', { loggedIn: true, account }),
+          det('cursor-agent', { loggedIn: false, account }),
+        ]}
+        onSignIn={vi.fn()}
+        onSignOut={vi.fn()}
+      />,
+    );
+    const captionOf = (index: number): string | null =>
+      defaultSetupRow(el, index).querySelector('[data-slot="account-caption"]')
+        ?.textContent ?? null;
+
+    expect(captionOf(0)).toBe('sergey@example.com · Max 5x');
+    expect(captionOf(1)).toBeNull();
+  });
+
   it('offers SIGN IN to a CLI that reports itself signed out, on its row', () => {
     const onSignIn = vi.fn();
     const onSignOut = vi.fn();

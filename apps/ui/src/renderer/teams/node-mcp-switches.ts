@@ -338,7 +338,7 @@ export const GROK_MOVED_TWICE_WARNING =
 export interface RegistryServers {
   servers: readonly McpRegistryServer[];
   unavailableReason: string | null;
-  /** Turns a server that is off for every agent on again; absent where the surface cannot. */
+  /** Turns a server that is off in Geniro on again; absent where the surface cannot. */
   turnOnEverywhere?: (server: McpRegistryServer) => void;
 }
 

@@ -60,7 +60,7 @@ function Rows(): React.JSX.Element {
         slot="story"
         name="stand-off"
         tag="Global"
-        line="Off for every agent · node stand-mcp-echo.mjs"
+        line="Off in Geniro · node stand-mcp-echo.mjs"
         dim
         tone="unknown"
         word="Off"

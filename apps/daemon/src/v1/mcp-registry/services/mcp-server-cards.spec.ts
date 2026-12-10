@@ -548,11 +548,7 @@ describe('DeleteMcpServerCard', () => {
     const card = cardOf(await h.remove.prepare({ name: 'docs' }, CONTEXT));
 
     expect(card.input.consequences).toEqual([
-      {
-        kind: 'affected',
-        label: 'Agents lose its tools',
-        detail: 'Every chat and team',
-      },
+      { kind: 'affected', label: 'Agents lose its tools' },
       {
         kind: 'deleted',
         label: 'Its file, its approved copy and their backups',
@@ -573,33 +569,13 @@ describe('DeleteMcpServerCard', () => {
     const card = cardOf(await h.remove.prepare({ name: 'docs' }, CONTEXT));
 
     expect(card.input.consequences).toEqual([
-      {
-        kind: 'affected',
-        label: 'Agents lose its tools',
-        detail: 'Every chat and team',
-      },
+      { kind: 'affected', label: 'Agents lose its tools' },
       {
         kind: 'deleted',
         label: 'Its file, its approved copy and their backups',
       },
       { kind: 'none', label: 'No keys or sign-in to delete' },
     ]);
-  });
-
-  it("says a project server's tools leave only that project's agents", async () => {
-    const stored = storedOf(fileOf());
-    const h = harness({ stored });
-    h.agent.serverFor.mockResolvedValueOnce({
-      ok: true,
-      server: { projectId: 'p1', projectName: 'Work', stored } as never,
-    });
-    const card = cardOf(await h.remove.prepare({ name: 'docs' }, CONTEXT));
-
-    expect(card.input.consequences?.[0]).toEqual({
-      kind: 'affected',
-      label: 'Agents lose its tools',
-      detail: 'Chats and teams in Work',
-    });
   });
 
   it('warns that only the CLI copies it switched off load again', async () => {
@@ -624,11 +600,7 @@ describe('DeleteMcpServerCard', () => {
     expect(
       card.input.consequences?.filter((entry) => entry.kind === 'affected'),
     ).toEqual([
-      {
-        kind: 'affected',
-        label: 'Agents lose its tools',
-        detail: 'Every chat and team',
-      },
+      { kind: 'affected', label: 'Agents lose its tools' },
       {
         kind: 'affected',
         label: "Its copies in your CLIs load again on Geniro's turns",

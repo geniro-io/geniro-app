@@ -14,12 +14,25 @@ interface FakeContents extends EventEmitter {
   close: ReturnType<typeof vi.fn>;
   focus: ReturnType<typeof vi.fn>;
   paste: ReturnType<typeof vi.fn>;
-  windowOpenHandler: ((details: { url: string }) => { action: string }) | null;
+  windowOpenHandler: ((details: PopupDetails) => PopupOutcome) | null;
+}
+
+interface PopupOutcome {
+  action: string;
+  outlivesOpener?: boolean;
+  createWindow?: (options: { webContents?: FakeContents }) => FakeContents;
+}
+
+interface PopupDetails {
+  url: string;
+  postBody?: { data: unknown[]; contentType: string };
 }
 
 interface FakeView {
   options: { webPreferences: { partition: string } };
   webContents: FakeContents;
+  /** The view's contents, kept after the view drops them on destroy. */
+  ownContents: FakeContents;
   setBounds: ReturnType<typeof vi.fn>;
   setVisible: ReturnType<typeof vi.fn>;
 }
@@ -72,14 +85,14 @@ vi.mock('electron', async () => {
     paste = vi.fn();
     selectAll = vi.fn();
     copyImageAt = vi.fn();
-    windowOpenHandler:
-      ((details: { url: string }) => { action: string }) | null = null;
+    windowOpenHandler: ((details: PopupDetails) => PopupOutcome) | null = null;
     loadURL = vi.fn((url: string) => {
       this.url = url;
       return Promise.resolve();
     });
     close = vi.fn(() => {
       this.destroyed = true;
+      this.emit('destroyed');
     });
     isDestroyed = (): boolean => this.destroyed;
     getURL = (): string => this.url;
@@ -94,13 +107,14 @@ vi.mock('electron', async () => {
       goForward: vi.fn(),
     };
     setWindowOpenHandler = (
-      handler: (details: { url: string }) => { action: string },
+      handler: (details: PopupDetails) => PopupOutcome,
     ): void => {
       this.windowOpenHandler = handler;
     };
   }
   class View {
-    webContents = new Contents();
+    webContents: Contents;
+    ownContents: Contents;
     bounds = { x: 0, y: 0, width: 0, height: 0 };
     setBounds = vi.fn((bounds: View['bounds']) => {
       this.bounds = bounds;
@@ -108,9 +122,20 @@ vi.mock('electron', async () => {
     getBounds = (): View['bounds'] => this.bounds;
     setVisible = vi.fn();
     setBackgroundColor = vi.fn();
-    constructor(public options: { webPreferences: { partition: string } }) {
+    constructor(
+      public options: {
+        webPreferences: { partition: string };
+        webContents?: Contents;
+      },
+    ) {
+      this.webContents = options.webContents ?? new Contents();
+      this.ownContents = this.webContents;
+      this.webContents.once('destroyed', () => {
+        (this as { webContents?: Contents }).webContents = undefined;
+      });
       h.views.push(this);
     }
+    static makeContents = (): Contents => new Contents();
   }
   class Window extends Emitter {
     static getAllWindows = (): Window[] => h.windows as unknown as Window[];
@@ -186,13 +211,18 @@ vi.mock('./browser-sessions', async (importOriginal) => ({
   configureBrowserSession: h.configure,
 }));
 
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, WebContentsView } from 'electron';
 
 import { setHeadless } from '../headless';
 import { BrowserService, resolveAddress } from './browser-service';
 
 const newWindow = (): FakeWindow =>
   new (BrowserWindow as unknown as new () => FakeWindow)();
+
+const newContents = (): FakeContents =>
+  (
+    WebContentsView as unknown as { makeContents: () => FakeContents }
+  ).makeContents();
 
 const asWindow = (win: FakeWindow): BrowserWindow =>
   win as unknown as BrowserWindow;
@@ -405,24 +435,159 @@ describe('BrowserService', () => {
     },
   );
 
-  it('opens window.open targets as a tab in the same session', async () => {
+  it('hosts a page popup as a tab holding the contents Electron made for it, so the page keeps its window', async () => {
     const { service } = makeService();
     await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+    const opener = h.views[0] as FakeView;
+    const guest = newContents();
 
-    const outcome = h.views[0]?.webContents.windowOpenHandler?.({
-      url: 'https://popup.test/',
+    const outcome = opener.webContents.windowOpenHandler?.({
+      url: 'https://accounts.test/signin',
     });
+    const hosted = outcome?.createWindow?.({ webContents: guest });
 
-    expect(outcome).toEqual({ action: 'deny' });
-    await vi.waitFor(() => expect(h.views).toHaveLength(2));
-    expect(h.views[1]?.options.webPreferences.partition).toBe(
-      h.views[0]?.options.webPreferences.partition,
-    );
+    expect(outcome?.action).toBe('allow');
+    expect(outcome?.outlivesOpener).toBe(true);
+    expect(hosted).toBe(guest);
+    expect(h.views).toHaveLength(2);
+    expect(h.views[1]?.webContents).toBe(guest);
+    expect(guest.loadURL).not.toHaveBeenCalled();
     expect(service.state('run-1').tabs.map((tab) => tab.id)).toEqual([
       't1',
       't2',
     ]);
+    expect(service.state('run-1').activeTabId).toBe('t2');
     expect(h.sessions.size).toBe(1);
+  });
+
+  it('loads a noopener popup in a new tab of the opener session, keeping a form post body', async () => {
+    const { service } = makeService();
+    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+    const opener = h.views[0] as FakeView;
+    const postBody = {
+      data: [{ type: 'rawData', bytes: Buffer.from('who=probe') }],
+      contentType: 'application/x-www-form-urlencoded',
+    };
+
+    const outcome = opener.webContents.windowOpenHandler?.({
+      url: 'https://stand.test/echo',
+      postBody,
+    });
+    const hosted = outcome?.createWindow?.({});
+
+    expect(h.views).toHaveLength(2);
+    const popup = h.views[1] as FakeView;
+    expect(hosted).toBe(popup.webContents);
+    expect(popup.options.webPreferences.partition).toBe(
+      opener.options.webPreferences.partition,
+    );
+    expect(popup.webContents.loadURL).toHaveBeenCalledWith(
+      'https://stand.test/echo',
+      {
+        postData: postBody.data,
+        extraHeaders: 'Content-Type: application/x-www-form-urlencoded',
+      },
+    );
+  });
+
+  it('removes a popup tab once its page closes it, and tells the window', async () => {
+    const { service, main } = makeService();
+    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+    const guest = newContents();
+    h.views[0]?.webContents
+      .windowOpenHandler?.({ url: 'https://accounts.test/' })
+      .createWindow?.({ webContents: guest });
+
+    guest.emit('destroyed');
+
+    await vi.waitFor(() =>
+      expect(
+        stateEvents(main)
+          .at(-1)
+          ?.state.tabs.map((tab) => tab.id),
+      ).toEqual(['t1']),
+    );
+    expect(service.state('run-1').activeTabId).toBe('t1');
+  });
+
+  it('loads a plain noopener popup with a bare GET', async () => {
+    const { service } = makeService();
+    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+
+    h.views[0]?.webContents
+      .windowOpenHandler?.({ url: 'https://stand.test/next' })
+      .createWindow?.({});
+
+    expect(h.views[1]?.webContents.loadURL).toHaveBeenCalledWith(
+      'https://stand.test/next',
+    );
+  });
+
+  it('closes a tab once when closing it destroys its page, and makes the neighbour active', async () => {
+    const { service } = makeService();
+    await service.openTab('run-1', 'https://one.test/', { openedBy: null });
+    await service.openTab('run-1', 'https://two.test/', { openedBy: null });
+    service.selectTab('run-1', 't1');
+
+    await service.closeTab('run-1', 't1');
+
+    expect(service.state('run-1').tabs.map((tab) => tab.id)).toEqual(['t2']);
+    expect(service.state('run-1').activeTabId).toBe('t2');
+    expect(h.views[0]?.ownContents.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes an ordinary tab whose page is destroyed', async () => {
+    const { service } = makeService();
+    await service.openTab('run-1', 'https://one.test/', { openedBy: null });
+    await service.openTab('run-1', 'https://two.test/', { openedBy: null });
+
+    h.views[1]?.webContents.emit('destroyed');
+
+    await vi.waitFor(() =>
+      expect(service.state('run-1').tabs.map((tab) => tab.id)).toEqual(['t1']),
+    );
+  });
+
+  it('refuses a popup from a tab whose chat was already forgotten', async () => {
+    const { service } = makeService();
+    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+    const handler = h.views[0]?.webContents.windowOpenHandler;
+    await service.forgetRun('run-1');
+
+    const outcome = handler?.({ url: 'https://accounts.test/' });
+
+    expect(outcome).toEqual({ action: 'deny' });
+    expect(service.listTabs('run-1')).toEqual([]);
+  });
+
+  it('refuses a popup to a scheme other than http(s)', async () => {
+    const { service } = makeService();
+    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+
+    const outcome = h.views[0]?.webContents.windowOpenHandler?.({
+      url: 'file:///etc/passwd',
+    });
+
+    expect(outcome).toEqual({ action: 'deny' });
+    expect(h.views).toHaveLength(1);
+  });
+
+  it('refuses a popup the running agent operation does not permit, and names the member on one it does', async () => {
+    const { service } = makeService();
+    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+    const tab = service.getTab('run-1', 't1');
+    service.attachAgentOp(
+      tab as NonNullable<typeof tab>,
+      new AgentOp({ memberName: 'Dev', allowedHosts: ['stand.test'] }),
+    );
+    const handler = h.views[0]?.webContents.windowOpenHandler;
+
+    expect(handler?.({ url: 'https://evil.test/' })).toEqual({
+      action: 'deny',
+    });
+    handler?.({ url: 'https://stand.test/next' }).createWindow?.({});
+
+    expect(service.getTab('run-1', 't2')?.openedBy).toBe('Dev');
   });
 
   it('moves the view into the pop-out over its own pane, without loadURL', async () => {
@@ -707,7 +872,7 @@ describe('BrowserService', () => {
       }),
     ).rejects.toThrow('bad cookie');
 
-    expect(h.views[0]?.webContents.loadURL).not.toHaveBeenCalled();
+    expect(h.views[0]?.ownContents.loadURL).not.toHaveBeenCalled();
     expect(service.state('run-1').tabs).toEqual([]);
   });
 
@@ -1042,7 +1207,7 @@ describe('BrowserService', () => {
     await service.closeTab('run-1', 't2');
 
     expect(service.state('run-1').activeTabId).toBe('t1');
-    expect(h.views[1]?.webContents.close).toHaveBeenCalledTimes(1);
+    expect(h.views[1]?.ownContents.close).toHaveBeenCalledTimes(1);
   });
 });
 

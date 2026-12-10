@@ -346,7 +346,7 @@ function commandMatches(rule: CommandRule, command: string): boolean {
         command.startsWith(`${words(rule.command)} `)
       );
     case 'wildcard':
-      return wildcardRegExp(rule.pattern).test(command);
+      return wildcardRegExp(words(rule.pattern)).test(command);
   }
 }
 
@@ -365,14 +365,15 @@ function commandMayMatch(rule: CommandRule, command: string): boolean {
     rule.match === 'any'
       ? ''
       : rule.match === 'wildcard'
-        ? rule.pattern.split('*')[0]!
+        ? words(rule.pattern).split('*')[0]!
         : words(rule.command);
   return ruled.startsWith(fixed) || fixed.startsWith(ruled);
 }
 
-/** A rule's own text with its spacing read as single spaces, as a command's words are joined. */
+/** A rule's own text with its spacing read as single spaces and its program in lower case, as a command's words are read. */
 function words(text: string): string {
-  return text.trim().split(/\s+/).join(' ');
+  const [program = '', ...rest] = text.trim().split(/\s+/);
+  return [program.toLowerCase(), ...rest].join(' ');
 }
 
 function wildcardRegExp(pattern: string): RegExp {
@@ -871,10 +872,12 @@ function readWords(
     return;
   }
   let start = 0;
+  let assignsExpansion = false;
   while (start < words.length) {
     const word = words[start]!;
     const bare = word.replace(/^\(+/, '');
     if (/^\w+=/.test(word) || bare === '' || COMMAND_OPENERS.has(bare)) {
+      assignsExpansion ||= /^\w+=.*[$\x60]/s.test(word);
       start += 1;
     } else {
       break;
@@ -882,6 +885,9 @@ function readWords(
   }
   if (start >= words.length || COMMAND_CLOSERS.has(words[start]!)) {
     return;
+  }
+  if (assignsExpansion) {
+    reading.hidden = true;
   }
   const program = programName(words[start]!);
   if (program === null) {
@@ -912,8 +918,9 @@ function readWords(
 }
 
 /**
- * The program a command's first word runs, by its own name — or null when
- * the word does not name one: an expansion, a substitution, a glob.
+ * The program a command's first word runs, by its own name in lower case (macOS
+ * finds `TOUCH` as `touch`) — or null when the word does not name one: an
+ * expansion, a substitution, a glob.
  */
 function programName(word: string): string | null {
   const name = word.replace(/\\/g, '').replace(/^\(+/, '').replace(/\)+$/, '');
@@ -921,7 +928,9 @@ function programName(word: string): string | null {
     return name;
   }
   const base = name.slice(name.lastIndexOf('/') + 1);
-  return base === '' || /[$\x60*?[\]{}()<>=|;&!]/.test(base) ? null : base;
+  return base === '' || /[$\x60*?[\]{}()<>=|;&!]/.test(base)
+    ? null
+    : base.toLowerCase();
 }
 
 /** The line a shell's `-c` runs, or null when it runs a script file or its input. */

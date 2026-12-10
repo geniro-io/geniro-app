@@ -732,6 +732,32 @@ describe('decideScriptAction — shell syntax no reading misses runs in auto bes
     );
   });
 
+  it('puts on a card a command run with an assignment that expands, which may change what it runs', () => {
+    for (const line of [
+      'PATH=.:$PATH tool x',
+      "ZDOTDIR=$PWD/zd zsh -c 'echo hi'",
+      'GIT_DIR=`pwd`/.git git status',
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'card']);
+    }
+    expect(inAuto('X=1; echo $X ${X}')).toBe('allow');
+    expect(inAuto('LANG=C sort a.txt')).toBe('allow');
+  });
+
+  it('reads a program and a rule whatever their letter case', () => {
+    for (const line of ['GSUTIL rm gs://b/x', 'Gsutil rm x']) {
+      expect([line, inAuto(line)]).toEqual([line, 'card']);
+    }
+    const upperRule: ScriptPermissionRules = {
+      deny: [],
+      ask: [{ kind: 'command', match: 'prefix', command: 'GSUTIL rm' }],
+      allow: [],
+    };
+    expect(
+      decide(command('gsutil rm x'), { mode: 'auto', rules: upperRule }),
+    ).toBe('card');
+  });
+
   it('puts on a card an expansion in a line eval or a shell parses again', () => {
     for (const line of [
       "X='x; gsutil rm gs://b/y'; eval echo $X",
@@ -840,6 +866,10 @@ describe('decideScriptAction — a deny rule beside expansions in arguments', ()
       'repeat 2 { rm -rf x }',
       '- rm -rf x',
       'coproc rm -rf x',
+      'RM -rf x',
+      '/bin/Rm -rf x',
+      'ENV rm -rf x',
+      'FIND . -exec rm -rf x \\;',
       'cat <&0#;rm -rf x',
     ]) {
       expect([line, inAuto(line)]).toEqual([line, 'deny']);

@@ -41,6 +41,7 @@ export function ShowAllButton({
   noun,
   nounOne = noun,
   label: labelOverride,
+  controls,
   className,
 }: {
   total: number | null;
@@ -53,6 +54,8 @@ export function ShowAllButton({
   nounOne?: string;
   /** Words of the press in place of the counted ones ("Show 3 more"). */
   label?: string;
+  /** The id of the region the press opens and closes. */
+  controls?: string;
   className?: string;
 }): React.JSX.Element | null {
   if (total !== null && total <= limit) {
@@ -75,6 +78,7 @@ export function ShowAllButton({
       size="sm"
       data-slot="show-all"
       aria-expanded={expanded}
+      aria-controls={controls}
       className={cn('gap-1.5 self-start text-muted-foreground', className)}
       onClick={onToggle}>
       <ChevronDown

@@ -257,6 +257,11 @@ describe('McpServerDetails', () => {
     const section = document.querySelector(
       '[data-slot="settings-group"][aria-label="In your agents’ own settings"]',
     );
+    act(() =>
+      document
+        .querySelector<HTMLButtonElement>('[data-slot="show-all"]')
+        ?.click(),
+    );
     expect(section?.querySelector('h2')?.textContent).toBe(
       'In your agents’ own settings',
     );
@@ -313,6 +318,107 @@ describe('McpServerDetails', () => {
       document.querySelector('[data-slot="mcp-server-enabled-note"]')
         ?.textContent,
     ).toBe('Geniro gives linear to no agent in its chats.');
+  });
+
+  it('folds the copies to one line while every copy is off, and opens them on Show', () => {
+    renderDetails(
+      aServer({
+        name: 'linear',
+        movedFrom: [copy('claude', null), copy('codex', null)],
+      }),
+    );
+
+    const toggle = document.querySelector<HTMLButtonElement>(
+      '[data-slot="show-all"]',
+    );
+    const body = document.querySelector('[data-slot="expand"]');
+    expect(toggle?.textContent).toBe('Show');
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle?.getAttribute('aria-controls')).toBe(body?.id);
+    expect(body?.getAttribute('data-state')).toBe('closed');
+    expect(document.body.textContent).toContain(
+      'All 2 are off, so your agents use Geniro’s linear.',
+    );
+
+    act(() => toggle?.click());
+
+    expect(toggle?.textContent).toBe('Hide');
+    expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+    expect(body?.getAttribute('data-state')).toBe('open');
+    expect(document.body.textContent).toContain(
+      'In Geniro’s chats those are off, so each agent gets linear once — from Geniro.',
+    );
+  });
+
+  it('opens the copies at once while one of them is on', () => {
+    renderDetails(
+      aServer({
+        name: 'linear',
+        movedFrom: [copy('claude', null, true), copy('codex', null)],
+      }),
+    );
+
+    expect(
+      document
+        .querySelector('[data-slot="show-all"]')
+        ?.getAttribute('aria-expanded'),
+    ).toBe('true');
+    expect(
+      document
+        .querySelector('[data-slot="expand"]')
+        ?.getAttribute('data-state'),
+    ).toBe('open');
+  });
+
+  it('keeps the copies open when the last one on is switched off, and opens them when one is switched on', () => {
+    const toggle = (): Element | null =>
+      document.querySelector('[data-slot="show-all"]');
+    renderDetails(
+      aServer({
+        name: 'linear',
+        movedFrom: [copy('claude', null, true), copy('codex', null)],
+      }),
+    );
+    renderDetails(
+      aServer({
+        name: 'linear',
+        movedFrom: [copy('claude', null), copy('codex', null)],
+      }),
+    );
+    expect(toggle()?.getAttribute('aria-expanded')).toBe('true');
+
+    act(() => (toggle() as HTMLButtonElement).click());
+    expect(toggle()?.getAttribute('aria-expanded')).toBe('false');
+
+    renderDetails(
+      aServer({
+        name: 'linear',
+        movedFrom: [copy('claude', null), copy('codex', null, true)],
+      }),
+    );
+    expect(toggle()?.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('names the agent in the folded line of a single copy, and says when Geniro’s server is off too', () => {
+    renderDetails(
+      aServer({ name: 'linear', movedFrom: [copy('claude', null)] }),
+      [],
+      { identities: PUBLISHED_IDENTITIES },
+    );
+    expect(document.body.textContent).toContain(
+      'Claude (long name)’s own linear is off, so Claude (long name) uses Geniro’s.',
+    );
+
+    renderDetails(
+      aServer({
+        name: 'linear',
+        status: 'disabled',
+        movedFrom: [copy('claude', null), copy('codex', null)],
+      }),
+    );
+    expect(document.body.textContent).toContain(
+      'All 2 are off, and Geniro’s linear is off too: no agent gets it.',
+    );
   });
 
   it('groups the CLI copies by agent, in the order Geniro lists its agents, one profile to a row', () => {

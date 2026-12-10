@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react';
-import { Fragment, useContext, useRef, useState } from 'react';
+import { Fragment, useContext, useId, useRef, useState } from 'react';
 
 import {
   agentDisplayName,
@@ -40,8 +40,10 @@ import { McpStatusWord } from '../components/mcp-status-word';
 import { NoteBox } from '../components/note-box';
 import { SettingsGroup } from '../components/settings-group';
 import { SettingsList } from '../components/settings-panel';
+import { ShowAllButton } from '../components/show-all';
 import { SideSheet } from '../components/side-sheet';
 import { Button } from '../components/ui/button';
+import { Expand } from '../components/ui/expand';
 import { Menu } from '../components/ui/menu';
 import { Row, RowText } from '../components/ui/row';
 import { Switch } from '../components/ui/switch';
@@ -404,10 +406,26 @@ function CopyRow({
   );
 }
 
+/** The one line a folded copies section shows: how many there are, and that they are all off. */
+function foldedSummaryOf(server: McpRegistryServer, agent: string): string {
+  const count = server.movedFrom.length;
+  const geniroOff = server.status === 'disabled';
+  if (count === 1) {
+    return geniroOff
+      ? `${agent}’s own ${server.name} is off, and Geniro’s is off too: ${agent} gets no ${server.name}.`
+      : `${agent}’s own ${server.name} is off, so ${agent} uses Geniro’s.`;
+  }
+  return geniroOff
+    ? `All ${count} are off, and Geniro’s ${server.name} is off too: no agent gets it.`
+    : `All ${count} are off, so your agents use Geniro’s ${server.name}.`;
+}
+
 /**
  * The copies of this server the agents keep in their own settings, one block
  * per agent in the order Geniro lists its agents, under a heading that says
- * what they are and what switching one does.
+ * what they are and what switching one does. Folded to one line while every
+ * copy is off, since nothing there needs the user; opened when one is on, and
+ * left open when the last one is switched off under the user's hand.
  */
 function CopyGroups({
   server,
@@ -421,66 +439,91 @@ function CopyGroups({
     (a, b) =>
       agentRank(identities, a) - agentRank(identities, b) || a.localeCompare(b),
   );
-  const description =
-    server.status === 'disabled'
+  const anyOn = server.movedFrom.some((copy) => copy.on === true);
+  const [open, setOpen] = useState(anyOn);
+  const [seenOn, setSeenOn] = useState(anyOn);
+  if (anyOn !== seenOn) {
+    setSeenOn(anyOn);
+    if (anyOn) {
+      setOpen(true);
+    }
+  }
+  const bodyId = useId();
+  const description = open
+    ? server.status === 'disabled'
       ? `Your agents also have ${server.name} in their own settings. Switch one on to let that agent load it in Geniro’s chats.`
-      : `Your agents also have ${server.name} in their own settings. In Geniro’s chats those are off, so each agent gets ${server.name} once — from Geniro.`;
+      : `Your agents also have ${server.name} in their own settings. In Geniro’s chats those are off, so each agent gets ${server.name} once — from Geniro.`
+    : foldedSummaryOf(server, agentDisplayName(identities, clis[0] ?? ''));
   return (
     <SettingsGroup
       title="In your agents’ own settings"
       count={server.movedFrom.length}
-      description={description}>
-      <div data-slot="mcp-server-copies" className="flex flex-col gap-[12px]">
-        {clis.map((cli) => {
-          const copies = server.movedFrom
-            .filter((copy) => copy.cli === cli)
-            .sort(copyOrder);
-          const on = copies.filter((copy) => copy.on === true).length;
-          const agent = agentDisplayName(identities, cli);
-          return (
-            <section
-              key={cli}
-              data-slot="mcp-copy-group"
-              aria-label={agentDisplayName(identities, cli)}>
-              <SettingsList className="overflow-hidden">
-                <li data-slot="mcp-copy-group-head" className="bg-accent/50">
-                  <Row gap={2} className="min-h-[36px] px-[14px] py-[8px]">
-                    <AgentGlyph
-                      icon={agentIconName(identities, cli)}
-                      className="size-[16px] shrink-0 text-muted-foreground"
+      description={description}
+      actions={
+        <ShowAllButton
+          total={server.movedFrom.length}
+          limit={0}
+          expanded={open}
+          onToggle={() => setOpen(!open)}
+          noun="copies"
+          label={open ? 'Hide' : 'Show'}
+          controls={bodyId}
+          className="self-center"
+        />
+      }>
+      <Expand open={open} id={bodyId}>
+        <div data-slot="mcp-server-copies" className="flex flex-col gap-[12px]">
+          {clis.map((cli) => {
+            const copies = server.movedFrom
+              .filter((copy) => copy.cli === cli)
+              .sort(copyOrder);
+            const on = copies.filter((copy) => copy.on === true).length;
+            const agent = agentDisplayName(identities, cli);
+            return (
+              <section
+                key={cli}
+                data-slot="mcp-copy-group"
+                aria-label={agentDisplayName(identities, cli)}>
+                <SettingsList className="overflow-hidden">
+                  <li data-slot="mcp-copy-group-head" className="bg-accent/50">
+                    <Row gap={2} className="min-h-[36px] px-[14px] py-[8px]">
+                      <AgentGlyph
+                        icon={agentIconName(identities, cli)}
+                        className="size-[16px] shrink-0 text-muted-foreground"
+                      />
+                      <RowText className="type-group-title">
+                        {agentDisplayName(identities, cli)}
+                      </RowText>
+                      <span className="ml-auto shrink-0 text-[12px] text-hint">
+                        {on > 0
+                          ? `${on} of ${copies.length} on`
+                          : copies.length === 1
+                            ? 'Off'
+                            : `All ${copies.length} off`}
+                      </span>
+                    </Row>
+                  </li>
+                  {copies.map((copy) => (
+                    <CopyRow
+                      key={JSON.stringify([
+                        copy.cli,
+                        copy.profile,
+                        copy.scope,
+                        copy.folder ?? null,
+                        copy.name,
+                      ])}
+                      server={server}
+                      copy={copy}
+                      agent={agent}
+                      actions={actions}
                     />
-                    <RowText className="type-group-title">
-                      {agentDisplayName(identities, cli)}
-                    </RowText>
-                    <span className="ml-auto shrink-0 text-[12px] text-hint">
-                      {on > 0
-                        ? `${on} of ${copies.length} on`
-                        : copies.length === 1
-                          ? 'Off'
-                          : `All ${copies.length} off`}
-                    </span>
-                  </Row>
-                </li>
-                {copies.map((copy) => (
-                  <CopyRow
-                    key={JSON.stringify([
-                      copy.cli,
-                      copy.profile,
-                      copy.scope,
-                      copy.folder ?? null,
-                      copy.name,
-                    ])}
-                    server={server}
-                    copy={copy}
-                    agent={agent}
-                    actions={actions}
-                  />
-                ))}
-              </SettingsList>
-            </section>
-          );
-        })}
-      </div>
+                  ))}
+                </SettingsList>
+              </section>
+            );
+          })}
+        </div>
+      </Expand>
     </SettingsGroup>
   );
 }
@@ -846,7 +889,7 @@ export function McpServerDetails({
         </Row>
       ) : null}
       {server.movedFrom.length === 0 ? null : (
-        <CopyGroups server={server} actions={actions} />
+        <CopyGroups key={server.id} server={server} actions={actions} />
       )}
       {keying && api !== null ? (
         <McpKeyPanel

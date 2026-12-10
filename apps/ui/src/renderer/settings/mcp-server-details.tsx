@@ -601,7 +601,7 @@ export function McpServerDetails({
       footer={
         <Row
           gap={2}
-          className="flex-wrap max-sm:gap-[6px] max-sm:[&_[data-slot=button][data-size=sm]]:h-touch max-sm:[&_[data-slot=button][data-size=sm]]:px-[10px]">
+          className="flex-wrap max-sm:gap-[6px] max-sm:[&_[data-slot=button][data-size=sm]]:h-touch max-sm:[&_[data-slot=button][data-size=sm]]:px-[8px]">
           <Button
             type="button"
             variant="secondary"

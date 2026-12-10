@@ -30,13 +30,46 @@ export interface KeychainStoreOptions {
 }
 
 /**
+ * `security -i` reads its input 4095 bytes at a time and runs what is left of
+ * a longer line as a command of its own, so one line carries at most this much
+ * of a value.
+ */
+const PART_LENGTH = 3000;
+const PARTS_HEAD = /^parts:([12]):([1-9]\d{0,2})$/;
+
+interface StoredParts {
+  generation: number;
+  count: number;
+}
+
+function partAccount(
+  account: string,
+  generation: number,
+  part: number,
+): string {
+  return `${account}.${generation}.${part}`;
+}
+
+function partsOf(head: string): StoredParts {
+  const match = PARTS_HEAD.exec(head);
+  return {
+    generation: Number(match?.[1] ?? 0),
+    count: Number(match?.[2] ?? 0),
+  };
+}
+
+/**
  * One kind of generic password in the macOS Keychain.
  *
  * A write goes through `security -i` with the command on STDIN: `-w <value>`
  * on the argv would put the value in the process table for anyone to read with
  * `ps`. The account and the value are written into that command line, so both
- * must match a pattern that is inert there. Every value read or written is
- * registered with the debug log's redaction before anything can log it.
+ * must match a pattern that is inert there. A value longer than one line is
+ * kept as numbered parts, items `<account>.<generation>.<n>`, with
+ * `parts:<generation>:<count>` in the account's own item. A write puts its
+ * parts under the other generation and the account's own item last, so a write
+ * cut short leaves the value it found. Every value read or written is registered with the debug
+ * log's redaction before anything can log it.
  */
 export class KeychainStore {
   constructor(
@@ -53,11 +86,35 @@ export class KeychainStore {
       );
     }
     registerSecret(value, this.options.what);
+    const parts =
+      value.length > PART_LENGTH
+        ? (value.match(new RegExp(`.{1,${PART_LENGTH}}`, 'g')) ?? [])
+        : [];
+    for (const part of parts) {
+      registerSecret(part, this.options.what);
+    }
+    const stored = await this.storedParts(account, 'saved to');
+    const generation = stored.generation === 1 ? 2 : 1;
+    const items: [string, string][] = [
+      ...parts.map((part, index): [string, string] => [
+        partAccount(account, generation, index + 1),
+        part,
+      ]),
+      [
+        account,
+        parts.length > 0 ? `parts:${generation}:${parts.length}` : value,
+      ],
+    ];
     const result = await this.run({
       label: `keychain:${this.options.service}`,
       command: SECURITY,
       args: ['-i'],
-      stdin: `add-generic-password -U -s ${this.options.service} -a ${account} -w ${value}\n`,
+      stdin: items
+        .map(
+          ([item, kept]) =>
+            `add-generic-password -U -s ${this.options.service} -a ${item} -w ${kept}\n`,
+        )
+        .join(''),
       timeoutMs: KEYCHAIN_TIMEOUT_MS,
     });
     // `-i` keeps going after a failed line, so its exit status is not the
@@ -65,12 +122,51 @@ export class KeychainStore {
     if (result.code !== 0 || (await this.read(account)) !== value) {
       throw this.failed('saved to', result);
     }
+    await this.removeParts(account, stored);
   }
 
   /** The value, or null when the Keychain holds none for this account. */
   async read(account: string): Promise<string | null> {
     this.assertAccount(account);
-    const result = await this.run({
+    const head = await this.find(account);
+    if (head.code === ITEM_NOT_FOUND) {
+      return null;
+    }
+    const results = [head];
+    let value = head.stdout.trim();
+    const { generation, count } = partsOf(head.code === 0 ? value : '');
+    if (count > 0) {
+      for (let part = 1; part <= count; part++) {
+        results.push(await this.find(partAccount(account, generation, part)));
+      }
+      value = results
+        .slice(1)
+        .map((result) => result.stdout.trim())
+        .join('');
+    }
+    const refused = results.find((result) => result.code !== 0);
+    if (refused !== undefined || !this.options.value.test(value)) {
+      throw this.failed('read from', refused ?? head);
+    }
+    for (const result of results.slice(1)) {
+      registerSecret(result.stdout.trim(), this.options.what);
+    }
+    registerSecret(value, this.options.what);
+    return value;
+  }
+
+  /** Idempotent: an item already gone is a success. */
+  async delete(account: string): Promise<void> {
+    this.assertAccount(account);
+    await this.removeParts(
+      account,
+      await this.storedParts(account, 'removed from'),
+    );
+    await this.remove(account);
+  }
+
+  private find(account: string): Promise<ManagedCommandResult> {
+    return this.run({
       label: `keychain:${this.options.service}`,
       command: SECURITY,
       args: [
@@ -83,20 +179,29 @@ export class KeychainStore {
       ],
       timeoutMs: KEYCHAIN_TIMEOUT_MS,
     });
-    if (result.code === ITEM_NOT_FOUND) {
-      return null;
-    }
-    const value = result.stdout.trim();
-    if (result.code !== 0 || !this.options.value.test(value)) {
-      throw this.failed('read from', result);
-    }
-    registerSecret(value, this.options.what);
-    return value;
   }
 
-  /** Idempotent: an item already gone is a success. */
-  async delete(account: string): Promise<void> {
-    this.assertAccount(account);
+  private async storedParts(
+    account: string,
+    verb: string,
+  ): Promise<StoredParts> {
+    const head = await this.find(account);
+    if (head.code !== 0 && head.code !== ITEM_NOT_FOUND) {
+      throw this.failed(verb, head);
+    }
+    return partsOf(head.code === 0 ? head.stdout.trim() : '');
+  }
+
+  private async removeParts(
+    account: string,
+    { generation, count }: StoredParts,
+  ): Promise<void> {
+    for (let part = 1; part <= count; part++) {
+      await this.remove(partAccount(account, generation, part));
+    }
+  }
+
+  private async remove(account: string): Promise<void> {
     const result = await this.run({
       label: `keychain:${this.options.service}`,
       command: SECURITY,

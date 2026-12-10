@@ -535,6 +535,7 @@ export function ProjectTeamOverrides({
                 key={selected.id}
                 members={shown.pool ?? []}
                 agentsApi={apis.agents}
+                mcpRegistryApi={apis.mcpRegistry}
                 capabilities={capabilities}
                 capabilitiesLoading={capabilitiesLoading}
                 registryState={registryState}

@@ -737,6 +737,25 @@ describe('McpSection — a Geniro server’s sign-in', () => {
     ).toBeDefined();
   });
 
+  it('offers Sign in on a Geniro server the member has switched off', () => {
+    const el = render({
+      listing: listing(),
+      loading: false,
+      registry: {
+        servers: [needsSignIn],
+        disabled: [needsSignIn.id],
+        warning: null,
+        signIn: signInClient(),
+        onSetEnabled: vi.fn(),
+      },
+    });
+    const row = geniroRowOf(el, 'github');
+    expect(
+      row.querySelector('[role="switch"]')?.getAttribute('aria-checked'),
+    ).toBe('false');
+    expect(buttonNamed(row, 'Sign in')).toBeDefined();
+  });
+
   it('draws no Sign in on a Geniro server that is signed in and works', () => {
     const working = aRegistryServer({
       id: 'global/linear',

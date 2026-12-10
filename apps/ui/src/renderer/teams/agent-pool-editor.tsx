@@ -84,7 +84,7 @@ const NO_TEAMS: readonly [] = [];
 export function AgentPoolEditor({
   members,
   agentsApi,
-  mcpRegistryApi = null,
+  mcpRegistryApi,
   capabilities,
   capabilitiesLoading,
   registryState = null,
@@ -102,8 +102,8 @@ export function AgentPoolEditor({
 }: {
   members: readonly TeamAgentPoolMember[];
   agentsApi: DaemonApis['agents'] | null;
-  /** The daemon's MCP registry, which a member window signs a Geniro server in with; absent, none offers Sign in. */
-  mcpRegistryApi?: DaemonApis['mcpRegistry'] | null;
+  /** The daemon's MCP registry, which a member window signs a Geniro server in with; null, none offers Sign in. */
+  mcpRegistryApi: DaemonApis['mcpRegistry'] | null;
   /** `GET /v1/capabilities`: each CLI's approval modes, profile support and MCP allow-list. */
   capabilities: CapabilitiesDto | null;
   capabilitiesLoading: boolean;

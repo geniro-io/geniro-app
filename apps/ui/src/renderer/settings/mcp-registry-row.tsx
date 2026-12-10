@@ -49,6 +49,12 @@ export interface McpServerActions {
   ) => void;
   /** Moves a CLI's own copy of the server into it, switched off on Geniro's turns. */
   moveCopy: (found: McpDiscoveredServer) => void;
+  /** Switches several CLI copies off one after another, then moves the ones Geniro has not linked in with one request. */
+  switchOffCopies: (
+    server: McpRegistryServer,
+    copies: readonly McpServerCopyRequestDtoCopy[],
+    found: readonly McpDiscoveredServer[],
+  ) => void;
   /** Opens the server's editor. */
   edit: (server: McpRegistryServer) => void;
   /** Moves the server into a project, or with null to the global list. */

@@ -92,6 +92,7 @@ function renderDetails(
     setEnabled: vi.fn(),
     setCopy: vi.fn(),
     moveCopy: vi.fn(),
+    switchOffCopies: vi.fn(),
     edit: vi.fn(),
     move: vi.fn(),
     addToProject: vi.fn(),
@@ -451,7 +452,7 @@ describe('McpServerDetails', () => {
     expect(document.body.textContent).not.toContain('CLI copies');
   });
 
-  it('draws the links row after the facts and the CLI copies, with the sign-in buttons in it', () => {
+  it('draws the access buttons in one row, after the facts and before the CLI copies', () => {
     renderDetails(
       aServer({
         kind: 'remote',
@@ -463,27 +464,29 @@ describe('McpServerDetails', () => {
       }),
     );
 
-    const links = document.querySelector<HTMLElement>(
-      '[data-slot="mcp-server-links"]',
+    const access = document.querySelector<HTMLElement>(
+      '[data-slot="mcp-server-access"]',
     );
+    expect(
+      [...(access?.querySelectorAll('button') ?? [])].map((button) =>
+        button.textContent?.trim(),
+      ),
+    ).toEqual(['Sign in', 'Client ID…']);
     const facts = document.querySelector('[data-slot="mcp-server-facts"]');
     const copies = document.querySelector('[data-slot="mcp-server-copies"]');
-    const labels = [...(links?.querySelectorAll('button') ?? [])].map(
-      (button) => button.textContent?.trim(),
-    );
-    expect(labels).toEqual(expect.arrayContaining(['Sign in', 'Client ID…']));
     expect(
       Boolean(
         facts &&
-        links &&
-        facts.compareDocumentPosition(links) & Node.DOCUMENT_POSITION_FOLLOWING,
+        access &&
+        facts.compareDocumentPosition(access) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
       ),
     ).toBe(true);
     expect(
       Boolean(
+        access &&
         copies &&
-        links &&
-        copies.compareDocumentPosition(links) &
+        access.compareDocumentPosition(copies) &
           Node.DOCUMENT_POSITION_FOLLOWING,
       ),
     ).toBe(true);
@@ -496,21 +499,18 @@ describe('McpServerDetails', () => {
     ).toBeNull();
   });
 
-  it('puts Check now, Edit…, Move or add… and Delete in the links row, Delete last', () => {
+  it('docks Check now, Edit…, Move or add… and Delete in the footer, Delete last', () => {
     renderDetails(aServer({ name: 'notion' }), [], {
       places: [{ id: 'p-api', name: 'acme-api' }],
     });
 
-    const links = document.querySelector<HTMLElement>(
-      '[data-slot="mcp-server-links"]',
-    );
+    const footer = document.querySelector('[data-slot="side-sheet-footer"]');
     expect(
-      [...(links?.querySelectorAll('button') ?? [])].map((button) =>
+      [...(footer?.querySelectorAll('button') ?? [])].map((button) =>
         button.textContent?.trim(),
       ),
     ).toEqual(['Check now', 'Edit…', 'Move or add…', 'Delete']);
   });
-
   it('names the phone bar MCP servers, and the server once, in the head', () => {
     renderDetails(aServer({ name: 'linear' }));
 
@@ -569,27 +569,24 @@ describe('McpServerDetails', () => {
     ).toBe('false');
   });
 
-  it('switches every copy in Loaded twice off with Switch off all', () => {
+  it('switches every copy in Loaded twice off with Switch off all, in one action', () => {
     const claude = copy('claude', null, true);
     const codex = copy('codex', null, true);
+    const found = aDiscovered({});
     const server = aServer({ name: 'linear', movedFrom: [claude, codex] });
-    const actions = renderDetails(server, [], {
+    const actions = renderDetails(server, [found], {
       identities: PUBLISHED_IDENTITIES,
     });
 
     act(() => buttonIn(groupNamed('Loaded twice'), 'Switch off all')?.click());
 
-    expect(actions.setCopy).toHaveBeenCalledTimes(2);
-    expect(actions.setCopy).toHaveBeenCalledWith(
+    expect(actions.switchOffCopies).toHaveBeenCalledTimes(1);
+    expect(actions.switchOffCopies).toHaveBeenCalledWith(
       server,
-      copyRequestOf(claude),
-      false,
+      [copyRequestOf(claude), copyRequestOf(codex)],
+      [found],
     );
-    expect(actions.setCopy).toHaveBeenCalledWith(
-      server,
-      copyRequestOf(codex),
-      false,
-    );
+    expect(actions.setCopy).not.toHaveBeenCalled();
   });
 
   it('lists a CLI copy Geniro has not linked under Loaded twice, and moves it in with its Switch off', () => {

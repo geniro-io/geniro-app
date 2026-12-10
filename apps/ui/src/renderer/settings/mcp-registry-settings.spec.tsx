@@ -1342,6 +1342,79 @@ describe('Server switches and CLI copies in the side panel', () => {
     });
   });
 
+  it('switches every copy in Loaded twice off one after another, the next only once the last write answered', async () => {
+    const claudeCopy = {
+      cli: 'claude' as const,
+      profile: null,
+      scope: 'user' as const,
+      name: 'linear',
+      on: true,
+    };
+    const codexCopy = { ...claudeCopy, cli: 'codex' as const };
+    api.listMcpRegistryServers.mockResolvedValue(
+      listOf(
+        aServer({
+          id: 'global/linear',
+          name: 'linear',
+          toolCount: 12,
+          movedFrom: [claudeCopy, codexCopy],
+        }),
+      ),
+    );
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [
+        aFound({
+          key: 'k-linear',
+          name: 'linear',
+          inGeniro: 'global/linear',
+          sources: [
+            aSource({ id: 'cursor-user', cli: 'cursor-agent', name: 'linear' }),
+          ],
+        }),
+      ],
+      unreadable: [],
+    });
+    const answers: (() => void)[] = [];
+    api.setMcpRegistryServerCopy.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answers.push(() => resolve(LINEAR));
+        }),
+    );
+    api.moveDiscoveredMcpServers.mockResolvedValue({ moved: [] });
+    await renderPage();
+    await press(tileOf('linear').querySelector('button'));
+
+    await press(buttonIn(sheet(), 'Switch off all'));
+
+    expect(api.setMcpRegistryServerCopy).toHaveBeenCalledTimes(1);
+    expect(api.moveDiscoveredMcpServers).not.toHaveBeenCalled();
+    await act(async () => {
+      answers[0]?.();
+      await Promise.resolve();
+    });
+    expect(api.setMcpRegistryServerCopy).toHaveBeenCalledTimes(2);
+    expect(api.setMcpRegistryServerCopy).toHaveBeenLastCalledWith({
+      scope: 'global',
+      name: 'linear',
+      mcpServerCopyRequestDto: {
+        copy: { cli: 'codex', profile: null, scope: 'user', name: 'linear' },
+        on: false,
+      },
+    });
+    expect(api.moveDiscoveredMcpServers).not.toHaveBeenCalled();
+    await act(async () => {
+      answers[1]?.();
+      for (let tick = 0; tick < 5; tick += 1) {
+        await Promise.resolve();
+      }
+    });
+    expect(api.moveDiscoveredMcpServers).toHaveBeenCalledTimes(1);
+    expect(
+      api.moveDiscoveredMcpServers.mock.calls[0]?.[0]?.mcpMoveRequestDto.items,
+    ).toEqual([{ key: 'k-linear', sources: ['cursor-user'] }]);
+  });
+
   it('draws no Loaded twice for a copy that is switched off beside a server that is on', async () => {
     api.listMcpRegistryServers.mockResolvedValue(
       listOf(

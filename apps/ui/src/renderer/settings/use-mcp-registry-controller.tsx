@@ -455,30 +455,61 @@ export function useMcpRegistryController({
     },
     [api, readAll],
   );
-  const moveCopy = useLatestCallback(
-    (found: McpDiscoveredServer): void => {
+  const moveCopies = useLatestCallback(
+    async (found: readonly McpDiscoveredServer[]): Promise<void> => {
       if (api === null) {
         return;
       }
-      const sources = found.sources
-        .filter((source) => !source.moved)
-        .map((source) => source.id);
-      if (sources.length === 0) {
+      const items = found
+        .map((item) => ({
+          key: item.key,
+          sources: item.sources
+            .filter((source) => !source.moved)
+            .map((source) => source.id),
+        }))
+        .filter((item) => item.sources.length > 0);
+      if (items.length === 0) {
         return;
       }
-      void profilesOf()
-        .then((profiles) =>
-          api.moveDiscoveredMcpServers({
-            mcpMoveRequestDto: {
-              profiles,
-              items: [{ key: found.key, sources }],
-            },
-          }),
-        )
+      const profiles = await profilesOf();
+      await api.moveDiscoveredMcpServers({
+        mcpMoveRequestDto: { profiles, items },
+      });
+    },
+    [api, profilesOf],
+  );
+  const moveCopy = useLatestCallback(
+    (found: McpDiscoveredServer): void => {
+      void moveCopies([found])
         .then(() => readAll())
         .catch(fail);
     },
-    [api, profilesOf, readAll],
+    [moveCopies, readAll],
+  );
+  const switchOffCopies = useLatestCallback(
+    (
+      server: McpRegistryServer,
+      copies: readonly McpServerCopyRequestDtoCopy[],
+      found: readonly McpDiscoveredServer[],
+    ): void => {
+      if (api === null) {
+        return;
+      }
+      const switchAll = async (): Promise<void> => {
+        for (const copy of copies) {
+          await api.setMcpRegistryServerCopy({
+            scope: registryScopeOf(server),
+            name: server.name,
+            mcpServerCopyRequestDto: { copy, on: false },
+          });
+        }
+        await moveCopies(found);
+      };
+      void switchAll()
+        .then(() => readAll())
+        .catch(fail);
+    },
+    [api, moveCopies, readAll],
   );
 
   const actions = useMemo<McpServerActions>(
@@ -493,6 +524,7 @@ export function useMcpRegistryController({
       setEnabled,
       setCopy,
       moveCopy,
+      switchOffCopies,
       edit,
       move,
       addToProject,
@@ -511,6 +543,7 @@ export function useMcpRegistryController({
       setEnabled,
       setCopy,
       moveCopy,
+      switchOffCopies,
     ],
   );
 

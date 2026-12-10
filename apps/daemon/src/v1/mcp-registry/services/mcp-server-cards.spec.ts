@@ -32,7 +32,7 @@ const COMMAND_RUNS_NOTICE =
 const MOVE_COMMANDS_NOTICE =
   'Approving lets agents start these commands on your Mac, with your files and logins, whenever they use them.';
 const CLI_COPIES_NOTICE =
-  "Their copies in your CLIs are switched off on Geniro's turns: claude · default.";
+  "Their copies in your CLIs are switched off on Geniro's turns: claude · Default profile.";
 const NEVER_APPROVED_NOTICE =
   'It was never approved: approving makes every line above run.';
 const SK_KEY = 'sk-' + 'a'.repeat(24);

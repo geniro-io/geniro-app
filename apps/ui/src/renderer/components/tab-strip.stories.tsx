@@ -3,6 +3,7 @@ import { History, NotebookPen, Puzzle, UsersRound } from 'lucide-react';
 import { useState } from 'react';
 
 import { PhoneWidth, ThemePair } from '../__stories__/sheet';
+import { ProjectDot } from '../teams/project-mark';
 import { StateGlyph } from './state-mark';
 import { TabStrip, type TabStripTab } from './tab-strip';
 
@@ -98,6 +99,38 @@ export const WithMarks: Story = {
           onSelect={() => {}}
           label="Task panel"
           idPrefix="marks-done"
+        />
+      </div>
+    </ThemePair>
+  ),
+};
+
+/** A project's colour dot inside each tab before its name: Settings → MCP servers, one tab per project. */
+export const WithDots: Story = {
+  render: () => (
+    <ThemePair>
+      <div className="w-[420px]">
+        <TabStrip
+          tabs={[
+            { id: 'global', label: 'Global' },
+            {
+              id: 'web',
+              label: 'acme-web',
+              count: 5,
+              dot: <ProjectDot color="blue" />,
+            },
+            {
+              id: 'long',
+              label: 'a-project-with-a-name-long-enough-to-be-cut-short',
+              title: 'a-project-with-a-name-long-enough-to-be-cut-short',
+              count: 2,
+              dot: <ProjectDot color="purple" />,
+            },
+          ]}
+          value="web"
+          onSelect={() => {}}
+          label="Where the servers work"
+          idPrefix="dots"
         />
       </div>
     </ThemePair>

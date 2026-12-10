@@ -69,6 +69,32 @@ describe('TabStrip', () => {
     expect(strip.scrollLeft).toBe(0);
   });
 
+  it('draws a tab’s dot inside the tab before its label, with its own tooltip', () => {
+    act(() => {
+      root.render(
+        <TabStrip<Id>
+          label="Sections"
+          idPrefix="sections"
+          tabs={[
+            { id: 'first', label: 'First' },
+            {
+              id: 'second',
+              label: 'Second',
+              title: 'Second, in full',
+              dot: <i data-testid="dot" />,
+            },
+          ]}
+          value="first"
+          onSelect={() => undefined}
+        />,
+      );
+    });
+
+    const tab = container.querySelector<HTMLElement>('#sections-tab-second')!;
+    expect(tab.firstElementChild?.getAttribute('data-testid')).toBe('dot');
+    expect(tab.title).toBe('Second, in full');
+  });
+
   it('draws a tab’s mark inside the tab, after its label and count', () => {
     act(() => {
       root.render(

@@ -83,6 +83,19 @@ const switchOffBlockVariants = cva(
   },
 );
 
+/** Where every server the popup moves goes, in place of where each was found. */
+export type McpMoveDestination =
+  { kind: 'global' } | { kind: 'project'; projectId: string; name: string };
+
+function placeOfDestination(
+  into: McpMoveDestination | null,
+): string | undefined {
+  if (into === null) {
+    return undefined;
+  }
+  return into.kind === 'global' ? GLOBAL_PLACE : into.projectId;
+}
+
 /** What the person changed on one row. A row with no entry keeps what the daemon found. */
 interface RowEdit {
   name?: string;
@@ -1119,9 +1132,12 @@ export function McpMigrationDialog({
   readProfiles = readCliProfileDirs,
   remote = isRemoteRuntime(),
   onAddByHand,
+  into = null,
 }: {
   open: boolean;
   onClose: () => void;
+  /** Moves every picked server into this place; absent moves each where it was found. */
+  into?: McpMoveDestination | null;
   /** Opens Add server for a server whose key is written into its address or command line. */
   onAddByHand?: (server: McpDiscoveredServer) => void;
   only?: McpDiscoverRequestDtoOnly | null;
@@ -1137,6 +1153,7 @@ export function McpMigrationDialog({
   remote?: boolean;
 }): React.JSX.Element {
   const onlyAgent = only?.agentKind ?? null;
+  const intoPlace = placeOfDestination(into);
   const onlyDir = only?.dir ?? null;
   const [found, setFound] = useState<McpDiscoveredListDto | null>(null);
   const foundRef = useRef<McpDiscoveredListDto | null>(null);
@@ -1256,14 +1273,16 @@ export function McpMigrationDialog({
     setDone({});
     setSteps({});
     setPage(null);
-    movedInto.current = new Set();
+    movedInto.current = new Set(
+      intoPlace === undefined || intoPlace === GLOBAL_PLACE ? [] : [intoPlace],
+    );
     splitKeys.current = [];
     foundRef.current = null;
     discoveryStale.current = true;
     setError(null);
     setFound(null);
     read();
-  }, [open, read]);
+  }, [open, read, intoPlace]);
 
   useEffect(() => {
     if (!open || client === null) {
@@ -1346,7 +1365,13 @@ export function McpMigrationDialog({
     .filter((server) => !justMoved.has(server.key))
     .map((server) => {
       const edit = edits[server.key];
-      const plan = planOf(server, edit, taken);
+      const plan = planOf(
+        server,
+        intoPlace === undefined || edit?.place !== undefined
+          ? edit
+          : { ...edit, place: intoPlace },
+        taken,
+      );
       return {
         server,
         edit,
@@ -1718,7 +1743,11 @@ export function McpMigrationDialog({
       title={
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-[12px]">
           <span className="max-w-full truncate">
-            Move your MCP servers to Geniro
+            {into === null
+              ? 'Move your MCP servers to Geniro'
+              : into.kind === 'global'
+                ? 'Move your MCP servers into Global'
+                : `Move your MCP servers into ${into.name}`}
           </span>
           {subtitle === null ? null : (
             <span

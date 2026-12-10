@@ -16,6 +16,8 @@ export interface TabStripTab<T extends string> {
   title?: string;
   /** A 14px glyph drawn before the label. */
   icon?: LucideIcon;
+  /** A small mark drawn inside the tab before its label (a project's colour dot). */
+  dot?: React.ReactNode;
   /** Draws the glyph alone, the label kept for the tooltip and screen readers; needs `icon`. */
   iconOnly?: boolean;
   /** A state glyph drawn inside the tab after its label (a working spinner, a done check). */
@@ -153,6 +155,7 @@ export function TabStrip<T extends string>({
                   className="size-[14px] shrink-0"
                 />
               )}
+              {tab.dot}
               <span
                 className={cn(
                   'max-w-[240px] truncate',

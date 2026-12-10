@@ -430,6 +430,7 @@ export function ProjectTeamOverrides({
               mcpDisabled={shown.mcpDisabled}
               registry={memberRegistryOf({
                 agent: shown.agent,
+                signIn: apis.mcpRegistry,
                 state: registryState,
                 disabled: shown.mcpRegistryDisabled,
                 onSetEnabled: (id, enabled) =>

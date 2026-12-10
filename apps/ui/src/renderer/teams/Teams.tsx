@@ -1411,6 +1411,7 @@ export function Teams({
         state: memberRegistryState,
         disabled: entry.mcpRegistryDisabled,
         profile: entry.configDir ?? null,
+        signIn: apis?.mcpRegistry,
         connectorPrefix: connectorPrefixOf(entry.agent),
         onSetCopy: writeMemberCopy,
         onSetEnabled: (id, enabled) =>
@@ -2115,6 +2116,7 @@ export function Teams({
               state: memberRegistryState,
               disabled: selected.mcpRegistryDisabled,
               profile: selected.configDir ?? null,
+              signIn: apis?.mcpRegistry,
               connectorPrefix: connectorPrefixOf(selected.agent),
               onSetCopy: writeMemberCopy,
               onSetEnabled: (id, enabled) =>
@@ -2180,6 +2182,7 @@ export function Teams({
         capabilities={capabilities}
         capabilitiesLoading={capabilitiesLoading}
         registryState={memberRegistryState}
+        mcpRegistryApi={apis?.mcpRegistry ?? null}
         onSetCopy={writeMemberCopy}
         defaultAgent={selected.agent}
         nodeApproval={selected.approval}

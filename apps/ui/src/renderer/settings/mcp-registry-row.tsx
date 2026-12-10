@@ -15,6 +15,7 @@ import { McpServerRow } from '../components/mcp-server-row';
 import {
   McpSignInActions,
   type McpSignInClient,
+  McpSignInOnMac,
 } from '../components/mcp-sign-in-panel';
 import { Button } from '../components/ui/button';
 import { Switch } from '../components/ui/switch';
@@ -231,11 +232,7 @@ function FixAction({
   switch (need) {
     case 'sign_in':
       return remote ? (
-        <span
-          data-slot="mcp-sign-in-on-mac"
-          className="text-[12.5px] text-muted-foreground">
-          Sign in on your Mac
-        </span>
+        <McpSignInOnMac />
       ) : (
         <Button
           type="button"

@@ -111,6 +111,16 @@ export function McpSignInActions({
   );
 }
 
+export function McpSignInOnMac(): React.JSX.Element {
+  return (
+    <span
+      data-slot="mcp-sign-in-on-mac"
+      className="text-[12.5px] text-muted-foreground">
+      Sign in on your Mac
+    </span>
+  );
+}
+
 /**
  * A remote server's sign-in as a compact block under the server it started
  * from: while it runs, its state and why; once it has ended, why it did not

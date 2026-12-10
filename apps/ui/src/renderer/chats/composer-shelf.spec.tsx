@@ -165,7 +165,7 @@ const COUNTER_MARKS = [
   'h-[24px]',
   'rounded-md',
   'bg-card',
-  'shadow-[0_0_0_1px_var(--border)]',
+  'shadow-[inset_0_0_0_1px_var(--border)]',
 ];
 const ACTION_MARKS = ['h-[24px]', 'rounded-md', 'bg-accent', 'font-medium'];
 

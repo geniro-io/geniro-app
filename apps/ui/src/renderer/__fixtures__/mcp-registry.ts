@@ -35,6 +35,7 @@ export function aRegistryServer(
     lastCheckedAt: null,
     toolCount: null,
     signedIn: false,
+    signInProblem: null,
     ...overrides,
   };
 }

@@ -12,33 +12,20 @@ import { McpServerDetails } from './mcp-server-details';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 function aServer(overrides: Partial<McpRegistryServer>): McpRegistryServer {
-  return {
+  return aRegistryServer({
     id: 'global/demo',
-    scope: 'global',
-    projectId: null,
     name: 'demo',
-    kind: 'remote',
-    target: 'https://mcp.example.test/mcp',
-    signIn: 'none',
-    approval: 'approved',
-    status: 'ready',
-    detail: null,
     hash: 'h-demo',
     text: 'name: demo\n',
     definition: null,
     approvedText: 'name: demo\n',
-    secretNames: { env: [], headers: [] },
-    secretsMissing: [],
-    movedFrom: [],
-    cliCopyOff: false,
-    promptCount: null,
-    resourceCount: null,
-    lastCheckedAt: null,
     toolCount: 3,
-    signedIn: false,
     ...overrides,
-  };
+  });
 }
+
+const KEYCHAIN_FAILED =
+  'Geniro could not save the sign-in to the macOS Keychain.';
 
 let container: HTMLDivElement;
 let root: Root;
@@ -174,6 +161,33 @@ describe('McpServerDetails', () => {
       (button) => button.textContent?.trim() === 'Sign in again',
     );
     expect(press).toBeDefined();
+  });
+
+  it('names Sign in again for a server whose last sign-in the Keychain could not keep, and the Mac on a paired phone', () => {
+    const server = aServer({
+      kind: 'remote',
+      signIn: 'oauth',
+      status: 'needs_sign_in',
+      detail: KEYCHAIN_FAILED,
+      signedIn: false,
+      signInProblem: 'keychain',
+    });
+    renderDetails(server);
+
+    expect(problemLine().textContent).toBe(
+      `${KEYCHAIN_FAILED} Press Sign in again.`,
+    );
+    expect(
+      [...document.querySelectorAll('button')].map((button) =>
+        button.textContent?.trim(),
+      ),
+    ).toContain('Sign in again');
+
+    renderDetails(server, [], { remote: true });
+
+    expect(problemLine().textContent).toBe(
+      `${KEYCHAIN_FAILED} Sign in on your Mac.`,
+    );
   });
 
   it('says what the server answered and asks for no press the line already names, for a key it did not accept', () => {

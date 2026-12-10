@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import type {
   McpDiscoveredServer,
   McpDiscoveredSource,
@@ -36,32 +37,15 @@ function aSource(overrides: Partial<McpDiscoveredSource>): McpDiscoveredSource {
 }
 
 function aServer(overrides: Partial<McpRegistryServer>): McpRegistryServer {
-  return {
+  return aRegistryServer({
     id: 'global/demo',
-    scope: 'global',
-    projectId: null,
     name: 'demo',
-    kind: 'remote',
-    target: 'https://mcp.example.test/mcp',
-    signIn: 'none',
-    approval: 'approved',
-    status: 'ready',
-    detail: null,
     hash: 'h-demo',
     text: 'name: demo\n',
     definition: null,
     approvedText: 'name: demo\n',
-    secretNames: { env: [], headers: [] },
-    secretsMissing: [],
-    movedFrom: [],
-    cliCopyOff: false,
-    promptCount: null,
-    resourceCount: null,
-    lastCheckedAt: null,
-    toolCount: null,
-    signedIn: false,
     ...overrides,
-  };
+  });
 }
 
 function aFound(overrides: Partial<McpDiscoveredServer>): McpDiscoveredServer {

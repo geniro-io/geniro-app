@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import { userEvent, within } from 'storybook/test';
 
+import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import type {
   McpDiscoveredServer,
   McpDiscoveredSource,
@@ -56,18 +57,14 @@ function aFound(overrides: Partial<McpDiscoveredServer>): McpDiscoveredServer {
   };
 }
 
-function aRegistryServer(name: string): McpRegistryServer {
-  return {
+function aKeyedServer(name: string): McpRegistryServer {
+  return aRegistryServer({
     id: `global/${name}`,
-    scope: 'global',
-    projectId: null,
     name,
     kind: 'command',
     target: 'uvx git-tools',
     signIn: 'env_secrets',
-    approval: 'approved',
     status: 'keys_missing',
-    detail: null,
     hash: 'h-demo',
     text: `name: ${name}\n`,
     definition: null,
@@ -75,13 +72,7 @@ function aRegistryServer(name: string): McpRegistryServer {
     secretNames: { env: ['GIT_TOKEN'], headers: [] },
     secretsMissing: ['GIT_TOKEN'],
     movedFrom: [{ cli: 'claude', profile: null, scope: 'user', name }],
-    cliCopyOff: false,
-    promptCount: null,
-    resourceCount: null,
-    lastCheckedAt: null,
-    toolCount: null,
-    signedIn: false,
-  };
+  });
 }
 
 const LINEAR = aFound({
@@ -195,16 +186,16 @@ function storyApi(
       later({
         servers: moved
           ? [
-              { ...aRegistryServer('linear'), status: 'ready' as const },
-              { ...aRegistryServer('linear-work'), status: 'ready' as const },
+              { ...aKeyedServer('linear'), status: 'ready' as const },
+              { ...aKeyedServer('linear-work'), status: 'ready' as const },
               {
-                ...aRegistryServer('sentry'),
+                ...aKeyedServer('sentry'),
                 kind: 'remote' as const,
                 signIn: 'oauth' as const,
                 status: 'needs_sign_in' as const,
               },
-              { ...aRegistryServer('stripe'), status: 'ready' as const },
-              aRegistryServer('git-tools'),
+              { ...aKeyedServer('stripe'), status: 'ready' as const },
+              aKeyedServer('git-tools'),
             ]
           : [],
         projectDisabled: [],
@@ -245,9 +236,9 @@ function storyApi(
         error: null,
         problem: null,
       }),
-    setMcpRegistryServerClient: () => later(aRegistryServer('linear')),
-    copyMcpRegistryServerSecrets: () => later(aRegistryServer('git-tools')),
-    checkMcpRegistryServer: () => later(aRegistryServer('git-tools')),
+    setMcpRegistryServerClient: () => later(aKeyedServer('linear')),
+    copyMcpRegistryServerSecrets: () => later(aKeyedServer('git-tools')),
+    checkMcpRegistryServer: () => later(aKeyedServer('git-tools')),
   };
 }
 

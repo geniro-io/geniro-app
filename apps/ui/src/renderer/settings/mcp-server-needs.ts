@@ -37,6 +37,15 @@ export function needOf(server: McpRegistryServer): McpNeed | null {
   return server.status === 'failed' ? 'failed' : null;
 }
 
+/** The press that starts a server's sign-in: again once it held one, or its last one could not be kept. */
+export function signInPress(
+  server: Pick<McpRegistryServer, 'signedIn' | 'signInProblem'>,
+): 'Sign in' | 'Sign in again' {
+  return server.signedIn || server.signInProblem === 'keychain'
+    ? 'Sign in again'
+    : 'Sign in';
+}
+
 /** When a server was last checked, as the end of a sentence: `checked 5m ago`. */
 export function checkedAgo(
   at: string | null,
@@ -77,7 +86,7 @@ export function needWords(
           tone: 'warn',
           word: 'Needs sign-in',
           why: server.detail,
-          whyBad: false,
+          whyBad: server.signInProblem === 'keychain',
         };
       }
       return {

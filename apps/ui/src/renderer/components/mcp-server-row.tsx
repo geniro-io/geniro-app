@@ -102,22 +102,25 @@ export function McpServerRow({
           'flex min-w-0 flex-1 flex-col',
           compact ? 'gap-0' : 'gap-[2px]',
         )}>
-        <span className="flex min-w-0 items-center gap-[8px]">
+        <span
+          data-slot="mcp-server-name-line"
+          className={cn(
+            'flex min-w-0 items-center',
+            compact
+              ? 'h-[18px] flex-wrap gap-x-[8px] gap-y-[4px] overflow-hidden'
+              : 'gap-[8px]',
+          )}>
           <span
             title={name}
             className={cn(
               'min-w-[4ch] truncate',
-              compact ? 'text-[12.5px]' : 'text-[13px] font-medium',
+              compact ? 'text-[12.5px]/[18px]' : 'text-[13px] font-medium',
               (dim || struck) && 'text-muted-foreground',
               struck && 'line-through',
             )}>
             {name}
           </span>
-          {source(
-            compact
-              ? 'max-w-[50%] min-w-0 shrink max-sm:hidden'
-              : 'shrink-0 max-sm:hidden',
-          )}
+          {source('shrink-0 max-sm:hidden')}
         </span>
         {compact || line === null || line === '' ? null : (
           <span

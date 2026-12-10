@@ -667,6 +667,34 @@ describe('WorkRow', () => {
   const slot = (name: string): Element | null =>
     container.querySelector(`[data-slot="${name}"]`);
 
+  it('draws the open body footer’s Collapse with an open fold chevron', () => {
+    const onCollapse = vi.fn();
+    act(() =>
+      root.render(
+        <WorkRow
+          title="Writer"
+          fold={{
+            toggleLabel: 'Show the call',
+            open: true,
+            onToggle: vi.fn(),
+            onCollapse,
+            rootRef: { current: null },
+          }}>
+          <BlockToolFooter count={2} />
+        </WorkRow>,
+      ),
+    );
+
+    const collapse = slot('block-footer-collapse');
+    expect(
+      collapse
+        ?.querySelector('[data-slot="fold-chevron"]')
+        ?.getAttribute('data-state'),
+    ).toBe('open');
+    act(() => (collapse as HTMLButtonElement).click());
+    expect(onCollapse).toHaveBeenCalledTimes(1);
+  });
+
   it('spans an open body across the card, inset by 12px and never by a left indent', () => {
     renderRow({});
 

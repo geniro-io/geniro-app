@@ -1,9 +1,8 @@
-import { ChevronDown, ChevronUp } from 'lucide-react';
-
 import {
   GALLERY_ACTION_CLASS,
   useCardLayout,
 } from '../components/transcript-card';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { cn } from '../components/ui/utils';
 import { MarkdownContent } from './markdown-content';
 import { useThreadFlag } from './thread-ui-memory';
@@ -20,13 +19,10 @@ export function ShowMoreLabel({
   /** What the folded toggle says. */
   more?: string;
 }): React.JSX.Element {
-  return expanded ? (
+  return (
     <>
-      <ChevronUp aria-hidden="true" className="size-3" /> Show less
-    </>
-  ) : (
-    <>
-      <ChevronDown aria-hidden="true" className="size-3" /> {more}
+      <FoldChevron open={expanded} className="size-3" />{' '}
+      {expanded ? 'Show less' : more}
     </>
   );
 }

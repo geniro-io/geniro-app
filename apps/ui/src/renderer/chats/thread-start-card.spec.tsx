@@ -528,13 +528,22 @@ describe('ThreadStartCard — a thread filed with no board card', () => {
 
       expect(brief()?.classList.contains('line-clamp-3')).toBe(true);
       expect(toggle()?.textContent).toBe(' Show more');
-      expect(toggle()?.querySelector('svg')).not.toBeNull();
+      expect(
+        toggle()
+          ?.querySelector('[data-slot="fold-chevron"]')
+          ?.getAttribute('data-state'),
+      ).toBe('closed');
 
       await act(async () => {
         toggle()?.click();
       });
       expect(brief()?.classList.contains('line-clamp-3')).toBe(false);
       expect(toggle()?.textContent).toBe(' Show less');
+      expect(
+        toggle()
+          ?.querySelector('[data-slot="fold-chevron"]')
+          ?.getAttribute('data-state'),
+      ).toBe('open');
 
       await act(async () => {
         root.render(null);

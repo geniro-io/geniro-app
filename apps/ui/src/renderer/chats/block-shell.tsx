@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { createContext, useContext, useLayoutEffect, useRef } from 'react';
 
 import { FoldChevron } from '../components/ui/fold-chevron';
@@ -625,7 +625,7 @@ export function BlockToolFooter({
           data-slot="block-footer-collapse"
           onClick={collapse}
           className="-ml-1 flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-[12px] text-muted-foreground transition-colors duration-fast hover:bg-accent hover:text-foreground focus-outline">
-          <ChevronUp aria-hidden="true" className="size-[14px]" />
+          <FoldChevron open className="size-[14px]" />
           Collapse
         </button>
       )}

@@ -566,6 +566,11 @@ describe('McpServerDetails', () => {
     const source = line?.querySelector<HTMLElement>('[data-slot="row-text"]');
     expect(source?.textContent).toBe('From the codegraph plugin');
     expect(source?.className).toContain('max-sm:whitespace-normal');
+    const unlink = document.querySelector<HTMLElement>(
+      '[data-slot="mcp-copy-unlink"]',
+    );
+    expect(unlink?.textContent).toBe('Not this server');
+    expect(unlink?.className).toContain('max-sm:row-start-2');
   });
 
   it('groups the CLI copies by agent, in the order Geniro lists its agents, one profile to a row', () => {

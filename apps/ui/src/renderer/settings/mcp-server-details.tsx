@@ -353,7 +353,11 @@ function CopyRow({
     <li data-slot="mcp-copy-row">
       <Row
         gap={3}
-        className="min-h-row px-[14px] py-[10px] max-sm:min-h-[52px]">
+        className={cn(
+          'min-h-row px-[14px] py-[10px] max-sm:min-h-[52px]',
+          loose &&
+            'max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-y-[4px]',
+        )}>
         <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
           <RowText
             className="text-[13px] font-medium max-sm:text-[15px]"
@@ -392,7 +396,8 @@ function CopyRow({
             type="button"
             variant="ghost"
             size="sm"
-            className="shrink-0"
+            data-slot="mcp-copy-unlink"
+            className="shrink-0 max-sm:col-start-1 max-sm:row-start-2 max-sm:-ml-[8px] max-sm:justify-self-start"
             title={`Forget the link between ${server.name} and ${label}`}
             onClick={() => actions.setCopy(server, copyRequestOf(copy), null)}>
             Not this server
@@ -405,7 +410,7 @@ function CopyRow({
               ? `Stop ${agent} loading its own ${server.name} in Geniro’s chats`
               : `Let ${agent} load its own ${server.name} in Geniro’s chats too`
           }
-          className="shrink-0"
+          className="shrink-0 max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1"
           checked={copy.on === true}
           onCheckedChange={(on) =>
             actions.setCopy(server, copyRequestOf(copy), on)

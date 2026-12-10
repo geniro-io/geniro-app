@@ -399,9 +399,7 @@ describe('BrowserPane', () => {
     showState(run([tab({ url: PASSKEY_URL })]));
     await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
 
-    expect(passkeyHint()?.textContent).toContain(
-      "Passkeys don't work here yet",
-    );
+    expect(passkeyHint()?.textContent).toContain('Choose “Try another way”');
 
     emit({
       state: run([tab({ url: PASSWORD_URL })]),

@@ -4,7 +4,7 @@ import { Button } from '../../components/ui/button';
 import { Row, RowText } from '../../components/ui/row';
 
 const COPY =
-  "Passkeys don't work here yet — choose “Try another way” to use your password or a code.";
+  "Choose “Try another way” to use your password or a code — passkeys don't work here yet.";
 
 /** A dismissed hint is remembered by its tab and the page it sat on. */
 export function passkeyHintKey(tab: {

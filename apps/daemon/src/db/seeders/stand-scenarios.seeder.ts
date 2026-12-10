@@ -28,6 +28,7 @@ import {
   hostCardQuestions,
   hostQuestionCardInput,
 } from '../../v1/agents/utils/host-question';
+import { KEPT_AS_REPORT } from '../../v1/agents/utils/keep-as-report';
 import { pullRequestOutcomeKey } from '../../v1/agents/utils/pull-request-capture';
 import {
   carriesUsage,
@@ -3487,6 +3488,7 @@ function writeReleaseChat(
     join(userDataDir, 'attachments', runId),
     'stand-sign-in.png',
   );
+  const card = releaseRecommendations(runId);
   const items: SeedItem[] = [
     say('Cut release 4.12.0 on the stable channel once the checks are green.'),
     reply(
@@ -3494,9 +3496,9 @@ function writeReleaseChat(
     ),
     releaseSurfaceRow(),
     ...browserScreenshotRows(screenshot),
-    releaseRecommendations(runId),
-    ...releaseLessons(),
+    card,
   ];
+  items.push(...keptAsReportRows(card, items.length), ...releaseLessons());
   writeChat(em, {
     id: 'stand-cards-release',
     title: 'Release cards',
@@ -3643,6 +3645,39 @@ function releaseRecommendations(sourceRunId: string): SeedItem {
       ],
     },
   };
+}
+
+/**
+ * Keep as report on the card at `cardSeq`: every item skipped, then the
+ * Apply row naming them all. Only an analysis chat files a card, so one seeded
+ * into any other chat is settled, or it would wait on an Apply the daemon
+ * refuses there.
+ */
+function keptAsReportRows(card: SeedItem, cardSeq: number): SeedItem[] {
+  const ids = (card.payload as { items: { id: string }[] }).items.map(
+    (item) => item.id,
+  );
+  return [
+    {
+      kind: 'recommendation_outcome',
+      payload: {
+        cardSeq,
+        outcomes: ids.map((id) => ({
+          id,
+          status: 'skipped',
+          note: KEPT_AS_REPORT,
+        })),
+      },
+    },
+    {
+      kind: 'message',
+      role: 'user',
+      payload: {
+        text: KEPT_AS_REPORT,
+        apply: { cardSeq, ids, action: 'report' },
+      },
+    },
+  ];
 }
 
 /** A reflection's three lessons, two of them saved to memory. */
@@ -4548,6 +4583,14 @@ function richThreadItems(
   );
   const cardSeq = add(leadOf(releaseRecommendations(RICH_THREAD_RUN_ID)));
   add(
+    {
+      kind: 'message',
+      role: 'user',
+      payload: {
+        text: 'Apply W-1 and W-2.',
+        apply: { cardSeq, ids: ['W-1', 'W-2'] },
+      },
+    },
     lead('recommendation_outcome', {
       cardSeq,
       outcomes: [

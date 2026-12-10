@@ -872,6 +872,8 @@ describe('StandScenariosSeeder', () => {
         'tool_call',
         'tool_result',
         'recommendations',
+        'recommendation_outcome',
+        'message',
         'lessons',
         'lesson_outcome',
         'lesson_outcome',
@@ -1021,6 +1023,20 @@ describe('StandScenariosSeeder', () => {
           (kind) => !kinds.has(kind) && !undrawn.includes(kind),
         ),
       ).toEqual([]);
+    });
+
+    it('settles every recommendations card it writes outside an analysis chat, so none waits on an Apply the daemon refuses there', async () => {
+      await seed(['rich-thread', 'chat-cards']);
+      for (const runId of [RICH_THREAD_RUN_ID, `${PREFIX}cards-release`]) {
+        const rows = await itemsOf(runId);
+        const card = rows.find((row) => row.kind === 'recommendations');
+        const applied = payloadsOf(rows, 'message').flatMap((payload) => {
+          const apply = payload.apply as { cardSeq: number } | undefined;
+          return apply === undefined ? [] : [apply.cardSeq];
+        });
+        expect(card).toBeDefined();
+        expect(applied).toEqual([card?.seq]);
+      }
     });
 
     it("follows the lead's milestone with claude's own question sequence, ids matching", async () => {

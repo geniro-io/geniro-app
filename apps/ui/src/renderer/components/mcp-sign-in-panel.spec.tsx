@@ -197,6 +197,7 @@ describe('McpSignInPanel', () => {
       signInId: 'sign-1',
       state: 'failed',
       error: 'The server refused the sign-in: access denied.',
+      problem: null,
     });
     await renderPanel();
 
@@ -206,6 +207,7 @@ describe('McpSignInPanel', () => {
     expect(panel().textContent).toContain(
       'The server refused the sign-in: access denied.',
     );
+    expect(buttonIn('Set client ID')).toBeUndefined();
 
     await press(buttonIn('Try again'));
     expect(client.signInMcpRegistryServer).toHaveBeenCalledTimes(2);
@@ -353,7 +355,31 @@ describe('McpSignInPanel', () => {
     expect(buttonIn('Cancel')).toBeDefined();
   });
 
-  it('after a sign-in fails, offers Set client ID beside Try again, and saves the client it is given', async () => {
+  it('when the Keychain could not keep the sign-in, says so and offers Sign in again, with no client ID to set', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    client.signInMcpRegistryServer.mockResolvedValue(startOf({}));
+    client.getMcpSignIn.mockResolvedValue({
+      signInId: 'sign-1',
+      state: 'failed',
+      error: 'Geniro could not save the sign-in to the macOS Keychain.',
+      problem: 'keychain',
+    });
+    await renderPanel();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+
+    expect(panel().textContent).toContain(
+      'Geniro could not save the sign-in to the macOS Keychain.',
+    );
+    expect(buttonIn('Set client ID')).toBeUndefined();
+    expect(buttonIn('Try again')).toBeUndefined();
+    await press(buttonIn('Sign in again'));
+    expect(client.signInMcpRegistryServer).toHaveBeenCalledTimes(2);
+  });
+
+  it('after the provider refused Geniro as a client, offers Set client ID beside Try again, and saves the client it is given', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     client.signInMcpRegistryServer
       .mockResolvedValueOnce(startOf({}))
@@ -362,6 +388,7 @@ describe('McpSignInPanel', () => {
       signInId: 'sign-1',
       state: 'failed',
       error: 'The provider refused Geniro.',
+      problem: 'client',
     });
     client.setMcpRegistryServerClient.mockResolvedValue(undefined);
     await renderPanel();

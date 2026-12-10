@@ -47,6 +47,26 @@ const FAILED: McpSignInClient = {
   setMcpRegistryServerClient: () => Promise.reject(new Error('not used here')),
 };
 
+/** The browser came back, but the Keychain would not keep the sign-in: Sign in again, no client ID. */
+const KEYCHAIN_FAILED: McpSignInClient = {
+  signInMcpRegistryServer: () =>
+    Promise.resolve({
+      signInId: 'sign-1',
+      authorizeUrl: 'about:blank',
+      redirectUri: REDIRECT,
+      clientRequired: null,
+    }),
+  getMcpSignIn: () =>
+    Promise.resolve({
+      signInId: 'sign-1',
+      state: 'failed',
+      error: 'Geniro could not save the sign-in to the macOS Keychain.',
+      problem: 'keychain',
+    }),
+  cancelMcpSignIn: () => Promise.reject(new Error('not used here')),
+  setMcpRegistryServerClient: () => Promise.reject(new Error('not used here')),
+};
+
 const handlers = {
   scope: 'global',
   name: 'sentry',
@@ -75,3 +95,5 @@ export const Waiting: Story = {};
 export const ClientForm: Story = { args: { api: CLIENT_REQUIRED } };
 
 export const Failed: Story = { args: { api: FAILED } };
+
+export const KeychainFailed: Story = { args: { api: KEYCHAIN_FAILED } };

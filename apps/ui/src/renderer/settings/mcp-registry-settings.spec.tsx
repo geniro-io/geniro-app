@@ -1041,6 +1041,7 @@ describe('Stale copies, client IDs and failed sign-ins', () => {
       signInId: 'sign-1',
       state: 'failed',
       error: 'The provider refused the sign-in.',
+      problem: null,
     });
     await renderPage();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -1054,7 +1055,7 @@ describe('Stale copies, client IDs and failed sign-ins', () => {
     expect(cardOf('sentry').textContent).toContain('Not signed in yet');
     expect(cardOf('sentry').textContent).not.toContain('didn’t finish');
     expect(cardOf('sentry').textContent).not.toContain('Waiting for browser');
-    expect(buttonIn(cardOf('sentry'), 'Set client ID')).toBeDefined();
+    expect(buttonIn(cardOf('sentry'), 'Set client ID')).toBeUndefined();
     expect(buttonIn(cardOf('sentry'), 'Try again')).toBeDefined();
 
     await press(
@@ -1062,6 +1063,40 @@ describe('Stale copies, client IDs and failed sign-ins', () => {
     );
     expect(sheet().textContent).toContain('Needs sign-in');
     expect(sheet().textContent).toContain('Not signed in yet');
+  });
+
+  it('says on the card that the Keychain could not keep the sign-in, with one Sign in again and no client ID to set', async () => {
+    const sentry = aServer({ ...SENTRY, detail: 'Not signed in yet' });
+    api.listMcpRegistryServers.mockResolvedValue(listOf(sentry));
+    api.signInMcpRegistryServer.mockResolvedValue({
+      signInId: 'sign-1',
+      authorizeUrl: 'https://auth.example.test/authorize',
+      redirectUri: REDIRECT,
+      clientRequired: null,
+    });
+    api.getMcpSignIn.mockResolvedValue({
+      signInId: 'sign-1',
+      state: 'failed',
+      error: 'Geniro could not save the sign-in to the macOS Keychain.',
+      problem: 'keychain',
+    });
+    await renderPage();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    await press(buttonIn(cardOf('sentry'), 'Sign in'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+
+    expect(cardOf('sentry').textContent).toContain(
+      'Geniro could not save the sign-in to the macOS Keychain.',
+    );
+    expect(buttonIn(cardOf('sentry'), 'Set client ID')).toBeUndefined();
+    expect(
+      [...cardOf('sentry').querySelectorAll('button')].filter(
+        (button) => button.textContent?.trim() === 'Sign in again',
+      ),
+    ).toHaveLength(1);
   });
 });
 

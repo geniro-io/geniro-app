@@ -242,7 +242,7 @@ describe('ConfigProfileList', () => {
     expect(el.textContent).not.toContain('Desktop');
   });
 
-  it('keeps the folder’s own name whole and lets only the head give way', () => {
+  it('lets the head give way before the folder’s own name', () => {
     const { el } = render([
       profile({
         dir: '/tmp/stands/redesign-settings-04c71e44-slot3/claude-work',
@@ -252,8 +252,10 @@ describe('ConfigProfileList', () => {
     const [head, tail] = Array.from(path?.children ?? []);
     expect(head?.textContent).toBe('…/redesign-settings-04c71e44-slot3');
     expect(head?.className).toContain('truncate');
+    expect(head?.className).toContain('shrink-[1000]');
     expect(tail?.textContent).toBe('/claude-work');
-    expect(tail?.className).toContain('shrink-0');
+    // Cut only once the head is gone, so it never runs over the row's state.
+    expect(tail?.className).toContain('truncate');
   });
 
   it('takes the colour from the PALETTE, never an inline value', () => {
@@ -500,6 +502,21 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
     await pressMemoryRowAction(rowAt(el, 1), 'Sign in again');
     expect(signIns).toEqual(['/Users/x/.claude-home']);
     expect(signOuts).toEqual([]);
+  });
+
+  it('moves a signed-out row’s state under its name on a phone', () => {
+    const { el } = renderAuth(two(), {
+      logins: { '/Users/x/.claude-home': false },
+    });
+    const row = rowAt(el, 1);
+    const inline = row.querySelector('[data-slot="config-signed-out"]');
+    const below = row.querySelector('[data-slot="config-signed-out-caption"]');
+    expect(inline?.className).toContain('max-sm:hidden');
+    expect(below?.className).toContain('sm:hidden');
+    expect(below?.textContent).toContain('Not signed in');
+    expect(
+      rowAt(el, 0).querySelector('[data-slot="config-signed-out-caption"]'),
+    ).toBeNull();
   });
 
   it('lists Sign in again before Sign out, and Remove last', async () => {

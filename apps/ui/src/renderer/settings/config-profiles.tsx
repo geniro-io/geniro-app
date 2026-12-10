@@ -246,7 +246,9 @@ export function ConfigProfileList({
                     <DirectoryPath path={shortenPath(profile.dir, 2)} />
                   </button>
                   {loggedIn === false ? (
-                    <span data-slot="config-signed-out" className="shrink-0">
+                    <span
+                      data-slot="config-signed-out"
+                      className="shrink-0 max-sm:hidden">
                       <StatusDot tone="warn" word="Not signed in" />
                     </span>
                   ) : null}
@@ -282,6 +284,14 @@ export function ConfigProfileList({
                     account={accounts[profile.dir]}
                     className="-mt-[8px] pb-[8px] pl-[39px]"
                   />
+                ) : null}
+                {/* A phone has no room for the state on the row's line. */}
+                {loggedIn === false ? (
+                  <span
+                    data-slot="config-signed-out-caption"
+                    className="-mt-[8px] pb-[8px] pl-[39px] sm:hidden">
+                    <StatusDot tone="warn" word="Not signed in" />
+                  </span>
                 ) : null}
               </li>
             );
@@ -416,8 +426,8 @@ function DirectoryPath({ path }: { path: string }): React.JSX.Element {
   const tail = cut > 0 ? path.slice(cut) : path;
   return (
     <span data-slot="config-dir" className="flex min-w-0">
-      <span className="min-w-0 truncate">{head}</span>
-      <span className="shrink-0">{tail}</span>
+      <span className="min-w-0 shrink-[1000] truncate">{head}</span>
+      <span className="min-w-0 truncate">{tail}</span>
     </span>
   );
 }

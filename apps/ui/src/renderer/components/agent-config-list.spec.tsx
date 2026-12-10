@@ -390,6 +390,36 @@ describe('AgentConfigList — the account control matches the reported state', (
     expect(onSignIn).not.toHaveBeenCalled();
   });
 
+  it('keeps the default setup’s menu, held, while its own sign-in runs', async () => {
+    const onSignIn = vi.fn();
+    const onSignOut = vi.fn();
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[det('claude', { loggedIn: true })]}
+        onSignIn={onSignIn}
+        onSignOut={onSignOut}
+        login={{
+          kind: 'claude',
+          session: {
+            id: 'login-1',
+            agent: 'claude',
+            status: 'waiting',
+            url: null,
+            message: null,
+          },
+          error: null,
+          onSubmitCode: vi.fn(),
+          onCancel: vi.fn(),
+          onDismiss: vi.fn(),
+        }}
+      />,
+    );
+
+    await pressMemoryRowAction(defaultSetupRow(el, 0), 'Sign in again');
+    expect(onSignIn).not.toHaveBeenCalled();
+  });
+
   it('names the account the default setup is signed in to, and none when signed out', () => {
     const account = {
       email: 'ser…@example.com',

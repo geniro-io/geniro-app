@@ -593,15 +593,15 @@ function AgentRowGroup({
         />
       </span>
     ) : null;
-  const signedIn = accountFree && detection?.loggedIn === true;
-  const defaultMenu = signedIn
-    ? signedInMenu({
-        name,
-        busy: signingIn !== null,
-        canSignIn: onSignIn !== undefined,
-        canSignOut: onSignOut !== undefined,
-      })
-    : [];
+  const defaultMenu =
+    found && detection?.loggedIn === true
+      ? signedInMenu({
+          name,
+          busy: !accountFree || signingIn !== null,
+          canSignIn: onSignIn !== undefined,
+          canSignOut: onSignOut !== undefined,
+        })
+      : [];
   const defaultRow = (
     <div data-slot="agent-default-profile" className="flex min-w-0 flex-col">
       <div className="flex min-h-[40px] min-w-0 items-center gap-[9px] text-[12.5px]">

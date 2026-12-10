@@ -51,6 +51,7 @@ import {
 import { BROWSER_PANE_OPEN_KEY } from './browser/browser-pane-store';
 import { CHAT_COLUMN_PX } from './chat-column';
 import type * as chatHeaderModule from './chat-header';
+import type * as chatListItemModule from './chat-list-item';
 import { Chats } from './Chats';
 import { COMPOSER_MAX_LINES } from './composer-card';
 import { PARKED_SEND_TITLE } from './follow-up-delivery';
@@ -301,6 +302,27 @@ vi.mock('./turn-block', async (importOriginal) => {
       const id = props.block.id;
       turnBlockRenders.byId.set(id, (turnBlockRenders.byId.get(id) ?? 0) + 1);
       return createElement(actual.TurnBlock, props);
+    }),
+  };
+});
+// Counts each chat-list row's renders, memoized like the real row, so a test
+// sees exactly the re-renders the real row's memo would let through.
+const chatListItemRenders = vi.hoisted(() => ({
+  byId: new Map<string, number>(),
+}));
+vi.mock('./chat-list-item', async (importOriginal) => {
+  const actual = await importOriginal<typeof chatListItemModule>();
+  const { createElement, memo } = await import('react');
+  return {
+    ...actual,
+    ChatListItem: memo(function CountingChatListItem(
+      props: Parameters<typeof actual.ChatListItem>[0],
+    ) {
+      chatListItemRenders.byId.set(
+        props.runId,
+        (chatListItemRenders.byId.get(props.runId) ?? 0) + 1,
+      );
+      return createElement(actual.ChatListItem, props);
     }),
   };
 });
@@ -23107,6 +23129,22 @@ describe('Chats — the phone layout (narrow viewport)', () => {
 
     await clickRun(container, 'My chat');
     expect(open.at(-1)).toBe('r1');
+  });
+
+  it('redraws no other row of the list when back closes a thread', async () => {
+    const run2: ChatRun = { ...run1, id: 'r2', title: 'Second chat' };
+    api.listChats.mockResolvedValue([run1, run2]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    stubNarrowMatchMedia(true);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    chatListItemRenders.byId.clear();
+
+    await pressBack(container);
+
+    expect(listHidden(container)).toBe(false);
+    expect(chatListItemRenders.byId.get('r2') ?? 0).toBe(0);
   });
 
   it('answers the phone’s own back gesture on a thread page by closing the thread to the list', async () => {

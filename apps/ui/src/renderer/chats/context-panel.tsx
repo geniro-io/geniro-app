@@ -687,9 +687,11 @@ function PlanAccountLine({
       title={account.path ?? undefined}
       gap={0}
       className="text-[11px] text-muted-foreground">
-      <span className="shrink-0">Your {account.agent} account · </span>
+      <span className="shrink-0 whitespace-pre">
+        Your {account.agent} account ·{' '}
+      </span>
       <RowText>{account.profile}</RowText>
-      <span className="shrink-0"> · not a Geniro plan</span>
+      <span className="shrink-0 whitespace-pre"> · not a Geniro plan</span>
     </Row>
   );
 }

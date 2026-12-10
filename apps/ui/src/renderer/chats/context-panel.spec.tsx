@@ -437,6 +437,12 @@ describe('the plan limits', () => {
       'Your Claude (long name) account · .claude-price-field · not a Geniro plan',
     );
     expect(line?.getAttribute('title')).toBe(ACCOUNT_DIR);
+    // The words around the profile keep their edge spaces inside the flex row.
+    const edges = line!.querySelectorAll(':scope > span.shrink-0');
+    expect(edges).toHaveLength(2);
+    for (const part of edges) {
+      expect(part.className.split(/\s+/)).toContain('whitespace-pre');
+    }
   });
 
   it('says Default profile, with no folder to name, for the CLI’s own login', () => {

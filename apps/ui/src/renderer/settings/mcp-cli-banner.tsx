@@ -54,7 +54,7 @@ export function McpCliBanner({
       {shown ? (
         <div
           data-slot="mcp-cli-banner"
-          className="flex min-w-0 items-center gap-[16px] rounded-card bg-card px-[16px] py-[14px] max-sm:flex-wrap max-sm:gap-[12px]">
+          className="flex min-w-0 flex-wrap items-center gap-[16px] rounded-card bg-card px-[16px] py-[14px] max-sm:gap-[12px]">
           <span aria-hidden="true" className="flex shrink-0">
             {listed.slice(0, NAMES_SHOWN).map((name, at) => (
               <McpServerIcon
@@ -69,7 +69,7 @@ export function McpCliBanner({
               />
             ))}
           </span>
-          <span className="flex min-w-0 flex-1 flex-col">
+          <span className="flex min-w-0 flex-[1_1_220px] flex-col">
             <span
               data-slot="mcp-cli-banner-title"
               className="text-[13.5px] font-semibold">
@@ -81,12 +81,12 @@ export function McpCliBanner({
             {more.length === 0 ? null : (
               <span
                 data-slot="mcp-cli-banner-more"
-                className="text-[12px] text-hint">
+                className="text-[12px] text-muted-foreground">
                 {more.join(' · ')}
               </span>
             )}
           </span>
-          <span className="flex shrink-0 max-sm:basis-full">
+          <span className="flex shrink-0">
             {onOpenMigration === undefined ? (
               <span className="text-[12.5px] text-muted-foreground">
                 Move them from Geniro on your Mac.

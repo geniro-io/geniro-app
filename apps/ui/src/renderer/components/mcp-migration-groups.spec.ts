@@ -114,6 +114,18 @@ describe('moveGroupOf', () => {
     expect(moveCountsOf(SET)).toEqual({ ready: 3, inGeniro: 1, blocked: 4 });
     expect(moveGroupOf(SET[5]!)).toBe('blocked');
   });
+
+  it('keeps a server whose key sits in a header ready to move, and only a key in its address or command line out', () => {
+    const headerKey = aFound({
+      key: 'k-billing',
+      name: 'billing-sync',
+      target: 'https://billing.example.test/mcp',
+      secretCount: 1,
+    });
+
+    expect(moveGroupOf(headerKey)).toBe('ready');
+    expect(moveGroupOf(SET[6]!)).toBe('blocked');
+  });
 });
 
 describe('moveSourcesOf', () => {

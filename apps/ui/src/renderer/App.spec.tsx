@@ -1555,6 +1555,24 @@ describe('App — the Geniro guide', () => {
       expect(popup()).toBe(false);
     });
 
+    it('stays shut when the CLIs hold only copies of servers Geniro has and servers that cannot move', async () => {
+      const daemon = daemonWith([
+        { ...aServer, inGeniro: 'global/linear' },
+        {
+          ...aServer,
+          key: 'k-figma',
+          name: 'figma',
+          blocked: 'Figma lets only clients in its catalog connect.',
+        },
+      ]);
+      await bootReady(settled);
+      await flush();
+      await flush();
+
+      expect(daemon.asked()).toBeGreaterThan(0);
+      expect(popup()).toBe(false);
+    });
+
     it('stays shut on a paired phone', async () => {
       const daemon = daemonWith([aServer]);
       await bootReady(settled, {}, true);

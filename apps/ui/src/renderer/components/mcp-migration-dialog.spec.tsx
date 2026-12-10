@@ -786,6 +786,36 @@ describe('McpMigrationDialog', () => {
     });
   });
 
+  it('leaves a server found in a project’s folder to that project when opened for another place', async () => {
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [NOTES],
+      unreadable: [],
+    });
+    await act(async () => {
+      root?.render(
+        <McpMigrationDialog
+          open
+          into={{ kind: 'global' }}
+          onClose={() => undefined}
+          api={api}
+          client={client}
+          remote={false}
+          readProfiles={() => Promise.resolve(PROFILES)}
+        />,
+      );
+    });
+    await flush();
+    await goTo('Review');
+    await press(buttonIn(document, 'Move 1 server'));
+
+    expect(api.moveDiscoveredMcpServers).toHaveBeenCalledWith({
+      mcpMoveRequestDto: {
+        profiles: PROFILES,
+        items: [{ key: 'k-notes', sources: ['src-notes'] }],
+      },
+    });
+  });
+
   it('moves a folder row to the global list without asking when opened for Global', async () => {
     api.listDiscoveredMcpServers.mockResolvedValue({
       servers: [SCRATCH],

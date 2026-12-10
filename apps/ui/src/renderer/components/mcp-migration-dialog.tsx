@@ -1136,7 +1136,7 @@ export function McpMigrationDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  /** Moves every picked server into this place; absent moves each where it was found. */
+  /** Moves every picked server into this place, except one found in a project's folder, which goes to that project; absent moves each where it was found. */
   into?: McpMoveDestination | null;
   /** Opens Add server for a server whose key is written into its address or command line. */
   onAddByHand?: (server: McpDiscoveredServer) => void;
@@ -1367,7 +1367,9 @@ export function McpMigrationDialog({
       const edit = edits[server.key];
       const plan = planOf(
         server,
-        intoPlace === undefined || edit?.place !== undefined
+        intoPlace === undefined ||
+          edit?.place !== undefined ||
+          server.destination === 'project'
           ? edit
           : { ...edit, place: intoPlace },
         taken,

@@ -4640,7 +4640,8 @@ function richThreadItems(
     lead('turn_complete', usage(1.84, 26)),
     leadTurn('completed'),
   );
-  return spreadOverMinutes(rows, 30);
+  const spread = spreadOverMinutes(rows, 30);
+  return [...spread, ...richMemberNoteRows(spread.at(-1)?.secondsAgo ?? 0)];
 }
 
 /** One row of each tool kind the transcript draws, the last one failed. */
@@ -4818,6 +4819,61 @@ function richWorkflowRows(): SeedItem[] {
     },
   ];
   return rows.map(leadOf);
+}
+
+/**
+ * The builder's rows that draw as notes, closing the root flow: a
+ * `geniro.call_agent` note with no call of its own, the same note inside the
+ * builder's open turn, a wake row the transcript reads, and the note inside
+ * the call it answers. Each lands after the one before, and after the rows
+ * above, which `richThreadItems` spreads over thirty minutes.
+ */
+function richMemberNoteRows(afterSecondsAgo: number): SeedItem[] {
+  const note = {
+    severity: 'info',
+    message:
+      'geniro.call_agent finished after the script stopped waiting — its result (1 KB) went to the agent.',
+    woke: false,
+  };
+  const builder = (
+    kind: ItemKind,
+    payload: unknown,
+    role: string | null = null,
+  ): SeedItem => ({ kind, role, payload, memberId: 'builder' });
+  const rows: SeedItem[] = [
+    {
+      kind: 'message',
+      role: 'user',
+      payload: { text: 'Please check the build' },
+    },
+    builder('system', note),
+    builder('message', { text: 'Running the build now.' }, 'assistant'),
+    builder('system', note),
+    builder('message', { text: 'Build is green.' }, 'assistant'),
+    {
+      kind: 'message',
+      role: 'user',
+      payload: { text: 'Anything else on the build?' },
+    },
+    builder('system', {
+      message: 'Builder finished call-1.',
+      wake: [
+        {
+          callId: 'call-1',
+          callee: 'Builder',
+          calleeNodeId: 'builder',
+          reason: 'finished',
+          status: 'completed',
+          result: 'Built and tested: 24 of 24 pass. The old column stays.',
+        },
+      ],
+    }),
+    builder('system', { ...note, callId: 'call-1' }),
+  ];
+  return rows.map((row, index) => ({
+    ...row,
+    secondsAgo: (afterSecondsAgo * (rows.length - index)) / (rows.length + 1),
+  }));
 }
 
 /** The builder's call: it asks the lead a question, gets an answer and finishes. */

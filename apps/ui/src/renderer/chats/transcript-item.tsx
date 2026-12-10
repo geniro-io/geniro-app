@@ -68,6 +68,7 @@ import {
   isInfoNotice,
   isMcpNotesRow,
   isWarningNotice,
+  mcpNotesPlaces,
   noticeCaption,
   unsentMessageIds,
 } from './system-payload';
@@ -554,7 +555,12 @@ export const TranscriptItem = memo(function TranscriptItem({
         return <SettingsNoticeCard row={settingsNotice} />;
       }
       if (isMcpNotesRow(item.payload)) {
-        return <McpNotesRow message={message} />;
+        return (
+          <McpNotesRow
+            message={message}
+            places={mcpNotesPlaces(item.payload)}
+          />
+        );
       }
       // Anything between this thread and another one: one card, not the
       // sentence the daemon wrote for it.

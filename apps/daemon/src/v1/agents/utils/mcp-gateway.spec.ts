@@ -180,6 +180,45 @@ describe('gatewayNotesRow', () => {
   it('is null when no server is in a note', () => {
     expect(gatewayNotesRow([])).toBeNull();
   });
+
+  it('names a project server with its project, in both sentences', () => {
+    const project = { id: 'p-1', name: 'ManifestOS' };
+
+    expect(
+      gatewayNotesRow([
+        {
+          server: 'codegraph',
+          copy: null,
+          reason: 'command not found',
+          project,
+        },
+        {
+          server: 'datadog-mcp',
+          copy: 'datadog-mcp',
+          reason: 'not signed in yet',
+          project,
+        },
+      ])?.message,
+    ).toBe(
+      'Not working this turn: codegraph in ManifestOS (command not found), datadog-mcp in ManifestOS (not signed in yet). The CLI’s own copy stays on for datadog-mcp in ManifestOS.',
+    );
+  });
+
+  it('names a global server beside a project one as it did before projects', () => {
+    expect(
+      gatewayNotesRow([
+        { server: 'linear', copy: null, reason: 'not signed in' },
+        {
+          server: 'codegraph',
+          copy: null,
+          reason: 'command not found',
+          project: { id: 'p-1', name: 'ManifestOS' },
+        },
+      ])?.message,
+    ).toBe(
+      'Not working this turn: linear (not signed in), codegraph in ManifestOS (command not found).',
+    );
+  });
 });
 
 describe('noteReason', () => {

@@ -94,7 +94,7 @@ function harness(
   const projects = {
     get: (id: string) =>
       id in folders
-        ? Promise.resolve({ id, folder: folders[id] })
+        ? Promise.resolve({ id, folder: folders[id], name: `Project ${id}` })
         : Promise.reject(
             new NotFoundException('PROJECT_NOT_FOUND', `No project ${id}`),
           ),
@@ -578,6 +578,108 @@ describe('McpGatewayService.forTurn', () => {
       { server: 'linear', copy: null, reason: 'not approved yet' },
       { server: 'linear', copy: 'linear', reason: 'not approved yet' },
     ]);
+  });
+
+  it('tells a run a broken server once, whichever member of it asks next', async () => {
+    const h = harness();
+    await putServer(
+      h.store,
+      null,
+      'linear',
+      {
+        ...LINEAR,
+        movedFrom: [
+          {
+            cli: 'claude',
+            profile: '/profiles/work',
+            scope: 'user',
+            name: 'linear',
+          },
+        ],
+      },
+      false,
+    );
+
+    expect(
+      (
+        await h.gateway.forTurn(
+          turnOf({ memberId: 'manager', configDir: '/profiles/work' }),
+        )
+      ).notes,
+    ).toEqual([
+      { server: 'linear', copy: null, reason: 'not approved yet' },
+      { server: 'linear', copy: 'linear', reason: 'not approved yet' },
+    ]);
+    expect(
+      (await h.gateway.forTurn(turnOf({ memberId: 'middle' }))).notes,
+    ).toEqual([]);
+  });
+
+  it('tells the first turn of another run of the same problems', async () => {
+    const h = harness();
+    await putServer(
+      h.store,
+      null,
+      'linear',
+      {
+        ...LINEAR,
+        movedFrom: [
+          {
+            cli: 'claude',
+            profile: '/profiles/work',
+            scope: 'user',
+            name: 'linear',
+          },
+        ],
+      },
+      false,
+    );
+    await h.gateway.forTurn(
+      turnOf({ memberId: 'manager', configDir: '/profiles/work' }),
+    );
+
+    expect(
+      (await h.gateway.forTurn(turnOf({ runId: 'run-2', memberId: 'middle' })))
+        .notes,
+    ).toEqual([{ server: 'linear', copy: null, reason: 'not approved yet' }]);
+  });
+
+  it('does not repeat the warning when another member of the run is given none of the broken servers', async () => {
+    const h = harness();
+    await putServer(h.store, null, 'linear', LINEAR, false);
+
+    expect(
+      (await h.gateway.forTurn(turnOf({ memberId: 'manager' }))).notes,
+    ).toEqual([{ server: 'linear', copy: null, reason: 'not approved yet' }]);
+    expect(
+      (
+        await h.gateway.forTurn(
+          turnOf({ memberId: 'middle', memberDisabled: ['global/linear'] }),
+        )
+      ).notes,
+    ).toEqual([]);
+    expect(
+      (await h.gateway.forTurn(turnOf({ memberId: 'manager' }))).notes,
+    ).toEqual([]);
+  });
+
+  it('names a project server with its project, and a global one with none', async () => {
+    const h = harness({ 'p-1': tempDir('mcp-gateway-folder-') });
+    await putServer(h.store, null, 'linear', LINEAR, false);
+    await putServer(h.store, 'p-1', 'notion', NOTION, false);
+
+    const turn = await h.gateway.forTurn(turnOf({ projectId: 'p-1' }));
+
+    expect(turn.notes).toEqual([
+      { server: 'linear', copy: null, reason: 'not approved yet' },
+      {
+        server: 'notion',
+        copy: null,
+        reason: 'not approved yet',
+        project: { id: 'p-1', name: 'Project p-1' },
+      },
+    ]);
+    expect(turn.notes?.[0]).not.toHaveProperty('project');
   });
 
   it('switches off a plugin or connector the user tied to the server by name alone', async () => {

@@ -31,6 +31,11 @@ const EXAMPLES: readonly { label: string; hash: string; route: Route }[] = [
     route: { view: 'projects', projectId: 'proj-9' },
   },
   {
+    label: 'a project page on its settings tab',
+    hash: '#/projects/proj-9/settings',
+    route: { view: 'projects', projectId: 'proj-9', tab: 'settings' },
+  },
+  {
     label: 'the projects page with nothing chosen',
     hash: '#/projects',
     route: { view: 'projects', projectId: null },
@@ -120,6 +125,10 @@ describe('parseRoute', () => {
   it('answers null for an unrecognised view', () => {
     expect(parseRoute('#/nowhere')).toBeNull();
     expect(parseRoute('#/nowhere/123')).toBeNull();
+  });
+
+  it('answers null for a project tab it does not know', () => {
+    expect(parseRoute('#/projects/proj-9/nowhere')).toBeNull();
   });
 
   it('answers null for a stats hash carrying a stray id', () => {

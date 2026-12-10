@@ -2539,12 +2539,27 @@ export const PINNED_CARDS_CHAT = 'stand-pinned-cards';
  * An analysis chat whose recommendations card and lessons card both still wait
  * on the user — one lesson undecided, one saved and awaiting its Approve — with
  * a long tail after them, so both rows sit above the transcript's first page.
+ * It analyses a short release chat of its own, and carries only items a chat
+ * with no team draws.
  */
 function writePinnedCards(em: EntityManager, cwd: string): void {
+  writeChat(em, {
+    id: `${PINNED_CARDS_CHAT}-source`,
+    title: 'Release checklist',
+    minutesAgo: 30,
+    cwd,
+    items: [
+      say('Cut release 4.12.0 once the payment tests pass.'),
+      reply(
+        'The payment tests waited on the live gateway; released after a retry.',
+      ),
+      turnComplete(),
+    ],
+  });
   const [lessonsCard] = releaseLessons();
   const items: SeedItem[] = [
     say('Analyse the release thread and file what to change.'),
-    releaseRecommendations(),
+    pinnedRecommendations(),
     ...(lessonsCard === undefined ? [] : [lessonsCard]),
     lessonSaved(
       'stand-lesson-keys',
@@ -2563,8 +2578,32 @@ function writePinnedCards(em: EntityManager, cwd: string): void {
     title: 'Pinned cards — far above',
     minutesAgo: 3,
     cwd,
+    extra: { analysisSourceRunId: fixtureId(`${PINNED_CARDS_CHAT}-source`) },
     items,
   });
+}
+
+/** The release card's knowledge document beside one repository instruction. */
+function pinnedRecommendations(): SeedItem {
+  const card = releaseRecommendations();
+  const payload = card.payload as { items: { target: unknown }[] };
+  return {
+    ...card,
+    payload: {
+      ...payload,
+      items: [
+        analysisItem({
+          id: 'R-1',
+          target: 'repo',
+          kind: 'instruction',
+          location: 'AGENTS.md',
+          title:
+            'Say in AGENTS.md that payment tests run against the gateway fake.',
+        }),
+        ...payload.items.filter((item) => item.target === 'knowledge'),
+      ],
+    },
+  };
 }
 
 const LARGE_TEAM_ID = 'stand-large-team';

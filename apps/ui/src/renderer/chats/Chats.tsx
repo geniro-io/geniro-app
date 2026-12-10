@@ -7839,7 +7839,10 @@ export function Chats({
   );
   const dockAskerOf = useLatestCallback(
     (card: ChatDockCard) =>
-      card.kind === 'request' ? requesterOf(card.row) : null,
+      card.kind !== 'request'
+        ? null
+        : (threadQuestionRelayOfRow(card.payload)?.threadTitle ??
+          requesterOf(card.row)),
     [requesterOf],
   );
   // EVERY open request's card lives above the composer, so every one of them

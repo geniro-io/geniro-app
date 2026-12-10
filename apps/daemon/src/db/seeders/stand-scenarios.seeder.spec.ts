@@ -452,6 +452,18 @@ describe('StandScenariosSeeder', () => {
         status: 'pending',
       });
       expect(rows.length).toBeGreaterThan(200);
+
+      const card = JSON.parse(rows[1]?.payload ?? 'null') as {
+        items: { id: string; target: string }[];
+      };
+      expect(card.items.map((item) => [item.id, item.target])).toEqual([
+        ['R-1', 'repo'],
+        ['K-1', 'knowledge'],
+      ]);
+      const run = await db.em.fork().findOne(Run, {
+        id: `${PREFIX}pinned-cards`,
+      });
+      expect(run?.analysisSourceRunId).toBe(`${PREFIX}pinned-cards-source`);
     });
   });
 

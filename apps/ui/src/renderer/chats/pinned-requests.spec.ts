@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { THREAD_QUESTION_CARD } from './geniro-tool';
 import {
   awaitingKindOf,
   dockTabsOf,
@@ -23,6 +24,42 @@ const recommendations = {
   count: 3,
 };
 const lessons = { id: 'l', kind: 'lessons' as const, count: 2 };
+const relayOf = (id: string, asked: Record<string, unknown>) => ({
+  id,
+  kind: 'request' as const,
+  payload: {
+    toolName: THREAD_QUESTION_CARD,
+    input: {
+      threadRunId: `thread-${id}`,
+      handle: id,
+      threadTitle: 'Fix the login redirect loop',
+      ...asked,
+    },
+  },
+});
+const relayedQuestion = relayOf('rq', {
+  toolName: 'AskUserQuestion',
+  questions: [{ header: 'Scope', question: 'Fix only the redirect?' }],
+});
+const relayedApproval = relayOf('ra', { toolName: 'Bash' });
+
+describe('a request relayed from a managed thread', () => {
+  it('reads as what the thread asks: a question, or an approval of its tool', () => {
+    expect(awaitingKindOf([relayedQuestion])).toBe('question');
+    expect(waitingNoteOf(relayedQuestion)).toBe(
+      '❓ waiting on your answer — the card is pinned below',
+    );
+    expect(waitingOnYouLabel([relayedQuestion])).toBe(
+      'Waiting on you · 1 question',
+    );
+    expect(awaitingKindOf([relayedApproval])).toBe('approval');
+    expect(
+      dockTabsOf([relayedQuestion, relayedApproval], () => null).map(
+        (tab) => tab.label,
+      ),
+    ).toEqual(['Scope', 'Bash']);
+  });
+});
 
 describe('awaitingKindOf', () => {
   it('reads docked approvals as an approval and any docked question as a question', () => {

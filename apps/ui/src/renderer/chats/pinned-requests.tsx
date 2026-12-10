@@ -12,6 +12,7 @@ import { CardLayoutProvider } from '../components/transcript-card';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { cn } from '../components/ui/utils';
 import { DOCK_COLUMN_GUTTER } from './chat-column';
+import { threadQuestionRelayOfRow } from './thread-question-card';
 import { useThreadFlag } from './thread-ui-memory';
 
 export const pinnedRequestsFoldedKey = (pinnedId: string): string =>
@@ -22,8 +23,14 @@ interface RequestQuestion {
   question?: unknown;
 }
 
+/** What a request asks: a relayed one's own request in the managed thread, else its own payload. */
+function askedOf(item: { payload?: unknown }): unknown {
+  return threadQuestionRelayOfRow(item.payload) ?? item.payload;
+}
+
 function questionsOf(item: { payload?: unknown }): RequestQuestion[] {
-  const questions = (item.payload as { questions?: unknown } | null)?.questions;
+  const questions = (askedOf(item) as { questions?: unknown } | null)
+    ?.questions;
   return Array.isArray(questions)
     ? questions.filter(
         (entry): entry is RequestQuestion =>
@@ -97,7 +104,7 @@ function shortLine(text: string): string {
 }
 
 function toolNameOf(item: { payload?: unknown }): string {
-  const name = (item.payload as { toolName?: unknown } | null)?.toolName;
+  const name = (askedOf(item) as { toolName?: unknown } | null)?.toolName;
   return typeof name === 'string' && name !== '' ? name : 'Approval';
 }
 

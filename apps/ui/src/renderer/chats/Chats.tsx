@@ -13266,6 +13266,7 @@ export function Chats({
                             mcpRegistryFor: (scope) =>
                               memberRegistryOf({
                                 agent: scope.agent,
+                                signIn: apis.mcpRegistry,
                                 state: mcpRegistryServers,
                                 disabled: undefined,
                                 profile: scope.configDir,

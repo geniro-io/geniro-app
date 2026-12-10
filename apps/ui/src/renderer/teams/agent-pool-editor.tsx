@@ -84,6 +84,7 @@ const NO_TEAMS: readonly [] = [];
 export function AgentPoolEditor({
   members,
   agentsApi,
+  mcpRegistryApi,
   capabilities,
   capabilitiesLoading,
   registryState = null,
@@ -101,6 +102,8 @@ export function AgentPoolEditor({
 }: {
   members: readonly TeamAgentPoolMember[];
   agentsApi: DaemonApis['agents'] | null;
+  /** The daemon's MCP registry, which a member window signs a Geniro server in with; null, none offers Sign in. */
+  mcpRegistryApi: DaemonApis['mcpRegistry'] | null;
   /** `GET /v1/capabilities`: each CLI's approval modes, profile support and MCP allow-list. */
   capabilities: CapabilitiesDto | null;
   capabilitiesLoading: boolean;
@@ -181,6 +184,7 @@ export function AgentPoolEditor({
           capabilities={capabilities}
           capabilitiesLoading={capabilitiesLoading}
           registryState={registryState ?? null}
+          mcpRegistryApi={mcpRegistryApi}
           approval={capabilities?.approvals.find(
             (entry) => entry.agent === member.agent,
           )}
@@ -230,6 +234,7 @@ function PoolMemberRow({
   capabilities,
   capabilitiesLoading,
   registryState,
+  mcpRegistryApi,
   approval,
   allowListCapability,
   mcpFolder,
@@ -252,6 +257,7 @@ function PoolMemberRow({
   capabilities: CapabilitiesDto | null;
   capabilitiesLoading: boolean;
   registryState: RegistryServers | null;
+  mcpRegistryApi: DaemonApis['mcpRegistry'] | null;
   approval: AgentApprovalCapability | undefined;
   allowListCapability: AgentMcpAllowListCapability | undefined;
   mcpFolder: string | null;
@@ -282,6 +288,7 @@ function PoolMemberRow({
           disabled: member.mcpRegistryDisabled,
           profile: configDir,
           connectorPrefix: allowListCapability?.accountConnectorPrefix ?? null,
+          signIn: mcpRegistryApi ?? undefined,
           onSetCopy,
           onSetEnabled: (id, enabled) =>
             onChange({

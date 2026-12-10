@@ -13,6 +13,7 @@ import type {
   CopyScope,
   MemberRegistryGroup,
 } from '../components/mcp-section';
+import type { McpSignInClient } from '../components/use-mcp-sign-in';
 
 /**
  * A team member's own MCP switches, laid over the listing of the servers its
@@ -122,6 +123,7 @@ export function memberRegistryOf({
   profile = null,
   connectorPrefix = null,
   onSetCopy,
+  signIn,
 }: {
   agent: CliKind;
   state: RegistryServers;
@@ -134,6 +136,8 @@ export function memberRegistryOf({
   connectorPrefix?: string | null;
   /** Writes a CLI copy of a Geniro server, or with null forgets its link; absent where the surface cannot write one. */
   onSetCopy?: (copy: CliCopy, on: boolean | null) => void;
+  /** Signs a Geniro server in; absent where the surface has no daemon client. */
+  signIn?: McpSignInClient;
 }): MemberRegistry {
   const copies = cliCopiesOf(state.servers, agent, profile);
   return {
@@ -147,6 +151,7 @@ export function memberRegistryOf({
     onTurnOnEverywhere:
       onSetEnabled === undefined ? undefined : state.turnOnEverywhere,
     onSetCopy,
+    signIn,
     copyScopeOf: (name) => copyScopeOfCliServer(name, connectorPrefix),
     onLinkCopy:
       onSetCopy === undefined

@@ -44,22 +44,55 @@ export function useSoftKeyboardOpen(): boolean {
       setTyping(false);
       return;
     }
-    const read = (): void => setTyping(takesTyping(document.activeElement));
+    // A tap blurs the field on its mousedown; its mouseup and click land
+    // after, where the finger was. Drawing the tab bar back in between moves
+    // the button the tap was for, so a close met mid-tap waits for it to end.
+    let pressing = false;
+    let closeOwed = false;
+    let release: ReturnType<typeof setTimeout> | undefined;
+    const settle = (next: boolean): void => {
+      if (!next && pressing) {
+        closeOwed = true;
+        return;
+      }
+      closeOwed = false;
+      setTyping(next);
+    };
+    const read = (): void => settle(takesTyping(document.activeElement));
     // While `focusout` runs the focus already sits on the body, so the field
     // it is moving to is read from the event: a move between two fields keeps
     // the keyboard up instead of flashing the tab bar back for a frame.
     const leave = (event: FocusEvent): void =>
-      setTyping(
+      settle(
         takesTyping(
           event.relatedTarget instanceof Element ? event.relatedTarget : null,
         ),
       );
+    const press = (): void => {
+      pressing = true;
+    };
+    // The click follows its mouseup in the same task, so a zero timeout runs
+    // once the tap has landed.
+    const lift = (): void => {
+      clearTimeout(release);
+      release = setTimeout(() => {
+        pressing = false;
+        if (closeOwed) {
+          read();
+        }
+      }, 0);
+    };
     read();
     document.addEventListener('focusin', read);
     document.addEventListener('focusout', leave);
+    document.addEventListener('mousedown', press, true);
+    document.addEventListener('mouseup', lift, true);
     return () => {
+      clearTimeout(release);
       document.removeEventListener('focusin', read);
       document.removeEventListener('focusout', leave);
+      document.removeEventListener('mousedown', press, true);
+      document.removeEventListener('mouseup', lift, true);
     };
   }, [touch]);
 

@@ -126,6 +126,79 @@ describe('useSoftKeyboardOpen', () => {
     expect(span.textContent).toBe('closed');
   });
 
+  it('stays open through a tap that takes the focus off the field, until that tap has landed', async () => {
+    // A tap on Send blurs the field on its mousedown, and its mouseup and click
+    // follow at the same spot. Closing at the blur draws the tab bar back in
+    // between and moves the button out from under the finger.
+    stubPointer(true);
+    const span = await mount();
+    const textarea = field(document.createElement('textarea'));
+    const send = field(document.createElement('button'));
+    const clicks: string[] = [];
+    send.addEventListener('click', () => clicks.push(span.textContent ?? ''));
+    await focus(textarea);
+
+    await act(async () => {
+      send.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      textarea.blur();
+    });
+    expect(span.textContent).toBe('open');
+
+    await act(async () => {
+      send.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      send.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(clicks).toEqual(['open']);
+
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    expect(span.textContent).toBe('closed');
+  });
+
+  it('stays open through a tap whose button takes the focus, as Android gives it', async () => {
+    stubPointer(true);
+    const span = await mount();
+    const textarea = field(document.createElement('textarea'));
+    const send = field(document.createElement('button'));
+    await focus(textarea);
+
+    await act(async () => {
+      send.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      send.focus();
+    });
+    expect(span.textContent).toBe('open');
+
+    await act(async () => {
+      send.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    expect(span.textContent).toBe('closed');
+  });
+
+  it('stays open when a tap lands on another field', async () => {
+    stubPointer(true);
+    const span = await mount();
+    const first = field(document.createElement('textarea'));
+    const second = field(document.createElement('input'));
+    await focus(first);
+
+    await act(async () => {
+      second.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      second.focus();
+      second.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+    expect(span.textContent).toBe('open');
+  });
+
   it('stays closed for a button, which the platform gives no keyboard', async () => {
     stubPointer(true);
     const span = await mount();

@@ -283,14 +283,14 @@ export function ConfigProfileList({
                 {loggedIn === true ? (
                   <AccountCaption
                     account={accounts[profile.dir]}
-                    className="-mt-[8px] pb-[8px] pl-[39px]"
+                    className="-mt-[6px] pb-[6px] pl-[39px]"
                   />
                 ) : null}
                 {/* A phone has no room for the state on the row's line. */}
                 {loggedIn === false ? (
                   <span
                     data-slot="config-signed-out-caption"
-                    className="-mt-[8px] pb-[8px] pl-[39px] sm:hidden">
+                    className="-mt-[6px] pb-[6px] pl-[39px] sm:hidden">
                     <StatusDot tone="warn" word="Not signed in" />
                   </span>
                 ) : null}

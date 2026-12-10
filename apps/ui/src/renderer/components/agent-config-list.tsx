@@ -625,7 +625,7 @@ function AgentRowGroup({
       {detection?.loggedIn === true ? (
         <AccountCaption
           account={detection.account}
-          className="-mt-[8px] pb-[8px] pl-[17px]"
+          className="-mt-[6px] pb-[6px] pl-[17px]"
         />
       ) : null}
     </div>

@@ -36,6 +36,8 @@ export interface KeychainStoreOptions {
  */
 const PART_LENGTH = 3000;
 const PARTS_HEAD = /^parts:([12]):([1-9]\d{0,2})$/;
+const GENERATIONS = [1, 2] as const;
+const MAX_PARTS = 999;
 
 interface StoredParts {
   generation: number;
@@ -155,13 +157,19 @@ export class KeychainStore {
     return value;
   }
 
-  /** Idempotent: an item already gone is a success. */
+  /**
+   * Idempotent: an item already gone is a success. Removes the parts of both
+   * generations, so those a write cut short left behind go too.
+   */
   async delete(account: string): Promise<void> {
     this.assertAccount(account);
-    await this.removeParts(
-      account,
-      await this.storedParts(account, 'removed from'),
-    );
+    for (const generation of GENERATIONS) {
+      for (let part = 1; part <= MAX_PARTS; part++) {
+        if (!(await this.remove(partAccount(account, generation, part)))) {
+          break;
+        }
+      }
+    }
     await this.remove(account);
   }
 
@@ -201,7 +209,8 @@ export class KeychainStore {
     }
   }
 
-  private async remove(account: string): Promise<void> {
+  /** Whether there was an item to remove. */
+  private async remove(account: string): Promise<boolean> {
     const result = await this.run({
       label: `keychain:${this.options.service}`,
       command: SECURITY,
@@ -217,6 +226,7 @@ export class KeychainStore {
     if (result.code !== 0 && result.code !== ITEM_NOT_FOUND) {
       throw this.failed('removed from', result);
     }
+    return result.code === 0;
   }
 
   private assertAccount(account: string): void {
@@ -228,16 +238,24 @@ export class KeychainStore {
     }
   }
 
+  /**
+   * Never quotes `security`'s output: `-i` echoes the unrecognised rest of a
+   * line, which is part of the value being written.
+   */
   private failed(
     verb: string,
     result: ManagedCommandResult,
   ): BadRequestException {
     const reason =
       result.spawnError ??
-      (result.timedOut ? 'timed out' : result.stderr.trim().split('\n')[0]);
+      (result.timedOut
+        ? 'timed out'
+        : result.code !== null && result.code !== 0
+          ? `security exited with code ${result.code}`
+          : null);
     return new BadRequestException(
       `${this.options.code}_FAILED`,
-      `the ${this.options.what} could not be ${verb} the Keychain${reason ? `: ${reason}` : ''}`,
+      `the ${this.options.what} could not be ${verb} the Keychain${reason === null ? '' : ` (${reason})`}`,
     );
   }
 }

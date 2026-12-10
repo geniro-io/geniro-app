@@ -545,10 +545,18 @@ export const MCP_SIGN_IN_STATES = [
   'expired',
 ] as const;
 
+export const MCP_SIGN_IN_PROBLEMS = ['client', 'keychain'] as const;
+
 export const McpSignInStateSchema = z.object({
   signInId: z.string(),
   state: z.enum(MCP_SIGN_IN_STATES),
   error: z.string().nullable(),
+  problem: z
+    .enum(MCP_SIGN_IN_PROBLEMS)
+    .nullable()
+    .describe(
+      'Why a failed sign-in failed, when a different next step helps: `client` — the provider refused Geniro as a client, so a client ID registered by hand may help; `keychain` — the sign-in could not be saved to the macOS Keychain. Null otherwise',
+    ),
 });
 export type McpSignInState = z.infer<typeof McpSignInStateSchema>;
 

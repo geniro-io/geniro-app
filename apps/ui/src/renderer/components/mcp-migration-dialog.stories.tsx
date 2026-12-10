@@ -211,9 +211,19 @@ function storyApi(
         clientRequired: 'Add a client ID for this server first.',
       }),
     getMcpSignIn: () =>
-      later({ signInId: 'sign-in-demo', state: 'waiting', error: null }),
+      later({
+        signInId: 'sign-in-demo',
+        state: 'waiting',
+        error: null,
+        problem: null,
+      }),
     cancelMcpSignIn: () =>
-      later({ signInId: 'sign-in-demo', state: 'failed', error: null }),
+      later({
+        signInId: 'sign-in-demo',
+        state: 'failed',
+        error: null,
+        problem: null,
+      }),
     setMcpRegistryServerClient: () => later(aRegistryServer('linear')),
     copyMcpRegistryServerSecrets: () => later(aRegistryServer('git-tools')),
     checkMcpRegistryServer: () => later(aRegistryServer('git-tools')),

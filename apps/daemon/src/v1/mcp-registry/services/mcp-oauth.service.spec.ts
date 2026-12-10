@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { Logger } from '@nestjs/common';
 import { BadRequestException, NotFoundException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,6 +9,7 @@ import type { RuntimeInfo } from '../../../auth/runtime';
 import {
   type FakeKeychain,
   fakeKeychain,
+  keychainResult,
 } from '../../agents/__tests__/fake-keychain';
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
@@ -16,6 +18,7 @@ import {
   McpGatewayDirectory,
   type McpGatewayTurnQuery,
 } from '../../agents/services/mcp-gateway-directory';
+import type { KeychainCommandRunner } from '../../agents/utils/keychain-store';
 import type { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import { clearSecrets, redactSecrets } from '../../diagnostics/utils/redact';
 import type { ProjectDao } from '../../projects/dao/project.dao';
@@ -76,7 +79,10 @@ interface Harness {
   gateway: McpGatewayService;
 }
 
-function harness(): Harness {
+function harness(
+  runnerOf: (keychain: FakeKeychain) => KeychainCommandRunner = (keychain) =>
+    keychain.run,
+): Harness {
   const projects = {
     get: (id: string) =>
       Promise.reject(
@@ -88,7 +94,7 @@ function harness(): Harness {
     root: tempDir('mcp-oauth-root-'),
   });
   const keychain = fakeKeychain();
-  const secrets = new McpSecretsService(keychain.run);
+  const secrets = new McpSecretsService(runnerOf(keychain));
   const events = new McpRegistryEventBus();
   const oauth = new McpOAuthService(store, secrets, events, {
     port: PORT,
@@ -552,12 +558,19 @@ describe('McpOAuthService sign-in', () => {
 
   it('says the provider refused the client secret after a sign-in it refused, until the client changes', async () => {
     await putRemote(h, fake, 'remote-tools', { auth: 'oauth' });
-    const { authorizeUrl } = await startSignIn(h, 'remote-tools');
+    const { signInId, authorizeUrl } = await startSignIn(h, 'remote-tools');
     const { code, state } = await approveInBrowser(authorizeUrl);
     fake.options.clientRefused = true;
 
-    expect(await h.oauth.complete({ state, code })).toMatchObject({
+    expect(await h.oauth.complete({ state, code })).toEqual({
       ok: false,
+      message:
+        'remote-tools did not accept the sign-in. Return to Geniro to see why and try again.',
+      server: { projectId: null, name: 'remote-tools' },
+    });
+    expect(h.oauth.status(signInId)).toMatchObject({
+      state: 'failed',
+      problem: 'client',
     });
     expect(await h.registry.get(null, 'remote-tools')).toMatchObject({
       status: 'needs_sign_in',
@@ -573,6 +586,130 @@ describe('McpOAuthService sign-in', () => {
     );
     expect(await h.registry.get(null, 'remote-tools')).toMatchObject({
       detail: 'Not signed in yet',
+    });
+  });
+
+  it('a sign-in the Keychain cannot keep says so in plain words, quotes nothing security printed, and asks for no client ID', async () => {
+    let refuseWrites = false;
+    const attempted: string[] = [];
+    const fragile = harness((keychain) => (call) => {
+      if (!refuseWrites || call.args[0] !== '-i') {
+        return keychain.run(call);
+      }
+      const line = call.stdin ?? '';
+      const value = line.slice(line.indexOf(' -w ') + 4).trim();
+      attempted.push(value);
+      return Promise.resolve(
+        keychainResult({
+          code: 1,
+          stderr: `security: unknown command "${value.slice(0, 100)}"\n`,
+        }),
+      );
+    });
+    await putRemote(fragile, fake, 'remote-tools');
+    const { signInId, authorizeUrl } = await startSignIn(
+      fragile,
+      'remote-tools',
+    );
+    const { code, state } = await approveInBrowser(authorizeUrl);
+    refuseWrites = true;
+    const warned = vi.spyOn(Logger.prototype, 'warn');
+
+    const done = await fragile.oauth.complete({ state, code });
+
+    expect(done).toEqual({
+      ok: false,
+      message:
+        'Geniro could not save the sign-in to the macOS Keychain. Return to Geniro and sign in again.',
+      server: { projectId: null, name: 'remote-tools' },
+    });
+    expect(fragile.oauth.status(signInId)).toEqual({
+      signInId,
+      state: 'failed',
+      error: 'Geniro could not save the sign-in to the macOS Keychain.',
+      problem: 'keychain',
+    });
+    expect(attempted).toHaveLength(1);
+    const written = attempted[0] ?? '';
+    const logged = warned.mock.calls
+      .map((args) => String(args[0]))
+      .find((line) => line.includes('could not save the sign-in'));
+    warned.mockRestore();
+    expect(logged).toBeDefined();
+    expect(logged).toMatch(/could not save the sign-in of MCP server/);
+    for (let start = 0; start + 8 <= written.length; start++) {
+      const fragment = written.slice(start, start + 8);
+      expect(done.message).not.toContain(fragment);
+      expect(logged).not.toContain(fragment);
+    }
+    fragile.pool.onApplicationShutdown();
+  });
+
+  it('a renewal the Keychain cannot keep is said without any part of the tokens it tried to save', async () => {
+    let refuseWrites = false;
+    const attempted: string[] = [];
+    const fragile = harness((keychain) => (call) => {
+      if (!refuseWrites || call.args[0] !== '-i') {
+        return keychain.run(call);
+      }
+      const line = call.stdin ?? '';
+      const value = line.slice(line.indexOf(' -w ') + 4).trim();
+      attempted.push(value);
+      return Promise.resolve(
+        keychainResult({
+          code: 1,
+          stderr: `security: unknown command "${value.slice(0, 100)}"\n`,
+        }),
+      );
+    });
+    await putRemote(fragile, fake, 'remote-tools');
+    fake.options.expiresIn = 1;
+    await signIn(fragile, 'remote-tools');
+    fake.options.expiresIn = 3600;
+    refuseWrites = true;
+
+    await checkMayRefuse(fragile, 'remote-tools');
+    const detail = (await fragile.registry.get(null, 'remote-tools')).detail;
+
+    expect(attempted.length).toBeGreaterThan(0);
+    expect(detail).toBe(
+      'The sign-in could not be renewed: the MCP server secrets could not be saved to the Keychain (security exited with code 1)',
+    );
+    fragile.pool.onApplicationShutdown();
+  });
+
+  it('keeps the browser page plain when the sign-in was not finished there, and asks for a client ID only when the provider refused the client', async () => {
+    await putRemote(h, fake, 'remote-tools');
+    const denied = await startSignIn(h, 'remote-tools');
+    const deniedState =
+      new URL(denied.authorizeUrl).searchParams.get('state') ?? '';
+
+    expect(
+      await h.oauth.complete({
+        state: deniedState,
+        error: 'access_denied',
+        error_description: 'The user said no',
+      }),
+    ).toMatchObject({
+      ok: false,
+      message:
+        'The sign-in to remote-tools was not finished. Return to Geniro to see why and try again.',
+    });
+    expect(h.oauth.status(denied.signInId)).toEqual({
+      signInId: denied.signInId,
+      state: 'failed',
+      error: 'The sign-in was not finished: The user said no',
+      problem: null,
+    });
+
+    const refused = await startSignIn(h, 'remote-tools');
+    await h.oauth.complete({
+      state: new URL(refused.authorizeUrl).searchParams.get('state') ?? '',
+      error: 'unauthorized_client',
+    });
+    expect(h.oauth.status(refused.signInId)).toMatchObject({
+      state: 'failed',
+      problem: 'client',
     });
   });
 
@@ -659,7 +796,12 @@ describe('McpOAuthService sign-in', () => {
 
     await h.oauth.complete({ state, code });
 
-    expect(h.oauth.status(signInId).state).toBe('done');
+    expect(h.oauth.status(signInId)).toEqual({
+      signInId,
+      state: 'done',
+      error: null,
+      problem: null,
+    });
   });
 
   it('refreshes an access token that has run out before its next use, and keeps the rotated refresh token', async () => {

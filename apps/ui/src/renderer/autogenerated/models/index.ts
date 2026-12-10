@@ -12572,6 +12572,12 @@ export interface McpSignInStateDto {
      * @memberof McpSignInStateDto
      */
     error: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpSignInStateDto
+     */
+    problem: McpSignInStateDtoProblemEnum | null;
 }
 
 
@@ -12585,6 +12591,15 @@ export const McpSignInStateDtoStateEnum = {
     Expired: 'expired'
 } as const;
 export type McpSignInStateDtoStateEnum = typeof McpSignInStateDtoStateEnum[keyof typeof McpSignInStateDtoStateEnum];
+
+/**
+ * @export
+ */
+export const McpSignInStateDtoProblemEnum = {
+    Client: 'client',
+    Keychain: 'keychain'
+} as const;
+export type McpSignInStateDtoProblemEnum = typeof McpSignInStateDtoProblemEnum[keyof typeof McpSignInStateDtoProblemEnum];
 
 /**
  * 

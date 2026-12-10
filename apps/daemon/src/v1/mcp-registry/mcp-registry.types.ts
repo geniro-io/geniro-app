@@ -194,6 +194,8 @@ export const MCP_SERVER_STATUSES = [
 ] as const;
 export type McpServerStatus = (typeof MCP_SERVER_STATUSES)[number];
 
+export const MCP_SIGN_IN_PROBLEMS = ['client', 'keychain'] as const;
+
 const SecretNamesSchema = z.strictObject({
   env: z.array(z.string()),
   headers: z.array(z.string()),
@@ -233,6 +235,12 @@ export const McpRegistryServerSchema = z
     signedIn: z
       .boolean()
       .describe("Geniro holds a sign-in for the server's current URL"),
+    signInProblem: z
+      .enum(MCP_SIGN_IN_PROBLEMS)
+      .nullable()
+      .describe(
+        'Why its last sign-in failed, while the server still needs one because of it: `client` — the provider refused Geniro as a client; `keychain` — the sign-in could not be saved to the macOS Keychain. Null otherwise',
+      ),
   })
   .meta({ id: 'McpRegistryServer' });
 export type McpRegistryServer = z.infer<typeof McpRegistryServerSchema>;
@@ -547,8 +555,6 @@ export const MCP_SIGN_IN_STATES = [
   'failed',
   'expired',
 ] as const;
-
-export const MCP_SIGN_IN_PROBLEMS = ['client', 'keychain'] as const;
 
 export const McpSignInStateSchema = z.object({
   signInId: z.string(),

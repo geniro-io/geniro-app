@@ -41,7 +41,12 @@ import {
 } from '../components/use-mcp-sign-in';
 import { holdsKeys, type McpKeyClient, McpKeyPanel } from './mcp-key-panel';
 import type { McpServerActions } from './mcp-registry-row';
-import { checkedAgo, type McpNeed, needOf } from './mcp-server-needs';
+import {
+  checkedAgo,
+  type McpNeed,
+  needOf,
+  signInPress,
+} from './mcp-server-needs';
 import type { McpPlace } from './use-mcp-registry-controller';
 
 const GLOBAL_PLACE = 'global';
@@ -196,7 +201,7 @@ function problemPress(
   problem: string | null,
   need: McpNeed | null,
   keyNeeded: boolean,
-  signedIn: boolean,
+  signInWord: string,
   remote: boolean,
   signing: boolean,
 ): string {
@@ -216,7 +221,7 @@ function problemPress(
     if (problem !== null && /\bsign in\b/i.test(problem)) {
       return '';
     }
-    return `Press ${signedIn ? 'Sign in again' : 'Sign in'}.`;
+    return `Press ${signInWord}.`;
   }
   return 'Press Check now.';
 }
@@ -375,7 +380,7 @@ export function McpServerDetails({
     problem,
     need,
     keyNeeded,
-    server.signedIn,
+    signInPress(server),
     remote,
     signing,
   );
@@ -625,7 +630,7 @@ export function McpServerDetails({
                 disabled={api === null}
                 title={`Sign in to ${server.name} in your browser`}
                 onClick={() => setSigning(true)}>
-                {server.signedIn ? 'Sign in again' : 'Sign in'}
+                {signInPress(server)}
               </Button>
             )
           ) : null}

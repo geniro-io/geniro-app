@@ -1861,11 +1861,11 @@ describe('ApprovalCard — a screenshot pasted into the answer', () => {
 
   it('hands the bytes back SEPARATELY, and says so in the answer', async () => {
     // The whole point of the third argument: the answer reaches the model as a
-    // plain string inside the tool input (`updatedInput.answers` for a lone
-    // question, `updatedInput.response` for several), so the image cannot ride
-    // inside it. It goes out as its own message — and the answer has to say so, or
-    // the model acts on the words and meets the screenshot afterwards with no
-    // idea it was part of the reply.
+    // plain string inside the tool input (`updatedInput.response`, on every
+    // question card), so the image cannot ride inside it. It goes out as its
+    // own message — and the answer has to say so, or the model acts on the
+    // words and meets the screenshot afterwards with no idea it was part of
+    // the reply.
     const onRespond = vi.fn();
     const el = render(
       <ApprovalCard

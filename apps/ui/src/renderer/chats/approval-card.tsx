@@ -604,9 +604,8 @@ function QuestionCard({
   /**
    * `images` are NOT part of the answer string — they cannot be. The answer
    * reaches the model as a plain string inside the CLI's own tool input
-   * (`updatedInput.answers` for a lone question, `updatedInput.response` for
-   * several), so there is nowhere in it for bytes to go. The
-   * caller delivers them as their own user message into the same running turn
+   * (`updatedInput.response`, on every question card), so there is nowhere in
+   * it for bytes to go. The caller delivers them as their own user message into the same running turn
    * (the channel the composer already uses), and the answer text says one is
    * coming so the model knows to expect it.
    */

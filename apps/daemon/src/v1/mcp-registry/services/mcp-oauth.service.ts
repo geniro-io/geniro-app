@@ -68,6 +68,23 @@ interface PendingSignIn {
   expiresAt: number;
 }
 
+/** A sign-in that failed, as its server's status keeps saying until it is settled. */
+interface FailedSignIn {
+  detail: string;
+  problem: McpSignInState['problem'];
+  /** The address it was tried for: a server moved since owes it nothing. */
+  resource: string;
+  at: number;
+}
+
+/** Why a server's sign-in cannot be used; `final` when only a new sign-in helps. */
+export interface SignInProblem {
+  final: boolean;
+  detail: string;
+  /** The kind of failed last sign-in the detail tells of; null when it tells of none. */
+  problem: McpSignInState['problem'];
+}
+
 interface SignInRecord {
   state: McpSignInState['state'];
   error: string | null;
@@ -79,6 +96,7 @@ interface SignInRecord {
 interface RefreshFailure {
   accessToken: string;
   error: string;
+  at: number;
   /** The grant or the client was refused: only a new sign-in helps. */
   final: boolean;
   /** What the row says, in place of the usual words. */
@@ -109,8 +127,8 @@ export class McpOAuthService {
   private readonly signIns = new Map<string, SignInRecord>();
   private readonly refreshFailures = new Map<string, RefreshFailure>();
   private readonly rejected = new Map<string, string>();
-  /** Why the provider refused a server's last sign-in, until one succeeds or its client changes. */
-  private readonly refusedSignIns = new Map<string, string>();
+  /** Why a server's last sign-in failed, until one succeeds or its client changes. */
+  private readonly failedSignIns = new Map<string, FailedSignIn>();
   private readonly refreshing = new Map<string, Promise<string>>();
   /** Whether a server set to keys or none publishes an OAuth sign-in, as its last check found. */
   private readonly offers = new Map<
@@ -301,15 +319,12 @@ export class McpOAuthService {
         fetchFn: fetchWithoutRedirects,
       });
     } catch (error) {
-      this.refusedSignIns.set(pending.id, refusedSignInDetail(error));
-      this.events.publish({
-        scope: pending.projectId ?? 'global',
-        reason: 'changed',
-      });
+      const problem = refusedTheClient(error) ? 'client' : null;
+      this.recordFailedSignIn(pending, refusedSignInDetail(error), problem);
       return fail(
         `${pending.name} did not accept the sign-in. Return to Geniro to see why and try again.`,
         `The server refused the sign-in: ${errorText(error)}`,
-        refusedTheClient(error) ? 'client' : null,
+        problem,
       );
     }
     try {
@@ -323,6 +338,7 @@ export class McpOAuthService {
       this.logger.warn(
         `could not save the sign-in of MCP server ${pending.id}: ${errorText(error)}`,
       );
+      this.recordFailedSignIn(pending, KEYCHAIN_SAVE_FAILED, 'keychain');
       return fail(
         `${KEYCHAIN_SAVE_FAILED} Return to Geniro and sign in again.`,
         KEYCHAIN_SAVE_FAILED,
@@ -331,7 +347,7 @@ export class McpOAuthService {
     }
     this.refreshFailures.delete(pending.id);
     this.rejected.delete(pending.id);
-    this.refusedSignIns.delete(pending.id);
+    this.failedSignIns.delete(pending.id);
     try {
       await this.settleAuth(pending.projectId, pending.name, 'oauth', [
         'unknown',
@@ -378,7 +394,7 @@ export class McpOAuthService {
     );
     this.refreshFailures.delete(id);
     this.rejected.delete(id);
-    this.refusedSignIns.delete(id);
+    this.failedSignIns.delete(id);
     this.events.publish({ scope: projectId ?? 'global', reason: 'changed' });
   }
 
@@ -388,12 +404,12 @@ export class McpOAuthService {
    */
   async dropStaleTokens(projectId: string | null, name: string): Promise<void> {
     const id = mcpServerId(projectId, name);
-    const stored = await this.store.files(projectId).get(name);
-    await this.dropTokensNotFor(
-      id,
-      stored?.value?.url,
-      (await this.secrets.read(id)) ?? {},
-    );
+    const url = (await this.store.files(projectId).get(name))?.value?.url;
+    await this.dropTokensNotFor(id, url, (await this.secrets.read(id)) ?? {});
+    const failed = this.failedSignIns.get(id);
+    if (failed !== undefined && !sameResource(failed.resource, url)) {
+      this.failedSignIns.delete(id);
+    }
   }
 
   /** A client the user registered by hand with the server's provider. */
@@ -417,27 +433,50 @@ export class McpOAuthService {
         issuer: null,
       },
     });
-    this.refusedSignIns.delete(id);
+    this.failedSignIns.delete(id);
     this.events.publish({ scope: projectId ?? 'global', reason: 'changed' });
   }
 
-  /** Why this server's sign-in cannot be used now, or null when it can. */
+  /**
+   * Why this server's sign-in cannot be used now, or null when it can. A failed
+   * last sign-in for the server's current address says why, once the tokens it
+   * holds, if any, stopped working before it; a newer cause tells its own story.
+   */
   signInProblem(
     id: string,
     server: McpServerFile,
     bundle: McpSecretBundle | null,
-  ): { final: boolean; detail: string } | null {
+  ): SignInProblem | null {
+    const problem = this.usableSignInProblem(id, server, bundle);
+    const failed = this.failedSignIns.get(id);
+    if (
+      failed !== undefined &&
+      problem?.final === true &&
+      problem.since < failed.at &&
+      sameResource(failed.resource, server.url)
+    ) {
+      return { final: true, detail: failed.detail, problem: failed.problem };
+    }
+    return problem === null
+      ? null
+      : { final: problem.final, detail: problem.detail, problem: null };
+  }
+
+  /** Why the held tokens cannot be used, and since when. */
+  private usableSignInProblem(
+    id: string,
+    server: McpServerFile,
+    bundle: McpSecretBundle | null,
+  ): { final: boolean; detail: string; since: number } | null {
     const tokens = bundle?.tokens;
     if (tokens === undefined) {
-      return {
-        final: true,
-        detail: this.refusedSignIns.get(id) ?? 'Not signed in',
-      };
+      return { final: true, detail: 'Not signed in', since: 0 };
     }
     if (!sameResource(tokens.resource, server.url)) {
       return {
         final: true,
         detail: 'Its address changed since you signed in — sign in again',
+        since: 0,
       };
     }
     const failure = this.refreshFailures.get(id);
@@ -449,6 +488,7 @@ export class McpOAuthService {
           (failure.final
             ? 'The sign-in expired — sign in again'
             : `The sign-in could not be renewed: ${failure.error}`),
+        since: failure.at,
       };
     }
     if (
@@ -456,7 +496,11 @@ export class McpOAuthService {
       tokens.expiresAt !== undefined &&
       tokens.expiresAt <= Date.now()
     ) {
-      return { final: true, detail: 'The sign-in expired — sign in again' };
+      return {
+        final: true,
+        detail: 'The sign-in expired — sign in again',
+        since: tokens.expiresAt,
+      };
     }
     return null;
   }
@@ -491,6 +535,7 @@ export class McpOAuthService {
         accessToken: tokens.accessToken,
         error: 'no refresh token',
         final: true,
+        at: Date.now(),
       });
       throw new BadRequestException(
         'MCP_SERVER_NOT_SIGNED_IN',
@@ -519,6 +564,7 @@ export class McpOAuthService {
       accessToken,
       error: 'refused',
       final: true,
+      at: Date.now(),
       detail: 'The server no longer accepts this sign-in — sign in again',
     });
     this.events.publish({ scope: scopeOfId(id), reason: 'changed' });
@@ -542,6 +588,7 @@ export class McpOAuthService {
     this.refreshFailures.delete(id);
     this.rejected.delete(id);
     this.offers.delete(id);
+    this.failedSignIns.delete(id);
   }
 
   /**
@@ -646,6 +693,7 @@ export class McpOAuthService {
         accessToken: tokens.accessToken,
         error: errorText(error),
         final,
+        at: Date.now(),
       });
       this.events.publish({ scope: scopeOfId(id), reason: 'changed' });
       throw new BadRequestException(
@@ -677,6 +725,7 @@ export class McpOAuthService {
     await this.putBundle(id, rest);
     this.refreshFailures.delete(id);
     this.rejected.delete(id);
+    this.failedSignIns.delete(id);
     return rest;
   }
 
@@ -861,6 +910,24 @@ export class McpOAuthService {
       );
     }
     return server;
+  }
+
+  /** Keep why a sign-in failed on its server, and have the list read again. */
+  private recordFailedSignIn(
+    pending: PendingSignIn,
+    detail: string,
+    problem: McpSignInState['problem'],
+  ): void {
+    this.failedSignIns.set(pending.id, {
+      detail,
+      problem,
+      resource: pending.resource,
+      at: Date.now(),
+    });
+    this.events.publish({
+      scope: pending.projectId ?? 'global',
+      reason: 'changed',
+    });
   }
 
   private putBundle(id: string, bundle: McpSecretBundle): Promise<void> {

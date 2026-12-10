@@ -129,31 +129,24 @@ describe('claude question projections', () => {
     expect(withResponse('junk', 'x')).toEqual({ response: 'x' });
   });
 
-  it('withResponse puts a LONE question on the CLI’s `answers` channel', () => {
-    // Probe-verified on 2.1.226: `answers` makes the CLI tell the model
-    // `Your questions have been answered: "Which color?"="Blue"`, keyed per
-    // question, while `response` yields `The user responded: Blue` and
-    // documents itself as a reply given INSTEAD of answering the questions.
+  it('withResponse carries a LONE question’s answer on `response` and on `answers`', () => {
+    // `answers` is keyed by the question's own TEXT: the CLI matches the answer
+    // back to its question with that key, and the `header` ("Color") would
+    // silently answer nothing.
     const lone = { questions: [INPUT.questions[0]] };
 
     expect(withResponse(lone, 'Blue')).toEqual({
       ...lone,
       answers: { 'Which color?': 'Blue' },
+      response: 'Blue',
     });
   });
 
-  it('a lone question keyed by its own TEXT, never by position or header', () => {
-    // The key is what the CLI matches the answer back to its question with —
-    // its `header` ("Color") would silently answer nothing.
-    const answered = withResponse(
-      { questions: [INPUT.questions[0]] },
-      'Blue',
-    ) as { answers: Record<string, string>; response?: string };
-
-    expect(Object.keys(answered.answers)).toEqual(['Which color?']);
-    // And the blob channel stays OUT of it: setting both would have the CLI
-    // discard the per-question list it was just given.
-    expect(answered.response).toBeUndefined();
+  it('every answer reaches the CLI on `response`, a lone question included', () => {
+    // A Code Mode script reads `response` on every card.
+    for (const input of [{ questions: [INPUT.questions[0]] }, INPUT]) {
+      expect(withResponse(input, 'Blue')).toMatchObject({ response: 'Blue' });
+    }
   });
 
   it('a malformed lone-question payload still carries the answer somewhere', () => {

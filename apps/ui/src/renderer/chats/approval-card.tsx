@@ -59,10 +59,12 @@ import { pluginCardOf, PluginProposalCard } from './plugin-proposal-card';
 import { QuestionAttachments } from './question-attachments';
 import type { QuestionAttachmentSet } from './question-attachments-payload';
 import {
+  type ResourceCard,
   resourceCardOf,
   ResourceChangeBody,
   resourceHeaderOf,
   resourceIconOf,
+  resourceOutcomeWord,
   resourceVerbOf,
   resourceWaitsForMac,
   SETTINGS_APPLY_ANSWER,
@@ -1420,10 +1422,13 @@ function ToolInput({
 }
 
 /** What a pressed change's verdict row says its Apply did not write, or null when it wrote. */
-function unwrittenVerbOf(outcome: unknown): string | null {
+function unwrittenVerbOf(
+  outcome: unknown,
+  resource: ResourceCard | null,
+): string | null {
   switch (outcome) {
     case 'not-saved':
-      return 'Not saved';
+      return resourceOutcomeWord(resource, false);
     case 'not-confirmed':
       return 'Not confirmed';
     default:
@@ -1567,7 +1572,7 @@ function PermissionCard({
   const hazardScanText = `${toolName} ${inputScanText} ${diffScanText}`;
   const gate = useHazardGate(hazardScanText);
   const unwritten =
-    verdict === true && changeCard ? unwrittenVerbOf(outcome) : null;
+    verdict === true && changeCard ? unwrittenVerbOf(outcome, resource) : null;
   const command = commandOf(input);
   const folderName =
     folder === null
@@ -1596,7 +1601,8 @@ function PermissionCard({
     ? [unwritten, answer].filter((part) => part !== null).join(' — ')
     : (verdictOption ??
       (verdict === true && changeCard
-        ? (answer ?? (outcome === 'saved' ? 'Saved' : null))
+        ? (answer ??
+          (outcome === 'saved' ? resourceOutcomeWord(resource, true) : null))
         : null));
   // A plain tool call answered in its own thread keeps its receipt (below).
   const foldsItself = changeCard || fold !== undefined;

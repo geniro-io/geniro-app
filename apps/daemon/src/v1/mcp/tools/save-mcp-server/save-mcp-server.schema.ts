@@ -31,19 +31,21 @@ export const saveMcpServerArgsSchema = z
       .array(z.string().max(4096))
       .max(200)
       .optional()
-      .describe("The command's arguments; they replace the current ones"),
+      .describe(
+        "A command server's arguments; they replace the current ones. A remote server refuses them",
+      ),
     env: z
       .record(ENV_NAME, z.string().max(4096))
       .optional()
       .describe(
-        'Settings written into the file (paths, flags, addresses); replaces the current ones. A key goes in secret_env instead',
+        "A command server's settings written into the file (paths, flags, addresses); replaces the current ones. A key goes in secret_env instead. A remote server refuses env",
       ),
     secret_env: z
       .array(ENV_NAME)
       .max(50)
       .optional()
       .describe(
-        'Env names whose values are keys: the user types each in Settings → MCP servers, and it is kept in the macOS Keychain',
+        "A command server's env names whose values are keys: the user types each in Settings → MCP servers, and it is kept in the macOS Keychain. A remote server refuses it",
       ),
     url: z
       .url()
@@ -52,11 +54,17 @@ export const saveMcpServerArgsSchema = z
       .describe('A remote server: its http(s) address'),
     transport: z.enum(MCP_TRANSPORTS).optional(),
     headers: z
+      .record(HEADER_NAME, z.string().max(4096))
+      .optional()
+      .describe(
+        "A remote server's headers written into the file with their values, shown on the card (e.g. X-Region: eu-west-1); replaces the current ones. Authorization or any key goes in secret_headers instead. A command server refuses them",
+      ),
+    secret_headers: z
       .array(HEADER_NAME)
       .max(50)
       .optional()
       .describe(
-        'Header names for a remote server; every value is a key the user types in Settings → MCP servers',
+        "A remote server's header names whose values are keys (Authorization and the like): the user types each in Settings → MCP servers, and it is kept in the macOS Keychain. A command server refuses them",
       ),
     auth: z
       .enum(MCP_AUTH_KINDS)

@@ -187,6 +187,15 @@ export function saveInputOf(
     return refusal('INVALID_ARGS', 'a new server needs a command or a url');
   }
   const kind = remote ? 'remote' : 'command';
+  const misplaced = misplacedFields(args, remote);
+  if (misplaced.length > 0) {
+    return refusal(
+      'INVALID_ARGS',
+      remote
+        ? `a remote server takes no ${misplaced.join(', ')}: those are a command server's; a remote server's settings go in headers and its keys in secret_headers`
+        : `a command server takes no ${misplaced.join(', ')}: those are a remote server's; a command server's settings go in env and its keys in secret_env`,
+    );
+  }
   const switched = current !== null && current.kind !== kind;
   const base = switched ? null : current;
   const command =
@@ -201,56 +210,49 @@ export function saveInputOf(
     if (maskedTarget(line) !== line) {
       return refusal(
         'KEY_IN_ARGUMENTS',
-        'a key may not be written into the command, its arguments or the url: name it in secret_env (or headers for a remote server) and the user types its value in Settings → MCP servers',
+        'a key may not be written into the command, its arguments or the url: name it in secret_env (or secret_headers for a remote server) and the user types its value in Settings → MCP servers',
       );
     }
   }
-  for (const [name, value] of Object.entries(args.env ?? {})) {
+  const [plainField, secretField] = remote
+    ? (['headers', 'secret_headers'] as const)
+    : (['env', 'secret_env'] as const);
+  for (const [name, value] of Object.entries(
+    (remote ? args.headers : args.env) ?? {},
+  )) {
     if (looksSecret(name, value)) {
       return refusal(
         'KEY_IN_ARGUMENTS',
-        `${name} looks like a key: name it in secret_env and the user types its value in Settings → MCP servers`,
+        `${name} looks like a key: name it in ${secretField} and the user types its value in Settings → MCP servers`,
       );
     }
   }
+  const values = valuesOf(
+    (remote ? args.headers : args.env) ??
+      plainValuesOf(remote ? base?.headers : base?.env),
+    (remote ? args.secretHeaders : args.secretEnv) ??
+      (base === null ? [] : secretNamesOf(base)[remote ? 'headers' : 'env']),
+  );
+  if (typeof values === 'string') {
+    return refusal(
+      'INVALID_ARGS',
+      `${values} is both in ${plainField} and in ${secretField}`,
+    );
+  }
   if (remote) {
-    const headers = args.headers ?? Object.keys(base?.headers ?? {});
     return {
       ok: true,
       input: {
         kind,
         url: args.url ?? base?.url,
         transport: args.transport ?? base?.transport,
-        headers: Object.fromEntries(
-          headers.map((name) => [name, { value: null, secret: true }]),
-        ),
+        headers: values,
         auth: args.auth ?? authOf(base),
         enabled: args.enabled ?? base?.enabled,
       },
     };
   }
-  const env: NonNullable<McpServerInput['env']> = {};
-  const plain =
-    args.env ??
-    Object.fromEntries(
-      Object.entries(base?.env ?? {}).filter(
-        (entry): entry is [string, string] => typeof entry[1] === 'string',
-      ),
-    );
-  const secret =
-    args.secretEnv ?? (base === null ? [] : secretNamesOf(base).env);
-  for (const [name, value] of Object.entries(plain)) {
-    env[name] = { value, secret: false };
-  }
-  for (const name of secret) {
-    if (env[name] !== undefined) {
-      return refusal(
-        'INVALID_ARGS',
-        `${name} is both in env and in secret_env`,
-      );
-    }
-    env[name] = { value: null, secret: true };
-  }
+  const env = values;
   return {
     ok: true,
     input: {
@@ -262,6 +264,55 @@ export function saveInputOf(
       enabled: args.enabled ?? base?.enabled,
     },
   };
+}
+
+type InputValues = NonNullable<McpServerInput['env']>;
+
+/** The plain values of a stored file's env or headers; a stored key stays out. */
+function plainValuesOf(
+  stored: McpServerFile['env'] | undefined,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(stored ?? {}).filter(
+      (entry): entry is [string, string] => typeof entry[1] === 'string',
+    ),
+  );
+}
+
+/** Plain values and key names as one input, or the name given as both. */
+function valuesOf(
+  plain: Record<string, string>,
+  secret: string[],
+): InputValues | string {
+  const values: InputValues = {};
+  for (const [name, value] of Object.entries(plain)) {
+    values[name] = { value, secret: false };
+  }
+  for (const name of secret) {
+    if (values[name] !== undefined) {
+      return name;
+    }
+    values[name] = { value: null, secret: true };
+  }
+  return values;
+}
+
+/** The fields of a save that only the other kind of server has, by their wire names. */
+function misplacedFields(args: McpAgentSaveArgs, remote: boolean): string[] {
+  const fields: [string, unknown][] = remote
+    ? [
+        ['args', args.args],
+        ['env', args.env],
+        ['secret_env', args.secretEnv],
+      ]
+    : [
+        ['headers', args.headers],
+        ['secret_headers', args.secretHeaders],
+        ['transport', args.transport],
+      ];
+  return fields
+    .filter(([, value]) => value !== undefined)
+    .map(([name]) => name);
 }
 
 function authOf(server: McpServerFile | null): McpServerInput['auth'] {
@@ -292,6 +343,16 @@ export function fileLinesOf(
     lines.push({
       label: 'Settings',
       value: plain.map(([name, value]) => `${name}=${value}`).join(' · '),
+      path: true,
+    });
+  }
+  const headers = Object.entries(server.headers ?? {}).filter(
+    (entry): entry is [string, string] => typeof entry[1] === 'string',
+  );
+  if (headers.length > 0) {
+    lines.push({
+      label: 'Headers',
+      value: headers.map(([name, value]) => `${name}: ${value}`).join(' · '),
       path: true,
     });
   }

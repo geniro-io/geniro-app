@@ -607,8 +607,10 @@ export interface McpAgentSaveArgs extends McpAgentPlaceArgs {
   secretEnv?: string[];
   url?: string;
   transport?: McpTransport;
-  /** Header names; every header value is a key the user types in Settings. */
-  headers?: string[];
+  /** Headers written into the file with their values; a value that looks like a key is refused. */
+  headers?: Record<string, string>;
+  /** Header names whose values the user types in Settings, kept in the Keychain. */
+  secretHeaders?: string[];
   auth?: (typeof MCP_AUTH_KINDS)[number];
   enabled?: boolean;
 }

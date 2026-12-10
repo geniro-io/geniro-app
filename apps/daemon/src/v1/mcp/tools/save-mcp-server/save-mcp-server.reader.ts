@@ -10,9 +10,17 @@ export function readSaveMcpServerArgs(
   if (!read.ok) {
     return read;
   }
-  const { secret_env: secretEnv, ...rest } = read.query;
+  const {
+    secret_env: secretEnv,
+    secret_headers: secretHeaders,
+    ...rest
+  } = read.query;
   return {
     ok: true,
-    query: { ...rest, ...(secretEnv === undefined ? {} : { secretEnv }) },
+    query: {
+      ...rest,
+      ...(secretEnv === undefined ? {} : { secretEnv }),
+      ...(secretHeaders === undefined ? {} : { secretHeaders }),
+    },
   };
 }

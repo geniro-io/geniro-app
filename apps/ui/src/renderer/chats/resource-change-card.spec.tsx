@@ -469,6 +469,33 @@ describe('a settled card', () => {
     );
   });
 
+  it('says Deleted, never Saved, once an approved delete is written', () => {
+    const { el } = renderCard('delete_project', deleteInput, {
+      verdict: true,
+      outcome: 'saved',
+    });
+    expect(
+      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
+    ).toContain('Deleted');
+    openFold(el);
+    expect(verdictOf(el).textContent).toContain('Deleted');
+    expect(verdictOf(el).textContent).not.toContain('Saved');
+  });
+
+  it('says Not deleted, never Not saved, when an approved delete was refused', () => {
+    const { el } = renderCard('delete_project', deleteInput, {
+      verdict: true,
+      outcome: 'not-saved',
+      answer: 'the project changed since claude read it',
+    });
+    openFold(el);
+    expect(verdictOf(el).textContent).toContain('Not deleted');
+    expect(verdictOf(el).textContent).not.toContain('Not saved');
+    expect(verdictOf(el).textContent).toContain(
+      'the project changed since claude read it',
+    );
+  });
+
   it('says Not confirmed, never Not saved, when nobody confirmed the write', () => {
     const { el } = renderCard('save_settings', settingsInput, {
       verdict: true,

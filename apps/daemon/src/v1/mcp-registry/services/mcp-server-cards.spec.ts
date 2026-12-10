@@ -340,6 +340,32 @@ describe('SaveMcpServerCard', () => {
     expect(card.input.notices).toEqual([COMMAND_RUNS_NOTICE, KEYS_NOTICE]);
   });
 
+  it('shows a plain header with its value before the save, and an Authorization header only as a key to enter', async () => {
+    const h = harness();
+    const card = cardOf(
+      await h.save.prepare(
+        {
+          name: 'docs',
+          url: 'https://mcp.example.com/mcp',
+          headers: { 'X-Region': 'eu-west-1' },
+          secretHeaders: ['Authorization'],
+        },
+        CONTEXT,
+      ),
+    );
+
+    expect(card.input.rows).toContainEqual(
+      expect.objectContaining({
+        label: 'Headers',
+        value: 'X-Region: eu-west-1',
+      }),
+    );
+    expect(card.input.rows).toContainEqual({
+      label: 'Keys you enter',
+      value: 'Authorization',
+    });
+  });
+
   it('shows a change to an approved server as what was and what becomes', async () => {
     const h = harness({ stored: storedOf(fileOf()) });
     const card = cardOf(

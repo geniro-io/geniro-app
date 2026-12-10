@@ -87,6 +87,143 @@ describe('saveInputOf', () => {
     });
   });
 
+  it('refuses env, secret_env and args for a new remote server instead of dropping them', () => {
+    expect(
+      saveInputOf(
+        {
+          name: 'docs',
+          url: 'https://mcp.example.com/mcp',
+          env: { MODE: 'prod' },
+          secretEnv: ['API_TOKEN'],
+        },
+        null,
+      ),
+    ).toEqual({
+      ok: false,
+      code: 'INVALID_ARGS',
+      message:
+        "a remote server takes no env, secret_env: those are a command server's; a remote server's settings go in headers and its keys in secret_headers",
+    });
+  });
+
+  it('refuses env for a stored remote server saved without a url', () => {
+    const current: McpServerFile = {
+      name: 'docs',
+      kind: 'remote',
+      url: 'https://mcp.example.com/mcp',
+      auth: 'none',
+      enabled: true,
+    };
+
+    expect(
+      saveInputOf({ name: 'docs', env: { MODE: 'prod' } }, current),
+    ).toMatchObject({ ok: false, code: 'INVALID_ARGS' });
+  });
+
+  it('refuses headers for a command server', () => {
+    expect(
+      saveInputOf(
+        {
+          name: 'docs',
+          command: 'npx',
+          headers: { 'X-Region': 'eu-west-1' },
+          secretHeaders: ['Authorization'],
+        },
+        null,
+      ),
+    ).toEqual({
+      ok: false,
+      code: 'INVALID_ARGS',
+      message:
+        "a command server takes no headers, secret_headers: those are a remote server's; a command server's settings go in env and its keys in secret_env",
+    });
+  });
+
+  it('writes a plain header with its value and keeps a key header as a name only', () => {
+    expect(
+      saveInputOf(
+        {
+          name: 'docs',
+          url: 'https://mcp.example.com/mcp',
+          headers: { 'X-Region': 'eu-west-1' },
+          secretHeaders: ['Authorization'],
+        },
+        null,
+      ),
+    ).toMatchObject({
+      ok: true,
+      input: {
+        kind: 'remote',
+        headers: {
+          'X-Region': { value: 'eu-west-1', secret: false },
+          Authorization: { value: null, secret: true },
+        },
+      },
+    });
+  });
+
+  it.each([
+    ['Authorization, which is a key by its name', { Authorization: 'eu' }],
+    ['a cookie', { Cookie: 'session=1' }],
+    ['a key-shaped value', { 'X-Region': `sk-${'c'.repeat(24)}` }],
+  ])('refuses %s in headers, naming secret_headers', (_case, headers) => {
+    expect(
+      saveInputOf(
+        { name: 'docs', url: 'https://mcp.example.com/mcp', headers },
+        null,
+      ),
+    ).toMatchObject({
+      ok: false,
+      code: 'KEY_IN_ARGUMENTS',
+      message: expect.stringContaining('name it in secret_headers'),
+    });
+  });
+
+  it('refuses a header given in both headers and secret_headers', () => {
+    expect(
+      saveInputOf(
+        {
+          name: 'docs',
+          url: 'https://mcp.example.com/mcp',
+          headers: { 'X-Team': 'eng' },
+          secretHeaders: ['X-Team'],
+        },
+        null,
+      ),
+    ).toEqual({
+      ok: false,
+      code: 'INVALID_ARGS',
+      message: 'X-Team is both in headers and in secret_headers',
+    });
+  });
+
+  it('keeps a stored plain header as a value and a stored key as a key when only the url changes', () => {
+    const current: McpServerFile = {
+      name: 'docs',
+      kind: 'remote',
+      url: 'https://mcp.example.com/mcp',
+      headers: { 'X-Team': 'eng', Authorization: { secret: true } },
+      auth: 'key',
+      enabled: true,
+    };
+
+    expect(
+      saveInputOf(
+        { name: 'docs', url: 'https://mcp.example.com/v2/mcp' },
+        current,
+      ),
+    ).toMatchObject({
+      ok: true,
+      input: {
+        url: 'https://mcp.example.com/v2/mcp',
+        headers: {
+          'X-Team': { value: 'eng', secret: false },
+          Authorization: { value: null, secret: true },
+        },
+      },
+    });
+  });
+
   it('refuses a new server with neither a command nor a url', () => {
     expect(saveInputOf({ name: 'docs' }, null)).toEqual({
       ok: false,

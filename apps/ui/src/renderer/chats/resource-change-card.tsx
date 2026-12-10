@@ -494,6 +494,17 @@ export function resourceIconOf(card: ResourceCard): React.JSX.Element {
   return <Icon aria-hidden="true" />;
 }
 
+/** What a pressed card's write came to, in its own action's words: a delete is Deleted, never Saved. */
+export function resourceOutcomeWord(
+  card: ResourceCard | null,
+  written: boolean,
+): string {
+  if (card?.action === 'delete') {
+    return written ? 'Deleted' : 'Not deleted';
+  }
+  return written ? 'Saved' : 'Not saved';
+}
+
 /** The verdict's verb for a settled card: a delete declined is a kept thing. */
 export function resourceVerbOf(card: ResourceCard, approved: boolean): string {
   if (approved) {

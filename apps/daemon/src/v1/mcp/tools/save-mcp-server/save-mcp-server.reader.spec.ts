@@ -26,6 +26,38 @@ describe('readSaveMcpServerArgs', () => {
     });
   });
 
+  it('reads headers with their values and secret_headers as secretHeaders', () => {
+    expect(
+      readSaveMcpServerArgs({
+        name: 'docs',
+        scope: 'global',
+        url: 'https://mcp.example.com/mcp',
+        headers: { 'X-Region': 'eu-west-1' },
+        secret_headers: ['Authorization'],
+      }),
+    ).toEqual({
+      ok: true,
+      query: {
+        name: 'docs',
+        scope: 'global',
+        url: 'https://mcp.example.com/mcp',
+        headers: { 'X-Region': 'eu-west-1' },
+        secretHeaders: ['Authorization'],
+      },
+    });
+  });
+
+  it('refuses headers given as a list of names, the shape secret_headers takes', () => {
+    expect(
+      readSaveMcpServerArgs({
+        name: 'docs',
+        scope: 'global',
+        url: 'https://mcp.example.com/mcp',
+        headers: ['Authorization'],
+      }).ok,
+    ).toBe(false);
+  });
+
   it('refuses a name that is not a registry name', () => {
     expect(readSaveMcpServerArgs({ name: 'Docs', command: 'npx' }).ok).toBe(
       false,

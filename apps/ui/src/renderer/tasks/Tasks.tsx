@@ -748,7 +748,7 @@ export function Tasks({
           <EmptyState>
             <div className="flex max-w-sm flex-col items-center gap-4">
               <p>
-                No projects yet. {PROJECT_MEANING} {PROJECT_MEANING_MORE}
+                {PROJECT_MEANING} {PROJECT_MEANING_MORE}
               </p>
               <Button
                 size="sm"

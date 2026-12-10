@@ -1410,10 +1410,9 @@ describe('the column surface', () => {
     mocks.listProjects.mockResolvedValue([]);
     const el = await board();
 
-    expect(el.textContent).toContain('No projects yet.');
-    expect(el.textContent).toContain(
-      `${PROJECT_MEANING} ${PROJECT_MEANING_MORE}`,
-    );
+    expect(
+      [...el.querySelectorAll('p')].map((node) => node.textContent),
+    ).toContain(`${PROJECT_MEANING} ${PROJECT_MEANING_MORE}`);
   });
 
   // A sentence naming the next step, with the control for it hidden inside a

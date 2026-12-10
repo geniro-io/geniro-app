@@ -318,7 +318,7 @@ function CopyRow({
               {hint}
             </RowText>
           )}
-          {copy.on === true ? (
+          {copy.on === true && server.status !== 'disabled' ? (
             <span className="text-[12px] text-attention">
               Loaded twice on Geniro’s turns
             </span>

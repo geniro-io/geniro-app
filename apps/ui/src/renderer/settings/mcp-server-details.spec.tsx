@@ -240,6 +240,25 @@ describe('McpServerDetails', () => {
     ).toBe('claude · Default · linear on Geniro’s turns');
   });
 
+  it('warns about a copy that is on only while the server is on for every agent', () => {
+    renderDetails(
+      aServer({
+        status: 'disabled',
+        movedFrom: [copy('claude', null, true)],
+      }),
+    );
+
+    expect(document.body.textContent).not.toContain(
+      'Loaded twice on Geniro’s turns',
+    );
+    const row = [...document.querySelectorAll('li')].find((item) =>
+      item.querySelector('[role="switch"]'),
+    );
+    expect(
+      row?.querySelector('[role="switch"]')?.getAttribute('aria-checked'),
+    ).toBe('true');
+  });
+
   it('groups the CLI copies by agent, in the order Geniro lists its agents, one profile to a row', () => {
     renderDetails(
       aServer({

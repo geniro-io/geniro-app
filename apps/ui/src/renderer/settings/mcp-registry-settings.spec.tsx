@@ -355,7 +355,7 @@ describe('McpRegistrySettings', () => {
     }
     await press(
       document.querySelector<HTMLElement>(
-        '[role="switch"][aria-label="Use linear for every agent"]',
+        '[role="switch"][aria-label="linear in Geniro"]',
       ),
     );
     expect(api.setMcpRegistryServerEnabled).toHaveBeenCalledWith({
@@ -1066,16 +1066,16 @@ describe('Stale copies, client IDs and failed sign-ins', () => {
 });
 
 describe('Server switches and CLI copies in the side panel', () => {
-  it('turns a server on and off for every agent, without a review', async () => {
+  it('turns a server on and off in Geniro, without a review', async () => {
     api.listMcpRegistryServers.mockResolvedValue(listOf(LINEAR));
     api.setMcpRegistryServerEnabled.mockResolvedValue(LINEAR);
     await renderPage();
     await press(tileOf('linear').querySelector('button'));
-    expect(switchNamed('On for every agent').getAttribute('aria-checked')).toBe(
+    expect(switchNamed('linear in Geniro').getAttribute('aria-checked')).toBe(
       'true',
     );
 
-    await press(switchNamed('On for every agent'));
+    await press(switchNamed('linear in Geniro'));
 
     expect(api.setMcpRegistryServerEnabled).toHaveBeenCalledWith({
       scope: 'global',
@@ -1096,11 +1096,11 @@ describe('Server switches and CLI copies in the side panel', () => {
     api.setMcpRegistryServerEnabled.mockResolvedValue(LINEAR);
     await renderPage();
     await press(tileOf('linear').querySelector('button'));
-    expect(switchNamed('On for every agent').getAttribute('aria-checked')).toBe(
+    expect(switchNamed('linear in Geniro').getAttribute('aria-checked')).toBe(
       'false',
     );
 
-    await press(switchNamed('On for every agent'));
+    await press(switchNamed('linear in Geniro'));
 
     expect(api.setMcpRegistryServerEnabled).toHaveBeenCalledWith({
       scope: 'global',
@@ -1134,14 +1134,13 @@ describe('Server switches and CLI copies in the side panel', () => {
     api.setMcpRegistryServerCopy.mockResolvedValue(withCopies);
     await renderPage();
     await press(tileOf('linear').querySelector('button'));
-    const defaultCopy = 'claude · Default · linear on Geniro’s turns';
     const pluginCopy =
       'claude · work · linear-plugin · plugin on Geniro’s turns';
-    expect(switchNamed(defaultCopy).getAttribute('aria-checked')).toBe('true');
+    expect(sheet().textContent).toContain(
+      'These also load their own linear, so they get it twice.',
+    );
     expect(switchNamed(pluginCopy).getAttribute('aria-checked')).toBe('false');
     expect(sheet().textContent).toContain('In your agents’ own settings');
-    expect(sheet().textContent).not.toContain('On on Geniro’s turns');
-    expect(sheet().textContent).not.toContain('Off on Geniro’s turns');
 
     await press(buttonIn(sheet(), 'Not this server'));
 
@@ -1158,7 +1157,7 @@ describe('Server switches and CLI copies in the side panel', () => {
         on: null,
       },
     });
-    await press(switchNamed(defaultCopy));
+    await press(buttonIn(sheet(), 'Switch off'));
     expect(api.setMcpRegistryServerCopy).toHaveBeenLastCalledWith({
       scope: 'global',
       name: 'linear',
@@ -1169,7 +1168,7 @@ describe('Server switches and CLI copies in the side panel', () => {
     });
   });
 
-  it('warns that a copy is on beside a server that is on, and switches the copy or the server off', async () => {
+  it('lists a copy that is on under Loaded twice, and switches the copy or the server off', async () => {
     api.listMcpRegistryServers.mockResolvedValue(listOf(LINEAR_BOTH_ON));
     api.listDiscoveredMcpServers.mockResolvedValue({
       servers: [],
@@ -1180,10 +1179,10 @@ describe('Server switches and CLI copies in the side panel', () => {
     await renderPage();
     await press(tileOf('linear').querySelector('button'));
     expect(sheet().textContent).toContain(
-      'Agents get it twice: claude’s own copy is on too.',
+      'These also load their own linear, so they get it twice.',
     );
 
-    await press(buttonIn(sheet(), 'Switch off the copy'));
+    await press(buttonIn(sheet(), 'Switch off'));
 
     expect(api.setMcpRegistryServerCopy).toHaveBeenCalledWith({
       scope: 'global',
@@ -1193,7 +1192,7 @@ describe('Server switches and CLI copies in the side panel', () => {
         on: false,
       },
     });
-    await press(buttonIn(sheet(), 'Off in Geniro'));
+    await press(switchNamed('linear in Geniro'));
     expect(api.setMcpRegistryServerEnabled).toHaveBeenCalledWith({
       scope: 'global',
       name: 'linear',
@@ -1201,7 +1200,7 @@ describe('Server switches and CLI copies in the side panel', () => {
     });
   });
 
-  it('draws no warning for a copy that is switched off beside a server that is on', async () => {
+  it('draws no Loaded twice for a copy that is switched off beside a server that is on', async () => {
     api.listMcpRegistryServers.mockResolvedValue(
       listOf(
         aServer({
@@ -1222,11 +1221,14 @@ describe('Server switches and CLI copies in the side panel', () => {
 
     await press(tileOf('linear').querySelector('button'));
 
-    expect(sheet().textContent).not.toContain('Agents get it twice');
-    expect(sheet().textContent).not.toContain('Agents get neither');
+    expect(
+      document.querySelector(
+        '[data-slot="settings-group"][aria-label="Loaded twice"]',
+      ),
+    ).toBeNull();
   });
 
-  it('warns that a server and its copy are both off, and turns the copy on', async () => {
+  it('turns on a copy beside a server that is off in Geniro, with no Loaded twice', async () => {
     api.listMcpRegistryServers.mockResolvedValue(
       listOf(
         aServer({
@@ -1257,11 +1259,13 @@ describe('Server switches and CLI copies in the side panel', () => {
     api.setMcpRegistryServerCopy.mockResolvedValue(LINEAR);
     await renderPage();
     await press(tileOf('linear').querySelector('button'));
-    expect(sheet().textContent).toContain(
-      'Agents get neither: it’s off here and in claude.',
-    );
+    expect(
+      document.querySelector(
+        '[data-slot="settings-group"][aria-label="Loaded twice"]',
+      ),
+    ).toBeNull();
 
-    await press(buttonIn(sheet(), 'Turn the copy on'));
+    await press(switchNamed('claude · Default · linear on Geniro’s turns'));
 
     expect(api.setMcpRegistryServerCopy).toHaveBeenCalledWith({
       scope: 'global',
@@ -1273,7 +1277,7 @@ describe('Server switches and CLI copies in the side panel', () => {
     });
   });
 
-  it('does not say agents get neither while that CLI still loads an unlinked copy', async () => {
+  it('draws no Loaded twice while Geniro’s server is off, beside a copy the CLI still loads', async () => {
     api.listMcpRegistryServers.mockResolvedValue(
       listOf(
         aServer({
@@ -1299,10 +1303,14 @@ describe('Server switches and CLI copies in the side panel', () => {
     });
     await renderPage();
     await press(tileOf('linear').querySelector('button'));
-    expect(sheet().textContent).not.toContain('Agents get neither');
+    expect(
+      document.querySelector(
+        '[data-slot="settings-group"][aria-label="Loaded twice"]',
+      ),
+    ).toBeNull();
   });
 
-  it('warns about a CLI copy discovery finds beside a server that is on, and moves it in switched off', async () => {
+  it('lists a CLI copy discovery finds under Loaded twice, and moves it in switched off', async () => {
     const found = aFound({
       key: 'k-linear',
       name: 'linear',
@@ -1318,10 +1326,10 @@ describe('Server switches and CLI copies in the side panel', () => {
     await renderPage();
     await press(tileOf('linear').querySelector('button'));
     expect(sheet().textContent).toContain(
-      'Agents get it twice: claude’s own copy is on too.',
+      'These also load their own linear, so they get it twice.',
     );
 
-    await press(buttonIn(sheet(), 'Switch off the copy'));
+    await press(buttonIn(sheet(), 'Switch off'));
 
     expect(api.moveDiscoveredMcpServers).toHaveBeenCalledWith({
       mcpMoveRequestDto: {

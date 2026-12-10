@@ -37,7 +37,6 @@ import {
   McpSignInPanel,
 } from '../components/mcp-sign-in-panel';
 import { McpStatusWord } from '../components/mcp-status-word';
-import { NoteBox } from '../components/note-box';
 import { SettingsGroup } from '../components/settings-group';
 import { SettingsList } from '../components/settings-panel';
 import { ShowAllButton } from '../components/show-all';
@@ -54,7 +53,7 @@ import {
   saveSignInClient,
 } from '../components/use-mcp-sign-in';
 import { holdsKeys, type McpKeyClient, McpKeyPanel } from './mcp-key-panel';
-import type { McpServerActions } from './mcp-registry-row';
+import { GeniroSwitch, type McpServerActions } from './mcp-registry-row';
 import { checkedAgo, type McpNeed, needOf } from './mcp-server-needs';
 import type { McpPlace } from './use-mcp-registry-controller';
 
@@ -187,24 +186,6 @@ function offersOf(server: McpRegistryServer): string {
   return parts.join(' · ');
 }
 
-/** A line that says what a copy does to this server, with the one or two things to do about it. */
-function ServerHint({
-  text,
-  children,
-}: {
-  text: string;
-  children: React.ReactNode;
-}): React.JSX.Element {
-  return (
-    <NoteBox data-slot="mcp-server-hint" className="text-[12.5px]">
-      <div className="flex flex-col gap-[8px]">
-        <span>{text}</span>
-        <span className="flex flex-wrap gap-[6px]">{children}</span>
-      </div>
-    </NoteBox>
-  );
-}
-
 /** The press that settles a problem, in its button's words. */
 function problemPress(
   need: McpNeed | null,
@@ -228,49 +209,6 @@ function problemPress(
   return 'Press Check now.';
 }
 
-/** The CLIs that load a copy of this server Geniro has not linked to it. */
-function loadedClis(copies: readonly McpDiscoveredServer[]): Set<string> {
-  return new Set(
-    copies
-      .filter((item) => item.blocked === null)
-      .flatMap((item) => item.sources.filter((source) => !source.moved))
-      .map((source) => source.cli),
-  );
-}
-
-/** A CLI copy that is on beside this server, with the one action that switches it off. */
-function duplicateOf(
-  server: McpRegistryServer,
-  copies: readonly McpDiscoveredServer[],
-  actions: McpServerActions,
-  agentOf: (cli: string) => string,
-): { cli: string; switchOff: () => void } | null {
-  if (server.status === 'disabled') {
-    return null;
-  }
-  const moved = server.movedFrom.find((copy) => copy.on === true);
-  if (moved !== undefined) {
-    return {
-      cli: agentOf(moved.cli),
-      switchOff: () => actions.setCopy(server, copyRequestOf(moved), false),
-    };
-  }
-  const found = copies.find(
-    (item) =>
-      item.blocked === null && item.sources.some((source) => !source.moved),
-  );
-  if (found === undefined) {
-    return null;
-  }
-  return {
-    cli: cliNames(
-      found.sources.filter((source) => !source.moved),
-      agentOf,
-    ),
-    switchOff: () => actions.moveCopy(found),
-  };
-}
-
 /** An agent's place in the list Geniro shows its agents in; one it does not know comes after all of them. */
 function agentRank(
   identities: readonly AgentIdentityCapability[],
@@ -292,30 +230,11 @@ function copyOrder(a: McpMovedFrom, b: McpMovedFrom): number {
   );
 }
 
-/** What a copy's switch means for this profile of the agent right now, in plain words. */
-function copyStateOf(
-  copy: McpMovedFrom,
-  server: McpRegistryServer,
-): { text: string; tone: 'quiet' | 'attention' } {
-  const geniroOn = server.status !== 'disabled';
-  if (copy.on === true) {
-    return geniroOn
-      ? {
-          text: `Gets ${server.name} twice — from Geniro and from this profile`,
-          tone: 'attention',
-        }
-      : { text: `Gets ${server.name} from this profile`, tone: 'quiet' };
-  }
-  return geniroOn
-    ? { text: `Gets ${server.name} from Geniro`, tone: 'quiet' }
-    : {
-        text: `Gets no ${server.name} — it is off here and in Geniro`,
-        tone: 'quiet',
-      };
-}
-
 /** Where a copy comes from, when its name says more than the server's: a Claude plugin, or another name. */
-function copySourceOf(copy: McpMovedFrom, server: McpRegistryServer): string {
+function copySourceOf(
+  copy: { scope: string; name: string },
+  server: McpRegistryServer,
+): string {
   const plugin = /^plugin:([^:]+):/.exec(copy.name);
   if (copy.scope === 'plugin' && plugin !== null) {
     return `From the ${plugin[1]} plugin`;
@@ -330,25 +249,53 @@ function profileTitleOf(copy: McpMovedFrom): string {
     : profileNameOf(copy.profile);
 }
 
-function CopyRow({
-  server,
-  copy,
-  agent,
-  actions,
-}: {
-  server: McpRegistryServer;
-  copy: McpMovedFrom;
-  /** The agent's name, said in the switch's tooltip. */
-  agent: string;
-  actions: McpServerActions;
-}): React.JSX.Element {
-  const label = copyLabelOf(copy);
-  const loose = copy.scope === 'plugin' || copy.scope === 'connector';
-  const folder = copy.folder ? `In ${lastSegmentOf(copy.folder)}` : '';
-  const where = [folder, copySourceOf(copy, server)]
+function copyKeyOf(copy: McpMovedFrom): string {
+  return JSON.stringify([
+    copy.cli,
+    copy.profile,
+    copy.scope,
+    copy.folder ?? null,
+    copy.name,
+  ]);
+}
+
+function whereOf(folder: string | null, named: string): string {
+  return [folder ? `In ${lastSegmentOf(folder)}` : '', named]
     .filter((part) => part !== '')
     .join(' · ');
-  const state = copyStateOf(copy, server);
+}
+
+const LOADED_OFF_CLASS =
+  'shrink-0 max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1';
+
+function CopyRowFrame({
+  cli,
+  title,
+  titleHint,
+  scope,
+  where,
+  folder,
+  unlink,
+  control,
+}: {
+  cli: string | null;
+  title: string;
+  titleHint: string;
+  scope: string;
+  where: string;
+  folder: string | null;
+  unlink: React.ReactNode;
+  control: React.ReactNode;
+}): React.JSX.Element {
+  const identities = useContext(AgentIdentityContext);
+  const loose = scope === 'plugin' || scope === 'connector';
+  const name = (
+    <RowText
+      className="text-[13px] font-medium max-sm:text-[15px]"
+      title={titleHint}>
+      {title}
+    </RowText>
+  );
   return (
     <li data-slot="mcp-copy-row">
       <Row
@@ -359,39 +306,69 @@ function CopyRow({
             'max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-y-[4px]',
         )}>
         <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
-          <RowText
-            className="text-[13px] font-medium max-sm:text-[15px]"
-            title={copy.profile ?? 'Default profile'}>
-            {profileTitleOf(copy)}
-          </RowText>
+          {cli === null ? (
+            name
+          ) : (
+            <Row gap={2}>
+              <AgentGlyph
+                icon={agentIconName(identities, cli)}
+                className="size-[16px] shrink-0 text-muted-foreground"
+              />
+              {name}
+            </Row>
+          )}
           {where === '' && !loose ? null : (
             <Row
               gap={1.5}
               data-slot="mcp-copy-source"
               className="max-sm:flex-wrap max-sm:gap-y-[2px]">
-              {loose ? <Tag>{copy.scope}</Tag> : null}
+              {loose ? <Tag>{scope}</Tag> : null}
               {where === '' ? null : (
                 <RowText
                   wrapOnPhone
                   className="text-[12px] text-hint"
-                  title={copy.folder || undefined}>
+                  title={folder || undefined}>
                   {where}
                 </RowText>
               )}
             </Row>
           )}
-          <span
-            data-slot="mcp-copy-state"
-            className={cn(
-              'text-[12px] leading-[16px]',
-              state.tone === 'attention'
-                ? 'text-attention'
-                : 'text-muted-foreground',
-            )}>
-            {state.text}
-          </span>
         </div>
-        {loose ? (
+        {unlink}
+        {control}
+      </Row>
+    </li>
+  );
+}
+
+function CopyRow({
+  server,
+  copy,
+  agent,
+  actions,
+  loaded = false,
+}: {
+  server: McpRegistryServer;
+  copy: McpMovedFrom;
+  agent: string;
+  actions: McpServerActions;
+  loaded?: boolean;
+}): React.JSX.Element {
+  const label = copyLabelOf(copy);
+  const loose = copy.scope === 'plugin' || copy.scope === 'connector';
+  const stop = `Stop ${agent} loading its own ${server.name} in Geniro’s chats`;
+  return (
+    <CopyRowFrame
+      cli={loaded ? copy.cli : null}
+      title={
+        loaded ? `${agent} · ${profileTitleOf(copy)}` : profileTitleOf(copy)
+      }
+      titleHint={copy.profile ?? 'Default profile'}
+      scope={copy.scope}
+      where={whereOf(copy.folder ?? null, copySourceOf(copy, server))}
+      folder={copy.folder ?? null}
+      unlink={
+        loose ? (
           <Button
             type="button"
             variant="ghost"
@@ -402,123 +379,180 @@ function CopyRow({
             onClick={() => actions.setCopy(server, copyRequestOf(copy), null)}>
             Not this server
           </Button>
-        ) : null}
-        <Switch
-          aria-label={`${label} on Geniro’s turns`}
-          title={
-            copy.on === true
-              ? `Stop ${agent} loading its own ${server.name} in Geniro’s chats`
-              : `Let ${agent} load its own ${server.name} in Geniro’s chats too`
-          }
-          className="shrink-0 max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1"
-          checked={copy.on === true}
-          onCheckedChange={(on) =>
-            actions.setCopy(server, copyRequestOf(copy), on)
-          }
-        />
-      </Row>
-    </li>
+        ) : null
+      }
+      control={
+        loaded ? (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className={LOADED_OFF_CLASS}
+            title={stop}
+            onClick={() => actions.setCopy(server, copyRequestOf(copy), false)}>
+            Switch off
+          </Button>
+        ) : (
+          <Switch
+            aria-label={`${label} on Geniro’s turns`}
+            title={
+              copy.on === true
+                ? stop
+                : `Let ${agent} load its own ${server.name} in Geniro’s chats too`
+            }
+            className={LOADED_OFF_CLASS}
+            checked={copy.on === true}
+            onCheckedChange={(on) =>
+              actions.setCopy(server, copyRequestOf(copy), on)
+            }
+          />
+        )
+      }
+    />
   );
 }
 
-/**
- * The line under the copies section's title: what its copies are while it is
- * open, how they stand in one line while it is folded, and what that means
- * for the agents — each said from which copies are on and whether Geniro's
- * server is.
- */
-function copiesLineOf(
-  server: McpRegistryServer,
-  open: boolean,
-  agentOf: (cli: string) => string,
-): string {
-  const name = server.name;
-  const count = server.movedFrom.length;
-  const on = server.movedFrom.filter((copy) => copy.on === true).length;
-  const geniroOff = server.status === 'disabled';
-  if (open) {
-    const lead = `Your agents also have ${name} in their own settings.`;
-    if (on === 0) {
-      const offVerb = count === 1 ? 'it is' : 'those are';
-      return geniroOff
-        ? `${lead} Switch one on to let that agent load it in Geniro’s chats.`
-        : `${lead} In Geniro’s chats ${offVerb} off, so each agent gets ${name} once — from Geniro.`;
-    }
-    if (on === 1) {
-      return geniroOff
-        ? `${lead} Geniro’s is off, so only the profile switched on here loads it in Geniro’s chats.`
-        : `${lead} The profile switched on here loads its own copy too, so it gets ${name} twice.`;
-    }
-    return geniroOff
-      ? `${lead} Geniro’s is off, so only the profiles switched on here load it in Geniro’s chats.`
-      : `${lead} The profiles switched on here load their own copy too, so they get ${name} twice.`;
-  }
-  if (count === 1) {
-    const agent = agentOf(server.movedFrom[0]?.cli ?? '');
-    if (on === 1) {
-      return geniroOff
-        ? `${agent}’s own ${name} is on and Geniro’s is off, so ${agent} loads its own.`
-        : `${agent}’s own ${name} is on beside Geniro’s, so ${agent} gets it twice.`;
-    }
-    return geniroOff
-      ? `${agent}’s own ${name} is off, and Geniro’s is off too: ${agent} gets no ${name}.`
-      : `${agent}’s own ${name} is off, so ${agent} uses Geniro’s.`;
-  }
-  if (on === 1) {
-    return geniroOff
-      ? `1 of ${count} is on and Geniro’s ${name} is off, so only that profile loads it.`
-      : `1 of ${count} is on beside Geniro’s ${name}, so that profile gets it twice.`;
-  }
-  if (on > 0) {
-    return geniroOff
-      ? `${on} of ${count} are on and Geniro’s ${name} is off, so only those profiles load it.`
-      : `${on} of ${count} are on beside Geniro’s ${name}, so those profiles get it twice.`;
-  }
-  return geniroOff
-    ? `All ${count} are off, and Geniro’s ${name} is off too: no agent gets it.`
-    : `All ${count} are off, so your agents use Geniro’s ${name}.`;
-}
-
-/**
- * The copies of this server the agents keep in their own settings, one block
- * per agent in the order Geniro lists its agents, under a heading that says
- * what they are and what switching one does. Folded to one line while every
- * copy is off, since nothing there needs the user; opened when one is on, and
- * left open when the last one is switched off under the user's hand.
- */
-function CopyGroups({
+function FoundCopyRow({
   server,
+  found,
   actions,
 }: {
   server: McpRegistryServer;
+  found: McpDiscoveredServer;
   actions: McpServerActions;
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
-  const clis = [...new Set(server.movedFrom.map((copy) => copy.cli))].sort(
+  const agentOf = (cli: string): string => agentDisplayName(identities, cli);
+  const unmoved = found.sources.filter((source) => !source.moved);
+  const [first] = unmoved;
+  const agents = cliNames(unmoved, agentOf);
+  const names = unmoved
+    .map((source) => source.profileName ?? 'Default profile')
+    .join(', ');
+  const title = `${agents} · ${names}`;
+  return (
+    <CopyRowFrame
+      cli={
+        new Set(unmoved.map((source) => source.cli)).size === 1
+          ? (first?.cli ?? null)
+          : null
+      }
+      title={title}
+      titleHint={title}
+      scope={first?.scope ?? ''}
+      where={
+        first === undefined
+          ? ''
+          : whereOf(first.folder, copySourceOf(first, server))
+      }
+      folder={first?.folder ?? null}
+      unlink={null}
+      control={
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className={LOADED_OFF_CLASS}
+          title={`Stop ${agents} loading its own ${server.name} in Geniro’s chats`}
+          onClick={() => actions.moveCopy(found)}>
+          Switch off
+        </Button>
+      }
+    />
+  );
+}
+
+/** The copies that load the server beside Geniro's own: each switched off with its own press, or all at once. */
+function LoadedTwice({
+  server,
+  copies,
+  found,
+  actions,
+}: {
+  server: McpRegistryServer;
+  copies: readonly McpMovedFrom[];
+  found: readonly McpDiscoveredServer[];
+  actions: McpServerActions;
+}): React.JSX.Element {
+  const identities = useContext(AgentIdentityContext);
+  const sorted = [...copies].sort(
+    (a, b) =>
+      agentRank(identities, a.cli) - agentRank(identities, b.cli) ||
+      copyOrder(a, b),
+  );
+  const count = sorted.length + found.length;
+  return (
+    <SettingsGroup
+      title="Loaded twice"
+      count={count}
+      description={`These also load their own ${server.name}, so they get it twice.`}
+      actions={
+        count >= 2 ? (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            title="Switch off every copy listed here"
+            onClick={() => {
+              for (const copy of sorted) {
+                actions.setCopy(server, copyRequestOf(copy), false);
+              }
+              for (const item of found) {
+                actions.moveCopy(item);
+              }
+            }}>
+            Switch off all
+          </Button>
+        ) : undefined
+      }>
+      <SettingsList className="overflow-hidden">
+        {sorted.map((copy) => (
+          <CopyRow
+            key={copyKeyOf(copy)}
+            server={server}
+            copy={copy}
+            agent={agentDisplayName(identities, copy.cli)}
+            actions={actions}
+            loaded
+          />
+        ))}
+        {found.map((item) => (
+          <FoundCopyRow
+            key={item.key}
+            server={server}
+            found={item}
+            actions={actions}
+          />
+        ))}
+      </SettingsList>
+    </SettingsGroup>
+  );
+}
+
+/** The copies that stay in the agents' own settings, folded; switching one on here moves it up into Loaded twice. */
+function CopyGroups({
+  server,
+  copies,
+  actions,
+}: {
+  server: McpRegistryServer;
+  copies: readonly McpMovedFrom[];
+  actions: McpServerActions;
+}): React.JSX.Element {
+  const identities = useContext(AgentIdentityContext);
+  const clis = [...new Set(copies.map((copy) => copy.cli))].sort(
     (a, b) =>
       agentRank(identities, a) - agentRank(identities, b) || a.localeCompare(b),
   );
-  const anyOn = server.movedFrom.some((copy) => copy.on === true);
-  const [open, setOpen] = useState(anyOn);
-  const [seenOn, setSeenOn] = useState(anyOn);
-  if (anyOn !== seenOn) {
-    setSeenOn(anyOn);
-    if (anyOn) {
-      setOpen(true);
-    }
-  }
+  const [open, setOpen] = useState(false);
   const bodyId = useId();
-  const description = copiesLineOf(server, open, (cli) =>
-    agentDisplayName(identities, cli),
-  );
   return (
     <SettingsGroup
       title="In your agents’ own settings"
-      count={server.movedFrom.length}
-      description={description}
+      count={copies.length}
       actions={
         <ShowAllButton
-          total={server.movedFrom.length}
+          total={copies.length}
           limit={0}
           expanded={open}
           onToggle={() => setOpen(!open)}
@@ -531,16 +565,13 @@ function CopyGroups({
       <Expand open={open} id={bodyId}>
         <div data-slot="mcp-server-copies" className="flex flex-col gap-[12px]">
           {clis.map((cli) => {
-            const copies = server.movedFrom
+            const group = copies
               .filter((copy) => copy.cli === cli)
               .sort(copyOrder);
-            const on = copies.filter((copy) => copy.on === true).length;
+            const on = group.filter((copy) => copy.on === true).length;
             const agent = agentDisplayName(identities, cli);
             return (
-              <section
-                key={cli}
-                data-slot="mcp-copy-group"
-                aria-label={agentDisplayName(identities, cli)}>
+              <section key={cli} data-slot="mcp-copy-group" aria-label={agent}>
                 <SettingsList className="overflow-hidden">
                   <li data-slot="mcp-copy-group-head" className="bg-accent/50">
                     <Row gap={2} className="min-h-[36px] px-[14px] py-[8px]">
@@ -548,27 +579,17 @@ function CopyGroups({
                         icon={agentIconName(identities, cli)}
                         className="size-[16px] shrink-0 text-muted-foreground"
                       />
-                      <RowText className="type-group-title">
-                        {agentDisplayName(identities, cli)}
-                      </RowText>
-                      <span className="ml-auto shrink-0 text-[12px] text-hint">
-                        {on > 0
-                          ? `${on} of ${copies.length} on`
-                          : copies.length === 1
-                            ? 'Off'
-                            : `All ${copies.length} off`}
-                      </span>
+                      <RowText className="type-group-title">{agent}</RowText>
+                      {on === 0 ? null : (
+                        <span className="ml-auto shrink-0 text-[12px] text-hint">
+                          {on} on
+                        </span>
+                      )}
                     </Row>
                   </li>
-                  {copies.map((copy) => (
+                  {group.map((copy) => (
                     <CopyRow
-                      key={JSON.stringify([
-                        copy.cli,
-                        copy.profile,
-                        copy.scope,
-                        copy.folder ?? null,
-                        copy.name,
-                      ])}
+                      key={copyKeyOf(copy)}
                       server={server}
                       copy={copy}
                       agent={agent}
@@ -586,9 +607,9 @@ function CopyGroups({
 }
 
 /**
- * One server in the side panel: whether every agent gets it, what it is, how
- * it signs in, where it came from and when it was checked, the CLI copies
- * beside it, and everything that can be done to it.
+ * One server in the side panel: what it is, how it signs in, where it came
+ * from and when it was checked, the copies that load it beside Geniro's own,
+ * and everything that can be done to it.
  */
 export function McpServerDetails({
   server,
@@ -645,7 +666,19 @@ export function McpServerDetails({
       : server.secretsMissing.length > 1
         ? 'Add keys'
         : 'Add key';
-  const duplicate = duplicateOf(server, copies, actions, agentOf);
+  const geniroOn = server.status !== 'disabled';
+  const loadedCopies = geniroOn
+    ? server.movedFrom.filter((copy) => copy.on === true)
+    : [];
+  const foldedCopies = server.movedFrom.filter(
+    (copy) => !loadedCopies.includes(copy),
+  );
+  const loadedFound = geniroOn
+    ? copies.filter(
+        (item) =>
+          item.blocked === null && item.sources.some((source) => !source.moved),
+      )
+    : [];
   const pressLine = problemPress(
     need,
     keyNeeded,
@@ -653,12 +686,6 @@ export function McpServerDetails({
     server.signedIn,
     remote,
   );
-  const offCopy =
-    server.status === 'disabled'
-      ? server.movedFrom.find(
-          (copy) => copy.on !== true && !loadedClis(copies).has(copy.cli),
-        )
-      : undefined;
   const accessActions = [
     holdsKeys(server) && !keying ? (
       remote ? (
@@ -763,7 +790,8 @@ export function McpServerDetails({
           word={checking ? 'Checking…' : status.word}
         />
       }
-      phoneBar={{ title: server.name, sub: 'MCP servers' }}
+      actions={<GeniroSwitch server={server} actions={actions} />}
+      phoneBar={{ title: 'MCP servers' }}
       footer={
         <Row
           gap={2}
@@ -852,57 +880,13 @@ export function McpServerDetails({
           <span className="text-muted-foreground">{pressLine}</span>
         </p>
       )}
-      <div className="flex flex-col gap-[2px]">
-        <Row gap={3}>
-          <RowText className="text-[13px] max-sm:text-[15px]">
-            On for every agent
-          </RowText>
-          <Switch
-            aria-label="On for every agent"
-            checked={server.status !== 'disabled'}
-            onCheckedChange={(on) => actions.setEnabled(server, on)}
-          />
-        </Row>
-        <p
-          data-slot="mcp-server-enabled-note"
-          className="text-[12.5px] text-muted-foreground">
-          {server.status === 'disabled'
-            ? `Geniro gives ${server.name} to no agent in its chats.`
-            : `Geniro runs ${server.name} and gives it to every agent in its chats.`}
-        </p>
-      </div>
-      {duplicate === null ? null : (
-        <ServerHint
-          text={`Agents get it twice: ${duplicate.cli}’s own copy is on too.`}>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={duplicate.switchOff}>
-            Switch off the copy
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => actions.setEnabled(server, false)}>
-            Off in Geniro
-          </Button>
-        </ServerHint>
-      )}
-      {offCopy === undefined ? null : (
-        <ServerHint
-          text={`Agents get neither: it’s off here and in ${agentOf(offCopy.cli)}.`}>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() =>
-              actions.setCopy(server, copyRequestOf(offCopy), true)
-            }>
-            Turn the copy on
-          </Button>
-        </ServerHint>
+      {loadedCopies.length + loadedFound.length === 0 ? null : (
+        <LoadedTwice
+          server={server}
+          copies={loadedCopies}
+          found={loadedFound}
+          actions={actions}
+        />
       )}
       <dl data-slot="mcp-server-facts" className="flex flex-col">
         <Fact label="Works in" value={placeOf(server, places)} />
@@ -947,8 +931,13 @@ export function McpServerDetails({
           {accessActions}
         </Row>
       ) : null}
-      {server.movedFrom.length === 0 ? null : (
-        <CopyGroups key={server.id} server={server} actions={actions} />
+      {foldedCopies.length === 0 ? null : (
+        <CopyGroups
+          key={server.id}
+          server={server}
+          copies={foldedCopies}
+          actions={actions}
+        />
       )}
       {keying && api !== null ? (
         <McpKeyPanel

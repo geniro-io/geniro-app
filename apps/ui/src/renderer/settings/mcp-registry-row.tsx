@@ -36,7 +36,7 @@ export interface McpServerActions {
   details: (server: McpRegistryServer) => void;
   /** A sign-in or a new key changed the server: the page reads the list again. */
   reread: () => void;
-  /** Switches the server on or off for every agent. */
+  /** Switches the server on or off in Geniro. */
   setEnabled: (server: McpRegistryServer, enabled: boolean) => void;
   /** Switches a CLI copy of the server on Geniro's turns (`on`), or forgets its link to the server (`null`). */
   setCopy: (
@@ -67,7 +67,7 @@ export interface McpRegistryRowProps {
   line?: string | null;
   dim?: boolean;
   struck?: boolean;
-  /** The switch; the one that turns the server on or off for every agent by default. */
+  /** The switch; the one that turns the server on or off in Geniro by default. */
   control?: React.ReactNode;
 }
 
@@ -173,15 +173,13 @@ function RegistryRow({
         onDelete: () => actions.remove(server),
         deleteTitle: `Delete ${server.name} from Geniro’s list`,
       }}
-      control={
-        control ?? <EveryAgentSwitch server={server} actions={actions} />
-      }>
+      control={control ?? <GeniroSwitch server={server} actions={actions} />}>
       {children}
     </McpServerRow>
   );
 }
 
-function EveryAgentSwitch({
+export function GeniroSwitch({
   server,
   actions,
 }: {
@@ -190,11 +188,11 @@ function EveryAgentSwitch({
 }): React.JSX.Element {
   return (
     <Switch
-      aria-label={`Use ${server.name} for every agent`}
+      aria-label={`${server.name} in Geniro`}
       title={
         server.status === 'disabled'
-          ? `Turn ${server.name} on for every agent`
-          : `Turn ${server.name} off for every agent`
+          ? `Turn ${server.name} on in Geniro`
+          : `Turn ${server.name} off in Geniro`
       }
       checked={server.status !== 'disabled'}
       onCheckedChange={(on) => actions.setEnabled(server, on)}

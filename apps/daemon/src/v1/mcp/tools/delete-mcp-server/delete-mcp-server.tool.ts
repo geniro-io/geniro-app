@@ -9,7 +9,9 @@ import { deleteMcpServerSchema } from './delete-mcp-server.schema';
 export class DeleteMcpServerTool extends ResourceCardTool<McpAgentPlaceArgs> {
   readonly name = HOST_DELETE_MCP_SERVER_TOOL;
 
-  protected readArgs(args: Record<string, unknown>): ToolArgs<McpAgentPlaceArgs> {
+  protected readArgs(
+    args: Record<string, unknown>,
+  ): ToolArgs<McpAgentPlaceArgs> {
     return readDeleteMcpServerArgs(args);
   }
 

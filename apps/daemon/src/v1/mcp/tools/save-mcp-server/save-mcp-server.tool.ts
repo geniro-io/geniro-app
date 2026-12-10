@@ -9,7 +9,9 @@ import { saveMcpServerSchema } from './save-mcp-server.schema';
 export class SaveMcpServerTool extends ResourceCardTool<McpAgentSaveArgs> {
   readonly name = HOST_SAVE_MCP_SERVER_TOOL;
 
-  protected readArgs(args: Record<string, unknown>): ToolArgs<McpAgentSaveArgs> {
+  protected readArgs(
+    args: Record<string, unknown>,
+  ): ToolArgs<McpAgentSaveArgs> {
     return readSaveMcpServerArgs(args);
   }
 

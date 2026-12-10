@@ -18,7 +18,7 @@ export const saveMcpServerArgsSchema = z
   .object({
     name: mcpServerNameArg,
     scope: mcpServerScopeArg.describe(
-      'global: every chat and team gets it; project: this chat\'s project, or the one project names',
+      "global: every chat and team gets it; project: this chat's project, or the one project names",
     ),
     project: mcpServerProjectArg.optional(),
     command: z

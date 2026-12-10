@@ -1,5 +1,5 @@
-import { resourceCardWait } from '../resource-card-tool';
 import { MCP_KEYS_NEVER_PASS } from '../mcp-server-args';
+import { resourceCardWait } from '../resource-card-tool';
 
 /** The description `save_mcp_server` is listed with. */
 export function saveMcpServerInstructions(answersAtOnce: boolean): string {

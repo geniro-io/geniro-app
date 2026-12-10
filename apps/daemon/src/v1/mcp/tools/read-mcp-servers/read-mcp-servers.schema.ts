@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-import { toolInputSchema } from '../tool-args';
 import { mcpServerProjectArg } from '../mcp-server-args';
+import { toolInputSchema } from '../tool-args';
 
 export const readMcpServersArgsSchema = z
   .object({

@@ -18,7 +18,7 @@ export const mcpServerNameArg = z
 export const mcpServerScopeArg = z
   .enum(['global', 'project'])
   .describe(
-    'global: the list every chat and team gets; project: a project\'s own list. Left out, the name is looked up in this chat\'s project first, then the global list',
+    "global: the list every chat and team gets; project: a project's own list. Left out, the name is looked up in this chat's project first, then the global list",
   );
 
 export const mcpServerProjectArg = z

@@ -33,6 +33,7 @@ import {
   HOST_BROWSER_TOOLS,
   HOST_BROWSER_TYPE_TOOL,
   HOST_CHART_TOOL,
+  HOST_CHECK_MCP_SERVER_TOOL,
   HOST_COMPARISON_TOOL,
   HOST_GALLERY_TOOL,
   HOST_GOALS_TOOL,
@@ -60,9 +61,8 @@ import {
   HOST_PUBLISH_ACTION_TOOL,
   HOST_QUESTION_TOOL,
   HOST_READ_CHAT_CONTEXT_TOOL,
-  HOST_READ_SETTINGS_TOOL,
   HOST_READ_MCP_SERVERS_TOOL,
-  HOST_CHECK_MCP_SERVER_TOOL,
+  HOST_READ_SETTINGS_TOOL,
   HOST_READ_TEAMS_TOOL,
   HOST_RECOMMENDATION_MARKS_TOOL,
   HOST_RECOMMENDATIONS_TOOL,
@@ -154,12 +154,12 @@ import {
 import { pagesNamedIn } from '../../agents/utils/question-attachments';
 import { RemoteImageError } from '../../agents/utils/remote-image';
 import type { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
-import type { McpAgentToolsService } from '../../mcp-registry/services/mcp-agent-tools.service';
 import type { BrowserOp } from '../../browser/browser.types';
 import { BROWSER_NO_WINDOW_REASON } from '../../browser/services/browser-bridge.service';
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import type { LessonCheckService } from '../../lessons/services/lesson-check.service';
 import type { LessonFilingService } from '../../lessons/services/lesson-filing.service';
+import type { McpAgentToolsService } from '../../mcp-registry/services/mcp-agent-tools.service';
 import type { McpGatewayService } from '../../mcp-registry/services/mcp-gateway.service';
 import { memoryDb } from '../../memory/__tests__/memory-db';
 import type {

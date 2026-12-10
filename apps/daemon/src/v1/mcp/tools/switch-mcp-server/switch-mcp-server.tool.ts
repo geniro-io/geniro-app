@@ -9,7 +9,9 @@ import { switchMcpServerSchema } from './switch-mcp-server.schema';
 export class SwitchMcpServerTool extends ResourceCardTool<McpAgentSwitchArgs> {
   readonly name = HOST_SWITCH_MCP_SERVER_TOOL;
 
-  protected readArgs(args: Record<string, unknown>): ToolArgs<McpAgentSwitchArgs> {
+  protected readArgs(
+    args: Record<string, unknown>,
+  ): ToolArgs<McpAgentSwitchArgs> {
     return readSwitchMcpServerArgs(args);
   }
 

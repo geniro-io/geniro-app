@@ -1741,9 +1741,7 @@ function PermissionCard({
                 ? 'Keep'
                 : 'Decline'
           }
-          primaryUnavailable={
-            waitsForMac ? 'Waits for the Mac' : undefined
-          }
+          primaryUnavailable={waitsForMac ? 'Waits for the Mac' : undefined}
           optionButtons={
             options.length === 0
               ? undefined

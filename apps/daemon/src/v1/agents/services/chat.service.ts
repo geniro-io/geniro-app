@@ -181,6 +181,7 @@ import { isHostExecuteCall } from '../utils/host-execute';
 import { isHostFlagIssueCall } from '../utils/host-flag-issue';
 import { hostGalleryDownloads, isHostGalleryCall } from '../utils/host-gallery';
 import { isHostKnowledgeCall } from '../utils/host-knowledge';
+import { isHostMcpServersCall } from '../utils/host-mcp-servers';
 import { isHostMemoryCall } from '../utils/host-memory';
 import { isHostMetricsCall } from '../utils/host-metrics';
 import { isHostMilestoneCall } from '../utils/host-milestone';
@@ -213,7 +214,6 @@ import {
   resourceCardKey,
   resourceVerdict,
 } from '../utils/host-resource-card';
-import { isHostMcpServersCall } from '../utils/host-mcp-servers';
 import { isHostAnswerReviewCommentCall } from '../utils/host-review-comments';
 import { isHostScheduleCall } from '../utils/host-schedules';
 import {

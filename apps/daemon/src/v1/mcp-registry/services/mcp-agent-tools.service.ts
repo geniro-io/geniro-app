@@ -22,7 +22,10 @@ import {
 } from '../utils/mcp-agent-view';
 import { McpDiscoveryService } from './mcp-discovery.service';
 import { McpRegistryService } from './mcp-registry.service';
-import { type StoredMcpServer, McpServerStoreService } from './mcp-server-store.service';
+import {
+  McpServerStoreService,
+  type StoredMcpServer,
+} from './mcp-server-store.service';
 
 /** A server an agent's call names, found in its list. */
 export interface McpAgentServer {
@@ -106,7 +109,8 @@ export class McpAgentToolsService {
         : {
             ok: false,
             code: 'INVALID_ARGS',
-            message: 'a global server names no project: leave project out, or set scope to project',
+            message:
+              'a global server names no project: leave project out, or set scope to project',
           };
     }
     const projectId = place.project ?? (await this.runProjectId(runId));
@@ -114,13 +118,12 @@ export class McpAgentToolsService {
       return {
         ok: false,
         code: 'NO_PROJECT',
-        message: 'this chat belongs to no project: name one with project (its id), or use scope global',
+        message:
+          'this chat belongs to no project: name one with project (its id), or use scope global',
       };
     }
     const named = await this.projectName(projectId);
-    return named.ok
-      ? { ok: true, projectId, projectName: named.name }
-      : named;
+    return named.ok ? { ok: true, projectId, projectName: named.name } : named;
   }
 
   /**
@@ -132,7 +135,10 @@ export class McpAgentToolsService {
     runId: string,
     place: McpAgentPlaceArgs,
   ): Promise<{ ok: true; server: McpAgentServer } | McpAgentRefusal> {
-    const candidates: { projectId: string | null; projectName: string | null }[] = [];
+    const candidates: {
+      projectId: string | null;
+      projectName: string | null;
+    }[] = [];
     if (place.scope === undefined && place.project === undefined) {
       const own = await this.runProjectId(runId);
       if (own !== null) {
@@ -150,7 +156,9 @@ export class McpAgentToolsService {
       candidates.push(list);
     }
     for (const candidate of candidates) {
-      const stored = await this.store.files(candidate.projectId).get(place.name);
+      const stored = await this.store
+        .files(candidate.projectId)
+        .get(place.name);
       if (stored !== null) {
         return { ok: true, server: { ...candidate, stored } };
       }
@@ -159,7 +167,11 @@ export class McpAgentToolsService {
       ok: false,
       code: 'MCP_SERVER_NOT_FOUND',
       message: `no MCP server named ${place.name} in ${candidates
-        .map((c) => (c.projectName === null ? 'the global list' : `project ${c.projectName}`))
+        .map((c) =>
+          c.projectName === null
+            ? 'the global list'
+            : `project ${c.projectName}`,
+        )
         .join(' or ')} — read_mcp_servers lists them`,
     };
   }
@@ -199,10 +211,18 @@ export class McpAgentToolsService {
         projectName = named.name;
       }
     }
-    const listed = await this.registry.list(projectName === null ? null : projectId);
+    const listed = await this.registry.list(
+      projectName === null ? null : projectId,
+    );
     const off = new Set(listed.projectDisabled);
     const servers = listed.servers.map((server) =>
-      this.viewOf(server, projectName, server.scope === 'global' && projectName !== null ? off.has(server.name) : null),
+      this.viewOf(
+        server,
+        projectName,
+        server.scope === 'global' && projectName !== null
+          ? off.has(server.name)
+          : null,
+      ),
     );
     const list: McpAgentList = { project: projectName, servers };
     if (args.includeCli === true) {

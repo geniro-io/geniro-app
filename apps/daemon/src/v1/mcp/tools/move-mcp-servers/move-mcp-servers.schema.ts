@@ -13,7 +13,9 @@ export const moveMcpServersArgsSchema = z
               .string()
               .min(1)
               .max(200)
-              .describe('The key read_mcp_servers (include_cli: true) gave the server'),
+              .describe(
+                'The key read_mcp_servers (include_cli: true) gave the server',
+              ),
             name: mcpServerNameArg
               .describe('The name to move it under; its found name by default')
               .optional(),
@@ -21,7 +23,7 @@ export const moveMcpServersArgsSchema = z
               .enum(['global', 'project'])
               .optional()
               .describe(
-                'Where it goes; by default where it was found (a folder\'s server into that folder\'s project)',
+                "Where it goes; by default where it was found (a folder's server into that folder's project)",
               ),
             project: mcpServerProjectArg.optional(),
           })

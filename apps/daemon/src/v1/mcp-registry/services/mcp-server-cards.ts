@@ -96,7 +96,11 @@ export class SaveMcpServerCard
     if (!read.ok) {
       return read;
     }
-    const { file } = mcpServerFileOf(args.name, read.input, current?.value ?? null);
+    const { file } = mcpServerFileOf(
+      args.name,
+      read.input,
+      current?.value ?? null,
+    );
     const text = mcpServerFileText(file, current?.text ?? null);
     const checked = readMcpServerText(text, args.name);
     if (!checked.ok) {
@@ -108,7 +112,12 @@ export class SaveMcpServerCard
         : readMcpServerText(current.approvedText, args.name);
     const was = approved?.ok === true ? approved.value : null;
     const changes = was === null ? [] : changesOf(was, checked.value);
-    if (current !== null && was !== null && changes.length === 0 && current.state === 'approved') {
+    if (
+      current !== null &&
+      was !== null &&
+      changes.length === 0 &&
+      current.state === 'approved'
+    ) {
       return {
         ok: false,
         code: 'NOTHING_CHANGED',
@@ -121,7 +130,9 @@ export class SaveMcpServerCard
       notices.push(KEYS_NOTICE);
     }
     if (current !== null && was === null) {
-      notices.push('It was never approved: approving makes every line above run.');
+      notices.push(
+        'It was never approved: approving makes every line above run.',
+      );
     }
     const rows: ResourceCardRow[] = [
       { label: 'Where', value: whereOf(projectName) },
@@ -182,7 +193,12 @@ export class SaveMcpServerCard
           reason: `${name} changed since the card was shown`,
         };
       }
-      const written = await this.registry.edit(projectId, name, baseHash, input);
+      const written = await this.registry.edit(
+        projectId,
+        name,
+        baseHash,
+        input,
+      );
       if (written.text !== text) {
         return {
           status: 'not-saved',
@@ -190,11 +206,13 @@ export class SaveMcpServerCard
         };
       }
       await this.registry.approve(projectId, name, written.hash);
-      void this.registry.check(projectId, name).catch((error: unknown) =>
-        this.logger.debug(
-          `${name} was not checked: ${error instanceof Error ? error.message : String(error)}`,
-        ),
-      );
+      void this.registry
+        .check(projectId, name)
+        .catch((error: unknown) =>
+          this.logger.debug(
+            `${name} was not checked: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        );
       return { status: 'saved', id: name };
     } catch (error) {
       return notSavedOf(error);
@@ -203,7 +221,10 @@ export class SaveMcpServerCard
 }
 
 /** Each line of the file whose value the change moves, was → becomes. */
-function changesOf(was: McpServerFile, becomes: McpServerFile): ResourceCardChange[] {
+function changesOf(
+  was: McpServerFile,
+  becomes: McpServerFile,
+): ResourceCardChange[] {
   const before = new Map(fileLinesOf(was).map((line) => [line.label, line]));
   const after = new Map(fileLinesOf(becomes).map((line) => [line.label, line]));
   const changes: ResourceCardChange[] = [];
@@ -217,7 +238,12 @@ function changesOf(was: McpServerFile, becomes: McpServerFile): ResourceCardChan
       label,
       was: old?.value ?? null,
       becomes: next?.value ?? null,
-      tag: old === undefined ? 'added' : next === undefined ? 'removed' : 'changed',
+      tag:
+        old === undefined
+          ? 'added'
+          : next === undefined
+            ? 'removed'
+            : 'changed',
       ...((old ?? next)?.path === true ? { path: true as const } : {}),
     });
   }
@@ -256,20 +282,33 @@ export class DeleteMcpServerCard
       server === null
         ? false
         : server.auth === 'oauth' ||
-          secretNamesOf(server).env.length + secretNamesOf(server).headers.length > 0;
-    const copiesOff = (server?.movedFrom ?? []).filter((from) => from.on !== true);
+          secretNamesOf(server).env.length +
+            secretNamesOf(server).headers.length >
+            0;
+    const copiesOff = (server?.movedFrom ?? []).filter(
+      (from) => from.on !== true,
+    );
     const consequences: ResourceCardConsequence[] = [
-      { kind: 'deleted', label: 'Its file, its approved copy and their backups' },
+      {
+        kind: 'deleted',
+        label: 'Its file, its approved copy and their backups',
+      },
       keys
-        ? { kind: 'deleted', label: 'Its keys and sign-in, from the macOS Keychain' }
+        ? {
+            kind: 'deleted',
+            label: 'Its keys and sign-in, from the macOS Keychain',
+          }
         : { kind: 'none', label: 'No keys or sign-in to delete' },
     ];
     if (copiesOff.length > 0) {
       consequences.push({
         kind: 'affected',
-        label: 'Its copies in your CLIs load again on Geniro\'s turns',
+        label: "Its copies in your CLIs load again on Geniro's turns",
         detail: copiesOff
-          .map((from) => `${from.cli}${from.profile === null ? '' : ` · ${this.agent.profileName(from.profile)}`}`)
+          .map(
+            (from) =>
+              `${from.cli}${from.profile === null ? '' : ` · ${this.agent.profileName(from.profile)}`}`,
+          )
           .join(', '),
       });
     }
@@ -286,7 +325,15 @@ export class DeleteMcpServerCard
           primary: 'Delete server',
           rows: [
             { label: 'Where', value: whereOf(projectName) },
-            ...(server === null ? [] : [{ label: server.kind === 'remote' ? 'Address' : 'Runs', value: targetOf(server), path: true as const }]),
+            ...(server === null
+              ? []
+              : [
+                  {
+                    label: server.kind === 'remote' ? 'Address' : 'Runs',
+                    value: targetOf(server),
+                    path: true as const,
+                  },
+                ]),
           ],
           consequences,
         },
@@ -353,38 +400,66 @@ export class SwitchMcpServerCard
       }
       const { projectId, projectName, stored } = found.server;
       if (stored.value === null) {
-        return { ok: false, code: 'MCP_SERVER_INVALID', message: `${args.name}'s file does not read` };
+        return {
+          ok: false,
+          code: 'MCP_SERVER_INVALID',
+          message: `${args.name}'s file does not read`,
+        };
       }
       if (stored.value.enabled === args.on) {
-        return { ok: false, code: 'NOTHING_CHANGED', message: `${args.name} is ${word(args.on).toLowerCase()} already` };
+        return {
+          ok: false,
+          code: 'NOTHING_CHANGED',
+          message: `${args.name} is ${word(args.on).toLowerCase()} already`,
+        };
       }
       return {
         ok: true,
         card: {
           toolName: this.toolName,
-          plan: { where: 'everywhere', projectId, name: stored.key, on: args.on },
+          plan: {
+            where: 'everywhere',
+            projectId,
+            name: stored.key,
+            on: args.on,
+          },
           input: {
             resource: 'mcp_server',
             action: 'change',
             name: stored.key,
             summary: `Turn MCP server ${stored.key} ${word(args.on).toLowerCase()} (${projectName === null ? 'global' : `project ${projectName}`})`,
             primary: args.on ? 'Turn on' : 'Turn off',
-            changes: [{
-              label: projectName === null ? 'For every chat and team' : `For project ${projectName}`,
-              was: word(!args.on),
-              becomes: word(args.on),
-              tag: 'changed',
-            }],
+            changes: [
+              {
+                label:
+                  projectName === null
+                    ? 'For every chat and team'
+                    : `For project ${projectName}`,
+                was: word(!args.on),
+                becomes: word(args.on),
+                tag: 'changed',
+              },
+            ],
           },
         },
       };
     }
     if (args.scope === 'project') {
-      return { ok: false, code: 'INVALID_ARGS', message: 'where: project switches a global server in one project; a project\'s own server is switched with where: everywhere' };
+      return {
+        ok: false,
+        code: 'INVALID_ARGS',
+        message:
+          "where: project switches a global server in one project; a project's own server is switched with where: everywhere",
+      };
     }
     const projectId = args.project ?? (await this.agent.runProjectId(runId));
     if (projectId === null) {
-      return { ok: false, code: 'NO_PROJECT', message: 'this chat belongs to no project: name one with project (its id)' };
+      return {
+        ok: false,
+        code: 'NO_PROJECT',
+        message:
+          'this chat belongs to no project: name one with project (its id)',
+      };
     }
     const named = await this.agent.projectName(projectId);
     if (!named.ok) {
@@ -392,12 +467,20 @@ export class SwitchMcpServerCard
     }
     const stored = await this.store.files(null).get(args.name);
     if (stored === null) {
-      return { ok: false, code: 'MCP_SERVER_NOT_FOUND', message: `no global MCP server named ${args.name}` };
+      return {
+        ok: false,
+        code: 'MCP_SERVER_NOT_FOUND',
+        message: `no global MCP server named ${args.name}`,
+      };
     }
     const off = await this.projects.mcpRegistryDisabled(projectId);
     const isOn = !off.includes(args.name);
     if (isOn === args.on) {
-      return { ok: false, code: 'NOTHING_CHANGED', message: `${args.name} is ${word(args.on).toLowerCase()} in project ${named.name} already` };
+      return {
+        ok: false,
+        code: 'NOTHING_CHANGED',
+        message: `${args.name} is ${word(args.on).toLowerCase()} in project ${named.name} already`,
+      };
     }
     return {
       ok: true,
@@ -410,7 +493,14 @@ export class SwitchMcpServerCard
           name: args.name,
           summary: `Turn MCP server ${args.name} ${word(args.on).toLowerCase()} in project ${named.name}`,
           primary: args.on ? 'Turn on' : 'Turn off',
-          changes: [{ label: `In project ${named.name}`, was: word(isOn), becomes: word(args.on), tag: 'changed' }],
+          changes: [
+            {
+              label: `In project ${named.name}`,
+              was: word(isOn),
+              becomes: word(args.on),
+              tag: 'changed',
+            },
+          ],
         },
       },
     };
@@ -435,7 +525,9 @@ export class SwitchMcpServerCard
         return { status: 'not-saved', reason: 'no project to switch it in' };
       }
       const off = await this.projects.mcpRegistryDisabled(projectId);
-      const next = on ? off.filter((entry) => entry !== name) : [...new Set([...off, name])];
+      const next = on
+        ? off.filter((entry) => entry !== name)
+        : [...new Set([...off, name])];
       await this.registry.setProjectDisabled(projectId, next);
       return { status: 'saved', id: name };
     } catch (error) {
@@ -481,23 +573,44 @@ export class MoveMcpServersCard
     for (const wanted of args.servers) {
       const server = found.servers.find((entry) => entry.key === wanted.key);
       if (server === undefined) {
-        return { ok: false, code: 'MCP_SERVER_NOT_FOUND', message: `no server with key ${wanted.key} is left to move — read_mcp_servers with include_cli lists them` };
+        return {
+          ok: false,
+          code: 'MCP_SERVER_NOT_FOUND',
+          message: `no server with key ${wanted.key} is left to move — read_mcp_servers with include_cli lists them`,
+        };
       }
       if (server.blocked !== null) {
-        return { ok: false, code: 'MCP_SERVER_BLOCKED', message: `${server.name}: ${server.blocked}` };
+        return {
+          ok: false,
+          code: 'MCP_SERVER_BLOCKED',
+          message: `${server.name}: ${server.blocked}`,
+        };
       }
       if (server.keyInDefinition) {
-        return { ok: false, code: 'KEY_IN_ARGUMENTS', message: `${server.name} has a key written into its address or command line: the user adds it by hand in Settings → MCP servers, with the key in a secret field` };
+        return {
+          ok: false,
+          code: 'KEY_IN_ARGUMENTS',
+          message: `${server.name} has a key written into its address or command line: the user adds it by hand in Settings → MCP servers, with the key in a secret field`,
+        };
       }
-      let item: McpMoveItem = { key: server.key, ...(wanted.name === undefined ? {} : { name: wanted.name }) };
+      let item: McpMoveItem = {
+        key: server.key,
+        ...(wanted.name === undefined ? {} : { name: wanted.name }),
+      };
       let where: string;
       if (wanted.to === 'global') {
         item = { ...item, toGlobal: true };
         where = 'Global';
       } else if (wanted.to === 'project' || wanted.project !== undefined) {
-        const projectId = wanted.project ?? (await this.agent.runProjectId(runId));
+        const projectId =
+          wanted.project ?? (await this.agent.runProjectId(runId));
         if (projectId === null) {
-          return { ok: false, code: 'NO_PROJECT', message: 'this chat belongs to no project: name one with project (its id), or move it to global' };
+          return {
+            ok: false,
+            code: 'NO_PROJECT',
+            message:
+              'this chat belongs to no project: name one with project (its id), or move it to global',
+          };
         }
         const named = await this.agent.projectName(projectId);
         if (!named.ok) {
@@ -506,12 +619,27 @@ export class MoveMcpServersCard
         item = { ...item, projectId };
         where = `Project ${named.name}`;
       } else if (server.destination === 'no_project') {
-        return { ok: false, code: 'NO_PROJECT', message: `${server.name} is defined for a folder with no Geniro project: pass to: global, or to: project with a project` };
+        return {
+          ok: false,
+          code: 'NO_PROJECT',
+          message: `${server.name} is defined for a folder with no Geniro project: pass to: global, or to: project with a project`,
+        };
       } else {
-        where = server.destination === 'global' ? 'Global' : `Project ${server.projectName ?? ''}`.trim();
+        where =
+          server.destination === 'global'
+            ? 'Global'
+            : `Project ${server.projectName ?? ''}`.trim();
       }
-      if (server.nameTaken && server.inGeniro === null && wanted.name === undefined) {
-        return { ok: false, code: 'MCP_SERVER_NAME_TAKEN', message: `${server.name} is taken in its list: pass another name` };
+      if (
+        server.nameTaken &&
+        server.inGeniro === null &&
+        wanted.name === undefined
+      ) {
+        return {
+          ok: false,
+          code: 'MCP_SERVER_NAME_TAKEN',
+          message: `${server.name} is taken in its list: pass another name`,
+        };
       }
       plan.push({ item, target: server.target });
       commands ||= server.kind === 'command';
@@ -521,7 +649,9 @@ export class MoveMcpServersCard
         value: `→ ${where} · ${server.kind === 'remote' ? 'address' : 'runs'} ${server.target}`,
         path: true,
       });
-      for (const source of server.sources.filter((entry) => !entry.moved && entry.ticked)) {
+      for (const source of server.sources.filter(
+        (entry) => !entry.moved && entry.ticked,
+      )) {
         copies.push(`${source.cli} · ${source.profileName ?? 'default'}`);
       }
     }
@@ -531,7 +661,9 @@ export class MoveMcpServersCard
         : 'Approving lets agents send requests to these addresses.',
     ];
     if (copies.length > 0) {
-      notices.push(`Their copies in your CLIs are switched off on Geniro's turns: ${[...new Set(copies)].join(', ')}.`);
+      notices.push(
+        `Their copies in your CLIs are switched off on Geniro's turns: ${[...new Set(copies)].join(', ')}.`,
+      );
     }
     return {
       ok: true,
@@ -541,9 +673,15 @@ export class MoveMcpServersCard
         input: {
           resource: 'mcp_server',
           action: 'import',
-          name: plan.length === 1 ? (rows[0]?.label ?? '') : `${plan.length} MCP servers`,
+          name:
+            plan.length === 1
+              ? (rows[0]?.label ?? '')
+              : `${plan.length} MCP servers`,
           summary: `Move ${rows.map((row) => row.label).join(', ')} from the CLIs into Geniro`,
-          primary: plan.length === 1 ? 'Move and approve' : `Move ${plan.length} and approve`,
+          primary:
+            plan.length === 1
+              ? 'Move and approve'
+              : `Move ${plan.length} and approve`,
           rows,
           notices,
           macOnly: true,
@@ -552,7 +690,8 @@ export class MoveMcpServersCard
                 option: {
                   answer: MCP_MOVE_COPY_KEYS_ANSWER,
                   label: 'Copy keys from the CLI config',
-                  detail: 'Geniro reads them from the CLI config straight into the macOS Keychain; the agent never sees them.',
+                  detail:
+                    'Geniro reads them from the CLI config straight into the macOS Keychain; the agent never sees them.',
                 },
               }
             : {}),
@@ -574,13 +713,20 @@ export class MoveMcpServersCard
       for (const { item, target } of items) {
         const server = now.servers.find((entry) => entry.key === item.key);
         if (server === undefined || server.target !== target) {
-          skipped.push(`${item.name ?? item.key}: changed in the CLI since the card was shown`);
+          skipped.push(
+            `${item.name ?? item.key}: changed in the CLI since the card was shown`,
+          );
         } else {
           moving.push(item);
         }
       }
-      const result = moving.length === 0 ? { moved: [], skipped: [] } : await this.registry.move(moving, profiles);
-      skipped.push(...result.skipped.map((entry) => `${entry.key}: ${entry.reason}`));
+      const result =
+        moving.length === 0
+          ? { moved: [], skipped: [] }
+          : await this.registry.move(moving, profiles);
+      skipped.push(
+        ...result.skipped.map((entry) => `${entry.key}: ${entry.reason}`),
+      );
       const copied: string[] = [];
       if (press.answer === MCP_MOVE_COPY_KEYS_ANSWER) {
         for (const id of result.moved) {
@@ -589,18 +735,27 @@ export class MoveMcpServersCard
             await this.registry.copySecrets(place.projectId, place.name);
             copied.push(place.name);
           } catch (error) {
-            this.logger.debug(`keys of ${id} not copied: ${error instanceof Error ? error.message : String(error)}`);
+            this.logger.debug(
+              `keys of ${id} not copied: ${error instanceof Error ? error.message : String(error)}`,
+            );
           }
         }
       }
       if (result.moved.length === 0) {
-        return { status: 'not-saved', reason: skipped.join('; ') || 'nothing was moved' };
+        return {
+          status: 'not-saved',
+          reason: skipped.join('; ') || 'nothing was moved',
+        };
       }
       const note = [
         `Moved: ${result.moved.map((id) => placeOfId(id).name).join(', ')}.`,
         skipped.length === 0 ? null : `Not moved: ${skipped.join('; ')}.`,
-        press.answer === MCP_MOVE_COPY_KEYS_ANSWER ? `Keys copied for: ${copied.join(', ') || 'none'}.` : null,
-      ].filter((line): line is string => line !== null).join(' ');
+        press.answer === MCP_MOVE_COPY_KEYS_ANSWER
+          ? `Keys copied for: ${copied.join(', ') || 'none'}.`
+          : null,
+      ]
+        .filter((line): line is string => line !== null)
+        .join(' ');
       return { status: 'saved', note };
     } catch (error) {
       return notSavedOf(error);

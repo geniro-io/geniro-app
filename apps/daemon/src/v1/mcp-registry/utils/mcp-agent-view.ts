@@ -179,7 +179,11 @@ export function saveInputOf(
   if (args.url !== undefined && args.command !== undefined) {
     return refusal('INVALID_ARGS', 'give a command or a url, not both');
   }
-  if (current === null && args.url === undefined && args.command === undefined) {
+  if (
+    current === null &&
+    args.url === undefined &&
+    args.command === undefined
+  ) {
     return refusal('INVALID_ARGS', 'a new server needs a command or a url');
   }
   const kind = remote ? 'remote' : 'command';
@@ -188,7 +192,9 @@ export function saveInputOf(
   const command =
     args.command ?? (args.args === undefined ? undefined : current?.command);
   const lines = [
-    command === undefined ? undefined : [command, ...(args.args ?? [])].join(' '),
+    command === undefined
+      ? undefined
+      : [command, ...(args.args ?? [])].join(' '),
     args.url,
   ].filter((line): line is string => line !== undefined);
   for (const line of lines) {
@@ -267,7 +273,9 @@ function refusal(code: string, message: string): McpAgentRefusal {
 }
 
 /** The lines a card shows for one server file, each a label and the value it writes. */
-export function fileLinesOf(server: McpServerFile): { label: string; value: string; path?: true }[] {
+export function fileLinesOf(
+  server: McpServerFile,
+): { label: string; value: string; path?: true }[] {
   const lines: { label: string; value: string; path?: true }[] = [];
   if (server.kind === 'remote') {
     lines.push({ label: 'Address', value: targetOf(server), path: true });

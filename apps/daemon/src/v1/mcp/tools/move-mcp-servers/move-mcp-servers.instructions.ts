@@ -1,5 +1,5 @@
-import { resourceCardWait } from '../resource-card-tool';
 import { MCP_KEYS_NEVER_PASS } from '../mcp-server-args';
+import { resourceCardWait } from '../resource-card-tool';
 
 /** The description `move_mcp_servers` is listed with. */
 export function moveMcpServersInstructions(answersAtOnce: boolean): string {

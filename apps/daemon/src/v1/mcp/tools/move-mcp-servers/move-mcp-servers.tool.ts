@@ -9,7 +9,9 @@ import { moveMcpServersSchema } from './move-mcp-servers.schema';
 export class MoveMcpServersTool extends ResourceCardTool<McpAgentMoveArgs> {
   readonly name = HOST_MOVE_MCP_SERVERS_TOOL;
 
-  protected readArgs(args: Record<string, unknown>): ToolArgs<McpAgentMoveArgs> {
+  protected readArgs(
+    args: Record<string, unknown>,
+  ): ToolArgs<McpAgentMoveArgs> {
     return readMoveMcpServersArgs(args);
   }
 

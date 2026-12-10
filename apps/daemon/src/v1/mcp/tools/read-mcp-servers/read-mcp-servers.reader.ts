@@ -1,5 +1,5 @@
-import type { McpAgentList } from '../../../mcp-registry/services/mcp-agent-tools.service';
 import type { McpAgentReadArgs } from '../../../mcp-registry/mcp-registry.types';
+import type { McpAgentList } from '../../../mcp-registry/services/mcp-agent-tools.service';
 import type { ToolArgs } from '../../mcp.types';
 import { readToolArgs } from '../tool-args';
 import { readMcpServersArgsSchema } from './read-mcp-servers.schema';

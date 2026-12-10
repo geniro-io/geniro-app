@@ -659,6 +659,7 @@ describe('a question asked after text the API returned only as a summary', () =>
     driver.buildApprovalResponse('req-q', true, {
       ...question,
       answers: { 'Is this right?': 'Yes' },
+      response: 'Yes',
     });
     return (buildApprovalResponse.mock.calls[0] as unknown[])[2];
   }
@@ -666,19 +667,19 @@ describe('a question asked after text the API returned only as a summary', () =>
   it('hands the encoder an answer that says what the user actually saw', () => {
     const sent = askAfter([
       { type: 'thinking', thinking: 'Plan for the user.\n\n', signature: 's' },
-    ]) as { answers: Record<string, string> };
+    ]) as { response: string };
 
-    expect(sent.answers['Is this right?']).toMatch(
-      /^Yes\n\n\(Geniro: .*«Plan for the user\.»/,
-    );
+    expect(sent.response).toMatch(/^Yes\n\n\(Geniro: .*«Plan for the user\.»/);
   });
 
-  it('hands the encoder the answer untouched after visible text', () => {
+  it('leaves the answer untouched after visible text, on answers and response alike', () => {
     const sent = askAfter([{ type: 'text', text: 'Plan for the user.' }]) as {
       answers: Record<string, string>;
+      response: string;
     };
 
     expect(sent.answers['Is this right?']).toBe('Yes');
+    expect(sent.response).toBe('Yes');
   });
 });
 

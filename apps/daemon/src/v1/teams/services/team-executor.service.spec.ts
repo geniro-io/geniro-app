@@ -15764,6 +15764,7 @@ describe('TeamExecutorService — Q&A bridge (M4)', () => {
     expect(callee.respondApproval).toHaveBeenCalledWith('q-1', true, {
       ...QUESTION_INPUT,
       answers: { 'Which color?': 'Blue' },
+      response: 'Blue',
     });
 
     completeTurn(callee, 'blue it is');
@@ -15835,6 +15836,7 @@ describe('TeamExecutorService — Q&A bridge (M4)', () => {
     expect(callee.respondApproval).toHaveBeenCalledWith('q-secret', true, {
       ...QUESTION_INPUT,
       answers: { 'Which color?': SECRET },
+      response: SECRET,
     });
     await drain();
     expect(itemDao.items.map((i) => i.payload).join('\n')).not.toContain(
@@ -15933,6 +15935,7 @@ describe('TeamExecutorService — Q&A bridge (M4)', () => {
     expect(caller.respondApproval).toHaveBeenCalledWith('q-esc', true, {
       ...QUESTION_INPUT,
       answers: { 'Which color?': 'Blue' },
+      response: 'Blue',
     });
     await drain();
     const verdictItem = itemDao.items.find(
@@ -15994,6 +15997,7 @@ describe('TeamExecutorService — Q&A bridge (M4)', () => {
     expect(lone.respondApproval).toHaveBeenCalledWith('q-lone', true, {
       ...QUESTION_INPUT,
       answers: { 'Which color?': 'Blue' },
+      response: 'Blue',
     });
     completeTurn(lone, 'done');
     await drain();

@@ -269,9 +269,11 @@ function FixAction({
           busy={copying}
           title={`Copy the ${keys} from ${clis}’s settings into the macOS Keychain`}
           onClick={() => actions.copyKeys(server)}>
-          {`Copy ${keys}`}
-          <span data-slot="mcp-copy-source" className="max-sm:hidden">
-            {agents > 1 ? ` from ${agents} agents` : ` from ${clis}`}
+          <span>
+            {`Copy ${keys}`}
+            <span data-slot="mcp-copy-source" className="max-sm:hidden">
+              {agents > 1 ? ` from ${agents} agents` : ` from ${clis}`}
+            </span>
           </span>
         </Button>
       );

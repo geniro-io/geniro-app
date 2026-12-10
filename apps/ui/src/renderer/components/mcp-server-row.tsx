@@ -131,9 +131,9 @@ export function McpServerRow({
         {compact ? null : (
           <span
             data-slot="mcp-row-phone-state"
-            className="flex min-w-0 items-center gap-[8px] sm:hidden">
-            <McpStatusWord tone={tone} word={word} className="shrink-0" />
-            {source('min-w-0 shrink', tag ?? undefined)}
+            className="flex h-[18px] min-w-0 flex-wrap items-center gap-x-[8px] gap-y-[4px] overflow-hidden sm:hidden">
+            <McpStatusWord tone={tone} word={word} className="min-w-0" />
+            {source('shrink-0', tag ?? undefined)}
           </span>
         )}
       </span>

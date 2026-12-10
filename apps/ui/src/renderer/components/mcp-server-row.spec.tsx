@@ -132,7 +132,7 @@ describe('McpServerRow', () => {
     ).toContain('max-sm:hidden');
   });
 
-  it('moves the source tag off the name line onto the state line on a phone', () => {
+  it('moves the source tag onto the state line on a phone, shown whole or not at all', () => {
     const row = renderRow({ tag: 'Global' });
 
     const tags = [
@@ -141,9 +141,14 @@ describe('McpServerRow', () => {
     expect(tags.map((t) => t.textContent)).toEqual(['Global', 'Global']);
     const [onNameLine, onStateLine] = tags;
     expect(onNameLine?.className.split(' ')).toContain('max-sm:hidden');
-    expect(
-      onStateLine?.closest('[data-slot="mcp-row-phone-state"]'),
-    ).not.toBeNull();
+    const stateLine = onStateLine?.closest<HTMLElement>(
+      '[data-slot="mcp-row-phone-state"]',
+    );
+    expect(stateLine).not.toBeNull();
+    expect(stateLine?.className.split(' ')).toEqual(
+      expect.arrayContaining(['flex-wrap', 'overflow-hidden', 'h-[18px]']),
+    );
+    expect(onStateLine?.className.split(' ')).toContain('shrink-0');
   });
 
   it('draws a compact row on one line, with no line under the name', () => {

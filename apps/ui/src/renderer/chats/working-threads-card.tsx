@@ -64,6 +64,32 @@ const LIST_MAX_PX = 480;
 const PANEL_HEAD_PX = 44;
 const CEILING_GAP_PX = 8;
 
+export type WorkingThreadsSize = 'default' | 'compact';
+
+/**
+ * The pill in the graph's corner stands beside its 44px chat toggle; the manager
+ * chat's corner is compact. On a touch screen the compact pill's invisible box
+ * grows its press target back to 44px.
+ */
+const PILL: Record<
+  WorkingThreadsSize,
+  { trigger: string; tile: 'card' | 'chip'; words: string; touch: string }
+> = {
+  default: {
+    trigger: 'h-[44px] gap-[8px] pr-[12px] pl-[8px]',
+    tile: 'card',
+    words: 'text-[12.5px]',
+    touch: '',
+  },
+  compact: {
+    trigger: 'h-[32px] gap-[6px] pr-[10px] pl-[4px]',
+    tile: 'chip',
+    words: 'text-[12px]',
+    touch:
+      'pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[6px]',
+  },
+};
+
 /** A press that lands on a control of its own inside an openable row. */
 function pressedOwnControl(event: React.MouseEvent): boolean {
   const control =
@@ -280,10 +306,13 @@ function listRoom(section: HTMLElement | null): number {
 export function WorkingThreadsCard({
   threads,
   onOpenThread,
+  size = 'default',
 }: {
   threads: readonly WorkingThread[];
   onOpenThread?: (runId: string) => void;
+  size?: WorkingThreadsSize;
 }): React.JSX.Element | null {
+  const pill = PILL[size];
   const sectionRef = useRef<HTMLElement | null>(null);
   const phone = useNarrowViewport();
   const [opened, setOpened] = useState({ room: LIST_MAX_PX, now: 0 });
@@ -314,19 +343,24 @@ export function WorkingThreadsCard({
         triggerClassName={cn(
           'group relative min-w-0 rounded-card text-left font-normal',
           CONTROL_HOVER,
+          pill.touch,
         )}
         panelClassName="w-[26rem] max-w-[calc(100vw-1rem)] p-0"
         onOpenChange={onOpenChange}
         trigger={
-          <span className="flex h-[44px] items-center gap-[8px] pr-[12px] pl-[8px]">
+          <span className={cn('flex items-center', pill.trigger)}>
             <AgentsTile
               face={tileFace(lead)}
               others={threads.length - 1}
               activity={anyWorking ? 'working' : 'waiting'}
+              size={pill.tile}
             />
             <span
               data-slot="working-threads-tile-summary"
-              className="text-[12.5px] whitespace-nowrap text-foreground tabular-nums">
+              className={cn(
+                'whitespace-nowrap text-foreground tabular-nums',
+                pill.words,
+              )}>
               {summary}
             </span>
           </span>
@@ -403,7 +437,11 @@ export function WorkingThreadsCorner({
   const working = useLiveValue(threads);
   return working.length === 0 ? null : (
     <div data-slot="transcript-corner" className="flex justify-end">
-      <WorkingThreadsCard threads={working} onOpenThread={onOpenThread} />
+      <WorkingThreadsCard
+        threads={working}
+        onOpenThread={onOpenThread}
+        size="compact"
+      />
     </div>
   );
 }

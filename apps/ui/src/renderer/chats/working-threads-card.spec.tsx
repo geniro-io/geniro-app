@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createLiveValue } from '../components/live-value';
 import {
   bareThreadIdentity,
   type ThreadIdentity,
@@ -11,6 +12,7 @@ import {
   WORKING_THREADS_CEILING,
   type WorkingThread,
   WorkingThreadsCard,
+  WorkingThreadsCorner,
 } from './working-threads-card';
 
 (
@@ -52,6 +54,7 @@ function render(
   threads: readonly WorkingThread[],
   options: {
     onOpenThread?: (runId: string) => void;
+    size?: 'default' | 'compact';
   } = {},
 ): HTMLElement {
   container = document.createElement('div');
@@ -62,11 +65,27 @@ function render(
       <WorkingThreadsCard
         threads={threads}
         onOpenThread={options.onOpenThread}
+        size={options.size}
       />,
     );
   });
   return container;
 }
+
+function renderCorner(threads: readonly WorkingThread[]): HTMLElement {
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+  act(() => {
+    root.render(
+      <WorkingThreadsCorner threads={createLiveValue(threads)} />,
+    );
+  });
+  return container;
+}
+
+const summaryRow = (el: Element): HTMLElement =>
+  slot(el, 'working-threads-tile-summary')!.parentElement!;
 
 const slot = (el: Element, name: string): HTMLElement | null =>
   el.querySelector<HTMLElement>(`[data-slot="${name}"]`);
@@ -92,6 +111,43 @@ async function press(target: HTMLElement): Promise<void> {
 }
 
 describe('WorkingThreadsCard', () => {
+  it('keeps the 44px pill and its 12.5px words when no size is given', () => {
+    const el = render([thread({})]);
+
+    expect(summaryRow(el).className).toContain('h-[44px]');
+    expect(slot(el, 'working-threads-tile-summary')!.className).toContain(
+      'text-[12.5px]',
+    );
+  });
+
+  it('draws the compact pill 32px high with a 24px tile and 12px words', () => {
+    const el = render([thread({})], { size: 'compact' });
+    const tileSized = Array.from(summaryRow(el).querySelectorAll('*')).some(
+      (node) => node.classList.contains('size-[24px]'),
+    );
+
+    expect(summaryRow(el).className).toContain('h-[32px]');
+    expect(summaryRow(el).className).not.toContain('h-[44px]');
+    expect(slot(el, 'working-threads-tile-summary')!.className).toContain(
+      'text-[12px]',
+    );
+    expect(tileSized).toBe(true);
+  });
+
+  it('keeps the compact pill a 44px press target on a touch screen', () => {
+    const el = render([thread({})], { size: 'compact' });
+
+    expect(trigger(el).className).toContain(
+      'pointer-coarse:after:-inset-y-[6px]',
+    );
+  });
+
+  it('draws the manager chat corner compact', () => {
+    const el = renderCorner([thread({})]);
+
+    expect(summaryRow(el).className).toContain('h-[32px]');
+  });
+
   it('draws nothing with no thread to list', () => {
     const el = render([]);
 

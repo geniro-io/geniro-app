@@ -884,6 +884,59 @@ function readGitOptions(
   }
 }
 
+/** Variables that decide what a later command runs: where programs and functions are found, the startup files a shell reads, the code a program loads or runs for its pager, editor or helper. */
+const COMMAND_VARIABLE =
+  /^(?:PATH|path|FPATH|fpath|MODULE_PATH|module_path|ZDOTDIR|HOME|ENV|BASH_ENV|XDG_CONFIG_HOME|XDG_CONFIG_DIRS|NULLCMD|READNULLCMD|SHELL|PAGER|MANPAGER|EDITOR|VISUAL|BROWSER|LESSOPEN|LESSCLOSE|NODE_OPTIONS|NODE_PATH|RUBYOPT|RUBYLIB|(?:GIT|LD|DYLD)_\w+|PYTHON\w+|PERL5\w+|\w*ASKPASS)$/;
+
+/** An assignment word that gives such a variable a value computed from an expansion or its old value (`+=`). */
+function setsCommandVariable(word: string): boolean {
+  const assignment = /^(\w+)(\+?)=(.*)$/s.exec(word);
+  return (
+    assignment !== null &&
+    COMMAND_VARIABLE.test(assignment[1]!) &&
+    (assignment[2] === '+' || /[$\x60]/.test(assignment[3]!))
+  );
+}
+
+/** Builtins whose `NAME=value` arguments assign. */
+const DECLARERS = new Set([
+  'declare',
+  'export',
+  'float',
+  'integer',
+  'local',
+  'private',
+  'readonly',
+  'typeset',
+]);
+
+/** Whether a builtin stores input it reads, or a loop its list, into such a variable. */
+function readsIntoCommandVariable(
+  program: string,
+  args: readonly string[],
+): boolean {
+  const names = (list: readonly string[]): boolean =>
+    list.some((word) => COMMAND_VARIABLE.test(word.split('?')[0]!));
+  switch (program) {
+    case 'for':
+    case 'foreach':
+    case 'select':
+      return names(args.slice(0, 1));
+    case 'getopts':
+    case 'read':
+    case 'vared':
+    case 'zparseopts':
+      return names(args);
+    case 'print':
+    case 'printf':
+      return args.includes('-v') && names(args);
+    case 'set':
+      return (args.includes('-A') || args.includes('+A')) && names(args);
+    default:
+      return false;
+  }
+}
+
 /** awk and its kin, whose program can run commands (`system()`, a pipe). */
 const AWKS = new Set(['awk', 'gawk', 'mawk', 'nawk']);
 
@@ -1050,6 +1103,11 @@ function readLine(line: string, reading: CommandReading, depth: number): void {
   if (parsed.unfollowed) {
     reading.hidden = true;
   }
+  for (const match of line.matchAll(/\$\{(\w+):{0,2}=/g)) {
+    if (COMMAND_VARIABLE.test(match[1]!)) {
+      reading.hidden = true;
+    }
+  }
   for (const words of parsed.commands) {
     readWords(words, reading, depth);
   }
@@ -1087,8 +1145,11 @@ function readWords(
   while (start < words.length) {
     const word = words[start]!;
     const bare = word.replace(/^\(+/, '');
-    if (/^\w+=/.test(word) || bare === '' || COMMAND_OPENERS.has(bare)) {
-      assignsExpansion ||= /^\w+=.*[$\x60]/s.test(word);
+    if (/^\w+\+?=/.test(word) || bare === '' || COMMAND_OPENERS.has(bare)) {
+      assignsExpansion ||= /^\w+\+?=.*[$\x60]/s.test(word);
+      if (setsCommandVariable(word)) {
+        reading.hidden = true;
+      }
       start += 1;
     } else {
       break;
@@ -1124,6 +1185,12 @@ function readWords(
     if (awkRuns(args)) {
       reading.hidden = true;
     }
+  } else if (DECLARERS.has(program)) {
+    if (args.some(setsCommandVariable)) {
+      reading.hidden = true;
+    }
+  } else if (readsIntoCommandVariable(program, args)) {
+    reading.hidden = true;
   } else if (program === 'trap') {
     const action = args[0] === '--' ? args[1] : args[0];
     if (action !== undefined && action !== '' && !action.startsWith('-')) {

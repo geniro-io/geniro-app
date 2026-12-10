@@ -1060,3 +1060,54 @@ describe('decideScriptAction — wrappers, git options, awk, trap and case in au
     ).toBe('allow');
   });
 });
+
+describe('decideScriptAction — a variable that decides what a later command runs', () => {
+  const rules: ScriptPermissionRules = {
+    deny: [{ kind: 'command', match: 'prefix', command: 'touch' }],
+    ask: [],
+    allow: [],
+  };
+  const inAuto = (line: string): string =>
+    decide(command(line), { mode: 'auto', rules });
+
+  it('puts on a card a line that sets one from an expansion, in any statement form', () => {
+    for (const line of [
+      'PATH=.:$PATH; tt m',
+      'export PATH=.:$PATH; tt m',
+      'export PATH=$PWD:$PATH; tt m',
+      'typeset -x PATH=$PWD; tt m',
+      'declare -x PATH=$PWD; tt m',
+      'local PATH=$PWD; tt m',
+      'builtin export PATH=$PWD:$PATH; tt m',
+      '{ export PATH=.:$PATH; tt m; }',
+      'PATH+=:.; tt m',
+      ': ${PATH::=$PWD}; tt m',
+      'read -r PATH <<< "$PWD"; tt m',
+      'for PATH in $PWD; do tt m; done',
+      'print -v PATH $PWD; tt m',
+      'set -A path $PWD; tt m',
+      "export ZDOTDIR=$PWD/zd; zsh -c 'echo hi'",
+      "ZDOTDIR=$PWD/zd; export ZDOTDIR; zsh -c 'echo hi'",
+      "export ZDOTDIR=$PWD/zd && zsh -c 'echo hi'",
+      "export HOME=$PWD/zh; zsh -c 'echo hi'",
+      "export BASH_ENV=$PWD/be; bash -c 'echo hi'",
+      'export GIT_CONFIG_GLOBAL=$PWD/gc; git zz',
+      'export DYLD_INSERT_LIBRARIES=$PWD/x.dylib; ls',
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'card']);
+    }
+  });
+
+  it('runs a plain assignment to any other variable with no card', () => {
+    for (const line of [
+      'X=1; echo $X',
+      'export FOO=$(pwd); echo $FOO',
+      'export GOPATH=$HOME/go; ls',
+      'X=$(date); echo "$X"',
+      'while read -r line; do echo "$line"; done < f',
+      'export PATH; ls',
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'allow']);
+    }
+  });
+});

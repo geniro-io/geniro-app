@@ -13541,6 +13541,7 @@ describe('ChatService — approval modes (parity M1)', () => {
       {
         ...QUESTION_INPUT,
         answers: { 'Which color?': 'Blue' },
+        response: 'Blue',
       },
     );
     await drain();
@@ -13696,6 +13697,7 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(respond).toHaveBeenCalledWith(true, {
       ...QUESTION_INPUT,
       answers: { 'Which color?': 'Blue' },
+      response: 'Blue',
     });
     await drain();
     const verdict = itemDao.items.find((i) => i.kind === 'approval_verdict');
@@ -13748,7 +13750,11 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(claude.handles[0]!.respondApproval).toHaveBeenCalledWith(
       'q-secret',
       true,
-      { ...QUESTION_INPUT, answers: { 'Which color?': SECRET } },
+      {
+        ...QUESTION_INPUT,
+        answers: { 'Which color?': SECRET },
+        response: SECRET,
+      },
     );
     await drain();
     const verdict = itemDao.items.find((i) => i.kind === 'approval_verdict');
@@ -13794,6 +13800,7 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(respond).toHaveBeenCalledWith(true, {
       ...QUESTION_INPUT,
       answers: { 'Which color?': SECRET },
+      response: SECRET,
     });
     await drain();
     const verdict = itemDao.items.find((i) => i.kind === 'approval_verdict');

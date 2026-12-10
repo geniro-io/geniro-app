@@ -27,7 +27,12 @@ import {
   signInWords,
   useMcpSignIn,
 } from '../components/use-mcp-sign-in';
-import { type McpNeed, needOf, needWords } from './mcp-server-needs';
+import {
+  type McpNeed,
+  needOf,
+  needWords,
+  signInPress,
+} from './mcp-server-needs';
 
 /** What the page does for a server; one stable set shared by every row and the details panel. */
 export interface McpServerActions {
@@ -258,7 +263,7 @@ function FixAction({
           disabled={!signInReady}
           title={`Sign in to ${server.name} in your browser`}
           onClick={onSignIn}>
-          {server.signedIn ? 'Sign in again' : 'Sign in'}
+          {signInPress(server)}
         </Button>
       );
     case 'key':
@@ -356,7 +361,11 @@ function SigningRow({
       api={api}
       tone={words.tone}
       word={words.word}
-      line={ended === null ? words.why : `${words.why} · ${ended.text}`}
+      line={
+        ended === null || ended.text === words.why
+          ? words.why
+          : `${words.why} · ${ended.text}`
+      }
       lineBad={ended?.bad ?? false}
       fix={
         <McpSignInActions

@@ -1147,11 +1147,9 @@ export class ClaudeAdapter extends AgentAdapter {
   }
 
   /**
-   * The answer rides back on ONE of AskUserQuestion's two channels, chosen by
-   * how many questions the card carried: `answers` (a map keyed by question
-   * text) for a lone question, `response` (one free-text reply, which REPLACES
-   * the structured list) for several. `withResponse` owns that choice and the
-   * probe behind it.
+   * The answer rides back on AskUserQuestion's `response`, which the model and a
+   * Code Mode script read on every card; a lone question also carries `answers`,
+   * keyed by its text. `withResponse` owns that shape.
    */
   override withAnswer(input: unknown, answer: string): unknown {
     return withResponse(input, answer);

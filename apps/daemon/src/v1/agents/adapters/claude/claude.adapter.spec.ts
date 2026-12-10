@@ -2235,19 +2235,21 @@ describe('ClaudeAdapter — the AskUserQuestion channel', () => {
     });
   });
 
-  it('folds a lone question’s answer into AskUserQuestion `answers`', () => {
-    // The answer must ride INSIDE the tool input claude gets back, with the
-    // questions left intact — and on `answers`, keyed by the question's own
-    // text. That is the channel the CLI renders as
-    // `Your questions have been answered: "…"="Blue"`; `response` is the other
-    // one and means the user replied INSTEAD of answering (probed on 2.1.226).
+  it('folds a lone question’s answer into both response and answers', () => {
+    // The answer rides INSIDE the tool input claude gets back, questions intact.
+    // response is what the model and a Code Mode script read on every card;
+    // answers, keyed by the question's own text, is the map a script reading
+    // per-question answers gets.
     expect(new ClaudeAdapter().withAnswer(QUESTION_INPUT, 'Blue')).toEqual({
       ...QUESTION_INPUT,
       answers: { [QUESTION_INPUT.questions[0]!.question]: 'Blue' },
+      response: 'Blue',
     });
   });
 
-  async function answerAfter(content: unknown[]): Promise<string> {
+  async function answerAfter(
+    content: unknown[],
+  ): Promise<{ answers: Record<string, string>; response: string }> {
     const { spawn, child } = fakeSpawn();
     const adapter = new ClaudeAdapter({ spawn, waitForMcpServers: false });
     const handle = adapter.start(
@@ -2281,11 +2283,11 @@ describe('ClaudeAdapter — the AskUserQuestion channel', () => {
     const response = JSON.parse(
       child.stdin.written.split('\n').filter(Boolean).at(-1)!,
     ).response.response as {
-      updatedInput: { answers: Record<string, string> };
+      updatedInput: { answers: Record<string, string>; response: string };
     };
     child.emit('close', 0, null);
     await handle.done;
-    return response.updatedInput.answers['Which color?']!;
+    return response.updatedInput;
   }
 
   const askToolUse = {
@@ -2296,7 +2298,7 @@ describe('ClaudeAdapter — the AskUserQuestion channel', () => {
   };
 
   it('tells the agent its pre-question text reached the screen only as a summary', async () => {
-    const answer = await answerAfter([
+    const { response: answer } = await answerAfter([
       { type: 'thinking', thinking: '', signature: 'sig-a' },
       {
         type: 'thinking',
@@ -2319,7 +2321,11 @@ describe('ClaudeAdapter — the AskUserQuestion channel', () => {
         { type: 'text', text: 'Here is the frame: ![tag](/tmp/tag.png)' },
         askToolUse,
       ]),
-    ).toBe('Blue');
+    ).toEqual({
+      ...QUESTION_INPUT,
+      answers: { 'Which color?': 'Blue' },
+      response: 'Blue',
+    });
   });
 });
 

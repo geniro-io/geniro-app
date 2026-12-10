@@ -5,9 +5,11 @@ import {
   BrowserWindow,
   clipboard,
   dialog,
+  type HandlerDetails,
   type Session,
   session as electronSession,
   shell,
+  type WebContents,
   WebContentsView,
 } from 'electron';
 
@@ -113,8 +115,6 @@ export interface OpenTabOptions {
   /** The agent or member opening the tab; null for the user. */
   openedBy?: string | null;
   ownCookiesLabel?: string;
-  /** A page's popup: shares that tab's session. */
-  sameSessionAs?: BrowserTab;
   agentOp?: AgentOp;
   /** Runs once the session is configured and before the first load. */
   beforeLoad?: (session: Session) => Promise<void>;
@@ -127,6 +127,26 @@ interface NavigationEvent {
   isMainFrame?: boolean;
   preventDefault(): void;
 }
+
+/** Electron passes a popup's own contents to `createWindow` in options its typings omit. */
+function guestContentsOf(options: object): WebContents | undefined {
+  return 'webContents' in options
+    ? (options.webContents as WebContents | undefined)
+    : undefined;
+}
+
+/** Electron drops a view's contents once they are destroyed, though its typings say otherwise. */
+function liveContentsOf(view: WebContentsView): WebContents | null {
+  const contents = view.webContents as WebContents | undefined;
+  return contents === undefined || contents.isDestroyed() ? null : contents;
+}
+
+const tabWebPreferences = (partition: string) => ({
+  sandbox: true,
+  contextIsolation: true,
+  nodeIntegration: false,
+  partition,
+});
 
 export function isWebUrl(url: string): boolean {
   try {
@@ -266,60 +286,29 @@ export class BrowserService {
     chat.counter += 1;
     const id = `t${chat.counter}`;
     await this.options.ready;
-    const parent = options.sameSessionAs;
-    const ownCookiesLabel =
-      parent?.ownCookiesLabel ?? options.ownCookiesLabel ?? null;
+    const ownCookiesLabel = options.ownCookiesLabel ?? null;
     const partition =
-      parent?.partition ??
-      (options.ownCookiesLabel === undefined
+      options.ownCookiesLabel === undefined
         ? chatPartition(runId)
-        : ownCookiePartition(randomUUID()));
+        : ownCookiePartition(randomUUID());
     const tabSession = electronSession.fromPartition(partition);
     await configureBrowserSession(tabSession, this.options.proxyPort);
     if (this.chats.get(runId) !== chat) {
       throw new Error('The chat was closed before its tab opened');
     }
-    const view = new WebContentsView({
-      webPreferences: {
-        sandbox: true,
-        contextIsolation: true,
-        nodeIntegration: false,
-        partition,
-      },
-    });
-    view.setBackgroundColor('#ffffff');
-    const tab: BrowserTab = {
+    const tab = this.addTab(
+      chat,
       id,
-      runId,
-      view,
-      session: tabSession,
-      partition,
-      ownCookiesLabel,
-      openedBy: options.openedBy ?? null,
-      refs: new Map(),
-      op: null,
-      error: null,
-      authRequest: null,
-      authCallback: null,
-      loading: false,
-      attachedTo: null,
-      focusOnAttach: null,
-      name: options.name ?? null,
-      color: options.color ?? null,
-      userNamed: false,
-      userColored: false,
-    };
-    chat.tabs.set(id, tab);
-    chat.activeTabId = id;
-    this.byContents.set(view.webContents, tab);
-    this.watch(tab);
-    if (options.agentOp !== undefined) {
-      this.attachAgentOp(tab, options.agentOp);
-    }
-    this.layout(chat);
-    this.emitRun(
-      runId,
-      options.openedBy !== null && options.openedBy !== undefined ? id : null,
+      new WebContentsView({ webPreferences: tabWebPreferences(partition) }),
+      {
+        session: tabSession,
+        partition,
+        ownCookiesLabel,
+        openedBy: options.openedBy ?? null,
+        name: options.name ?? null,
+        color: options.color ?? null,
+        agentOp: options.agentOp,
+      },
     );
     try {
       await options.beforeLoad?.(tabSession);
@@ -333,15 +322,110 @@ export class BrowserService {
     return id;
   }
 
+  private addTab(
+    chat: ChatBrowser,
+    id: string,
+    view: WebContentsView,
+    init: Pick<
+      BrowserTab,
+      | 'session'
+      | 'partition'
+      | 'ownCookiesLabel'
+      | 'openedBy'
+      | 'name'
+      | 'color'
+    > & { agentOp?: AgentOp },
+  ): BrowserTab {
+    view.setBackgroundColor('#ffffff');
+    const tab: BrowserTab = {
+      id,
+      runId: chat.runId,
+      view,
+      session: init.session,
+      partition: init.partition,
+      ownCookiesLabel: init.ownCookiesLabel,
+      openedBy: init.openedBy,
+      refs: new Map(),
+      op: null,
+      error: null,
+      authRequest: null,
+      authCallback: null,
+      loading: false,
+      attachedTo: null,
+      focusOnAttach: null,
+      name: init.name,
+      color: init.color,
+      userNamed: false,
+      userColored: false,
+    };
+    chat.tabs.set(id, tab);
+    chat.activeTabId = id;
+    this.byContents.set(view.webContents, tab);
+    this.watch(tab);
+    if (init.agentOp !== undefined) {
+      this.attachAgentOp(tab, init.agentOp);
+    }
+    this.layout(chat);
+    this.emitRun(chat.runId, init.openedBy !== null ? id : null);
+    return tab;
+  }
+
+  /**
+   * Hosts a page's popup as a tab of the opener's chat and session. Electron
+   * creates the popup's contents itself so the page keeps its window handle and
+   * `window.opener`; a noopener popup comes without contents and is loaded here.
+   */
+  private openPopup(
+    opener: BrowserTab,
+    details: HandlerDetails,
+    guest: WebContents | undefined,
+  ): WebContents {
+    const chat = this.chatOf(opener.runId);
+    chat.counter += 1;
+    const tab = this.addTab(
+      chat,
+      `t${chat.counter}`,
+      new WebContentsView(
+        guest === undefined
+          ? { webPreferences: tabWebPreferences(opener.partition) }
+          : { webContents: guest },
+      ),
+      {
+        session: opener.session,
+        partition: opener.partition,
+        ownCookiesLabel: opener.ownCookiesLabel,
+        openedBy: opener.op?.memberName ?? null,
+        name: null,
+        color: null,
+      },
+    );
+    if (guest === undefined) {
+      this.loadUrl(tab, details.url, details.postBody);
+    }
+    return tab.view.webContents;
+  }
+
   /** Starts loading `url` in the tab; the outcome arrives as state events. */
-  loadUrl(tab: BrowserTab, url: string): void {
+  loadUrl(
+    tab: BrowserTab,
+    url: string,
+    postBody?: HandlerDetails['postBody'],
+  ): void {
     const chat = this.chats.get(tab.runId);
     tab.error = null;
     tab.loading = true;
     if (chat !== undefined) {
       this.addRecent(chat, url);
     }
-    tab.view.webContents.loadURL(url).catch(() => undefined);
+    const contents = tab.view.webContents;
+    const loading =
+      postBody === undefined
+        ? contents.loadURL(url)
+        : contents.loadURL(url, {
+            postData: postBody.data,
+            extraHeaders: `Content-Type: ${postBody.contentType}`,
+          });
+    loading.catch(() => undefined);
     this.emitRun(tab.runId);
   }
 
@@ -686,10 +770,7 @@ export class BrowserService {
     tab.authCallback?.();
     tab.authCallback = null;
     this.detach(tab);
-    const contents = tab.view.webContents;
-    if (!contents.isDestroyed()) {
-      contents.close();
-    }
+    liveContentsOf(tab.view)?.close();
     const shared = [...chat.tabs.values()].some(
       (other) => other.partition === tab.partition,
     );
@@ -727,11 +808,9 @@ export class BrowserService {
     if (host.isDestroyed()) {
       return;
     }
-    const contents = tab.view.webContents;
     if (
       tab.focusOnAttach === null &&
-      !contents.isDestroyed() &&
-      contents.isFocused()
+      liveContentsOf(tab.view)?.isFocused() === true
     ) {
       tab.focusOnAttach = 'kept';
     }
@@ -1024,18 +1103,23 @@ export class BrowserService {
       tab.authRequest = { host: authInfo.host, realm: authInfo.realm };
       refresh();
     });
-    contents.setWindowOpenHandler(({ url }) => {
-      if (isWebUrl(url) && (tab.op === null || tab.op.permitsNavigation(url))) {
-        this.openTab(tab.runId, url, {
-          openedBy: tab.op?.memberName ?? null,
-          sameSessionAs: tab,
-        }).catch((error: unknown) => {
-          this.options.log?.(
-            `could not open a popup tab: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        });
+    contents.once('destroyed', () => {
+      void this.closeTab(tab.runId, tab.id);
+    });
+    contents.setWindowOpenHandler((details) => {
+      if (
+        this.chats.get(tab.runId)?.tabs.get(tab.id) !== tab ||
+        !isWebUrl(details.url) ||
+        (tab.op !== null && !tab.op.permitsNavigation(details.url))
+      ) {
+        return { action: 'deny' };
       }
-      return { action: 'deny' };
+      return {
+        action: 'allow',
+        outlivesOpener: true,
+        createWindow: (options) =>
+          this.openPopup(tab, details, guestContentsOf(options)),
+      };
     });
   }
 }

@@ -89,12 +89,12 @@ describe('deliverApprovalAnswer — the fold', () => {
   it('folds an allowed answer into the question tool through the adapter, and records it', () => {
     const { sent, record } = deliverVia(claude, questionRequest(), true, 'Red');
     expect(sent).toEqual(claude.withAnswer(QUESTION_INPUT, 'Red'));
-    // For a LONE question the adapter's channel is `updatedInput.answers`,
-    // keyed by the question's own text; `response` carries a reply given
-    // INSTEAD of answering.
+    // A LONE question's answer rides on response and on answers, keyed by the
+    // question's own text.
     expect(sent).toEqual({
       ...QUESTION_INPUT,
       answers: { 'Which color?': 'Red' },
+      response: 'Red',
     });
     expect(record).toEqual({ answer: 'Red' });
     expect(answerFoldsInto(QUESTION_TOOL, QUESTION_TOOL, true, 'Red')).toBe(

@@ -5,7 +5,11 @@ import { ClaudeQuestionLeadIn } from './claude-question-lead-in.utils';
 
 const QUESTION = 'Is this right?';
 const ONE = { questions: [{ question: QUESTION, options: [] }] };
-const ANSWERED = { ...ONE, answers: { [QUESTION]: 'Show me the picture' } };
+const ANSWERED = {
+  ...ONE,
+  answers: { [QUESTION]: 'Show me the picture' },
+  response: 'Show me the picture',
+};
 
 const reasoning = (text: string): AgentEvent => ({ type: 'reasoning', text });
 const askCall = (id = 't1'): AgentEvent => ({
@@ -28,8 +32,8 @@ function feed(leadIn: ClaudeQuestionLeadIn, ...events: AgentEvent[]): void {
   }
 }
 
-function answerOf(input: unknown): string {
-  return (input as { answers: Record<string, string> }).answers[QUESTION]!;
+function responseOf(input: unknown): string {
+  return (input as { response: string }).response;
 }
 
 describe('ClaudeQuestionLeadIn', () => {
@@ -42,7 +46,7 @@ describe('ClaudeQuestionLeadIn', () => {
       askRequest(),
     );
 
-    const answer = answerOf(leadIn.withNotice('req-1', true, ANSWERED));
+    const answer = responseOf(leadIn.withNotice('req-1', true, ANSWERED));
 
     expect(answer).toMatch(/^Show me the picture\n\n\(Geniro: /);
     expect(answer).toContain(
@@ -52,6 +56,19 @@ describe('ClaudeQuestionLeadIn', () => {
     expect(answer).toContain(
       "into the question text; an option's preview only for what that option alone shows",
     );
+  });
+
+  it('puts the notice on response and leaves answers as the plain answer for a lone question', () => {
+    const leadIn = new ClaudeQuestionLeadIn();
+    feed(leadIn, reasoning('Plan.'), askCall(), askRequest());
+
+    const verdict = leadIn.withNotice('req-1', true, ANSWERED) as {
+      answers: Record<string, string>;
+      response: string;
+    };
+
+    expect(verdict.response).toMatch(/^Show me the picture\n\n\(Geniro: /);
+    expect(verdict.answers[QUESTION]).toBe('Show me the picture');
   });
 
   it('quotes every summary chunk since the last visible text or tool call', () => {
@@ -66,7 +83,7 @@ describe('ClaudeQuestionLeadIn', () => {
       askRequest(),
     );
 
-    const answer = answerOf(leadIn.withNotice('req-1', true, ANSWERED));
+    const answer = responseOf(leadIn.withNotice('req-1', true, ANSWERED));
 
     expect(answer).toContain('«First.\n\nSecond.»');
     expect(answer).not.toContain('stale');
@@ -89,7 +106,7 @@ describe('ClaudeQuestionLeadIn', () => {
     const leadIn = new ClaudeQuestionLeadIn();
     feed(leadIn, reasoning('Plan.'), askRequest(), askCall());
 
-    expect(answerOf(leadIn.withNotice('req-1', true, ANSWERED))).toContain(
+    expect(responseOf(leadIn.withNotice('req-1', true, ANSWERED))).toContain(
       '«Plan.»',
     );
   });
@@ -102,7 +119,7 @@ describe('ClaudeQuestionLeadIn', () => {
     const leadIn = new ClaudeQuestionLeadIn();
     feed(leadIn, reasoning('x'.repeat(length)), askCall(), askRequest());
 
-    const answer = answerOf(leadIn.withNotice('req-1', true, ANSWERED));
+    const answer = responseOf(leadIn.withNotice('req-1', true, ANSWERED));
 
     expect(answer).toContain(quoted);
     expect(answer).not.toContain('x'.repeat(601));

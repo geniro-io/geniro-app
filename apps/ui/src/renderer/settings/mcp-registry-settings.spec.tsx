@@ -1139,7 +1139,7 @@ describe('Server switches and CLI copies in the side panel', () => {
       'claude · work · linear-plugin · plugin on Geniro’s turns';
     expect(switchNamed(defaultCopy).getAttribute('aria-checked')).toBe('true');
     expect(switchNamed(pluginCopy).getAttribute('aria-checked')).toBe('false');
-    expect(sheet().textContent).toContain('CLI copies');
+    expect(sheet().textContent).toContain('In your agents’ own settings');
     expect(sheet().textContent).not.toContain('On on Geniro’s turns');
     expect(sheet().textContent).not.toContain('Off on Geniro’s turns');
 

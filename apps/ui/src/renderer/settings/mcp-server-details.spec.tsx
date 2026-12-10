@@ -217,63 +217,102 @@ describe('McpServerDetails', () => {
     ).not.toBeNull();
   });
 
-  it('marks the CLI copy that is on, and only that row, with its switch', () => {
+  it('says under each copy what its switch means for that agent, and warns only about the copy that is on', () => {
     renderDetails(
       aServer({
+        name: 'linear',
         movedFrom: [copy('claude', null, true), copy('codex', null, false)],
       }),
     );
 
-    expect(document.body.textContent).toContain('CLI copies');
-    expect(
-      document.body.textContent?.split('Loaded twice on Geniro’s turns'),
-    ).toHaveLength(2);
-    expect(document.body.textContent).not.toContain(
-      'Off: Geniro’s runs instead',
+    const rows = [...document.querySelectorAll('[data-slot="mcp-copy-row"]')];
+    const states = rows.map(
+      (row) => row.querySelector('[data-slot="mcp-copy-state"]')?.textContent,
     );
-    const loaded = [...document.querySelectorAll('li')].filter((row) =>
-      row.textContent?.includes('Loaded twice on Geniro’s turns'),
-    );
-    expect(loaded).toHaveLength(1);
+    expect(states).toEqual([
+      'Gets linear twice — from Geniro and from this profile',
+      'Gets linear from Geniro',
+    ]);
     expect(
-      loaded[0]?.querySelector('[role="switch"]')?.getAttribute('aria-label'),
+      rows[0]?.querySelector('[data-slot="mcp-copy-state"]')?.className,
+    ).toContain('text-attention');
+    expect(
+      rows[1]?.querySelector('[data-slot="mcp-copy-state"]')?.className,
+    ).not.toContain('text-attention');
+    expect(
+      rows[0]?.querySelector('[role="switch"]')?.getAttribute('aria-label'),
     ).toBe('claude · Default · linear on Geniro’s turns');
+    expect(
+      rows[0]?.querySelector('[role="switch"]')?.getAttribute('title'),
+    ).toBe('Stop claude loading its own linear in Geniro’s chats');
+    expect(
+      rows[1]?.querySelector('[role="switch"]')?.getAttribute('title'),
+    ).toBe('Let codex load its own linear in Geniro’s chats too');
   });
 
-  it('explains the Off line with why it happens only while the server is on', () => {
-    renderDetails(aServer({ movedFrom: [copy('claude', null)] }));
-    expect(document.body.textContent).toContain(
-      'Off: that CLI skips its own copy on Geniro’s turns, since Geniro runs this server.',
-    );
-
+  it('heads the copies with a titled section that says what they are and why they are off', () => {
     renderDetails(
-      aServer({ status: 'disabled', movedFrom: [copy('claude', null)] }),
+      aServer({ name: 'linear', movedFrom: [copy('claude', null)] }),
     );
-    expect(document.body.textContent).toContain(
-      'Off: that CLI skips its own copy on Geniro’s turns.',
+    const section = document.querySelector(
+      '[data-slot="settings-group"][aria-label="In your agents’ own settings"]',
     );
-    expect(document.body.textContent).not.toContain(
-      'since Geniro runs this server',
+    expect(section?.querySelector('h2')?.textContent).toBe(
+      'In your agents’ own settings',
     );
-  });
+    expect(section?.textContent).toContain(
+      'In Geniro’s chats those are off, so each agent gets linear once — from Geniro.',
+    );
 
-  it('warns about a copy that is on only while the server is on for every agent', () => {
     renderDetails(
       aServer({
+        name: 'linear',
         status: 'disabled',
-        movedFrom: [copy('claude', null, true)],
+        movedFrom: [copy('claude', null)],
+      }),
+    );
+    expect(document.body.textContent).toContain(
+      'Switch one on to let that agent load it in Geniro’s chats.',
+    );
+    expect(document.body.textContent).not.toContain('gets linear once');
+  });
+
+  it('says what a copy means while the server is off for every agent', () => {
+    renderDetails(
+      aServer({
+        name: 'linear',
+        status: 'disabled',
+        movedFrom: [copy('claude', null, true), copy('codex', null)],
       }),
     );
 
-    expect(document.body.textContent).not.toContain(
-      'Loaded twice on Geniro’s turns',
-    );
-    const row = [...document.querySelectorAll('li')].find((item) =>
-      item.querySelector('[role="switch"]'),
-    );
+    const rows = [...document.querySelectorAll('[data-slot="mcp-copy-row"]')];
     expect(
-      row?.querySelector('[role="switch"]')?.getAttribute('aria-checked'),
+      rows.map(
+        (row) => row.querySelector('[data-slot="mcp-copy-state"]')?.textContent,
+      ),
+    ).toEqual([
+      'Gets linear from this profile',
+      'Gets no linear — it is off here and in Geniro',
+    ]);
+    expect(document.body.textContent).not.toContain('twice');
+    expect(
+      rows[0]?.querySelector('[role="switch"]')?.getAttribute('aria-checked'),
     ).toBe('true');
+  });
+
+  it('says what the server switch does for every agent', () => {
+    renderDetails(aServer({ name: 'linear' }));
+    expect(
+      document.querySelector('[data-slot="mcp-server-enabled-note"]')
+        ?.textContent,
+    ).toBe('Geniro runs linear and gives it to every agent in its chats.');
+
+    renderDetails(aServer({ name: 'linear', status: 'disabled' }));
+    expect(
+      document.querySelector('[data-slot="mcp-server-enabled-note"]')
+        ?.textContent,
+    ).toBe('Geniro gives linear to no agent in its chats.');
   });
 
   it('groups the CLI copies by agent, in the order Geniro lists its agents, one profile to a row', () => {
@@ -307,18 +346,18 @@ describe('McpServerDetails', () => {
     ]);
     expect(
       groups.map((group) =>
-        [...group.querySelectorAll('li')].map(
+        [...group.querySelectorAll('[data-slot="mcp-copy-row"]')].map(
           (row) => row.querySelector('[data-slot="row-text"]')?.textContent,
         ),
       ),
     ).toEqual([
-      ['Default', 'alpha', 'work'],
-      ['Default', 'beta'],
-      ['Default', 'alpha'],
+      ['Default profile', 'alpha', 'work'],
+      ['Default profile', 'beta'],
+      ['Default profile', 'alpha'],
     ]);
     expect(groups[0]?.textContent).toContain('2 of 3 on');
-    expect(groups[1]?.textContent).toContain('2 profiles');
-    expect(groups[2]?.textContent).toContain('2 profiles');
+    expect(groups[1]?.textContent).toContain('All 2 off');
+    expect(groups[2]?.textContent).toContain('All 2 off');
     expect(
       document.querySelectorAll(
         '[data-slot="mcp-server-copies"] [role="switch"]',
@@ -399,11 +438,13 @@ describe('McpServerDetails', () => {
       }),
     );
 
-    expect(document.body.textContent).toContain('acme-web · as linear-web');
-    const work = [...document.querySelectorAll('li')].find((row) =>
-      row.textContent?.includes('work'),
+    expect(document.body.textContent).toContain(
+      'In acme-web · Named linear-web there',
     );
-    expect(work?.textContent).not.toContain('as ');
+    const work = [
+      ...document.querySelectorAll('[data-slot="mcp-copy-row"]'),
+    ].find((row) => row.textContent?.includes('work'));
+    expect(work?.textContent).not.toContain('Named');
   });
 
   it('draws one block for one copy, and no CLI copies section for none', () => {

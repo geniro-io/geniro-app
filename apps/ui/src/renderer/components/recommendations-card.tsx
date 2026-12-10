@@ -22,6 +22,7 @@ import { SplitButton } from './split-button';
 import {
   TranscriptCard,
   TranscriptCardBody,
+  TranscriptCardFooter,
   TranscriptCardHeader,
 } from './transcript-card';
 import { Button } from './ui/button';
@@ -1309,9 +1310,9 @@ export function RecommendationsCard({
           />
         )}
         {items.length === 0 || applied !== null || !canAct ? null : (
-          <div
+          <TranscriptCardFooter
             data-slot="recommendations-footer"
-            className="flex flex-wrap items-center gap-2">
+            className="px-0 pb-0">
             {actions === undefined ? null : (
               <>
                 <span className="mr-auto text-xs text-muted-foreground">
@@ -1340,7 +1341,7 @@ export function RecommendationsCard({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="max-[420px]:w-full"
+                className="max-[420px]:flex-1"
                 disabled={sending}
                 onClick={onKeep}>
                 Keep as report
@@ -1350,7 +1351,7 @@ export function RecommendationsCard({
               <Button
                 type="button"
                 size="sm"
-                className="max-[420px]:w-full"
+                className="max-[420px]:flex-1"
                 disabled={sending || selected.length === 0}
                 onClick={() => onApply?.([...selected])}>
                 {sending
@@ -1379,7 +1380,7 @@ export function RecommendationsCard({
                 {SYSTEM_ACTION_LABEL[systemAction]}
               </SplitButton>
             )}
-          </div>
+          </TranscriptCardFooter>
         )}
         {actions === undefined || choosing === null ? null : (
           <ChooseProjectDialog

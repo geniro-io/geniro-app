@@ -19,6 +19,7 @@ import {
 } from '../__fixtures__/recommendations';
 import type { ProjectRef } from '../projects/use-projects';
 import { RecommendationsCard, systemOutcomeOf } from './recommendations-card';
+import { CardLayoutProvider } from './transcript-card';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -92,6 +93,31 @@ function projectionRows(el: HTMLElement): string[] {
 }
 
 describe('RecommendationsCard', () => {
+  it('puts Keep as report and Apply in the card footer, which docked above the composer holds them at the dock’s foot', () => {
+    const el = render(
+      <CardLayoutProvider value="docked">
+        <RecommendationsCard
+          look={LOOK}
+          summary={null}
+          timing={TIMING}
+          team
+          items={ITEMS}
+          applied={null}
+          outcomes={{}}
+          onApply={vi.fn()}
+          onKeep={vi.fn()}
+        />
+      </CardLayoutProvider>,
+    );
+    const bar = el.querySelector<HTMLElement>(
+      '[data-slot="recommendations-footer"]',
+    )!;
+    expect(bar.dataset.layout).toBe('docked');
+    expect(bar.className).toContain('sticky');
+    expect(bar.contains(button(el, 'Keep as report'))).toBe(true);
+    expect(bar.contains(button(el, APPLY))).toBe(true);
+  });
+
   it('counts the selection on its Apply button, and applies only what was ticked', () => {
     const onApply = vi.fn();
     const el = render(

@@ -58,6 +58,62 @@ describe('TranscriptCardFooter', () => {
     expect(footer.className).not.toContain('[&');
   });
 
+  it('docked above the composer, sticks to the dock’s foot on the card’s own ground, and its card clips without becoming the scroller it would stick to', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    act(() =>
+      root.render(
+        <CardLayoutProvider value="docked">
+          <TranscriptCard>
+            <TranscriptCardFooter className="px-0 pb-0">
+              <button type="button">Approve</button>
+            </TranscriptCardFooter>
+          </TranscriptCard>
+        </CardLayoutProvider>,
+      ),
+    );
+    const card = container.querySelector<HTMLElement>(
+      '[data-slot="transcript-card"]',
+    )!;
+    const footer = container.querySelector<HTMLElement>(
+      '[data-slot="transcript-card-footer"]',
+    )!;
+    expect(footer.dataset.layout).toBe('docked');
+    expect(footer.className).toMatch(/(^|\s)sticky(\s|$)/);
+    expect(footer.className).toContain('bottom-0');
+    expect(footer.className).toContain('bg-card');
+    expect(card.className).toContain('overflow-clip');
+    expect(card.className).not.toContain('overflow-hidden');
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  it('stays in the flow, and its card clips its corners, outside the dock', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    act(() =>
+      root.render(
+        <TranscriptCard>
+          <TranscriptCardFooter>
+            <button type="button">Approve</button>
+          </TranscriptCardFooter>
+        </TranscriptCard>,
+      ),
+    );
+    const card = container.querySelector<HTMLElement>(
+      '[data-slot="transcript-card"]',
+    )!;
+    const footer = container.querySelector<HTMLElement>(
+      '[data-slot="transcript-card-footer"]',
+    )!;
+    expect(footer.className).not.toMatch(/(^|\s)sticky(\s|$)/);
+    expect(card.className).toContain('overflow-hidden');
+    act(() => root.unmount());
+    container.remove();
+  });
+
   it("draws the age as the footer bar's last item only in the gallery", () => {
     const chat = footerOf(
       <TranscriptCardFooter>

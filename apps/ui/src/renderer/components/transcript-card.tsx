@@ -23,12 +23,15 @@ export function TranscriptCard({
   docked?: boolean;
 } & React.ComponentProps<'div'>): React.JSX.Element {
   const caption = useContext(CardCaptionContext);
+  const layout = useCardLayout();
   return (
     <div
       data-slot="transcript-card"
       data-needs-you={needsYou ? '' : undefined}
       className={cn(
-        'group/card relative min-w-0 overflow-hidden rounded-card bg-card text-[13px] text-foreground',
+        'group/card relative min-w-0 rounded-card bg-card text-[13px] text-foreground',
+        // Clipped without becoming a scroller, so its footer can stick to the dock's foot.
+        layout === 'docked' ? 'overflow-clip' : 'overflow-hidden',
         docked && 'shadow-[0_0_0_1px_var(--border)]',
         className,
       )}
@@ -177,7 +180,9 @@ export const GALLERY_ACTION_CLASS = 'max-sm:h-[44px]';
  * A card's action row: buttons 8px apart, the primary first and a refusal
  * pushed to the right. In the gallery it is a bar under a hairline across the
  * card, ending in its age (`CardAge`), and each button takes the phone's
- * touch height (`GALLERY_ACTION_CLASS`).
+ * touch height (`GALLERY_ACTION_CLASS`). Docked above the composer it sticks
+ * to the dock's foot while the card scrolls behind it, so the way to answer
+ * stays in sight.
  */
 export function TranscriptCardFooter({
   className,
@@ -192,6 +197,8 @@ export function TranscriptCardFooter({
         'flex flex-wrap items-center gap-[8px] px-[12px] pb-[12px]',
         layout === 'gallery' &&
           'mt-[4px] border-t border-border/60 pt-[12px] max-sm:gap-y-[10px]',
+        layout === 'docked' &&
+          'sticky bottom-0 z-[1] border-t border-border/60 bg-card pt-[10px] shadow-[0_10px_0_var(--card)]',
         className,
       )}
       {...props}

@@ -293,12 +293,6 @@ function CallTaskChip({
   );
 }
 
-/**
- * A ticking clock keeps its width as its digits change, so a second ticking by
- * never shifts the figures beside it.
- */
-export const CLOCK_FIGURE_CLASS = 'inline-block min-w-[6.5ch] tabular-nums';
-
 /** A call's clock as the figures state it; nothing when it has none. */
 function CallClock({
   slot,
@@ -319,7 +313,7 @@ function CallClock({
       title={callClockTitle(clockMs, clockRunning)}
       className="flex shrink-0 items-center gap-1 tabular-nums">
       <Timer aria-hidden="true" className="size-3" />
-      <span className={clockRunning ? CLOCK_FIGURE_CLASS : 'tabular-nums'}>
+      <span className="tabular-nums">
         {clockRunning ? formatElapsed(clockMs) : formatDuration(clockMs)}
       </span>
     </span>
@@ -881,7 +875,10 @@ function CallTotals({
 
 /**
  * One call's stats — the agent it ran on, its clock, its context ring and its
- * spend — drawn on its own row of the team activity block.
+ * spend — drawn on its own row of the team activity block: the agent over the
+ * readings, both pressed to the row's right edge beside its two-line title, and
+ * on one line under the title on a phone. The clock leads its line, so its
+ * digits growing move nothing to its right and it needs no reserved width.
  */
 function CallStatsCluster({
   block,
@@ -915,25 +912,28 @@ function CallStatsCluster({
   if (agentBadge === null && !clockDrawn && readings.contextFigures === null) {
     return null;
   }
+  const readingsDrawn = clockDrawn || readings.contextFigures !== null;
   return (
     <span
       data-slot="call-header-figures"
-      className="flex shrink-0 items-center gap-[8px]">
+      className="flex shrink-0 flex-col items-end gap-[2px] max-sm:flex-row max-sm:items-center max-sm:gap-[8px]">
       {agentBadge === null ? null : (
         <WorkChip title={poolTitle} aria-label={poolTitle}>
           {agentBadge}
         </WorkChip>
       )}
-      <CallClock
-        slot="call-summary"
-        clockMs={readings.clockMs}
-        clockRunning={readings.clockRunning}
-      />
-      {readings.contextFigures === null ? null : (
-        <span className="flex items-center gap-[8px] text-[12px] text-hint">
+      {readingsDrawn ? (
+        <span
+          data-slot="call-header-readings"
+          className="flex items-center gap-[8px] text-[12px] text-hint">
+          <CallClock
+            slot="call-summary"
+            clockMs={readings.clockMs}
+            clockRunning={readings.clockRunning}
+          />
           {readings.contextFigures}
         </span>
-      )}
+      ) : null}
     </span>
   );
 }

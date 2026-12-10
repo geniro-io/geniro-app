@@ -15,7 +15,6 @@ import {
   CallBlock,
   CallConversationBody,
   CallConversationFooter,
-  CLOCK_FIGURE_CLASS,
   RevealCallBlockContext,
 } from './call-block';
 import {
@@ -2631,6 +2630,12 @@ describe('CallBlock', () => {
     expect(
       container.querySelector('[data-slot="work-chip"]')?.textContent,
     ).toBe('claude · 1/3');
+    const chip = container.querySelector('[data-slot="work-chip"]');
+    expect(
+      chip?.parentElement?.getAttribute('data-slot'),
+      'the agent sits on a line of its own, over the readings',
+    ).toBe('call-header-figures');
+    expect(chip?.closest('[data-slot="call-header-readings"]')).toBeNull();
 
     renderRows([started, previous, handOff]);
     expect(
@@ -3804,7 +3809,7 @@ describe('a call’s figures in the team activity header', () => {
     expect(container.querySelector('[data-slot="call-totals"]')).toBeNull();
   });
 
-  it('keeps the context figures at every width and gives only a running clock a steady width', () => {
+  it('presses each row’s figures right in two lines, the agent over a clock that leads its readings with no reserved width', () => {
     renderCalls(
       callsOf([
         { callId: 'call-1', status: 'running' },
@@ -3839,15 +3844,23 @@ describe('a call’s figures in the team activity header', () => {
       expect(context).not.toBeNull();
       expect(context?.className).not.toContain('max-sm:hidden');
     }
-    const running = cells[0]!.querySelector(
-      '[data-slot="call-summary-worked"] > span',
-    );
-    const settled = cells[1]!.querySelector(
-      '[data-slot="call-summary-worked"] > span',
-    );
-    expect(running?.className).toBe(CLOCK_FIGURE_CLASS);
-    expect(settled?.className).toContain('tabular-nums');
-    expect(settled?.className).not.toContain('min-w-');
+    for (const cell of cells) {
+      expect(cell.className).toContain('flex-col');
+      expect(cell.className).toContain('items-end');
+      expect(cell.className).toContain('max-sm:flex-row');
+      const line = cell.querySelector('[data-slot="call-header-readings"]');
+      expect(line?.parentElement).toBe(cell);
+      expect(line?.firstElementChild?.getAttribute('data-slot')).toBe(
+        'call-summary-worked',
+      );
+      expect(
+        line?.querySelector('[data-slot="call-summary-context"]'),
+      ).not.toBeNull();
+      const clock = line?.querySelector(
+        '[data-slot="call-summary-worked"] > span',
+      );
+      expect(clock?.className).toBe('tabular-nums');
+    }
   });
 
   it('totals a settled call by its closed time only, never its open stretch', () => {

@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
+import { HOST_SAVE_MCP_SERVER_TOOL } from '../chat.types';
 import { ApprovalRegistry, type PendingApproval } from './approval-registry';
 
 function pending(over: Partial<PendingApproval> = {}): PendingApproval {
@@ -189,5 +190,83 @@ describe('ApprovalRegistry deferred cards', () => {
     expect(registry.resolve('r1', 'standing', true)).toBe(false);
     // Another run's standing card is untouched.
     expect(registry.listByRun('other')).toHaveLength(1);
+  });
+});
+
+describe('ApprovalRegistry verdicts on a Mac-only card', () => {
+  const macOnly = (over: Partial<PendingApproval> = {}) =>
+    pending({
+      toolName: HOST_SAVE_MCP_SERVER_TOOL,
+      input: { macOnly: true },
+      ...over,
+    });
+
+  it('leaves a Mac-only card pending when the phone approves it', () => {
+    const registry = new ApprovalRegistry();
+    const respond = vi.fn(
+      (_allow: boolean, _answer?: string, _optionId?: string) => true,
+    );
+    registry.track(macOnly({ respond }));
+
+    expect(registry.waitsForMac('r1', 'req-1', true, 'remote')).toBe(true);
+    expect(
+      registry.resolve('r1', 'req-1', true, undefined, undefined, 'remote'),
+    ).toBe(false);
+    expect(respond).not.toHaveBeenCalled();
+    expect(registry.listByRun('r1')).toHaveLength(1);
+  });
+
+  it('leaves it pending when the press names no place either', () => {
+    const registry = new ApprovalRegistry();
+    const respond = vi.fn(
+      (_allow: boolean, _answer?: string, _optionId?: string) => true,
+    );
+    registry.track(macOnly({ respond }));
+
+    expect(registry.resolve('r1', 'req-1', true)).toBe(false);
+    expect(respond).not.toHaveBeenCalled();
+  });
+
+  it('lets the desktop approve a Mac-only card', () => {
+    const registry = new ApprovalRegistry();
+    const respond = vi.fn(
+      (_allow: boolean, _answer?: string, _optionId?: string) => true,
+    );
+    registry.track(macOnly({ respond }));
+
+    expect(
+      registry.resolve('r1', 'req-1', true, undefined, undefined, 'desktop'),
+    ).toBe(true);
+    expect(respond).toHaveBeenCalledWith(true);
+    expect(registry.listByRun('r1')).toHaveLength(0);
+  });
+
+  it('lets the phone deny a Mac-only card', () => {
+    const registry = new ApprovalRegistry();
+    const respond = vi.fn(
+      (_allow: boolean, _answer?: string, _optionId?: string) => true,
+    );
+    registry.track(macOnly({ respond }));
+
+    expect(
+      registry.resolve('r1', 'req-1', false, undefined, undefined, 'remote'),
+    ).toBe(true);
+    expect(respond).toHaveBeenCalledWith(false);
+  });
+
+  it('lets the phone approve a card that needs no Mac', () => {
+    const registry = new ApprovalRegistry();
+    const respond = vi.fn(
+      (_allow: boolean, _answer?: string, _optionId?: string) => true,
+    );
+    registry.track(
+      pending({ toolName: HOST_SAVE_MCP_SERVER_TOOL, input: {}, respond }),
+    );
+
+    expect(registry.waitsForMac('r1', 'req-1', true, 'remote')).toBe(false);
+    expect(
+      registry.resolve('r1', 'req-1', true, undefined, undefined, 'remote'),
+    ).toBe(true);
+    expect(respond).toHaveBeenCalledWith(true);
   });
 });

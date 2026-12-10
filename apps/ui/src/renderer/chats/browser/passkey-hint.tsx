@@ -3,7 +3,9 @@ import { KeyRound, X } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { Row } from '../../components/ui/row';
 
-const COPY = "Passkeys don't work here yet — use “Try another way”.";
+const LEAD = "Passkeys don't work here yet — use";
+const ACTION = '“Try another way”.';
+const COPY = `${LEAD} ${ACTION}`;
 
 /** A dismissed hint is remembered by its tab and the page it sat on. */
 export function passkeyHintKey(tab: {
@@ -30,7 +32,7 @@ export function BrowserPasskeyHint({
           data-slot="browser-passkey-hint-text"
           className="line-clamp-2 min-w-0 text-[12px] text-muted-foreground"
           title={COPY}>
-          {COPY}
+          {LEAD} <span className="whitespace-nowrap">{ACTION}</span>
         </span>
         <Button
           type="button"

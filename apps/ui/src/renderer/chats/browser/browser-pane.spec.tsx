@@ -408,6 +408,9 @@ describe('BrowserPane', () => {
     expect(text?.getAttribute('title')).toBe(text?.textContent);
     expect(text?.className).toContain('line-clamp-2');
     expect(text?.className).not.toContain('truncate');
+    expect(text?.querySelector('.whitespace-nowrap')?.textContent).toBe(
+      '“Try another way”.',
+    );
 
     emit({
       state: run([tab({ url: PASSWORD_URL })]),

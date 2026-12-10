@@ -11,13 +11,13 @@ import { AttentionBar } from './attention-bar';
 import { ErrorText } from './error-text';
 import { Field } from './field';
 import { lastSegment, namedProfileOf } from './mcp-migration-groups';
+import { McpServerIcon } from './mcp-server-icon';
 import {
   addressOf,
   DEFAULT_PROFILE_NAME,
   registryStatus,
   signsIn,
 } from './mcp-server-labels';
-import { McpServerIcon } from './mcp-server-icon';
 import { type McpSignInClient, McpSignInPanel } from './mcp-sign-in-panel';
 import { StatusDot, type StatusTone } from './status-dot';
 import { Button } from './ui/button';
@@ -492,7 +492,8 @@ export function ReadyRow({
             sources={open}
             ticked={keepOn ? new Set() : ticked}
             hint={
-              hint ?? (keepOn || ticked.size === 0 ? KEEP_ON_HINT : TURN_OFF_HINT)
+              hint ??
+              (keepOn || ticked.size === 0 ? KEEP_ON_HINT : TURN_OFF_HINT)
             }
             onTick={onTick}
           />

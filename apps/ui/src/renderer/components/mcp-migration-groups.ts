@@ -161,7 +161,9 @@ function entryOf<T extends McpMoveSourceEntry>(
  * it lists and how many of those can move, then the folders. A server found in
  * two profiles counts once under each.
  */
-export function moveSourcesOf(servers: readonly ListedServer[]): McpMoveSources {
+export function moveSourcesOf(
+  servers: readonly ListedServer[],
+): McpMoveSources {
   const profiles = new Map<string, McpMoveProfileEntry & { cli: string }>();
   const folders = new Map<string, McpMoveFolderEntry>();
   for (const server of servers) {
@@ -247,7 +249,10 @@ export function initialSourceOf(
     return requested;
   }
   if (only !== null) {
-    const key = profileKeyOf({ cli: only.agentKind, profile: only.dir ?? null });
+    const key = profileKeyOf({
+      cli: only.agentKind,
+      profile: only.dir ?? null,
+    });
     if (lists(key)) {
       return key;
     }
@@ -258,7 +263,9 @@ export function initialSourceOf(
 /** The route scope a registry id lives in: `global`, or the project id of `project/<id>/<name>`. */
 export function scopeOfRegistryId(id: string): string {
   const parts = id.split('/');
-  return parts[0] === 'project' && parts.length >= 3 ? (parts[1] ?? id) : 'global';
+  return parts[0] === 'project' && parts.length >= 3
+    ? (parts[1] ?? id)
+    : 'global';
 }
 
 /** What the banner says for a list, or for the servers of one project's folder. */
@@ -269,7 +276,9 @@ export function bannerCountsOf(
   const shown =
     projectId === undefined
       ? servers
-      : servers.filter((server) => inSource(server, projectSourceKey(projectId)));
+      : servers.filter((server) =>
+          inSource(server, projectSourceKey(projectId)),
+        );
   const named = (group: McpMoveGroup): string[] =>
     shown
       .filter((server) => moveGroupOf(server) === group)

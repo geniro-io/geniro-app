@@ -596,7 +596,7 @@ describe('McpRegistrySettings', () => {
     await press(
       document.querySelector<HTMLButtonElement>(
         'section[aria-label="Can’t be moved"] button[aria-expanded]',
-      )!,
+      ),
     );
     const row = document.querySelector<HTMLElement>('[data-mcp-key="k-keyed"]');
     expect(row?.dataset.group).toBe('blocked');

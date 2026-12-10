@@ -342,15 +342,16 @@ function sourceButton(label: string): HTMLButtonElement {
 
 function sourceCount(label: string): string | null {
   return (
-    sourceButton(label).querySelector('[data-slot="mcp-migration-source-count"]')
-      ?.textContent ?? null
+    sourceButton(label).querySelector(
+      '[data-slot="mcp-migration-source-count"]',
+    )?.textContent ?? null
   );
 }
 
 function shownKeys(): string[] {
-  return [
-    ...document.querySelectorAll<HTMLElement>('[data-mcp-key]'),
-  ].map((row) => row.dataset.mcpKey ?? '');
+  return [...document.querySelectorAll<HTMLElement>('[data-mcp-key]')].map(
+    (row) => row.dataset.mcpKey ?? '',
+  );
 }
 
 function groupOf(key: string): string | undefined {
@@ -448,7 +449,6 @@ function summaryText(): string {
   );
 }
 
-
 describe('McpMigrationDialog', () => {
   it('lays the servers out as Ready to move, Already in Geniro, then Can’t be moved, folded and last', async () => {
     await renderDialog([FIGMA, IN_GENIRO, LINEAR, BLOCKED_HELD]);
@@ -535,10 +535,10 @@ describe('McpMigrationDialog', () => {
     await renderDialog([BLOCKED_HELD]);
 
     expect(groupOf('k-slack')).toBe('blocked');
+    expect(rowOf('k-slack').querySelector('[role="checkbox"]')).toBeNull();
     expect(
-      rowOf('k-slack').querySelector('[role="checkbox"]'),
+      document.querySelector('section[aria-label="Already in Geniro"]'),
     ).toBeNull();
-    expect(document.querySelector('section[aria-label="Already in Geniro"]')).toBeNull();
   });
 
   it('moves a server found outside any folder into the place the window was opened for, and shows that place in its head', async () => {
@@ -696,7 +696,9 @@ describe('McpMigrationDialog', () => {
     await renderDialog([LINEAR]);
 
     await toReview();
-    expect(document.querySelector('section[aria-label="Review"]')).not.toBeNull();
+    expect(
+      document.querySelector('section[aria-label="Review"]'),
+    ).not.toBeNull();
     expect(
       document.querySelector('[data-slot="mcp-migration-facts"]')?.textContent,
     ).toContain('Moves to Global — every project');

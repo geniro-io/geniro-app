@@ -61,9 +61,7 @@ export function useMcpPlaceTools({
   openMove: ((initialSource?: string) => void) | undefined;
 } {
   const [adding, setAdding] = useState<McpAddInitial | null>(null);
-  const [moving, setMoving] = useState<{ source: string | null } | null>(
-    null,
-  );
+  const [moving, setMoving] = useState<{ source: string | null } | null>(null);
   const into: McpMoveDestination =
     project === null
       ? { kind: 'global' }
@@ -145,8 +143,7 @@ export function useMcpPlaceTools({
     actions,
     overlays,
     openMove: canChange
-      ? (initialSource?: string) =>
-          setMoving({ source: initialSource ?? null })
+      ? (initialSource?: string) => setMoving({ source: initialSource ?? null })
       : undefined,
   };
 }

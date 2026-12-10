@@ -1,4 +1,7 @@
-import type { McpMoveSourceEntry, McpMoveSources } from './mcp-migration-groups';
+import type {
+  McpMoveSourceEntry,
+  McpMoveSources,
+} from './mcp-migration-groups';
 import { QuickFilters } from './quick-filters';
 import { Tag } from './ui/tag';
 import { cn } from './ui/utils';

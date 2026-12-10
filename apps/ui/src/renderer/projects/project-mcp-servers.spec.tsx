@@ -257,6 +257,28 @@ describe('ProjectMcpServers — adding and moving into the project', () => {
     expect(labels()).not.toContain('Add server');
     expect(labels()).not.toContain('Move from your CLIs…');
   });
+
+  it('opens the move window from the project page with that project as the place to move to', async () => {
+    await renderPanel({
+      listMcpRegistryServers: vi
+        .fn()
+        .mockResolvedValue({ servers: twoShared(), projectDisabled: [] }),
+    });
+
+    const move = [...(container?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent?.trim() === 'Move from your CLIs…',
+    );
+    await act(async () => {
+      move?.click();
+    });
+    await settle();
+
+    expect(
+      document.querySelector(
+        '[data-slot="mcp-migration-place-bar"] [data-menu-trigger]',
+      )?.textContent,
+    ).toContain('acme-web');
+  });
 });
 
 describe('ProjectMcpServers — what the rows say and open', () => {

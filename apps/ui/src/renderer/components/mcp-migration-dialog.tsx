@@ -147,15 +147,20 @@ function planOf(
   taken: Taken,
 ): Plan {
   const held = server.inGeniro !== null;
-  const scope = held ? scopeOfRegistryId(server.inGeniro ?? '') : scopeOf(server, place);
+  const scope = held
+    ? scopeOfRegistryId(server.inGeniro ?? '')
+    : scopeOf(server, place);
   const name = edit?.name ?? server.name;
   const open = openSources(server);
   const ticked = open.filter((source) =>
-    held ? edit?.ticks?.[source.id] === true : (edit?.ticks?.[source.id] ?? source.ticked),
+    held
+      ? edit?.ticks?.[source.id] === true
+      : (edit?.ticks?.[source.id] ?? source.ticked),
   );
   return {
     name,
-    toGlobal: !held && scope === GLOBAL_PLACE && server.destination !== 'global',
+    toGlobal:
+      !held && scope === GLOBAL_PLACE && server.destination !== 'global',
     projectId:
       !held && scope !== GLOBAL_PLACE && scope !== server.projectId
         ? scope
@@ -608,8 +613,7 @@ export function McpMigrationDialog({
   const signInCount = pickedReady.filter(
     (view) => view.server.signIn === 'oauth',
   ).length;
-  const nothingLeft =
-    found !== null && ready.length === 0 && held.length === 0;
+  const nothingLeft = found !== null && ready.length === 0 && held.length === 0;
   const sources = moveSourcesOf(shownServers);
   const sourceEntries =
     sources.clis.reduce((sum, cli) => sum + cli.profiles.length, 0) +
@@ -807,7 +811,9 @@ export function McpMigrationDialog({
   const groupsBody = (
     <div className="flex flex-col gap-[20px]">
       {readyShown.length === 0 ? null : (
-        <section aria-label="Ready to move" className="flex flex-col gap-[10px]">
+        <section
+          aria-label="Ready to move"
+          className="flex flex-col gap-[10px]">
           <GroupHead
             title="Ready to move"
             count={readyShown.length}

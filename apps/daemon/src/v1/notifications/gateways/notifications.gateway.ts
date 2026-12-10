@@ -858,12 +858,36 @@ export class NotificationsGateway
         },
       };
     }
+    const via =
+      client === undefined || cameViaRemote(client.handshake.headers ?? {})
+        ? 'remote'
+        : 'desktop';
+    // A paired device's Approve on a card only the Mac may approve: not
+    // applied and not expired, so the card stays live everywhere.
+    if (
+      this.approvals.waitsForMac(
+        parsed.runId,
+        parsed.requestId,
+        parsed.allow,
+        via,
+      )
+    ) {
+      return {
+        event: 'verdict_ack',
+        data: {
+          runId: parsed.runId,
+          requestId: parsed.requestId,
+          status: 'invalid',
+        },
+      };
+    }
     const applied = this.approvals.resolve(
       parsed.runId,
       parsed.requestId,
       parsed.allow,
       parsed.answer,
       parsed.optionId,
+      via,
     );
     if (applied && client !== undefined) {
       this.expectCardReport(parsed.runId, parsed.requestId, client.id);

@@ -47,6 +47,7 @@ import { LessonsModule } from '../lessons/lessons.module';
 import { LessonCheckService } from '../lessons/services/lesson-check.service';
 import { LessonFilingService } from '../lessons/services/lesson-filing.service';
 import { McpRegistryModule } from '../mcp-registry/mcp-registry.module';
+import { McpAgentToolsService } from '../mcp-registry/services/mcp-agent-tools.service';
 import { MemoryModule } from '../memory/memory.module';
 import { MemoryService } from '../memory/services/memory.service';
 import { PluginsModule } from '../plugins/plugins.module';
@@ -170,6 +171,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         resourceCards: ResourceCardBroker,
         resources: ResourceCardService,
         appSettings: AppSettingsSnapshotService,
+        mcpServers: McpAgentToolsService,
         geniroTools: GeniroToolsModeService,
         scripts: CodeModeService,
       ) =>
@@ -230,6 +232,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
           resourceCards,
           resources,
           appSettings,
+          mcpServers,
           codeMode: { mode: geniroTools, scripts },
         }),
       inject: [
@@ -289,6 +292,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         ResourceCardBroker,
         ResourceCardService,
         AppSettingsSnapshotService,
+        McpAgentToolsService,
         GeniroToolsModeService,
         CodeModeService,
       ],

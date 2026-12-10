@@ -4,10 +4,13 @@ import {
   HOST_PLUGIN_TOOL,
   HOST_READ_SETTINGS_TOOL,
   HOST_RESOURCE_CARD_TOOLS,
+  HOST_SAVE_MCP_SERVER_TOOL,
   HOST_SAVE_PROJECT_TOOL,
+  HOST_THREAD_QUESTION_CARD,
   type HostResourceCard,
 } from '../chat.types';
 import {
+  cardWaitsForMac,
   hostResourceResultText,
   isHostResourceCall,
   readHostResourceCard,
@@ -165,5 +168,45 @@ describe('hostResourceResultText — a card that wrote nothing', () => {
     expect(text).toBe(
       'Not confirmed: the app did not confirm the change, so it may have been applied.',
     );
+  });
+});
+
+describe('cardWaitsForMac', () => {
+  it('waits for the Mac on a resource card that is macOnly', () => {
+    expect(cardWaitsForMac(HOST_SAVE_MCP_SERVER_TOOL, { macOnly: true })).toBe(
+      true,
+    );
+  });
+
+  it('does not wait for a resource card that is not macOnly', () => {
+    expect(cardWaitsForMac(HOST_SAVE_MCP_SERVER_TOOL, { macOnly: false })).toBe(
+      false,
+    );
+    expect(cardWaitsForMac(HOST_SAVE_MCP_SERVER_TOOL, {})).toBe(false);
+  });
+
+  it('does not wait for a tool that is no resource card, even with macOnly', () => {
+    expect(cardWaitsForMac(HOST_READ_SETTINGS_TOOL, { macOnly: true })).toBe(
+      false,
+    );
+  });
+
+  it('follows a question relay to the card it carries', () => {
+    expect(
+      cardWaitsForMac(HOST_THREAD_QUESTION_CARD, {
+        toolName: HOST_SAVE_MCP_SERVER_TOOL,
+        input: { macOnly: true },
+      }),
+    ).toBe(true);
+    expect(
+      cardWaitsForMac(HOST_THREAD_QUESTION_CARD, {
+        toolName: HOST_SAVE_MCP_SERVER_TOOL,
+        input: { macOnly: false },
+      }),
+    ).toBe(false);
+  });
+
+  it('waits for nothing when the input is not an object', () => {
+    expect(cardWaitsForMac(HOST_SAVE_MCP_SERVER_TOOL, null)).toBe(false);
   });
 });

@@ -46,6 +46,9 @@ function requiredKeys(schema: Record<string, unknown>): string[] {
     .map(([key]) => key);
 }
 
+/** How many of an entry's required keys an index line names before `…`; `describe` gives the rest. */
+const ENTRY_KEYS_SHOWN = 4;
+
 /** A list of objects as `[{its required keys}]`, or null for anything else. */
 function entryShape(property: unknown): string | null {
   const items =
@@ -56,7 +59,14 @@ function entryShape(property: unknown): string | null {
     return null;
   }
   const keys = requiredKeys(items as Record<string, unknown>);
-  return keys.length === 0 ? null : `[{${keys.join(', ')}}]`;
+  if (keys.length === 0) {
+    return null;
+  }
+  const shown =
+    keys.length > ENTRY_KEYS_SHOWN
+      ? [...keys.slice(0, ENTRY_KEYS_SHOWN), '…']
+      : keys;
+  return `[{${shown.join(', ')}}]`;
 }
 
 /**

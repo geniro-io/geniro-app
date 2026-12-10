@@ -706,12 +706,16 @@ export class CommandCenterNotifyService
     optionId?: string,
   ): void {
     this.relays.delete(relayKey(relay.threadRunId, relay.threadRequestId));
+    // From the Mac: a relay of a card only the Mac may approve waits for the
+    // Mac itself (`cardWaitsForMac` reads through the relay), so an Approve
+    // that reaches here was pressed there.
     const delivered = this.approvals.resolve(
       relay.threadRunId,
       relay.threadRequestId,
       allow,
       answer,
       optionId,
+      'desktop',
     );
     void this.chats.recordOwnedCardVerdict(
       relay.managerRunId,

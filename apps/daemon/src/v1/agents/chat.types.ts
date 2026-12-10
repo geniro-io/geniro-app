@@ -352,6 +352,13 @@ export const HOST_DELETE_PLUGIN_TOOL = 'delete_plugin';
 export const HOST_SAVE_SETTINGS_TOOL = 'save_settings';
 /** Reads the app settings the window pushed to the daemon; writes nothing. */
 export const HOST_READ_SETTINGS_TOOL = 'read_settings';
+/** Geniro's own MCP servers: one read, one check, and four writes, each behind its card. */
+export const HOST_READ_MCP_SERVERS_TOOL = 'read_mcp_servers';
+export const HOST_CHECK_MCP_SERVER_TOOL = 'check_mcp_server';
+export const HOST_SAVE_MCP_SERVER_TOOL = 'save_mcp_server';
+export const HOST_DELETE_MCP_SERVER_TOOL = 'delete_mcp_server';
+export const HOST_SWITCH_MCP_SERVER_TOOL = 'switch_mcp_server';
+export const HOST_MOVE_MCP_SERVERS_TOOL = 'move_mcp_servers';
 
 /** Every resource tool whose call parks a card. */
 export const HOST_RESOURCE_CARD_TOOLS = [
@@ -366,6 +373,10 @@ export const HOST_RESOURCE_CARD_TOOLS = [
   HOST_EXPORT_TEAM_TOOL,
   HOST_DELETE_PLUGIN_TOOL,
   HOST_SAVE_SETTINGS_TOOL,
+  HOST_SAVE_MCP_SERVER_TOOL,
+  HOST_DELETE_MCP_SERVER_TOOL,
+  HOST_SWITCH_MCP_SERVER_TOOL,
+  HOST_MOVE_MCP_SERVERS_TOOL,
 ] as const;
 export type HostResourceCardTool = (typeof HOST_RESOURCE_CARD_TOOLS)[number];
 
@@ -2958,7 +2969,13 @@ export interface HostPluginProposal {
 
 /** What a resource card is about. */
 export type ResourceCardResource =
-  'project' | 'label_instructions' | 'group' | 'team' | 'plugin' | 'settings';
+  | 'project'
+  | 'label_instructions'
+  | 'group'
+  | 'team'
+  | 'plugin'
+  | 'settings'
+  | 'mcp_server';
 
 export type ResourceCardAction =
   'create' | 'change' | 'delete' | 'import' | 'export';
@@ -3057,6 +3074,25 @@ export interface ResourceCardInput {
   /** Info strip: each line names a field that changes rights or spending. */
   notices?: string[];
   settings?: ResourceCardSettingsApply;
+  /**
+   * Its primary button answers only from the Mac: a paired device's press of
+   * it is refused (`ApprovalRegistry.waitsForMac`), as the routes it stands
+   * for are desktop-only.
+   */
+  macOnly?: true;
+  /**
+   * One opt-in tick drawn above the buttons, off until the user ticks it; a
+   * ticked primary press sends `answer` with the verdict.
+   */
+  option?: ResourceCardOption;
+}
+
+/** A card's one opt-in tick. */
+export interface ResourceCardOption {
+  /** What a ticked primary press sends as the verdict's answer. */
+  answer: string;
+  label: string;
+  detail?: string;
 }
 
 /**

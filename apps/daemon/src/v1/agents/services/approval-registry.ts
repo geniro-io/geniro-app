@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 
 import { Injectable, Logger } from '@nestjs/common';
 
-import type { RunAwaiting } from '../chat.types';
+import type { ActionVia, RunAwaiting } from '../chat.types';
+import { cardWaitsForMac } from '../utils/host-resource-card';
 
 /** One paused tool call waiting on a user verdict. */
 export interface PendingApproval {
@@ -128,17 +129,42 @@ export class ApprovalRegistry {
     this.pending.set(key, approval);
   }
 
-  /** Deliver a verdict; false when the request is unknown, settled, or dead. */
+  /**
+   * Whether this verdict may not answer its card: an Approve that did not come
+   * from the Mac, on a card whose write only the Mac may make
+   * (`cardWaitsForMac`). The card stays pending for the Mac's press.
+   */
+  waitsForMac(
+    runId: string,
+    requestId: string,
+    allow: boolean,
+    via: ActionVia | undefined,
+  ): boolean {
+    const entry = this.pending.get(this.key(runId, requestId));
+    return (
+      entry !== undefined &&
+      allow &&
+      via !== 'desktop' &&
+      cardWaitsForMac(entry.toolName, entry.input)
+    );
+  }
+
+  /**
+   * Deliver a verdict; false when the request is unknown, settled, or dead, and
+   * when it {@link waitsForMac}. `via` is where the press came from; absent
+   * reads as not the Mac.
+   */
   resolve(
     runId: string,
     requestId: string,
     allow: boolean,
     answer?: string,
     optionId?: string,
+    via?: ActionVia,
   ): boolean {
     const key = this.key(runId, requestId);
     const entry = this.pending.get(key);
-    if (!entry) {
+    if (!entry || this.waitsForMac(runId, requestId, allow, via)) {
       return false;
     }
     this.pending.delete(key);

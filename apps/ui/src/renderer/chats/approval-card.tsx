@@ -26,6 +26,7 @@ import {
   useCardLayout,
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
+import { Checkbox } from '../components/ui/checkbox';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { type OptionArity, OptionList } from '../components/ui/option-list';
 import { Row, RowText } from '../components/ui/row';
@@ -58,13 +59,15 @@ import { pluginCardOf, PluginProposalCard } from './plugin-proposal-card';
 import { QuestionAttachments } from './question-attachments';
 import type { QuestionAttachmentSet } from './question-attachments-payload';
 import {
+  type ResourceCard,
   resourceCardOf,
   ResourceChangeBody,
   resourceHeaderOf,
   resourceIconOf,
+  resourceOutcomeWord,
   resourceVerbOf,
+  resourceWaitsForMac,
   SETTINGS_APPLY_ANSWER,
-  settingsWaitForMac,
   wasAppliedByThisWindow,
 } from './resource-change-card';
 import { ScheduleProposalCard } from './schedule-proposal-card';
@@ -1418,10 +1421,13 @@ function ToolInput({
 }
 
 /** What a pressed change's verdict row says its Apply did not write, or null when it wrote. */
-function unwrittenVerbOf(outcome: unknown): string | null {
+function unwrittenVerbOf(
+  outcome: unknown,
+  resource: ResourceCard | null,
+): string | null {
   switch (outcome) {
     case 'not-saved':
-      return 'Not saved';
+      return resourceOutcomeWord(resource, false);
     case 'not-confirmed':
       return 'Not confirmed';
     default:
@@ -1513,6 +1519,8 @@ function PermissionCard({
       : null;
   const showsInput = disclosesInput(input);
   const [showRaw, setShowRaw] = useState(false);
+  const [optionTicked, setOptionTicked] = useState(false);
+  const waitsForMac = resourceWaitsForMac(resource);
   const rawFields = visibleFieldsOf(input);
   const showsRawToggle =
     showsInput && rawFields !== null && rawFields.length > 0;
@@ -1563,7 +1571,7 @@ function PermissionCard({
   const hazardScanText = `${toolName} ${inputScanText} ${diffScanText}`;
   const gate = useHazardGate(hazardScanText);
   const unwritten =
-    verdict === true && changeCard ? unwrittenVerbOf(outcome) : null;
+    verdict === true && changeCard ? unwrittenVerbOf(outcome, resource) : null;
   const command = commandOf(input);
   const folderName =
     folder === null
@@ -1592,7 +1600,8 @@ function PermissionCard({
     ? [unwritten, answer].filter((part) => part !== null).join(' — ')
     : (verdictOption ??
       (verdict === true && changeCard
-        ? (answer ?? (outcome === 'saved' ? 'Saved' : null))
+        ? (answer ??
+          (outcome === 'saved' ? resourceOutcomeWord(resource, true) : null))
         : null));
   // A plain tool call answered in its own thread keeps its receipt (below).
   const foldsItself = changeCard || fold !== undefined;
@@ -1661,7 +1670,18 @@ function PermissionCard({
           not depend on which arm happened to render. */}
           <HazardWarning hazards={gate.hazards} subject="this input" />
           {resource !== null ? (
-            <ResourceChangeBody card={resource} pending={verdict === null} />
+            <>
+              <ResourceChangeBody card={resource} pending={verdict === null} />
+              {resource.option !== null && verdict === null && !expired ? (
+                <Checkbox
+                  checked={optionTicked}
+                  onCheckedChange={setOptionTicked}
+                  label={resource.option.label}
+                  description={resource.option.detail ?? undefined}
+                  disabled={waitsForMac}
+                />
+              ) : null}
+            </>
           ) : diff ? (
             <div className="flex flex-col gap-1.5">
               {filePath ? (
@@ -1708,7 +1728,13 @@ function PermissionCard({
           respond={(allow) =>
             respond(
               allow,
-              allow && resource?.settings ? SETTINGS_APPLY_ANSWER : undefined,
+              !allow
+                ? undefined
+                : resource?.settings
+                  ? SETTINGS_APPLY_ANSWER
+                  : optionTicked
+                    ? resource?.option?.answer
+                    : undefined,
             )
           }
           primaryLabel={resource?.primary}
@@ -1720,11 +1746,7 @@ function PermissionCard({
                 ? 'Keep'
                 : 'Decline'
           }
-          primaryUnavailable={
-            settingsWaitForMac(resource?.settings ?? null)
-              ? 'Waits for the Mac'
-              : undefined
-          }
+          primaryUnavailable={waitsForMac ? 'Waits for the Mac' : undefined}
           optionButtons={
             options.length === 0
               ? undefined

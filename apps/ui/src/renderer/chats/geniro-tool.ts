@@ -197,8 +197,14 @@ const GENIRO_TOOLS: Readonly<Record<string, GeniroCardKind | null>> = {
   export_team: 'resource',
   delete_plugin: 'resource',
   save_settings: 'resource',
+  save_mcp_server: 'resource',
+  delete_mcp_server: 'resource',
+  switch_mcp_server: 'resource',
+  move_mcp_servers: 'resource',
   // A read of the settings copy the window pushed: it draws no card, so its row stays hidden.
   read_settings: null,
+  // A read of Geniro's MCP list: it draws no card, so its row stays hidden.
+  read_mcp_servers: null,
 };
 
 /** The bare tool names, for the matching below. */

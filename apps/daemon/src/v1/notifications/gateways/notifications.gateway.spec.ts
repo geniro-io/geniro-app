@@ -1,8 +1,16 @@
 import type { Server, Socket } from 'socket.io';
 import { describe, expect, it, vi } from 'vitest';
 
+import {
+  REMOTE_VIA_HEADER,
+  REMOTE_VIA_VALUE,
+} from '../../../auth/remote-marker';
 import type { RuntimeInfo } from '../../../auth/runtime';
-import type { ItemWire, RunWire } from '../../agents/chat.types';
+import {
+  HOST_SAVE_MCP_SERVER_TOOL,
+  type ItemWire,
+  type RunWire,
+} from '../../agents/chat.types';
 import { FakeContextWindowStore } from '../../agents/services/__tests__/fake-context-window-store';
 import { FakeDelegateSpendStore } from '../../agents/services/__tests__/fake-delegate-spend-store';
 import { FakeUnrecordedSpendStore } from '../../agents/services/__tests__/fake-unrecorded-spend-store';
@@ -985,8 +993,14 @@ describe('verdict round-trip', () => {
     const cardReports = new CardReportsService();
     const report = vi.spyOn(cardReports, 'report');
     const gw = gatewayFor(approvals, cardReports);
-    const window = { id: 'window-a' } as unknown as Socket;
-    const otherWindow = { id: 'window-b' } as unknown as Socket;
+    const window = {
+      id: 'window-a',
+      handshake: { headers: {} },
+    } as unknown as Socket;
+    const otherWindow = {
+      id: 'window-b',
+      handshake: { headers: {} },
+    } as unknown as Socket;
     const saved = {
       runId: 'r1',
       requestId: 'req-8',
@@ -1032,7 +1046,10 @@ describe('verdict round-trip', () => {
       const cardReports = new CardReportsService();
       const report = vi.spyOn(cardReports, 'report');
       const gw = gatewayFor(approvals, cardReports);
-      const window = { id: 'window-a' } as unknown as Socket;
+      const window = {
+        id: 'window-a',
+        handshake: { headers: {} },
+      } as unknown as Socket;
       gw.verdict({ runId: 'r1', requestId: 'req-10', allow: true }, window);
 
       vi.advanceTimersByTime(CARD_REPORT_WAIT_MS);
@@ -1051,6 +1068,106 @@ describe('verdict round-trip', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('keeps a Mac-only card waiting when a paired device approves it, and lets it deny', () => {
+    const approvals = new ApprovalRegistry();
+    const respond = vi.fn(
+      (_allow: boolean, _answer?: string, _optionId?: string) => true,
+    );
+    approvals.track({
+      runId: 'r1',
+      memberId: 'n1',
+      requestId: 'req-mac',
+      toolName: HOST_SAVE_MCP_SERVER_TOOL,
+      input: { resource: 'mcp_server', macOnly: true },
+      question: false,
+      respond,
+    });
+    const gw = gatewayFor(approvals, new CardReportsService());
+    const phone = {
+      id: 'phone',
+      handshake: { headers: { [REMOTE_VIA_HEADER]: REMOTE_VIA_VALUE } },
+    } as unknown as Socket;
+    const mac = { id: 'mac', handshake: { headers: {} } } as unknown as Socket;
+
+    expect(
+      gw.verdict({ runId: 'r1', requestId: 'req-mac', allow: true }, phone),
+    ).toEqual({
+      event: 'verdict_ack',
+      data: { runId: 'r1', requestId: 'req-mac', status: 'invalid' },
+    });
+    expect(respond).not.toHaveBeenCalled();
+    expect(approvals.listByRun('r1')).toHaveLength(1);
+
+    expect(
+      gw.verdict({ runId: 'r1', requestId: 'req-mac', allow: true }, mac),
+    ).toEqual({
+      event: 'verdict_ack',
+      data: { runId: 'r1', requestId: 'req-mac', status: 'applied' },
+    });
+    expect(respond).toHaveBeenCalledWith(true);
+    gw.onModuleDestroy();
+  });
+
+  it('keeps a Mac-only card waiting when a verdict arrives with no socket to tell where it came from', () => {
+    const approvals = new ApprovalRegistry();
+    const respond = vi.fn(
+      (_allow: boolean, _answer?: string, _optionId?: string) => true,
+    );
+    approvals.track({
+      runId: 'r1',
+      memberId: 'n1',
+      requestId: 'req-mac',
+      toolName: HOST_SAVE_MCP_SERVER_TOOL,
+      input: { resource: 'mcp_server', macOnly: true },
+      question: false,
+      respond,
+    });
+    const gw = gatewayFor(approvals, new CardReportsService());
+
+    expect(
+      gw.verdict({ runId: 'r1', requestId: 'req-mac', allow: true }),
+    ).toEqual({
+      event: 'verdict_ack',
+      data: { runId: 'r1', requestId: 'req-mac', status: 'invalid' },
+    });
+    expect(respond).not.toHaveBeenCalled();
+    expect(approvals.listByRun('r1')).toHaveLength(1);
+    gw.onModuleDestroy();
+  });
+
+  it('lets a paired device deny a Mac-only card', () => {
+    const approvals = new ApprovalRegistry();
+    const respond = vi.fn(
+      (_allow: boolean, _answer?: string, _optionId?: string) => true,
+    );
+    approvals.track({
+      runId: 'r1',
+      memberId: 'n1',
+      requestId: 'req-mac-deny',
+      toolName: HOST_SAVE_MCP_SERVER_TOOL,
+      input: { resource: 'mcp_server', macOnly: true },
+      question: false,
+      respond,
+    });
+    const gw = gatewayFor(approvals, new CardReportsService());
+    const phone = {
+      id: 'phone',
+      handshake: { headers: { [REMOTE_VIA_HEADER]: REMOTE_VIA_VALUE } },
+    } as unknown as Socket;
+
+    expect(
+      gw.verdict(
+        { runId: 'r1', requestId: 'req-mac-deny', allow: false },
+        phone,
+      ),
+    ).toEqual({
+      event: 'verdict_ack',
+      data: { runId: 'r1', requestId: 'req-mac-deny', status: 'applied' },
+    });
+    expect(respond).toHaveBeenCalledWith(false);
+    gw.onModuleDestroy();
   });
 
   it('routes a valid verdict to the approval registry and acks applied', () => {

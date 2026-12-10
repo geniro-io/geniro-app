@@ -105,6 +105,36 @@ describe('api catalog', () => {
     );
   });
 
+  it('names at most four entry keys of a list of objects, then an ellipsis', () => {
+    const report: McpToolListing = {
+      name: 'report',
+      description: 'File a report.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          items: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: Object.fromEntries(
+                ['id', 'title', 'change', 'evidence', 'risk'].map((key) => [
+                  key,
+                  { type: 'string' },
+                ]),
+              ),
+              required: ['id', 'title', 'change', 'evidence', 'risk'],
+            },
+          },
+        },
+        required: ['items'],
+      },
+    };
+    const functions = offeredFunctions([tool([report])], context);
+    expect(apiIndex(functions)).toBe(
+      'geniro.report({items: [{id, title, change, evidence, …}]})',
+    );
+  });
+
   it('describes a function by its input type, what it resolves with and the whole description', () => {
     const functions = offeredFunctions([tool([listTasks])], context);
     const fn = functions.get('list_tasks');

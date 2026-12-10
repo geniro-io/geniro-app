@@ -40,6 +40,7 @@ import type { AppSettingsSnapshotService } from '../../app-settings/services/app
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import type { LessonCheckService } from '../../lessons/services/lesson-check.service';
 import type { LessonFilingService } from '../../lessons/services/lesson-filing.service';
+import type { McpAgentToolsService } from '../../mcp-registry/services/mcp-agent-tools.service';
 import type { MemoryService } from '../../memory/services/memory.service';
 import type { PluginProposalService } from '../../plugins/services/plugin-proposal.service';
 import type { ScheduleProposalsService } from '../../schedules/services/schedule-proposals.service';
@@ -68,8 +69,10 @@ import { createBrowserTools } from './browser-shared/browser-tools';
 import { CallAgentTool } from './call-agent/call-agent.tool';
 import { CancelAgentTool } from './cancel-agent/cancel-agent.tool';
 import { CheckLessonsTool } from './check-lessons/check-lessons.tool';
+import { CheckMcpServerTool } from './check-mcp-server/check-mcp-server.tool';
 import { DeleteGroupTool } from './delete-group/delete-group.tool';
 import { DeleteLabelInstructionsTool } from './delete-label-instructions/delete-label-instructions.tool';
+import { DeleteMcpServerTool } from './delete-mcp-server/delete-mcp-server.tool';
 import { DeletePluginTool } from './delete-plugin/delete-plugin.tool';
 import { DeleteProjectTool } from './delete-project/delete-project.tool';
 import { DeleteTeamTool } from './delete-team/delete-team.tool';
@@ -96,6 +99,7 @@ import { MessageAgentTool } from './message-agent/message-agent.tool';
 import { MessageThreadTool } from './message-thread/message-thread.tool';
 import { MilestoneTool } from './milestone/milestone.tool';
 import { MonitorTool } from './monitor/monitor.tool';
+import { MoveMcpServersTool } from './move-mcp-servers/move-mcp-servers.tool';
 import { MoveStageTool } from './move-stage/move-stage.tool';
 import { NoteThreadTool } from './note-thread/note-thread.tool';
 import { NotifyUserTool } from './notify-user/notify-user.tool';
@@ -107,6 +111,7 @@ import { PublishActionTool } from './publish-action/publish-action.tool';
 import { ReadAnalyzedThreadTool } from './read-analyzed-thread/read-analyzed-thread.tool';
 import { ReadChatContextTool } from './read-chat-context/read-chat-context.tool';
 import { ReadCommandCenterTool } from './read-command-center/read-command-center.tool';
+import { ReadMcpServersTool } from './read-mcp-servers/read-mcp-servers.tool';
 import { ReadSettingsTool } from './read-settings/read-settings.tool';
 import { ReadTeamsTool } from './read-teams/read-teams.tool';
 import { RecordOutcomeTool } from './record-outcome/record-outcome.tool';
@@ -116,6 +121,7 @@ import { RestoreThreadsTool } from './restore-threads/restore-threads.tool';
 import { RunTeamTool } from './run-team/run-team.tool';
 import { SaveGroupTool } from './save-group/save-group.tool';
 import { SaveLabelInstructionsTool } from './save-label-instructions/save-label-instructions.tool';
+import { SaveMcpServerTool } from './save-mcp-server/save-mcp-server.tool';
 import { SavePluginTool } from './save-plugin/save-plugin.tool';
 import { SaveProjectTool } from './save-project/save-project.tool';
 import { SaveProjectInstructionsTool } from './save-project-instructions/save-project-instructions.tool';
@@ -130,6 +136,7 @@ import { ShowMetricsTool } from './show-metrics/show-metrics.tool';
 import { ShowUiTool } from './show-ui/show-ui.tool';
 import { StartThreadTool } from './start-thread/start-thread.tool';
 import { StopMonitorTool } from './stop-monitor/stop-monitor.tool';
+import { SwitchMcpServerTool } from './switch-mcp-server/switch-mcp-server.tool';
 import { TeamNoteTool } from './team-note/team-note.tool';
 import { TeamNotesTool } from './team-notes/team-notes.tool';
 import { TellThreadsTool } from './tell-threads/tell-threads.tool';
@@ -199,6 +206,8 @@ export interface McpToolDeps {
   resources?: ResourceCardService;
   /** The settings copy the window pushed, for `read_settings`; optional for the positional specs. */
   appSettings?: AppSettingsSnapshotService;
+  /** Geniro's MCP registry as agents reach it; optional for the positional specs. */
+  mcpServers?: McpAgentToolsService;
   /**
    * Code mode: the user's pick and the script runner behind `execute`. Without
    * them every tool is listed by name, as the positional specs expect.
@@ -326,7 +335,31 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
     ),
     new SavePluginTool(deps.pluginCards, deps.pluginProposals),
     ...resourceTools(deps),
+    ...mcpServerTools(deps),
     new NotifyUserTool(deps.notices),
+  ];
+}
+
+/**
+ * Geniro's MCP server tools: the read and the check for every member, the
+ * four writes behind their cards where a card can be raised.
+ */
+function mcpServerTools(deps: McpToolDeps): McpTool[] {
+  const { mcpServers, resourceCards: cards, resources } = deps;
+  if (mcpServers === undefined) {
+    return [];
+  }
+  return [
+    new ReadMcpServersTool(mcpServers),
+    new CheckMcpServerTool(mcpServers),
+    ...(cards === undefined || resources === undefined
+      ? []
+      : [
+          new SaveMcpServerTool(cards, resources),
+          new SwitchMcpServerTool(cards, resources),
+          new DeleteMcpServerTool(cards, resources),
+          new MoveMcpServersTool(cards, resources),
+        ]),
   ];
 }
 

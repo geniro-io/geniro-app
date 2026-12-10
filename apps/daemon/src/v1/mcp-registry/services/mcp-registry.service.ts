@@ -33,6 +33,7 @@ import {
   registryFileOf,
 } from '../utils/mcp-cli-definition';
 import {
+  mcpServerFileOf,
   mcpServerFileText,
   secretNamesOf,
   signInOf,
@@ -128,7 +129,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     if (projectId !== null) {
       await this.requireProject(projectId);
     }
-    const { file, secrets } = fileOf(name, input, null);
+    const { file, secrets } = mcpServerFileOf(name, input, null);
     const files = this.store.files(projectId);
     const stored = await files.write(name, mcpServerFileText(file), {
       baseHash: null,
@@ -153,7 +154,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
   ): Promise<McpRegistryServer> {
     const files = this.store.files(projectId);
     const current = await files.getOrThrow(name);
-    const { file, secrets } = fileOf(name, input, current.value);
+    const { file, secrets } = mcpServerFileOf(name, input, current.value);
     const stored = await files.write(
       name,
       mcpServerFileText(file, current.text),
@@ -885,62 +886,4 @@ function definitionOf(server: McpServerFile): McpServerDefinition {
     ...(server.headers === undefined ? {} : { headers: server.headers }),
     auth: server.auth,
   };
-}
-
-/** The file for an Add or an Edit, and the secret values that go to the Keychain. */
-function fileOf(
-  name: string,
-  input: McpServerInput,
-  current: McpServerFile | null,
-): {
-  file: McpServerFile;
-  secrets: { env: Record<string, string>; headers: Record<string, string> };
-} {
-  const secrets = {
-    env: {} as Record<string, string>,
-    headers: {} as Record<string, string>,
-  };
-  const values = (
-    entries: McpServerInput['env'],
-    into: Record<string, string>,
-    previous: McpServerFile['env'],
-  ): McpServerFile['env'] => {
-    if (entries === undefined || Object.keys(entries).length === 0) {
-      return undefined;
-    }
-    const out: NonNullable<McpServerFile['env']> = {};
-    for (const [key, entry] of Object.entries(entries)) {
-      if (entry.secret) {
-        out[key] = { secret: true };
-        if (entry.value !== null && entry.value.length > 0) {
-          into[key] = entry.value;
-        }
-      } else {
-        const kept = previous?.[key];
-        out[key] = entry.value ?? (typeof kept === 'string' ? kept : '');
-      }
-    }
-    return out;
-  };
-  const remote = input.kind === 'remote';
-  const file: McpServerFile = {
-    name,
-    kind: input.kind,
-    ...(remote
-      ? {
-          url: input.url,
-          transport: input.transport ?? 'auto',
-          headers: values(input.headers, secrets.headers, current?.headers),
-        }
-      : {
-          command: input.command,
-          args: input.args?.length ? input.args : undefined,
-          env: values(input.env, secrets.env, current?.env),
-        }),
-    auth: input.auth,
-    ...(current?.oauth ? { oauth: current.oauth } : {}),
-    enabled: input.enabled ?? current?.enabled ?? true,
-    ...(current?.movedFrom ? { movedFrom: current.movedFrom } : {}),
-  };
-  return { file, secrets };
 }

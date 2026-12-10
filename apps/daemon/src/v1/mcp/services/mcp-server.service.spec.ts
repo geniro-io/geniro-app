@@ -33,6 +33,7 @@ import {
   HOST_BROWSER_TOOLS,
   HOST_BROWSER_TYPE_TOOL,
   HOST_CHART_TOOL,
+  HOST_CHECK_MCP_SERVER_TOOL,
   HOST_COMPARISON_TOOL,
   HOST_GALLERY_TOOL,
   HOST_GOALS_TOOL,
@@ -60,6 +61,7 @@ import {
   HOST_PUBLISH_ACTION_TOOL,
   HOST_QUESTION_TOOL,
   HOST_READ_CHAT_CONTEXT_TOOL,
+  HOST_READ_MCP_SERVERS_TOOL,
   HOST_READ_SETTINGS_TOOL,
   HOST_READ_TEAMS_TOOL,
   HOST_RECOMMENDATION_MARKS_TOOL,
@@ -157,6 +159,7 @@ import { BROWSER_NO_WINDOW_REASON } from '../../browser/services/browser-bridge.
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import type { LessonCheckService } from '../../lessons/services/lesson-check.service';
 import type { LessonFilingService } from '../../lessons/services/lesson-filing.service';
+import type { McpAgentToolsService } from '../../mcp-registry/services/mcp-agent-tools.service';
 import type { McpGatewayService } from '../../mcp-registry/services/mcp-gateway.service';
 import { memoryDb } from '../../memory/__tests__/memory-db';
 import type {
@@ -444,6 +447,8 @@ function service(
       // Never asked by the cases that list tools.
       resources: {} as ResourceCardService,
       appSettings: {} as AppSettingsSnapshotService,
+      // Never asked by the cases that list tools.
+      mcpServers: {} as McpAgentToolsService,
       codeMode,
     }),
     {
@@ -1341,6 +1346,8 @@ describe('McpServerService', () => {
       HOST_READ_CHAT_CONTEXT_TOOL,
       HOST_LIST_THREADS_TOOL,
       HOST_MESSAGE_THREAD_TOOL,
+      HOST_READ_MCP_SERVERS_TOOL,
+      HOST_CHECK_MCP_SERVER_TOOL,
     ]);
     expect(tools[0]!.description).toContain('Helper');
     // Each callee's own description is the caller's routing signal — the
@@ -1746,6 +1753,8 @@ describe('McpServerService', () => {
       HOST_READ_CHAT_CONTEXT_TOOL,
       HOST_LIST_THREADS_TOOL,
       HOST_MESSAGE_THREAD_TOOL,
+      HOST_READ_MCP_SERVERS_TOOL,
+      HOST_CHECK_MCP_SERVER_TOOL,
     ]);
   });
 

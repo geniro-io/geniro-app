@@ -181,6 +181,7 @@ import { isHostExecuteCall } from '../utils/host-execute';
 import { isHostFlagIssueCall } from '../utils/host-flag-issue';
 import { hostGalleryDownloads, isHostGalleryCall } from '../utils/host-gallery';
 import { isHostKnowledgeCall } from '../utils/host-knowledge';
+import { isHostMcpServersCall } from '../utils/host-mcp-servers';
 import { isHostMemoryCall } from '../utils/host-memory';
 import { isHostMetricsCall } from '../utils/host-metrics';
 import { isHostMilestoneCall } from '../utils/host-milestone';
@@ -7115,6 +7116,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         isHostPluginCall(hostServerName, toolName) ||
         // The resource tools on the same reading: each write's card is the gate.
         isHostResourceCall(hostServerName, toolName) ||
+        // Reading Geniro's MCP list and checking an approved server, whose
+        // writes are those resource cards.
+        isHostMcpServersCall(hostServerName, toolName) ||
         // The plan tool, on the same reading and one step further from the
         // disk: proposing a plan does not even offer to change a file. Its card
         // is the gate; a permission card in front of it would ask the user to

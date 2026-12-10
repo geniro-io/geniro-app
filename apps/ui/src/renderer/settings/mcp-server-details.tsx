@@ -361,10 +361,14 @@ function CopyRow({
             {profileTitleOf(copy)}
           </RowText>
           {where === '' && !loose ? null : (
-            <Row gap={1.5}>
+            <Row
+              gap={1.5}
+              data-slot="mcp-copy-source"
+              className="max-sm:flex-wrap max-sm:gap-y-[2px]">
               {loose ? <Tag>{copy.scope}</Tag> : null}
               {where === '' ? null : (
                 <RowText
+                  wrapOnPhone
                   className="text-[12px] text-hint"
                   title={copy.folder || undefined}>
                   {where}

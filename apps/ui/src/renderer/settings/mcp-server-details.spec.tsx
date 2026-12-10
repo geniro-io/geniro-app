@@ -543,6 +543,31 @@ describe('McpServerDetails', () => {
     expect(under?.textContent).toBe('pluginFrom the codegraph plugin');
   });
 
+  it('lets a copy’s source line wrap onto a line of its own on a phone instead of cutting it', () => {
+    renderDetails(
+      aServer({
+        name: 'codegraph',
+        movedFrom: [
+          {
+            cli: 'claude',
+            profile: null,
+            scope: 'plugin',
+            name: 'plugin:codegraph:codegraph',
+            on: false,
+          },
+        ],
+      }),
+    );
+
+    const line = document.querySelector<HTMLElement>(
+      '[data-slot="mcp-copy-source"]',
+    );
+    expect(line?.className).toContain('max-sm:flex-wrap');
+    const source = line?.querySelector<HTMLElement>('[data-slot="row-text"]');
+    expect(source?.textContent).toBe('From the codegraph plugin');
+    expect(source?.className).toContain('max-sm:whitespace-normal');
+  });
+
   it('groups the CLI copies by agent, in the order Geniro lists its agents, one profile to a row', () => {
     renderDetails(
       aServer({

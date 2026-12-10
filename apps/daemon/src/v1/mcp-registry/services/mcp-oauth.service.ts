@@ -23,13 +23,14 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { BadRequestException } from '@packages/common';
 
 import { RUNTIME_TOKEN, type RuntimeInfo } from '../../../auth/runtime';
-import type {
-  McpOAuthClient,
-  McpOAuthTokens,
-  McpSecretBundle,
-  McpServerFile,
-  McpSignInStart,
-  McpSignInState,
+import {
+  MCP_SIGN_IN_OFFER_AUTHS,
+  type McpOAuthClient,
+  type McpOAuthTokens,
+  type McpSecretBundle,
+  type McpServerFile,
+  type McpSignInStart,
+  type McpSignInState,
 } from '../mcp-registry.types';
 import { mcpServerFileText } from '../utils/mcp-server-file';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
@@ -111,7 +112,7 @@ export class McpOAuthService {
   /** Why the provider refused a server's last sign-in, until one succeeds or its client changes. */
   private readonly refusedSignIns = new Map<string, string>();
   private readonly refreshing = new Map<string, Promise<string>>();
-  /** Whether a server set to keys publishes an OAuth sign-in, as its last check found. */
+  /** Whether a server set to keys or none publishes an OAuth sign-in, as its last check found. */
   private readonly offers = new Map<
     string,
     { url: string; offered: boolean }
@@ -334,7 +335,7 @@ export class McpOAuthService {
     try {
       await this.settleAuth(pending.projectId, pending.name, 'oauth', [
         'unknown',
-        'key',
+        ...MCP_SIGN_IN_OFFER_AUTHS,
       ]);
     } catch (error) {
       return fail(
@@ -590,7 +591,7 @@ export class McpOAuthService {
 
   /**
    * Write what a connection or a sign-in learned of a server moved with an
-   * unknown sign-in — or, after a finished sign-in, of one set to keys
+   * unknown sign-in — or, after a finished sign-in, of one set to keys or none
    * (`from`). The approval stays: Geniro made the change, not a hand.
    */
   async settleAuth(
@@ -847,7 +848,7 @@ export class McpOAuthService {
       (server.auth !== 'oauth' &&
         server.auth !== 'unknown' &&
         !(
-          server.auth === 'key' &&
+          MCP_SIGN_IN_OFFER_AUTHS.includes(server.auth) &&
           (await this.askSignInOffer(
             mcpServerId(projectId, name),
             server.url ?? '',

@@ -425,7 +425,43 @@ describe('McpRegistrySettings', () => {
     );
     expect(card.textContent).not.toContain('Needs sign-in');
     expect(buttonIn(card, 'Sign in')).toBeUndefined();
+    expect(buttonIn(card, 'Check again')).toBeUndefined();
     expect(card.querySelector('[data-tone="bad"]')).not.toBeNull();
+
+    await press(buttonIn(card, 'Paste new key'));
+    expect(buttonIn(sheet(), 'Paste new key')).toBeDefined();
+  });
+
+  it('counts the agents a moved server’s keys stayed with, rather than naming them all on the row', async () => {
+    api.listMcpRegistryServers.mockResolvedValue(
+      listOf(
+        aServer({
+          id: 'global/billing',
+          name: 'billing',
+          signIn: 'header_key',
+          status: 'keys_missing',
+          secretNames: { env: [], headers: ['Authorization', 'X-Api-Secret'] },
+          secretsMissing: ['Authorization', 'X-Api-Secret'],
+          movedFrom: [
+            { cli: 'claude', profile: null, scope: 'user', name: 'billing' },
+            { cli: 'codex', profile: null, scope: 'user', name: 'billing' },
+            {
+              cli: 'cursor-agent',
+              profile: null,
+              scope: 'user',
+              name: 'billing',
+            },
+          ],
+          toolCount: null,
+        }),
+      ),
+    );
+    await renderPage();
+
+    const copy = buttonIn(cardOf('billing'), 'Copy keys from 3 agents');
+    expect(copy?.getAttribute('title')).toBe(
+      'Copy the keys from claude, codex and cursor-agent’s settings into the macOS Keychain',
+    );
   });
 
   it('offers Sign in, not a key, for a server set to keys whose own sign-in the daemon found', async () => {
@@ -1134,6 +1170,37 @@ describe('Stale copies, client IDs and failed sign-ins', () => {
         (button) => button.textContent?.trim() === 'Sign in again',
       ),
     ).toHaveLength(1);
+  });
+
+  it('names no Sign in press on the details’ problem line while a sign-in started there runs or failed', async () => {
+    const sentry = aServer({ ...SENTRY, detail: 'Not signed in' });
+    api.listMcpRegistryServers.mockResolvedValue(listOf(sentry));
+    api.signInMcpRegistryServer.mockResolvedValue({
+      signInId: 'sign-1',
+      authorizeUrl: 'https://auth.example.test/authorize',
+      redirectUri: REDIRECT,
+      clientRequired: null,
+    });
+    api.getMcpSignIn.mockResolvedValue({
+      signInId: 'sign-1',
+      state: 'failed',
+      error: 'Geniro could not save the sign-in to the macOS Keychain.',
+      problem: 'keychain',
+    });
+    await renderPage();
+    await press(
+      document.querySelector<HTMLElement>('[title="Details of sentry"]'),
+    );
+    expect(sheet().textContent).toContain('Not signed in. Press Sign in.');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    await press(buttonIn(sheet(), 'Sign in'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+
+    expect(buttonIn(sheet(), 'Sign in again')).toBeDefined();
+    expect(sheet().textContent).not.toContain('Press Sign in');
   });
 });
 

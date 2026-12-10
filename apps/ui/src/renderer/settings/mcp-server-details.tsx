@@ -197,7 +197,11 @@ function problemPress(
   keyNeeded: boolean,
   signedIn: boolean,
   remote: boolean,
+  signing: boolean,
 ): string {
+  if (signing) {
+    return '';
+  }
   if (need === 'invalid') {
     return 'Fix its file, then press Check now.';
   }
@@ -363,7 +367,13 @@ export function McpServerDetails({
           ? 'Change keys'
           : 'Change key';
   const duplicate = duplicateOf(server, copies, actions);
-  const pressLine = problemPress(need, keyNeeded, server.signedIn, remote);
+  const pressLine = problemPress(
+    need,
+    keyNeeded,
+    server.signedIn,
+    remote,
+    signing,
+  );
   const offCopy =
     server.status === 'disabled'
       ? server.movedFrom.find(

@@ -12,11 +12,12 @@ import type { Subscription } from 'rxjs';
 
 import { allTools } from '../../mcp/utils/gateway-tool-names';
 import { ProjectsService } from '../../projects/services/projects.service';
-import type {
-  McpRegistryServer,
-  McpSecretBundle,
-  McpServerFile,
-  McpServerStatus,
+import {
+  MCP_SIGN_IN_OFFER_AUTHS,
+  type McpRegistryServer,
+  type McpSecretBundle,
+  type McpServerFile,
+  type McpServerStatus,
 } from '../mcp-registry.types';
 import { secretNamesOf } from '../utils/mcp-server-file';
 import {
@@ -53,7 +54,7 @@ export interface McpServerState {
   inventory: McpServerInventory | null;
   /** The outcome is the one kept from an earlier launch, not seen since this one began. */
   remembered: boolean;
-  /** A server set to keys answered 401 and publishes an OAuth sign-in: it signs in instead. */
+  /** A server set to keys or none answered 401 and publishes an OAuth sign-in: it signs in instead. */
   signInOffered: boolean;
 }
 
@@ -197,7 +198,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       if (server.auth !== 'oauth') {
         if (
           server.kind === 'remote' &&
-          server.auth === 'key' &&
+          MCP_SIGN_IN_OFFER_AUTHS.includes(server.auth) &&
           this.oauth.signInOffered(id, server.url ?? '')
         ) {
           return {
@@ -281,10 +282,18 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     projectId: string | null,
     name: string,
     folder: string,
+    pressed = false,
   ): Promise<McpServerLaunch> {
     const stored = await this.store.files(projectId).getOrThrow(name);
     const state = await this.stateOf(projectId, stored, true);
-    if (!isOfferedStatus(state.status) || stored.value === null) {
+    const askedAgain =
+      pressed &&
+      state.status === 'needs_sign_in' &&
+      stored.value?.auth !== 'oauth';
+    if (
+      (!isOfferedStatus(state.status) && !askedAgain) ||
+      stored.value === null
+    ) {
       throw new BadRequestException(
         'MCP_SERVER_NOT_READY',
         `${name} is not ready: ${state.detail ?? state.status.replace(/_/g, ' ')}`,
@@ -398,12 +407,13 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       (projectId === null
         ? homedir()
         : ((await this.projects.get(projectId)).folder ?? homedir()));
-    let launch = await this.launch(projectId, name, folder);
+    const pressed = turnFolder === undefined;
+    let launch = await this.launch(projectId, name, folder, pressed);
     let inventory = await this.reach(launch);
     const refused = this.refusedToken(launch);
     if (inventory === null && refused !== null) {
       this.oauth.markRejected(launch.id, refused);
-      const renewed = await this.launch(projectId, name, folder).catch(
+      const renewed = await this.launch(projectId, name, folder, pressed).catch(
         () => null,
       );
       if (renewed !== null) {
@@ -495,7 +505,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * A server set to keys that answered 401: ask it whether it offers its own
+   * A server set to keys or none that answered 401: ask it whether it offers its own
    * sign-in, so its row offers Sign in instead of a key. True once asked.
    */
   private async askSignInOfferIfRefused(id: string): Promise<boolean> {
@@ -504,7 +514,10 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     }
     const { projectId, name } = partsOfId(id);
     const server = (await this.store.files(projectId).get(name))?.value;
-    if (server?.kind !== 'remote' || server.auth !== 'key') {
+    if (
+      server?.kind !== 'remote' ||
+      !MCP_SIGN_IN_OFFER_AUTHS.includes(server.auth)
+    ) {
       return false;
     }
     await this.oauth.askSignInOffer(id, server.url ?? '');

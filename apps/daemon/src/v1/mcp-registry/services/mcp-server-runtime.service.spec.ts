@@ -362,6 +362,61 @@ describe('McpServerRuntime.stateOf', () => {
     }
   });
 
+  it('asks for a sign-in when a server set to none answers 401 and offers its own OAuth sign-in', async () => {
+    const h = harness();
+    const guarded = await startFakeOAuthServer();
+    try {
+      await putServer(h.store, null, 'datadog', {
+        kind: 'remote',
+        url: guarded.mcpUrl,
+        transport: 'streamable-http',
+        auth: 'none',
+        headers: { 'X-Datadog-MCP-Toolsets': 'core,visualizations' },
+      });
+
+      await h.runtime.check(null, 'datadog');
+
+      expect(await stateOf(h, null, 'datadog')).toMatchObject({
+        status: 'needs_sign_in',
+        detail: 'Not signed in',
+        signInOffered: true,
+      });
+    } finally {
+      await guarded.close();
+    }
+  });
+
+  it('connects again on a pressed check after a 401, while a turn still gets no server that refused it', async () => {
+    const h = harness();
+    const guarded = await startFakeOAuthServer({ protectedResource: false });
+    try {
+      await putServer(h.store, null, 'keyed', {
+        kind: 'remote',
+        url: guarded.mcpUrl,
+        transport: 'streamable-http',
+        auth: 'key',
+        headers: { 'X-Api-Key': { secret: true } },
+      });
+      await h.secrets.putSecrets(mcpServerId(null, 'keyed'), {
+        headers: { 'X-Api-Key': 'wrong' },
+      });
+      const calls = (): number =>
+        guarded.requests.filter((request) => request.path === '/mcp').length;
+
+      await h.runtime.check(null, 'keyed');
+      const first = calls();
+      await h.runtime.check(null, 'keyed');
+
+      expect(first).toBeGreaterThan(0);
+      expect(calls()).toBeGreaterThan(first);
+      await expect(
+        h.runtime.launch(null, 'keyed', '/tmp'),
+      ).rejects.toMatchObject({ code: 'MCP_SERVER_NOT_READY' });
+    } finally {
+      await guarded.close();
+    }
+  });
+
   it('reports not_checked for an approved server nothing has reached yet', async () => {
     const h = harness();
     await putServer(h.store, null, 'fresh', { kind: 'remote', url: URL_A });

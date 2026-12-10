@@ -854,7 +854,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
 
 /**
  * A server moved with an unknown sign-in reads as what its connection showed,
- * and one set to keys that offers its own sign-in as OAuth.
+ * and one set to keys or none that offers its own sign-in as OAuth.
  */
 function signInLabelOf(
   server: McpServerFile,

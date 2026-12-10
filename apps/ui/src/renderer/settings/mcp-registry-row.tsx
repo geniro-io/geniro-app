@@ -1,5 +1,6 @@
-import { memo, useState } from 'react';
+import { memo, useContext, useState } from 'react';
 
+import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
 import type {
   McpDiscoveredServer,
   McpRegistryServer,
@@ -8,6 +9,7 @@ import type {
 import {
   addressOf,
   cliNames,
+  keyRefused,
   registryScopeOf,
   registryStatus,
 } from '../components/mcp-server-labels';
@@ -94,10 +96,13 @@ export const McpRegistryRow = memo(function McpRegistryRow(
   const { server, api, remote, actions } = props;
   const need = needOf(server);
   const [signing, setSigning] = useState(false);
+  const identities = useContext(AgentIdentityContext);
   if (signing && api !== null && need === 'sign_in') {
     return <SigningRow {...props} api={api} onStop={() => setSigning(false)} />;
   }
-  const words = need === null ? null : needWords(server, need);
+  const agentOf = (cli: string): string => agentDisplayName(identities, cli);
+  const words =
+    need === null ? null : needWords(server, need, Date.now(), agentOf);
   const status = registryStatus(server);
   return (
     <RegistryRow
@@ -116,6 +121,7 @@ export const McpRegistryRow = memo(function McpRegistryRow(
             remote={remote}
             signInReady={api !== null}
             actions={actions}
+            agentOf={agentOf}
             onSignIn={() => setSigning(true)}
           />
         )
@@ -215,6 +221,7 @@ function FixAction({
   remote,
   signInReady,
   actions,
+  agentOf,
   onSignIn,
 }: {
   server: McpRegistryServer;
@@ -224,10 +231,16 @@ function FixAction({
   remote: boolean;
   signInReady: boolean;
   actions: McpServerActions;
+  agentOf: (cli: string) => string;
   onSignIn: () => void;
 }): React.JSX.Element | null {
-  const clis = cliNames(server.movedFrom);
+  const clis = cliNames(server.movedFrom, agentOf);
+  const agents = new Set(server.movedFrom.map((copy) => copy.cli)).size;
   const keys = server.secretsMissing.length > 1 ? 'keys' : 'key';
+  const sentKeys =
+    server.secretNames.env.length + server.secretNames.headers.length > 1
+      ? 'keys'
+      : 'key';
   switch (need) {
     case 'sign_in':
       return remote ? (
@@ -256,7 +269,9 @@ function FixAction({
           busy={copying}
           title={`Copy the ${keys} from ${clis}’s settings into the macOS Keychain`}
           onClick={() => actions.copyKeys(server)}>
-          {`Copy ${keys} from ${clis}`}
+          {agents > 1
+            ? `Copy ${keys} from ${agents} agents`
+            : `Copy ${keys} from ${clis}`}
         </Button>
       );
     case 'approve':
@@ -270,8 +285,31 @@ function FixAction({
           Review…
         </Button>
       );
-    case 'failed':
     case 'refused':
+      if (keyRefused(server) && !remote) {
+        return (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            title={`Open ${server.name} and paste a new ${sentKeys === 'keys' ? 'set of keys' : 'key'}`}
+            onClick={() => actions.details(server)}>
+            {`Paste new ${sentKeys}`}
+          </Button>
+        );
+      }
+      return (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          busy={checking}
+          title={`Try to reach ${server.name} again`}
+          onClick={() => actions.check(server)}>
+          Check again
+        </Button>
+      );
+    case 'failed':
       return (
         <Button
           type="button"

@@ -65,9 +65,10 @@ export function needWords(
   server: McpRegistryServer,
   need: McpNeed,
   now: number = Date.now(),
+  agentOf: (cli: string) => string = (cli) => cli,
 ): McpNeedWords {
   const status = registryStatus(server);
-  const clis = cliNames(server.movedFrom);
+  const clis = cliNames(server.movedFrom, agentOf);
   const many = new Set(server.movedFrom.map((item) => item.cli)).size > 1;
   switch (need) {
     case 'sign_in':

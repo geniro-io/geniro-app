@@ -23,6 +23,10 @@ import { createDaemonApis, type DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import type { ProjectTab } from '../projects/project-detail';
 import {
+  PROJECT_MEANING,
+  PROJECT_MEANING_MORE,
+} from '../projects/project-meaning';
+import {
   AutopilotControl,
   autopilotIsPaused,
   isBreakerOpen,
@@ -744,8 +748,7 @@ export function Tasks({
           <EmptyState>
             <div className="flex max-w-sm flex-col items-center gap-4">
               <p>
-                No projects yet. A project is a board of tasks, with a default
-                folder its agents work in — each task can name its own.
+                No projects yet. {PROJECT_MEANING} {PROJECT_MEANING_MORE}
               </p>
               <Button
                 size="sm"

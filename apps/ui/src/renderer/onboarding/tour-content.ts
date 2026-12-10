@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 
 import { type AppView, navItem } from '../components/nav-rail';
+import { PROJECT_MEANING } from '../projects/project-meaning';
 
 export type TourFeatureId =
   | 'chats'
@@ -115,8 +116,7 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
     icon: navItem('tasks').icon,
     title: 'Task board',
     oneLiner: 'A queue of tasks your agents work through.',
-    description:
-      'Every card gets its own branch and worktree and runs a chat or a team. Autopilot takes the next card; a merged pull request closes it.',
+    description: `Cards live in projects. ${PROJECT_MEANING} Every card gets its own branch and worktree and runs a chat or a team. Autopilot takes the next card; a merged pull request closes it.`,
     example: 'Twelve bug cards, Autopilot on, and you go make coffee.',
     where: [{ view: 'tasks' }],
     animated: true,

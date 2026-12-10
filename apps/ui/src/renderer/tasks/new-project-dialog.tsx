@@ -16,6 +16,7 @@ import { Dialog } from '../components/ui/dialog';
 import { Label } from '../components/ui/label';
 import type { DaemonApis } from '../daemon-api';
 import { FolderPath } from '../projects/folder-path';
+import { PROJECT_MEANING } from '../projects/project-meaning';
 import {
   ProjectRunConfig,
   type ProjectRunDefaults,
@@ -141,6 +142,9 @@ export function NewProjectDialog({
       title="New project"
       className="max-w-[360px]">
       <div className="flex flex-col gap-3">
+        <p className="text-[12px] leading-[17px] text-muted-foreground">
+          {PROJECT_MEANING}
+        </p>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="new-project-name">Name</Label>
           <LiveInput id="new-project-name" text={nameText} />

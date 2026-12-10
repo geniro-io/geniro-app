@@ -10,6 +10,7 @@ import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { ProjectCard, type ProjectTeam } from './project-card';
+import { PROJECT_MEANING, PROJECT_MEANING_MORE } from './project-meaning';
 import type { ProjectQueueReading } from './use-project-queues';
 
 export const LIST_UNREAD = 'The projects could not be read.';
@@ -77,6 +78,11 @@ export function ProjectsLibrary({
       />
       <div className={PAGE_BODY_SCROLL}>
         <div className={cn(COLUMN, 'flex flex-col gap-[22px] py-[20px]')}>
+          {projects !== null && projects.length > 0 ? (
+            <p className="type-description text-muted-foreground">
+              {PROJECT_MEANING}
+            </p>
+          ) : null}
           {banner}
 
           {projects === null ? (
@@ -86,6 +92,7 @@ export function ProjectsLibrary({
           ) : projects.length === 0 ? (
             <EmptyState
               icon={<FolderGit2 aria-hidden="true" />}
+              heading="No projects yet"
               actions={
                 <Button
                   type="button"
@@ -96,9 +103,7 @@ export function ProjectsLibrary({
                   New project
                 </Button>
               }>
-              No projects yet — a project binds a folder; its tasks become that
-              folder&rsquo;s board, and its instructions go to every agent run
-              in it
+              {`${PROJECT_MEANING} ${PROJECT_MEANING_MORE}`}
             </EmptyState>
           ) : (
             <ul

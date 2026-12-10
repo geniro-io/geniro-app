@@ -258,6 +258,21 @@ describe('QuestionAttachments compact variant', () => {
     ).toContain('truncate');
   });
 
+  it('gives a page card its hover and press tones from tokens that differ from its window ground', async () => {
+    await draw(
+      <QuestionAttachments
+        threadRunId="thread-1"
+        set={PLAN_SET}
+        variant="compact"
+      />,
+      readerWith([PLAN]),
+    );
+
+    expect(cards()[0]?.className).toContain('is-hover:bg-card');
+    expect(cards()[0]?.className).toContain('is-active:bg-secondary');
+    expect(cards()[0]?.className).not.toContain('is-hover:bg-accent');
+  });
+
   it('names a page with its kind in its tooltip and its name', async () => {
     await draw(
       <QuestionAttachments

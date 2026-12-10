@@ -172,7 +172,7 @@ function CompactArtifactCard({
         onClick={() => setFull(true)}
         className={cn(
           COMPACT_CARD_CLASS,
-          'cursor-pointer transition-colors is-hover:bg-accent focus-outline',
+          'cursor-pointer transition-colors is-hover:bg-card is-active:bg-secondary focus-outline',
         )}>
         <CompactCardLine
           icon={<KindIcon />}

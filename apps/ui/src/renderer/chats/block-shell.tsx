@@ -828,7 +828,10 @@ export function BlockShell({
         {hasFigures ? (
           <span
             data-slot="block-figures"
-            className="flex min-w-0 items-center max-sm:order-4">
+            className={cn(
+              'flex min-w-0 items-center max-sm:order-4',
+              stateMark === null && 'max-sm:ml-auto',
+            )}>
             {figures}
           </span>
         ) : null}

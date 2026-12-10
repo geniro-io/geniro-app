@@ -1,4 +1,3 @@
-import { ChevronDown } from 'lucide-react';
 import { useContext, useState } from 'react';
 
 import {
@@ -16,6 +15,7 @@ import { AgentGlyph } from '../components/agent-glyph';
 import { type LiveValue, useLiveValue } from '../components/live-value';
 import { SettingsGroup } from '../components/settings-group';
 import { SettingsPanel } from '../components/settings-panel';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import type { ProjectInstructionSizesState } from './use-project-instruction-sizes';
@@ -108,12 +108,9 @@ export function ProjectInstructionSizes({
                     <span className="shrink-0 text-[12.5px] text-muted-foreground tabular-nums">
                       ~{formatTokens(entry.approxTokens)}
                     </span>
-                    <ChevronDown
-                      aria-hidden="true"
-                      className={cn(
-                        'size-[14px] shrink-0 text-muted-foreground transition-transform duration-fast motion-reduce:transition-none',
-                        expanded && 'rotate-180',
-                      )}
+                    <FoldChevron
+                      open={expanded}
+                      className="size-[14px] text-muted-foreground"
                     />
                   </button>
                   {expanded ? (

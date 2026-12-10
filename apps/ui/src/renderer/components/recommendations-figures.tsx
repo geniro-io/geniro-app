@@ -1,6 +1,6 @@
 import { cva } from 'class-variance-authority';
-import { ChevronRight } from 'lucide-react';
 
+import { FoldChevron } from './ui/fold-chevron';
 import { cn } from './ui/utils';
 
 export const deltaTone = cva('border-transparent', {
@@ -197,10 +197,7 @@ export function Disclosure({
         aria-expanded={open}
         onClick={onToggle}
         className="flex items-center gap-1 rounded-md px-1 text-[11px] font-medium text-muted-foreground hover:text-foreground">
-        <ChevronRight
-          aria-hidden="true"
-          className={cn('size-3 transition-transform', open && 'rotate-90')}
-        />
+        <FoldChevron open={open} className="size-3" />
         {label}
       </button>
       {open ? <div className="pt-1 pl-4">{children}</div> : null}

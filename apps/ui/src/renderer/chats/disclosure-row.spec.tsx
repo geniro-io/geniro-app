@@ -235,7 +235,7 @@ describe('DisclosureRow', () => {
       expect(toggle?.classList.contains('justify-center')).toBe(true);
       expect(
         container
-          .querySelector('svg.lucide-chevron-right')
+          .querySelector('[data-slot="fold-chevron"]')
           ?.classList.contains('ml-auto'),
       ).toBe(false);
     });

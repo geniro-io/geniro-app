@@ -1,6 +1,5 @@
-import { ChevronDown, ChevronUp } from 'lucide-react';
-
 import { TranscriptCard } from '../components/transcript-card';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { RowText } from '../components/ui/row';
 import { useWorkFold } from './block-shell';
 
@@ -32,7 +31,6 @@ export function WorkFoldCard({
   children: React.ReactNode;
 } & Omit<React.ComponentProps<'div'>, 'title'>): React.JSX.Element {
   const fold = useWorkFold({ memoryKey, collapsible: true, defaultOpen });
-  const Chevron = fold.open ? ChevronDown : ChevronUp;
   return (
     <TranscriptCard {...props}>
       <div ref={fold.rootRef}>
@@ -55,10 +53,10 @@ export function WorkFoldCard({
           )}
           <span className="ml-auto flex shrink-0 items-center gap-[8px] pl-[8px]">
             {state}
-            <Chevron
-              aria-hidden="true"
-              data-slot="work-fold-chevron"
-              className="size-[14px] shrink-0 text-hint"
+            <FoldChevron
+              open={fold.open}
+              slot="work-fold-chevron"
+              className="size-[14px] text-hint"
             />
           </span>
         </button>

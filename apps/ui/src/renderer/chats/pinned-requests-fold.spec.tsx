@@ -33,13 +33,13 @@ const toggle = (): HTMLButtonElement =>
     '[data-slot="pinned-request-toggle"]',
   )!;
 
-const chevronClass = (): string | null | undefined =>
+const chevronState = (): string | null | undefined =>
   container
     .querySelector('[data-slot="pinned-request-chevron"]')
-    ?.getAttribute('class');
+    ?.getAttribute('data-state');
 
 describe('PinnedRequests fold chevron', () => {
-  it('points DOWN while the dock is open and UP once it is folded', () => {
+  it('points UP while the dock is open and DOWN once it is folded', () => {
     act(() => {
       root.render(
         <PinnedRequests
@@ -51,13 +51,13 @@ describe('PinnedRequests fold chevron', () => {
     });
 
     expect(toggle().getAttribute('aria-expanded')).toBe('true');
-    expect(chevronClass()).toContain('lucide-chevron-down');
+    expect(chevronState()).toBe('open');
 
     act(() => {
       toggle().click();
     });
 
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
-    expect(chevronClass()).toContain('lucide-chevron-up');
+    expect(chevronState()).toBe('closed');
   });
 });

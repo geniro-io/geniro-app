@@ -73,6 +73,11 @@ describe('InstructionBlockCard', () => {
     );
     const row = container.querySelector('[data-slot="block-card"]');
     expect(row?.getAttribute('data-open')).toBe('false');
+    expect(
+      row
+        ?.querySelector('[data-slot="fold-chevron"]')
+        ?.getAttribute('data-state'),
+    ).toBe('closed');
     expect(row?.textContent).toContain('Build');
     expect(row?.textContent).toContain('Use pnpm only.');
     expect(row?.textContent).toContain('Everyone');
@@ -100,6 +105,13 @@ describe('InstructionBlockCard', () => {
         .querySelector<HTMLButtonElement>('[aria-expanded="false"]')!
         .click(),
     );
+    expect(
+      container
+        .querySelector(
+          'button[aria-label="Shut block"] [data-slot="fold-chevron"]',
+        )
+        ?.getAttribute('data-state'),
+    ).toBe('open');
     act(() =>
       container
         .querySelector<HTMLButtonElement>('button[aria-label="Shut block"]')!

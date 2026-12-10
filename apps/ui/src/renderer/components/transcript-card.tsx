@@ -1,8 +1,9 @@
-import { Check, ChevronDown, X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import type * as React from 'react';
 import { createContext, useContext } from 'react';
 
 import { AttentionBar } from './attention-bar';
+import { FoldChevron } from './ui/fold-chevron';
 import { Row, RowText } from './ui/row';
 import { cn } from './ui/utils';
 
@@ -311,13 +312,7 @@ export function ReceiptRow({
         </span>
       )}
       {onToggle === undefined ? null : (
-        <ChevronDown
-          aria-hidden="true"
-          className={cn(
-            'size-[14px] shrink-0 text-hint transition-transform duration-fast ease-standard',
-            open !== true && '-rotate-90',
-          )}
-        />
+        <FoldChevron open={open === true} className="size-[14px] text-hint" />
       )}
     </>
   );

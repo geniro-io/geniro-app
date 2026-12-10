@@ -167,11 +167,21 @@ describe('QuestionContextMessages', () => {
     expect(container.querySelector('[data-clamped]')).toBeNull();
     expect(container.textContent).not.toContain('Show more');
     expect(toggle().textContent).toBe('Hide messages');
+    expect(
+      toggle()
+        .querySelector('[data-slot="fold-chevron"]')
+        ?.getAttribute('data-state'),
+    ).toBe('open');
     expect(reader).toHaveBeenCalledTimes(1);
 
     act(() => toggle().click());
     expect(shownMessages()).toEqual(['user']);
     expect(toggle().textContent).toBe('Show messages');
+    expect(
+      toggle()
+        .querySelector('[data-slot="fold-chevron"]')
+        ?.getAttribute('data-state'),
+    ).toBe('closed');
   });
 
   it('draws no toggle when one short message is all there is', async () => {

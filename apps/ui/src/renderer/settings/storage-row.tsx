@@ -1,9 +1,9 @@
-import { ChevronRight } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 
 import { HelpHint } from '../components/help-hint';
 import { Button } from '../components/ui/button';
 import { Expand } from '../components/ui/expand';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { Skeleton } from '../components/ui/skeleton';
 import { cn } from '../components/ui/utils';
 
@@ -152,13 +152,7 @@ export function StorageRow({
                 aria-controls={foldId}
                 onClick={() => setOpen((current) => !current)}>
                 {fold.label}
-                <ChevronRight
-                  aria-hidden="true"
-                  className={cn(
-                    'size-[12px] transition-transform duration-fast ease-standard',
-                    open && 'rotate-90',
-                  )}
-                />
+                <FoldChevron open={open} className="size-[12px]" />
               </Button>
             )}
             {action}

@@ -1,7 +1,7 @@
-import { ChevronRight } from 'lucide-react';
 import { memo, useContext } from 'react';
 
 import { MemberAvatar } from '../components/member-avatar';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { cn } from '../components/ui/utils';
 import { ApprovalRequestBodyContext } from './approval-request-body';
 import { useWorkFold } from './block-shell';
@@ -358,13 +358,7 @@ export const TurnBlock = memo(function TurnBlock({
               aria-label={`${folded.open ? 'Fold' : 'Show'} the earlier part of ${name}'s turn`}
               onClick={folded.toggle}
               className="-ml-1 flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 text-left text-[11px] leading-4 font-medium uppercase transition-colors duration-fast hover:bg-accent/60 focus-outline active:bg-accent">
-              <ChevronRight
-                aria-hidden="true"
-                className={cn(
-                  'size-[14px] shrink-0 transition-transform duration-fast',
-                  folded.open && 'rotate-90',
-                )}
-              />
+              <FoldChevron open={folded.open} className="size-[14px]" />
               {identity}
               {shut ? (
                 <span

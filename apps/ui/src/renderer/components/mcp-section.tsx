@@ -1,6 +1,5 @@
 import {
   Braces,
-  ChevronRight,
   Link2,
   Loader2,
   Lock,
@@ -29,8 +28,9 @@ import { McpServerRow } from './mcp-server-row';
 import { McpTurnOnDialog } from './mcp-turn-on-dialog';
 import { type QuickFilter, QuickFilters } from './quick-filters';
 import { SearchField, useSearchQuery } from './search-panel';
-import { StatusDot, type StatusTone } from './status-dot';
+import { type StatusTone } from './status-dot';
 import { Button } from './ui/button';
+import { FoldChevron } from './ui/fold-chevron';
 import { Menu } from './ui/menu';
 import { Switch } from './ui/switch';
 import { cn } from './ui/utils';
@@ -699,13 +699,7 @@ function FoldedGroup({
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
         className="flex items-center gap-[6px] rounded-md px-[6px] py-[4px] text-[11px] font-medium text-muted-foreground transition-colors duration-fast ease-standard focus-outline-inset is-hover:bg-accent/40 is-hover:text-foreground">
-        <ChevronRight
-          aria-hidden="true"
-          className={cn(
-            'size-[12px] shrink-0 transition-transform duration-fast ease-standard',
-            open && 'rotate-90',
-          )}
-        />
+        <FoldChevron open={open} className="size-[12px]" />
         {title}
         <span className="tabular-nums text-hint">{count}</span>
       </button>

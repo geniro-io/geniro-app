@@ -592,7 +592,7 @@ describe('the Inbox thread card, as the user meets it', () => {
     ).toBeTruthy();
   });
 
-  it('the row names the two ways into the thread by their words before Archive, and the ⋯ menu holds New popup only where the page can pop a thread out', async () => {
+  it('the status line holds New popup after the age, and the row names the two ways into the thread, then Archive, with no ⋯ on a wide screen', async () => {
     const card = decisionCard(
       'r-labels',
       'Decide on the ship label.',
@@ -608,6 +608,9 @@ describe('the Inbox thread card, as the user meets it', () => {
         ),
       ].map((node) => node.textContent?.trim()),
     ).toEqual(['Open chat', 'Go to thread', 'Archive']);
+    expect(
+      without.querySelector('[data-slot="inbox-card-new-popup"]'),
+    ).toBeNull();
     expect(without.querySelector('[data-slot="inbox-card-more"]')).toBeNull();
 
     const withPopOut = await draw(card, 'r-labels', {
@@ -620,60 +623,40 @@ describe('the Inbox thread card, as the user meets it', () => {
           'inbox-card-row',
         ).querySelectorAll<HTMLButtonElement>('button'),
       ].map((node) => node.dataset.slot),
-    ).toEqual([
-      'inbox-card-open-chat',
-      'inbox-card-go',
-      'inbox-card-archive',
-      'inbox-card-more',
-    ]);
+    ).toEqual(['inbox-card-open-chat', 'inbox-card-go', 'inbox-card-archive']);
     expect(
-      slot(withPopOut, 'inbox-card-more').getAttribute('aria-label'),
-    ).toMatch(/^More actions for /);
+      slot(withPopOut, 'inbox-card-status').contains(
+        slot(withPopOut, 'inbox-card-new-popup'),
+      ),
+    ).toBe(true);
+    expect(
+      withPopOut.querySelector('[data-slot="inbox-card-more"]'),
+    ).toBeNull();
   });
 
   it.each([
     {
       name: 'finished',
       card: finishedCard('r-order'),
-      row: [
-        'inbox-card-reply',
-        'inbox-card-open-chat',
-        'inbox-card-go',
-        'inbox-card-more',
-      ],
+      row: ['inbox-card-reply', 'inbox-card-open-chat', 'inbox-card-go'],
     },
     {
       name: 'needs-decision',
       card: decisionCard('r-order', 'Decide on the label.', 'Merged.'),
-      row: [
-        'inbox-card-open-chat',
-        'inbox-card-go',
-        'inbox-card-archive',
-        'inbox-card-more',
-      ],
+      row: ['inbox-card-open-chat', 'inbox-card-go', 'inbox-card-archive'],
     },
     {
       name: 'solo failed',
       card: failedCard('r-order'),
-      row: [
-        'inbox-card-reply',
-        'inbox-card-open-chat',
-        'inbox-card-go',
-        'inbox-card-more',
-      ],
+      row: ['inbox-card-reply', 'inbox-card-open-chat', 'inbox-card-go'],
     },
     {
       name: 'team failed',
       card: failedCard('r-order', 'team-1'),
-      row: [
-        'inbox-card-open-chat',
-        'inbox-card-go',
-        'inbox-card-archive',
-        'inbox-card-more',
-      ],
+      row: ['inbox-card-open-chat', 'inbox-card-go', 'inbox-card-archive'],
     },
   ])(
-    'a $name card on a wide screen orders its row Reply, Open chat, Go to thread, the rest, then ⋯',
+    'a $name card on a wide screen orders its row Reply, Open chat, Go to thread and the rest, with no ⋯',
     async ({ card, row }) => {
       const el = await draw(card, 'r-order', {
         onRetry: () => Promise.resolve(),
@@ -685,10 +668,12 @@ describe('the Inbox thread card, as the user meets it', () => {
           ),
         ].map((node) => node.dataset.slot),
       ).toEqual(row);
+      expect(el.querySelector('[data-slot="inbox-card-more"]')).toBeNull();
     },
   );
 
-  it('the ⋯ trigger of the row is a filled tile as tall as the buttons beside it', async () => {
+  it('on a phone, the ⋯ trigger of the row is a filled tile as tall as the buttons beside it', async () => {
+    stubPhoneViewport();
     const el = await draw(
       decisionCard('r-tile', 'Decide on the label.', 'Merged.'),
       'r-tile',
@@ -701,7 +686,7 @@ describe('the Inbox thread card, as the user meets it', () => {
     expect(go.className).toContain('h-[52px]');
   });
 
-  it('New popup from the ⋯ menu pops the thread out', async () => {
+  it('New popup on the status line pops the thread out', async () => {
     const popOut = vi.fn();
     const el = await draw(
       decisionCard(
@@ -712,7 +697,9 @@ describe('the Inbox thread card, as the user meets it', () => {
       'r-pop',
       { destinations: { openChat: vi.fn(), popOut, goToPage: vi.fn() } },
     );
-    await pressRowMenuItem(slot(el, 'inbox-card-more'), 'New popup');
+    act(() => {
+      slot(el, 'inbox-card-new-popup').click();
+    });
     expect(popOut).toHaveBeenCalledExactlyOnceWith('r-pop');
   });
 
@@ -732,6 +719,7 @@ describe('the Inbox thread card, as the user meets it', () => {
       ].map((node) => node.dataset.slot),
     ).toEqual(['inbox-card-open-chat', 'inbox-card-go', 'inbox-card-more']);
     expect(el.querySelector('[data-slot="inbox-card-apart"]')).toBeNull();
+    expect(el.querySelector('[data-slot="inbox-card-new-popup"]')).toBeNull();
     expect(await rowMenuLabels(slot(el, 'inbox-card-more'))).toEqual([
       'Dismiss',
       'Archive',
@@ -739,6 +727,14 @@ describe('the Inbox thread card, as the user meets it', () => {
 
     await pressRowMenuItem(slot(el, 'inbox-card-more'), 'Dismiss');
     expect(dismiss).toHaveBeenCalledExactlyOnceWith('p-1', null);
+  });
+
+  it('draws no action slot when no New popup window can open', async () => {
+    const el = await draw(finishedCard('p-2'), 'p-2', {
+      destinations: { openChat: vi.fn(), popOut: null, goToPage: vi.fn() },
+    });
+    expect(el.querySelector('[data-slot="inbox-card-status"]')).not.toBeNull();
+    expect(el.querySelector('[data-slot="inbox-card-action"]')).toBeNull();
   });
 
   it('a solo failed card leads with Retry and keeps Archive apart; a team run has no Retry, leads with Reply and has no apart action', async () => {

@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
-import { pressRowMenuItem, rowMenuLabels } from '../__tests__/row-menu';
+import { rowMenuLabels } from '../__tests__/row-menu';
 import type * as chatsUseThreadPullRequestsModule from '../chats/use-thread-pull-requests';
 import type { WorkingThread } from '../chats/working-threads-card';
 import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
@@ -1280,11 +1280,12 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
     )!;
   const press = (card: ParentNode, slot: string): void =>
     clickOn(card.querySelector(`[data-slot="${slot}"]`));
-  const popOutFrom = (card: ParentNode, cardSlot: string): Promise<void> =>
-    pressRowMenuItem(
-      card.querySelector<HTMLElement>('[data-slot="' + cardSlot + '-more"]')!,
-      'New popup',
-    );
+  const popOutFrom = async (
+    card: ParentNode,
+    cardSlot: string,
+  ): Promise<void> => {
+    clickOn(card.querySelector(`[data-slot="${cardSlot}-new-popup"]`));
+  };
   const twWindowOf = (runId: string): HTMLElement | null =>
     container.querySelector<HTMLElement>(
       '[data-slot="command-center-thread-window"][aria-label="Thread ' +
@@ -1410,7 +1411,7 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
     expect(twTitles()).toEqual(['Thread run-a', 'Thread run-b']);
   });
 
-  it('on a phone, offers New popup in no ⋯ menu, and keeps the finished card’s other presses behind its ⋯', async () => {
+  it('on a phone, offers New popup nowhere, and keeps the finished card’s other presses behind its ⋯', async () => {
     stubMatchMedia(true);
     await renderPage();
     clickOn(needsToggle());
@@ -1420,7 +1421,10 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
     );
     expect(await rowMenuLabels(more!)).toEqual(['Dismiss', 'Archive']);
     expect(
-      document.body.querySelector('[data-slot="attention-request-more"]'),
+      document.body.querySelector('[data-slot="inbox-card-new-popup"]'),
+    ).toBeNull();
+    expect(
+      document.body.querySelector('[data-slot="attention-request-new-popup"]'),
     ).toBeNull();
     expect(
       document.body.querySelector('[data-slot="inbox-card-go"]'),
@@ -1428,6 +1432,7 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
   });
 
   it('closes the ⋯ menu on Escape and leaves the Inbox open', async () => {
+    stubMatchMedia(true);
     await renderPage();
     clickOn(needsToggle());
     clickOn(finishedCard().querySelector('[data-slot="inbox-card-more"]'));

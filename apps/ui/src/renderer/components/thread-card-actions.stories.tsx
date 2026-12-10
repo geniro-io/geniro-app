@@ -1,6 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
-import { dismissCardAction, ThreadCardActions } from './thread-card-actions';
+import {
+  dismissCardAction,
+  ThreadCardActions,
+  ThreadPopOutButton,
+} from './thread-card-actions';
 
 const noop = (): void => undefined;
 
@@ -11,7 +15,6 @@ const meta = {
     slot: 'story-thread',
     title: 'Case page: upload review',
     onOpen: noop,
-    onPopOut: noop,
     onGoTo: noop,
   },
   decorators: [
@@ -29,7 +32,7 @@ type Story = StoryObj<typeof meta>;
 export const CommandCenter: Story = {};
 
 export const Phone: Story = {
-  render: (args) => <ThreadCardActions {...args} onPopOut={null} />,
+  render: (args) => <ThreadCardActions {...args} />,
 };
 
 export const DoneCard: Story = {
@@ -39,7 +42,15 @@ export const DoneCard: Story = {
 };
 
 export const ChatsPage: Story = {
-  render: (args) => (
-    <ThreadCardActions {...args} onOpen={null} onPopOut={null} />
+  render: (args) => <ThreadCardActions {...args} onOpen={null} />,
+};
+
+export const NewPopup: Story = {
+  render: () => (
+    <ThreadPopOutButton
+      slot="story-thread"
+      title="Case page: upload review"
+      onPopOut={noop}
+    />
   ),
 };

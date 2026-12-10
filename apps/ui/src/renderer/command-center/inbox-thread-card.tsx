@@ -23,6 +23,7 @@ import {
   ThreadCardActions,
   type ThreadCardSecondaryAction,
   ThreadCardSecondaryButton,
+  ThreadPopOutButton,
 } from '../components/thread-card-actions';
 import {
   bareThreadIdentity,
@@ -191,7 +192,6 @@ export function InboxThreadCard({
           slot="inbox-card"
           title={title}
           onOpen={action === 'open-chat' ? openers.onOpen : null}
-          onPopOut={null}
           onGoTo={action === 'go-to-thread' ? openers.onGoTo : null}
           form={form}
         />
@@ -217,7 +217,20 @@ export function InboxThreadCard({
       data-kind={kind}
       data-run={runId}>
       <TranscriptCardBody className="flex flex-col gap-[14px] pt-[12px]">
-        <InboxCardTop kind={kind} identity={identity} at={at} />
+        <InboxCardTop
+          kind={kind}
+          identity={identity}
+          at={at}
+          action={
+            openers.onPopOut === null ? undefined : (
+              <ThreadPopOutButton
+                slot="inbox-card"
+                title={title}
+                onPopOut={openers.onPopOut}
+              />
+            )
+          }
+        />
         <InboxCardOutcome
           summary={
             recorded !== null
@@ -267,9 +280,7 @@ export function InboxThreadCard({
             {render(actions.primary, 'block')}
           </div>
         )}
-        {actions.row.length === 0 &&
-        actions.more.length === 0 &&
-        openers.onPopOut === null ? null : (
+        {actions.row.length === 0 && actions.more.length === 0 ? null : (
           <div data-slot="inbox-card-row" className="flex min-w-0 gap-[8px]">
             <ThreadCardActions
               slot="inbox-card"
@@ -280,7 +291,6 @@ export function InboxThreadCard({
                   : undefined
               }
               onOpen={actions.row.includes('open-chat') ? openers.onOpen : null}
-              onPopOut={openers.onPopOut}
               onGoTo={
                 actions.row.includes('go-to-thread') ? openers.onGoTo : null
               }

@@ -583,7 +583,6 @@ export function ThreadCard({
             slot="thread-head"
             title={title}
             onOpen={onToggleCard ?? null}
-            onPopOut={null}
             onGoTo={onOpenInChats}
             secondary={
               archive === null || attention === 'done'

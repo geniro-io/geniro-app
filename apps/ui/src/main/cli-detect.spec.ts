@@ -508,20 +508,19 @@ describe('detectClis', () => {
       });
 
       expect(claude?.account).toEqual({
-        email: 'ser…@example.com',
+        email: 'sergey@example.com',
         organization: null,
         plan: 'Max 5x',
       });
       expect(claude?.profileAccounts).toEqual({
         '/p/work': {
-          email: 'd…@corp.com',
+          email: 'dev@corp.com',
           organization: 'Corp Labs',
           plan: 'Team',
         },
         '/p/lab': null,
       });
-      // A whole address must never reach the renderer, nor a paired phone.
-      expect(JSON.stringify(claude)).not.toMatch(/sergey@|dev@corp|stale@/);
+      expect(JSON.stringify(claude)).not.toContain('stale@');
     });
 
     it('asks each CLI only about ITS OWN named configurations, each under its own variable', async () => {

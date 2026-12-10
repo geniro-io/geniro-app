@@ -80,7 +80,7 @@ export interface LoginProbe {
   /**
    * Which account a signed-in reply names, from the same reply — never a token
    * or a credential file. Asked only when {@link read} said true. The address
-   * goes through {@link maskEmail} here, since the answer reaches a paired phone.
+   * is read through {@link emailAddress}.
    */
   readonly account?: (reply: LoginReply) => CliAccount | null;
   /**
@@ -145,18 +145,17 @@ export interface RecordedLatestProbe {
   readonly unansweredReason: string;
 }
 
-/** `sergey@example.com` → `ser…@example.com`; null for anything that is not an address. */
-export function maskEmail(value: unknown): string | null {
+/** The whole address, trimmed; null for anything that is not an address. */
+export function emailAddress(value: unknown): string | null {
   if (typeof value !== 'string') {
     return null;
   }
-  const at = value.lastIndexOf('@');
-  const local = value.slice(0, at);
-  const domain = value.slice(at + 1);
-  if (at <= 0 || domain === '' || /\s/.test(value)) {
+  const address = value.trim();
+  const at = address.lastIndexOf('@');
+  if (at <= 0 || at === address.length - 1 || /\s/.test(address)) {
     return null;
   }
-  return `${local.slice(0, local.length > 3 ? 3 : 1)}…@${domain}`;
+  return address;
 }
 
 /** An account from its parts, or null when none of them is known. */
@@ -180,7 +179,7 @@ export function textField(
 /**
  * An organization or team name from a reply, left out when it holds an `@`:
  * a personal account's organization is named after its address
- * (`<email>'s Organization`), which would carry the address unmasked.
+ * (`<email>'s Organization`), which only repeats the address.
  */
 export function organizationName(
   row: Record<string, unknown> | null | undefined,
@@ -193,7 +192,7 @@ export function organizationName(
 /**
  * The account of a reply shaped `{"userInfo": {"email", "teamName", …}}` —
  * the one cursor-agent's `status` and grok's `whoami` both print. Only the
- * masked address and the team name are taken; nothing else of `userInfo` is
+ * address and the team name are taken; nothing else of `userInfo` is
  * read, logged or kept.
  */
 export function readUserInfoAccount({ stdout }: LoginReply): CliAccount | null {
@@ -203,7 +202,7 @@ export function readUserInfoAccount({ stdout }: LoginReply): CliAccount | null {
       ? (info as Record<string, unknown>)
       : null;
   return cliAccount({
-    email: maskEmail(row?.['email']),
+    email: emailAddress(row?.['email']),
     organization: organizationName(row, 'teamName'),
     plan: null,
   });

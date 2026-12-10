@@ -422,7 +422,7 @@ describe('AgentConfigList — the account control matches the reported state', (
 
   it('names the account the default setup is signed in to, and none when signed out', () => {
     const account = {
-      email: 'ser…@example.com',
+      email: 'sergey@example.com',
       organization: null,
       plan: 'Max 5x',
     };
@@ -441,7 +441,7 @@ describe('AgentConfigList — the account control matches the reported state', (
       defaultSetupRow(el, index).querySelector('[data-slot="account-caption"]')
         ?.textContent ?? null;
 
-    expect(captionOf(0)).toBe('ser…@example.com · Max 5x');
+    expect(captionOf(0)).toBe('sergey@example.com · Max 5x');
     expect(captionOf(1)).toBeNull();
   });
 

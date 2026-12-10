@@ -183,6 +183,7 @@ export function ConfigProfileList({
                 value: 'remove',
                 label: 'Remove',
                 tone: 'destructive' as const,
+                disabled: busy,
               },
             ];
             return (

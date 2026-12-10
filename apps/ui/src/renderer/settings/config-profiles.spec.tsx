@@ -441,19 +441,25 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
       logins?: Record<string, boolean | null>;
       accounts?: Record<string, CliAccount | null>;
     } = {},
-  ): { el: HTMLElement; signIns: string[]; signOuts: string[] } {
+  ): {
+    el: HTMLElement;
+    signIns: string[];
+    signOuts: string[];
+    changes: ConfigProfile[][];
+  } {
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
     const signIns: string[] = [];
     const signOuts: string[] = [];
+    const changes: ConfigProfile[][] = [];
     const withHandlers = auth.withHandlers ?? true;
     act(() => {
       root.render(
         <ConfigProfileList
           agent="claude"
           profiles={profiles}
-          onChange={() => undefined}
+          onChange={(next) => changes.push(next)}
           onPickDirectory={async () => null}
           {...(withHandlers
             ? {
@@ -468,7 +474,7 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
         />,
       );
     });
-    return { el: container, signIns, signOuts };
+    return { el: container, signIns, signOuts, changes };
   }
 
   const two = (): ConfigProfile[] => [
@@ -555,12 +561,12 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
       },
       accounts: {
         '/Users/x/.claude-work': {
-          email: 'ser…@example.com',
+          email: 'sergey@example.com',
           organization: 'Corp Labs',
           plan: 'Max 5x',
         },
         '/Users/x/.claude-home': {
-          email: 'old…@example.com',
+          email: 'old.account@example.com',
           organization: null,
           plan: null,
         },
@@ -569,7 +575,7 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
     const captionOf = (index: number): string | null =>
       rowAt(el, index).querySelector('[data-slot="account-caption"]')
         ?.textContent ?? null;
-    expect(captionOf(0)).toBe('ser…@example.com · Corp Labs · Max 5x');
+    expect(captionOf(0)).toBe('sergey@example.com · Corp Labs · Max 5x');
     expect(captionOf(1)).toBeNull();
   });
 
@@ -617,6 +623,17 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
     });
     await pressMemoryRowAction(rowAt(el, 0), 'Sign in again');
     expect(signIns).toEqual([]);
+  });
+
+  it('holds Remove too while any sign-in owns the card', async () => {
+    const { el, changes } = renderAuth(two(), {
+      signingIn: null,
+      busy: true,
+      logins: { '/Users/x/.claude-work': true },
+    });
+    await pressMemoryRowAction(rowAt(el, 0), 'Remove');
+    await pressMemoryRowAction(rowAt(el, 1), 'Remove');
+    expect(changes).toEqual([]);
   });
 
   it('spins only the row whose sign-in is starting', () => {

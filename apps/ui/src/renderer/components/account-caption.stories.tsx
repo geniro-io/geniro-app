@@ -7,7 +7,11 @@ const meta = {
   title: 'Components/AccountCaption',
   component: AccountCaption,
   args: {
-    account: { email: 'ser…@example.com', organization: null, plan: 'Max 5x' },
+    account: {
+      email: 'sergey@example.com',
+      organization: null,
+      plan: 'Max 5x',
+    },
   },
 } satisfies Meta<typeof AccountCaption>;
 
@@ -19,12 +23,16 @@ export const Playground: Story = {};
 const STATES = [
   {
     label: 'Personal plan',
-    account: { email: 'ser…@example.com', organization: null, plan: 'Max 5x' },
+    account: {
+      email: 'sergey@example.com',
+      organization: null,
+      plan: 'Max 5x',
+    },
   },
   {
     label: 'Team',
     account: {
-      email: 's.r…@corp.example',
+      email: 's.razumovsky@corp.example',
       organization: 'Corp Labs',
       plan: 'Team',
     },
@@ -36,7 +44,8 @@ const STATES = [
   {
     label: 'Long',
     account: {
-      email: 'ale…@a-very-long-company-domain-name.example',
+      email:
+        'alexandra.konstantinopolskaya@a-very-long-company-domain-name.example',
       organization: 'A Very Long Organization Name Engineering',
       plan: 'Enterprise',
     },

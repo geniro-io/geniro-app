@@ -1,7 +1,7 @@
 import type { CliAccount } from '../../shared/contracts';
 import { cn } from './ui/utils';
 
-/** `ser…@example.com · Corp · Max 5x`, or null when the account names nothing. */
+/** `sergey@example.com · Corp · Max 5x`, or null when the account names nothing. */
 export function accountCaptionText(
   account: CliAccount | null | undefined,
 ): string | null {

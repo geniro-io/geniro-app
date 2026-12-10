@@ -1615,13 +1615,9 @@ export interface CliInstallResult {
   reason: string | null;
 }
 
-/**
- * The account a CLI profile is signed in to, for the user to recognise it.
- * Masked in main before it leaves (`maskEmail`): this rides IPC to a paired
- * phone, so it never carries a whole address.
- */
+/** The account a CLI profile is signed in to, for the user to recognise it. */
 export interface CliAccount {
-  /** The address with its local part cut to a few characters (`ser…@example.com`). */
+  /** The whole address (`sergey@example.com`). */
   email: string | null;
   /** The team or organization, when it is not the account's personal one. */
   organization: string | null;

@@ -2,9 +2,9 @@ import type { CliAccount } from '../../shared/contracts';
 import {
   cliAccount,
   type CliAgentDescriptor,
+  emailAddress,
   jsonBooleanField,
   type LoginProbe,
-  maskEmail,
   organizationName,
   parseJsonObject,
   textField,
@@ -19,7 +19,7 @@ export const readClaudeAccount: NonNullable<LoginProbe['account']> = ({
 }): CliAccount | null => {
   const row = parseJsonObject(stdout);
   return cliAccount({
-    email: maskEmail(row?.['email']),
+    email: emailAddress(row?.['email']),
     organization: organizationName(row, 'orgName'),
     plan: claudePlan(
       textField(row, 'subscriptionType'),

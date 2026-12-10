@@ -1,18 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import { maskEmail, readUserInfoAccount } from './agent-descriptor';
+import { emailAddress, readUserInfoAccount } from './agent-descriptor';
 import { AGENT_DESCRIPTORS } from './agent-descriptors';
 import { readClaudeAccount } from './claude';
 import { readCodexAccount } from './codex';
 
-describe('maskEmail', () => {
+describe('emailAddress', () => {
   it.each([
-    ['sergey@example.com', 'ser…@example.com'],
-    ['s.r.long@corp.io', 's.r…@corp.io'],
-    ['abc@x.dev', 'a…@x.dev'],
-    ['a@b.co', 'a…@b.co'],
-  ])('keeps only the start of %s', (address, masked) => {
-    expect(maskEmail(address)).toBe(masked);
+    ['sergey@example.com', 'sergey@example.com'],
+    ['  s.r.long@corp.io\n', 's.r.long@corp.io'],
+    ['a@b.co', 'a@b.co'],
+  ])('keeps the whole address %j', (value, address) => {
+    expect(emailAddress(value)).toBe(address);
   });
 
   it.each([
@@ -24,7 +23,7 @@ describe('maskEmail', () => {
     [42],
     [null],
   ])('answers null for %j, which is not an address', (value) => {
-    expect(maskEmail(value)).toBeNull();
+    expect(emailAddress(value)).toBeNull();
   });
 });
 
@@ -36,7 +35,7 @@ describe('readClaudeAccount', () => {
       exitCode: 0,
     });
 
-  it('reads the masked address, the organization and the plan with its tier', () => {
+  it('reads the whole address, the organization and the plan with its tier', () => {
     expect(
       read({
         loggedIn: true,
@@ -46,7 +45,7 @@ describe('readClaudeAccount', () => {
         planTier: 'max_5x',
       }),
     ).toEqual({
-      email: 'ser…@corp.com',
+      email: 'sergey@corp.com',
       organization: 'Corp Labs',
       plan: 'Max 5x',
     });
@@ -61,13 +60,7 @@ describe('readClaudeAccount', () => {
         subscriptionType: 'pro',
         planTier: 'other',
       }),
-    ).toEqual({ email: 'ser…@example.com', organization: null, plan: 'Pro' });
-  });
-
-  it('never passes the full address on', () => {
-    const account = read({ loggedIn: true, email: 'sergey@example.com' });
-
-    expect(JSON.stringify(account)).not.toContain('sergey@');
+    ).toEqual({ email: 'sergey@example.com', organization: null, plan: 'Pro' });
   });
 
   it('answers null for a reply that names no account', () => {
@@ -79,7 +72,7 @@ describe('readClaudeAccount', () => {
 });
 
 describe('readUserInfoAccount', () => {
-  it('reads the masked address and the team name, and nothing else', () => {
+  it('reads the whole address and the team name, and nothing else', () => {
     expect(
       readUserInfoAccount({
         stdout: JSON.stringify({
@@ -93,7 +86,11 @@ describe('readUserInfoAccount', () => {
         stderr: '',
         exitCode: 0,
       }),
-    ).toEqual({ email: 'gra…@team.dev', organization: 'Platform', plan: null });
+    ).toEqual({
+      email: 'grace@team.dev',
+      organization: 'Platform',
+      plan: null,
+    });
   });
 
   it('leaves out a team named after the address', () => {
@@ -108,7 +105,7 @@ describe('readUserInfoAccount', () => {
         stderr: '',
         exitCode: 0,
       }),
-    ).toEqual({ email: 'gra…@team.dev', organization: null, plan: null });
+    ).toEqual({ email: 'grace@team.dev', organization: null, plan: null });
   });
 
   it('answers null when the reply has no userInfo', () => {

@@ -8,7 +8,7 @@ import {
 /**
  * `grok whoami --format json` answers `{"status": "authenticated",
  * "isAuthenticated": true, …, "userInfo": {…}}`; signed out it prints
- * `Not logged in`, which is not JSON. Of `userInfo` only the masked address
+ * `Not logged in`, which is not JSON. Of `userInfo` only the address
  * and the team name are read (`readUserInfoAccount`), and nothing is stored.
  */
 export const readGrokLogin: LoginProbe['read'] = ({ stdout, stderr }) => {

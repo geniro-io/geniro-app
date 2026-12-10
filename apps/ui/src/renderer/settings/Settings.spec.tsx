@@ -1560,6 +1560,34 @@ describe('Settings — custom instructions', () => {
     expect(container.querySelector('[data-slot="host-preamble"]')).toBeNull();
   });
 
+  it('turns the preamble’s fold chevron as its block opens', async () => {
+    capabilitiesApi.getCapabilities.mockResolvedValue({
+      hostPreamble: 'PREAMBLE FROM THE DAEMON',
+      approvals: [],
+      configDirs: [],
+    } as unknown as Awaited<
+      ReturnType<typeof capabilitiesApi.getCapabilities>
+    >);
+    await mount('instructions');
+    const chevronState = (): string | undefined =>
+      container.querySelector<HTMLElement>(
+        '[data-slot="host-preamble"] [data-slot="fold-chevron"]',
+      )?.dataset.state;
+
+    expect(chevronState()).toBe('closed');
+
+    await act(async () => {
+      container
+        .querySelector<HTMLElement>('[data-slot="host-preamble"] summary')!
+        .click();
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+    expect(chevronState()).toBe('open');
+  });
+
   it('draws from the app’s shared capabilities rather than asking on its own', async () => {
     // `App` reads `/v1/capabilities` once and provides it around every view; a
     // screen asking again could settle differently from the answer the rest of

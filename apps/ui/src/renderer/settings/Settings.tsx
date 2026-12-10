@@ -1,9 +1,4 @@
-import {
-  ChevronDown,
-  ChevronLeft,
-  ExternalLink,
-  RefreshCw,
-} from 'lucide-react';
+import { ChevronLeft, ExternalLink, RefreshCw } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { DaemonHandle } from '../../shared/contracts';
@@ -69,7 +64,7 @@ import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { ShortcutsDialog } from '../components/shortcuts-dialog';
 import { Button } from '../components/ui/button';
-import { FOLD_CHEVRON_MOTION } from '../components/ui/fold-chevron';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { Kbd } from '../components/ui/kbd';
 import { Label } from '../components/ui/label';
 import { ProgressBar } from '../components/ui/progress-bar';
@@ -518,6 +513,7 @@ export function Settings({
   const [isPackaged, setIsPackaged] = useState(false);
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [preambleOpen, setPreambleOpen] = useState(false);
   const checkForUpdatesDirtyRef = useRef(false);
   const themeDirtyRef = useRef(false);
   const notificationsDirtyRef = useRef(false);
@@ -1902,16 +1898,17 @@ export function Settings({
                         ) : null}
                       </SettingsPanelRow>
                       {hostPreamble ? (
-                        <details data-slot="host-preamble" className="group">
+                        <details
+                          data-slot="host-preamble"
+                          open={preambleOpen}
+                          onToggle={(event) =>
+                            setPreambleOpen(event.currentTarget.open)
+                          }>
                           <summary className="flex min-h-row cursor-pointer list-none items-center justify-between gap-[16px] px-[14px] py-[10px] text-[13px] leading-[1.4] font-medium [&::-webkit-details-marker]:hidden">
                             Geniro already tells every agent this first
-                            <ChevronDown
-                              aria-hidden="true"
-                              className={cn(
-                                'size-[14px] shrink-0 text-hint',
-                                FOLD_CHEVRON_MOTION,
-                                'group-open:rotate-180',
-                              )}
+                            <FoldChevron
+                              open={preambleOpen}
+                              className="size-[14px] text-hint"
                             />
                           </summary>
                           <div className="flex flex-col gap-[8px] px-[14px] pb-[10px]">

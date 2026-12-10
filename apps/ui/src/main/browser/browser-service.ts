@@ -135,6 +135,12 @@ function guestContentsOf(options: object): WebContents | undefined {
     : undefined;
 }
 
+/** Electron drops a view's contents once they are destroyed, though its typings say otherwise. */
+function liveContentsOf(view: WebContentsView): WebContents | null {
+  const contents = view.webContents as WebContents | undefined;
+  return contents === undefined || contents.isDestroyed() ? null : contents;
+}
+
 const tabWebPreferences = (partition: string) => ({
   sandbox: true,
   contextIsolation: true,
@@ -764,10 +770,7 @@ export class BrowserService {
     tab.authCallback?.();
     tab.authCallback = null;
     this.detach(tab);
-    const contents = tab.view.webContents;
-    if (!contents.isDestroyed()) {
-      contents.close();
-    }
+    liveContentsOf(tab.view)?.close();
     const shared = [...chat.tabs.values()].some(
       (other) => other.partition === tab.partition,
     );
@@ -805,11 +808,9 @@ export class BrowserService {
     if (host.isDestroyed()) {
       return;
     }
-    const contents = tab.view.webContents;
     if (
       tab.focusOnAttach === null &&
-      !contents.isDestroyed() &&
-      contents.isFocused()
+      liveContentsOf(tab.view)?.isFocused() === true
     ) {
       tab.focusOnAttach = 'kept';
     }

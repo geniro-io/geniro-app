@@ -31,6 +31,8 @@ interface PopupDetails {
 interface FakeView {
   options: { webPreferences: { partition: string } };
   webContents: FakeContents;
+  /** The view's contents, kept after the view drops them on destroy. */
+  ownContents: FakeContents;
   setBounds: ReturnType<typeof vi.fn>;
   setVisible: ReturnType<typeof vi.fn>;
 }
@@ -112,6 +114,7 @@ vi.mock('electron', async () => {
   }
   class View {
     webContents: Contents;
+    ownContents: Contents;
     bounds = { x: 0, y: 0, width: 0, height: 0 };
     setBounds = vi.fn((bounds: View['bounds']) => {
       this.bounds = bounds;
@@ -126,6 +129,10 @@ vi.mock('electron', async () => {
       },
     ) {
       this.webContents = options.webContents ?? new Contents();
+      this.ownContents = this.webContents;
+      this.webContents.once('destroyed', () => {
+        (this as { webContents?: Contents }).webContents = undefined;
+      });
       h.views.push(this);
     }
     static makeContents = (): Contents => new Contents();
@@ -483,8 +490,8 @@ describe('BrowserService', () => {
     );
   });
 
-  it('removes a popup tab once its page closes it', async () => {
-    const { service } = makeService();
+  it('removes a popup tab once its page closes it, and tells the window', async () => {
+    const { service, main } = makeService();
     await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
     const guest = newContents();
     h.views[0]?.webContents
@@ -494,7 +501,11 @@ describe('BrowserService', () => {
     guest.emit('destroyed');
 
     await vi.waitFor(() =>
-      expect(service.state('run-1').tabs.map((tab) => tab.id)).toEqual(['t1']),
+      expect(
+        stateEvents(main)
+          .at(-1)
+          ?.state.tabs.map((tab) => tab.id),
+      ).toEqual(['t1']),
     );
     expect(service.state('run-1').activeTabId).toBe('t1');
   });
@@ -522,7 +533,7 @@ describe('BrowserService', () => {
 
     expect(service.state('run-1').tabs.map((tab) => tab.id)).toEqual(['t2']);
     expect(service.state('run-1').activeTabId).toBe('t2');
-    expect(h.views[0]?.webContents.close).toHaveBeenCalledTimes(1);
+    expect(h.views[0]?.ownContents.close).toHaveBeenCalledTimes(1);
   });
 
   it('removes an ordinary tab whose page is destroyed', async () => {
@@ -861,7 +872,7 @@ describe('BrowserService', () => {
       }),
     ).rejects.toThrow('bad cookie');
 
-    expect(h.views[0]?.webContents.loadURL).not.toHaveBeenCalled();
+    expect(h.views[0]?.ownContents.loadURL).not.toHaveBeenCalled();
     expect(service.state('run-1').tabs).toEqual([]);
   });
 
@@ -1196,7 +1207,7 @@ describe('BrowserService', () => {
     await service.closeTab('run-1', 't2');
 
     expect(service.state('run-1').activeTabId).toBe('t1');
-    expect(h.views[1]?.webContents.close).toHaveBeenCalledTimes(1);
+    expect(h.views[1]?.ownContents.close).toHaveBeenCalledTimes(1);
   });
 });
 

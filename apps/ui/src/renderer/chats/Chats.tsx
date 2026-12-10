@@ -98,7 +98,6 @@ import {
   daemonErrorCode,
   daemonErrorDetail,
   daemonErrorStatus,
-  describeDaemonError,
   isRunBusyError,
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
@@ -123,6 +122,7 @@ import { currentRunSettings } from '../run-settings';
 import { followTail } from '../scroll-to-bottom';
 import type { SettingsSection } from '../settings/Settings';
 import { useLineSnapshots } from '../stats/use-line-snapshots';
+import { stripFailureOf, stripMessageOf } from '../strip-failure';
 import { memberRegistryOf } from '../teams/node-mcp-switches';
 import { useMemberRegistryServers } from '../teams/use-node-mcp';
 import type { AgentTerminal } from '../terminal/use-terminal-tabs';
@@ -2209,7 +2209,9 @@ export function Chats({
     void groupApi
       .listRunGroups()
       .then(setGroups)
-      .catch((err: unknown) => setError(String(err)));
+      .catch((err: unknown) =>
+        setError(stripFailureOf(err, { action: 'load your chat groups' })),
+      );
   }, [groupApi]);
 
   /**
@@ -2409,7 +2411,11 @@ export function Chats({
             ),
           );
         })
-        .catch((err: unknown) => setError(String(err)));
+        .catch((err: unknown) =>
+          setError(
+            stripFailureOf(err, { action: 'reorder your pinned chats' }),
+          ),
+        );
       return;
     }
     if (dragging?.kind !== 'group') {
@@ -2422,7 +2428,9 @@ export function Chats({
         reorderRunGroupsDto: { ids: groupsRef.current.map((g) => g.id) },
       })
       .then(setGroups)
-      .catch((err: unknown) => setError(String(err)));
+      .catch((err: unknown) =>
+        setError(stripFailureOf(err, { action: 'reorder your chat groups' })),
+      );
   }, [groupApi, chatApi]);
 
   const handleToggleGroup = useLatestCallback(
@@ -2439,7 +2447,13 @@ export function Chats({
       );
       void groupApi
         .updateRunGroup({ groupId, updateRunGroupDto: { collapsed } })
-        .catch((err: unknown) => setError(String(err)));
+        .catch((err: unknown) =>
+          setError(
+            stripFailureOf(err, {
+              action: `${collapsed ? 'fold' : 'unfold'} the group`,
+            }),
+          ),
+        );
     },
     [groupApi],
   );
@@ -2460,7 +2474,8 @@ export function Chats({
 
   const handleGroupCommand = useLatestCallback(
     (groupId: string, command: GroupCommand): void => {
-      const fail = (err: unknown): void => setError(String(err));
+      const fail = (err: unknown): void =>
+        setError(stripFailureOf(err, { action: 'change the group' }));
       if (command.kind === 'color') {
         void groupApi
           .updateRunGroup({
@@ -2578,7 +2593,11 @@ export function Chats({
             ),
           ),
         )
-        .catch((err: unknown) => setError(String(err)));
+        .catch((err: unknown) =>
+          setError(
+            stripFailureOf(err, { action: 'move the chat to another group' }),
+          ),
+        );
     },
     [chatApi],
   );
@@ -2604,7 +2623,9 @@ export function Chats({
             ),
           );
         })
-        .catch((err: unknown) => setError(String(err)));
+        .catch((err: unknown) =>
+          setError(stripFailureOf(err, { action: 'pin or unpin the chat' })),
+        );
     },
     [chatApi],
   );
@@ -2623,7 +2644,9 @@ export function Chats({
             ),
           );
         })
-        .catch((err: unknown) => setError(String(err)));
+        .catch((err: unknown) =>
+          setError(stripFailureOf(err, { action: 'change the chat’s colour' })),
+        );
     },
     [chatApi],
   );
@@ -2650,14 +2673,20 @@ export function Chats({
       });
 
   const handleNewGroup = useLatestCallback((): void => {
-    void createNamedGroup().catch((err: unknown) => setError(String(err)));
+    void createNamedGroup().catch((err: unknown) =>
+      setError(stripFailureOf(err, { action: 'create a group' })),
+    );
   }, [groupApi]);
 
   const handleMoveToNewGroup = useLatestCallback(
     (runId: string): void => {
       void createNamedGroup()
         .then((created) => handleSetRunGroup(runId, created.id))
-        .catch((err: unknown) => setError(String(err)));
+        .catch((err: unknown) =>
+          setError(
+            stripFailureOf(err, { action: 'move the chat to a new group' }),
+          ),
+        );
     },
     [groupApi],
   );
@@ -2702,7 +2731,7 @@ export function Chats({
             markdown: chatToMarkdown(doc),
           });
         } catch (err) {
-          setError(String(err));
+          setError(stripFailureOf(err, { action: 'export the chat' }));
         }
       })();
     },
@@ -2846,7 +2875,9 @@ export function Chats({
           }
           await openSystemChat(chatApi, analysis, handleActivateRun);
         })
-        .catch((err: unknown) => setError(describeDaemonError(err)));
+        .catch((err: unknown) =>
+          setError(stripFailureOf(err, { action: 'open the thread analysis' })),
+        );
     },
     [chatApi, teamNames, handleActivateRun, setError, runRowOf],
   );
@@ -2883,7 +2914,9 @@ export function Chats({
           replaces: true,
           label: runLabel(source, teamNames),
         });
-      })().catch((err: unknown) => setError(describeDaemonError(err)));
+      })().catch((err: unknown) =>
+        setError(stripFailureOf(err, { action: 'set up a new analysis' })),
+      );
     },
     [chatApi, teamApi, teamNames, setError],
   );
@@ -2910,7 +2943,9 @@ export function Chats({
         }
         addRun(fresh);
         handleActivateRun(fresh.id);
-      })().catch((err: unknown) => setError(describeDaemonError(err)));
+      })().catch((err: unknown) =>
+        setError(stripFailureOf(err, { action: 'start this chat over' })),
+      );
     },
     [apis, teamApi, addRun, handleActivateRun, setError],
   );
@@ -2924,7 +2959,11 @@ export function Chats({
       void apis.lessons
         .reflectLessons({ runId, reflectLessonsDto: {} })
         .then(() => setLessonsGeneration((generation) => generation + 1))
-        .catch((err: unknown) => setError(describeDaemonError(err)));
+        .catch((err: unknown) =>
+          setError(
+            stripFailureOf(err, { action: 'start a reflection on this chat' }),
+          ),
+        );
     },
     [apis, setError],
   );
@@ -4224,7 +4263,7 @@ export function Chats({
         // approval change mid-turn, a setting the chat's CLI session fixed, a
         // model that cannot continue it — so that is what the user is shown,
         // not the `daemon PATCH … failed (400): {"code":…}` envelope.
-        setError(describeDaemonError(err));
+        setError(stripFailureOf(err, { action: 'change the chat’s settings' }));
       }
     },
     [chatApi],
@@ -4705,7 +4744,13 @@ export function Chats({
       void chatApi
         .unarchiveChat({ runId })
         .then((run) => placeRun(run, newChat))
-        .catch((err: unknown) => setError(String(err)));
+        .catch((err: unknown) =>
+          setError(
+            stripFailureOf(err, {
+              action: 'restore the chat from the archive',
+            }),
+          ),
+        );
     },
     [chatApi, placeRun, newChat, setError],
   );
@@ -4733,7 +4778,13 @@ export function Chats({
           // `all` keeps it listed; the re-file is what re-enables the composer.
           placeRun(run, newChat);
         })
-        .catch((err: unknown) => setError(String(err)));
+        .catch((err: unknown) =>
+          setError(
+            stripFailureOf(err, {
+              action: 'restore the chat from the archive',
+            }),
+          ),
+        );
     },
     [chatApi, chatScope, showScope, activateRun, placeRun, newChat, setError],
   );
@@ -5091,7 +5142,7 @@ export function Chats({
       // envelope, and it is the path a FIRST message takes, so a refusal of the
       // very thing it carried reached the user as
       // `daemon POST /v1/chats/…/messages failed (413): {"statusCode":413,…}`.
-      setError(daemonErrorDetail(err) ?? String(err));
+      setError(stripFailureOf(err, { action: 'start the chat' }));
       setStreaming(false);
       // A failed send must leave the typed task editable (mirror drainQueue's
       // restoreHead) — but never clobber anything typed since. The staged
@@ -5431,7 +5482,7 @@ export function Chats({
         setStreaming(false);
       }
     } catch (err) {
-      setError(String(err));
+      setError(stripFailureOf(err, { action: 'stop the turn' }));
     }
   }, [chatApi, teamApi]);
 
@@ -5446,7 +5497,13 @@ export function Chats({
       setCancellingResetWakes(true);
       void teamApi
         .cancelTeamRunResetWakes({ runId })
-        .catch((err: unknown) => setError(String(err)))
+        .catch((err: unknown) =>
+          setError(
+            stripFailureOf(err, {
+              action: 'cancel the wake-ups after the usage limit',
+            }),
+          ),
+        )
         .finally(() => setCancellingResetWakes(false));
     },
     [teamApi, setError],
@@ -5514,7 +5571,7 @@ export function Chats({
       }
       if (relay !== null) {
         deliverRelayedImages(relay, delivered, apis, client, (err) =>
-          setError(describeDaemonError(err)),
+          setError(stripFailureOf(err, { action: 'send the picture' })),
         );
         return;
       }
@@ -5532,7 +5589,7 @@ export function Chats({
           enqueueMessage(item.runId, { text: '', images: delivered });
           return;
         }
-        setError(String(err));
+        setError(stripFailureOf(err, { action: 'send the picture' }));
       });
     },
     [client, startTurn, enqueueMessage, apis, attachments],
@@ -5913,7 +5970,11 @@ export function Chats({
           onDiscarded();
         }
       })
-      .catch((err: unknown) => setError(describeDaemonError(err)));
+      .catch((err: unknown) =>
+        setError(
+          stripFailureOf(err, { action: 'throw this conversation away' }),
+        ),
+      );
   }, [deactivateRun, refreshRuns, setError]);
   // The open thread's analysis, for its Analyze button — see `useThreadAnalysis`.
   const analysisMark = useThreadAnalysis({
@@ -6281,7 +6342,7 @@ export function Chats({
         })
         .catch((err: unknown) => {
           if (activeRunIdRef.current === runId) {
-            setError(describeDaemonError(err));
+            setError(stripFailureOf(err, { action: 'send the message again' }));
           }
         });
     },
@@ -6982,7 +7043,7 @@ export function Chats({
   const composerNotice: GitNotice | null =
     error !== null
       ? {
-          message: error,
+          message: stripMessageOf(error).message,
           tone: 'error',
           offerPull: false,
           carryTo: null,
@@ -7018,6 +7079,15 @@ export function Chats({
    */
   const noticeUseFolder = composerNotice?.useFolder ?? null;
   const transcriptError = error ?? attachments.error ?? fileAttach.error;
+  useEffect(() => {
+    if (error === null || typeof error === 'string' || error.detail === null) {
+      return;
+    }
+    reportRendererIssue(`error strip: ${error.message}`, {
+      kind: 'error-strip',
+      detail: error.detail,
+    });
+  }, [error]);
   /**
    * Close the strip. Every source is cleared, not just the one on top: they are
    * layered, so clearing only `error` would swap one stale failure for an older
@@ -8281,7 +8351,7 @@ export function Chats({
           setError(`${shell.command}: ${answer.reason}`);
         }
       } catch (err) {
-        setError(String(err));
+        setError(stripFailureOf(err, { action: `stop ${shell.command}` }));
       } finally {
         refreshRunState();
       }
@@ -8305,7 +8375,11 @@ export function Chats({
           setError(`${monitor.description}: the monitor could not be stopped`);
         }
       } catch (err) {
-        setError(String(err));
+        setError(
+          stripFailureOf(err, {
+            action: `stop the monitor "${monitor.description}"`,
+          }),
+        );
       } finally {
         refreshRunState();
       }
@@ -10132,7 +10206,7 @@ export function Chats({
           if (raised) {
             refuseHostedTurn();
           }
-          setError(daemonErrorDetail(err) ?? String(err));
+          setError(stripFailureOf(err, { action: 'retry the turn' }));
         }
       })();
     };
@@ -11129,19 +11203,21 @@ export function Chats({
       {queueSummary}
     </div>
   );
+  const shownError =
+    transcriptError === null ? null : stripMessageOf(transcriptError);
   const shownSendFailure =
     sendFailure !== null &&
     sendFailure.runId === activeRunId &&
-    sendFailure.message === transcriptError
+    sendFailure.message === shownError?.message
       ? sendFailure
       : null;
   const composerAlert =
-    transcriptError === null ? null : (
+    shownError === null ? null : (
       <ErrorBanner
-        key={transcriptError}
+        key={shownError.message}
         size="sm"
-        message={transcriptError}
-        detail={shownSendFailure?.detail ?? null}
+        message={shownError.message}
+        detail={shownSendFailure?.detail ?? shownError.detail}
         action={
           // The run outlived the team it ran: nothing to retry or fix, so the
           // offer is removing the run, through the same confirm every delete opens.
@@ -11463,7 +11539,8 @@ export function Chats({
                           {phoneListPage && error !== null ? (
                             <ErrorBanner
                               className="mx-3 mb-2"
-                              message={error}
+                              message={stripMessageOf(error).message}
+                              detail={stripMessageOf(error).detail}
                               onDismiss={dismissError}
                             />
                           ) : null}
@@ -11818,7 +11895,8 @@ export function Chats({
                           ) : (
                             <ErrorBanner
                               className="w-full max-w-xl"
-                              message={error}
+                              message={stripMessageOf(error).message}
+                              detail={stripMessageOf(error).detail}
                               action={
                                 <Button
                                   type="button"
@@ -12089,6 +12167,11 @@ export function Chats({
                                 composerNotice ? (
                                   <ErrorBanner
                                     message={composerNotice.message}
+                                    detail={
+                                      error === null
+                                        ? null
+                                        : stripMessageOf(error).detail
+                                    }
                                     tone={composerNotice.tone}
                                     action={
                                       noticeUseFolder !== null ? (

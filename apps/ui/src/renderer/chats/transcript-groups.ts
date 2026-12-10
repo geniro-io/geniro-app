@@ -3319,14 +3319,16 @@ export function recommendationsWaiting(entry: RecommendationsEntry): boolean {
 }
 
 /**
- * The lessons on a card no decision names yet. The daemon's run state reads
- * the same rows the same way (`waiting-cards.fold.ts`), so both agree on
- * which card waits.
+ * The lessons on a card still waiting on the user: no decision yet, or saved
+ * and awaiting its Approve (`pending`). The daemon's run state reads the same
+ * rows the same way (`waiting-cards.fold.ts`), so both agree on which card
+ * waits.
  */
 export function lessonsWaitingCount(entry: LessonsEntry): number {
-  return entry.card.proposals.filter(
-    (lesson) => entry.outcomes[lesson.id] === undefined,
-  ).length;
+  return entry.card.proposals.filter((lesson) => {
+    const outcome = entry.outcomes[lesson.id];
+    return outcome === undefined || outcome.status === 'pending';
+  }).length;
 }
 
 /**

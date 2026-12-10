@@ -19688,7 +19688,7 @@ describe('Chats — every card that waits on the user is pinned', () => {
     expect(feedOf(container).textContent).not.toContain(WAITING_NOTE);
   });
 
-  it('does not keep a lessons card docked for a lesson saved to memory review', async () => {
+  it('keeps a lessons card docked while a lesson saved to memory review awaits its Approve', async () => {
     api.listRunItems.mockResolvedValue([
       msg(0, 'user', 'hi'),
       lessonsRow('r1', 5, ['p1']),
@@ -19702,7 +19702,11 @@ describe('Chats — every card that waits on the user is pinned', () => {
     await act(async () => {
       emitItem(lessonOutcome('r1', 6, 'p1', 'pending'));
     });
+    expect(dockOf(container)).not.toBeNull();
 
+    await act(async () => {
+      emitItem(lessonOutcome('r1', 7, 'p1', 'saved'));
+    });
     expect(dockOf(container)).toBeNull();
   });
 

@@ -25,9 +25,34 @@ function proposalIdsOf(row: ItemWire): string[] {
 }
 
 /**
+ * The lessons whose newest outcome settles them. A `pending` one, saved and
+ * awaiting the user's Approve, still waits.
+ */
+function decidedLessonIds(rows: readonly ItemWire[]): Set<string> {
+  const newest = new Map<string, { seq: number; status: string | null }>();
+  for (const row of rows) {
+    const id =
+      row.kind === 'lesson_outcome'
+        ? payloadString(row.payload, 'proposalId')
+        : null;
+    if (id !== null && (newest.get(id)?.seq ?? -1) < row.seq) {
+      newest.set(id, {
+        seq: row.seq,
+        status: payloadString(row.payload, 'status'),
+      });
+    }
+  }
+  return new Set(
+    [...newest].flatMap(([id, outcome]) =>
+      outcome.status === 'pending' ? [] : [id],
+    ),
+  );
+}
+
+/**
  * The cards of a run still waiting on the user, whatever page a client holds:
  * the newest recommendations card when no Apply names it (an older card never
- * waits), each lessons card with a lesson no `lesson_outcome` names, and the
+ * waits), each lessons card with a lesson no `lesson_outcome` settles, and the
  * outcomes already written for those lessons cards. In seq order.
  *
  * `rows` are the run's `recommendations`, `lessons` and `lesson_outcome`
@@ -39,15 +64,7 @@ export function foldWaitingCards(
   appliedCardSeqs: ReadonlySet<number>,
 ): ItemWire[] {
   const newest = newestRecommendationsSeq(rows);
-  const decided = new Set(
-    rows.flatMap((row) => {
-      const id =
-        row.kind === 'lesson_outcome'
-          ? payloadString(row.payload, 'proposalId')
-          : null;
-      return id === null ? [] : [id];
-    }),
-  );
+  const decided = decidedLessonIds(rows);
   const waiting: ItemWire[] = [];
   const waitingLessonIds = new Set<string>();
   for (const row of rows) {

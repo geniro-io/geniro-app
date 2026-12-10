@@ -163,6 +163,7 @@ export const STAND_SCENARIO_NAMES = [
   'rich-thread',
   'relay-thread',
   'crowded-threads',
+  'pinned-cards',
   'readme',
 ] as const;
 
@@ -410,6 +411,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'rich-thread': writeRichThread,
   'relay-thread': writeRelayThread,
   'crowded-threads': writeCrowdedThreads,
+  'pinned-cards': writePinnedCards,
   readme: writeReadme,
 };
 
@@ -2530,6 +2532,41 @@ function writeLongTranscript(em: EntityManager, cwd: string): void {
   });
 }
 
+/** The pinned-cards chat's id, before {@link fixtureId}. */
+export const PINNED_CARDS_CHAT = 'stand-pinned-cards';
+
+/**
+ * An analysis chat whose recommendations card and lessons card both still wait
+ * on the user — one lesson undecided, one saved and awaiting its Approve — with
+ * a long tail after them, so both rows sit above the transcript's first page.
+ */
+function writePinnedCards(em: EntityManager, cwd: string): void {
+  const [lessonsCard] = releaseLessons();
+  const items: SeedItem[] = [
+    say('Analyse the release thread and file what to change.'),
+    releaseRecommendations(),
+    ...(lessonsCard === undefined ? [] : [lessonsCard]),
+    lessonSaved(
+      'stand-lesson-keys',
+      'Idempotency keys belong to the order and the attempt group.',
+      'project',
+      'project',
+      'pending',
+    ),
+  ];
+  for (let step = 1; step <= LONG_TRANSCRIPT_STEPS; step += 1) {
+    items.push(say(`Check step ${step}.`), reply(`Step ${step} is clean.`));
+  }
+  items.push(reply('Both cards above are waiting on you.'), turnComplete());
+  writeChat(em, {
+    id: PINNED_CARDS_CHAT,
+    title: 'Pinned cards — far above',
+    minutesAgo: 3,
+    cwd,
+    items,
+  });
+}
+
 const LARGE_TEAM_ID = 'stand-large-team';
 
 /** The large team thread's id, before {@link fixtureId}. */
@@ -3644,12 +3681,13 @@ function lessonSaved(
   title: string,
   scope: string,
   type: string,
+  status: 'saved' | 'pending' = 'saved',
 ): SeedItem {
   return {
     kind: 'lesson_outcome',
     payload: {
       proposalId,
-      status: 'saved',
+      status,
       by: 'auto',
       title,
       rule: title,

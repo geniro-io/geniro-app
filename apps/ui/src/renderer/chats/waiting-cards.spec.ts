@@ -74,17 +74,22 @@ describe('waitingCardEntries', () => {
     expect(waitingCardEntries([recommendations(1, [])], [], true)).toEqual([]);
   });
 
-  it('waits on a lessons card until every lesson has a decision, a pending one included', () => {
+  it('waits on a lessons card until every lesson is settled, a pending one awaiting its Approve not yet', () => {
     const card = lessons(4);
     const first = outcome(5, LESSON_CORRECTION.id, 'saved');
+    const pending = outcome(6, LESSON_REFINES.id, 'pending');
 
-    const waiting = waitingCardEntries([card, first], [], true);
-    expect(ids(waiting)).toEqual(['i-4']);
-    expect(cardSettled(card, [first])).toBe(false);
+    expect(ids(waitingCardEntries([card, first], [], true))).toEqual(['i-4']);
+    expect(ids(waitingCardEntries([card, first, pending], [], true))).toEqual([
+      'i-4',
+    ]);
+    expect(cardSettled(card, [first, pending])).toBe(false);
 
-    const second = outcome(6, LESSON_REFINES.id, 'pending');
-    expect(waitingCardEntries([card, first, second], [], true)).toEqual([]);
-    expect(cardSettled(card, [first, second])).toBe(true);
+    const approved = outcome(7, LESSON_REFINES.id, 'saved');
+    expect(
+      waitingCardEntries([card, first, pending, approved], [], true),
+    ).toEqual([]);
+    expect(cardSettled(card, [first, pending, approved])).toBe(true);
   });
 
   it('off the tail, waits only on what the daemon lists, the window’s own rows aside', () => {

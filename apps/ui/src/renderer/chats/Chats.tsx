@@ -671,6 +671,7 @@ const NO_PROJECTS: ProjectTargetRef[] = [];
 const NO_NOTIFIED_RUNS: ChatRun[] = [];
 const NO_ENTRIES: TranscriptEntry[] = [];
 const NO_OPEN_REQUESTS: readonly ChatItem[] = [];
+const NO_WAITING_CARDS: WaitingCardEntry[] = [];
 
 /** A card pinned above the composer: an open request, or a waiting analysis or lessons card. */
 interface ChatDockCard extends DockCard {
@@ -7714,8 +7715,25 @@ export function Chats({
    * open requests: an undecided card scrolled away as a request did.
    */
   const waitingEntries = useMemo(
-    () => waitingCardEntries(items, runState.waitingCards, !awayFromTail),
-    [items, runState.waitingCards, awayFromTail],
+    () =>
+      // Read as `requestRows` reads open requests: nothing until this
+      // opening's own state read lands, and the window's cards only once its
+      // rows are this opening's too.
+      runStateFresh
+        ? waitingCardEntries(
+            items,
+            runState.waitingCards,
+            !awayFromTail && openedRunId === activeRunId,
+          )
+        : NO_WAITING_CARDS,
+    [
+      items,
+      runState.waitingCards,
+      awayFromTail,
+      runStateFresh,
+      openedRunId,
+      activeRunId,
+    ],
   );
   const cardRows = useMemo(
     () => withAnchors(items, runState.waitingCards),

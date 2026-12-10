@@ -967,13 +967,24 @@ describe('RunStateService (in-memory sqlite)', () => {
       expect(await waiting()).toEqual([1, 2]);
     });
 
-    it('does not list a lessons card whose every lesson has an outcome, a pending one included', async () => {
+    it('does not list a lessons card whose every lesson is settled', async () => {
       await insert(1, 'lessons', lessons('a', 'b'));
       await insert(2, 'lesson_outcome', {
         proposalId: 'a',
         status: 'rejected',
       });
-      await insert(3, 'lesson_outcome', { proposalId: 'b', status: 'pending' });
+      await insert(3, 'lesson_outcome', { proposalId: 'b', status: 'saved' });
+
+      expect(await waiting()).toEqual([]);
+    });
+
+    it('keeps listing a lessons card while a lesson is saved and awaits its Approve, until a later outcome settles it', async () => {
+      await insert(1, 'lessons', lessons('a'));
+      await insert(2, 'lesson_outcome', { proposalId: 'a', status: 'pending' });
+
+      expect(await waiting()).toEqual([1, 2]);
+
+      await insert(3, 'lesson_outcome', { proposalId: 'a', status: 'saved' });
 
       expect(await waiting()).toEqual([]);
     });

@@ -131,6 +131,7 @@ describe('standScenariosFrom', () => {
       'rich-thread',
       'relay-thread',
       'crowded-threads',
+      'pinned-cards',
     ]);
   });
 
@@ -433,6 +434,24 @@ describe('StandScenariosSeeder', () => {
       expect(manager.commandCenter).toBe(true);
       const kinds = (await itemsOf(MANAGER)).map((item) => item.kind);
       expect(kinds).not.toContain('approval_request');
+    });
+  });
+
+  describe('pinned-cards', () => {
+    it('writes a recommendations card and a lessons card, one lesson pending, above a tail longer than a page', async () => {
+      await seed(['pinned-cards']);
+      const rows = await itemsOf(`${PREFIX}pinned-cards`);
+
+      expect(rows.slice(1, 4).map((row) => row.kind)).toEqual([
+        'recommendations',
+        'lessons',
+        'lesson_outcome',
+      ]);
+      expect(JSON.parse(rows[3]?.payload ?? 'null')).toMatchObject({
+        proposalId: 'stand-lesson-keys',
+        status: 'pending',
+      });
+      expect(rows.length).toBeGreaterThan(200);
     });
   });
 

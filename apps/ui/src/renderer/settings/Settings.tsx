@@ -2297,11 +2297,10 @@ export function Settings({
                 <McpRegistrySettings
                   api={apis?.mcpRegistry ?? null}
                   projects={apis?.projects ?? null}
+                  projectList={projects}
                   teams={apis?.teams ?? null}
                   client={client}
-                  onOpenMigration={
-                    remote ? undefined : () => setMigration({ only: null })
-                  }
+                  remote={remote}
                   addRequest={addByHand ?? mcpAddRequest}
                   onAddRequestDone={() => {
                     setAddByHand(null);

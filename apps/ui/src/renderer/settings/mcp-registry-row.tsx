@@ -65,6 +65,8 @@ export interface McpRegistryRowProps {
   tag?: string | null;
   /** The line under the name for a server that needs nothing; its address and where it came from by default. */
   line?: string | null;
+  /** Stands before the line whether the server needs something or not. */
+  lineLead?: string | null;
   dim?: boolean;
   struck?: boolean;
   /** The switch; the one that turns the server on or off for every agent by default. */
@@ -133,6 +135,7 @@ function RegistryRow({
   tone,
   word,
   line,
+  lineLead = null,
   lineBad,
   fix,
   children,
@@ -157,6 +160,7 @@ function RegistryRow({
       }
       line={line}
       lineBad={lineBad}
+      lineLead={lineLead}
       dim={dim || server.status === 'disabled'}
       struck={struck}
       tone={tone}

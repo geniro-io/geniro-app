@@ -138,7 +138,10 @@ export function McpAddServerSheet({
   initial,
   editing = null,
   onSaved,
+  project = null,
 }: {
+  /** The project a new server is added to, for its chats alone; null adds it to the global list. */
+  project?: { id: string; name: string } | null;
   api: Pick<
     McpRegistryApi,
     | 'addMcpRegistryServer'
@@ -370,7 +373,9 @@ export function McpAddServerSheet({
     setBusy(true);
     const switchOff = shownCopies.filter((copy) => ticked.has(copy.id));
     void api
-      .addMcpRegistryServer({ mcpServerAddRequestDto: body })
+      .addMcpRegistryServer({
+        mcpServerAddRequestDto: { ...body, projectId: project?.id ?? null },
+      })
       .then(() => copiesOff(body.name, switchOff))
       .then((problem) => onAdded(problem))
       .catch((err: unknown) => {
@@ -386,7 +391,7 @@ export function McpAddServerSheet({
     Promise.allSettled(
       copies.map((copy) =>
         api.setMcpRegistryServerCopy({
-          scope: 'global',
+          scope: project?.id ?? 'global',
           name,
           mcpServerCopyRequestDto: { copy: copyRequestOf(copy), on: false },
         }),
@@ -406,9 +411,11 @@ export function McpAddServerSheet({
       width={420}
       title={editing === null ? 'Add an MCP server' : `Edit ${editing.name}`}
       sub={
-        editing === null
-          ? 'Every agent can use it once it’s ready'
-          : 'You review the change before agents get it'
+        editing !== null
+          ? 'You review the change before agents get it'
+          : project === null
+            ? 'Every agent can use it once it’s ready'
+            : `Only ${project.name}’s chats and cards get it`
       }
       phoneBar={{
         title: editing === null ? 'Add an MCP server' : `Edit ${editing.name}`,

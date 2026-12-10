@@ -43,6 +43,11 @@ Geniro keeps its own list of MCP servers (`v1/mcp-registry`): global ones and ea
 
 - `components/mcp-migration-dialog.tsx` lists the servers not moved yet, grouped Global, each project, and Folders without a project, with a tick per profile, and moves the picked ones in one press; it writes no CLI config, signs in to nothing and copies no key — each moved row offers its next step. It opens once on the desktop after onboarding, What's new and the guide settle when there is something to move (`mcpMigrationOffered`), after a CLI profile is added in Settings (filtered to that profile, `only`), and from Settings → MCP servers.
 
+## The pages
+
+- Settings → MCP servers (`settings/mcp-registry-settings.tsx`) draws a Global tab and one per project (`TabStrip`, a `Select` on a phone or past `MCP_PLACE_TABS_MAX` projects), each project's count the servers a turn there gets (`use-mcp-project-summaries.ts`, one list read per project, again on a registry change); a project's tab is `projects/project-mcp-servers.tsx`, the list its page draws, and a global row names the projects that switched it off ("Off in: …").
+- Every list offers Add server and Move from your CLIs… for its place (`settings/use-mcp-place-tools.tsx`), the move always on a desktop: Add writes the place's `projectId`, and Move opens the popup with `into`, which moves every picked server there (`projectId` or `toGlobal` on each item) except one found in a project's folder, which goes to that project, and one Geniro already holds, which only ties its CLI copies to it; a row's own place pick still wins. A project's CLI banner counts only the servers found in its folder.
+
 ## The gateway
 
 - Each turn asks `McpGatewayDirectory.forTurn` (`v1/agents`, filled by `McpGatewayService`) which registry servers it gets: the global list, then the run's project's own (a project server wins over a global one of its name), minus the project's switches (`projects.mcpRegistryDisabled`, global names) and the member's (`mcpRegistryDisabled`, server ids). A read-only turn gets none.

@@ -172,6 +172,13 @@ export function isOffEverywhere(
   return server.status === 'disabled';
 }
 
+/** A few names, then how many more: `a, b, c and 2 more`. */
+export function namesList(names: readonly string[], shown = 3): string {
+  const head = names.slice(0, shown).join(', ');
+  const rest = names.length - shown;
+  return rest > 0 ? `${head} and ${rest} more` : head;
+}
+
 /** A server's address as people read it: a URL without its scheme or a trailing slash, a command with each path cut to its last part. */
 export function addressOf(target: string | null): string {
   if (target === null) {

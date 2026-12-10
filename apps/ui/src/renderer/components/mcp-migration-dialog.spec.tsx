@@ -743,6 +743,141 @@ describe('McpMigrationDialog', () => {
     });
   });
 
+  it('moves every picked server into the project it was opened for, and says so in its title', async () => {
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [LINEAR],
+      unreadable: [],
+    });
+    await act(async () => {
+      root?.render(
+        <McpMigrationDialog
+          open
+          into={{ kind: 'project', projectId: 'p-web', name: 'acme-web' }}
+          onClose={() => undefined}
+          api={api}
+          client={client}
+          remote={false}
+          readProfiles={() => Promise.resolve(PROFILES)}
+        />,
+      );
+    });
+    await flush();
+
+    expect(document.body.textContent).toContain(
+      'Move your MCP servers into acme-web',
+    );
+    expect(api.listMcpRegistryServers).toHaveBeenCalledWith({
+      projectId: 'p-web',
+    });
+    await goTo('Review');
+    await press(buttonIn(document, 'Move 1 server'));
+
+    expect(api.moveDiscoveredMcpServers).toHaveBeenCalledWith({
+      mcpMoveRequestDto: {
+        profiles: PROFILES,
+        items: [
+          {
+            key: 'k-linear',
+            sources: [LINEAR.sources[0]?.id],
+            projectId: 'p-web',
+          },
+        ],
+      },
+    });
+  });
+
+  it('leaves a server found in a project’s folder to that project when opened for another place', async () => {
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [NOTES],
+      unreadable: [],
+    });
+    await act(async () => {
+      root?.render(
+        <McpMigrationDialog
+          open
+          into={{ kind: 'global' }}
+          onClose={() => undefined}
+          api={api}
+          client={client}
+          remote={false}
+          readProfiles={() => Promise.resolve(PROFILES)}
+        />,
+      );
+    });
+    await flush();
+    await goTo('Review');
+    await press(buttonIn(document, 'Move 1 server'));
+
+    expect(api.moveDiscoveredMcpServers).toHaveBeenCalledWith({
+      mcpMoveRequestDto: {
+        profiles: PROFILES,
+        items: [{ key: 'k-notes', sources: ['src-notes'] }],
+      },
+    });
+  });
+
+  it('only ties a server Geniro already holds to its CLI copies when opened for a project, making no project copy', async () => {
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [IN_GENIRO],
+      unreadable: [],
+    });
+    await act(async () => {
+      root?.render(
+        <McpMigrationDialog
+          open
+          into={{ kind: 'project', projectId: 'p-web', name: 'acme-web' }}
+          onClose={() => undefined}
+          api={api}
+          client={client}
+          remote={false}
+          readProfiles={() => Promise.resolve(PROFILES)}
+        />,
+      );
+    });
+    await flush();
+    await goTo('Review');
+    await press(buttonIn(document, 'Move 1 server'));
+
+    expect(api.moveDiscoveredMcpServers).toHaveBeenCalledWith({
+      mcpMoveRequestDto: {
+        profiles: PROFILES,
+        items: [{ key: 'k-stripe', sources: ['src-stripe-work'] }],
+      },
+    });
+  });
+
+  it('moves a folder row to the global list without asking when opened for Global', async () => {
+    api.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [SCRATCH],
+      unreadable: [],
+    });
+    await act(async () => {
+      root?.render(
+        <McpMigrationDialog
+          open
+          into={{ kind: 'global' }}
+          onClose={() => undefined}
+          api={api}
+          client={client}
+          remote={false}
+          readProfiles={() => Promise.resolve(PROFILES)}
+        />,
+      );
+    });
+    await flush();
+
+    expect(checkboxNamed(rowOf('k-scratch'), 'scratch').disabled).toBe(false);
+    await goTo('Review');
+    await press(buttonIn(document, 'Move 1 server'));
+
+    expect(api.moveDiscoveredMcpServers).toHaveBeenCalledWith({
+      mcpMoveRequestDto: {
+        profiles: PROFILES,
+        items: [{ key: 'k-scratch', sources: ['src-scratch'], toGlobal: true }],
+      },
+    });
+  });
+
   it('says which CLI and config file a server came from', async () => {
     await renderDialog([LINEAR]);
 

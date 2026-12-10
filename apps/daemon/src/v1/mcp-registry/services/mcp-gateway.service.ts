@@ -55,8 +55,6 @@ interface Offered {
   servers: Map<string, string | null>;
   /** The CLI's own copies switched off for a server, by registry name. */
   copiesOff: Map<string, string[]>;
-  /** The notes its last turn was told, so a turn hears of a problem once. */
-  notesKey?: string;
 }
 
 /** How long a CLI's list waits on a server before it gets the list known last. */
@@ -76,17 +74,23 @@ export const MCP_FIRST_LIST_WAIT_MS = 10_000;
 
 const LATE = Symbol('late');
 
-/** Runs whose offers are remembered at once; the oldest goes first. */
-const OFFERED_LIMIT = 500;
+/** Members' offers and runs' problems remembered at once; the oldest goes first. */
+const REMEMBERED_LIMIT = 500;
 
 /**
  * The gateway's side of the registry: which servers a turn gets and which CLI
  * copies it runs without, and a connected client for a server a turn was
- * given. A member is served only the servers its last turn was offered.
+ * given. A member is served only the servers its last turn was offered, and a run
+ * is told of each problem once (`notesToTell`).
  */
 @Injectable()
 export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
   private readonly offered = new Map<string, Offered>();
+  /** Each run's members' latest problems (see `problemKeys`), so a run is told of one once. */
+  private readonly problems = new Map<
+    string,
+    Map<string, ReadonlySet<string>>
+  >();
   private readonly firstWaits = new Map<string, number>();
   firstListWaitMs = MCP_FIRST_LIST_WAIT_MS;
   cliOffWaitMs = MCP_CLI_OFF_WAIT_MS;
@@ -113,22 +117,37 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
       return { servers: [], cliOff: [], notes: [] };
     }
     const placed = await this.place(query, { duplicates: true, reach: true });
-    const notesKey = JSON.stringify(placed.notes);
-    const told =
-      this.offered.get(keyOf(query.runId, query.memberId))?.notesKey ===
-      notesKey;
     this.remember(query.runId, query.memberId, {
       cwd: query.cwd,
       servers: placed.servers,
       copiesOff: placed.copiesOff,
-      notesKey,
     });
     return {
       servers: [...placed.servers.keys()].sort(),
       cliOff: placed.cliOff,
-      notes: told ? [] : placed.notes,
+      notes: this.notesToTell(query.runId, query.memberId, placed.notes),
       sameServers: placed.sameServers,
     };
+  }
+
+  /**
+   * The notes a turn is told of: none while every problem it has is one another
+   * member of its run was already told of (the same server, the same reason; the
+   * CLI copy does not count). A problem that leaves every member and comes back
+   * is told again.
+   */
+  private notesToTell(
+    runId: string,
+    memberId: string,
+    notes: McpGatewayTurnNote[],
+  ): McpGatewayTurnNote[] {
+    const members =
+      this.problems.get(runId) ?? new Map<string, ReadonlySet<string>>();
+    const known = new Set([...members.values()].flatMap((keys) => [...keys]));
+    const mine = problemKeys(notes);
+    members.set(memberId, mine);
+    rememberBounded(this.problems, runId, members);
+    return [...mine].some((key) => !known.has(key)) ? notes : [];
   }
 
   async forPlace(query: McpGatewayPlaceQuery): Promise<McpGatewayTurnServers> {
@@ -536,16 +555,7 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
   }
 
   private remember(runId: string, memberId: string, offered: Offered): void {
-    const key = keyOf(runId, memberId);
-    this.offered.delete(key);
-    this.offered.set(key, offered);
-    while (this.offered.size > OFFERED_LIMIT) {
-      const oldest = this.offered.keys().next().value;
-      if (oldest === undefined) {
-        break;
-      }
-      this.offered.delete(oldest);
-    }
+    rememberBounded(this.offered, keyOf(runId, memberId), offered);
   }
 }
 
@@ -588,6 +598,28 @@ function dedupeNotes(
     seen.add(key);
     return true;
   });
+}
+
+/** One key per problem a turn's notes name: the server and the reason it does not work. */
+function problemKeys(
+  notes: readonly McpGatewayTurnNote[],
+): ReadonlySet<string> {
+  return new Set(
+    notes.map((note) => JSON.stringify([note.server, note.reason])),
+  );
+}
+
+/** Sets `key` as the newest entry of a map kept at `REMEMBERED_LIMIT`, dropping the oldest. */
+function rememberBounded<V>(map: Map<string, V>, key: string, value: V): void {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > REMEMBERED_LIMIT) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    map.delete(oldest);
+  }
 }
 
 function keyOf(runId: string, memberId: string): string {

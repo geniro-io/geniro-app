@@ -5658,7 +5658,9 @@ describe('re-opening a thread from its window', () => {
 
     expect(harness.state().items.map((item) => item.seq)).toEqual([1, 2]);
     expect(harness.state().loadingHistory).toBe(false);
-    expect(harness.state().error).toContain('daemon down');
+    expect(stripMessageOf(harness.state().error ?? '').message).toContain(
+      'daemon down',
+    );
   });
 
   it('falls back to the newest page when the delta read fails', async () => {

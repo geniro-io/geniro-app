@@ -118,6 +118,73 @@ describe('cliSignInOf', () => {
     expect(cliSignInOf(definition, true)).toBe('oauth');
   });
 
+  it('reads a remote server whose headers are plain client settings as one with no key', () => {
+    const datadog = definitionOf({
+      url: 'https://mcp.datadoghq.com/v1/mcp',
+      headers: {
+        'X-Datadog-MCP-Referrer-Name': 'cursor-plugin',
+        'X-Datadog-MCP-Referrer-Version': '0.7.19',
+        'X-Datadog-MCP-Toolsets': 'core,visualizations',
+      },
+    });
+
+    expect(cliSignInOf(datadog, false)).toBe('unknown');
+    expect(cliSignInOf(datadog, true)).toBe('oauth');
+  });
+
+  it('reads a header named like a key, or holding a value that looks like one, as keyed', () => {
+    expect(
+      cliSignInOf(
+        definitionOf({
+          url: 'https://mcp.example.com/mcp',
+          headers: { 'X-Api-Key': 'k1' },
+        }),
+        false,
+      ),
+    ).toBe('header_key');
+    expect(
+      cliSignInOf(
+        definitionOf({
+          url: 'https://mcp.example.com/mcp',
+          headers: { 'X-Workspace': 'sk-live-0123456789abcdefABCDEF' },
+        }),
+        false,
+      ),
+    ).toBe('header_key');
+  });
+
+  it('keeps a remote server keyed when its key comes from the environment, a header is left empty for one, or a header names a ${VAR}', () => {
+    const keyed = (raw: Record<string, unknown>) =>
+      cliSignInOf(
+        definitionOf({ url: 'https://mcp.example.com/mcp', ...raw }),
+        false,
+      );
+
+    expect(
+      keyed({
+        headers: { 'X-Team': 'eng' },
+        bearer_token_env_var: 'LINEAR_TOKEN',
+      }),
+    ).toBe('header_key');
+    expect(keyed({ headers: { 'X-Team': 'eng', 'X-Api': '' } })).toBe(
+      'header_key',
+    );
+    expect(
+      keyed({ headers: { Authorization: 'Bearer ${LINEAR_TOKEN}' } }),
+    ).toBe('header_key');
+  });
+
+  it('keeps a Cookie header in the Keychain', () => {
+    expect(
+      literalSecretsOf(
+        definitionOf({
+          url: 'https://mcp.example.com/mcp',
+          headers: { Cookie: 'session=abc; theme=dark' },
+        }),
+      ).headers,
+    ).toEqual({ Cookie: 'session=abc; theme=dark' });
+  });
+
   it('keeps a keyed remote server keyed whatever the sign-in record says', () => {
     expect(
       cliSignInOf(
@@ -180,7 +247,7 @@ function fileOf(
 }
 
 describe('registryFileOf', () => {
-  it('marks every literal header value as a secret and keeps a ${VAR} reference as written', () => {
+  it('marks a header value that looks like a key as a secret, and keeps a plain one and a ${VAR} reference as written', () => {
     const file = fileOf(
       'linear',
       definitionOf({
@@ -202,13 +269,32 @@ describe('registryFileOf', () => {
       transport: 'streamable-http',
       headers: {
         Authorization: { secret: true },
-        'X-Team': { secret: true },
+        'X-Team': 'eng',
         'X-Api-Key': '${LINEAR_KEY}',
       },
       auth: 'key',
       enabled: true,
     });
     expect(JSON.stringify(file)).not.toContain('sk-live');
+  });
+
+  it('moves a server whose headers are plain client settings with those settings in its file and no key to copy', () => {
+    const definition = definitionOf({
+      url: 'https://mcp.datadoghq.com/v1/mcp',
+      headers: {
+        'X-Datadog-MCP-Referrer-Name': 'cursor-plugin',
+        'X-Datadog-MCP-Toolsets': 'core,visualizations',
+      },
+    });
+
+    expect(fileOf('datadog', definition, undefined)).toMatchObject({
+      headers: {
+        'X-Datadog-MCP-Referrer-Name': 'cursor-plugin',
+        'X-Datadog-MCP-Toolsets': 'core,visualizations',
+      },
+      auth: 'unknown',
+    });
+    expect(literalSecretsOf(definition)).toEqual({ env: {}, headers: {} });
   });
 
   it('marks a command server’s secret env value and keeps a plain one', () => {
@@ -315,7 +401,7 @@ describe('registryFileOf', () => {
 });
 
 describe('literalSecretsOf', () => {
-  it('keeps each literal header value written in a remote definition and skips values holding a ${VAR} reference', () => {
+  it('keeps each literal header value that looks like a key, and skips a plain setting and a value holding a ${VAR} reference', () => {
     expect(
       literalSecretsOf(
         definitionOf({
@@ -332,7 +418,6 @@ describe('literalSecretsOf', () => {
       env: {},
       headers: {
         Authorization: 'Bearer sk-live-0123456789',
-        'X-Team': 'eng',
       },
     });
   });

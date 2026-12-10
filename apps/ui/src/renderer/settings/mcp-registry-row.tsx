@@ -254,9 +254,9 @@ function FixAction({
           variant="secondary"
           size="sm"
           busy={copying}
-          title={`Copy the ${keys} from ${clis}’s config to the Keychain`}
+          title={`Copy the ${keys} from ${clis}’s settings into the macOS Keychain`}
           onClick={() => actions.copyKeys(server)}>
-          {`Copy ${keys}`}
+          {`Copy ${keys} from ${clis}`}
         </Button>
       );
     case 'approve':
@@ -280,7 +280,7 @@ function FixAction({
           busy={checking}
           title={`Try to reach ${server.name} again`}
           onClick={() => actions.check(server)}>
-          Retry
+          Check again
         </Button>
       );
     case 'invalid':

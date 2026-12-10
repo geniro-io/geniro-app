@@ -156,7 +156,7 @@ describe('McpServerDetails', () => {
     );
   });
 
-  it('names the key to replace for a server that refused its key', () => {
+  it('says what the server answered and asks for no press the line already names, for a key it did not accept', () => {
     renderDetails(
       aServer({
         kind: 'remote',
@@ -167,7 +167,11 @@ describe('McpServerDetails', () => {
       }),
     );
 
-    expect(problemLine().textContent).toBe('Unauthorized. Press Replace key.');
+    expect(problemLine().textContent).toBe('Unauthorized.');
+    const press = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Paste new key',
+    );
+    expect(press).toBeDefined();
   });
 
   it('shows no problem line for a ready server', () => {

@@ -104,7 +104,7 @@ export function needWords(
         why:
           clis === ''
             ? `${keys ? 'Its keys aren’t' : 'Its key isn’t'} in the Keychain, so Geniro can’t start it.`
-            : `${keys ? 'Its keys' : 'Its key'} stayed in ${clis}’s config. Copy ${keys ? 'them' : 'it'} to the Keychain to finish the move.`,
+            : `${keys ? 'Its keys are' : 'Its key is'} still in ${clis}’s settings. Copy ${keys ? 'them' : 'it'} into the macOS Keychain to finish the move.`,
         whyBad: false,
       };
     }

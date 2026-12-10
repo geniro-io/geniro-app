@@ -195,7 +195,6 @@ function ServerHint({
 function problemPress(
   need: McpNeed | null,
   keyNeeded: boolean,
-  keyWord: string,
   signedIn: boolean,
   remote: boolean,
 ): string {
@@ -203,7 +202,7 @@ function problemPress(
     return 'Fix its file, then press Check now.';
   }
   if (keyNeeded) {
-    return remote ? 'Change the key on your Mac.' : `Press ${keyWord}.`;
+    return remote ? 'Change the key on your Mac.' : '';
   }
   if (need === 'sign_in') {
     if (remote) {
@@ -349,20 +348,22 @@ export function McpServerDetails({
   const offersSignIn = signsIn(server);
   const clis = cliNames(server.movedFrom);
   const keyNeeded = need === 'key' || keyRefused(server);
+  const manyKeys =
+    server.secretNames.env.length + server.secretNames.headers.length > 1;
   const keyWord =
-    server.secretsMissing.length === 0
-      ? 'Replace key'
-      : server.secretsMissing.length > 1
+    server.secretsMissing.length > 0
+      ? server.secretsMissing.length > 1
         ? 'Add keys'
-        : 'Add key';
+        : 'Add key'
+      : keyNeeded
+        ? manyKeys
+          ? 'Paste new keys'
+          : 'Paste new key'
+        : manyKeys
+          ? 'Change keys'
+          : 'Change key';
   const duplicate = duplicateOf(server, copies, actions);
-  const pressLine = problemPress(
-    need,
-    keyNeeded,
-    keyWord,
-    server.signedIn,
-    remote,
-  );
+  const pressLine = problemPress(need, keyNeeded, server.signedIn, remote);
   const offCopy =
     server.status === 'disabled'
       ? server.movedFrom.find(
@@ -392,8 +393,10 @@ export function McpServerDetails({
               status.tone === 'bad' ? 'text-destructive' : 'text-attention'
             }>
             {sentence(problem)}
-          </span>{' '}
-          <span className="text-muted-foreground">{pressLine}</span>
+          </span>
+          {pressLine === '' ? null : (
+            <span className="text-muted-foreground"> {pressLine}</span>
+          )}
         </p>
       )}
       <Row gap={3}>
@@ -589,9 +592,9 @@ export function McpServerDetails({
               variant="ghost"
               size="sm"
               busy={busy.copying}
-              title={`Copy its keys from ${clis}’s config to the Keychain`}
+              title={`Copy its keys from ${clis}’s settings into the macOS Keychain`}
               onClick={() => actions.copyKeys(server)}>
-              Copy key
+              {`Copy ${server.secretsMissing.length > 1 ? 'keys' : 'key'} from ${clis}`}
             </Button>
           ) : null}
           {offersSignIn && !signing ? (

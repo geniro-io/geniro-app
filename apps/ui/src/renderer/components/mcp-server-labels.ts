@@ -98,7 +98,7 @@ export function movedFromLabel(movedFrom: readonly { cli: string }[]): string {
   return clis.length === 0 ? '' : `Moved from ${clis.join(' and ')}`;
 }
 
-/** A server that answered 401 to the key it was given, with no sign-in of its own to offer. */
+/** A server that did not accept the key it was given, with no sign-in of its own to offer. */
 export function keyRefused(
   server: Pick<McpRegistryServer, 'status'> &
     Partial<Pick<McpRegistryServer, 'kind' | 'signIn' | 'secretNames'>>,
@@ -136,8 +136,8 @@ export function registryStatus(
               (server.secretNames?.env.length ?? 0) +
                 (server.secretNames?.headers.length ?? 0) >
               1
-                ? 'Keys refused'
-                : 'Key refused',
+                ? 'Keys not accepted'
+                : 'Key not accepted',
           }
         : { tone: 'warn', word: 'Needs sign-in' };
     case 'keys_missing':

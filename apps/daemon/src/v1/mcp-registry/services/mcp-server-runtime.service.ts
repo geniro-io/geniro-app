@@ -53,6 +53,8 @@ export interface McpServerState {
   inventory: McpServerInventory | null;
   /** The outcome is the one kept from an earlier launch, not seen since this one began. */
   remembered: boolean;
+  /** A server set to keys answered 401 and publishes an OAuth sign-in: it signs in instead. */
+  signInOffered: boolean;
 }
 
 /** States in which the gateway still offers a server: it may be reached. */
@@ -120,6 +122,13 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       this.keepOutcome(id);
       this.events.publish({ scope: scopeOfId(id), reason: 'checked' });
       void this.settleIfRefused(id).catch(() => undefined);
+      void this.askSignInOfferIfRefused(id)
+        .then((asked) => {
+          if (asked) {
+            this.events.publish({ scope: scopeOfId(id), reason: 'checked' });
+          }
+        })
+        .catch(() => undefined);
     });
   }
 
@@ -186,15 +195,27 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     const inventory = this.inventoryOf(id, stored.hash, revision, current);
     if (current?.unauthorized === true) {
       if (server.auth !== 'oauth') {
+        if (
+          server.kind === 'remote' &&
+          server.auth === 'key' &&
+          this.oauth.signInOffered(id, server.url ?? '')
+        ) {
+          return {
+            ...this.state(
+              'needs_sign_in',
+              'Not signed in',
+              [],
+              current,
+              null,
+              remembered,
+            ),
+            signInOffered: true,
+          };
+        }
         const keys = secretNamesOf(server);
-        const count = keys.env.length + keys.headers.length;
         return this.state(
           'needs_sign_in',
-          count === 0
-            ? 'The server asks for a sign-in'
-            : count === 1
-              ? 'The server rejected its key. Replace it in Details.'
-              : 'The server rejected its keys. Replace them in Details.',
+          keysNotAccepted(stored.key, [...keys.env, ...keys.headers]),
           [],
           current,
           null,
@@ -401,6 +422,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     }
     this.keepOutcome(launch.id);
     await this.settleIfRefused(launch.id);
+    await this.askSignInOfferIfRefused(launch.id);
     this.events.publish({ scope: projectId ?? 'global', reason: 'changed' });
   }
 
@@ -472,6 +494,23 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /**
+   * A server set to keys that answered 401: ask it whether it offers its own
+   * sign-in, so its row offers Sign in instead of a key. True once asked.
+   */
+  private async askSignInOfferIfRefused(id: string): Promise<boolean> {
+    if (this.pool.lastOutcome(id)?.unauthorized !== true) {
+      return false;
+    }
+    const { projectId, name } = partsOfId(id);
+    const server = (await this.store.files(projectId).get(name))?.value;
+    if (server?.kind !== 'remote' || server.auth !== 'key') {
+      return false;
+    }
+    await this.oauth.askSignInOffer(id, server.url ?? '');
+    return true;
+  }
+
   /** A server moved with an unknown sign-in that answered 401 is written as OAuth. */
   private settleIfRefused(id: string): Promise<void> {
     if (this.pool.lastOutcome(id)?.unauthorized !== true) {
@@ -532,7 +571,15 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     inventory: McpServerInventory | null,
     remembered = false,
   ): McpServerState {
-    return { status, detail, secretsMissing, outcome, inventory, remembered };
+    return {
+      status,
+      detail,
+      secretsMissing,
+      outcome,
+      inventory,
+      remembered,
+      signInOffered: false,
+    };
   }
 
   /** The outcome of the pool's last connection, kept for the next launch. */
@@ -668,4 +715,16 @@ function revisionOf(
     .update('\u0000')
     .update(JSON.stringify(bundle?.secrets ?? {}))
     .digest('hex');
+}
+
+/** Why a server set to keys answered 401, naming each key it was sent. */
+function keysNotAccepted(server: string, keys: readonly string[]): string {
+  if (keys.length === 0) {
+    return 'The server asks for a sign-in';
+  }
+  if (keys.length === 1) {
+    return `${server} did not accept the key in ${keys[0]}. Paste a new one.`;
+  }
+  const named = `${keys.slice(0, -1).join(', ')} and ${keys[keys.length - 1]}`;
+  return `${server} did not accept the keys in ${named}. Paste new ones.`;
 }

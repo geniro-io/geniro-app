@@ -4,7 +4,12 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { renderPlan } from '../brand/render.mjs';
-import { clipBox, pickShots, unionBox } from '../brand/shoot.mjs';
+import {
+  clipBox,
+  parseClipSelector,
+  pickShots,
+  unionBox,
+} from '../brand/shoot.mjs';
 import { ALWAYS_MOCKED, SHOTS } from '../brand/shots.mjs';
 
 const REPO = join(import.meta.dirname, '..', '..');
@@ -68,6 +73,36 @@ describe('clipBox', () => {
         height: 26,
       },
     );
+  });
+
+  it('cuts the padded box to the size limit, keeping its top left corner', () => {
+    assert.deepEqual(
+      clipBox({ x: 100, y: 100, width: 600, height: 500 }, 10, view, {
+        width: 384,
+      }),
+      {
+        x: 90,
+        y: 90,
+        width: 384,
+        height: 520,
+      },
+    );
+  });
+});
+
+describe('parseClipSelector', () => {
+  it('reads a trailing @n as the n-th visible match', () => {
+    assert.deepEqual(parseClipSelector('[data-slot="kpi-tile"]@1'), {
+      css: '[data-slot="kpi-tile"]',
+      nth: 1,
+    });
+  });
+
+  it('leaves a plain selector to the smallest match', () => {
+    assert.deepEqual(parseClipSelector('[data-slot="tasks-view"]'), {
+      css: '[data-slot="tasks-view"]',
+      nth: null,
+    });
   });
 });
 
@@ -191,6 +226,15 @@ describe('the shot list', () => {
       .map((slide) => slide.shot);
     for (const name of wanted)
       assert.ok(shot.has(`docs/brand/linkedin/shots/${name}.png`), name);
+  });
+
+  it('shoots every slide picture at the scale the slides are drawn from', () => {
+    const slides = SHOTS.filter((entry) =>
+      entry.out.startsWith('docs/brand/linkedin/shots/'),
+    );
+    assert.ok(slides.length > 0);
+    for (const entry of slides)
+      assert.equal(entry.view.scale, spec.shotScale, entry.name);
   });
 
   it('takes the practice last, since its sample threads stay counted in Stats', () => {

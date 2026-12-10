@@ -48,15 +48,12 @@ body {
 .brand {
   display: flex;
   align-items: center;
-  gap: 14px;
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  height: 64px;
 }
 
-.brand img {
-  width: 52px;
-  height: 52px;
+.brand .wordmark {
+  height: 112px;
+  margin-left: -14px;
 }
 
 .brand .count {
@@ -89,12 +86,18 @@ body {
   text-wrap: pretty;
 }
 
-.window {
-  flex: 1;
+.stage {
   display: flex;
-  flex-direction: column;
+  flex: 1;
+  align-items: flex-start;
+  justify-content: center;
+  min-width: 0;
   min-height: 0;
-  margin: 52px -14px -40px;
+  margin: 48px -32px 56px;
+}
+
+.window {
+  flex: none;
   overflow: hidden;
   border-radius: 24px;
   background: #fff;
@@ -131,20 +134,12 @@ body {
 
 .window img {
   display: block;
-  width: 100%;
-}
-
-.window.narrow {
-  align-self: center;
-  width: 640px;
-  margin-left: 0;
-  margin-right: 0;
+  width: 0;
 }
 
 .phone {
   align-self: center;
-  width: 520px;
-  margin: 48px 0 -120px;
+  margin: 48px 0 0;
   padding: 16px;
   border-radius: 64px;
   background: #1a1a1a;
@@ -153,7 +148,7 @@ body {
 
 .phone img {
   display: block;
-  width: 100%;
+  width: 0;
   border-radius: 48px;
 }
 
@@ -178,21 +173,24 @@ body {
 }
 
 .cta .disc {
-  display: grid;
-  place-items: center;
-  width: 300px;
-  height: 300px;
-  margin-bottom: 40px;
+  position: relative;
+  width: 320px;
+  height: 320px;
+  margin-bottom: 44px;
+  overflow: hidden;
   border-radius: 50%;
-  background: radial-gradient(circle at 50% 40%, #fff 0%, var(--cream-top) 70%);
   box-shadow:
     0 0 0 1px rgba(90, 55, 20, 0.12),
     0 30px 80px rgba(120, 70, 30, 0.22);
 }
 
 .cta .disc img {
-  width: 220px;
-  height: 220px;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 512px;
+  height: 512px;
+  transform: translate(-50%, -50%);
 }
 
 .cta .title {
@@ -233,23 +231,24 @@ body {
 
 .social.wide .text {
   display: flex;
-  flex: 0 0 470px;
+  flex: 0 0 400px;
   flex-direction: column;
   justify-content: center;
 }
 
 .social.wide .title {
-  margin-top: 36px;
-  font-size: 60px;
+  margin-top: 28px;
+  font-size: 52px;
 }
 
 .social.wide .subtitle {
-  margin-top: 20px;
-  font-size: 26px;
+  margin-top: 18px;
+  font-size: 24px;
 }
 
-.social.wide .window {
-  margin: 64px -40px -40px 0;
+.social.wide .stage {
+  align-items: center;
+  margin: 36px 36px 36px 0;
 }
 
 .social.square {

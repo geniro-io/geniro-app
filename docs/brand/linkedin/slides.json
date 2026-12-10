@@ -1,4 +1,5 @@
 {
+  "shotScale": 4,
   "carousel": [
     {
       "kind": "cover",
@@ -52,7 +53,8 @@
       "kind": "phone",
       "title": "Steer it *from your phone.*",
       "subtitle": "Pair on Wi-Fi, or reach your Mac from anywhere through your own tunnel.",
-      "shot": "phone"
+      "shot": "phone",
+      "zoom": 1.9
     },
     {
       "kind": "cta",

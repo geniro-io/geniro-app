@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const QRCode = createRequire(
@@ -281,15 +282,25 @@ const lightTheme = [
   { text: 'Light' },
 ];
 
-const slide = (name, width, height, steps, clip = 'main') => ({
+const SLIDE_SPEC = JSON.parse(
+  readFileSync(
+    new URL('../../docs/brand/linkedin/slides.json', import.meta.url),
+    'utf8',
+  ),
+);
+
+/**
+ * A piece of the app for a LinkedIn slide: the box around the given matches,
+ * cut to `limit`, shot at the scale slide.html enlarges it from.
+ */
+const slide = (name, view, steps, selector, pad = 0, limit) => ({
   name: `slide-${name}`,
   out: `${SLIDES}/${name}.png`,
-  view: { width, height, scale: 3 },
+  view: { ...view, scale: SLIDE_SPEC.shotScale },
   steps,
-  clip: { selector: clip, pad: 0 },
+  clip: { selector, pad, limit },
 });
 
-/** The app pieces on the LinkedIn slides: narrow windows, so the text stays large once scaled to a slide. */
 /** Ticks a recommendation of an open analysis, whatever it showed before. */
 const tick = (id) => {
   const box = `[data-slot="recommendation-row"] button[aria-label^="${id} "]`;
@@ -299,47 +310,112 @@ const tick = (id) => {
   ];
 };
 
+const BESIDE_PANEL = { width: 1024, height: 900 };
+const DESK = { width: 1100, height: 900 };
+const slot = (name, nth) =>
+  `[data-slot="${name}"]${nth === undefined ? '' : `@${nth}`}`;
+
 const SLIDE_SHOTS = [
-  slide('team-run', 820, 900, [
-    { go: chat('saved-searches') },
-    { waitText: 'Both halves fit together' },
-    ...noSidePanel,
-  ]),
-  slide('chat', 820, 900, [
-    { go: chat('rate-limit') },
-    { waitText: 'The limiter is in' },
-    ...noSidePanel,
-  ]),
-  slide('team', 820, 900, [
-    { go: '#/teams/dev-team' },
-    { waitText: 'tokens of instructions' },
-  ]),
-  slide('member', 1000, 900, [
-    { go: '#/teams/dev-team' },
-    { waitText: 'tokens of instructions' },
-    { click: 'button[aria-label="Open Ada"]' },
-  ]),
-  slide('board', 900, 820, [
-    { go: `#/tasks/${WEB_PROJECT}` },
-    { waitText: 'Release dashboard for v2.4' },
-  ]),
-  slide('command-center', 1100, 1000, [
-    { go: '#/command-center' },
-    { waitText: 'Manager' },
-    { pause: 2000 },
-  ]),
-  slide('stats', 1120, 900, [{ go: '#/stats' }, { waitText: 'Where it went' }]),
-  slide('fixes', 860, 900, [
-    { go: chat('analysis-release-notes') },
-    { waitText: 'Where the time goes' },
-    { scrollTo: 'Recommendations', top: 220 },
-    ...tick('W-1'),
-    { hover: [10, 890] },
-  ]),
+  slide(
+    'team-run',
+    BESIDE_PANEL,
+    [
+      { go: chat('saved-searches') },
+      { waitText: 'Both halves fit together' },
+      ...sidePanel,
+    ],
+    [slot('stage-change', 0), slot('block-body', 0), slot('stage-change', 1)],
+    [12, 0, 25, 12],
+    { width: 384 },
+  ),
+  slide(
+    'chat',
+    DESK,
+    [
+      { go: '#/chats' },
+      { click: '[data-slot="new-chat-button"]' },
+      { waitText: 'What are we building?' },
+      { click: '[data-slot="who-chip"]' },
+      { waitFor: '[data-slot="popover-panel"]' },
+    ],
+    [slot('who-chip'), slot('popover-panel')],
+    [10, 0, 10, 0],
+  ),
+  slide(
+    'member',
+    DESK,
+    [{ go: '#/teams/dev-team' }, { waitText: 'tokens of instructions' }],
+    [slot('settings-group', 0)],
+    [6, 0, 10, 8],
+    { width: 530 },
+  ),
+  slide(
+    'team',
+    BESIDE_PANEL,
+    [
+      { go: chat('saved-searches') },
+      { waitText: 'Both halves fit together' },
+      ...sidePanel,
+    ],
+    [slot('agent-head', 1), slot('agent-head', 3)],
+    [4, 8, 4, 8],
+  ),
+  slide(
+    'board',
+    DESK,
+    [
+      { go: `#/tasks/${WEB_PROJECT}` },
+      { waitText: 'Release dashboard for v2.4' },
+    ],
+    [slot('tasks-view')],
+    0,
+    { width: 500, height: 398 },
+  ),
+  slide(
+    'command-center',
+    DESK,
+    [
+      { go: '#/command-center' },
+      { waitText: 'Manager' },
+      { click: '[data-slot="command-center-chat-toggle"]' },
+      { waitText: 'Needs your approval' },
+      { pause: 1500 },
+    ],
+    [slot('command-center-chat')],
+    0,
+    { height: 414 },
+  ),
+  slide(
+    'stats',
+    DESK,
+    [{ go: '#/stats' }, { waitText: 'Where it went' }],
+    [slot('kpi-tile', 0), slot('kpi-tile', 1), slot('figure-block', 0)],
+    [8, 0, 8, 8],
+    { width: 498, height: 406 },
+  ),
+  slide(
+    'fixes',
+    DESK,
+    [
+      { go: chat('analysis-release-notes') },
+      { waitText: 'Where the time goes' },
+      { scrollTo: 'Recommendations', top: 220 },
+      ...tick('W-1'),
+      { hover: [10, 890] },
+    ],
+    [slot('recommendation-row', 0), slot('analysis-projection-row', 1)],
+    [60, 0, 3, 8],
+    { width: 480 },
+  ),
   {
     name: 'slide-phone',
     out: `${SLIDES}/phone.png`,
-    view: { width: 393, height: 852, scale: 3, mobile: true },
+    view: {
+      width: 393,
+      height: 852,
+      scale: SLIDE_SPEC.shotScale,
+      mobile: true,
+    },
     steps: [
       { go: '#/command-center' },
       { waitText: 'Manager' },
@@ -352,7 +428,8 @@ const SLIDE_SHOTS = [
  * Every picture the README, docs/features and the LinkedIn slides use, in the
  * order shoot.mjs takes them; the practice goes last and removes its sample
  * threads afterwards. A shot is the viewport, or with `clip` the box
- * around the smallest visible match of each of its selectors, grown by `pad`.
+ * around the smallest visible match of each of its selectors (`css@n`: the
+ * n-th), grown by `pad` and cut to `limit`.
  */
 export const SHOTS = [
   {

@@ -69,7 +69,7 @@ async function render() {
       );
     return result.value;
   };
-  const capture = async (box, file) => {
+  const capture = async ({ zooms, ...box }, file) => {
     const { data } = await call('Page.captureScreenshot', {
       format: 'png',
       captureBeyondViewport: true,
@@ -77,11 +77,13 @@ async function render() {
     });
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, Buffer.from(data, 'base64'));
-    console.log(file);
+    console.log(
+      `${file}  zoom ${zooms.map((zoom) => zoom.toFixed(2)).join(', ') || '-'}`,
+    );
   };
 
   const boxes = await draw(
-    { slides: spec.carousel },
+    { slides: spec.carousel, shotScale: spec.shotScale },
     SLIDE.width,
     SLIDE.height,
   );
@@ -98,7 +100,11 @@ async function render() {
   console.log(plan.pdf);
 
   for (const { cover, file } of plan.covers) {
-    const [box] = await draw({ cover }, cover.width, cover.height);
+    const [box] = await draw(
+      { cover, shotScale: spec.shotScale },
+      cover.width,
+      cover.height,
+    );
     await capture(box, file);
   }
   app.quit();

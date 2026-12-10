@@ -39,8 +39,11 @@ export function pickShots(shots, names) {
   return shots.filter((shot) => names.includes(shot.name));
 }
 
-/** A box grown by its padding and held inside the viewport, in whole pixels. */
-export function clipBox(box, pad, view) {
+/**
+ * A box grown by its padding, held inside the viewport and cut to at most
+ * `limit` from its top left corner, in whole pixels.
+ */
+export function clipBox(box, pad, view, limit = {}) {
   const [top, right, bottom, left] = Array.isArray(pad)
     ? pad
     : [pad, pad, pad, pad];
@@ -48,7 +51,20 @@ export function clipBox(box, pad, view) {
   const y = Math.max(0, Math.floor(box.y - top));
   const x2 = Math.min(view.width, Math.ceil(box.x + box.width + right));
   const y2 = Math.min(view.height, Math.ceil(box.y + box.height + bottom));
-  return { x, y, width: x2 - x, height: y2 - y };
+  return {
+    x,
+    y,
+    width: Math.min(x2 - x, limit.width ?? Infinity),
+    height: Math.min(y2 - y, limit.height ?? Infinity),
+  };
+}
+
+/** A clip selector and the visible match it names: `css@n` is the n-th, plain `css` the smallest. */
+export function parseClipSelector(selector) {
+  const match = /^(.*)@(\d+)$/.exec(selector);
+  return match
+    ? { css: match[1], nth: Number(match[2]) }
+    : { css: selector, nth: null };
 }
 
 /** The smallest box holding every one of the boxes. */
@@ -77,14 +93,17 @@ const visible = (selector) =>
 const showsText = (text) =>
   `document.body.textContent.toLowerCase().includes(${JSON.stringify(text.toLowerCase())})`;
 
-const boxOf = (selector) => `(() => {
+const boxOf = (selector) => {
+  const { css, nth } = parseClipSelector(selector);
+  return `(() => {
   const area = (e) => e.getBoundingClientRect().width * e.getBoundingClientRect().height;
-  const shown = [...document.querySelectorAll(${JSON.stringify(selector)})].filter((e) => e.checkVisibility() && area(e) > 0);
-  const el = shown.sort((a, b) => area(a) - area(b))[0];
+  const shown = [...document.querySelectorAll(${JSON.stringify(css)})].filter((e) => e.checkVisibility() && area(e) > 0);
+  const el = ${nth === null ? 'shown.sort((a, b) => area(a) - area(b))[0]' : `shown[${nth}]`};
   if (!el) return null;
   const r = el.getBoundingClientRect();
   return { x: r.left, y: r.top, width: r.width, height: r.height };
 })()`;
+};
 
 const topOf = (text) => `(() => {
   const el = [...document.querySelectorAll('main *, [role="dialog"] *')].find(
@@ -278,7 +297,7 @@ async function shoot(session, shot) {
         boxes.push(box);
       }
       clip = {
-        ...clipBox(unionBox(boxes), shot.clip.pad ?? 0, view),
+        ...clipBox(unionBox(boxes), shot.clip.pad ?? 0, view, shot.clip.limit),
         scale: 1,
       };
     }

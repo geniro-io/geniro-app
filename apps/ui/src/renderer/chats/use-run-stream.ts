@@ -292,7 +292,9 @@ export function useRunStream(options: RunStreamOptions): RunStream {
    * Swaps a page read in for the window while the window stays on screen, in
    * one commit. The window's rows at or below `heldThrough` (its newest seq when
    * the page was asked for) are replaced by the page; a row above it arrived
-   * while the page was read, and stays.
+   * while the page was read, and stays. The anchors held stay too, the page's
+   * copy winning where both carry one: an answer to a live row's ask may have
+   * landed while the page was read, and its row is still on screen.
    */
   const replaceWindow = useLatestCallback(
     (
@@ -311,8 +313,7 @@ export function useRunStream(options: RunStreamOptions): RunStream {
         prev.filter((row) => row.seq > heldThrough);
       commitItems((prev) => mergeAnchorRows(page.items, keepNewer(prev)));
       commitCallRows((prev) => mergeAnchorRows(page.callRows, keepNewer(prev)));
-      commitAnchors((prev) => mergeAnchorRows(page.anchors, keepNewer(prev)));
-      forgetAnchorAsks();
+      commitAnchors((prev) => mergeAnchorRows(prev, page.anchors));
       if (newest > lastSeqRef.current) {
         lastSeqRef.current = newest;
       }
@@ -323,13 +324,7 @@ export function useRunStream(options: RunStreamOptions): RunStream {
         optionsRef.current.onRow?.(row, false);
       }
     },
-    [
-      commitItems,
-      commitCallRows,
-      commitAnchors,
-      forgetAnchorAsks,
-      clearContextReadings,
-    ],
+    [commitItems, commitCallRows, commitAnchors, clearContextReadings],
   );
 
   const ingest = useLatestCallback(

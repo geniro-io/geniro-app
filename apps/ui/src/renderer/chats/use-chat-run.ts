@@ -464,6 +464,8 @@ export interface ChatRunState {
   loadingHistory: boolean;
   /** The run opened from its kept window, which draws before the daemon answers; null for a full open. */
   restoredRunId: string | null;
+  /** The run whose open has landed its own rows in this window; null until then. */
+  openedRunId: string | null;
   /** The open run once its room's join has settled; null before then. */
   joinedRunId: string | null;
   /** See `RunStream.arrivals`. */
@@ -827,10 +829,12 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   const openedRunIdRef = useRef<string | null>(null);
   /** The run opened from its kept window rather than the daemon's newest page; null for a full open. */
   const [restoredRunId, setRestoredRunId] = useState<string | null>(null);
+  const [openedRunId, setOpenedRunId] = useState<string | null>(null);
   useEffect(() => {
     threadWindows.clear();
     // Ahead of the reconnect below, which re-activates the open thread and must read it in full.
     openedRunIdRef.current = null;
+    setOpenedRunId(null);
   }, [client, chatApi, threadWindows]);
   /**
    * The newest page of the thread being opened is in flight. REPORTED as a
@@ -2387,6 +2391,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         releaseRoom();
       }
       openedRunIdRef.current = null;
+      setOpenedRunId(null);
       // Only on a genuine CHANGE of thread. `activateRun` is also called to
       // re-open the thread already showing (a refresh, a re-select), and
       // swapping a draft out and back through that path would hand the
@@ -2488,6 +2493,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         }
         if (activeRunIdRef.current === runId) {
           openedRunIdRef.current = runId;
+          setOpenedRunId(runId);
           setError(clearFailureFrom('history'));
         }
       } catch (err) {
@@ -2524,6 +2530,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     const previous = activeRunIdRef.current;
     keepWindow(previous);
     openedRunIdRef.current = null;
+    setOpenedRunId(null);
     releaseRoom();
     swapDraft(previous, null);
     activeRunIdRef.current = null;
@@ -3647,6 +3654,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     loadingOlder,
     loadingHistory,
     restoredRunId,
+    openedRunId,
     joinedRunId,
     arrivals,
     loadOlder,

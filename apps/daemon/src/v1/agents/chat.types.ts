@@ -3646,6 +3646,24 @@ export const PlanLimitsWireSchema = z
 export type PlanLimitsWire = z.infer<typeof PlanLimitsWireSchema>;
 
 /**
+ * The account a plan reading belongs to: the CLI it signs in to and that CLI's
+ * config folder, null for its own default login. Served beside the limits, so
+ * the panel can say whose allowance it shows.
+ */
+export const PlanAccountWireSchema = z
+  .object({
+    agent: AgentKindSchema,
+    configDir: z
+      .string()
+      .nullable()
+      .describe(
+        "the account's config folder, null for the CLI's default login",
+      ),
+  })
+  .meta({ id: 'PlanAccount' });
+export type PlanAccount = z.infer<typeof PlanAccountWireSchema>;
+
+/**
  * The last reading taken from a run's own agent, as it is stored on the run row
  * (`Run.lastMetricsReading`) — never on the wire.
  *
@@ -3878,6 +3896,8 @@ export const ChatMetricsWireSchema = z.object({
     .describe(
       "when the plan limits above were read — set whenever `plan` is. They are the ACCOUNT's, so the freshest reading any of its agents gave is served, which may be another chat's",
     ),
+  // Whose allowance `plan` and `planReason` describe; null with no agent.
+  planAccount: PlanAccountWireSchema.nullable(),
   totals: ChatTotalsWireSchema,
 });
 // No `.meta({ id })` on this one: it is a RESPONSE DTO ROOT, and nestjs-zod

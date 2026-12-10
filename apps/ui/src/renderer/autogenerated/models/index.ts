@@ -3744,6 +3744,12 @@ export interface ChatMetricsDto {
     planTakenAt: string | null;
     /**
      * 
+     * @type {PlanAccount}
+     * @memberof ChatMetricsDto
+     */
+    planAccount: PlanAccount | null;
+    /**
+     * 
      * @type {ChatTotals}
      * @memberof ChatMetricsDto
      */
@@ -15523,6 +15529,27 @@ export interface PausedSpan {
      */
     endMs: number | null;
 }
+/**
+ * 
+ * @export
+ * @interface PlanAccount
+ */
+export interface PlanAccount {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof PlanAccount
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof PlanAccount
+     */
+    configDir: string | null;
+}
+
+
 /**
  * 
  * @export

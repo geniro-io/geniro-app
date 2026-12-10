@@ -35,6 +35,7 @@ const reading: ChatMetricsDto = {
   planReason: null,
   takenAt: '2026-12-02T15:10:00.000Z',
   planTakenAt: null,
+  planAccount: null,
   totals: {
     turns: 6,
     costedTurns: 6,

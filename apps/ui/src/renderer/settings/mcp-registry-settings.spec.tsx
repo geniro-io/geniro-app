@@ -432,7 +432,7 @@ describe('McpRegistrySettings', () => {
     expect(buttonIn(sheet(), 'Paste new key')).toBeDefined();
   });
 
-  it('counts the agents a moved server’s keys stayed with, rather than naming them all on the row', async () => {
+  it('counts the agents a moved server’s keys stayed with, and names only the key on a phone', async () => {
     api.listMcpRegistryServers.mockResolvedValue(
       listOf(
         aServer({
@@ -462,6 +462,9 @@ describe('McpRegistrySettings', () => {
     expect(copy?.getAttribute('title')).toBe(
       'Copy the keys from claude, codex and cursor-agent’s settings into the macOS Keychain',
     );
+    expect(
+      copy?.querySelector('[data-slot="mcp-copy-source"]')?.className,
+    ).toContain('max-sm:hidden');
   });
 
   it('offers Sign in, not a key, for a server set to keys whose own sign-in the daemon found', async () => {

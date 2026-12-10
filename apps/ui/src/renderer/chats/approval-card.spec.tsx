@@ -20,6 +20,12 @@ import {
 import { ThreadContextReaderContext } from './thread-question-context';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 
+const remote = vi.hoisted(() => ({ phone: false }));
+vi.mock('../remote/remote-session', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  isRemoteRuntime: () => remote.phone,
+}));
+
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -3872,6 +3878,145 @@ describe('ApprovalCard settles a proposed change to one line', () => {
     expect(el.querySelector('[data-slot="card-verdict"]')).toBeNull();
     openReceipt(el);
     expect(verdictOf(el).dataset.outcome).toBe('yes');
+  });
+});
+
+describe('ApprovalCard — a move of MCP servers', () => {
+  const moveInput = {
+    resource: 'mcp_server',
+    action: 'import',
+    name: 'linear',
+    summary: 'Move MCP server linear into Geniro',
+    primary: 'Move into Geniro',
+    rows: [{ label: 'Server', value: 'linear' }],
+    macOnly: true,
+    option: {
+      answer: 'copy-keys',
+      label: 'Copy keys from the CLI config',
+      detail: 'Its keys are copied into Geniro too.',
+    },
+  };
+
+  beforeEach(() => {
+    remote.phone = false;
+  });
+
+  const tickOf = (el: HTMLElement): HTMLButtonElement | null =>
+    el.querySelector<HTMLButtonElement>('[role="checkbox"]');
+
+  it('draws the copy-keys tick unticked', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="move_mcp_servers"
+        input={moveInput}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(tickOf(el)?.textContent).toContain('Copy keys from the CLI config');
+    expect(tickOf(el)?.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('draws no tick on a move that offers no option', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="move_mcp_servers"
+        input={{ ...moveInput, option: undefined }}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(tickOf(el)).toBeNull();
+  });
+
+  it('sends no answer with the primary press while the tick is off', () => {
+    const onRespond = vi.fn();
+    const el = render(
+      <ApprovalCard
+        toolName="move_mcp_servers"
+        input={moveInput}
+        verdict={null}
+        onRespond={onRespond}
+      />,
+    );
+    click(buttonNamed(el, 'Move into Geniro'));
+    expect(onRespond).toHaveBeenLastCalledWith(true);
+  });
+
+  it('sends the copy-keys answer with the primary press once the tick is on', () => {
+    const onRespond = vi.fn();
+    const el = render(
+      <ApprovalCard
+        toolName="move_mcp_servers"
+        input={moveInput}
+        verdict={null}
+        onRespond={onRespond}
+      />,
+    );
+    click(tickOf(el)!);
+    click(buttonNamed(el, 'Move into Geniro'));
+    expect(onRespond).toHaveBeenLastCalledWith(true, 'copy-keys');
+  });
+
+  it('sends no answer with Decline, even with the tick on', () => {
+    const onRespond = vi.fn();
+    const el = render(
+      <ApprovalCard
+        toolName="move_mcp_servers"
+        input={moveInput}
+        verdict={null}
+        onRespond={onRespond}
+      />,
+    );
+    click(tickOf(el)!);
+    click(buttonNamed(el, 'Decline'));
+    expect(onRespond).toHaveBeenLastCalledWith(false);
+  });
+
+  it('withholds the primary from a phone, which says the Mac presses it', () => {
+    remote.phone = true;
+    const el = render(
+      <ApprovalCard
+        toolName="move_mcp_servers"
+        input={moveInput}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(el.textContent).toContain('Waits for the Mac');
+    expect(buttonNamed(el, 'Move into Geniro')).toBeUndefined();
+    expect(tickOf(el)?.disabled).toBe(true);
+    expect(buttonNamed(el, 'Decline')).toBeDefined();
+  });
+
+  it('offers the primary on the Mac, with the tick enabled', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="move_mcp_servers"
+        input={moveInput}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(el.textContent).not.toContain('Waits for the Mac');
+    expect(buttonNamed(el, 'Move into Geniro')).toBeDefined();
+    expect(tickOf(el)?.disabled).toBe(false);
+  });
+
+  it('draws no tick once the card is answered', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="move_mcp_servers"
+        input={moveInput}
+        verdict={true}
+        onRespond={vi.fn()}
+      />,
+    );
+    pressFold(el);
+    expect(
+      el.querySelector('[data-slot="resource-change-body"]'),
+    ).not.toBeNull();
+    expect(tickOf(el)).toBeNull();
   });
 });
 

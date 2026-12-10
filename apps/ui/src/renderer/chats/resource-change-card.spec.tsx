@@ -16,6 +16,8 @@ import {
   applySettingsWhenAcked,
   resourceCardOf,
   type ResourceCardSettingsApply,
+  resourceHeaderOf,
+  resourceWaitsForMac,
   settingsApplyOfRow,
   type SettingsApplyPort,
 } from './resource-change-card';
@@ -172,6 +174,21 @@ const settingsInput = {
   settings,
 };
 
+const moveInput = {
+  resource: 'mcp_server',
+  action: 'import',
+  name: 'linear',
+  summary: 'Move MCP server linear into Geniro',
+  primary: 'Move into Geniro',
+  rows: [{ label: 'Server', value: 'linear' }],
+  macOnly: true,
+  option: {
+    answer: 'copy-keys',
+    label: 'Copy keys from the CLI config',
+    detail: 'Its keys are copied into Geniro too.',
+  },
+};
+
 function renderCard(
   toolName: string,
   input: unknown,
@@ -229,6 +246,42 @@ describe('resourceCardOf', () => {
   it('refuses an input with an unknown action or no primary label', () => {
     expect(resourceCardOf({ ...createInput, action: 'rename' })).toBeNull();
     expect(resourceCardOf({ ...createInput, primary: undefined })).toBeNull();
+  });
+
+  it('reads the Mac-only flag, and only a literal true sets it', () => {
+    expect(resourceCardOf(moveInput)?.macOnly).toBe(true);
+    expect(resourceCardOf({ ...moveInput, macOnly: undefined })?.macOnly).toBe(
+      false,
+    );
+    expect(resourceCardOf({ ...moveInput, macOnly: 'true' })?.macOnly).toBe(
+      false,
+    );
+  });
+
+  it('reads the opt-in tick, and drops one with no answer or no label', () => {
+    expect(resourceCardOf(moveInput)?.option).toEqual({
+      answer: 'copy-keys',
+      label: 'Copy keys from the CLI config',
+      detail: 'Its keys are copied into Geniro too.',
+    });
+    expect(
+      resourceCardOf({ ...moveInput, option: { label: 'Copy keys' } })?.option,
+    ).toBeNull();
+    expect(
+      resourceCardOf({ ...moveInput, option: { answer: 'copy-keys' } })?.option,
+    ).toBeNull();
+    expect(
+      resourceCardOf({ ...moveInput, option: undefined })?.option,
+    ).toBeNull();
+  });
+
+  it('reads a tick with no detail line as a null detail', () => {
+    expect(
+      resourceCardOf({
+        ...moveInput,
+        option: { answer: 'copy-keys', label: 'Copy keys' },
+      })?.option,
+    ).toEqual({ answer: 'copy-keys', label: 'Copy keys', detail: null });
   });
 
   it('drops one unreadable change and keeps the rest', () => {
@@ -601,6 +654,64 @@ describe('applySettingsWhenAcked', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('resourceHeaderOf', () => {
+  it('names one MCP server moved into Geniro by its name', () => {
+    expect(resourceHeaderOf('Agent', resourceCardOf(moveInput)!).title).toBe(
+      'Agent wants to move MCP server linear into Geniro',
+    );
+  });
+
+  it('names several MCP servers moved together by their count', () => {
+    const card = resourceCardOf({
+      ...moveInput,
+      name: '2 MCP servers',
+      rows: [
+        { label: 'linear', value: 'stdio' },
+        { label: 'sentry', value: 'http' },
+      ],
+    });
+    expect(resourceHeaderOf('Agent', card!).title).toBe(
+      'Agent wants to move 2 MCP servers into Geniro',
+    );
+  });
+
+  it('keeps the title of a team import', () => {
+    expect(resourceHeaderOf('Agent', resourceCardOf(importInput)!).title).toBe(
+      'Agent wants to import team Dev Team',
+    );
+  });
+});
+
+describe('resourceWaitsForMac', () => {
+  it('withholds a Mac-only card on a phone, and only there', () => {
+    const card = resourceCardOf(moveInput);
+    remote.phone = true;
+    expect(resourceWaitsForMac(card)).toBe(true);
+    remote.phone = false;
+    expect(resourceWaitsForMac(card)).toBe(false);
+  });
+
+  it('leaves a card that is not Mac-only open on a phone', () => {
+    remote.phone = true;
+    expect(
+      resourceWaitsForMac(resourceCardOf({ ...moveInput, macOnly: false })),
+    ).toBe(false);
+    expect(resourceWaitsForMac(null)).toBe(false);
+  });
+
+  it('withholds a settings card on a phone only when one of its fields is Mac-only', () => {
+    const sharing = resourceCardOf({
+      ...settingsInput,
+      settings: { ...settings, macOnly: ['sharing'] },
+    });
+    remote.phone = true;
+    expect(resourceWaitsForMac(sharing)).toBe(true);
+    expect(resourceWaitsForMac(resourceCardOf(settingsInput))).toBe(false);
+    remote.phone = false;
+    expect(resourceWaitsForMac(sharing)).toBe(false);
   });
 });
 

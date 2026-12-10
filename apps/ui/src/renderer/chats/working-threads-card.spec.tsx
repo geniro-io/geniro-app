@@ -132,6 +132,26 @@ describe('WorkingThreadsCard', () => {
     expect(tileSized).toBe(true);
   });
 
+  it('draws the compact pill tile at the pill size, its +N badge centred under the face', () => {
+    const el = render(
+      [thread({}), thread({ runId: 'run-2' }), thread({ runId: 'run-3' })],
+      { size: 'compact' },
+    );
+    const tile = slot(el, 'working-agents-tile')!;
+    const more = slot(tile, 'working-agents-tile-more')!;
+
+    expect(tile.dataset.size).toBe('pill');
+    expect(more.textContent).toBe('+2');
+    expect(more.className).toContain('left-1/2');
+    expect(more.className).toContain('-translate-x-1/2');
+  });
+
+  it('keeps the card-size tile in the default pill', () => {
+    const el = render([thread({}), thread({ runId: 'run-2' })]);
+
+    expect(slot(el, 'working-agents-tile')!.dataset.size).toBe('card');
+  });
+
   it('keeps the compact pill a 44px press target on a touch screen', () => {
     const el = render([thread({})], { size: 'compact' });
 

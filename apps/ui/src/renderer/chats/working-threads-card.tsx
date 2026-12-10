@@ -73,7 +73,7 @@ export type WorkingThreadsSize = 'default' | 'compact';
  */
 const PILL: Record<
   WorkingThreadsSize,
-  { trigger: string; tile: 'card' | 'chip'; words: string; touch: string }
+  { trigger: string; tile: 'card' | 'pill'; words: string; touch: string }
 > = {
   default: {
     trigger: 'h-[44px] gap-[8px] pr-[12px] pl-[8px]',
@@ -83,7 +83,7 @@ const PILL: Record<
   },
   compact: {
     trigger: 'h-[32px] gap-[6px] pr-[10px] pl-[4px]',
-    tile: 'chip',
+    tile: 'pill',
     words: 'text-[12px]',
     touch:
       'pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[6px]',

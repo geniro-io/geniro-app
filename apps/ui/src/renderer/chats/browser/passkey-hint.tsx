@@ -30,7 +30,7 @@ export function BrowserPasskeyHint({
         <KeyRound aria-hidden className="size-[14px] shrink-0 text-info" />
         <span
           data-slot="browser-passkey-hint-text"
-          className="line-clamp-2 min-w-0 text-[12px] text-muted-foreground"
+          className="line-clamp-2 min-w-0 flex-1 text-[12px] text-muted-foreground"
           title={COPY}>
           {LEAD} <span className="whitespace-nowrap">{ACTION}</span>
         </span>

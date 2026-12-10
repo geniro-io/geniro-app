@@ -407,6 +407,7 @@ describe('BrowserPane', () => {
     );
     expect(text?.getAttribute('title')).toBe(text?.textContent);
     expect(text?.className).toContain('line-clamp-2');
+    expect(text?.className).toContain('flex-1');
     expect(text?.className).not.toContain('truncate');
     expect(text?.querySelector('.whitespace-nowrap')?.textContent).toBe(
       '“Try another way”.',

@@ -208,6 +208,7 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     const servers = new Map<string, string | null>();
     const switching: SwitchedCopy[] = [];
     const notes: McpGatewayTurnNote[] = [];
+    const projectNames = new Map<string, string>();
     const working = new Map<string, string>();
     const linkedOn = new Map<string, string>();
     for (const [name, { projectId, stored }] of candidates) {
@@ -234,7 +235,14 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
       const broken = !byUser && BROKEN.has(state.status);
       const reason = noteReason(state.detail ?? statusWords(state.status));
       if (broken && !offered) {
-        notes.push({ server: name, copy: null, reason });
+        notes.push(
+          await withProject(
+            this.projects,
+            projectId,
+            { server: name, copy: null, reason },
+            projectNames,
+          ),
+        );
       }
       const failedHere =
         options.reach &&
@@ -262,11 +270,25 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
             identity: source.match ?? identity,
           });
         } else if (broken) {
-          notes.push({ server: name, copy: source.name, reason });
+          notes.push(
+            await withProject(
+              this.projects,
+              projectId,
+              { server: name, copy: source.name, reason },
+              projectNames,
+            ),
+          );
         }
       }
       if (failedHere && !notes.some((note) => note.server === name)) {
-        notes.push({ server: name, copy: null, reason });
+        notes.push(
+          await withProject(
+            this.projects,
+            projectId,
+            { server: name, copy: null, reason },
+            projectNames,
+          ),
+        );
       }
     }
     const copies = await this.copiesHere(
@@ -583,6 +605,28 @@ const BROKEN: ReadonlySet<McpServerStatus> = new Set([
 
 function statusWords(status: McpServerStatus): string {
   return status.replace(/_/g, ' ');
+}
+
+/**
+ * A note as a turn is told it: a project's own server names its project. The
+ * project's name is read once per turn, through `names`; a global server's note
+ * carries no project.
+ */
+async function withProject(
+  projects: ProjectsService,
+  projectId: string | null,
+  note: Omit<McpGatewayTurnNote, 'project'>,
+  names: Map<string, string>,
+): Promise<McpGatewayTurnNote> {
+  if (projectId === null) {
+    return note;
+  }
+  let name = names.get(projectId);
+  if (name === undefined) {
+    name = (await projects.get(projectId)).name;
+    names.set(projectId, name);
+  }
+  return { ...note, project: { id: projectId, name } };
 }
 
 /** One note per server and copy. */

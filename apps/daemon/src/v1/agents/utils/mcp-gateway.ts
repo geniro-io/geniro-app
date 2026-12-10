@@ -99,8 +99,8 @@ export function gatewaySameServerPrompt(
  * connection failed, or kept beside the CLI's own copy. One line names each
  * server with its reason, once; `mcpNotes` keeps every note for the renderer.
  *
- * TWIN PARSER: `apps/ui/src/renderer/chats/system-payload.ts` (`isMcpNotesRow`)
- * reads the `mcpNotes` key this writes.
+ * TWIN PARSER: `apps/ui/src/renderer/chats/system-payload.ts` (`mcpNotesPlaces`,
+ * beside `isMcpNotesRow`) reads the `mcpNotes` key this writes, and each note's `project`.
  */
 export function gatewayNotesRow(
   notes: readonly McpGatewayTurnNote[],
@@ -108,7 +108,7 @@ export function gatewayNotesRow(
   if (notes.length === 0) {
     return null;
   }
-  const kept = uniqueServers(notes.filter((note) => note.copy !== null));
+  const kept = uniqueNamed(notes.filter((note) => note.copy !== null));
   const keptSentence =
     kept.length === 0
       ? ''
@@ -120,22 +120,28 @@ export function gatewayNotesRow(
   };
 }
 
-function uniqueServers(notes: readonly McpGatewayTurnNote[]): string[] {
-  return [...new Set(notes.map((note) => note.server))];
+/** A server as a note names it: its name, and its project's name when the project's own server is meant. */
+function namedOf(note: McpGatewayTurnNote): string {
+  return note.project === undefined
+    ? note.server
+    : `${note.server} in ${note.project.name}`;
 }
 
-/** Each server once, with the reason of its first note: `linear (not signed in), notion`. */
+function uniqueNamed(notes: readonly McpGatewayTurnNote[]): string[] {
+  return [...new Set(notes.map(namedOf))];
+}
+
+/** Each server once, with the reason of its first note: `linear (not signed in), codegraph in ManifestOS`. */
 function namedServers(notes: readonly McpGatewayTurnNote[]): string {
   const reasons = new Map<string, string>();
-  for (const { server, reason } of notes) {
-    if (!reasons.has(server)) {
-      reasons.set(server, reason);
+  for (const note of notes) {
+    const named = namedOf(note);
+    if (!reasons.has(named)) {
+      reasons.set(named, note.reason);
     }
   }
   return [...reasons]
-    .map(([server, reason]) =>
-      reason === '' ? server : `${server} (${reason})`,
-    )
+    .map(([named, reason]) => (reason === '' ? named : `${named} (${reason})`))
     .join(', ');
 }
 

@@ -1,3 +1,4 @@
+import type { ProjectTab } from './projects/project-detail';
 import {
   SETTINGS_SECTIONS,
   type SettingsSection,
@@ -16,7 +17,7 @@ export type Route =
   | { view: 'teams'; slug: string | null }
   | { view: 'tasks'; projectId: string | null }
   | { view: 'scheduled'; scheduleId: string | null }
-  | { view: 'projects'; projectId: string | null }
+  | { view: 'projects'; projectId: string | null; tab?: ProjectTab }
   | { view: 'knowledge'; documentId: string | null }
   | { view: 'command-center' }
   | { view: 'settings'; section: SettingsSection | null }
@@ -50,7 +51,7 @@ export function parseRoute(hash: string): Route | null {
   // Strip a leading `#` and an optional `/`, so `#/chats/<id>` and the bare
   // `#chats/<id>` both resolve the same way.
   const path = hash.replace(/^#\/?/, '');
-  const [rawView, rawId] = path.split('/', 2);
+  const [rawView, rawId, rawTab] = path.split('/');
   if (rawId !== undefined && rawId.length > 0) {
     const id = decodeId(rawId);
     if (id === null) {
@@ -67,7 +68,7 @@ export function parseRoute(hash: string): Route | null {
       case 'scheduled':
         return { view: 'scheduled', scheduleId: id };
       case 'projects':
-        return { view: 'projects', projectId: id };
+        return projectRoute(id, rawTab);
       case 'knowledge':
         return { view: 'knowledge', documentId: id };
       case 'settings': {
@@ -107,6 +108,25 @@ export function parseRoute(hash: string): Route | null {
   }
 }
 
+/** The tabs a project's page can open on, as its address names them. */
+const PROJECT_TABS = [
+  'instructions',
+  'team',
+  'settings',
+] as const satisfies readonly ProjectTab[];
+
+/** The projects view on one project, and on one of its tabs when the address names it. */
+function projectRoute(
+  projectId: string,
+  rawTab: string | undefined,
+): Route | null {
+  if (rawTab === undefined || rawTab === '') {
+    return { view: 'projects', projectId };
+  }
+  const tab = PROJECT_TABS.find((name) => name === rawTab);
+  return tab === undefined ? null : { view: 'projects', projectId, tab };
+}
+
 function sectionNamed(name: string): SettingsSection | null {
   return SETTINGS_SECTIONS.find((section) => section === name) ?? null;
 }
@@ -143,7 +163,10 @@ function idOf(route: Route): string | null {
  */
 export function formatRoute(route: Route): string {
   const id = idOf(route);
-  return id === null
-    ? `#/${route.view}`
-    : `#/${route.view}/${encodeURIComponent(id)}`;
+  if (id === null) {
+    return `#/${route.view}`;
+  }
+  const tab =
+    route.view === 'projects' && route.tab !== undefined ? `/${route.tab}` : '';
+  return `#/${route.view}/${encodeURIComponent(id)}${tab}`;
 }

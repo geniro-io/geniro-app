@@ -4,7 +4,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { McpNotesRow } from './mcp-notes-row';
-import { isMcpNotesRow } from './system-payload';
+import {
+  isMcpNotesRow,
+  type McpNotesPlaces,
+  mcpNotesPlaces,
+} from './system-payload';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -22,12 +26,17 @@ afterEach(() => {
   container = null;
 });
 
-function renderRow(message: string): HTMLElement {
+const GLOBAL_ONLY: McpNotesPlaces = { projects: [], global: true };
+
+function renderRow(
+  message: string,
+  places: McpNotesPlaces = GLOBAL_ONLY,
+): HTMLElement {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
   act(() => {
-    root!.render(<McpNotesRow message={message} />);
+    root!.render(<McpNotesRow message={message} places={places} />);
   });
   const row = container.querySelector<HTMLElement>(
     '[data-slot="mcp-notes-row"]',
@@ -52,6 +61,65 @@ describe('isMcpNotesRow', () => {
     expect(isMcpNotesRow({ message: 'm', mcpNotes: [] })).toBe(false);
     expect(isMcpNotesRow(null)).toBe(false);
     expect(isMcpNotesRow('mcpNotes')).toBe(false);
+  });
+});
+
+describe('mcpNotesPlaces', () => {
+  it('names each project whose own server a note names, once, and global when a note names a global server', () => {
+    const project = { id: 'p-1', name: 'ManifestOS' };
+
+    expect(
+      mcpNotesPlaces({
+        message: 'm',
+        mcpNotes: [
+          {
+            server: 'codegraph',
+            copy: null,
+            reason: 'command not found',
+            project,
+          },
+          {
+            server: 'datadog-mcp',
+            copy: 'datadog-mcp',
+            reason: 'not signed in yet',
+            project,
+          },
+          { server: 'linear', copy: null, reason: 'not signed in' },
+        ],
+      }),
+    ).toEqual({ projects: [project], global: true });
+  });
+
+  it('reads an old row, with no project on any note, as global only', () => {
+    expect(
+      mcpNotesPlaces({
+        message: 'm',
+        mcpNotes: [{ server: 'linear', copy: null, reason: 'not signed in' }],
+      }),
+    ).toEqual({ projects: [], global: true });
+  });
+
+  it('reads a malformed project as none', () => {
+    for (const project of [
+      { id: 'p-1' },
+      'ManifestOS',
+      { id: 'p-1', name: '' },
+    ]) {
+      expect(
+        mcpNotesPlaces({
+          message: 'm',
+          mcpNotes: [{ server: 'codegraph', copy: null, reason: 'x', project }],
+        }),
+      ).toEqual({ projects: [], global: true });
+    }
+  });
+
+  it('names nothing for a row with no notes', () => {
+    expect(mcpNotesPlaces({ message: 'm' })).toEqual({
+      projects: [],
+      global: false,
+    });
+    expect(mcpNotesPlaces(null)).toEqual({ projects: [], global: false });
   });
 });
 
@@ -95,5 +163,59 @@ describe('McpNotesRow', () => {
     });
     expect(window.location.hash).toBe('#/settings/mcp');
     window.location.hash = '';
+  });
+
+  it('links a project server to its project’s Settings tab, labelled with the project', () => {
+    const row = renderRow(
+      'Not working this turn: codegraph in ManifestOS (command not found).',
+      { projects: [{ id: 'p-1', name: 'ManifestOS' }], global: false },
+    );
+
+    const links = row.querySelectorAll('a');
+    expect(links).toHaveLength(1);
+    expect(links[0]?.getAttribute('href')).toBe('#/projects/p-1/settings');
+    expect(links[0]?.textContent).toBe('Open ManifestOS MCP servers');
+    act(() => {
+      links[0]?.click();
+    });
+    expect(window.location.hash).toBe('#/projects/p-1/settings');
+    window.location.hash = '';
+  });
+
+  it('encodes the project id in the link', () => {
+    const row = renderRow('Not working this turn: codegraph in a/b c.', {
+      projects: [{ id: 'a/b c', name: 'a/b c' }],
+      global: false,
+    });
+
+    expect(row.querySelector('a')?.getAttribute('href')).toBe(
+      '#/projects/a%2Fb%20c/settings',
+    );
+  });
+
+  it('draws the project’s link first and the global one after it, when a row names both', () => {
+    const row = renderRow(
+      'Not working this turn: linear (not signed in), codegraph in ManifestOS (command not found).',
+      { projects: [{ id: 'p-1', name: 'ManifestOS' }], global: true },
+    );
+
+    const links = row.querySelectorAll('a');
+    expect(links).toHaveLength(2);
+    expect(links[0]?.getAttribute('href')).toBe('#/projects/p-1/settings');
+    expect(links[1]?.getAttribute('href')).toBe('#/settings/mcp');
+    expect(links[1]?.textContent).toBe('Open MCP servers');
+  });
+
+  it('cuts a long project name to one line, its full label in the title', () => {
+    const name = 'A very long project name that would widen the row on a phone';
+    const row = renderRow('Not working this turn: codegraph in A very long.', {
+      projects: [{ id: 'p-1', name }],
+      global: false,
+    });
+
+    const link = row.querySelector('a');
+    expect(link?.getAttribute('title')).toBe(`Open ${name} MCP servers`);
+    expect(link?.className).toContain('truncate');
+    expect(link?.className).toContain('whitespace-nowrap');
   });
 });

@@ -168,6 +168,27 @@ function button(label: string): HTMLButtonElement {
   return found;
 }
 
+const PASSKEY_URL =
+  'https://accounts.google.com/v3/signin/challenge/pk?TL=first';
+const PASSKEY_RETRY_URL =
+  'https://accounts.google.com/v3/signin/challenge/pk?TL=second';
+const PASSWORD_URL =
+  'https://accounts.google.com/v3/signin/challenge/pwd?TL=first';
+
+function passkeyHint(): HTMLElement | null {
+  return container.querySelector<HTMLElement>(
+    '[data-slot="browser-passkey-hint"]',
+  );
+}
+
+async function dismissPasskeyHint(): Promise<void> {
+  const control = passkeyHint()?.querySelector('button') ?? null;
+  if (control === null) {
+    throw new Error('no passkey hint to dismiss');
+  }
+  await act(async () => control.click());
+}
+
 describe('BrowserPane', () => {
   it('sends the placeholder bounds and hides the view while a dialog is open', async () => {
     const pane = (dialogOpen: boolean): React.ReactElement => (
@@ -372,6 +393,114 @@ describe('BrowserPane', () => {
     expect(
       container.querySelector('[role="tab"]')?.getAttribute('title'),
     ).toContain('Opened by Engineer');
+  });
+
+  it('shows the passkey hint on a passkey challenge page, and not on another sign-in page', async () => {
+    showState(run([tab({ url: PASSKEY_URL })]));
+    await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
+
+    const text = passkeyHint()?.querySelector(
+      '[data-slot="browser-passkey-hint-text"]',
+    );
+    expect(text?.textContent).toBe(
+      "Passkeys don't work here yet — use “Try another way”.",
+    );
+    expect(text?.getAttribute('title')).toBe(text?.textContent);
+    expect(text?.className).toContain('line-clamp-2');
+    expect(text?.className).toContain('flex-1');
+    expect(text?.className).not.toContain('truncate');
+    expect(text?.querySelector('.whitespace-nowrap')?.textContent).toBe(
+      '“Try another way”.',
+    );
+
+    emit({
+      state: run([tab({ url: PASSWORD_URL })]),
+      agentOpenedTabId: null,
+      dockedBack: false,
+    });
+
+    expect(passkeyHint()).toBeNull();
+  });
+
+  it('puts the passkey hint above the page and keeps the page visible under it', async () => {
+    showState(run([tab({ url: PASSKEY_URL })]));
+    await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
+
+    expect(passkeyHint()?.nextElementSibling?.getAttribute('role')).toBe(
+      'tabpanel',
+    );
+    expect(setBounds).toHaveBeenLastCalledWith(RUN, {
+      x: 10,
+      y: 20,
+      width: 300,
+      height: 200,
+    });
+  });
+
+  it('hides the passkey hint on Dismiss until the tab moves to another passkey challenge', async () => {
+    showState(run([tab({ url: PASSKEY_URL })]));
+    await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
+
+    expect(
+      passkeyHint()?.querySelector('button')?.getAttribute('aria-label'),
+    ).toBe('Dismiss');
+    await dismissPasskeyHint();
+    expect(passkeyHint()).toBeNull();
+
+    emit({
+      state: run([
+        tab({ url: PASSKEY_URL, title: 'Sign in - Google Accounts' }),
+      ]),
+      agentOpenedTabId: null,
+      dockedBack: false,
+    });
+    expect(passkeyHint()).toBeNull();
+
+    emit({
+      state: run([tab({ url: PASSKEY_RETRY_URL })]),
+      agentOpenedTabId: null,
+      dockedBack: false,
+    });
+    expect(passkeyHint()).not.toBeNull();
+  });
+
+  it('follows the active tab, and a dismissed tab stays dismissed when another tab is shown', async () => {
+    const first = tab({ id: 't1', url: PASSKEY_URL });
+    const second = tab({ id: 't2', url: PASSKEY_RETRY_URL });
+    showState(run([first, second]));
+    await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
+    await dismissPasskeyHint();
+
+    emit({
+      state: run([first, second], { activeTabId: 't2' }),
+      agentOpenedTabId: null,
+      dockedBack: false,
+    });
+    expect(passkeyHint()).not.toBeNull();
+    await dismissPasskeyHint();
+
+    emit({
+      state: run([first, second], { activeTabId: 't1' }),
+      agentOpenedTabId: null,
+      dockedBack: false,
+    });
+    expect(passkeyHint()).toBeNull();
+  });
+
+  it('hides the passkey hint when the active tab is an ordinary page', async () => {
+    const passkey = tab({ id: 't1', url: PASSKEY_URL });
+    const plain = tab({ id: 't2', url: 'https://example.com/' });
+    showState(run([passkey, plain]));
+    await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
+    expect(passkeyHint()).not.toBeNull();
+
+    emit({
+      state: run([passkey, plain], { activeTabId: 't2' }),
+      agentOpenedTabId: null,
+      dockedBack: false,
+    });
+
+    expect(passkeyHint()).toBeNull();
   });
 
   it('shows Dock back instead of the view while popped out', async () => {

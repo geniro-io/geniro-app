@@ -37,6 +37,7 @@ function server(over: Partial<McpRegistryServer> = {}): McpRegistryServer {
     resourceCount: null,
     lastCheckedAt: null,
     signedIn: false,
+    signInProblem: null,
     ...over,
   };
 }

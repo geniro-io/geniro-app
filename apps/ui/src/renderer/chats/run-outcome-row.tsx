@@ -96,7 +96,7 @@ export function RunOutcomeRow({
           {superseded ? (
             <span className="shrink-0 italic">superseded</span>
           ) : null}
-          <FoldChevron open={open} className="size-3.5 shrink-0" />
+          <FoldChevron open={open} className="size-3.5" />
         </button>
       </EventRow>
       {open ? (

@@ -52,7 +52,7 @@ export function PullRequestOutcomeHistory({
         title={open ? 'Hide the outcomes' : 'Show every recorded outcome'}
         onClick={() => setOpen((wasOpen) => !wasOpen)}
         className="flex w-full min-w-0 items-center gap-1.5 px-1 text-left text-xs text-muted-foreground hover:text-foreground">
-        <FoldChevron open={open} className="size-3 shrink-0" />
+        <FoldChevron open={open} className="size-3" />
         <AcceptanceBadge acceptance={newest.acceptance} />
         <span className="min-w-0">{outcomeHistoryLine(history)}</span>
       </button>

@@ -323,10 +323,7 @@ function ChangeEntry({
         onClick={onToggle}
         className="block w-full min-w-0 cursor-pointer rounded-md text-left transition-colors focus-outline is-hover:bg-accent is-active:opacity-72">
         <Row gap={2} className="min-h-[24px] flex-wrap gap-y-[2px]">
-          <FoldChevron
-            open={!folded}
-            className="size-[14px] shrink-0 text-hint"
-          />
+          <FoldChevron open={!folded} className="size-[14px] text-hint" />
           <RowText
             className={cn(
               'max-w-full shrink-0 font-medium',

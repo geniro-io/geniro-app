@@ -303,7 +303,7 @@ function AgentsPanel({
               'flex items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[11px] font-normal text-muted-foreground hover:text-foreground',
               CONTROL_HOVER,
             )}>
-            <FoldChevron open={settledOpen} className="size-[12px] shrink-0" />
+            <FoldChevron open={settledOpen} className="size-[12px]" />
             {workingAgentsSummary(settled)}
           </button>
           {settledOpen

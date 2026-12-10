@@ -110,7 +110,7 @@ export function ProjectInstructionSizes({
                     </span>
                     <FoldChevron
                       open={expanded}
-                      className="size-[14px] shrink-0 text-muted-foreground"
+                      className="size-[14px] text-muted-foreground"
                     />
                   </button>
                   {expanded ? (

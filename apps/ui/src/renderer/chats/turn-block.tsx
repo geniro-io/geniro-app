@@ -358,10 +358,7 @@ export const TurnBlock = memo(function TurnBlock({
               aria-label={`${folded.open ? 'Fold' : 'Show'} the earlier part of ${name}'s turn`}
               onClick={folded.toggle}
               className="-ml-1 flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 text-left text-[11px] leading-4 font-medium uppercase transition-colors duration-fast hover:bg-accent/60 focus-outline active:bg-accent">
-              <FoldChevron
-                open={folded.open}
-                className="size-[14px] shrink-0"
-              />
+              <FoldChevron open={folded.open} className="size-[14px]" />
               {identity}
               {shut ? (
                 <span

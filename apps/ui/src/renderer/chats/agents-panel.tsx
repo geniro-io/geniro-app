@@ -991,7 +991,7 @@ function ConversationSection({
         // `font-normal`: global.css's base `button` rule would otherwise weight
         // the whole header like the label it carries.
         className="flex items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-[11px] font-normal text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground">
-        <FoldChevron open={open} className="size-3 shrink-0" />
+        <FoldChevron open={open} className="size-3" />
         <span className="flex size-3.5 shrink-0 items-center justify-center">
           {icon}
         </span>
@@ -1925,7 +1925,7 @@ export function ThreadPullRequestsSection({
             aria-expanded={settledOpen}
             className="w-fit gap-1 px-1 text-xs text-muted-foreground"
             onClick={() => setSettledOpen((wasOpen) => !wasOpen)}>
-            <FoldChevron open={settledOpen} className="size-3 shrink-0" />
+            <FoldChevron open={settledOpen} className="size-3" />
             Merged &amp; closed · {settled.length}
           </Button>
           {settledOpen ? (

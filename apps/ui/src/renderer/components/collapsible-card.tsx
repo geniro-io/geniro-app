@@ -33,7 +33,7 @@ export function CollapsibleCard({
         {header}
         <FoldChevron
           open={open}
-          className="ml-auto size-4 shrink-0 text-muted-foreground"
+          className="ml-auto size-4 text-muted-foreground"
         />
       </button>
       {open ? (

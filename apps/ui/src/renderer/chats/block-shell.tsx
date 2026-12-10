@@ -791,7 +791,7 @@ export function BlockShell({
   const identity = (
     <>
       {collapsible ? (
-        <FoldChevron open={open} className="size-[14px] shrink-0 text-hint" />
+        <FoldChevron open={open} className="size-[14px] text-hint" />
       ) : null}
       {kindIcon}
       <RowText className="font-medium text-foreground">{title}</RowText>

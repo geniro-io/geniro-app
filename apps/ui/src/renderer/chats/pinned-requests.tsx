@@ -246,7 +246,7 @@ export function PinnedRequests<T extends { id: string; payload?: unknown }>({
           <FoldChevron
             open={!folded}
             slot="pinned-request-chevron"
-            className="size-[14px] shrink-0 text-muted-foreground"
+            className="size-[14px] text-muted-foreground"
           />
         </button>
         {tabbed && !folded && shownId !== undefined ? (

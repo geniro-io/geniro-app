@@ -312,10 +312,7 @@ export function ReceiptRow({
         </span>
       )}
       {onToggle === undefined ? null : (
-        <FoldChevron
-          open={open === true}
-          className="size-[14px] shrink-0 text-hint"
-        />
+        <FoldChevron open={open === true} className="size-[14px] text-hint" />
       )}
     </>
   );

@@ -975,10 +975,7 @@ function Section({
         // "we should reduce font size for groups and their counts in bottom".
         // It stays a HEADING by weight and colour below, not by size.
         className="flex items-center gap-1 text-left text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50">
-        <FoldChevron
-          open={open}
-          className="size-3 shrink-0 text-muted-foreground"
-        />
+        <FoldChevron open={open} className="size-3 text-muted-foreground" />
         {/* ONE LINE, asked for as such. A folded block is a heading and a
             total, and "Available, not loaded" wrapping under its own figure
             made the shortest row on the panel the tallest. The TITLE gives way

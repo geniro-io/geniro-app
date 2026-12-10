@@ -184,7 +184,7 @@ function ToolRow({
           'flex min-h-[26px] w-full items-center gap-2 pl-2 text-left text-[12.5px] text-muted-foreground transition-colors hover:text-foreground',
           toolRowAccent(payload, status === 'error'),
         )}>
-        <FoldChevron open={open} className="size-3 shrink-0" />
+        <FoldChevron open={open} className="size-3" />
         <ToolCallIcon payload={payload} status={status} className="size-3.5" />
         <span
           className={cn(
@@ -405,7 +405,7 @@ const GroupedTools = memo(function GroupedTools({
         aria-expanded={open}
         onClick={() => setOverride(!open)}
         className="flex items-center gap-[7px] text-left text-[12.5px] text-muted-foreground transition-colors hover:text-foreground">
-        <FoldChevron open={open} className="size-3.5 shrink-0" />
+        <FoldChevron open={open} className="size-3.5" />
         {/*
           Said out loud, because the alternative is what the user reported:
           rows of commands nobody in this conversation asked for, with nothing

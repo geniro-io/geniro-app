@@ -699,7 +699,7 @@ function FoldedGroup({
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
         className="flex items-center gap-[6px] rounded-md px-[6px] py-[4px] text-[11px] font-medium text-muted-foreground transition-colors duration-fast ease-standard focus-outline-inset is-hover:bg-accent/40 is-hover:text-foreground">
-        <FoldChevron open={open} className="size-[12px] shrink-0" />
+        <FoldChevron open={open} className="size-[12px]" />
         {title}
         <span className="tabular-nums text-hint">{count}</span>
       </button>

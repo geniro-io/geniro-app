@@ -375,7 +375,7 @@ function FramedArtifactCard({
                 aria-expanded={open}
                 onClick={() => setOverride(!open)}
                 className="flex min-w-0 items-center gap-1">
-                <FoldChevron open={open} className="size-3 shrink-0" />
+                <FoldChevron open={open} className="size-3" />
                 <span className="truncate" title={artifact.title}>
                   {artifact.title}
                 </span>

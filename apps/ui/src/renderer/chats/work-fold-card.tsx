@@ -56,7 +56,7 @@ export function WorkFoldCard({
             <FoldChevron
               open={fold.open}
               slot="work-fold-chevron"
-              className="size-[14px] shrink-0 text-hint"
+              className="size-[14px] text-hint"
             />
           </span>
         </button>

@@ -52,8 +52,23 @@ function maskedUrl(word: string): string {
     return looksLikeCredential(word) ? MCP_HIDDEN_VALUE : word;
   }
   let changed = false;
+  if (
+    url.username !== '' &&
+    (url.password === '' || looksLikeCredential(decodedSegment(url.username)))
+  ) {
+    url.username = MCP_HIDDEN_VALUE;
+    changed = true;
+  }
   if (url.password !== '') {
     url.password = MCP_HIDDEN_VALUE;
+    changed = true;
+  }
+  const segments = url.pathname.split('/');
+  const maskedSegments = segments.map((segment) =>
+    looksLikeCredential(decodedSegment(segment)) ? MCP_HIDDEN_VALUE : segment,
+  );
+  if (maskedSegments.some((segment, index) => segment !== segments[index])) {
+    url.pathname = maskedSegments.join('/');
     changed = true;
   }
   for (const [key, value] of [...url.searchParams]) {
@@ -63,6 +78,30 @@ function maskedUrl(word: string): string {
     }
   }
   return changed ? decodeURIComponent(url.toString()) : word;
+}
+
+function decodedSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+const URL_IN_TEXT = /https?:\/\/[^\s"'<>()`]+/g;
+
+/**
+ * Free text an agent may read, such as a connection problem: every URL in it
+ * masked as a target is, then each word as a command line's would be.
+ */
+export function maskedText(text: string): string {
+  let masked = '';
+  let from = 0;
+  for (const match of text.matchAll(URL_IN_TEXT)) {
+    masked += maskedTarget(text.slice(from, match.index)) + maskedUrl(match[0]);
+    from = match.index + match[0].length;
+  }
+  return redactSecrets(masked + maskedTarget(text.slice(from)));
 }
 
 /** One registry server as `read_mcp_servers` hands it to an agent: no file text, no values. */
@@ -98,7 +137,7 @@ export function serverViewOf(
     target: server.target === null ? null : maskedTarget(server.target),
     approval: server.approval,
     status: server.status,
-    problem: server.detail === null ? null : redactSecrets(server.detail),
+    problem: server.detail === null ? null : maskedText(server.detail),
     offInProject,
     keysMissing: server.secretsMissing,
     signIn: server.signIn,
@@ -239,6 +278,23 @@ export function saveInputOf(
       `${values} is both in ${plainField} and in ${secretField}`,
     );
   }
+  const auth = args.auth ?? authOf(base);
+  if (args.auth === 'key' && !remote) {
+    return refusal(
+      'INVALID_ARGS',
+      "auth key is a remote server's key in a header: a command server's keys go in secret_env, with auth none",
+    );
+  }
+  if (
+    remote &&
+    auth === 'key' &&
+    !Object.values(values).some((value) => value.secret)
+  ) {
+    return refusal(
+      'INVALID_ARGS',
+      'auth key needs the header that carries the key: name it in secret_headers and the user types its value in Settings → MCP servers',
+    );
+  }
   if (remote) {
     return {
       ok: true,
@@ -247,7 +303,7 @@ export function saveInputOf(
         url: args.url ?? base?.url,
         transport: args.transport ?? base?.transport,
         headers: values,
-        auth: args.auth ?? authOf(base),
+        auth,
         enabled: args.enabled ?? base?.enabled,
       },
     };
@@ -260,7 +316,7 @@ export function saveInputOf(
       command: args.command ?? base?.command,
       args: args.args ?? (args.command === undefined ? base?.args : undefined),
       env,
-      auth: args.auth ?? authOf(base),
+      auth,
       enabled: args.enabled ?? base?.enabled,
     },
   };

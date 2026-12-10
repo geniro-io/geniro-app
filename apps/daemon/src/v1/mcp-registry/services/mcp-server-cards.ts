@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 
 import {
@@ -29,6 +31,7 @@ import {
   type McpServerInput,
 } from '../mcp-registry.types';
 import { fileLinesOf, saveInputOf } from '../utils/mcp-agent-view';
+import { registryFileOf } from '../utils/mcp-cli-definition';
 import {
   mcpServerFileOf,
   mcpServerFileText,
@@ -37,7 +40,10 @@ import {
   targetOf,
 } from '../utils/mcp-server-file';
 import { McpAgentToolsService } from './mcp-agent-tools.service';
-import { McpDiscoveryService } from './mcp-discovery.service';
+import {
+  type McpCandidate,
+  McpDiscoveryService,
+} from './mcp-discovery.service';
 import { McpRegistryService } from './mcp-registry.service';
 import { McpServerStoreService } from './mcp-server-store.service';
 
@@ -278,13 +284,12 @@ export class DeleteMcpServerCard
     }
     const { projectId, projectName, stored } = found.server;
     const server = stored.value;
+    const secrets = server === null ? null : secretNamesOf(server);
     const keys =
-      server === null
-        ? false
-        : server.auth === 'oauth' ||
-          secretNamesOf(server).env.length +
-            secretNamesOf(server).headers.length >
-            0;
+      server !== null &&
+      secrets !== null &&
+      (server.auth === 'oauth' ||
+        secrets.env.length + secrets.headers.length > 0);
     const copiesOff = (server?.movedFrom ?? []).filter(
       (from) => from.on !== true,
     );
@@ -539,6 +544,24 @@ export class SwitchMcpServerCard
 interface MovePlanItem {
   item: McpMoveItem;
   target: string;
+  /** What the move writes for this server, as the card showed it. */
+  file: string;
+}
+
+/** The file a move writes for a server found in the CLIs, keys as marks. */
+function movedFileOf(candidate: McpCandidate): McpServerFile {
+  return registryFileOf(
+    candidate.name,
+    candidate.definition,
+    candidate.signIn,
+    [],
+  );
+}
+
+function movedFileHashOf(candidate: McpCandidate): string {
+  return createHash('sha256')
+    .update(JSON.stringify(movedFileOf(candidate)))
+    .digest('hex');
 }
 
 /** `move_mcp_servers`: servers the CLIs define, moved into Geniro as the card shows them. */
@@ -564,14 +587,27 @@ export class MoveMcpServersCard
     args: McpAgentMoveArgs,
     { runId }: { runId: string },
   ): Promise<ResourceCardPrepared> {
-    const found = await this.discovery.list(this.agent.profiles());
+    const { candidates } = await this.discovery.candidates(
+      this.agent.profiles(),
+    );
     const plan: MovePlanItem[] = [];
+    const names: string[] = [];
     const rows: ResourceCardRow[] = [];
     const copies: string[] = [];
     let commands = false;
     let keys = false;
     for (const wanted of args.servers) {
-      const server = found.servers.find((entry) => entry.key === wanted.key);
+      if (wanted.to === 'global' && wanted.project !== undefined) {
+        return {
+          ok: false,
+          code: 'INVALID_ARGS',
+          message:
+            'a global move names no project: leave project out, or set to project',
+        };
+      }
+      const server = candidates.find(
+        (entry) => entry.key === wanted.key && !entry.moved,
+      );
       if (server === undefined) {
         return {
           ok: false,
@@ -641,14 +677,32 @@ export class MoveMcpServersCard
           message: `${server.name} is taken in its list: pass another name`,
         };
       }
-      plan.push({ item, target: server.target });
+      plan.push({
+        item,
+        target: server.target,
+        file: movedFileHashOf(server),
+      });
       commands ||= server.kind === 'command';
       keys ||= server.secretCount > 0;
+      const label = wanted.name ?? server.name;
+      names.push(label);
       rows.push({
-        label: wanted.name ?? server.name,
+        label,
         value: `→ ${where} · ${server.kind === 'remote' ? 'address' : 'runs'} ${server.target}`,
         path: true,
       });
+      if (server.inGeniro === null) {
+        for (const line of fileLinesOf(movedFileOf(server)).slice(1)) {
+          rows.push({
+            label:
+              args.servers.length === 1
+                ? line.label
+                : `${label} · ${line.label}`,
+            value: line.value,
+            ...(line.path === true ? { path: true } : {}),
+          });
+        }
+      }
       for (const source of server.sources.filter(
         (entry) => !entry.moved && entry.ticked,
       )) {
@@ -676,10 +730,8 @@ export class MoveMcpServersCard
           resource: 'mcp_server',
           action: 'import',
           name:
-            plan.length === 1
-              ? (rows[0]?.label ?? '')
-              : `${plan.length} MCP servers`,
-          summary: `Move ${rows.map((row) => row.label).join(', ')} from the CLIs into Geniro`,
+            plan.length === 1 ? (names[0] ?? '') : `${plan.length} MCP servers`,
+          summary: `Move ${names.join(', ')} from the CLIs into Geniro`,
           primary:
             plan.length === 1
               ? 'Move and approve'
@@ -709,12 +761,18 @@ export class MoveMcpServersCard
     const { items } = plan as { items: MovePlanItem[] };
     try {
       const profiles = this.agent.profiles();
-      const now = await this.discovery.list(profiles);
+      const { candidates } = await this.discovery.candidates(profiles);
       const skipped: string[] = [];
       const moving: McpMoveItem[] = [];
-      for (const { item, target } of items) {
-        const server = now.servers.find((entry) => entry.key === item.key);
-        if (server === undefined || server.target !== target) {
+      for (const { item, target, file } of items) {
+        const server = candidates.find(
+          (entry) => entry.key === item.key && !entry.moved,
+        );
+        if (
+          server === undefined ||
+          server.target !== target ||
+          movedFileHashOf(server) !== file
+        ) {
           skipped.push(
             `${item.name ?? item.key}: changed in the CLI since the card was shown`,
           );

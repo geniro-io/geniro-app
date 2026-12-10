@@ -859,7 +859,7 @@ export class NotificationsGateway
       };
     }
     const via =
-      client !== undefined && cameViaRemote(client.handshake.headers ?? {})
+      client === undefined || cameViaRemote(client.handshake.headers ?? {})
         ? 'remote'
         : 'desktop';
     // A paired device's Approve on a card only the Mac may approve: not

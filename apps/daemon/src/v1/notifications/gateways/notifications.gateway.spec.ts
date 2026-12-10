@@ -1110,6 +1110,33 @@ describe('verdict round-trip', () => {
     gw.onModuleDestroy();
   });
 
+  it('keeps a Mac-only card waiting when a verdict arrives with no socket to tell where it came from', () => {
+    const approvals = new ApprovalRegistry();
+    const respond = vi.fn(
+      (_allow: boolean, _answer?: string, _optionId?: string) => true,
+    );
+    approvals.track({
+      runId: 'r1',
+      memberId: 'n1',
+      requestId: 'req-mac',
+      toolName: HOST_SAVE_MCP_SERVER_TOOL,
+      input: { resource: 'mcp_server', macOnly: true },
+      question: false,
+      respond,
+    });
+    const gw = gatewayFor(approvals, new CardReportsService());
+
+    expect(
+      gw.verdict({ runId: 'r1', requestId: 'req-mac', allow: true }),
+    ).toEqual({
+      event: 'verdict_ack',
+      data: { runId: 'r1', requestId: 'req-mac', status: 'invalid' },
+    });
+    expect(respond).not.toHaveBeenCalled();
+    expect(approvals.listByRun('r1')).toHaveLength(1);
+    gw.onModuleDestroy();
+  });
+
   it('lets a paired device deny a Mac-only card', () => {
     const approvals = new ApprovalRegistry();
     const respond = vi.fn(

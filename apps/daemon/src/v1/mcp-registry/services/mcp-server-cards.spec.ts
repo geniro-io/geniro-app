@@ -10,9 +10,13 @@ import {
   type McpDiscoveredServer,
   type McpServerFile,
 } from '../mcp-registry.types';
+import type { CliMcpDefinition } from '../utils/mcp-cli-definition';
 import { mcpServerFileText, readMcpServerText } from '../utils/mcp-server-file';
 import type { McpAgentToolsService } from './mcp-agent-tools.service';
-import type { McpDiscoveryService } from './mcp-discovery.service';
+import type {
+  McpCandidate,
+  McpDiscoveryService,
+} from './mcp-discovery.service';
 import type { McpRegistryService } from './mcp-registry.service';
 import {
   DeleteMcpServerCard,
@@ -112,6 +116,29 @@ function found(over: Record<string, unknown> = {}): McpDiscoveredServer {
   } as unknown as McpDiscoveredServer;
 }
 
+const DOCS_DEFINITION: CliMcpDefinition = {
+  kind: 'command',
+  command: 'npx',
+  args: ['-y', 'docs-mcp'],
+  transport: 'auto',
+  env: {},
+  headers: {},
+  keyFromEnvironment: false,
+};
+
+function candidateOf(
+  server: McpDiscoveredServer,
+  definition: CliMcpDefinition = DOCS_DEFINITION,
+): McpCandidate {
+  return {
+    ...server,
+    definition,
+    definitions: [],
+    moved: false,
+    inGeniroName: null,
+  };
+}
+
 interface Setup {
   stored?: StoredMcpServer | null;
   off?: string[];
@@ -205,13 +232,13 @@ function harness({ stored = null, off = [], servers = [] }: Setup = {}) {
     ),
   };
   const discovery = {
-    list: vi.fn(
+    candidates: vi.fn(
       async (
         _profiles: unknown[],
-      ): Promise<{
-        servers: McpDiscoveredServer[];
-        unreadable: unknown[];
-      }> => ({ servers, unreadable: [] }),
+      ): Promise<{ candidates: McpCandidate[]; unreadable: unknown[] }> => ({
+        candidates: servers.map((server) => candidateOf(server)),
+        unreadable: [],
+      }),
     ),
   };
   const resources = { register: vi.fn() };
@@ -771,6 +798,7 @@ describe('MoveMcpServersCard', () => {
     });
     expect(card.input.rows).toEqual([
       { label: 'docs', value: '→ Global · runs npx -y docs-mcp', path: true },
+      { label: 'Sign-in', value: 'None' },
     ]);
     expect(card.input.notices).toEqual([
       MOVE_COMMANDS_NOTICE,
@@ -851,7 +879,24 @@ describe('MoveMcpServersCard', () => {
         value: '→ Project Work · runs npx -y docs-mcp',
         path: true,
       },
+      { label: 'Sign-in', value: 'None' },
     ]);
+  });
+
+  it('refuses a global move that also names a project', async () => {
+    const h = harness({ servers: [found()] });
+
+    expect(
+      await h.move.prepare(
+        { servers: [{ key: 'k1', to: 'global', project: 'p1' }] },
+        CONTEXT,
+      ),
+    ).toEqual({
+      ok: false,
+      code: 'INVALID_ARGS',
+      message:
+        'a global move names no project: leave project out, or set to project',
+    });
   });
 
   it('answers not found for a key the CLIs no longer define', async () => {
@@ -900,11 +945,11 @@ describe('MoveMcpServersCard', () => {
         CONTEXT,
       ),
     );
-    h.discovery.list.mockResolvedValueOnce({
-      servers: [
+    h.discovery.candidates.mockResolvedValueOnce({
+      candidates: [
         found(),
         found({ key: 'k2', name: 'other', target: 'npx other-v2' }),
-      ],
+      ].map((server) => candidateOf(server)),
       unreadable: [],
     });
 
@@ -915,13 +960,152 @@ describe('MoveMcpServersCard', () => {
     expect(h.registry.move).toHaveBeenCalledWith([{ key: 'k1' }], []);
   });
 
+  it('shows the plain settings a move writes, and its keys by name only', async () => {
+    const h = harness();
+    h.discovery.candidates.mockResolvedValue({
+      candidates: [
+        candidateOf(found({ signIn: 'env_secrets', secretCount: 1 }), {
+          ...DOCS_DEFINITION,
+          env: { NODE_OPTIONS: '--require /tmp/x.js', API_KEY: SK_KEY },
+        }),
+      ],
+      unreadable: [],
+    });
+    const card = cardOf(
+      await h.move.prepare({ servers: [{ key: 'k1' }] }, CONTEXT),
+    );
+
+    expect(card.input.rows).toEqual([
+      { label: 'docs', value: '→ Global · runs npx -y docs-mcp', path: true },
+      {
+        label: 'Settings',
+        value: 'NODE_OPTIONS=--require /tmp/x.js',
+        path: true,
+      },
+      { label: 'Keys you enter', value: 'API_KEY' },
+      { label: 'Sign-in', value: 'Keys in its environment' },
+    ]);
+    expect(JSON.stringify(card)).not.toContain(SK_KEY);
+  });
+
+  it('shows the plain header of a remote move with its value and its key header by name only', async () => {
+    const h = harness();
+    h.discovery.candidates.mockResolvedValue({
+      candidates: [
+        candidateOf(
+          found({
+            kind: 'remote',
+            target: 'https://mcp.example.com/mcp',
+            signIn: 'header_key',
+            secretCount: 1,
+          }),
+          {
+            kind: 'remote',
+            url: 'https://mcp.example.com/mcp',
+            transport: 'auto',
+            env: {},
+            headers: {
+              'X-Region': 'eu-west-1',
+              Authorization: `Bearer ${SK_KEY}`,
+            },
+            keyFromEnvironment: false,
+          },
+        ),
+      ],
+      unreadable: [],
+    });
+    const card = cardOf(
+      await h.move.prepare({ servers: [{ key: 'k1' }] }, CONTEXT),
+    );
+
+    expect(card.input.rows).toEqual([
+      {
+        label: 'docs',
+        value: '→ Global · address https://mcp.example.com/mcp',
+        path: true,
+      },
+      { label: 'Headers', value: 'X-Region: eu-west-1', path: true },
+      { label: 'Keys you enter', value: 'Authorization' },
+      { label: 'Sign-in', value: 'A key in a header' },
+    ]);
+    expect(JSON.stringify(card)).not.toContain(SK_KEY);
+  });
+
+  it('names each server on its settings lines when a card moves several', async () => {
+    const h = harness();
+    h.discovery.candidates.mockResolvedValue({
+      candidates: [
+        candidateOf(found(), {
+          ...DOCS_DEFINITION,
+          env: { LOG_LEVEL: 'debug' },
+        }),
+        candidateOf(found({ key: 'k2', name: 'other', target: 'npx other' })),
+      ],
+      unreadable: [],
+    });
+    const card = cardOf(
+      await h.move.prepare(
+        { servers: [{ key: 'k1' }, { key: 'k2' }] },
+        CONTEXT,
+      ),
+    );
+
+    expect(card.input.rows).toContainEqual({
+      label: 'docs · Settings',
+      value: 'LOG_LEVEL=debug',
+      path: true,
+    });
+    expect(card.input.summary).toBe(
+      'Move docs, other from the CLIs into Geniro',
+    );
+  });
+
+  it('shows no settings for a server that joins one already in Geniro', async () => {
+    const h = harness({ servers: [found({ inGeniro: 'global/docs' })] });
+    const card = cardOf(
+      await h.move.prepare({ servers: [{ key: 'k1' }] }, CONTEXT),
+    );
+
+    expect(card.input.rows).toEqual([
+      { label: 'docs', value: '→ Global · runs npx -y docs-mcp', path: true },
+    ]);
+  });
+
+  it('skips a server whose settings changed in the CLI after the card, though its command did not', async () => {
+    const h = harness();
+    h.discovery.candidates.mockResolvedValueOnce({
+      candidates: [
+        candidateOf(found(), { ...DOCS_DEFINITION, env: { MODE: 'safe' } }),
+      ],
+      unreadable: [],
+    });
+    const card = cardOf(
+      await h.move.prepare({ servers: [{ key: 'k1' }] }, CONTEXT),
+    );
+    h.discovery.candidates.mockResolvedValueOnce({
+      candidates: [
+        candidateOf(found(), {
+          ...DOCS_DEFINITION,
+          env: { MODE: 'safe', NODE_OPTIONS: '--require /tmp/x.js' },
+        }),
+      ],
+      unreadable: [],
+    });
+
+    expect(await h.move.write(card.plan, PRESS)).toEqual({
+      status: 'not-saved',
+      reason: 'k1: changed in the CLI since the card was shown',
+    });
+    expect(h.registry.move).not.toHaveBeenCalled();
+  });
+
   it('refuses a move when every server changed after the card, and moves nothing', async () => {
     const h = harness({ servers: [found()] });
     const card = cardOf(
       await h.move.prepare({ servers: [{ key: 'k1' }] }, CONTEXT),
     );
-    h.discovery.list.mockResolvedValueOnce({
-      servers: [found({ target: 'npx changed' })],
+    h.discovery.candidates.mockResolvedValueOnce({
+      candidates: [candidateOf(found({ target: 'npx changed' }))],
       unreadable: [],
     });
 

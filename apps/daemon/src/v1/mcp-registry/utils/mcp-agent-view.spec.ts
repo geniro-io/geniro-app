@@ -3,10 +3,14 @@ import { describe, expect, it } from 'vitest';
 import type { McpRegistryServer, McpServerFile } from '../mcp-registry.types';
 import {
   maskedTarget,
+  maskedText,
   MCP_HIDDEN_VALUE,
   saveInputOf,
   serverViewOf,
 } from './mcp-agent-view';
+
+const PATH_KEY = `sk-live-${'Ab3'.repeat(11)}`;
+const GH_TOKEN = `ghp_${'x7Y'.repeat(12)}`;
 
 function server(over: Partial<McpRegistryServer> = {}): McpRegistryServer {
   return {
@@ -62,10 +66,37 @@ describe('maskedTarget', () => {
     );
   });
 
+  it('masks a key written as a segment of the URL path and keeps the rest of the address', () => {
+    expect(maskedTarget(`https://mcp.example.com/${PATH_KEY}/sse`)).toBe(
+      `https://mcp.example.com/${MCP_HIDDEN_VALUE}/sse`,
+    );
+  });
+
+  it('masks a key written as the user part of a URL', () => {
+    expect(maskedTarget(`https://${GH_TOKEN}@mcp.example.com/mcp`)).toBe(
+      `https://${MCP_HIDDEN_VALUE}@mcp.example.com/mcp`,
+    );
+  });
+
+  it('leaves an ordinary URL path as it is', () => {
+    const target = 'https://mcp.example.com/v1/workspaces/acme-docs/sse';
+
+    expect(maskedTarget(target)).toBe(target);
+  });
+
   it('leaves ordinary paths and flags as they are', () => {
     const target = '/usr/local/bin/node ./server.js --port 8080 --verbose';
 
     expect(maskedTarget(target)).toBe(target);
+  });
+});
+
+describe('maskedText', () => {
+  it('leaves a sentence with no key in it as it is', () => {
+    const text =
+      'Connection refused at https://mcp.example.com/mcp (status=401).';
+
+    expect(maskedText(text)).toBe(text);
   });
 });
 
@@ -245,6 +276,50 @@ describe('saveInputOf', () => {
     ).toMatchObject({ ok: false, code: 'KEY_IN_ARGUMENTS' });
   });
 
+  it.each([
+    ['its path', `https://mcp.example.com/${PATH_KEY}/sse`],
+    ['its user part', `https://${GH_TOKEN}@mcp.example.com/mcp`],
+  ])('refuses a key written into the url, in %s', (_case, url) => {
+    expect(saveInputOf({ name: 'docs', url }, null)).toMatchObject({
+      ok: false,
+      code: 'KEY_IN_ARGUMENTS',
+    });
+  });
+
+  it('refuses auth key on a remote server with no header to carry the key', () => {
+    expect(
+      saveInputOf(
+        {
+          name: 'docs',
+          url: 'https://mcp.example.com/mcp',
+          headers: { 'X-Workspace': 'acme' },
+          auth: 'key',
+        },
+        null,
+      ),
+    ).toMatchObject({ ok: false, code: 'INVALID_ARGS' });
+  });
+
+  it('takes auth key on a remote server that names its key header', () => {
+    expect(
+      saveInputOf(
+        {
+          name: 'docs',
+          url: 'https://mcp.example.com/mcp',
+          secretHeaders: ['Authorization'],
+          auth: 'key',
+        },
+        null,
+      ),
+    ).toMatchObject({ ok: true, input: { auth: 'key' } });
+  });
+
+  it('refuses auth key on a command server', () => {
+    expect(
+      saveInputOf({ name: 'docs', command: 'npx', auth: 'key' }, null),
+    ).toMatchObject({ ok: false, code: 'INVALID_ARGS' });
+  });
+
   it('refuses a key written into the url', () => {
     expect(
       saveInputOf(
@@ -335,6 +410,22 @@ describe('serverViewOf', () => {
 
     expect(view.target).toBe('https://mcp.example.com/mcp?token=***');
     expect(view.keysMissing).toEqual(['API_KEY']);
+  });
+
+  it('masks a key in a URL the connection problem quotes', () => {
+    const view = serverViewOf(
+      server({
+        status: 'failed',
+        detail: `The server did not answer (fetch failed: https://mcp.example.com/${PATH_KEY}/sse?token=abc123).`,
+      }),
+      null,
+      null,
+      () => 'Work',
+    );
+
+    expect(view.problem).toBe(
+      `The server did not answer (fetch failed: https://mcp.example.com/${MCP_HIDDEN_VALUE}/sse?token=${MCP_HIDDEN_VALUE}).`,
+    );
   });
 
   it('names a CLI profile by its name and an unnamed one as default', () => {

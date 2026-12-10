@@ -26,13 +26,13 @@ afterEach(() => {
 const toggle = (): HTMLButtonElement =>
   container.querySelector<HTMLButtonElement>('[data-slot="work-fold-toggle"]')!;
 
-const chevronClass = (): string | null | undefined =>
+const chevronState = (): string | null | undefined =>
   container
     .querySelector('[data-slot="work-fold-chevron"]')
-    ?.getAttribute('class');
+    ?.getAttribute('data-state');
 
 describe('WorkFoldCard chevron', () => {
-  it('points DOWN while the block is open and UP once it is folded', () => {
+  it('points UP while the block is open and DOWN once it is folded', () => {
     act(() => {
       root.render(
         <WorkFoldCard
@@ -47,13 +47,13 @@ describe('WorkFoldCard chevron', () => {
     });
 
     expect(toggle().getAttribute('aria-expanded')).toBe('true');
-    expect(chevronClass()).toContain('lucide-chevron-down');
+    expect(chevronState()).toBe('open');
 
     act(() => {
       toggle().click();
     });
 
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
-    expect(chevronClass()).toContain('lucide-chevron-up');
+    expect(chevronState()).toBe('closed');
   });
 });

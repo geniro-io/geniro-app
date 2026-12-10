@@ -1,4 +1,4 @@
-import { ChevronRight, Cpu, SquareTerminal } from 'lucide-react';
+import { Cpu, SquareTerminal } from 'lucide-react';
 import { useContext, useState } from 'react';
 
 import {
@@ -24,6 +24,7 @@ import {
   ShareStack,
 } from '../components/process-figures';
 import { Button } from '../components/ui/button';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
 import {
@@ -193,12 +194,9 @@ function GroupRow({
       <span className="flex w-full items-center gap-1.5">
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
           {expandable ? (
-            <ChevronRight
-              aria-hidden="true"
-              className={cn(
-                'size-3 shrink-0 text-muted-foreground transition-transform',
-                open && 'rotate-90',
-              )}
+            <FoldChevron
+              open={open}
+              className="size-3 shrink-0 text-muted-foreground"
             />
           ) : (
             <span aria-hidden="true" className="size-3 shrink-0" />
@@ -376,12 +374,9 @@ function AgentBlock({
         title={tree.cwd}
         className="-mx-1 flex items-center gap-1.5 rounded-md px-1 py-1 text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50">
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
-          <ChevronRight
-            aria-hidden="true"
-            className={cn(
-              'size-3 shrink-0 text-muted-foreground transition-transform',
-              open && 'rotate-90',
-            )}
+          <FoldChevron
+            open={open}
+            className="size-3 shrink-0 text-muted-foreground"
           />
           <ShareDot colorClass={colorClass} />
           <AgentGlyph

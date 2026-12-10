@@ -2655,7 +2655,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
       expect(buttonNamed(el, 'Decline')).toBeDefined();
     });
 
-    it('points its chevron DOWN while open and UP while folded', () => {
+    it('points its chevron DOWN while folded and UP while open', () => {
       const el = render(
         <ApprovalCard
           toolName="AskUserQuestion"
@@ -2668,10 +2668,10 @@ describe('ApprovalCard — hazardous-character warning', () => {
         el.querySelector('[data-slot="question-card-chevron"]');
 
       expect(toggleOf(el).getAttribute('aria-expanded')).toBe('true');
-      expect(chevron()?.getAttribute('class')).toContain('lucide-chevron-down');
+      expect(chevron()?.getAttribute('data-state')).toBe('open');
       click(toggleOf(el));
       expect(toggleOf(el).getAttribute('aria-expanded')).toBe('false');
-      expect(chevron()?.getAttribute('class')).toContain('lucide-chevron-up');
+      expect(chevron()?.getAttribute('data-state')).toBe('closed');
     });
 
     it('keeps a half-typed answer across a fold — folding only hides the body', () => {

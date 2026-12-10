@@ -1,7 +1,7 @@
-import { ChevronDown } from 'lucide-react';
 import * as React from 'react';
 
 import { Card } from './ui/card';
+import { FoldChevron } from './ui/fold-chevron';
 import { cn } from './ui/utils';
 
 /**
@@ -31,12 +31,9 @@ export function CollapsibleCard({
         onClick={onToggle}
         className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring/50">
         {header}
-        <ChevronDown
-          aria-hidden="true"
-          className={cn(
-            'ml-auto size-4 shrink-0 text-muted-foreground transition-transform',
-            !open && 'rotate-180',
-          )}
+        <FoldChevron
+          open={open}
+          className="ml-auto size-4 shrink-0 text-muted-foreground"
         />
       </button>
       {open ? (

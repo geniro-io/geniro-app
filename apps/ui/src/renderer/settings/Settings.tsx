@@ -1,6 +1,6 @@
 import {
+  ChevronDown,
   ChevronLeft,
-  ChevronRight,
   ExternalLink,
   RefreshCw,
 } from 'lucide-react';
@@ -69,6 +69,7 @@ import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { ShortcutsDialog } from '../components/shortcuts-dialog';
 import { Button } from '../components/ui/button';
+import { FOLD_CHEVRON_MOTION } from '../components/ui/fold-chevron';
 import { Kbd } from '../components/ui/kbd';
 import { Label } from '../components/ui/label';
 import { ProgressBar } from '../components/ui/progress-bar';
@@ -1904,9 +1905,13 @@ export function Settings({
                         <details data-slot="host-preamble" className="group">
                           <summary className="flex min-h-row cursor-pointer list-none items-center justify-between gap-[16px] px-[14px] py-[10px] text-[13px] leading-[1.4] font-medium [&::-webkit-details-marker]:hidden">
                             Geniro already tells every agent this first
-                            <ChevronRight
+                            <ChevronDown
                               aria-hidden="true"
-                              className="size-[14px] shrink-0 text-hint transition-transform duration-fast ease-standard group-open:rotate-90"
+                              className={cn(
+                                'size-[14px] shrink-0 text-hint',
+                                FOLD_CHEVRON_MOTION,
+                                'group-open:rotate-180',
+                              )}
                             />
                           </summary>
                           <div className="flex flex-col gap-[8px] px-[14px] pb-[10px]">

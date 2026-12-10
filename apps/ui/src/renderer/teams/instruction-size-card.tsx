@@ -1,4 +1,3 @@
-import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 
 import type {
@@ -13,8 +12,8 @@ import {
   SegmentBar,
   SegmentLegend,
 } from '../components/segment-breakdown';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { Spinner } from '../components/ui/spinner';
-import { cn } from '../components/ui/utils';
 import { formatCount } from '../stats/stats-format';
 
 /** A measured block: a member's (with the turn it measured) or one CLI's. */
@@ -216,13 +215,7 @@ export function InstructionSizeCard({
         onClick={() => setDetailsOpen((open) => !open)}
         className="inline-flex w-fit items-center gap-[4px] rounded-sm text-[12px] text-muted-foreground transition-colors duration-fast focus-outline is-hover:text-foreground">
         Details
-        <ChevronDown
-          aria-hidden="true"
-          className={cn(
-            'size-[12px] transition-transform duration-fast motion-reduce:transition-none',
-            detailsOpen && 'rotate-180',
-          )}
-        />
+        <FoldChevron open={detailsOpen} className="size-[12px]" />
       </button>
       {detailsOpen ? (
         <ul

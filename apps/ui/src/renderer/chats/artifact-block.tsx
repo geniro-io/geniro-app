@@ -1,11 +1,4 @@
-import {
-  ChevronRight,
-  Download,
-  Ellipsis,
-  Link2,
-  Maximize2,
-  PanelTop,
-} from 'lucide-react';
+import { Download, Ellipsis, Link2, Maximize2, PanelTop } from 'lucide-react';
 import { useContext, useRef, useState } from 'react';
 
 import { ErrorText } from '../components/error-text';
@@ -15,6 +8,7 @@ import {
   TranscriptCardHeader,
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { Menu } from '../components/ui/menu';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -381,11 +375,7 @@ function FramedArtifactCard({
                 aria-expanded={open}
                 onClick={() => setOverride(!open)}
                 className="flex min-w-0 items-center gap-1">
-                <ChevronRight
-                  aria-hidden="true"
-                  className="size-3 shrink-0 transition-transform"
-                  style={{ transform: open ? 'rotate(90deg)' : undefined }}
-                />
+                <FoldChevron open={open} className="size-3 shrink-0" />
                 <span className="truncate" title={artifact.title}>
                   {artifact.title}
                 </span>

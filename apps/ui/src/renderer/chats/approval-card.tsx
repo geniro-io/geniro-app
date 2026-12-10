@@ -1,6 +1,4 @@
 import {
-  ChevronDown,
-  ChevronUp,
   FileText,
   Folder,
   MessageCircleQuestion,
@@ -28,6 +26,7 @@ import {
   useCardLayout,
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { type OptionArity, OptionList } from '../components/ui/option-list';
 import { Row, RowText } from '../components/ui/row';
 import { Tag } from '../components/ui/tag';
@@ -889,7 +888,6 @@ function QuestionCard({
     questions.length > 1
       ? `${firstQuestionLine} (+${questions.length - 1} more)`
       : firstQuestionLine;
-  const FoldChevron = collapsed ? ChevronUp : ChevronDown;
   const headerRow = (
     <TranscriptCardHeader
       icon={<MessageCircleQuestion aria-hidden="true" />}
@@ -908,8 +906,8 @@ function QuestionCard({
       aside={
         docked ? undefined : (
           <FoldChevron
-            aria-hidden="true"
-            data-slot="question-card-chevron"
+            open={!collapsed}
+            slot="question-card-chevron"
             className="size-[14px]"
           />
         )

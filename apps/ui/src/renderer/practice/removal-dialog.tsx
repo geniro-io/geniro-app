@@ -1,6 +1,5 @@
 import {
   Check,
-  ChevronDown,
   Folder,
   FolderClosed,
   Info,
@@ -17,6 +16,7 @@ import { useState } from 'react';
 import { AttentionBar } from '../components/attention-bar';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { Expand } from '../components/ui/expand';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { Row, RowText, rowVariants } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
@@ -333,13 +333,7 @@ function RemovalBlock({
       <Row gap={1.5} className="min-w-[64px] shrink-0 justify-end">
         <BlockStatus state={state} staysWhy={view.line} />
         {hasDetails ? (
-          <ChevronDown
-            aria-hidden="true"
-            className={cn(
-              'size-[14px] text-hint transition-transform duration-base ease-standard',
-              !open && 'rotate-180',
-            )}
-          />
+          <FoldChevron open={open} className="size-[14px] text-hint" />
         ) : null}
       </Row>
     </>

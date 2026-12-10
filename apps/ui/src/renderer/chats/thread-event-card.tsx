@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Mail, Reply } from 'lucide-react';
+import { Mail, Reply } from 'lucide-react';
 import { memo, useContext } from 'react';
 
 import { boardAttentionOf } from '../command-center/board-attention';
@@ -24,6 +24,7 @@ import {
 } from '../components/thread-head';
 import type { ThreadPullRequest } from '../components/thread-labels';
 import { EventRow } from '../components/transcript-card';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import {
   AgentEventCard,
   AgentEventStack,
@@ -379,7 +380,6 @@ function EarlierFinishCard({
     `thread-done-earlier:${runId}:${seq}`,
     false,
   );
-  const Chevron = open ? ChevronDown : ChevronRight;
   return (
     <AgentEventCard
       kind="done"
@@ -392,10 +392,7 @@ function EarlierFinishCard({
           title={`${name} ${hint}`}
           onClick={() => setOpen((current) => !current)}
           className="-mx-1 flex w-full min-w-0 items-center gap-1.5 rounded-sm px-1 text-left text-xs leading-5 transition-colors duration-fast hover:bg-muted/60 focus-outline max-sm:min-h-11">
-          <Chevron
-            aria-hidden="true"
-            className="size-3.5 shrink-0 text-muted-foreground"
-          />
+          <FoldChevron open={open} className="size-3.5 text-muted-foreground" />
           <span
             data-slot="thread-event-earlier-title"
             className="min-w-0 truncate font-medium text-foreground">

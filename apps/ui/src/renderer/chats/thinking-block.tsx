@@ -1,6 +1,6 @@
-import { ChevronRight } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { cn } from '../components/ui/utils';
 import { followTail } from '../scroll-to-bottom';
 import { nextFollowState } from './scroll-follow';
@@ -248,13 +248,7 @@ export function ThinkingDisclosure({
         className={cn(
           'flex w-full min-w-0 items-center gap-[7px] text-left text-[12.5px] font-normal hover:text-foreground',
         )}>
-        <ChevronRight
-          aria-hidden="true"
-          className={cn(
-            'size-3.5 shrink-0 text-hint transition-transform duration-fast',
-            open && 'rotate-90',
-          )}
-        />
+        <FoldChevron open={open} className="size-3.5 shrink-0 text-hint" />
         {lead}
         {/* Collapsed the line hints at the content; expanded it would repeat
             the first line of the body directly beneath it, so it goes. */}

@@ -1,9 +1,10 @@
-import { ChevronRight, GitPullRequest } from 'lucide-react';
+import { GitPullRequest } from 'lucide-react';
 import { Fragment } from 'react';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
 import { pullRequestLabel } from '../../shared/pull-request-ref';
 import { EventRow } from '../components/transcript-card';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { cn } from '../components/ui/utils';
 import { MarkdownContent } from './markdown-content';
 import { ThreadPullRequestRow } from './pull-request-row';
@@ -95,13 +96,7 @@ export function RunOutcomeRow({
           {superseded ? (
             <span className="shrink-0 italic">superseded</span>
           ) : null}
-          <ChevronRight
-            aria-hidden="true"
-            className={cn(
-              'size-3.5 shrink-0 transition-transform',
-              open && 'rotate-90',
-            )}
-          />
+          <FoldChevron open={open} className="size-3.5 shrink-0" />
         </button>
       </EventRow>
       {open ? (

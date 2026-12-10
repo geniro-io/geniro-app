@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { createContext, useContext, useLayoutEffect, useRef } from 'react';
 
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
 import { Row, RowText } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
@@ -790,13 +791,7 @@ export function BlockShell({
   const identity = (
     <>
       {collapsible ? (
-        <ChevronDown
-          aria-hidden="true"
-          className={cn(
-            'size-[14px] shrink-0 text-hint transition-transform duration-fast ease-standard',
-            !open && '-rotate-90',
-          )}
-        />
+        <FoldChevron open={open} className="size-[14px] shrink-0 text-hint" />
       ) : null}
       {kindIcon}
       <RowText className="font-medium text-foreground">{title}</RowText>

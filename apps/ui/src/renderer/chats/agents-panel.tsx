@@ -1,7 +1,6 @@
 import {
   Bot as SubagentIcon,
   ChevronDown,
-  ChevronRight,
   ChevronUp,
   Cpu,
   Download,
@@ -56,6 +55,7 @@ import { PanelActionRow } from '../components/panel-link-row';
 import { PanelSection } from '../components/panel-section';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { Popover, POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
 import { Row, RowText } from '../components/ui/row';
 import { SegmentedControl } from '../components/ui/segmented-control';
@@ -991,13 +991,7 @@ function ConversationSection({
         // `font-normal`: global.css's base `button` rule would otherwise weight
         // the whole header like the label it carries.
         className="flex items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-[11px] font-normal text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground">
-        <ChevronRight
-          aria-hidden="true"
-          className={cn(
-            'size-3 shrink-0 transition-transform',
-            open && 'rotate-90',
-          )}
-        />
+        <FoldChevron open={open} className="size-3 shrink-0" />
         <span className="flex size-3.5 shrink-0 items-center justify-center">
           {icon}
         </span>
@@ -1489,10 +1483,7 @@ function InstanceBlock({
             title={open ? 'Hide its details' : 'Show its details'}
             onClick={onToggle}
             className="flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground">
-            <ChevronRight
-              aria-hidden="true"
-              className={cn('size-3 transition-transform', open && 'rotate-90')}
-            />
+            <FoldChevron open={open} className="size-3" />
           </button>
         }
         // A call with no brief is titled by what it is called — `Call 10`, the
@@ -1934,13 +1925,7 @@ export function ThreadPullRequestsSection({
             aria-expanded={settledOpen}
             className="w-fit gap-1 px-1 text-xs text-muted-foreground"
             onClick={() => setSettledOpen((wasOpen) => !wasOpen)}>
-            <ChevronRight
-              aria-hidden="true"
-              className={cn(
-                'size-3 shrink-0 transition-transform',
-                settledOpen && 'rotate-90',
-              )}
-            />
+            <FoldChevron open={settledOpen} className="size-3 shrink-0" />
             Merged &amp; closed · {settled.length}
           </Button>
           {settledOpen ? (

@@ -1,7 +1,6 @@
 import {
   BookOpen,
   Braces,
-  ChevronDown,
   FilePlus2,
   GitPullRequest,
   KanbanSquare,
@@ -15,6 +14,7 @@ import { Fragment, useContext } from 'react';
 
 import { ShowAllButton } from '../components/show-all';
 import { CodeBlock } from '../components/ui/code-block';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { ROW_TEXT_PRESS_CLASS } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
@@ -579,13 +579,7 @@ function ScriptFold({
         aria-expanded={fold.open}
         onClick={fold.toggle}
         className="flex w-fit items-center gap-[4px] rounded-md text-[12px] text-muted-foreground transition-colors duration-fast hover:text-foreground focus-outline">
-        <ChevronDown
-          aria-hidden="true"
-          className={cn(
-            'size-[14px] transition-transform duration-fast ease-standard',
-            !fold.open && '-rotate-90',
-          )}
-        />
+        <FoldChevron open={fold.open} className="size-[14px]" />
         {label}
       </button>
       {fold.open ? children : null}

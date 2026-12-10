@@ -1,5 +1,6 @@
-import { Bot, ChevronRight } from 'lucide-react';
+import { Bot } from 'lucide-react';
 
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { Row, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
 import {
@@ -327,13 +328,7 @@ export function SubagentRows({
             // global.css's base `button` rule would otherwise weight this
             // heavier than the rows it is counting.
             className="flex items-center gap-1.5 rounded px-1 text-left text-xs font-normal text-muted-foreground transition-colors hover:text-foreground">
-            <ChevronRight
-              aria-hidden="true"
-              className={cn(
-                'size-3 shrink-0 transition-transform',
-                settledOpen && 'rotate-90',
-              )}
-            />
+            <FoldChevron open={settledOpen} className="size-3 shrink-0" />
             <span>{settledCaption(settled.length)}</span>
           </button>
           {settledOpen ? (

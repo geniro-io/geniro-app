@@ -28,6 +28,7 @@ Every styled element goes through the layers in order: token → primitive → s
 
 - Control-chip look: `chip`. `look` picks the sheet's shape: `flat` (no ground until hover), `h` (the chips tone), `pill` (the composer's "where" pill), `suggestion` (a fast action). `select`'s `ghost` variant is built from it; a trailing `ChipChevron` marks a picker, so never put one on a static chip.
 - A row of items on one centre line: `ui/row.tsx` (`Row`, and `RowText` for a text that gives way with an ellipsis). Never a row of its own with a vertical margin on an item.
+- A fold's chevron: `ui/fold-chevron.tsx` (`FoldChevron`, `open`).
 - A label: `ui/tag.tsx` (`Tag`): `neutral` (the chips tone, secondary text), `type` (a 6px dot in its hue on the hue's soft fill: memory types), `kind` (an icon in its hue on the soft fill: change kinds). There is no `Badge`.
 - A warning that needs the user, as a label: `warn-pill` (`WarnPill`). A waiting count: `count-badge` (`CountBadge`, 16px, the rail's and tab bar's 15). A key: `ui/kbd.tsx` (`Kbd`, `line` or `tone`).
 - A chat's or a thread's state as a glyph and a word: `state-mark` (`StateMark`; `RunStatusIcon` draws its glyphs). A state as a 6px dot and a word: `status-dot` (`StatusDot`).

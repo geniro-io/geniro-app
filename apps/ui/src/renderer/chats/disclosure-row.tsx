@@ -1,9 +1,10 @@
 import { cva, type VariantProps } from 'class-variance-authority';
-import { ChevronRight, TriangleAlert } from 'lucide-react';
+import { TriangleAlert } from 'lucide-react';
 import { Fragment } from 'react';
 
 import { CopyButton } from '../components/copy-button';
 import { Button } from '../components/ui/button';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { cn } from '../components/ui/utils';
 import { useThreadFlag } from './thread-ui-memory';
 
@@ -381,16 +382,10 @@ export function DisclosureRow({
         ) : (
           <span className={cn('min-w-0', quiet ? null : 'flex-1')} />
         )}
-        <ChevronRight
-          aria-hidden="true"
-          className={cn(
-            'size-3.5 shrink-0 transition-transform',
-            // NOT pushed to the far edge on the quiet row: it belongs beside the
-            // words, and expanded — where the row is as wide as the transcript —
-            // `ml-auto` would leave it stranded a column away from them.
-            open && 'rotate-90',
-          )}
-        />
+        {/* Not pushed to the far edge on the quiet row: it belongs beside the
+            words, and expanded — where the row is as wide as the transcript —
+            `ml-auto` would leave it stranded a column away from them. */}
+        <FoldChevron open={open} className="size-3.5" />
       </button>
       {open && facts.length > 0 ? (
         // A definition list, not prose: every row is `label: value`, and the

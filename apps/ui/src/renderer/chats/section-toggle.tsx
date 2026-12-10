@@ -1,6 +1,6 @@
-import { ChevronRight } from 'lucide-react';
 import type * as React from 'react';
 
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { cn } from '../components/ui/utils';
 
 /**
@@ -35,13 +35,7 @@ export function SectionToggle({
         'flex w-full cursor-pointer items-center gap-[8px] text-left text-[12px] text-muted-foreground focus-outline',
         className,
       )}>
-      <ChevronRight
-        aria-hidden="true"
-        className={cn(
-          'size-[12px] shrink-0 text-hint transition-transform duration-fast ease-standard',
-          open && 'rotate-90',
-        )}
-      />
+      <FoldChevron open={open} className="size-[12px] shrink-0 text-hint" />
       {icon}
       <span className="min-w-0 flex-1 truncate">{label}</span>
       <span className="shrink-0 font-normal text-hint tabular-nums">

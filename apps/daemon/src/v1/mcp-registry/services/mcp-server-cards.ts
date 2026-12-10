@@ -652,7 +652,9 @@ export class MoveMcpServersCard
       for (const source of server.sources.filter(
         (entry) => !entry.moved && entry.ticked,
       )) {
-        copies.push(`${source.cli} · ${source.profileName ?? 'Default profile'}`);
+        copies.push(
+          `${source.cli} · ${source.profileName ?? 'Default profile'}`,
+        );
       }
     }
     const notices = [

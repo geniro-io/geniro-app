@@ -239,6 +239,26 @@ const FOUND_HIGHLIGHT_MS = 2500;
 /** How long a search jump waits for its row to be drawn (a section reads its data first). */
 const FOUND_WAIT_MS = 3000;
 
+function PreambleDisclosure({
+  children,
+}: {
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  return (
+    <details
+      data-slot="host-preamble"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="flex min-h-row cursor-pointer list-none items-center justify-between gap-[16px] px-[14px] py-[10px] text-[13px] leading-[1.4] font-medium [&::-webkit-details-marker]:hidden">
+        Geniro already tells every agent this first
+        <FoldChevron open={open} className="size-[14px] text-hint" />
+      </summary>
+      {children}
+    </details>
+  );
+}
+
 /**
  * Post-onboarding configuration. Reuses the onboarding agent-config UI
  * (`AgentConfigList`) so binary paths are edited the same way everywhere, and
@@ -513,7 +533,6 @@ export function Settings({
   const [isPackaged, setIsPackaged] = useState(false);
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [preambleOpen, setPreambleOpen] = useState(false);
   const checkForUpdatesDirtyRef = useRef(false);
   const themeDirtyRef = useRef(false);
   const notificationsDirtyRef = useRef(false);
@@ -1898,19 +1917,7 @@ export function Settings({
                         ) : null}
                       </SettingsPanelRow>
                       {hostPreamble ? (
-                        <details
-                          data-slot="host-preamble"
-                          open={preambleOpen}
-                          onToggle={(event) =>
-                            setPreambleOpen(event.currentTarget.open)
-                          }>
-                          <summary className="flex min-h-row cursor-pointer list-none items-center justify-between gap-[16px] px-[14px] py-[10px] text-[13px] leading-[1.4] font-medium [&::-webkit-details-marker]:hidden">
-                            Geniro already tells every agent this first
-                            <FoldChevron
-                              open={preambleOpen}
-                              className="size-[14px] text-hint"
-                            />
-                          </summary>
+                        <PreambleDisclosure>
                           <div className="flex flex-col gap-[8px] px-[14px] pb-[10px]">
                             <p className="text-xs text-muted-foreground">
                               The CLIs are built for a terminal and say so in
@@ -1936,7 +1943,7 @@ export function Settings({
                               />
                             ))}
                           </div>
-                        </details>
+                        </PreambleDisclosure>
                       ) : null}
                     </SettingsPanel>
                   </SettingsGroup>

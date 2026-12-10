@@ -1588,6 +1588,52 @@ describe('Settings — custom instructions', () => {
     expect(chevronState()).toBe('open');
   });
 
+  it('folds the preamble again when its section is left and reopened', async () => {
+    capabilitiesApi.getCapabilities.mockResolvedValue({
+      hostPreamble: 'PREAMBLE FROM THE DAEMON',
+      approvals: [],
+      configDirs: [],
+    } as unknown as Awaited<
+      ReturnType<typeof capabilitiesApi.getCapabilities>
+    >);
+    await mount('instructions');
+    const chevronState = (): string | undefined =>
+      container.querySelector<HTMLElement>(
+        '[data-slot="host-preamble"] [data-slot="fold-chevron"]',
+      )?.dataset.state;
+
+    await act(async () => {
+      container
+        .querySelector<HTMLElement>('[data-slot="host-preamble"] summary')!
+        .click();
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    expect(chevronState()).toBe('open');
+
+    await act(async () => {
+      root!.render(
+        <Settings
+          handle={handle}
+          section="general"
+          onRunOnboarding={runOnboarding}
+        />,
+      );
+    });
+    await act(async () => {
+      root!.render(
+        <Settings
+          handle={handle}
+          section="instructions"
+          onRunOnboarding={runOnboarding}
+        />,
+      );
+    });
+
+    expect(chevronState()).toBe('closed');
+  });
+
   it('draws from the app’s shared capabilities rather than asking on its own', async () => {
     // `App` reads `/v1/capabilities` once and provides it around every view; a
     // screen asking again could settle differently from the answer the rest of

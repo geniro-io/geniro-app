@@ -439,9 +439,15 @@ function copiesLineOf(
   if (open) {
     const lead = `Your agents also have ${name} in their own settings.`;
     if (on === 0) {
+      const offVerb = count === 1 ? 'it is' : 'those are';
       return geniroOff
         ? `${lead} Switch one on to let that agent load it in Geniro’s chats.`
-        : `${lead} In Geniro’s chats those are off, so each agent gets ${name} once — from Geniro.`;
+        : `${lead} In Geniro’s chats ${offVerb} off, so each agent gets ${name} once — from Geniro.`;
+    }
+    if (on === 1) {
+      return geniroOff
+        ? `${lead} Geniro’s is off, so only the profile switched on here loads it in Geniro’s chats.`
+        : `${lead} The profile switched on here loads its own copy too, so it gets ${name} twice.`;
     }
     return geniroOff
       ? `${lead} Geniro’s is off, so only the profiles switched on here load it in Geniro’s chats.`
@@ -457,6 +463,11 @@ function copiesLineOf(
     return geniroOff
       ? `${agent}’s own ${name} is off, and Geniro’s is off too: ${agent} gets no ${name}.`
       : `${agent}’s own ${name} is off, so ${agent} uses Geniro’s.`;
+  }
+  if (on === 1) {
+    return geniroOff
+      ? `1 of ${count} is on and Geniro’s ${name} is off, so only that profile loads it.`
+      : `1 of ${count} is on beside Geniro’s ${name}, so that profile gets it twice.`;
   }
   if (on > 0) {
     return geniroOff

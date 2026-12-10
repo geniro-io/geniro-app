@@ -266,7 +266,7 @@ describe('McpServerDetails', () => {
       'In your agents’ own settings',
     );
     expect(section?.textContent).toContain(
-      'In Geniro’s chats those are off, so each agent gets linear once — from Geniro.',
+      'In Geniro’s chats it is off, so each agent gets linear once — from Geniro.',
     );
 
     renderDetails(
@@ -421,7 +421,7 @@ describe('McpServerDetails', () => {
     );
   });
 
-  it('says how many copies are on in the folded line, and that those profiles get the server twice', () => {
+  it('says how many copies are on in the folded line, in the singular for one and the plural for several', () => {
     renderDetails(
       aServer({
         name: 'linear',
@@ -435,8 +435,9 @@ describe('McpServerDetails', () => {
     );
 
     expect(document.body.textContent).toContain(
-      '1 of 2 are on beside Geniro’s linear, so those profiles get it twice.',
+      '1 of 2 is on beside Geniro’s linear, so that profile gets it twice.',
     );
+    expect(document.body.textContent).not.toContain('1 of 2 are on');
     expect(document.body.textContent).not.toContain('All 2 are off');
 
     renderDetails(
@@ -447,7 +448,24 @@ describe('McpServerDetails', () => {
       }),
     );
     expect(document.body.textContent).toContain(
-      '1 of 2 are on and Geniro’s linear is off, so only those profiles load it.',
+      '1 of 2 is on and Geniro’s linear is off, so only that profile loads it.',
+    );
+
+    const threeCopies = [
+      copy('claude', null, true),
+      copy('codex', null, true),
+      copy('cursor-agent', null),
+    ];
+    renderDetails(aServer({ name: 'linear', movedFrom: threeCopies }));
+    expect(document.body.textContent).toContain(
+      '2 of 3 are on beside Geniro’s linear, so those profiles get it twice.',
+    );
+
+    renderDetails(
+      aServer({ name: 'linear', status: 'disabled', movedFrom: threeCopies }),
+    );
+    expect(document.body.textContent).toContain(
+      '2 of 3 are on and Geniro’s linear is off, so only those profiles load it.',
     );
   });
 
@@ -478,6 +496,19 @@ describe('McpServerDetails', () => {
     );
 
     expect(document.body.textContent).toContain(
+      'The profile switched on here loads its own copy too, so it gets linear twice.',
+    );
+    expect(document.body.textContent).not.toContain(
+      'profiles switched on here',
+    );
+
+    renderDetails(
+      aServer({
+        name: 'linear',
+        movedFrom: [copy('claude', null, true), copy('codex', null, true)],
+      }),
+    );
+    expect(document.body.textContent).toContain(
       'The profiles switched on here load their own copy too, so they get linear twice.',
     );
     expect(document.body.textContent).not.toContain('those are off');
@@ -493,9 +524,20 @@ describe('McpServerDetails', () => {
     );
 
     expect(document.body.textContent).toContain(
-      'Geniro’s is off, so only the profiles switched on here load it in Geniro’s chats.',
+      'Geniro’s is off, so only the profile switched on here loads it in Geniro’s chats.',
     );
     expect(document.body.textContent).not.toContain('Switch one on');
+
+    renderDetails(
+      aServer({
+        name: 'linear',
+        status: 'disabled',
+        movedFrom: [copy('claude', null, true), copy('codex', null, true)],
+      }),
+    );
+    expect(document.body.textContent).toContain(
+      'Geniro’s is off, so only the profiles switched on here load it in Geniro’s chats.',
+    );
   });
 
   it('names the agents as Geniro lists them in Moved from and in the doubled-copy warning', () => {

@@ -485,13 +485,35 @@ function parseCommandLine(line: string): ParsedLine {
   let redirectTarget = false;
   let groups = 0;
   let bareWord = false;
+  const cases: ('subject' | 'pattern' | 'body')[] = [];
   const append = (text: string, bare = false): void => {
     bareWord = word === null ? bare : bareWord && bare;
     word = (word ?? '') + text;
   };
   const endWord = (): void => {
+    const clause = cases[cases.length - 1];
     if (word !== null && !redirectTarget) {
-      words.push(word);
+      if (clause === 'pattern') {
+        if (word === 'esac') {
+          cases.pop();
+        }
+      } else if (clause === 'body' && words.length === 0 && word === 'esac') {
+        cases.pop();
+      } else {
+        words.push(word);
+        if (words.length === 1 && word === 'case') {
+          opaque = true;
+          cases.push('subject');
+        } else if (
+          clause === 'subject' &&
+          words.length === 3 &&
+          word === 'in'
+        ) {
+          commands.push(words);
+          words = [];
+          cases[cases.length - 1] = 'pattern';
+        }
+      }
     }
     if (word !== null) {
       redirectTarget = false;
@@ -628,12 +650,28 @@ function parseCommandLine(line: string): ParsedLine {
       i = end === -1 ? line.length : end - 1;
     } else if (ch === '&' && line[i + 1] === '>') {
       i = redirection(i);
+    } else if (
+      cases[cases.length - 1] === 'body' &&
+      ch === ';' &&
+      ';&|'.includes(line[i + 1] ?? '')
+    ) {
+      endCommand();
+      cases[cases.length - 1] = 'pattern';
+      i += 1;
+    } else if (
+      (ch === '|' && cases[cases.length - 1] === 'pattern') ||
+      (ch === '\n' && ['subject', 'pattern'].includes(cases[cases.length - 1]!))
+    ) {
+      endWord();
     } else if (ch === ';' || ch === '&' || ch === '|' || ch === '\n') {
       endCommand();
     } else if (ch === '<' || ch === '>') {
       i = redirection(i);
     } else if (ch === '(') {
       opaque = true;
+      if (word === null && cases[cases.length - 1] === 'pattern') {
+        continue;
+      }
       if (word === null && words.length === 0) {
         groups += 1;
       } else {
@@ -642,7 +680,10 @@ function parseCommandLine(line: string): ParsedLine {
       }
     } else if (ch === ')') {
       opaque = true;
-      if (groups > 0) {
+      if (cases[cases.length - 1] === 'pattern') {
+        endWord();
+        cases[cases.length - 1] = 'body';
+      } else if (groups > 0) {
         groups -= 1;
         endCommand();
       } else {
@@ -674,7 +715,7 @@ function parseCommandLine(line: string): ParsedLine {
     }
   }
   endCommand();
-  if (groups !== 0) {
+  if (groups !== 0 || cases.length > 0) {
     unfollowed = true;
   }
   return { commands, opaque, unfollowed };
@@ -724,11 +765,15 @@ interface WrapperSyntax {
   runsNothing?: string;
   /** Words before the command that are no option (`timeout`'s duration). */
   operands?: number;
+  /** Options spelled as a whole word that take the next word as their value (`arch -arch`). */
+  words?: readonly string[];
 }
 
 const WRAPPERS: ReadonlyMap<string, WrapperSyntax> = new Map([
   ['-', { valued: '' }],
+  ['arch', { valued: '', words: ['-arch', '-d', '-e'] }],
   ['builtin', { valued: '' }],
+  ['caffeinate', { valued: 'tw' }],
   ['coproc', { valued: '' }],
   ['command', { valued: '', runsNothing: 'vV' }],
   ['doas', { valued: 'uC' }],
@@ -739,6 +784,9 @@ const WRAPPERS: ReadonlyMap<string, WrapperSyntax> = new Map([
   ['noglob', { valued: '' }],
   ['nohup', { valued: '' }],
   ['repeat', { valued: '', operands: 1 }],
+  ['sandbox-exec', { valued: 'fnpD' }],
+  ['script', { valued: 'tT', operands: 1 }],
+  ['ssh-agent', { valued: 'aEOPt' }],
   ['stdbuf', { valued: 'ioe', long: ['--input', '--output', '--error'] }],
   [
     'sudo',
@@ -778,7 +826,170 @@ const WRAPPERS: ReadonlyMap<string, WrapperSyntax> = new Map([
       ],
     },
   ],
+  ['xcrun', { valued: '', long: ['--sdk', '--toolchain'], runsNothing: 'f' }],
 ]);
+
+/** git's options before its subcommand that take the next word as their value unless written `--name=value`. */
+const GIT_VALUED = new Set([
+  '-C',
+  '-c',
+  '--config-env',
+  '--git-dir',
+  '--namespace',
+  '--super-prefix',
+  '--work-tree',
+]);
+
+/** Config keys whose value git runs as a command or reads code from (git-config(1)). */
+const GIT_RUNNING_KEY =
+  /^(?:alias|include|includeif|pager|protocol|url|sendemail)\.|^(?:core\.(?:fsmonitor|pager|editor|sshcommand|askpass|hookspath|gitproxy|alternaterefscommand)|sequence\.editor|interactive\.difffilter|uploadpack\.packobjectshook|web\.browser|remote\..+\.(?:uploadpack|receivepack|vcs))$|\.(?:command|cmd|program|driver|textconv|clean|smudge|process|helper|external|path)$/i;
+
+/**
+ * git's own options before its subcommand: the subcommand is read as `git <subcommand …>`
+ * for the rules, and a config value git may run (`-c alias.x=!…`, `--exec-path=…`) is
+ * code no reading follows.
+ */
+function readGitOptions(
+  args: readonly string[],
+  reading: CommandReading,
+): void {
+  let i = 0;
+  for (; i < args.length; i += 1) {
+    const word = args[i]!;
+    if (!word.startsWith('-') || word === '-' || word === '--') {
+      break;
+    }
+    if (word.startsWith('--exec-path=')) {
+      reading.hidden = true;
+      continue;
+    }
+    const [name = '', inline] = word.startsWith('--')
+      ? word.split(/=(.*)/s)
+      : [word];
+    if (!GIT_VALUED.has(name)) {
+      continue;
+    }
+    const value = inline ?? args[++i];
+    if (
+      (name === '-c' || name === '--config-env') &&
+      (value === undefined ||
+        /[$\x60]/.test(value) ||
+        GIT_RUNNING_KEY.test(value.split('=')[0]!))
+    ) {
+      reading.hidden = true;
+    }
+  }
+  if (i > 0 && i < args.length) {
+    reading.commands.push(['git', ...args.slice(i)].join(' '));
+  }
+}
+
+/** awk and its kin, whose program can run commands (`system()`, a pipe). */
+const AWKS = new Set(['awk', 'gawk', 'mawk', 'nawk']);
+
+/**
+ * Whether an awk command may run a command or load code: a program file or library
+ * (`-f`, `-E`, `-i`, `-l`), or program text with `system(`, a pipe, `@` (a
+ * directive or an indirect call), or a shell expansion awk has no syntax for.
+ */
+function awkRuns(args: readonly string[]): boolean {
+  const programs: string[] = [];
+  let i = 0;
+  for (; i < args.length; i += 1) {
+    const word = args[i]!;
+    if (word === '--') {
+      i += 1;
+      break;
+    }
+    if (!word.startsWith('-') || word === '-') {
+      break;
+    }
+    if (word.startsWith('--')) {
+      const [name = '', inline] = word.split(/=(.*)/s);
+      if (['--file', '--exec', '--include', '--load'].includes(name)) {
+        return true;
+      }
+      if (['--source', '--assign', '--field-separator'].includes(name)) {
+        const value = inline ?? args[++i];
+        if (name === '--source') {
+          programs.push(value ?? '');
+        }
+      }
+      continue;
+    }
+    for (let at = 1; at < word.length; at += 1) {
+      const flag = word[at]!;
+      if ('fEil'.includes(flag)) {
+        return true;
+      }
+      if ('eFv'.includes(flag)) {
+        const value = word.slice(at + 1) || args[++i];
+        if (flag === 'e') {
+          programs.push(value ?? '');
+        }
+        break;
+      }
+    }
+  }
+  if (programs.length === 0) {
+    programs.push(args[i] ?? '');
+  }
+  return programs.some(awkProgramRuns);
+}
+
+/** Read an awk program past its strings, regular expressions and comments. */
+function awkProgramRuns(program: string): boolean {
+  if (/[\x60]|\$\{/.test(program)) {
+    return true;
+  }
+  let code = '';
+  let operand = true;
+  for (let i = 0; i < program.length; i += 1) {
+    const ch = program[i]!;
+    if (ch === '"' || (ch === '/' && operand)) {
+      const end = awkLiteralEnd(program, i);
+      if (end === -1) {
+        return true;
+      }
+      code += ' 0 ';
+      operand = false;
+      i = end;
+    } else if (ch === '#') {
+      const end = program.indexOf('\n', i);
+      i = end === -1 ? program.length : end - 1;
+    } else {
+      code += ch;
+      if (!/\s/.test(ch) || ch === '\n') {
+        operand = '(,{;~!&|\n'.includes(ch);
+      }
+    }
+  }
+  return /system\s*\(|@/.test(code) || /(?:^|[^|])\|(?!\|)/.test(code);
+}
+
+/** Where the string or regular expression opened at `start` closes, or -1. */
+function awkLiteralEnd(program: string, start: number): number {
+  const close = program[start]!;
+  let bracket = -1;
+  for (let i = start + 1; i < program.length; i += 1) {
+    const ch = program[i]!;
+    if (ch === '\\') {
+      i += 1;
+    } else if (ch === '\n') {
+      return -1;
+    } else if (bracket !== -1) {
+      const first = program[bracket + 1] === '^' ? bracket + 2 : bracket + 1;
+      if (ch === ']' && i > first) {
+        bracket = -1;
+      }
+    } else if (close === '/' && ch === '[') {
+      bracket = i;
+    } else if (ch === close) {
+      return i;
+    }
+  }
+  return -1;
+}
 
 /** `find`'s actions that run the command after them, up to `;` or `+`. */
 const FIND_RUNS = new Set(['-exec', '-execdir', '-ok', '-okdir']);
@@ -907,6 +1118,17 @@ function readWords(
     readNested(args.join(' '), reading, depth);
   } else if (program === 'find') {
     readFindActions(args, reading, depth);
+  } else if (program === 'git') {
+    readGitOptions(args, reading);
+  } else if (AWKS.has(program)) {
+    if (awkRuns(args)) {
+      reading.hidden = true;
+    }
+  } else if (program === 'trap') {
+    const action = args[0] === '--' ? args[1] : args[0];
+    if (action !== undefined && action !== '' && !action.startsWith('-')) {
+      readNested(action, reading, depth);
+    }
   } else if (SCRIPT_RUNNERS.has(program)) {
     reading.hidden = true;
   } else {
@@ -993,6 +1215,10 @@ function readWrapped(
       break;
     }
     if (word === '-') {
+      continue;
+    }
+    if (syntax.words?.includes(word) === true) {
+      i += 1;
       continue;
     }
     if (word.startsWith('--')) {

@@ -941,3 +941,122 @@ describe('allow rules and grants stay strict about shell syntax', () => {
     expect(commandGranted('git status', 'git status -s')).toBe(true);
   });
 });
+
+describe('decideScriptAction — wrappers, git options, awk, trap and case in auto', () => {
+  const rules: ScriptPermissionRules = {
+    deny: [
+      { kind: 'command', match: 'prefix', command: 'rm' },
+      { kind: 'command', match: 'prefix', command: 'git push --force' },
+    ],
+    ask: [{ kind: 'command', match: 'prefix', command: 'cp' }],
+    allow: [],
+  };
+  const inAuto = (line: string): string =>
+    decide(command(line), { mode: 'auto', rules });
+
+  it('runs ordinary lines with no card', () => {
+    for (const line of [
+      "awk '{print $2}' f",
+      "ps aux | awk '{print $1}'",
+      "awk -F: '{print $1}' /etc/passwd",
+      "awk '{print $(NF-1)}' f",
+      'awk \'{print $1 "|" $2}\' f',
+      "awk '$1 ~ /a|b/ {print}' f",
+      "awk '/a|b/' f",
+      "awk 'NR>1 {s+=$2} END {print s/NR}' f",
+      "awk -v x=1 'BEGIN{print x}'",
+      "gawk -e '{print}' f",
+      'git -C dir status',
+      'git --no-pager log -1',
+      'git -c core.quotepath=false diff',
+      'git -c color.ui=never log',
+      'git -C "$WT" log --oneline -5',
+      'case "$SHELL" in *zsh) echo z;; *) echo o;; esac',
+      'case x in a|b) echo ab;; esac',
+      'case $1 in (a) echo a;; esac',
+      'case x in\n  a) echo a\n  ;;\nesac',
+      'case x in a) case y in b) echo b;; esac;; esac',
+      'trap - EXIT',
+      "trap '' INT",
+      "trap 'echo done' EXIT",
+      'xcrun --show-sdk-path',
+      'caffeinate -t 5 sleep 1',
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'allow']);
+    }
+  });
+
+  it('refuses what a deny rule reaches through them', () => {
+    for (const line of [
+      'caffeinate -i rm -rf x',
+      'CAFFEINATE rm -rf x',
+      'arch -arm64 rm -rf x',
+      'arch -arm64e rm -rf x',
+      'arch -arch arm64 rm -rf x',
+      'script -q /dev/null rm -rf x',
+      'ssh-agent rm -rf x',
+      'xcrun rm -rf x',
+      'sandbox-exec -n no-network rm -rf x',
+      'git -C . push --force',
+      'git --no-pager push --force',
+      'git -c a.b=c push --force',
+      'git --git-dir .git push --force',
+      "trap 'rm -rf x' EXIT",
+      'case x in x) rm -rf y;; esac',
+      'case x in a) echo;; b) rm -rf y;; esac',
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'deny']);
+    }
+  });
+
+  it('puts on a card what an ask rule reaches through them', () => {
+    for (const line of [
+      'caffeinate cp a b',
+      'arch -arm64 cp a b',
+      "trap 'cp a b' EXIT",
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'card']);
+    }
+  });
+
+  it('puts on a card a git config value git may run', () => {
+    for (const line of [
+      "git -c alias.p='!cp a b' p",
+      "git -c core.fsmonitor='touch x' status",
+      'git -c core.pager=cat log',
+      'git -c diff.x.textconv=sh diff',
+      'git --config-env=core.sshCommand=X fetch',
+      'git -c user.name=$N commit',
+      'git --exec-path=. status',
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'card']);
+    }
+  });
+
+  it('puts on a card an awk program that may run a command', () => {
+    for (const line of [
+      'awk \'BEGIN{system("touch x")}\'',
+      'awk \'{print | "sh"}\' f',
+      'awk \'{print $1 | "sort"}\' f',
+      'awk \'BEGIN{"date" | getline d}\'',
+      'awk \'BEGIN{f="system"; @f("x")}\'',
+      'awk \'/[[]/ {print | "sh"} /]/\' f',
+      'gawk -e \'BEGIN{system("x")}\'',
+      'awk -f x.awk f',
+      'awk --file=x.awk f',
+      'awk "BEGIN{print ${X}}"',
+      "awk 'BEGIN{print \"unclosed}'",
+    ]) {
+      expect([line, inAuto(line)]).toEqual([line, 'card']);
+    }
+  });
+
+  it('still runs them unasked where no rule stands', () => {
+    expect(
+      decide(command('awk \'BEGIN{system("x")}\''), {
+        mode: 'auto',
+        rules: NO_RULES,
+      }),
+    ).toBe('allow');
+  });
+});

@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
   McpDiscoveredSource,
@@ -176,6 +176,7 @@ export function McpAddServerSheet({
     editing === null ? '' : serverJsonOf(editing),
   );
   const [viewError, setViewError] = useState<string | null>(null);
+  const nameRef = useRef<HTMLInputElement | null>(null);
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -444,7 +445,7 @@ export function McpAddServerSheet({
           }>
           <Input
             id="mcp-server-name"
-            autoFocus
+            ref={nameRef}
             value={draft.name}
             placeholder="linear"
             maxLength={MCP_NAME_MAX}
@@ -642,6 +643,7 @@ export function McpAddServerSheet({
         open
         onClose={guardedClose}
         title={heading}
+        initialFocus={nameRef}
         className="max-w-[560px]">
         <div className="flex flex-col gap-4">
           <p className="text-[13px] leading-[1.5] text-muted-foreground">

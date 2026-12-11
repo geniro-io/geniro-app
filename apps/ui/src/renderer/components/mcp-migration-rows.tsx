@@ -35,6 +35,7 @@ import { Tag } from './ui/tag';
 import { cn } from './ui/utils';
 
 const KEY_COPY = 'Copy key(s) to Keychain';
+const PROJECT_COPY = ' · this project';
 
 function profileName(source: McpDiscoveredSource): string {
   return namedProfileOf(source) ?? DEFAULT_PROFILE_NAME;
@@ -304,7 +305,7 @@ function CardActions({
 /**
  * One server found in the CLIs, with its own buttons: Move, or turn its CLI
  * copy off when Geniro already holds it, and Dismiss. Its chips are where it
- * was found; the ones the picked project's agents load are marked.
+ * was found; the ones the picked project's agents load say "this project".
  */
 export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
   const { server, group, projectSources, heldLabel, elsewhere, name, error } =
@@ -362,14 +363,16 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
                     own ? 'This project’s agents load this copy' : undefined
                   }
                   className={cn(
-                    'max-w-[220px]',
+                    'max-w-[260px]',
                     source.moved && 'line-through',
                   )}>
                   <span className="truncate">
                     {labels.get(source.id) ?? source.cli}
                   </span>
                   {own ? (
-                    <span className="sr-only"> (this project)</span>
+                    <span data-slot="mcp-move-card-own" className="shrink-0">
+                      {PROJECT_COPY}
+                    </span>
                   ) : null}
                 </Tag>
               );

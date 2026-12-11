@@ -172,6 +172,7 @@ function makeApi() {
 const client = {
   onMcpRegistryChanged: () => () => undefined,
   onReconnect: () => () => undefined,
+  onProjectsChanged: () => () => undefined,
 } as unknown as DaemonClient;
 
 let api = makeApi();
@@ -691,7 +692,7 @@ describe('McpMigrationDialog', () => {
         '[data-project-copy]',
       ),
     ].map((tag) => tag.textContent);
-    expect(marked).toEqual(['claude · Work (this project)']);
+    expect(marked).toEqual(['claude · Work · this project']);
     expect(cardOf('k-linear').querySelector('[data-project-copy]')).toBeNull();
   });
 
@@ -786,6 +787,7 @@ describe('McpMigrationDialog', () => {
         return () => undefined;
       },
       onReconnect: () => () => undefined,
+      onProjectsChanged: () => () => undefined,
     } as unknown as DaemonClient;
     await renderWith([LINEAR], { client: liveClient });
     const before = api.listMcpRegistryServers.mock.calls.length;
@@ -823,6 +825,7 @@ describe('McpMigrationDialog', () => {
         return () => undefined;
       },
       onReconnect: () => () => undefined,
+      onProjectsChanged: () => () => undefined,
     } as unknown as DaemonClient;
     await renderWith([LINEAR], { client: liveClient });
     const discoveryBefore = api.listDiscoveredMcpServers.mock.calls.length;

@@ -106,6 +106,11 @@ describe('McpAddServerSheet — its container', () => {
     expect(buttonNamed('Add server')).toBeDefined();
   });
 
+  it('puts focus in the Name field as it opens', async () => {
+    await renderSheet();
+    expect(document.activeElement).toBe(fieldOf('#mcp-server-name'));
+  });
+
   it('edits in the side sheet, not a dialog', async () => {
     await act(async () => {
       root?.render(

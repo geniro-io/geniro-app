@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { DaemonClient, ProjectsChangedEvent } from '../daemon-client';
 import { announceOverlaySaved } from '../teams/team-write-signals';
 import type { McpProjectProfiles } from './mcp-migration-groups';
 import { useProjectCliProfiles } from './use-project-cli-profiles';
@@ -17,11 +18,13 @@ let seen: McpProjectProfiles | null = null;
 function Probe({
   teams,
   projectId,
+  client = null,
 }: {
   teams: Parameters<typeof useProjectCliProfiles>[0];
   projectId: string | null;
+  client?: Pick<DaemonClient, 'onProjectsChanged'> | null;
 }): null {
-  seen = useProjectCliProfiles(teams, projectId);
+  seen = useProjectCliProfiles(teams, projectId, client);
   return null;
 }
 
@@ -78,5 +81,50 @@ describe('useProjectCliProfiles', () => {
     expect(seen?.profiles).toEqual([
       { agentKind: 'claude', dir: '/u/.claude-a' },
     ]);
+  });
+
+  it('reads again when the project itself changes, not for another project or a text-only edit', async () => {
+    const listProjectCliProfiles = vi
+      .fn()
+      .mockResolvedValueOnce({
+        folder: '/w/a',
+        profiles: [{ agentKind: 'claude', dir: null }],
+      })
+      .mockResolvedValue({
+        folder: '/w/a',
+        profiles: [{ agentKind: 'codex', dir: null }],
+      });
+    let fire: ((event: ProjectsChangedEvent) => void) | null = null;
+    const client = {
+      onProjectsChanged: (listener: (event: ProjectsChangedEvent) => void) => {
+        fire = listener;
+        return () => undefined;
+      },
+    };
+    root = createRoot(document.createElement('div'));
+    await act(async () => {
+      root?.render(
+        <Probe
+          teams={{ listProjectCliProfiles }}
+          projectId="p-a"
+          client={client}
+        />,
+      );
+    });
+    await settle();
+    expect(listProjectCliProfiles).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      fire?.({ projectId: 'p-b', textsOnly: false });
+      fire?.({ projectId: 'p-a', textsOnly: true });
+    });
+    await settle();
+    expect(listProjectCliProfiles).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      fire?.({ projectId: 'p-a', textsOnly: false });
+    });
+    await settle();
+    expect(seen?.profiles).toEqual([{ agentKind: 'codex', dir: null }]);
   });
 });

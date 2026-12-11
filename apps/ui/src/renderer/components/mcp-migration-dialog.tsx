@@ -279,6 +279,7 @@ export function McpMigrationDialog({
   const project = useProjectCliProfiles(
     teams,
     place === GLOBAL_PLACE ? null : place,
+    client,
   );
 
   useEffect(() => {
@@ -664,18 +665,21 @@ export function McpMigrationDialog({
       open={open}
       onClose={onClose}
       title={
-        <span className="flex min-w-0 flex-wrap items-center gap-x-[12px] gap-y-[2px]">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-[5px] gap-y-[2px]">
           <span className="max-w-full truncate">Move MCP servers</span>
           <span
             data-slot="mcp-migration-place"
-            className="flex min-w-0 items-center gap-[4px] text-[13px] font-normal">
-            <label htmlFor={placeFieldId} className="text-muted-foreground">
+            className="flex min-w-0 items-center gap-[2px]">
+            <label
+              htmlFor={placeFieldId}
+              className="text-[14px] leading-[1.4] font-normal text-muted-foreground">
               into
             </label>
             <Select
               id={placeFieldId}
               aria-label="Move to"
               variant="ghost"
+              className="text-[14px] font-semibold"
               side="bottom"
               value={place}
               groups={[{ items: placeItems }]}

@@ -239,6 +239,7 @@ export function ProjectMcpServers({
           discovered={controller.discovered}
           projectId={projectId}
           teams={teams}
+          client={client}
           onOpenMigration={tools.openMove}
         />
       )}

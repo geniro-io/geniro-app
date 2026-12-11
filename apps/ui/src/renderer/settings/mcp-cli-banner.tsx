@@ -5,6 +5,7 @@ import { namesList } from '../components/mcp-server-labels';
 import { Button } from '../components/ui/button';
 import { useMcpDismissed } from '../components/use-mcp-dismissed';
 import { useProjectCliProfiles } from '../components/use-project-cli-profiles';
+import type { DaemonClient } from '../daemon-client';
 import type { TeamsClient } from './cli-profile-dirs';
 
 const NAMES_SHOWN = 3;
@@ -31,16 +32,19 @@ export function McpCliBanner({
   onOpenMigration,
   projectId,
   teams = null,
+  client = null,
 }: {
   discovered: McpDiscoveredListDto;
   /** Counts only the servers found in this project's folder or in a CLI profile its agents run on; absent counts every server. */
   projectId?: string;
   teams?: TeamsClient | null;
+  /** Re-reads the project's CLI profiles when the project changes. */
+  client?: Pick<DaemonClient, 'onProjectsChanged'> | null;
   /** Opens the move window; absent on a paired phone, where the move happens on the Mac. */
   onOpenMigration?: () => void;
 }): React.JSX.Element | null {
   const { dismissed } = useMcpDismissed();
-  const profiles = useProjectCliProfiles(teams, projectId ?? null);
+  const profiles = useProjectCliProfiles(teams, projectId ?? null, client);
   const project =
     projectId === undefined
       ? null

@@ -22,6 +22,7 @@ import type {
 } from '../mcp-registry.types';
 import {
   blockedReasonOf,
+  catalogOnlyReasonOf,
   type CliMcpDefinition,
   cliSignInOf,
   discoveredKeyOf,
@@ -243,12 +244,29 @@ export class McpDiscoveryService {
               (server) =>
                 server.projectId === projectId && server.identity === identity,
             );
+      const keeper =
+        catalogOnlyReasonOf(first.definition) === null
+          ? undefined
+          : entries.find(
+              (entry) =>
+                this.adapters.for(entry.source.cli).getConfig().mcp
+                  .catalogClient,
+            );
+      const heldBy =
+        keeper === undefined || keyInDefinitionOf(keeper.definition)
+          ? null
+          : keeper.source.cli;
       tickSources(
         sources,
         signIn === 'none',
         same !== undefined || sources.some((source) => source.moved),
         only,
       );
+      if (heldBy !== null) {
+        for (const source of sources) {
+          source.ticked = !source.moved && source.cli === heldBy;
+        }
+      }
       candidates.push({
         key,
         name,
@@ -262,7 +280,8 @@ export class McpDiscoveryService {
         folder,
         projectId,
         projectName: project?.name ?? null,
-        blocked: blockedReasonOf(first.definition),
+        blocked: heldBy === null ? blockedReasonOf(first.definition) : null,
+        heldBy,
         keyInDefinition: keyInDefinitionOf(first.definition),
         nameTaken:
           destination !== 'no_project' &&
@@ -279,7 +298,9 @@ export class McpDiscoveryService {
         renamedFrom: null,
         definition: first.definition,
         definitions: entries,
-        moved: sources.every((source) => source.moved),
+        moved: sources
+          .filter((source) => heldBy === null || source.cli === heldBy)
+          .every((source) => source.moved),
       });
     }
     candidates.sort(

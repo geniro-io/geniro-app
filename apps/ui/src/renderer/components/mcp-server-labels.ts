@@ -92,6 +92,26 @@ export function signsIn(
   );
 }
 
+/** Whether agents wait on the user's sign-in; a server a CLI keeps waits only when that CLI says it does. */
+export function needsSignIn(
+  server: Pick<
+    McpRegistryServer,
+    'kind' | 'signIn' | 'status' | 'signedIn' | 'heldBy'
+  >,
+): boolean {
+  if (server.heldBy !== null) {
+    return server.status === 'needs_sign_in';
+  }
+  return (
+    signsIn(server) && (!server.signedIn || server.status === 'needs_sign_in')
+  );
+}
+
+/** What a server a CLI keeps says wherever it is listed. */
+export function heldLine(cli: string): string {
+  return `Kept in ${cli} · only agents on ${cli} get it`;
+}
+
 /** The CLIs a server was moved from, each once, in the order they came. */
 export function movedFromLabel(movedFrom: readonly { cli: string }[]): string {
   const clis = [...new Set(movedFrom.map((item) => item.cli))];

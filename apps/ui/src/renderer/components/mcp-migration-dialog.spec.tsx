@@ -63,6 +63,7 @@ function aFound(overrides: Partial<McpDiscoveredServer>): McpDiscoveredServer {
     projectId: null,
     projectName: null,
     blocked: null,
+    heldBy: null,
     keyInDefinition: false,
     nameTaken: false,
     inGeniro: null,
@@ -721,6 +722,61 @@ describe('McpMigrationDialog', () => {
     expect(buttonLabels(cardOf('k-slack'))).toEqual(['Dismiss']);
     await press(buttonIn(cardOf('k-keyed'), 'Add by hand…'));
     expect(onAddByHand).toHaveBeenCalledWith(KEY_IN_ADDRESS);
+  });
+
+  it('offers a catalog-only server a CLI keeps Add to list, says only that CLI’s agents get it, and marks it kept there once added', async () => {
+    const KEPT = aFound({
+      key: 'k-kept',
+      name: 'slack',
+      target: 'https://mcp.slack.com/mcp',
+      signIn: 'oauth',
+      heldBy: 'claude',
+      sources: [aSource({ id: 'src-slack' })],
+    });
+    api.moveDiscoveredMcpServers.mockResolvedValue({
+      moved: ['global/slack'],
+      skipped: [],
+    });
+    api.listMcpRegistryServers.mockResolvedValue({
+      servers: [
+        aServer({
+          id: 'global/slack',
+          name: 'slack',
+          signIn: 'oauth',
+          status: 'needs_sign_in',
+          heldBy: 'claude',
+        }),
+      ],
+      projectDisabled: [],
+    });
+    await renderWith([KEPT]);
+
+    const card = cardOf('k-kept');
+    expect(
+      card.querySelector('[data-slot="mcp-move-card-held"]')?.textContent,
+    ).toBe('Kept in claude · only agents on claude get it');
+    expect(buttonLabels(card)).toEqual(['Add to list', 'Dismiss']);
+    await press(buttonIn(card, 'Add to list'));
+
+    const moved = document.querySelector<HTMLElement>(
+      '[data-mcp-moved="slack"]',
+    );
+    expect(moved?.textContent).toContain('Kept in claude');
+    expect(buttonLabels(moved!)).toContain('Sign in');
+  });
+
+  it('offers no Turn off CLI copy for a server a CLI keeps that Geniro already lists', async () => {
+    await renderWith([
+      aFound({
+        key: 'k-kept',
+        name: 'slack',
+        heldBy: 'claude',
+        inGeniro: 'global/slack',
+        sources: [aSource({ id: 'src-slack-work', profileName: 'Work' })],
+      }),
+    ]);
+
+    expect(buttonLabels(cardOf('k-kept'))).toEqual(['Dismiss']);
   });
 
   it('offers a moved keyed server its key copy on its card', async () => {

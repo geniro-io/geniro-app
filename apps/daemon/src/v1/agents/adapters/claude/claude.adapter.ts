@@ -754,6 +754,7 @@ export class ClaudeAdapter extends AgentAdapter {
         /** `claude mcp login <name>` — probe-verified on 2.1.223. */
         loginArgs: CLAUDE_MCP_LOGIN_ARGS,
         loginUnavailableReason: null,
+        catalogClient: true,
         // The switch is `projects[<repository>]` in the profile's own
         // `.claude.json` (`claudeProjectKey`); a server's sign-in belongs to the
         // profile, whatever folder it was made in.

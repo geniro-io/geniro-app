@@ -9,6 +9,7 @@ import type {
 import {
   addressOf,
   cliNames,
+  heldLine,
   keyRefused,
   registryScopeOf,
   registryStatus,
@@ -87,11 +88,18 @@ export interface McpRegistryRowProps {
   control?: React.ReactNode;
 }
 
-/** A server's line when it needs nothing: its address, and the CLIs it came from. */
-export function registryLineOf(server: McpRegistryServer): string {
+/** A server's line when it needs nothing: its address, and the CLIs it came from or the one that keeps it. */
+export function registryLineOf(
+  server: McpRegistryServer,
+  agentOf: (cli: string) => string = (cli) => cli,
+): string {
   return [
     addressOf(server.target),
-    server.movedFrom.length === 0 ? '' : `from ${cliNames(server.movedFrom)}`,
+    server.heldBy !== null
+      ? heldLine(agentOf(server.heldBy))
+      : server.movedFrom.length === 0
+        ? ''
+        : `from ${cliNames(server.movedFrom, agentOf)}`,
   ]
     .filter((part) => part !== '')
     .join(' · ');
@@ -121,7 +129,7 @@ export const McpRegistryRow = memo(function McpRegistryRow(
       {...props}
       tone={props.checking ? 'busy' : (words?.tone ?? status.tone)}
       word={props.checking ? 'Checking…' : (words?.word ?? status.word)}
-      line={words?.why ?? props.line ?? registryLineOf(server)}
+      line={words?.why ?? props.line ?? registryLineOf(server, agentOf)}
       lineBad={words?.whyBad ?? false}
       fix={
         need === null ? null : (
@@ -190,12 +198,20 @@ function RegistryRow({
       }}
       fix={fix}
       edits={{
-        onEdit: remote ? undefined : () => actions.edit(server),
+        onEdit:
+          remote || server.heldBy !== null
+            ? undefined
+            : () => actions.edit(server),
         editTitle: `Change what ${server.name} runs, its address or its keys`,
         onDelete: () => actions.remove(server),
         deleteTitle: `Delete ${server.name} from Geniro’s list`,
       }}
-      control={control ?? <GeniroSwitch server={server} actions={actions} />}>
+      control={
+        control ??
+        (server.heldBy === null ? (
+          <GeniroSwitch server={server} actions={actions} />
+        ) : null)
+      }>
       {children}
     </McpServerRow>
   );
@@ -261,7 +277,11 @@ function FixAction({
           variant="secondary"
           size="sm"
           disabled={!signInReady}
-          title={`Sign in to ${server.name} in your browser`}
+          title={
+            server.heldBy === null
+              ? `Sign in to ${server.name} in your browser`
+              : `Sign in to ${server.name} through ${agentOf(server.heldBy)}; it opens the page in your browser`
+          }
           onClick={onSignIn}>
           {signInPress(server)}
         </Button>

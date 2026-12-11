@@ -351,6 +351,7 @@ export class CodexAdapter extends AgentAdapter {
         loginArgs: ['mcp', 'login'],
         loginFailureMarkers: [...CODEX_MCP_LOGIN_FAILURE_MARKERS],
         loginUnavailableReason: null,
+        catalogClient: false,
         // Both live in the profile's own `config.toml` and credential store, so
         // they reach every folder of that profile and no other profile.
         changeReach: {

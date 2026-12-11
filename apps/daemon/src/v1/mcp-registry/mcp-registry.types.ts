@@ -96,8 +96,20 @@ export const McpServerFileSchema = z
       .optional(),
     enabled: z.boolean().default(true),
     movedFrom: z.array(McpMovedFromSchema).max(500).optional(),
+    heldBy: AgentKindSchema.optional().describe(
+      'The CLI that keeps this server: Geniro lists it and signs in through that CLI, and never serves it itself',
+    ),
   })
   .superRefine((server, ctx) => {
+    if (
+      server.heldBy !== undefined &&
+      (server.kind !== 'remote' || server.headers !== undefined)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'a server a CLI keeps is a remote one with no headers',
+      });
+    }
     if (server.kind === 'remote') {
       if (server.url === undefined) {
         ctx.addIssue({
@@ -241,6 +253,9 @@ export const McpRegistryServerSchema = z
       .describe(
         'Why its last sign-in failed, while the server still needs one because of it: `client` — the provider refused Geniro as a client; `keychain` — the sign-in could not be saved to the macOS Keychain. Null otherwise',
       ),
+    heldBy: AgentKindSchema.nullable().describe(
+      "The CLI that keeps the server: only its agents get it, its status and sign-in are that CLI's own; null for a server Geniro serves",
+    ),
   })
   .meta({ id: 'McpRegistryServer' });
 export type McpRegistryServer = z.infer<typeof McpRegistryServerSchema>;
@@ -298,6 +313,9 @@ export const McpDiscoveredServerSchema = z
     projectId: z.string().nullable(),
     projectName: z.string().nullable(),
     blocked: z.string().nullable(),
+    heldBy: AgentKindSchema.nullable().describe(
+      'The CLI that keeps it when its host admits only catalog clients: a move lists it in Geniro as kept by that CLI',
+    ),
     keyInDefinition: z
       .boolean()
       .describe(
@@ -531,6 +549,9 @@ export const McpSignInStartSchema = z.object({
     .describe(
       'Why a client id must be entered by hand first; null when sign-in started',
     ),
+  browserOpened: z
+    .boolean()
+    .describe('The CLI that keeps the server opened the page itself'),
 });
 export type McpSignInStart = z.infer<typeof McpSignInStartSchema>;
 

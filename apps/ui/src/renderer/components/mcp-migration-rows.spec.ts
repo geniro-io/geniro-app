@@ -22,6 +22,7 @@ function aDone(
       projectId: null,
       projectName: null,
       blocked: null,
+      heldBy: null,
       keyInDefinition: false,
       nameTaken: false,
       inGeniro: null,
@@ -83,5 +84,26 @@ describe('movedStateOf', () => {
     ).toBe(true);
     const failed = aRegistered({ status: 'failed' });
     expect(movedStateOf(aDone({}), failed, EMPTY_STEP).failed).toBe(failed);
+  });
+
+  it('waits on the CLI that keeps a server: checking until it answered, and a sign-in only when it says one is needed', () => {
+    const kept = aDone({ heldBy: 'claude', signIn: 'oauth' });
+    const of = (status: McpRegistryServer['status']) =>
+      movedStateOf(
+        kept,
+        aRegistered({ heldBy: 'claude', signIn: 'oauth', status }),
+        EMPTY_STEP,
+      );
+
+    expect(of('not_checked')).toMatchObject({
+      checking: true,
+      signInNeeded: false,
+    });
+    expect(of('ready')).toMatchObject({
+      checking: false,
+      signInNeeded: false,
+      failed: null,
+    });
+    expect(of('needs_sign_in').signInNeeded).toBe(true);
   });
 });

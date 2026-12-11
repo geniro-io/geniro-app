@@ -19,6 +19,7 @@ import {
   startLoopbackMcpServer,
 } from '../__tests__/loopback-mcp-server';
 import {
+  cliHeldService,
   putServer,
   rewriteServer,
   tempListsStore,
@@ -121,6 +122,7 @@ function startRuntime(
       port: 47615,
     } as RuntimeInfo),
     lists,
+    cliHeldService(store, events),
   );
   runtime.onModuleInit();
   runtimes.push(runtime);

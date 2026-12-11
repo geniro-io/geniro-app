@@ -11354,6 +11354,12 @@ export interface McpDiscoveredServer {
      */
     blocked: string | null;
     /**
+     * 
+     * @type {AgentKind}
+     * @memberof McpDiscoveredServer
+     */
+    heldBy: AgentKind | null;
+    /**
      * A key is written into its address or command line, so it is added by hand with the key in a secret field
      * @type {boolean}
      * @memberof McpDiscoveredServer
@@ -11923,6 +11929,12 @@ export interface McpRegistryServer {
      * @memberof McpRegistryServer
      */
     signInProblem: McpRegistryServerSignInProblemEnum | null;
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof McpRegistryServer
+     */
+    heldBy: AgentKind | null;
 }
 
 
@@ -12591,6 +12603,12 @@ export interface McpSignInStartDto {
      * @memberof McpSignInStartDto
      */
     clientRequired: string | null;
+    /**
+     * The CLI that keeps the server opened the page itself
+     * @type {boolean}
+     * @memberof McpSignInStartDto
+     */
+    browserOpened: boolean;
 }
 /**
  * 

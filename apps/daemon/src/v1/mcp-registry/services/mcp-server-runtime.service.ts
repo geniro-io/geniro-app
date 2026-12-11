@@ -20,6 +20,7 @@ import {
   type McpServerStatus,
 } from '../mcp-registry.types';
 import { secretNamesOf } from '../utils/mcp-server-file';
+import { McpCliHeldService } from './mcp-cli-held.service';
 import {
   McpClientPool,
   type McpConnectionOutcome,
@@ -57,6 +58,8 @@ export interface McpServerState {
   /** A server set to keys or none answered 401 and publishes an OAuth sign-in: it signs in instead. */
   signInOffered: boolean;
   signInProblem: McpRegistryServer['signInProblem'];
+  /** When the CLI that keeps the server last said how it stands. */
+  heldCheckedAt?: string | null;
 }
 
 /** States in which the gateway still offers a server: it may be reached. */
@@ -114,6 +117,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     private readonly events: McpRegistryEventBus,
     private readonly oauth: McpOAuthService,
     private readonly lists: McpServerListsStore,
+    private readonly held: McpCliHeldService,
   ) {}
 
   onModuleInit(): void {
@@ -166,6 +170,13 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         null,
         null,
       );
+    }
+    if (server.heldBy !== undefined) {
+      const held = this.held.stateOf(projectId, stored);
+      return {
+        ...this.state(held.status, held.detail, [], null, null),
+        heldCheckedAt: held.checkedAt,
+      };
     }
     const bundle = await this.bundleOf(id, server, fresh);
     const missing = missingSecrets(server, bundle);
@@ -273,7 +284,8 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     if (
       server === null ||
       server.kind !== 'remote' ||
-      server.auth !== 'oauth'
+      server.auth !== 'oauth' ||
+      server.heldBy !== undefined
     ) {
       return false;
     }
@@ -291,6 +303,12 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     pressed = false,
   ): Promise<McpServerLaunch> {
     const stored = await this.store.files(projectId).getOrThrow(name);
+    if (stored.value?.heldBy !== undefined) {
+      throw new BadRequestException(
+        'MCP_SERVER_HELD_BY_CLI',
+        `${name} is kept by a CLI, so Geniro does not reach it`,
+      );
+    }
     const state = await this.stateOf(projectId, stored, true);
     const askedAgain =
       pressed &&
@@ -408,6 +426,11 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     name: string,
     turnFolder?: string,
   ): Promise<void> {
+    if (
+      (await this.store.files(projectId).get(name))?.value?.heldBy !== undefined
+    ) {
+      return this.held.check(projectId, name);
+    }
     const folder =
       turnFolder ??
       (projectId === null
@@ -507,7 +530,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       toolCount: state.inventory?.tools ?? null,
       promptCount: state.inventory?.prompts ?? null,
       resourceCount: state.inventory?.resources ?? null,
-      lastCheckedAt: state.outcome?.at ?? null,
+      lastCheckedAt: state.outcome?.at ?? state.heldCheckedAt ?? null,
       signInProblem: state.signInProblem,
     };
   }
@@ -557,6 +580,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     this.launchRevisions.delete(id);
     this.lists.forget(id);
     this.bundles.delete(id);
+    this.held.forget(id);
   }
 
   private bundleOf(

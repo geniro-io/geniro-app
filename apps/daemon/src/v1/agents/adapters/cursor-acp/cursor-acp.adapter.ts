@@ -846,6 +846,7 @@ export class CursorAcpAdapter extends AgentAdapter {
          */
         loginArgs: ['mcp', 'login'],
         loginUnavailableReason: null,
+        catalogClient: false,
         // Both are filed under `~/.cursor/projects/<project root>`, outside any
         // `CURSOR_CONFIG_DIR` (`cursorProjectRoot`), so every profile working in
         // that repository shares them.

@@ -3,8 +3,8 @@ import { formatRelativeTime } from '../chats/relative-time';
 import {
   cliNames,
   keyRefused,
+  needsSignIn,
   registryStatus,
-  signsIn,
   toolsLabel,
 } from '../components/mcp-server-labels';
 import type { StatusTone } from '../components/status-dot';
@@ -25,10 +25,7 @@ export function needOf(server: McpRegistryServer): McpNeed | null {
     default:
       break;
   }
-  if (
-    signsIn(server) &&
-    (!server.signedIn || server.status === 'needs_sign_in')
-  ) {
+  if (needsSignIn(server)) {
     return 'sign_in';
   }
   if (server.status === 'needs_sign_in') {

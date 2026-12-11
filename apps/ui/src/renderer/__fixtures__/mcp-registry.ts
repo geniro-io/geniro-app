@@ -29,6 +29,7 @@ export function aRegistryServer(
     secretNames: { env: [], headers: [] },
     secretsMissing: [],
     movedFrom: [],
+    heldBy: null,
     cliCopyOff: false,
     promptCount: null,
     resourceCount: null,

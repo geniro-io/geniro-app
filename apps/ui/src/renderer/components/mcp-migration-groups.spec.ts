@@ -46,6 +46,7 @@ function aFound(overrides: Partial<McpDiscoveredServer>): McpDiscoveredServer {
     projectId: null,
     projectName: null,
     blocked: null,
+    heldBy: null,
     keyInDefinition: false,
     nameTaken: false,
     inGeniro: null,

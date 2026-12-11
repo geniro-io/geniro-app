@@ -21,6 +21,7 @@ import {
   startSilentServer,
 } from '../__tests__/loopback-mcp-server';
 import {
+  cliHeldService,
   putServer,
   rewriteServer,
   tempListsStore,
@@ -124,6 +125,7 @@ function harness(
       port: 47615,
     } as RuntimeInfo),
     lists,
+    cliHeldService(store, events),
   );
   const directory = new McpGatewayDirectory();
   const redefined = new Set<string>();

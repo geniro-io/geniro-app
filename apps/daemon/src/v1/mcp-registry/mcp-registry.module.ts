@@ -6,11 +6,13 @@ import { ProcessRegistry } from '../agents/services/process-registry';
 import type { KeychainCommandRunner } from '../agents/utils/keychain-store';
 import { runManagedCommand } from '../agents/utils/managed-command';
 import { AppSettingsModule } from '../app-settings/app-settings.module';
+import { AuthModule } from '../auth/auth.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { McpOAuthCallbackController } from './controllers/mcp-oauth-callback.controller';
 import { McpRegistryController } from './controllers/mcp-registry.controller';
 import { MCP_REGISTRY_COMMAND_RUNNER } from './mcp-registry.types';
 import { McpAgentToolsService } from './services/mcp-agent-tools.service';
+import { McpCliHeldService } from './services/mcp-cli-held.service';
 import { McpClientPool } from './services/mcp-client-pool.service';
 import { McpDiscoveryService } from './services/mcp-discovery.service';
 import { McpGatewayService } from './services/mcp-gateway.service';
@@ -37,7 +39,7 @@ import { McpServerStoreService } from './services/mcp-server-store.service';
  * `McpGatewayDirectory`). Nothing in `v1/agents` imports it.
  */
 @Module({
-  imports: [AgentsModule, ProjectsModule, AppSettingsModule],
+  imports: [AgentsModule, AuthModule, ProjectsModule, AppSettingsModule],
   controllers: [McpRegistryController, McpOAuthCallbackController],
   providers: [
     DesktopOnlyGuard,
@@ -65,6 +67,7 @@ import { McpServerStoreService } from './services/mcp-server-store.service';
       provide: McpServerListsStore,
       useFactory: () => new McpServerListsStore(),
     },
+    McpCliHeldService,
     McpServerRuntime,
     McpRegistryService,
     McpGatewayService,

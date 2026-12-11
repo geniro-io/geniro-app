@@ -59,7 +59,7 @@ export function McpSignInActions({
   };
   return (
     <>
-      {phase.kind === 'waiting' ? (
+      {phase.kind === 'waiting' && phase.authorizeUrl !== null ? (
         <Button
           type="button"
           variant="secondary"

@@ -21,6 +21,7 @@ function startOf(overrides: Partial<McpSignInStartDto>): McpSignInStartDto {
     authorizeUrl: AUTHORIZE,
     redirectUri: REDIRECT,
     clientRequired: null,
+    browserOpened: false,
     ...overrides,
   };
 }
@@ -157,6 +158,22 @@ describe('McpSignInPanel', () => {
       'Finish signing in to sentry in the browser window that opened.',
     );
     expect(panel().textContent).not.toContain(REDIRECT);
+  });
+
+  it('leaves the page to the CLI that keeps the server, and waits on it even before it printed an address', async () => {
+    client.signInMcpRegistryServer.mockResolvedValue(
+      startOf({ signInId: 'cli-1', authorizeUrl: null, browserOpened: true }),
+    );
+    client.getMcpSignIn.mockResolvedValue({
+      signInId: 'cli-1',
+      state: 'waiting',
+      error: null,
+    });
+    await renderPanel();
+
+    expect(window.open).not.toHaveBeenCalled();
+    expect(panel().textContent).toContain('Waiting for browser…');
+    expect(buttonIn('Open the page again')).toBeUndefined();
   });
 
   it('opens the sign-in page again from its link, and Cancel reports the cancel', async () => {

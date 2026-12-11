@@ -203,6 +203,7 @@ export class McpOAuthService {
         authorizeUrl: null,
         redirectUri,
         clientRequired: found.required,
+        browserOpened: false,
       };
     }
     if (found.client.via !== 'cimd' && found.client !== bundle.client) {
@@ -250,6 +251,7 @@ export class McpOAuthService {
       authorizeUrl: authorizationUrl.toString(),
       redirectUri,
       clientRequired: null,
+      browserOpened: false,
     };
   }
 
@@ -378,7 +380,15 @@ export class McpOAuthService {
    */
   async signOut(projectId: string | null, name: string): Promise<void> {
     const id = mcpServerId(projectId, name);
-    await this.store.files(projectId).getOrThrow(name);
+    if (
+      (await this.store.files(projectId).getOrThrow(name)).value?.heldBy !==
+      undefined
+    ) {
+      throw new BadRequestException(
+        'MCP_SERVER_HELD_BY_CLI',
+        `${name} is kept by a CLI: sign out in that CLI`,
+      );
+    }
     const bundle = await this.secrets.read(id);
     if (bundle?.tokens !== undefined && bundle.client !== undefined) {
       await this.revoke(bundle.tokens, bundle.client).catch((error: unknown) =>
@@ -890,6 +900,12 @@ export class McpOAuthService {
       throw new BadRequestException(
         'MCP_SERVER_NOT_APPROVED',
         `Review ${name} before signing in to it`,
+      );
+    }
+    if (server.heldBy !== undefined) {
+      throw new BadRequestException(
+        'MCP_SERVER_HELD_BY_CLI',
+        `${name} is kept by a CLI: it signs in through that CLI`,
       );
     }
     if (

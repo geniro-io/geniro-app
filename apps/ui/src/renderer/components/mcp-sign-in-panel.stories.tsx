@@ -13,6 +13,7 @@ const WAITING: McpSignInClient = {
       authorizeUrl: 'about:blank',
       redirectUri: REDIRECT,
       clientRequired: null,
+      browserOpened: false,
     }),
   getMcpSignIn: () => new Promise<McpSignInStateDto>(() => {}),
   cancelMcpSignIn: () => Promise.reject(new Error('not used here')),
@@ -28,6 +29,7 @@ const CLIENT_REQUIRED: McpSignInClient = {
       redirectUri: REDIRECT,
       clientRequired:
         'The server refused to register Geniro (the registration was rejected). Register it with the provider, then paste the client ID it gives you.',
+      browserOpened: false,
     }),
   getMcpSignIn: () => new Promise<McpSignInStateDto>(() => {}),
   cancelMcpSignIn: () => Promise.reject(new Error('not used here')),
@@ -55,6 +57,7 @@ const KEYCHAIN_FAILED: McpSignInClient = {
       authorizeUrl: 'about:blank',
       redirectUri: REDIRECT,
       clientRequired: null,
+      browserOpened: false,
     }),
   getMcpSignIn: () =>
     Promise.resolve({

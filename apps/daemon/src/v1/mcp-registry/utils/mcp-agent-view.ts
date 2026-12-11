@@ -120,6 +120,8 @@ export interface McpAgentServerView {
   signIn: McpRegistryServer['signIn'];
   signedIn: boolean;
   cliCopies: { cli: string; profile: string; on: boolean }[];
+  /** The CLI that keeps it: only that CLI's agents get it, and Geniro signs in through that CLI. */
+  heldBy: McpRegistryServer['heldBy'];
   tools: number | null;
 }
 
@@ -147,6 +149,7 @@ export function serverViewOf(
       profile: from.profile === null ? 'default' : profileName(from.profile),
       on: from.on === true,
     })),
+    heldBy: server.heldBy,
     tools: server.toolCount,
   };
 }
@@ -159,6 +162,8 @@ export interface McpAgentFoundView {
   target: string;
   goesTo: string;
   blocked: string | null;
+  /** The CLI that would keep it: Move lists it in Geniro and leaves it in that CLI. */
+  heldBy: string | null;
   nameTaken: boolean;
   alreadyInGeniro: boolean;
   keysInCliConfig: number;
@@ -184,6 +189,7 @@ export function foundViewsOf(list: McpDiscoveredList): {
             ? `project ${server.projectName ?? ''}`.trim()
             : 'a folder with no Geniro project',
       blocked: server.blocked,
+      heldBy: server.heldBy,
       nameTaken: server.nameTaken,
       alreadyInGeniro: server.inGeniro !== null,
       keysInCliConfig: server.secretCount,

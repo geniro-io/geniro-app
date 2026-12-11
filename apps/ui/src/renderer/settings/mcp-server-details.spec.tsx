@@ -174,6 +174,7 @@ function aDiscovered(
     projectId: null,
     projectName: null,
     blocked: null,
+    heldBy: null,
     keyInDefinition: false,
     nameTaken: false,
     inGeniro: null,
@@ -285,6 +286,41 @@ describe('McpServerDetails', () => {
       (button) => button.textContent?.trim() === 'Paste new key',
     );
     expect(press).toBeDefined();
+  });
+
+  it('shows a server a CLI keeps as kept there, with no edit, switch, client ID or copy switches', () => {
+    renderDetails(
+      aServer({
+        signIn: 'oauth',
+        status: 'ready',
+        heldBy: 'claude',
+        movedFrom: [
+          {
+            cli: 'claude',
+            profile: null,
+            scope: 'user',
+            name: 'slack',
+            on: true,
+          },
+        ],
+      }),
+    );
+
+    const facts = document.querySelector('[data-slot="mcp-server-facts"]');
+    expect(facts?.textContent).toContain(
+      'Kept in claude · only agents on claude get it',
+    );
+    expect(facts?.textContent).toContain('Through claude');
+    const labels = [...document.querySelectorAll('button')].map((button) =>
+      button.textContent?.trim(),
+    );
+    expect(labels).not.toContain('Edit…');
+    expect(labels).not.toContain('Client ID…');
+    expect(labels).not.toContain('Sign out');
+    expect(document.querySelector('[role="switch"]')).toBeNull();
+    expect(
+      document.querySelector('[data-slot="mcp-server-copies"]'),
+    ).toBeNull();
   });
 
   it('shows no problem line for a ready server', () => {

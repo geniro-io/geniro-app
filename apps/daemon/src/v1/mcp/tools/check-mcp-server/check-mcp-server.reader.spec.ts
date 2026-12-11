@@ -20,6 +20,7 @@ const server: McpAgentServerView = {
   signIn: 'none',
   signedIn: false,
   cliCopies: [],
+  heldBy: null,
   tools: 3,
 };
 

@@ -233,6 +233,7 @@ export class GrokAdapter extends AgentAdapter {
         userDisabledReason: GROK_MCP_USER_DISABLED_REASON,
         loginArgs: null,
         loginUnavailableReason: GROK_MCP_LOGIN_REASON,
+        catalogClient: false,
         changeReach: {
           toggle: { where: 'repository', perProfile: false },
           signIn: { where: 'repository', perProfile: false },

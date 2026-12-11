@@ -5309,6 +5309,12 @@ export interface AdapterConfig {
      */
     readonly loginUnavailableReason: string | null;
     /**
+     * Whether hosts that admit only the clients in their own catalog
+     * (`MCP_BLOCKED_HOSTS`) accept this CLI's own sign-in, so Geniro lists such
+     * a server as kept by this CLI instead of refusing it.
+     */
+    readonly catalogClient: boolean;
+    /**
      * How far one MCP change of this CLI reaches — which kept sessions a
      * switched server (`toggle`) or a completed sign-in (`signIn`) made stale,
      * so geniro retires exactly those. Each answer is a fact about where the

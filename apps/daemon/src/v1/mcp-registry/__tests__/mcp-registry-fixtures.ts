@@ -1,7 +1,16 @@
 import { join } from 'node:path';
 
 import { tempDir } from '../../agents/__tests__/temp-dir';
+import type {
+  AgentMcpServerHealth,
+  AgentMcpServerHealthInput,
+} from '../../agents/adapters/adapter.types';
+import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import type { ProcessRegistry } from '../../agents/services/process-registry';
+import type { CliAuthService } from '../../auth/services/cli-auth.service';
 import { McpServerFileSchema } from '../mcp-registry.types';
+import { McpCliHeldService } from '../services/mcp-cli-held.service';
+import type { McpRegistryEventBus } from '../services/mcp-registry-events.bus';
 import {
   MCP_SERVER_LISTS_FILE_NAME,
   McpServerListsStore,
@@ -45,4 +54,35 @@ export function tempListsStore(
 
 function textOf(name: string, file: Record<string, unknown>): string {
   return mcpServerFileText(McpServerFileSchema.parse({ name, ...file }));
+}
+
+/** What a held server's CLI answers in a spec: its health per copy, and its login. */
+export interface CliHeldFakes {
+  health?: (input: AgentMcpServerHealthInput) => AgentMcpServerHealth | null;
+  cliAuth?: Partial<
+    Pick<CliAuthService, 'startMcpLogin' | 'status' | 'cancelLogin'>
+  >;
+}
+
+/** The held-server service over a fake CLI: nothing is spawned and no CLI config is read. */
+export function cliHeldService(
+  store: McpServerStoreService,
+  events: McpRegistryEventBus,
+  fakes: CliHeldFakes = {},
+): McpCliHeldService {
+  const adapter = {
+    getConfig: () => ({
+      identity: { displayName: 'Claude' },
+      mcp: { catalogClient: true },
+    }),
+    readMcpServerHealth: (input: AgentMcpServerHealthInput) =>
+      Promise.resolve(fakes.health?.(input) ?? null),
+  };
+  return new McpCliHeldService(
+    store,
+    { for: () => adapter } as unknown as AgentAdapterRegistry,
+    { register: () => undefined } as unknown as ProcessRegistry,
+    (fakes.cliAuth ?? {}) as CliAuthService,
+    events,
+  );
 }

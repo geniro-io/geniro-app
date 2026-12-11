@@ -29,6 +29,7 @@ import {
   startFakeOAuthServer,
 } from '../__tests__/fake-oauth-server';
 import {
+  cliHeldService,
   putServer,
   rewriteServer,
   tempListsStore,
@@ -113,6 +114,7 @@ function harness(
     events,
     oauth,
     tempListsStore(),
+    cliHeldService(store, events),
   );
   runtime.onModuleInit();
   const discovery = new McpDiscoveryService(

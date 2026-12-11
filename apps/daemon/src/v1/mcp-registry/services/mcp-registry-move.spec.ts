@@ -10,7 +10,11 @@ import {
   fakeKeychain,
 } from '../../agents/__tests__/fake-keychain';
 import { tempDir } from '../../agents/__tests__/temp-dir';
+import { freshVocabularyStore } from '../../agents/adapters/__tests__/fresh-vocabulary-store';
 import { ClaudeAdapter } from '../../agents/adapters/claude/claude.adapter';
+import { CodexAdapter } from '../../agents/adapters/codex/codex.adapter';
+import { CursorAcpAdapter } from '../../agents/adapters/cursor-acp/cursor-acp.adapter';
+import { GrokAdapter } from '../../agents/adapters/grok/grok.adapter';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import {
@@ -27,7 +31,10 @@ import {
   type LoopbackMcpServer,
   startLoopbackMcpServer,
 } from '../__tests__/loopback-mcp-server';
-import { tempListsStore } from '../__tests__/mcp-registry-fixtures';
+import {
+  cliHeldService,
+  tempListsStore,
+} from '../__tests__/mcp-registry-fixtures';
 import { McpClientPool } from './mcp-client-pool.service';
 import { McpDiscoveryService } from './mcp-discovery.service';
 import { McpGatewayService } from './mcp-gateway.service';
@@ -49,6 +56,8 @@ interface Harness {
   gateway: McpGatewayService;
   keychain: FakeKeychain;
   pool: McpClientPool;
+  oauth: McpOAuthService;
+  runtime: McpServerRuntime;
 }
 
 /** The registry over a real store and real Claude config files in a temp home. */
@@ -95,6 +104,7 @@ function harness(
     events,
     oauth,
     tempListsStore(),
+    cliHeldService(store, events),
   );
   runtime.onModuleInit();
   const discovery = new McpDiscoveryService(
@@ -123,7 +133,16 @@ function harness(
     discovery,
   );
   gateway.onModuleInit();
-  return { store, discovery, registry, gateway, keychain, pool };
+  return {
+    store,
+    discovery,
+    registry,
+    gateway,
+    keychain,
+    pool,
+    oauth,
+    runtime,
+  };
 }
 
 function turnOf(
@@ -581,5 +600,111 @@ describe('McpRegistryService moves a server out of the CLI profiles', () => {
       (await store.files('p1').get('linear-app'))?.value?.movedFrom,
     ).toEqual([expect.objectContaining({ cli: 'claude', profile: null })]);
     expect(await store.files('p1').get('linear')).toBeNull();
+  });
+
+  it('lists a server on a catalog-only host as kept in Claude: the move leaves every Claude copy on and Geniro never serves it', async () => {
+    const slack = { type: 'http', url: 'https://mcp.slack.com/mcp' };
+    const { discovery, registry, store, gateway } = setUp({ slack }, { slack });
+    const [found] = (await discovery.list(profiles)).servers;
+
+    expect(found).toMatchObject({ heldBy: 'claude', blocked: null });
+    expect(found?.sources.every((source) => source.ticked)).toBe(true);
+    expect(await registry.move([{ key: found?.key ?? '' }], profiles)).toEqual({
+      moved: ['global/slack'],
+      skipped: [],
+    });
+
+    const value = (await store.files(null).get('slack'))?.value;
+    expect(value).toMatchObject({
+      kind: 'remote',
+      url: 'https://mcp.slack.com/mcp',
+      heldBy: 'claude',
+    });
+    expect(value?.movedFrom?.map((from) => [from.profile, from.on])).toEqual(
+      expect.arrayContaining([
+        [null, true],
+        [work, true],
+      ]),
+    );
+    expect((await discovery.list(profiles)).servers).toEqual([]);
+    const turn = await gateway.forTurn(turnOf());
+    expect(turn.servers).not.toContain('slack');
+    expect(turn.cliOff).toEqual([]);
+    expect(turn.duplicates ?? []).toEqual([]);
+    expect(turn.notes ?? []).toEqual([]);
+    expect(await registry.get(null, 'slack')).toMatchObject({
+      heldBy: 'claude',
+      cliCopyOff: false,
+      signedIn: false,
+    });
+  });
+
+  it('refuses to switch a kept server’s CLI copy off, to edit it, to switch it, to copy it into a project or to sign in or out of it as Geniro', async () => {
+    const slack = { type: 'http', url: 'https://mcp.slack.com/mcp' };
+    const { discovery, registry, oauth, runtime } = setUp({ slack }, {}, [
+      { id: 'p1', name: 'Atlas', folder: work },
+    ]);
+    const key = (await discovery.list(profiles)).servers[0]?.key ?? '';
+    await registry.move([{ key }], profiles);
+    const { hash } = await registry.get(null, 'slack');
+
+    await expect(
+      registry.setCopy(
+        null,
+        'slack',
+        { cli: 'claude', profile: null, scope: 'user', name: 'slack' },
+        false,
+      ),
+    ).rejects.toThrow(/kept by a CLI/);
+    await expect(
+      registry.edit(null, 'slack', hash, {
+        kind: 'remote',
+        url: 'https://mcp.slack.com/mcp',
+        auth: 'oauth',
+      }),
+    ).rejects.toThrow(/kept by a CLI/);
+    await expect(registry.setEnabled(null, 'slack', false)).rejects.toThrow(
+      /kept by a CLI/,
+    );
+    await expect(
+      registry.addToProject(null, 'slack', 'p1', false),
+    ).rejects.toThrow(/kept by a CLI/);
+    await expect(oauth.start(null, 'slack')).rejects.toThrow(/kept by a CLI/);
+    await expect(oauth.signOut(null, 'slack')).rejects.toThrow(/kept by a CLI/);
+    await expect(runtime.launch(null, 'slack', work, true)).rejects.toThrow(
+      /kept by a CLI/,
+    );
+  });
+
+  it('checks a kept server through its CLI, never by connecting to it', async () => {
+    const slack = { type: 'http', url: 'https://mcp.slack.com/mcp' };
+    const { discovery, registry, pool } = setUp({ slack });
+    const key = (await discovery.list(profiles)).servers[0]?.key ?? '';
+    await registry.move([{ key }], profiles);
+
+    expect(await registry.check(null, 'slack')).toMatchObject({
+      status: 'failed',
+      detail: 'Claude: it did not answer',
+    });
+    expect(pool.lastOutcome('global/slack')).toBeUndefined();
+  });
+
+  it('lets only Claude keep a server for a catalog-only host', () => {
+    expect(
+      [
+        new ClaudeAdapter(),
+        new CodexAdapter({ clientVersion: '1.0.0' }),
+        new CursorAcpAdapter({ vocabularyStore: freshVocabularyStore() }),
+        new GrokAdapter({ vocabularyStore: freshVocabularyStore() }),
+      ].map((adapter) => [
+        adapter.getConfig().kind,
+        adapter.getConfig().mcp.catalogClient,
+      ]),
+    ).toEqual([
+      ['claude', true],
+      ['codex', false],
+      ['cursor-agent', false],
+      ['grok', false],
+    ]);
   });
 });

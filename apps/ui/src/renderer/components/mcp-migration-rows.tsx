@@ -1,6 +1,7 @@
 import { ArrowRight, TriangleAlert } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useContext, useId, useState } from 'react';
 
+import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
 import type {
   McpDiscoveredServer,
   McpDiscoveredSource,
@@ -19,8 +20,9 @@ import { McpServerIcon } from './mcp-server-icon';
 import {
   addressOf,
   DEFAULT_PROFILE_NAME,
+  heldLine,
+  needsSignIn,
   registryStatus,
-  signsIn,
 } from './mcp-server-labels';
 import {
   type McpSignInClient,
@@ -219,9 +221,16 @@ export interface McpMoveCardProps {
   onAddByHand: (() => void) | null;
 }
 
+/** The CLI that keeps a server as people read its name; null for a server Geniro serves itself. */
+function useKeeper(heldBy: string | null): string | null {
+  const identities = useContext(AgentIdentityContext);
+  return heldBy === null ? null : agentDisplayName(identities, heldBy);
+}
+
 function CardActions({
   server,
   group,
+  keeper,
   nameError,
   busy,
   error,
@@ -234,7 +243,7 @@ function CardActions({
 }: Omit<
   McpMoveCardProps,
   'projectSources' | 'heldLabel' | 'elsewhere' | 'name'
->): React.JSX.Element {
+> & { keeper: string | null }): React.JSX.Element {
   const retry = error !== null;
   if (dismissed) {
     return (
@@ -274,7 +283,7 @@ function CardActions({
   if (group === 'inGeniro') {
     return (
       <>
-        {openSources(server).length === 0 ? null : (
+        {openSources(server).length === 0 || keeper !== null ? null : (
           <Button
             type="button"
             variant="outline"
@@ -296,8 +305,13 @@ function CardActions({
         size="sm"
         busy={busy}
         disabled={nameError !== null}
+        title={
+          keeper === null
+            ? undefined
+            : `Geniro lists it and signs in through ${keeper}. ${keeper} keeps it as it is.`
+        }
         onClick={onMove}>
-        {retry ? 'Try again' : 'Move'}
+        {retry ? 'Try again' : keeper === null ? 'Move' : 'Add to list'}
       </Button>
       {dismiss}
     </>
@@ -317,6 +331,7 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
     (a, b) =>
       Number(projectSources.has(b.id)) - Number(projectSources.has(a.id)),
   );
+  const keeper = useKeeper(server.heldBy);
   return (
     <li
       data-slot="mcp-move-card"
@@ -345,6 +360,13 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
             {server.blocked}
           </span>
         ) : null}
+        {keeper === null || group === 'blocked' ? null : (
+          <span
+            data-slot="mcp-move-card-held"
+            className="min-w-0 text-[12.5px] break-words text-muted-foreground">
+            {heldLine(keeper)}
+          </span>
+        )}
         <div className="flex min-w-0 flex-wrap items-center gap-x-[8px] gap-y-[6px]">
           <div
             data-slot="mcp-move-card-sources"
@@ -397,7 +419,7 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
             )}
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-[6px]">
-            <CardActions {...props} />
+            <CardActions {...props} keeper={keeper} />
           </div>
         </div>
         {name === null || props.dismissed ? null : (
@@ -457,14 +479,13 @@ export function movedStateOf(
   step: StepState,
 ): MovedState {
   const signInNeeded =
-    !step.signedIn &&
-    registered !== null &&
-    signsIn(registered) &&
-    (!registered.signedIn || registered.status === 'needs_sign_in');
+    !step.signedIn && registered !== null && needsSignIn(registered);
   const checking =
     registered === null ||
     step.checking ||
-    (registered.signIn === 'unknown' && registered.status === 'not_checked');
+    (registered.status === 'not_checked' &&
+      (registered.signIn === 'unknown' ||
+        (registered.heldBy !== null && registered.lastCheckedAt === null)));
   return {
     signInNeeded,
     keyNeeded: !done.joined && done.server.secretCount > 0 && !step.copied,
@@ -514,6 +535,7 @@ export function MovedRow({
   onCheck: () => void;
 }): React.JSX.Element {
   const { signInNeeded, checking, failed } = state;
+  const keeper = useKeeper(done.server.heldBy);
   const needs = needsYou(state);
   const problem = problemOf(state);
   const keyed = !done.joined && done.server.secretCount > 0;
@@ -591,7 +613,11 @@ export function MovedRow({
           </span>
         )}
         <span className="ml-auto min-w-0 shrink-[16] truncate text-[12.5px] max-sm:hidden text-muted-foreground">
-          {done.joined ? 'Its own copy is off now' : 'Moved to Geniro'}
+          {keeper !== null
+            ? `Kept in ${keeper}`
+            : done.joined
+              ? 'Its own copy is off now'
+              : 'Moved to Geniro'}
         </span>
       </Row>
       {step.signingIn ? (

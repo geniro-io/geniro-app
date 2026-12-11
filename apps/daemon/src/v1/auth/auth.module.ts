@@ -23,5 +23,6 @@ import { NeededSignInsService } from './services/needed-sign-ins.service';
   imports: [AgentsModule],
   controllers: [CliAuthController],
   providers: [CliAuthService, NeededSignInsService],
+  exports: [CliAuthService],
 })
 export class AuthModule {}

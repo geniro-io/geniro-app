@@ -29,6 +29,7 @@ import type {
 } from '../mcp-registry.types';
 import {
   discoveredKeyOf,
+  heldFileOf,
   literalSecretsOf,
   registryFileOf,
 } from '../utils/mcp-cli-definition';
@@ -155,6 +156,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
   ): Promise<McpRegistryServer> {
     const files = this.store.files(projectId);
     const current = await files.getOrThrow(name);
+    refuseHeld(name, current.value, 'change it in that CLI');
     const { file, secrets } = mcpServerFileOf(name, input, current.value);
     const stored = await files.write(
       name,
@@ -187,6 +189,11 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     name: string,
     enabled: boolean,
   ): Promise<McpRegistryServer> {
+    refuseHeld(
+      name,
+      (await this.store.files(projectId).getOrThrow(name)).value,
+      'that CLI turns it on and off',
+    );
     const stored = await this.rewrite(projectId, name, (server) => ({
       ...server,
       enabled,
@@ -208,6 +215,9 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
   ): Promise<McpRegistryServer> {
     const key = movedKey(copy);
     const current = (await this.store.files(projectId).getOrThrow(name)).value;
+    if (on !== true) {
+      refuseHeld(name, current, 'its copy there stays on');
+    }
     const known = current?.movedFrom?.find((from) => movedKey(from) === key);
     const match =
       known?.match ??
@@ -392,6 +402,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     }
     await this.requireProject(toProjectId);
     const source = await this.store.files(fromProjectId).getOrThrow(name);
+    refuseHeld(name, source.value, 'move it instead');
     const target = this.store.files(toProjectId);
     if ((await target.get(name)) !== null) {
       throw new ConflictException(
@@ -511,9 +522,11 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       const chosen = candidate.sources.filter(
         (source) =>
           !source.moved &&
-          (item.sources === undefined
-            ? source.ticked
-            : item.sources.includes(source.id)),
+          (candidate.heldBy !== null
+            ? source.cli === candidate.heldBy
+            : item.sources === undefined
+              ? source.ticked
+              : item.sources.includes(source.id)),
       );
       if (chosen.length === 0) {
         result.skipped.push({ key, reason: 'No profile of it is ticked' });
@@ -555,7 +568,9 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
           scope: source.scope,
           folder: source.folder,
           name: source.name,
-          ...(item.keepCopiesOn === true ? { on: true } : {}),
+          ...(item.keepCopiesOn === true || candidate.heldBy !== null
+            ? { on: true }
+            : {}),
           ...(definition === undefined
             ? {}
             : { match: discoveredKeyOf(definition) }),
@@ -610,12 +625,20 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
         reached.push({ projectId, name });
         continue;
       }
-      const file = registryFileOf(
-        name,
-        candidate.definition,
-        candidate.signIn,
-        movedFrom,
-      );
+      const file =
+        candidate.heldBy === null
+          ? registryFileOf(
+              name,
+              candidate.definition,
+              candidate.signIn,
+              movedFrom,
+            )
+          : heldFileOf(
+              name,
+              candidate.definition.url ?? '',
+              candidate.heldBy,
+              movedFrom,
+            );
       try {
         await files.write(name, mcpServerFileText(file), {
           baseHash: null,
@@ -843,6 +866,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       secretNames:
         server === null ? { env: [], headers: [] } : secretNamesOf(server),
       movedFrom: server?.movedFrom ?? [],
+      heldBy: server?.heldBy ?? null,
       signedIn: await this.runtime.signedIn(projectId, stored),
       ...this.runtime.rowFields(state, server),
     };
@@ -882,4 +906,18 @@ function definitionOf(server: McpServerFile): McpServerDefinition {
     ...(server.headers === undefined ? {} : { headers: server.headers }),
     auth: server.auth,
   };
+}
+
+/** A server a CLI keeps is that CLI's to change: Geniro only lists it. */
+function refuseHeld(
+  name: string,
+  server: McpServerFile | null,
+  what: string,
+): void {
+  if (server?.heldBy !== undefined) {
+    throw new BadRequestException(
+      'MCP_SERVER_HELD_BY_CLI',
+      `${name} is kept by a CLI: ${what}`,
+    );
+  }
 }

@@ -51,6 +51,7 @@ import type {
   McpSignInStart,
   McpSignInState,
 } from '../mcp-registry.types';
+import { McpCliHeldService } from '../services/mcp-cli-held.service';
 import { McpDiscoveryService } from '../services/mcp-discovery.service';
 import { McpOAuthService } from '../services/mcp-oauth.service';
 import { McpRegistryService } from '../services/mcp-registry.service';
@@ -68,6 +69,7 @@ export class McpRegistryController {
     private readonly registry: McpRegistryService,
     private readonly discovery: McpDiscoveryService,
     private readonly oauth: McpOAuthService,
+    private readonly held: McpCliHeldService,
   ) {}
 
   @Get('servers')
@@ -213,33 +215,44 @@ export class McpRegistryController {
     return this.registry.check(projectOf(scope), name);
   }
 
-  /** Start Geniro's own sign-in: the answer names the page to open in the browser. */
+  /** Start the sign-in — Geniro's own, or the CLI's that keeps the server: the answer names the page to open in the browser. */
   @Post('servers/:scope/:name/sign-in')
   @UseGuards(DesktopOnlyGuard)
   @HttpCode(200)
   @ApiOperation({ operationId: 'signInMcpRegistryServer' })
   @ZodResponse({ status: 200, type: McpSignInStartDto })
-  signIn(
+  async signIn(
     @Param('scope') scope: string,
     @Param('name') name: string,
   ): Promise<McpSignInStart> {
-    return this.oauth.start(projectOf(scope), name);
+    const projectId = projectOf(scope);
+    return (await this.held.holds(projectId, name))
+      ? this.held.signIn(projectId, name)
+      : this.oauth.start(projectId, name);
   }
 
   @Get('sign-ins/:signInId')
   @ApiOperation({ operationId: 'getMcpSignIn' })
   @ZodResponse({ status: 200, type: McpSignInStateDto })
-  signInState(@Param('signInId') signInId: string): McpSignInState {
-    return this.oauth.status(signInId);
+  async signInState(
+    @Param('signInId') signInId: string,
+  ): Promise<McpSignInState> {
+    return (
+      (await this.held.signInState(signInId)) ?? this.oauth.status(signInId)
+    );
   }
 
   /** Stop a sign-in still waiting on the browser: a late return to its page signs nothing in. */
   @Delete('sign-ins/:signInId')
   @ApiOperation({ operationId: 'cancelMcpSignIn' })
   @ZodResponse({ status: 200, type: McpSignInStateDto })
-  cancelSignIn(@Param('signInId') signInId: string): McpSignInState {
-    this.oauth.cancel(signInId);
-    return this.oauth.status(signInId);
+  async cancelSignIn(
+    @Param('signInId') signInId: string,
+  ): Promise<McpSignInState> {
+    if (!this.held.cancel(signInId)) {
+      this.oauth.cancel(signInId);
+    }
+    return this.signInState(signInId);
   }
 
   @Post('servers/:scope/:name/sign-out')

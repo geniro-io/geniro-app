@@ -28,7 +28,8 @@ export type McpSignInPhase =
   | {
       kind: 'waiting';
       signInId: string;
-      authorizeUrl: string;
+      /** Null when the CLI that keeps the server opened the page and printed no address. */
+      authorizeUrl: string | null;
       redirectUri: string;
     }
   | { kind: 'client'; required: string; redirectUri: string }
@@ -107,7 +108,10 @@ export function useMcpSignIn({
           });
           return;
         }
-        if (start.signInId === null || start.authorizeUrl === null) {
+        if (
+          start.signInId === null ||
+          (start.authorizeUrl === null && !start.browserOpened)
+        ) {
           setPhase({
             kind: 'failed',
             message: 'The sign-in did not start.',
@@ -116,7 +120,9 @@ export function useMcpSignIn({
           });
           return;
         }
-        window.open(start.authorizeUrl, '_blank');
+        if (!start.browserOpened && start.authorizeUrl !== null) {
+          window.open(start.authorizeUrl, '_blank');
+        }
         setPhase({
           kind: 'waiting',
           signInId: start.signInId,
@@ -200,7 +206,7 @@ export function useMcpSignIn({
   }, [api, finished, phase]);
 
   const openAgain = useLatestCallback((): void => {
-    if (phase.kind === 'waiting') {
+    if (phase.kind === 'waiting' && phase.authorizeUrl !== null) {
       window.open(phase.authorizeUrl, '_blank');
     }
   }, [phase]);

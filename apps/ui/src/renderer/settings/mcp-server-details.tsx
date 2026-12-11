@@ -22,6 +22,7 @@ import {
   copyLabelOf,
   copyRequestOf,
   DEFAULT_PROFILE_NAME,
+  heldLine,
   isOffEverywhere,
   keyRefused,
   lastSegmentOf,
@@ -672,6 +673,8 @@ export function McpServerDetails({
   const offers = offersOf(server);
   const checked = checkedAgo(server.lastCheckedAt);
   const offersSignIn = signsIn(server);
+  const keeper =
+    server.heldBy === null ? null : agentDisplayName(identities, server.heldBy);
   const clis = cliNames(server.movedFrom, agentOf);
   const keyNeeded = need === 'key' || keyRefused(server);
   const manyKeys =
@@ -688,13 +691,14 @@ export function McpServerDetails({
         : manyKeys
           ? 'Change keys'
           : 'Change key';
-  const geniroOn = server.status !== 'disabled';
+  const geniroOn = server.status !== 'disabled' && keeper === null;
   const loadedCopies = geniroOn
     ? server.movedFrom.filter((copy) => copy.on === true)
     : [];
-  const foldedCopies = server.movedFrom.filter(
-    (copy) => !loadedCopies.includes(copy),
-  );
+  const foldedCopies =
+    keeper === null
+      ? server.movedFrom.filter((copy) => !loadedCopies.includes(copy))
+      : [];
   const loadedFound = geniroOn
     ? copies.filter(
         (item) =>
@@ -769,7 +773,11 @@ export function McpServerDetails({
           variant="secondary"
           size="sm"
           disabled={api === null}
-          title={`Sign in to ${server.name} in your browser`}
+          title={
+            keeper === null
+              ? `Sign in to ${server.name} in your browser`
+              : `Sign in to ${server.name} through ${keeper}; it opens the page in your browser`
+          }
           onClick={() => setSigning(true)}>
           {signInPress(server)}
         </Button>
@@ -787,7 +795,7 @@ export function McpServerDetails({
         Sign out
       </Button>
     ) : null,
-    server.signIn === 'oauth' && !remote ? (
+    server.signIn === 'oauth' && !remote && keeper === null ? (
       <Button
         key="client-id"
         type="button"
@@ -813,7 +821,11 @@ export function McpServerDetails({
           word={checking ? 'Checking…' : status.word}
         />
       }
-      actions={<GeniroSwitch server={server} actions={actions} />}
+      actions={
+        keeper === null ? (
+          <GeniroSwitch server={server} actions={actions} />
+        ) : undefined
+      }
       phoneBar={{ title: 'MCP servers' }}
       footer={
         <Row
@@ -828,7 +840,7 @@ export function McpServerDetails({
             onClick={() => actions.check(server)}>
             Check now
           </Button>
-          {remote ? null : (
+          {remote || keeper !== null ? null : (
             <Button
               type="button"
               variant="secondary"
@@ -935,12 +947,20 @@ export function McpServerDetails({
           <Fact
             label="Sign-in"
             value={
-              offersSignIn && server.signedIn ? `${signIn} · signed in` : signIn
+              keeper !== null
+                ? `Through ${keeper}`
+                : offersSignIn && server.signedIn
+                  ? `${signIn} · signed in`
+                  : signIn
             }
           />
         )}
         {offers === '' ? null : <Fact label="Offers" value={offers} />}
-        {clis === '' ? null : <Fact label="Moved from" value={clis} />}
+        {keeper !== null ? (
+          <Fact label="Kept in" value={heldLine(keeper)} />
+        ) : clis === '' ? null : (
+          <Fact label="Moved from" value={clis} />
+        )}
         {server.cliCopyOff ? (
           <Fact label="Agents’ copies" value="Off in Geniro’s chats" />
         ) : null}

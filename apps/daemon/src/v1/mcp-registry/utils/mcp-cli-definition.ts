@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import type { AgentKind } from '../../runs/runs.types';
 import {
   MCP_BLOCKED_HOSTS,
   MCP_SERVER_NAME_MAX,
@@ -205,6 +206,24 @@ export function registryFileOf(
   };
 }
 
+/** The file of a server a CLI keeps: its address to show and match, the CLI's copies, never switched off. */
+export function heldFileOf(
+  name: string,
+  url: string,
+  heldBy: AgentKind,
+  movedFrom: NonNullable<McpServerFile['movedFrom']>,
+): McpServerFile {
+  return {
+    name,
+    kind: 'remote',
+    url,
+    auth: 'oauth',
+    enabled: true,
+    heldBy,
+    movedFrom: movedFrom.map((from) => ({ ...from, on: true })),
+  };
+}
+
 /** Stable for one URL, or one command line — a CLI's definition or a registry file alike. */
 export function discoveredKeyOf(
   definition: Pick<CliMcpDefinition, 'kind' | 'url' | 'command' | 'args'>,
@@ -249,15 +268,22 @@ function missingCommandReason(command: string): string {
   return `Its command ${command} is not found on this Mac.`;
 }
 
+/** Why only the clients in its host's own catalog may connect, or null for any other server. */
+export function catalogOnlyReasonOf(
+  definition: Pick<CliMcpDefinition, 'kind' | 'url'>,
+): string | null {
+  if (definition.kind !== 'remote') {
+    return null;
+  }
+  const host = parseUrl(definition.url)?.hostname;
+  return host === undefined ? null : (MCP_BLOCKED_HOSTS[host] ?? null);
+}
+
 /** Why a server cannot move, or null: a catalog-only host, or a key written into its address or command line. */
 export function blockedReasonOf(definition: CliMcpDefinition): string | null {
-  if (definition.kind === 'remote') {
-    const host = parseUrl(definition.url)?.hostname;
-    const catalogOnly =
-      host === undefined ? undefined : MCP_BLOCKED_HOSTS[host];
-    if (catalogOnly !== undefined) {
-      return catalogOnly;
-    }
+  const catalogOnly = catalogOnlyReasonOf(definition);
+  if (catalogOnly !== null) {
+    return catalogOnly;
   }
   if (definition.commandMissing === true) {
     return missingCommandReason(definition.command ?? '');

@@ -19,6 +19,7 @@ const KEY_ORDER = [
   'auth',
   'oauth',
   'enabled',
+  'heldBy',
   'movedFrom',
 ] as const satisfies readonly (keyof McpServerFile)[];
 

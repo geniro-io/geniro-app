@@ -47,6 +47,7 @@ function aFound(overrides: Partial<McpDiscoveredServer>): McpDiscoveredServer {
     projectId: null,
     projectName: null,
     blocked: null,
+    heldBy: null,
     keyInDefinition: false,
     nameTaken: false,
     inGeniro: null,
@@ -223,6 +224,7 @@ function storyApi(list: McpDiscoveredServer[]): McpMigrationClient {
         authorizeUrl: null,
         redirectUri: 'http://127.0.0.1/api/v1/mcp/oauth/callback',
         clientRequired: 'Add a client ID for this server first.',
+        browserOpened: false,
       }),
     getMcpSignIn: () =>
       later({

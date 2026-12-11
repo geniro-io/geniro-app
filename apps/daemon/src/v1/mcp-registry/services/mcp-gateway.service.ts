@@ -187,7 +187,9 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
       { projectId: string | null; stored: StoredMcpServer }
     >();
     for (const stored of await this.store.files(null).list()) {
-      candidates.set(stored.key, { projectId: null, stored });
+      if (stored.value?.heldBy === undefined) {
+        candidates.set(stored.key, { projectId: null, stored });
+      }
     }
     const projectDisabled = new Set(
       query.projectId === null
@@ -196,7 +198,9 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     );
     if (query.projectId !== null) {
       for (const stored of await this.store.files(query.projectId).list()) {
-        candidates.set(stored.key, { projectId: query.projectId, stored });
+        if (stored.value?.heldBy === undefined) {
+          candidates.set(stored.key, { projectId: query.projectId, stored });
+        }
       }
     }
     const offPlace = (projectId: string | null, name: string): boolean =>

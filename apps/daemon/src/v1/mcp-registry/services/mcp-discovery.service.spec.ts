@@ -42,8 +42,11 @@ function source(
   return { scope, folder, name, definition, file };
 }
 
-function fakeAdapter(read: SourcesRead): AgentAdapter {
-  return { readMcpServerSources: read } as unknown as AgentAdapter;
+function fakeAdapter(read: SourcesRead, catalogClient = false): AgentAdapter {
+  return {
+    readMcpServerSources: read,
+    getConfig: () => ({ mcp: { catalogClient } }),
+  } as unknown as AgentAdapter;
 }
 
 function fakeRegistry(
@@ -1003,5 +1006,58 @@ describe('McpDiscoveryService', () => {
     );
 
     expect(bySignIn).toEqual({ notion: 'oauth', docs: 'unknown' });
+  });
+
+  it('lists a catalog-only server as kept by the CLI the host admits, ticked there only', async () => {
+    const slack = { type: 'http', url: 'https://mcp.slack.com/mcp' };
+    const claude = fakeAdapter(
+      () =>
+        answer([source('user', null, 'slack', slack, '/home/.claude.json')]),
+      true,
+    );
+    const cursor = fakeAdapter(() =>
+      answer([source('user', null, 'slack', slack, '/home/.cursor/mcp.json')]),
+    );
+    const discovery = new McpDiscoveryService(
+      fakeRegistry({ claude, 'cursor-agent': cursor }),
+      fakeProjects([]),
+      new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
+      fakeSettings([]),
+    );
+
+    const [found] = (await discovery.candidates([])).candidates;
+
+    expect(found).toMatchObject({ heldBy: 'claude', blocked: null });
+    expect(found?.sources.map((entry) => [entry.cli, entry.ticked])).toEqual(
+      expect.arrayContaining([
+        ['claude', true],
+        ['cursor-agent', false],
+      ]),
+    );
+  });
+
+  it('keeps blocking a catalog-only server only a CLI outside the host’s catalog defines', async () => {
+    const cursor = fakeAdapter(() =>
+      answer([
+        source(
+          'user',
+          null,
+          'slack',
+          { type: 'http', url: 'https://mcp.slack.com/mcp' },
+          '/home/.cursor/mcp.json',
+        ),
+      ]),
+    );
+    const discovery = new McpDiscoveryService(
+      fakeRegistry({ 'cursor-agent': cursor }),
+      fakeProjects([]),
+      new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
+      fakeSettings([]),
+    );
+
+    const [found] = (await discovery.candidates([])).candidates;
+
+    expect(found?.heldBy).toBeNull();
+    expect(found?.blocked).not.toBeNull();
   });
 });

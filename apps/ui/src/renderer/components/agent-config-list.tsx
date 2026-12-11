@@ -711,7 +711,7 @@ function AgentRowGroup({
               {name}
             </span>
           </span>
-          <span className="flex min-w-0 flex-1 items-center gap-[10px]">
+          <span className="flex min-w-0 flex-1 items-center">
             {status.version ? (
               <RowText className="type-mono text-hint" title={status.version}>
                 <span className="max-sm:hidden">{status.version}</span>
@@ -720,10 +720,9 @@ function AgentRowGroup({
                 </span>
               </RowText>
             ) : null}
-            <span className="flex-1" />
             <span
               data-slot="agent-state"
-              className="max-w-full shrink-0"
+              className="ml-auto max-w-full shrink-0 pl-[10px]"
               title={mark.label}>
               <StatusDot tone={mark.tone} word={mark.label} />
             </span>

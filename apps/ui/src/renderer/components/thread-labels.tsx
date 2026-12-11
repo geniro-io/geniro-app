@@ -145,6 +145,7 @@ export function ThreadLabelChip({
   mark,
   title,
   yields,
+  besideFlag = false,
 }: {
   slot: string;
   icon: LucideIcon;
@@ -154,6 +155,8 @@ export function ThreadLabelChip({
   title: string;
   /** Gives up its room first when the row runs out of it. */
   yields: boolean;
+  /** Stands after a flag beside the live state: cut sooner, so the longest state, the flag and it keep one row. */
+  besideFlag?: boolean;
 }): React.JSX.Element {
   const Icon = icon;
   return (
@@ -163,7 +166,11 @@ export function ThreadLabelChip({
       title={title}
       className={cn(
         'gap-1 px-1.5 py-0 font-normal',
-        yields ? 'min-w-14 shrink' : 'max-w-28 shrink-0',
+        yields
+          ? 'min-w-14 shrink'
+          : besideFlag
+            ? 'max-w-[min(7rem,35%)] shrink-0'
+            : 'max-w-28 shrink-0',
       )}>
       {mark ?? <Icon aria-hidden="true" className="size-3 shrink-0" />}
       <span className="truncate">{text}</span>
@@ -305,6 +312,7 @@ export function ThreadLabelsRow({
             view.isTeam ? `Team ${view.agentLabel}` : `Agent ${view.agentLabel}`
           }
           yields={false}
+          besideFlag={view.status?.flag === 'beside'}
         />
       )}
       {view.boardCard === null ? null : (

@@ -476,6 +476,7 @@ export function ThreadCardHead({
                 : `Agent ${identity.agentLabel}`
             }
             yields={false}
+            besideFlag={status?.flag === 'beside'}
           />
         )}
         {identity.pullRequest === null ? null : (

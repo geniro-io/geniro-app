@@ -201,6 +201,24 @@ describe('ThreadCard — the head', () => {
     );
     expect(flag.title).toBe('Needs your decision');
   });
+
+  it('cuts the agent chip sooner only while a flag stands beside the live state', () => {
+    const agentOf = (el: HTMLElement): string =>
+      el.querySelector('[data-slot="thread-card-agent"]')!.className;
+
+    expect(
+      agentOf(
+        render({
+          status: 'monitoring',
+          statusText: 'On a monitor',
+          attention: 'monitoring',
+          flag: 'beside',
+        }),
+      ),
+    ).toContain('max-w-[min(7rem,35%)]');
+    expect(agentOf(render())).toContain('max-w-28');
+    expect(agentOf(render())).not.toContain('max-w-[min(7rem,35%)]');
+  });
 });
 
 describe('ThreadCard — project', () => {

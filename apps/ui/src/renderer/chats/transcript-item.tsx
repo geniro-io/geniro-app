@@ -81,6 +81,7 @@ import {
 } from './tool-render';
 import {
   isDeliveryAcknowledgement,
+  payloadBoolean,
   payloadNumber,
   payloadString,
   type TranscriptNodeMeta,
@@ -287,6 +288,9 @@ export const TranscriptItem = memo(function TranscriptItem({
             writing={writingOf(item.payload)}
             held={payloadNumber(item.payload, 'heldFor')}
             heldUnit={heldUnitOf(payloadString(item.payload, 'heldUnit'))}
+            waitingForAgents={
+              payloadBoolean(item.payload, 'waitAgents') === true
+            }
             waiting={
               waitCallId === null
                 ? null

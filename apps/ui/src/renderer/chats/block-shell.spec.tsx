@@ -695,6 +695,20 @@ describe('WorkRow', () => {
     expect(onCollapse).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the state mark on the title line on a phone, and its desktop class', () => {
+    renderRow({
+      detail: 'Builder',
+      state: <span>running</span>,
+      figures: <span>1s</span>,
+    });
+
+    const state = slot('work-row-state');
+    expect(state?.className).toContain('max-sm:self-start');
+    expect(state?.className).toContain('max-sm:h-[1lh]');
+    expect(state?.className).toContain('max-sm:items-center');
+    expect(state?.className).toContain('shrink-0');
+  });
+
   it('spans an open body across the card, inset by 12px and never by a left indent', () => {
     renderRow({});
 

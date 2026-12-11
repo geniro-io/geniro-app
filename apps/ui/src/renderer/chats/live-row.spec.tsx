@@ -373,6 +373,53 @@ describe('WorkingRow', () => {
     expect(container.textContent).toContain('Waiting for 1 background task');
   });
 
+  it('names the agents a team lead waits for instead of a rotating word', () => {
+    vi.setSystemTime(new Date('2026-08-04T00:00:00Z'));
+    const container = render(<WorkingRow waitingForAgents />);
+
+    expect(container.textContent).toContain('Waiting for agents');
+    advance(2_800 * 3);
+    expect(container.textContent).toContain('Waiting for agents');
+    expect(container.querySelector('.live-word')).toBeNull();
+  });
+
+  it('gives a named call wait and a held turn precedence over the agents', () => {
+    const awaited = render(
+      <WorkingRow
+        waitingForAgents
+        waiting={{ callee: 'Tony Stark', callId: 'call-3', more: 0 }}
+      />,
+    );
+    expect(awaited.textContent).toContain('Waiting for Tony Stark · call-3');
+    expect(awaited.textContent).not.toContain('Waiting for agents');
+
+    const held = render(
+      <WorkingRow waitingForAgents held={2} heldUnit="subagent" />,
+    );
+    expect(held.textContent).toContain('Waiting for 2 sub-agents');
+    expect(held.textContent).not.toContain('Waiting for agents');
+  });
+
+  it('says it waits for agents over the daemon’s activity phrase', () => {
+    const container = render(
+      <RunActivityContext.Provider value="running Agent">
+        <WorkingRow waitingForAgents />
+      </RunActivityContext.Provider>,
+    );
+
+    expect(container.textContent).toContain('Waiting for agents');
+    expect(container.textContent).not.toContain('running Agent');
+  });
+
+  it('draws a tool call being written over the agents', () => {
+    const container = render(
+      <WorkingRow waitingForAgents writing={{ tool: 'Bash', bytes: 120 }} />,
+    );
+
+    expect(container.textContent).toContain('Writing Bash');
+    expect(container.textContent).not.toContain('Waiting for agents');
+  });
+
   it('falls back to the bare state when the daemon has said nothing', () => {
     vi.setSystemTime(new Date('2026-08-04T00:00:00Z'));
     const container = render(

@@ -5078,6 +5078,37 @@ describe('withLiveText', () => {
     expect(liveRowPayload(theirs)).not.toHaveProperty('waitCallId');
   });
 
+  it('marks a team lead’s working row as waiting for agents only while the lead is in that set', () => {
+    const waiting = withLiveText(
+      [],
+      new Map(),
+      new Set(['manager']),
+      null,
+      new Map(),
+      new Map(),
+      null,
+      null,
+      new Set(['manager']),
+    );
+    expect(liveRowPayload(waiting)).toMatchObject({
+      live: 'working',
+      waitAgents: true,
+    });
+
+    const turned = withLiveText(
+      [],
+      new Map(),
+      new Set(['manager']),
+      null,
+      new Map(),
+      new Map(),
+      null,
+      null,
+      new Set(),
+    );
+    expect(liveRowPayload(turned)).not.toHaveProperty('waitAgents');
+  });
+
   it('leaves the callee and the count off the row when the wait names neither', () => {
     const waits = new Map([
       ['orch', { callId: 'call-3', calleeMemberId: null, more: 0 }],

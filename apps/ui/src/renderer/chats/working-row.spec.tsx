@@ -23,6 +23,18 @@ afterEach(() => {
   container.remove();
 });
 
+describe('WorkingRow waiting for agents', () => {
+  it('says the lead waits for agents, with the pause glyph and no spinner', () => {
+    act(() =>
+      root.render(<WorkingRow since={Date.now() - 8_000} waitingForAgents />),
+    );
+
+    expect(container.textContent).toContain('Waiting for agents');
+    expect(container.querySelector('.animate-spin')).toBeNull();
+    expect(container.querySelector('svg.lucide-pause')).not.toBeNull();
+  });
+});
+
 describe('WorkingRow held on background work', () => {
   it('names the background tasks the turn waits on, with a pause glyph and no spinner', () => {
     act(() => root.render(<WorkingRow since={Date.now() - 8_000} held={2} />));

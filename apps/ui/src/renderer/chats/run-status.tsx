@@ -450,6 +450,12 @@ export function heldWaitPhrase(
   return `Waiting for ${count} ${noun}${count === 1 ? '' : 's'}`;
 }
 
+/**
+ * The working line of a team lead that has ended its turn while a call it
+ * made still runs: the agents are what it waits on.
+ */
+export const WAITING_FOR_AGENTS = 'Waiting for agents';
+
 /** The phrase beside a `monitoring` badge. */
 export function monitoringPhrase(monitors: number): string {
   return monitors > 1 ? `on ${monitors} monitors` : 'on a monitor';

@@ -608,6 +608,8 @@ import { WaitingStatus } from './waiting-status';
 import { WherePill, type WhereProject } from './where-pill';
 import { WhoChip } from './who-chip';
 import {
+  agentWaitKeys,
+  anyCallOut,
   type WorkingAgentRow,
   workingAgentRows,
   workingRowKeys,
@@ -7469,37 +7471,33 @@ export function Chats({
    * when it has an unsettled turn. Both are read from state the transcript
    * already derives, so nothing new has to be tracked to answer it.
    */
-  const workingAgents = useMemo(() => {
-    const keys = new Set<string>();
+  const { keys: workingAgents, waiting: agentWaiting } = useMemo(() => {
     // A window from the MIDDLE of the conversation is history: whatever turn
     // it shows open ended somewhere below it, and what is working now belongs
     // under the tail, which is not on screen. Drawing the row here put a live
     // "Tuning… 224h 12m" under the first message of an archived thread.
     if (!activeRun || awayFromTail) {
-      return keys;
+      return { keys: new Set<string>(), waiting: new Set<string>() };
     }
-    for (const key of workingRowKeys(
-      {
-        team: Boolean(activeRun.teamId),
-        streaming,
-        running: activeRun.status === 'running',
-        backgroundWork:
-          holding.has(activeRun.id) || delegatesOut.has(activeRun.id),
-        membersInTurn: [...activity]
-          .filter(
-            ([memberId, nodeActivity]) =>
-              memberId !== CHAT_AGENT_KEY && nodeActivity.activeTurns > 0,
-          )
-          .map(([memberId]) => memberId),
-        lead: runLead,
-        callees: new Set(runningCallCallees(runState.calls).values()),
-        awaitingAnswer,
-      },
-      CHAT_LIVE_KEY,
-    )) {
-      keys.add(key);
-    }
-    return keys;
+    const facts = {
+      team: Boolean(activeRun.teamId),
+      streaming,
+      running: activeRun.status === 'running',
+      backgroundWork:
+        holding.has(activeRun.id) || delegatesOut.has(activeRun.id),
+      membersInTurn: [...activity]
+        .filter(
+          ([memberId, nodeActivity]) =>
+            memberId !== CHAT_AGENT_KEY && nodeActivity.activeTurns > 0,
+        )
+        .map(([memberId]) => memberId),
+      lead: runLead,
+      callees: new Set(runningCallCallees(runState.calls).values()),
+      callsOut: anyCallOut(runState.calls),
+      awaitingAnswer,
+    };
+    const keys = workingRowKeys(facts, CHAT_LIVE_KEY);
+    return { keys, waiting: agentWaitKeys(facts, keys) };
   }, [
     activeRun,
     activity,
@@ -7696,6 +7694,7 @@ export function Chats({
             memberWaits,
             activeRun?.holdingFor ?? null,
             activeRun?.holdingUnit ?? null,
+            agentWaiting,
           ),
     [
       threadOpening,
@@ -7708,6 +7707,7 @@ export function Chats({
       memberWaits,
       activeRun?.holdingFor,
       activeRun?.holdingUnit,
+      agentWaiting,
     ],
   );
   useEffect(() => {

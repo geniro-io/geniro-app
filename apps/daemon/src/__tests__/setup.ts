@@ -1,5 +1,6 @@
 import { afterAll, afterEach, vi } from 'vitest';
 
+import { installHostSignalGuard } from './host-signal-guard';
 import { watchProcessState } from './process-state-guard';
 
 // Files share one worker process (`isolate: false`), so each file starts on an
@@ -8,6 +9,7 @@ import { watchProcessState } from './process-state-guard';
 vi.resetModules();
 const { sleepWatch } = await import('../utils/sleep-watch');
 
+installHostSignalGuard();
 const stateLeftBehind = watchProcessState();
 
 afterEach(() => {

@@ -543,11 +543,22 @@ export function standUiEnv(
   return env;
 }
 
+const CLI_PROFILE_ENV_KEYS = [
+  'CLAUDE_CONFIG_DIR',
+  'CODEX_HOME',
+  'CODEX_SQLITE_HOME',
+  'CURSOR_CONFIG_DIR',
+  'GROK_HOME',
+];
+
 export function scrubbedEnv(extra = {}) {
   const env = { ...process.env };
   delete env.GENIRO_RUN_ID;
   delete env.GENIRO_RUN_OWNER;
   delete env.ELECTRON_RUN_AS_NODE;
+  for (const key of CLI_PROFILE_ENV_KEYS) {
+    delete env[key];
+  }
   return { ...env, ...extra };
 }
 

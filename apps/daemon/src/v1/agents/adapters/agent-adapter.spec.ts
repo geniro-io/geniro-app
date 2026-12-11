@@ -2565,7 +2565,7 @@ describe('AgentAdapter.runCommand spawn options', () => {
     try {
       // Never emits — the wedged-grandchild case.
       const groupSpawnFn = (() =>
-        fakeGroupChild(4242).child) as unknown as typeof spawn;
+        fakeGroupChild(4252).child) as unknown as typeof spawn;
 
       const pending = new ClaudeAdapter({ groupSpawnFn }).listMcpServers(
         { cwd: '/tmp' },
@@ -2575,14 +2575,13 @@ describe('AgentAdapter.runCommand spawn options', () => {
 
       // The group is ASKED to stop first — it may hold the user's own MCP
       // servers, which a straight SIGKILL would give no chance to shut down.
-      expect(killSpy).toHaveBeenCalledWith(-4242, 'SIGTERM');
-      expect(killSpy).not.toHaveBeenCalledWith(-4242, 'SIGKILL');
+      expect(signalsTo(killSpy, 4252)).toEqual(['SIGTERM']);
 
       // And this is the case the force-kill is FOR: no `exit` ever arrived, so
       // a grandchild is still holding the inherited stdout pipe open. Nothing
       // has waitpid'd the leader, so its pid cannot have been reissued.
       await vi.advanceTimersByTimeAsync(GROUP_KILL_GRACE_MS);
-      expect(killSpy).toHaveBeenCalledWith(-4242, 'SIGKILL');
+      expect(signalsTo(killSpy, 4252)).toEqual(['SIGTERM', 'SIGKILL']);
 
       await expect(pending).resolves.toEqual({
         ok: false,

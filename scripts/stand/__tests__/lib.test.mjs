@@ -25,6 +25,7 @@ import {
   resolveWorktree,
   splitSeedList,
   sameProcess,
+  scrubbedEnv,
   standUiEnv,
   slotPorts,
   worktreeKey,
@@ -516,6 +517,41 @@ describe('standUiEnv', () => {
     assert.equal('GENIRO_STAND' in env, false);
     assert.equal(env.GENIRO_USER_DATA, stand.profile);
     assert.equal(env.PATH, '/usr/bin');
+  });
+});
+
+describe('scrubbedEnv', () => {
+  const PROFILE_VARS = [
+    'CLAUDE_CONFIG_DIR',
+    'CODEX_HOME',
+    'CODEX_SQLITE_HOME',
+    'CURSOR_CONFIG_DIR',
+    'GROK_HOME',
+  ];
+
+  it('drops the CLI profile variables, keeps the rest and still applies extra', () => {
+    const saved = Object.fromEntries(
+      PROFILE_VARS.map((name) => [name, process.env[name]]),
+    );
+    try {
+      for (const name of PROFILE_VARS) {
+        process.env[name] = `/Users/dev/${name.toLowerCase()}`;
+      }
+      const env = scrubbedEnv({ STAND_EXTRA: '1' });
+      for (const name of PROFILE_VARS) {
+        assert.equal(env[name], undefined, name);
+      }
+      assert.equal(env.PATH, process.env.PATH);
+      assert.equal(env.STAND_EXTRA, '1');
+    } finally {
+      for (const name of PROFILE_VARS) {
+        if (saved[name] === undefined) {
+          delete process.env[name];
+        } else {
+          process.env[name] = saved[name];
+        }
+      }
+    }
   });
 });
 

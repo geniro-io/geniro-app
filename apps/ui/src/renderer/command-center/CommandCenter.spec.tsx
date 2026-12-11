@@ -1826,71 +1826,76 @@ function dialogButton(text: string): HTMLButtonElement {
 
 describe('CommandCenter — archiving a finished thread', () => {
   it('archives a finished thread from its node once the dialog confirms, and Undo puts it back', async () => {
-    const archiveChat = vi.fn(() => Promise.resolve());
-    const unarchiveChat = vi.fn(() => Promise.resolve());
-    const estimateLessons = vi.fn(() => Promise.resolve(NO_LESSONS));
-    fakes.board = boardOf([
-      cardOf('run-a', 'p1'),
-      cardOf('run-d', 'p2', 'done'),
-    ]);
-    fakes.apis = {
-      teams: { listTeams: () => Promise.resolve([]) },
-      chats: { archiveChat, unarchiveChat },
-      lessons: { estimateLessons },
-    };
-    await renderPage();
+    vi.useFakeTimers();
+    try {
+      const archiveChat = vi.fn(() => Promise.resolve());
+      const unarchiveChat = vi.fn(() => Promise.resolve());
+      const estimateLessons = vi.fn(() => Promise.resolve(NO_LESSONS));
+      fakes.board = boardOf([
+        cardOf('run-a', 'p1'),
+        cardOf('run-d', 'p2', 'done'),
+      ]);
+      fakes.apis = {
+        teams: { listTeams: () => Promise.resolve([]) },
+        chats: { archiveChat, unarchiveChat },
+        lessons: { estimateLessons },
+      };
+      await renderPage();
 
-    expect(
-      container.querySelectorAll('[data-slot="thread-card-archive"]'),
-    ).toHaveLength(1);
-    expect(
-      container.querySelector(
-        '[data-attention="done"] [data-slot="thread-card-archive"]',
-      ),
-    ).not.toBeNull();
+      expect(
+        container.querySelectorAll('[data-slot="thread-card-archive"]'),
+      ).toHaveLength(1);
+      expect(
+        container.querySelector(
+          '[data-attention="done"] [data-slot="thread-card-archive"]',
+        ),
+      ).not.toBeNull();
 
-    act(() => {
-      container
-        .querySelector<HTMLButtonElement>('[data-slot="thread-card-archive"]')!
-        .click();
-    });
-    await settle();
-
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-      'Archive this chat?',
-    );
-    expect(estimateLessons).toHaveBeenCalledWith({ runId: 'run-d' });
-
-    await act(async () => {
-      dialogButton('Archive').click();
-    });
-    await settle();
-
-    expect(archiveChat).toHaveBeenCalledTimes(1);
-    expect(archiveChat).toHaveBeenCalledWith({
-      runId: 'run-d',
-      lessons: undefined,
-    });
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(container.textContent).toContain('Archived Thread run-d');
-
-    await act(async () => {
-      buttonNamed('Undo').click();
-    });
-    await settle();
-
-    expect(unarchiveChat).toHaveBeenCalledTimes(1);
-    expect(unarchiveChat).toHaveBeenCalledWith({ runId: 'run-d' });
-    expect(
-      container.querySelector('[data-slot="notice-host"] .animate-fade-out'),
-    ).not.toBeNull();
-
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 200);
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>(
+            '[data-slot="thread-card-archive"]',
+          )!
+          .click();
       });
-    });
-    expect(container.textContent).not.toContain('Archived Thread run-d');
+      await settle();
+
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+        'Archive this chat?',
+      );
+      expect(estimateLessons).toHaveBeenCalledWith({ runId: 'run-d' });
+
+      await act(async () => {
+        dialogButton('Archive').click();
+      });
+      await settle();
+
+      expect(archiveChat).toHaveBeenCalledTimes(1);
+      expect(archiveChat).toHaveBeenCalledWith({
+        runId: 'run-d',
+        lessons: undefined,
+      });
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(container.textContent).toContain('Archived Thread run-d');
+
+      await act(async () => {
+        buttonNamed('Undo').click();
+      });
+      await settle();
+
+      expect(unarchiveChat).toHaveBeenCalledTimes(1);
+      expect(unarchiveChat).toHaveBeenCalledWith({ runId: 'run-d' });
+      expect(
+        container.querySelector('[data-slot="notice-host"] .animate-fade-out'),
+      ).not.toBeNull();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(container.textContent).not.toContain('Archived Thread run-d');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('withdraws the Undo notice eight seconds after the archive, however often the board updates meanwhile', async () => {

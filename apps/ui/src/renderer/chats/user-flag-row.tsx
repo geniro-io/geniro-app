@@ -9,16 +9,23 @@ import {
 import type { UserFlagPayload } from './user-flag-payload';
 
 /**
- * The seq of the flag row still standing on the open run (`RunDto.flag`), or
- * null while none stands: the user's next message or a Dismiss lowers it.
+ * The flag still standing on the open run (`RunDto.flag`), or null while none
+ * stands: the user's next message or a Dismiss lowers it. `pinned` while its
+ * words stand above the composer (`DecisionStrip`).
  */
-export const StandingFlagContext = createContext<number | null>(null);
+export interface StandingFlag {
+  seq: number;
+  pinned: boolean;
+}
+
+export const StandingFlagContext = createContext<StandingFlag | null>(null);
 
 /**
  * A flag an agent raised for the user (`notify_user`): a card where it was
  * raised, with what the user must decide, check or do. While it stands it
- * carries the attention bar, as the thread's status does everywhere else;
- * once lowered it stays as a record of what was asked.
+ * carries the attention bar, as the thread's status does everywhere else, and
+ * leaves its words to the strip above the composer while that shows them;
+ * once lowered it shows them again as a record of what was asked.
  */
 export function UserFlagRow({
   seq,
@@ -32,7 +39,9 @@ export function UserFlagRow({
   author: string | null;
   time?: string;
 }): React.JSX.Element {
-  const standing = useContext(StandingFlagContext) === seq;
+  const standingFlag = useContext(StandingFlagContext);
+  const standing = standingFlag?.seq === seq;
+  const pinned = standing && standingFlag.pinned;
   return (
     <TranscriptCard
       needsYou={standing}
@@ -49,13 +58,15 @@ export function UserFlagRow({
         meta={author}
         aside={time === undefined || time === '' ? null : <time>{time}</time>}
       />
-      <TranscriptCardBody>
-        <p
-          data-slot="user-flag-message"
-          className="text-[13px] leading-relaxed break-words whitespace-pre-wrap text-foreground">
-          {flag.message}
-        </p>
-      </TranscriptCardBody>
+      {pinned ? null : (
+        <TranscriptCardBody>
+          <p
+            data-slot="user-flag-message"
+            className="text-[13px] leading-relaxed break-words whitespace-pre-wrap text-foreground">
+            {flag.message}
+          </p>
+        </TranscriptCardBody>
+      )}
     </TranscriptCard>
   );
 }

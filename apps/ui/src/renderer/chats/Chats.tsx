@@ -10742,6 +10742,21 @@ export function Chats({
     [waiting],
   );
   const activeDecision = activeRun === null ? null : decisionTextOf(activeRun);
+  const decisionShown =
+    activeRun !== null &&
+    !activeRunArchived &&
+    decidingRuns.has(activeRun.id) &&
+    activeDecision !== null;
+  const standingFlagSeq = activeRun?.flag?.seq ?? null;
+  const flagPinned =
+    decisionShown && (activeRun?.flag?.message.trim() ?? '') !== '';
+  const standingFlag = useMemo(
+    () =>
+      standingFlagSeq === null
+        ? null
+        : { seq: standingFlagSeq, pinned: flagPinned },
+    [standingFlagSeq, flagPinned],
+  );
   // Each finished turn's line totals, posted to the daemon for the Stats page.
   // Here rather than in the shell because a thread's folder and start commit
   // are on the run rows this screen holds — see use-line-snapshots.
@@ -12730,7 +12745,7 @@ export function Chats({
                             dockedCards={dockedIds}
                             callAnswerPairs={callAnswerPairs}
                             runOutcomes={activeRunOutcomes}
-                            standingFlagSeq={activeRun?.flag?.seq ?? null}
+                            standingFlag={standingFlag}
                             runStages={activeRun?.stages ?? null}
                             openTeamNote={
                               activeRun?.teamId !== null &&
@@ -13019,10 +13034,7 @@ export function Chats({
                           <div
                             style={DOCK_COLUMN_GUTTER}
                             className="flex flex-col gap-2 py-3">
-                            {activeRun !== null &&
-                            !activeRunArchived &&
-                            decidingRuns.has(activeRun.id) &&
-                            activeDecision !== null ? (
+                            {activeRun !== null && decisionShown ? (
                               <DecisionStrip
                                 needsYou={activeDecision}
                                 onDismiss={

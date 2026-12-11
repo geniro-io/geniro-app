@@ -3,7 +3,11 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { StandingFlagContext, UserFlagRow } from './user-flag-row';
+import {
+  type StandingFlag,
+  StandingFlagContext,
+  UserFlagRow,
+} from './user-flag-row';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -24,7 +28,7 @@ describe('UserFlagRow', () => {
     container.remove();
   });
 
-  function render(standing: number | null) {
+  function render(standing: StandingFlag | null) {
     act(() => {
       root.render(
         <StandingFlagContext.Provider value={standing}>
@@ -41,7 +45,7 @@ describe('UserFlagRow', () => {
   }
 
   it('draws the standing flag as a card that needs the user, with its words', () => {
-    const card = render(7);
+    const card = render({ seq: 7, pinned: false });
     expect(card?.hasAttribute('data-standing')).toBe(true);
     expect(card?.hasAttribute('data-needs-you')).toBe(true);
     expect(card?.textContent).toContain('Needs you');
@@ -51,11 +55,23 @@ describe('UserFlagRow', () => {
     ).toBe('Try the search page');
   });
 
-  it('keeps a lowered flag as a quiet record', () => {
-    for (const standing of [null, 8]) {
+  it('leaves the words to the strip above the composer while it shows them', () => {
+    const card = render({ seq: 7, pinned: true });
+    expect(card?.hasAttribute('data-needs-you')).toBe(true);
+    expect(card?.textContent).toContain('Needs you');
+    expect(card?.textContent).toContain('14:02');
+    expect(card?.querySelector('[data-slot="user-flag-message"]')).toBeNull();
+    expect(card?.textContent).not.toContain('Try the search page');
+  });
+
+  it('keeps a lowered flag as a quiet record with its words', () => {
+    for (const standing of [null, { seq: 8, pinned: true }]) {
       const card = render(standing);
       expect(card?.hasAttribute('data-needs-you')).toBe(false);
       expect(card?.textContent).toContain('Flag raised');
+      expect(
+        card?.querySelector('[data-slot="user-flag-message"]')?.textContent,
+      ).toBe('Try the search page');
     }
   });
 });

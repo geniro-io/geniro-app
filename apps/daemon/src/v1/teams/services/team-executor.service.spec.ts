@@ -34,6 +34,7 @@ import { kindRowsPassthrough } from '../../agents/__tests__/kind-rows-passthroug
 import { NO_CALL_INDEX } from '../../agents/__tests__/no-call-index';
 import { NO_COMMANDS } from '../../agents/__tests__/no-commands';
 import { NO_STOPS } from '../../agents/__tests__/no-stops';
+import { notifyBrokerForSpecs } from '../../agents/__tests__/notify-broker';
 import { freshVocabularyStore } from '../../agents/adapters/__tests__/fresh-vocabulary-store';
 import type {
   AdapterConfig,
@@ -122,7 +123,7 @@ import type { McpHarvestStore } from '../../agents/services/mcp-harvest.store';
 import { MessageSendService } from '../../agents/services/message-send.service';
 import { MilestoneBroker } from '../../agents/services/milestone.broker';
 import type { MonitorRegistry } from '../../agents/services/monitor.registry';
-import { NotifyBroker } from '../../agents/services/notify.broker';
+import type { NotifyBroker } from '../../agents/services/notify.broker';
 import { PartialStreamService } from '../../agents/services/partial-stream.service';
 import { PluginProposalBroker } from '../../agents/services/plugin-proposal.broker';
 import { ProcessRegistry } from '../../agents/services/process-registry';
@@ -9719,7 +9720,7 @@ describe('TeamExecutorService — agent calls', () => {
       const projectInstructionCards = new ProjectInstructionsBroker();
       const goalWriters = new GoalWritersBroker();
       const pluginCards = new PluginProposalBroker();
-      const notices = new NotifyBroker();
+      const notices = notifyBrokerForSpecs();
       const harness = setup(4870, {
         teamProposals,
         projectInstructionCards,

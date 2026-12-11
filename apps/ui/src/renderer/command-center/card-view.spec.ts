@@ -387,6 +387,42 @@ describe('threadCardViewOf — a run live in the working column', () => {
   });
 });
 
+describe('threadCardViewOf — a flag standing on a finished run', () => {
+  const finished = (
+    flag: Parameters<typeof threadCardViewOf>[0]['run']['flag'],
+    monitorsOpen = 1,
+  ) => {
+    const base = boardCard(null);
+    return {
+      ...base,
+      run: { ...base.run, flag, monitorsOpen },
+      column: 'done' as const,
+    };
+  };
+  const FLAG = {
+    message: 'Try the search page',
+    seq: 9,
+    at: new Date(NOW - HOUR).toISOString(),
+    memberId: null,
+  };
+
+  it('reads as needing a decision with the flag, not the monitor timer', () => {
+    expect(
+      threadCardViewOf(finished(FLAG), null, [], new Map(), NOW),
+    ).toMatchObject({
+      status: 'done',
+      statusText: 'Needs your decision',
+      deciding: true,
+    });
+  });
+
+  it('reads as done once the flag is lowered', () => {
+    expect(
+      threadCardViewOf(finished(null), null, [], new Map(), NOW),
+    ).toMatchObject({ status: 'done', deciding: false });
+  });
+});
+
 describe('threadCardViewOf — the run it names', () => {
   it('names the run the card is for', () => {
     expect(

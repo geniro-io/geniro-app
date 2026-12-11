@@ -866,6 +866,14 @@ export class Run extends TimestampsEntity {
   threadOutcome: string | null = null;
 
   /**
+   * The thread's standing flag (`UserFlag`), JSON, raised by `notify_user`
+   * and cleared by the user's next message to the thread or a Dismiss; the
+   * `user_flag` rows stay the record. Null when none stands.
+   */
+  @Property({ type: 'text', nullable: true })
+  userFlag: string | null = null;
+
+  /**
    * Which capture rule {@link pullRequestsScannedSeq} was reached under
    * (`PULL_REQUEST_SCAN_VERSION`), or null for a run scanned before rules were
    * versioned. A marker reached under another rule says nothing about what the

@@ -7,7 +7,7 @@ export function notifyUserSchema(): Record<string, unknown> {
     properties: {
       message: {
         type: 'string',
-        description: `One sentence, at most ${MAX_NOTIFY_MESSAGE_LENGTH} characters: what is ready, and where.`,
+        description: `One sentence, at most ${MAX_NOTIFY_MESSAGE_LENGTH} characters: what the user must decide, check or do, and where.`,
       },
     },
     required: ['message'],

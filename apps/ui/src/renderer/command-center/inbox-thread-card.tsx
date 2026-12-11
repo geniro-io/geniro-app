@@ -36,6 +36,7 @@ import {
   TranscriptCardFooter,
 } from '../components/transcript-card';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { decisionTextOf } from './board-attention';
 import {
   type InboxAction,
   inboxActionsOf,
@@ -243,7 +244,11 @@ export function InboxThreadCard({
                     updatedAt: reply === null ? null : at,
                   }
           }
-          needsYou={outcome?.needsYou ?? null}
+          needsYou={
+            kind === 'failed'
+              ? null
+              : (decisionTextOf(card.run, reply) ?? outcome?.needsYou ?? null)
+          }
           reply={reply}
           memoryKey={`attention:${cardKey}:summary`}
         />

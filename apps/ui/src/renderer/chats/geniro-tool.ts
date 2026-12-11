@@ -170,6 +170,8 @@ const GENIRO_TOOLS: Readonly<Record<string, GeniroCardKind | null>> = {
   record_outcome: null,
   // The step is its own `milestone` row.
   milestone: null,
+  // The flag is its own `user_flag` row.
+  notify_user: null,
   move_stage: null,
   // The answer shows under its comment on the review screen.
   answer_review_comment: null,

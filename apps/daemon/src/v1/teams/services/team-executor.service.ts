@@ -135,7 +135,7 @@ import { MessageSendService } from '../../agents/services/message-send.service';
 import { MilestoneBroker } from '../../agents/services/milestone.broker';
 import { MonitorBroker } from '../../agents/services/monitor.broker';
 import { MonitorRegistry } from '../../agents/services/monitor.registry';
-import { notifierOf, NotifyBroker } from '../../agents/services/notify.broker';
+import { NotifyBroker } from '../../agents/services/notify.broker';
 import {
   partialOwnerKey,
   PartialStreamService,
@@ -4050,6 +4050,12 @@ export class TeamExecutorService
     team: Team,
     hostToolNodes: readonly TeamMember[],
     ownTurnLive: (memberId: string) => boolean,
+    persistItem: (
+      memberId: string | null,
+      kind: ItemKind,
+      role: string | null,
+      payload: unknown,
+    ) => Promise<ItemWire>,
   ): void {
     for (const dispose of this.leadCardDisposers.get(runId) ?? []) {
       dispose();
@@ -4069,9 +4075,19 @@ export class TeamExecutorService
       }
       if (this.notices !== undefined) {
         disposers.push(
-          this.notices.register(runId, node.id, notifierOf(this.bus, runId), {
-            offeredTo,
-          }),
+          this.notices.register(
+            runId,
+            node.id,
+            {
+              persistItem,
+              recorder: (caller: string) => ({
+                memberId: callerNodeOf(caller),
+                conversationId: callerConversationOf(caller),
+                callId: this.callBroker.callAnsweredBy(runId, caller),
+              }),
+            },
+            { offeredTo },
+          ),
         );
       }
       if (this.teamProposals !== undefined) {
@@ -11479,8 +11495,12 @@ export class TeamExecutorService
         (node) => resolveApproval(node).mode,
         persistItem,
       );
-      this.registerLeadCardSinks(runId, team, hostToolNodes, (memberId) =>
-        liveConversations.has(memberId),
+      this.registerLeadCardSinks(
+        runId,
+        team,
+        hostToolNodes,
+        (memberId) => liveConversations.has(memberId),
+        persistItem,
       );
     };
     registerMemberTools();

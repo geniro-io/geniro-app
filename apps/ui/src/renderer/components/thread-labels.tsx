@@ -209,6 +209,8 @@ export interface ThreadLabelsView {
     text: string;
     /** The run's own status glyph while it works or waits on a monitor, as its chat-list row draws it. */
     glyph?: RunStatusKind | null;
+    /** A finished thread whose agent raised a flag for the user: drawn with the flag, as its chat-list row draws it. */
+    deciding?: boolean;
   } | null;
   /** The agent's short name, or the team's name for a team run. */
   agentLabel: string | null;

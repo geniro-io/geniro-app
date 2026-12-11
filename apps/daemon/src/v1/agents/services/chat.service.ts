@@ -361,7 +361,7 @@ import { MilestoneBroker } from './milestone.broker';
 import { ModelParametersService } from './model-parameters.service';
 import { MonitorBroker, type MonitorSink } from './monitor.broker';
 import { MonitorRegistry } from './monitor.registry';
-import { notifierOf, NotifyBroker } from './notify.broker';
+import { NotifyBroker } from './notify.broker';
 import { PartialStreamService } from './partial-stream.service';
 import { PlanBroker } from './plan.broker';
 import { PluginProposalBroker } from './plugin-proposal.broker';
@@ -10370,11 +10370,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       this.comparisons.register(runId, SINGLE_AGENT_NODE, drawComparison),
       this.galleries.register(runId, SINGLE_AGENT_NODE, drawGallery),
       this.artifacts.register(runId, SINGLE_AGENT_NODE, publishArtifact),
-      this.notices.register(
-        runId,
-        SINGLE_AGENT_NODE,
-        notifierOf(this.bus, runId),
-      ),
+      this.notices.register(runId, SINGLE_AGENT_NODE, recording),
       ...(this.browser === undefined
         ? []
         : [

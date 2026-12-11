@@ -121,6 +121,7 @@ const run1: ChatRun = {
   resetWakes: [],
   goals: [],
   outcome: null,
+  flag: null,
 };
 const run2: ChatRun = { ...run1, id: 'r2', title: 'Other chat' };
 

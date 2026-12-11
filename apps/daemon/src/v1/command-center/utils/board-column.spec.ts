@@ -14,6 +14,7 @@ type BoardRun = Pick<
   | 'subagentsOut'
   | 'monitorsOpen'
   | 'newestShellOpenedAt'
+  | 'flag'
 >;
 
 const OPENED_PR = {
@@ -31,6 +32,7 @@ function run(over: Partial<BoardRun> = {}): BoardRun {
     awaiting: null,
     outcome: null,
     pullRequests: [],
+    flag: null,
     ...over,
   } as BoardRun;
 }
@@ -233,6 +235,40 @@ describe('boardColumnOf', () => {
 
     expect(boardColumnOf(run(ended), 'done')).toBe('done');
     expect(boardColumnOf(run(ended), null)).toBe('idle');
+  });
+
+  const FLAG = {
+    message: 'The dev server is ready to try.',
+    seq: 9,
+    at: '2026-12-11T10:00:00.000Z',
+    memberId: null,
+  };
+
+  it('places a settled thread with a flag standing in done, even with a monitor, a command or a sub-agent out', () => {
+    expect(boardColumnOf(run({ flag: FLAG, monitorsOpen: 1 }), null)).toBe(
+      'done',
+    );
+    expect(
+      boardColumnOf(
+        run({ flag: FLAG, shellsOpen: 1, holdingFor: 1, subagentsOut: 1 }),
+        'in_progress',
+      ),
+    ).toBe('done');
+  });
+
+  it('keeps a flagged thread working while its run runs, and waiting while it asks', () => {
+    expect(boardColumnOf(run({ status: 'running', flag: FLAG }), null)).toBe(
+      'working',
+    );
+    expect(boardColumnOf(run({ awaiting: 'question', flag: FLAG }), null)).toBe(
+      'waiting',
+    );
+  });
+
+  it('puts a thread back in working on its monitor once its flag is lowered', () => {
+    expect(boardColumnOf(run({ flag: null, monitorsOpen: 1 }), null)).toBe(
+      'working',
+    );
   });
 
   it('leaves a failed or cancelled thread out of working, whatever it still has out', () => {

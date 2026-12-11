@@ -13,6 +13,7 @@ type BoardRun = Pick<
   | 'subagentsOut'
   | 'monitorsOpen'
   | 'newestShellOpenedAt'
+  | 'flag'
 >;
 
 function heldForWork(run: BoardRun): boolean {
@@ -50,7 +51,10 @@ function commandStartedAfterFinish(run: BoardRun): boolean {
  * outcome alone. A thread with a monitor out has not finished, so it is never
  * done, and so never announced as done; nor is one that went on to start a
  * command after it finished, while that command runs. A command started before
- * the finish, or one whose finish time is not known, leaves it done.
+ * the finish, or one whose finish time is not known, leaves it done. A thread
+ * whose agent raised a flag for the user (`notify_user`) has finished and
+ * waits on the user, so it is done whatever monitors or commands it left
+ * running — until its flag is lowered.
  */
 export function boardColumnOf(
   run: BoardRun,
@@ -59,10 +63,15 @@ export function boardColumnOf(
   if (run.awaiting !== null) {
     return 'waiting';
   }
+  if (run.status === 'running') {
+    return 'working';
+  }
+  if ((run.flag ?? null) !== null && run.status === 'completed') {
+    return 'done';
+  }
   if (
-    run.status === 'running' ||
-    (run.status === 'completed' &&
-      (heldForWork(run) || commandStartedAfterFinish(run)))
+    run.status === 'completed' &&
+    (heldForWork(run) || commandStartedAfterFinish(run))
   ) {
     return 'working';
   }

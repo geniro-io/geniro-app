@@ -2849,10 +2849,14 @@ export interface HostArtifactRow {
  * carry only the command. Only the agent knows which it did, so this tool is
  * how it says so — the shape of Claude Code's own `PushNotification`.
  *
- * Not a render tool: it draws nothing and writes no row. The message rides the
- * client-wide `run_status` broadcast ({@link RunStatusEvent.notify}), because
- * the thread it is about is usually not the one on screen. It auto-approves
- * like the render family: a banner is not something a permission card guards.
+ * It raises a FLAG on the thread: a `user_flag` row drawn as a card where it
+ * was raised, and the run's standing {@link UserFlag} (`Run.userFlag`), which
+ * every surface reads as the thread needing the user — in place of a monitor's
+ * timer — until the user next writes to the thread or dismisses it. The message
+ * also rides the client-wide `run_status` broadcast
+ * ({@link RunStatusEvent.notify}) for the system notification, because the
+ * thread it is about is usually not the one on screen. It auto-approves like
+ * the render family: a flag is not something a permission card guards.
  */
 export const HOST_NOTIFY_TOOL = 'notify_user';
 
@@ -2861,7 +2865,31 @@ export const MAX_NOTIFY_MESSAGE_LENGTH = 500;
 
 /** What a `notify_user` call did. */
 export type HostNotifyOutcome =
-  { status: 'sent' } | { status: 'unavailable'; reason: string };
+  { status: 'sent'; seq: number } | { status: 'unavailable'; reason: string };
+
+/** The `user_flag` row a `notify_user` call writes, drawn as a card where it was raised. TWIN PARSER: `apps/ui/src/renderer/chats/user-flag-payload.ts`. */
+export const UserFlagPayloadSchema = z.object({
+  message: z.string(),
+  nodeId: z.string(),
+  conversationId: z.string().nullable(),
+  callId: z.string().optional(),
+  scriptCallId: z.string().optional(),
+});
+export type UserFlagPayload = z.infer<typeof UserFlagPayloadSchema>;
+
+/** A thread's standing flag: an agent said it needs the user, and the user has not written to the thread since. */
+export const UserFlagSchema = z
+  .object({
+    message: z.string().describe('What the agent said the user is needed for'),
+    seq: z.number().int().describe('The user_flag row that raised it'),
+    at: z.string().describe('When it was raised'),
+    memberId: z
+      .string()
+      .nullable()
+      .describe('The team member that raised it; null for a chat'),
+  })
+  .meta({ id: 'UserFlag' });
+export type UserFlag = z.infer<typeof UserFlagSchema>;
 
 /**
  * The BOARD tools — reading the task board and filing, changing or deleting
@@ -8737,13 +8765,15 @@ export interface RunStatusEvent {
   summary?: string | null;
   /**
    * A message the AGENT asked to put in front of the user — its `notify_user`
-   * call ({@link HOST_NOTIFY_TOOL}). Absent on every other announce.
-   *
-   * On this broadcast rather than a transcript row because it has to reach a
-   * window that is not looking at this chat, which is the only window it is
-   * for. Two states: there is nothing to clear.
+   * call ({@link HOST_NOTIFY_TOOL}), for the system notification. Absent on
+   * every other announce; the flag the same call raised is {@link flag}.
    */
   notify?: string;
+  /**
+   * The run's standing flag ({@link UserFlag}) when it was raised or cleared:
+   * the flag on a raise, null on a clear, absent on every other announce.
+   */
+  flag?: UserFlag | null;
   /**
    * The text of a `message` item this run just persisted — the sidebar's
    * preview line, pushed as it happens.
@@ -9969,6 +9999,9 @@ export const RunWireSchema = z.object({
     ),
   outcome: ThreadOutcomeSchema.nullable().describe(
     'How the thread ended: the newest outcome an agent recorded, else one derived from its goals; null with neither',
+  ),
+  flag: UserFlagSchema.nullable().describe(
+    'The flag an agent raised with notify_user, standing until the user next writes to the thread or dismisses it; null when none stands',
   ),
   /**
    * This chat's worked milliseconds and tool count, TOTALLED across its turns.

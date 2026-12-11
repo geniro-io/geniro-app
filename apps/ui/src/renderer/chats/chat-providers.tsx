@@ -110,6 +110,7 @@ import {
 import { type TaskReader, TaskReaderContext } from './use-live-task';
 import { type SurfaceHost, SurfaceHostContext } from './use-surface';
 import { type JumpMark, JumpMarkContext } from './use-transcript-jump';
+import { StandingFlagContext } from './user-flag-row';
 import {
   WaitingItemsContext,
   type WaitingItemsStore,
@@ -133,6 +134,8 @@ export interface TranscriptValues {
   openSubagentDetail: ((block: SubagentBlockEntry) => void) | null;
   /** Each pull request's newest recorded outcome — see `RunOutcomesContext`. */
   runOutcomes: RunOutcomes;
+  /** The open run's standing flag row — see `StandingFlagContext`. */
+  standingFlagSeq?: number | null;
   runStages: StageProgress | null;
   /** Open the notes popup on one note — see `TeamNoteOpenContext`. */
   openTeamNote: ((seq: number) => void) | null;
@@ -457,6 +460,7 @@ export function TranscriptContexts({
   revealCall,
   openSubagentDetail,
   runOutcomes,
+  standingFlagSeq = null,
   runStages,
   openTeamNote,
   openThread,
@@ -508,7 +512,10 @@ export function TranscriptContexts({
                                               value={rowsShownOnCards}>
                                               <DockedCardsContext.Provider
                                                 value={dockedCards}>
-                                                {children}
+                                                <StandingFlagContext.Provider
+                                                  value={standingFlagSeq}>
+                                                  {children}
+                                                </StandingFlagContext.Provider>
                                               </DockedCardsContext.Provider>
                                             </RowsShownOnCardsContext.Provider>
                                           </WaitingItemsContext.Provider>

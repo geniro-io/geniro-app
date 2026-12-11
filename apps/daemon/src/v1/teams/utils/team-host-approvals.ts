@@ -19,7 +19,7 @@ import { isHostTeamProposalCall } from '../../agents/utils/host-teams';
  * services (`isHostMemoryCall`, `isHostKnowledgeCall`); reading back the run's
  * own page answers (`isHostArtifactAnswersCall`); a step, which writes only
  * its own row (`isHostMilestoneCall`); the lead's `notify_user`, which writes
- * no row (`isHostNotifyCall`); the lead's `propose_team`,
+ * only its own flag row (`isHostNotifyCall`); the lead's `propose_team`,
  * `save_project_instructions` and resource tools, whose own card is the gate;
  * reading Geniro's MCP list and checking an approved server
  * (`isHostMcpServersCall`); and `execute`, whose every call is held to this rule on its own.

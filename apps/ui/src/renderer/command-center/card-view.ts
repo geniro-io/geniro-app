@@ -148,6 +148,21 @@ export function statusTextOf(
     : THREAD_STATUS_TEXT.waiting;
 }
 
+/** The chip of a finished thread whose agent raised a flag for the user, as the chat header's pill says it. */
+export const DECIDING_TEXT = 'Needs your decision';
+
+/**
+ * A finished card whose agent raised a flag that still stands: the user's
+ * next message and Dismiss lower it on every surface, so the graph needs no
+ * dismissal reading of its own.
+ */
+function flagStandsOn(
+  card: CommandCenterCard,
+  status: ThreadCardStatus,
+): boolean {
+  return status === 'done' && (card.run.flag ?? null) !== null;
+}
+
 function statusOf(card: CommandCenterCard): ThreadCardStatus {
   if (card.column === 'waiting') {
     return 'waiting';
@@ -405,13 +420,17 @@ export function threadCardViewOf(
   const lastAt = card.run.lastActivityAt ?? card.run.createdAt;
   const status = statusOf(card);
   const attention = attentionOf(card, now);
+  const deciding = flagStandsOn(card, status);
   return {
     ...threadNameOf(card, identities, teams, projectColors),
     runId: card.run.id,
     status,
-    statusText: statusTextOf(card, status, attention),
+    statusText: deciding
+      ? DECIDING_TEXT
+      : statusTextOf(card, status, attention),
     attention,
     glyph: cardRunStatusOf(card, status, attention),
+    deciding,
     boardCard:
       card.task === null || card.task === undefined
         ? null

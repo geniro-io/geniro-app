@@ -6,6 +6,7 @@ import {
   type OnApplicationBootstrap,
   type OnModuleDestroy,
   type OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { NotFoundException } from '@packages/common';
 import type { Subscription } from 'rxjs';
@@ -14,6 +15,7 @@ import type { SettingsNoticeKind } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { NotifyBroker } from '../../agents/services/notify.broker';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { itemToWire } from '../../agents/utils/item-wire';
 import { asRecord } from '../../agents/utils/json-util';
@@ -118,6 +120,8 @@ export class CommandCenterNoticesService
     private readonly boardEvents: CommandCenterEventBus,
     private readonly agents: AgentEventBus,
     private readonly signIns: AccountSignIns,
+    /** Lowers a thread's flag when its finish is dismissed; optional for the positional specs. */
+    @Optional() private readonly flags?: NotifyBroker,
   ) {}
 
   onModuleInit(): void {
@@ -227,7 +231,8 @@ export class CommandCenterNoticesService
    * The user put a thread's finish away, on any device: every Done row of that
    * thread up to `seq` draws nothing — every one written so far when `seq` is
    * null, as the gallery dismisses — the finish the board names now is
-   * recorded for the gallery, and the thread's next finish is a new card.
+   * recorded for the gallery, and the thread's next finish is a new card. A
+   * flag its agent raised is lowered with it.
    */
   async dismissDone(
     runId: string,
@@ -269,6 +274,7 @@ export class CommandCenterNoticesService
     if (changed) {
       this.boardEvents.publishChanged([managerRunId], 'notices');
     }
+    await this.flags?.clear(runId);
     return this.list();
   }
 

@@ -92,6 +92,8 @@ import {
   TurnEndFigures,
   TurnEndLine,
 } from './turn-end-line';
+import { readUserFlagPayload } from './user-flag-payload';
+import { UserFlagRow } from './user-flag-row';
 import { WaitingItemsCard } from './waiting-items-card';
 
 /**
@@ -847,6 +849,17 @@ export const TranscriptItem = memo(function TranscriptItem({
       return milestone === null ? null : (
         <MilestoneRow
           milestone={milestone}
+          author={nodeName(item.memberId)}
+          time={formatClockTime(item.createdAt)}
+        />
+      );
+    }
+    case 'user_flag': {
+      const flag = readUserFlagPayload(item.payload);
+      return flag === null ? null : (
+        <UserFlagRow
+          seq={item.seq}
+          flag={flag}
           author={nodeName(item.memberId)}
           time={formatClockTime(item.createdAt)}
         />

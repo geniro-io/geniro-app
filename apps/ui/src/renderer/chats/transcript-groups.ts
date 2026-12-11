@@ -1454,6 +1454,7 @@ function turnRowOwnerOf(entry: TranscriptEntry): EntryOwner | null {
   const item = entry.item;
   if (
     item.kind === 'milestone' ||
+    item.kind === 'user_flag' ||
     item.kind === 'approval_request' ||
     item.kind === 'approval_verdict' ||
     isPoolHandOff(item) ||
@@ -3717,6 +3718,7 @@ export function groupTranscript(
         (tool === 'team_note' ||
           tool === 'record_outcome' ||
           tool === 'milestone' ||
+          tool === 'notify_user' ||
           tool === 'move_stage' ||
           tool === SAVE_PROJECT_INSTRUCTIONS ||
           (tool !== null && isResourceChangeTool(tool)) ||

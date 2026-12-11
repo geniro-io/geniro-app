@@ -54,14 +54,20 @@ export interface ThreadReply {
 /**
  * The user's newest message to a thread when it was written after the outcome
  * the thread's card shows, so that outcome no longer says what is open; null
- * while the outcome is the newer of the two, or there is none.
+ * while the outcome is the newer of the two, or there is none. A standing flag
+ * is newer than every message the user wrote, which lowers it.
  */
 export function replyAfterOutcome(
-  run: Pick<RunWire, 'outcome'>,
+  run: Pick<RunWire, 'outcome' | 'flag'>,
   newest: ThreadReply | null | undefined,
 ): ThreadReply | null {
   const outcome = run.outcome ?? null;
-  if (outcome === null || newest === null || newest === undefined) {
+  if (
+    outcome === null ||
+    (run.flag ?? null) !== null ||
+    newest === null ||
+    newest === undefined
+  ) {
     return null;
   }
   if (outcome.seq !== null) {
@@ -82,19 +88,23 @@ export function replyAfterOutcome(
  * written to a finished thread is not. A finish the user answered after its
  * outcome (`reply`, from {@link replyAfterOutcome}) is named by that answer
  * and the time it last finished too, so the thread's next finish is new even
- * when its agent recorded no new outcome.
+ * when its agent recorded no new outcome. A finish with a flag standing is
+ * named by that flag too, so each flag an agent raises is a finish of its own.
  */
 export function finishKeyHash(
   run: RunWire,
   reply: ThreadReply | null = null,
 ): string {
   const finish = finishKeyOf(run);
+  const flagSeq = run.flag?.seq ?? null;
   const basis =
-    reply !== null
-      ? JSON.stringify([finish, run.attentionAt ?? null, reply.seq])
-      : finishCarriesAttention(run)
-        ? JSON.stringify([finish, run.attentionAt ?? null])
-        : finish;
+    flagSeq !== null
+      ? JSON.stringify([finish, 'flag', flagSeq])
+      : reply !== null
+        ? JSON.stringify([finish, run.attentionAt ?? null, reply.seq])
+        : finishCarriesAttention(run)
+          ? JSON.stringify([finish, run.attentionAt ?? null])
+          : finish;
   return createHash('sha256')
     .update(basis)
     .digest('hex')

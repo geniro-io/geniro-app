@@ -4,6 +4,7 @@ import {
   Bot,
   ChevronUp,
   Circle,
+  Flag,
   Moon,
   Pause,
   Users,
@@ -55,6 +56,8 @@ export interface ThreadCardProps {
   attention: ThreadAttention;
   /** The run's own status glyph while it works or waits on a monitor; null otherwise. */
   glyph?: RunStatusKind | null;
+  /** Finished with a flag its agent raised for the user standing. */
+  deciding?: boolean;
   project: string | null;
   /** The project's colour, drawn as the dot on its block's header; the card itself wears none. */
   projectColor?: ProfileColor | null;
@@ -212,6 +215,7 @@ export function threadCardIdentity(
     | 'attention'
     | 'statusText'
     | 'glyph'
+    | 'deciding'
     | 'agentLabel'
     | 'isTeam'
     | 'boardCard'
@@ -227,6 +231,7 @@ export function threadCardIdentity(
       attention: props.attention,
       text: props.statusText,
       glyph: props.glyph ?? null,
+      deciding: props.deciding ?? false,
     },
     agentLabel: props.agentLabel,
     isTeam: props.isTeam,
@@ -282,6 +287,8 @@ const CHIP_TONE: Partial<Record<ThreadAttention, string>> = {
   done: 'bg-success-soft text-success',
 };
 
+const DECIDING_CHIP_TONE = 'bg-attention-soft text-attention';
+
 function glyphStatusOf(
   attention: ThreadAttention,
   statusText: string,
@@ -313,11 +320,22 @@ function ThreadGlyph({
   attention,
   statusText,
   glyph,
+  deciding,
 }: {
   attention: ThreadAttention;
   statusText: string;
   glyph: RunStatusKind | null;
+  deciding: boolean;
 }): React.JSX.Element {
+  if (deciding) {
+    return (
+      <Flag
+        aria-hidden="true"
+        data-status="deciding"
+        className="mt-[2px] size-[13px] shrink-0 text-attention"
+      />
+    );
+  }
   if (attention === 'working' && statusText === AWAITING_REPLY_TEXT) {
     return (
       <Pause
@@ -414,6 +432,7 @@ export function ThreadCardHead({
           attention={attention}
           statusText={status?.text ?? ''}
           glyph={status?.glyph ?? null}
+          deciding={status?.deciding ?? false}
         />
         <div className="min-w-0 flex-1">
           <ThreadTitle
@@ -434,7 +453,11 @@ export function ThreadCardHead({
           <ThreadStatusChip
             attention={attention}
             slot={`${slot}-status`}
-            className={CHIP_TONE[attention]}>
+            className={
+              status.deciding === true
+                ? DECIDING_CHIP_TONE
+                : CHIP_TONE[attention]
+            }>
             {status.text}
           </ThreadStatusChip>
         )}
@@ -483,6 +506,7 @@ export function ThreadCard({
   statusText,
   attention,
   glyph = null,
+  deciding = false,
   project,
   projectColor = null,
   agentLabel,
@@ -513,6 +537,7 @@ export function ThreadCard({
     attention,
     statusText,
     glyph,
+    deciding,
     agentLabel,
     isTeam,
     boardCard,

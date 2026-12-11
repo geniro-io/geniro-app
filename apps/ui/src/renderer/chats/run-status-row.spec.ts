@@ -98,4 +98,18 @@ describe('runStatusRowFields', () => {
     expect(runStatusRowFields(announce())).not.toHaveProperty('goals');
     expect(runStatusRowFields(announce())).not.toHaveProperty('outcome');
   });
+
+  it('raises the flag an announce carries, lowers it on null and leaves it when absent', () => {
+    const flag = {
+      message: 'Approve the plan page',
+      seq: 12,
+      at: '2026-12-11T10:00:00.000Z',
+      memberId: null,
+    };
+    expect(runStatusRowFields(announce({ flag }))).toEqual({ flag });
+    expect(runStatusRowFields(announce({ flag: null }))).toEqual({
+      flag: null,
+    });
+    expect(runStatusRowFields(announce())).not.toHaveProperty('flag');
+  });
 });

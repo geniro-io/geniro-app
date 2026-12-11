@@ -1,41 +1,157 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { notifierOf, NotifyBroker } from './notify.broker';
+import {
+  notifyBrokerForSpecs,
+  notifySinkFor,
+} from '../__tests__/notify-broker';
+import type { ItemWire, RunStatusEvent } from '../chat.types';
+import { AgentEventBus } from './agent-events.bus';
+
+function userMessage(extra: Partial<ItemWire> = {}): ItemWire {
+  return {
+    id: 'item-u',
+    runId: 'run-1',
+    memberId: null,
+    seq: 12,
+    kind: 'message',
+    role: 'user',
+    payload: { text: 'Looks good' },
+    createdAt: new Date(0).toISOString(),
+    inCall: null,
+    ...extra,
+  };
+}
 
 describe('NotifyBroker', () => {
   it('offers a sink only in the conversations its predicate names', () => {
-    const notices = new NotifyBroker();
-    notices.register('run-1', 'lead', async () => ({ status: 'sent' }), {
+    const notices = notifyBrokerForSpecs();
+    notices.register('run-1', 'lead', notifySinkFor([], 'lead'), {
       offeredTo: (conversationId) => conversationId === null,
     });
 
     expect(notices.canNotify('run-1', 'lead', null)).toBe(true);
     expect(notices.canNotify('run-1', 'lead', 'call-1')).toBe(false);
     expect(notices.canNotify('run-1', 'other', null)).toBe(false);
+    expect(notices.holdsSink('run-1', 'lead')).toBe(true);
+    expect(notices.holdsSink('run-1', 'other')).toBe(false);
   });
 
   it('offers a sink registered without a predicate in every conversation', () => {
-    const notices = new NotifyBroker();
-    notices.register('run-1', 'agent', async () => ({ status: 'sent' }));
+    const notices = notifyBrokerForSpecs();
+    notices.register('run-1', 'agent', notifySinkFor([]));
 
     expect(notices.canNotify('run-1', 'agent', null)).toBe(true);
     expect(notices.canNotify('run-1', 'agent', 'call-1')).toBe(true);
   });
-});
 
-describe('notifierOf', () => {
-  it('publishes the message on the run status broadcast and answers sent', async () => {
-    const publishRunStatus = vi.fn();
-    const notify = notifierOf({ publishRunStatus }, 'run-1');
+  it('writes the flag row, raises the flag on the run and announces both', async () => {
+    const bus = new AgentEventBus();
+    const statuses: RunStatusEvent[] = [];
+    bus.allStatuses().subscribe((event) => statuses.push(event));
+    const updateWithoutActivity = vi.fn(async () => undefined);
+    const notices = notifyBrokerForSpecs(bus, { updateWithoutActivity });
+    const sent: string[] = [];
+    notices.register('run-1', 'agent', notifySinkFor(sent));
 
-    await expect(notify('The dev server is ready.')).resolves.toEqual({
-      status: 'sent',
+    await expect(
+      notices.notify('run-1', 'agent', 'caller', 'The dev server is ready.'),
+    ).resolves.toEqual({ status: 'sent', seq: 1 });
+
+    expect(sent).toEqual(['The dev server is ready.']);
+    const flag = {
+      message: 'The dev server is ready.',
+      seq: 1,
+      at: new Date(0).toISOString(),
+      memberId: 'agent',
+    };
+    expect(updateWithoutActivity).toHaveBeenCalledWith(
+      'run-1',
+      { userFlag: JSON.stringify(flag) },
+      expect.anything(),
+    );
+    expect(statuses).toEqual([
+      expect.objectContaining({
+        runId: 'run-1',
+        status: null,
+        notify: 'The dev server is ready.',
+        flag,
+      }),
+    ]);
+  });
+
+  it('answers unavailable with no sink, writing nothing', async () => {
+    const updateWithoutActivity = vi.fn(async () => undefined);
+    const notices = notifyBrokerForSpecs(new AgentEventBus(), {
+      updateWithoutActivity,
     });
-    expect(publishRunStatus).toHaveBeenCalledTimes(1);
-    expect(publishRunStatus).toHaveBeenCalledWith({
-      runId: 'run-1',
-      status: null,
-      notify: 'The dev server is ready.',
+
+    await expect(
+      notices.notify('run-1', 'agent', 'caller', 'Ready.'),
+    ).resolves.toMatchObject({ status: 'unavailable' });
+    expect(updateWithoutActivity).not.toHaveBeenCalled();
+  });
+
+  it("lowers the flag on the user's own message to the thread and announces it", async () => {
+    const bus = new AgentEventBus();
+    const statuses: RunStatusEvent[] = [];
+    bus.allStatuses().subscribe((event) => statuses.push(event));
+    const clearUserFlag = vi.fn(async () => true);
+    const notices = notifyBrokerForSpecs(bus, { clearUserFlag });
+    notices.onModuleInit();
+
+    bus.publish({ runId: 'run-1', item: userMessage() });
+    await vi.waitFor(() => expect(statuses).toHaveLength(1));
+
+    expect(clearUserFlag).toHaveBeenCalledWith('run-1', expect.anything());
+    expect(statuses[0]).toEqual({ runId: 'run-1', status: null, flag: null });
+    notices.onModuleDestroy();
+  });
+
+  it('announces nothing when no flag stood', async () => {
+    const bus = new AgentEventBus();
+    const statuses: RunStatusEvent[] = [];
+    bus.allStatuses().subscribe((event) => statuses.push(event));
+    const clearUserFlag = vi.fn(async () => false);
+    const notices = notifyBrokerForSpecs(bus, { clearUserFlag });
+
+    await notices.clear('run-1');
+
+    expect(clearUserFlag).toHaveBeenCalledTimes(1);
+    expect(statuses).toEqual([]);
+  });
+
+  it.each([
+    ['an agent message', userMessage({ role: 'assistant' })],
+    ['a row filed in a call', userMessage({ inCall: 'call-1' })],
+    [
+      'a message to a call',
+      userMessage({ payload: { text: 'go', callId: 'call-1' } }),
+    ],
+    [
+      "a delegate's message",
+      userMessage({ payload: { text: 'go', parentToolUseId: 'tool-1' } }),
+    ],
+    ['another kind of row', userMessage({ kind: 'user_flag' })],
+  ])('leaves the flag standing on %s', async (_label, item) => {
+    const bus = new AgentEventBus();
+    const clearUserFlag = vi.fn(async () => true);
+    const notices = notifyBrokerForSpecs(bus, { clearUserFlag });
+    notices.onModuleInit();
+
+    bus.publish({ runId: 'run-1', item });
+    await Promise.resolve();
+
+    expect(clearUserFlag).not.toHaveBeenCalled();
+    notices.onModuleDestroy();
+  });
+
+  it('logs a failed lowering and never throws', async () => {
+    const notices = notifyBrokerForSpecs(new AgentEventBus(), {
+      clearUserFlag: async () => {
+        throw new Error('disk full');
+      },
     });
+
+    await expect(notices.clear('run-1')).resolves.toBeUndefined();
   });
 });

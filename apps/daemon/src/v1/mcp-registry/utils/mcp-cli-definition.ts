@@ -6,7 +6,8 @@ import {
   type McpServerFile,
   type McpSignInMethod,
 } from '../mcp-registry.types';
-import { looksSecret, SECRET_NAME } from './secret-like';
+import { looksSecret } from './secret-like';
+import { maskKeysInUrl } from './url-key';
 
 /** One CLI's server definition, read into the fields every CLI shares. */
 export interface CliMcpDefinition {
@@ -239,9 +240,7 @@ export function keyInDefinitionOf(definition: CliMcpDefinition): boolean {
   const url = parseUrl(definition.url);
   return (
     url !== null &&
-    (url.username !== '' ||
-      url.password !== '' ||
-      [...url.searchParams.keys()].some((key) => SECRET_NAME.test(key)))
+    (url.username !== '' || url.password !== '' || maskKeysInUrl(url, MASK))
   );
 }
 
@@ -297,11 +296,7 @@ export function displayTargetOf(definition: CliMcpDefinition): string {
     url.username = MASK;
     url.password = '';
   }
-  for (const key of [...url.searchParams.keys()]) {
-    if (SECRET_NAME.test(key)) {
-      url.searchParams.set(key, MASK);
-    }
-  }
+  maskKeysInUrl(url, MASK);
   return url.toString().replaceAll(encodeURIComponent(MASK), MASK);
 }
 

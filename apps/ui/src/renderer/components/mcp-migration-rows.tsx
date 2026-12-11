@@ -135,11 +135,15 @@ export function sourcesLine(server: McpDiscoveredServer): string {
   return 'From ' + [...new Set(parts)].join('; ');
 }
 
-/** Why a renamed server's name changed, so two servers of one name still read apart. */
+/** Why a server's name in Geniro differs from its CLI name: taken there, or longer than Geniro allows. */
 function renameNoteOf(server: McpDiscoveredServer): string | null {
-  return server.renamedFrom === null
-    ? null
-    : '· renamed — ' + server.renamedFrom + ' is taken';
+  if (server.renamedFrom !== null) {
+    return '· renamed — ' + server.renamedFrom + ' is taken';
+  }
+  const long = server.sources
+    .map((source) => source.name.slice(source.name.lastIndexOf(':') + 1))
+    .find((name) => name.length > MCP_NAME_MAX);
+  return long === undefined ? null : '· shortened from ' + long;
 }
 
 /**
@@ -461,6 +465,8 @@ export interface DoneRow {
   name: string;
   /** Geniro held it already: only its CLI copies were turned off. */
   joined: boolean;
+  /** No CLI copy was ticked to turn off, so every one stays on beside it. */
+  copiesOn: boolean;
 }
 
 export interface StepState {
@@ -645,6 +651,14 @@ export function MovedRow({
           {signInStep}
           {checkStep}
           {copyStep}
+          {done.copiesOn ? (
+            <span
+              data-slot="mcp-moved-copies-on"
+              title="Turn them off on its card in Settings → MCP servers."
+              className="text-[12.5px] text-muted-foreground">
+              Its CLI copies stay on
+            </span>
+          ) : null}
           {signInStep === null && checkStep === null && copyStep === null ? (
             <span className="text-[12.5px] text-muted-foreground">Done ✓</span>
           ) : null}

@@ -1198,6 +1198,18 @@ describe('account over JSON-RPC (codex)', () => {
     expect(codex?.account).toEqual(SIGN_IN_READING);
   });
 
+  it('keeps the sign-in reading when starting the CLI throws at once', async () => {
+    stubCodex(SIGNED_IN, { result: PLUS });
+    mocks.spawn.mockImplementation(() => {
+      throw new TypeError('The argument env is invalid');
+    });
+
+    const codex = await detectCodex(settingsWith({}));
+
+    expect(codex?.loggedIn).toBe(true);
+    expect(codex?.account).toEqual(SIGN_IN_READING);
+  });
+
   it('asks for no account of a CLI that says it is signed out', async () => {
     stubCodex({ stderr: 'Not logged in\n', exitCode: 1 }, { result: PLUS });
 

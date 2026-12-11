@@ -118,10 +118,20 @@ function readAccountOverRpc(
   probe: AccountProbe,
 ): Promise<CliAccount | null> {
   return new Promise((resolve) => {
-    const child = spawn(path, [...probe.args], {
-      env,
-      stdio: ['pipe', 'pipe', 'ignore'],
-    });
+    const child = (() => {
+      try {
+        return spawn(path, [...probe.args], {
+          env,
+          stdio: ['pipe', 'pipe', 'ignore'],
+        });
+      } catch {
+        return null;
+      }
+    })();
+    if (child === null) {
+      resolve(null);
+      return;
+    }
     const waiting = new Map<number, PendingReply>();
     let nextId = 1;
     let unread = '';

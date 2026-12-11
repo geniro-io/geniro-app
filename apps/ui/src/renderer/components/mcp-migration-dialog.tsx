@@ -96,8 +96,16 @@ interface CardState {
 
 const IDLE: CardState = { busy: false, error: null };
 
-function isEditableName(server: McpDiscoveredServer): boolean {
-  return server.renamedFrom !== null || server.nameTaken;
+function isEditableName(
+  server: McpDiscoveredServer,
+  takenThere: ReadonlySet<string> | undefined,
+  heldThere: boolean,
+): boolean {
+  return (
+    server.renamedFrom !== null ||
+    server.nameTaken ||
+    (!heldThere && takenThere?.has(server.name) === true)
+  );
 }
 
 function nameErrorOf(
@@ -473,6 +481,7 @@ export function McpMigrationDialog({
               landing.registryId.lastIndexOf('/') + 1,
             ),
             joined: landing.joined,
+            copiesOn: item.keepCopiesOn === true,
           },
         }));
       } else {
@@ -562,7 +571,9 @@ export function McpMigrationDialog({
     const scope = targetScopeOf(server, place);
     const heldId = heldInPlace(server, scope);
     const name = names[key] ?? server.name;
-    const editable = group === 'ready' && isEditableName(server);
+    const editable =
+      group === 'ready' &&
+      isEditableName(server, taken[scope], heldId !== null);
     const nameError = editable ? nameErrorOf(name, taken[scope]) : null;
     const state = cards[key] ?? IDLE;
     return (

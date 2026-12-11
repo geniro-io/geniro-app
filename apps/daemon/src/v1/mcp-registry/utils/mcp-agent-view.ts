@@ -9,6 +9,7 @@ import type {
 } from '../mcp-registry.types';
 import { secretNamesOf, signInOf, targetOf } from './mcp-server-file';
 import { looksLikeCredential, looksSecret, SECRET_NAME } from './secret-like';
+import { decodedSegment, maskKeysInUrl } from './url-key';
 
 /** What stands in an agent's view for a value that looks like a key. */
 export const MCP_HIDDEN_VALUE = '***';
@@ -63,29 +64,10 @@ function maskedUrl(word: string): string {
     url.password = MCP_HIDDEN_VALUE;
     changed = true;
   }
-  const segments = url.pathname.split('/');
-  const maskedSegments = segments.map((segment) =>
-    looksLikeCredential(decodedSegment(segment)) ? MCP_HIDDEN_VALUE : segment,
-  );
-  if (maskedSegments.some((segment, index) => segment !== segments[index])) {
-    url.pathname = maskedSegments.join('/');
+  if (maskKeysInUrl(url, MCP_HIDDEN_VALUE)) {
     changed = true;
   }
-  for (const [key, value] of [...url.searchParams]) {
-    if (value !== '' && (SECRET_NAME.test(key) || looksLikeCredential(value))) {
-      url.searchParams.set(key, MCP_HIDDEN_VALUE);
-      changed = true;
-    }
-  }
   return changed ? decodeURIComponent(url.toString()) : word;
-}
-
-function decodedSegment(segment: string): string {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    return segment;
-  }
 }
 
 const URL_IN_TEXT = /https?:\/\/[^\s"'<>()`]+/g;

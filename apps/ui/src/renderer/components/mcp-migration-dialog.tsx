@@ -39,6 +39,7 @@ import {
   MovedRow,
   movedStateOf,
   openSources,
+  sourceLabels,
   type StepState,
 } from './mcp-migration-rows';
 import type { McpSignInClient } from './mcp-sign-in-panel';
@@ -159,6 +160,21 @@ function moveItemOf(
     ...placeFieldsOf(server, scope),
     ...(ticked.length === 0 ? { keepCopiesOn: true } : {}),
   };
+}
+
+/** The CLI copies a move leaves on, as their row labels: the ones not sent to turn off. */
+function copiesLeftOnOf(
+  server: McpDiscoveredServer,
+  item: McpMoveRequestDtoItemsInner,
+): string[] {
+  const labels = sourceLabels(server.sources);
+  return openSources(server)
+    .filter(
+      (source) =>
+        item.keepCopiesOn === true ||
+        item.sources?.includes(source.id) !== true,
+    )
+    .map((source) => labels.get(source.id) ?? source.cli);
 }
 
 /** The request that ties every CLI copy still on to the Geniro server `heldId`, turning them off. */
@@ -485,7 +501,7 @@ export function McpMigrationDialog({
               landing.registryId.lastIndexOf('/') + 1,
             ),
             joined: landing.joined,
-            copiesOn: item.keepCopiesOn === true,
+            copiesLeftOn: copiesLeftOnOf(server, item),
           },
         }));
       } else {

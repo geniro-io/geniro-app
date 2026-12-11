@@ -641,6 +641,28 @@ describe('McpServerDetails', () => {
     expect(actions.moveCopy).toHaveBeenCalledWith(found);
   });
 
+  it('names a copy left on in an unnamed profile by its folder, not as the default profile', () => {
+    const found = aDiscovered({
+      sources: [
+        { ...unlinkedClaude()[0]!, moved: true, ticked: false },
+        {
+          ...unlinkedClaude()[0]!,
+          id: 'claude-work-linear',
+          profile: '/Users/me/profiles/claude-work',
+          file: '/Users/me/profiles/claude-work/.claude.json',
+          ticked: false,
+        },
+      ],
+    });
+    renderDetails(aServer({ name: 'linear' }), [found], {
+      identities: PUBLISHED_IDENTITIES,
+    });
+
+    const loaded = groupNamed('Loaded twice');
+    expect(loaded?.textContent).toContain('Claude (long name) · claude-work');
+    expect(loaded?.textContent).not.toContain('Default profile');
+  });
+
   it('draws no Loaded twice while Geniro’s server is off, and says nothing twice', () => {
     renderDetails(
       aServer({

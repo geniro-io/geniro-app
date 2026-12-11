@@ -135,10 +135,18 @@ export function sourcesLine(server: McpDiscoveredServer): string {
   return 'From ' + [...new Set(parts)].join('; ');
 }
 
-/** Why a server's name in Geniro differs from its CLI name: taken there, or longer than Geniro allows. */
-function renameNoteOf(server: McpDiscoveredServer): string | null {
+/**
+ * Why a server's name in Geniro differs from its CLI name: taken there, or
+ * longer than Geniro allows. A name the user typed has no note for the rename.
+ */
+function renameNoteOf(
+  server: McpDiscoveredServer,
+  name: string,
+): string | null {
   if (server.renamedFrom !== null) {
-    return '· renamed — ' + server.renamedFrom + ' is taken';
+    return name === server.name
+      ? '· renamed — ' + server.renamedFrom + ' is taken'
+      : null;
   }
   const long = server.sources
     .map((source) => source.name.slice(source.name.lastIndexOf(':') + 1))
@@ -328,7 +336,7 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
       : group === 'blocked' && server.blocked !== null
         ? { slot: 'mcp-move-card-blocked', text: server.blocked }
         : null;
-  const note = renameNoteOf(server);
+  const note = renameNoteOf(server, name?.initial ?? server.name);
   const address = (
     <RowText
       data-slot="mcp-move-card-address"
@@ -458,6 +466,16 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
   );
 }
 
+/** What a moved row says of the CLI copies left on beside it, or null when none is. */
+export function copiesOnText(labels: readonly string[]): string | null {
+  if (labels.length === 0) {
+    return null;
+  }
+  return labels.length === 1
+    ? 'Its CLI copy stays on in ' + labels[0]
+    : 'Its CLI copies stay on in ' + labels.join(', ');
+}
+
 /** A server this window moved, kept for its next step once discovery drops it. */
 export interface DoneRow {
   server: McpDiscoveredServer;
@@ -466,8 +484,8 @@ export interface DoneRow {
   name: string;
   /** Geniro held it already: only its CLI copies were turned off. */
   joined: boolean;
-  /** No CLI copy was ticked to turn off, so every one stays on beside it. */
-  copiesOn: boolean;
+  /** The CLI copies the move left on beside it, as their row labels. */
+  copiesLeftOn: readonly string[];
 }
 
 export interface StepState {
@@ -562,6 +580,7 @@ export function MovedRow({
   const needs = needsYou(state);
   const problem = problemOf(state);
   const keyed = !done.joined && done.server.secretCount > 0;
+  const copiesOn = copiesOnText(done.copiesLeftOn);
   const signInStep = signInNeeded ? (
     remote ? (
       <McpSignInOnMac />
@@ -652,14 +671,18 @@ export function MovedRow({
           {signInStep}
           {checkStep}
           {copyStep}
-          {done.copiesOn ? (
+          {copiesOn === null ? null : (
             <span
               data-slot="mcp-moved-copies-on"
-              title="Turn them off on its card in Settings → MCP servers."
-              className="text-[12.5px] text-muted-foreground">
-              Its CLI copies stay on
+              title={
+                copiesOn +
+                (done.copiesLeftOn.length === 1 ? '. Turn it' : '. Turn them') +
+                ' off on its card in Settings → MCP servers.'
+              }
+              className="min-w-0 truncate text-[12.5px] text-muted-foreground">
+              {copiesOn}
             </span>
-          ) : null}
+          )}
           {signInStep === null && checkStep === null && copyStep === null ? (
             <span className="text-[12.5px] text-muted-foreground">Done ✓</span>
           ) : null}

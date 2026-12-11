@@ -489,7 +489,36 @@ describe('McpMigrationDialog', () => {
     );
     expect(
       moved?.querySelector('[data-slot="mcp-moved-copies-on"]')?.textContent,
-    ).toBe('Its CLI copies stay on');
+    ).toBe('Its CLI copy stays on in claude');
+  });
+
+  it('names on a moved card the CLI copy left on in a profile that was not ticked', async () => {
+    api.moveDiscoveredMcpServers.mockResolvedValue({
+      moved: ['global/sentry'],
+      skipped: [],
+    });
+    registryHoldsOnceMoved(
+      aServer({ id: 'global/sentry', name: 'sentry', status: 'ready' }),
+    );
+    await renderWith([SENTRY, LINEAR]);
+
+    await press(buttonIn(cardOf('k-sentry'), 'Move'));
+
+    expect(movedRequest()).toEqual({
+      mcpMoveRequestDto: {
+        profiles: PROFILES,
+        items: [{ key: 'k-sentry', sources: ['src-personal'] }],
+      },
+    });
+    const copiesOn = document.querySelector<HTMLElement>(
+      '[data-mcp-moved="sentry"] [data-slot="mcp-moved-copies-on"]',
+    );
+    expect(copiesOn?.textContent).toBe(
+      'Its CLI copy stays on in claude · Work',
+    );
+    expect(copiesOn?.title).toBe(
+      'Its CLI copy stays on in claude · Work. Turn it off on its card in Settings → MCP servers.',
+    );
   });
 
   it('says nothing of CLI copies on a moved card whose ticked copies were turned off', async () => {
@@ -805,7 +834,7 @@ describe('McpMigrationDialog', () => {
     expect(buttonLabels(cardOf('k-linear'))).toEqual(['Try again', 'Dismiss']);
   });
 
-  it('moves a renamed server under the name committed in its field, and holds Move while the name is taken', async () => {
+  it('moves a renamed server under the name committed in its field, and says only that a typed name is taken', async () => {
     api.listMcpRegistryServers.mockResolvedValue({
       servers: [aServer({ id: 'global/linear', name: 'linear' })],
       projectDisabled: [],
@@ -823,6 +852,14 @@ describe('McpMigrationDialog', () => {
     });
     await commitName(input);
     expect(buttonIn(cardOf('k-linear-work'), 'Move').disabled).toBe(true);
+    expect(cardOf('k-linear-work').textContent).toContain(
+      'Your global list already has a server with this name.',
+    );
+    expect(
+      cardOf('k-linear-work').querySelector(
+        '[data-slot="mcp-move-card-renamed"]',
+      ),
+    ).toBeNull();
 
     await act(async () => {
       typeName(input, 'linear-eu');

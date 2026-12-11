@@ -54,6 +54,7 @@ const KEYCHAIN_SAVE_FAILED =
 const SIGN_IN_OFFER_TIMEOUT_MS = 5_000;
 /** An access token this close to its end is refreshed before it is used. */
 const REFRESH_MARGIN_MS = 60_000;
+const OFFLINE_ACCESS = 'offline_access';
 
 interface PendingSignIn {
   signInId: string;
@@ -181,10 +182,12 @@ export class McpOAuthService {
     const metadata = info.authorizationServerMetadata;
     const issuer = metadata?.issuer ?? info.authorizationServerUrl;
     const resource = resourceOf(url, info.resourceMetadata?.resource);
-    const scope =
+    const scope = withOfflineAccess(
       server.oauth?.scopes?.join(' ') ||
-      info.resourceMetadata?.scopes_supported?.join(' ') ||
-      undefined;
+        info.resourceMetadata?.scopes_supported?.join(' ') ||
+        undefined,
+      metadata,
+    );
     const bundle = await this.dropTokensNotFor(
       id,
       url,
@@ -204,9 +207,6 @@ export class McpOAuthService {
         redirectUri,
         clientRequired: found.required,
       };
-    }
-    if (found.client.via !== 'cimd' && found.client !== bundle.client) {
-      await this.putBundle(id, { ...bundle, client: found.client });
     }
     const state = randomBytes(32).toString('base64url');
     const { authorizationUrl, codeVerifier } = await startAuthorization(
@@ -522,12 +522,7 @@ export class McpOAuthService {
         problem?.detail ?? 'Not signed in',
       );
     }
-    const due =
-      this.rejected.get(id) === tokens.accessToken ||
-      problem !== null ||
-      (tokens.expiresAt !== undefined &&
-        tokens.expiresAt - REFRESH_MARGIN_MS <= Date.now());
-    if (!due) {
+    if (problem === null && !this.renewalDue(id, tokens)) {
       return tokens.accessToken;
     }
     if (tokens.refreshToken === undefined || bundle?.client === undefined) {
@@ -663,19 +658,63 @@ export class McpOAuthService {
     );
   }
 
+  /** Refused by the server, or about to end. */
+  private renewalDue(id: string, tokens: McpOAuthTokens): boolean {
+    return (
+      this.rejected.get(id) === tokens.accessToken ||
+      (tokens.expiresAt !== undefined &&
+        tokens.expiresAt - REFRESH_MARGIN_MS <= Date.now())
+    );
+  }
+
+  /**
+   * The caller may hold a bundle read before another renewal finished: the
+   * Keychain then holds a newer token, and the refresh token the caller holds
+   * was spent where the server rotates them.
+   */
   private async refresh(
     id: string,
-    bundle: McpSecretBundle,
-    tokens: McpOAuthTokens,
+    held: McpSecretBundle,
+    heldTokens: McpOAuthTokens,
   ): Promise<string> {
-    const client = bundle.client!;
+    const stored = await this.secrets.read(id).catch(() => undefined);
+    if (
+      stored !== undefined &&
+      (stored?.tokens === undefined ||
+        stored.tokens.resource !== heldTokens.resource)
+    ) {
+      throw new BadRequestException(
+        'MCP_SERVER_NOT_SIGNED_IN',
+        'Not signed in',
+      );
+    }
+    const bundle = stored ?? held;
+    const tokens = bundle.tokens ?? heldTokens;
+    if (
+      tokens.accessToken !== heldTokens.accessToken &&
+      !this.renewalDue(id, tokens)
+    ) {
+      return tokens.accessToken;
+    }
+    const failed = this.refreshFailures.get(id);
+    if (
+      tokens.refreshToken === undefined ||
+      bundle.client === undefined ||
+      (failed?.final === true && failed.accessToken === tokens.accessToken)
+    ) {
+      throw new BadRequestException(
+        'MCP_SERVER_NOT_SIGNED_IN',
+        'The sign-in expired — sign in again',
+      );
+    }
+    const client = bundle.client;
     try {
       const issuer = client.issuer ?? new URL(tokens.resource).origin;
       const metadata = await discoverAuthorizationServerMetadata(issuer);
       const next = await refreshAuthorization(metadata?.issuer ?? issuer, {
         metadata,
         clientInformation: clientInformationOf(client),
-        refreshToken: tokens.refreshToken!,
+        refreshToken: tokens.refreshToken,
         resource: tokens.resource,
         fetchFn: fetchWithoutRedirects,
       });
@@ -749,7 +788,10 @@ export class McpOAuthService {
       stored.via !== 'cimd' &&
       stored.redirectUri === redirectUri
     ) {
-      if (stored.issuer === issuer) {
+      if (
+        stored.issuer === issuer &&
+        (stored.via !== 'dcr' || stored.scope === scope)
+      ) {
         return { client: stored };
       }
       if (stored.via === 'manual' && stored.issuer === null) {
@@ -841,6 +883,7 @@ export class McpOAuthService {
         : { clientSecret: registered.client_secret }),
       redirectUri,
       issuer,
+      ...(scope === undefined ? {} : { scope }),
     };
   }
   private async revoke(
@@ -1002,6 +1045,27 @@ function tokensOf(
     ...(tokens.scope === undefined ? {} : { scope: tokens.scope }),
     resource,
   };
+}
+
+/**
+ * An OpenID provider issues a refresh token only for `offline_access`, so a
+ * sign-in that asks for scopes also asks for it where the authorization server
+ * lists it; with no scope asked for, the server's default grant is left as is.
+ */
+function withOfflineAccess(
+  scope: string | undefined,
+  metadata: AuthorizationServerMetadata | undefined,
+): string | undefined {
+  if (
+    scope === undefined ||
+    metadata?.scopes_supported?.includes(OFFLINE_ACCESS) !== true
+  ) {
+    return scope;
+  }
+  const words = scope.split(' ').filter((word) => word !== '');
+  return words.includes(OFFLINE_ACCESS)
+    ? scope
+    : [...words, OFFLINE_ACCESS].join(' ');
 }
 
 /**

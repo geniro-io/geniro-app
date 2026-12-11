@@ -330,7 +330,11 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
       title={note === null ? server.target : server.target + ' ' + note}
       className={cn(
         'text-[12.5px] text-muted-foreground',
-        problem === null ? 'shrink-[8]' : 'flex-[1_1_0]',
+        problem !== null
+          ? 'flex-[1_1_0]'
+          : note === null
+            ? 'shrink-[8]'
+            : 'min-w-[35%] shrink-[8]',
       )}>
       {addressOf(server.target)}
     </RowText>

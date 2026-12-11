@@ -205,9 +205,14 @@ describe('WorkingAgentsChip', () => {
     }
     expect(toggle.classList).not.toContain('shadow-panel-lg');
     expect(slot(toggle, 'working-agents-tile')!.classList).toContain(
-      'size-[24px]',
+      'h-[24px]',
     );
-    expect(slot(toggle, 'working-agents-tile-more')?.textContent).toBe('+1');
+    const more = slot(toggle, 'working-agents-tile-more')!;
+    expect(more.textContent).toBe('+1');
+    expect(more.className).not.toContain('absolute');
+    expect(more.previousElementSibling).toBe(
+      slot(toggle, 'working-agents-tile')!.firstElementChild,
+    );
     expect(slot(toggle, 'working-agents-count')?.textContent).toBe('2');
   });
 
@@ -271,7 +276,7 @@ describe('WorkingAgentsChip', () => {
     expect(slot(toggleOf(el), 'working-agents-count')?.textContent).toBe('2');
   });
 
-  it('leads with the face of whoever works, and spins its ring while someone does', () => {
+  it('leads with the face of whoever works, and steps its ring while someone does', () => {
     const { el } = renderChip([
       named('call-1', 'Engineer', 'working'),
       named('call-2', 'QA', 'finished'),
@@ -282,8 +287,10 @@ describe('WorkingAgentsChip', () => {
     expect(
       face.querySelector('[data-slot="avatar"]')?.getAttribute('title'),
     ).toBe('Engineer');
-    expect(slot(el, 'working-agents-tile-ring')?.className).toContain(
-      'animate-spin',
+    const ring = slot(el, 'working-agents-tile-ring')!;
+    expect(ring.className).not.toContain('animate-spin');
+    expect(ring.querySelector('[data-slot="spinner"]')?.className).toContain(
+      'spinner-frames',
     );
   });
 

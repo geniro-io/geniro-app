@@ -11,7 +11,8 @@ import { cn } from './ui/utils';
  * The one block of the transcript: a tonal ground, radius 10, no border. A card
  * that needs the user carries the straight attention bar and an attention kind
  * icon; a docked one (pinned above the composer) adds a hairline ring. A card
- * drawn inside one that already carries the bar draws none of its own.
+ * drawn inside one that already carries the bar draws neither a bar nor a
+ * ground of its own, so it never covers that bar.
  */
 export function TranscriptCard({
   needsYou = false,
@@ -34,6 +35,7 @@ export function TranscriptCard({
         'group/card relative min-w-0 rounded-card bg-card text-[13px] text-foreground',
         // Clipped without becoming a scroller, so its footer can stick to the dock's foot.
         layout === 'docked' ? 'overflow-clip' : 'overflow-hidden',
+        barAbove && 'bg-transparent',
         docked && 'shadow-[0_0_0_1px_var(--border)]',
         className,
       )}

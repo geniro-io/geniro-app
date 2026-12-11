@@ -301,4 +301,24 @@ describe('TranscriptCard attention bar', () => {
       ),
     ).toBe(1);
   });
+  it('lets the bar of the card around it show through the inner card’s ground', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    act(() =>
+      root.render(
+        <TranscriptCard needsYou>
+          <TranscriptCard needsYou>question</TranscriptCard>
+        </TranscriptCard>,
+      ),
+    );
+    const [outer, inner] = container.querySelectorAll<HTMLElement>(
+      '[data-slot="transcript-card"]',
+    );
+    expect(outer?.className.split(' ')).toContain('bg-card');
+    expect(inner?.className.split(' ')).toContain('bg-transparent');
+    expect(inner?.className.split(' ')).not.toContain('bg-card');
+    act(() => root.unmount());
+    container.remove();
+  });
 });

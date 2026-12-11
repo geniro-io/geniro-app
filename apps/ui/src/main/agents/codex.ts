@@ -6,6 +6,7 @@ import {
   type LoginProbe,
   parseJsonObject,
 } from './agent-descriptor';
+import { CODEX_ACCOUNT_PROBE } from './codex-account';
 
 /**
  * How `codex login status` says it is signed in — `Logged in using ChatGPT`
@@ -77,6 +78,7 @@ export const CODEX_DESCRIPTOR: CliAgentDescriptor = {
     args: ['login', 'status'],
     profileEnv: (dir) => ({ CODEX_HOME: dir }),
     account: readCodexAccount,
+    accountProbe: CODEX_ACCOUNT_PROBE,
     read: ({ stderr, exitCode }) => {
       const text = stderr.trim().toLowerCase();
       if (exitCode === 0 && text.startsWith('logged in')) {

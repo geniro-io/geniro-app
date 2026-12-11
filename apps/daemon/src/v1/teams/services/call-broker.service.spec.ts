@@ -102,6 +102,8 @@ function harness(options?: {
   poolCooldowns?: PoolCooldowns;
   /** Whether a call conversation's process runs work; default: none does. */
   conversationHoldsWork?: RunCallCapability['conversationHoldsWork'];
+  /** Whether a call conversation's process works by itself; default: none does. */
+  conversationWorksOffTurn?: RunCallCapability['conversationWorksOffTurn'];
   /** Each conversation's unread team notes; default: no team-note tools. */
   unreadTeamNotes?: RunCallCapability['unreadTeamNotes'];
   currentStage?: RunCallCapability['currentStage'];
@@ -238,6 +240,9 @@ function harness(options?: {
     ...(options?.conversationHoldsWork === undefined
       ? {}
       : { conversationHoldsWork: options.conversationHoldsWork }),
+    ...(options?.conversationWorksOffTurn === undefined
+      ? {}
+      : { conversationWorksOffTurn: options.conversationWorksOffTurn }),
     ...(options?.currentStage === undefined
       ? {}
       : { currentStage: options.currentStage }),
@@ -9875,6 +9880,68 @@ describe('CallBroker — a later report of a settled call', () => {
           'after call-1 had already returned to you',
         ),
       },
+    });
+  });
+
+  it('lists a collected conversation whose callee works by itself as running, and await_agent waits for its report', async () => {
+    const working = new Set<string>();
+    const { broker, deferred } = harness({
+      launch: 'defer',
+      conversationWorksOffTurn: (conversationId) => working.has(conversationId),
+    });
+    await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'record the video',
+      mode: 'async',
+    });
+    deferred[0]!.resolve(
+      settledWith({
+        finalText: 'recording in the background',
+        sessionId: 'sess-helper',
+      }),
+    );
+    await settle();
+    expect(
+      await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+    ).toMatchObject({ status: 'ok' });
+    const listed = () =>
+      (
+        broker.listThreads('run-1', 'orch') as {
+          result: { threads: Record<string, unknown>[] };
+        }
+      ).result.threads[0];
+    expect(listed()).toMatchObject({ status: 'idle' });
+    expect(
+      await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+    ).toMatchObject({
+      status: 'error',
+      error: expect.stringContaining('ALREADY_COLLECTED'),
+    });
+
+    working.add('call-1');
+    expect(listed()).toMatchObject({
+      status: 'running',
+      running_call: 'call-1',
+      working_after_call_returned: true,
+    });
+    expect(
+      await broker.awaitAgent('run-1', 'orch', {
+        call_id: 'call-1',
+        timeout_ms: 1000,
+      }),
+    ).toMatchObject({
+      status: 'pending',
+      call_id: 'call-1',
+      note: expect.stringContaining('went back to work'),
+    });
+
+    const waiting = broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' });
+    await settle();
+    broker.noteLateReport('run-1', 'call-1', 'video ready');
+    expect(await waiting).toMatchObject({
+      status: 'ok',
+      result: { call_id: 'call-1', text: 'video ready', later_report: true },
     });
   });
 

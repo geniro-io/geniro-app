@@ -529,6 +529,12 @@ interface RunCallState {
   /** Results retained until their caller collects them via await_agent. */
   pendingAsync: Map<string, AsyncCallEntry>;
   /**
+   * Waits on a COLLECTED call whose callee works on by itself, keyed by call
+   * id: each resolves when that call's later report lands
+   * ({@link CallBroker.noteLateReport}). Carried like `pendingAsync`.
+   */
+  laterReportWaiters: Map<string, Set<() => void>>;
+  /**
    * Calls their caller stopped itself, collected as they settled. Answered to
    * the caller from here, for the life of the run.
    */
@@ -1078,6 +1084,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         previous?.pendingAsync ?? restoredResults(seed?.records ?? []),
       collectedCalls:
         previous?.collectedCalls ?? collectedResults(seed?.records ?? []),
+      laterReportWaiters: previous?.laterReportWaiters ?? new Map(),
       ownCancellations: new Map(),
       messageFailures,
       threads,
@@ -2084,10 +2091,16 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     const now = Date.now();
     const byConversation = new Map<
       string,
-      { calleeId: string; settled: string[]; running: string[] }
+      {
+        conversationId: string;
+        calleeId: string;
+        settled: string[];
+        running: string[];
+      }
     >();
     const entry = (conversationId: string, calleeId: string) => {
       const found = byConversation.get(conversationId) ?? {
+        conversationId,
         calleeId,
         settled: [],
         running: [],
@@ -2118,13 +2131,21 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         );
         const standing = promptCacheStanding(facts, now);
         const percent = conversationContextPercent(facts);
-        const busy = running.length > 0;
         const newest = [...settled, ...running].sort(byCallNumber).pop() ?? '';
+        const workingAlone =
+          running.length === 0 &&
+          state.capability.conversationWorksOffTurn?.(found.conversationId) ===
+            true;
+        const busy = running.length > 0 || workingAlone;
         const wire = {
           agent: found.calleeId,
           thread: settled[settled.length - 1] ?? null,
           status: busy ? 'running' : 'idle',
-          ...(busy ? { running_call: running[running.length - 1] } : {}),
+          ...(running.length > 0
+            ? { running_call: running[running.length - 1] }
+            : workingAlone
+              ? { running_call: newest, working_after_call_returned: true }
+              : {}),
           calls: settled.length + running.length,
           last_turn_ended_at:
             facts.endedAt === null
@@ -2220,6 +2241,16 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     const callId = args.call_id;
     const entry = state.pendingAsync.get(callId);
     if (!entry || entry.owner !== caller) {
+      if (this.worksAfterCollected(state, caller, callId)) {
+        return this.awaitLaterReport(
+          runId,
+          state,
+          caller,
+          args,
+          timeoutMs,
+          signal,
+        );
+      }
       return (
         this.ownCancelledAnswer(state, caller, callId) ??
         this.alreadyCollected(state, caller, callId) ??
@@ -2311,6 +2342,103 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         error: `UNKNOWN_CALL: no un-collected async call '${callId}' started by you`,
       }
     );
+  }
+
+  /**
+   * Whether `callId` is a call `caller` already collected whose callee has
+   * since gone back to work by itself — a detached command it left running
+   * ended and its kept process picked the conversation up again. Its report
+   * comes back as a later result of the call, so the caller may wait for it.
+   */
+  private worksAfterCollected(
+    state: RunCallState,
+    caller: string,
+    callId: string,
+  ): boolean {
+    const thread = state.threads.get(callId);
+    return (
+      thread !== undefined &&
+      thread.owner === caller &&
+      state.collectedCalls.has(callId) &&
+      this.newestCallOfConversation(state, thread.conversationId) === callId &&
+      state.capability.conversationWorksOffTurn?.(thread.conversationId) ===
+        true
+    );
+  }
+
+  /** The newest call of a conversation, settled or running. */
+  private newestCallOfConversation(
+    state: RunCallState,
+    conversationId: string,
+  ): string | null {
+    let newest: string | null = null;
+    for (const [callId, thread] of state.threads) {
+      if (
+        thread.conversationId === conversationId &&
+        (newest === null || byCallNumber(newest, callId) < 0)
+      ) {
+        newest = callId;
+      }
+    }
+    return newest;
+  }
+
+  /**
+   * await_agent on a collected call whose callee works on by itself: wait for
+   * its later report and hand it over, or answer `pending` when the wait ends
+   * first, as for a call still running.
+   */
+  private async awaitLaterReport(
+    runId: string,
+    state: RunCallState,
+    caller: string,
+    args: { call_id?: string; timeout_ms?: number },
+    timeoutMs: number | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<CallEnvelope> {
+    const callId = args.call_id!;
+    const calleeId = state.threads.get(callId)!.calleeId;
+    let stop = (): void => {};
+    const landed = new Promise<true>((resolve) => {
+      const waiters = state.laterReportWaiters.get(callId) ?? new Set();
+      const done = (): void => resolve(true);
+      waiters.add(done);
+      state.laterReportWaiters.set(callId, waiters);
+      stop = () => {
+        waiters.delete(done);
+        if (waiters.size === 0) {
+          state.laterReportWaiters.delete(callId);
+        }
+      };
+    });
+    const outcome = signal?.aborted
+      ? ABANDONED
+      : await this.whileWaiting(state, caller, () =>
+          this.untilAbandoned(signal, this.untilDeadline(timeoutMs, landed)),
+        );
+    stop();
+    if (outcome === true) {
+      return this.awaitAgent(runId, caller, { call_id: callId }, signal);
+    }
+    if (outcome === ABANDONED) {
+      return {
+        status: 'error',
+        error: `AWAIT_ABANDONED: the request collecting '${callId}' ended before the callee did — its later report is still collectable`,
+      };
+    }
+    const agent = this.calleeName(state, caller, calleeId);
+    return {
+      status: 'pending',
+      call_id: callId,
+      agent: calleeId,
+      ...(outcome === INTERRUPTED
+        ? { interrupted: 'user_message' as const, note: USER_MESSAGE_NOTE }
+        : outcome === STOPPING
+          ? { note: DAEMON_STOPPING_NOTE }
+          : {
+              note: `${agent} went back to work on '${callId}' by itself after you collected it; its report comes back as a new result of '${callId}'. Collect it with await_agent(call_id: '${callId}').`,
+            }),
+    };
   }
 
   private alreadyCollected(
@@ -3781,6 +3909,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       outcome,
       later: true,
     });
+    for (const resume of state.laterReportWaiters.get(callId) ?? []) {
+      resume();
+    }
     if (state.capability.isNodeLive(thread.owner)) {
       this.tellWorkingOwnerFinished(state, thread.owner, callId, {
         calleeId: thread.calleeId,

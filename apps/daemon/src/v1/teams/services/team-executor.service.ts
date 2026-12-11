@@ -11707,6 +11707,8 @@ export class TeamExecutorService
           isSuperseded: supersededByNextPass,
           conversationHoldsWork: (conversationId) =>
             this.sessions.holdsWorkFor(callSessionKey(runId, conversationId)),
+          conversationWorksOffTurn: (conversationId) =>
+            this.offTurnNodes.has(callSessionKey(runId, conversationId)),
           monitorsOwed: (caller) =>
             this.monitors?.isRunningFor(runId, caller) === true ||
             this.monitorOutputHeld(runId, caller),

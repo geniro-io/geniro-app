@@ -19213,8 +19213,27 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
   });
 
   it('wakes the caller with a later report that lands after a LATER pass of the run has ended', async () => {
-    const { service, claude, runDao, run, callee } =
-      await callerDoneWhileCalleeKeepsWorking();
+    const { service, claude, runDao, callBroker } = setup();
+    const run = await service.startRun({
+      slug: 'bg',
+      team: CALL_TEAM,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const call = callBroker.callAgent(run.id, 'a', {
+      title: 'why',
+      agent: 'callee',
+      message: 'record the video',
+    });
+    await drain();
+    const callee = claude.starts[1]!;
+    callee.emit({ type: 'session', sessionId: 'sess-callee' });
+    completeTurn(callee, 'recording in the background');
+    await call;
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
     await service.sendMessage(run.id, 'and update the ticket');
     await drain();
     for (const turn of claude.starts) {
@@ -19225,9 +19244,17 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
     await drain();
     expect(runDao.runs.get(run.id)?.status).toBe('completed');
     const startsBefore = claude.starts.length;
+    const threadStatus = () =>
+      (
+        callBroker.listThreads(run.id, 'a') as {
+          result: { threads: { status: string }[] };
+        }
+      ).result.threads[0]?.status;
+    expect(threadStatus()).toBe('idle');
 
     callee.emitOffTurn({ type: 'text', text: 'the take finished' });
     await drain();
+    expect(threadStatus()).toBe('running');
     callee.emitOffTurn({
       type: 'turn_complete',
       usage: null,

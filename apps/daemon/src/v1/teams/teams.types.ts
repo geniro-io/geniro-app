@@ -3042,6 +3042,12 @@ export interface RunCallCapability {
    */
   conversationHoldsWork?(conversationId: string): boolean;
   /**
+   * Whether the kept process of call conversation `conversationId` is working
+   * by itself right now — an off-turn stretch after its call settled, such as
+   * the turn a finished detached command woke. Absent: it never is.
+   */
+  conversationWorksOffTurn?(conversationId: string): boolean;
+  /**
    * A conversation started or stopped being BLOCKED — inside a wait on its
    * own calls, on its own parked question, or on an approval card. A blocked
    * callee turn does not count against the run's active-turn cap, and is

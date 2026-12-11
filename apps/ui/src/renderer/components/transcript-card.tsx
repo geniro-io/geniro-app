@@ -1,6 +1,7 @@
 import { Check, X } from 'lucide-react';
 import type * as React from 'react';
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { AttentionBar } from './attention-bar';
 import { FoldChevron } from './ui/fold-chevron';
@@ -28,6 +29,7 @@ export function TranscriptCard({
   const caption = useContext(CardCaptionContext);
   const layout = useCardLayout();
   const barAbove = useContext(AttentionBarAboveContext);
+  const [footerSlot, setFooterSlot] = useState<HTMLDivElement | null>(null);
   return (
     <div
       data-slot="transcript-card"
@@ -47,10 +49,20 @@ export function TranscriptCard({
       <AttentionBarAboveContext.Provider value={barAbove || needsYou}>
         <CardCaptionContext.Provider value={null}>
           <HeaderCaptionContext.Provider value={caption}>
-            {children}
+            <CardFooterSlotContext.Provider
+              value={layout === 'docked' ? footerSlot : null}>
+              {children}
+            </CardFooterSlotContext.Provider>
           </HeaderCaptionContext.Provider>
         </CardCaptionContext.Provider>
       </AttentionBarAboveContext.Provider>
+      {layout === 'docked' ? (
+        <div
+          ref={setFooterSlot}
+          data-slot="transcript-card-footer-slot"
+          className="contents"
+        />
+      ) : null}
     </div>
   );
 }
@@ -58,6 +70,7 @@ export function TranscriptCard({
 const AttentionBarAboveContext = createContext(false);
 const CardCaptionContext = createContext<React.ReactNode>(null);
 const HeaderCaptionContext = createContext<React.ReactNode>(null);
+const CardFooterSlotContext = createContext<HTMLDivElement | null>(null);
 
 /**
  * A muted line the card's own header draws under its title — where a card
@@ -197,9 +210,10 @@ export const GALLERY_ACTION_CLASS = 'max-sm:h-[44px]';
 export function TranscriptCardFooter({
   className,
   ...props
-}: React.ComponentProps<'div'>): React.JSX.Element {
+}: React.ComponentProps<'div'>): React.ReactNode {
   const layout = useCardLayout();
-  return (
+  const slot = useContext(CardFooterSlotContext);
+  const footer = (
     <div
       data-slot="transcript-card-footer"
       data-layout={layout}
@@ -208,12 +222,15 @@ export function TranscriptCardFooter({
         layout === 'gallery' &&
           'mt-[4px] border-t border-border/60 pt-[12px] max-sm:gap-y-[10px]',
         layout === 'docked' &&
-          'sticky bottom-0 z-[1] border-t border-border/60 bg-card pt-[10px] shadow-[0_10px_0_var(--card)]',
+          '-mt-[4px] sticky bottom-0 z-[1] border-t border-border/60 bg-card pt-[10px] pb-[24px] shadow-[0_10px_0_var(--card)]',
         className,
       )}
       {...props}
     />
   );
+  return layout === 'docked' && slot !== null
+    ? createPortal(footer, slot)
+    : footer;
 }
 
 /** The age of a gallery card, the last item of its footer bar; nothing in the chat. */

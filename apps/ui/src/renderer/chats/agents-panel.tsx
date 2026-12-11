@@ -2652,7 +2652,9 @@ export function AgentsTab({
                             <AgentStatus agent={agent} />
                             <span
                               data-slot="agent-card-context"
-                              className="ml-[8px] flex h-[18px] shrink-0 items-center [&_button]:text-[12px] [&_button]:font-normal">
+                              // The counter gives way first, down to its ring. The name's flex-shrink
+                              // is 1, so this weight must dwarf it, or the name loses a subpixel and truncates.
+                              className="ml-[8px] flex h-[18px] min-w-[20px] shrink-[10000] items-center [&_button]:text-[12px] [&_button]:font-normal">
                               {shownInstances.length > 1 ? null : (
                                 <ContextMeter
                                   // Per node on a team run, else only the chat
@@ -2680,7 +2682,7 @@ export function AgentsTab({
                                   // anything to keep current.
                                   live={agent.status === 'running'}
                                   withFigures
-                                  className="justify-end gap-1.5 text-[12px] font-normal"
+                                  className="min-w-0 shrink-[100] justify-end gap-1.5 text-[12px] font-normal"
                                 />
                               )}
                             </span>

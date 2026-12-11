@@ -1268,6 +1268,25 @@ describe('AgentsTab', () => {
     expect(name.className).toContain('min-w-0');
   });
 
+  it('gives the context counter way before the name, down to its ring', () => {
+    // The name's flex-shrink is 1, so the counter's weight must dwarf it: a
+    // subpixel of the name going missing draws "A…" for "Ada". The counter
+    // keeps its ring's width, so the ring stays on the card at any width.
+    const el = render(
+      <AgentsTab
+        terminalReasons={TERMINALS}
+        agents={[{ ...agents[0]!, status: 'needs-input' }]}
+        onOpenThread={vi.fn()}
+      />,
+    );
+
+    const counter = el.querySelector<HTMLElement>(
+      '[data-slot="agent-title"] [data-slot="agent-card-context"]',
+    )!;
+    expect(counter.className).toContain('shrink-[10000]');
+    expect(counter.className).toContain('min-w-[20px]');
+  });
+
   it('shows an empty state when the run has no agents', () => {
     const el = render(
       <AgentsTab

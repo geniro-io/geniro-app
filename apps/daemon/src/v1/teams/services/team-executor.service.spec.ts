@@ -19277,7 +19277,10 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
       await callerDoneWhileCalleeKeepsWorking();
     await service.sendMessage(run.id, 'and update the ticket');
     await drain();
-    callee.emitOffTurn({ type: 'text', text: 'the take failed, recording again' });
+    callee.emitOffTurn({
+      type: 'text',
+      text: 'the take failed, recording again',
+    });
     await drain();
     for (const turn of claude.starts) {
       if (!turn.settled && turn !== callee) {

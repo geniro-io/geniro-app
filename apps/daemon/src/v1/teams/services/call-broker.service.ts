@@ -1084,7 +1084,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         previous?.pendingAsync ?? restoredResults(seed?.records ?? []),
       collectedCalls:
         previous?.collectedCalls ?? collectedResults(seed?.records ?? []),
-      laterReportWaiters: previous?.laterReportWaiters ?? new Map(),
+      laterReportWaiters:
+        previous?.laterReportWaiters ?? new Map<string, Set<() => void>>(),
       ownCancellations: new Map(),
       messageFailures,
       threads,

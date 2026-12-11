@@ -69,6 +69,63 @@ describe('TabStrip', () => {
     expect(strip.scrollLeft).toBe(0);
   });
 
+  it('scrolls a closable tab into view whole, its leading mark and × included', () => {
+    const drawClosable = (value: Id): void => {
+      act(() => {
+        root.render(
+          <TabStrip<Id>
+            label="Sections"
+            idPrefix="sections"
+            tabs={TABS.map((tab) => ({ ...tab, leading: <span /> }))}
+            value={value}
+            onSelect={() => undefined}
+            onClose={() => undefined}
+          />,
+        );
+      });
+    };
+    drawClosable('first');
+    const strip = laidOut();
+    const items = container.querySelectorAll<HTMLElement>(
+      '[role="tablist"] > [role="presentation"]',
+    );
+    expect(items).toHaveLength(3);
+    items.forEach((item, index) => {
+      Object.defineProperty(item, 'offsetLeft', { value: index * 140 });
+      Object.defineProperty(item, 'offsetWidth', { value: 130 });
+    });
+
+    drawClosable('third');
+    expect(strip.scrollLeft).toBe(210);
+  });
+
+  it('draws a closable tab’s × inside the pill that wears the selected tone', () => {
+    act(() => {
+      root.render(
+        <TabStrip<Id>
+          label="Sections"
+          idPrefix="sections"
+          tabs={TABS}
+          value="second"
+          onSelect={() => undefined}
+          onClose={() => undefined}
+        />,
+      );
+    });
+
+    const pills = container.querySelectorAll('[data-slot="tab-pill"]');
+    expect(pills).toHaveLength(3);
+    const selected = container.querySelector('#sections-tab-second')!;
+    const pill = selected.closest('[data-slot="tab-pill"]')!;
+    expect(pill.className.split(/\s+/)).toContain('bg-accent');
+    expect(pill.querySelector('[data-slot="tab-close"]')).not.toBeNull();
+    expect(selected.className.split(/\s+/)).not.toContain('bg-accent');
+    const other = container
+      .querySelector('#sections-tab-first')!
+      .closest('[data-slot="tab-pill"]')!;
+    expect(other.className.split(/\s+/)).not.toContain('bg-accent');
+  });
+
   it('draws a tab’s dot inside the tab before its label, with its own tooltip', () => {
     act(() => {
       root.render(

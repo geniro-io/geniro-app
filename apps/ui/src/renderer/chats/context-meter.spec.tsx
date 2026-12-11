@@ -347,6 +347,21 @@ describe('ContextMeter', () => {
 });
 
 describe('the figures beside the ring', () => {
+  it('cuts the figures with an ellipsis, and never squeezes the ring beside them', () => {
+    render(
+      <ContextMeter
+        contextTokens={67_100}
+        contextWindowTokens={1_000_000}
+        withFigures
+      />,
+    );
+    const figures = [
+      ...container.querySelectorAll<HTMLElement>('span.tabular-nums'),
+    ].find((el) => el.textContent === '67.1k / 1M');
+    expect(figures?.classList.contains('truncate')).toBe(true);
+    expect(ring()?.classList.contains('shrink-0')).toBe(true);
+  });
+
   it('keeps "used / window" on one line, so a narrow card wraps its name and not the figures', () => {
     render(
       <ContextMeter

@@ -149,6 +149,28 @@ describe('ChartCard', () => {
 });
 
 describe('ChartCard plot', () => {
+  it('starts the first X label at its tick, so it is not cut at the plot edge; the others centre on theirs', () => {
+    const restore = measureElementsAs(480);
+    try {
+      const card = draw(chart({ labels: ['run 802', 'run 803', 'run 804'] }));
+      const labels = [
+        ...card.querySelectorAll('.recharts-cartesian-axis-tick-label text'),
+      ];
+      expect(labels.map((label) => label.textContent)).toEqual([
+        'run 802',
+        'run 803',
+        'run 804',
+      ]);
+      expect(labels.map((label) => label.getAttribute('text-anchor'))).toEqual([
+        'start',
+        'middle',
+        'middle',
+      ]);
+    } finally {
+      restore();
+    }
+  });
+
   it('draws the plot exactly as wide as its own box, never wider', () => {
     const restore = measureElementsAs(480);
     try {

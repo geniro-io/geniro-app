@@ -74,6 +74,23 @@ describe('KpiTile hero', () => {
     expect(el.querySelector('[data-slot="kpi-sparkline"]')).not.toBeNull();
   });
 
+  it('draws the sparkline in the caption row, so a long caption gives way to it', () => {
+    const el = render(
+      <KpiTile
+        layout="hero"
+        caption="Pull requests"
+        value="12"
+        trend={[1, 2, 3]}
+        onSelect={() => {}}
+      />,
+    );
+    const row = el.querySelector('[data-slot="kpi-caption-row"]');
+    expect(row?.querySelector('[data-slot="kpi-sparkline"]')).not.toBeNull();
+    expect(row?.querySelector('span.truncate')?.textContent).toBe(
+      'Pull requests',
+    );
+  });
+
   it('draws its footer in place of the sub-figure', () => {
     const el = render(
       <KpiTile

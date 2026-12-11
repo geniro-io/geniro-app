@@ -115,7 +115,7 @@ function MeterReadout({
       // inside the button and the ring carried none. Equal BOXES is what makes
       // the gaps equal — a nudge margin would have to be re-tuned the moment
       // either size changes.
-      triggerClassName="size-full justify-center"
+      triggerClassName="size-full min-w-0 justify-center"
       // The ring is the whole control, so the button carries the reading as its
       // accessible name — a screen reader gets it without having to open
       // anything, which a hover-only readout could never provide.
@@ -734,7 +734,7 @@ export function ContextMeter({
           : `, ${markEstimate(formatUsd(spentUsd), spentEstimatedUsd)} spent`)
       }
       ring={
-        <span className="flex items-center gap-[6px]">
+        <span className="flex min-w-0 items-center gap-[6px]">
           <ProgressRing
             fraction={fraction}
             // Sized to sit INSIDE a line of 12px text rather than beside it, so
@@ -743,6 +743,7 @@ export function ContextMeter({
             // No `label`: the button around it already carries the reading as its
             // accessible name.
             className={cn(
+              'shrink-0',
               fraction >= NEAR_LIMIT_AT ? 'text-attention' : 'text-primary',
             )}
           />
@@ -750,6 +751,7 @@ export function ContextMeter({
             <span
               className={cn(
                 'tabular-nums whitespace-nowrap',
+                withFigures && 'min-w-0 truncate',
                 fraction >= NEAR_LIMIT_AT ? 'text-attention' : 'text-hint',
               )}>
               {markContextEstimate(

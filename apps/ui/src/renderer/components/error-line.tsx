@@ -4,15 +4,21 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { HINT_PANEL_CLASS, HoverPopover } from './hover-popover';
 import { cn } from './ui/utils';
 
-/** A one-line error, cut with an ellipsis; while it is cut, Details holds the whole message. */
+/**
+ * A one-line error, cut with an ellipsis; while it is cut, Details holds the
+ * whole message. `wrapOnPhone` lets it wrap below `sm` instead, where a row's
+ * buttons already take a line of their own.
+ */
 export function ErrorLine({
   text,
   slot,
   className,
+  wrapOnPhone = false,
 }: {
   text: string;
   slot?: string;
   className?: string;
+  wrapOnPhone?: boolean;
 }): React.JSX.Element {
   const textRef = useRef<HTMLSpanElement | null>(null);
   const [cut, setCut] = useState(false);
@@ -38,7 +44,12 @@ export function ErrorLine({
         className,
       )}>
       <TriangleAlert aria-hidden="true" className="size-[14px] shrink-0" />
-      <span ref={textRef} className="min-w-0 truncate">
+      <span
+        ref={textRef}
+        className={cn(
+          'min-w-0 truncate',
+          wrapOnPhone && 'max-sm:whitespace-normal max-sm:break-words',
+        )}>
         {text}
       </span>
       {cut ? (

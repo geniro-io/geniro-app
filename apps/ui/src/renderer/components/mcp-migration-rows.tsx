@@ -339,7 +339,7 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
           ? 'flex-[1_1_0]'
           : note === null
             ? 'shrink-[8]'
-            : 'min-w-[35%] shrink-[8]',
+            : 'max-w-[65%] shrink-0',
       )}>
       {addressOf(server.target)}
     </RowText>
@@ -348,6 +348,7 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
     note === null ? null : (
       <RowText
         data-slot="mcp-move-card-renamed"
+        title={note}
         className="text-[12.5px] text-muted-foreground">
         {note}
       </RowText>
@@ -383,7 +384,7 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
       <div
         data-slot="mcp-move-card-row"
         className={cn(ROW_CARD, props.dismissed && 'opacity-70')}>
-        <McpServerIcon name={server.name} size={28} className="self-start" />
+        <McpServerIcon name={server.name} size={28} />
         <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
           <div className="flex min-w-0 flex-wrap items-center gap-x-[6px] gap-y-[4px]">
             <RowText
@@ -433,7 +434,7 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
               {extras}
             </Row>
           ) : (
-            <ErrorLine slot={problem.slot} text={problem.text} />
+            <ErrorLine slot={problem.slot} text={problem.text} wrapOnPhone />
           )}
         </div>
         <div

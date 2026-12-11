@@ -363,13 +363,27 @@ describe('McpMigrationDialog', () => {
     ).toBeTruthy();
   });
 
-  it('keeps the server icon at the top of its card, whatever the card’s height', async () => {
+  it('centres the server icon on its card’s line with the text and buttons', async () => {
     await renderWith([FIGMA]);
 
-    const icon = cardOf('k-figma').querySelector<HTMLElement>(
+    const row = cardOf('k-figma').querySelector<HTMLElement>(
+      '[data-slot="mcp-move-card-row"]',
+    );
+    const icon = row?.querySelector<HTMLElement>(
       '[data-slot="mcp-server-icon"]',
     );
-    expect(icon?.classList.contains('self-start')).toBe(true);
+    expect(row?.classList.contains('items-center')).toBe(true);
+    expect(icon?.parentElement).toBe(row);
+    expect(icon?.classList.contains('self-start')).toBe(false);
+  });
+
+  it('lets a blocked reason wrap on a phone instead of cutting it behind Details', async () => {
+    await renderWith([FIGMA]);
+
+    const reason = cardOf('k-figma').querySelector<HTMLElement>(
+      '[data-slot="mcp-move-card-blocked"] span',
+    );
+    expect(reason?.className).toContain('max-sm:whitespace-normal');
   });
 
   it('lets a card’s chips wrap whole on its first line, and gives a rename a note of its own', async () => {
@@ -514,6 +528,11 @@ describe('McpMigrationDialog', () => {
       cardOf('k-acme').querySelector('[data-slot="mcp-move-card-renamed"]')
         ?.textContent,
     ).toBe('· shortened from ' + long);
+    const address = cardOf('k-acme').querySelector<HTMLElement>(
+      '[data-slot="mcp-move-card-address"]',
+    );
+    expect(address?.className).not.toContain('min-w-[');
+    expect(address?.classList.contains('shrink-0')).toBe(true);
     expect(
       cardOf('k-linear').querySelector('[data-slot="mcp-move-card-renamed"]'),
     ).toBeNull();
@@ -907,6 +926,9 @@ describe('McpMigrationDialog', () => {
 
     const input = cardOf('k-linear').querySelector('input');
     expect(input?.value).toBe('linear');
+    expect(
+      cardOf('k-linear').querySelector('[role="alert"]')?.textContent,
+    ).toBe('acme-web already has a server with this name.');
     expect(buttonIn(cardOf('k-linear'), 'Move').disabled).toBe(true);
     expect(api.moveDiscoveredMcpServers).not.toHaveBeenCalled();
 

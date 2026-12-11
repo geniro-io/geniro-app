@@ -111,11 +111,15 @@ function isEditableName(
 function nameErrorOf(
   name: string,
   names: ReadonlySet<string> | undefined,
+  placeLabel: string,
 ): string | null {
-  return (
+  const error =
     checkDraft({ ...EMPTY_DRAFT, name }, names ?? new Set<string>()).errors
-      .name ?? null
-  );
+      .name ?? null;
+  if (error === null || names?.has(name.trim()) !== true) {
+    return error;
+  }
+  return placeLabel + ' already has a server with this name.';
 }
 
 function registryIdOf(scope: string, name: string): string {
@@ -574,7 +578,11 @@ export function McpMigrationDialog({
     const editable =
       group === 'ready' &&
       isEditableName(server, taken[scope], heldId !== null);
-    const nameError = editable ? nameErrorOf(name, taken[scope]) : null;
+    const takenLabel =
+      scope === GLOBAL_PLACE ? 'Your global list' : placeName(scope, true);
+    const nameError = editable
+      ? nameErrorOf(name, taken[scope], takenLabel)
+      : null;
     const state = cards[key] ?? IDLE;
     return (
       <McpMoveCard
@@ -598,7 +606,7 @@ export function McpMigrationDialog({
           editable
             ? {
                 initial: name,
-                check: (next) => nameErrorOf(next, taken[scope]),
+                check: (next) => nameErrorOf(next, taken[scope], takenLabel),
                 onCommit: (next) =>
                   setNames((current) => ({ ...current, [key]: next })),
               }

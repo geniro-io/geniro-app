@@ -267,3 +267,36 @@ function bodyOf(node: React.ReactNode): HTMLElement {
   container.remove();
   return body;
 }
+
+describe('TranscriptCard attention bar', () => {
+  function barsOf(node: React.ReactNode): number {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    act(() => root.render(node));
+    const count = container.querySelectorAll('[data-slot="attention-bar"]').length;
+    act(() => root.unmount());
+    container.remove();
+    return count;
+  }
+
+  it('draws one bar for a card that needs the user inside another that does', () => {
+    expect(
+      barsOf(
+        <TranscriptCard needsYou>
+          <TranscriptCard needsYou>question</TranscriptCard>
+        </TranscriptCard>,
+      ),
+    ).toBe(1);
+  });
+
+  it('keeps the inner card’s bar when the card around it needs nothing', () => {
+    expect(
+      barsOf(
+        <TranscriptCard>
+          <TranscriptCard needsYou>question</TranscriptCard>
+        </TranscriptCard>,
+      ),
+    ).toBe(1);
+  });
+});

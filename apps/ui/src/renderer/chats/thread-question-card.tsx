@@ -20,6 +20,7 @@ import {
 import { bareThreadIdentity, ThreadHead } from '../components/thread-head';
 import { TranscriptCard, useCardLayout } from '../components/transcript-card';
 import { Row, RowText } from '../components/ui/row';
+import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { EventLine, type EventTone } from './agent-event-card';
@@ -536,7 +537,10 @@ export function ThreadQuestionCard({
       data-state={state}
       data-run={relay.threadRunId}
       needsYou={state === 'waiting'}
-      className="flex w-full min-w-0 flex-col gap-[10px] px-[12px] pt-[10px] pb-[12px]">
+      className={cn(
+        'flex w-full min-w-0 flex-col gap-[10px] pb-[12px]',
+        !questionFirst && 'px-[12px] pt-[10px]',
+      )}>
       {questionFirst ? (
         <>
           <div className="flex min-w-0 flex-col">
@@ -545,7 +549,10 @@ export function ThreadQuestionCard({
               {children}
             </DockedRelayContext.Provider>
           </div>
-          {messages}
+          <div className="flex min-w-0 flex-col gap-[10px] px-[12px] empty:hidden">
+            {messages}
+            {noteLine}
+          </div>
         </>
       ) : (
         <>
@@ -562,7 +569,7 @@ export function ThreadQuestionCard({
           )}
         </>
       )}
-      {noteLine}
+      {questionFirst ? null : noteLine}
     </TranscriptCard>
   );
 }

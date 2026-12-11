@@ -300,7 +300,7 @@ describe('a thread question relayed into the manager chat', () => {
     ).toBe('failed');
   });
 
-  it('docked above the composer, draws one head line naming the thread above the question, its messages folded below it', async () => {
+  it('docked above the composer, the one line naming the thread heads the question card, its messages folded below it', async () => {
     const reader = vi
       .fn()
       .mockResolvedValue([
@@ -322,19 +322,23 @@ describe('a thread question relayed into the manager chat', () => {
         </CardLayoutProvider>,
       ),
     );
-    const question = container.querySelector('[data-slot="question-card"]')!;
+    const question = container.querySelector<HTMLElement>(
+      '[data-slot="question-card"]',
+    )!;
     expect(question.textContent).toContain('Which cache should I clear?');
     expect(question.textContent).toContain('Redis');
     const head = container.querySelector<HTMLElement>(
       '[data-slot="thread-question-head"]',
     )!;
+    expect(question.contains(head)).toBe(true);
     expect(head.dataset.compact).toBe('true');
-    expect(
-      head.compareDocumentPosition(question) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
     expect(head.textContent).toContain('Billing cache');
+    expect(head.textContent).not.toContain('questions');
     expect(head.textContent).not.toContain('Question for you');
     expect(head.textContent).not.toContain('Waiting on you');
+    expect(
+      container.querySelector('[data-slot="question-card-title"]'),
+    ).toBeNull();
     expect(
       container.querySelector('[data-slot="thread-question-label"]'),
     ).toBeNull();
@@ -366,6 +370,41 @@ describe('a thread question relayed into the manager chat', () => {
     expect(container.textContent).toContain('Two caches could be meant');
   });
 
+  it('docked, a card of two questions counts them after the thread name', () => {
+    const twoQuestions = {
+      ...RELAYED_QUESTION,
+      questions: [
+        ...RELAYED_QUESTION.questions,
+        {
+          question: 'Which region?',
+          header: 'Region',
+          options: [
+            { label: 'EU', description: 'Frankfurt' },
+            { label: 'US', description: 'Virginia' },
+          ],
+          multiSelect: false,
+        },
+      ],
+    };
+    act(() =>
+      root.render(
+        <CardLayoutProvider value="docked">
+          <ApprovalCard
+            toolName={THREAD_QUESTION_CARD}
+            input={twoQuestions}
+            requestId="relay-2"
+            verdict={null}
+            onRespond={vi.fn()}
+          />
+        </CardLayoutProvider>,
+      ),
+    );
+    const heads = container.querySelectorAll(
+      '[data-slot="thread-question-head"]',
+    );
+    expect(heads).toHaveLength(1);
+    expect(heads[0]!.textContent).toContain('· 2 questions');
+  });
   it('docked, the ways into the thread are icon buttons named by their tooltips', () => {
     const openChat = vi.fn();
     act(() =>

@@ -97,6 +97,7 @@ export function ThreadHead({
   wrap = false,
   compact = false,
   showChips = true,
+  titleSuffix,
   faceSize = 'md',
   crewShown,
   faceColumnClassName,
@@ -118,6 +119,8 @@ export function ThreadHead({
   compact?: boolean;
   /** False leaves the pull request and the labels out, for a head whose line has no room for them. */
   showChips?: boolean;
+  /** Drawn right after the title of a compact head, never cut. */
+  titleSuffix?: React.ReactNode;
   faceSize?: ThreadFaceSize;
   /** How many of a team's faces the face draws before its `+N`. */
   crewShown?: number;
@@ -184,6 +187,7 @@ export function ThreadHead({
         />
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           {title}
+          {titleSuffix}
           {pullRequest}
           {labels}
           {trailing}

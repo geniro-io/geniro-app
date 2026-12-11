@@ -1349,7 +1349,7 @@ describe('AgentConfigList — the update press, More settings and the row layout
     expect(buttonsNamed(el, 'More settings')).toHaveLength(0);
   });
 
-  it('lets the version give way first on a narrow row: the name and the state never shrink', () => {
+  it('on a narrow row the name stays whole, and the version and the state give way with an ellipsis', () => {
     const el = render(
       <AgentConfigList
         {...baseProps}
@@ -1363,10 +1363,34 @@ describe('AgentConfigList — the update press, More settings and the row layout
     expect(row.querySelector('[data-slot="agent-name"]')!.className).toContain(
       'shrink-0',
     );
-    expect(row.querySelector('[data-slot="agent-state"]')!.className).toContain(
-      'shrink-0',
-    );
+    const state = row.querySelector<HTMLElement>('[data-slot="agent-state"]')!;
+    expect(state.className).toContain('min-w-0');
+    expect(state.className).not.toContain('shrink-0');
+    expect(state.querySelector('.truncate')).not.toBeNull();
     expect(row.querySelector('.type-mono')!.className).toContain('truncate');
+  });
+
+  it('keeps the whole state text on hover when the update version runs long', () => {
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[
+          det('claude', {
+            update: {
+              available: true,
+              latestVersion: '2026.12.11-cafe123',
+              checkUnavailableReason: null,
+            },
+          }),
+        ]}
+        onUpdate={vi.fn()}
+      />,
+    );
+
+    const state = groupOf(el, 0).querySelector<HTMLElement>(
+      '[data-slot="agent-state"]',
+    )!;
+    expect(state.title).toBe('Update available · 2026.12.11-cafe123');
   });
 });
 

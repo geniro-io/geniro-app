@@ -720,7 +720,7 @@ function AgentRowGroup({
             </RowText>
           ) : null}
           <span className="flex-1" />
-          <span data-slot="agent-state" className="shrink-0">
+          <span data-slot="agent-state" className="min-w-0" title={mark.label}>
             <StatusDot tone={mark.tone} word={mark.label} />
           </span>
         </button>

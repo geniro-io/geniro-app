@@ -102,7 +102,10 @@ describe('useSoftKeyboardOpen', () => {
     });
 
     expect(container.querySelector('span')!.textContent).toBe('open');
-    textarea.remove();
+    await act(async () => {
+      textarea.remove();
+      await Promise.resolve();
+    });
   });
 
   it('is open while a field that takes typing holds the focus on a touch screen', async () => {
@@ -242,6 +245,59 @@ describe('useSoftKeyboardOpen', () => {
 
     await focus(textarea);
 
+    expect(span.textContent).toBe('closed');
+  });
+  it('closes when the focused field is removed, as WebKit sends no focusout then', async () => {
+    stubPointer(true);
+    const span = await mount();
+    const textarea = field(document.createElement('textarea'));
+    await focus(textarea);
+    expect(span.textContent).toBe('open');
+
+    await act(async () => {
+      textarea.remove();
+      await Promise.resolve();
+    });
+
+    expect(span.textContent).toBe('closed');
+  });
+
+  it('stays open when the page changes but the field keeps the focus', async () => {
+    stubPointer(true);
+    const span = await mount();
+    const textarea = field(document.createElement('textarea'));
+    await focus(textarea);
+
+    await act(async () => {
+      container!.appendChild(document.createElement('div'));
+      await Promise.resolve();
+    });
+
+    expect(span.textContent).toBe('open');
+  });
+
+  it('closes a removed field only once the tap under way has ended', async () => {
+    // A tap that removes the focused field (a back button) must not draw the tab
+    // bar back in before the tap lands, as a blur would not either.
+    stubPointer(true);
+    const span = await mount();
+    const textarea = field(document.createElement('textarea'));
+    const back = field(document.createElement('button'));
+    await focus(textarea);
+
+    await act(async () => {
+      back.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      textarea.remove();
+      await Promise.resolve();
+    });
+    expect(span.textContent).toBe('open');
+
+    await act(async () => {
+      back.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
     expect(span.textContent).toBe('closed');
   });
 });

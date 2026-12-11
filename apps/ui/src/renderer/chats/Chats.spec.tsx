@@ -22,6 +22,7 @@ import { emptyRunState } from '../__tests__/run-state';
 import type {
   ItemDto as ChatItem,
   ItemKind,
+  NeededSignInsDto,
   NodeStateDto,
   OpenMonitor,
   ProjectDto,
@@ -150,6 +151,9 @@ const cliAuthApi = vi.hoisted(() => ({
   submitCliLoginCode: vi.fn(),
   cancelCliLogin: vi.fn(),
   cliLogout: vi.fn(),
+  readNeededSignIns: vi.fn((): Promise<NeededSignInsDto> =>
+    Promise.resolve({ accounts: [], mcpServers: [] }),
+  ),
 }));
 const mcpRegistryApi = vi.hoisted(() => ({
   listMcpRegistryServers: vi.fn(),
@@ -608,6 +612,7 @@ function makeClient(): {
     },
     onPluginsChanged: () => () => undefined,
     onMcpRegistryChanged: () => () => undefined,
+    onSignInsChanged: () => () => undefined,
     onDisconnect: (l: () => void) => {
       disconnectListeners.add(l);
       return () => {
@@ -1515,6 +1520,9 @@ beforeEach(() => {
   // an un-reset spy lets a later test pass on an earlier one's press.
   cliAuthApi.startCliLogin.mockReset();
   cliAuthApi.startMcpLogin.mockReset();
+  cliAuthApi.readNeededSignIns
+    .mockReset()
+    .mockResolvedValue({ accounts: [], mcpServers: [] });
   agentsApi.recheckAgentMcpServer.mockReset();
 });
 
@@ -17645,6 +17653,10 @@ describe('Chats — signing a server in', () => {
     // The settle re-checks the row; it still needs auth, which is the state
     // this test is about.
     agentsApi.recheckAgentMcpServer.mockResolvedValue(needsAuth);
+    cliAuthApi.readNeededSignIns.mockResolvedValue({
+      accounts: [],
+      mcpServers: [{ agent: 'claude', configDir: null, server: 'linear' }],
+    });
     cliAuthApi.startMcpLogin.mockResolvedValue({
       ...waitingSession,
       status: 'succeeded' as const,
@@ -17908,6 +17920,213 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
       agent: 'claude',
       configDir: '/profiles/work',
     });
+  });
+
+  it('pins a signed-out profile of the run above the composer, and signs that profile in only on Log in', async () => {
+    api.listChats.mockResolvedValue([
+      { ...run1, configDir: '/profiles/work', status: 'completed' as const },
+    ]);
+    cliAuthApi.readNeededSignIns.mockResolvedValue({
+      accounts: [{ agent: 'claude', configDir: '/profiles/work' }],
+      mcpServers: [],
+    });
+    cliAuthApi.startCliLogin.mockResolvedValue(waitingSession);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(cliAuthApi.readNeededSignIns).toHaveBeenCalledWith({
+      neededSignInsQueryDto: {
+        accounts: [{ agent: 'claude', configDir: '/profiles/work' }],
+      },
+    });
+    const toggle = container.querySelector(
+      '[data-slot="pinned-request-toggle"]',
+    );
+    expect(toggle?.textContent).toContain('Sign-in needed · 1');
+    const logIn = container.querySelector<HTMLButtonElement>(
+      '[data-slot="sign-ins-log-in"]',
+    );
+    expect(logIn).not.toBeNull();
+    expect(cliAuthApi.startCliLogin).not.toHaveBeenCalled();
+
+    await act(async () => {
+      logIn!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(cliAuthApi.startCliLogin).toHaveBeenCalledWith({
+      agent: 'claude',
+      configDir: '/profiles/work',
+    });
+    expect(
+      container.querySelector(
+        '[data-slot="sign-ins-card"] [data-slot="cli-login-progress"]',
+      ),
+    ).not.toBeNull();
+  });
+
+  it('reads the sign-ins again once its sign-in settles, and the card leaves by itself once that read says signed in', async () => {
+    api.listChats.mockResolvedValue([
+      { ...run1, configDir: '/profiles/work', status: 'completed' as const },
+    ]);
+    cliAuthApi.readNeededSignIns
+      .mockResolvedValueOnce({
+        accounts: [{ agent: 'claude', configDir: '/profiles/work' }],
+        mcpServers: [],
+      })
+      .mockResolvedValue({ accounts: [], mcpServers: [] });
+    cliAuthApi.startCliLogin.mockResolvedValue({
+      ...waitingSession,
+      status: 'succeeded' as const,
+      url: null,
+      message: 'Signed in',
+    });
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="sign-ins-log-in"]')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(cliAuthApi.readNeededSignIns).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('[data-slot="sign-ins-card"]')).toBeNull();
+    expect(
+      document.querySelector('[data-slot="cli-login-progress"]'),
+    ).toBeNull();
+  });
+
+  it('offers Log in again when the read after a finished sign-in still says signed out', async () => {
+    api.listChats.mockResolvedValue([
+      { ...run1, configDir: '/profiles/work', status: 'completed' as const },
+    ]);
+    cliAuthApi.readNeededSignIns.mockResolvedValue({
+      accounts: [{ agent: 'claude', configDir: '/profiles/work' }],
+      mcpServers: [],
+    });
+    cliAuthApi.startCliLogin.mockResolvedValue({
+      ...waitingSession,
+      status: 'succeeded' as const,
+      url: null,
+      message: 'Signed in',
+    });
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="sign-ins-log-in"]')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(cliAuthApi.readNeededSignIns).toHaveBeenCalledTimes(2);
+    expect(
+      container.querySelector(
+        '[data-slot="sign-ins-card"] [data-slot="cli-login-progress"]',
+      ),
+    ).toBeNull();
+    const logIn = container.querySelector<HTMLButtonElement>(
+      '[data-slot="sign-ins-log-in"]',
+    );
+    expect(logIn?.textContent).toBe('Log in');
+    expect(logIn?.disabled).toBe(false);
+  });
+
+  it('lists a team run’s signed-out pool slot by member and slot, and only the Geniro servers its members get', async () => {
+    teamApi.listTeamRuns.mockResolvedValue([
+      {
+        id: 'w1',
+        status: 'completed',
+        awaiting: null,
+        holdingFor: 0,
+        awaitingCalls: 0,
+        shellsOpen: 0,
+        subagentsOut: 0,
+        title: 'Team run',
+        agentKind: null,
+        teamId: 'dev-team',
+        cwd: '/proj',
+        model: null,
+        createdAt: 'later',
+        updatedAt: 'later',
+        lastMessage: null,
+      },
+    ]);
+    teamApi.getTeamRunSnapshot.mockResolvedValue({
+      team: {
+        name: 'Dev team',
+        members: [
+          {
+            id: 'groot',
+            name: 'Groot',
+            agent: 'claude',
+            approval: 'auto',
+            mcpRegistryDisabled: ['global/skipped'],
+            pool: [
+              {
+                agent: 'cursor-agent',
+                configDir: '/profiles/two',
+                mcpRegistryDisabled: ['global/skipped'],
+              },
+            ],
+          },
+        ],
+        triggers: [{ kind: 'first-message', member: 'groot' }],
+        instructionBlocks: [],
+      },
+    });
+    mcpRegistryApi.listMcpRegistryServers.mockResolvedValue({
+      servers: ['linear', 'skipped'].map((name) => ({
+        id: `global/${name}`,
+        name,
+        scope: 'global',
+        projectId: null,
+        kind: 'remote',
+        signIn: 'oauth',
+        status: 'needs_sign_in',
+        signedIn: false,
+        signInProblem: null,
+        detail: null,
+        movedFrom: [],
+        cliCopyOff: false,
+      })),
+      projectDisabled: [],
+      redirectUri: null,
+    });
+    cliAuthApi.readNeededSignIns.mockResolvedValue({
+      accounts: [{ agent: 'cursor-agent', configDir: '/profiles/two' }],
+      mcpServers: [],
+    });
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Team run');
+
+    expect(cliAuthApi.readNeededSignIns).toHaveBeenLastCalledWith({
+      neededSignInsQueryDto: {
+        accounts: [
+          { agent: 'claude', configDir: null },
+          { agent: 'cursor-agent', configDir: '/profiles/two' },
+        ],
+      },
+    });
+    const rows = [...container.querySelectorAll('[data-slot="sign-ins-row"]')];
+    expect(rows.map((row) => row.getAttribute('data-sign-in-kind'))).toEqual([
+      'account',
+      'registry',
+    ]);
+    expect(rows[0]?.textContent).toContain('Groot · slot 2');
+    expect(rows[1]?.textContent).toContain('linear');
+  });
+
+  it('pins no sign-ins card while the run needs none', async () => {
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(container.querySelector('[data-slot="sign-ins-card"]')).toBeNull();
   });
 
   it('offers nothing on a failure the daemon named no cure for', async () => {

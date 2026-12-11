@@ -12,6 +12,7 @@ import type {
   ProbeStatusSchema,
   PromptCacheTtlReason,
 } from '../chat.types';
+import type { AccountSignIns } from '../services/account-sign-ins.service';
 import type { AgentVersionService } from '../services/agent-version.service';
 import type { HostToolResultLedger } from '../services/host-tool-result.ledger';
 import type { ModelVocabularyStore } from '../services/model-vocabulary.store';
@@ -5953,6 +5954,8 @@ export interface AdapterDaemonDeps {
   readonly prices: ModelPriceLookup;
   /** What geniro's own MCP endpoint served, for a CLI that reports no MCP result. */
   readonly hostToolResults: HostToolResultLedger;
+  /** The record of which accounts are signed out, told what each turn learns. */
+  readonly signIns: Pick<AccountSignIns, 'lapsedOn' | 'workedOn'>;
 }
 
 /** One rewrite from a CLI's spelling of a model id to its vendor's. */

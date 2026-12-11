@@ -108,6 +108,8 @@ Geniro drives each agent headlessly through its own CLI. No SDKs and no API keys
 | Cursor (legacy)     | `cursor-agent acp` (Agent Client Protocol)             |
 | Ollama local models | Through the Claude Code or Codex model picker          |
 
+When an agent's login runs out, or an MCP server the chat's agents use needs a sign-in, the chat pins one card above the composer listing each of them — the agent, the team member and pool slot on it, the profile or the server — with a **Log in** button that signs in exactly that one, on the Mac or from your phone.
+
 More on accounts, MCP servers and each CLI: [Bring your own agents](docs/features/bring-your-own-agents.md).
 
 ## Local-first

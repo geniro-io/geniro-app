@@ -720,6 +720,7 @@ import { defaultSpawn } from './utils/spawn-cli';
         ProcessRegistry,
         ModelPriceCatalog,
         HostToolResultLedger,
+        AccountSignIns,
       ],
       useFactory: (
         vocabularyStore: ModelVocabularyStore,
@@ -727,6 +728,7 @@ import { defaultSpawn } from './utils/spawn-cli';
         processes: ProcessRegistry,
         prices: ModelPriceCatalog,
         hostToolResults: HostToolResultLedger,
+        signIns: AccountSignIns,
       ) => {
         const deps: AdapterDaemonDeps = {
           userDataDir: environment.userDataDir,
@@ -746,6 +748,7 @@ import { defaultSpawn } from './utils/spawn-cli';
           clientVersion: DAEMON_VERSION,
           prices,
           hostToolResults,
+          signIns,
         };
         return [
           ClaudeAdapter.forDaemon(deps),

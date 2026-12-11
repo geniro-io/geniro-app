@@ -338,6 +338,8 @@ export const GROK_MOVED_TWICE_WARNING =
 export interface RegistryServers {
   servers: readonly McpRegistryServer[];
   unavailableReason: string | null;
+  /** The global servers the asked project switched off, by name; absent where no project was asked. */
+  projectDisabled?: readonly string[];
   /** Turns a server that is off in Geniro on again; absent where the surface cannot. */
   turnOnEverywhere?: (server: McpRegistryServer) => void;
 }

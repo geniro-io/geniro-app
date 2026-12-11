@@ -1,4 +1,6 @@
 import type { SettingsNoticeKind } from '../../agents/chat.types';
+import type { CliAccount } from '../../agents/services/account-sign-ins.service';
+import { AgentKindSchema } from '../../runs/runs.types';
 
 export interface NoticeReading {
   kind: SettingsNoticeKind;
@@ -37,6 +39,30 @@ export function readingsByKey(
     items: keyed,
     label: null,
   }));
+}
+
+/**
+ * The accounts an `agent-sign-in` reading names, each item `<cli>:<config dir>`
+ * (an empty folder is the CLI's default profile); an item naming no CLI this
+ * daemon knows is left out.
+ *
+ * TWIN PARSER: `signInItemOf` in
+ * `apps/ui/src/renderer/chats/settings-attention.ts`.
+ */
+export function signInAccountsOf(items: readonly string[]): CliAccount[] {
+  return items.flatMap((item) => {
+    const at = item.indexOf(':');
+    const agent = AgentKindSchema.safeParse(
+      at === -1 ? item : item.slice(0, at),
+    );
+    if (!agent.success) {
+      return [];
+    }
+    const configDir = at === -1 ? '' : item.slice(at + 1);
+    return [
+      { agent: agent.data, configDir: configDir === '' ? null : configDir },
+    ];
+  });
 }
 
 export interface OpenNotice {

@@ -360,6 +360,12 @@ import { lastActivityOf, sortRunsForSidebar } from './run-order';
 import { runOutcomesOf } from './run-outcome';
 import { effectiveConfigDir } from './run-profile';
 import {
+  runAccountsOf,
+  type SignInRow,
+  signInRowsOf,
+  withSignInUnderWay,
+} from './run-sign-ins';
+import {
   callEndedPerDaemon,
   withDurableDelegates,
   withDurableShells,
@@ -407,6 +413,7 @@ import { settleMomentOf } from './settled-status';
 import { groupRunningShells, type ShellRun, shellRuns } from './shell-activity';
 import { ShellOutputDialog } from './shell-output-dialog';
 import { signInResolverFor } from './sign-in-resolver';
+import { SignInsCard } from './sign-ins-card';
 import {
   applySkill,
   filterSkills,
@@ -556,6 +563,7 @@ import { unsentCommentCount, useReviewComments } from './use-review-comments';
 import { useRunArtifacts } from './use-run-artifacts';
 import { useRunOutcomes } from './use-run-outcomes';
 import { useRunProcesses } from './use-run-processes';
+import { useRunSignIns } from './use-run-sign-ins';
 import { useRunState } from './use-run-state';
 import { useRunTeamNotes } from './use-run-team-notes';
 import { useRunWaterfall } from './use-run-waterfall';
@@ -675,11 +683,22 @@ const NO_WAITING_CARDS: WaitingCardEntry[] = [];
 
 /** A card pinned above the composer: an open request, or a waiting analysis or lessons card. */
 interface ChatDockCard extends DockCard {
+  kind: 'request' | 'recommendations' | 'lessons';
   seq: number;
   row: ChatItem;
   /** The drawn card for an analysis or lessons card; null for a request. */
   entry: WaitingCardEntry | null;
 }
+
+/** The run's sign-ins, pinned first so a question or approval stays the newest card. */
+interface SignInsDockCard extends DockCard {
+  kind: 'sign-ins';
+  rows: readonly SignInRow[];
+}
+
+type ShownDockCard = ChatDockCard | SignInsDockCard;
+
+const SIGN_INS_CARD_ID = 'sign-ins';
 
 const THREAD_MIN_PX = 560;
 const INSPECTOR_COLUMN_PX = 360;
@@ -7771,7 +7790,6 @@ export function Chats({
   }, [openRequests, waitingEntries, cardRows]);
   /** The requests the composer and the header speak of; the manager chat answers its own. */
   const awaitingRequests = managerChat ? NO_OPEN_REQUESTS : openRequests;
-  const docked = dockCards.length > 0;
   // A card answered from the dock keeps a place in the feed even when its row
   // is above the loaded page (`withCardsOffWindow`).
   const dockedBeforeRef = useRef<readonly ChatDockCard[]>([]);
@@ -7825,7 +7843,10 @@ export function Chats({
     [dockCards],
   );
   const renderDockCard = useLatestCallback(
-    (card: ChatDockCard): React.JSX.Element => {
+    (card: ShownDockCard): React.JSX.Element => {
+      if (card.kind === 'sign-ins') {
+        return renderSignInsCard(card.rows);
+      }
       if (card.entry === null) {
         return approvalCardFor(card.row);
       }
@@ -7838,7 +7859,7 @@ export function Chats({
     [approvalCardFor],
   );
   const dockAskerOf = useLatestCallback(
-    (card: ChatDockCard) =>
+    (card: ShownDockCard) =>
       card.kind !== 'request'
         ? null
         : (threadQuestionRelayOfRow(card.payload)?.threadTitle ??
@@ -10001,14 +10022,12 @@ export function Chats({
     activeRun?.cwd ?? null,
     mcpOpen,
   );
-  // Geniro's own list launches nothing, so it is read whenever the Agents tab
-  // can count it too.
-  const mcpRegistryShown =
-    mcpOpen || (inspectorOpen && inspectorTab === 'agents');
+  // Geniro's own list launches nothing, so it is read for the dock's
+  // sign-ins as well as the MCP dialog and the Agents tab.
   const mcpRegistryServers = useMemberRegistryServers(
-    mcpRegistryShown ? apis.mcpRegistry : null,
+    apis.mcpRegistry,
     activeRun?.project?.id ?? null,
-    mcpRegistryShown ? client : null,
+    client,
   );
 
   /**
@@ -10038,7 +10057,12 @@ export function Chats({
   // reason its sibling is: the controller's callbacks are keyed on identity,
   // and a fresh closure per render is how a poll ends up never firing.
   const mcpRecheckRef = useRef<(server: string) => void>(() => undefined);
+  const signInsRefreshRef = useRef<() => number>(() => 0);
+  const signInsTicketRef = useRef<number | null>(null);
   const login = useCliLogin(apis, (settled) => {
+    const ticket = signInsRefreshRef.current();
+    signInsTicketRef.current =
+      settled.session.status === 'succeeded' ? ticket : null;
     if (settled.server !== null) {
       // The ONE row, never the whole folder. Re-dialling everything to answer
       // "did that sign-in land" is what made the user wait ~30s and then press
@@ -10255,6 +10279,119 @@ export function Chats({
       wfNodes.agents,
       signInToCli,
     ],
+  );
+
+  const runAccounts = useMemo(
+    () =>
+      runAccountsOf(
+        {
+          teamId: activeRun?.teamId,
+          agentKind: activeRun?.agentKind,
+          configDir: activeRun?.configDir,
+        },
+        wfNodes.agents,
+      ),
+    [
+      activeRun?.teamId,
+      activeRun?.agentKind,
+      activeRun?.configDir,
+      wfNodes.agents,
+    ],
+  );
+  const runSignIns = useRunSignIns(apis.cliAuth, runAccounts, client);
+  signInsRefreshRef.current = runSignIns.refresh;
+  const signingKind = login.login?.kind ?? null;
+  const signingConfigDir = login.login?.configDir ?? null;
+  const signingServer = login.login?.server ?? null;
+  const signingStatus = login.login?.session.status ?? null;
+  useEffect(() => {
+    const ticket = signInsTicketRef.current;
+    if (
+      ticket === null ||
+      signingStatus !== 'succeeded' ||
+      runSignIns.answeredThrough < ticket
+    ) {
+      return;
+    }
+    const serverStillAsks =
+      signingServer !== null &&
+      (runSignIns.needed?.mcpServers ?? []).some(
+        (entry) =>
+          entry.agent === signingKind &&
+          entry.configDir === signingConfigDir &&
+          entry.server === signingServer,
+      );
+    if (serverStillAsks) {
+      return;
+    }
+    signInsTicketRef.current = null;
+    login.dismiss();
+  }, [
+    login,
+    signingKind,
+    signingConfigDir,
+    signingServer,
+    signingStatus,
+    runSignIns.answeredThrough,
+    runSignIns.needed,
+  ]);
+  const signInRows = useMemo(
+    () =>
+      withSignInUnderWay(
+        signInRowsOf({
+          accounts: runAccounts,
+          needed: runSignIns.needed,
+          registry: mcpRegistryServers.servers,
+          projectDisabled: mcpRegistryServers.projectDisabled ?? [],
+          members: activeRun?.teamId ? wfNodes.agents : null,
+        }),
+        signingKind === null || signingStatus === null
+          ? null
+          : {
+              kind: signingKind,
+              configDir: signingConfigDir,
+              server: signingServer,
+              status: signingStatus,
+            },
+        runAccounts,
+      ),
+    [
+      runAccounts,
+      runSignIns.needed,
+      mcpRegistryServers.servers,
+      mcpRegistryServers.projectDisabled,
+      activeRun?.teamId,
+      wfNodes.agents,
+      signingKind,
+      signingConfigDir,
+      signingServer,
+      signingStatus,
+    ],
+  );
+  const dockShown = useMemo(
+    (): ShownDockCard[] =>
+      signInRows.length === 0
+        ? dockCards
+        : [
+            {
+              id: SIGN_INS_CARD_ID,
+              kind: 'sign-ins',
+              count: signInRows.length,
+              rows: signInRows,
+            },
+            ...dockCards,
+          ],
+    [signInRows, dockCards],
+  );
+  const docked = dockShown.length > 0;
+  const renderSignInsCard = (rows: readonly SignInRow[]): React.JSX.Element => (
+    <SignInsCard
+      rows={rows}
+      login={login}
+      profiles={configProfiles}
+      registryApi={isRemoteRuntime() ? null : apis.mcpRegistry}
+      remote={isRemoteRuntime()}
+    />
   );
 
   /**
@@ -12860,42 +12997,13 @@ export function Chats({
                               {docked ? (
                                 <PinnedRequests
                                   key={activeRunId ?? undefined}
-                                  requests={dockCards}
+                                  requests={dockShown}
                                   renderCard={renderDockCard}
                                   askerOf={dockAskerOf}
                                 />
                               ) : null}
                             </SettingsNoticesScope>
                           </TranscriptContexts>
-
-                          {/* The ACCOUNT sign-in the transcript's error row started,
-                        pinned here rather than drawn on that row. The row is
-                        somewhere in a scrollback the user is free to leave, and
-                        this flow needs a place they can still see when the
-                        browser hands them back — including the code field claude
-                        asks for, which is unusable off-screen. Above the
-                        composer is where this chat already puts everything the
-                        user has to act on (the queue, the failure banner).
-
-                        The MCP half of the same controller renders in the dialog
-                        it was pressed in; `server` is which one this is. */}
-                          {login.login && login.login.server === null ? (
-                            // `px-4` for the panel's own `-mx-4` to cancel against:
-                            // it is built as a full-bleed band inside a card that
-                            // pads its content, and dropped into an unpadded column
-                            // the negative margin hangs it over both edges.
-                            <div className="shrink-0 px-4">
-                              <CliLoginProgress
-                                session={login.login.session}
-                                onSubmitCode={(code) =>
-                                  void login.submitCode(code)
-                                }
-                                onCancel={() => void login.cancel()}
-                                onDismiss={login.dismiss}
-                                error={login.error}
-                              />
-                            </div>
-                          ) : null}
 
                           {/* No rule above the composer. The card below already has
                         its own border and its own shadow, so the hairline was

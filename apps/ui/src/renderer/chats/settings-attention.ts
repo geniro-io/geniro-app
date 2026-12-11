@@ -72,6 +72,10 @@ export function signInNoticeKey(account: SignedOutAccount): string {
   return `agent-sign-in:${signInItemOf(account)}`;
 }
 
+/**
+ * TWIN PARSER: `signInAccountsOf` in
+ * `apps/daemon/src/v1/command-center/utils/notice-plan.ts`.
+ */
 function signInItemOf(account: SignedOutAccount): string {
   return `${account.kind}:${account.configDir ?? ''}`;
 }

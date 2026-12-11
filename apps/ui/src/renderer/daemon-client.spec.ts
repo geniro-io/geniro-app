@@ -1423,6 +1423,21 @@ describe('parseSchedulesChanged — the schedules_changed twin', () => {
     expect(parseSchedulesChanged(null)).toBeNull();
   });
 
+  it('hands a bare sign_ins_changed event to every sign-ins listener until it lets go', () => {
+    const client = new DaemonClient(handle, {});
+    let seen = 0;
+    const off = client.onSignInsChanged(() => {
+      seen += 1;
+    });
+    client.connect();
+
+    mocks.ref.any?.('sign_ins_changed', {});
+    off();
+    mocks.ref.any?.('sign_ins_changed', {});
+
+    expect(seen).toBe(1);
+  });
+
   it('hands a schedules_changed event to every schedules listener', () => {
     const client = new DaemonClient(handle, {});
     const seen: (string | null)[] = [];

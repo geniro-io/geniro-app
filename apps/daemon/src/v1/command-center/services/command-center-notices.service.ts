@@ -12,6 +12,7 @@ import type { Subscription } from 'rxjs';
 
 import type { SettingsNoticeKind } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
+import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { itemToWire } from '../../agents/utils/item-wire';
@@ -35,6 +36,7 @@ import {
   type OpenNotice,
   planNotices,
   readingsByKey,
+  signInAccountsOf,
 } from '../utils/notice-plan';
 import { readRepliesAfterOutcome } from '../utils/replies-after-outcome';
 import { CommandCenterService } from './command-center.service';
@@ -115,6 +117,7 @@ export class CommandCenterNoticesService
     private readonly memoryEvents: MemoryEventBus,
     private readonly boardEvents: CommandCenterEventBus,
     private readonly agents: AgentEventBus,
+    private readonly signIns: AccountSignIns,
   ) {}
 
   onModuleInit(): void {
@@ -177,6 +180,15 @@ export class CommandCenterNoticesService
 
   async report(reported: SettingsNoticeReadings): Promise<void> {
     this.lastReported = reported;
+    const signIn = reported.readings.find(
+      (reading) => reading.kind === 'agent-sign-in',
+    );
+    if (signIn !== undefined) {
+      this.signIns.probedAccounts(
+        signInAccountsOf(signIn.items),
+        signInAccountsOf(signIn.unsettled),
+      );
+    }
     const managerRunId = await this.board.ownedManagerRunId();
     if (managerRunId === null) {
       return;

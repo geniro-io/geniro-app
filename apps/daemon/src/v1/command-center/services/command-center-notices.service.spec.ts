@@ -6,6 +6,7 @@ import { NO_CALL_INDEX } from '../../agents/__tests__/no-call-index';
 import type { RunWire } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
+import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
@@ -60,6 +61,7 @@ describe('CommandCenterNoticesService', () => {
   let publishChanged: ReturnType<typeof vi.fn>;
   let services: CommandCenterNoticesService[];
   let make: (notices?: RunNoticeWriter) => CommandCenterNoticesService;
+  let signIns: AccountSignIns;
   let service: CommandCenterNoticesService;
 
   beforeEach(async () => {
@@ -75,6 +77,7 @@ describe('CommandCenterNoticesService', () => {
     boardChanges = new Subject();
     deleted = new Subject();
     publishChanged = vi.fn();
+    signIns = new AccountSignIns();
     services = [];
     const itemDao = new ItemDao(db.em);
     const realNotices = () =>
@@ -123,6 +126,7 @@ describe('CommandCenterNoticesService', () => {
           publishChanged,
         } as unknown as CommandCenterEventBus,
         { allDeleted: () => deleted } as unknown as AgentEventBus,
+        signIns,
       );
       made.onModuleInit();
       services.push(made);
@@ -456,6 +460,35 @@ describe('CommandCenterNoticesService', () => {
       'agent-updates:codex',
       'agent-sign-in:claude:',
       'agent-sign-in:claude:/cfg/work',
+    ]);
+  });
+
+  it('tells the account record which profiles the window found signed out, keeping one it could not ask', async () => {
+    await service.report({
+      readings: [
+        {
+          kind: 'agent-sign-in',
+          items: ['claude:', 'cursor-agent:/cfg/work', 'not-a-cli:/x'],
+          unsettled: [],
+        },
+      ],
+    });
+    expect(signIns.signedOut()).toEqual([
+      { agent: 'claude', configDir: null },
+      { agent: 'cursor-agent', configDir: '/cfg/work' },
+    ]);
+
+    await service.report({
+      readings: [
+        {
+          kind: 'agent-sign-in',
+          items: [],
+          unsettled: ['cursor-agent:/cfg/work'],
+        },
+      ],
+    });
+    expect(signIns.signedOut()).toEqual([
+      { agent: 'cursor-agent', configDir: '/cfg/work' },
     ]);
   });
 

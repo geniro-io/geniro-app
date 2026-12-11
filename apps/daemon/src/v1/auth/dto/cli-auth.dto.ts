@@ -3,7 +3,12 @@ import { z } from 'zod';
 
 import { cliPositionalArgSchema } from '../../../utils/cli-positional-arg';
 import { AgentKindSchema } from '../../runs/runs.types';
-import { LoginSessionSchema, LogoutResultSchema } from '../auth.types';
+import {
+  LoginSessionSchema,
+  LogoutResultSchema,
+  NeededSignInsQuerySchema,
+  NeededSignInsSchema,
+} from '../auth.types';
 
 /**
  * Which CLI, and optionally which profile.
@@ -46,6 +51,10 @@ export const mcpLoginQuerySchema = AgentQuerySchema.extend({
 export class McpLoginQueryDto extends createZodDto(mcpLoginQuerySchema) {}
 
 export class LoginSessionDto extends createZodDto(LoginSessionSchema) {}
+export class NeededSignInsQueryDto extends createZodDto(
+  NeededSignInsQuerySchema,
+) {}
+export class NeededSignInsDto extends createZodDto(NeededSignInsSchema) {}
 export class LogoutResultDto extends createZodDto(LogoutResultSchema) {}
 
 export class LoginCodeBodyDto extends createZodDto(

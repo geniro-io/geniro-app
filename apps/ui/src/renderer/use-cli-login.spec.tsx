@@ -163,6 +163,25 @@ describe('useCliLogin', () => {
     expect(controller().error).toBeNull();
   });
 
+  it('signs in exactly the profile it was given, and the default one with none', async () => {
+    const startCliLogin = vi.fn().mockResolvedValue(waiting);
+    const { controller } = mount({ startCliLogin });
+
+    await act(async () => {
+      await controller().start('cursor-agent', '/cfg/work');
+    });
+    expect(startCliLogin).toHaveBeenLastCalledWith({
+      agent: 'cursor-agent',
+      configDir: '/cfg/work',
+    });
+    expect(controller().login?.configDir).toBe('/cfg/work');
+
+    await act(async () => {
+      await controller().start('cursor-agent', null);
+    });
+    expect(startCliLogin).toHaveBeenLastCalledWith({ agent: 'cursor-agent' });
+  });
+
   it('places a refused ACCOUNT sign-in on its own row, not an earlier server’s', async () => {
     const { controller } = mount({
       startMcpLogin: vi.fn().mockRejectedValue(new Error('mcp refused')),

@@ -6,6 +6,7 @@ import { basename, join } from 'node:path';
 
 import { registerSecret } from '../../diagnostics/utils/redact';
 import type { ChatApprovalMode } from '../chat.types';
+import type { AccountSignIns } from '../services/account-sign-ins.service';
 import type { AgentVersionService } from '../services/agent-version.service';
 import type { ProcessRegistry } from '../services/process-registry';
 import { resolveAgentBinary } from '../utils/agent-binary';
@@ -235,6 +236,12 @@ export interface AgentAdapterOptions {
    * where nothing is registered.
    */
   processes?: ProcessRegistry;
+  /**
+   * Told which account each turn found signed out (its CLI refused it for a
+   * lapsed login) and which one a completed turn proved working. Absent in
+   * standalone and spec use.
+   */
+  signIns?: Pick<AccountSignIns, 'lapsedOn' | 'workedOn'>;
   /**
    * Replacement process-table reading for tests; defaults to `ps` through
    * `utils/process-descendants`. Read only under a pty, to find the CLI
@@ -829,6 +836,24 @@ export abstract class AgentAdapter {
     )
       ? 'cli-login'
       : null;
+  }
+
+  /**
+   * Tells the daemon's account record what a turn learned about the account it
+   * ran on: a refusal for a lapsed login, or a completed turn that proves the
+   * login works.
+   */
+  private noteAccountState(event: AgentEvent, configDir: string | null): void {
+    const signIns = this.options.signIns;
+    if (signIns === undefined) {
+      return;
+    }
+    const { kind } = this.getConfig();
+    if (event.type === 'error' && event.recovery === 'cli-login') {
+      signIns.lapsedOn(kind, configDir);
+    } else if (event.type === 'turn_complete') {
+      signIns.workedOn(kind, configDir);
+    }
   }
 
   /**
@@ -3474,12 +3499,15 @@ export abstract class AgentAdapter {
               // exit and a stderr tail all arrive as one. Classifying at each
               // producer instead would leave whichever one was missed as the
               // only failure with no way out of it.
-              onEvent({
+              const stamped: AgentEvent = {
                 ...event,
                 recovery: this.errorRecovery(event.message) ?? undefined,
-              });
+              };
+              this.noteAccountState(stamped, turnInput.configDir ?? null);
+              onEvent(stamped);
               return;
             }
+            this.noteAccountState(event, turnInput.configDir ?? null);
             for (const mapped of rememberRecovery([event])) {
               onEvent(qualifyOllamaEvent(mapped, turnInput.model));
             }

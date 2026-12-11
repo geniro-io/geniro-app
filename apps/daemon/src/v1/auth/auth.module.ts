@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { AgentsModule } from '../agents/agents.module';
 import { CliAuthController } from './controllers/cli-auth.controller';
 import { CliAuthService } from './services/cli-auth.service';
+import { NeededSignInsService } from './services/needed-sign-ins.service';
 
 /**
  * Signing a CLI in and out in place, so the ordinary case opens no terminal
@@ -21,6 +22,6 @@ import { CliAuthService } from './services/cli-auth.service';
 @Module({
   imports: [AgentsModule],
   controllers: [CliAuthController],
-  providers: [CliAuthService],
+  providers: [CliAuthService, NeededSignInsService],
 })
 export class AuthModule {}

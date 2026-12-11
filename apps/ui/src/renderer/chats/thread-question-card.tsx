@@ -295,10 +295,10 @@ export function ThreadRequestHead({
 
 /**
  * A docked card's own header row: the thread's face and title, the card's
- * count of questions and its state as a glyph after the title, and its ways in
- * as icon buttons at the row's right end, set as a window head sets its own.
- * The chips and the question label are left out; the state word is the glyph's
- * name.
+ * count of questions (left to the question tabs on a phone, so the title keeps
+ * the room) and its state as a glyph after the title, and its ways in as icon
+ * buttons at the row's right end, set as a window head sets its own. The chips
+ * and the question label are left out; the state word is the glyph's name.
  */
 function ThreadRequestDockHead({
   threadRunId,
@@ -328,7 +328,7 @@ function ThreadRequestDockHead({
         titleSuffix={
           <span className="flex shrink-0 items-center gap-1.5">
             {meta === null ? null : (
-              <span className="text-[12px] whitespace-nowrap text-hint">
+              <span className="text-[12px] whitespace-nowrap text-hint max-sm:hidden">
                 {meta}
               </span>
             )}

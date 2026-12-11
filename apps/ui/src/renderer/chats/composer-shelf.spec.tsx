@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
 import {
@@ -31,6 +31,11 @@ import { QueueSummary } from './queued-strip';
 import { threadStatusPhrase } from './run-status';
 import type { ShellRun } from './shell-activity';
 import type { AgentTaskRow } from './task-payload';
+import {
+  readThreadFlag,
+  ThreadUiMemoryContext,
+  writeThreadFlag,
+} from './thread-ui-memory';
 import { TimelineChip } from './timeline-tab';
 
 (
@@ -1161,14 +1166,11 @@ describe('the shelf — separate chips, one per kind', () => {
     const chips = el.querySelector('[data-slot="composer-shelf-chips"]')!;
     expect(chips.className).toContain('gap-1.5');
     expect(shelf.className).toContain('gap-1.5');
-    // A scroller at every width: when the chips do not fit they scroll
-    // sideways, and nothing shrinks, so a squeezed chip never runs under its
-    // neighbour. Matched as whole classes, so `max-sm:overflow-x-auto` fails.
+    // No scroller: a row with no room hides whole chips behind "N more"
+    // (`useShelfFit`), so nothing scrolls sideways and no chip is shrunk.
     const classes = chips.className.split(' ');
-    expect(classes).not.toContain('overflow-clip');
-    expect(classes).toContain('overflow-x-auto');
-    expect(classes).toContain('overflow-y-hidden');
-    expect(classes).toContain('[scrollbar-width:none]');
+    expect(classes).not.toContain('overflow-x-auto');
+    expect(classes).toContain('overflow-hidden');
     expect(classes).toContain('*:shrink-0');
     // A focus ring stays inside its chip: the shelf is one line high, so a
     // ring drawn outside the chip is cut at the top and the bottom. A chip's
@@ -1739,238 +1741,234 @@ describe('WaitingMessagesChip', () => {
   });
 });
 
-describe('ComposerShelf keyboard reveal', () => {
-  function shelfWith(children: React.ReactNode): HTMLElement {
-    return mount(<ComposerShelf>{children}</ComposerShelf>);
-  }
-
-  function keyboardFocus(target: HTMLElement): ReturnType<typeof vi.fn> {
-    const scrollIntoView = vi.fn();
-    target.scrollIntoView = scrollIntoView;
-    vi.spyOn(target, 'matches').mockImplementation(
-      (selector: string) => selector === ':focus-visible',
+describe('ComposerShelf — whole chips, and the rest behind "N more"', () => {
+  let shelfWidth = 300;
+  beforeEach(() => {
+    shelfWidth = 300;
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(
+      function (this: Element) {
+        return this.getAttribute('data-slot') === 'composer-shelf'
+          ? shelfWidth
+          : 0;
+      },
     );
-    act(() => target.focus());
-    return scrollIntoView;
-  }
-
-  it('scrolls a chip the keyboard reaches whole into view', () => {
-    const el = shelfWith(
-      <FolderChangesChip
-        summary={{ files: 2, added: 3, removed: 1 }}
-        onOpen={() => {}}
-      />,
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element) {
+        const slot = this.getAttribute('data-slot');
+        const width =
+          slot === 'composer-shelf'
+            ? shelfWidth
+            : slot === 'shelf-more-sizer'
+              ? 50
+              : this.hasAttribute('data-shelf-squeezed')
+                ? Number(
+                    this.getAttribute('data-w-squeezed') ??
+                      this.getAttribute('data-w') ??
+                      0,
+                  )
+                : Number(this.getAttribute('data-w') ?? 0);
+        return {
+          left: 0,
+          right: width,
+          width,
+          top: 0,
+          bottom: 24,
+          height: 24,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        };
+      },
     );
-    const chip = el.querySelector<HTMLElement>(
-      '[data-slot="folder-changes-chip"]',
-    )!;
-    expect(keyboardFocus(chip)).toHaveBeenCalledWith({
-      block: 'nearest',
-      inline: 'nearest',
-    });
   });
 
-  it("leaves the shelf alone for a control inside a chip's open panel", () => {
-    const el = shelfWith(
-      <div data-slot="popover-panel">
-        <button type="button">Stop</button>
-      </div>,
-    );
-    const button = el.querySelector<HTMLElement>('button')!;
-    expect(keyboardFocus(button)).not.toHaveBeenCalled();
-  });
-});
-
-describe('ComposerShelf — status at the right end, and fading ends', () => {
-  function geometry(
-    row: HTMLElement,
-    g: { scrollWidth: number; clientWidth: number; scrollLeft: number },
-  ): void {
-    Object.defineProperty(row, 'scrollWidth', {
-      configurable: true,
-      value: g.scrollWidth,
-    });
-    Object.defineProperty(row, 'clientWidth', {
-      configurable: true,
-      value: g.clientWidth,
-    });
-    Object.defineProperty(row, 'scrollLeft', {
-      configurable: true,
-      writable: true,
-      value: g.scrollLeft,
-    });
-  }
-  const rowOf = (el: HTMLElement): HTMLElement =>
+  const item = (
+    name: string,
+    width: number,
+    className?: string,
+  ): React.ReactNode => (
+    <span key={name} data-w={width} data-item={name} className={className}>
+      {name}
+    </span>
+  );
+  const itemOf = (el: HTMLElement, name: string): HTMLElement =>
+    el.querySelector<HTMLElement>(`[data-item="${name}"]`)!;
+  const moreOf = (el: HTMLElement): HTMLButtonElement =>
+    el.querySelector<HTMLButtonElement>('[data-slot="shelf-more"]')!;
+  const shelfOf = (el: HTMLElement): HTMLElement =>
     el.querySelector<HTMLElement>('[data-slot="composer-shelf"]')!;
-  const statusOf = (el: HTMLElement): HTMLElement =>
-    el.querySelector<HTMLElement>('[data-slot="shelf-status"]')!;
-  const chipsOf = (el: HTMLElement): HTMLElement =>
-    el.querySelector<HTMLElement>('[data-slot="composer-shelf-chips"]')!;
-  const scroll = (row: HTMLElement): void => {
-    act(() => {
-      row.dispatchEvent(new Event('scroll'));
-    });
-  };
-  const summary = { files: 2, added: 3, removed: 1 };
+  const crowded = (extra?: string): React.ReactElement => (
+    <ComposerShelf
+      status={
+        <>
+          {item('notes', 60, extra)}
+          {item('agents', 40)}
+        </>
+      }>
+      {item('changes', 150)}
+      {item('pr', 100)}
+      {item('project', 60)}
+    </ComposerShelf>
+  );
 
-  it('stands the status cluster beside the chips’ scroller, never over it, with no ground of its own', () => {
+  it('stands the status cluster at the row’s right end, beside the chips and with no ground of its own', () => {
+    const el = mount(crowded());
+    const status = el.querySelector<HTMLElement>('[data-slot="shelf-status"]')!;
+    const chips = el.querySelector<HTMLElement>(
+      '[data-slot="composer-shelf-chips"]',
+    )!;
+    expect(status.parentElement).toBe(shelfOf(el));
+    expect([...shelfOf(el).children].at(-1)).toBe(status);
+    expect(status.classList).toContain('ml-auto');
+    expect(status.classList).not.toContain('bg-card');
+    expect(chips.contains(status)).toBe(false);
+  });
+
+  it('shows every chip and no "N more" while the row holds them all', () => {
     const el = mount(
-      <ComposerShelf status={<span>2/6</span>}>
-        <FolderChangesChip summary={summary} onOpen={() => {}} />
+      <ComposerShelf status={item('agents', 40)}>
+        {item('changes', 100)}
+        {item('pr', 80)}
       </ComposerShelf>,
     );
-
-    const status = statusOf(el);
-    const chips = chipsOf(el);
-    expect(status.parentElement).toBe(rowOf(el));
-    expect(chips.contains(status)).toBe(false);
-    expect([...rowOf(el).children].at(-1)).toBe(status);
-    expect(status.classList).not.toContain('sticky');
-    expect(status.classList).not.toContain('bg-card');
-    expect(status.classList).not.toContain('bg-background');
-    expect(chips.classList).toContain('flex-1');
-    expect(chips.classList).toContain('min-w-0');
+    for (const name of ['changes', 'pr', 'agents']) {
+      expect(itemOf(el, name).hasAttribute('data-shelf-hidden')).toBe(false);
+    }
+    expect(el.querySelector('[data-slot="shelf-more"]')).toBeNull();
   });
 
-  it('fades both ends of the chips’ scroller where chips run off, with or without a status cluster', () => {
-    for (const status of [<span key="s">2/6</span>, undefined]) {
-      const el = mount(
-        <ComposerShelf status={status}>
-          <FolderChangesChip summary={summary} onOpen={() => {}} />
+  it('shows a first chip wider than the row alone, marked to give way, and hides the rest', () => {
+    shelfWidth = 100;
+    const el = mount(crowded());
+    const first = itemOf(el, 'changes');
+    expect(first.hasAttribute('data-shelf-hidden')).toBe(false);
+    expect(first.hasAttribute('data-shelf-squeezed')).toBe(true);
+    for (const name of ['pr', 'project', 'notes', 'agents']) {
+      expect(itemOf(el, name).hasAttribute('data-shelf-hidden')).toBe(true);
+      expect(itemOf(el, name).hasAttribute('data-shelf-squeezed')).toBe(false);
+    }
+    expect(moreOf(el).textContent).toBe('4 more');
+  });
+
+  it('hides the chips with no room whole and out of reach, and counts them on "N more"', () => {
+    const el = mount(crowded());
+    // 50 for "N more", then 150 + 100 fill the 300; the rest go behind it.
+    expect(itemOf(el, 'changes').hasAttribute('data-shelf-hidden')).toBe(false);
+    expect(itemOf(el, 'pr').hasAttribute('data-shelf-hidden')).toBe(false);
+    for (const name of ['project', 'notes', 'agents']) {
+      const hidden = itemOf(el, name);
+      expect(hidden.hasAttribute('data-shelf-hidden')).toBe(true);
+      expect(hidden.hasAttribute('inert')).toBe(true);
+      expect(hidden.getAttribute('aria-hidden')).toBe('true');
+    }
+    const more = moreOf(el);
+    expect(more.textContent).toBe('3 more');
+    expect(more.getAttribute('aria-label')).toBe(
+      'Show 3 more items on the shelf',
+    );
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    expect(more.hasAttribute('aria-hidden')).toBe(false);
+    expect(shelfOf(el).hasAttribute('data-unfolded')).toBe(false);
+  });
+
+  it('keeps the rightmost counters once the content chips are placed', () => {
+    shelfWidth = 380;
+    const el = mount(crowded());
+    // 50 + 150 + 100 + 60 = 360: the right-end counter would need 400.
+    expect(itemOf(el, 'project').hasAttribute('data-shelf-hidden')).toBe(false);
+    expect(itemOf(el, 'agents').hasAttribute('data-shelf-hidden')).toBe(true);
+    act(() => root.unmount());
+    container.remove();
+
+    shelfWidth = 400;
+    const wider = mount(crowded());
+    expect(itemOf(wider, 'agents').hasAttribute('data-shelf-hidden')).toBe(
+      false,
+    );
+    expect(itemOf(wider, 'notes').hasAttribute('data-shelf-hidden')).toBe(true);
+  });
+
+  it('unfolds on a press into every chip, remembered for the thread, and folds back', () => {
+    const el = mount(
+      <ThreadUiMemoryContext.Provider value="run-shelf">
+        {crowded()}
+      </ThreadUiMemoryContext.Provider>,
+    );
+    act(() => moreOf(el).click());
+
+    expect(shelfOf(el).hasAttribute('data-unfolded')).toBe(true);
+    for (const name of ['changes', 'pr', 'project', 'notes', 'agents']) {
+      expect(itemOf(el, name).hasAttribute('data-shelf-hidden')).toBe(false);
+      expect(itemOf(el, name).hasAttribute('inert')).toBe(false);
+    }
+    expect(moreOf(el).textContent).toBe('Show less');
+    expect(moreOf(el).getAttribute('aria-expanded')).toBe('true');
+    expect(readThreadFlag('run-shelf', 'shelf:unfolded')).toBe(true);
+
+    act(() => moreOf(el).click());
+
+    expect(shelfOf(el).hasAttribute('data-unfolded')).toBe(false);
+    expect(itemOf(el, 'agents').hasAttribute('data-shelf-hidden')).toBe(true);
+    expect(readThreadFlag('run-shelf', 'shelf:unfolded')).toBe(false);
+  });
+
+  it('stays one line when the thread remembers it unfolded but everything fits', () => {
+    writeThreadFlag('run-shelf', 'shelf:unfolded', true);
+    const el = mount(
+      <ThreadUiMemoryContext.Provider value="run-shelf">
+        <ComposerShelf>{item('changes', 100)}</ComposerShelf>
+      </ThreadUiMemoryContext.Provider>,
+    );
+    expect(shelfOf(el).hasAttribute('data-unfolded')).toBe(false);
+    expect(el.querySelector('[data-slot="shelf-more"]')).toBeNull();
+  });
+
+  it('wears the attention fill only when a chip it hides needs the user', () => {
+    const calm = mount(crowded());
+    expect(moreOf(calm).classList).not.toContain('bg-attention-soft');
+    act(() => root.unmount());
+    container.remove();
+
+    const asking = mount(crowded('bg-attention-soft'));
+    expect(moreOf(asking).classList).toContain('bg-attention-soft');
+  });
+
+  it('fits again when chips come and go', async () => {
+    const el = mount(crowded());
+    expect(moreOf(el).textContent).toBe('3 more');
+    await act(async () => {
+      root.render(
+        <ComposerShelf status={item('agents', 40)}>
+          {item('changes', 150)}
         </ComposerShelf>,
       );
-      expect(chipsOf(el).className).toContain(
-        'data-[overflow-end]:[--shelf-fade-end:12px]',
-      );
-      expect(chipsOf(el).className).toContain(
-        'data-[overflow-start]:[--shelf-fade-start:12px]',
-      );
-    }
-  });
-
-  it('on a phone keeps the counters to half the row, scrolling and fading there, so the chips keep the rest', () => {
-    const el = mount(
-      <ComposerShelf status={<span>2/6</span>}>
-        <FolderChangesChip summary={summary} onOpen={() => {}} />
-      </ComposerShelf>,
-    );
-    const status = statusOf(el);
-
-    expect(status.classList).toContain('max-sm:max-w-1/2');
-    expect(status.classList).toContain('max-sm:overflow-x-auto');
-    expect(status.classList).toContain(
-      'data-[overflow-end]:[--shelf-fade-end:12px]',
-    );
-    geometry(status, { scrollWidth: 260, clientWidth: 180, scrollLeft: 0 });
-    scroll(status);
-    expect(status.hasAttribute('data-overflow-end')).toBe(true);
-  });
-
-  it('holds the phone’s counters at their right end as they change, until the reader scrolls away from it', async () => {
-    const counters = (n: number): React.ReactNode =>
-      Array.from({ length: n }, (_, i) => <span key={i}>{i}</span>);
-    const el = mount(
-      <ComposerShelf status={counters(2)}>{null}</ComposerShelf>,
-    );
-    const status = statusOf(el);
-    geometry(status, { scrollWidth: 260, clientWidth: 180, scrollLeft: 0 });
-    await act(async () => {
-      status.append(document.createElement('span'));
       await Promise.resolve();
     });
-    expect(status.scrollLeft).toBe(260);
+    expect(itemOf(el, 'agents').hasAttribute('data-shelf-hidden')).toBe(false);
+    expect(el.querySelector('[data-slot="shelf-more"]')).toBeNull();
+  });
 
-    status.scrollLeft = 10;
-    scroll(status);
-    geometry(status, { scrollWidth: 300, clientWidth: 180, scrollLeft: 10 });
+  it('measures a squeezed chip at its own width on a refit, so it stays squeezed', async () => {
+    shelfWidth = 100;
+    const wide = (project?: boolean): React.ReactElement => (
+      <ComposerShelf status={item('agents', 40)}>
+        <span data-w={150} data-w-squeezed={10} data-item="changes">
+          changes
+        </span>
+        {project ? item('project', 60) : null}
+      </ComposerShelf>
+    );
+    const el = mount(wide());
+    expect(itemOf(el, 'changes').hasAttribute('data-shelf-squeezed')).toBe(
+      true,
+    );
     await act(async () => {
-      status.append(document.createElement('span'));
+      root.render(wide(true));
       await Promise.resolve();
     });
-    expect(status.scrollLeft).toBe(10);
-  });
-
-  it('marks the end the chips run off, and the start once the row has scrolled', () => {
-    const el = mount(
-      <ComposerShelf status={<span>2/6</span>}>
-        <FolderChangesChip summary={summary} onOpen={() => {}} />
-      </ComposerShelf>,
+    expect(itemOf(el, 'changes').hasAttribute('data-shelf-squeezed')).toBe(
+      true,
     );
-    const row = chipsOf(el);
-
-    geometry(row, { scrollWidth: 500, clientWidth: 300, scrollLeft: 0 });
-    scroll(row);
-    expect(row.hasAttribute('data-overflow-end')).toBe(true);
-    expect(row.hasAttribute('data-overflow-start')).toBe(false);
-
-    geometry(row, { scrollWidth: 500, clientWidth: 300, scrollLeft: 200 });
-    scroll(row);
-    expect(row.hasAttribute('data-overflow-start')).toBe(true);
-    expect(row.hasAttribute('data-overflow-end')).toBe(false);
-  });
-
-  it('measures how much of a chip each end cuts, so the mask hides that chip whole', () => {
-    const el = mount(
-      <ComposerShelf status={<span>2/6</span>}>
-        <FolderChangesChip summary={summary} onOpen={() => {}} />
-        <ResetWakeChip
-          wakes={[
-            {
-              instant: 0,
-              continuesAt: 60_000,
-              resetsAt: '5pm',
-              callIds: ['c'],
-            },
-          ]}
-          onCancel={() => {}}
-        />
-      </ComposerShelf>,
-    );
-    const row = chipsOf(el);
-    const rect = (left: number, width: number): DOMRect =>
-      ({
-        left,
-        right: left + width,
-        width,
-        top: 0,
-        bottom: 24,
-        height: 24,
-        x: left,
-        y: 0,
-      }) as DOMRect;
-    row.getBoundingClientRect = () => rect(0, 300);
-    Object.defineProperty(row, 'offsetWidth', {
-      configurable: true,
-      value: 300,
-    });
-    const [first, second] = [...row.children] as HTMLElement[];
-    first!.getBoundingClientRect = () => rect(-40, 100);
-    second!.getBoundingClientRect = () => rect(273, 80);
-    geometry(row, { scrollWidth: 500, clientWidth: 300, scrollLeft: 40 });
-    scroll(row);
-
-    expect(row.style.getPropertyValue('--shelf-clip-start')).toBe('60px');
-    expect(row.style.getPropertyValue('--shelf-clip-end')).toBe('27px');
-
-    first!.getBoundingClientRect = () => rect(0, 100);
-    second!.getBoundingClientRect = () => rect(106, 80);
-    scroll(row);
-    expect(row.style.getPropertyValue('--shelf-clip-start')).toBe('0px');
-    expect(row.style.getPropertyValue('--shelf-clip-end')).toBe('0px');
-  });
-
-  it('marks no edge while the row fits', () => {
-    const el = mount(
-      <ComposerShelf status={<span>2/6</span>}>
-        <FolderChangesChip summary={summary} onOpen={() => {}} />
-      </ComposerShelf>,
-    );
-    const row = chipsOf(el);
-
-    geometry(row, { scrollWidth: 300, clientWidth: 300, scrollLeft: 0 });
-    scroll(row);
-
-    expect(row.hasAttribute('data-overflow-start')).toBe(false);
-    expect(row.hasAttribute('data-overflow-end')).toBe(false);
+    expect(itemOf(el, 'agents').hasAttribute('data-shelf-hidden')).toBe(true);
   });
 });

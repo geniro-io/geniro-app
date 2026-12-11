@@ -1,5 +1,7 @@
 import {
   AlarmClock,
+  ChevronDown,
+  ChevronUp,
   FolderGit2,
   GitCompare,
   GitPullRequest,
@@ -8,7 +10,7 @@ import {
   NotebookPen,
   Workflow as WorkflowIcon,
 } from 'lucide-react';
-import { useContext, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
 import { pullRequestRepositoryKey } from '../../shared/pull-request-ref';
@@ -24,7 +26,6 @@ import { DiffFigures } from '../components/diff-figures';
 import { ErrorText } from '../components/error-text';
 import { HoverPopover } from '../components/hover-popover';
 import { Button } from '../components/ui/button';
-import { POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
@@ -58,6 +59,11 @@ import {
   SHELF_STATUS_GROUP_CLASS,
   shelfChip,
 } from './shelf-chip';
+import {
+  SHELF_MORE_SIZER_SLOT,
+  SHELF_MORE_SLOT,
+  useShelfFit,
+} from './shelf-fit';
 import { MonitorGlyph, SubagentGlyph, TerminalGlyph } from './shelf-glyphs';
 import { ShelfPanelHeader } from './shelf-panel-header';
 import type { ShellRun } from './shell-activity';
@@ -78,9 +84,8 @@ import type { AgentTaskRow } from './task-payload';
 import { teamNoteAuthor } from './team-note-author';
 import { TeamNoteKindBadge } from './team-note-kind';
 import { waitingMessageReasonWords } from './thread-message-payload';
-import { ThreadUiMemoryContext } from './thread-ui-memory';
+import { ThreadUiMemoryContext, useThreadFlag } from './thread-ui-memory';
 import type { WorkflowEntry } from './transcript-groups';
-import { useOverflowEdges } from './use-overflow-edges';
 import { unsentCommentsPhrase } from './use-review-comments';
 import { useSteadyShells } from './use-steady-shells';
 import { shelfThreadPullRequests } from './use-thread-pull-requests';
@@ -93,81 +98,34 @@ import { WorkflowChip, workflowShellStatus } from './workflow-block';
 const SHELF_FOCUS_INSIDE_CLASS =
   '[&_:focus-visible:not([data-slot=popover-panel]_*)]:ring-inset [&_:focus-visible:not([data-slot=popover-panel]_*)]:outline-offset-[-2px]';
 
-/**
- * A browser scrolls a focused element into view only when none of it is
- * visible, so a chip cut at an edge stayed cut when the keyboard reached it.
- * A chip's open panel is a DOM child of the shelf but stands outside it.
- */
-function revealFocusedChip(event: React.FocusEvent<HTMLDivElement>): void {
-  const chip: EventTarget = event.target;
-  if (
-    !(chip instanceof HTMLElement) ||
-    !chip.matches(':focus-visible') ||
-    chip.closest(POPOVER_PANEL_SELECTOR) !== null
-  ) {
-    return;
-  }
-  chip.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-}
+/** Whether the reader unfolded the shelf into every chip it holds, per thread. */
+const SHELF_UNFOLDED_KEY = 'shelf:unfolded';
 
 /**
- * The ends of the chips' scroller fade where chips run off them, and a chip an
- * end cuts is hidden whole, so the fade lands on the gap before it rather than on
- * a sliver of it; the marks and the cut widths come from `useOverflowEdges`.
+ * An item the folded row has no room for leaves the flow, unseen, so it can
+ * still be measured; it stays inside the row, from the edge its group stands at.
  */
-const SHELF_FADE_CLASS =
-  'shelf-fade [--shelf-fade-start:0px] [--shelf-fade-end:0px] data-[overflow-start]:[--shelf-fade-start:12px] data-[overflow-end]:[--shelf-fade-end:12px]';
+const SHELF_HIDDEN_ITEM_CLASS =
+  '[&>[data-shelf-hidden]]:pointer-events-none [&>[data-shelf-hidden]]:invisible [&>[data-shelf-hidden]]:absolute [&>[data-shelf-hidden]]:top-0 [&>[data-shelf-hidden]]:w-max [&>[data-shelf-squeezed]]:min-w-0 [&>[data-shelf-squeezed]]:shrink';
 
-/** On a phone the counters take at most half the row and scroll there, so the chips keep the other half. */
-const SHELF_STATUS_NARROW_CLASS =
-  'max-sm:max-w-1/2 max-sm:min-w-0 max-sm:shrink max-sm:self-stretch max-sm:overflow-x-auto max-sm:overflow-y-hidden max-sm:overscroll-x-contain max-sm:[scrollbar-width:none]';
-
-/**
- * Keeps a sideways scroller showing its right end, as its contents change and
- * it resizes, until the reader scrolls away from that end; back at it, it holds
- * again. The status counters run volatile → durable, so their right end is the
- * part that stays put.
- */
-function useHeldAtEnd(ref: React.RefObject<HTMLElement | null>): void {
-  useLayoutEffect(() => {
-    const row = ref.current;
-    if (row === null) {
-      return undefined;
-    }
-    let held = true;
-    const toEnd = (): void => {
-      if (held) {
-        row.scrollLeft = row.scrollWidth;
-      }
-    };
-    const onScroll = (): void => {
-      held = row.scrollWidth - row.clientWidth - row.scrollLeft <= 1;
-    };
-    const resize =
-      typeof ResizeObserver === 'function' ? new ResizeObserver(toEnd) : null;
-    resize?.observe(row);
-    const mutations = new MutationObserver(toEnd);
-    mutations.observe(row, { childList: true, subtree: true });
-    toEnd();
-    row.addEventListener('scroll', onScroll, { passive: true });
-    return () => {
-      row.removeEventListener('scroll', onScroll);
-      mutations.disconnect();
-      resize?.disconnect();
-    };
-  }, [ref]);
-}
+/** Unfolded, the groups give their items to the row, which wraps them; a touch line is 44px apart. */
+const SHELF_UNFOLDED_CLASS =
+  'flex-wrap gap-y-1.5 py-1 pointer-coarse:gap-y-[20px] pointer-coarse:py-[10px]';
 
 /**
  * The row of small cards directly above the composer.
  *
- * ONE LINE, always. What sits here is whatever the thread has produced that the
- * user might want to reach without scrolling the transcript, and anything added
- * later is another chip in this row, not another line above the composer. Each
- * KIND of thing is one short chip — one pull request shows itself, several are
- * one chip with the list behind it. When the chips do not fit, they scroll
- * sideways instead of squeezing, at any width, and a chip the keyboard reaches
- * is scrolled whole into view.
+ * ONE LINE while folded. What sits here is whatever the thread has produced
+ * that the user might want to reach without scrolling the transcript, and
+ * anything added later is another chip in this row, not another line above the
+ * composer. Each KIND of thing is one short chip — one pull request shows
+ * itself, several are one chip with the list behind it.
+ *
+ * The row shows only WHOLE chips. When they do not all fit, the content chips
+ * are kept from the left and the status counters from the right end, and an
+ * "N more" chip after the shown content chips counts the rest (`useShelfFit`).
+ * Its press unfolds the shelf into wrapped lines holding every chip, each with
+ * its own press and panel, until Show less; the choice is the thread's.
  *
  * Every item is a `shelfChip` (`shelf-chip.ts`): a COUNTER for a reading, an
  * ACTION for a press, separate, with one gap between any two.
@@ -179,9 +137,8 @@ function useHeldAtEnd(ref: React.RefObject<HTMLElement | null>): void {
  *
  * `trailing` follows the content chips: the message queue's summary and its
  * Pause, while anything is queued. `status` is the compact counter cluster at
- * the row's right end, beside the chips' scroller rather than over it, so no
- * chip ever passes beneath it half-covered. It runs VOLATILE → DURABLE left to
- * right: the chip that comes and goes most sits furthest from the edge.
+ * the row's right end. It runs VOLATILE → DURABLE left to right: the chip that
+ * comes and goes most sits furthest from the edge.
  */
 export function ComposerShelf({
   children,
@@ -192,43 +149,113 @@ export function ComposerShelf({
   trailing?: React.ReactNode;
   status?: React.ReactNode;
 }): React.JSX.Element {
-  const scroller = useRef<HTMLDivElement>(null);
-  const statusScroller = useRef<HTMLDivElement>(null);
-  useOverflowEdges(scroller);
-  useOverflowEdges(statusScroller);
-  useHeldAtEnd(statusScroller);
+  const row = useRef<HTMLDivElement>(null);
+  const [unfoldedFlag, setUnfolded] = useThreadFlag(SHELF_UNFOLDED_KEY, false);
+  const fit = useShelfFit(row, !unfoldedFlag);
+  const unfolded = unfoldedFlag && fit.hidden > 0;
   return (
     <div
+      ref={row}
       data-slot="composer-shelf"
+      data-unfolded={unfolded ? '' : undefined}
       className={cn(
         'flex min-h-7 items-center gap-1.5 px-1 pointer-coarse:min-h-[44px]',
         SHELF_FOCUS_INSIDE_CLASS,
+        unfolded && SHELF_UNFOLDED_CLASS,
       )}>
       <div
-        ref={scroller}
         data-slot="composer-shelf-chips"
-        onFocus={revealFocusedChip}
         className={cn(
-          'flex min-w-0 flex-1 scroll-px-1 items-center gap-1.5 self-stretch overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] *:shrink-0',
-          SHELF_FADE_CLASS,
+          'relative flex min-w-0 flex-1 items-center gap-1.5 self-stretch overflow-hidden *:shrink-0',
+          SHELF_HIDDEN_ITEM_CLASS,
+          '[&>[data-shelf-hidden]]:left-0',
+          unfolded && 'contents',
         )}>
         {children}
         {trailing}
+        <ShelfFoldChip
+          hidden={fit.hidden}
+          needsUser={fit.needsUser}
+          unfolded={unfolded}
+          onToggle={() => setUnfolded(!unfolded)}
+        />
+        {[9, 99].map((count) => (
+          <span
+            key={count}
+            aria-hidden="true"
+            data-slot={SHELF_MORE_SIZER_SLOT}
+            data-digits={String(count).length}
+            className={cn(
+              shelfChip({ role: 'action', tone: 'neutral' }),
+              'pointer-events-none invisible absolute top-0 left-0 tabular-nums',
+            )}>
+            <ChevronUp className="shrink-0" />
+            {count} more
+          </span>
+        ))}
       </div>
       {status === undefined ? null : (
         <div
-          ref={statusScroller}
           data-slot="shelf-status"
-          onFocus={revealFocusedChip}
           className={cn(
             SHELF_STATUS_GROUP_CLASS,
-            SHELF_STATUS_NARROW_CLASS,
-            SHELF_FADE_CLASS,
+            'relative',
+            SHELF_HIDDEN_ITEM_CLASS,
+            '[&>[data-shelf-hidden]]:right-0',
+            unfolded && 'contents',
           )}>
           {status}
         </div>
       )}
     </div>
+  );
+}
+
+/** "N more" while the folded row hides chips, Show less while the shelf is unfolded. */
+function ShelfFoldChip({
+  hidden,
+  needsUser,
+  unfolded,
+  onToggle,
+}: {
+  hidden: number;
+  needsUser: boolean;
+  unfolded: boolean;
+  onToggle: () => void;
+}): React.JSX.Element | null {
+  if (hidden === 0) {
+    return null;
+  }
+  const label = unfolded
+    ? 'Fold the shelf to one line'
+    : `Show ${hidden} more ${hidden === 1 ? 'item' : 'items'} on the shelf`;
+  return (
+    <button
+      type="button"
+      data-slot={SHELF_MORE_SLOT}
+      aria-expanded={unfolded}
+      aria-label={label}
+      title={label}
+      onClick={onToggle}
+      className={cn(
+        shelfChip({
+          role: 'action',
+          tone: needsUser && !unfolded ? 'attention' : 'neutral',
+        }),
+        'shrink-0 tabular-nums',
+      )}>
+      {unfolded ? (
+        <>
+          <ChevronDown aria-hidden="true" className="shrink-0" />
+          Show less
+        </>
+      ) : (
+        <>
+          <ChevronUp aria-hidden="true" className="shrink-0" />
+          {hidden} more
+        </>
+      )}
+    </button>
   );
 }
 

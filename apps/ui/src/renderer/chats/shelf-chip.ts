@@ -21,12 +21,22 @@ import { cva, type VariantProps } from 'class-variance-authority';
 const SHELF_CHIP_BASE =
   'relative flex h-[24px] min-w-0 focus-outline items-center gap-[5px] rounded-md px-1.5 text-[12px] whitespace-nowrap transition-colors duration-fast ease-standard disabled:pointer-events-none disabled:opacity-45 aria-disabled:opacity-45 [&_svg]:size-3.5 pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[10px]';
 
+const NEEDS_USER_FILL = {
+  attention: 'bg-attention-soft',
+  destructive: 'bg-destructive-soft',
+} as const;
+
+/** Matches a chip whose fill says its subject needs the user. */
+export const SHELF_NEEDS_USER_SELECTOR = Object.values(NEEDS_USER_FILL)
+  .map((fill) => `.${fill}`)
+  .join(', ');
+
 /**
  * COUNTER — a reading (what the thread produced or runs): the card ground and
  * hairline the composer card and the working-threads pill share, a soft hue
  * fill only while its subject needs the user. The hairline is drawn inside the
- * box: the shelf's fade mask clips everything outside a chip's border box. ACTION — a press that does
- * something: the button sheet's secondary ground, so every action on the
+ * box, so a group that clips at its edge never cuts it. ACTION — a press that
+ * does something: the button sheet's secondary ground, so every action on the
  * shelf reads as one kind of button and none as a reading.
  */
 export const shelfChip = cva(SHELF_CHIP_BASE, {
@@ -43,8 +53,13 @@ export const shelfChip = cva(SHELF_CHIP_BASE, {
   },
   compoundVariants: [
     { role: 'counter', tone: 'neutral', class: 'bg-card' },
-    { role: 'counter', tone: 'attention', class: 'bg-attention-soft' },
-    { role: 'counter', tone: 'destructive', class: 'bg-destructive-soft' },
+    { role: 'counter', tone: 'attention', class: NEEDS_USER_FILL.attention },
+    {
+      role: 'counter',
+      tone: 'destructive',
+      class: NEEDS_USER_FILL.destructive,
+    },
+    { role: 'action', tone: 'attention', class: NEEDS_USER_FILL.attention },
     {
       role: 'counter',
       interactive: true,

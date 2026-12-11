@@ -4640,7 +4640,8 @@ function richThreadItems(
     lead('turn_complete', usage(1.84, 26)),
     leadTurn('completed'),
   );
-  return spreadOverMinutes(rows, 30);
+  const spread = spreadOverMinutes(rows, 30);
+  return [...spread, ...richMemberNoteRows(spread.at(-1)?.secondsAgo ?? 0)];
 }
 
 /** One row of each tool kind the transcript draws, the last one failed. */
@@ -4818,6 +4819,70 @@ function richWorkflowRows(): SeedItem[] {
     },
   ];
   return rows.map(leadOf);
+}
+
+/**
+ * The builder's rows that draw as notes or not at all, closing the root flow:
+ * a CLI note with no call of its own between two user messages, a late script
+ * result's row inside the builder's open turn as rows were stored before they
+ * were marked, a wake row the transcript reads, and a marked late result row.
+ * Neither late result row is drawn. Each lands after the one before, and after
+ * the rows above, which `richThreadItems` spreads over thirty minutes.
+ */
+function richMemberNoteRows(afterSecondsAgo: number): SeedItem[] {
+  const late = {
+    severity: 'info',
+    message:
+      'geniro.call_agent finished after the script stopped waiting — its result (1 KB) went to the agent.',
+    woke: false,
+  };
+  const builder = (
+    kind: ItemKind,
+    payload: unknown,
+    role: string | null = null,
+  ): SeedItem => ({ kind, role, payload, memberId: 'builder' });
+  const rows: SeedItem[] = [
+    {
+      kind: 'message',
+      role: 'user',
+      payload: { text: 'Please check the build' },
+    },
+    builder('system', {
+      origin: 'cli',
+      message: 'Build cache warmed in the background.',
+    }),
+    {
+      kind: 'message',
+      role: 'user',
+      payload: { text: 'And the tests?' },
+    },
+    builder('message', { text: 'Running the build now.' }, 'assistant'),
+    builder('system', late),
+    builder('message', { text: 'Build is green.' }, 'assistant'),
+    {
+      kind: 'message',
+      role: 'user',
+      payload: { text: 'Anything else on the build?' },
+    },
+    builder('system', {
+      message: 'Builder finished call-1.',
+      wake: [
+        {
+          callId: 'call-1',
+          callee: 'Builder',
+          calleeNodeId: 'builder',
+          reason: 'finished',
+          status: 'completed',
+          result: 'Built and tested: 24 of 24 pass. The old column stays.',
+        },
+      ],
+    }),
+    builder('system', { ...late, woke: true, lateResult: true }),
+  ];
+  return rows.map((row, index) => ({
+    ...row,
+    secondsAgo: (afterSecondsAgo * (rows.length - index)) / (rows.length + 1),
+  }));
 }
 
 /** The builder's call: it asks the lead a question, gets an answer and finishes. */

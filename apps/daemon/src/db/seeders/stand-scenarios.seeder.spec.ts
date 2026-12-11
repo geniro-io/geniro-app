@@ -1163,7 +1163,60 @@ describe('StandScenariosSeeder', () => {
       expect(
         payloadsOf(rows, 'system').map((system) => system.severity ?? null),
       ).toEqual(expect.arrayContaining(['info', 'warning']));
-      expect(rows.at(-1)?.kind).toBe('status');
+    });
+
+    it("ends the root flow with a member's lone note, a late result row in its open turn, a wake row and a marked late result row", async () => {
+      await seed(['rich-thread']);
+      const rows = await itemsOf(RICH_THREAD_RUN_ID);
+      const at = rows.findIndex(
+        (row) =>
+          row.kind === 'message' &&
+          (JSON.parse(row.payload) as { text?: string }).text ===
+            'Please check the build',
+      );
+      expect(rows[at - 1]?.kind).toBe('status');
+      const appended = rows.slice(at);
+      expect(
+        appended.map((row) => [row.kind, row.memberId, row.inCall]),
+      ).toEqual([
+        ['message', null, ''],
+        ['system', 'builder', ''],
+        ['message', null, ''],
+        ['message', 'builder', ''],
+        ['system', 'builder', ''],
+        ['message', 'builder', ''],
+        ['message', null, ''],
+        ['system', 'builder', ''],
+        ['system', 'builder', ''],
+      ]);
+      const payloads = appended.map(
+        (row) => JSON.parse(row.payload) as Record<string, unknown>,
+      );
+      const late = {
+        severity: 'info',
+        message:
+          'geniro.call_agent finished after the script stopped waiting — its result (1 KB) went to the agent.',
+        woke: false,
+      };
+      expect(payloads[1]).toEqual({
+        origin: 'cli',
+        message: 'Build cache warmed in the background.',
+      });
+      expect(payloads[4]).toEqual(late);
+      expect(payloads[7]).toMatchObject({
+        wake: [{ callId: 'call-1', reason: 'finished' }],
+      });
+      expect(payloads[8]).toEqual({ ...late, woke: true, lateResult: true });
+      const times = rows.map((row) => new Date(row.createdAt).getTime());
+      const lastBefore = times[at - 1] ?? 0;
+      expect(times.slice(at).every((time) => time > lastBefore)).toBe(true);
+      expect(
+        times
+          .slice(at)
+          .every(
+            (time, index, all) => index === 0 || time >= (all[index - 1] ?? 0),
+          ),
+      ).toBe(true);
     });
 
     it('stores the pasted picture and the published page under the run, so both open', async () => {

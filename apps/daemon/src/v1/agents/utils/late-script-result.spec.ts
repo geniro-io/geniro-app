@@ -37,6 +37,7 @@ describe('asLateResultRow', () => {
       payload: {
         severity: 'info',
         woke: true,
+        lateResult: true,
         message:
           'geniro.ask_user_question finished after the script stopped waiting — its result (1 KB) went to the agent.',
       },
@@ -55,6 +56,45 @@ describe('asLateResultRow', () => {
       asLateResultRow(userMessage(lateResultText('mcp.linear({"q":1})', 'ok')))
         .kind,
     ).toBe('system');
+  });
+
+  it('marks a late result row written before the mark, so it is never drawn', () => {
+    const stored = {
+      ...userMessage(''),
+      kind: 'system' as const,
+      role: null,
+      payload: {
+        severity: 'info',
+        message:
+          'geniro.call_agent finished after the script stopped waiting — its result (3 KB) went to the agent.',
+        woke: false,
+      },
+    };
+
+    expect(asLateResultRow(stored).payload).toEqual({
+      ...stored.payload,
+      lateResult: true,
+    });
+  });
+
+  it('leaves every other system row as it is', () => {
+    const other = {
+      ...userMessage(''),
+      kind: 'system' as const,
+      role: null,
+      payload: { severity: 'info', message: 'Builder finished call-1.' },
+    };
+    const quoted = {
+      ...other,
+      payload: {
+        origin: 'cli',
+        message:
+          'geniro.call_agent finished after the script stopped waiting — its result (3 KB) went to the agent.',
+      },
+    };
+
+    expect(asLateResultRow(other)).toBe(other);
+    expect(asLateResultRow(quoted)).toBe(quoted);
   });
 
   it('leaves the user’s own words alone, even when they quote the sentence', () => {

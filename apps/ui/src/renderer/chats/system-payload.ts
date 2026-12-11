@@ -32,6 +32,22 @@ export function isCliAuthored(payload: unknown): boolean {
 }
 
 /**
+ * True for the row a call's result opens or joins a turn with after the
+ * agent's `execute` script stopped waiting on it. The result went to the agent
+ * and the row is never drawn (user decision 2026-12-10).
+ *
+ * TWIN PARSER: `HostRowWire.lateResult` in
+ * `apps/daemon/src/v1/agents/chat.types.ts`, which the daemon also stamps on
+ * rows stored before the key (`asLateResultRow`).
+ */
+export function isLateResultNotice(payload: unknown): boolean {
+  if (payload === null || typeof payload !== 'object') {
+    return false;
+  }
+  return (payload as { lateResult?: unknown }).lateResult === true;
+}
+
+/**
  * True when the daemon wrote this row and said it is INFORMATION, not an
  * advisory about something going wrong.
  *

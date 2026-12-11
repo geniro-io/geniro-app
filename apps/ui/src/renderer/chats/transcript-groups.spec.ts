@@ -4541,6 +4541,139 @@ describe('toolResultText', () => {
 });
 
 describe('buildTurnBlocks', () => {
+  it("draws nothing for a late script result's row, alone or inside a member's open turn", () => {
+    const late = {
+      severity: 'info',
+      message:
+        'geniro.call_agent finished after the script stopped waiting — its result (1 KB) went to the agent.',
+      woke: false,
+      lateResult: true,
+    };
+    const alone = buildTurnBlocks(
+      groupTranscript([
+        item('message', { text: 'ask' }, null, 'user'),
+        item('system', late, 'orch'),
+      ]),
+    );
+    const inside = buildTurnBlocks(
+      groupTranscript([
+        item('message', { text: 'ask' }, null, 'user'),
+        item('message', { text: 'building' }, 'orch'),
+        item('system', late, 'orch'),
+        item('message', { text: 'built' }, 'orch'),
+      ]),
+    );
+
+    expect(alone.map((e) => e.type)).toEqual(['item']);
+    expect(inside.map((e) => e.type)).toEqual(['item', 'turn-block']);
+    const block = inside[1];
+    if (block?.type !== 'turn-block') {
+      throw new Error('expected a turn block');
+    }
+    expect(block.entries.map((e) => e.type)).toEqual(['item', 'item']);
+  });
+
+  it("a member's plain info note alone stays a quiet line, never opening a turn block", () => {
+    const entries = buildTurnBlocks(
+      groupTranscript([
+        item('message', { text: 'ask' }, null, 'user'),
+        item(
+          'system',
+          { severity: 'info', message: 'A script call finished' },
+          'orch',
+        ),
+      ]),
+    );
+
+    expect(entries.map((e) => e.type)).toEqual(['item', 'item']);
+  });
+
+  it("a member's plain note joins the turn block that is open around it", () => {
+    const entries = buildTurnBlocks(
+      groupTranscript([
+        item('message', { text: 'ask' }, null, 'user'),
+        item('message', { text: 'building' }, 'orch'),
+        item(
+          'system',
+          { severity: 'info', message: 'A script call finished' },
+          'orch',
+        ),
+        item('message', { text: 'built' }, 'orch'),
+      ]),
+    );
+
+    expect(entries.map((e) => e.type)).toEqual(['item', 'turn-block']);
+    const block = entries[1];
+    if (block?.type !== 'turn-block') {
+      throw new Error('expected a turn block');
+    }
+    expect(block.memberId).toBe('orch');
+    expect(block.entries.map((e) => e.type)).toEqual(['item', 'item', 'item']);
+  });
+
+  it('a structured system row still opens its member’s turn block', () => {
+    const wake = buildTurnBlocks(
+      groupTranscript([
+        item('message', { text: 'ask' }, null, 'user'),
+        item(
+          'system',
+          {
+            severity: 'info',
+            message: 'Ada asked a question.',
+            wake: [{ callId: 'call-1', callee: 'Ada', reason: 'asked' }],
+          },
+          'orch',
+        ),
+      ]),
+    );
+    const monitor = buildTurnBlocks(
+      groupTranscript([
+        item('message', { text: 'ask' }, null, 'user'),
+        item(
+          'system',
+          {
+            severity: 'info',
+            message: 'PR #1 · monitor m1.',
+            monitors: [
+              {
+                id: 'm1',
+                description: 'PR #1',
+                event: 'batch',
+                lines: ['checks green'],
+                omitted: 0,
+              },
+            ],
+          },
+          'orch',
+        ),
+      ]),
+    );
+
+    for (const entries of [wake, monitor]) {
+      expect(entries.map((e) => e.type)).toEqual(['item', 'turn-block']);
+      const block = entries[1];
+      if (block?.type !== 'turn-block') {
+        throw new Error('expected a turn block');
+      }
+      expect(block.entries.map((e) => e.type)).toEqual(['item']);
+    }
+  });
+
+  it('a CLI-authored note alone stays a quiet line, never opening a turn block', () => {
+    const entries = buildTurnBlocks(
+      groupTranscript([
+        item('message', { text: 'ask' }, null, 'user'),
+        item(
+          'system',
+          { origin: 'cli', message: 'Compacting the notes' },
+          'orch',
+        ),
+      ]),
+    );
+
+    expect(entries.map((e) => e.type)).toEqual(['item', 'item']);
+  });
+
   it('skips an old report_findings row without splitting the agent’s turn block', () => {
     // This is the path every row a user actually sees goes down — `Chats.tsx`
     // renders through `buildTurnBlocks(buildSubagentBlocks(…))`. Left to the

@@ -13,11 +13,14 @@ export function lateRefusalText(label: string, text: string): string {
   return `${label}${NOT_RUN}${text}`;
 }
 
-/** The transcript's line for a result that reached the agent after its script stopped waiting. */
+/** The line a late result's row carries, for logs and the agent's own transcript; the renderer never draws it. */
 export function lateResultNotice(tool: string, text: string): string {
   const kb = Math.max(1, Math.round(Buffer.byteLength(text) / 1024));
   return `geniro.${tool} finished after the script stopped waiting — its result (${kb} KB) went to the agent.`;
 }
+
+const LATE_RESULT_NOTICE =
+  /^geniro\.\S+ finished after the script stopped waiting — its result \(\d+ KB\) went to the agent\.$/;
 
 /**
  * The tool a late result's text names, and that it is one: the label opens
@@ -37,11 +40,16 @@ function lateResultTool(text: string): string | null {
 }
 
 /**
- * A row a late script result was stored as before it had a geniro row of its
- * own — a user message carrying the agent's prompt — drawn as that geniro row,
- * so an old transcript never shows the daemon's words as the user's.
+ * A late script result's row as the wire carries it, marked `lateResult` so
+ * the renderer draws nothing for it: a row written before the mark (its
+ * notice alone), and one stored before it had a geniro row of its own — a user
+ * message carrying the agent's prompt — so an old transcript never shows the
+ * daemon's words as the user's.
  */
 export function asLateResultRow(item: ItemWire): ItemWire {
+  if (item.kind === 'system') {
+    return withLateResultMark(item);
+  }
   if (item.kind !== 'message' || item.role !== 'user') {
     return item;
   }
@@ -55,6 +63,22 @@ export function asLateResultRow(item: ItemWire): ItemWire {
     severity: 'info',
     message: lateResultNotice(tool, text),
     woke: true,
+    lateResult: true,
   };
   return { ...item, kind: 'system', role: null, payload: row };
+}
+
+function withLateResultMark(item: ItemWire): ItemWire {
+  const payload = item.payload as Record<string, unknown> | null;
+  if (
+    payload === null ||
+    typeof payload !== 'object' ||
+    payload.lateResult === true ||
+    payload.severity !== 'info' ||
+    typeof payload.message !== 'string' ||
+    !LATE_RESULT_NOTICE.test(payload.message)
+  ) {
+    return item;
+  }
+  return { ...item, payload: { ...payload, lateResult: true } };
 }

@@ -84,12 +84,33 @@ export interface LoginProbe {
    */
   readonly account?: (reply: LoginReply) => CliAccount | null;
   /**
+   * An account a CLI names only through its own JSON-RPC API, asked when
+   * {@link read} said true, under the same env. cli-detect spawns `args` and
+   * hands `ask` the exchange; an email it returns replaces the {@link account}
+   * reading, anything else keeps it.
+   */
+  readonly accountProbe?: AccountProbe;
+  /**
    * The env that runs this CLI under one named configuration's ACCOUNT, so one
    * probe per configuration answers whether THAT account is signed in.
    *
    * TWIN PARSER: the daemon adapter's `configDirEnv` for the same CLI.
    */
   readonly profileEnv?: (dir: string) => Record<string, string>;
+}
+
+/** One JSON-RPC exchange over a CLI child's stdio: newline-delimited JSON. */
+export interface StdioRpc {
+  /** Resolves with the reply's `result`; rejects on an `error` reply or when the child ends first. */
+  request(method: string, params?: unknown): Promise<unknown>;
+  /** A message that expects no reply. */
+  notify(method: string, params?: unknown): void;
+}
+
+/** An account asked of a CLI's own JSON-RPC API. */
+export interface AccountProbe {
+  readonly args: readonly string[];
+  readonly ask: (rpc: StdioRpc) => Promise<CliAccount | null>;
 }
 
 /** One "is there a newer version" question put to a CLI binary. */
@@ -196,16 +217,19 @@ export function organizationName(
  * read, logged or kept.
  */
 export function readUserInfoAccount({ stdout }: LoginReply): CliAccount | null {
-  const info = parseJsonObject(stdout)?.['userInfo'];
-  const row =
-    typeof info === 'object' && info !== null && !Array.isArray(info)
-      ? (info as Record<string, unknown>)
-      : null;
+  const row = recordOf(parseJsonObject(stdout)?.['userInfo']);
   return cliAccount({
     email: emailAddress(row?.['email']),
     organization: organizationName(row, 'teamName'),
     plan: null,
   });
+}
+
+/** The value as an object record, or null for anything else (arrays included). */
+export function recordOf(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
 }
 
 /** A CLI's JSON reply as an object, or null when it is not one. */
@@ -214,11 +238,7 @@ export function parseJsonObject(
 ): Record<string, unknown> | null {
   try {
     const parsed: unknown = JSON.parse(stdout);
-    return typeof parsed === 'object' &&
-      parsed !== null &&
-      !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : null;
+    return recordOf(parsed);
   } catch {
     return null;
   }

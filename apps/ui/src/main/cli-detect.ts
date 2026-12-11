@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import {
@@ -8,7 +8,13 @@ import {
   type CliKind,
   type Settings,
 } from '../shared/contracts';
-import type { LoginProbe, LoginReply } from './agents/agent-descriptor';
+import {
+  type AccountProbe,
+  type LoginProbe,
+  type LoginReply,
+  parseJsonObject,
+  type StdioRpc,
+} from './agents/agent-descriptor';
 import { descriptorFor } from './agents/agent-descriptors';
 import { probeUpdate, UNKNOWN_CLI_UPDATE } from './cli-update';
 import { probeVersion } from './cli-version';
@@ -56,6 +62,19 @@ async function probeLogin(
       ? probe.profileEnv(configDir)
       : {}),
   };
+  const answer = await askLogin(path, env, probe);
+  if (answer.loggedIn !== true || probe.accountProbe === undefined) {
+    return answer;
+  }
+  const rpcAccount = await readAccountOverRpc(path, env, probe.accountProbe);
+  return rpcAccount?.email ? { loggedIn: true, account: rpcAccount } : answer;
+}
+
+async function askLogin(
+  path: string,
+  env: NodeJS.ProcessEnv,
+  probe: LoginProbe,
+): Promise<LoginAnswer> {
   try {
     const { stdout, stderr } = await execFileAsync(path, [...probe.args], {
       timeout: 5000,
@@ -78,6 +97,104 @@ async function probeLogin(
         })
       : UNKNOWN_LOGIN;
   }
+}
+
+const ACCOUNT_EXCHANGE_TIMEOUT_MS = 5000;
+
+interface PendingReply {
+  resolve: (result: unknown) => void;
+  reject: (error: Error) => void;
+}
+
+/**
+ * The account a CLI names through its own JSON-RPC API, asked over the child's
+ * stdio with the login probe's env. The child is killed once the exchange
+ * settles, at its deadline, or as soon as it ends; a failed or silent exchange
+ * reads as null.
+ */
+function readAccountOverRpc(
+  path: string,
+  env: NodeJS.ProcessEnv,
+  probe: AccountProbe,
+): Promise<CliAccount | null> {
+  return new Promise((resolve) => {
+    const child = spawn(path, [...probe.args], {
+      env,
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    const waiting = new Map<number, PendingReply>();
+    let nextId = 1;
+    let unread = '';
+    let settled = false;
+
+    const finish = (account: CliAccount | null): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(deadline);
+      for (const pending of waiting.values()) {
+        pending.reject(new Error('the CLI ended the exchange'));
+      }
+      waiting.clear();
+      child.kill('SIGKILL');
+      resolve(account);
+    };
+    const deadline = setTimeout(
+      () => finish(null),
+      ACCOUNT_EXCHANGE_TIMEOUT_MS,
+    );
+
+    const receive = (line: string): void => {
+      const message = parseJsonObject(line);
+      if (message === null || 'method' in message) {
+        return;
+      }
+      const id = message['id'];
+      if (typeof id !== 'number') {
+        return;
+      }
+      const pending = waiting.get(id);
+      if (pending === undefined) {
+        return;
+      }
+      waiting.delete(id);
+      if ('error' in message) {
+        pending.reject(new Error('the CLI replied with an error'));
+      } else {
+        pending.resolve(message['result']);
+      }
+    };
+
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      unread += chunk;
+      for (
+        let end = unread.indexOf('\n');
+        end !== -1;
+        end = unread.indexOf('\n')
+      ) {
+        receive(unread.slice(0, end));
+        unread = unread.slice(end + 1);
+      }
+    });
+    child.on('error', () => finish(null));
+    child.on('close', () => finish(null));
+    child.stdin.on('error', () => finish(null));
+
+    const rpc: StdioRpc = {
+      request: (method, params) =>
+        new Promise<unknown>((resolveReply, rejectReply) => {
+          const id = nextId++;
+          waiting.set(id, { resolve: resolveReply, reject: rejectReply });
+          child.stdin.write(JSON.stringify({ id, method, params }) + '\n');
+        }),
+      notify: (method, params) => {
+        child.stdin.write(JSON.stringify({ method, params }) + '\n');
+      },
+    };
+    probe.ask(rpc).then(finish, () => finish(null));
+  });
 }
 
 interface LoginAnswer {

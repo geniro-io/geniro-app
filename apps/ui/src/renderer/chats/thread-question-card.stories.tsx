@@ -6,6 +6,7 @@ import {
   bareThreadIdentity,
   type ThreadIdentity,
 } from '../components/thread-head';
+import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
 import {
   type RelayedQuestionLine,
@@ -115,4 +116,50 @@ export const Closed: Story = { args: { expired: true, question: ASKED } };
 
 export const UnknownThread: Story = {
   args: { relay: { ...RELAY, threadRunId: 'thread-unknown' } },
+};
+
+const docked: Story['decorators'] = [
+  (story) => <CardLayoutProvider value="docked">{story()}</CardLayoutProvider>,
+];
+
+/** Pinned above the manager's composer: one line naming the thread, then the question, then its messages folded. */
+export const DockedQuestion: Story = { decorators: docked };
+
+/** A relayed permission pinned above the composer: the thread line, then the command and its Approve and Deny. */
+export const DockedPermission: Story = {
+  decorators: docked,
+  args: {
+    relay: {
+      ...RELAY,
+      toolName: 'Bash',
+      input: { command: 'pnpm --filter @geniro/ui test:unit src/renderer' },
+      questions: undefined,
+    },
+  },
+};
+
+/** A relayed plan pinned above the composer: the thread line, then the plan card with its own header and steps. */
+export const DockedPlan: Story = {
+  decorators: docked,
+  args: {
+    relay: {
+      ...RELAY,
+      toolName: 'propose_plan',
+      input: {
+        title: 'Serve PDF previews through the fallback viewer',
+        steps: [
+          {
+            title: 'Detect Safari 17',
+            detail: 'Read the version once, on the preview route.',
+          },
+          {
+            title: 'Open the fallback viewer',
+            detail: 'Behind the flag until QA signs off.',
+          },
+          { title: 'Add a test for the redirect', detail: null },
+        ],
+      },
+      questions: undefined,
+    },
+  },
 };

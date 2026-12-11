@@ -17653,6 +17653,10 @@ describe('Chats — signing a server in', () => {
     // The settle re-checks the row; it still needs auth, which is the state
     // this test is about.
     agentsApi.recheckAgentMcpServer.mockResolvedValue(needsAuth);
+    cliAuthApi.readNeededSignIns.mockResolvedValue({
+      accounts: [],
+      mcpServers: [{ agent: 'claude', configDir: null, server: 'linear' }],
+    });
     cliAuthApi.startMcpLogin.mockResolvedValue({
       ...waitingSession,
       status: 'succeeded' as const,
@@ -17961,7 +17965,7 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
     ).not.toBeNull();
   });
 
-  it('reads the sign-ins again once its sign-in settles, and the card leaves on Dismiss', async () => {
+  it('reads the sign-ins again once its sign-in settles, and the card leaves by itself once that read says signed in', async () => {
     api.listChats.mockResolvedValue([
       { ...run1, configDir: '/profiles/work', status: 'completed' as const },
     ]);
@@ -17988,18 +17992,47 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
     });
 
     expect(cliAuthApi.readNeededSignIns).toHaveBeenCalledTimes(2);
-    const dismiss = [
-      ...container.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="sign-ins-card"] [data-slot="cli-login-progress"] button',
-      ),
-    ].find((button) => button.textContent === 'Dismiss');
-    expect(dismiss).toBeDefined();
+    expect(container.querySelector('[data-slot="sign-ins-card"]')).toBeNull();
+    expect(
+      document.querySelector('[data-slot="cli-login-progress"]'),
+    ).toBeNull();
+  });
+
+  it('offers Log in again when the read after a finished sign-in still says signed out', async () => {
+    api.listChats.mockResolvedValue([
+      { ...run1, configDir: '/profiles/work', status: 'completed' as const },
+    ]);
+    cliAuthApi.readNeededSignIns.mockResolvedValue({
+      accounts: [{ agent: 'claude', configDir: '/profiles/work' }],
+      mcpServers: [],
+    });
+    cliAuthApi.startCliLogin.mockResolvedValue({
+      ...waitingSession,
+      status: 'succeeded' as const,
+      url: null,
+      message: 'Signed in',
+    });
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
 
     await act(async () => {
-      dismiss!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="sign-ins-log-in"]')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
 
-    expect(container.querySelector('[data-slot="sign-ins-card"]')).toBeNull();
+    expect(cliAuthApi.readNeededSignIns).toHaveBeenCalledTimes(2);
+    expect(
+      container.querySelector(
+        '[data-slot="sign-ins-card"] [data-slot="cli-login-progress"]',
+      ),
+    ).toBeNull();
+    const logIn = container.querySelector<HTMLButtonElement>(
+      '[data-slot="sign-ins-log-in"]',
+    );
+    expect(logIn?.textContent).toBe('Log in');
+    expect(logIn?.disabled).toBe(false);
   });
 
   it('lists a team run’s signed-out pool slot by member and slot, and only the Geniro servers its members get', async () => {

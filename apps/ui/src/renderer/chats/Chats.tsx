@@ -10313,9 +10313,28 @@ export function Chats({
     ) {
       return;
     }
+    const serverStillAsks =
+      signingServer !== null &&
+      (runSignIns.needed?.mcpServers ?? []).some(
+        (entry) =>
+          entry.agent === signingKind &&
+          entry.configDir === signingConfigDir &&
+          entry.server === signingServer,
+      );
+    if (serverStillAsks) {
+      return;
+    }
     signInsTicketRef.current = null;
     login.dismiss();
-  }, [login, signingStatus, runSignIns.answeredThrough]);
+  }, [
+    login,
+    signingKind,
+    signingConfigDir,
+    signingServer,
+    signingStatus,
+    runSignIns.answeredThrough,
+    runSignIns.needed,
+  ]);
   const signInRows = useMemo(
     () =>
       withSignInUnderWay(

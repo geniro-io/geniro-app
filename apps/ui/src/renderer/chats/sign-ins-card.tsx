@@ -40,30 +40,41 @@ function seatsText(seats: readonly RunSeat[]): string {
     .join(', ');
 }
 
-/** The row's one line: what to sign in to, who runs on it and in which profile. */
-export function signInRowText(
+interface SignInRowParts {
+  /** What to sign in to: the agent or the server. */
+  name: string;
+  /** Who runs on it and in which profile, or whose server it is. */
+  detail: string;
+}
+
+function signInRowParts(
   row: SignInRow,
   identities: readonly AgentIdentityCapability[],
   profiles: readonly ConfigProfile[],
-): string {
+): SignInRowParts {
   switch (row.kind) {
     case 'account':
-      return [
-        agentDisplayName(identities, row.agent),
-        seatsText(row.seats),
-        profileName(row.configDir, profiles),
-      ]
-        .filter((part) => part !== '')
-        .join(' · ');
+      return {
+        name: agentDisplayName(identities, row.agent),
+        detail: [seatsText(row.seats), profileName(row.configDir, profiles)]
+          .filter((part) => part !== '')
+          .join(' · '),
+      };
     case 'cli-mcp':
-      return [
-        row.server,
-        `${agentDisplayName(identities, row.agent)} MCP`,
-        profileName(row.configDir, profiles),
-      ].join(' · ');
+      return {
+        name: row.server,
+        detail: [
+          `${agentDisplayName(identities, row.agent)} MCP`,
+          profileName(row.configDir, profiles),
+        ].join(' · '),
+      };
     case 'registry':
-      return `${row.server.name} · Geniro MCP`;
+      return { name: row.server.name, detail: 'Geniro MCP' };
   }
+}
+
+function joinParts({ name, detail }: SignInRowParts): string {
+  return `${name} · ${detail}`;
 }
 
 function isTarget(row: SignInRow, target: CliLoginTarget | null): boolean {
@@ -108,7 +119,8 @@ export function SignInsCard({
       data-slot="sign-ins-card"
       className="m-0 flex list-none flex-col divide-y divide-border rounded-card bg-card px-[12px] py-[4px]">
       {rows.map((row) => {
-        const text = signInRowText(row, identities, profiles);
+        const parts = signInRowParts(row, identities, profiles);
+        const text = joinParts(parts);
         const starting = isTarget(row, login.starting);
         const shown =
           running !== null &&
@@ -164,8 +176,16 @@ export function SignInsCard({
                 aria-hidden="true"
                 className="size-[14px] shrink-0 text-attention"
               />
-              <RowText title={text} className="flex-1 text-[13px]">
-                {text}
+              <RowText wrapOnPhone title={text} className="flex-1 text-[13px]">
+                <span data-slot="sign-ins-name" className="max-sm:block">
+                  {parts.name}
+                </span>
+                <span aria-hidden="true" className="max-sm:hidden">
+                  {' · '}
+                </span>
+                <span data-slot="sign-ins-detail" className="max-sm:block">
+                  {parts.detail}
+                </span>
               </RowText>
               {action === null ? null : (
                 <span className="shrink-0">{action}</span>

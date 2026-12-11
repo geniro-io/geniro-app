@@ -133,6 +133,20 @@ describe('SignInsCard', () => {
     expect(container.textContent).not.toMatch(/Add MCP/i);
   });
 
+  it('lets a phone wrap the row, the agent or server on its first line and who runs it under it', () => {
+    draw([account], controller());
+    const text = container.querySelector(
+      '[data-slot="sign-ins-row"] [data-slot="row-text"]',
+    )!;
+    expect(text.className).toContain('max-sm:whitespace-normal');
+    const name = text.querySelector('[data-slot="sign-ins-name"]')!;
+    const detail = text.querySelector('[data-slot="sign-ins-detail"]')!;
+    expect(name.textContent).toBe('Cursor');
+    expect(detail.textContent).toBe('Groot · slot 2 · Work');
+    expect(name.className).toContain('max-sm:block');
+    expect(detail.className).toContain('max-sm:block');
+  });
+
   it('starts exactly the pressed profile or server, and nothing before the press', () => {
     const login = controller();
     draw([account, cliServer], login);

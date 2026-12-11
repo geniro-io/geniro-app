@@ -31,6 +31,16 @@ export interface FakeOAuthOptions {
   tools: readonly string[];
   /** Publish the protected-resource metadata and name it in a 401; off, the endpoint takes keys only and answers its well-known paths 404. */
   protectedResource: boolean;
+  /** The scopes the protected-resource metadata names; null names none. */
+  resourceScopes: readonly string[] | null;
+  /**
+   * An OpenID provider, as Vercel's is: the authorization server lists
+   * `offline_access`, issues a refresh token only for a grant that asked for
+   * it, and refuses a scope a registered client was not registered for.
+   */
+  offlineAccess: boolean;
+  /** How long /token holds an answer it has already decided, as a slow provider does. */
+  tokenDelayMs: number;
 }
 
 export interface FakeRequest {
@@ -52,6 +62,8 @@ export interface FakeOAuthServer {
   /** Every request received, in order. */
   requests: FakeRequest[];
   seen(path: string): FakeRequest[];
+  /** Refresh tokens issued and neither spent nor revoked. */
+  liveRefreshTokens(): number;
   forgetRequests(): void;
   close(): Promise<void>;
 }
@@ -60,6 +72,12 @@ interface Grant {
   clientId: string;
   redirectUri: string;
   codeChallenge: string;
+  scope: string;
+}
+
+interface Answer {
+  status: number;
+  body: unknown;
 }
 
 interface Issued {
@@ -77,6 +95,9 @@ const DEFAULT_OPTIONS: FakeOAuthOptions = {
   clientRefused: false,
   tools: ['echo', 'add', 'ping'],
   protectedResource: true,
+  resourceScopes: null,
+  offlineAccess: false,
+  tokenDelayMs: 0,
 };
 
 /**
@@ -99,6 +120,7 @@ export async function startFakeOAuthServer(
   const accessTokens = new Map<string, Issued>();
   const refreshTokens = new Map<string, Issued>();
   const clients = new Map<string, string[]>();
+  const clientScopes = new Map<string, string>();
   const requests: FakeRequest[] = [];
   let base = '';
 
@@ -147,6 +169,9 @@ export async function startFakeOAuthServer(
       return sendJson(response, 200, {
         resource: `${base}/mcp`,
         authorization_servers: [base],
+        ...(options.resourceScopes === null
+          ? {}
+          : { scopes_supported: options.resourceScopes }),
       });
     }
     if (url.pathname === '/.well-known/oauth-authorization-server') {
@@ -163,6 +188,9 @@ export async function startFakeOAuthServer(
         code_challenge_methods_supported: ['S256'],
         token_endpoint_auth_methods_supported: ['none'],
         client_id_metadata_document_supported: options.clientIdMetadata,
+        ...(options.offlineAccess
+          ? { scopes_supported: ['openid', 'offline_access'] }
+          : {}),
       });
     }
     if (url.pathname === '/oauth/client-metadata.json' && method === 'GET') {
@@ -177,7 +205,13 @@ export async function startFakeOAuthServer(
       return register(body, response);
     }
     if (url.pathname === '/token' && method === 'POST') {
-      return token(form ?? new URLSearchParams(), response);
+      const answered = token(form ?? new URLSearchParams());
+      if (options.tokenDelayMs > 0) {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, options.tokenDelayMs);
+        });
+      }
+      return sendJson(response, answered.status, answered.body);
     }
     if (url.pathname === '/revoke' && method === 'POST') {
       return revoke(form ?? new URLSearchParams(), response);
@@ -213,8 +247,19 @@ export async function startFakeOAuthServer(
     ) {
       return sendJson(response, 400, { error: 'invalid_request' });
     }
+    const scope = url.searchParams.get('scope') ?? '';
+    const registeredScope = clientScopes.get(clientId);
+    if (
+      options.offlineAccess &&
+      registeredScope !== undefined &&
+      !scopeWords(scope).every((word) =>
+        scopeWords(registeredScope).includes(word),
+      )
+    ) {
+      return sendJson(response, 400, { error: 'invalid_scope' });
+    }
     const code = randomHex(16);
-    grants.set(code, { clientId, redirectUri, codeChallenge });
+    grants.set(code, { clientId, redirectUri, codeChallenge, scope });
     const location = new URL(redirectUri);
     location.searchParams.set('code', code);
     const state = url.searchParams.get('state');
@@ -256,9 +301,13 @@ export async function startFakeOAuthServer(
     if (!options.registration) {
       return sendJson(response, 404, { error: 'not_found' });
     }
-    const metadata = JSON.parse(body) as { redirect_uris?: string[] };
+    const metadata = JSON.parse(body) as {
+      redirect_uris?: string[];
+      scope?: string;
+    };
     const clientId = `dcr-${randomHex(6)}`;
     clients.set(clientId, metadata.redirect_uris ?? []);
+    clientScopes.set(clientId, metadata.scope ?? '');
     sendJson(response, 201, {
       client_id: clientId,
       client_id_issued_at: Math.floor(Date.now() / 1000),
@@ -269,11 +318,11 @@ export async function startFakeOAuthServer(
     });
   }
 
-  function token(form: URLSearchParams, response: ServerResponse): void {
+  function token(form: URLSearchParams): Answer {
     const grantType = form.get('grant_type');
     if (grantType === 'authorization_code') {
       if (options.clientRefused) {
-        return sendJson(response, 401, {
+        return answer(401, {
           error: 'invalid_client',
           error_description: 'Client authentication failed',
         });
@@ -289,9 +338,13 @@ export async function startFakeOAuthServer(
           .update(form.get('code_verifier') ?? '')
           .digest('base64url') !== grant.codeChallenge
       ) {
-        return sendJson(response, 400, { error: 'invalid_grant' });
+        return answer(400, { error: 'invalid_grant' });
       }
-      return issue(grant.clientId, response);
+      return issue(
+        grant.clientId,
+        !options.offlineAccess ||
+          scopeWords(grant.scope).includes('offline_access'),
+      );
     }
     if (grantType === 'refresh_token') {
       const previous = refreshTokens.get(form.get('refresh_token') ?? '');
@@ -300,15 +353,15 @@ export async function startFakeOAuthServer(
         previous === undefined ||
         previous.revoked
       ) {
-        return sendJson(response, 400, { error: 'invalid_grant' });
+        return answer(400, { error: 'invalid_grant' });
       }
       previous.revoked = true;
-      return issue(previous.clientId, response);
+      return issue(previous.clientId, true);
     }
-    sendJson(response, 400, { error: 'unsupported_grant_type' });
+    return answer(400, { error: 'unsupported_grant_type' });
   }
 
-  function issue(clientId: string, response: ServerResponse): void {
+  function issue(clientId: string, withRefresh: boolean): Answer {
     const accessToken = `at-${randomHex(16)}`;
     const refreshToken = `rt-${randomHex(16)}`;
     accessTokens.set(accessToken, {
@@ -316,16 +369,18 @@ export async function startFakeOAuthServer(
       expiresAt: Date.now() + options.expiresIn * 1000,
       revoked: false,
     });
-    refreshTokens.set(refreshToken, {
-      clientId,
-      expiresAt: null,
-      revoked: false,
-    });
-    sendJson(response, 200, {
+    if (withRefresh) {
+      refreshTokens.set(refreshToken, {
+        clientId,
+        expiresAt: null,
+        revoked: false,
+      });
+    }
+    return answer(200, {
       access_token: accessToken,
       token_type: 'Bearer',
       expires_in: options.expiresIn,
-      refresh_token: refreshToken,
+      ...(withRefresh ? { refresh_token: refreshToken } : {}),
       scope: 'mcp',
     });
   }
@@ -404,6 +459,8 @@ export async function startFakeOAuthServer(
     options,
     requests,
     seen: (path) => requests.filter((request) => request.path === path),
+    liveRefreshTokens: () =>
+      [...refreshTokens.values()].filter((issued) => !issued.revoked).length,
     forgetRequests: () => {
       requests.splice(0);
     },
@@ -424,10 +481,18 @@ function withoutPort(uri: string): string {
   return parsed.toString();
 }
 
+function scopeWords(scope: string): string[] {
+  return scope.split(' ').filter((word) => word !== '');
+}
+
 function isForm(headers: IncomingHttpHeaders): boolean {
   return (headers['content-type'] ?? '').startsWith(
     'application/x-www-form-urlencoded',
   );
+}
+
+function answer(status: number, body: unknown): Answer {
+  return { status, body };
 }
 
 function sendJson(

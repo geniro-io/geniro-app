@@ -167,6 +167,8 @@ export interface McpOAuthClient {
   redirectUri: string;
   /** The authorization server it belongs to; null for a manual client, which serves any. */
   issuer: string | null;
+  /** The scope a registered client was registered for; another scope registers again. */
+  scope?: string;
 }
 
 /** What the Keychain item of one server holds, base64 of this JSON. */

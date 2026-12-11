@@ -51,9 +51,11 @@ const CLIENT_REFUSALS: ReadonlySet<string> = new Set([
 ]);
 const KEYCHAIN_SAVE_FAILED =
   'Geniro could not save the sign-in to the macOS Keychain.';
+const SIGNED_OUT_DURING_SIGN_IN = 'You signed out before this sign-in finished';
 const SIGN_IN_OFFER_TIMEOUT_MS = 5_000;
 /** An access token this close to its end is refreshed before it is used. */
 const REFRESH_MARGIN_MS = 60_000;
+const OFFLINE_ACCESS = 'offline_access';
 
 interface PendingSignIn {
   signInId: string;
@@ -66,6 +68,8 @@ interface PendingSignIn {
   metadata: AuthorizationServerMetadata | undefined;
   resource: string;
   expiresAt: number;
+  /** The server's sign-in epoch when the sign-in began; a later one means it was signed out since. */
+  epoch: number;
 }
 
 /** A sign-in that failed, as its server's status keeps saying until it is settled. */
@@ -130,6 +134,10 @@ export class McpOAuthService {
   /** Why a server's last sign-in failed, until one succeeds or its client changes. */
   private readonly failedSignIns = new Map<string, FailedSignIn>();
   private readonly refreshing = new Map<string, Promise<string>>();
+  /** Raised each time a server's sign-in is ended or replaced by hand: a sign-in begun under an older one stores nothing. */
+  private readonly epochs = new Map<string, number>();
+  /** The last Keychain change queued per server, so each re-reads what the one before wrote. */
+  private readonly keychainTurns = new Map<string, Promise<unknown>>();
   /** Whether a server set to keys or none publishes an OAuth sign-in, as its last check found. */
   private readonly offers = new Map<
     string,
@@ -181,10 +189,12 @@ export class McpOAuthService {
     const metadata = info.authorizationServerMetadata;
     const issuer = metadata?.issuer ?? info.authorizationServerUrl;
     const resource = resourceOf(url, info.resourceMetadata?.resource);
-    const scope =
+    const scope = withOfflineAccess(
       server.oauth?.scopes?.join(' ') ||
-      info.resourceMetadata?.scopes_supported?.join(' ') ||
-      undefined;
+        info.resourceMetadata?.scopes_supported?.join(' ') ||
+        undefined,
+      metadata,
+    );
     const bundle = await this.dropTokensNotFor(
       id,
       url,
@@ -204,9 +214,6 @@ export class McpOAuthService {
         redirectUri,
         clientRequired: found.required,
       };
-    }
-    if (found.client.via !== 'cimd' && found.client !== bundle.client) {
-      await this.putBundle(id, { ...bundle, client: found.client });
     }
     const state = randomBytes(32).toString('base64url');
     const { authorizationUrl, codeVerifier } = await startAuthorization(
@@ -238,6 +245,7 @@ export class McpOAuthService {
       metadata,
       resource,
       expiresAt,
+      epoch: this.epochOf(id),
     });
     this.signIns.set(signInId, {
       state: 'waiting',
@@ -298,6 +306,15 @@ export class McpOAuthService {
       this.finish(pending.signInId, 'failed', detail, problem);
       return { ok: false, message: page, server };
     };
+    const signedOut = (): McpSignInCompletion =>
+      fail(
+        `You signed out of ${pending.name} before this sign-in finished. Sign in again in Geniro if you meant to.`,
+        SIGNED_OUT_DURING_SIGN_IN,
+        null,
+      );
+    if (pending.epoch !== this.epochOf(pending.id)) {
+      return signedOut();
+    }
     if (query.error !== undefined || query.code === undefined) {
       return fail(
         `The sign-in to ${pending.name} was not finished. Return to Geniro to see why and try again.`,
@@ -327,12 +344,20 @@ export class McpOAuthService {
         problem,
       );
     }
+    const signedIn = tokensOf(tokens, pending.resource);
+    let stored: boolean;
     try {
-      const bundle = (await this.secrets.read(pending.id)) ?? {};
-      await this.putBundle(pending.id, {
-        ...bundle,
-        client: pending.client,
-        tokens: tokensOf(tokens, pending.resource),
+      stored = await this.inKeychainTurn(pending.id, async () => {
+        if (pending.epoch !== this.epochOf(pending.id)) {
+          return false;
+        }
+        const bundle = (await this.secrets.read(pending.id)) ?? {};
+        await this.putBundle(pending.id, {
+          ...bundle,
+          client: pending.client,
+          tokens: signedIn,
+        });
+        return true;
       });
     } catch (error) {
       this.logger.warn(
@@ -344,6 +369,10 @@ export class McpOAuthService {
         KEYCHAIN_SAVE_FAILED,
         'keychain',
       );
+    }
+    if (!stored) {
+      await this.revokeQuietly(pending.id, signedIn, pending.client);
+      return signedOut();
     }
     this.refreshFailures.delete(pending.id);
     this.rejected.delete(pending.id);
@@ -379,19 +408,19 @@ export class McpOAuthService {
   async signOut(projectId: string | null, name: string): Promise<void> {
     const id = mcpServerId(projectId, name);
     await this.store.files(projectId).getOrThrow(name);
-    const bundle = await this.secrets.read(id);
-    if (bundle?.tokens !== undefined && bundle.client !== undefined) {
-      await this.revoke(bundle.tokens, bundle.client).catch((error: unknown) =>
-        this.logger.warn(
-          `could not revoke the sign-in of MCP server ${id}: ${errorText(error)}`,
-        ),
+    this.endSignIn(id);
+    const bundle = await this.inKeychainTurn(id, async () => {
+      const stored = await this.secrets.read(id);
+      const { tokens: _t, client, ...rest } = stored ?? {};
+      await this.putBundle(
+        id,
+        client?.via === 'manual' ? { ...rest, client } : rest,
       );
+      return stored;
+    });
+    if (bundle?.tokens !== undefined && bundle.client !== undefined) {
+      await this.revokeQuietly(id, bundle.tokens, bundle.client);
     }
-    const { tokens: _t, client, ...rest } = bundle ?? {};
-    await this.putBundle(
-      id,
-      client?.via === 'manual' ? { ...rest, client } : rest,
-    );
     this.refreshFailures.delete(id);
     this.rejected.delete(id);
     this.failedSignIns.delete(id);
@@ -421,17 +450,20 @@ export class McpOAuthService {
   ): Promise<void> {
     await this.signableServer(projectId, name);
     const id = mcpServerId(projectId, name);
-    const bundle = (await this.secrets.read(id)) ?? {};
-    const { tokens: _t, ...rest } = bundle;
-    await this.putBundle(id, {
-      ...rest,
-      client: {
-        via: 'manual',
-        clientId,
-        ...(clientSecret === null ? {} : { clientSecret }),
-        redirectUri: this.redirectUri(),
-        issuer: null,
-      },
+    this.endSignIn(id);
+    await this.inKeychainTurn(id, async () => {
+      const bundle = (await this.secrets.read(id)) ?? {};
+      const { tokens: _t, ...rest } = bundle;
+      await this.putBundle(id, {
+        ...rest,
+        client: {
+          via: 'manual',
+          clientId,
+          ...(clientSecret === null ? {} : { clientSecret }),
+          redirectUri: this.redirectUri(),
+          issuer: null,
+        },
+      });
     });
     this.failedSignIns.delete(id);
     this.events.publish({ scope: projectId ?? 'global', reason: 'changed' });
@@ -522,12 +554,7 @@ export class McpOAuthService {
         problem?.detail ?? 'Not signed in',
       );
     }
-    const due =
-      this.rejected.get(id) === tokens.accessToken ||
-      problem !== null ||
-      (tokens.expiresAt !== undefined &&
-        tokens.expiresAt - REFRESH_MARGIN_MS <= Date.now());
-    if (!due) {
+    if (problem === null && !this.renewalDue(id, tokens)) {
       return tokens.accessToken;
     }
     if (tokens.refreshToken === undefined || bundle?.client === undefined) {
@@ -585,6 +612,7 @@ export class McpOAuthService {
 
   /** Forget a removed server's sign-in state kept in memory. */
   forget(id: string): void {
+    this.endSignIn(id);
     this.refreshFailures.delete(id);
     this.rejected.delete(id);
     this.offers.delete(id);
@@ -663,27 +691,70 @@ export class McpOAuthService {
     );
   }
 
+  /** Refused by the server, or about to end. */
+  private renewalDue(id: string, tokens: McpOAuthTokens): boolean {
+    return (
+      this.rejected.get(id) === tokens.accessToken ||
+      (tokens.expiresAt !== undefined &&
+        tokens.expiresAt - REFRESH_MARGIN_MS <= Date.now())
+    );
+  }
+
+  /**
+   * The caller may hold a bundle read before another renewal finished: the
+   * Keychain then holds a newer token, and the refresh token the caller holds
+   * was spent where the server rotates them.
+   */
   private async refresh(
     id: string,
-    bundle: McpSecretBundle,
-    tokens: McpOAuthTokens,
+    held: McpSecretBundle,
+    heldTokens: McpOAuthTokens,
   ): Promise<string> {
-    const client = bundle.client!;
+    const stored = await this.secrets.read(id).catch(() => undefined);
+    if (
+      stored !== undefined &&
+      (stored?.tokens === undefined ||
+        stored.tokens.resource !== heldTokens.resource)
+    ) {
+      throw new BadRequestException(
+        'MCP_SERVER_NOT_SIGNED_IN',
+        'Not signed in',
+      );
+    }
+    const bundle = stored ?? held;
+    const tokens = bundle.tokens ?? heldTokens;
+    if (
+      tokens.accessToken !== heldTokens.accessToken &&
+      !this.renewalDue(id, tokens)
+    ) {
+      return tokens.accessToken;
+    }
+    const failed = this.refreshFailures.get(id);
+    if (
+      tokens.refreshToken === undefined ||
+      bundle.client === undefined ||
+      (failed?.final === true && failed.accessToken === tokens.accessToken)
+    ) {
+      throw new BadRequestException(
+        'MCP_SERVER_NOT_SIGNED_IN',
+        'The sign-in expired — sign in again',
+      );
+    }
+    const client = bundle.client;
+    let renewed: McpOAuthTokens;
+    let kept: McpOAuthTokens | null;
     try {
       const issuer = client.issuer ?? new URL(tokens.resource).origin;
       const metadata = await discoverAuthorizationServerMetadata(issuer);
       const next = await refreshAuthorization(metadata?.issuer ?? issuer, {
         metadata,
         clientInformation: clientInformationOf(client),
-        refreshToken: tokens.refreshToken!,
+        refreshToken: tokens.refreshToken,
         resource: tokens.resource,
         fetchFn: fetchWithoutRedirects,
       });
-      const renewed = tokensOf(next, tokens.resource, tokens.refreshToken);
-      await this.putBundle(id, { ...bundle, tokens: renewed });
-      this.refreshFailures.delete(id);
-      this.rejected.delete(id);
-      return renewed.accessToken;
+      renewed = tokensOf(next, tokens.resource, tokens.refreshToken);
+      kept = await this.keepRenewal(id, bundle, tokens.accessToken, renewed);
     } catch (error) {
       const final =
         error instanceof InvalidGrantError ||
@@ -703,6 +774,39 @@ export class McpOAuthService {
           : `The sign-in could not be renewed: ${errorText(error)}`,
       );
     }
+    if (kept === renewed) {
+      this.refreshFailures.delete(id);
+      this.rejected.delete(id);
+      return renewed.accessToken;
+    }
+    await this.revokeQuietly(id, renewed, client);
+    if (kept === null || kept.resource !== tokens.resource) {
+      throw new BadRequestException(
+        'MCP_SERVER_NOT_SIGNED_IN',
+        'Not signed in',
+      );
+    }
+    return kept.accessToken;
+  }
+
+  /**
+   * Store a renewal unless the tokens it renewed were signed out or replaced
+   * while it was asked for; returns what the Keychain then holds, null for none.
+   */
+  private keepRenewal(
+    id: string,
+    bundle: McpSecretBundle,
+    renewedFrom: string,
+    renewed: McpOAuthTokens,
+  ): Promise<McpOAuthTokens | null> {
+    return this.inKeychainTurn(id, async () => {
+      const latest = await this.secrets.read(id).catch(() => undefined);
+      if (latest !== undefined && latest?.tokens?.accessToken !== renewedFrom) {
+        return latest?.tokens ?? null;
+      }
+      await this.putBundle(id, { ...(latest ?? bundle), tokens: renewed });
+      return renewed;
+    });
   }
 
   /** The bundle without tokens issued for another address, revoked first where the server offers it. */
@@ -715,14 +819,11 @@ export class McpOAuthService {
     if (tokens === undefined || sameResource(tokens.resource, url)) {
       return bundle;
     }
+    this.endSignIn(id);
     if (bundle.client !== undefined) {
-      await this.revoke(tokens, bundle.client).catch((error: unknown) =>
-        this.logger.warn(
-          `could not revoke the old sign-in of MCP server ${id}: ${errorText(error)}`,
-        ),
-      );
+      await this.revokeQuietly(id, tokens, bundle.client);
     }
-    await this.putBundle(id, rest);
+    await this.inKeychainTurn(id, () => this.putBundle(id, rest));
     this.refreshFailures.delete(id);
     this.rejected.delete(id);
     this.failedSignIns.delete(id);
@@ -749,7 +850,10 @@ export class McpOAuthService {
       stored.via !== 'cimd' &&
       stored.redirectUri === redirectUri
     ) {
-      if (stored.issuer === issuer) {
+      if (
+        stored.issuer === issuer &&
+        (stored.via !== 'dcr' || stored.scope === scope)
+      ) {
         return { client: stored };
       }
       if (stored.via === 'manual' && stored.issuer === null) {
@@ -841,6 +945,7 @@ export class McpOAuthService {
         : { clientSecret: registered.client_secret }),
       redirectUri,
       issuer,
+      ...(scope === undefined ? {} : { scope }),
     };
   }
   private async revoke(
@@ -930,6 +1035,38 @@ export class McpOAuthService {
     });
   }
 
+  private async revokeQuietly(
+    id: string,
+    tokens: McpOAuthTokens,
+    client: McpOAuthClient,
+  ): Promise<void> {
+    await this.revoke(tokens, client).catch((error: unknown) =>
+      this.logger.warn(
+        `could not revoke a sign-in of MCP server ${id}: ${errorText(error)}`,
+      ),
+    );
+  }
+
+  private epochOf(id: string): number {
+    return this.epochs.get(id) ?? 0;
+  }
+
+  private endSignIn(id: string): void {
+    this.epochs.set(id, this.epochOf(id) + 1);
+  }
+
+  private inKeychainTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
+    const turn = (this.keychainTurns.get(id) ?? Promise.resolve()).then(work);
+    const settled = turn.catch(() => undefined);
+    this.keychainTurns.set(id, settled);
+    void settled.then(() => {
+      if (this.keychainTurns.get(id) === settled) {
+        this.keychainTurns.delete(id);
+      }
+    });
+    return turn;
+  }
+
   private putBundle(id: string, bundle: McpSecretBundle): Promise<void> {
     return this.secrets.write(id, bundle);
   }
@@ -1002,6 +1139,27 @@ function tokensOf(
     ...(tokens.scope === undefined ? {} : { scope: tokens.scope }),
     resource,
   };
+}
+
+/**
+ * An OpenID provider issues a refresh token only for `offline_access`, so a
+ * sign-in that asks for scopes also asks for it where the authorization server
+ * lists it; with no scope asked for, the server's default grant is left as is.
+ */
+function withOfflineAccess(
+  scope: string | undefined,
+  metadata: AuthorizationServerMetadata | undefined,
+): string | undefined {
+  if (
+    scope === undefined ||
+    metadata?.scopes_supported?.includes(OFFLINE_ACCESS) !== true
+  ) {
+    return scope;
+  }
+  const words = scope.split(' ').filter((word) => word !== '');
+  return words.includes(OFFLINE_ACCESS)
+    ? scope
+    : [...words, OFFLINE_ACCESS].join(' ');
 }
 
 /**

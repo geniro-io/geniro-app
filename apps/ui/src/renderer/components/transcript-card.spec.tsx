@@ -89,6 +89,38 @@ describe('TranscriptCardFooter', () => {
     container.remove();
   });
 
+  it('docked, draws its footer at the card’s end outside the body, so it sticks to the card and not to a body that starts below the header', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    act(() =>
+      root.render(
+        <CardLayoutProvider value="docked">
+          <TranscriptCard>
+            <TranscriptCardHeader title="Question" />
+            <TranscriptCardBody>
+              <p>Options</p>
+              <TranscriptCardFooter>
+                <button type="button">Approve</button>
+              </TranscriptCardFooter>
+            </TranscriptCardBody>
+          </TranscriptCard>
+        </CardLayoutProvider>,
+      ),
+    );
+    const card = container.querySelector<HTMLElement>(
+      '[data-slot="transcript-card"]',
+    )!;
+    const footer = container.querySelector<HTMLElement>(
+      '[data-slot="transcript-card-footer"]',
+    )!;
+    const slot = footer.parentElement!;
+    expect(slot.dataset.slot).toBe('transcript-card-footer-slot');
+    expect(card.lastElementChild).toBe(slot);
+    act(() => root.unmount());
+    container.remove();
+  });
+
   it('stays in the flow, and its card clips its corners, outside the dock', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);

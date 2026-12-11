@@ -52,7 +52,7 @@ export function UserFlagRow({
       <TranscriptCardBody>
         <p
           data-slot="user-flag-message"
-          className="text-[13px] leading-6 break-words whitespace-pre-wrap text-foreground">
+          className="text-[13px] leading-relaxed break-words whitespace-pre-wrap text-foreground">
           {flag.message}
         </p>
       </TranscriptCardBody>

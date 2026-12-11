@@ -166,6 +166,78 @@ describe('StandScenariosSeeder', () => {
     await rm(userDataRoot, { recursive: true, force: true });
   });
 
+  type Line = Record<string, unknown>;
+  const STUB_ARGV = [
+    '-p',
+    '--output-format',
+    'stream-json',
+    '--verbose',
+    '--input-format',
+    'stream-json',
+  ];
+
+  /** Starts the stub with its stdin open and collects every line it prints. */
+  function openStub(stub: string, args: readonly string[] = STUB_ARGV) {
+    const child = spawn(stub, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    const lines: Line[] = [];
+    const invalid: string[] = [];
+    let pending = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      const parts = (pending + chunk).split('\n');
+      pending = parts.pop() ?? '';
+      for (const part of parts) {
+        try {
+          lines.push(JSON.parse(part) as Line);
+        } catch {
+          invalid.push(part);
+        }
+      }
+    });
+    const exit = new Promise<number | null>((resolve) => {
+      child.on('exit', (code) => resolve(code));
+    });
+    return { child, lines, invalid, exit };
+  }
+
+  async function until(done: () => boolean, label: string): Promise<void> {
+    const deadline = Date.now() + 15_000;
+    while (!done()) {
+      if (Date.now() > deadline) {
+        throw new Error(`timed out waiting for ${label}`);
+      }
+      await new Promise((resolve) => {
+        setTimeout(resolve, 25);
+      });
+    }
+  }
+
+  /**
+   * A read the stub holds on: the input goes in and stdin closes, as spawnSync
+   * did; the lines are read until `printed` holds, then 300 ms more so a line
+   * printed late still shows, and the stub is stopped.
+   */
+  async function heldRead(
+    stub: string,
+    input: string,
+    printed: (lines: Line[]) => boolean,
+    label: string,
+  ): Promise<Line[]> {
+    const stream = openStub(stub);
+    try {
+      stream.child.stdin.end(input);
+      await until(() => printed(stream.lines), label);
+      await new Promise((resolve) => {
+        setTimeout(resolve, 300);
+      });
+      expect(stream.invalid).toEqual([]);
+      return stream.lines;
+    } finally {
+      stream.child.kill('SIGTERM');
+      await stream.exit;
+    }
+  }
+
   async function seed(scenarios: readonly StandScenarioName[]): Promise<void> {
     const em = db.em.fork();
     await new StandScenariosSeeder().run(em, {
@@ -535,14 +607,6 @@ describe('StandScenariosSeeder', () => {
     });
 
     describe('the stub claude on the questions prompt', () => {
-      const argv = [
-        '-p',
-        '--output-format',
-        'stream-json',
-        '--verbose',
-        '--input-format',
-        'stream-json',
-      ];
       const prompt = JSON.stringify({
         type: 'user',
         message: {
@@ -572,16 +636,22 @@ describe('StandScenariosSeeder', () => {
               },
           );
 
+      const asksOf = (printed: Line[]) =>
+        printed
+          .filter((line) => line.type === 'control_request')
+          .map((line) => line.request_id);
+
       it('asks one question card at once, and the second only once ask-next exists', async () => {
         await seed(['waiting-questions']);
         const stub = join(userDataRoot, 'stand-cli', 'claude');
 
-        const first = spawnSync(stub, argv, {
-          input: `${prompt}\n`,
-          encoding: 'utf8',
-          timeout: 1_500,
-        });
-        const firstAsks = linesOf(first.stdout).filter(
+        const first = await heldRead(
+          stub,
+          `${prompt}\n`,
+          (printed) => asksOf(printed).length >= 1,
+          'the first question card',
+        );
+        const firstAsks = first.filter(
           (line) => line.type === 'control_request',
         );
         expect(firstAsks.map((line) => line.request_id)).toEqual([
@@ -594,23 +664,20 @@ describe('StandScenariosSeeder', () => {
 
         mkdirSync(join(userDataRoot, 'working-threads'), { recursive: true });
         writeFileSync(join(userDataRoot, 'working-threads', 'ask-next'), '');
-        const both = spawnSync(stub, argv, {
-          input: `${prompt}\n`,
-          encoding: 'utf8',
-          timeout: 3_000,
-        });
-        expect(
-          linesOf(both.stdout)
-            .filter((line) => line.type === 'control_request')
-            .map((line) => line.request_id),
-        ).toEqual(['stand-question-1', 'stand-question-2']);
-      }, 15_000);
+        const both = await heldRead(
+          stub,
+          `${prompt}\n`,
+          (printed) => asksOf(printed).length >= 2,
+          'the second question card',
+        );
+        expect(asksOf(both)).toEqual(['stand-question-1', 'stand-question-2']);
+      }, 20_000);
 
       it('finishes its turn once both cards are answered', async () => {
         await seed(['waiting-questions']);
         const stub = join(userDataRoot, 'stand-cli', 'claude');
 
-        const answered = spawnSync(stub, argv, {
+        const answered = spawnSync(stub, STUB_ARGV, {
           input: [
             prompt,
             answer('stand-question-1'),
@@ -1831,28 +1898,18 @@ describe('StandScenariosSeeder', () => {
             },
           }),
         ].join('\n') + '\n';
-      const argv = [
-        '-p',
-        '--output-format',
-        'stream-json',
-        '--verbose',
-        '--input-format',
-        'stream-json',
-      ];
-      const held = spawnSync(stub, argv, {
-        input: turnInput,
-        encoding: 'utf8',
-        timeout: 1_500,
-      });
-      const heldTypes = held.stdout
-        .trim()
-        .split('\n')
-        .map((line) => (JSON.parse(line) as { type: string }).type);
+      const held = await heldRead(
+        stub,
+        turnInput,
+        (printed) => printed.length >= 3,
+        'the working thread to print its three opening lines',
+      );
+      const heldTypes = held.map((line) => line.type);
       expect(heldTypes).toEqual(['control_response', 'system', 'assistant']);
 
       mkdirSync(join(userDataRoot, 'working-threads'), { recursive: true });
       writeFileSync(join(userDataRoot, 'working-threads', 'release'), '');
-      const released = spawnSync(stub, argv, {
+      const released = spawnSync(stub, STUB_ARGV, {
         input: turnInput,
         encoding: 'utf8',
         timeout: 20_000,
@@ -1876,38 +1933,24 @@ describe('StandScenariosSeeder', () => {
           'utf8',
         ),
       ).toContain('"-p"');
-    });
+    }, 20_000);
 
     it('launches three background commands first when told to, each announced as a running task', async () => {
       await seed(['command-center']);
       const stub = join(userDataRoot, 'stand-cli', 'claude');
-      const held = spawnSync(
+      const lines = await heldRead(
         stub,
-        [
-          '-p',
-          '--output-format',
-          'stream-json',
-          '--verbose',
-          '--input-format',
-          'stream-json',
-        ],
-        {
-          input:
-            JSON.stringify({
-              type: 'user',
-              message: {
-                role: 'user',
-                content: [{ type: 'text', text: STAND_STUB_PROMPTS.terminals }],
-              },
-            }) + '\n',
-          encoding: 'utf8',
-          timeout: 1_500,
-        },
+        JSON.stringify({
+          type: 'user',
+          message: {
+            role: 'user',
+            content: [{ type: 'text', text: STAND_STUB_PROMPTS.terminals }],
+          },
+        }) + '\n',
+        (printed) =>
+          printed.filter((line) => line.subtype === 'task_started').length >= 3,
+        'the three background commands to start',
       );
-      const lines = held.stdout
-        .trim()
-        .split('\n')
-        .map((line) => JSON.parse(line) as Record<string, unknown>);
       const launches = lines.flatMap((line) => {
         const content = (line.message as { content?: unknown[] } | undefined)
           ?.content;
@@ -1932,7 +1975,7 @@ describe('StandScenariosSeeder', () => {
       );
       // Still held on its foreground wait, as a working thread is.
       expect(lines.at(-1)?.type).toBe('assistant');
-    });
+    }, 20_000);
 
     it('writes the manager chat with its short exchange', async () => {
       await seed(['command-center']);
@@ -1980,17 +2023,7 @@ describe('StandScenariosSeeder', () => {
   });
 
   describe('the stub claude with sub-agents', () => {
-    type Line = Record<string, unknown>;
     type Block = { type?: string; text?: string; tool_use_id?: string };
-    const argv = [
-      '-p',
-      '--output-format',
-      'stream-json',
-      '--verbose',
-      '--input-format',
-      'stream-json',
-    ];
-
     const userText = (text: string): string =>
       `${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } })}\n`;
     const blocksOf = (line: Line): Block[] => {
@@ -2011,42 +2044,6 @@ describe('StandScenariosSeeder', () => {
           typeof line.parent_tool_use_id === 'string' &&
           blocksOf(line).some((block) => block.type === 'tool_result'),
       ).length;
-
-    /** Starts the stub with its stdin open and collects every line it prints. */
-    function openStub(stub: string) {
-      const child = spawn(stub, argv, { stdio: ['pipe', 'pipe', 'pipe'] });
-      const lines: Line[] = [];
-      const invalid: string[] = [];
-      let pending = '';
-      child.stdout.setEncoding('utf8');
-      child.stdout.on('data', (chunk: string) => {
-        const parts = (pending + chunk).split('\n');
-        pending = parts.pop() ?? '';
-        for (const part of parts) {
-          try {
-            lines.push(JSON.parse(part) as Line);
-          } catch {
-            invalid.push(part);
-          }
-        }
-      });
-      const exit = new Promise<number | null>((resolve) => {
-        child.on('exit', (code) => resolve(code));
-      });
-      return { child, lines, invalid, exit };
-    }
-
-    async function until(done: () => boolean, label: string): Promise<void> {
-      const deadline = Date.now() + 15_000;
-      while (!done()) {
-        if (Date.now() > deadline) {
-          throw new Error(`timed out waiting for ${label}`);
-        }
-        await new Promise((resolve) => {
-          setTimeout(resolve, 25);
-        });
-      }
-    }
 
     it('holds a message sent mid-turn until the synchronous sub-agents return, then answers it', async () => {
       await seed(['command-center']);
@@ -2234,7 +2231,7 @@ describe('StandScenariosSeeder', () => {
           }),
         );
         try {
-          const child = spawn(stub, [...argv, '--mcp-config', config], {
+          const child = spawn(stub, [...STUB_ARGV, '--mcp-config', config], {
             stdio: ['pipe', 'pipe', 'pipe'],
           });
           const lines: Line[] = [];

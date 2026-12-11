@@ -1,10 +1,4 @@
-import {
-  FolderOpen,
-  MoreHorizontal,
-  Pencil,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { FolderOpen, MoreHorizontal, Pencil, Trash2, X } from 'lucide-react';
 import { memo, useEffect, useRef, useState } from 'react';
 
 import type {

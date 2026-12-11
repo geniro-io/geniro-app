@@ -672,9 +672,8 @@ function planTagOf(plan: string): string {
 }
 
 /**
- * Whose allowance the block shows, in one line: the CLI and the profile folder,
- * so "plan" here cannot be read as a Geniro plan. Only the profile gives way to
- * an ellipsis; the words around it stay whole.
+ * Whose allowance the block shows, in one line: the CLI and the profile folder.
+ * Only the profile gives way to an ellipsis; the words before it stay whole.
  */
 function PlanAccountLine({
   account,
@@ -691,7 +690,6 @@ function PlanAccountLine({
         Your {account.agent} account ·{' '}
       </span>
       <RowText>{account.profile}</RowText>
-      <span className="shrink-0 whitespace-pre"> · not a Geniro plan</span>
     </Row>
   );
 }

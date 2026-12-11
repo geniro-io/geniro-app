@@ -44,7 +44,9 @@ export function StateGlyph({
 } & LucideProps): React.JSX.Element {
   const { Icon, tone, spin } = STATE_GLYPH[state];
   if (spin === true) {
-    return <Spinner pace="frames" className={cn('size-[12px]', tone, className)} />;
+    return (
+      <Spinner pace="frames" className={cn('size-[12px]', tone, className)} />
+    );
   }
   return (
     <Icon

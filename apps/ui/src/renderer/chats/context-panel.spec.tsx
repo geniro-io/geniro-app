@@ -434,15 +434,14 @@ describe('the plan limits', () => {
     expect(section?.textContent).toContain('Claude (long name) plan limits');
     const line = container.querySelector('[data-slot="plan-limits-account"]');
     expect(line?.textContent).toBe(
-      'Your Claude (long name) account · .claude-price-field · not a Geniro plan',
+      'Your Claude (long name) account · .claude-price-field',
     );
     expect(line?.getAttribute('title')).toBe(ACCOUNT_DIR);
-    // The words around the profile keep their edge spaces inside the flex row.
+    // The words before the profile keep their edge space inside the flex row.
     const edges = line!.querySelectorAll(':scope > span.shrink-0');
-    expect(edges).toHaveLength(2);
-    for (const part of edges) {
-      expect(part.className.split(/\s+/)).toContain('whitespace-pre');
-    }
+    expect(edges).toHaveLength(1);
+    expect(edges[0]!.className.split(/\s+/)).toContain('whitespace-pre');
+    expect(line?.textContent).not.toContain('Geniro');
   });
 
   it('says Default profile, with no folder to name, for the CLI’s own login', () => {
@@ -461,7 +460,7 @@ describe('the plan limits', () => {
 
     const line = container.querySelector('[data-slot="plan-limits-account"]');
     expect(line?.textContent).toBe(
-      'Your Claude (long name) account · Default profile · not a Geniro plan',
+      'Your Claude (long name) account · Default profile',
     );
     expect(line?.hasAttribute('title')).toBe(false);
   });
@@ -507,9 +506,7 @@ describe('the plan limits', () => {
     );
     expect(
       reason?.querySelector('[data-slot="plan-limits-account"]')?.textContent,
-    ).toBe(
-      'Your Claude (long name) account · .claude-price-field · not a Geniro plan',
-    );
+    ).toBe('Your Claude (long name) account · .claude-price-field');
     expect(reason?.querySelector('.uppercase')).toBeNull();
   });
 
@@ -532,7 +529,7 @@ describe('the plan limits', () => {
     ).toContain('Codex (long name) plan limits');
     expect(
       container.querySelector('[data-slot="plan-limits-account"]')?.textContent,
-    ).toBe('Your Codex (long name) account · .codex-work · not a Geniro plan');
+    ).toBe('Your Codex (long name) account · .codex-work');
   });
 
   it('keeps the plain heading and no account line where no account is named', () => {

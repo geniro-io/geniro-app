@@ -863,7 +863,7 @@ function CallTotals({
     <span
       data-slot="call-totals"
       title={`Total over ${calls}: each row states its own call`}
-      className="flex shrink-0 items-center gap-[8px] text-[12px] text-hint tabular-nums">
+      className="flex shrink-0 items-center gap-[8px] text-[12px] text-hint tabular-nums max-sm:gap-[6px]">
       <span data-slot="call-totals-label" className="hidden sm:block">
         total
       </span>

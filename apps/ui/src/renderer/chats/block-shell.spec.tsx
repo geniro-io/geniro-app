@@ -864,12 +864,12 @@ describe('BlockShell figures', () => {
     expect(lineBreak?.className).toContain('max-sm:basis-full');
   });
 
-  it('keeps the figures on the title line on a phone with figuresInline, and lets them wrap only when they cannot fit', () => {
+  it('keeps the header one line on a phone with figuresInline: no wrap, whole figures, the title gives way', () => {
     act(() =>
       root.render(
         <BlockShell
           eyebrow="Team"
-          eyebrowIcon={<span />}
+          eyebrowIcon={<svg data-testid="kind-glyph" />}
           title="Team activity"
           figuresInline
           figures={<span>total</span>}>
@@ -880,10 +880,17 @@ describe('BlockShell figures', () => {
 
     const header = container.querySelector('[data-slot="block-header"]')!;
     expect(header.querySelector('[data-slot="phone-line-break"]')).toBeNull();
-    expect(header.className).toContain('max-sm:flex-wrap');
-    expect(header.firstElementChild?.className).toContain('max-sm:flex-auto');
+    expect(header.className).not.toContain('max-sm:flex-wrap');
     const figures = container.querySelector('[data-slot="block-figures"]');
     expect(figures?.className).not.toContain('max-sm:order-4');
+    expect(figures?.className).toContain('shrink-0');
+    expect(header.querySelector('[data-slot="row-text"]')?.className).toContain(
+      'truncate',
+    );
+    expect(
+      container.querySelector('[data-testid="kind-glyph"]')?.parentElement
+        ?.className,
+    ).toContain('max-sm:[&_svg]:hidden');
   });
 
   it('right-aligns the figures on a phone when no state mark stands beside them', () => {

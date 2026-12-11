@@ -771,8 +771,9 @@ export function BlockShell({
    */
   figures?: React.ReactNode;
   /**
-   * Keeps the figures on the title line on a phone while they fit; they take
-   * a line of their own only when they cannot, so nothing is cut.
+   * Keeps the header one line on a phone: the figures stay beside the title,
+   * the kind glyph is left off, and only the title gives way when the line is
+   * short, never a count or a figure.
    */
   figuresInline?: boolean;
   /** One line of where this block has got to, shown only while it is SHUT. */
@@ -793,7 +794,11 @@ export function BlockShell({
   const fold = useWorkFold({ memoryKey, collapsible, defaultOpen });
   const { open, rootRef, jumpToEnd } = fold;
   const kindIcon = (
-    <span className="flex shrink-0 items-center text-muted-foreground [&_svg]:size-[14px]">
+    <span
+      className={cn(
+        'flex shrink-0 items-center text-muted-foreground [&_svg]:size-[14px]',
+        figuresInline && 'max-sm:[&_svg]:hidden',
+      )}>
       {eyebrowIcon}
       <span className="sr-only">{eyebrow}</span>
     </span>
@@ -840,7 +845,7 @@ export function BlockShell({
             data-slot="block-figures"
             className={cn(
               'flex min-w-0 items-center',
-              !figuresInline && 'max-sm:order-4',
+              figuresInline ? 'shrink-0' : 'max-sm:order-4',
               stateMark === null && 'max-sm:ml-auto',
             )}>
             {figures}
@@ -882,7 +887,10 @@ export function BlockShell({
           headerRow,
           collapsible && 'transition-colors duration-fast hover:bg-accent',
           open && 'border-b border-border',
-          hasFigures && 'max-sm:flex-wrap max-sm:gap-y-[2px] max-sm:pb-[6px]',
+          hasFigures &&
+            !figuresInline &&
+            'max-sm:flex-wrap max-sm:gap-y-[2px] max-sm:pb-[6px]',
+          figuresInline && 'max-sm:gap-[6px]',
         )}>
         {collapsible ? (
           <button
@@ -892,7 +900,7 @@ export function BlockShell({
             onClick={fold.toggle}
             className={cn(
               'flex min-h-[36px] min-w-0 flex-1 items-center gap-[8px] rounded-md text-left text-[13px] font-normal focus-outline',
-              figuresInline && 'max-sm:flex-auto',
+              figuresInline && 'max-sm:gap-[6px]',
             )}>
             {identity}
           </button>
@@ -900,7 +908,7 @@ export function BlockShell({
           <div
             className={cn(
               'flex min-w-0 flex-1 items-center gap-[8px]',
-              figuresInline && 'max-sm:flex-auto',
+              figuresInline && 'max-sm:gap-[6px]',
             )}>
             {identity}
           </div>

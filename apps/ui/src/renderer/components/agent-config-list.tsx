@@ -711,19 +711,22 @@ function AgentRowGroup({
               {name}
             </span>
           </span>
-          {status.version ? (
-            <RowText
-              className="type-mono shrink-[1000] text-hint"
-              title={status.version}>
-              <span className="max-sm:hidden">{status.version}</span>
-              <span className="hidden max-sm:inline">
-                {leadingVersion(status.version)}
-              </span>
-            </RowText>
-          ) : null}
-          <span className="flex-1" />
-          <span data-slot="agent-state" className="min-w-0" title={mark.label}>
-            <StatusDot tone={mark.tone} word={mark.label} />
+          <span className="flex min-w-0 flex-1 items-center gap-[10px]">
+            {status.version ? (
+              <RowText className="type-mono text-hint" title={status.version}>
+                <span className="max-sm:hidden">{status.version}</span>
+                <span className="hidden max-sm:inline">
+                  {leadingVersion(status.version)}
+                </span>
+              </RowText>
+            ) : null}
+            <span className="flex-1" />
+            <span
+              data-slot="agent-state"
+              className="max-w-full shrink-0"
+              title={mark.label}>
+              <StatusDot tone={mark.tone} word={mark.label} />
+            </span>
           </span>
         </button>
         <span className="max-sm:hidden">{rowAction}</span>

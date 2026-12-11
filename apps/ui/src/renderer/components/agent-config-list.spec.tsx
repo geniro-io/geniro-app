@@ -1349,7 +1349,7 @@ describe('AgentConfigList — the update press, More settings and the row layout
     expect(buttonsNamed(el, 'More settings')).toHaveLength(0);
   });
 
-  it('on a narrow row the name stays whole and the version carries the dominant shrink, so it gives way before the state', () => {
+  it('on a narrow row the name stays whole, and the status shares one flex row with the version without shrinking of its own', () => {
     const el = render(
       <AgentConfigList
         {...baseProps}
@@ -1365,11 +1365,14 @@ describe('AgentConfigList — the update press, More settings and the row layout
     );
     const version = row.querySelector<HTMLElement>('.type-mono')!;
     expect(version.className).toContain('truncate');
-    expect(version.className).toContain('shrink-[1000]');
+    expect(version.className).not.toMatch(/shrink-\[/);
     const state = row.querySelector<HTMLElement>('[data-slot="agent-state"]')!;
-    expect(state.className).toContain('min-w-0');
-    expect(state.className).not.toMatch(/(^|\s)shrink-/);
+    expect(state.className).toContain('shrink-0');
+    expect(state.className).toContain('max-w-full');
+    expect(state.parentElement).toBe(version.parentElement);
+    expect(state.parentElement!.className).toContain('min-w-0');
     expect(state.querySelector('.truncate')).not.toBeNull();
+    expect(state.title).toBe(state.textContent.trim());
   });
 
   it('keeps the whole state text on hover when the update version runs long', () => {

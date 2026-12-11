@@ -180,9 +180,7 @@ export function SignInsCard({
                 <span data-slot="sign-ins-name" className="max-sm:block">
                   {parts.name}
                 </span>
-                <span aria-hidden="true" className="max-sm:hidden">
-                  {' · '}
-                </span>
+                <span className="max-sm:hidden">{' · '}</span>
                 <span data-slot="sign-ins-detail" className="max-sm:block">
                   {parts.detail}
                 </span>

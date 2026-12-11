@@ -448,6 +448,46 @@ describe('a thread question relayed into the manager chat', () => {
     expect(openChat).toHaveBeenCalledExactlyOnceWith('thread-1');
   });
 
+  it('docked, a relayed permission is headed by the same thread line, its ways in ahead of the buttons', () => {
+    act(() =>
+      root.render(
+        <CardLayoutProvider value="docked">
+          <ThreadOpenContext.Provider value={() => undefined}>
+            <ThreadDestinationsContext.Provider value={DESTINATIONS}>
+              <ApprovalCard
+                toolName={THREAD_QUESTION_CARD}
+                input={RELAYED_PERMISSION}
+                requestId="relay-3"
+                verdict={null}
+                onRespond={vi.fn()}
+              />
+            </ThreadDestinationsContext.Provider>
+          </ThreadOpenContext.Provider>
+        </CardLayoutProvider>,
+      ),
+    );
+    const card = container.querySelector<HTMLElement>(
+      '[data-slot="thread-question-card"]',
+    )!;
+    const head = container.querySelector<HTMLElement>(
+      '[data-slot="thread-question-head"]',
+    )!;
+    expect(card.contains(head)).toBe(true);
+    expect(head.dataset.compact).toBe('true');
+    expect(head.textContent).toContain('Billing cache');
+    for (const slot of [
+      'thread-question-open-chat',
+      'thread-question-go',
+      'thread-question-new-popup',
+    ]) {
+      expect(card.querySelector(`[data-slot="${slot}"]`)).not.toBeNull();
+    }
+    expect(
+      head.compareDocumentPosition(button('Approve')!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('draws no Open chat and no messages where the view can neither open the thread nor read it', () => {
     renderCard(RELAYED_QUESTION);
     expect(

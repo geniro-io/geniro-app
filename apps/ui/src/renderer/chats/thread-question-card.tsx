@@ -290,11 +290,6 @@ export function ThreadRequestHead({
 }
 
 /**
- * A docked card's top: one line naming the thread — its face, its title and
- * its state as a glyph — with its ways in as icon buttons. The chips and the
- * question label are left out; the state word is the glyph's name.
- */
-/**
  * A docked card's own header row: the thread's face and title, its state as a
  * glyph and its ways in as icon buttons, with the card's count of questions
  * after the title. The chips and the question label are left out; the state
@@ -442,7 +437,7 @@ export function ThreadRequestContext({
  * question on one line and keeps the thread's messages folded. Folded, it is
  * the thread's card alone, which names the thread itself. Docked above the
  * composer, its top is one line naming the thread with its state and its ways
- * in, then the question, and the thread's messages stand folded below it.
+ * in, then the request, and the thread's messages stand folded below it.
  */
 export function ThreadQuestionCard({
   relay,

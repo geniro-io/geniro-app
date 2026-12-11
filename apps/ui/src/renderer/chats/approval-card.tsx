@@ -1492,7 +1492,10 @@ function PermissionCard({
   ) => void;
 }): React.JSX.Element {
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
-  const gallery = useCardLayout() === 'gallery';
+  const layout = useCardLayout();
+  const gallery = layout === 'gallery';
+  const docked = layout === 'docked';
+  const threadLine = useContext(DockedThreadLineContext);
   // A file edit under review reads as a diff, not as raw JSON — the same
   // red/green view the tool-group rows use once the call has run.
   const diff = editDiffOf(toolName, input);
@@ -1650,27 +1653,31 @@ function PermissionCard({
         <span className="text-destructive">−{diffFiguresOf(diff).removed}</span>
       </>
     );
+  const permissionHeader =
+    docked && threadLine !== null ? (
+      threadLine(null)
+    ) : (
+      <SettledCardHeader
+        fold={settledFold}
+        outcome={verdict === true && !notSaved}
+        summary={settledSummary(
+          verdictVerb,
+          verdictDetail,
+          resource !== null
+            ? null
+            : changeCard
+              ? proposal
+              : permissionReceiptDetail,
+        )}
+        icon={headerIcon}
+        title={headerTitle}
+        meta={headerMeta}
+        aside={headerAside}
+      />
+    );
   const card = (
     <TranscriptCard needsYou={verdict === null && !expired}>
-      {headline ?? (
-        <SettledCardHeader
-          fold={settledFold}
-          outcome={verdict === true && !notSaved}
-          summary={settledSummary(
-            verdictVerb,
-            verdictDetail,
-            resource !== null
-              ? null
-              : changeCard
-                ? proposal
-                : permissionReceiptDetail,
-          )}
-          icon={headerIcon}
-          title={headerTitle}
-          meta={headerMeta}
-          aside={headerAside}
-        />
-      )}
+      {headline ?? permissionHeader}
       {settledFold.collapsed ? null : (
         <TranscriptCardBody className="flex flex-col gap-[8px]">
           {/* Sits OUTSIDE the diff/pre ternary below on purpose: both arms are one

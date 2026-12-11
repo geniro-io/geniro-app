@@ -33,7 +33,8 @@ export function takesTyping(node: Element | null): boolean {
  * Whether the on-screen keyboard is up: a field that takes typing holds the
  * focus on a touch screen, which is exactly when the platform raises it. Read
  * from the focus rather than from a shrunken viewport, whose size also moves
- * with the browser's own toolbars.
+ * with the browser's own toolbars. It also re-reads on page changes: WebKit sends
+ * no focusout for a removed field.
  */
 export function useSoftKeyboardOpen(): boolean {
   const touch = useMediaQuery('(pointer: coarse)');
@@ -50,6 +51,7 @@ export function useSoftKeyboardOpen(): boolean {
     let pressing = false;
     let closeOwed = false;
     let release: ReturnType<typeof setTimeout> | undefined;
+    const watch = new MutationObserver(() => read());
     const settle = (next: boolean): void => {
       if (!next && pressing) {
         closeOwed = true;
@@ -57,6 +59,11 @@ export function useSoftKeyboardOpen(): boolean {
       }
       closeOwed = false;
       setTyping(next);
+      if (next) {
+        watch.observe(document.body, { childList: true, subtree: true });
+      } else {
+        watch.disconnect();
+      }
     };
     const read = (): void => settle(takesTyping(document.activeElement));
     // While `focusout` runs the focus already sits on the body, so the field
@@ -89,6 +96,7 @@ export function useSoftKeyboardOpen(): boolean {
     document.addEventListener('mouseup', lift, true);
     return () => {
       clearTimeout(release);
+      watch.disconnect();
       document.removeEventListener('focusin', read);
       document.removeEventListener('focusout', leave);
       document.removeEventListener('mousedown', press, true);

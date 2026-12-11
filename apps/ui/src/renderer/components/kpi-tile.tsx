@@ -124,7 +124,8 @@ function HeroSparkline({
       width={width}
       height={height}
       viewBox={`0 0 ${width} ${height}`}
-      className="-my-[2px] -mr-[2px] shrink-0 text-hint max-sm:-mr-[4px]">
+      preserveAspectRatio="none"
+      className="-my-[2px] -mr-[2px] min-w-0 shrink text-hint max-sm:-mr-[4px]">
       {segments
         .filter((segment) => segment.length > 1)
         .map((segment, index) => (
@@ -241,7 +242,7 @@ export function KpiTile({
         <div
           data-slot="kpi-caption-row"
           className="flex min-w-0 items-center gap-[8px]">
-          <span className="type-meta min-w-0 truncate text-muted-foreground">
+          <span className="type-meta max-w-full shrink-0 truncate text-muted-foreground">
             {caption}
           </span>
           {trend === null || unmeasured ? null : (

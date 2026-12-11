@@ -399,7 +399,7 @@ export function WorkingAgentsChip({
                 avatar: tile.lead.calleeAvatar,
                 lead: tile.lead.calleeKey === leadId,
               }}
-              others={tile.others}
+              others={live.length > 0 ? 0 : tile.others}
               activity={activity}
               size="chip"
             />

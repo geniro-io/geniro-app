@@ -121,6 +121,25 @@ describe('TranscriptCardFooter', () => {
     container.remove();
   });
 
+  it('docked, keeps the card’s own side and foot padding when the body that held it drew them', () => {
+    const footer = footerOf(
+      <CardLayoutProvider value="docked">
+        <TranscriptCard>
+          <TranscriptCardBody>
+            <TranscriptCardFooter className="px-0 pb-0">
+              <button type="button">Apply selected</button>
+            </TranscriptCardFooter>
+          </TranscriptCardBody>
+        </TranscriptCard>
+      </CardLayoutProvider>,
+    );
+    const classes = footer.className.split(' ');
+    expect(classes).toContain('px-[12px]');
+    expect(classes).toContain('pb-[24px]');
+    expect(classes).not.toContain('px-0');
+    expect(classes).not.toContain('pb-0');
+  });
+
   it('stays in the flow, and its card clips its corners, outside the dock', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);

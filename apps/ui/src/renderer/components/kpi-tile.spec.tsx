@@ -74,7 +74,7 @@ describe('KpiTile hero', () => {
     expect(el.querySelector('[data-slot="kpi-sparkline"]')).not.toBeNull();
   });
 
-  it('draws the sparkline in the caption row, so a long caption gives way to it', () => {
+  it('draws the sparkline in the caption row, where it gives way and the caption keeps its words', () => {
     const el = render(
       <KpiTile
         layout="hero"
@@ -86,9 +86,13 @@ describe('KpiTile hero', () => {
     );
     const row = el.querySelector('[data-slot="kpi-caption-row"]');
     expect(row?.querySelector('[data-slot="kpi-sparkline"]')).not.toBeNull();
-    expect(row?.querySelector('span.truncate')?.textContent).toBe(
-      'Pull requests',
-    );
+    const caption = row?.querySelector('span.truncate');
+    expect(caption?.textContent).toBe('Pull requests');
+    expect(caption?.classList).toContain('shrink-0');
+    const sparkline = row?.querySelector('[data-slot="kpi-sparkline"]');
+    expect(sparkline?.classList).toContain('shrink');
+    expect(sparkline?.classList).toContain('min-w-0');
+    expect(sparkline?.getAttribute('preserveAspectRatio')).toBe('none');
   });
 
   it('draws its footer in place of the sub-figure', () => {

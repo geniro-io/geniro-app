@@ -213,6 +213,7 @@ export function TranscriptCardFooter({
 }: React.ComponentProps<'div'>): React.ReactNode {
   const layout = useCardLayout();
   const slot = useContext(CardFooterSlotContext);
+  const portalled = layout === 'docked' && slot !== null;
   const footer = (
     <div
       data-slot="transcript-card-footer"
@@ -224,13 +225,12 @@ export function TranscriptCardFooter({
         layout === 'docked' &&
           '-mt-[4px] sticky bottom-0 z-[1] border-t border-border/60 bg-card pt-[10px] pb-[24px] shadow-[0_10px_0_var(--card)]',
         className,
+        portalled && 'px-[12px] pb-[24px]',
       )}
       {...props}
     />
   );
-  return layout === 'docked' && slot !== null
-    ? createPortal(footer, slot)
-    : footer;
+  return portalled ? createPortal(footer, slot) : footer;
 }
 
 /** The age of a gallery card, the last item of its footer bar; nothing in the chat. */

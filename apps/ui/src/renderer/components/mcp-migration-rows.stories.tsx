@@ -107,6 +107,39 @@ const KEYED = aFound({
   keyInDefinition: true,
 });
 
+const LINEAR_TWO_CLIS = aFound({
+  key: 'k-linear-two',
+  name: 'linear',
+  target: 'https://mcp.linear.test/mcp',
+  sources: [
+    aSource({
+      id: 'src-linear-claude',
+      cli: 'claude',
+      profile: '/Users/me/.claude',
+      profileName: 'Personal',
+    }),
+    aSource({
+      id: 'src-linear-cursor',
+      cli: 'cursor-agent',
+      file: '/Users/me/.cursor/mcp.json',
+    }),
+  ],
+});
+
+const LONG_ADDRESS = aFound({
+  key: 'k-docs',
+  name: 'docs',
+  target:
+    'https://docs-mcp.example.test/tenants/acme-engineering/workspaces/platform-team/mcp?region=eu-central-1',
+  sources: [
+    aSource({
+      id: 'src-docs',
+      cli: 'cursor-agent',
+      file: '/Users/me/.cursor/mcp.json',
+    }),
+  ],
+});
+
 const noop = (): void => undefined;
 
 function Card({
@@ -158,6 +191,9 @@ function Cards(): React.JSX.Element {
       <Card server={SENTRY} busy error="sentry is already in your list" />
       <Card server={FIGMA} />
       <Card server={KEYED} />
+      <Card server={LINEAR_TWO_CLIS} />
+      <Card server={LINEAR_TWO_CLIS} error="linear is already in your list" />
+      <Card server={LONG_ADDRESS} heldLabel="Global" />
       <Card server={FIGMA} dismissed />
     </ul>
   );

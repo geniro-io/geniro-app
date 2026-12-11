@@ -190,7 +190,7 @@ function RowName({
 }
 
 const ROW_CARD =
-  'flex min-w-0 flex-col gap-[8px] rounded-[10px] bg-card px-[14px] py-[10px] max-sm:px-[12px]';
+  'flex min-w-0 flex-wrap items-center gap-x-[10px] gap-y-[6px] rounded-[10px] bg-card px-[14px] py-[10px] max-sm:px-[12px]';
 
 export interface McpMoveCardProps {
   server: McpDiscoveredServer;
@@ -317,6 +317,41 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
     (a, b) =>
       Number(projectSources.has(b.id)) - Number(projectSources.has(a.id)),
   );
+  const problem =
+    error !== null
+      ? { slot: 'mcp-move-card-error', text: error }
+      : group === 'blocked' && server.blocked !== null
+        ? { slot: 'mcp-move-card-blocked', text: server.blocked }
+        : null;
+  const address = (
+    <RowText
+      data-slot="mcp-move-card-address"
+      title={addressText(server, server.target)}
+      className="shrink-[8] text-[12.5px] text-muted-foreground">
+      {addressText(server, addressOf(server.target))}
+    </RowText>
+  );
+  const extras = (
+    <>
+      {elsewhere === null ? null : (
+        <span
+          data-slot="mcp-move-card-elsewhere"
+          className="flex min-w-0 shrink-[2] items-center gap-[4px] text-[12px] text-muted-foreground">
+          <ArrowRight aria-hidden="true" className="size-[12px] text-hint" />
+          <span className="truncate" title={elsewhere}>
+            {elsewhere}
+          </span>
+        </span>
+      )}
+      {heldLabel === null ? null : (
+        <StatusDot
+          tone="ok"
+          word={'In Geniro · ' + heldLabel}
+          className="max-w-full shrink-0 text-[12px]"
+        />
+      )}
+    </>
+  );
   return (
     <li
       data-slot="mcp-move-card"
@@ -324,93 +359,84 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
       data-group={group}
       data-dismissed={props.dismissed ? '' : undefined}
       className="flex min-w-0 flex-col gap-[6px]">
-      <div className={cn(ROW_CARD, props.dismissed && 'opacity-70')}>
-        <Row gap={2.5}>
-          <McpServerIcon name={server.name} size={28} />
-          <RowText
-            title={server.name}
-            className="min-w-0 text-[13px] font-medium">
-            {server.name}
-          </RowText>
-          <RowText
-            title={addressText(server, server.target)}
-            className="min-w-0 flex-1 text-[12.5px] text-muted-foreground">
-            {addressText(server, addressOf(server.target))}
-          </RowText>
-        </Row>
-        {group === 'blocked' ? (
-          <span
-            data-slot="mcp-move-card-blocked"
-            className="min-w-0 text-[12.5px] break-words text-foreground">
-            {server.blocked}
-          </span>
-        ) : null}
-        <div className="flex min-w-0 flex-wrap items-center gap-x-[8px] gap-y-[6px]">
-          <div
-            data-slot="mcp-move-card-sources"
-            title={sourcesLine(server)}
-            className="flex min-w-0 flex-auto flex-wrap items-center gap-[6px]">
-            {heldLabel === null ? null : (
-              <StatusDot
-                tone="ok"
-                word={'In Geniro · ' + heldLabel}
-                className="max-w-full text-[12px]"
-              />
-            )}
-            {sources.map((source) => {
-              const own = projectSources.has(source.id);
-              return (
-                <Tag
-                  key={source.id}
-                  data-project-copy={own ? '' : undefined}
-                  title={
-                    own ? 'This project’s agents load this copy' : undefined
-                  }
-                  className={cn(
-                    'max-w-[260px]',
-                    own && 'bg-info-soft text-foreground',
-                    source.moved && 'line-through',
-                  )}>
-                  <span className="truncate">
-                    {labels.get(source.id) ?? source.cli}
-                  </span>
-                  {own ? (
-                    <span data-slot="mcp-move-card-own" className="shrink-0">
-                      {PROJECT_COPY}
+      <div
+        data-slot="mcp-move-card-row"
+        className={cn(ROW_CARD, props.dismissed && 'opacity-70')}>
+        <McpServerIcon name={server.name} size={28} />
+        <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
+          <Row gap={1.5}>
+            <RowText
+              title={server.name}
+              className="max-w-[50%] shrink-0 text-[13px] font-medium">
+              {server.name}
+            </RowText>
+            <div
+              data-slot="mcp-move-card-sources"
+              title={sourcesLine(server)}
+              className="flex min-w-0 shrink-[2] items-center gap-[6px]">
+              {sources.map((source) => {
+                const own = projectSources.has(source.id);
+                return (
+                  <Tag
+                    key={source.id}
+                    data-project-copy={own ? '' : undefined}
+                    title={
+                      own ? 'This project’s agents load this copy' : undefined
+                    }
+                    className={cn(
+                      'max-w-[260px] min-w-0 shrink',
+                      own && 'bg-info-soft text-foreground',
+                      source.moved && 'line-through',
+                    )}>
+                    <span className="truncate">
+                      {labels.get(source.id) ?? source.cli}
                     </span>
-                  ) : null}
-                </Tag>
-              );
-            })}
-            {elsewhere === null ? null : (
-              <span
-                data-slot="mcp-move-card-elsewhere"
-                className="flex min-w-0 items-center gap-[4px] text-[12px] text-muted-foreground">
-                <ArrowRight
-                  aria-hidden="true"
-                  className="size-[12px] text-hint"
-                />
-                <span className="truncate" title={elsewhere}>
-                  {elsewhere}
-                </span>
-              </span>
-            )}
-          </div>
-          <div className="ml-auto flex shrink-0 items-center gap-[6px]">
-            <CardActions {...props} />
-          </div>
+                    {own ? (
+                      <span data-slot="mcp-move-card-own" className="shrink-0">
+                        {PROJECT_COPY}
+                      </span>
+                    ) : null}
+                  </Tag>
+                );
+              })}
+            </div>
+            {problem === null ? null : address}
+            {problem === null ? null : extras}
+          </Row>
+          {problem === null ? (
+            <Row gap={1.5}>
+              {address}
+              {extras}
+            </Row>
+          ) : (
+            <ErrorText
+              data-slot={problem.slot}
+              className="flex items-start gap-[4px] text-[12.5px]">
+              <TriangleAlert
+                aria-hidden="true"
+                className="size-[14px] shrink-0"
+              />
+              <span>{problem.text}</span>
+            </ErrorText>
+          )}
+        </div>
+        <div
+          data-slot="mcp-move-card-actions"
+          className="flex shrink-0 items-center gap-[6px] max-sm:basis-full max-sm:justify-end">
+          <CardActions {...props} />
         </div>
         {name === null || props.dismissed ? null : (
-          <div className="max-w-[320px]">
-            <RowName
-              initial={name.initial}
-              check={name.check}
-              onCommit={name.onCommit}
-            />
+          <div className="basis-full">
+            <div className="max-w-[320px]">
+              <RowName
+                initial={name.initial}
+                check={name.check}
+                onCommit={name.onCommit}
+              />
+            </div>
           </div>
         )}
       </div>
-      {error === null ? null : <ErrorText>{error}</ErrorText>}
     </li>
   );
 }

@@ -313,6 +313,63 @@ describe('McpMigrationDialog', () => {
     }
   });
 
+  it('reads a blocked reason as an error inside its card, with the warning sign', async () => {
+    await renderWith([FIGMA]);
+
+    const reason = cardOf('k-figma').querySelector<HTMLElement>(
+      '[data-slot="mcp-move-card-blocked"]',
+    );
+    expect(reason?.getAttribute('role')).toBe('alert');
+    expect(reason?.textContent).toContain(FIGMA.blocked);
+    expect(reason?.querySelector('svg.lucide-triangle-alert')).not.toBeNull();
+    expect(cardOf('k-figma').contains(reason)).toBe(true);
+  });
+
+  it('shows a failed move as an error inside its card row, not under the card', async () => {
+    api.moveDiscoveredMcpServers.mockResolvedValue({
+      moved: [],
+      skipped: [{ key: 'k-linear', reason: 'linear is already in your list' }],
+    });
+    await renderWith([LINEAR]);
+
+    await press(buttonIn(cardOf('k-linear'), 'Move'));
+
+    const failed = cardOf('k-linear').querySelector<HTMLElement>(
+      '[data-slot="mcp-move-card-error"]',
+    );
+    const row = cardOf('k-linear').querySelector<HTMLElement>(
+      '[data-slot="mcp-move-card-row"]',
+    );
+    expect(failed?.getAttribute('role')).toBe('alert');
+    expect(failed?.textContent).toContain('linear is already in your list');
+    expect(row?.contains(failed)).toBe(true);
+  });
+
+  it('keeps each card in one row: its CLI chips before its address, its buttons at the end of the row', async () => {
+    await renderWith([LINEAR]);
+
+    const card = cardOf('k-linear');
+    const row = card.querySelector<HTMLElement>(
+      '[data-slot="mcp-move-card-row"]',
+    );
+    const chips = card.querySelector<HTMLElement>(
+      '[data-slot="mcp-move-card-sources"]',
+    );
+    const address = card.querySelector<HTMLElement>(
+      '[data-slot="mcp-move-card-address"]',
+    );
+    const actions = card.querySelector<HTMLElement>(
+      '[data-slot="mcp-move-card-actions"]',
+    );
+    expect(actions?.parentElement).toBe(row);
+    expect(chips).not.toBeNull();
+    expect(address).not.toBeNull();
+    expect(
+      chips!.compareDocumentPosition(address!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('moves one server at once with its Move, turning off the copies ticked by default, and shows the result on its card', async () => {
     api.moveDiscoveredMcpServers.mockResolvedValue({
       moved: ['global/sentry'],

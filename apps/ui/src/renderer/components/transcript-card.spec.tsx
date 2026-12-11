@@ -321,4 +321,31 @@ describe('TranscriptCard attention bar', () => {
     act(() => root.unmount());
     container.remove();
   });
+
+  it('raises the bar above the docked footer', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    act(() =>
+      root.render(
+        <CardLayoutProvider value="docked">
+          <TranscriptCard needsYou>
+            <TranscriptCardFooter>
+              <button type="button">Approve</button>
+            </TranscriptCardFooter>
+          </TranscriptCard>
+        </CardLayoutProvider>,
+      ),
+    );
+    const bar = container.querySelector<HTMLElement>(
+      '[data-slot="attention-bar"]',
+    );
+    const footer = container.querySelector<HTMLElement>(
+      '[data-slot="transcript-card-footer"]',
+    );
+    expect(bar?.className.split(' ')).toContain('z-[2]');
+    expect(footer?.className.split(' ')).toContain('z-[1]');
+    act(() => root.unmount());
+    container.remove();
+  });
 });

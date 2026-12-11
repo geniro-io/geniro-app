@@ -12,7 +12,8 @@ import { cn } from './ui/utils';
  * that needs the user carries the straight attention bar and an attention kind
  * icon; a docked one (pinned above the composer) adds a hairline ring. A card
  * drawn inside one that already carries the bar draws neither a bar nor a
- * ground of its own, so it never covers that bar.
+ * ground of its own, so it never covers that bar; the bar also stands above
+ * the card's sticky footer.
  */
 export function TranscriptCard({
   needsYou = false,
@@ -40,7 +41,9 @@ export function TranscriptCard({
         className,
       )}
       {...props}>
-      {needsYou && !barAbove ? <AttentionBar inset="card" /> : null}
+      {needsYou && !barAbove ? (
+        <AttentionBar inset="card" className="z-[2]" />
+      ) : null}
       <AttentionBarAboveContext.Provider value={barAbove || needsYou}>
         <CardCaptionContext.Provider value={null}>
           <HeaderCaptionContext.Provider value={caption}>

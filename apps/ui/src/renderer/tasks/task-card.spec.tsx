@@ -395,7 +395,7 @@ describe('TaskCard — while an agent is on it', () => {
 
     expect(el.textContent).toContain('Working');
     expect(el.textContent).toContain('claude');
-    expect(el.querySelector('.animate-spin')).not.toBeNull();
+    expect(el.querySelector('[data-slot="spinner"]')).not.toBeNull();
   });
 
   it('says `cursor`, the word the rest of the app uses', () => {
@@ -439,7 +439,7 @@ describe('TaskCard — while an agent is on it', () => {
     // a finished run must look at rest.
     const el = card({ runId: 'r1' });
 
-    expect(el.querySelector('.animate-spin')).toBeNull();
+    expect(el.querySelector('[data-slot="spinner"]')).toBeNull();
     expect(el.getAttribute('aria-label')).not.toContain('working on it');
   });
 });

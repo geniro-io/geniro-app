@@ -92,7 +92,10 @@ import { hasEscapeLayer } from '../components/ui/escape-layers';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
-import { useKeptWhileSame } from '../components/use-kept-while-same';
+import {
+  useKeptEachWhileSame,
+  useKeptWhileSame,
+} from '../components/use-kept-while-same';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { createDaemonApis, describeDaemonError } from '../daemon-api';
@@ -121,7 +124,7 @@ import {
   type CommandCenterSharedStore,
   useCommandCenterShared,
 } from './command-center-shared';
-import { workingThreadsInGraphOrder } from './graph-order';
+import { type GraphThread, workingThreadsInGraphOrder } from './graph-order';
 import type { GraphFocus } from './graph-view';
 import { InboxToggle } from './inbox-toggle';
 import { ManagerDock } from './manager-dock';
@@ -238,6 +241,8 @@ function ThreadOpenersContexts({
     </ThreadOpenContext.Provider>
   );
 }
+
+const graphThreadId = (thread: GraphThread): string => thread.id;
 
 function useClock(): number {
   const [now, setNow] = useState(() => Date.now());
@@ -914,16 +919,41 @@ export function CommandCenter({
     ];
   });
 
-  const graphThreads = shown.map((card) => {
-    const view = viewOf(card);
-    const ask = askingByRun.get(card.run.id);
-    return {
-      id: card.run.id,
-      projectId: card.run.project?.id ?? null,
-      createdAt: card.run.createdAt,
-      view: ask === undefined ? view : { ...view, lastMessage: askLineOf(ask) },
-    };
-  });
+  const builtGraphThreads = useMemo(
+    () =>
+      shown.map((card) => {
+        const view = threadCardViewOf(
+          card,
+          rowPullRequestOf(card.run, pullRequests.byKey),
+          identities,
+          teamFaces,
+          now,
+          colorOfProject,
+        );
+        const ask = askingByRun.get(card.run.id);
+        return {
+          id: card.run.id,
+          projectId: card.run.project?.id ?? null,
+          createdAt: card.run.createdAt,
+          view:
+            ask === undefined ? view : { ...view, lastMessage: askLineOf(ask) },
+        };
+      }),
+    [
+      shown,
+      askingByRun,
+      pullRequests.byKey,
+      identities,
+      teamFaces,
+      now,
+      colorOfProject,
+    ],
+  );
+  const graphThreads = useKeptEachWhileSame(
+    builtGraphThreads,
+    graphThreadId,
+    sameJson,
+  );
   const openBands = new Map(cards.cards.map((card) => [card.runId, card]));
   const cardOfRun = new Map(shown.map((card) => [card.run.id, card]));
   const rosterMonitorThreads = useKeptWhileSame(

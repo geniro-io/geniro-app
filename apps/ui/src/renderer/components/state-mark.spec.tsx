@@ -32,11 +32,12 @@ function render(state: MarkState, glyphOnly = false): HTMLElement {
 }
 
 describe('StateMark', () => {
-  it('draws the working glyph as the spinning spinner, in info, with a muted word', () => {
+  it('draws the working glyph as the stepped spinner, in info, with a muted word', () => {
     const mark = render('working');
-    const glyph = mark.querySelector('svg');
+    const glyph = mark.querySelector('[data-slot="spinner"]');
     expect(glyph?.getAttribute('class')).toContain('text-info');
-    expect(glyph?.getAttribute('class')).toContain('animate-spin');
+    expect(glyph?.getAttribute('class')).toContain('spinner-frames');
+    expect(mark.querySelector('.animate-spin')).toBeNull();
     expect(mark.textContent).toBe('working');
     expect(mark.lastElementChild?.className).toContain('text-muted-foreground');
   });
@@ -69,9 +70,11 @@ describe('StateMark', () => {
       'failed',
       'stopped',
     ] as const) {
-      expect(
-        render(state).querySelector('svg')?.getAttribute('class'),
-      ).not.toContain('animate-spin');
+      const mark = render(state);
+      expect(mark.querySelector('svg')?.getAttribute('class')).not.toContain(
+        'animate-spin',
+      );
+      expect(mark.querySelector('[data-slot="spinner"]')).toBeNull();
       act(() => root?.unmount());
       container?.remove();
     }

@@ -690,7 +690,7 @@ export function McpMigrationDialog({
       }
       className="h-[min(760px,100%)] max-w-[720px] max-sm:h-full max-sm:max-w-none"
       flush>
-      <div className="flex h-full min-h-0 flex-col gap-[10px] overflow-y-auto p-[16px]">
+      <div className="flex h-full min-h-0 flex-col gap-[10px] overflow-y-auto p-[16px] max-sm:p-[12px]">
         {error === null ? null : (
           <ErrorBanner message={error} onDismiss={() => setError(null)} />
         )}

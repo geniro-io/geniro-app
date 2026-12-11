@@ -190,7 +190,7 @@ function RowName({
 }
 
 const ROW_CARD =
-  'flex min-w-0 flex-col gap-[8px] rounded-[10px] bg-card px-[14px] py-[10px]';
+  'flex min-w-0 flex-col gap-[8px] rounded-[10px] bg-card px-[14px] py-[10px] max-sm:px-[12px]';
 
 export interface McpMoveCardProps {
   server: McpDiscoveredServer;
@@ -356,14 +356,13 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
               return (
                 <Tag
                   key={source.id}
-                  variant={own ? 'type' : 'neutral'}
-                  hue={own ? 'sky' : null}
                   data-project-copy={own ? '' : undefined}
                   title={
                     own ? 'This project’s agents load this copy' : undefined
                   }
                   className={cn(
                     'max-w-[260px]',
+                    own && 'bg-info-soft text-foreground',
                     source.moved && 'line-through',
                   )}>
                   <span className="truncate">
@@ -569,7 +568,7 @@ export function MovedRow({
       data-mcp-moved={done.name}
       data-needs-you={needs ? '' : undefined}
       className={cn(
-        'relative flex min-w-0 flex-col gap-[6px] rounded-[10px] px-[14px] py-[10px]',
+        'relative flex min-w-0 flex-col gap-[6px] rounded-[10px] px-[14px] py-[10px] max-sm:px-[12px]',
         needs ? 'bg-attention-soft' : 'bg-card',
       )}>
       {needs ? <AttentionBar inset="card" /> : null}

@@ -350,8 +350,8 @@ export const RelayLeadOnTheShelf: Story = {
   ),
 };
 
-/** A shelf narrowed to an iPad column with the browser open: its chips do not fit, so it scrolls sideways. */
-export const ChipsScrollOnANarrowShelf: Story = {
+/** A shelf narrowed to an iPad column with the browser open: the chips that do not fit wait behind "N more", which unfolds the shelf. */
+export const ChipsFoldOnANarrowShelf: Story = {
   render: (args) => (
     <div className="w-[320px] bg-background p-5">
       <ComposerShelf

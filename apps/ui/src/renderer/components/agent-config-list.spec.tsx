@@ -1349,7 +1349,7 @@ describe('AgentConfigList — the update press, More settings and the row layout
     expect(buttonsNamed(el, 'More settings')).toHaveLength(0);
   });
 
-  it('on a narrow row the name stays whole, and the version and the state give way with an ellipsis', () => {
+  it('on a narrow row the name stays whole and the version carries the dominant shrink, so it gives way before the state', () => {
     const el = render(
       <AgentConfigList
         {...baseProps}
@@ -1363,11 +1363,13 @@ describe('AgentConfigList — the update press, More settings and the row layout
     expect(row.querySelector('[data-slot="agent-name"]')!.className).toContain(
       'shrink-0',
     );
+    const version = row.querySelector<HTMLElement>('.type-mono')!;
+    expect(version.className).toContain('truncate');
+    expect(version.className).toContain('shrink-[1000]');
     const state = row.querySelector<HTMLElement>('[data-slot="agent-state"]')!;
     expect(state.className).toContain('min-w-0');
-    expect(state.className).not.toContain('shrink-0');
+    expect(state.className).not.toMatch(/(^|\s)shrink-/);
     expect(state.querySelector('.truncate')).not.toBeNull();
-    expect(row.querySelector('.type-mono')!.className).toContain('truncate');
   });
 
   it('keeps the whole state text on hover when the update version runs long', () => {

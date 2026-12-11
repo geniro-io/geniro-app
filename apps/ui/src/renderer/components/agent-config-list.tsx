@@ -712,7 +712,9 @@ function AgentRowGroup({
             </span>
           </span>
           {status.version ? (
-            <RowText className="type-mono text-hint" title={status.version}>
+            <RowText
+              className="type-mono shrink-[1000] text-hint"
+              title={status.version}>
               <span className="max-sm:hidden">{status.version}</span>
               <span className="hidden max-sm:inline">
                 {leadingVersion(status.version)}

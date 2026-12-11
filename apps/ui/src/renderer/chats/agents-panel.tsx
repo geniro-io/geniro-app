@@ -2652,8 +2652,6 @@ export function AgentsTab({
                             <AgentStatus agent={agent} />
                             <span
                               data-slot="agent-card-context"
-                              // The counter gives way first, down to its ring. The name's flex-shrink
-                              // is 1, so this weight must dwarf it, or the name loses a subpixel and truncates.
                               className="ml-[8px] flex h-[18px] min-w-[20px] shrink-[10000] items-center [&_button]:text-[12px] [&_button]:font-normal">
                               {shownInstances.length > 1 ? null : (
                                 <ContextMeter

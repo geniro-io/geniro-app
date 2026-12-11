@@ -28,6 +28,7 @@ import {
   thoughtLeadOf,
   WorkingRow,
 } from './live-row';
+import { useFreshLiveItem } from './live-text-store';
 import { MarkdownContent, MESSAGE_TEXT_CLASS } from './markdown-content';
 import { McpNotesRow } from './mcp-notes-row';
 import { MessageAttachments } from './message-attachments';
@@ -183,7 +184,7 @@ export function errorRecovery(
  * incoming item.
  */
 export const TranscriptItem = memo(function TranscriptItem({
-  item,
+  item: row,
   nodes,
   namesSender = false,
 }: {
@@ -196,6 +197,7 @@ export const TranscriptItem = memo(function TranscriptItem({
    */
   namesSender?: boolean;
 }): React.JSX.Element | null {
+  const item = useFreshLiveItem(row);
   const cardBacked = useContext(CardBackedRequestsContext);
   const shownOnCards = useContext(RowsShownOnCardsContext);
   const notSent = useContext(NotSentMessagesContext);

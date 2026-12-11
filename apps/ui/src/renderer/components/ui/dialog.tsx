@@ -213,6 +213,7 @@ export function Dialog({
       popover="manual"
       role="dialog"
       aria-modal="true"
+      data-covers-browser={coversBrowser ? '' : undefined}
       className={cn(
         // Electron's title-bar drag region still intercepts native presses
         // beneath an overlay, regardless of its z-index. Exclude the whole

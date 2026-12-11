@@ -1065,6 +1065,11 @@
   }
 }
 
+/* An overlay opening over the in-app browser's page waits until the page steps aside (`browser-occlusion.ts`). */
+:root[data-browser-covering] [data-covers-browser] {
+  clip-path: inset(0 0 100% 0);
+}
+
 /* The command center's graph: a node's entrance and a shown card's flash, each played once. */
 @keyframes cc-node-in {
   from {

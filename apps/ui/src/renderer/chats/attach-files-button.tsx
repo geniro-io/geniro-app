@@ -3,6 +3,7 @@ import { Paperclip } from 'lucide-react';
 import { useCardLayout } from '../components/transcript-card';
 import { buttonVariants } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
+import { useLatestCallback } from '../components/use-latest-callback';
 
 const ATTACH_LABEL = 'Attach files or images';
 
@@ -33,6 +34,19 @@ export function AttachFilesButton({
   label?: string;
 }): React.JSX.Element {
   const gallery = useCardLayout() === 'gallery';
+  // Stable, so a redraw of the composer leaves the input's props unchanged and
+  // React does not write the input again.
+  const pick = useLatestCallback(
+    (event: React.ChangeEvent<HTMLInputElement>): void => {
+      const picked = [...(event.target.files ?? [])];
+      // Cleared so picking the SAME file again still fires `change`.
+      event.target.value = '';
+      if (picked.length > 0) {
+        onFiles(picked);
+      }
+    },
+    [],
+  );
   return (
     <span
       data-slot="composer-attach"
@@ -51,14 +65,7 @@ export function AttachFilesButton({
         title={label}
         accept={accept}
         disabled={disabled}
-        onChange={(event) => {
-          const picked = [...(event.target.files ?? [])];
-          // Cleared so picking the SAME file again still fires `change`.
-          event.target.value = '';
-          if (picked.length > 0) {
-            onFiles(picked);
-          }
-        }}
+        onChange={pick}
       />
     </span>
   );

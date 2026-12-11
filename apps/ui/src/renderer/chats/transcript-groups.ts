@@ -4388,6 +4388,51 @@ export function isPoolHandOff(item: ChatItem): boolean {
   return typeof member === 'number' && Number.isInteger(member);
 }
 
+interface CallBlockInputs {
+  callId: string;
+  bucket: readonly ChatItem[];
+  nested: readonly ChatItem[];
+  stalled: boolean;
+  heldOn: number | null;
+  queuedSeq: number | null;
+  pullResult: boolean;
+}
+
+/**
+ * The last card built for each call, by its start row: a fold that hands a
+ * call the same rows again gets the same object back, so a memoized card only
+ * redraws when its own call changed.
+ */
+const builtCallBlocks = new WeakMap<
+  ChatItem,
+  { inputs: CallBlockInputs; block: CallBlockEntry }
+>();
+
+const builtConversations = new WeakMap<
+  ChatItem,
+  {
+    blocks: readonly CallBlockEntry[];
+    conversation: readonly string[];
+    block: CallBlockEntry;
+  }
+>();
+
+function sameRows(a: readonly unknown[], b: readonly unknown[]): boolean {
+  return a.length === b.length && a.every((row, index) => row === b[index]);
+}
+
+function sameCallInputs(a: CallBlockInputs, b: CallBlockInputs): boolean {
+  return (
+    a.callId === b.callId &&
+    a.stalled === b.stalled &&
+    a.heldOn === b.heldOn &&
+    a.queuedSeq === b.queuedSeq &&
+    a.pullResult === b.pullResult &&
+    sameRows(a.bucket, b.bucket) &&
+    sameRows(a.nested, b.nested)
+  );
+}
+
 /**
  * TWIN PARSER: `CARD_READS` / `cardRowsFor` in
  * apps/daemon/src/v1/agents/services/chat-history.service.ts pick the rows a
@@ -4399,6 +4444,42 @@ export function isPoolHandOff(item: ChatItem): boolean {
  * that side.
  */
 function buildCallBlock(
+  callId: string,
+  shell: CallShell,
+  stalled: boolean,
+  heldOn: number | null,
+  queuedSeq: number | null,
+  pullResult: boolean,
+): CallBlockEntry {
+  const inputs: CallBlockInputs = {
+    callId,
+    bucket: shell.bucket,
+    nested: shell.nested,
+    stalled,
+    heldOn,
+    queuedSeq,
+    pullResult,
+  };
+  const built = builtCallBlocks.get(shell.started);
+  if (built !== undefined && sameCallInputs(built.inputs, inputs)) {
+    return built.block;
+  }
+  const block = foldCallBlock(
+    callId,
+    shell,
+    stalled,
+    heldOn,
+    queuedSeq,
+    pullResult,
+  );
+  builtCallBlocks.set(shell.started, {
+    inputs: { ...inputs, bucket: [...shell.bucket], nested: [...shell.nested] },
+    block,
+  });
+  return block;
+}
+
+function foldCallBlock(
   callId: string,
   shell: CallShell,
   stalled: boolean,
@@ -4983,18 +5064,40 @@ function buildConversationBlock(
       pullResult,
     );
   const last = callIds.length - 1;
-  if (last === 0) {
-    return {
-      ...build(callIds[0]!, true),
-      conversationCallIds: [...conversation],
-    };
-  }
   const blocks = callIds.map((id, index) => build(id, index === last));
   const earlierOpen = blocks
     .slice(0, last)
     .some((block) => OPEN_CALL_STATUSES.has(block.status));
   if (earlierOpen) {
     blocks[last] = build(callIds[last]!, false);
+  }
+  const start = shells.get(callIds[0]!)!.started;
+  const built = builtConversations.get(start);
+  if (
+    built !== undefined &&
+    sameRows(built.blocks, blocks) &&
+    sameRows(built.conversation, conversation)
+  ) {
+    return built.block;
+  }
+  const block = joinConversation(callIds, shells, blocks, conversation);
+  builtConversations.set(start, {
+    blocks,
+    conversation: [...conversation],
+    block,
+  });
+  return block;
+}
+
+function joinConversation(
+  callIds: readonly string[],
+  shells: ReadonlyMap<string, CallShell>,
+  blocks: readonly CallBlockEntry[],
+  conversation: readonly string[],
+): CallBlockEntry {
+  const last = callIds.length - 1;
+  if (last === 0) {
+    return { ...blocks[0]!, conversationCallIds: [...conversation] };
   }
   const open = blocks.filter((block) => OPEN_CALL_STATUSES.has(block.status));
   const heldOn = heldOfOpen(open);
@@ -5496,26 +5599,71 @@ function nodeIdOf(key: string): string | null {
 }
 
 /**
- * Append each agent's live tail to the transcript it belongs to.
- *
- * Applied POST-fold, on the finished block list: the tail belongs to the turn
- * that is still being written, which is the LAST block that agent owns. When
- * the agent has no open block yet — its very first words, before any durable
- * item exists — a block is created so the text has somewhere to appear
- * (without this, the first thing you type would show nothing until the whole
- * paragraph landed, which is the entire bug being fixed).
- *
- * The tail rides as an ordinary assistant `message` item so it renders through
- * the same path as the durable text it is about to become. It is injected into
- * the RENDER list only — never into the `items` state — so nothing here can be
- * mistaken for persisted history.
- *
- * `workingAgents` names the agents whose turn is in flight. One that has
- * nothing to show right now — no words, no open reasoning stretch — still gets
- * a row, because the alternative is what the transcript did before: go
- * completely silent between a tool batch and the next words, leaving the chat
- * header as the only place saying anything was happening.
+ * A live row's payload with the figures that change on every delta read from
+ * the agent's newest live state, so the row can follow the stream while the
+ * fold that placed it is redrawn only when the stream's shape changes.
  */
+export function freshLivePayload(
+  payload: Record<string, unknown>,
+  state: LiveState,
+): Record<string, unknown> {
+  switch (payload.live) {
+    case undefined:
+      return state.text === '' || state.text === payload.text
+        ? payload
+        : { ...payload, text: state.text };
+    case 'thinking': {
+      if (state.text !== '' || state.thinkingStretch === null) {
+        return payload;
+      }
+      const { thinkingTokens: _tokens, thinkingText: _text, ...rest } = payload;
+      return { ...rest, ...thinkingFigures(state) };
+    }
+    case 'composing': {
+      const { composingBytes: _bytes, ...rest } = payload;
+      return { ...rest, ...composingFigures(state) };
+    }
+    case 'working': {
+      const {
+        spend: _spend,
+        writingTool: _tool,
+        writingBytes: _bytes,
+        ...rest
+      } = payload;
+      return { ...rest, ...workingFigures(state) };
+    }
+    default:
+      return payload;
+  }
+}
+
+/** A live reasoning stretch's figures: its token count and the words its CLI disclosed. */
+function thinkingFigures(state: LiveState): {
+  thinkingTokens: number;
+  thinkingText?: string;
+} {
+  return {
+    thinkingTokens: state.thinkingTokens ?? 0,
+    ...(state.thinkingText === null
+      ? {}
+      : { thinkingText: state.thinkingText }),
+  };
+}
+
+/** How much of a card's arguments has arrived, absent while unmeasured. */
+function composingFigures(state: LiveState): { composingBytes?: number } {
+  return state.composingBytes === null
+    ? {}
+    : { composingBytes: state.composingBytes };
+}
+
+/** A working row's figures: this turn's spend and the tool call being written. */
+function workingFigures(
+  state: LiveState | null,
+): ReturnType<typeof spendPayload> & ReturnType<typeof writingPayload> {
+  return { ...spendPayload(state), ...writingPayload(state) };
+}
+
 /**
  * The `spend` key for a synthetic live row, or nothing at all.
  *
@@ -5606,6 +5754,27 @@ function waitPayload(wait: MemberCallWait | undefined): {
   };
 }
 
+/**
+ * Append each agent's live tail to the transcript it belongs to.
+ *
+ * Applied POST-fold, on the finished block list: the tail belongs to the turn
+ * that is still being written, which is the LAST block that agent owns. When
+ * the agent has no open block yet — its very first words, before any durable
+ * item exists — a block is created so the text has somewhere to appear
+ * (without this, the first thing you type would show nothing until the whole
+ * paragraph landed, which is the entire bug being fixed).
+ *
+ * The tail rides as an ordinary assistant `message` item so it renders through
+ * the same path as the durable text it is about to become. It is injected into
+ * the RENDER list only — never into the `items` state — so nothing here can be
+ * mistaken for persisted history.
+ *
+ * `workingAgents` names the agents whose turn is in flight. One that has
+ * nothing to show right now — no words, no open reasoning stretch — still gets
+ * a row, because the alternative is what the transcript did before: go
+ * completely silent between a tool batch and the next words, leaving the chat
+ * header as the only place saying anything was happening.
+ */
 export function withLiveText(
   blocks: readonly TranscriptEntry[],
   liveText: ReadonlyMap<string, LiveState>,
@@ -5747,17 +5916,15 @@ export function withLiveText(
               kind: 'reasoning',
               payload: {
                 live: 'thinking',
+                liveKey: key,
                 thinkingSince: state.thinkingSince,
-                thinkingTokens: state.thinkingTokens ?? 0,
-                ...(state.thinkingText === null
-                  ? {}
-                  : { thinkingText: state.thinkingText }),
+                ...thinkingFigures(state),
               },
             }
           : {
               id: `${LIVE_TEXT_ITEM_PREFIX}${key}`,
               kind: 'message',
-              payload: { text: state.text },
+              payload: { text: state.text, liveKey: key },
             },
       );
       // Into ITS call's card when the key names one: a node serving two calls
@@ -5775,14 +5942,9 @@ export function withLiveText(
           kind: 'reasoning',
           payload: {
             live: 'composing',
+            liveKey: key,
             composingKind: composing,
-            // The count rides the payload rather than being recomputed by the
-            // row, for `spend`'s reason: the fold is where the live state is in
-            // hand. Omitted when unmeasured so the row draws no figure at all
-            // rather than a zero nobody reported.
-            ...(state.composingBytes === null
-              ? {}
-              : { composingBytes: state.composingBytes }),
+            ...composingFigures(state),
           },
         }),
         enclosingCallees,
@@ -5824,6 +5986,7 @@ export function withLiveText(
         kind: 'reasoning',
         payload: {
           live: 'working',
+          liveKey: key,
           ...(since === null ? {} : { workingSince: since }),
           ...(holdingFor === null || holdingFor <= 0
             ? {}
@@ -5836,8 +5999,7 @@ export function withLiveText(
           // payload and no live plane. Omitted entirely when nothing reported,
           // so the row's `payloadString` reads null and draws nothing rather
           // than an empty figure.
-          ...spendPayload(liveText.get(key) ?? null),
-          ...writingPayload(liveText.get(key) ?? null),
+          ...workingFigures(liveText.get(key) ?? null),
           ...waitPayload(
             workingNode === null ? undefined : memberWaits.get(workingNode),
           ),

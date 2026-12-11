@@ -342,7 +342,9 @@ describe('CallBlock', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     // The header still says who and how it is going.
     expect(container.textContent).toContain('Orchestrator → Poet');
-    expect(container.querySelector('svg.animate-spin')).not.toBeNull();
+    expect(
+      container.querySelector('[data-status="running"].spinner-frames'),
+    ).not.toBeNull();
     // …and the callee's newest words stand in for the body.
     expect(
       container.querySelector('[data-slot="block-summary"]')?.textContent,

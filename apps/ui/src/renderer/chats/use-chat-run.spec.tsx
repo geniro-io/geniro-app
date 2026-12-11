@@ -36,6 +36,7 @@ import {
   useChatRun,
 } from './use-chat-run';
 import { ANCHOR_ASK_DELAY_MS } from './use-live-anchor-asks';
+import { LIVE_FIGURES_REDRAW_MS } from './use-run-stream';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -6041,5 +6042,65 @@ describe('re-opening a thread from its window', () => {
 
     expect(readsOf('r1', true)).toBe(0);
     expect(readsOf('r1', false)).toBe(2);
+  });
+});
+
+describe('useChatRun — drawing the live plane', () => {
+  const delta = (
+    text: string,
+    over: Partial<LiveTextEvent> = {},
+  ): LiveTextEvent => ({
+    runId: 'r1',
+    memberId: null,
+    text,
+    ownerKey: null,
+    thinkingTokens: null,
+    thinkingText: null,
+    thinkingSince: null,
+    thinkingStretch: null,
+    composingTool: null,
+    composingBytes: null,
+    contextTokens: null,
+    contextWindowTokens: null,
+    spentInputTokens: null,
+    spentOutputTokens: null,
+    spentCacheReadTokens: null,
+    spentCostUsd: null,
+    ...over,
+  });
+  const drawnText = (harness: Harness): string | undefined =>
+    [...harness.state().liveText.values()][0]?.text;
+  const storedText = (harness: Harness): string | undefined =>
+    [...harness.state().liveStore.get().values()][0]?.text;
+
+  it('keeps a delta that only adds words in the store and draws it on the next redraw', async () => {
+    const { client, emitLiveText } = makeClient();
+    const harness = await mount(client);
+    await open(harness, 'r1');
+
+    await act(async () => emitLiveText(delta('Hel')));
+    expect(drawnText(harness)).toBe('Hel');
+
+    await act(async () => emitLiveText(delta('Hello there')));
+    expect(storedText(harness)).toBe('Hello there');
+    expect(drawnText(harness)).toBe('Hel');
+
+    await act(async () => {
+      await new Promise((settle) => {
+        setTimeout(settle, LIVE_FIGURES_REDRAW_MS + 30);
+      });
+    });
+    expect(drawnText(harness)).toBe('Hello there');
+  });
+
+  it('draws at once a delta that changes what the transcript places', async () => {
+    const { client, emitLiveText } = makeClient();
+    const harness = await mount(client);
+    await open(harness, 'r1');
+
+    await act(async () => emitLiveText(delta('', { thinkingStretch: 1 })));
+    await act(async () => emitLiveText(delta('Done thinking')));
+
+    expect(drawnText(harness)).toBe('Done thinking');
   });
 });

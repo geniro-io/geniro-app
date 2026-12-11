@@ -461,6 +461,20 @@ export function callIdOfKey(ownerKey: string): string | null {
 }
 
 /**
+ * What a live plane says about the transcript's structure: which agents have
+ * words, an open reasoning stretch, a card being written or a context reading.
+ * Two planes with one shape differ only in the words and figures a live row
+ * reads for itself.
+ */
+export function liveTextShapeOf(plane: ReadonlyMap<string, LiveState>): string {
+  let shape = '';
+  for (const [key, state] of plane) {
+    shape += `${key}\u0001${state.text === '' ? 0 : 1}\u0001${state.thinkingStretch ?? ''}\u0001${state.composingTool ?? ''}\u0001${state.contextTokens === null ? 0 : 1}\u0002`;
+  }
+  return shape;
+}
+
+/**
  * Apply one event to the per-agent live map. An agent with neither words nor a
  * reasoning total is REMOVED rather than stored empty, so callers can treat
  * "has a key" as "is doing something right now".

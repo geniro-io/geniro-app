@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PanelResizeHandle, usePanelWidth } from './panel-resize';
+import {
+  panelDragging,
+  PanelResizeHandle,
+  usePanelWidth,
+} from './panel-resize';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -22,7 +26,27 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.restoreAllMocks();
 });
+
+/** Frames are run by hand, so a test sees what one frame draws. */
+function holdFrames(): () => void {
+  const queued: FrameRequestCallback[] = [];
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+    queued.push(callback);
+    return queued.length;
+  });
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {
+    queued.length = 0;
+  });
+  return () => {
+    act(() => {
+      for (const callback of queued.splice(0)) {
+        callback(0);
+      }
+    });
+  };
+}
 
 /** A right-side panel like the inspector: the handle sits on its LEFT edge. */
 function RightPanel(): React.JSX.Element {
@@ -82,6 +106,7 @@ describe('usePanelWidth (left-edge handle)', () => {
     act(() => {
       root.render(<RightPanel />);
     });
+    const runFrame = holdFrames();
     const handle = container.querySelector('[role="separator"]')!;
     act(() => {
       handle.dispatchEvent(
@@ -89,6 +114,7 @@ describe('usePanelWidth (left-edge handle)', () => {
       );
       window.dispatchEvent(new MouseEvent('mousemove', { clientX: 960 })); // +40
     });
+    runFrame();
     // The width tracks the drag live...
     expect(width()).toBe(340);
     // ...but localStorage is NOT written until the gesture ends. The reverted
@@ -99,6 +125,50 @@ describe('usePanelWidth (left-edge handle)', () => {
       window.dispatchEvent(new MouseEvent('mouseup'));
     });
     expect(localStorage.getItem('test.rightPanelWidth')).toBe('340');
+  });
+
+  it('draws one width per frame however many moves it holds, and the last one on release', () => {
+    const runFrame = holdFrames();
+    act(() => {
+      root.render(<RightPanel />);
+    });
+    const handle = container.querySelector('[role="separator"]')!;
+    act(() => {
+      handle.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, clientX: 1000 }),
+      );
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 990 }));
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 980 }));
+    });
+    expect(width()).toBe(300);
+    expect(window.requestAnimationFrame).toHaveBeenCalledTimes(1);
+
+    runFrame();
+    expect(width()).toBe(320);
+
+    act(() => {
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 970 }));
+      window.dispatchEvent(new MouseEvent('mouseup'));
+    });
+    expect(width()).toBe(330);
+  });
+
+  it('says a panel is being dragged from the press until the release', () => {
+    act(() => {
+      root.render(<RightPanel />);
+    });
+    const handle = container.querySelector('[role="separator"]')!;
+    act(() => {
+      handle.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, clientX: 1000 }),
+      );
+    });
+    expect(panelDragging.get()).toBe(true);
+
+    act(() => {
+      window.dispatchEvent(new MouseEvent('mouseup'));
+    });
+    expect(panelDragging.get()).toBe(false);
   });
 
   it('clamps to the min/max bounds', () => {

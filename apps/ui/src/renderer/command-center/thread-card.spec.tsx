@@ -353,8 +353,8 @@ describe('ThreadCard — content', () => {
 
       expect(drawn).not.toBeNull();
       expect(
-        drawn!.matches('.animate-spin') ||
-          drawn!.querySelector('.animate-spin') !== null,
+        drawn!.matches('.spinner-frames') ||
+          drawn!.querySelector('.spinner-frames') !== null,
       ).toBe(spins);
     },
   );
@@ -554,7 +554,7 @@ describe('ThreadCard — working', () => {
   it('spins the glyph of a working card and draws no loader, with no looping border or glow', () => {
     const working = render({ attention: 'working' });
     expect(
-      working.querySelector('[data-status="running"].animate-spin'),
+      working.querySelector('[data-status="running"].spinner-frames'),
     ).not.toBeNull();
     expect(working.querySelector('[data-slot="spinner"]')).toBeNull();
     expect(working.className).not.toMatch(/cc-running-border|cc-breathe/);

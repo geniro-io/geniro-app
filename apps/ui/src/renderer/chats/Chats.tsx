@@ -78,7 +78,11 @@ import { CliLoginProgress } from '../components/cli-login-progress';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { ErrorBanner } from '../components/error-banner';
 import { useOwnLiveValue, useSettledLiveValue } from '../components/live-value';
-import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
+import {
+  panelDragging,
+  PanelResizeHandle,
+  usePanelWidth,
+} from '../components/panel-resize';
 import { SplitButton } from '../components/split-button';
 import { Button } from '../components/ui/button';
 import { cssZoomOf } from '../components/ui/css-zoom';
@@ -507,7 +511,11 @@ import {
   type TranscriptNodeMeta,
   unanswerableRequestIds,
 } from './transcript-item';
-import { JUMP_MARK_CLASS, TranscriptRow } from './transcript-row';
+import {
+  JUMP_MARK_CLASS,
+  skipOffscreenRows,
+  TranscriptRow,
+} from './transcript-row';
 import {
   heldSinceOf,
   parkWhileHeld,
@@ -1748,6 +1756,7 @@ export function Chats({
     namingRunIds,
     markRenamed,
     liveText,
+    liveStore,
     reconnectNonce,
     streaming,
     setStreaming,
@@ -3368,10 +3377,58 @@ export function Chats({
       return;
     }
     followTail(scroller);
-    // `liveText` too, not just `items`: a streaming tail grows the transcript
-    // with no new item, and keying on `items` alone let the live text run off
-    // the bottom of the viewport mid-turn.
   }, [items, liveText]);
+
+  useEffect(() => {
+    let undo: (() => void) | null = null;
+    const off = panelDragging.subscribe(() => {
+      const scroller = transcriptEndRef.current?.parentElement;
+      if (panelDragging.get() && scroller && undo === null) {
+        undo = skipOffscreenRows(scroller);
+      } else if (!panelDragging.get() && undo !== null) {
+        const hold =
+          scroller && !followingRef.current
+            ? holdReadingPlace(scroller, undefined, () =>
+                touchGuardRef.current.active(Date.now()),
+              )
+            : null;
+        undo();
+        undo = null;
+        hold?.release();
+      }
+    });
+    return () => {
+      off();
+      undo?.();
+    };
+  }, []);
+
+  // A live row grows with every delta while the screen redraws only when the
+  // stream's shape changes, so the tail is followed off the live plane itself.
+  useEffect(() => {
+    let frame: number | null = null;
+    const off = liveStore.subscribe(() => {
+      frame ??= requestAnimationFrame(() => {
+        frame = null;
+        const scroller = transcriptEndRef.current?.parentElement;
+        if (
+          !scroller ||
+          pendingScrollRef.current ||
+          !followingRef.current ||
+          touchGuardRef.current.active(Date.now())
+        ) {
+          return;
+        }
+        followTail(scroller);
+      });
+    });
+    return () => {
+      off();
+      if (frame !== null) {
+        cancelAnimationFrame(frame);
+      }
+    };
+  }, [liveStore]);
 
   /**
    * Fetch the page before the oldest item on screen, and hold the reader's
@@ -11609,6 +11666,7 @@ export function Chats({
           callConversations={callConversations}
           delegateConversations={delegateConversations}
           liveText={liveText}
+          liveStore={liveStore}
           applyRecommendations={applyRecommendations}
           keepRecommendations={keepRecommendations}
           applySystemRecommendations={applySystemRecommendations}

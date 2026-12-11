@@ -8,6 +8,7 @@ import {
   type LiveState,
   type LiveTextEvent,
   liveTextKey,
+  liveTextShapeOf,
   OWNER_KEY_SEPARATOR,
   ownerOfKey,
   parseLiveText,
@@ -567,5 +568,46 @@ describe('delegates on the live plane', () => {
       event({ memberId: 'node-a', ownerKey: 'node-a' }),
     );
     expect(cleared.has('node-a')).toBe(false);
+  });
+});
+
+describe('liveTextShapeOf', () => {
+  const plane = (...events: LiveTextEvent[]): ReadonlyMap<string, LiveState> =>
+    events.reduce<ReadonlyMap<string, LiveState>>(
+      (current, next) => applyLiveText(current, next),
+      new Map(),
+    );
+
+  it('stays the same while a delta only adds words or figures', () => {
+    expect(
+      liveTextShapeOf(plane(event({ text: 'Hel', contextTokens: 10 }))),
+    ).toBe(
+      liveTextShapeOf(
+        plane(
+          event({ text: 'Hello there', contextTokens: 900, spentCostUsd: 0.4 }),
+        ),
+      ),
+    );
+  });
+
+  it('moves when an agent starts or stops speaking, reasoning, writing a card or reading its context', () => {
+    const base = liveTextShapeOf(plane(event({ text: 'Hel' })));
+
+    expect(
+      liveTextShapeOf(
+        plane(event({ text: 'Hel' }), event({ memberId: 'b', text: 'x' })),
+      ),
+    ).not.toBe(base);
+    expect(
+      liveTextShapeOf(plane(event({ thinkingStretch: 1, thinkingTokens: 3 }))),
+    ).not.toBe(base);
+    expect(
+      liveTextShapeOf(
+        plane(event({ text: 'Hel', composingTool: 'show_artifact' })),
+      ),
+    ).not.toBe(base);
+    expect(
+      liveTextShapeOf(plane(event({ text: 'Hel', contextTokens: 10 }))),
+    ).not.toBe(base);
   });
 });

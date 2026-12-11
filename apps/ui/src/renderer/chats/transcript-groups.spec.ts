@@ -26,6 +26,7 @@ import {
   collectSubagentBlocks,
   countTools,
   entryStartSeq,
+  freshLivePayload,
   groupCallActivity,
   groupTranscript,
   indexCallBlocks,
@@ -5212,7 +5213,7 @@ describe('withLiveText', () => {
     // row's own mount is then the only honest answer — so nothing is asserted
     // here rather than a fabricated timestamp being sent.
     const entries = withLiveText([], new Map(), new Set([CHAT_LIVE_KEY]));
-    expect(liveRowPayload(entries)).toEqual({ live: 'working' });
+    expect(shown(liveRowPayload(entries))).toEqual({ live: 'working' });
   });
 
   it('does NOT double up when the agent is already saying something', () => {
@@ -5269,7 +5270,7 @@ describe('withLiveText', () => {
     expect(entries.map((e) => e.type)).toEqual(['turn-block', 'call-block']);
     const tail = calleeBlock(entries).entries.at(-1);
     expect(tail?.type).toBe('item');
-    expect(tail?.type === 'item' ? tail.item.payload : null).toEqual({
+    expect(tail?.type === 'item' ? shown(tail.item.payload) : null).toEqual({
       text: 'Waves rise and',
     });
   });
@@ -5471,7 +5472,7 @@ describe('withLiveText', () => {
         ),
       ).toBe(false);
       const tail = indexCallBlocks(entries).get('call-4')?.entries.at(-1);
-      expect(tail?.type === 'item' ? tail.item.payload : null).toEqual({
+      expect(tail?.type === 'item' ? shown(tail.item.payload) : null).toEqual({
         text: 'Handing off',
       });
     });
@@ -5617,7 +5618,7 @@ describe('withLiveText', () => {
       ),
     ).toBe(false);
     const tail = calleeBlock(entries).entries.at(-1);
-    expect(tail?.type === 'item' ? tail.item.payload : null).toEqual({
+    expect(tail?.type === 'item' ? shown(tail.item.payload) : null).toEqual({
       text: 'One more note',
     });
   });
@@ -5787,7 +5788,7 @@ describe('withLiveText', () => {
       'the streaming answer opened a turn block of its own',
     ).toBe(false);
     const tail = calleeBlock(entries).entries.at(-1);
-    expect(tail?.type === 'item' ? tail.item.payload : null).toEqual({
+    expect(tail?.type === 'item' ? shown(tail.item.payload) : null).toEqual({
       text: 'Seven specs fixed and',
     });
   });
@@ -5928,7 +5929,7 @@ describe('withLiveText', () => {
     expect(card?.callId).toBe('call-3');
     expect(card?.callIds).toContain('call-2');
     const tail = card?.entries.at(-1);
-    expect(tail?.type === 'item' ? tail.item.payload : null).toEqual({
+    expect(tail?.type === 'item' ? shown(tail.item.payload) : null).toEqual({
       text: 'on the second',
     });
   });
@@ -6221,6 +6222,15 @@ function liveRowId(entries: readonly TranscriptEntry[]): string {
   const block = entries[entries.length - 1] as TurnBlockEntry;
   const last = block.entries[block.entries.length - 1];
   return last?.type === 'item' ? last.item.id : '';
+}
+
+/** A live row's payload as it is drawn, without the key it reads its agent's live state by. */
+function shown(payload: unknown): unknown {
+  if (typeof payload !== 'object' || payload === null) {
+    return payload;
+  }
+  const { liveKey: _key, ...drawn } = payload as Record<string, unknown>;
+  return drawn;
 }
 
 /** The synthetic live row's payload, from the last block of a fold. */
@@ -7952,7 +7962,7 @@ describe('withLiveText — a card being WRITTEN', () => {
       new Set(),
       RUN,
     );
-    expect(liveRows(entries)).toEqual([
+    expect(liveRows(entries).map(shown)).toEqual([
       { live: 'composing', composingKind: 'artifact', composingBytes: 4096 },
     ]);
   });
@@ -8021,7 +8031,7 @@ describe('withLiveText — a card being WRITTEN', () => {
       new Set(),
       RUN,
     );
-    expect(liveRows(entries)).toEqual([
+    expect(liveRows(entries).map(shown)).toEqual([
       { live: 'composing', composingKind: 'artifact' },
     ]);
   });
@@ -8044,7 +8054,7 @@ describe('withLiveText — a card being WRITTEN', () => {
       new Set([CHAT_LIVE_KEY]),
       RUN,
     );
-    expect(liveRows(entries)).toEqual([
+    expect(liveRows(entries).map(shown)).toEqual([
       {
         live: 'working',
         writingTool: 'Geniro-abc12345: Save team change',
@@ -8064,7 +8074,7 @@ describe('withLiveText — a card being WRITTEN', () => {
       new Set([CHAT_LIVE_KEY]),
       RUN,
     );
-    expect(liveRows(entries)).toEqual([{ live: 'working' }]);
+    expect(liveRows(entries).map(shown)).toEqual([{ live: 'working' }]);
   });
 
   it('suppresses the working fallback for an agent that is composing', () => {
@@ -8215,7 +8225,7 @@ describe('a call a callee made', () => {
 
     expect(memberTurnBlocks(entries, 'middle')).toEqual([]);
     const tail = indexCallBlocks(entries).get('call-2')?.entries.at(-1);
-    expect(tail?.type === 'item' ? tail.item.payload : null).toEqual({
+    expect(tail?.type === 'item' ? shown(tail.item.payload) : null).toEqual({
       text: 'Booting the stand',
     });
   });
@@ -8594,5 +8604,151 @@ describe('one member turn cut by rows no agent owns', () => {
     expect(second).toBeDefined();
     expect(first!.continuesIn).toBeUndefined();
     expect(second!.open).toBe(true);
+  });
+});
+
+describe('a fold that reaches no call keeps its card', () => {
+  const start = (callId: string, callee: string): ChatItem =>
+    item(
+      'call_started',
+      { callId, calleeNodeId: callee, mode: 'async', message: 'go' },
+      'orch',
+    );
+  const inCall = (
+    kind: ChatItem['kind'],
+    payload: Record<string, unknown>,
+    memberId: string,
+    callId: string,
+  ): ChatItem => item(kind, { ...payload, callId, nodeId: memberId }, memberId);
+  const blockOf = (entries: readonly TranscriptEntry[], callId: string) =>
+    entries.find(
+      (entry): entry is CallBlockEntry =>
+        entry.type === 'call-block' && entry.callId === callId,
+    );
+
+  it('returns the same card object when only another call moved', () => {
+    const rows = [
+      start('call-a', 'poet'),
+      inCall('status', { status: 'running' }, 'poet', 'call-a'),
+      inCall('message', { text: 'a line' }, 'poet', 'call-a'),
+      start('call-b', 'critic'),
+      inCall('status', { status: 'running' }, 'critic', 'call-b'),
+    ];
+    const before = groupTranscript(rows);
+    const after = groupTranscript([
+      ...rows,
+      inCall('message', { text: 'a verdict' }, 'critic', 'call-b'),
+    ]);
+
+    expect(blockOf(after, 'call-a')).toBeDefined();
+    expect(blockOf(after, 'call-a')).toBe(blockOf(before, 'call-a'));
+    expect(blockOf(after, 'call-b')).not.toBe(blockOf(before, 'call-b'));
+  });
+
+  it('draws the card again once a row of its own call arrives', () => {
+    const rows = [
+      start('call-a', 'poet'),
+      inCall('status', { status: 'running' }, 'poet', 'call-a'),
+    ];
+    const before = groupTranscript(rows);
+    const after = groupTranscript([
+      ...rows,
+      inCall('message', { text: 'a line' }, 'poet', 'call-a'),
+    ]);
+
+    expect(blockOf(after, 'call-a')).not.toBe(blockOf(before, 'call-a'));
+    expect(blockOf(after, 'call-a')?.entries).toHaveLength(1);
+  });
+});
+
+describe('freshLivePayload', () => {
+  const live = (over: Partial<LiveState> = {}): LiveState => ({
+    text: '',
+    thinkingTokens: null,
+    thinkingText: null,
+    thinkingSince: null,
+    thinkingStretch: null,
+    composingTool: null,
+    composingBytes: null,
+    contextTokens: null,
+    contextWindowTokens: null,
+    spentInputTokens: null,
+    spentOutputTokens: null,
+    spentCacheReadTokens: null,
+    spentCostUsd: null,
+    ...over,
+  });
+  const payloadOf = (state: LiveState): Record<string, unknown> =>
+    liveRowPayload(
+      withLiveText([], new Map([[CHAT_LIVE_KEY, state]])),
+    ) as Record<string, unknown>;
+
+  it('marks a live row with the key of the agent it streams for', () => {
+    expect(payloadOf(live({ text: 'Hel' }))).toMatchObject({
+      liveKey: CHAT_LIVE_KEY,
+    });
+  });
+
+  it("brings a message row's words up to the agent's newest delta", () => {
+    const placed = payloadOf(live({ text: 'Hel' }));
+
+    expect(
+      freshLivePayload(placed, live({ text: 'Hello there' })),
+    ).toMatchObject({
+      text: 'Hello there',
+    });
+  });
+
+  it('hands back the same payload when the delta changes nothing it shows', () => {
+    const placed = payloadOf(live({ text: 'Hello' }));
+
+    expect(freshLivePayload(placed, live({ text: 'Hello' }))).toBe(placed);
+  });
+
+  it("follows a reasoning stretch's tokens and words", () => {
+    const placed = payloadOf(live({ thinkingStretch: 1, thinkingTokens: 10 }));
+
+    expect(
+      freshLivePayload(
+        placed,
+        live({
+          thinkingStretch: 1,
+          thinkingTokens: 480,
+          thinkingText: 'weighing it',
+        }),
+      ),
+    ).toMatchObject({ thinkingTokens: 480, thinkingText: 'weighing it' });
+  });
+
+  it('draws a reasoning stretch from the newest delta as the fold would build it from that delta', () => {
+    const newest = live({
+      thinkingStretch: 1,
+      thinkingTokens: 480,
+      thinkingText: 'hm',
+    });
+    const placed = payloadOf(live({ thinkingStretch: 1, thinkingTokens: 10 }));
+
+    expect(freshLivePayload(placed, newest)).toEqual(payloadOf(newest));
+  });
+
+  it('draws a working row from the newest delta as the fold would build it from that delta', () => {
+    const workingPayloadOf = (state: LiveState): Record<string, unknown> =>
+      liveRowPayload(
+        withLiveText(
+          [],
+          new Map([[CHAT_LIVE_KEY, state]]),
+          new Set([CHAT_LIVE_KEY]),
+        ),
+      ) as Record<string, unknown>;
+    const newest = live({
+      spentInputTokens: 12_000,
+      spentOutputTokens: 900,
+      composingTool: 'Write',
+      composingBytes: 9000,
+    });
+    const placed = workingPayloadOf(live({ spentInputTokens: 10 }));
+
+    expect(freshLivePayload(placed, newest)).toEqual(workingPayloadOf(newest));
+    expect(workingPayloadOf(newest)).toMatchObject({ writingTool: 'Write' });
   });
 });

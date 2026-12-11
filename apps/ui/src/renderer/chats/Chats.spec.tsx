@@ -4772,6 +4772,38 @@ describe('Chats reconnect seam', () => {
     expect(turnBlockRenders.byId.get(settledId) ?? 0).toBe(0);
   });
 
+  it('draws a live delta that keeps its shape in its own row, never the screen around it', async () => {
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'first question'),
+      msg(1, 'assistant', 'an answer'),
+      msg(2, 'user', 'second question'),
+    ]);
+    const { client, emitLiveText } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const delta = async (text: string): Promise<void> => {
+      await act(async () => {
+        emitLiveText({
+          runId: 'r1',
+          memberId: null,
+          text,
+          ownerKey: null,
+          thinkingTokens: null,
+          ...LIVE_DELTA_REST,
+        });
+      });
+    };
+    await delta('The sea');
+
+    chatHeaderRenders.count = 0;
+    for (const text of ['The sea is', 'The sea is wide', 'The sea is wide.']) {
+      await delta(text);
+    }
+
+    expect(container.textContent).toContain('The sea is wide.');
+    expect(chatHeaderRenders.count).toBe(0);
+  });
+
   it('redraws the composer alone while the user types, never the screen around it', async () => {
     // The text was state on this screen, so each keystroke redrew the header,
     // the transcript list and the agents panel — a lag per key on a phone.
@@ -16471,7 +16503,7 @@ describe('Chats sidebar list', () => {
     // header's rendering of it in `agents-panel.spec.tsx`.
     expect(workerRowEl.textContent).not.toContain('2 active');
     expect(workerRowEl.textContent).toContain('running');
-    expect(workerRowEl.querySelector('svg.animate-spin')).not.toBeNull();
+    expect(workerRowEl.querySelector('.spinner-frames')).not.toBeNull();
 
     await act(async () => {
       emitItem({
@@ -21546,7 +21578,7 @@ describe('Chats — background sub-agents', () => {
     expect(row).toBeDefined();
     expect(row?.textContent).toContain('Review the diff');
     expect(row?.querySelector('[class*="text-warning"]')).not.toBeNull();
-    expect(row?.querySelector('.animate-spin')).toBeNull();
+    expect(row?.querySelector('.animate-spin, .spinner-frames')).toBeNull();
     expect(
       container.querySelector('[data-role="subagent-block"]')?.textContent,
     ).toContain('untracked');

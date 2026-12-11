@@ -12,6 +12,10 @@ import type {
 import { createPreloadStub } from '../../__fixtures__/preload-stub';
 import { afterPopstate } from '../../__tests__/after-popstate';
 import { stubResizeObserver } from '../../__tests__/stub-resize-observer';
+import {
+  COVER_WAIT_MS,
+  COVERING_ATTRIBUTE,
+} from '../../components/browser-occlusion';
 import { Dialog } from '../../components/ui/dialog';
 import { readThreadFlag, ThreadUiMemoryContext } from '../thread-ui-memory';
 import { BrowserColumn } from './browser-column';
@@ -28,6 +32,17 @@ stubResizeObserver();
 
 const RUN = 'run-1';
 const PLACEHOLDER = { left: 10, top: 20, width: 300, height: 200 };
+
+/** Wait, flushing React at every poll, until the assertion holds. */
+async function until(assertion: () => void, timeout?: number): Promise<void> {
+  await vi.waitFor(
+    async () => {
+      await act(async () => undefined);
+      assertion();
+    },
+    { timeout },
+  );
+}
 
 function tab(overrides: Partial<BrowserTabState> = {}): BrowserTabState {
   return {
@@ -220,14 +235,17 @@ describe('BrowserPane', () => {
     ).toBe('data:image/png;base64,AAAA');
 
     await render(pane(false));
-
-    expect(setBounds).toHaveBeenLastCalledWith(RUN, {
-      x: 10,
-      y: 20,
-      width: 300,
-      height: 200,
-    });
-    expect(container.querySelector('[data-slot="browser-still"]')).toBeNull();
+    await until(() =>
+      expect(setBounds).toHaveBeenLastCalledWith(RUN, {
+        x: 10,
+        y: 20,
+        width: 300,
+        height: 200,
+      }),
+    );
+    await until(() =>
+      expect(container.querySelector('[data-slot="browser-still"]')).toBeNull(),
+    );
   });
 
   it('asks for the page to take the keyboard when the user presses on its still', async () => {
@@ -975,5 +993,100 @@ describe('BrowserColumn — full screen', () => {
     await act(async () => button('Page menu').click());
 
     expect(capture).toHaveBeenCalledWith(RUN);
+  });
+});
+
+describe('BrowserPane — swapping the page for its still', () => {
+  function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+    let resolve: (value: T) => void = () => undefined;
+    const promise = new Promise<T>((settle) => {
+      resolve = settle;
+    });
+    return { promise, resolve };
+  }
+
+  const pane = (dialogOpen: boolean, withPane = true): React.ReactElement => (
+    <>
+      {withPane ? (
+        <BrowserPane runId={RUN} visible onClose={() => undefined} />
+      ) : null}
+      <Dialog open={dialogOpen} onClose={() => undefined} title="Sure?">
+        Confirm
+      </Dialog>
+    </>
+  );
+
+  const covering = (): boolean =>
+    document.documentElement.hasAttribute(COVERING_ATTRIBUTE);
+
+  it('keeps the still until the page is back over it after the dialog closes', async () => {
+    await render(pane(false));
+    await render(pane(true));
+    const placed = deferred<void>();
+    setBounds.mockImplementation((_runId, bounds) =>
+      bounds === null ? Promise.resolve() : placed.promise,
+    );
+
+    await render(pane(false));
+    await until(() =>
+      expect(setBounds).toHaveBeenLastCalledWith(RUN, {
+        x: 10,
+        y: 20,
+        width: 300,
+        height: 200,
+      }),
+    );
+
+    expect(
+      container.querySelector('[data-slot="browser-still"]'),
+    ).not.toBeNull();
+
+    await act(async () => placed.resolve());
+    await until(() =>
+      expect(container.querySelector('[data-slot="browser-still"]')).toBeNull(),
+    );
+  });
+
+  it('keeps a dialog opening over the page unseen until the page steps aside', async () => {
+    await render(pane(false));
+    await until(() => expect(setBounds).toHaveBeenCalled());
+    const still = deferred<string | null>();
+    capture.mockImplementation(() => still.promise);
+
+    await render(pane(true));
+
+    expect(covering()).toBe(true);
+    expect(
+      document
+        .querySelector('[role="dialog"]')
+        ?.hasAttribute('data-covers-browser'),
+    ).toBe(true);
+
+    await act(async () => still.resolve('data:image/png;base64,AAAA'));
+    await until(() => expect(covering()).toBe(false));
+
+    expect(setBounds).toHaveBeenLastCalledWith(RUN, null);
+  });
+
+  it('shows the dialog anyway once the page has taken too long to step aside', async () => {
+    await render(pane(false));
+    await until(() => expect(setBounds).toHaveBeenCalled());
+    capture.mockImplementation(
+      () =>
+        new Promise(() => {
+          /* never settles */
+        }),
+    );
+
+    await render(pane(true));
+    expect(covering()).toBe(true);
+
+    await until(() => expect(covering()).toBe(false), COVER_WAIT_MS * 4);
+  });
+
+  it('never holds a dialog back with no page on screen', async () => {
+    await render(pane(true, false));
+
+    expect(covering()).toBe(false);
   });
 });

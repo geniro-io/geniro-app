@@ -78,6 +78,7 @@ export function BottomSheet({
       role="dialog"
       aria-modal="true"
       data-slot="bottom-sheet"
+      data-covers-browser=""
       data-state={leaving ? 'closed' : 'open'}
       className={cn(
         'app-no-drag fixed inset-0 z-50 m-0 flex h-dvh w-full items-end overflow-visible border-0 bg-transparent p-0 text-foreground',

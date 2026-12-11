@@ -10,7 +10,10 @@ import { cn } from './ui/utils';
 /**
  * The one block of the transcript: a tonal ground, radius 10, no border. A card
  * that needs the user carries the straight attention bar and an attention kind
- * icon; a docked one (pinned above the composer) adds a hairline ring.
+ * icon; a docked one (pinned above the composer) adds a hairline ring. A card
+ * drawn inside one that already carries the bar draws neither a bar nor a
+ * ground of its own, so it never covers that bar; the bar also stands above
+ * the card's sticky footer.
  */
 export function TranscriptCard({
   needsYou = false,
@@ -24,6 +27,7 @@ export function TranscriptCard({
 } & React.ComponentProps<'div'>): React.JSX.Element {
   const caption = useContext(CardCaptionContext);
   const layout = useCardLayout();
+  const barAbove = useContext(AttentionBarAboveContext);
   return (
     <div
       data-slot="transcript-card"
@@ -32,20 +36,26 @@ export function TranscriptCard({
         'group/card relative min-w-0 rounded-card bg-card text-[13px] text-foreground',
         // Clipped without becoming a scroller, so its footer can stick to the dock's foot.
         layout === 'docked' ? 'overflow-clip' : 'overflow-hidden',
+        barAbove && 'bg-transparent',
         docked && 'shadow-[0_0_0_1px_var(--border)]',
         className,
       )}
       {...props}>
-      {needsYou ? <AttentionBar inset="card" /> : null}
-      <CardCaptionContext.Provider value={null}>
-        <HeaderCaptionContext.Provider value={caption}>
-          {children}
-        </HeaderCaptionContext.Provider>
-      </CardCaptionContext.Provider>
+      {needsYou && !barAbove ? (
+        <AttentionBar inset="card" className="z-[2]" />
+      ) : null}
+      <AttentionBarAboveContext.Provider value={barAbove || needsYou}>
+        <CardCaptionContext.Provider value={null}>
+          <HeaderCaptionContext.Provider value={caption}>
+            {children}
+          </HeaderCaptionContext.Provider>
+        </CardCaptionContext.Provider>
+      </AttentionBarAboveContext.Provider>
     </div>
   );
 }
 
+const AttentionBarAboveContext = createContext(false);
 const CardCaptionContext = createContext<React.ReactNode>(null);
 const HeaderCaptionContext = createContext<React.ReactNode>(null);
 

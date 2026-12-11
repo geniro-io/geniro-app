@@ -267,3 +267,85 @@ function bodyOf(node: React.ReactNode): HTMLElement {
   container.remove();
   return body;
 }
+
+describe('TranscriptCard attention bar', () => {
+  function barsOf(node: React.ReactNode): number {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    act(() => root.render(node));
+    const count = container.querySelectorAll(
+      '[data-slot="attention-bar"]',
+    ).length;
+    act(() => root.unmount());
+    container.remove();
+    return count;
+  }
+
+  it('draws one bar for a card that needs the user inside another that does', () => {
+    expect(
+      barsOf(
+        <TranscriptCard needsYou>
+          <TranscriptCard needsYou>question</TranscriptCard>
+        </TranscriptCard>,
+      ),
+    ).toBe(1);
+  });
+
+  it('keeps the inner card’s bar when the card around it needs nothing', () => {
+    expect(
+      barsOf(
+        <TranscriptCard>
+          <TranscriptCard needsYou>question</TranscriptCard>
+        </TranscriptCard>,
+      ),
+    ).toBe(1);
+  });
+  it('lets the bar of the card around it show through the inner card’s ground', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    act(() =>
+      root.render(
+        <TranscriptCard needsYou>
+          <TranscriptCard needsYou>question</TranscriptCard>
+        </TranscriptCard>,
+      ),
+    );
+    const [outer, inner] = container.querySelectorAll<HTMLElement>(
+      '[data-slot="transcript-card"]',
+    );
+    expect(outer?.className.split(' ')).toContain('bg-card');
+    expect(inner?.className.split(' ')).toContain('bg-transparent');
+    expect(inner?.className.split(' ')).not.toContain('bg-card');
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  it('raises the bar above the docked footer', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    act(() =>
+      root.render(
+        <CardLayoutProvider value="docked">
+          <TranscriptCard needsYou>
+            <TranscriptCardFooter>
+              <button type="button">Approve</button>
+            </TranscriptCardFooter>
+          </TranscriptCard>
+        </CardLayoutProvider>,
+      ),
+    );
+    const bar = container.querySelector<HTMLElement>(
+      '[data-slot="attention-bar"]',
+    );
+    const footer = container.querySelector<HTMLElement>(
+      '[data-slot="transcript-card-footer"]',
+    );
+    expect(bar?.className.split(' ')).toContain('z-[2]');
+    expect(footer?.className.split(' ')).toContain('z-[1]');
+    act(() => root.unmount());
+    container.remove();
+  });
+});

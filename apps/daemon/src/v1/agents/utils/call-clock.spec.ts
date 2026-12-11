@@ -40,6 +40,8 @@ describe('callClocksFrom', () => {
       parkedMs: 0,
       parkedSince: null,
       openCards: [],
+      spans: [],
+      activeSince: 0,
       throughSeq: start.seq,
     });
   });
@@ -158,6 +160,45 @@ describe('callClocksFrom', () => {
       closedMs: 0,
       runningSince: 30_000,
     });
+  });
+
+  it('records each ended stretch as one span from its start to its ending', () => {
+    const clock = callClocksFrom([
+      status('call-1', 'running', 0),
+      status('call-1', 'completed', 90_000),
+    ]).get('call-1');
+
+    expect(clock).toMatchObject({
+      closedMs: 90_000,
+      spans: [{ startMs: 0, endMs: 90_000 }],
+      activeSince: null,
+    });
+  });
+
+  it('splits a stretch a card parks into the spans either side of the wait', () => {
+    const clock = callClocksFrom([
+      status('call-1', 'running', 0),
+      row('approval_request', 10_000, { id: 'q1', callId: 'call-1' }),
+      row('approval_verdict', 40_000, { id: 'q1' }),
+      status('call-1', 'completed', 100_000),
+    ]).get('call-1');
+
+    expect(clock).toMatchObject({
+      closedMs: 70_000,
+      spans: [
+        { startMs: 0, endMs: 10_000 },
+        { startMs: 40_000, endMs: 100_000 },
+      ],
+      activeSince: null,
+    });
+  });
+
+  it('keeps an open stretch as its start, with no span until it ends', () => {
+    const clock = callClocksFrom([status('call-1', 'running', 0)]).get(
+      'call-1',
+    );
+
+    expect(clock).toMatchObject({ spans: [], activeSince: 0 });
   });
 
   it("reads no member's own conversation", () => {

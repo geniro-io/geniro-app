@@ -14,6 +14,10 @@ import { useNarrowViewport } from './use-narrow-viewport';
 
 type Emphasis = 'secondary' | 'quiet';
 
+const OPEN_CHAT_TITLE =
+  "Open this thread's chat beside the page, without leaving it";
+const GO_TO_TITLE = "Go to this thread's page in Chats";
+
 /**
  * A card's press after its ways into the thread — Dismiss, Archive, Retry: a
  * button of the row on a wide screen, an entry of the card's ⋯ menu on a phone.
@@ -67,6 +71,7 @@ export function ThreadCardActions({
   secondary = [],
   emphasis,
   form,
+  iconOnly = false,
 }: {
   slot: string;
   /** The thread's title, which the buttons' labels name. */
@@ -78,6 +83,8 @@ export function ThreadCardActions({
   /** How the presses stand among a Needs you gallery card's footer buttons. */
   emphasis?: Emphasis;
   form?: ThreadActionForm;
+  /** Draws the two ways in as icon buttons, named by their tooltips, for a head with no room for their words. */
+  iconOnly?: boolean;
 }): React.JSX.Element | null {
   const phone = useNarrowViewport();
   const inRow = phone ? [] : secondary;
@@ -93,11 +100,19 @@ export function ThreadCardActions({
   return (
     <>
       {lead}
-      {onOpen === null ? null : (
+      {onOpen === null ? null : iconOnly ? (
+        <ThreadHeadIcon
+          slot={`${slot}-open-chat`}
+          label={`Open the chat of ${title}`}
+          title={OPEN_CHAT_TITLE}
+          icon={<MessageSquare aria-hidden="true" />}
+          onClick={onOpen}
+        />
+      ) : (
         <ThreadActionButton
           slot={`${slot}-open-chat`}
           label={`Open the chat of ${title}`}
-          title="Open this thread's chat beside the page, without leaving it"
+          title={OPEN_CHAT_TITLE}
           icon={<MessageSquare aria-hidden="true" />}
           emphasis={emphasis}
           form={form}
@@ -105,11 +120,19 @@ export function ThreadCardActions({
           Open chat
         </ThreadActionButton>
       )}
-      {onGoTo === null ? null : (
+      {onGoTo === null ? null : iconOnly ? (
+        <ThreadHeadIcon
+          slot={`${slot}-go`}
+          label={`Go to ${title}`}
+          title={GO_TO_TITLE}
+          icon={<ArrowUpRight aria-hidden="true" />}
+          onClick={onGoTo}
+        />
+      ) : (
         <ThreadActionButton
           slot={`${slot}-go`}
           label={`Go to ${title}`}
-          title="Go to this thread's page in Chats"
+          title={GO_TO_TITLE}
           icon={<ArrowUpRight aria-hidden="true" />}
           emphasis={emphasis}
           form={form}

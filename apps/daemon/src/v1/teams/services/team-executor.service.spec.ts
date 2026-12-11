@@ -21391,6 +21391,8 @@ describe('TeamExecutorService — a member’s context reading', () => {
         callId: 'call-1',
         clock: {
           closedMs: 60_000,
+          spans: [{ startMs: 10_000, endMs: 70_000 }],
+          activeSince: null,
           runningSince: null,
           parkedMs: 0,
           parkedSince: null,

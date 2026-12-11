@@ -59,7 +59,9 @@ const block = (over: Partial<CallBlockEntry> = {}): CallBlockEntry =>
 
 const clock = (over: Partial<CallClock> = {}): CallClock => ({
   closedMs: 0,
+  spans: [],
   runningSince: null,
+  activeSince: null,
   parkedMs: 0,
   parkedSince: null,
   openCards: [],

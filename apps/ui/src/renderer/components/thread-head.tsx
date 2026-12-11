@@ -96,6 +96,8 @@ export function ThreadHead({
   ringClassName,
   wrap = false,
   compact = false,
+  showChips = true,
+  titleSuffix,
   faceSize = 'md',
   crewShown,
   faceColumnClassName,
@@ -115,6 +117,10 @@ export function ThreadHead({
   wrap?: boolean;
   /** The one-line head of a transcript card: the labels share the title's line. */
   compact?: boolean;
+  /** False leaves the pull request and the labels out, for a head whose line has no room for them. */
+  showChips?: boolean;
+  /** Drawn right after the title of a compact head, never cut. */
+  titleSuffix?: React.ReactNode;
   faceSize?: ThreadFaceSize;
   /** How many of a team's faces the face draws before its `+N`. */
   crewShown?: number;
@@ -138,7 +144,7 @@ export function ThreadHead({
     />
   );
   const pullRequestLabel =
-    identity.pullRequest === null ? null : (
+    !showChips || identity.pullRequest === null ? null : (
       <PullRequestLabel
         pullRequest={identity.pullRequest}
         slot={`${slot}-pull-request`}
@@ -157,14 +163,15 @@ export function ThreadHead({
         {aside}
       </span>
     );
-  const labels = hasLabels(identity) ? (
-    <ThreadLabelsRow
-      view={identity}
-      slot={slot}
-      wrap={wrapped}
-      className={compact ? 'shrink-[3]' : undefined}
-    />
-  ) : null;
+  const labels =
+    showChips && hasLabels(identity) ? (
+      <ThreadLabelsRow
+        view={identity}
+        slot={slot}
+        wrap={wrapped}
+        className={compact ? 'shrink-[3]' : undefined}
+      />
+    ) : null;
 
   if (compact) {
     return (
@@ -180,6 +187,7 @@ export function ThreadHead({
         />
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           {title}
+          {titleSuffix}
           {pullRequest}
           {labels}
           {trailing}

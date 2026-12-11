@@ -119,3 +119,92 @@ describe('ClampedText on a box its line clamp cuts', () => {
     expect(body.className).toContain('line-clamp-3');
   });
 });
+
+describe('ClampedText measured beside others', () => {
+  type Delivery = (entries: { target: Element }[]) => void;
+  const observers: { deliver: Delivery; targets: Set<Element> }[] = [];
+  let savedObserver: unknown;
+
+  beforeEach(() => {
+    savedObserver = (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
+    class RecordingResizeObserver {
+      private readonly entry: { deliver: Delivery; targets: Set<Element> };
+      constructor(callback: Delivery) {
+        this.entry = { deliver: callback, targets: new Set() };
+        observers.push(this.entry);
+      }
+      observe(target: Element): void {
+        this.entry.targets.add(target);
+      }
+      unobserve(target: Element): void {
+        this.entry.targets.delete(target);
+      }
+      disconnect(): void {
+        this.entry.targets.clear();
+      }
+    }
+    (globalThis as { ResizeObserver?: unknown }).ResizeObserver =
+      RecordingResizeObserver;
+  });
+
+  afterEach(() => {
+    (globalThis as { ResizeObserver?: unknown }).ResizeObserver = savedObserver;
+  });
+
+  function bodies(): HTMLElement[] {
+    return [...container.querySelectorAll<HTMLElement>('[data-slot^="body-"]')];
+  }
+
+  it('lifts every clamp before reading any whole height, so a page of them costs one layout', async () => {
+    const liftedAtRead: number[] = [];
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(
+      function (this: HTMLElement) {
+        liftedAtRead.push(
+          bodies().filter((body) => body.style.display === 'block').length,
+        );
+        return this.style.display === 'block' ? 200 : 40;
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(40);
+
+    await act(async () => {
+      root.render(
+        <>
+          <ClampedText text="one" lines={2} slot="body-1" />
+          <ClampedText text="two" lines={2} slot="body-2" />
+          <ClampedText text="three" lines={2} slot="body-3" />
+        </>,
+      );
+    });
+
+    expect(liftedAtRead).toEqual([3, 3, 3]);
+    expect(bodies().map((body) => body.style.display)).toEqual(['', '', '']);
+    expect(
+      [...container.querySelectorAll('button')].map((b) => b.textContent),
+    ).toEqual(['Show more', 'Show more', 'Show more']);
+  });
+
+  it('measures again when the observer reports a resize', async () => {
+    let whole = 40;
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(
+      () => whole,
+    );
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(40);
+    await act(async () => {
+      root.render(<ClampedText text="grows" lines={2} slot="body-1" />);
+    });
+    expect(container.querySelector('button')).toBeNull();
+
+    whole = 200;
+    const [body] = bodies();
+    await act(async () => {
+      for (const observer of observers) {
+        if (body !== undefined && observer.targets.has(body)) {
+          observer.deliver([{ target: body }]);
+        }
+      }
+    });
+
+    expect(container.querySelector('button')?.textContent).toBe('Show more');
+  });
+});

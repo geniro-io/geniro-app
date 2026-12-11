@@ -1,6 +1,7 @@
 import { cva } from 'class-variance-authority';
 import { useLayoutEffect, useRef, useState } from 'react';
 
+import { watchClampedBody } from './clamp-overflow';
 import { cn } from './ui/utils';
 
 const clampedVariants = cva('m-0 whitespace-pre-wrap break-words', {
@@ -14,27 +15,6 @@ const clampedVariants = cva('m-0 whitespace-pre-wrap break-words', {
     },
   },
 });
-
-/**
- * The height the whole text takes. A box clamped to its lines reports only
- * those lines as its scroll height, so the clamp is lifted for the reading and
- * put back before anything paints.
- */
-function wholeTextHeight(body: HTMLElement): number {
-  const saved = {
-    display: body.style.display,
-    clamp: body.style.webkitLineClamp,
-    overflow: body.style.overflow,
-  };
-  body.style.display = 'block';
-  body.style.webkitLineClamp = 'unset';
-  body.style.overflow = 'visible';
-  const height = body.scrollHeight;
-  body.style.display = saved.display;
-  body.style.webkitLineClamp = saved.clamp;
-  body.style.overflow = saved.overflow;
-  return height;
-}
 
 /**
  * Text held to a few lines, with a Show more / Show less toggle that appears
@@ -91,20 +71,11 @@ export function ClampedText({
     if (expanded) {
       return;
     }
-    const measure = (): void => {
-      const body = bodyRef.current;
-      if (body !== null) {
-        setOverflowing(wholeTextHeight(body) > body.clientHeight);
-      }
-    };
-    measure();
     const body = bodyRef.current;
-    if (body === null || typeof ResizeObserver === 'undefined') {
+    if (body === null) {
       return;
     }
-    const observer = new ResizeObserver(measure);
-    observer.observe(body);
-    return () => observer.disconnect();
+    return watchClampedBody(body, setOverflowing);
   }, [expanded, text]);
 
   return (

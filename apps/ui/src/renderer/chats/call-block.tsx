@@ -999,6 +999,12 @@ export function CallActivityBlock({
 /** In a call row's muted line the callee's role gives way before the words saying what the call does. */
 const ROLE_YIELDS_FIRST = 'flex min-w-0 shrink-[100] overflow-hidden';
 
+/**
+ * What follows the callee in a call row's muted line. Its width never depends
+ * on its words, so live text that grows and restarts never moves the role.
+ */
+const CALL_LINE_REST = 'flex min-w-[40%] flex-[1_1_0%] items-center';
+
 /** One call as a row of the team activity block; see {@link CallActivityBlock}. */
 const CallRow = memo(function CallRow({
   block,
@@ -1145,8 +1151,8 @@ const CallRow = memo(function CallRow({
         {lineWords ?? ''}
       </span>
     );
-  const detailParts: React.ReactNode[] = [
-    <span key="identity" data-slot="call-identity" className="contents">
+  const identity = (
+    <span data-slot="call-identity" className="contents">
       <span
         data-slot="call-identity-name"
         className="max-w-[45%] shrink-0 truncate">
@@ -1158,7 +1164,9 @@ const CallRow = memo(function CallRow({
           <span className="min-w-0 truncate">{roleOf}</span>
         </span>
       )}
-    </span>,
+    </span>
+  );
+  const restParts: React.ReactNode[] = [
     hasWords ? words : null,
     block.poolHandOff !== undefined &&
     (folded.open || block.poolHandOff.message !== summaryText) ? (
@@ -1173,20 +1181,22 @@ const CallRow = memo(function CallRow({
     heldMark,
     stalledMark,
   ];
+  const rest = restParts.filter((part) => part !== null);
   const detail = (
     <span data-slot="call-detail" className="flex min-w-0 items-center">
-      {detailParts
-        .filter((part) => part !== null)
-        .map((part, index) => (
-          <Fragment key={index}>
-            {index === 0 ? null : (
+      {identity}
+      {rest.length === 0 ? null : (
+        <span data-slot="call-line-rest" className={CALL_LINE_REST}>
+          {rest.map((part, index) => (
+            <Fragment key={index}>
               <span className="shrink-0 whitespace-pre">
-                {index === 1 && hasWords ? ' — ' : ' · '}
+                {index === 0 && hasWords ? ' — ' : ' · '}
               </span>
-            )}
-            {part}
-          </Fragment>
-        ))}
+              {part}
+            </Fragment>
+          ))}
+        </span>
+      )}
     </span>
   );
   return (

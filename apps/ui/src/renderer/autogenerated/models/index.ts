@@ -11200,12 +11200,6 @@ export interface McpDiscoverRequestDto {
      * @memberof McpDiscoverRequestDto
      */
     only?: McpDiscoverRequestDtoOnly;
-    /**
-     * `mergeKey`s whose same-named servers are listed one per address
-     * @type {Array<string>}
-     * @memberof McpDiscoverRequestDto
-     */
-    split?: Array<string>;
 }
 /**
  * List only the servers this profile has that are not moved yet
@@ -11382,18 +11376,6 @@ export interface McpDiscoveredServer {
      * @memberof McpDiscoveredServer
      */
     renamedFrom: string | null;
-    /**
-     * How many URLs or command lines it stands for: one name found in several CLIs at different addresses is one server by default
-     * @type {number}
-     * @memberof McpDiscoveredServer
-     */
-    variants: number;
-    /**
-     * 
-     * @type {string}
-     * @memberof McpDiscoveredServer
-     */
-    mergeKey: string | null;
 }
 
 
@@ -11582,12 +11564,6 @@ export interface McpMoveRequestDto {
      * @memberof McpMoveRequestDto
      */
     profiles: Array<MemoryImportPreviewRequestDtoProfilesInner>;
-    /**
-     * `mergeKey`s whose same-named servers are listed one per address
-     * @type {Array<string>}
-     * @memberof McpMoveRequestDto
-     */
-    split?: Array<string>;
     /**
      * 
      * @type {Array<McpMoveRequestDtoItemsInner>}

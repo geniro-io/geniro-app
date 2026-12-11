@@ -319,61 +319,47 @@ describe('McpRegistryService moves a server out of the CLI profiles', () => {
     expect((await gateway.forTurn(turnOf())).cliOff).toEqual([]);
   });
 
-  it('lists one name found at two URLs as one server by default, standing for both', async () => {
+  it('lists one name found at two URLs as two servers, the second named for its profile', async () => {
     const { discovery } = setUp(
       { linear: keyed(LINEAR_A) },
       { linear: keyed(LINEAR_B) },
     );
 
     const { servers: listed } = await discovery.list(profiles);
-
-    expect(listed).toHaveLength(1);
-    expect(listed[0]).toMatchObject({
-      name: 'linear',
-      variants: 2,
-      mergeKey: 'name:linear',
-    });
-    expect(listed[0]?.sources.map((source) => source.profile)).toEqual([
-      null,
-      work,
-    ]);
-  });
-
-  it('moving the merged server writes one file, each copy named at its own address', async () => {
-    const { discovery, registry, store } = setUp(
-      { linear: keyed(LINEAR_A) },
-      { linear: keyed(LINEAR_B) },
-    );
-    const [merged] = (await discovery.list(profiles)).servers;
-
-    expect(
-      await registry.move(
-        [{ key: merged?.key ?? '', sources: merged?.sources.map((s) => s.id) }],
-        profiles,
-      ),
-    ).toEqual({ moved: ['global/linear'], skipped: [] });
-    const movedFrom =
-      (await store.files(null).get('linear'))?.value?.movedFrom ?? [];
-    expect(movedFrom).toHaveLength(2);
-    expect(new Set(movedFrom.map((from) => from.match)).size).toBe(2);
-  });
-
-  it('lists two same-named servers under different URLs apart when split, the second named for its profile and renamed from the first', async () => {
-    const { discovery } = setUp(
-      { linear: keyed(LINEAR_A) },
-      { linear: keyed(LINEAR_B) },
-    );
-
-    const { servers: listed } = await discovery.list(profiles, null, [
-      'name:linear',
-    ]);
     const byName = new Map(listed.map((server) => [server.name, server]));
 
     expect(listed).toHaveLength(2);
     expect(byName.get('linear')).toMatchObject({ renamedFrom: null });
+    expect(byName.get('linear')?.sources.map((s) => s.profile)).toEqual([null]);
     expect(byName.get('linear-work')).toMatchObject({
       renamedFrom: 'linear',
     });
+    expect(byName.get('linear-work')?.sources.map((s) => s.profile)).toEqual([
+      work,
+    ]);
+  });
+
+  it('moving one of two same-named servers switches off only its own copy and leaves the other to move', async () => {
+    const { discovery, registry, store } = setUp(
+      { linear: keyed(LINEAR_A) },
+      { linear: keyed(LINEAR_B) },
+    );
+    const listed = (await discovery.list(profiles)).servers;
+    const keyA = listed.find((server) => server.name === 'linear')?.key ?? '';
+
+    expect(await registry.move([{ key: keyA }], profiles)).toEqual({
+      moved: ['global/linear'],
+      skipped: [],
+    });
+    expect(
+      (await store.files(null).get('linear'))?.value?.movedFrom ?? [],
+    ).toEqual([expect.objectContaining({ profile: null })]);
+    expect((await discovery.list(profiles)).servers).toMatchObject([
+      {
+        name: 'linear-work',
+        sources: [expect.objectContaining({ profile: work, moved: false })],
+      },
+    ]);
   });
 
   it('moving both writes two files, each naming only its own source as moved from', async () => {
@@ -381,8 +367,7 @@ describe('McpRegistryService moves a server out of the CLI profiles', () => {
       { linear: keyed(LINEAR_A) },
       { linear: keyed(LINEAR_B) },
     );
-    const listed = (await discovery.list(profiles, null, ['name:linear']))
-      .servers;
+    const listed = (await discovery.list(profiles)).servers;
     const keyA = listed.find((server) => server.name === 'linear')?.key ?? '';
     const keyB =
       listed.find((server) => server.name === 'linear-work')?.key ?? '';
@@ -390,7 +375,6 @@ describe('McpRegistryService moves a server out of the CLI profiles', () => {
     const result = await registry.move(
       [{ key: keyA }, { key: keyB }],
       profiles,
-      ['name:linear'],
     );
 
     expect(result.skipped).toEqual([]);

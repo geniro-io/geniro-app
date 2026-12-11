@@ -494,13 +494,8 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
   async move(
     items: readonly McpMoveItem[],
     profiles: CliProfileDirs,
-    split: readonly string[] = [],
   ): Promise<McpMoveResult> {
-    const { candidates } = await this.discovery.candidates(
-      profiles,
-      null,
-      split,
-    );
+    const { candidates } = await this.discovery.candidates(profiles);
     const result: McpMoveResult = { moved: [], skipped: [] };
     const reached: { projectId: string | null; name: string }[] = [];
     for (const item of items) {

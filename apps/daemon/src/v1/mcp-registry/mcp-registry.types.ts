@@ -323,18 +323,6 @@ export const McpDiscoveredServerSchema = z
       .describe(
         'The name another server of the same list was found under; this one moves under its own name',
       ),
-    variants: z
-      .number()
-      .int()
-      .describe(
-        'How many URLs or command lines it stands for: one name found in several CLIs at different addresses is one server by default',
-      ),
-    mergeKey: z
-      .string()
-      .nullable()
-      .describe(
-        'Names its same-named set, merged or split: pass it in `split` to list the set one server per address; null when the name is its own',
-      ),
   })
   .meta({ id: 'McpDiscoveredServer' });
 export type McpDiscoveredServer = z.infer<typeof McpDiscoveredServerSchema>;
@@ -366,18 +354,11 @@ const McpProfileFilterSchema = z.strictObject({
     .describe("The profile's folder; null for the CLI's default profile"),
 });
 
-const McpSplitSchema = z
-  .array(z.string().min(1).max(300))
-  .max(200)
-  .optional()
-  .describe('`mergeKey`s whose same-named servers are listed one per address');
-
 export const McpDiscoverRequestSchema = z.object({
   profiles: CliProfileDirsSchema,
   only: McpProfileFilterSchema.optional().describe(
     'List only the servers this profile has that are not moved yet',
   ),
-  split: McpSplitSchema,
 });
 
 export const McpMoveItemSchema = z.strictObject({
@@ -416,7 +397,6 @@ export type McpMoveItem = z.infer<typeof McpMoveItemSchema>;
 
 export const McpMoveRequestSchema = z.object({
   profiles: CliProfileDirsSchema,
-  split: McpSplitSchema,
   items: z.array(McpMoveItemSchema).min(1).max(200),
 });
 

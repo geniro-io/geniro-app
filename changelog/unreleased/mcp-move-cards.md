@@ -8,3 +8,4 @@
 ### Fixed
 
 - **MCP servers:** a project's page now offers the servers found in the CLI profiles its agents use, not only those in its folder, so they can be moved into that project
+- **MCP servers:** two different servers that share a name in two CLI profiles show as two cards, and moving one no longer switches off the other's CLI copy

@@ -10,8 +10,6 @@ function aDone(
 ): DoneRow {
   return {
     server: {
-      variants: 1,
-      mergeKey: null,
       key: 'k-demo',
       name: 'demo',
       kind: 'remote',

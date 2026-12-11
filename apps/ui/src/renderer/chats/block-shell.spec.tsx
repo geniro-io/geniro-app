@@ -695,7 +695,7 @@ describe('WorkRow', () => {
     expect(onCollapse).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the state mark on the title line on a phone, and its desktop class', () => {
+  it('keeps the state mark on the title line at every width', () => {
     renderRow({
       detail: 'Builder',
       state: <span>running</span>,
@@ -703,10 +703,10 @@ describe('WorkRow', () => {
     });
 
     const state = slot('work-row-state');
-    expect(state?.className).toContain('max-sm:self-start');
-    expect(state?.className).toContain('max-sm:h-[1lh]');
-    expect(state?.className).toContain('max-sm:items-center');
-    expect(state?.className).toContain('shrink-0');
+    expect(state?.classList.contains('self-start')).toBe(true);
+    expect(state?.classList.contains('h-[1lh]')).toBe(true);
+    expect(state?.classList.contains('items-center')).toBe(true);
+    expect(state?.classList.contains('shrink-0')).toBe(true);
   });
 
   it('spans an open body across the card, inset by 12px and never by a left indent', () => {
@@ -723,6 +723,7 @@ describe('WorkRow', () => {
     const figures = slot('work-row-figures');
     expect(figures?.textContent).toBe('1m 02s');
     expect(figures?.className).toContain('max-sm:order-3');
+    expect(figures?.classList.contains('sm:self-start')).toBe(true);
     expect(slot('work-row-toggle')?.contains(figures ?? null)).toBe(false);
     const header = slot('work-row-header')!;
     const lineBreak = header.querySelector(

@@ -72,10 +72,10 @@ export function blockStatusLabel(status: BlockStatus): string {
 }
 
 /**
- * A work row's state, at the row's right edge: the state's glyph in its tone,
- * the word beside it, or a glyph alone where the glyph says it. Working spins
- * in sky; every glyph is the thread list's own (`RunStatusIcon`); queued is the
- * word alone; untracked a dash.
+ * A work row's state, at the row's right edge on its title line: the state's
+ * glyph in its tone, the word beside it, or a glyph alone where the glyph says
+ * it. Working spins in sky; every glyph is the thread list's own
+ * (`RunStatusIcon`); queued is the word alone; untracked a dash.
  */
 export function BlockStateMark({
   status,
@@ -240,10 +240,10 @@ function isOwnControlPress(target: EventTarget): boolean {
 
 /**
  * A row of a work block: the leading avatars or icon, a title over one muted
- * line, chips, and the state at the right, all on one centre line. With
- * `fold` the row is a disclosure: its header is the button, and its children
- * draw in place under it while it is open. Rows are split by a hairline
- * (`WorkRows`).
+ * line and chips. The state, the actions and the figures sit at the right,
+ * top-aligned with the title line. With `fold` the row is a disclosure: its
+ * header is the button, and its children draw in place under it while it is
+ * open. Rows are split by a hairline (`WorkRows`).
  */
 export function WorkRow({
   leading,
@@ -286,7 +286,7 @@ export function WorkRow({
           {leading}
         </span>
       )}
-      <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
+      <span className="flex min-w-0 flex-1 flex-col gap-[2px] sm:gap-[5px]">
         <RowText className="text-foreground">{title}</RowText>
         {detail === undefined || detail === null ? null : (
           <RowText className="text-[12px] text-muted-foreground">
@@ -305,7 +305,7 @@ export function WorkRow({
     </>
   );
   const contentClass =
-    'flex min-w-0 flex-1 items-center gap-[12px] max-sm:flex-wrap max-sm:gap-y-[4px]';
+    'flex min-w-0 flex-1 items-center gap-[12px] max-sm:flex-wrap max-sm:gap-y-[4px] sm:self-start';
   const openFromHeader =
     fold === undefined
       ? undefined
@@ -372,19 +372,19 @@ export function WorkRow({
         {hasFigures ? (
           <span
             data-slot="work-row-figures"
-            className="flex min-w-0 shrink-0 items-center gap-[8px] text-[12px] text-hint max-sm:order-3 max-sm:ml-auto max-sm:shrink">
+            className="flex min-w-0 shrink-0 items-center gap-[8px] text-[12px] text-hint sm:self-start max-sm:order-3 max-sm:ml-auto max-sm:shrink">
             {figures}
           </span>
         ) : null}
         {hasEnds ? (
-          <span className="flex shrink-0 items-center gap-[6px] max-sm:order-1">
+          <span className="flex h-[1lh] shrink-0 items-center gap-[6px] self-start max-sm:order-1">
             {ends}
           </span>
         ) : null}
         {state === undefined || state === null ? null : (
           <span
             data-slot="work-row-state"
-            className="flex shrink-0 max-sm:order-1 max-sm:h-[1lh] max-sm:items-center max-sm:self-start">
+            className="flex h-[1lh] shrink-0 items-center self-start max-sm:order-1">
             {state}
           </span>
         )}

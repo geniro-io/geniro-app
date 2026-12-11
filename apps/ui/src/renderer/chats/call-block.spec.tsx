@@ -2633,7 +2633,11 @@ describe('CallBlock', () => {
     const chip = container.querySelector('[data-slot="work-chip"]');
     expect(
       chip?.parentElement?.getAttribute('data-slot'),
-      'the agent sits on a line of its own, over the readings',
+      'the agent sits on the title line of the figures column',
+    ).toBe('call-header-agent-line');
+    expect(
+      chip?.parentElement?.parentElement?.getAttribute('data-slot'),
+      'the title line stands over the readings',
     ).toBe('call-header-figures');
     expect(chip?.closest('[data-slot="call-header-readings"]')).toBeNull();
 
@@ -3847,6 +3851,14 @@ describe('a call’s figures in the team activity header', () => {
     for (const cell of cells) {
       expect(cell.className).toContain('flex-col');
       expect(cell.className).toContain('items-end');
+      expect(cell.classList.contains('gap-[5px]')).toBe(true);
+      const titleLine = cell.firstElementChild;
+      expect(titleLine?.getAttribute('data-slot')).toBe(
+        'call-header-agent-line',
+      );
+      expect(titleLine?.classList.contains('h-[1lh]')).toBe(true);
+      expect(titleLine?.classList.contains('text-[13px]')).toBe(true);
+      expect(titleLine?.classList.contains('max-sm:contents')).toBe(true);
       expect(cell.className).toContain('max-sm:flex-row');
       expect(cell.parentElement?.getAttribute('data-slot')).toBe(
         'work-row-figures',

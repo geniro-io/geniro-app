@@ -130,8 +130,11 @@ beforeEach(() => {
   );
 });
 
-afterEach(() => {
-  act(() => root.unmount());
+afterEach(async () => {
+  await act(async () => root.unmount());
+  await new Promise<void>((resolve) => {
+    requestAnimationFrame(() => resolve());
+  });
   container.remove();
   localStorage.clear();
   vi.restoreAllMocks();
@@ -1048,40 +1051,61 @@ describe('BrowserPane — swapping the page for its still', () => {
   });
 
   it('keeps a dialog opening over the page unseen until the page steps aside', async () => {
-    await render(pane(false));
-    await until(() => expect(setBounds).toHaveBeenCalled());
-    const still = deferred<string | null>();
-    capture.mockImplementation(() => still.promise);
+    vi.useFakeTimers();
+    try {
+      await render(pane(false));
+      await until(() => expect(setBounds).toHaveBeenCalled());
+      const still = deferred<string | null>();
+      capture.mockImplementation(() => still.promise);
 
-    await render(pane(true));
+      await render(pane(true));
 
-    expect(covering()).toBe(true);
-    expect(
-      document
-        .querySelector('[role="dialog"]')
-        ?.hasAttribute('data-covers-browser'),
-    ).toBe(true);
+      expect(covering()).toBe(true);
+      expect(
+        document
+          .querySelector('[role="dialog"]')
+          ?.hasAttribute('data-covers-browser'),
+      ).toBe(true);
 
-    await act(async () => still.resolve('data:image/png;base64,AAAA'));
-    await until(() => expect(covering()).toBe(false));
+      await act(async () => still.resolve('data:image/png;base64,AAAA'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(COVER_WAIT_MS / 5);
+      });
 
-    expect(setBounds).toHaveBeenLastCalledWith(RUN, null);
+      expect(covering()).toBe(false);
+      expect(setBounds).toHaveBeenLastCalledWith(RUN, null);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows the dialog anyway once the page has taken too long to step aside', async () => {
-    await render(pane(false));
-    await until(() => expect(setBounds).toHaveBeenCalled());
-    capture.mockImplementation(
-      () =>
-        new Promise(() => {
-          /* never settles */
-        }),
-    );
+    vi.useFakeTimers();
+    try {
+      await render(pane(false));
+      await until(() => expect(setBounds).toHaveBeenCalled());
+      capture.mockImplementation(
+        () =>
+          new Promise(() => {
+            /* never settles */
+          }),
+      );
 
-    await render(pane(true));
-    expect(covering()).toBe(true);
+      await render(pane(true));
+      expect(covering()).toBe(true);
 
-    await until(() => expect(covering()).toBe(false), COVER_WAIT_MS * 4);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(COVER_WAIT_MS - 1);
+      });
+      expect(covering()).toBe(true);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(covering()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('never holds a dialog back with no page on screen', async () => {

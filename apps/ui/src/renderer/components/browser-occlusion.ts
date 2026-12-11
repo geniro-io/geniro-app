@@ -10,7 +10,48 @@ import { useEffect, useSyncExternalStore } from 'react';
  * chat nothing listens and nothing changes.
  */
 let openOverlays = 0;
+let shownViews = 0;
+let coverTimer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
+
+/** The longest an overlay opening over a browser page stays unseen while the page steps aside. */
+export const COVER_WAIT_MS = 250;
+export const COVERING_ATTRIBUTE = 'data-browser-covering';
+
+function setCovering(on: boolean): void {
+  if (coverTimer !== null) {
+    clearTimeout(coverTimer);
+    coverTimer = null;
+  }
+  if (on) {
+    document.documentElement.setAttribute(COVERING_ATTRIBUTE, '');
+    coverTimer = setTimeout(() => setCovering(false), COVER_WAIT_MS);
+  } else {
+    document.documentElement.removeAttribute(COVERING_ATTRIBUTE);
+  }
+}
+
+/**
+ * Count a browser page drawn over the window; call the answer once it is
+ * hidden. While one is drawn, an overlay that opens stays unseen
+ * (`data-covers-browser`) until the page steps aside, rather than showing cut
+ * by the page for the moment that takes.
+ */
+export function holdShownView(): () => void {
+  shownViews += 1;
+  let released = false;
+  return () => {
+    if (!released) {
+      released = true;
+      shownViews -= 1;
+    }
+  };
+}
+
+/** The browser pages have stepped aside: show the overlays that waited. */
+export function browserViewsSteppedAside(): void {
+  setCovering(false);
+}
 
 function announce(): void {
   for (const listener of listeners) {
@@ -44,19 +85,26 @@ export function useReportOverlayOpen(open: boolean): void {
       return;
     }
     openOverlays += 1;
+    if (openOverlays === 1 && shownViews > 0) {
+      setCovering(true);
+    }
     announce();
     return () => {
       openOverlays -= 1;
+      if (openOverlays === 0) {
+        setCovering(false);
+      }
       announce();
     };
   }, [open]);
 }
 
+/** Whether any dialog, menu or popover is open right now, read outside a render. */
+export function anyOverlayOpen(): boolean {
+  return openOverlays > 0;
+}
+
 /** True while any dialog, menu or popover is open. */
 export function useAnyOverlayOpen(): boolean {
-  return useSyncExternalStore(
-    subscribe,
-    () => openOverlays > 0,
-    () => false,
-  );
+  return useSyncExternalStore(subscribe, anyOverlayOpen, () => false);
 }

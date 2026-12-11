@@ -1,7 +1,12 @@
 import { type RefObject, useEffect, useLayoutEffect, useState } from 'react';
 
 import type { BrowserBounds } from '../../../shared/contracts';
-import { useAnyOverlayOpen } from '../../components/browser-occlusion';
+import {
+  anyOverlayOpen,
+  browserViewsSteppedAside,
+  holdShownView,
+  useAnyOverlayOpen,
+} from '../../components/browser-occlusion';
 
 function sameBounds(a: BrowserBounds | null, b: BrowserBounds | null): boolean {
   return (
@@ -34,7 +39,9 @@ export function useBrowserView(
   useEffect(() => {
     if (!wanted || !overlayOpen) {
       setCovered(false);
-      setStill(null);
+      if (!wanted) {
+        setStill(null);
+      }
       return;
     }
     let cancelled = false;
@@ -60,16 +67,18 @@ export function useBrowserView(
       return;
     }
     let sent: BrowserBounds | null = null;
-    const send = (next: BrowserBounds | null): void => {
+    let disposed = false;
+    const releaseShown = holdShownView();
+    const send = (next: BrowserBounds | null): Promise<unknown> => {
       if (sameBounds(sent, next)) {
-        return;
+        return Promise.resolve();
       }
       sent = next;
-      window.geniro.browserSetBounds(runId, next).catch(() => undefined);
+      return window.geniro.browserSetBounds(runId, next).catch(() => undefined);
     };
-    const measure = (): void => {
+    const measure = (): Promise<unknown> => {
       const rect = element.getBoundingClientRect();
-      send(
+      return send(
         rect.width > 0 && rect.height > 0
           ? {
               x: rect.left,
@@ -80,12 +89,22 @@ export function useBrowserView(
           : null,
       );
     };
-    measure();
-    window.addEventListener('resize', measure);
+    // The still stays until main has placed the view over it.
+    void measure().then(() => {
+      requestAnimationFrame(() => {
+        if (!disposed && !anyOverlayOpen()) {
+          setStill(null);
+        }
+      });
+    });
+    const remeasure = (): void => {
+      void measure();
+    };
+    window.addEventListener('resize', remeasure);
     const observer =
       typeof ResizeObserver === 'undefined'
         ? null
-        : new ResizeObserver(measure);
+        : new ResizeObserver(remeasure);
     if (observer !== null) {
       observer.observe(element);
       const column = element.closest('[data-slot="browser-column"]');
@@ -99,10 +118,15 @@ export function useBrowserView(
       }
     }
     return () => {
-      window.removeEventListener('resize', measure);
+      disposed = true;
+      releaseShown();
+      window.removeEventListener('resize', remeasure);
       observer?.disconnect();
       sent = null;
-      window.geniro.browserSetBounds(runId, null).catch(() => undefined);
+      void window.geniro
+        .browserSetBounds(runId, null)
+        .catch(() => undefined)
+        .then(() => requestAnimationFrame(browserViewsSteppedAside));
     };
   }, [runId, showing, placeholder]);
 

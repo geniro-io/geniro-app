@@ -298,9 +298,9 @@ describe('ThreadCardLayer — the cards over the canvas', () => {
       cardOf(runId).querySelector(
         `[data-slot="thread-canvas-card-head"] [data-status="${glyph}"]`,
       );
-    expect(headGlyph('a', 'running')?.classList.contains('animate-spin')).toBe(
-      true,
-    );
+    expect(
+      headGlyph('a', 'running')?.classList.contains('spinner-frames'),
+    ).toBe(true);
     expect(headGlyph('b', 'needs-input')).not.toBeNull();
     expect(container.querySelector('[data-slot="spinner"]')).toBeNull();
     expect(cardOf('a').className).not.toContain('cc-running-border');

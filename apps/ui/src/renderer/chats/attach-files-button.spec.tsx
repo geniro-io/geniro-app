@@ -78,4 +78,28 @@ describe('AttachFilesButton', () => {
     expect(onFiles).toHaveBeenCalledWith([picked]);
     expect(input.value).toBe('');
   });
+
+  it('hands a pick to the handler of the newest render', () => {
+    const first = vi.fn();
+    const host = render(first);
+    const latest = vi.fn();
+    act(() => {
+      root!.render(<AttachFilesButton onFiles={latest} />);
+    });
+    const input = host.querySelector<HTMLInputElement>(
+      '[data-slot="composer-attach-input"]',
+    )!;
+    const picked = new File(['x'], 'b.txt', { type: 'text/plain' });
+    Object.defineProperty(input, 'files', {
+      value: [picked],
+      configurable: true,
+    });
+
+    act(() => {
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    expect(latest).toHaveBeenCalledWith([picked]);
+    expect(first).not.toHaveBeenCalled();
+  });
 });

@@ -310,6 +310,7 @@ export function Popover({
       }}
       popover={box === null ? undefined : 'manual'}
       data-slot="popover-panel"
+      data-covers-browser=""
       role="dialog"
       aria-label={label}
       style={box ?? undefined}

@@ -472,13 +472,15 @@ describe('SubagentBlock', () => {
         />,
       ),
     );
-    expect(container.querySelector('svg.animate-spin')).not.toBeNull();
+    expect(container.querySelector('.spinner-frames')).not.toBeNull();
     expect(container.textContent).toContain('running');
 
     act(() =>
       root.render(<TranscriptEntryView entry={makeBlock()} soloAgent />),
     );
-    expect(container.querySelector('svg.animate-spin')).toBeNull();
+    expect(
+      container.querySelector('.animate-spin, .spinner-frames'),
+    ).toBeNull();
     expect(container.textContent).toContain('completed');
   });
 
@@ -492,7 +494,7 @@ describe('SubagentBlock', () => {
         </RunSettledContext.Provider>,
       ),
     );
-    expect(container.querySelector('svg.animate-spin')).not.toBeNull();
+    expect(container.querySelector('.spinner-frames')).not.toBeNull();
     expect(container.textContent).toContain('running');
 
     act(() =>
@@ -502,7 +504,7 @@ describe('SubagentBlock', () => {
         </RunSettledContext.Provider>,
       ),
     );
-    expect(container.querySelector('svg.animate-spin')).not.toBeNull();
+    expect(container.querySelector('.spinner-frames')).not.toBeNull();
     expect(container.textContent).toContain('running');
   });
 
@@ -527,7 +529,7 @@ describe('SubagentBlock', () => {
       ),
     );
 
-    expect(container.querySelector('svg.animate-spin')).not.toBeNull();
+    expect(container.querySelector('.spinner-frames')).not.toBeNull();
     expect(container.textContent).toContain('running');
     expect(container.textContent).not.toContain('stopped before');
   });
@@ -605,7 +607,9 @@ describe('SubagentBlock', () => {
     );
 
     expect(badge()?.textContent).toBe('stopped');
-    expect(container.querySelector('svg.animate-spin')).toBeNull();
+    expect(
+      container.querySelector('.animate-spin, .spinner-frames'),
+    ).toBeNull();
 
     act(() => {
       disclosure()?.dispatchEvent(new MouseEvent('click', { bubbles: true }));

@@ -665,6 +665,22 @@ export function RunStatusIcon({
 }): React.JSX.Element {
   const meta = RUN_STATUS_META[status];
   const Icon = meta.icon;
+  if (meta.spin) {
+    // Drawn as frames of one picture: a row list holds a spinner per working
+    // thread, and an SVG turned by CSS restyles the whole page on every frame.
+    return (
+      <span
+        aria-hidden="true"
+        data-status={status}
+        className={cn(
+          'inline-flex size-3 shrink-0 spinner-frames',
+          meta.className,
+          className,
+        )}>
+        <Icon className="size-full" />
+      </span>
+    );
+  }
   return (
     <Icon
       aria-hidden="true"

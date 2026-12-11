@@ -905,6 +905,7 @@ export function Menu({
       // below), so what carries the surface and the placement needs a hook of
       // its own — `[role="listbox"]` now finds the rows, which have neither.
       data-slot="menu-panel"
+      data-covers-browser=""
       tabIndex={-1}
       onKeyDown={onKeyDown}
       // Both are MEASUREMENTS, so both are inline: the height cap when the

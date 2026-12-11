@@ -1189,7 +1189,10 @@ describe('ChatListItem', () => {
     const container = await mount(
       <ChatListItem {...props({ status: 'running' })} />,
     );
-    expect(container.querySelector('svg.animate-spin')).not.toBeNull();
+    expect(
+      container.querySelector('[data-status="running"].spinner-frames'),
+    ).not.toBeNull();
+    expect(container.querySelector('.animate-spin')).toBeNull();
     expect(
       container.querySelector('[role="img"]')?.getAttribute('aria-label'),
     ).toBe('running');
@@ -1201,9 +1204,7 @@ describe('ChatListItem', () => {
     // one column is read from one place.
     for (const status of ['running', 'completed'] as const) {
       const container = await mount(<ChatListItem {...props({ status })} />);
-      const icon = container.querySelector<SVGElement>(
-        `svg[data-status="${status}"]`,
-      );
+      const icon = container.querySelector(`[data-status="${status}"]`);
       expect(icon).not.toBeNull();
       const slot = icon!.closest('[data-slot="chat-row-glyph"]')!;
       expect(slot.parentElement!.firstElementChild).toBe(slot);

@@ -895,7 +895,7 @@ describe('AgentsTab', () => {
       worker.querySelector('[data-slot="agent-instances-caption"]')
         ?.textContent,
     ).toBe('Instances2· 1 running');
-    expect(worker.querySelector('svg.animate-spin')).not.toBeNull();
+    expect(worker.querySelector('.spinner-frames')).not.toBeNull();
     // Two instances, each with its own window — so the CARD draws no ring of
     // its own; a card holding one conversation still does, and its figures are
     // legible through the meter's accessible name without opening anything.
@@ -1006,7 +1006,9 @@ describe('AgentsTab', () => {
     // spinner that is telling the truth.
     const statusRow = el.querySelector('[data-slot="agent-status"]')!;
     expect(statusRow.textContent).toBe('needs more info');
-    expect(statusRow.querySelector('svg.animate-spin')).toBeNull();
+    expect(
+      statusRow.querySelector('.animate-spin, .spinner-frames'),
+    ).toBeNull();
   });
 
   it('leads with the card waiting on the user, then a failed one, then the working ones', () => {
@@ -3053,7 +3055,7 @@ describe('AgentsTab task lists', () => {
       />,
     );
     const section = el.querySelector('[data-slot="agent-task-list"]')!;
-    expect(section.querySelector('.animate-spin')).toBeNull();
+    expect(section.querySelector('.animate-spin, .spinner-frames')).toBeNull();
     // Nor does it keep naming the task as under way.
     expect(section.textContent).not.toContain('Editing the file');
     expect(section.textContent).toContain('Edit the file');

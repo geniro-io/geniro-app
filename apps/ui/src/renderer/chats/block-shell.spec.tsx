@@ -188,7 +188,7 @@ describe('BlockShell', () => {
     );
 
     act(() => root.render(shell('running')));
-    expect(container.querySelector('svg.animate-spin')).not.toBeNull();
+    expect(container.querySelector('.spinner-frames')).not.toBeNull();
     expect(container.textContent).toContain('running');
     // One mark, not two: a spinner BESIDE a `running` pill said it twice.
     expect(
@@ -196,7 +196,7 @@ describe('BlockShell', () => {
     ).toBeNull();
 
     act(() => root.render(shell('done')));
-    expect(container.querySelector('svg.animate-spin')).toBeNull();
+    expect(container.querySelector('.spinner-frames')).toBeNull();
   });
 
   it('keeps the WORD for the two statuses a glyph cannot carry', () => {
@@ -245,9 +245,11 @@ describe('BlockShell', () => {
       'stopped',
     ] as const) {
       act(() => root.render(<BlockStateMark status={status} />));
-      const mark = container.querySelector('[data-slot="block-state"] svg');
+      const mark = container.querySelector(
+        '[data-slot="block-state"] [data-status]',
+      );
       act(() => root.render(<RunStatusGlyph status={RUN_STATUS_OF[status]} />));
-      const listGlyph = container.querySelector('svg');
+      const listGlyph = container.querySelector('[data-status]');
       expect(mark?.getAttribute('class')).toBe(
         listGlyph?.getAttribute('class'),
       );

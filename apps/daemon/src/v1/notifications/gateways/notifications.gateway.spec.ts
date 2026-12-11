@@ -14,6 +14,7 @@ import {
 import { FakeContextWindowStore } from '../../agents/services/__tests__/fake-context-window-store';
 import { FakeDelegateSpendStore } from '../../agents/services/__tests__/fake-delegate-spend-store';
 import { FakeUnrecordedSpendStore } from '../../agents/services/__tests__/fake-unrecorded-spend-store';
+import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import {
@@ -173,6 +174,49 @@ describe('NotificationsGateway', () => {
     expect(emit).toHaveBeenCalledWith('resource_alerts_changed');
     expect(to).not.toHaveBeenCalled();
     gw.onModuleDestroy();
+  });
+
+  it('broadcasts a change of the signed-out accounts to every client, bare, and stops on destroy', () => {
+    const signIns = new AccountSignIns();
+    const gw = new NotificationsGateway(
+      runtime,
+      new AgentEventBus(),
+      new ApprovalRegistry(),
+      new WsPresenceService(),
+      debugLog(),
+      new UsageEventBus(),
+      new TaskEventBus(),
+      partials(),
+      subagents(),
+      new ShareEventBus(),
+      new MemoryEventBus(),
+      new ProjectEventBus(),
+      new KnowledgeEventBus(),
+      new ResourceAlertEventBus(),
+      new BrowserBridgeService(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      signIns,
+    );
+    const emit = vi.fn();
+    const to = vi.fn();
+    gw.afterInit({ emit, to } as unknown as Server);
+
+    signIns.lapsedOn('claude', null);
+    expect(emit).toHaveBeenCalledWith('sign_ins_changed', {});
+    expect(to).not.toHaveBeenCalled();
+
+    gw.onModuleDestroy();
+    emit.mockClear();
+    signIns.workedOn('claude', null);
+    expect(emit).not.toHaveBeenCalled();
   });
 
   it('broadcasts a knowledge write to every client, naming no text', () => {

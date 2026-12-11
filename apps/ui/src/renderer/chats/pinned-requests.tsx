@@ -1,4 +1,4 @@
-import { MessageCircleQuestion } from 'lucide-react';
+import { KeyRound, MessageCircleQuestion } from 'lucide-react';
 import type React from 'react';
 import { useEffect, useId, useRef, useState } from 'react';
 
@@ -56,14 +56,15 @@ export function awaitingKindOf(
 
 /**
  * One card in the dock: an open question or approval request, an analysis's
- * recommendations card, or a reflection's lessons card.
+ * recommendations card, a reflection's lessons card, or the sign-ins the run
+ * needs from the user.
  */
 export interface DockCard {
   id: string;
-  kind: 'request' | 'recommendations' | 'lessons';
+  kind: 'request' | 'recommendations' | 'lessons' | 'sign-ins';
   /** A request's own payload: its questions, its tool. */
   payload?: unknown;
-  /** The items on a recommendations card; the lessons still undecided on a lessons card. */
+  /** The items on a recommendations card; the lessons still undecided on a lessons card; the sign-ins on a sign-ins card. */
   count?: number;
 }
 
@@ -84,8 +85,16 @@ function onlyQuestions(cards: readonly DockCard[]): boolean {
   );
 }
 
-/** Counts the questions when every docked card asks some, else the docked cards. */
+function onlySignIns(cards: readonly DockCard[]): boolean {
+  return cards.length > 0 && cards.every((card) => card.kind === 'sign-ins');
+}
+
+/** Counts the questions when every docked card asks some, the sign-ins when only sign-ins wait, else the docked cards. */
 export function waitingOnYouLabel(cards: readonly DockCard[]): string {
+  if (onlySignIns(cards)) {
+    const count = cards.reduce((total, card) => total + (card.count ?? 0), 0);
+    return `Sign-in needed · ${count}`;
+  }
   const questions = onlyQuestions(cards);
   const count = questions
     ? cards.reduce((total, card) => total + questionsOf(card).length, 0)
@@ -111,6 +120,7 @@ function toolNameOf(item: { payload?: unknown }): string {
 const CARD_TAB_NAME = {
   recommendations: 'Recommendations',
   lessons: 'Lessons',
+  'sign-ins': 'Sign-ins',
 } as const;
 
 /**
@@ -215,6 +225,7 @@ export function PinnedRequests<T extends DockCard>({
   askerOf: (request: T) => string | null;
 }): React.JSX.Element {
   const questions = onlyQuestions(requests);
+  const signIns = onlySignIns(requests);
   const newestId = requests.at(-1)?.id ?? '';
   const [folded, setFolded] = useThreadFlag(
     pinnedRequestsFoldedKey(newestId),
@@ -242,8 +253,11 @@ export function PinnedRequests<T extends DockCard>({
   const action = folded
     ? questions
       ? 'Show the question'
-      : 'Show the request'
+      : signIns
+        ? 'Show the sign-ins'
+        : 'Show the request'
     : 'Fold to one line';
+  const Glyph = signIns ? KeyRound : MessageCircleQuestion;
   return (
     <div
       data-slot="pinned-request"
@@ -254,7 +268,9 @@ export function PinnedRequests<T extends DockCard>({
       aria-label={
         questions
           ? 'Question waiting on your answer'
-          : 'Request waiting on your answer'
+          : signIns
+            ? 'Sign-in waiting on you'
+            : 'Request waiting on your answer'
       }
       // Half of the chat column at most, on a phone too, so the conversation
       // keeps the rest; a taller card scrolls inside.
@@ -277,10 +293,7 @@ export function PinnedRequests<T extends DockCard>({
             'flex h-[32px] w-full shrink-0 items-center gap-[6px] px-[12px] text-left text-[12.5px] font-medium text-attention is-hover:bg-accent',
             !folded && 'rounded-lg',
           )}>
-          <MessageCircleQuestion
-            aria-hidden="true"
-            className="size-[14px] shrink-0"
-          />
+          <Glyph aria-hidden="true" className="size-[14px] shrink-0" />
           <span className="min-w-0 flex-1 truncate">
             {waitingOnYouLabel(requests)}
           </span>

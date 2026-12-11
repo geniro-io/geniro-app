@@ -4208,6 +4208,27 @@ export type CheckShareDestinationDtoShareDestination = ShareConfigDtoShareDestin
 /**
  * 
  * @export
+ * @interface CliAccount
+ */
+export interface CliAccount {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof CliAccount
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof CliAccount
+     */
+    configDir: string | null;
+}
+
+
+/**
+ * 
+ * @export
  * @interface CloseRunGoalDto
  */
 export interface CloseRunGoalDto {
@@ -15307,6 +15328,65 @@ export interface NamedPathsResultDto {
      * @memberof NamedPathsResultDto
      */
     named: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface NeededMcpSignIn
+ */
+export interface NeededMcpSignIn {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof NeededMcpSignIn
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof NeededMcpSignIn
+     */
+    configDir: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof NeededMcpSignIn
+     */
+    server: string;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface NeededSignInsDto
+ */
+export interface NeededSignInsDto {
+    /**
+     * 
+     * @type {Array<CliAccount>}
+     * @memberof NeededSignInsDto
+     */
+    accounts: Array<CliAccount>;
+    /**
+     * 
+     * @type {Array<NeededMcpSignIn>}
+     * @memberof NeededSignInsDto
+     */
+    mcpServers: Array<NeededMcpSignIn>;
+}
+/**
+ * 
+ * @export
+ * @interface NeededSignInsQueryDto
+ */
+export interface NeededSignInsQueryDto {
+    /**
+     * 
+     * @type {Array<CliAccount>}
+     * @memberof NeededSignInsQueryDto
+     */
+    accounts: Array<CliAccount>;
 }
 /**
  * 

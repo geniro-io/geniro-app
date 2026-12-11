@@ -20,6 +20,7 @@ import {
   MAX_ANSWER_LENGTH,
   MAX_OPTION_ID_LENGTH,
 } from '../../agents/chat.types';
+import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import {
@@ -205,6 +206,7 @@ export class NotificationsGateway
   private projectSubscription?: Subscription;
   private scheduleSubscription?: Subscription;
   private resourceAlertSubscription?: Subscription;
+  private stopSignInsChanged?: () => void;
   /**
    * Debug fan-out failures, counted rather than logged.
    *
@@ -240,6 +242,7 @@ export class NotificationsGateway
     @Optional() private readonly cardReports?: CardReportsService,
     @Optional() private readonly schedules?: ScheduleEventBus,
     @Optional() private readonly mcpRegistry?: McpRegistryEventBus,
+    @Optional() private readonly accountSignIns?: AccountSignIns,
   ) {}
 
   afterInit(server: Server): void {
@@ -651,6 +654,20 @@ export class NotificationsGateway
       error: (err: unknown) =>
         this.logger.error(`groups changed bus errored: ${String(err)}`),
     });
+    // No payload: a client re-reads `POST /v1/auth/needed` for the accounts
+    // its open run uses.
+    //
+    // TWIN PARSER: `onSignInsChanged` in apps/ui/src/renderer/daemon-client.ts
+    // listens for this event name; renaming it here is mirrored there.
+    this.stopSignInsChanged = this.accountSignIns?.onChanged(() => {
+      try {
+        server.emit('sign_ins_changed', {});
+      } catch (err) {
+        this.logger.error(
+          `failed to broadcast sign_ins_changed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    });
     this.usageSubscription = this.usage.all().subscribe({
       next: (event) => {
         try {
@@ -718,6 +735,7 @@ export class NotificationsGateway
     this.deletedSubscription?.unsubscribe();
     this.changedSubscription?.unsubscribe();
     this.groupsSubscription?.unsubscribe();
+    this.stopSignInsChanged?.();
     this.debugSubscription?.unsubscribe();
     this.usageSubscription?.unsubscribe();
   }

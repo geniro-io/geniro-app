@@ -698,6 +698,60 @@ describe('ClaudeAdapter', () => {
     ]);
   });
 
+  it('tells the account record which profile a lapsed sign-in refused, and which one a completed turn proved', async () => {
+    const signIns = { lapsedOn: vi.fn(), workedOn: vi.fn() };
+    const refused = fakeSpawn();
+    const failing = new ClaudeAdapter({
+      spawn: refused.spawn,
+      waitForMcpServers: false,
+      signIns,
+    }).start({ prompt: 'go', cwd: '/proj', configDir: '/cfg/work' }, () => {});
+    refused.child.stderr.emitData(
+      'Failed to authenticate: OAuth session expired and could not be refreshed',
+    );
+    refused.child.emit('close', 1, null);
+    await failing.done;
+
+    expect(signIns.lapsedOn).toHaveBeenCalledWith('claude', '/cfg/work');
+    expect(signIns.workedOn).not.toHaveBeenCalled();
+
+    const working = fakeSpawn();
+    const completing = new ClaudeAdapter({
+      spawn: working.spawn,
+      waitForMcpServers: false,
+      signIns,
+    }).start({ prompt: 'go', cwd: '/proj', configDir: '/cfg/work' }, () => {});
+    working.child.stdout.emitData(
+      `${JSON.stringify({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: 'done',
+      })}\n`,
+    );
+    working.child.emit('close', 0, null);
+    await completing.done;
+
+    expect(signIns.workedOn).toHaveBeenCalledWith('claude', '/cfg/work');
+    expect(signIns.lapsedOn).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the account record nothing about a failure that is not a lapsed sign-in', async () => {
+    const signIns = { lapsedOn: vi.fn(), workedOn: vi.fn() };
+    const { spawn, child } = fakeSpawn();
+    const handle = new ClaudeAdapter({
+      spawn,
+      waitForMcpServers: false,
+      signIns,
+    }).start({ prompt: 'go', cwd: '/proj' }, () => {});
+    child.stderr.emitData('segmentation fault');
+    child.emit('close', 1, null);
+    await handle.done;
+
+    expect(signIns.lapsedOn).not.toHaveBeenCalled();
+    expect(signIns.workedOn).not.toHaveBeenCalled();
+  });
+
   it('marks an expired OAuth token, in the wording a headless turn gets, as curable by signing in', async () => {
     // REPORTED: every message in a chat failed with this while Settings read
     // "signed in", and only signing out and back in fixed it — because the row

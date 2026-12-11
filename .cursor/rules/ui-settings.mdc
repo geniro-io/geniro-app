@@ -52,7 +52,7 @@ Sign-in:
 - `use-cli-login.ts` is the one controller for an agent CLI's sign-in (a share destination's is `use-share-sign-in.ts`, kept apart from that wire on purpose), and `components/cli-login-progress.tsx` is the one panel for both. Signing in never opens a terminal.
 - `CliLoginController.starting` is set synchronously before the await and cleared in `finally`.
 - Sign-in buttons are disabled while starting, because a second press invalidates the first challenge.
-- The flag belongs to the caller. `Chats` holds one controller for both flows.
+- The flag belongs to the caller. `Chats` holds one controller for both flows; an account's progress is drawn under its row of the dock's sign-ins card (`.claude/rules/ui-chats-cards.md`), a server's in the dialog or card row it was pressed in.
 - A server sign-in settles when the daemon sees it connect (`verifying`). The renderer never polls the listing itself.
 
 Agents and MCP:

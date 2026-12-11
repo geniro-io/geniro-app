@@ -514,6 +514,7 @@ export class CodexAdapter extends AgentAdapter {
       clientVersion: deps.clientVersion,
       probeRootDir: join(deps.userDataDir, CODEX_PROBE_DIR_NAME),
       prices: deps.prices,
+      signIns: deps.signIns,
     });
   }
 

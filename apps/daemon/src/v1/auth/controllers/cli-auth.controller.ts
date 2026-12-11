@@ -2,15 +2,18 @@ import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
-import type { LoginSession, LogoutResult } from '../auth.types';
+import type { LoginSession, LogoutResult, NeededSignIns } from '../auth.types';
 import {
   CliAuthQueryDto,
   LoginCodeBodyDto,
   LoginSessionDto,
   LogoutResultDto,
   McpLoginQueryDto,
+  NeededSignInsDto,
+  NeededSignInsQueryDto,
 } from '../dto/cli-auth.dto';
 import { CliAuthService } from '../services/cli-auth.service';
+import { NeededSignInsService } from '../services/needed-sign-ins.service';
 
 /**
  * Signing a CLI in and out WITHOUT a terminal window (token-gated by the global
@@ -27,7 +30,22 @@ import { CliAuthService } from '../services/cli-auth.service';
 @ApiTags('cliAuth')
 @ApiBearerAuth()
 export class CliAuthController {
-  constructor(private readonly auth: CliAuthService) {}
+  constructor(
+    private readonly auth: CliAuthService,
+    private readonly needed: NeededSignInsService,
+  ) {}
+
+  /**
+   * Which of these accounts, and which of their CLIs' own MCP servers, need
+   * the user to sign in — from what is already known, starting nothing. A
+   * POST only because a team's accounts do not fit a query string.
+   */
+  @Post('needed')
+  @ApiOperation({ operationId: 'readNeededSignIns' })
+  @ZodResponse({ status: 200, type: NeededSignInsDto })
+  readNeeded(@Body() body: NeededSignInsQueryDto): NeededSignIns {
+    return this.needed.read(body);
+  }
 
   @Post('logout')
   @ApiOperation({ operationId: 'cliLogout' })

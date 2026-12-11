@@ -24,6 +24,7 @@ const recommendations = {
   count: 3,
 };
 const lessons = { id: 'l', kind: 'lessons' as const, count: 2 };
+const signIns = { id: 's', kind: 'sign-ins' as const, count: 2 };
 const relayOf = (id: string, asked: Record<string, unknown>) => ({
   id,
   kind: 'request' as const,
@@ -108,6 +109,13 @@ describe('waitingOnYouLabel', () => {
     );
     expect(waitingOnYouLabel([approval])).toBe('Waiting on you · 1 request');
   });
+
+  it('counts the sign-ins while only the sign-ins card waits, and the cards once a request joins it', () => {
+    expect(waitingOnYouLabel([signIns])).toBe('Sign-in needed · 2');
+    expect(waitingOnYouLabel([signIns, question])).toBe(
+      'Waiting on you · 2 requests',
+    );
+  });
 });
 
 describe('dockTabsOf', () => {
@@ -121,6 +129,9 @@ describe('dockTabsOf', () => {
         title: 'Recommendations waiting on you',
       },
       { id: 'l', label: 'Lessons · 2', title: 'Lessons waiting on you' },
+    ]);
+    expect(dockTabsOf([signIns], () => null)).toEqual([
+      { id: 's', label: 'Sign-ins · 2', title: 'Sign-ins waiting on you' },
     ]);
   });
 

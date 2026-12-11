@@ -113,3 +113,41 @@ export const LogoutResultSchema = z.object({
   unavailableReason: z.string().nullable(),
 });
 export type LogoutResult = z.infer<typeof LogoutResultSchema>;
+
+/** The most accounts one ask about needed sign-ins may name: a team's members and their pools. */
+export const NEEDED_SIGN_INS_MAX_ACCOUNTS = 64;
+
+/** An agent CLI account: the CLI and the profile folder it keeps its login in, null for its default. */
+export const CliAccountSchema = z
+  .object({
+    agent: AgentKindSchema,
+    configDir: z.string().min(1).nullable(),
+  })
+  .meta({ id: 'CliAccount' });
+
+/** A CLI's own MCP server whose last listing under an account said it needs a sign-in. */
+export const NeededMcpSignInSchema = z
+  .object({
+    agent: AgentKindSchema,
+    configDir: z.string().nullable(),
+    server: z.string(),
+  })
+  .meta({ id: 'NeededMcpSignIn' });
+export type NeededMcpSignIn = z.infer<typeof NeededMcpSignInSchema>;
+
+export const NeededSignInsQuerySchema = z.object({
+  accounts: z.array(CliAccountSchema).max(NEEDED_SIGN_INS_MAX_ACCOUNTS),
+});
+export type NeededSignInsQuery = z.infer<typeof NeededSignInsQuerySchema>;
+
+/**
+ * Of the accounts asked about, the ones known signed out now (a turn refused
+ * for a lapsed login, or the desktop window's reading), and the CLI MCP
+ * servers their last listing says need a sign-in. Read from what is already
+ * known: nothing is probed and no server is started.
+ */
+export const NeededSignInsSchema = z.object({
+  accounts: z.array(CliAccountSchema),
+  mcpServers: z.array(NeededMcpSignInSchema),
+});
+export type NeededSignIns = z.infer<typeof NeededSignInsSchema>;

@@ -1231,6 +1231,7 @@ export class ClaudeAdapter extends AgentAdapter {
       logger: deps.logger(ClaudeAdapter.name),
       prices: deps.prices,
       vocabularyStore: deps.vocabularyStore,
+      signIns: deps.signIns,
     });
   }
 

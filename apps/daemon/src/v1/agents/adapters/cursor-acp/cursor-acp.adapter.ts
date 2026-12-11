@@ -2415,6 +2415,7 @@ export class CursorAcpAdapter extends AgentAdapter {
       sessionStoreDir: join(deps.userDataDir, CURSOR_SESSION_STORE_DIR_NAME),
       hostToolResults: deps.hostToolResults,
       prices: deps.prices,
+      signIns: deps.signIns,
     });
   }
 

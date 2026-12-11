@@ -126,6 +126,7 @@ Each area's invariants are a rule in `.claude/rules/` (table below), loaded when
 - `configDir` travels as env (`HandoffTarget.env`); `shell-line.ts` / `open-terminal.ts` are twins.
 - codex uses `fork` while geniro's process may hold the thread (`mayHold`).
 - `v1/auth` sign-in runs under `/usr/bin/script`; the reap re-confirms each child and kills that child's own group too.
+- Which accounts are signed out is `AccountSignIns` (`v1/agents`), in memory only: a turn whose error carries `recovery: 'cli-login'` marks its (agent, configDir) lapsed and a completed turn clears it (the adapter's `signIns` seam), the desktop window's `agent-sign-in` notice reading replaces the probed set (keeping an account it could not ask), and a geniro sign-in clears both. Every change is announced bare as `sign_ins_changed`. `POST /v1/auth/needed` answers for the accounts a client names: those signed out, and each one's CLI MCP servers whose last folderless listing (`AgentMcpService.knownStatus`, never a new listing) says `needs_auth`.
 
 ### Importing CLI conversations
 

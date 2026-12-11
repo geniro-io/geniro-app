@@ -141,6 +141,7 @@ export class GrokAdapter extends AgentAdapter {
       logger: deps.logger(GrokAdapter.name),
       clientVersion: deps.clientVersion,
       prices: deps.prices,
+      signIns: deps.signIns,
     });
   }
 

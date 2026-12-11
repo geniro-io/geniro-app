@@ -272,7 +272,12 @@ export function useMemberRegistryServers(
         projectId === null ? {} : { projectId },
       );
       if (live()) {
-        setAnswered({ scope, servers: list.servers, unavailableReason: null });
+        setAnswered({
+          scope,
+          servers: list.servers,
+          projectDisabled: list.projectDisabled,
+          unavailableReason: null,
+        });
       }
     } catch (err: unknown) {
       if (live()) {
@@ -323,6 +328,7 @@ export function useMemberRegistryServers(
   return answered.scope === scope
     ? {
         servers: answered.servers,
+        projectDisabled: answered.projectDisabled ?? [],
         unavailableReason: answered.unavailableReason,
         turnOnEverywhere,
       }

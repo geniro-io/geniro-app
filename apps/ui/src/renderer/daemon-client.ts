@@ -1665,6 +1665,7 @@ export class DaemonClient {
   private readonly runDeletedListeners = new Set<(runId: string) => void>();
   private readonly runsChangedListeners = new Set<(runs: RunDto[]) => void>();
   private readonly groupsChangedListeners = new Set<() => void>();
+  private readonly signInsChangedListeners = new Set<() => void>();
   private readonly resourceAlertsChangedListeners = new Set<() => void>();
   private readonly taskChangedListeners = new Set<
     (event: TaskChangedEvent) => void
@@ -1892,6 +1893,13 @@ export class DaemonClient {
         // no payload to read — the event IS the news, and the listener
         // re-reads the group list.
         for (const listener of this.groupsChangedListeners) {
+          listener();
+        }
+      }
+      if (event === 'sign_ins_changed') {
+        // TWIN PARSER of `notifications.gateway.ts`'s `sign_ins_changed`
+        // emit: no payload — the listener re-reads the sign-ins it needs.
+        for (const listener of this.signInsChangedListeners) {
           listener();
         }
       }
@@ -2145,6 +2153,18 @@ export class DaemonClient {
     this.groupsChangedListeners.add(listener);
     return () => {
       this.groupsChangedListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Subscribe to changes in which agent accounts are known signed out — a turn
+   * refused for a lapsed login, a sign-in that landed, a turn that proved one
+   * works again, or the desktop window's newest reading.
+   */
+  onSignInsChanged(listener: () => void): () => void {
+    this.signInsChangedListeners.add(listener);
+    return () => {
+      this.signInsChangedListeners.delete(listener);
     };
   }
 

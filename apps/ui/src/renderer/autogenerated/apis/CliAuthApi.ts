@@ -19,6 +19,8 @@ import type {
   LoginCodeBodyDto,
   LoginSessionDto,
   LogoutResultDto,
+  NeededSignInsDto,
+  NeededSignInsQueryDto,
 } from '../models/index';
 
 export interface CliAuthApiCancelCliLoginRequest {
@@ -32,6 +34,10 @@ export interface CliAuthApiCliLogoutRequest {
 
 export interface CliAuthApiGetCliLoginRequest {
     id: string;
+}
+
+export interface CliAuthApiReadNeededSignInsRequest {
+    neededSignInsQueryDto: NeededSignInsQueryDto;
 }
 
 export interface CliAuthApiStartCliLoginRequest {
@@ -195,6 +201,53 @@ export class CliAuthApi extends runtime.BaseAPI {
      */
     async getCliLogin(requestParameters: CliAuthApiGetCliLoginRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<LoginSessionDto> {
         const response = await this.getCliLoginRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async readNeededSignInsRaw(requestParameters: CliAuthApiReadNeededSignInsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<NeededSignInsDto>> {
+        if (requestParameters['neededSignInsQueryDto'] == null) {
+            throw new runtime.RequiredError(
+                'neededSignInsQueryDto',
+                'Required parameter "neededSignInsQueryDto" was null or undefined when calling readNeededSignIns().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/auth/needed`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['neededSignInsQueryDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readNeededSignIns(requestParameters: CliAuthApiReadNeededSignInsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<NeededSignInsDto> {
+        const response = await this.readNeededSignInsRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

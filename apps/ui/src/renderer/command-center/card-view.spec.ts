@@ -387,6 +387,73 @@ describe('threadCardViewOf — a run live in the working column', () => {
   });
 });
 
+describe('threadCardViewOf — a flag standing', () => {
+  const FLAG = {
+    message: 'Try the search page',
+    seq: 9,
+    at: new Date(NOW - HOUR).toISOString(),
+    memberId: null,
+  };
+  const flagged = (
+    column: Parameters<typeof threadCardViewOf>[0]['column'],
+    over: Partial<Parameters<typeof threadCardViewOf>[0]['run']> = {},
+  ) => {
+    const base = boardCard(null);
+    return { ...base, run: { ...base.run, flag: FLAG, ...over }, column };
+  };
+
+  it('draws the flag beside the monitor timer of a thread that waits on its monitor', () => {
+    expect(
+      threadCardViewOf(
+        flagged('working', { monitorsOpen: 1 }),
+        null,
+        [],
+        new Map(),
+        NOW,
+      ),
+    ).toMatchObject({
+      status: 'monitoring',
+      glyph: 'monitoring',
+      statusText: 'On a monitor',
+      flag: 'beside',
+    });
+  });
+
+  it('draws the flag beside the held glyph of a thread whose command runs', () => {
+    expect(
+      threadCardViewOf(
+        flagged('working', { holdingFor: 1 }),
+        null,
+        [],
+        new Map(),
+        NOW,
+      ),
+    ).toMatchObject({ status: 'working', glyph: 'held', flag: 'beside' });
+  });
+
+  it('draws the flag alone, as needing a decision, once nothing is left running', () => {
+    expect(
+      threadCardViewOf(flagged('done'), null, [], new Map(), NOW),
+    ).toMatchObject({
+      status: 'done',
+      statusText: 'Needs your decision',
+      flag: 'alone',
+    });
+  });
+
+  it('draws no flag once it is lowered', () => {
+    expect(
+      threadCardViewOf(
+        flagged('done', { flag: null }),
+        null,
+        [],
+        new Map(),
+        NOW,
+      ),
+    ).toMatchObject({ status: 'done', flag: null });
+  });
+});
+
 describe('threadCardViewOf — the run it names', () => {
   it('names the run the card is for', () => {
     expect(

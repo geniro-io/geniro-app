@@ -16,6 +16,7 @@ import {
 import { serializePendingQuestion } from '../../v1/agents/utils/pending-question';
 import type { QuestionAttachment } from '../../v1/agents/utils/question-attachments';
 import { writeThreadOutcome } from '../../v1/agents/utils/run-goals';
+import { writeUserFlag } from '../../v1/agents/utils/user-flag';
 import { Project } from '../../v1/projects/entity/project.entity';
 import { PROJECT_DEFAULT_MAX_CONCURRENT } from '../../v1/projects/projects.types';
 import { Run } from '../../v1/runs/entity/run.entity';
@@ -329,4 +330,48 @@ export function writeFinishedThread(
   };
   run.threadOutcome = writeThreadOutcome(outcome);
   return items;
+}
+
+/**
+ * A chat whose agent finished and raised a flag for the user (`notify_user`):
+ * its `user_flag` row and the run's standing flag, with no outcome recorded.
+ */
+export function writeFlaggedThread(
+  em: EntityManager,
+  cwd: string,
+  spec: {
+    id: string;
+    title: string;
+    minutesAgo: number;
+    before: SeedItem[];
+    message: string;
+  },
+): void {
+  const flagItem: SeedItem = {
+    kind: 'user_flag',
+    payload: {
+      message: spec.message,
+      nodeId: SINGLE_AGENT_NODE,
+      conversationId: null,
+    },
+  };
+  const items = [...spec.before, flagItem, turnComplete()];
+  writeChat(em, {
+    id: spec.id,
+    title: spec.title,
+    minutesAgo: spec.minutesAgo,
+    cwd,
+    items,
+  });
+  const runId = fixtureId(spec.id);
+  const run = em.getUnitOfWork().getById(Run, runId);
+  if (run === undefined) {
+    throw new Error(`the seeded run ${runId} was not written before its flag`);
+  }
+  run.userFlag = writeUserFlag({
+    message: spec.message,
+    seq: items.indexOf(flagItem) + 1,
+    at: new Date(Date.now() - spec.minutesAgo * 60_000).toISOString(),
+    memberId: null,
+  });
 }

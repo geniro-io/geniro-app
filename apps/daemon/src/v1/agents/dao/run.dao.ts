@@ -1785,6 +1785,22 @@ export class RunDao extends BaseDao<Run> {
     }
   }
 
+  /** Lower the run's standing flag; whether one stood. */
+  async clearUserFlag(runId: string, txEm?: EntityManager): Promise<boolean> {
+    const em = txEm ?? this.em.fork();
+    const cleared = await em.nativeUpdate(
+      Run,
+      { id: runId, userFlag: { $ne: null } },
+      { userFlag: null },
+    );
+    const managed = em.getUnitOfWork().getById<Run>(Run, runId);
+    if (managed) {
+      managed.userFlag = null;
+      em.getUnitOfWork().merge(managed);
+    }
+    return cleared > 0;
+  }
+
   /**
    * File the last reading taken from this run's agent before its process was
    * closed — see {@link Run.lastMetricsReading}.

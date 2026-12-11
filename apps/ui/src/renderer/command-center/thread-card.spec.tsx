@@ -178,6 +178,47 @@ describe('ThreadCard — the head', () => {
     );
     expect(el.querySelector('[data-slot="thread-head-go"]')).not.toBeNull();
   });
+
+  it('draws a flag beside the live state as its glyph alone, between the state and the agent', () => {
+    const el = render({
+      status: 'monitoring',
+      statusText: 'On a monitor',
+      attention: 'monitoring',
+      flag: 'beside',
+    });
+    const labels = el.querySelector('[data-slot="thread-card-labels"]')!;
+    const flag = labels.querySelector<HTMLElement>(
+      '[data-slot="thread-card-flag"]',
+    )!;
+
+    expect(
+      [...labels.children].map((chip) => chip.getAttribute('data-slot')),
+    ).toEqual(['thread-card-status', 'thread-card-flag', 'thread-card-agent']);
+    expect(flag.querySelector('svg')).not.toBeNull();
+    expect(flag.textContent).toBe('Needs your decision');
+    expect(flag.querySelector('.sr-only')!.textContent).toBe(
+      'Needs your decision',
+    );
+    expect(flag.title).toBe('Needs your decision');
+  });
+
+  it('cuts the agent chip sooner only while a flag stands beside the live state', () => {
+    const agentOf = (el: HTMLElement): string =>
+      el.querySelector('[data-slot="thread-card-agent"]')!.className;
+
+    expect(
+      agentOf(
+        render({
+          status: 'monitoring',
+          statusText: 'On a monitor',
+          attention: 'monitoring',
+          flag: 'beside',
+        }),
+      ),
+    ).toContain('max-w-[min(7rem,35%)]');
+    expect(agentOf(render())).toContain('max-w-28');
+    expect(agentOf(render())).not.toContain('max-w-[min(7rem,35%)]');
+  });
 });
 
 describe('ThreadCard — project', () => {

@@ -13,6 +13,7 @@ type BoardRun = Pick<
   | 'subagentsOut'
   | 'monitorsOpen'
   | 'newestShellOpenedAt'
+  | 'flag'
 >;
 
 function heldForWork(run: BoardRun): boolean {
@@ -50,7 +51,10 @@ function commandStartedAfterFinish(run: BoardRun): boolean {
  * outcome alone. A thread with a monitor out has not finished, so it is never
  * done, and so never announced as done; nor is one that went on to start a
  * command after it finished, while that command runs. A command started before
- * the finish, or one whose finish time is not known, leaves it done.
+ * the finish, or one whose finish time is not known, leaves it done. A flag its
+ * agent raised for the user (`notify_user`) makes a settled thread done only
+ * once nothing it started is still out: a flag never moves a thread out of
+ * working, so its monitor or command keeps showing beside the flag.
  */
 export function boardColumnOf(
   run: BoardRun,
@@ -72,6 +76,9 @@ export function boardColumnOf(
   if (run.status === 'completed' && commandRunning(run)) {
     return 'working';
   }
+  if (run.status === 'completed' && (run.flag ?? null) !== null) {
+    return 'done';
+  }
   if (
     taskStatus === 'in_review' ||
     run.pullRequests.some((pullRequest) => pullRequest.opened)
@@ -79,4 +86,20 @@ export function boardColumnOf(
     return 'in_review';
   }
   return 'idle';
+}
+
+/**
+ * Whether the board names a finish for a thread — the one the Inbox draws and
+ * Dismiss puts away: it is done, or its agent raised a flag for the user that
+ * still stands. A flag never moves the thread's column: a thread on a monitor
+ * stays working with its flag beside it, and one asking the user is the
+ * question's, not the flag's.
+ */
+export function finishStands(
+  run: Pick<RunWire, 'flag'>,
+  column: CommandCenterColumn,
+): boolean {
+  return (
+    column === 'done' || (column !== 'waiting' && (run.flag ?? null) !== null)
+  );
 }

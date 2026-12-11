@@ -70,6 +70,33 @@ function partOf(head: HTMLElement, slot: string): HTMLElement {
 }
 
 describe('ThreadHead', () => {
+  it('draws a flag beside the live state as its glyph alone, its words the tooltip', () => {
+    act(() =>
+      root.render(
+        <ThreadHead
+          identity={{
+            ...IDENTITY,
+            status: {
+              attention: 'working',
+              text: 'Working',
+              glyph: 'running',
+              flag: 'beside',
+            },
+          }}
+          slot="thread-head"
+        />,
+      ),
+    );
+    const flag = partOf(container, 'thread-head-flag');
+
+    expect(flag.querySelector('svg')).not.toBeNull();
+    expect(flag.textContent).toBe('Needs your decision');
+    expect(flag.querySelector('.sr-only')!.textContent).toBe(
+      'Needs your decision',
+    );
+    expect(flag.title).toBe('Needs your decision');
+  });
+
   it('draws its labels on a line of their own under the title by default', () => {
     const head = headOf();
 

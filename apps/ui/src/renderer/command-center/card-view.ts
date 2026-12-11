@@ -14,7 +14,11 @@ import {
 import type { AvatarLook, AvatarPerson } from '../components/member-avatar';
 import type { ThreadFaceLook } from '../components/thread-face';
 import type { ThreadIdentity } from '../components/thread-head';
-import type { ThreadAttention } from '../components/thread-labels';
+import {
+  DECIDING_TEXT,
+  type ThreadAttention,
+  type ThreadFlagMark,
+} from '../components/thread-labels';
 import {
   AWAITING_REPLY_TEXT,
   THREAD_STATUS_TEXT,
@@ -146,6 +150,28 @@ export function statusTextOf(
   return attention === 'working' && card.contact.awaitingReply
     ? AWAITING_REPLY_TEXT
     : THREAD_STATUS_TEXT.waiting;
+}
+
+/**
+ * How the flag its agent raised is drawn while it stands: beside the live
+ * state of a thread that works or waits on a monitor, alone on one that
+ * settled with nothing out; none on a thread asking the user (its question
+ * is what it waits on) or one that failed. The user's next message and
+ * Dismiss lower it on every surface, so the graph needs no dismissal reading
+ * of its own.
+ */
+function flagMarkOf(
+  card: CommandCenterCard,
+  status: ThreadCardStatus,
+): ThreadFlagMark | null {
+  if (
+    (card.run.flag ?? null) === null ||
+    status === 'waiting' ||
+    status === 'failed'
+  ) {
+    return null;
+  }
+  return status === 'working' || status === 'monitoring' ? 'beside' : 'alone';
 }
 
 function statusOf(card: CommandCenterCard): ThreadCardStatus {
@@ -405,13 +431,16 @@ export function threadCardViewOf(
   const lastAt = card.run.lastActivityAt ?? card.run.createdAt;
   const status = statusOf(card);
   const attention = attentionOf(card, now);
+  const flag = flagMarkOf(card, status);
   return {
     ...threadNameOf(card, identities, teams, projectColors),
     runId: card.run.id,
     status,
-    statusText: statusTextOf(card, status, attention),
+    statusText:
+      flag === 'alone' ? DECIDING_TEXT : statusTextOf(card, status, attention),
     attention,
     glyph: cardRunStatusOf(card, status, attention),
+    flag,
     boardCard:
       card.task === null || card.task === undefined
         ? null

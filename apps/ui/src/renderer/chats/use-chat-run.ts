@@ -2807,6 +2807,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         event.stages !== undefined ||
         event.goals !== undefined ||
         event.outcome !== undefined ||
+        event.flag !== undefined ||
         // Same for a usage-limit continue: its announce carries nothing else.
         resetWakes !== undefined ||
         workedMs !== undefined ||

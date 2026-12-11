@@ -121,6 +121,7 @@ const run1: ChatRun = {
   resetWakes: [],
   goals: [],
   outcome: null,
+  flag: null,
 };
 const run2: ChatRun = { ...run1, id: 'r2', title: 'Other chat' };
 
@@ -620,6 +621,32 @@ describe('useChatRun', () => {
 
     const row = harness.state().runs.find((run) => run.id === 'r1');
     expect(row?.promptCacheExpiresAt).toBe('2026-10-09T11:00:00.000Z');
+  });
+
+  it('raises and lowers the flag on the row from a flag-only announce', async () => {
+    chatApi.listChats.mockResolvedValue([run1, run2]);
+    const { client, emitRunStatus } = makeClient();
+    const harness = await mount(client);
+    const flag = {
+      message: 'Try the new search page',
+      seq: 42,
+      at: '2026-12-11T10:00:00.000Z',
+      memberId: null,
+    };
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: null, flag });
+    });
+    expect(harness.state().runs.find((run) => run.id === 'r1')?.flag).toEqual(
+      flag,
+    );
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: null, flag: null });
+    });
+    expect(
+      harness.state().runs.find((run) => run.id === 'r1')?.flag,
+    ).toBeNull();
   });
 
   it('writes the lifetime and its reason beside the expiry', async () => {

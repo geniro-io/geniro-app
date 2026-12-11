@@ -135,6 +135,7 @@ import { MessageSendService } from '../../agents/services/message-send.service';
 import { MilestoneBroker } from '../../agents/services/milestone.broker';
 import { MonitorBroker } from '../../agents/services/monitor.broker';
 import { MonitorRegistry } from '../../agents/services/monitor.registry';
+import { NotifyBroker } from '../../agents/services/notify.broker';
 import {
   partialOwnerKey,
   PartialStreamService,
@@ -1171,6 +1172,8 @@ export class TeamExecutorService
     @Optional() private readonly hostWakes?: HostWakeBus,
     /** Which runs are this profile's own; absent (the positional specs) owns every run. */
     @Optional() private readonly profiles?: ProfileIdentityService,
+    /** The lead's `notify_user`, optional on `artifacts`' terms. */
+    @Optional() private readonly notices?: NotifyBroker,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -4047,6 +4050,12 @@ export class TeamExecutorService
     team: Team,
     hostToolNodes: readonly TeamMember[],
     ownTurnLive: (memberId: string) => boolean,
+    persistItem: (
+      memberId: string | null,
+      kind: ItemKind,
+      role: string | null,
+      payload: unknown,
+    ) => Promise<ItemWire>,
   ): void {
     for (const dispose of this.leadCardDisposers.get(runId) ?? []) {
       dispose();
@@ -4063,6 +4072,23 @@ export class TeamExecutorService
       }
       if (node.id !== lead) {
         continue;
+      }
+      if (this.notices !== undefined) {
+        disposers.push(
+          this.notices.register(
+            runId,
+            node.id,
+            {
+              persistItem,
+              recorder: (caller: string) => ({
+                memberId: callerNodeOf(caller),
+                conversationId: callerConversationOf(caller),
+                callId: this.callBroker.callAnsweredBy(runId, caller),
+              }),
+            },
+            { offeredTo },
+          ),
+        );
       }
       if (this.teamProposals !== undefined) {
         disposers.push(
@@ -11469,8 +11495,12 @@ export class TeamExecutorService
         (node) => resolveApproval(node).mode,
         persistItem,
       );
-      this.registerLeadCardSinks(runId, team, hostToolNodes, (memberId) =>
-        liveConversations.has(memberId),
+      this.registerLeadCardSinks(
+        runId,
+        team,
+        hostToolNodes,
+        (memberId) => liveConversations.has(memberId),
+        persistItem,
       );
     };
     registerMemberTools();

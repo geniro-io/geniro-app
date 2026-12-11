@@ -79,6 +79,7 @@ import {
   writeBoardCard,
   writeBoardProject,
   writeFinishedThread,
+  writeFlaggedThread,
 } from './stand-seed-helpers';
 import {
   clearFixtureRuns,
@@ -2051,9 +2052,10 @@ function writeSeededPage(
  * plan page and an acceptance page, the acceptance one as its main page; the
  * two-page thread asks for a decision and names no main page; the finished
  * threads need nothing from the user, one of them stored before its agent said
- * what it needed and one with a single report page; the questions wait on their
- * cards; the failed thread stopped on an error. Synthetic: invented titles and
- * figures only.
+ * what it needed and one with a single report page; the flagged thread raised a
+ * flag for the user with nothing recorded; the questions wait on their cards;
+ * the failed thread stopped on an error. Synthetic: invented titles and figures
+ * only.
  */
 function writeInboxCards(
   em: EntityManager,
@@ -2143,6 +2145,19 @@ function writeInboxCards(
     needsYou: 'Decide whether the nightly report should go to the whole team.',
     report:
       'Both layouts are ready to compare. Who receives the report is your call.',
+  });
+  writeFlaggedThread(em, cwd, {
+    id: 'stand-inbox-flagged',
+    title: 'Try the new search page',
+    minutesAgo: 14,
+    before: [
+      say('Build the new search page and leave it running so I can try it.'),
+      reply(
+        'The search page is built and its dev server is running on port 4173.',
+      ),
+    ],
+    message:
+      'The search page is running at http://localhost:4173 — try a few queries and tell me if the ranking looks right.',
   });
   writeFinishedThread(em, cwd, {
     id: 'stand-inbox-finished',
@@ -4435,6 +4450,11 @@ function richThreadItems(
       cardId: 'rich-ask-card',
       questions: RETRY_ENDING_QUESTIONS,
       answer: 'Park it',
+    }),
+    lead('user_flag', {
+      message:
+        'The plan page is ready for you — approve it or tell me what to change.',
+      ...own,
     }),
     ...richBuilderCall(),
     ...richReviewerCalls(),

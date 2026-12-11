@@ -44,6 +44,7 @@ import { FakeWallTurnDao } from '../__tests__/fake-wall-turn-dao';
 import { NO_CALL_INDEX } from '../__tests__/no-call-index';
 import { NO_COMMANDS } from '../__tests__/no-commands';
 import { NO_STOPS } from '../__tests__/no-stops';
+import { notifyBrokerForSpecs } from '../__tests__/notify-broker';
 import { freshVocabularyStore } from '../adapters/__tests__/fresh-vocabulary-store';
 import type {
   AgentApprovalMode,
@@ -178,7 +179,6 @@ import { MilestoneBroker } from './milestone.broker';
 import type { ModelParametersService } from './model-parameters.service';
 import { MonitorBroker } from './monitor.broker';
 import { MonitorRegistry } from './monitor.registry';
-import { NotifyBroker } from './notify.broker';
 import { PartialStreamService } from './partial-stream.service';
 import { PlanBroker } from './plan.broker';
 import { PluginProposalBroker } from './plugin-proposal.broker';
@@ -1449,7 +1449,7 @@ function setup(
   // every setup() rather than a mkdtemp each — runs carry fresh uuids, so they
   // cannot collide, and a directory per setup would leak one per TEST.
   const artifactStore = new ArtifactStoreService({ root: ARTIFACT_ROOT });
-  const notices = new NotifyBroker();
+  const notices = notifyBrokerForSpecs();
   // The REAL service over the fake adapters: what it refuses is exactly what
   // they decline to list, which is the behaviour the effort tests below pin.
   // One registry over the fake adapters, exactly as the module wires it: the

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { RunWire } from '../../agents/chat.types';
-import { boardColumnOf } from './board-column';
+import { boardColumnOf, finishStands } from './board-column';
 
 type BoardRun = Pick<
   RunWire,
@@ -14,6 +14,7 @@ type BoardRun = Pick<
   | 'subagentsOut'
   | 'monitorsOpen'
   | 'newestShellOpenedAt'
+  | 'flag'
 >;
 
 const OPENED_PR = {
@@ -31,6 +32,7 @@ function run(over: Partial<BoardRun> = {}): BoardRun {
     awaiting: null,
     outcome: null,
     pullRequests: [],
+    flag: null,
     ...over,
   } as BoardRun;
 }
@@ -235,6 +237,41 @@ describe('boardColumnOf', () => {
     expect(boardColumnOf(run(ended), null)).toBe('idle');
   });
 
+  const FLAG = {
+    message: 'The dev server is ready to try.',
+    seq: 9,
+    at: '2026-12-11T10:00:00.000Z',
+    memberId: null,
+  };
+
+  it('keeps a flagged thread working while a monitor, a command or a sub-agent is out', () => {
+    expect(boardColumnOf(run({ flag: FLAG, monitorsOpen: 1 }), null)).toBe(
+      'working',
+    );
+    expect(
+      boardColumnOf(
+        run({ flag: FLAG, shellsOpen: 1, holdingFor: 1, subagentsOut: 1 }),
+        'in_progress',
+      ),
+    ).toBe('working');
+    expect(boardColumnOf(run({ status: 'running', flag: FLAG }), null)).toBe(
+      'working',
+    );
+    expect(boardColumnOf(run({ awaiting: 'question', flag: FLAG }), null)).toBe(
+      'waiting',
+    );
+  });
+
+  it('places a settled thread with a flag and nothing left running in done', () => {
+    expect(boardColumnOf(run({ flag: FLAG }), null)).toBe('done');
+    expect(
+      boardColumnOf(
+        run({ flag: FLAG, pullRequests: [OPENED_PR] }),
+        'in_review',
+      ),
+    ).toBe('done');
+  });
+
   it('leaves a failed or cancelled thread out of working, whatever it still has out', () => {
     expect(
       boardColumnOf(run({ status: 'failed', holdingFor: 1 }), 'backlog'),
@@ -248,5 +285,30 @@ describe('boardColumnOf', () => {
     expect(
       boardColumnOf(run({ status: 'failed', monitorsOpen: 1 }), 'done'),
     ).toBe('done');
+  });
+});
+
+describe('finishStands', () => {
+  const FLAG = {
+    message: 'The dev server is ready to try.',
+    seq: 9,
+    at: '2026-12-11T10:00:00.000Z',
+    memberId: null,
+  };
+
+  it('names a finish for a done thread, flagged or not', () => {
+    expect(finishStands({ flag: null }, 'done')).toBe(true);
+    expect(finishStands({ flag: FLAG }, 'done')).toBe(true);
+  });
+
+  it('names one for a flag standing in working, idle or in review', () => {
+    expect(finishStands({ flag: FLAG }, 'working')).toBe(true);
+    expect(finishStands({ flag: FLAG }, 'idle')).toBe(true);
+    expect(finishStands({ flag: FLAG }, 'in_review')).toBe(true);
+    expect(finishStands({ flag: null }, 'working')).toBe(false);
+  });
+
+  it('leaves a thread asking the user to its question, flag or not', () => {
+    expect(finishStands({ flag: FLAG }, 'waiting')).toBe(false);
   });
 });

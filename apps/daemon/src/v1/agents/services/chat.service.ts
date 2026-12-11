@@ -80,7 +80,6 @@ import {
   type HostGalleryOutcome,
   type HostMetrics,
   type HostMetricsOutcome,
-  type HostNotifyOutcome,
   type HostPlan,
   type HostPlanOutcome,
   type HostPluginOutcome,
@@ -10309,18 +10308,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         version: stored.stored.version,
       };
     };
-    /**
-     * geniro's own notification channel — the agent telling the user,
-     * outside the app, that it is done (`HOST_NOTIFY_TOOL`).
-     *
-     * Writes no row. The message rides the client-wide `run_status`
-     * broadcast, which is what reaches a window not looking at this chat —
-     * and a notification is only ever for that window.
-     */
-    const notifyUser = (message: string): Promise<HostNotifyOutcome> => {
-      this.bus.publishRunStatus({ runId, status: null, notify: message });
-      return Promise.resolve({ status: 'sent' });
-    };
     const actionContext = {
       runId,
       rowNodeId: null,
@@ -10383,7 +10370,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       this.comparisons.register(runId, SINGLE_AGENT_NODE, drawComparison),
       this.galleries.register(runId, SINGLE_AGENT_NODE, drawGallery),
       this.artifacts.register(runId, SINGLE_AGENT_NODE, publishArtifact),
-      this.notices.register(runId, SINGLE_AGENT_NODE, notifyUser),
+      this.notices.register(runId, SINGLE_AGENT_NODE, recording),
       ...(this.browser === undefined
         ? []
         : [

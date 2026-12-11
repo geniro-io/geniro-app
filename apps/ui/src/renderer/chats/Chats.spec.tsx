@@ -551,6 +551,7 @@ const run1: ChatRun = {
   resetWakes: [],
   goals: [],
   outcome: null,
+  flag: null,
 };
 
 // A fake DaemonClient whose item/reconnect listeners the test can fire.
@@ -6109,6 +6110,7 @@ describe('Chats team runs', () => {
     resetWakes: [],
     goals: [],
     outcome: null,
+    flag: null,
   };
 
   function wfItem(
@@ -8977,6 +8979,7 @@ describe('Chats — handing a conversation to the user', () => {
       resetWakes: [],
       goals: [],
       outcome: null,
+      flag: null,
     };
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     teamApi.getTeam.mockResolvedValue({

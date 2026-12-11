@@ -102,6 +102,28 @@ describe('finishKeyHash', () => {
     );
   });
 
+  it('names each raised flag as a finish of its own, over the outcome and its reply', () => {
+    const flag = (seq: number) => ({
+      message: 'Ready to try.',
+      seq,
+      at: '2026-11-27T10:00:00.000Z',
+      memberId: null,
+    });
+    const reply: ThreadReply = {
+      seq: 4,
+      at: '2026-11-27T10:05:00.000Z',
+      text: 'Thanks',
+    };
+    const outcome = outcomeOf(1, 'Shipped');
+    const plain = finishKeyHash(runWith({ outcome }), reply);
+    const flagged = finishKeyHash(runWith({ outcome, flag: flag(7) }), reply);
+    expect(flagged).not.toBe(plain);
+    expect(finishKeyHash(runWith({ outcome, flag: flag(7) }))).toBe(flagged);
+    expect(finishKeyHash(runWith({ outcome, flag: flag(9) }))).not.toBe(
+      flagged,
+    );
+  });
+
   it('hashes the finish key that notifications compare, which keeps its output', () => {
     expect(finishKeyOf(runWith())).toBe(JSON.stringify(['card']));
   });
@@ -147,6 +169,21 @@ describe('replyAfterOutcome', () => {
     expect(
       replyAfterOutcome(derived('2026-11-27T10:10:00.000Z'), reply),
     ).toBeNull();
+  });
+
+  it('is null while a flag the agent raised after the message still stands', () => {
+    const outcome = outcomeOf(81, 'Restored');
+    const flag = {
+      message: 'Try the search page',
+      seq: 95,
+      at: '2026-11-27T10:20:00.000Z',
+      memberId: null,
+    };
+
+    expect(replyAfterOutcome(runWith({ outcome, flag }), reply)).toBeNull();
+    expect(replyAfterOutcome(runWith({ outcome, flag: null }), reply)).toBe(
+      reply,
+    );
   });
 
   it('is null for a thread with no outcome or no message', () => {

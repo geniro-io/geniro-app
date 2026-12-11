@@ -60,6 +60,33 @@ describe('waitStateOf', () => {
     expect(waitStateOf({ status: 'held', unseen: true })).toBe('working');
   });
 
+  it('reads a standing flag as deciding over the work its thread left running, and a question over it', () => {
+    for (const status of ['running', 'held', 'monitoring'] as const) {
+      expect(
+        waitStateOf({
+          status,
+          unseen: false,
+          board: 'decision',
+          flagged: true,
+        }),
+      ).toBe('deciding');
+    }
+    expect(
+      waitStateOf({
+        status: 'needs-input',
+        unseen: false,
+        board: 'decision',
+        flagged: true,
+      }),
+    ).toBe('asking');
+  });
+
+  it('reads a decision with no flag standing as working once its thread works again', () => {
+    expect(
+      waitStateOf({ status: 'running', unseen: false, board: 'decision' }),
+    ).toBe('working');
+  });
+
   it('reads running and held as working, and pending as nothing', () => {
     expect(waitStateOf({ status: 'running', unseen: false })).toBe('working');
     expect(waitStateOf({ status: 'held', unseen: false })).toBe('working');

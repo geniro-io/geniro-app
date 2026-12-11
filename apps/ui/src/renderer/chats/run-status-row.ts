@@ -69,5 +69,8 @@ export function runStatusRowFields(event: RunStatusEvent): Partial<RunDto> {
   if (event.outcome !== undefined) {
     fields.outcome = event.outcome;
   }
+  if (event.flag !== undefined) {
+    fields.flag = event.flag;
+  }
   return fields;
 }

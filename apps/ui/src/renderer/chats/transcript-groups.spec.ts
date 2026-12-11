@@ -845,7 +845,7 @@ describe('groupTranscript', () => {
     expect(entries).toEqual([]);
   });
 
-  it('SHOWS geniro’s own tools that draw nothing — the board tools and notify_user', () => {
+  it('SHOWS geniro’s own tools that draw nothing — the board tools', () => {
     // REPORTED as "you should have used the tool, but I don't see that tool
     // call in the chat at all": an `update_task` call moved the card to Done,
     // and every tool on geniro's per-run server was hidden, whether or not it
@@ -855,8 +855,6 @@ describe('groupTranscript', () => {
       result('t1', 'The card is now in done.'),
       call('mcp__geniro-run-1__get_task', 't2', {}),
       result('t2', '{"status":"done"}'),
-      call('geniro-run-1: notify_user', 't3', { message: 'hi' }),
-      result('t3', 'shown'),
     ]);
 
     expect(entries.map((e) => e.type)).toEqual(['tools']);
@@ -866,9 +864,30 @@ describe('groupTranscript', () => {
     ).toEqual([
       'mcp__geniro-run-1__update_task',
       'mcp__geniro-run-1__get_task',
-      'geniro-run-1: notify_user',
     ]);
     expect(pairs.every((pair) => pair.result !== null)).toBe(true);
+  });
+
+  it('hides a notify_user call its flag row stands for, and SHOWS one that was refused', () => {
+    const entries = groupTranscript([
+      call('mcp__geniro-run-1__notify_user', 'n1', { message: 'Try it' }),
+      result('n1', 'Flag raised.'),
+      call('mcp__geniro-run-1__notify_user', 'n2', { message: 'Try it' }),
+      item('tool_result', {
+        id: 'n2',
+        name: null,
+        result:
+          'Not raised: you can raise this flag only during your own turn.',
+        isError: true,
+      }),
+    ]);
+
+    expect(entries.map((e) => e.type)).toEqual(['tools']);
+    const pairs = (entries[0] as ToolGroupEntry).pairs;
+    expect(pairs.map((pair) => payloadString(pair.call.payload, 'id'))).toEqual(
+      ['n2'],
+    );
+    expect(pairs[0]?.result).not.toBeNull();
   });
 
   it('hides a message_thread call its sent row stands for, and SHOWS one that was refused', () => {

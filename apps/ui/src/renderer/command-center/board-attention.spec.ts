@@ -4,7 +4,7 @@ import { boardCard } from '../__fixtures__/board-cards';
 import type { SettingsNoticesStore } from '../chats/settings-notices-context';
 import { threadDoneDismissalsOf } from '../chats/thread-done-context';
 import type { ManagerNotices } from '../chats/use-manager-notices';
-import { boardWaitsOf } from './board-attention';
+import { boardWaitsOf, decisionTextOf, needsDecision } from './board-attention';
 import { settledBoardWaits } from './command-center-shared';
 import { attentionCardsOf } from './use-attention-cards';
 
@@ -100,5 +100,44 @@ describe('settledBoardWaits', () => {
         { ...noticesOf(), notices: null, read: true },
       ),
     ).toEqual(new Map());
+  });
+});
+
+describe('a flag an agent raised', () => {
+  const flagged = boardCard('r-flagged', {
+    column: 'done',
+    outcome: { summary: 'Done.', needsYou: '' },
+    flag: { message: 'Try the search page at :4173', seq: 40 },
+  });
+
+  it('is a decision, read in the flag words over the outcome', () => {
+    expect(needsDecision(flagged)).toBe(true);
+    expect(decisionTextOf(flagged.run, flagged.reply)).toBe(
+      'Try the search page at :4173',
+    );
+    expect(boardWaitsOf([flagged], noticesOf()).get('r-flagged')).toBe(
+      'decision',
+    );
+  });
+
+  it('outranks an outcome the user already answered', () => {
+    const answered = boardCard('r-answered', {
+      column: 'done',
+      outcome: { summary: 'Done.', needsYou: 'Merge it' },
+      reply: { text: 'ok', at: '2026-11-27T10:05:00.000Z' },
+    });
+    expect(needsDecision(answered)).toBe(false);
+    expect(
+      needsDecision({
+        ...answered,
+        run: { ...answered.run, flag: flagged.run.flag },
+      }),
+    ).toBe(true);
+  });
+
+  it('leaves no decision once lowered', () => {
+    const lowered = { ...flagged, run: { ...flagged.run, flag: null } };
+    expect(needsDecision(lowered)).toBe(false);
+    expect(decisionTextOf(lowered.run)).toBeNull();
   });
 });

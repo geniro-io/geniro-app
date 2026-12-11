@@ -1,6 +1,7 @@
 import { cva } from 'class-variance-authority';
 import {
   Bot,
+  Flag,
   Folder,
   GitMerge,
   GitPullRequest,
@@ -27,6 +28,41 @@ export type ThreadAttention =
   | 'quiet'
   | 'inactive'
   | 'done';
+
+/** The words of a thread whose agent raised a flag for the user. */
+export const DECIDING_TEXT = 'Needs your decision';
+
+/** Those words where a row has no room for them, as the phone's header pill reads them. */
+export const DECIDING_SHORT_TEXT = 'Decide';
+
+/** The tone of a flag's chip and label. */
+export const DECIDING_CHIP_TONE = 'bg-attention-soft text-attention';
+
+/**
+ * How a thread's flag is drawn: `alone` when nothing it started still runs,
+ * so the flag is its state (the flag glyph and "Needs your decision"), and
+ * `beside` when it still works, waits on a monitor or a command, whose live
+ * state is drawn as without a flag and the flag as a label next to it.
+ */
+export type ThreadFlagMark = 'alone' | 'beside';
+
+/**
+ * A flag standing beside a thread's live state, as a label: the flag glyph
+ * alone on the flag's tint, so it shares one row with the longest live state
+ * and the agent, as the phone's header draws it beside its live word; its
+ * words are its tooltip and what a screen reader hears.
+ */
+export function DecisionLabel({ slot }: { slot: string }): React.JSX.Element {
+  return (
+    <Tag
+      data-slot={slot}
+      title={DECIDING_TEXT}
+      className={cn('shrink-0 px-1.5 py-0', DECIDING_CHIP_TONE)}>
+      <Flag aria-hidden="true" className="size-3 shrink-0" />
+      <span className="sr-only">{DECIDING_TEXT}</span>
+    </Tag>
+  );
+}
 
 /** The board card a thread works, shown on it as a label. */
 export interface ThreadCardBoardCard {
@@ -109,6 +145,7 @@ export function ThreadLabelChip({
   mark,
   title,
   yields,
+  besideFlag = false,
 }: {
   slot: string;
   icon: LucideIcon;
@@ -118,6 +155,8 @@ export function ThreadLabelChip({
   title: string;
   /** Gives up its room first when the row runs out of it. */
   yields: boolean;
+  /** Stands after a flag beside the live state: cut sooner, so the longest state, the flag and it keep one row. */
+  besideFlag?: boolean;
 }): React.JSX.Element {
   const Icon = icon;
   return (
@@ -127,7 +166,11 @@ export function ThreadLabelChip({
       title={title}
       className={cn(
         'gap-1 px-1.5 py-0 font-normal',
-        yields ? 'min-w-14 shrink' : 'max-w-28 shrink-0',
+        yields
+          ? 'min-w-14 shrink'
+          : besideFlag
+            ? 'max-w-[min(7rem,35%)] shrink-0'
+            : 'max-w-28 shrink-0',
       )}>
       {mark ?? <Icon aria-hidden="true" className="size-3 shrink-0" />}
       <span className="truncate">{text}</span>
@@ -209,6 +252,8 @@ export interface ThreadLabelsView {
     text: string;
     /** The run's own status glyph while it works or waits on a monitor, as its chat-list row draws it. */
     glyph?: RunStatusKind | null;
+    /** A flag its agent raised for the user, standing (`ThreadFlagMark`); null or absent for none. */
+    flag?: ThreadFlagMark | null;
   } | null;
   /** The agent's short name, or the team's name for a team run. */
   agentLabel: string | null;
@@ -248,10 +293,16 @@ export function ThreadLabelsRow({
       {view.status === null ? null : (
         <ThreadStatusChip
           attention={view.status.attention}
-          slot={`${slot}-status`}>
+          slot={`${slot}-status`}
+          className={
+            view.status.flag === 'alone' ? DECIDING_CHIP_TONE : undefined
+          }>
           {view.status.text}
         </ThreadStatusChip>
       )}
+      {view.status?.flag === 'beside' ? (
+        <DecisionLabel slot={`${slot}-flag`} />
+      ) : null}
       {view.agentLabel === null ? null : (
         <ThreadLabelChip
           slot={`${slot}-agent`}
@@ -261,6 +312,7 @@ export function ThreadLabelsRow({
             view.isTeam ? `Team ${view.agentLabel}` : `Agent ${view.agentLabel}`
           }
           yields={false}
+          besideFlag={view.status?.flag === 'beside'}
         />
       )}
       {view.boardCard === null ? null : (

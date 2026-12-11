@@ -13,6 +13,7 @@ describe('teamApprovesHostTool', () => {
       'flag_issue',
       'ask_user_question',
       'milestone',
+      'notify_user',
       'browser_open',
       'propose_team',
       'save_project_instructions',

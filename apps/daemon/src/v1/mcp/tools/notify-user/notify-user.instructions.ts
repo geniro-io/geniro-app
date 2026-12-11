@@ -1,16 +1,16 @@
 /** What a model reads about `notify_user`. */
 export function notifyUserInstructions(): string {
   return (
-    'Tell the user, with a notification outside this app, that you are finished and they can come back. ' +
-    'Use it when you have finished the task but are leaving a background process running — a dev server, a ' +
-    'watcher, anything you started in the background that will not exit on its own. This app announces every ' +
-    'finished turn by itself, but while something you started is still running it can only say that the turn ' +
-    'ended with a command still running, and it takes that back if you resume — it cannot tell a finished ' +
-    'task from a pause. This is how you say you are done, and what is ready; it replaces that plain announcement. ' +
-    'Do NOT use it when nothing is left running (the app already announces that ending), when you are ' +
-    'pausing to wait for a background command such as a test run or a build (you are not done), or to report ' +
-    'progress. ' +
-    'Call it ONCE, at the very end, with one sentence the user can act on — e.g. "The dev server is running ' +
-    'at http://localhost:3000 and ready to try." The result is a short receipt.'
+    'Raise a flag for the user: you have finished and they are needed — to decide, check, try or answer something. ' +
+    'It puts a card with your message in this thread, sends the user a notification, and makes the thread show ' +
+    'as needing them everywhere in this app until they write to it. ' +
+    'Use it whenever you end your turn handing work back to the user while something you started keeps running ' +
+    'in the background — a monitor, a dev server, a watcher, a long command. Without it such a thread shows only ' +
+    'as waiting on that work (a timer), never as waiting on the user, so it does not reach their list of what ' +
+    'needs them. The monitors and processes keep running; the flag only changes how the thread reads. ' +
+    'Do NOT use it when you are pausing to wait for your own background work such as a test run or a build (you ' +
+    'are not done), or to report progress. ' +
+    'Call it ONCE, at the very end of the turn, with one sentence the user can act on — e.g. "The dev server is ' +
+    'running at http://localhost:3000 and ready to try." The result is a short receipt.'
   );
 }

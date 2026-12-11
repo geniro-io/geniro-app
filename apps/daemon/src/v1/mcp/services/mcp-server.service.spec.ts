@@ -13,6 +13,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { chatSearchDb } from '../../agents/__tests__/chat-search-db';
 import { goalsDb } from '../../agents/__tests__/goals-db';
+import {
+  notifyBrokerForSpecs,
+  notifySinkFor,
+} from '../../agents/__tests__/notify-broker';
 import { GENIRO_MCP_CALL_TOOLS } from '../../agents/adapters/adapter.types';
 import {
   type AnalysisTurn,
@@ -106,7 +110,6 @@ import { MetricsBroker } from '../../agents/services/metrics.broker';
 import { MilestoneBroker } from '../../agents/services/milestone.broker';
 import { MonitorBroker } from '../../agents/services/monitor.broker';
 import { MonitorRegistry } from '../../agents/services/monitor.registry';
-import { NotifyBroker } from '../../agents/services/notify.broker';
 import { PlanBroker } from '../../agents/services/plan.broker';
 import { PluginProposalBroker } from '../../agents/services/plugin-proposal.broker';
 import { ProcessRegistry } from '../../agents/services/process-registry';
@@ -219,6 +222,7 @@ import { ExecuteTool } from '../tools/execute/execute.tool';
 import { GoalsTool } from '../tools/goals/goals.tool';
 import { createMcpTools, type McpToolDeps } from '../tools/mcp-tools';
 import { MoveStageTool } from '../tools/move-stage/move-stage.tool';
+import { NotifyUserTool } from '../tools/notify-user/notify-user.tool';
 import { proposePlanInstructions } from '../tools/propose-plan/propose-plan.instructions';
 import { showArtifactInstructions } from '../tools/show-artifact/show-artifact.instructions';
 import { ShowArtifactTool } from '../tools/show-artifact/show-artifact.tool';
@@ -338,7 +342,7 @@ function service(
   comparisons = new ComparisonBroker(),
   galleries = new GalleryBroker(),
   artifacts = new ArtifactBroker(),
-  notices = new NotifyBroker(),
+  notices = notifyBrokerForSpecs(),
   taskBoard = new TaskBoardBroker(),
   // Never asked by the cases that pass none; the history cases hand a real one.
   chatSearch = new GlobalChatSearchService({} as ChatSearchIndexDao),
@@ -481,7 +485,7 @@ async function everyHostTool(): Promise<ToolListing[]> {
   const comparisons = new ComparisonBroker();
   const galleries = new GalleryBroker();
   const artifacts = new ArtifactBroker();
-  const notices = new NotifyBroker();
+  const notices = notifyBrokerForSpecs();
   const actions = new ActionBroker();
   const teamGate = new TeamProposalBroker();
   const monitors = monitorBroker();
@@ -3873,12 +3877,9 @@ describe('McpServerService', () => {
   });
 
   it('tools/call notify_user hands the message to the run and answers with a receipt', async () => {
-    const notices = new NotifyBroker();
+    const notices = notifyBrokerForSpecs();
     const sent: string[] = [];
-    notices.register('run-1', 'agent', async (message) => {
-      sent.push(message);
-      return { status: 'sent' };
-    });
+    notices.register('run-1', 'agent', notifySinkFor(sent));
     const { json } = await post(
       service(
         new CallBroker(),
@@ -3904,17 +3905,14 @@ describe('McpServerService', () => {
     };
     expect(sent).toEqual(['The dev server is running at :3000.']);
     expect(result.isError).toBe(false);
-    expect(result.content[0]!.text).toContain('Notification sent');
+    expect(result.content[0]!.text).toContain('Flag raised');
   });
 
   it('refuses a notify_user call with no message, without reaching the run', async () => {
     // A banner with nothing in it is only ever a mistake.
-    const notices = new NotifyBroker();
+    const notices = notifyBrokerForSpecs();
     const sent: string[] = [];
-    notices.register('run-1', 'agent', async (message) => {
-      sent.push(message);
-      return { status: 'sent' };
-    });
+    notices.register('run-1', 'agent', notifySinkFor(sent));
     const { json } = await post(
       service(
         new CallBroker(),
@@ -3937,6 +3935,123 @@ describe('McpServerService', () => {
     const result = json().result as { isError: boolean };
     expect(result.isError).toBe(true);
     expect(sent).toEqual([]);
+  });
+
+  it('offers notify_user to a team lead in its own conversation only', () => {
+    const notices = notifyBrokerForSpecs();
+    notices.register('run-1', 'lead', notifySinkFor([]), {
+      offeredTo: (conversationId) => conversationId === null,
+    });
+    const tool = new NotifyUserTool(notices);
+
+    expect(
+      tool.list({ runId: 'run-1', memberId: 'lead', conversationId: null }),
+    ).toHaveLength(1);
+    expect(
+      tool.list({ runId: 'run-1', memberId: 'lead', conversationId: 'call-1' }),
+    ).toEqual([]);
+  });
+
+  it("publishes a team lead's own notify_user call once and answers sent", async () => {
+    const notices = notifyBrokerForSpecs();
+    const sent: string[] = [];
+    notices.register('run-1', 'lead', notifySinkFor(sent), {
+      offeredTo: (conversationId) => conversationId === null,
+    });
+    const { json } = await post(
+      service(
+        new CallBroker(),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        notices,
+      ),
+      'run-1',
+      'lead',
+      rpc('tools/call', {
+        name: HOST_NOTIFY_TOOL,
+        arguments: { message: 'The dev server is ready.' },
+      }),
+    );
+    const result = json().result as {
+      content: { text: string }[];
+      isError: boolean;
+    };
+    expect(sent).toEqual(['The dev server is ready.']);
+    expect(result.isError).toBe(false);
+    expect(result.content[0]!.text).toContain('Flag raised');
+  });
+
+  it("refuses a team lead's notify_user call from a callee conversation, publishing nothing", async () => {
+    const notices = notifyBrokerForSpecs();
+    const sent: string[] = [];
+    notices.register('run-1', 'lead', notifySinkFor(sent), {
+      offeredTo: (conversationId) => conversationId === null,
+    });
+    const { json } = await post(
+      service(
+        new CallBroker(),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        notices,
+      ),
+      'run-1',
+      'lead',
+      rpc('tools/call', {
+        name: HOST_NOTIFY_TOOL,
+        arguments: { message: 'The dev server is ready.' },
+      }),
+      'call-1',
+    );
+    const result = json().result as {
+      content: { text: string }[];
+      isError: boolean;
+    };
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toBe(
+      'Not raised: you can raise this flag only during your own turn, in your own conversation with the user.',
+    );
+    expect(sent).toEqual([]);
+  });
+
+  it('refuses notify_user to a team member that is not the lead, naming the lead', async () => {
+    const notices = notifyBrokerForSpecs();
+    const { json } = await post(
+      service(
+        new CallBroker(),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        notices,
+      ),
+      'run-1',
+      'builder',
+      rpc('tools/call', {
+        name: HOST_NOTIFY_TOOL,
+        arguments: { message: 'The dev server is ready.' },
+      }),
+    );
+    const result = json().result as {
+      content: { text: string }[];
+      isError: boolean;
+    };
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toBe(
+      'Not raised: only the lead of a team run can raise this flag for the user.',
+    );
   });
 
   it('refuses a gallery naming no picture, without reaching the drawer', async () => {
@@ -5397,7 +5512,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       artifactAnswers: {} as ChatArtifactsService,
       actions: new ActionBroker(),
       plans: new PlanBroker(),
-      notices: new NotifyBroker(),
+      notices: notifyBrokerForSpecs(),
       board: new TaskBoardBroker(),
       history: new GlobalChatSearchService({} as ChatSearchIndexDao),
       analysis: new AnalysisBroker(),
@@ -5508,7 +5623,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       artifactAnswers: {} as ChatArtifactsService,
       actions: new ActionBroker(),
       plans: new PlanBroker(),
-      notices: new NotifyBroker(),
+      notices: notifyBrokerForSpecs(),
       board: new TaskBoardBroker(),
       history: new GlobalChatSearchService({} as ChatSearchIndexDao),
       analysis,
@@ -5838,7 +5953,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       artifactAnswers: {} as ChatArtifactsService,
       actions: new ActionBroker(),
       plans: new PlanBroker(),
-      notices: new NotifyBroker(),
+      notices: notifyBrokerForSpecs(),
       board: new TaskBoardBroker(),
       history: new GlobalChatSearchService({} as ChatSearchIndexDao),
       analysis: new AnalysisBroker(),
@@ -5989,7 +6104,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
         artifactAnswers: {} as ChatArtifactsService,
         actions: new ActionBroker(),
         plans: new PlanBroker(),
-        notices: new NotifyBroker(),
+        notices: notifyBrokerForSpecs(),
         board: new TaskBoardBroker(),
         history: new GlobalChatSearchService({} as ChatSearchIndexDao),
         analysis: new AnalysisBroker(),
@@ -6149,7 +6264,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       artifactAnswers: {} as ChatArtifactsService,
       actions: new ActionBroker(),
       plans: new PlanBroker(),
-      notices: new NotifyBroker(),
+      notices: notifyBrokerForSpecs(),
       board: new TaskBoardBroker(),
       history: new GlobalChatSearchService({} as ChatSearchIndexDao),
       analysis: new AnalysisBroker(),
@@ -6224,7 +6339,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
         artifactAnswers: {} as ChatArtifactsService,
         actions: new ActionBroker(),
         plans: new PlanBroker(),
-        notices: new NotifyBroker(),
+        notices: notifyBrokerForSpecs(),
         board: new TaskBoardBroker(),
         history: new GlobalChatSearchService({} as ChatSearchIndexDao),
         analysis: new AnalysisBroker(),

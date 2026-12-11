@@ -42,6 +42,10 @@ import {
   type AvatarLook,
   MemberAvatar,
 } from '../components/member-avatar';
+import {
+  DECIDING_SHORT_TEXT,
+  DECIDING_TEXT,
+} from '../components/thread-labels';
 import { BottomSheet } from '../components/ui/bottom-sheet';
 import { Button } from '../components/ui/button';
 import { Menu, type MenuGroup, type MenuItem } from '../components/ui/menu';
@@ -61,7 +65,7 @@ import { folderName } from './directory-select';
 import { formatRelativeTime } from './relative-time';
 import { accountConfigDir } from './run-profile';
 import {
-  isWorkingRunStatus,
+  isWorkingFilterStatus,
   type RowAwaiting,
   RUN_STATUS_META,
   type RunStatusKind,
@@ -280,6 +284,29 @@ interface PillReading {
   settled: boolean;
 }
 
+/** A decision the thread waits on the user for: alone while nothing it started runs, beside its live state while something does. */
+const DECIDING_PILL: PillReading = {
+  label: DECIDING_TEXT,
+  shortLabel: DECIDING_SHORT_TEXT,
+  icon: Flag,
+  glyphClass: 'text-attention',
+  spin: false,
+  ground: 'attention',
+  settled: true,
+};
+
+/** The same decision drawn beside a live state, which keeps the time. */
+const DECIDING_BESIDE_PILL: PillReading = { ...DECIDING_PILL, settled: false };
+
+/** Whether a flag stands beside the live state the pill keeps drawing. */
+function flagBesideOf(
+  status: RunStatusKind,
+  deciding: boolean,
+  archived: boolean,
+): boolean {
+  return deciding && !archived && isWorkingFilterStatus(status);
+}
+
 function pillReadingOf({
   status,
   awaiting,
@@ -307,16 +334,8 @@ function pillReadingOf({
       settled: false,
     };
   }
-  if (deciding && status !== 'needs-input' && !isWorkingRunStatus(status)) {
-    return {
-      label: 'Needs your decision',
-      shortLabel: 'Decide',
-      icon: Flag,
-      glyphClass: 'text-attention',
-      spin: false,
-      ground: 'attention',
-      settled: true,
-    };
+  if (deciding && status !== 'needs-input' && !isWorkingFilterStatus(status)) {
+    return DECIDING_PILL;
   }
   const label = threadStatusPhrase({
     status,
@@ -373,17 +392,26 @@ function ThreadStatusPill({
   lastActivityAt,
   timeInTitle = false,
   wholeThread = null,
+  slot = 'thread-status',
+  short = false,
 }: {
   reading: PillReading;
   lastActivityAt: string;
   timeInTitle?: boolean;
   wholeThread?: string | null;
+  slot?: string;
+  /** Its short word at every width, where the header has no room for the full one. */
+  short?: boolean;
 }): React.JSX.Element {
   const Icon = reading.icon;
   const time = reading.settled ? formatRelativeTime(lastActivityAt) : null;
+  const shown =
+    short && reading.shortLabel !== undefined
+      ? { ...reading, label: reading.shortLabel, shortLabel: undefined }
+      : reading;
   return (
     <span
-      data-slot="thread-status"
+      data-slot={slot}
       aria-label={reading.shortLabel === undefined ? undefined : reading.label}
       title={
         [
@@ -415,7 +443,7 @@ function ThreadStatusPill({
           reading.spin && 'animate-spin',
         )}
       />
-      <PillWord reading={reading} />
+      <PillWord reading={shown} />
       {time !== null && !timeInTitle ? (
         <span className="text-muted-foreground">· {time}</span>
       ) : null}
@@ -979,7 +1007,7 @@ export function ChatHeader({
   activity?: string | null;
   /** An archived thread: no where, faces or panel buttons; an Unarchive button instead. */
   archived?: boolean;
-  /** Its finish asks the user to decide something (`deciding`), as the Chats list and the Inbox read it. */
+  /** A decision waits on the user (`deciding`), as the Chats list and the Inbox read it: the pill alone once nothing runs, a flag beside the live pill while something does. */
   deciding?: boolean;
   onUnarchive?: () => void;
   onSearch?: () => void;
@@ -1034,6 +1062,7 @@ export function ChatHeader({
     activity,
   });
   const doneFigures = pill.label === 'Done' ? wholeThreadTitle(reading) : null;
+  const flagBeside = flagBesideOf(status, deciding, archived);
   const menuTrigger = React.useRef<HTMLButtonElement | null>(null);
   const [menuOpen, setMenuOpen] = React.useState(false);
   const [sheetOpen, setSheetOpen] = React.useState(false);
@@ -1313,6 +1342,19 @@ export function ChatHeader({
               <PillWord reading={pill} />
               {pill.settled ? ` · ${formatRelativeTime(lastActivityAt)}` : null}
             </span>
+            {flagBeside ? (
+              <span
+                data-slot="chat-header-flag"
+                role="img"
+                aria-label={DECIDING_PILL.label}
+                title={DECIDING_PILL.label}
+                className="flex shrink-0 items-center">
+                <Flag
+                  aria-hidden="true"
+                  className="size-[12px] shrink-0 text-attention"
+                />
+              </span>
+            ) : null}
             <PhoneMetrics inputs={metrics} />
           </div>
         </div>
@@ -1339,6 +1381,14 @@ export function ChatHeader({
             timeInTitle={compact}
             wholeThread={doneFigures}
           />
+          {flagBeside ? (
+            <ThreadStatusPill
+              reading={DECIDING_BESIDE_PILL}
+              lastActivityAt={lastActivityAt}
+              slot="thread-flag"
+              short={compact}
+            />
+          ) : null}
         </div>
       )}
 

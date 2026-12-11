@@ -24,6 +24,7 @@ export function boardCard(
     activity = null,
     failure = null,
     reply = null,
+    flag = null,
   }: {
     column?: CommandCenterCard['column'];
     status?: string;
@@ -37,6 +38,7 @@ export function boardCard(
     activity?: string | null;
     failure?: string | null;
     reply?: { text: string; at: string } | null;
+    flag?: { message: string; seq: number } | null;
   } = {},
 ): CommandCenterCard {
   return {
@@ -52,6 +54,10 @@ export function boardCard(
       agentKind: 'claude',
       project: null,
       pullRequests: [],
+      flag:
+        flag === null
+          ? null
+          : { at: '2026-11-27T10:10:00.000Z', memberId: null, ...flag },
       outcome:
         outcome === null
           ? null

@@ -23,7 +23,7 @@ export function readHostNotify(args: unknown): string | null {
 /** The receipt the agent reads back — never the message itself. */
 export function hostNotifyResultText(outcome: HostNotifyOutcome): string {
   if (outcome.status === 'unavailable') {
-    return `The notification could not be sent (${outcome.reason}). Say it in your reply instead.`;
+    return `The flag could not be raised (${outcome.reason}). Say it in your reply instead.`;
   }
-  return 'Notification sent to the user. Do not send another for the same thing.';
+  return 'Flag raised: the thread shows as needing the user until they write to it, and they were notified. Do not raise another for the same thing.';
 }

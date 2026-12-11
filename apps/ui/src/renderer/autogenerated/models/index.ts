@@ -4814,6 +4814,12 @@ export interface CommandCenterCardRun {
     outcome: ThreadOutcome | null;
     /**
      * 
+     * @type {UserFlag}
+     * @memberof CommandCenterCardRun
+     */
+    flag: UserFlag | null;
+    /**
+     * 
      * @type {number}
      * @memberof CommandCenterCardRun
      */
@@ -8771,7 +8777,8 @@ export const ItemKind = {
     ThreadOutcome: 'thread_outcome',
     Lessons: 'lessons',
     LessonOutcome: 'lesson_outcome',
-    Milestone: 'milestone'
+    Milestone: 'milestone',
+    UserFlag: 'user_flag'
 } as const;
 export type ItemKind = typeof ItemKind[keyof typeof ItemKind];
 
@@ -18387,6 +18394,12 @@ export interface RunDto {
     outcome: ThreadOutcome | null;
     /**
      * 
+     * @type {UserFlag}
+     * @memberof RunDto
+     */
+    flag: UserFlag | null;
+    /**
+     * 
      * @type {number}
      * @memberof RunDto
      */
@@ -25967,6 +25980,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
     outcome: ThreadOutcome | null;
     /**
      * 
+     * @type {UserFlag}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    flag: UserFlag | null;
+    /**
+     * 
      * @type {number}
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
@@ -27270,6 +27289,37 @@ export interface UsageStatsDto {
      * @memberof UsageStatsDto
      */
     metrics: ThreadMetrics;
+}
+/**
+ * 
+ * @export
+ * @interface UserFlag
+ */
+export interface UserFlag {
+    /**
+     * What the agent said the user is needed for
+     * @type {string}
+     * @memberof UserFlag
+     */
+    message: string;
+    /**
+     * The user_flag row that raised it
+     * @type {number}
+     * @memberof UserFlag
+     */
+    seq: number;
+    /**
+     * When it was raised
+     * @type {string}
+     * @memberof UserFlag
+     */
+    at: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UserFlag
+     */
+    memberId: string | null;
 }
 /**
  * 

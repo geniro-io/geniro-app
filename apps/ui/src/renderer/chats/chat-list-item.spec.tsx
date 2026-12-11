@@ -1628,6 +1628,24 @@ describe('ChatListItem — the state glyph stays in the slot; an unread row wear
 });
 
 describe('ChatListItem — a finish that waits on the user’s decision', () => {
+  it('keeps the live glyph and words of a thread on a monitor and puts the flag before them', async () => {
+    const container = await mount(
+      <ChatListItem
+        {...props({ status: 'monitoring', deciding: true, monitors: 1 })}
+      />,
+    );
+    const slot = container.querySelector('[data-slot="chat-row-glyph"]')!;
+
+    expect(slot.getAttribute('data-status')).toBe('monitoring');
+    expect(slot.querySelector('[data-status="deciding"]')).toBeNull();
+    const flag = container.querySelector('[data-slot="chat-row-flag"]')!;
+    expect(flag.querySelector('[data-status="deciding"]')).not.toBeNull();
+    expect(flag.getAttribute('aria-label')).toBe('needs your decision');
+    expect(
+      container.querySelector('[data-slot="chat-row-sub"]')!.textContent,
+    ).toContain('on a monitor');
+  });
+
   it('draws the flag, never the question glyph, keeps its unread dot and its bar', async () => {
     const container = await mount(
       <ChatListItem

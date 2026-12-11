@@ -31,6 +31,7 @@ import { searchIndexText } from './searchable-text';
 import { readRunStageProgress } from './stage-progress';
 import { systemChatKindOf } from './system-chat-kind';
 import { readRunTaskList } from './task-list-fold';
+import { readUserFlag } from './user-flag';
 import { servedWorkedMs } from './wall-worked';
 
 /**
@@ -322,5 +323,6 @@ export function runToWire(
       readThreadOutcome(run.threadOutcome),
       readRunGoals(run.goals),
     ),
+    flag: readUserFlag(run.userFlag),
   };
 }

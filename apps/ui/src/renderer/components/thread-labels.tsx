@@ -1,6 +1,7 @@
 import { cva } from 'class-variance-authority';
 import {
   Bot,
+  Flag,
   Folder,
   GitMerge,
   GitPullRequest,
@@ -27,6 +28,36 @@ export type ThreadAttention =
   | 'quiet'
   | 'inactive'
   | 'done';
+
+/** The words of a thread whose agent raised a flag for the user. */
+export const DECIDING_TEXT = 'Needs your decision';
+
+/** The tone of a flag's chip and label. */
+export const DECIDING_CHIP_TONE = 'bg-attention-soft text-attention';
+
+/**
+ * How a thread's flag is drawn: `alone` when nothing it started still runs,
+ * so the flag is its state (the flag glyph and "Needs your decision"), and
+ * `beside` when it still works, waits on a monitor or a command, whose live
+ * state is drawn as without a flag and the flag as a label next to it.
+ */
+export type ThreadFlagMark = 'alone' | 'beside';
+
+/** A flag standing beside a thread's live state, as a label. */
+export function DecisionLabel({ slot }: { slot: string }): React.JSX.Element {
+  return (
+    <Tag
+      data-slot={slot}
+      title={DECIDING_TEXT}
+      className={cn(
+        'shrink-0 gap-1 px-1.5 py-0 font-medium',
+        DECIDING_CHIP_TONE,
+      )}>
+      <Flag aria-hidden="true" className="size-3 shrink-0" />
+      {DECIDING_TEXT}
+    </Tag>
+  );
+}
 
 /** The board card a thread works, shown on it as a label. */
 export interface ThreadCardBoardCard {
@@ -209,8 +240,8 @@ export interface ThreadLabelsView {
     text: string;
     /** The run's own status glyph while it works or waits on a monitor, as its chat-list row draws it. */
     glyph?: RunStatusKind | null;
-    /** A finished thread whose agent raised a flag for the user: drawn with the flag, as its chat-list row draws it. */
-    deciding?: boolean;
+    /** A flag its agent raised for the user, standing (`ThreadFlagMark`); null or absent for none. */
+    flag?: ThreadFlagMark | null;
   } | null;
   /** The agent's short name, or the team's name for a team run. */
   agentLabel: string | null;
@@ -250,10 +281,16 @@ export function ThreadLabelsRow({
       {view.status === null ? null : (
         <ThreadStatusChip
           attention={view.status.attention}
-          slot={`${slot}-status`}>
+          slot={`${slot}-status`}
+          className={
+            view.status.flag === 'alone' ? DECIDING_CHIP_TONE : undefined
+          }>
           {view.status.text}
         </ThreadStatusChip>
       )}
+      {view.status?.flag === 'beside' ? (
+        <DecisionLabel slot={`${slot}-flag`} />
+      ) : null}
       {view.agentLabel === null ? null : (
         <ThreadLabelChip
           slot={`${slot}-agent`}

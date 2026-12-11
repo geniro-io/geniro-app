@@ -38,6 +38,7 @@ import { PullRequestBadge } from './pull-request-row';
 import { formatRelativeTime, runDatesTitle } from './relative-time';
 import { GROUP_COLOR_LABEL, GROUP_ROW_TINT_CLASS } from './run-group';
 import {
+  isWorkingFilterStatus,
   isWorkingRunStatus,
   type RowAwaiting,
   type RunStatusKind,
@@ -184,8 +185,10 @@ export const ChatListItem = memo(function ChatListItem({
    */
   status: RunStatusKind;
   /**
-   * The thread finished with a decision for the user (its Inbox card's
-   * `deciding` wait): drawn as the wait it is, not as the finish it rode in on.
+   * A decision waits on the user (its Inbox card's `deciding` wait): drawn as
+   * the wait it is, not as the finish it rode in on — and, while the thread
+   * still works or waits on a monitor or command, as the flag before its
+   * live state, which the row draws as it would without one.
    */
   deciding?: boolean;
   lastMessage: string | null;
@@ -352,8 +355,10 @@ export const ChatListItem = memo(function ChatListItem({
   onDragOverRun?: (runId: string) => void;
   onDragEndRun?: () => void;
 }): React.JSX.Element {
-  const status = deciding ? WAIT_META.deciding.status : rowStatus;
-  const subline = deciding
+  const flagBeside = deciding && isWorkingFilterStatus(rowStatus);
+  const flagAlone = deciding && !flagBeside;
+  const status = flagAlone ? WAIT_META.deciding.status : rowStatus;
+  const subline = flagAlone
     ? WAIT_META.deciding.label
     : (threadRowPhrase({ status, awaiting, commands, monitors, activity }) ??
       (lastMessage ? plainPreview(lastMessage) : null));
@@ -715,7 +720,7 @@ export const ChatListItem = memo(function ChatListItem({
           className="relative flex w-[14px] shrink-0 items-center justify-center">
           {naming && !unseen ? (
             <Sparkles aria-hidden="true" className="size-[12px] text-hint" />
-          ) : deciding ? (
+          ) : flagAlone ? (
             <span
               role="img"
               aria-label={WAIT_META.deciding.label}
@@ -893,6 +898,16 @@ export const ChatListItem = memo(function ChatListItem({
           <Tag data-slot="chat-row-sample" className="h-[16px]">
             {PRACTICE_SAMPLE_TAG}
           </Tag>
+        ) : null}
+        {flagBeside ? (
+          <span
+            data-slot="chat-row-flag"
+            role="img"
+            aria-label={WAIT_META.deciding.label}
+            title={WAIT_META.deciding.label}
+            className="flex shrink-0 items-center">
+            <DecisionGlyph />
+          </span>
         ) : null}
         <RowText data-slot="chat-row-sub" className="flex-1">
           <span data-slot="agent-kind">

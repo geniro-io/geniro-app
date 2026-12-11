@@ -3,6 +3,7 @@ import { Bot, Folder, Users } from 'lucide-react';
 
 import {
   BoardCardLabel,
+  DecisionLabel,
   PullRequestLabel,
   type ThreadAttention,
   ThreadLabelChip,
@@ -87,6 +88,40 @@ function ThreadLabels(): React.JSX.Element {
           projectColor: 'orange',
         }}
       />
+      <ThreadLabelsRow
+        slot="thread-flag-beside"
+        view={{
+          status: {
+            attention: 'monitoring',
+            text: 'On a monitor',
+            glyph: 'monitoring',
+            flag: 'beside',
+          },
+          agentLabel: 'claude',
+          isTeam: false,
+          boardCard: null,
+          project: 'PriceField',
+          projectColor: 'orange',
+        }}
+      />
+      <ThreadLabelsRow
+        slot="thread-flag-alone"
+        view={{
+          status: {
+            attention: 'done',
+            text: 'Needs your decision',
+            flag: 'alone',
+          },
+          agentLabel: 'claude',
+          isTeam: false,
+          boardCard: null,
+          project: 'PriceField',
+          projectColor: 'orange',
+        }}
+      />
+      <div className="flex items-center gap-1">
+        <DecisionLabel slot="thread-flag" />
+      </div>
     </div>
   );
 }

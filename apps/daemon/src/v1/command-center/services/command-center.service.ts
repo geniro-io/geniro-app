@@ -18,7 +18,7 @@ import {
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
 import { CommandCenterThreadStartDao } from '../dao/command-center-thread-start.dao';
 import type { CommandCenterRosterEntry } from '../entity/command-center-roster.entity';
-import { boardColumnOf } from '../utils/board-column';
+import { boardColumnOf, finishStands } from '../utils/board-column';
 import { finishKeyHash } from '../utils/finish-key';
 import { readRepliesAfterOutcome } from '../utils/replies-after-outcome';
 import { cardsByRun, taskRefOf } from '../utils/task-ref';
@@ -180,7 +180,9 @@ export class CommandCenterService {
       boardColumnOf(run, taskOf.get(run.id)?.status ?? null);
     const [agentMessages, failures, replies] = await Promise.all([
       this.itemDao.latestAgentMessageTextPerRun(
-        runs.filter((run) => columnOf(run) === 'done').map((run) => run.id),
+        runs
+          .filter((run) => finishStands(run, columnOf(run)))
+          .map((run) => run.id),
         em,
       ),
       this.itemDao.newestErrorMessagePerRun(
@@ -207,17 +209,16 @@ export class CommandCenterService {
       const task = taskOf.get(run.id) ?? null;
       const column = columnOf(run);
       const reply = replies.get(run.id) ?? null;
-      const report =
-        column === 'done'
-          ? threadReportOf(
-              reply === null ? run.outcome?.summary : null,
-              agentMessages.get(run.id) ?? null,
-            )
-          : null;
-      const agentReport =
-        column === 'done'
-          ? threadReportOf(null, agentMessages.get(run.id) ?? null)
-          : null;
+      const finished = finishStands(run, column);
+      const report = finished
+        ? threadReportOf(
+            reply === null ? run.outcome?.summary : null,
+            agentMessages.get(run.id) ?? null,
+          )
+        : null;
+      const agentReport = finished
+        ? threadReportOf(null, agentMessages.get(run.id) ?? null)
+        : null;
       return {
         run,
         task: taskRefOf(run, task),
@@ -237,7 +238,7 @@ export class CommandCenterService {
           reply === null
             ? null
             : { at: reply.at, text: threadReportOf(null, reply.text) ?? '' },
-        finishKey: column === 'done' ? finishKeyHash(run, reply) : null,
+        finishKey: finished ? finishKeyHash(run, reply) : null,
       };
     });
     return cards.sort((a, b) =>

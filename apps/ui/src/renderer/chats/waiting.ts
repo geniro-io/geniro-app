@@ -36,6 +36,7 @@ export function waitStateOf({
   status,
   unseen,
   board = null,
+  flagged = false,
 }: {
   /** The sidebar's reading for a run nobody is looking at. */
   status: RunStatusKind;
@@ -43,9 +44,16 @@ export function waitStateOf({
   unseen: boolean;
   /** What its Inbox card waits on, as the command center's board reads it (`boardWaitsOf`). */
   board?: BoardWait | null;
+  /** A flag its agent raised stands on the run row (`RunDto.flag`, lowered live by the user's message). */
+  flagged?: boolean;
 }): WaitState | null {
   if (status === 'needs-input') {
     return 'asking';
+  }
+  // A standing flag outranks work: it stands beside whatever its thread left
+  // running, and only the user's message or Dismiss lowers it.
+  if (board === 'decision' && flagged) {
+    return 'deciding';
   }
   // Working outranks an earlier reply nobody read: the turn that reply ended
   // is over, and a mark beside the spinner saying "a turn ended" is untrue.
@@ -123,6 +131,7 @@ export function waitReadings<
     attentionAt: string | null;
     lastActivityAt: string | null;
     updatedAt: string;
+    flag?: unknown;
   },
 >(
   runs: readonly TRun[],
@@ -143,6 +152,7 @@ export function waitReadings<
       status: statusOf(run),
       unseen: unseen.has(run.id),
       board: boardWaits.get(run.id) ?? null,
+      flagged: (run.flag ?? null) !== null,
     });
     if (state !== null) {
       readings.push({

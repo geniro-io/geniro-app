@@ -857,6 +857,27 @@ describe('ChatHeader — how long this thread WORKED', () => {
     ).not.toContain('Needs your decision');
   });
 
+  it('keeps a live pill and draws the flag beside it while the thread works or waits on a monitor', () => {
+    for (const status of ['monitoring', 'held', 'running'] as const) {
+      const el = render(<ChatHeader {...baseProps} status={status} deciding />);
+      const state = el.querySelector('[data-slot="thread-status"]')!;
+      expect(state.textContent).not.toContain('Needs your decision');
+      expect(
+        el.querySelector('[data-slot="thread-flag"]')?.textContent,
+      ).toContain('Needs your decision');
+    }
+    const monitoring = render(
+      <ChatHeader {...baseProps} status="monitoring" deciding />,
+    );
+    expect(
+      monitoring.querySelector('[data-slot="thread-status"]')!.textContent,
+    ).toContain('On a monitor');
+    const settled = render(
+      <ChatHeader {...baseProps} status="completed" deciding />,
+    );
+    expect(settled.querySelector('[data-slot="thread-flag"]')).toBeNull();
+  });
+
   it('shortens the deciding word below sm and keeps the full one, its aria label and its tooltip from sm up', () => {
     const el = render(
       <ChatHeader {...baseProps} status="completed" deciding />,

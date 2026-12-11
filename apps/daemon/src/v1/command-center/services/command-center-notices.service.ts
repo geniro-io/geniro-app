@@ -32,6 +32,7 @@ import type {
 import { CommandCenterDoneDismissalDao } from '../dao/command-center-done-dismissal.dao';
 import { CommandCenterNoticeDao } from '../dao/command-center-notice.dao';
 import type { CommandCenterNotice } from '../entity/command-center-notice.entity';
+import { finishStands } from '../utils/board-column';
 import { finishKeyHash } from '../utils/finish-key';
 import {
   type NoticeReading,
@@ -278,7 +279,7 @@ export class CommandCenterNoticesService
     return this.list();
   }
 
-  /** The finish the board names for a finished, unarchived thread; null for any other. */
+  /** The finish the board names for an unarchived thread that finished or raised a flag; null for any other. */
   private async finishKeyOf(runId: string): Promise<string | null> {
     const {
       runs: [run],
@@ -287,7 +288,7 @@ export class CommandCenterNoticesService
       return null;
     }
     const column = (await this.board.columnsOf([run])).get(run.id);
-    if (column !== 'done') {
+    if (column === undefined || !finishStands(run, column)) {
       return null;
     }
     const replies = await readRepliesAfterOutcome(this.items, [run]);

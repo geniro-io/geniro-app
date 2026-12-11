@@ -387,39 +387,70 @@ describe('threadCardViewOf — a run live in the working column', () => {
   });
 });
 
-describe('threadCardViewOf — a flag standing on a finished run', () => {
-  const finished = (
-    flag: Parameters<typeof threadCardViewOf>[0]['run']['flag'],
-    monitorsOpen = 1,
-  ) => {
-    const base = boardCard(null);
-    return {
-      ...base,
-      run: { ...base.run, flag, monitorsOpen },
-      column: 'done' as const,
-    };
-  };
+describe('threadCardViewOf — a flag standing', () => {
   const FLAG = {
     message: 'Try the search page',
     seq: 9,
     at: new Date(NOW - HOUR).toISOString(),
     memberId: null,
   };
+  const flagged = (
+    column: Parameters<typeof threadCardViewOf>[0]['column'],
+    over: Partial<Parameters<typeof threadCardViewOf>[0]['run']> = {},
+  ) => {
+    const base = boardCard(null);
+    return { ...base, run: { ...base.run, flag: FLAG, ...over }, column };
+  };
 
-  it('reads as needing a decision with the flag, not the monitor timer', () => {
+  it('draws the flag beside the monitor timer of a thread that waits on its monitor', () => {
     expect(
-      threadCardViewOf(finished(FLAG), null, [], new Map(), NOW),
+      threadCardViewOf(
+        flagged('working', { monitorsOpen: 1 }),
+        null,
+        [],
+        new Map(),
+        NOW,
+      ),
     ).toMatchObject({
-      status: 'done',
-      statusText: 'Needs your decision',
-      deciding: true,
+      status: 'monitoring',
+      glyph: 'monitoring',
+      statusText: 'On a monitor',
+      flag: 'beside',
     });
   });
 
-  it('reads as done once the flag is lowered', () => {
+  it('draws the flag beside the held glyph of a thread whose command runs', () => {
     expect(
-      threadCardViewOf(finished(null), null, [], new Map(), NOW),
-    ).toMatchObject({ status: 'done', deciding: false });
+      threadCardViewOf(
+        flagged('working', { holdingFor: 1 }),
+        null,
+        [],
+        new Map(),
+        NOW,
+      ),
+    ).toMatchObject({ status: 'working', glyph: 'held', flag: 'beside' });
+  });
+
+  it('draws the flag alone, as needing a decision, once nothing is left running', () => {
+    expect(
+      threadCardViewOf(flagged('done'), null, [], new Map(), NOW),
+    ).toMatchObject({
+      status: 'done',
+      statusText: 'Needs your decision',
+      flag: 'alone',
+    });
+  });
+
+  it('draws no flag once it is lowered', () => {
+    expect(
+      threadCardViewOf(
+        flagged('done', { flag: null }),
+        null,
+        [],
+        new Map(),
+        NOW,
+      ),
+    ).toMatchObject({ status: 'done', flag: null });
   });
 });
 

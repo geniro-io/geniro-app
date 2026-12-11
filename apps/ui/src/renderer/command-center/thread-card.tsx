@@ -33,9 +33,12 @@ import {
 } from '../components/thread-head';
 import {
   BoardCardLabel,
+  DECIDING_CHIP_TONE,
+  DecisionLabel,
   PullRequestLabel,
   type ThreadAttention,
   type ThreadCardBoardCard,
+  type ThreadFlagMark,
   ThreadLabelChip,
   type ThreadPullRequestState,
   ThreadStatusChip,
@@ -56,8 +59,8 @@ export interface ThreadCardProps {
   attention: ThreadAttention;
   /** The run's own status glyph while it works or waits on a monitor; null otherwise. */
   glyph?: RunStatusKind | null;
-  /** Finished with a flag its agent raised for the user standing. */
-  deciding?: boolean;
+  /** A flag its agent raised for the user, standing, and how it is drawn. */
+  flag?: ThreadFlagMark | null;
   project: string | null;
   /** The project's colour, drawn as the dot on its block's header; the card itself wears none. */
   projectColor?: ProfileColor | null;
@@ -215,7 +218,7 @@ export function threadCardIdentity(
     | 'attention'
     | 'statusText'
     | 'glyph'
-    | 'deciding'
+    | 'flag'
     | 'agentLabel'
     | 'isTeam'
     | 'boardCard'
@@ -231,7 +234,7 @@ export function threadCardIdentity(
       attention: props.attention,
       text: props.statusText,
       glyph: props.glyph ?? null,
-      deciding: props.deciding ?? false,
+      flag: props.flag ?? null,
     },
     agentLabel: props.agentLabel,
     isTeam: props.isTeam,
@@ -287,8 +290,6 @@ const CHIP_TONE: Partial<Record<ThreadAttention, string>> = {
   done: 'bg-success-soft text-success',
 };
 
-const DECIDING_CHIP_TONE = 'bg-attention-soft text-attention';
-
 function glyphStatusOf(
   attention: ThreadAttention,
   statusText: string,
@@ -320,14 +321,14 @@ function ThreadGlyph({
   attention,
   statusText,
   glyph,
-  deciding,
+  flagAlone,
 }: {
   attention: ThreadAttention;
   statusText: string;
   glyph: RunStatusKind | null;
-  deciding: boolean;
+  flagAlone: boolean;
 }): React.JSX.Element {
-  if (deciding) {
+  if (flagAlone) {
     return (
       <Flag
         aria-hidden="true"
@@ -432,7 +433,7 @@ export function ThreadCardHead({
           attention={attention}
           statusText={status?.text ?? ''}
           glyph={status?.glyph ?? null}
-          deciding={status?.deciding ?? false}
+          flagAlone={status?.flag === 'alone'}
         />
         <div className="min-w-0 flex-1">
           <ThreadTitle
@@ -454,13 +455,16 @@ export function ThreadCardHead({
             attention={attention}
             slot={`${slot}-status`}
             className={
-              status.deciding === true
+              status.flag === 'alone'
                 ? DECIDING_CHIP_TONE
                 : CHIP_TONE[attention]
             }>
             {status.text}
           </ThreadStatusChip>
         )}
+        {status?.flag === 'beside' ? (
+          <DecisionLabel slot={`${slot}-flag`} />
+        ) : null}
         {identity.agentLabel === null ? null : (
           <ThreadLabelChip
             slot={`${slot}-agent`}
@@ -506,7 +510,7 @@ export function ThreadCard({
   statusText,
   attention,
   glyph = null,
-  deciding = false,
+  flag = null,
   project,
   projectColor = null,
   agentLabel,
@@ -537,7 +541,7 @@ export function ThreadCard({
     attention,
     statusText,
     glyph,
-    deciding,
+    flag,
     agentLabel,
     isTeam,
     boardCard,

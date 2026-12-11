@@ -35,6 +35,20 @@ export function needsDecision(card: CommandCenterCard): boolean {
   return decisionTextOf(card.run, card.reply) !== null;
 }
 
+/**
+ * Whether the board names a finish for a thread: it is done, or its agent
+ * raised a flag that still stands in any column but waiting (a question is
+ * the question's). A flag never moves a thread's column, so a thread on a
+ * monitor stays working with its flag beside it. TWIN: `finishStands` in the
+ * daemon (`command-center/utils/board-column.ts`).
+ */
+function finishStandsOn(card: CommandCenterCard): boolean {
+  return (
+    card.column === 'done' ||
+    (card.column !== 'waiting' && (card.run.flag ?? null) !== null)
+  );
+}
+
 /** What a board thread waits on the user for; null when it waits on nothing. */
 export type BoardAttention = 'failed' | 'decision' | 'finished';
 
@@ -54,7 +68,7 @@ export function boardAttentionOf(
     return 'failed';
   }
   if (
-    card.column !== 'done' ||
+    !finishStandsOn(card) ||
     card.finishKey === null ||
     card.finishKey === undefined ||
     !dismissalsKnown ||

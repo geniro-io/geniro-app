@@ -349,13 +349,8 @@ function ThreadRequestDockHead({
   );
 }
 
-/** The thread line a docked question's own header is drawn as, given the card's count of questions. */
-export type DockedThreadLine = (meta: string | null) => React.ReactNode;
-
-/** Set around a docked relayed question's card: its header row is the thread line. */
-export const DockedThreadLineContext = createContext<DockedThreadLine | null>(
-  null,
-);
+/** Set around a docked relayed request's card: the thread line is drawn above it, so a question or a permission draws no header row of its own. */
+export const DockedRelayContext = createContext(false);
 
 /** The messages a waiting request was asked after, with the pages it attached. */
 export function ThreadRequestMessages({
@@ -446,6 +441,7 @@ export function ThreadQuestionCard({
   expired = false,
   folded = false,
   question = null,
+  questionCount = 0,
   children,
 }: {
   relay: ThreadQuestionRelay;
@@ -458,15 +454,18 @@ export function ThreadQuestionCard({
   folded?: boolean;
   /** The relayed question's own line; null for a permission. */
   question?: RelayedQuestionLine | null;
+  /** How many questions the relayed request asks; 0 for a permission. */
+  questionCount?: number;
   children: React.ReactNode;
 }): React.JSX.Element {
   const state = stateOf(verdict, expired);
   const meta = STATE_META[state];
-  const questionFirst = useCardLayout() === 'docked' && state !== 'closed';
+  const docked = useCardLayout() === 'docked';
+  const questionFirst = docked && state !== 'closed';
   const note = verdict === null ? null : deliveryNote(outcome);
   const noteLine =
     note === null ? null : <p className="text-xs text-destructive">{note}</p>;
-  if (folded && state !== 'closed') {
+  if (folded && state !== 'closed' && !docked) {
     return (
       <article
         data-slot="thread-question-card"
@@ -495,12 +494,12 @@ export function ThreadQuestionCard({
       title={relay.threadTitle}
     />
   );
-  const dockLine: DockedThreadLine = (count) => (
+  const dockHead = (
     <ThreadRequestDockHead
       threadRunId={relay.threadRunId}
       title={relay.threadTitle}
       state={meta.mark}
-      meta={count}
+      meta={questionCount > 1 ? `· ${questionCount} questions` : null}
     />
   );
   const messages = (
@@ -540,9 +539,12 @@ export function ThreadQuestionCard({
       className="flex w-full min-w-0 flex-col gap-[10px] px-[12px] pt-[10px] pb-[12px]">
       {questionFirst ? (
         <>
-          <DockedThreadLineContext.Provider value={dockLine}>
-            {children}
-          </DockedThreadLineContext.Provider>
+          <div className="flex min-w-0 flex-col">
+            {dockHead}
+            <DockedRelayContext.Provider value={true}>
+              {children}
+            </DockedRelayContext.Provider>
+          </div>
           {messages}
         </>
       ) : (

@@ -14,6 +14,7 @@ import type { DaemonApis } from '../daemon-api';
 import type { RunStatusEvent } from '../daemon-client';
 import { ApprovalCard } from './approval-card';
 import { THREAD_QUESTION_CARD } from './geniro-tool';
+import { PROPOSE_PLAN } from './plan-card';
 import {
   deliverRelayedImages,
   readThreadQuestionRelay,
@@ -58,6 +59,15 @@ const RELAYED_QUESTION = {
       multiSelect: false,
     },
   ],
+};
+
+const RELAYED_PLAN = {
+  ...RELAYED_PERMISSION,
+  toolName: PROPOSE_PLAN,
+  input: {
+    title: 'Make the queue test deterministic',
+    steps: [{ title: 'Reproduce it' }],
+  },
 };
 
 const DESTINATIONS: ThreadDestinations = {
@@ -330,7 +340,16 @@ describe('a thread question relayed into the manager chat', () => {
     const head = container.querySelector<HTMLElement>(
       '[data-slot="thread-question-head"]',
     )!;
-    expect(question.contains(head)).toBe(true);
+    const questionCard = container.querySelector<HTMLElement>(
+      '[data-slot="thread-question-card"]',
+    )!;
+    expect(questionCard.contains(head)).toBe(true);
+    expect(
+      head.compareDocumentPosition(question) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      container.querySelectorAll('[data-slot="thread-question-head"]'),
+    ).toHaveLength(1);
     expect(head.dataset.compact).toBe('true');
     expect(head.textContent).toContain('Billing cache');
     expect(head.textContent).not.toContain('questions');
@@ -446,6 +465,51 @@ describe('a thread question relayed into the manager chat', () => {
         .click(),
     );
     expect(openChat).toHaveBeenCalledExactlyOnceWith('thread-1');
+  });
+
+  it('docked, a relayed plan is headed by the thread line, its own header under it', () => {
+    act(() =>
+      root.render(
+        <CardLayoutProvider value="docked">
+          <ThreadOpenContext.Provider value={() => undefined}>
+            <ThreadDestinationsContext.Provider value={DESTINATIONS}>
+              <ApprovalCard
+                toolName={THREAD_QUESTION_CARD}
+                input={RELAYED_PLAN}
+                requestId="relay-4"
+                verdict={null}
+                onRespond={vi.fn()}
+              />
+            </ThreadDestinationsContext.Provider>
+          </ThreadOpenContext.Provider>
+        </CardLayoutProvider>,
+      ),
+    );
+    const card = container.querySelector<HTMLElement>(
+      '[data-slot="thread-question-card"]',
+    )!;
+    const head = card.querySelector<HTMLElement>(
+      '[data-slot="thread-question-head"]',
+    )!;
+    expect(head.textContent).toContain('Billing cache');
+    for (const slot of [
+      'thread-question-open-chat',
+      'thread-question-go',
+      'thread-question-new-popup',
+    ]) {
+      expect(card.querySelector(`[data-slot="${slot}"]`)).not.toBeNull();
+    }
+    const planHeader = [...card.querySelectorAll<HTMLElement>('*')].find(
+      (el) => el.textContent === 'Agent proposes a plan',
+    )!;
+    expect(planHeader).toBeDefined();
+    expect(
+      head.compareDocumentPosition(planHeader) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      card.querySelectorAll('[data-slot="thread-question-head"]'),
+    ).toHaveLength(1);
   });
 
   it('docked, a relayed permission is headed by the same thread line, its ways in ahead of the buttons', () => {

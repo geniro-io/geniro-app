@@ -84,7 +84,7 @@ import { TeamProposalCard } from './team-proposal-card';
 import { readProposalOutcome, readTeamProposal } from './team-proposal-payload';
 import { HazardWarning, useHazardGate } from './text-hazard-gate';
 import {
-  DockedThreadLineContext,
+  DockedRelayContext,
   readThreadQuestionRelay,
   type RelayedQuestionLine,
   ThreadQuestionCard,
@@ -671,7 +671,7 @@ function QuestionCard({
   const layout = useCardLayout();
   const gallery = layout === 'gallery';
   const docked = layout === 'docked';
-  const threadLine = useContext(DockedThreadLineContext);
+  const relayed = useContext(DockedRelayContext);
   const collapsed = gallery || docked ? false : folded;
   // One tab per question, and only while the card can still be answered —
   // a settled card is a transcript row, so it lists every question instead.
@@ -918,12 +918,7 @@ function QuestionCard({
       }
     />
   );
-  const headerRow =
-    docked && threadLine !== null
-      ? threadLine(
-          questions.length > 1 ? `· ${questions.length} questions` : null,
-        )
-      : questionHeader;
+  const headerRow = docked && relayed ? null : questionHeader;
   const attachmentCards =
     attached === undefined || !runId ? null : (
       <QuestionAttachments
@@ -1495,7 +1490,7 @@ function PermissionCard({
   const layout = useCardLayout();
   const gallery = layout === 'gallery';
   const docked = layout === 'docked';
-  const threadLine = useContext(DockedThreadLineContext);
+  const relayed = useContext(DockedRelayContext);
   // A file edit under review reads as a diff, not as raw JSON — the same
   // red/green view the tool-group rows use once the call has run.
   const diff = editDiffOf(toolName, input);
@@ -1654,9 +1649,7 @@ function PermissionCard({
       </>
     );
   const permissionHeader =
-    docked && threadLine !== null ? (
-      threadLine(null)
-    ) : (
+    docked && relayed ? null : (
       <SettledCardHeader
         fold={settledFold}
         outcome={verdict === true && !notSaved}
@@ -2304,7 +2297,8 @@ function RelayedRequestCard({
       outcome={outcome}
       expired={expired}
       folded={fold.collapsed}
-      question={question}>
+      question={question}
+      questionCount={parsed.length}>
       <ApprovalCard
         toolName={relay.toolName}
         input={relay.input}

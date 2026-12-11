@@ -1677,6 +1677,14 @@ export class RunDao extends BaseDao<Run> {
     return row?.runOutcomes ?? null;
   }
 
+  async teamIdOf(runId: string, txEm?: EntityManager): Promise<string | null> {
+    const row = await this.getRepo(txEm).findOne(
+      { id: runId },
+      { fields: ['id', 'teamId'], disableIdentityMap: true },
+    );
+    return row?.teamId ?? null;
+  }
+
   /**
    * What recording a pull request's outcome reads off its run, in one read
    * past the identity map: the team it ran, the pull-request lists the

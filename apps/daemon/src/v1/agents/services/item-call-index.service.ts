@@ -89,8 +89,8 @@ export class ItemCallIndexService {
   /** Per run, the call starts and delegate declarations it holds, kept current as rows are written. */
   private readonly lookups = new Map<string, Promise<RunLookup>>();
 
-  /** Whether each run asked about can hold calls — see {@link holdsCalls}. */
-  private readonly runKinds = new Map<string, boolean>();
+  /** Team runs, known to hold calls — see {@link holdsCalls}. */
+  private readonly teamRuns = new Set<string>();
 
   /** Runs known to hold no unstamped row. Every row written from now on is stamped, so it stays true. */
   private readonly indexed = new Set<string>();
@@ -127,21 +127,22 @@ export class ItemCallIndexService {
   /**
    * Whether a run can hold calls at all. Only a team's agents call one
    * another, so every row of a chat is in its own flow and a conversation read
-   * of one is a read of the whole run — with nothing to index first. Kept per
-   * run: what kind of run it is never changes.
+   * of one is a read of the whole run — with nothing to index first.
+   *
+   * Only a team's answer is kept: a chat becomes a team in place
+   * (`RunDao.promoteToTeam`), so a kept `false` would hide the team's calls
+   * until the daemon restarted.
    */
   async holdsCalls(runId: string): Promise<boolean> {
-    const known = this.runKinds.get(runId);
-    if (known !== undefined) {
-      return known;
+    if (this.teamRuns.has(runId)) {
+      return true;
     }
-    const run = await this.runDao.getById(runId, this.em.fork());
-    if (run === null) {
+    const teamId = await this.runDao.teamIdOf(runId, this.em.fork());
+    if (teamId === null) {
       return false;
     }
-    const holds = run.teamId !== null;
-    this.runKinds.set(runId, holds);
-    return holds;
+    this.teamRuns.add(runId);
+    return true;
   }
 
   /** Every call the run started, in order, from the lookup kept current as rows are written. */

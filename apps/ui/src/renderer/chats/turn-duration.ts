@@ -410,7 +410,7 @@ export function clockMs(
   return settled + spanTotal(live);
 }
 
-function spanTotal(spans: readonly Span[]): number {
+export function spanTotal(spans: readonly Span[]): number {
   return spans.reduce(
     (total, span) => total + Math.max(0, span.endMs - span.startMs),
     0,
@@ -423,7 +423,7 @@ function spanTotal(spans: readonly Span[]): number {
  * TWIN PARSER: `apps/daemon/src/v1/agents/utils/active-spans.ts` →
  * `mergeSpans`, which builds the spans this reads.
  */
-function mergeSpans(spans: readonly Span[]): Span[] {
+export function mergeSpans(spans: readonly Span[]): Span[] {
   const sorted = [...spans].sort((a, b) => a.startMs - b.startMs);
   const merged: Span[] = [];
   for (const span of sorted) {

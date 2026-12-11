@@ -540,7 +540,9 @@ function SquadHarness({
                   clocks: [
                     {
                       closedMs: 0,
+                      spans: [],
                       runningSince: Date.now() - 48_000,
+                      activeSince: Date.now() - 48_000,
                       parkedMs: 0,
                       parkedSince: null,
                       openCards: [],
@@ -555,6 +557,8 @@ function SquadHarness({
                     ? [
                         {
                           closedMs: 360_000,
+                          spans: [{ startMs: 0, endMs: 360_000 }],
+                          activeSince: null,
                           runningSince: null,
                           parkedMs: 0,
                           parkedSince: null,

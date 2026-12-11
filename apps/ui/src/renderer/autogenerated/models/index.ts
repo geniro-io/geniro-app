@@ -2948,10 +2948,22 @@ export interface CallClock {
     closedMs: number;
     /**
      * 
+     * @type {Array<ActiveSpan>}
+     * @memberof CallClock
+     */
+    spans: Array<ActiveSpan>;
+    /**
+     * 
      * @type {number}
      * @memberof CallClock
      */
     runningSince: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof CallClock
+     */
+    activeSince: number | null;
     /**
      * 
      * @type {number}

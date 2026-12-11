@@ -31,7 +31,7 @@ import {
 import {
   callClockTitle,
   useCallClockMs,
-  useCallClocksTotalMs,
+  useCallClocksWallMs,
 } from './call-clock';
 import {
   CalleeContextResolverContext,
@@ -822,8 +822,9 @@ function isRunningBlock(block: CallBlockEntry): boolean {
 }
 
 /**
- * The block's totals: every call's clock and spend summed, so the header
- * states the group and each row states its own call.
+ * The block's totals: the time at least one call ran and the spend of every
+ * call added up, so the header states the group and each row states its own
+ * call.
  */
 function CallTotals({
   blocks,
@@ -837,7 +838,7 @@ function CallTotals({
       : null,
   );
   const running = blocks.some(isRunningBlock);
-  const clockMs = useCallClocksTotalMs(
+  const clockMs = useCallClocksWallMs(
     blocks.map((block, index) => ({
       clocks: readings[index]?.clocks ?? [],
       running: isRunningBlock(block),
@@ -862,7 +863,7 @@ function CallTotals({
   return (
     <span
       data-slot="call-totals"
-      title={`Total over ${calls}: each row states its own call`}
+      title={`Over ${calls}: the time at least one of them ran, and their spend added up; each row states its own call`}
       className="flex shrink-0 items-center gap-[8px] text-[12px] text-hint tabular-nums max-sm:gap-[6px]">
       <span data-slot="call-totals-label" className="hidden sm:block">
         total

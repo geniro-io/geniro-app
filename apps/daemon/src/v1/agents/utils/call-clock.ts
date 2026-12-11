@@ -1,3 +1,4 @@
+import type { ActiveSpan } from '../chat.types';
 import { asRecord, parseJsonColumn, payloadString } from './json-util';
 
 /**
@@ -20,8 +21,12 @@ import { asRecord, parseJsonColumn, payloadString } from './json-util';
 export interface CallClock {
   /** The stretches already ended, less their parked waits. */
   closedMs: number;
+  /** The active pieces already ended, epoch ms, in time order; a parked wait is not one. */
+  spans: ActiveSpan[];
   /** When the stretch still open began, epoch ms; null when none is. */
   runningSince: number | null;
+  /** When the active piece still open began, epoch ms; null while none runs or a card parks it. */
+  activeSince: number | null;
   /** Of the open stretch, the parked waits already over. */
   parkedMs: number;
   /** When the cards still open began parking the clock; null when none is. */
@@ -113,7 +118,9 @@ export function callClocksFrom(
 export function emptyCallClock(): CallClock {
   return {
     closedMs: 0,
+    spans: [],
     runningSince: null,
+    activeSince: null,
     parkedMs: 0,
     parkedSince: null,
     openCards: [],
@@ -124,6 +131,7 @@ export function emptyCallClock(): CallClock {
 function startStretch(clock: CallClock, at: number): void {
   if (clock.runningSince === null) {
     clock.runningSince = at;
+    clock.activeSince = at;
     clock.parkedMs = 0;
   }
 }
@@ -135,10 +143,18 @@ function endStretch(clock: CallClock, at: number): void {
       (clock.parkedSince === null ? 0 : Math.max(0, at - clock.parkedSince));
     clock.closedMs += Math.max(0, at - clock.runningSince - parked);
   }
+  endActivePiece(clock, at);
   clock.runningSince = null;
   clock.parkedMs = 0;
   clock.parkedSince = null;
   clock.openCards = [];
+}
+
+function endActivePiece(clock: CallClock, at: number): void {
+  if (clock.activeSince !== null && at > clock.activeSince) {
+    clock.spans.push({ startMs: clock.activeSince, endMs: at });
+  }
+  clock.activeSince = null;
 }
 
 function openCard(clock: CallClock, id: string, at: number): void {
@@ -146,7 +162,10 @@ function openCard(clock: CallClock, id: string, at: number): void {
     return;
   }
   clock.openCards.push(id);
-  clock.parkedSince ??= at;
+  if (clock.parkedSince === null) {
+    clock.parkedSince = at;
+    endActivePiece(clock, at);
+  }
 }
 
 function closeCard(clock: CallClock, id: string, at: number): void {
@@ -154,5 +173,8 @@ function closeCard(clock: CallClock, id: string, at: number): void {
   if (clock.openCards.length === 0 && clock.parkedSince !== null) {
     clock.parkedMs += Math.max(0, at - clock.parkedSince);
     clock.parkedSince = null;
+    if (clock.runningSince !== null) {
+      clock.activeSince = at;
+    }
   }
 }

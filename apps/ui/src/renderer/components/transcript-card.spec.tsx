@@ -274,7 +274,9 @@ describe('TranscriptCard attention bar', () => {
     document.body.appendChild(container);
     const root = createRoot(container);
     act(() => root.render(node));
-    const count = container.querySelectorAll('[data-slot="attention-bar"]').length;
+    const count = container.querySelectorAll(
+      '[data-slot="attention-bar"]',
+    ).length;
     act(() => root.unmount());
     container.remove();
     return count;

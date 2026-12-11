@@ -43,7 +43,9 @@ function live(
 
 const CLOCK_OF_CALL_1 = {
   closedMs: 61_000,
+  spans: [{ startMs: 0, endMs: 61_000 }],
   runningSince: null,
+  activeSince: null,
   parkedMs: 0,
   parkedSince: null,
   openCards: [],

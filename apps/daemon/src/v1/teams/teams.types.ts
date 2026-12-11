@@ -7,6 +7,7 @@ import {
 } from '../agents/adapters/adapter.types';
 import {
   type ActionSpec,
+  ActiveSpanSchema,
   AgentApprovalProbeSchema,
   AgentOptionSpecSchema,
   AutoCompactPercentSchema,
@@ -1412,7 +1413,9 @@ export const CALL_START_BRIEF_MAX = 2_000;
 export const CallClockWireSchema = z
   .object({
     closedMs: z.number(),
+    spans: z.array(ActiveSpanSchema),
     runningSince: z.number().nullable(),
+    activeSince: z.number().nullable(),
     parkedMs: z.number(),
     parkedSince: z.number().nullable(),
     openCards: z.array(z.string()),

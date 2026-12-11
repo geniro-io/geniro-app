@@ -3403,7 +3403,9 @@ describe('AgentsTab — the instances of a called agent', () => {
     try {
       const clock = (closedMs: number, runningSince: number | null) => ({
         closedMs,
+        spans: closedMs > 0 ? [{ startMs: 0, endMs: closedMs }] : [],
         runningSince,
+        activeSince: runningSince,
         parkedMs: 0,
         parkedSince: null,
         openCards: [],
@@ -3550,6 +3552,8 @@ describe('AgentsTab — the instances of a called agent', () => {
   it('draws the ONE instance without a caption, and without worked time or cost on its summary the card figures already state', () => {
     const settled = {
       closedMs: 7_600,
+      spans: [{ startMs: 0, endMs: 7_600 }],
+      activeSince: null,
       runningSince: null,
       parkedMs: 0,
       parkedSince: null,
@@ -3589,6 +3593,8 @@ describe('AgentsTab — the instances of a called agent', () => {
   it('keeps each instance’s own worked time and cost on its summary when the card holds several', () => {
     const settled = {
       closedMs: 7_600,
+      spans: [{ startMs: 0, endMs: 7_600 }],
+      activeSince: null,
       runningSince: null,
       parkedMs: 0,
       parkedSince: null,

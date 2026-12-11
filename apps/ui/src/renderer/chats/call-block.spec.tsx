@@ -126,7 +126,9 @@ function makeBlock(
 function clock(fields: Partial<CallClock> = {}): CallClock {
   return {
     closedMs: 0,
+    spans: [],
     runningSince: null,
+    activeSince: null,
     parkedMs: 0,
     parkedSince: null,
     openCards: [],
@@ -2807,8 +2809,16 @@ describe('CallBlock', () => {
         contextTokens: null,
         contextWindowTokens: null,
         clocks: [
-          clock({ closedMs: 20_000 }),
-          clock({ closedMs: 40_000, runningSince: NOW - 30_000 }),
+          clock({
+            closedMs: 20_000,
+            spans: [{ startMs: NOW - 100_000, endMs: NOW - 80_000 }],
+          }),
+          clock({
+            closedMs: 40_000,
+            spans: [{ startMs: NOW - 70_000, endMs: NOW - 30_000 }],
+            runningSince: NOW - 30_000,
+            activeSince: NOW - 30_000,
+          }),
         ],
       });
 
@@ -2852,7 +2862,9 @@ describe('CallBlock', () => {
       renderWith(block, {
         contextTokens: null,
         contextWindowTokens: null,
-        clocks: [clock({ runningSince: NOW - 30_000 })],
+        clocks: [
+          clock({ runningSince: NOW - 30_000, activeSince: NOW - 30_000 }),
+        ],
       });
 
       expect(worked()?.textContent).toBe('30s');
@@ -2867,7 +2879,11 @@ describe('CallBlock', () => {
         contextTokens: null,
         contextWindowTokens: null,
         clocks: [
-          clock({ runningSince: NOW - 30_000, parkedSince: NOW - 10_000 }),
+          clock({
+            runningSince: NOW - 30_000,
+            spans: [{ startMs: NOW - 30_000, endMs: NOW - 10_000 }],
+            parkedSince: NOW - 10_000,
+          }),
         ],
       });
 
@@ -2898,7 +2914,13 @@ describe('CallBlock', () => {
       renderWith(block, {
         contextTokens: null,
         contextWindowTokens: null,
-        clocks: [clock({ closedMs: 7_600, runningSince: NOW - 30_000 })],
+        clocks: [
+          clock({
+            closedMs: 7_600,
+            spans: [{ startMs: NOW - 100_000, endMs: NOW - 92_400 }],
+            runningSince: NOW - 30_000,
+          }),
+        ],
       });
 
       expect(worked()?.textContent).toBe('7.6s');
@@ -3696,26 +3718,40 @@ describe('a call’s figures in the team activity header', () => {
           contextTokens: 50_000,
           contextWindowTokens: 200_000,
           spend: { tokens: null, costUsd: 0.4 },
-          clocks: [clock({ runningSince: NOW - 90_000 })],
+          clocks: [
+            clock({ runningSince: NOW - 90_000, activeSince: NOW - 90_000 }),
+          ],
         },
         // A first turn still going: nothing recorded yet, only the live reading.
         'call-2': {
           contextTokens: 80_000,
           contextWindowTokens: 200_000,
           liveCost: { costUsd: 0.7, estimatedCostUsd: null },
-          clocks: [clock({ runningSince: NOW - 30_000 })],
+          clocks: [
+            clock({ runningSince: NOW - 30_000, activeSince: NOW - 30_000 }),
+          ],
         },
         'call-3': {
           contextTokens: 10_000,
           contextWindowTokens: 200_000,
           spend: { tokens: null, costUsd: 0.05 },
-          clocks: [clock({ closedMs: 5_000 })],
+          clocks: [
+            clock({
+              closedMs: 5_000,
+              spans: [{ startMs: NOW - 200_000, endMs: NOW - 195_000 }],
+            }),
+          ],
         },
         'call-4': {
           contextTokens: 120_000,
           contextWindowTokens: 1_000_000,
           spend: { tokens: null, costUsd: 1.25 },
-          clocks: [clock({ closedMs: 125_000 })],
+          clocks: [
+            clock({
+              closedMs: 125_000,
+              spans: [{ startMs: NOW - 300_000, endMs: NOW - 175_000 }],
+            }),
+          ],
         },
       },
     );
@@ -3747,7 +3783,34 @@ describe('a call’s figures in the team activity header', () => {
     }
   });
 
-  it('totals every call in the header: the summed clock and the summed cost', () => {
+  it('counts a stretch two calls share once in the header', () => {
+    renderCalls(
+      callsOf([
+        { callId: 'call-1', status: 'running' },
+        { callId: 'call-2', status: 'running' },
+      ]),
+      {
+        'call-1': {
+          contextTokens: null,
+          contextWindowTokens: null,
+          clocks: [
+            clock({ runningSince: NOW - 90_000, activeSince: NOW - 90_000 }),
+          ],
+        },
+        'call-2': {
+          contextTokens: null,
+          contextWindowTokens: null,
+          clocks: [
+            clock({ runningSince: NOW - 90_000, activeSince: NOW - 90_000 }),
+          ],
+        },
+      },
+    );
+
+    expect(textOf(totals(), 'call-totals-worked')).toBe('1m 30s');
+  });
+
+  it('totals the header as the time a call ran, and the cost of every call summed', () => {
     renderCalls(
       callsOf([
         { callId: 'call-1', status: 'running' },
@@ -3757,19 +3820,28 @@ describe('a call’s figures in the team activity header', () => {
       {
         'call-1': {
           spend: { tokens: null, costUsd: 0.4 },
-          clocks: [clock({ runningSince: NOW - 90_000 })],
+          clocks: [
+            clock({ runningSince: NOW - 90_000, activeSince: NOW - 90_000 }),
+          ],
           contextTokens: 50_000,
           contextWindowTokens: 200_000,
         },
         'call-2': {
           spend: { tokens: null, costUsd: 0.7 },
-          clocks: [clock({ runningSince: NOW - 30_000 })],
+          clocks: [
+            clock({ runningSince: NOW - 30_000, activeSince: NOW - 30_000 }),
+          ],
           contextTokens: 80_000,
           contextWindowTokens: 200_000,
         },
         'call-3': {
           spend: { tokens: null, costUsd: 0.05 },
-          clocks: [clock({ closedMs: 5_000 })],
+          clocks: [
+            clock({
+              closedMs: 5_000,
+              spans: [{ startMs: NOW - 200_000, endMs: NOW - 195_000 }],
+            }),
+          ],
           contextTokens: 10_000,
           contextWindowTokens: 200_000,
         },
@@ -3778,10 +3850,10 @@ describe('a call’s figures in the team activity header', () => {
 
     const total = totals();
     expect(textOf(total, 'call-totals-label')).toBe('total');
-    expect(textOf(total, 'call-totals-worked')).toBe('2m 5s');
+    expect(textOf(total, 'call-totals-worked')).toBe('1m 35s');
     expect(textOf(total, 'call-totals-cost')).toBe('$1.15');
     expect(total?.getAttribute('title')).toBe(
-      'Total over 3 calls: each row states its own call',
+      'Over 3 calls: the time at least one of them ran, and their spend added up; each row states its own call',
     );
     const rowCosts = [
       ...container.querySelectorAll(
@@ -3797,14 +3869,20 @@ describe('a call’s figures in the team activity header', () => {
         contextTokens: 30_000,
         contextWindowTokens: 200_000,
         spend: { tokens: null, costUsd: 0.2 },
-        clocks: [clock({ closedMs: 12_000, runningSince: NOW - 99_000 })],
+        clocks: [
+          clock({
+            closedMs: 12_000,
+            spans: [{ startMs: NOW - 200_000, endMs: NOW - 188_000 }],
+            runningSince: NOW - 99_000,
+          }),
+        ],
       },
     });
 
     const total = totals();
     expect(textOf(total, 'call-totals-worked')).toBe('12s');
     expect(textOf(total, 'call-totals-cost')).toBe('$0.20');
-    expect(total?.getAttribute('title')).toContain('Total over 1 call:');
+    expect(total?.getAttribute('title')).toContain('Over 1 call:');
   });
 
   it('draws no totals when nothing measured any call', () => {
@@ -3824,13 +3902,20 @@ describe('a call’s figures in the team activity header', () => {
           contextTokens: 50_000,
           contextWindowTokens: 200_000,
           spend: { tokens: null, costUsd: 0.4 },
-          clocks: [clock({ runningSince: NOW - 90_000 })],
+          clocks: [
+            clock({ runningSince: NOW - 90_000, activeSince: NOW - 90_000 }),
+          ],
         },
         'call-2': {
           contextTokens: 10_000,
           contextWindowTokens: 200_000,
           spend: { tokens: null, costUsd: 0.05 },
-          clocks: [clock({ closedMs: 5_000 })],
+          clocks: [
+            clock({
+              closedMs: 5_000,
+              spans: [{ startMs: NOW - 200_000, endMs: NOW - 195_000 }],
+            }),
+          ],
         },
       },
     );
@@ -3885,7 +3970,13 @@ describe('a call’s figures in the team activity header', () => {
         contextTokens: 30_000,
         contextWindowTokens: 200_000,
         spend: { tokens: null, costUsd: 0.2 },
-        clocks: [clock({ closedMs: 12_000, runningSince: NOW - 99_000 })],
+        clocks: [
+          clock({
+            closedMs: 12_000,
+            spans: [{ startMs: NOW - 200_000, endMs: NOW - 188_000 }],
+            runningSince: NOW - 99_000,
+          }),
+        ],
       },
     });
 
@@ -3893,7 +3984,7 @@ describe('a call’s figures in the team activity header', () => {
     const label = total?.querySelector('[data-slot="call-totals-label"]');
     expect(label?.className).toContain('hidden');
     expect(label?.className).toContain('sm:block');
-    expect(total?.getAttribute('title')).toContain('Total over 1 call:');
+    expect(total?.getAttribute('title')).toContain('Over 1 call:');
   });
 
   it('keeps Team activity figures inline on a phone, with no line break before them', () => {
@@ -3902,7 +3993,13 @@ describe('a call’s figures in the team activity header', () => {
         contextTokens: 30_000,
         contextWindowTokens: 200_000,
         spend: { tokens: null, costUsd: 0.2 },
-        clocks: [clock({ closedMs: 12_000, runningSince: NOW - 99_000 })],
+        clocks: [
+          clock({
+            closedMs: 12_000,
+            spans: [{ startMs: NOW - 200_000, endMs: NOW - 188_000 }],
+            runningSince: NOW - 99_000,
+          }),
+        ],
       },
     });
 
@@ -3921,12 +4018,20 @@ describe('a call’s figures in the team activity header', () => {
         'call-1': {
           contextTokens: null,
           contextWindowTokens: null,
-          clocks: [clock({ runningSince: NOW - 90_000 })],
+          clocks: [
+            clock({ runningSince: NOW - 90_000, activeSince: NOW - 90_000 }),
+          ],
         },
         'call-2': {
           contextTokens: null,
           contextWindowTokens: null,
-          clocks: [clock({ closedMs: 5_000, runningSince: NOW - 99_000 })],
+          clocks: [
+            clock({
+              closedMs: 5_000,
+              spans: [{ startMs: NOW - 200_000, endMs: NOW - 195_000 }],
+              runningSince: NOW - 99_000,
+            }),
+          ],
         },
       },
     );

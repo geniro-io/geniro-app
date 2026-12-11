@@ -697,7 +697,9 @@ export function McpMigrationDialog({
         ) : null}
         {!loading && offered.length === 0 && found !== null ? (
           <EmptyState heading="Nothing to move">
-            Your CLIs use no MCP servers Geniro could take over.
+            {dismissedServers.length === 0
+              ? 'Your CLIs use no MCP servers Geniro could take over.'
+              : 'The rest are dismissed; restore one below to move it.'}
           </EmptyState>
         ) : null}
         {offered.length === 0 ? null : (

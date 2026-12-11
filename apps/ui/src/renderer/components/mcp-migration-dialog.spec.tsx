@@ -761,6 +761,19 @@ describe('McpMigrationDialog', () => {
     await renderWith([]);
 
     expect(document.body.textContent).toContain('Nothing to move');
+    expect(document.body.textContent).toContain(
+      'Your CLIs use no MCP servers Geniro could take over.',
+    );
+  });
+
+  it('says the rest are dismissed when every server found is dismissed', async () => {
+    await window.geniro.updateSettings({ mcpMigrationDismissed: ['k-linear'] });
+    await renderWith([LINEAR]);
+
+    expect(document.body.textContent).toContain('Nothing to move');
+    expect(document.body.textContent).toContain(
+      'The rest are dismissed; restore one below to move it.',
+    );
   });
 
   it('reads the registry once for a burst of events that arrive during a slow read', async () => {

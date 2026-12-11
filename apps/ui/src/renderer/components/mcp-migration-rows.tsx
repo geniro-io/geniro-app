@@ -183,9 +183,7 @@ function RowName({
           }
         }}
       />
-      <div className="min-h-[18px]">
-        {error === null ? null : <ErrorText>{error}</ErrorText>}
-      </div>
+      {error === null ? null : <ErrorText>{error}</ErrorText>}
     </Field>
   );
 }
@@ -324,7 +322,7 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
           <McpServerIcon name={server.name} size={28} />
           <RowText
             title={server.name}
-            className="max-w-[45%] text-[13px] font-medium">
+            className="min-w-0 text-[13px] font-medium">
             {server.name}
           </RowText>
           <RowText
@@ -344,7 +342,7 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
           <div
             data-slot="mcp-move-card-sources"
             title={sourcesLine(server)}
-            className="flex min-w-0 flex-1 flex-wrap items-center gap-[6px]">
+            className="flex min-w-0 flex-auto flex-wrap items-center gap-[6px]">
             {heldLabel === null ? null : (
               <StatusDot
                 tone="ok"
@@ -573,18 +571,18 @@ export function MovedRow({
       )}>
       {needs ? <AttentionBar inset="card" /> : null}
       <Row gap={2.5}>
-        {needs ? (
-          <TriangleAlert
-            aria-hidden="true"
-            className="size-[14px] shrink-0 text-attention"
-          />
-        ) : null}
         <McpServerIcon name={done.name} size={28} />
         <RowText className="text-[13px] font-medium">{done.name}</RowText>
         {problem === null ? null : (
-          <RowText className="text-[12.5px]">{problem}</RowText>
+          <span className="flex min-w-0 shrink-[4] items-center gap-[4px]">
+            <TriangleAlert
+              aria-hidden="true"
+              className="size-[14px] shrink-0 text-attention"
+            />
+            <RowText className="text-[12.5px]">{problem}</RowText>
+          </span>
         )}
-        <span className="ml-auto shrink-0 text-[12.5px] text-muted-foreground">
+        <span className="ml-auto min-w-0 shrink-[16] truncate text-[12.5px] max-sm:hidden text-muted-foreground">
           {done.joined ? 'Its own copy is off now' : 'Moved to Geniro'}
         </span>
       </Row>

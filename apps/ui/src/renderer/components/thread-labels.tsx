@@ -47,8 +47,9 @@ export const DECIDING_CHIP_TONE = 'bg-attention-soft text-attention';
 export type ThreadFlagMark = 'alone' | 'beside';
 
 /**
- * A flag standing beside a thread's live state, as a label: the flag and its
- * short word, so it shares one row with the state and the agent; the full
+ * A flag standing beside a thread's live state, as a label: the flag glyph
+ * alone on the flag's tint, so it shares one row with the longest live state
+ * and the agent, as the phone's header draws it beside its live word; its
  * words are its tooltip and what a screen reader hears.
  */
 export function DecisionLabel({ slot }: { slot: string }): React.JSX.Element {
@@ -56,12 +57,8 @@ export function DecisionLabel({ slot }: { slot: string }): React.JSX.Element {
     <Tag
       data-slot={slot}
       title={DECIDING_TEXT}
-      className={cn(
-        'shrink-0 gap-1 px-1.5 py-0 font-medium',
-        DECIDING_CHIP_TONE,
-      )}>
+      className={cn('shrink-0 px-1.5 py-0', DECIDING_CHIP_TONE)}>
       <Flag aria-hidden="true" className="size-3 shrink-0" />
-      <span aria-hidden="true">{DECIDING_SHORT_TEXT}</span>
       <span className="sr-only">{DECIDING_TEXT}</span>
     </Tag>
   );

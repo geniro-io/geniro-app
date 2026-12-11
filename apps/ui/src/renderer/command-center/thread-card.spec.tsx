@@ -179,7 +179,7 @@ describe('ThreadCard — the head', () => {
     expect(el.querySelector('[data-slot="thread-head-go"]')).not.toBeNull();
   });
 
-  it('draws a flag beside the live state as its short word, between the state and the agent', () => {
+  it('draws a flag beside the live state as its glyph alone, between the state and the agent', () => {
     const el = render({
       status: 'monitoring',
       statusText: 'On a monitor',
@@ -194,9 +194,8 @@ describe('ThreadCard — the head', () => {
     expect(
       [...labels.children].map((chip) => chip.getAttribute('data-slot')),
     ).toEqual(['thread-card-status', 'thread-card-flag', 'thread-card-agent']);
-    expect(
-      flag.querySelector('[aria-hidden="true"]:not(svg)')!.textContent,
-    ).toBe('Decide');
+    expect(flag.querySelector('svg')).not.toBeNull();
+    expect(flag.textContent).toBe('Needs your decision');
     expect(flag.querySelector('.sr-only')!.textContent).toBe(
       'Needs your decision',
     );

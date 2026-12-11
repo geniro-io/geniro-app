@@ -70,7 +70,7 @@ function partOf(head: HTMLElement, slot: string): HTMLElement {
 }
 
 describe('ThreadHead', () => {
-  it('draws a flag beside the live state as its short word, the full words its tooltip', () => {
+  it('draws a flag beside the live state as its glyph alone, its words the tooltip', () => {
     act(() =>
       root.render(
         <ThreadHead
@@ -89,9 +89,8 @@ describe('ThreadHead', () => {
     );
     const flag = partOf(container, 'thread-head-flag');
 
-    expect(
-      flag.querySelector('[aria-hidden="true"]:not(svg)')!.textContent,
-    ).toBe('Decide');
+    expect(flag.querySelector('svg')).not.toBeNull();
+    expect(flag.textContent).toBe('Needs your decision');
     expect(flag.querySelector('.sr-only')!.textContent).toBe(
       'Needs your decision',
     );

@@ -1,6 +1,6 @@
 import { HelpCircle } from 'lucide-react';
 
-import { HoverPopover } from './hover-popover';
+import { HINT_PANEL_CLASS, HoverPopover } from './hover-popover';
 
 /**
  * A "?" beside a setting or a button, with the longer explanation behind it:
@@ -26,7 +26,7 @@ export function HelpHint({
       side="bottom"
       align={align}
       triggerClassName="text-hint transition-colors duration-fast ease-standard is-hover:text-foreground"
-      panelClassName="w-max max-w-[300px] rounded-[9px] border-0 bg-accent px-[12px] py-[10px]"
+      panelClassName={HINT_PANEL_CLASS}
       trigger={
         <HelpCircle aria-hidden="true" className="size-[14px] shrink-0" />
       }>

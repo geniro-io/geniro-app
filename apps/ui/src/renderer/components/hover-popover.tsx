@@ -41,6 +41,10 @@ if (typeof document !== 'undefined') {
   document.addEventListener('mousedown', pointer, true);
 }
 
+/** The panel of a hint that says a sentence or two: the look `HelpHint` and `ErrorLine` share. */
+export const HINT_PANEL_CLASS =
+  'w-max max-w-[300px] rounded-[9px] border-0 bg-accent px-[12px] py-[10px]';
+
 /**
  * A small control that reveals a panel on hover, and PINS it on a press.
  *

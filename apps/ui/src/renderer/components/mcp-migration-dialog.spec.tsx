@@ -353,6 +353,15 @@ describe('McpMigrationDialog', () => {
     ).toBeTruthy();
   });
 
+  it('keeps the server icon at the top of its card, whatever the card’s height', async () => {
+    await renderWith([FIGMA]);
+
+    const icon = cardOf('k-figma').querySelector<HTMLElement>(
+      '[data-slot="mcp-server-icon"]',
+    );
+    expect(icon?.classList.contains('self-start')).toBe(true);
+  });
+
   it('lets a card’s chips wrap whole on its first line, and gives a rename a note of its own', async () => {
     const TWO_SCOPES = aFound({
       key: 'k-linear-work',

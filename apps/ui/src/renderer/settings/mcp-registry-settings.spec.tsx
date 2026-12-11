@@ -173,7 +173,8 @@ const FOUND = [
     key: 'k-blocked',
     name: 'figma',
     signIn: 'oauth',
-    blocked: 'Figma lets only clients in its catalog connect.',
+    blocked:
+      "Can't be moved: Figma allows only its approved apps. It keeps working in your CLIs.",
   }),
   aFound({
     key: 'k-command',

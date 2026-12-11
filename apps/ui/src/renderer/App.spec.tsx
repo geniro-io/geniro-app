@@ -1562,7 +1562,8 @@ describe('App — the Geniro guide', () => {
           ...aServer,
           key: 'k-figma',
           name: 'figma',
-          blocked: 'Figma lets only clients in its catalog connect.',
+          blocked:
+            "Can't be moved: Figma allows only its approved apps. It keeps working in your CLIs.",
         },
       ]);
       await bootReady(settled);

@@ -146,14 +146,16 @@ const KEYED = aFound({
 const FIGMA = aFound({
   key: 'k-figma',
   name: 'figma',
-  blocked: 'Figma lets only clients in its catalog connect.',
+  blocked:
+    "Can't be moved: Figma allows only its approved apps. It keeps working in your CLIs.",
 });
 
 const BLOCKED_HELD = aFound({
   key: 'k-slack',
   name: 'slack',
   inGeniro: 'global/slack',
-  blocked: 'Slack lets only clients in its catalog connect.',
+  blocked:
+    "Can't be moved: Slack allows only its approved apps. It keeps working in your CLIs.",
 });
 function makeApi() {
   return {

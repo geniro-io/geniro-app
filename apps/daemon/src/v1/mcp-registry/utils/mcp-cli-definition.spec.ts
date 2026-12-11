@@ -485,10 +485,14 @@ describe('blockedReasonOf', () => {
   it('refuses the hosts that admit only clients from their own catalog', () => {
     expect(
       blockedReasonOf(definitionOf({ url: 'https://mcp.figma.com/mcp' })),
-    ).toMatch(/Figma/);
+    ).toBe(
+      "Can't be moved: Figma allows only its approved apps. It keeps working in your CLIs.",
+    );
     expect(
       blockedReasonOf(definitionOf({ url: 'https://mcp.slack.com/mcp' })),
-    ).toMatch(/Slack/);
+    ).toBe(
+      "Can't be moved: Slack allows only its approved apps. It keeps working in your CLIs.",
+    );
   });
 
   it('names a command path the Mac does not hold, with the command as written', () => {

@@ -56,7 +56,8 @@ function aFound(overrides: Partial<McpDiscoveredServer>): McpDiscoveredServer {
 }
 
 const WORK = '/Users/me/.claude-work';
-const CATALOG = 'Figma lets only clients in its catalog connect.';
+const BLOCKED_REASON =
+  "Can't be moved: Figma allows only its approved apps. It keeps working in your CLIs.";
 
 const SET: McpDiscoveredServer[] = [
   aFound({
@@ -85,11 +86,11 @@ const SET: McpDiscoveredServer[] = [
     inGeniro: 'global/stripe',
     sources: [aSource({ id: 's-stripe', profile: WORK, profileName: 'Work' })],
   }),
-  aFound({ key: 'k-figma', name: 'figma', blocked: CATALOG }),
+  aFound({ key: 'k-figma', name: 'figma', blocked: BLOCKED_REASON }),
   aFound({
     key: 'k-slack',
     name: 'slack',
-    blocked: CATALOG,
+    blocked: BLOCKED_REASON,
     inGeniro: 'global/slack',
   }),
   aFound({
@@ -101,7 +102,7 @@ const SET: McpDiscoveredServer[] = [
   aFound({
     key: 'k-canva',
     name: 'canva',
-    blocked: CATALOG,
+    blocked: BLOCKED_REASON,
     sources: [aSource({ id: 's-canva', cli: 'cursor-agent' })],
   }),
 ];

@@ -925,6 +925,112 @@ describe('AgentConfigList — the update band', () => {
   });
 });
 
+describe('AgentConfigList — the update dot', () => {
+  const baseProps = {
+    clis: bothFound,
+    open: { claude: true, 'cursor-agent': true },
+    onToggle: vi.fn(),
+    binaryPaths: createLiveValue({}),
+    onBinaryPathChange: vi.fn(),
+    onBrowse: vi.fn(),
+  };
+  const waiting = {
+    available: true,
+    latestVersion: null,
+    checkUnavailableReason: null,
+  };
+  const updateDots = (el: HTMLElement): HTMLElement[] => [
+    ...el.querySelectorAll<HTMLElement>('[aria-label="Update available"]'),
+  ];
+
+  it('draws a dot on the icon of a CLI whose update waits, and on no other row', () => {
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[det('claude', { update: waiting }), det('cursor-agent')]}
+        onUpdate={vi.fn()}
+      />,
+    );
+
+    const rows = el.querySelectorAll('[data-slot="agent-row"]');
+    expect(updateDots(el)).toHaveLength(1);
+    expect(updateDots(el)[0]!.getAttribute('title')).toBe('Update available');
+    expect(rows[0]!.contains(updateDots(el)[0]!)).toBe(true);
+    expect(
+      rows[1]!.querySelector('[aria-label="Update available"]'),
+    ).toBeNull();
+  });
+
+  it("draws no dot while that CLI's update runs", () => {
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[det('claude', { update: waiting })]}
+        onUpdate={vi.fn()}
+        updating={new Set(['claude'] as const)}
+      />,
+    );
+
+    expect(updateDots(el)).toHaveLength(0);
+  });
+
+  it('draws no dot on a list with no update handler — onboarding’s shape', () => {
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[det('claude', { update: waiting })]}
+      />,
+    );
+
+    expect(updateDots(el)).toHaveLength(0);
+  });
+
+  it('draws no dot for a CLI that could not be asked, that is current, or that is not installed', () => {
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[
+          det('claude'),
+          det('cursor-agent', {
+            update: {
+              available: false,
+              latestVersion: null,
+              checkUnavailableReason: null,
+            },
+          }),
+          det('codex', {
+            found: false,
+            path: null,
+            version: null,
+            update: waiting,
+          }),
+        ]}
+        onUpdate={vi.fn()}
+      />,
+    );
+
+    expect(updateDots(el)).toHaveLength(0);
+  });
+
+  it('keeps the dot beside the Not signed in state, for a signed-out CLI whose update waits', () => {
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[
+          det('claude', { loggedIn: false, update: waiting }),
+          det('cursor-agent'),
+        ]}
+        onUpdate={vi.fn()}
+        onSignIn={vi.fn()}
+      />,
+    );
+
+    const row = el.querySelector('[data-slot="agent-row"]')!;
+    expect(row.textContent).toContain('Not signed in');
+    expect(row.querySelector('[aria-label="Update available"]')).not.toBeNull();
+  });
+});
+
 describe('AgentConfigList — the install band', () => {
   const baseProps = {
     clis: [

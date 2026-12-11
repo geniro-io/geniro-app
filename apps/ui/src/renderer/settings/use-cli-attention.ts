@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CliDetection } from '../../shared/contracts';
 import { signedOutAccounts } from '../cli-sign-ins';
 import { keepIfSame } from '../components/same-read';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { DETECTION_MAX_AGE_MS } from '../teams/use-sign-in-health';
+import { cliUpdateWaits } from './cli-update-waits';
 import { type CliUpdatesController, useCliUpdates } from './use-cli-updates';
 
 export interface CliAttention {
@@ -27,10 +28,17 @@ export function cliUpdatesAvailable(
   );
 }
 
-export function countCliUpdatesAvailable(
+export function countCliUpdatesWaiting(
   detections: readonly CliDetection[],
+  updates: Pick<CliUpdatesController, 'updating' | 'results'>,
 ): number {
-  return cliUpdatesAvailable(detections).length;
+  return detections.filter((detection) =>
+    cliUpdateWaits(
+      detection,
+      updates.updating.has(detection.kind),
+      updates.results[detection.kind],
+    ),
+  ).length;
 }
 
 export function countCliSignInsNeeded(
@@ -72,10 +80,8 @@ function publishCliReading(request: number, detections: CliDetection[]): void {
 
 function summarizeCliReading(
   detections: CliDetection[] | null,
-): Pick<CliAttention, 'updatesAvailable' | 'signInsNeeded' | 'detections'> {
+): Pick<CliAttention, 'signInsNeeded' | 'detections'> {
   return {
-    updatesAvailable:
-      detections === null ? 0 : countCliUpdatesAvailable(detections),
     signInsNeeded: detections === null ? 0 : countCliSignInsNeeded(detections),
     detections,
   };
@@ -112,6 +118,13 @@ export function useCliAttention(): CliAttention {
   }, []);
 
   const updates = useCliUpdates(() => read(true));
+  const updatesAvailable = useMemo(
+    () =>
+      readings.detections === null
+        ? 0
+        : countCliUpdatesWaiting(readings.detections, updates),
+    [readings.detections, updates],
+  );
 
   useEffect(() => {
     live.current = true;
@@ -131,5 +144,5 @@ export function useCliAttention(): CliAttention {
     };
   }, []);
 
-  return { ...readings, updates, adopt, refresh: read };
+  return { ...readings, updatesAvailable, updates, adopt, refresh: read };
 }

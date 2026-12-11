@@ -1341,16 +1341,14 @@ export function ChatHeader({
             {flagBeside ? (
               <span
                 data-slot="chat-header-flag"
+                role="img"
+                aria-label={DECIDING_PILL.label}
                 title={DECIDING_PILL.label}
-                className="flex shrink-0 items-center gap-[6px]">
-                <span aria-hidden="true">·</span>
+                className="flex shrink-0 items-center">
                 <Flag
                   aria-hidden="true"
                   className="size-[12px] shrink-0 text-attention"
                 />
-                <span className="text-foreground">
-                  {DECIDING_PILL.shortLabel}
-                </span>
               </span>
             ) : null}
             <PhoneMetrics inputs={metrics} />

@@ -1540,4 +1540,17 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
         ?.classList.contains('max-sm:hidden'),
     ).toBe(true);
   });
+
+  it('keeps the live word on the phone status line and marks a standing flag with its glyph alone', () => {
+    stubPhoneViewport();
+    const el = render(
+      <ChatHeader {...baseProps} status="monitoring" deciding />,
+    );
+    const line = el.querySelector('[data-slot="chat-header-status-line"]')!;
+    const flag = line.querySelector('[data-slot="chat-header-flag"]')!;
+
+    expect(line.textContent).toContain('On a monitor');
+    expect(flag.getAttribute('aria-label')).toBe('Needs your decision');
+    expect(flag.textContent).toBe('');
+  });
 });

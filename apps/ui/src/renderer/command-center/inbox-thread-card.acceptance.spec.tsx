@@ -308,6 +308,30 @@ describe('the Inbox thread card, as the user meets it', () => {
     expect(el.querySelector('[data-slot="inbox-card-no-action"]')).toBeNull();
   });
 
+  it('a finished card whose outcome a later turn outdated draws the newest report and no needs-you, no-action or your-reply', async () => {
+    const el = await draw(
+      finishedCard('r-outdated', {
+        outcome: {
+          summary: 'Waiting on review.',
+          needsYou: 'Add the ship label once it is approved.',
+        },
+        report: 'Merged and cleaned up.',
+        outcomeOutdated: true,
+      }),
+      'r-outdated',
+    );
+
+    expect(slot(el, 'inbox-card-what-happened').textContent).toContain(
+      'Merged and cleaned up.',
+    );
+    expect(slot(el, 'inbox-card-what-happened').textContent).not.toContain(
+      'Waiting on review.',
+    );
+    expect(el.querySelector('[data-slot="inbox-card-needs-you"]')).toBeNull();
+    expect(el.querySelector('[data-slot="inbox-card-no-action"]')).toBeNull();
+    expect(el.querySelector('[data-slot="inbox-card-your-reply"]')).toBeNull();
+  });
+
   it('the main page comes first and is tagged Main; each page names its kind; one page carries no Main tag', async () => {
     const el = await draw(
       finishedCard('r-pages', {

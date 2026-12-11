@@ -94,6 +94,11 @@ export const CommandCenterCardSchema = z
       .describe(
         "The user's newest message to the thread when it came after its outcome, so the outcome's needsYou is answered and its summary may be out of date; null otherwise",
       ),
+    outcomeOutdated: z
+      .boolean()
+      .describe(
+        "Whether something came after the thread's recorded outcome — the user's message (reply), or a later turn of its own that ended with no outcome recorded since — so the outcome's needsYou is no longer open and its summary may be out of date",
+      ),
     finishKey: z
       .string()
       .nullable()

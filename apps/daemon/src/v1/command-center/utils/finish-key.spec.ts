@@ -5,6 +5,8 @@ import {
   failureKeyHash,
   finishKeyHash,
   finishKeyOf,
+  laterTurnAfterOutcome,
+  outcomeClosedBy,
   replyAfterOutcome,
   type ThreadReply,
 } from './finish-key';
@@ -126,6 +128,56 @@ describe('finishKeyHash', () => {
 
   it('hashes the finish key that notifications compare, which keeps its output', () => {
     expect(finishKeyOf(runWith())).toBe(JSON.stringify(['card']));
+  });
+});
+
+describe('laterTurnAfterOutcome', () => {
+  const end = { seq: 120, at: '2026-11-27T11:00:00.000Z' };
+
+  it('is the end of a later own turn after the recorded outcome', () => {
+    expect(
+      laterTurnAfterOutcome(
+        runWith({ outcome: outcomeOf(81, 'Shipped') }),
+        end,
+      ),
+    ).toBe(end);
+  });
+
+  it('is null with no later turn end, an outcome with no seq, or a flag standing', () => {
+    const flag = {
+      message: 'Approve the label',
+      seq: 125,
+      at: '2026-11-27T11:05:00.000Z',
+      memberId: null,
+    };
+
+    expect(
+      laterTurnAfterOutcome(
+        runWith({ outcome: outcomeOf(81, 'Shipped') }),
+        null,
+      ),
+    ).toBeNull();
+    expect(laterTurnAfterOutcome(runWith({ outcome: null }), end)).toBeNull();
+    expect(
+      laterTurnAfterOutcome(
+        runWith({ outcome: { ...outcomeOf(81, 'Shipped'), seq: null } }),
+        end,
+      ),
+    ).toBeNull();
+    expect(
+      laterTurnAfterOutcome(
+        runWith({ outcome: outcomeOf(81, 'Shipped'), flag }),
+        end,
+      ),
+    ).toBeNull();
+  });
+
+  it('closes the outcome by the reply first, else by the later turn', () => {
+    const reply: ThreadReply = { seq: 90, at: end.at, text: 'ok' };
+
+    expect(outcomeClosedBy({ reply, laterTurn: end })).toBe(reply);
+    expect(outcomeClosedBy({ reply: null, laterTurn: end })).toBe(end);
+    expect(outcomeClosedBy(null)).toBeNull();
   });
 });
 

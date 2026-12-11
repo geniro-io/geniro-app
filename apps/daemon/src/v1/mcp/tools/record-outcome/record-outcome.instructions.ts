@@ -9,7 +9,8 @@ export function recordOutcomeInstructions(): string {
     'off; a later call replaces it. When the user writes to the thread after you recorded it and a later ' +
     'turn changes what was done or what they must decide, record the outcome again at the end of that ' +
     'turn — their message closes the decision you asked for, and until you record again the thread shows ' +
-    'only your newest reply. With it, send `needs_you`: one plain sentence saying what the ' +
+    'only your newest reply. A later turn of yours that ends without a new record closes it too, so when ' +
+    'something still waits on the user after such a turn, record the outcome again with it. With it, send `needs_you`: one plain sentence saying what the ' +
     'user must decide or do next ("Decide whether to merge PR #412."), or an empty string when ' +
     'nothing is needed from them — the user reads it first, so keep hashes and internal names out ' +
     'of it; and `main_page`, the artifact_id of the page you published that they should open ' +

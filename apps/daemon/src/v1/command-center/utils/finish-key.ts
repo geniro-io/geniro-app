@@ -78,6 +78,55 @@ export function replyAfterOutcome(
     : null;
 }
 
+/** The end of a turn of a thread's own flow: its seq, and when. */
+export interface TurnEnd {
+  seq: number;
+  at: string;
+}
+
+/**
+ * What came after the outcome a thread's card shows, so that outcome's
+ * needsYou is no longer open: the user's newest message written after it
+ * ({@link replyAfterOutcome}), or the end of a later turn of the thread's own
+ * flow — one begun after the turn that recorded it — with no outcome recorded
+ * since ({@link laterTurnAfterOutcome}).
+ */
+export interface AfterOutcome {
+  reply: ThreadReply | null;
+  laterTurn: TurnEnd | null;
+}
+
+/**
+ * The end of a later turn of the thread's own flow than the one that recorded
+ * its outcome — `secondTurnEnd`, the second own turn end after the outcome's
+ * seq — so the thread worked and finished again without recording a new
+ * outcome; null while no such turn ended, while a flag stands (newer than the
+ * outcome, and lowered only by the user), or for an outcome with no seq.
+ */
+export function laterTurnAfterOutcome(
+  run: Pick<RunWire, 'outcome' | 'flag'>,
+  secondTurnEnd: TurnEnd | null | undefined,
+): TurnEnd | null {
+  const outcome = run.outcome ?? null;
+  if (
+    outcome === null ||
+    outcome.seq === null ||
+    (run.flag ?? null) !== null ||
+    secondTurnEnd === null ||
+    secondTurnEnd === undefined
+  ) {
+    return null;
+  }
+  return secondTurnEnd.seq > outcome.seq ? secondTurnEnd : null;
+}
+
+/** The row that closed a thread's outcome — the user's reply first — or null. */
+export function outcomeClosedBy(
+  after: AfterOutcome | null | undefined,
+): { seq: number } | null {
+  return after?.reply ?? after?.laterTurn ?? null;
+}
+
 /**
  * A short, stable name for one finish of a thread: the board's `finishKey`,
  * the finish its Done news is announced once for, and the part of a
@@ -85,23 +134,24 @@ export function replyAfterOutcome(
  * names — none at all, or one its goals derive — carries the time it last
  * finished too (`attentionAt`), so a thread that runs again and finishes again
  * is a new finish even when its goals did not change, while a later row
- * written to a finished thread is not. A finish the user answered after its
- * outcome (`reply`, from {@link replyAfterOutcome}) is named by that answer
- * and the time it last finished too, so the thread's next finish is new even
- * when its agent recorded no new outcome. A finish with a flag standing is
+ * written to a finished thread is not. A finish something closed after its
+ * outcome (`closedBy`, from {@link outcomeClosedBy}: the user's answer, or a
+ * later turn of the thread's own that ended) is named by that row and the time
+ * it last finished too, so the thread's next finish is new even when its agent
+ * recorded no new outcome. A finish with a flag standing is
  * named by that flag too, so each flag an agent raises is a finish of its own.
  */
 export function finishKeyHash(
   run: RunWire,
-  reply: ThreadReply | null = null,
+  closedBy: { seq: number } | null = null,
 ): string {
   const finish = finishKeyOf(run);
   const flagSeq = run.flag?.seq ?? null;
   const basis =
     flagSeq !== null
       ? JSON.stringify([finish, 'flag', flagSeq])
-      : reply !== null
-        ? JSON.stringify([finish, run.attentionAt ?? null, reply.seq])
+      : closedBy !== null
+        ? JSON.stringify([finish, run.attentionAt ?? null, closedBy.seq])
         : finishCarriesAttention(run)
           ? JSON.stringify([finish, run.attentionAt ?? null])
           : finish;

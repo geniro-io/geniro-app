@@ -2091,7 +2091,6 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       ]);
       if (activeRunIdRef.current === run.id) {
         closeOpen();
-        return;
       }
       setRuns((prev) => prev.filter((row) => row.id !== run.id));
     },
@@ -2165,8 +2164,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    */
   const dropRun = useLatestCallback(
     (runId: string, closeOpen: () => void): void => {
-      // Recorded first: closing the open thread re-lists, and that listing's
-      // silence about this run must read as the delete it is.
+      // Recorded first: any later listing's silence about this run must read as
+      // the delete it is.
       deletedRunIdsRef.current.add(runId);
       setOffScopeRuns((prev) =>
         prev.some((row) => row.id === runId)
@@ -2175,7 +2174,6 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       );
       if (activeRunIdRef.current === runId) {
         closeOpen();
-        return;
       }
       setRuns((prev) => prev.filter((run) => run.id !== runId));
     },

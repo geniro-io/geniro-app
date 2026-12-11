@@ -1137,6 +1137,12 @@ export const STAND_STUB_PROMPTS = {
   chatter: 'stand:chatter',
   /** A team lead like `teamLead` whose builder and reviewer both play `chatter`: two members streaming live text at once. No other prompt may be part of it: the stub takes the first prompt a message contains. */
   chatterTeamLead: 'stand:busy-team-lead',
+  /** A team lead that calls the builder alone with `backgroundTeamMember`, ends its turn, and collects the call with `await_agent` when woken. */
+  backgroundTeamLead: 'stand:background-team-lead',
+  /** A member that starts one background command and ends its turn; once the release file exists the command ends and the member works on by itself until the resume file exists beside it, then reports. */
+  backgroundTeamMember: 'stand:background-team-member',
+  /** A chat that records an outcome asking the user for a ship label, starts a monitor that prints once the release file exists, and reports the merge on the monitor's wake without recording again. */
+  outcomeMonitor: 'stand:outcome-monitor',
 } as const;
 
 /** The stub's background commands: long, so the panel shows how they cut. */
@@ -1389,6 +1395,77 @@ const teamMemberTurn = () => {
   });
   return { exitsOnEof: true, onUser: (message) => (released ? later(message) : held.push(message)) };
 };
+const RESUME_FILE = STOP_FILE.replace(/release$/, 'resume');
+const outcomeMonitorTurn = () => {
+  const server = geniroServer();
+  const prefix = 'mcp__' + (server ? server.name : 'geniro') + '__';
+  const tools = ['Bash', prefix + 'record_outcome', prefix + 'monitor'];
+  send(initLine(tools));
+  const outcomeInput = { outcome: 'success', summary: 'Pull request #77 is ready for review.', needs_you: 'Add the ship label to pull request #77 once it is approved.' };
+  const monitorInput = { command: 'until [ -f ' + JSON.stringify(STOP_FILE) + ' ]; do sleep 1; done; echo "Pull request #77 merged"', description: 'Pull request #77' };
+  const outcomeId = newId('toolu');
+  const monitorId = newId('toolu');
+  send(assistantLine([{ type: 'text', text: 'Recording where this stands and watching the pull request.' }, { type: 'tool_use', id: outcomeId, name: prefix + 'record_outcome', input: outcomeInput }, { type: 'tool_use', id: monitorId, name: prefix + 'monitor', input: monitorInput }], null, 'stand-stub', usage, 'tool_use'));
+  (async () => {
+    for (const [id, name, input] of [[outcomeId, 'record_outcome', outcomeInput], [monitorId, 'monitor', monitorInput]]) {
+      const text = server === null ? 'No geniro MCP endpoint was handed to this process.' : await callGeniroTool(server, name, input).catch((error) => String(error));
+      send(toolResultLine(null, id, text, server === null));
+    }
+    send(assistantLine([{ type: 'text', text: 'Waiting for the pull request to merge.' }], null, 'stand-stub', usage, 'end_turn'));
+    send(resultLine('Waiting for the pull request to merge.'));
+  })();
+  return { exitsOnEof: true, onUser: (message) => { send(initLine(tools)); send(replayLine(message)); const text = 'Pull request #77 merged; the worktree and its database are cleaned up.'; send(assistantLine([{ type: 'text', text: text }], null, 'stand-stub', usage, 'end_turn')); send(resultLine(text)); } };
+};
+const backgroundTeamLeadTurn = () => {
+  const server = geniroServer();
+  const prefix = 'mcp__' + (server ? server.name : 'geniro') + '__';
+  send(initLine(['Bash', prefix + 'call_agent', prefix + 'await_agent']));
+  const toolUseId = newId('toolu');
+  const input = { agent: 'builder', title: 'Record the demo video', message: PROMPTS.backgroundTeamMember + ' Record the demo video.', mode: 'async' };
+  send(assistantLine([{ type: 'text', text: 'Handing the recording to the builder.' }, { type: 'tool_use', id: toolUseId, name: prefix + 'call_agent', input: input }], null, 'stand-stub', usage, 'tool_use'));
+  (async () => {
+    const text = server === null ? 'No geniro MCP endpoint was handed to this process.' : await callGeniroTool(server, 'call_agent', input).catch((error) => String(error));
+    send(toolResultLine(null, toolUseId, text, server === null));
+    send(assistantLine([{ type: 'text', text: 'The builder is recording; its report comes back here.' }], null, 'stand-stub', usage, 'end_turn'));
+    send(resultLine('The builder is recording; its report comes back here.'));
+  })();
+  const later = async (message) => {
+    send(initLine(['Bash', prefix + 'call_agent', prefix + 'await_agent']));
+    send(replayLine(message));
+    const awaitId = newId('toolu');
+    send(assistantLine([{ type: 'tool_use', id: awaitId, name: prefix + 'await_agent', input: { timeout_ms: 1000 } }], null, 'stand-stub', usage, 'tool_use'));
+    const text = server === null ? 'No geniro MCP endpoint.' : await callGeniroTool(server, 'await_agent', { timeout_ms: 1000 }).catch((error) => String(error));
+    send(toolResultLine(null, awaitId, text, false));
+    send(assistantLine([{ type: 'text', text: 'Noted the report.' }], null, 'stand-stub', usage, 'end_turn'));
+    send(resultLine('Noted the report.'));
+  };
+  let chain = Promise.resolve();
+  return { exitsOnEof: true, onUser: (message) => { chain = chain.then(() => later(message)); } };
+};
+const backgroundTeamMemberTurn = () => {
+  send(initLine(['Bash']));
+  const bashId = newId('toolu');
+  const taskId = 'bstandrec';
+  send(assistantLine([{ type: 'tool_use', id: bashId, name: 'Bash', input: { command: 'until [ -f release ]; do sleep 2; done', description: 'Record the demo video', run_in_background: true } }], null, 'stand-stub', usage, 'tool_use'));
+  send({ type: 'system', subtype: 'task_started', session_id: SESSION_ID, task_id: taskId, task_type: 'local_bash', tool_use_id: bashId, description: 'Record the demo video' });
+  send(toolResultLine(null, bashId, 'Command running in background with ID: ' + taskId + '.', false));
+  send(assistantLine([{ type: 'text', text: 'Recording in the background; I will report once it ends.' }], null, 'stand-stub', usage, 'end_turn'));
+  send(resultLine('Recording in the background; I will report once it ends.'));
+  waitForRelease(() => {
+    send({ type: 'system', subtype: 'task_notification', session_id: SESSION_ID, task_id: taskId, tool_use_id: bashId, status: 'completed', summary: 'Record the demo video', output_file: '' });
+    send(initLine(['Bash']));
+    const checkId = newId('toolu');
+    send(assistantLine([{ type: 'text', text: 'The recording ended; checking the take.' }, { type: 'tool_use', id: checkId, name: 'Bash', input: { command: 'until [ -f resume ]; do sleep 2; done', description: 'Check the take' } }], null, 'stand-stub', usage, 'tool_use'));
+    const timer = setInterval(() => {
+      if (!existsSync(RESUME_FILE)) return;
+      clearInterval(timer);
+      send(toolResultLine(null, checkId, 'take ok', false));
+      send(assistantLine([{ type: 'text', text: 'Video ready at out/v1.mp4' }], null, 'stand-stub', usage, 'end_turn'));
+      send(resultLine('Video ready at out/v1.mp4', { kind: 'task-notification', producer: 'session-task' }));
+    }, 500);
+  });
+  return { exitsOnEof: true, onUser: (message) => { send(initLine(['Bash'])); answer(message); } };
+};
 const CHATTER_DELTA_MS = 100;
 const CHATTER_STEP_DELTAS = 20;
 const chatterTurn = () => {
@@ -1452,6 +1529,9 @@ const BEHAVIOURS = {
   teamMember: teamMemberTurn,
   chatter: chatterTurn,
   chatterTeamLead: teamLeadTurn(PROMPTS.chatter),
+  backgroundTeamLead: backgroundTeamLeadTurn,
+  backgroundTeamMember: backgroundTeamMemberTurn,
+  outcomeMonitor: outcomeMonitorTurn,
 };
 if (argv.includes('--version')) {
   process.stdout.write('2.1.325 (Claude Code)\\n');

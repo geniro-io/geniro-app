@@ -7620,6 +7620,64 @@ describe('Chats team runs', () => {
     ).toBe('$5.00');
   });
 
+  it('reads a call’s instance as running while its callee works again after the call returned', async () => {
+    teamApi.listTeamRunNodes.mockResolvedValue([]);
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    setInspectorOpen('w1', true);
+    await clickRun(container, 'Review team');
+
+    await act(async () => {
+      emitItem({
+        ...wfItem(5, 'call_started', 'orch'),
+        payload: {
+          callId: 'call-1',
+          calleeNodeId: 'helper',
+          mode: 'async',
+          message: 'record the video',
+        },
+      });
+      emitItem({
+        ...wfItem(6, 'status', 'helper'),
+        payload: { status: 'running', callId: 'call-1' },
+      });
+      emitItem({
+        ...wfItem(7, 'status', 'helper'),
+        payload: { status: 'completed', callId: 'call-1' },
+      });
+      emitItem({
+        ...wfItem(8, 'call_result', 'orch'),
+        payload: {
+          callId: 'call-1',
+          callerNodeId: 'orch',
+          calleeNodeId: 'helper',
+          mode: 'async',
+          status: 'ok',
+        },
+      });
+    });
+    const instance = (): HTMLElement | null =>
+      container.querySelector<HTMLElement>(
+        '[data-slot="agent-instance"][data-instance-id="call-1"]',
+      );
+    expect(
+      instance()?.querySelector('[data-status]')?.getAttribute('data-status'),
+    ).toBe('completed');
+
+    await act(async () => {
+      emitItem({
+        ...wfItem(9, 'status', 'helper'),
+        payload: { status: 'running', callId: 'call-1', offTurn: true },
+      });
+    });
+
+    expect(
+      instance()?.querySelector('[data-status]')?.getAttribute('data-status'),
+    ).toBe('running');
+    expect(instance()?.dataset.live).toBe('true');
+  });
+
   it('keeps a callee’s ring after the live plane is gone, from the durable call row', async () => {
     // The RANK ABOVE the node row, and the one with no live delta anywhere: a
     // window that reloaded, or a run that settled, has no live plane at all —
@@ -15429,6 +15487,68 @@ describe('Chats sidebar list', () => {
 
     expect(api.archiveChat).toHaveBeenCalledWith({ runId: 'r1' });
     expect(client.leaveRun).toHaveBeenCalledWith('r1');
+  });
+
+  it('archiving the OPEN chat leaves every other row where it was, its unread mark included', async () => {
+    const working: ChatRun = {
+      ...run1,
+      id: 'r2',
+      title: 'Working chat',
+      updatedAt: '2026-10-06T09:00:00.000Z',
+      lastActivityAt: '2026-10-06T09:00:00.000Z',
+      attentionAt: '2026-10-06T09:30:00.000Z',
+    };
+    const settled: ChatRun = {
+      ...run1,
+      id: 'r3',
+      title: 'Settled chat',
+      status: 'completed',
+      updatedAt: '2026-10-06T09:10:00.000Z',
+      lastActivityAt: '2026-10-06T09:10:00.000Z',
+    };
+    api.listChats.mockResolvedValue([
+      {
+        ...run1,
+        status: 'completed',
+        updatedAt: '2026-10-06T09:20:00.000Z',
+        lastActivityAt: '2026-10-06T09:20:00.000Z',
+      },
+      settled,
+      working,
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const rows = (): HTMLElement[] => [
+      ...container.querySelectorAll<HTMLElement>('aside li[draggable="true"]'),
+    ];
+    const order = (): string[] =>
+      rows().map(
+        (row) =>
+          ['Settled chat', 'Working chat'].find((title) =>
+            row.textContent?.includes(title),
+          ) ?? '',
+      );
+    const workingMarked = (): boolean =>
+      rows()
+        .find((row) => row.textContent?.includes('Working chat'))!
+        .querySelector('[data-slot="unseen-dot"]') !== null;
+    expect(order().filter(Boolean)).toEqual(['Settled chat', 'Working chat']);
+    expect(workingMarked()).toBe(true);
+
+    api.listChats.mockResolvedValue([
+      settled,
+      {
+        ...working,
+        lastActivityAt: '2026-10-06T09:25:00.000Z',
+        seenAt: '2026-10-06T09:40:00.000Z',
+      },
+    ]);
+    await archiveRow(container);
+
+    expect(client.leaveRun).toHaveBeenCalledWith('r1');
+    expect(order().filter(Boolean)).toEqual(['Settled chat', 'Working chat']);
+    expect(workingMarked()).toBe(true);
   });
 
   it('unarchiving the OPEN chat hands the window back too', async () => {

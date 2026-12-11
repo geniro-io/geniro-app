@@ -4,7 +4,12 @@ import { boardCard } from '../__fixtures__/board-cards';
 import type { SettingsNoticesStore } from '../chats/settings-notices-context';
 import { threadDoneDismissalsOf } from '../chats/thread-done-context';
 import type { ManagerNotices } from '../chats/use-manager-notices';
-import { boardWaitsOf, decisionTextOf, needsDecision } from './board-attention';
+import {
+  boardWaitsOf,
+  decisionTextOf,
+  needsDecision,
+  outcomeOutdatedOf,
+} from './board-attention';
 import { settledBoardWaits } from './command-center-shared';
 import { attentionCardsOf } from './use-attention-cards';
 
@@ -112,7 +117,7 @@ describe('a flag an agent raised', () => {
 
   it('is a decision, read in the flag words over the outcome', () => {
     expect(needsDecision(flagged)).toBe(true);
-    expect(decisionTextOf(flagged.run, flagged.reply)).toBe(
+    expect(decisionTextOf(flagged.run, outcomeOutdatedOf(flagged))).toBe(
       'Try the search page at :4173',
     );
     expect(boardWaitsOf([flagged], noticesOf()).get('r-flagged')).toBe(
@@ -133,6 +138,21 @@ describe('a flag an agent raised', () => {
         run: { ...answered.run, flag: flagged.run.flag },
       }),
     ).toBe(true);
+  });
+
+  it('leaves no decision once a later turn of the thread outdated its outcome, and none in the Needs you count', () => {
+    const asked = boardCard('r-later', {
+      column: 'done',
+      outcome: { summary: 'Done.', needsYou: 'Add the ship label' },
+    });
+    const outdated = { ...asked, outcomeOutdated: true };
+
+    expect(needsDecision(asked)).toBe(true);
+    expect(needsDecision(outdated)).toBe(false);
+    expect(
+      decisionTextOf(outdated.run, outcomeOutdatedOf(outdated)),
+    ).toBeNull();
+    expect(boardWaitsOf([outdated], noticesOf()).has('r-later')).toBe(false);
   });
 
   it('leaves no decision once lowered', () => {

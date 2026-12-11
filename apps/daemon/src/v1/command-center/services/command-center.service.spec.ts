@@ -552,6 +552,52 @@ describe('CommandCenterService.board', () => {
       });
       expect(answered?.finishKey).not.toBe(before?.finishKey);
     });
+
+    it("marks the outcome outdated once a later turn of the thread's own ended, never for a callee's turn or the outcome's own turn, and names a new finish by it", async () => {
+      await db.seedTask('finished', 'done');
+      const run = finishedRun('finished', MOVED_AT, {
+        ...(outcomeOf(3, 'Waiting on review') as object),
+        needsYou: 'Add the ship label once it is approved.',
+      });
+      await db.seedItem(
+        'finished',
+        4,
+        new Date('2026-11-27T10:00:00.000Z'),
+        'turn_complete',
+        {},
+      );
+      await db.seedItem(
+        'finished',
+        6,
+        new Date('2026-11-27T10:10:00.000Z'),
+        'turn_complete',
+        { callId: 'call-1' },
+      );
+      const [ownTurn] = await service.cardsOf(null, [run], now);
+      await db.seedItem(
+        'finished',
+        8,
+        new Date('2026-11-27T10:20:00.000Z'),
+        'message',
+        { text: 'Merged and cleaned up.' },
+        { role: 'assistant' },
+      );
+      await db.seedItem(
+        'finished',
+        9,
+        new Date('2026-11-27T10:21:00.000Z'),
+        'turn_complete',
+        {},
+      );
+      const [later] = await service.cardsOf(null, [run], now);
+
+      expect(ownTurn?.outcomeOutdated).toBe(false);
+      expect(ownTurn?.report).toBe('Waiting on review');
+      expect(later?.outcomeOutdated).toBe(true);
+      expect(later?.reply).toBeNull();
+      expect(later?.report).toBe('Merged and cleaned up.');
+      expect(later?.finishKey).not.toBe(ownTurn?.finishKey);
+    });
   });
 
   it('answers no manager and no pending starts while there is no manager chat', async () => {

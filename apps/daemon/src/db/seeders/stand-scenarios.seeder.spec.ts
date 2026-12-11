@@ -625,6 +625,67 @@ describe('StandScenariosSeeder', () => {
           type: 'result',
         });
       });
+
+      it('ends the member turn on a background command, then picks the call up again and reports once release and resume exist', async () => {
+        await seed(['waiting-questions']);
+        const stub = join(userDataRoot, 'stand-cli', 'claude');
+        mkdirSync(join(userDataRoot, 'working-threads'), { recursive: true });
+        writeFileSync(join(userDataRoot, 'working-threads', 'release'), '');
+        writeFileSync(join(userDataRoot, 'working-threads', 'resume'), '');
+        const memberArgv = [
+          '-p',
+          '--output-format',
+          'stream-json',
+          '--verbose',
+          '--input-format',
+          'stream-json',
+        ];
+        const brief = JSON.stringify({
+          type: 'user',
+          message: {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: `${STAND_STUB_PROMPTS.backgroundTeamMember} Record the demo video.`,
+              },
+            ],
+          },
+        });
+
+        const child = spawn(stub, memberArgv, {
+          stdio: ['pipe', 'pipe', 'ignore'],
+        });
+        let stdout = '';
+        const reported = new Promise<void>((resolve) => {
+          child.stdout.on('data', (chunk: Buffer) => {
+            stdout += chunk.toString('utf8');
+            if (stdout.includes('"origin"')) {
+              resolve();
+            }
+          });
+        });
+        child.stdin.write(`${brief}\n`);
+        await reported;
+        const exited = new Promise((resolve) => {
+          child.once('exit', resolve);
+        });
+        child.kill('SIGTERM');
+        await exited;
+
+        const lines = stdout
+          .trim()
+          .split('\n')
+          .map((line) => JSON.parse(line) as Record<string, unknown>);
+        expect(lines.filter((line) => line.type === 'result')).toHaveLength(2);
+        expect(stdout).toContain('Video ready at out/v1.mp4');
+        const ended = lines.findIndex((line) => line.type === 'result');
+        expect(
+          lines
+            .slice(ended)
+            .some((line) => line.subtype === 'task_notification'),
+        ).toBe(true);
+      }, 15_000);
     });
   });
 

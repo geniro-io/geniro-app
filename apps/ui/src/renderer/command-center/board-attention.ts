@@ -10,29 +10,40 @@ import type { ManagerNotices } from '../chats/use-manager-notices';
  * What a thread left for the user to decide or do, in its agent's words: the
  * flag it raised while the flag stands (the user's next message or a Dismiss
  * lowers it), else what its recorded outcome says the user must do; null for
- * neither. The outcome's words count only while the user has not written to
- * the thread since it (`reply` null; a run row that carries no reply reading
- * passes none).
+ * neither. The outcome's words count only while nothing came after it
+ * (`outcomeOutdated` false, {@link outcomeOutdatedOf}; a run row that carries
+ * no board reading passes none).
  */
 export function decisionTextOf(
   run: Pick<RunDto, 'flag' | 'outcome'>,
-  reply: CommandCenterCard['reply'] = null,
+  outcomeOutdated = false,
 ): string | null {
   const flag = run.flag?.message.trim() ?? '';
   if (flag !== '') {
     return flag;
   }
   const needsYou = run.outcome?.needsYou?.trim() ?? '';
-  return (reply ?? null) === null && needsYou !== '' ? needsYou : null;
+  return !outcomeOutdated && needsYou !== '' ? needsYou : null;
+}
+
+/**
+ * Whether something came after a board thread's recorded outcome, so its
+ * needsYou no longer stands: the user wrote to the thread, or a later turn of
+ * its own ended with no outcome recorded since.
+ */
+export function outcomeOutdatedOf(
+  card: Pick<CommandCenterCard, 'reply' | 'outcomeOutdated'>,
+): boolean {
+  return card.outcomeOutdated === true || (card.reply ?? null) !== null;
 }
 
 /**
  * Whether a finished thread's agent said there is something for the user to
- * decide or do — a flag standing, or an outcome naming it that the user has
- * not written to the thread since.
+ * decide or do — a flag standing, or an outcome naming it that nothing came
+ * after.
  */
 export function needsDecision(card: CommandCenterCard): boolean {
-  return decisionTextOf(card.run, card.reply) !== null;
+  return decisionTextOf(card.run, outcomeOutdatedOf(card)) !== null;
 }
 
 /**

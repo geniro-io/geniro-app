@@ -375,6 +375,32 @@ describe('ArtifactCard', () => {
   });
 });
 
+describe('ArtifactCard — the full-screen header', () => {
+  it('draws one share control in the popup, the card’s own action and no second one', async () => {
+    const sharing = { shareOf: () => null } as unknown as ArtifactSharing;
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => 'http://127.0.0.1:1/a'}>
+          <ArtifactShareContext.Provider value={sharing}>
+            <ArtifactCard artifact={ARTIFACT} latest />
+          </ArtifactShareContext.Provider>
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+    await act(async () => {
+      button(/^Open Migration plan full screen$/).click();
+    });
+    const shares = [
+      ...document.body.querySelectorAll<HTMLButtonElement>(
+        '[role="dialog"] button',
+      ),
+    ].filter((control) =>
+      /as a link$/.test(control.getAttribute('aria-label') ?? ''),
+    );
+    expect(shares).toHaveLength(1);
+  });
+});
+
 describe('ArtifactCard — on a touch screen', () => {
   beforeEach(() => {
     framed = true;

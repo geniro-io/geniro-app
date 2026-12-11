@@ -188,7 +188,7 @@ describe('WorkingAgentsChip', () => {
     expect(panel.querySelectorAll('.border-t, .border-b')).toHaveLength(1);
   });
 
-  it('is a shelf counter chip with the face, how many more and the working count', () => {
+  it('is a shelf counter chip with the face and the working count, and no second number beside it', () => {
     const { el } = renderChip([
       named('call-1', 'Engineer', 'working'),
       named('call-2', 'Researcher', 'working'),
@@ -207,8 +207,24 @@ describe('WorkingAgentsChip', () => {
     expect(slot(toggle, 'working-agents-tile')!.classList).toContain(
       'size-[24px]',
     );
-    expect(slot(toggle, 'working-agents-tile-more')?.textContent).toBe('+1');
+    expect(slot(toggle, 'working-agents-tile-more')).toBeNull();
     expect(slot(toggle, 'working-agents-count')?.textContent).toBe('2');
+  });
+
+  it('says how many more ran after the face when nobody is live, beside it rather than over it', () => {
+    const { el } = renderChip([
+      named('call-1', 'Engineer', 'finished'),
+      named('call-2', 'Researcher', 'finished'),
+    ]);
+
+    const toggle = toggleOf(el);
+    expect(slot(toggle, 'working-agents-count')).toBeNull();
+    const more = slot(toggle, 'working-agents-tile-more')!;
+    expect(more.textContent).toBe('+1');
+    expect(more.className).not.toContain('absolute');
+    expect(more.previousElementSibling).toBe(
+      slot(toggle, 'working-agents-tile')!.firstElementChild,
+    );
   });
 
   it('badges the lead’s face and titles it, and a called member that is not the lead gets neither', () => {
@@ -271,7 +287,7 @@ describe('WorkingAgentsChip', () => {
     expect(slot(toggleOf(el), 'working-agents-count')?.textContent).toBe('2');
   });
 
-  it('leads with the face of whoever works, and spins its ring while someone does', () => {
+  it('leads with the face of whoever works, and steps its ring while someone does', () => {
     const { el } = renderChip([
       named('call-1', 'Engineer', 'working'),
       named('call-2', 'QA', 'finished'),
@@ -282,8 +298,10 @@ describe('WorkingAgentsChip', () => {
     expect(
       face.querySelector('[data-slot="avatar"]')?.getAttribute('title'),
     ).toBe('Engineer');
-    expect(slot(el, 'working-agents-tile-ring')?.className).toContain(
-      'animate-spin',
+    const ring = slot(el, 'working-agents-tile-ring')!;
+    expect(ring.className).not.toContain('animate-spin');
+    expect(ring.querySelector('[data-slot="spinner"]')?.className).toContain(
+      'spinner-frames',
     );
   });
 

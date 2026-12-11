@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type * as React from 'react';
 
+import { Spinner } from './ui/spinner';
 import { cn } from './ui/utils';
 
 export type MarkState =
@@ -33,7 +34,7 @@ export const STATE_GLYPH: Record<
   stopped: { Icon: Square, tone: 'text-hint', word: 'stopped' },
 };
 
-/** A state's glyph alone, in its tone. Spins only for `working`. */
+/** A state's glyph alone, in its tone. Only `working` turns, as the stepped {@link Spinner}. */
 export function StateGlyph({
   state,
   className,
@@ -42,15 +43,15 @@ export function StateGlyph({
   state: MarkState;
 } & LucideProps): React.JSX.Element {
   const { Icon, tone, spin } = STATE_GLYPH[state];
+  if (spin === true) {
+    return (
+      <Spinner pace="frames" className={cn('size-[12px]', tone, className)} />
+    );
+  }
   return (
     <Icon
       aria-hidden="true"
-      className={cn(
-        'size-[12px] shrink-0',
-        tone,
-        spin === true && 'animate-spin',
-        className,
-      )}
+      className={cn('size-[12px] shrink-0', tone, className)}
       {...props}
     />
   );

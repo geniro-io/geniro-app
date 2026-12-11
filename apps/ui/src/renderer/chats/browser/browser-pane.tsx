@@ -296,7 +296,7 @@ export function BrowserPane({
         </span>
       ) : (
         <TabStrip
-          className="min-w-0 flex-1 border-b-0 pb-0 [&_[role=tab]]:h-[26px] [&_[role=tab]]:text-[12px]"
+          className="min-w-0 flex-1 border-b-0 pb-0 [&_[data-slot=tab-pill]]:h-[26px] [&_[role=tab]]:text-[12px]"
           label="Browser tabs"
           idPrefix={`browser-${runId}`}
           tabs={tabs.map((tab) => ({

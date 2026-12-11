@@ -124,7 +124,8 @@ function HeroSparkline({
       width={width}
       height={height}
       viewBox={`0 0 ${width} ${height}`}
-      className="absolute top-[10px] right-[12px] text-hint max-sm:right-[10px]">
+      preserveAspectRatio="none"
+      className="-my-[2px] -mr-[2px] min-w-0 shrink text-hint max-sm:-mr-[4px]">
       {segments
         .filter((segment) => segment.length > 1)
         .map((segment, index) => (
@@ -238,9 +239,16 @@ export function KpiTile({
     const unmeasured = value === null;
     const body = (
       <>
-        <span className="type-meta truncate text-muted-foreground">
-          {caption}
-        </span>
+        <div
+          data-slot="kpi-caption-row"
+          className="flex min-w-0 items-center gap-[8px]">
+          <span className="type-meta max-w-full shrink-0 truncate text-muted-foreground">
+            {caption}
+          </span>
+          {trend === null || unmeasured ? null : (
+            <HeroSparkline values={trend} />
+          )}
+        </div>
         <span
           className={cn(
             'mt-[5px] truncate text-[24px] leading-[1.2] font-semibold tracking-[-0.01em] whitespace-nowrap tabular-nums',
@@ -264,7 +272,6 @@ export function KpiTile({
             {footer}
           </div>
         )}
-        {trend === null || unmeasured ? null : <HeroSparkline values={trend} />}
       </>
     );
     return onSelect === undefined ? (

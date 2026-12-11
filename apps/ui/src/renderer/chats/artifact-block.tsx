@@ -196,12 +196,7 @@ function CompactArtifactCard({
         artifact={artifact}
         open={full}
         onClose={() => setFull(false)}
-        action={
-          <>
-            <ArtifactSaveButton artifact={artifact} saver={saver} />
-            <ArtifactShareButton artifact={artifact} />
-          </>
-        }
+        action={<ArtifactSaveButton artifact={artifact} saver={saver} />}
       />
     </>
   );
@@ -473,12 +468,7 @@ function PreviewArtifactCard({
         artifact={artifact}
         open={full}
         onClose={() => setFull(false)}
-        action={
-          <>
-            <ArtifactSaveButton artifact={artifact} saver={saver} />
-            <ArtifactShareButton artifact={artifact} />
-          </>
-        }
+        action={<ArtifactSaveButton artifact={artifact} saver={saver} />}
       />
     </TranscriptCard>
   );
@@ -653,12 +643,7 @@ function FramedArtifactCard({
         artifact={artifact}
         open={full}
         onClose={() => setFull(false)}
-        action={
-          <>
-            <ArtifactSaveButton artifact={artifact} saver={saver} />
-            <ArtifactShareButton artifact={artifact} />
-          </>
-        }
+        action={<ArtifactSaveButton artifact={artifact} saver={saver} />}
       />
     </div>
   );

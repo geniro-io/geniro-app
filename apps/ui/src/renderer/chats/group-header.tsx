@@ -1,11 +1,4 @@
-import {
-  FolderOpen,
-  Loader2,
-  MoreHorizontal,
-  Pencil,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { FolderOpen, MoreHorizontal, Pencil, Trash2, X } from 'lucide-react';
 import { memo, useEffect, useRef, useState } from 'react';
 
 import type {
@@ -20,6 +13,7 @@ import { FoldChevron } from '../components/ui/fold-chevron';
 import { Menu } from '../components/ui/menu';
 import { Popover } from '../components/ui/popover';
 import { Select } from '../components/ui/select';
+import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { shortenPath } from './directory-select';
 import {
@@ -534,11 +528,13 @@ export const GroupHeader = memo(function GroupHeader({
             ternary below: "something in here is new" and "something in here is
             working" are both true of a group that has one of each. */}
         {group.collapsed && summary.busy ? (
-          <Loader2
+          <span
             data-slot="group-busy"
+            role="img"
             aria-label={`${group.name} has a thread running`}
-            className="size-[12px] shrink-0 animate-spin text-info"
-          />
+            className="inline-flex shrink-0">
+            <Spinner pace="frames" className="size-[12px]" />
+          </span>
         ) : null}
         {group.collapsed && (unseen || summary.needsInput) ? (
           <span

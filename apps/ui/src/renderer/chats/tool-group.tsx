@@ -5,6 +5,7 @@ import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { type BlockStatus } from './block-shell';
 import { browserToolEntryOf, BrowserToolRow } from './browser-tool-row';
+import { FILE_CHANGE_PREVIEW_ROWS } from './diff-view';
 import { jumpAnchorProps } from './jump-target';
 import { RunSettledContext } from './live-row';
 import { NestedThreadContext } from './subagent-context';
@@ -323,7 +324,10 @@ function FileChangeBlock({
           inside its group. */}
       <div data-slot="file-change-body" className="flex flex-col gap-1.5 pl-6">
         {change !== null ? (
-          <ToolBodyView body={{ ...change, caption: null }} />
+          <ToolBodyView
+            body={{ ...change, caption: null }}
+            rowLimit={FILE_CHANGE_PREVIEW_ROWS}
+          />
         ) : body !== null ? (
           // An edit this app classifies as one but nothing renders as a diff —
           // `MultiEdit`, whose arguments are a list. Its arguments are still

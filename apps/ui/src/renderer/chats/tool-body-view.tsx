@@ -12,7 +12,13 @@ import { shortenPath, type ToolBody } from './tool-render';
  * the same edit named its file in a group and named nothing outside one. One
  * component is what makes them structurally incapable of disagreeing.
  */
-export function ToolBodyView({ body }: { body: ToolBody }): React.JSX.Element {
+export function ToolBodyView({
+  body,
+  rowLimit,
+}: {
+  body: ToolBody;
+  rowLimit?: number;
+}): React.JSX.Element {
   if (body.kind === 'diff') {
     return (
       <>
@@ -26,7 +32,11 @@ export function ToolBodyView({ body }: { body: ToolBody }): React.JSX.Element {
             {shortenPath(body.caption)}
           </div>
         ) : null}
-        <DiffView oldText={body.oldText} newText={body.newText} />
+        <DiffView
+          oldText={body.oldText}
+          newText={body.newText}
+          rowLimit={rowLimit}
+        />
       </>
     );
   }

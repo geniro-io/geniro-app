@@ -39,7 +39,8 @@ export function tabId(idPrefix: string, tab: string): string {
  * the hint colour; a hairline under the row. On a phone 32px at 14px. Arrow keys move between tabs
  * and Home/End jump to the ends, selecting as they go; the row scrolls
  * sideways when it is wider than its column. Given `onClose`, every tab draws
- * a × beside it and Delete closes the focused tab. A tab's `icon` stands before its label.
+ * a × inside its own pill, so the selected tone holds the label and the × as
+ * one, and Delete closes the focused tab. A tab's `icon` stands before its label.
  */
 export function TabStrip<T extends string>({
   tabs,
@@ -61,11 +62,12 @@ export function TabStrip<T extends string>({
   onDoubleClick?: (id: T) => void;
 }): React.JSX.Element {
   const refs = useRef(new Map<T, HTMLButtonElement>());
+  const boxes = useRef(new Map<T, HTMLElement>());
   const stripRef = useRef<HTMLDivElement | null>(null);
 
   useLayoutEffect(() => {
     const strip = stripRef.current;
-    const active = refs.current.get(value);
+    const active = boxes.current.get(value) ?? refs.current.get(value);
     if (strip === null || active === undefined) {
       return;
     }
@@ -121,6 +123,7 @@ export function TabStrip<T extends string>({
       <div role="tablist" aria-label={label} className="flex gap-[2px]">
         {tabs.map((tab, index) => {
           const selected = tab.id === value;
+          const pill = onClose !== undefined;
           const tabButton = tab.editor ?? (
             <button
               ref={(element) => {
@@ -139,7 +142,9 @@ export function TabStrip<T extends string>({
               title={tab.title ?? (tab.iconOnly ? tab.label : undefined)}
               className={cn(
                 'flex h-control shrink-0 cursor-pointer items-center gap-[6px] rounded-control px-[9px] text-[12.5px] font-medium whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline-inset is-hover:text-foreground max-sm:h-[32px] max-sm:text-[14px]',
-                selected && 'bg-accent text-foreground',
+                selected && 'text-foreground',
+                selected && !pill && 'bg-accent',
+                pill && 'h-full pr-[4px] max-sm:h-full',
               )}
               onClick={() => onSelect(tab.id)}
               onDoubleClick={
@@ -176,21 +181,37 @@ export function TabStrip<T extends string>({
             tab.editor !== undefined ? (
             <div
               key={tab.id}
+              ref={(element) => {
+                if (element === null) {
+                  boxes.current.delete(tab.id);
+                } else {
+                  boxes.current.set(tab.id, element);
+                }
+              }}
               role="presentation"
               className="flex shrink-0 items-center gap-[4px]">
               {tab.leading}
-              {tabButton}
-              {onClose === undefined ? null : (
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  data-slot="tab-close"
-                  aria-label={`Close ${tab.label}`}
-                  title="Close tab"
-                  onClick={() => onClose(tab.id)}
-                  className="flex size-[20px] shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground">
-                  <X aria-hidden="true" className="size-[14px]" />
-                </button>
+              {onClose === undefined || tab.editor !== undefined ? (
+                tabButton
+              ) : (
+                <div
+                  data-slot="tab-pill"
+                  className={cn(
+                    'flex h-control shrink-0 items-center rounded-control transition-colors duration-fast ease-standard max-sm:h-[32px]',
+                    selected && 'bg-accent',
+                  )}>
+                  {tabButton}
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-slot="tab-close"
+                    aria-label={`Close ${tab.label}`}
+                    title="Close tab"
+                    onClick={() => onClose(tab.id)}
+                    className="mr-[4px] flex size-[20px] shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-fast ease-standard is-hover:bg-foreground/8 is-hover:text-foreground">
+                    <X aria-hidden="true" className="size-[14px]" />
+                  </button>
+                </div>
               )}
             </div>
           ) : (

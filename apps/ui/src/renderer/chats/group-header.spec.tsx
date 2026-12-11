@@ -210,9 +210,12 @@ describe('GroupHeader options menu', () => {
         teams={[]}
       />,
     );
-    const spinner = el.querySelector('[data-slot="group-busy"]')!;
+    const spinner = el.querySelector(
+      '[data-slot="group-busy"] [data-slot="spinner"]',
+    )!;
     expect(spinner.getAttribute('class')).toContain('text-info');
-    expect(spinner.getAttribute('class')).toContain('animate-spin');
+    expect(spinner.getAttribute('class')).toContain('spinner-frames');
+    expect(el.querySelector('.animate-spin')).toBeNull();
     expect(el.querySelector('[data-slot="group-needs-input"]')).toBeNull();
   });
 

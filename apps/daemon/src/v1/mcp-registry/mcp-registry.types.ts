@@ -18,8 +18,10 @@ export const MCP_SERVER_NAME_MAX = 32;
 
 /** Hosts that admit only clients registered in their own catalog. */
 export const MCP_BLOCKED_HOSTS: Readonly<Record<string, string>> = {
-  'mcp.slack.com': 'Slack lets only clients in its catalog connect.',
-  'mcp.figma.com': 'Figma lets only clients in its catalog connect.',
+  'mcp.slack.com':
+    "Can't be moved: Slack allows only its approved apps. It keeps working in your CLIs.",
+  'mcp.figma.com':
+    "Can't be moved: Figma allows only its approved apps. It keeps working in your CLIs.",
 };
 
 export const MCP_SERVER_KINDS = ['remote', 'command'] as const;

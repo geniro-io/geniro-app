@@ -149,7 +149,8 @@ const FIGMA = aFound({
   key: 'k-figma',
   name: 'figma',
   target: 'https://mcp.figma.com/mcp',
-  blocked: 'Figma lets only clients in its catalog connect.',
+  blocked:
+    "Can't be moved: Figma allows only its approved apps. It keeps working in your CLIs.",
 });
 
 const LONG = aFound({

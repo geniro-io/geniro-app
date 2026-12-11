@@ -84,7 +84,7 @@ const meta = {
   ),
   decorators: [
     (story) => (
-      <div className="w-[560px] bg-background p-4">
+      <div className="w-full max-w-[560px] bg-background p-4">
         <ThreadContextReaderContext.Provider
           value={stubThreadContextReader(READER)}>
           <ThreadIdentityContext.Provider value={IDENTITIES}>

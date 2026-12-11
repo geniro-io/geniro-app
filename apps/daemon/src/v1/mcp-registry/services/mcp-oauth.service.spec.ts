@@ -205,6 +205,13 @@ function tokensOf(h: Harness, id: string): StoredTokens {
   return tokens;
 }
 
+/** The tokens the Keychain holds for a server, none when it holds no item for it. */
+function storedTokens(h: Harness, id: string): StoredTokens | undefined {
+  return h.keychain.items.has(`geniro.mcp|${id}`)
+    ? bundleOf(h.keychain, id).tokens
+    : undefined;
+}
+
 /** A remote server the registry holds approved, its sign-in still unknown. */
 function putRemote(
   h: Harness,
@@ -1167,6 +1174,84 @@ describe('McpOAuthService sign-in', () => {
 
     expect(fake.seen('/register')).toHaveLength(2);
     expect(bundleOf(h.keychain, 'global/remote-tools')).toEqual(before);
+  });
+
+  it('a sign-out while a check renews the sign-in leaves nothing stored and revokes the late token', async () => {
+    await putRemote(h, fake, 'remote-tools');
+    fake.options.expiresIn = 1;
+    await signIn(h, 'remote-tools');
+    fake.options.expiresIn = 3600;
+    fake.options.tokenDelayMs = 300;
+    fake.forgetRequests();
+    const check = checkMayRefuse(h, 'remote-tools');
+    await vi.waitFor(() => {
+      expect(fake.seen('/token')).toHaveLength(1);
+    });
+
+    await h.oauth.signOut(null, 'remote-tools');
+    await check;
+
+    expect(storedTokens(h, 'global/remote-tools')).toBeUndefined();
+    expect(fake.liveRefreshTokens()).toBe(0);
+    expect(await h.registry.get(null, 'remote-tools')).toMatchObject({
+      status: 'needs_sign_in',
+      signedIn: false,
+    });
+  });
+
+  it('a sign-out while the code is exchanged stores nothing and revokes what the exchange got', async () => {
+    await putRemote(h, fake, 'remote-tools');
+    const { signInId, authorizeUrl } = await startSignIn(h, 'remote-tools');
+    const { code, state } = await approveInBrowser(authorizeUrl);
+    fake.options.tokenDelayMs = 300;
+    const completion = h.oauth.complete({ state, code });
+    await vi.waitFor(() => {
+      expect(fake.seen('/token')).toHaveLength(1);
+    });
+
+    await h.oauth.signOut(null, 'remote-tools');
+
+    expect((await completion).ok).toBe(false);
+    expect(h.oauth.status(signInId)).toMatchObject({ state: 'failed' });
+    expect(storedTokens(h, 'global/remote-tools')).toBeUndefined();
+    expect(fake.liveRefreshTokens()).toBe(0);
+  });
+
+  it('a sign-in begun before a sign-out exchanges no code when the browser comes back', async () => {
+    await putRemote(h, fake, 'remote-tools');
+    const { authorizeUrl } = await startSignIn(h, 'remote-tools');
+    const { code, state } = await approveInBrowser(authorizeUrl);
+    await h.oauth.signOut(null, 'remote-tools');
+    fake.forgetRequests();
+
+    expect((await h.oauth.complete({ state, code })).ok).toBe(false);
+    expect(fake.seen('/token')).toEqual([]);
+    expect(storedTokens(h, 'global/remote-tools')).toBeUndefined();
+  });
+
+  it('a renewal that returns after a new sign-in keeps the new sign-in and revokes its own token', async () => {
+    await putRemote(h, fake, 'remote-tools');
+    fake.options.expiresIn = 1;
+    await signIn(h, 'remote-tools');
+    fake.options.expiresIn = 3600;
+    const held = bundleOf(h.keychain, 'global/remote-tools') as McpSecretBundle;
+    const server = (await h.store.files(null).get('remote-tools'))?.value;
+    if (server === null || server === undefined) {
+      throw new Error('remote-tools is not stored');
+    }
+    fake.options.tokenDelayMs = 500;
+    fake.forgetRequests();
+    const renewal = h.oauth.accessToken('global/remote-tools', server, held);
+    await vi.waitFor(() => {
+      expect(fake.seen('/token')).toHaveLength(1);
+    });
+    fake.options.tokenDelayMs = 0;
+    await signIn(h, 'remote-tools');
+    const signedIn = tokensOf(h, 'global/remote-tools');
+
+    expect(await renewal).toBe(signedIn.accessToken);
+    expect(tokensOf(h, 'global/remote-tools')).toEqual(signedIn);
+    expect(fake.liveRefreshTokens()).toBe(1);
   });
 
   it('a renewal from a bundle read before the tokens were dropped writes no tokens back', async () => {

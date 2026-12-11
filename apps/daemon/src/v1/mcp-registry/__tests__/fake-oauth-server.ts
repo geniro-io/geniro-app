@@ -39,6 +39,8 @@ export interface FakeOAuthOptions {
    * it, and refuses a scope a registered client was not registered for.
    */
   offlineAccess: boolean;
+  /** How long /token holds an answer it has already decided, as a slow provider does. */
+  tokenDelayMs: number;
 }
 
 export interface FakeRequest {
@@ -60,6 +62,8 @@ export interface FakeOAuthServer {
   /** Every request received, in order. */
   requests: FakeRequest[];
   seen(path: string): FakeRequest[];
+  /** Refresh tokens issued and neither spent nor revoked. */
+  liveRefreshTokens(): number;
   forgetRequests(): void;
   close(): Promise<void>;
 }
@@ -69,6 +73,11 @@ interface Grant {
   redirectUri: string;
   codeChallenge: string;
   scope: string;
+}
+
+interface Answer {
+  status: number;
+  body: unknown;
 }
 
 interface Issued {
@@ -88,6 +97,7 @@ const DEFAULT_OPTIONS: FakeOAuthOptions = {
   protectedResource: true,
   resourceScopes: null,
   offlineAccess: false,
+  tokenDelayMs: 0,
 };
 
 /**
@@ -195,7 +205,13 @@ export async function startFakeOAuthServer(
       return register(body, response);
     }
     if (url.pathname === '/token' && method === 'POST') {
-      return token(form ?? new URLSearchParams(), response);
+      const answered = token(form ?? new URLSearchParams());
+      if (options.tokenDelayMs > 0) {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, options.tokenDelayMs);
+        });
+      }
+      return sendJson(response, answered.status, answered.body);
     }
     if (url.pathname === '/revoke' && method === 'POST') {
       return revoke(form ?? new URLSearchParams(), response);
@@ -302,11 +318,11 @@ export async function startFakeOAuthServer(
     });
   }
 
-  function token(form: URLSearchParams, response: ServerResponse): void {
+  function token(form: URLSearchParams): Answer {
     const grantType = form.get('grant_type');
     if (grantType === 'authorization_code') {
       if (options.clientRefused) {
-        return sendJson(response, 401, {
+        return answer(401, {
           error: 'invalid_client',
           error_description: 'Client authentication failed',
         });
@@ -322,11 +338,10 @@ export async function startFakeOAuthServer(
           .update(form.get('code_verifier') ?? '')
           .digest('base64url') !== grant.codeChallenge
       ) {
-        return sendJson(response, 400, { error: 'invalid_grant' });
+        return answer(400, { error: 'invalid_grant' });
       }
       return issue(
         grant.clientId,
-        response,
         !options.offlineAccess ||
           scopeWords(grant.scope).includes('offline_access'),
       );
@@ -338,19 +353,15 @@ export async function startFakeOAuthServer(
         previous === undefined ||
         previous.revoked
       ) {
-        return sendJson(response, 400, { error: 'invalid_grant' });
+        return answer(400, { error: 'invalid_grant' });
       }
       previous.revoked = true;
-      return issue(previous.clientId, response, true);
+      return issue(previous.clientId, true);
     }
-    sendJson(response, 400, { error: 'unsupported_grant_type' });
+    return answer(400, { error: 'unsupported_grant_type' });
   }
 
-  function issue(
-    clientId: string,
-    response: ServerResponse,
-    withRefresh: boolean,
-  ): void {
+  function issue(clientId: string, withRefresh: boolean): Answer {
     const accessToken = `at-${randomHex(16)}`;
     const refreshToken = `rt-${randomHex(16)}`;
     accessTokens.set(accessToken, {
@@ -365,7 +376,7 @@ export async function startFakeOAuthServer(
         revoked: false,
       });
     }
-    sendJson(response, 200, {
+    return answer(200, {
       access_token: accessToken,
       token_type: 'Bearer',
       expires_in: options.expiresIn,
@@ -448,6 +459,8 @@ export async function startFakeOAuthServer(
     options,
     requests,
     seen: (path) => requests.filter((request) => request.path === path),
+    liveRefreshTokens: () =>
+      [...refreshTokens.values()].filter((issued) => !issued.revoked).length,
     forgetRequests: () => {
       requests.splice(0);
     },
@@ -476,6 +489,10 @@ function isForm(headers: IncomingHttpHeaders): boolean {
   return (headers['content-type'] ?? '').startsWith(
     'application/x-www-form-urlencoded',
   );
+}
+
+function answer(status: number, body: unknown): Answer {
+  return { status, body };
 }
 
 function sendJson(

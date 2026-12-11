@@ -39,6 +39,7 @@ import {
   signInOf,
   targetOf,
 } from '../utils/mcp-server-file';
+import { moveProblemOf } from '../utils/move-problem';
 import { McpDiscoveryService, movedKey } from './mcp-discovery.service';
 import { McpOAuthService } from './mcp-oauth.service';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
@@ -598,13 +599,11 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
             ),
           );
         } catch (error) {
-          if (
-            !(error instanceof BadRequestException) &&
-            !(error instanceof ConflictException)
-          ) {
+          const reason = moveProblemOf(error);
+          if (reason === null) {
             throw error;
           }
-          result.skipped.push({ key, reason: error.message });
+          result.skipped.push({ key, reason });
           continue;
         }
         result.moved.push(mcpServerId(projectId, name));
@@ -623,10 +622,11 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
           approve: true,
         });
       } catch (error) {
-        if (!(error instanceof BadRequestException)) {
+        const reason = moveProblemOf(error);
+        if (reason === null) {
           throw error;
         }
-        result.skipped.push({ key, reason: error.message });
+        result.skipped.push({ key, reason });
         continue;
       }
       result.moved.push(mcpServerId(projectId, name));

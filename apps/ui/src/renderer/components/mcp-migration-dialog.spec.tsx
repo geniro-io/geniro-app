@@ -601,7 +601,7 @@ describe('McpMigrationDialog', () => {
     expect(document.body.textContent).toContain('settings are read-only');
   });
 
-  it('shows why a move was refused on its card and keeps its Move', async () => {
+  it('shows why a move was refused on its card and offers to try it again', async () => {
     api.moveDiscoveredMcpServers.mockResolvedValue({
       moved: [],
       skipped: [{ key: 'k-linear', reason: 'linear is already in your list' }],
@@ -613,7 +613,7 @@ describe('McpMigrationDialog', () => {
     expect(cardOf('k-linear').textContent).toContain(
       'linear is already in your list',
     );
-    expect(buttonLabels(cardOf('k-linear'))).toContain('Move');
+    expect(buttonLabels(cardOf('k-linear'))).toEqual(['Try again', 'Dismiss']);
   });
 
   it('moves a renamed server under the name committed in its field, and holds Move while the name is taken', async () => {
@@ -623,6 +623,9 @@ describe('McpMigrationDialog', () => {
     });
     await renderWith([RENAMED]);
 
+    expect(cardOf('k-linear-work').textContent).toContain(
+      'mcp.linear.test/mcp · renamed — linear is taken',
+    );
     const input = cardOf('k-linear-work').querySelector('input')!;
     await act(async () => {
       typeName(input, 'linear');
@@ -693,6 +696,13 @@ describe('McpMigrationDialog', () => {
       ),
     ].map((tag) => tag.textContent);
     expect(marked).toEqual(['claude · Work · this project']);
+    expect(
+      [
+        ...cardOf('k-sentry').querySelectorAll(
+          '[data-slot="mcp-move-card-sources"] [data-slot="tag"]',
+        ),
+      ].map((tag) => tag.textContent),
+    ).toEqual(['claude · Work · this project', 'claude · Personal']);
     expect(cardOf('k-linear').querySelector('[data-project-copy]')).toBeNull();
   });
 

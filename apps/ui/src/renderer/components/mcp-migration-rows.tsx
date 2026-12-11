@@ -134,11 +134,11 @@ export function sourcesLine(server: McpDiscoveredServer): string {
   return 'From ' + [...new Set(parts)].join('; ');
 }
 
-function addressText(server: McpDiscoveredServer): string {
-  if (server.renamedFrom !== null) {
-    return 'renamed — ' + server.renamedFrom + ' is taken';
-  }
-  return addressOf(server.target);
+/** Its address, then why its name changed, so two servers of one name still read apart. */
+function addressText(server: McpDiscoveredServer, address: string): string {
+  return server.renamedFrom === null
+    ? address
+    : address + ' · renamed — ' + server.renamedFrom + ' is taken';
 }
 
 /**
@@ -224,6 +224,7 @@ function CardActions({
   group,
   nameError,
   busy,
+  error,
   dismissed,
   onMove,
   onTurnOff,
@@ -232,8 +233,9 @@ function CardActions({
   onAddByHand,
 }: Omit<
   McpMoveCardProps,
-  'projectSources' | 'heldLabel' | 'elsewhere' | 'name' | 'error'
+  'projectSources' | 'heldLabel' | 'elsewhere' | 'name'
 >): React.JSX.Element {
+  const retry = error !== null;
   if (dismissed) {
     return (
       <Button type="button" variant="ghost" size="sm" onClick={onRestore}>
@@ -280,7 +282,7 @@ function CardActions({
             busy={busy}
             title="Agents there use Geniro’s server instead. Your CLI config files stay as they are."
             onClick={onTurnOff}>
-            Turn off CLI copy
+            {retry ? 'Try again' : 'Turn off CLI copy'}
           </Button>
         )}
         {dismiss}
@@ -295,7 +297,7 @@ function CardActions({
         busy={busy}
         disabled={nameError !== null}
         onClick={onMove}>
-        Move
+        {retry ? 'Try again' : 'Move'}
       </Button>
       {dismiss}
     </>
@@ -311,6 +313,10 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
   const { server, group, projectSources, heldLabel, elsewhere, name, error } =
     props;
   const labels = sourceLabels(server.sources);
+  const sources = [...server.sources].sort(
+    (a, b) =>
+      Number(projectSources.has(b.id)) - Number(projectSources.has(a.id)),
+  );
   return (
     <li
       data-slot="mcp-move-card"
@@ -327,9 +333,9 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
             {server.name}
           </RowText>
           <RowText
-            title={server.target}
+            title={addressText(server, server.target)}
             className="min-w-0 flex-1 text-[12.5px] text-muted-foreground">
-            {addressText(server)}
+            {addressText(server, addressOf(server.target))}
           </RowText>
         </Row>
         {group === 'blocked' ? (
@@ -351,7 +357,7 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
                 className="max-w-full text-[12px]"
               />
             )}
-            {server.sources.map((source) => {
+            {sources.map((source) => {
               const own = projectSources.has(source.id);
               return (
                 <Tag

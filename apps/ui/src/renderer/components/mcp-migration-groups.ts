@@ -126,13 +126,26 @@ function samePath(a: string | null, b: string | null): boolean {
   return trim(a) === trim(b);
 }
 
-/** A CLI copy the project's own agents load: a profile its runs use, or a config in its folder. */
+/**
+ * A CLI copy the project's own agents load: one in a profile its runs use, or
+ * one in its folder that a CLI its runs use reads — a folder's `local` copy
+ * only from the profile that holds it. With no profile known yet, every copy
+ * in its folder counts.
+ */
 export function isProjectSource(
-  source: Pick<McpDiscoveredSource, 'cli' | 'profile' | 'folder'>,
+  source: Pick<McpDiscoveredSource, 'cli' | 'profile' | 'folder' | 'scope'>,
   project: ProjectCliProfiles,
 ): boolean {
   if (source.folder !== null) {
-    return samePath(source.folder, project.folder);
+    return (
+      samePath(source.folder, project.folder) &&
+      (project.profiles.length === 0 ||
+        project.profiles.some(
+          (profile) =>
+            profile.agentKind === source.cli &&
+            (source.scope !== 'local' || samePath(profile.dir, source.profile)),
+        ))
+    );
   }
   return project.profiles.some(
     (profile) =>
@@ -141,7 +154,10 @@ export function isProjectSource(
 }
 
 type ProjectFields = PlaceFields & {
-  sources: readonly Pick<McpDiscoveredSource, 'cli' | 'profile' | 'folder'>[];
+  sources: readonly Pick<
+    McpDiscoveredSource,
+    'cli' | 'profile' | 'folder' | 'scope'
+  >[];
 };
 
 /** Found in the project's folder, or in a CLI profile the project's runs use. */

@@ -199,6 +199,29 @@ describe('isProjectSource', () => {
     ).toBe(false);
   });
 
+  it('marks a copy in the project’s folder only for a CLI its runs use, and a local copy only from its own profile', () => {
+    const inFolder = { scope: 'project' as const, folder: '/work/atlas' };
+    const onCursor: McpProjectProfiles = {
+      ...ATLAS,
+      profiles: [{ agentKind: 'cursor-agent', dir: null }],
+    };
+
+    expect(isProjectSource(aSource(inFolder), ATLAS)).toBe(true);
+    expect(
+      isProjectSource(aSource({ ...inFolder, cli: 'cursor-agent' }), ATLAS),
+    ).toBe(false);
+    expect(isProjectSource(aSource(inFolder), onCursor)).toBe(false);
+    expect(
+      isProjectSource(aSource({ ...inFolder, cli: 'cursor-agent' }), onCursor),
+    ).toBe(true);
+    expect(
+      isProjectSource(
+        aSource({ scope: 'local', folder: '/work/atlas', profile: null }),
+        ATLAS,
+      ),
+    ).toBe(false);
+  });
+
   it('marks a copy in the default profile when the project runs its CLI with no profile of its own', () => {
     const plain: McpProjectProfiles = {
       projectId: 'p2',

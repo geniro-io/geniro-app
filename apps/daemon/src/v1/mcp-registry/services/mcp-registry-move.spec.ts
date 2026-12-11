@@ -1,4 +1,4 @@
-import { readdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { NotFoundException } from '@packages/common';
@@ -360,6 +360,27 @@ describe('McpRegistryService moves a server out of the CLI profiles', () => {
         sources: [expect.objectContaining({ profile: work, moved: false })],
       },
     ]);
+  });
+
+  it('skips a server whose list folder Geniro may not write, naming the folder and what to do', async () => {
+    const { discovery, registry, store } = setUp({ linear: keyed(LINEAR_A) });
+    const key = (await discovery.list(profiles)).servers[0]?.key ?? '';
+    const folder = join(store.root, 'global');
+    mkdirSync(folder, { recursive: true });
+    chmodSync(folder, 0o500);
+    try {
+      expect(await registry.move([{ key }], profiles)).toEqual({
+        moved: [],
+        skipped: [
+          {
+            key,
+            reason: `Geniro is not allowed to write to ${folder}. Check that folder’s permissions, then try again.`,
+          },
+        ],
+      });
+    } finally {
+      chmodSync(folder, 0o700);
+    }
   });
 
   it('moving both writes two files, each naming only its own source as moved from', async () => {

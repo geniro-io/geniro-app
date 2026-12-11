@@ -8,6 +8,7 @@ import {
   Cell,
   Line,
   LineChart,
+  Text,
   Tooltip,
   XAxis,
   YAxis,
@@ -124,6 +125,29 @@ interface TooltipProps {
   payload?: readonly { payload?: ChartRow }[];
 }
 
+function XTick({
+  x,
+  y,
+  index,
+  payload,
+}: {
+  x: number | string;
+  y: number | string;
+  index: number;
+  payload: { value: string };
+}): React.JSX.Element {
+  return (
+    <Text
+      x={x}
+      y={y}
+      textAnchor={index === 0 ? 'start' : 'middle'}
+      verticalAnchor="start"
+      {...AXIS.tick}>
+      {payload.value}
+    </Text>
+  );
+}
+
 export function ChartCard({
   chart,
   memoryKey,
@@ -183,7 +207,7 @@ export function ChartCard({
         dataKey={X_KEY}
         height={22}
         stroke={AXIS.stroke}
-        tick={AXIS.tick}
+        tick={XTick}
         tickLine={false}
         interval={interval}
       />

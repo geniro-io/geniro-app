@@ -22,7 +22,6 @@ import {
   copyLabelOf,
   copyRequestOf,
   DEFAULT_PROFILE_NAME,
-  heldLine,
   isOffEverywhere,
   keyRefused,
   lastSegmentOf,
@@ -120,13 +119,17 @@ function PlaceMenuButton({
   );
 }
 
-/** Where the server works, in words: nowhere while it is off in Geniro, else the global list or the one project it belongs to. */
+/** Where the server works, in words: nowhere while it is off in Geniro, wherever its keeper loads it, else the global list or the one project it belongs to. */
 function placeOf(
   server: McpRegistryServer,
   places: readonly McpPlace[] | null,
+  keeper: string | null,
 ): string {
   if (isOffEverywhere(server)) {
     return 'Nowhere — it is off in Geniro';
+  }
+  if (keeper !== null) {
+    return `${keeper} agents only, wherever ${keeper} loads it. Its place in this list changes nothing.`;
   }
   if (server.scope === 'global') {
     return 'Global — every project, unless one switches it off';
@@ -926,7 +929,7 @@ export function McpServerDetails({
         />
       )}
       <dl data-slot="mcp-server-facts" className="flex flex-col">
-        <Fact label="Works in" value={placeOf(server, places)} />
+        <Fact label="Works in" value={placeOf(server, places, keeper)} />
         {server.target === null ? null : (
           <Fact
             label={server.kind === 'command' ? 'Runs' : 'Address'}
@@ -957,7 +960,7 @@ export function McpServerDetails({
         )}
         {offers === '' ? null : <Fact label="Offers" value={offers} />}
         {keeper !== null ? (
-          <Fact label="Kept in" value={heldLine(keeper)} />
+          <Fact label="Kept in" value={keeper} />
         ) : clis === '' ? null : (
           <Fact label="Moved from" value={clis} />
         )}

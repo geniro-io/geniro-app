@@ -107,9 +107,9 @@ export function needsSignIn(
   );
 }
 
-/** What a server a CLI keeps says wherever it is listed: that CLI loads it by its own settings, so its place in Geniro's list gives no project's agents anything. */
+/** What a server a CLI keeps says wherever it is listed: only that CLI's agents get it. */
 export function heldLine(cli: string): string {
-  return `Kept in ${cli} · only agents on ${cli} get it, wherever ${cli} loads it; its place here changes nothing`;
+  return `Kept in ${cli} · ${cli} agents only`;
 }
 
 /** The CLIs a server was moved from, each once, in the order they came. */

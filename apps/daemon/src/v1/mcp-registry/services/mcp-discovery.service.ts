@@ -430,7 +430,7 @@ export class McpDiscoveryService {
     return found;
   }
 
-  /** Why a server cannot move; for a catalog-only host, also how to have it listed through a CLI the host admits. */
+  /** Why a server cannot move; for a catalog-only host, what to do instead: have it listed through a CLI the host admits. */
   private blockedReason(definition: CliMcpDefinition): string | null {
     const reason = blockedReasonOf(definition);
     if (
@@ -448,7 +448,7 @@ export class McpDiscoveryService {
       return reason;
     }
     const names = clients.join(' or ');
-    return `${reason} Connect it in ${names} and it can be added here, kept in ${names}.`;
+    return `Connect it in ${names} first, then add it here.`;
   }
 
   /**

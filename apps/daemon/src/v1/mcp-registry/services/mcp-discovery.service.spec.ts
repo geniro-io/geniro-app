@@ -1211,7 +1211,7 @@ describe('McpDiscoveryService', () => {
 
     expect(found?.heldBy).toBeNull();
     expect(found?.blocked).toBe(
-      'Figma lets only clients in its catalog connect. Connect it in Claude and it can be added here, kept in Claude.',
+      'Connect it in Claude first, then add it here.',
     );
   });
 

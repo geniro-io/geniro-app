@@ -36,7 +36,9 @@ export function skipOffscreenRows(root: HTMLElement): () => void {
   const view = root.getBoundingClientRect();
   const margin = view.height;
   // Only rows holding no other row: a skipped row that holds rows takes its
-  // children's sizes with it, and the thread collapses under the reader.
+  // children's sizes with it, and the thread collapses under the reader. A
+  // skipped row lays out nothing inside it, so a flex column would shrink it
+  // to nothing: it keeps its height only while it may not shrink.
   const rows = Array.from(
     root.querySelectorAll<HTMLElement>(`[${ROW_ATTRIBUTE}]`),
   ).filter((row) => row.querySelector(`[${ROW_ATTRIBUTE}]`) === null);
@@ -50,6 +52,7 @@ export function skipOffscreenRows(root: HTMLElement): () => void {
     if (offscreen && heights[index]! > 0) {
       row.style.containIntrinsicSize = `auto ${heights[index]}px`;
       row.style.contentVisibility = 'auto';
+      row.style.flexShrink = '0';
       held.push(row);
     }
   });
@@ -57,6 +60,7 @@ export function skipOffscreenRows(root: HTMLElement): () => void {
     for (const row of held) {
       row.style.removeProperty('content-visibility');
       row.style.removeProperty('contain-intrinsic-size');
+      row.style.removeProperty('flex-shrink');
     }
   };
 }

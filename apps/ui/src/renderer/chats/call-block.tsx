@@ -54,6 +54,7 @@ import { CallMessagePanel } from './call-message-box';
 import { ContextFigures } from './context-figures';
 import { jumpAnchorProps } from './jump-target';
 import { formatElapsed } from './live-row';
+import { useFreshLiveItem } from './live-text-store';
 import { THINKING_WORDS, useLiveWord } from './live-words';
 import { MessageBubble } from './message-bubble';
 import { reasoningRunFoldKey, withReasoningRuns } from './reasoning-runs';
@@ -71,6 +72,7 @@ import {
   type CallBlockEntry,
   callBlockSubagentsRunning,
   callBlockSummary,
+  callBlockSummaryRow,
   callBlockTasks,
   callBlockUsage,
   countTools,
@@ -1029,7 +1031,11 @@ const CallRow = memo(function CallRow({
     : baseToggleLabel;
   const detailHost = useContext(CallDetailHostContext);
   const nestedEntries = nestedWorkOf(block.entries);
-  const summaryText = callBlockSummary(block);
+  const spokenRow = useFreshLiveItem(callBlockSummaryRow(block));
+  const summaryText =
+    spokenRow === null
+      ? callBlockSummary(block)
+      : (payloadString(spokenRow.payload, 'text') ?? callBlockSummary(block));
   const pending = status === 'running' && summaryText === null;
   const activity = useSteadyPhrase(callBlockActivity(block));
   const calleeWord = useLiveWord(THINKING_WORDS);

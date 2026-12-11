@@ -23,16 +23,16 @@ export const LiveTextStoreContext = createContext<LiveTextStore | null>(null);
 const noSubscription = (): (() => void) => () => {};
 
 /** A live row as the agent's newest delta has it; any other row as it is. */
-export function useFreshLiveItem(item: ChatItem): ChatItem {
+export function useFreshLiveItem<Row extends ChatItem | null>(item: Row): Row {
   const store = useContext(LiveTextStoreContext);
-  const key = payloadString(item.payload, 'liveKey');
+  const key = item === null ? null : payloadString(item.payload, 'liveKey');
   const live = store !== null && key !== null;
   const state = useSyncExternalStore(
     live ? store.subscribe : noSubscription,
     () => (live ? store.get().get(key) : undefined),
   );
   return useMemo(() => {
-    if (state === undefined || item.payload === null) {
+    if (state === undefined || item === null || item.payload === null) {
       return item;
     }
     const payload = item.payload as Record<string, unknown>;

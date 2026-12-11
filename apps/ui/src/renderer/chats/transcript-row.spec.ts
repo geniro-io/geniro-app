@@ -63,6 +63,7 @@ describe('skipOffscreenRows', () => {
     expect(far.style.getPropertyValue('contain-intrinsic-size')).toBe(
       'auto 120px',
     );
+    expect(far.style.getPropertyValue('flex-shrink')).toBe('0');
     expect(below.style.getPropertyValue('content-visibility')).toBe('auto');
     expect(near.style.getPropertyValue('content-visibility')).toBe('');
     expect(shown.style.getPropertyValue('content-visibility')).toBe('');
@@ -71,6 +72,7 @@ describe('skipOffscreenRows', () => {
 
     expect(far.style.getPropertyValue('content-visibility')).toBe('');
     expect(far.style.getPropertyValue('contain-intrinsic-size')).toBe('');
+    expect(far.style.getPropertyValue('flex-shrink')).toBe('');
     expect(below.style.getPropertyValue('content-visibility')).toBe('');
   });
 

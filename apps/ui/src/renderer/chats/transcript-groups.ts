@@ -1933,8 +1933,23 @@ export function subagentNamed(block: SubagentBlockEntry): boolean {
  * answer to the previous one would report it as already done.
  */
 export function callBlockSummary(block: CallBlockEntry): string | null {
+  return summaryOf(block)?.text ?? null;
+}
+
+/**
+ * The callee's row {@link callBlockSummary} reads its words from, or null when
+ * they are not a row's (the result, a pool hand-off, nothing said): a live row
+ * among them is read again as each delta lands.
+ */
+export function callBlockSummaryRow(block: CallBlockEntry): ChatItem | null {
+  return summaryOf(block)?.row ?? null;
+}
+
+function summaryOf(
+  block: CallBlockEntry,
+): { text: string; row: ChatItem | null } | null {
   if (block.result !== null) {
-    return block.result;
+    return { text: block.result, row: null };
   }
   if (block.quietSinceWake === true) {
     return null;
@@ -1944,9 +1959,9 @@ export function callBlockSummary(block: CallBlockEntry): string | null {
     block.poolHandOff !== undefined &&
     (spoken === null || block.poolHandOff.seq > spoken.seq)
   ) {
-    return block.poolHandOff.message;
+    return { text: block.poolHandOff.message, row: null };
   }
-  return spoken?.text ?? null;
+  return spoken === null ? null : { text: spoken.text, row: spoken.row };
 }
 
 /**
@@ -1990,7 +2005,7 @@ function latestCallTurn(block: CallBlockEntry): readonly TranscriptEntry[] {
 
 function lastSpokenIn(
   entries: readonly TranscriptEntry[],
-): { text: string; seq: number } | null {
+): { text: string; seq: number; row: ChatItem } | null {
   for (let i = entries.length - 1; i >= 0; i -= 1) {
     const entry = entries[i]!;
     if (entry.type === 'item') {
@@ -2001,7 +2016,7 @@ function lastSpokenIn(
       if (entry.item.kind === 'message' && entry.item.role !== 'user') {
         const text = payloadString(entry.item.payload, 'text');
         if (text !== null && text.trim().length > 0) {
-          return { text, seq: entry.item.seq };
+          return { text, seq: entry.item.seq, row: entry.item };
         }
       }
       continue;

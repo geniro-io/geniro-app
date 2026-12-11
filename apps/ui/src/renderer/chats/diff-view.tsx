@@ -90,6 +90,9 @@ const DIFF_CONTEXT_LINES = 3;
 /** Rows drawn before Show all: an agent's edit can carry the whole file on both sides. */
 export const DIFF_ROW_LIMIT = 400;
 
+/** Rows a file change standing open in the conversation draws before Show all. */
+export const FILE_CHANGE_PREVIEW_ROWS = 40;
+
 /**
  * How far the line diff may search before it gives up and the diff falls back
  * to trimming what the two sides share at either end — two unrelated files

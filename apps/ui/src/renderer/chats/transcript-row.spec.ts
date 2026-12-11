@@ -46,14 +46,14 @@ describe('skipOffscreenRows', () => {
     );
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(
       function (this: HTMLElement) {
-        return Number(this.dataset.height ?? 0);
+        return Math.round(Number(this.dataset.height ?? 0));
       },
     );
   }
 
-  it('holds the rows more than a screen away at their height, and gives them back on undo', () => {
+  it('holds the rows more than a screen away at their exact, unrounded height, and gives them back on undo', () => {
     placeByData();
-    const far = rowAt(-2000, 120);
+    const far = rowAt(-2000, 120.3125);
     const near = rowAt(-300, 80);
     const shown = rowAt(100, 60);
     const below = rowAt(1600, 40);
@@ -61,7 +61,7 @@ describe('skipOffscreenRows', () => {
 
     expect(far.style.getPropertyValue('content-visibility')).toBe('auto');
     expect(far.style.getPropertyValue('contain-intrinsic-size')).toBe(
-      'auto 120px',
+      'auto 120.3125px',
     );
     expect(far.style.getPropertyValue('flex-shrink')).toBe('0');
     expect(below.style.getPropertyValue('content-visibility')).toBe('auto');

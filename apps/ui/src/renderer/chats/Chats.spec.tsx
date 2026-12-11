@@ -4804,6 +4804,43 @@ describe('Chats reconnect seam', () => {
     expect(chatHeaderRenders.count).toBe(0);
   });
 
+  it('draws a change of the stream\u2019s shape at once, before the figures\u2019 redraw interval', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'first question')]);
+    const { client, emitLiveText } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      emitLiveText({
+        runId: 'r1',
+        memberId: null,
+        text: 'The sea',
+        ownerKey: null,
+        thinkingTokens: null,
+        ...LIVE_DELTA_REST,
+      });
+    });
+
+    vi.useFakeTimers({ now: Date.now(), toFake: ['setTimeout', 'Date'] });
+    try {
+      await act(async () => {
+        emitLiveText({
+          runId: 'r1',
+          memberId: null,
+          text: '',
+          ...LIVE_DELTA_REST,
+          ownerKey: null,
+          thinkingTokens: 120,
+          thinkingSince: Date.now() - 40_000,
+          thinkingStretch: 1,
+        });
+      });
+
+      expect(container.textContent).toContain('40s');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('redraws the composer alone while the user types, never the screen around it', async () => {
     // The text was state on this screen, so each keystroke redrew the header,
     // the transcript list and the agents panel — a lag per key on a phone.

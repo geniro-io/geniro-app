@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react';
 
+import { cssZoomOf } from '../components/ui/css-zoom';
 import { cn } from '../components/ui/utils';
 
 /**
@@ -43,7 +44,9 @@ export function skipOffscreenRows(root: HTMLElement): () => void {
     root.querySelectorAll<HTMLElement>(`[${ROW_ATTRIBUTE}]`),
   ).filter((row) => row.querySelector(`[${ROW_ATTRIBUTE}]`) === null);
   const boxes = rows.map((row) => row.getBoundingClientRect());
-  const heights = rows.map((row) => row.offsetHeight);
+  // Unrounded: a rounded height drifts the reader by every held row's rounding.
+  const zoom = cssZoomOf(root);
+  const heights = boxes.map((box) => box.height / zoom);
   const held: HTMLElement[] = [];
   rows.forEach((row, index) => {
     const box = boxes[index]!;

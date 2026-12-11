@@ -1,5 +1,6 @@
 import type {
   AgentKind,
+  LoginSessionDto,
   McpRegistryServer,
   NeededSignInsDto,
   TeamMember,
@@ -117,9 +118,11 @@ export function runAccountsOf(
 }
 
 /**
- * The rows with the sign-in under way kept on — an account's, or a CLI's own
- * MCP server's: its row leaves the list once the daemon hears it worked, and
- * the panel drawn under it stays until Dismiss.
+ * The rows with the run's own sign-in under way kept on — an account's, or a
+ * CLI's own MCP server's — while it runs or after it failed, so its panel
+ * stays under its row. A sign-in that worked keeps no row: the card follows
+ * the daemon's answer. A sign-in of an account the run does not run on adds
+ * nothing.
  */
 export function withSignInUnderWay(
   rows: readonly SignInRow[],
@@ -127,13 +130,18 @@ export function withSignInUnderWay(
     kind: AgentKind;
     configDir: string | null;
     server: string | null;
+    status: LoginSessionDto['status'];
   } | null,
   accounts: readonly RunAccount[],
 ): SignInRow[] {
-  if (target === null) {
+  if (target === null || target.status === 'succeeded') {
     return [...rows];
   }
   const key = accountKeyOf({ agent: target.kind, configDir: target.configDir });
+  const account = accounts.find((held) => accountKeyOf(held) === key);
+  if (account === undefined) {
+    return [...rows];
+  }
   if (target.server !== null) {
     const rowKey = `cli-mcp:${key}:${target.server}`;
     return rows.some((row) => row.key === rowKey)
@@ -152,15 +160,13 @@ export function withSignInUnderWay(
   if (rows.some((row) => row.key === `account:${key}`)) {
     return [...rows];
   }
-  const seats =
-    accounts.find((account) => accountKeyOf(account) === key)?.seats ?? [];
   return [
     {
       kind: 'account',
       key: `account:${key}`,
       agent: target.kind,
       configDir: target.configDir,
-      seats,
+      seats: account.seats,
     },
     ...rows,
   ];

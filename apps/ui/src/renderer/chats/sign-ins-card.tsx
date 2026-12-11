@@ -134,6 +134,7 @@ export function SignInsCard({
           login.error !== null &&
           isTarget(row, login.errorTarget);
         const server = row.kind !== 'account';
+        const signedIn = shown && running.session.status === 'succeeded';
         const press = (): void => {
           if (row.kind === 'account') {
             void login.start(row.agent, row.configDir);
@@ -147,23 +148,21 @@ export function SignInsCard({
             setRegistryOpen(row.server.id);
           }
         };
-        const action =
-          server &&
+        const action = signedIn ? null : server &&
           (remote || (row.kind === 'registry' && registryApi === null)) ? (
-            <McpSignInOnMac />
-          ) : row.kind === 'registry' &&
-            registryOpen === row.server.id ? null : (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-slot="sign-ins-log-in"
-              disabled={row.kind !== 'registry' && busy}
-              title={`Log in to ${text}`}
-              onClick={press}>
-              {starting ? 'Logging in…' : 'Log in'}
-            </Button>
-          );
+          <McpSignInOnMac />
+        ) : row.kind === 'registry' && registryOpen === row.server.id ? null : (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-slot="sign-ins-log-in"
+            disabled={row.kind !== 'registry' && busy}
+            title={`Log in to ${text}`}
+            onClick={press}>
+            {starting ? 'Logging in…' : 'Log in'}
+          </Button>
+        );
         const Glyph = server ? Plug : KeyRound;
         return (
           <li

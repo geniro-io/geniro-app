@@ -125,6 +125,38 @@ describe('useRunSignIns', () => {
     expect(seen.at(-1)).toEqual({ accounts: [], mcpServers: [] });
   });
 
+  it('counts a refresh answered only once a read asked after it has answered', async () => {
+    const answers: ((value: NeededSignInsDto) => void)[] = [];
+    const readNeededSignIns = vi.fn(
+      () =>
+        new Promise<NeededSignInsDto>((resolve) => {
+          answers.push(resolve);
+        }),
+    );
+    const api = { readNeededSignIns };
+    let state: ReturnType<typeof useRunSignIns> | null = null;
+    function Probe(): null {
+      state = useRunSignIns(api, accounts, null);
+      return null;
+    }
+    act(() => root.render(<Probe />));
+    await flush();
+    expect(readNeededSignIns).toHaveBeenCalledTimes(1);
+
+    let ticket = 0;
+    act(() => {
+      ticket = state!.refresh();
+    });
+    answers[0]!({ accounts: [], mcpServers: [] });
+    await flush();
+    expect(state!.answeredThrough).toBeLessThan(ticket);
+    expect(readNeededSignIns).toHaveBeenCalledTimes(2);
+
+    answers[1]!({ accounts: [], mcpServers: [] });
+    await flush();
+    expect(state!.answeredThrough).toBe(ticket);
+  });
+
   it('asks nothing for a run with no account', async () => {
     const api = { readNeededSignIns: vi.fn() };
     function Probe(): null {

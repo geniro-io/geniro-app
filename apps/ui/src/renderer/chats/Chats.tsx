@@ -10057,9 +10057,12 @@ export function Chats({
   // reason its sibling is: the controller's callbacks are keyed on identity,
   // and a fresh closure per render is how a poll ends up never firing.
   const mcpRecheckRef = useRef<(server: string) => void>(() => undefined);
-  const signInsRefreshRef = useRef<() => void>(() => undefined);
+  const signInsRefreshRef = useRef<() => number>(() => 0);
+  const signInsTicketRef = useRef<number | null>(null);
   const login = useCliLogin(apis, (settled) => {
-    signInsRefreshRef.current();
+    const ticket = signInsRefreshRef.current();
+    signInsTicketRef.current =
+      settled.session.status === 'succeeded' ? ticket : null;
     if (settled.server !== null) {
       // The ONE row, never the whole folder. Re-dialling everything to answer
       // "did that sign-in land" is what made the user wait ~30s and then press
@@ -10300,6 +10303,19 @@ export function Chats({
   const signingKind = login.login?.kind ?? null;
   const signingConfigDir = login.login?.configDir ?? null;
   const signingServer = login.login?.server ?? null;
+  const signingStatus = login.login?.session.status ?? null;
+  useEffect(() => {
+    const ticket = signInsTicketRef.current;
+    if (
+      ticket === null ||
+      signingStatus !== 'succeeded' ||
+      runSignIns.answeredThrough < ticket
+    ) {
+      return;
+    }
+    signInsTicketRef.current = null;
+    login.dismiss();
+  }, [login, signingStatus, runSignIns.answeredThrough]);
   const signInRows = useMemo(
     () =>
       withSignInUnderWay(
@@ -10310,12 +10326,13 @@ export function Chats({
           projectDisabled: mcpRegistryServers.projectDisabled ?? [],
           members: activeRun?.teamId ? wfNodes.agents : null,
         }),
-        signingKind === null
+        signingKind === null || signingStatus === null
           ? null
           : {
               kind: signingKind,
               configDir: signingConfigDir,
               server: signingServer,
+              status: signingStatus,
             },
         runAccounts,
       ),
@@ -10329,6 +10346,7 @@ export function Chats({
       signingKind,
       signingConfigDir,
       signingServer,
+      signingStatus,
     ],
   );
   const dockShown = useMemo(

@@ -200,6 +200,39 @@ describe('SignInsCard', () => {
     expect(logInButtons().every((button) => button.disabled)).toBe(true);
   });
 
+  it('offers no Log in on a row whose sign-in worked, only its confirmation', () => {
+    for (const status of ['succeeded', 'failed'] as const) {
+      const session = {
+        id: 's1',
+        agent: 'cursor-agent',
+        status,
+        url: null,
+        message: null,
+      } as LoginSessionDto;
+      draw(
+        [account, cliServer],
+        controller({
+          login: {
+            kind: 'cursor-agent',
+            session,
+            server: null,
+            configDir: '/cfg/two',
+          },
+        }),
+      );
+      const rows = container.querySelectorAll('[data-slot="sign-ins-row"]');
+      expect(
+        rows[0]!.querySelector('[data-slot="cli-login-progress"]'),
+      ).not.toBeNull();
+      expect(
+        rows[0]!.querySelector('[data-slot="sign-ins-log-in"]') === null,
+      ).toBe(status === 'succeeded');
+      expect(
+        rows[1]!.querySelector('[data-slot="sign-ins-log-in"]'),
+      ).not.toBeNull();
+    }
+  });
+
   it('on a phone offers the account sign-in and sends a server to the Mac', () => {
     draw([account, cliServer, registry], controller(), true);
     expect(logInButtons()).toHaveLength(1);

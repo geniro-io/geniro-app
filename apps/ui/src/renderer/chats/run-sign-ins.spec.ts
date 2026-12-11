@@ -199,7 +199,12 @@ describe('withSignInUnderWay', () => {
     expect(
       withSignInUnderWay(
         [],
-        { kind: 'cursor-agent', configDir: '/cfg/two', server: null },
+        {
+          kind: 'cursor-agent',
+          configDir: '/cfg/two',
+          server: null,
+          status: 'waiting',
+        },
         accounts,
       ),
     ).toEqual([
@@ -217,7 +222,12 @@ describe('withSignInUnderWay', () => {
     expect(
       withSignInUnderWay(
         [],
-        { kind: 'cursor-agent', configDir: '/cfg/two', server: 'linear' },
+        {
+          kind: 'cursor-agent',
+          configDir: '/cfg/two',
+          server: 'linear',
+          status: 'verifying',
+        },
         accounts,
       ),
     ).toEqual([
@@ -237,9 +247,38 @@ describe('withSignInUnderWay', () => {
         kind: 'cursor-agent' as const,
         configDir: '/cfg/two',
         server,
+        status: 'waiting' as const,
       };
       const listed = withSignInUnderWay([], target, accounts);
       expect(withSignInUnderWay(listed, target, accounts)).toEqual(listed);
+    }
+  });
+
+  it('keeps a failed sign-in on the card with its row, and drops one that worked', () => {
+    for (const server of [null, 'linear']) {
+      const target = {
+        kind: 'cursor-agent' as const,
+        configDir: '/cfg/two',
+        server,
+      };
+      expect(
+        withSignInUnderWay([], { ...target, status: 'failed' }, accounts),
+      ).toHaveLength(1);
+      expect(
+        withSignInUnderWay([], { ...target, status: 'succeeded' }, accounts),
+      ).toEqual([]);
+    }
+  });
+
+  it('adds no sign-in of an account the run does not run on', () => {
+    for (const server of [null, 'linear']) {
+      expect(
+        withSignInUnderWay(
+          [],
+          { kind: 'cursor-agent', configDir: null, server, status: 'waiting' },
+          accounts,
+        ),
+      ).toEqual([]);
     }
   });
 });

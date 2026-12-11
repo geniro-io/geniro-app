@@ -210,7 +210,10 @@ export function ThreadRequestActions({
   return (
     <div
       data-slot={`${slot}-actions`}
-      className="-mx-1 flex flex-wrap items-center gap-1">
+      className={cn(
+        'flex items-center',
+        iconOnly ? 'shrink-0 gap-[2px]' : '-mx-1 flex-wrap gap-1',
+      )}>
       {pressesInRow ? (
         <ThreadCardActions
           slot={slot}
@@ -291,10 +294,11 @@ export function ThreadRequestHead({
 }
 
 /**
- * A docked card's own header row: the thread's face and title, its state as a
- * glyph and its ways in as icon buttons, with the card's count of questions
- * after the title. The chips and the question label are left out; the state
- * word is the glyph's name.
+ * A docked card's own header row: the thread's face and title, the card's
+ * count of questions and its state as a glyph after the title, and its ways in
+ * as icon buttons at the row's right end, set as a window head sets its own.
+ * The chips and the question label are left out; the state word is the glyph's
+ * name.
  */
 function ThreadRequestDockHead({
   threadRunId,
@@ -314,7 +318,7 @@ function ThreadRequestDockHead({
   const identity = known ?? bareThreadIdentity(title);
   const word = STATE_GLYPH[state].word;
   return (
-    <div className="flex min-h-[36px] min-w-0 items-center pr-[10px] pl-[12px]">
+    <div className="flex min-h-[36px] min-w-0 flex-col justify-center pr-[5px] pl-[12px]">
       <ThreadHead
         identity={identity}
         slot="thread-question"
@@ -322,14 +326,12 @@ function ThreadRequestDockHead({
         showChips={false}
         onOpen={open === null ? undefined : () => open(threadRunId)}
         titleSuffix={
-          meta === null ? undefined : (
-            <span className="shrink-0 text-[12px] whitespace-nowrap text-hint">
-              {meta}
-            </span>
-          )
-        }
-        aside={
-          <>
+          <span className="flex shrink-0 items-center gap-1.5">
+            {meta === null ? null : (
+              <span className="text-[12px] whitespace-nowrap text-hint">
+                {meta}
+              </span>
+            )}
             <span
               role="img"
               aria-label={word}
@@ -338,12 +340,14 @@ function ThreadRequestDockHead({
               className="inline-flex">
               <StateGlyph state={state} />
             </span>
-            <ThreadRequestActions
-              threadRunId={threadRunId}
-              title={title}
-              iconOnly
-            />
-          </>
+          </span>
+        }
+        aside={
+          <ThreadRequestActions
+            threadRunId={threadRunId}
+            title={title}
+            iconOnly
+          />
         }
       />
     </div>

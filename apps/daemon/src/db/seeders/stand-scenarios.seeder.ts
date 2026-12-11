@@ -1135,6 +1135,8 @@ export const STAND_STUB_PROMPTS = {
   teamMember: 'stand:team-member',
   /** A busy thread: live text every 100 ms and a tool call with its result every 2 s, until the release file exists. */
   chatter: 'stand:chatter',
+  /** A team lead like `teamLead` whose builder and reviewer both play `chatter`: two members streaming live text at once. No other prompt may be part of it: the stub takes the first prompt a message contains. */
+  chatterTeamLead: 'stand:busy-team-lead',
 } as const;
 
 /** The stub's background commands: long, so the panel shows how they cut. */
@@ -1355,11 +1357,11 @@ const TEAM_CALLS = [
   { agent: 'builder', title: 'Build the export button', task: 'Build the export button and its tests.' },
   { agent: 'reviewer', title: 'Review the export route', task: 'Review the export route as it lands.' },
 ];
-const teamLeadTurn = () => {
+const teamLeadTurn = (memberPrompt) => () => {
   const server = geniroServer();
   const callTool = 'mcp__' + (server ? server.name : 'geniro') + '__call_agent';
   send(initLine(['Bash', callTool]));
-  const calls = TEAM_CALLS.map((call) => ({ ...call, toolUseId: newId('toolu'), input: { agent: call.agent, title: call.title, message: PROMPTS.teamMember + ' ' + call.task, mode: 'async' } }));
+  const calls = TEAM_CALLS.map((call) => ({ ...call, toolUseId: newId('toolu'), input: { agent: call.agent, title: call.title, message: memberPrompt + ' ' + call.task, mode: 'async' } }));
   send(assistantLine([{ type: 'text', text: 'Splitting the work between the builder and the reviewer.' }, ...calls.map((call) => ({ type: 'tool_use', id: call.toolUseId, name: callTool, input: call.input }))], null, 'stand-stub', usage, 'tool_use'));
   (async () => {
     for (const call of calls) {
@@ -1446,9 +1448,10 @@ const BEHAVIOURS = {
   questions: questionsTurn,
   subagents: subagentsTurn,
   backgroundSubagent: backgroundSubagentTurn,
-  teamLead: teamLeadTurn,
+  teamLead: teamLeadTurn(PROMPTS.teamMember),
   teamMember: teamMemberTurn,
   chatter: chatterTurn,
+  chatterTeamLead: teamLeadTurn(PROMPTS.chatter),
 };
 if (argv.includes('--version')) {
   process.stdout.write('2.1.325 (Claude Code)\\n');

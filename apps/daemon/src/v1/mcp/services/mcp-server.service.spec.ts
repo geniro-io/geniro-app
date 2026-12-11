@@ -219,6 +219,7 @@ import { ExecuteTool } from '../tools/execute/execute.tool';
 import { GoalsTool } from '../tools/goals/goals.tool';
 import { createMcpTools, type McpToolDeps } from '../tools/mcp-tools';
 import { MoveStageTool } from '../tools/move-stage/move-stage.tool';
+import { NotifyUserTool } from '../tools/notify-user/notify-user.tool';
 import { proposePlanInstructions } from '../tools/propose-plan/propose-plan.instructions';
 import { showArtifactInstructions } from '../tools/show-artifact/show-artifact.instructions';
 import { ShowArtifactTool } from '../tools/show-artifact/show-artifact.tool';
@@ -3936,6 +3937,102 @@ describe('McpServerService', () => {
     );
     const result = json().result as { isError: boolean };
     expect(result.isError).toBe(true);
+    expect(sent).toEqual([]);
+  });
+
+  it('offers notify_user to a team lead in its own conversation only', () => {
+    const notices = new NotifyBroker();
+    notices.register('run-1', 'lead', async () => ({ status: 'sent' }), {
+      offeredTo: (conversationId) => conversationId === null,
+    });
+    const tool = new NotifyUserTool(notices);
+
+    expect(
+      tool.list({ runId: 'run-1', memberId: 'lead', conversationId: null }),
+    ).toHaveLength(1);
+    expect(
+      tool.list({ runId: 'run-1', memberId: 'lead', conversationId: 'call-1' }),
+    ).toEqual([]);
+  });
+
+  it("publishes a team lead's own notify_user call once and answers sent", async () => {
+    const notices = new NotifyBroker();
+    const sent: string[] = [];
+    notices.register(
+      'run-1',
+      'lead',
+      async (message) => {
+        sent.push(message);
+        return { status: 'sent' };
+      },
+      { offeredTo: (conversationId) => conversationId === null },
+    );
+    const { json } = await post(
+      service(
+        new CallBroker(),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        notices,
+      ),
+      'run-1',
+      'lead',
+      rpc('tools/call', {
+        name: HOST_NOTIFY_TOOL,
+        arguments: { message: 'The dev server is ready.' },
+      }),
+    );
+    const result = json().result as {
+      content: { text: string }[];
+      isError: boolean;
+    };
+    expect(sent).toEqual(['The dev server is ready.']);
+    expect(result.isError).toBe(false);
+    expect(result.content[0]!.text).toContain('Notification sent');
+  });
+
+  it("refuses a team lead's notify_user call from a callee conversation, publishing nothing", async () => {
+    const notices = new NotifyBroker();
+    const sent: string[] = [];
+    notices.register(
+      'run-1',
+      'lead',
+      async (message) => {
+        sent.push(message);
+        return { status: 'sent' };
+      },
+      { offeredTo: (conversationId) => conversationId === null },
+    );
+    const { json } = await post(
+      service(
+        new CallBroker(),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        notices,
+      ),
+      'run-1',
+      'lead',
+      rpc('tools/call', {
+        name: HOST_NOTIFY_TOOL,
+        arguments: { message: 'The dev server is ready.' },
+      }),
+      'call-1',
+    );
+    const result = json().result as {
+      content: { text: string }[];
+      isError: boolean;
+    };
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toContain('Not sent');
     expect(sent).toEqual([]);
   });
 

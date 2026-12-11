@@ -6,6 +6,7 @@ import { isHostKnowledgeCall } from '../../agents/utils/host-knowledge';
 import { isHostMcpServersCall } from '../../agents/utils/host-mcp-servers';
 import { isHostMemoryCall } from '../../agents/utils/host-memory';
 import { isHostMilestoneCall } from '../../agents/utils/host-milestone';
+import { isHostNotifyCall } from '../../agents/utils/host-notify';
 import { isHostProjectInstructionsCall } from '../../agents/utils/host-project-instructions';
 import { isHostQuestionCall } from '../../agents/utils/host-question';
 import { isHostResourceCall } from '../../agents/utils/host-resource-card';
@@ -17,7 +18,8 @@ import { isHostTeamProposalCall } from '../../agents/utils/host-teams';
  * does: the shared memory and the knowledge store, whose limits live in their
  * services (`isHostMemoryCall`, `isHostKnowledgeCall`); reading back the run's
  * own page answers (`isHostArtifactAnswersCall`); a step, which writes only
- * its own row (`isHostMilestoneCall`); the lead's `propose_team`,
+ * its own row (`isHostMilestoneCall`); the lead's `notify_user`, which writes
+ * no row (`isHostNotifyCall`); the lead's `propose_team`,
  * `save_project_instructions` and resource tools, whose own card is the gate;
  * reading Geniro's MCP list and checking an approved server
  * (`isHostMcpServersCall`); and `execute`, whose every call is held to this rule on its own.
@@ -35,6 +37,7 @@ export function teamApprovesHostTool(
     isHostAnswerReviewCommentCall(serverName, toolName) ||
     isHostBrowserCall(serverName, toolName) ||
     isHostMilestoneCall(serverName, toolName) ||
+    isHostNotifyCall(serverName, toolName) ||
     isHostTeamProposalCall(serverName, toolName) ||
     isHostProjectInstructionsCall(serverName, toolName) ||
     isHostResourceCall(serverName, toolName) ||

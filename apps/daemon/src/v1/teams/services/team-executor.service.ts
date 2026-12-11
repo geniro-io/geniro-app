@@ -135,6 +135,7 @@ import { MessageSendService } from '../../agents/services/message-send.service';
 import { MilestoneBroker } from '../../agents/services/milestone.broker';
 import { MonitorBroker } from '../../agents/services/monitor.broker';
 import { MonitorRegistry } from '../../agents/services/monitor.registry';
+import { notifierOf, NotifyBroker } from '../../agents/services/notify.broker';
 import {
   partialOwnerKey,
   PartialStreamService,
@@ -1171,6 +1172,8 @@ export class TeamExecutorService
     @Optional() private readonly hostWakes?: HostWakeBus,
     /** Which runs are this profile's own; absent (the positional specs) owns every run. */
     @Optional() private readonly profiles?: ProfileIdentityService,
+    /** The lead's `notify_user`, optional on `artifacts`' terms. */
+    @Optional() private readonly notices?: NotifyBroker,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -4063,6 +4066,13 @@ export class TeamExecutorService
       }
       if (node.id !== lead) {
         continue;
+      }
+      if (this.notices !== undefined) {
+        disposers.push(
+          this.notices.register(runId, node.id, notifierOf(this.bus, runId), {
+            offeredTo,
+          }),
+        );
       }
       if (this.teamProposals !== undefined) {
         disposers.push(

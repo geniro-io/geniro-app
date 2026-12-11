@@ -122,6 +122,7 @@ import type { McpHarvestStore } from '../../agents/services/mcp-harvest.store';
 import { MessageSendService } from '../../agents/services/message-send.service';
 import { MilestoneBroker } from '../../agents/services/milestone.broker';
 import type { MonitorRegistry } from '../../agents/services/monitor.registry';
+import { NotifyBroker } from '../../agents/services/notify.broker';
 import { PartialStreamService } from '../../agents/services/partial-stream.service';
 import { PluginProposalBroker } from '../../agents/services/plugin-proposal.broker';
 import { ProcessRegistry } from '../../agents/services/process-registry';
@@ -1425,6 +1426,8 @@ function setup(
     goalWriters?: GoalWritersBroker;
     /** The lead's `save_plugin` gate, when a test reads it. */
     pluginCards?: PluginProposalBroker;
+    /** The lead's `notify_user` gate, when a test reads it. */
+    notices?: NotifyBroker;
     /** How long cards held a member's CLI-timed turns, when a test drives it. */
     heldWork?: Pick<HeldWorkService, 'catchUpRun'>;
     /** Wakes for members' commands that end after their turn, when a test drives them. */
@@ -2017,6 +2020,7 @@ function setup(
     undefined,
     opts.hostWakes,
     opts.profiles,
+    opts.notices,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -9715,11 +9719,13 @@ describe('TeamExecutorService — agent calls', () => {
       const projectInstructionCards = new ProjectInstructionsBroker();
       const goalWriters = new GoalWritersBroker();
       const pluginCards = new PluginProposalBroker();
+      const notices = new NotifyBroker();
       const harness = setup(4870, {
         teamProposals,
         projectInstructionCards,
         goalWriters,
         pluginCards,
+        notices,
       });
       const raised: string[] = [];
       harness.service.useLeadProjectCards(async (runId) => {
@@ -9741,6 +9747,7 @@ describe('TeamExecutorService — agent calls', () => {
         projectInstructionCards,
         goalWriters,
         pluginCards,
+        notices,
         raised,
         raisedPlugins,
         team,
@@ -9861,6 +9868,25 @@ describe('TeamExecutorService — agent calls', () => {
       await drain();
       expect(teamProposals.canPropose(run.id, 'a', null)).toBe(true);
       expect(projectInstructionCards.canPropose(run.id, 'a', null)).toBe(true);
+    });
+
+    it('offers notify_user to the lead in its own conversation while its turn runs, and to no other member', async () => {
+      const { service, claude, notices, team } = leadSetup();
+      const run = await service.startRun({
+        slug: 'lead',
+        team,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+
+      expect(notices.canNotify(run.id, 'a', null)).toBe(true);
+      expect(notices.canNotify(run.id, 'a', 'call-1')).toBe(false);
+      expect(notices.canNotify(run.id, 'b', null)).toBe(false);
+
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+      expect(notices.canNotify(run.id, 'a', null)).toBe(false);
     });
 
     it.each([

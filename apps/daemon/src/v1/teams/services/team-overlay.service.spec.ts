@@ -16,6 +16,9 @@ interface FakeProject {
   id: string;
   name: string;
   teamSlug: string | null;
+  folder?: string;
+  agentKind?: string | null;
+  configDir?: string | null;
 }
 
 describe('TeamOverlayService', () => {
@@ -315,5 +318,104 @@ describe('TeamOverlayService', () => {
     );
     expect(written.team).toBe('team-saved');
     expect((await overlays.get('dev', 'p1'))!.hash).toBe(written.overlay.hash);
+  });
+
+  describe('cliProfilesForProject', () => {
+    it('lists the project’s own profile, then the overlaid members and pool members, each once', async () => {
+      await store.create(
+        teamOf(
+          [
+            member('lead', {
+              agent: 'claude',
+              configDir: '/cfg/team',
+              pool: [
+                { agent: 'codex', approval: 'auto' },
+                { agent: 'claude', approval: 'auto', configDir: '/cfg/pool' },
+              ],
+            }),
+            member('reviewer', { agent: 'claude' }),
+            member('twin', { agent: 'codex' }),
+          ],
+          { name: 'Cli' },
+        ),
+        'cli',
+      );
+      projects.set('p4', {
+        id: 'p4',
+        name: 'Cli',
+        teamSlug: 'cli',
+        folder: '/work/cli',
+        agentKind: 'claude',
+        configDir: '/cfg/project',
+      });
+      await overlays.save(
+        'cli',
+        'p4',
+        { members: { lead: { settings: { configDir: '/cfg/overlay' } } } },
+        null,
+      );
+
+      expect(await service.cliProfilesForProject('p4')).toEqual({
+        folder: '/work/cli',
+        profiles: [
+          { agentKind: 'claude', dir: '/cfg/project' },
+          { agentKind: 'claude', dir: '/cfg/overlay' },
+          { agentKind: 'codex', dir: null },
+          { agentKind: 'claude', dir: '/cfg/pool' },
+          { agentKind: 'claude', dir: null },
+        ],
+      });
+    });
+
+    it('answers the project’s own profile alone when it has no team', async () => {
+      projects.set('p5', {
+        id: 'p5',
+        name: 'Bare',
+        teamSlug: null,
+        folder: '/work/bare',
+        agentKind: 'codex',
+        configDir: null,
+      });
+
+      expect(await service.cliProfilesForProject('p5')).toEqual({
+        folder: '/work/bare',
+        profiles: [{ agentKind: 'codex', dir: null }],
+      });
+    });
+
+    it('answers the project’s own profile alone when its team cannot be read', async () => {
+      projects.set('p6', {
+        id: 'p6',
+        name: 'Gone',
+        teamSlug: 'no-such-team',
+        folder: '/work/gone',
+        agentKind: 'claude',
+        configDir: '/cfg/project',
+      });
+
+      expect(await service.cliProfilesForProject('p6')).toEqual({
+        folder: '/work/gone',
+        profiles: [{ agentKind: 'claude', dir: '/cfg/project' }],
+      });
+    });
+
+    it('answers an empty list for a project with no profile of its own and no team', async () => {
+      projects.set('p7', {
+        id: 'p7',
+        name: 'Empty',
+        teamSlug: null,
+        folder: '/work/empty',
+        agentKind: null,
+        configDir: null,
+      });
+
+      expect((await service.cliProfilesForProject('p7')).profiles).toEqual([]);
+    });
+
+    it('refuses an unknown project', async () => {
+      await expect(service.cliProfilesForProject('nope')).rejects.toThrow(
+        /No project/,
+      );
+    });
   });
 });

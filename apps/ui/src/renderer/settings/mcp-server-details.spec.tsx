@@ -178,6 +178,7 @@ function aDiscovered(
     nameTaken: false,
     inGeniro: null,
     renamedFrom: null,
+    heldIn: [],
     variants: 1,
     mergeKey: null,
     ...overrides,

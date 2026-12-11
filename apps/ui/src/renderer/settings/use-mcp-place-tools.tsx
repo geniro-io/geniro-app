@@ -57,11 +57,11 @@ export function useMcpPlaceTools({
 }): {
   actions: React.ReactNode;
   overlays: React.ReactNode;
-  /** Opens the move window, on one source when given; absent where the move cannot happen (a paired phone). */
-  openMove: ((initialSource?: string) => void) | undefined;
+  /** Opens the move window; absent where the move cannot happen (a paired phone). */
+  openMove: (() => void) | undefined;
 } {
   const [adding, setAdding] = useState<McpAddInitial | null>(null);
-  const [moving, setMoving] = useState<{ source: string | null } | null>(null);
+  const [moving, setMoving] = useState(false);
   const into: McpMoveDestination =
     project === null
       ? { kind: 'global' }
@@ -91,7 +91,7 @@ export function useMcpPlaceTools({
         variant="ghost"
         size="sm"
         title={`Move servers your agents’ CLIs run into ${placeName}`}
-        onClick={() => setMoving({ source: null })}>
+        onClick={() => setMoving(true)}>
         <Import aria-hidden="true" />
         Move from your CLIs…
       </Button>
@@ -115,18 +115,17 @@ export function useMcpPlaceTools({
             onClose={closeAdd}
           />
         )}
-        {moving === null ? null : (
+        {moving ? (
           <McpMigrationDialog
             open
             into={into}
-            initialSource={moving.source}
             readProfiles={readProfiles}
             onClose={() => {
-              setMoving(null);
+              setMoving(false);
               onChanged(null);
             }}
             onAddByHand={(server: McpDiscoveredServer) => {
-              setMoving(null);
+              setMoving(false);
               setAdding(addInitialOf(server));
             }}
             api={api}
@@ -135,15 +134,13 @@ export function useMcpPlaceTools({
             client={client}
             remote={remote}
           />
-        )}
+        ) : null}
       </>
     );
 
   return {
     actions,
     overlays,
-    openMove: canChange
-      ? (initialSource?: string) => setMoving({ source: initialSource ?? null })
-      : undefined,
+    openMove: canChange ? () => setMoving(true) : undefined,
   };
 }

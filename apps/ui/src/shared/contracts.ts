@@ -625,6 +625,11 @@ export interface Settings {
    * once: set when it closes by any button. Desktop only.
    */
   mcpMigrationOffered: boolean;
+  /**
+   * The CLI servers the user dismissed from the move popup, by their
+   * discovered key: the popup and its banners stop offering them. Desktop only.
+   */
+  mcpMigrationDismissed: string[];
   /** The hands-on practice on sample items: progress, and what it created. */
   practice: PracticeProgress;
   /** Absolute path to the user's working project folder (agent cwd). */
@@ -1140,6 +1145,7 @@ export const DEFAULT_SETTINGS: Settings = {
   onboardingProgress: null,
   featureGuideShown: false,
   mcpMigrationOffered: false,
+  mcpMigrationDismissed: [],
   practice: DEFAULT_PRACTICE,
   projectFolder: null,
   recentFolders: [],

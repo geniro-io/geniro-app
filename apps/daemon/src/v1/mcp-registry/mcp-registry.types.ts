@@ -312,6 +312,11 @@ export const McpDiscoveredServerSchema = z
       .describe(
         'The registry id of a server in its destination with this same URL or command line; a move adds its sources there',
       ),
+    heldIn: z
+      .array(z.string())
+      .describe(
+        'Registry ids, in any place, of Geniro servers with the same URL or command line',
+      ),
     renamedFrom: z
       .string()
       .nullable()

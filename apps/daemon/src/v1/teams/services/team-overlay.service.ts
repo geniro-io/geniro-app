@@ -11,7 +11,9 @@ import { BaseException, NotFoundException } from '@packages/common';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
+import type { AgentKind } from '../../runs/runs.types';
 import {
+  type ProjectCliProfiles,
   type ProjectTeamOverlay,
   type Team,
   type TeamOverlay,
@@ -520,6 +522,51 @@ export class TeamOverlayService
         Number(b.active) - Number(a.active) ||
         a.teamName.localeCompare(b.teamName),
     );
+  }
+
+  /**
+   * The CLI profiles `projectId`'s runs use: the project's own, then every
+   * member and pool member of its default team with the project's overlay
+   * applied. A team that cannot be read leaves the project's own alone.
+   */
+  async cliProfilesForProject(projectId: string): Promise<ProjectCliProfiles> {
+    const project = await this.requireProject(projectId);
+    const profiles: ProjectCliProfiles['profiles'] = [];
+    const add = (
+      agentKind: AgentKind,
+      dir: string | null | undefined,
+    ): void => {
+      const value = dir ?? null;
+      if (!profiles.some((p) => p.agentKind === agentKind && p.dir === value)) {
+        profiles.push({ agentKind, dir: value });
+      }
+    };
+    if (project.agentKind !== null) {
+      add(project.agentKind, project.configDir);
+    }
+    if (project.teamSlug !== null) {
+      try {
+        const { team } = await this.effectiveBySlug(
+          project.teamSlug,
+          projectId,
+        );
+        for (const member of team.members) {
+          add(member.agent, member.configDir);
+          for (const pooled of member.pool ?? []) {
+            add(pooled.agent, pooled.configDir);
+          }
+        }
+      } catch (error) {
+        const unreadable =
+          error instanceof NotFoundException ||
+          (error instanceof BaseException &&
+            error.errorCode.startsWith('TEAM_OVERLAY_'));
+        if (!unreadable) {
+          throw error;
+        }
+      }
+    }
+    return { folder: project.folder, profiles };
   }
 
   private async scopeOf(

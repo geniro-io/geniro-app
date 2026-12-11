@@ -277,6 +277,9 @@ export class McpDiscoveryService {
           ),
         inGeniro: same === undefined ? null : mcpServerId(projectId, same.name),
         inGeniroName: same?.name ?? null,
+        heldIn: registered
+          .filter((server) => server.identity === identity)
+          .map((server) => mcpServerId(server.projectId, server.name)),
         renamedFrom: null,
         variants: new Set(
           entries.map((entry) => discoveredKeyOf(entry.definition)),

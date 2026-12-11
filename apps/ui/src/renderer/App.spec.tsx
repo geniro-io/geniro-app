@@ -1404,8 +1404,7 @@ describe('App — the Geniro guide', () => {
 
   describe('the MCP migration popup', () => {
     const popup = (): boolean =>
-      document.body.textContent?.includes('Move your MCP servers to Geniro') ??
-      false;
+      document.body.textContent?.includes('Move MCP servers') ?? false;
     const settled: Partial<Settings> = {
       featureGuideShown: true,
       lastChatTarget: 'claude',
@@ -1442,6 +1441,7 @@ describe('App — the Geniro guide', () => {
       nameTaken: false,
       inGeniro: null,
       renamedFrom: null,
+      heldIn: [],
     };
 
     /** A daemon whose CLIs hold these servers; records what discovery was asked. */
@@ -1523,11 +1523,11 @@ describe('App — the Geniro guide', () => {
       expect(popup()).toBe(true);
       expect(offer()).toBeNull();
 
-      const notNow = [...document.querySelectorAll('button')].find(
-        (button) => button.textContent?.trim() === 'Not now',
+      const closeButton = [...document.querySelectorAll('button')].find(
+        (button) => button.getAttribute('aria-label') === 'Close',
       );
       await act(async () => {
-        notNow?.click();
+        closeButton?.click();
       });
       await flush();
       await flush();
@@ -1582,7 +1582,7 @@ describe('App — the Geniro guide', () => {
       expect(daemon.asked()).toBe(0);
     });
 
-    it('records mcpMigrationOffered when Not now closes it', async () => {
+    it('records mcpMigrationOffered when its X closes it', async () => {
       daemonWith([aServer]);
       const writes: Partial<Settings>[] = [];
       await bootReady(settled, {
@@ -1593,13 +1593,13 @@ describe('App — the Geniro guide', () => {
       });
       await flush();
       await flush();
-      const notNow = [...document.querySelectorAll('button')].find(
-        (button) => button.textContent?.trim() === 'Not now',
+      const closeButton = [...document.querySelectorAll('button')].find(
+        (button) => button.getAttribute('aria-label') === 'Close',
       );
-      expect(notNow).toBeDefined();
+      expect(closeButton).toBeDefined();
 
       await act(async () => {
-        notNow?.click();
+        closeButton?.click();
       });
       await flush();
 

@@ -160,3 +160,22 @@ describe('team avatar routes', () => {
     });
   });
 });
+
+describe('GET /v1/teams/project-cli-profiles/:projectId', () => {
+  it('hands the project to the overlay service and answers what it computed', async () => {
+    const profiles = {
+      folder: '/work/app',
+      profiles: [{ agentKind: 'claude' as const, dir: null }],
+    };
+    const overlays = { cliProfilesForProject: vi.fn(async () => profiles) };
+    const controller = Object.create(
+      TeamsController.prototype,
+    ) as TeamsController;
+    Object.assign(controller, { overlays });
+
+    await expect(controller.listProjectCliProfiles('p1')).resolves.toEqual(
+      profiles,
+    );
+    expect(overlays.cliProfilesForProject).toHaveBeenCalledWith('p1');
+  });
+});

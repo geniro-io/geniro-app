@@ -37,6 +37,7 @@ import type {
   NodeStateDto,
   PressActionDto,
   PressSurfaceDto,
+  ProjectCliProfiles,
   ProjectTeamOverlaysDto,
   ResetWakesCancelledDto,
   ReviewSendDto,
@@ -157,6 +158,10 @@ export interface TeamsApiGetTeamRunSnapshotRequest {
 
 export interface TeamsApiImportTeamRequest {
     importTeamDto: ImportTeamDto;
+}
+
+export interface TeamsApiListProjectCliProfilesRequest {
+    projectId: string;
 }
 
 export interface TeamsApiListProjectTeamOverlaysRequest {
@@ -1300,6 +1305,51 @@ export class TeamsApi extends runtime.BaseAPI {
      */
     async listHeldRuns(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<HeldRunsDto> {
         const response = await this.listHeldRunsRaw(initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async listProjectCliProfilesRaw(requestParameters: TeamsApiListProjectCliProfilesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ProjectCliProfiles>> {
+        if (requestParameters['projectId'] == null) {
+            throw new runtime.RequiredError(
+                'projectId',
+                'Required parameter "projectId" was null or undefined when calling listProjectCliProfiles().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/project-cli-profiles/{projectId}`;
+        urlPath = urlPath.replace(`{${"projectId"}}`, encodeURIComponent(String(requestParameters['projectId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async listProjectCliProfiles(requestParameters: TeamsApiListProjectCliProfilesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ProjectCliProfiles> {
+        const response = await this.listProjectCliProfilesRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

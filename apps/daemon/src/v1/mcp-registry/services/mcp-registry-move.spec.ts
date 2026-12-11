@@ -55,12 +55,17 @@ interface Harness {
 function harness(
   home: string,
   configProfiles: { agent: AgentKind; dir: string; name: string }[],
+  projectRows: { id: string; name: string; folder: string }[] = [],
 ): Harness {
   const projects = {
-    get: (id: string) =>
-      Promise.reject(
-        new NotFoundException('PROJECT_NOT_FOUND', `No project ${id}`),
-      ),
+    get: (id: string) => {
+      const row = projectRows.find((project) => project.id === id);
+      return row === undefined
+        ? Promise.reject(
+            new NotFoundException('PROJECT_NOT_FOUND', `No project ${id}`),
+          )
+        : Promise.resolve(row);
+    },
     mcpRegistryDisabled: () => Promise.resolve([]),
   } as unknown as ProjectsService;
   const claude = new ClaudeAdapter({ homeDir: home });
@@ -94,7 +99,7 @@ function harness(
   runtime.onModuleInit();
   const discovery = new McpDiscoveryService(
     adapters,
-    { listAll: () => Promise.resolve([]) } as unknown as ProjectDao,
+    { listAll: () => Promise.resolve(projectRows) } as unknown as ProjectDao,
     store,
     {
       read: () => ({ settings: { configProfiles } }),
@@ -178,10 +183,15 @@ describe('McpRegistryService moves a server out of the CLI profiles', () => {
   function setUp(
     defaults: Record<string, unknown>,
     inWork: Record<string, unknown> = {},
+    projectRows: { id: string; name: string; folder: string }[] = [],
   ): Harness {
     writeClaudeConfig(home, defaults);
     writeClaudeConfig(work, inWork);
-    h = harness(home, [{ agent: 'claude', dir: work, name: 'work' }]);
+    h = harness(
+      home,
+      [{ agent: 'claude', dir: work, name: 'work' }],
+      projectRows,
+    );
     return h;
   }
 
@@ -477,5 +487,94 @@ describe('McpRegistryService moves a server out of the CLI profiles', () => {
     expect(refused.moved).toEqual([]);
     expect(refused.skipped).toEqual([{ key, reason: expect.any(String) }]);
     expect(refused.skipped[0]?.reason.length ?? 0).toBeGreaterThan(0);
+  });
+
+  it('lists the registry ids that hold a server in any place as heldIn', async () => {
+    const folder = tempDir('mcp-move-project-');
+    const { discovery, registry } = setUp(
+      { linear: keyed(LINEAR_A) },
+      { linear: keyed(LINEAR_A) },
+      [{ id: 'p1', name: 'App', folder }],
+    );
+    const key = (await discovery.list(profiles)).servers[0]?.key ?? '';
+    expect((await discovery.list(profiles)).servers[0]?.heldIn).toEqual([]);
+
+    await registry.move([{ key }], []);
+    const inGlobal = await discovery.list(profiles, {
+      agentKind: 'claude',
+      dir: work,
+    });
+    expect(inGlobal.servers[0]?.heldIn).toEqual(['global/linear']);
+
+    await registry.move(
+      [
+        {
+          key,
+          projectId: 'p1',
+          sources: inGlobal.servers[0]?.sources.map((s) => s.id),
+        },
+      ],
+      profiles,
+    );
+    const { candidates } = await discovery.candidates(profiles);
+    expect(candidates[0]?.heldIn).toEqual([
+      'global/linear',
+      'project/p1/linear',
+    ]);
+  });
+
+  it('moves a server found in a CLI default profile into the project an item names', async () => {
+    const folder = tempDir('mcp-move-project-');
+    const { discovery, registry, store } = setUp(
+      { linear: keyed(LINEAR_A) },
+      {},
+      [{ id: 'p1', name: 'App', folder }],
+    );
+    const listed = (await discovery.list(profiles)).servers[0];
+    expect(listed?.destination).toBe('global');
+
+    expect(
+      await registry.move(
+        [{ key: listed?.key ?? '', projectId: 'p1' }],
+        profiles,
+      ),
+    ).toEqual({ moved: ['project/p1/linear'], skipped: [] });
+    expect(await store.files('p1').get('linear')).not.toBeNull();
+    expect(await store.files(null).get('linear')).toBeNull();
+    expect((await discovery.list(profiles)).servers).toEqual([]);
+  });
+
+  it('ties a CLI copy to the server a project already holds when an item names that project', async () => {
+    const folder = tempDir('mcp-move-project-');
+    const { discovery, registry, store } = setUp(
+      { linear: keyed(LINEAR_A) },
+      {},
+      [{ id: 'p1', name: 'App', folder }],
+    );
+    await registry.add('p1', 'linear-app', {
+      kind: 'remote',
+      url: LINEAR_A,
+      auth: 'none',
+    });
+    const listed = (await discovery.list(profiles)).servers[0];
+    expect(listed?.inGeniro).toBeNull();
+    expect(listed?.heldIn).toEqual(['project/p1/linear-app']);
+
+    expect(
+      await registry.move(
+        [
+          {
+            key: listed?.key ?? '',
+            projectId: 'p1',
+            sources: listed?.sources.map((source) => source.id),
+          },
+        ],
+        profiles,
+      ),
+    ).toEqual({ moved: ['project/p1/linear-app'], skipped: [] });
+    expect(
+      (await store.files('p1').get('linear-app'))?.value?.movedFrom,
+    ).toEqual([expect.objectContaining({ cli: 'claude', profile: null })]);
+    expect(await store.files('p1').get('linear')).toBeNull();
   });
 });

@@ -98,6 +98,32 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+describe('McpAddServerSheet — its container', () => {
+  it('adds in a centered dialog, not the side sheet', async () => {
+    await renderSheet();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.querySelector('[data-slot="side-sheet"]')).toBeNull();
+    expect(buttonNamed('Add server')).toBeDefined();
+  });
+
+  it('edits in the side sheet, not a dialog', async () => {
+    await act(async () => {
+      root?.render(
+        <McpAddServerSheet
+          api={{ ...api, editMcpRegistryServer: vi.fn() }}
+          editing={aRegistryServer({ name: 'notion' })}
+          takenNames={new Set(['notion'])}
+          readProfiles={() => Promise.resolve([])}
+          onAdded={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      );
+    });
+    expect(document.querySelector('[data-slot="side-sheet"]')).not.toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+});
+
 describe('McpAddServerSheet — the name', () => {
   it('takes no more than 32 characters', async () => {
     await renderSheet();

@@ -565,12 +565,13 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
             : { match: discoveredKeyOf(definition) }),
         };
       });
+      const place = mcpServerId(projectId, '');
       const sameServer =
-        item.name === undefined &&
-        candidate.inGeniro !== null &&
-        candidate.inGeniro ===
-          mcpServerId(projectId, candidate.inGeniroName ?? '')
-          ? candidate.inGeniroName
+        item.name === undefined
+          ? (candidate.heldIn
+              .filter((id) => id.startsWith(place))
+              .map((id) => id.slice(place.length))
+              .find((held) => held !== '' && !held.includes('/')) ?? null)
           : null;
       const name = sameServer ?? item.name ?? candidate.name;
       const existing = await files.get(name);

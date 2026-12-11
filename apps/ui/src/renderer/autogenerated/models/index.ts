@@ -11371,6 +11371,12 @@ export interface McpDiscoveredServer {
      */
     inGeniro: string | null;
     /**
+     * Registry ids, in any place, of Geniro servers with the same URL or command line
+     * @type {Array<string>}
+     * @memberof McpDiscoveredServer
+     */
+    heldIn: Array<string>;
+    /**
      * 
      * @type {string}
      * @memberof McpDiscoveredServer
@@ -16269,6 +16275,46 @@ export interface ProjectChatsDiscardedDto {
      */
     deleted: number;
 }
+/**
+ * 
+ * @export
+ * @interface ProjectCliProfiles
+ */
+export interface ProjectCliProfiles {
+    /**
+     * 
+     * @type {string}
+     * @memberof ProjectCliProfiles
+     */
+    folder: string;
+    /**
+     * 
+     * @type {Array<ProjectCliProfilesProfilesInner>}
+     * @memberof ProjectCliProfiles
+     */
+    profiles: Array<ProjectCliProfilesProfilesInner>;
+}
+/**
+ * 
+ * @export
+ * @interface ProjectCliProfilesProfilesInner
+ */
+export interface ProjectCliProfilesProfilesInner {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof ProjectCliProfilesProfilesInner
+     */
+    agentKind: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof ProjectCliProfilesProfilesInner
+     */
+    dir: string | null;
+}
+
+
 /**
  * 
  * @export

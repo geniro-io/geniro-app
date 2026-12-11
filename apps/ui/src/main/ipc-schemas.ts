@@ -476,6 +476,10 @@ export const settingsPatchSchema = z.strictObject({
     .optional(),
   featureGuideShown: z.boolean().optional(),
   mcpMigrationOffered: z.boolean().optional(),
+  mcpMigrationDismissed: z
+    .array(z.string().min(1).max(200))
+    .max(500)
+    .optional(),
   practice: practiceSchema.optional(),
   projectFolder: absolutePath.nullable().optional(),
   recentFolders: z.array(absolutePath).max(10).optional(),

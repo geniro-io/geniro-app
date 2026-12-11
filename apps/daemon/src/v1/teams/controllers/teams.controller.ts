@@ -48,6 +48,7 @@ import {
 } from '../../agents/dto/chat.dto';
 import { runListPageOf } from '../../agents/utils/run-list-page';
 import type { KnowledgeRenamed } from '../../projects/projects.types';
+import { ProjectCliProfilesDto } from '../dto/project-cli-profiles.dto';
 import {
   AnalysisJudgeCheckDto,
   AnalysisJudgeQueryDto,
@@ -110,6 +111,7 @@ import type {
   InstructionSizesWire,
   MemberHealth,
   NodeStateWire,
+  ProjectCliProfiles,
   ProjectTeamOverlay,
   ResetWakesCancelled,
   RunTeamSnapshotWire,
@@ -481,6 +483,16 @@ export class TeamsController {
     @Param('projectId') projectId: string,
   ): Promise<{ overlays: ProjectTeamOverlay[] }> {
     return { overlays: await this.overlays.forProject(projectId) };
+  }
+
+  /** The CLI profiles a project's runs use: its own, then its default team's members and pool members. */
+  @Get('project-cli-profiles/:projectId')
+  @ApiOperation({ operationId: 'listProjectCliProfiles' })
+  @ZodResponse({ status: 200, type: ProjectCliProfilesDto })
+  async listProjectCliProfiles(
+    @Param('projectId') projectId: string,
+  ): Promise<ProjectCliProfiles> {
+    return this.overlays.cliProfilesForProject(projectId);
   }
 
   /**

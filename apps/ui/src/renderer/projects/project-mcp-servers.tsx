@@ -238,6 +238,7 @@ export function ProjectMcpServers({
         <McpCliBanner
           discovered={controller.discovered}
           projectId={projectId}
+          teams={teams}
           onOpenMigration={tools.openMove}
         />
       )}

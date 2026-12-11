@@ -1,10 +1,9 @@
-import { ArrowRight, ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 
 import type {
   McpDiscoveredListDto,
   McpDiscoveredServer,
-  McpDiscoveredSource,
   McpDiscoverRequestDtoOnly,
   McpMoveRequestDtoItemsInner,
   McpRegistryApi,
@@ -22,38 +21,36 @@ import {
 import { checkDraft, EMPTY_DRAFT } from '../settings/mcp-server-draft';
 import { EmptyState } from './empty-state';
 import { ErrorBanner } from './error-banner';
-import { ErrorText } from './error-text';
 import {
-  ALL_SOURCES,
-  initialSourceOf,
-  inSource,
-  lastSegment,
+  foundForProject,
+  GLOBAL_PLACE,
+  heldInPlace,
+  isProjectSource,
+  type McpMoveGroup,
   moveCountsOf,
   moveGroupOf,
-  moveSourcesOf,
   scopeOfRegistryId,
+  targetScopeOf,
 } from './mcp-migration-groups';
 import {
-  BlockedRow,
   type DoneRow,
   EMPTY_STEP,
-  InGeniroRow,
+  McpMoveCard,
   MovedRow,
   movedStateOf,
-  needsYou,
   openSources,
-  ReadyRow,
-  sourceLabels,
   type StepState,
 } from './mcp-migration-rows';
-import { McpMigrationSources } from './mcp-migration-sources';
-import { cliNames } from './mcp-server-labels';
 import type { McpSignInClient } from './mcp-sign-in-panel';
-import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
 import { Expand } from './ui/expand';
 import { Select } from './ui/select';
 import { useCoalescedRead } from './use-coalesced-read';
+import { useMcpDismissed } from './use-mcp-dismissed';
+import {
+  type ProjectProfilesClient,
+  useProjectCliProfiles,
+} from './use-project-cli-profiles';
 
 export type McpMigrationClient = McpSignInClient &
   Pick<
@@ -65,10 +62,14 @@ export type McpMigrationClient = McpSignInClient &
     | 'checkMcpRegistryServer'
   >;
 
-const REVIEW_LEAD =
-  'What happens after you press Move. Nothing stops working: each CLI keeps its copy until Geniro’s is ready.';
-const GLOBAL_PLACE = 'global';
 const GLOBAL_LABEL = 'Global — every project';
+const GLOBAL_SHORT = 'Global';
+
+const GROUP_ORDER: Record<McpMoveGroup, number> = {
+  ready: 0,
+  inGeniro: 1,
+  blocked: 2,
+};
 
 /** The place the window moves into, picked by the page it was opened from. */
 export type McpMoveDestination =
@@ -80,15 +81,6 @@ function placeOfDestination(into: McpMoveDestination | null): string {
     : into.projectId;
 }
 
-/** What the person changed on one row. A row with no entry keeps what the daemon found. */
-interface RowEdit {
-  name?: string;
-  /** The CLI copies stay on on Geniro's turns. */
-  keepOn?: boolean;
-  picked?: boolean;
-  ticks?: Record<string, boolean>;
-}
-
 /** The registry names each place already holds, keyed `global` or a project id. */
 type Taken = Record<string, ReadonlySet<string>>;
 
@@ -97,27 +89,12 @@ interface Registries {
   projects: Record<string, McpRegistryServer[]>;
 }
 
-interface Plan {
-  name: string;
-  toGlobal: boolean;
-  /** A project in place of the one it was found for; null keeps that one. */
-  projectId: string | null;
-  keepOn: boolean;
-  /** The route scope it lands in: `global` or a project id. */
-  scope: string;
-  ticked: McpDiscoveredSource[];
-  nameError: string | null;
-  /** Can be switched on: a profile is ticked. */
-  canPick: boolean;
+interface CardState {
+  busy: boolean;
+  error: string | null;
 }
 
-interface FoundView {
-  server: McpDiscoveredServer;
-  group: 'ready' | 'inGeniro' | 'blocked';
-  edit: RowEdit | undefined;
-  plan: Plan;
-  picked: boolean;
-}
+const IDLE: CardState = { busy: false, error: null };
 
 function isEditableName(server: McpDiscoveredServer): boolean {
   return server.renamedFrom !== null || server.nameTaken;
@@ -133,108 +110,55 @@ function nameErrorOf(
   );
 }
 
-/** A server found in a project's folder goes to that project; every other goes to the window's place. */
-function scopeOf(server: McpDiscoveredServer, place: string): string {
-  return server.destination === 'project' && server.projectId !== null
-    ? server.projectId
-    : place;
-}
-
-function planOf(
-  server: McpDiscoveredServer,
-  edit: RowEdit | undefined,
-  place: string,
-  taken: Taken,
-): Plan {
-  const held = server.inGeniro !== null;
-  const scope = held
-    ? scopeOfRegistryId(server.inGeniro ?? '')
-    : scopeOf(server, place);
-  const name = edit?.name ?? server.name;
-  const open = openSources(server);
-  const ticked = open.filter((source) =>
-    held
-      ? edit?.ticks?.[source.id] === true
-      : (edit?.ticks?.[source.id] ?? source.ticked),
-  );
-  return {
-    name,
-    toGlobal:
-      !held && scope === GLOBAL_PLACE && server.destination !== 'global',
-    projectId:
-      !held && scope !== GLOBAL_PLACE && scope !== server.projectId
-        ? scope
-        : null,
-    keepOn: !held && edit?.keepOn === true,
-    scope,
-    ticked,
-    nameError:
-      !held && isEditableName(server) ? nameErrorOf(name, taken[scope]) : null,
-    canPick: server.blocked === null && ticked.length > 0,
-  };
-}
-
 function registryIdOf(scope: string, name: string): string {
   return scope === GLOBAL_PLACE
     ? 'global/' + name
     : 'project/' + scope + '/' + name;
 }
 
-/**
- * The move request for one row. A server Geniro already holds names only the
- * sources to tie to it: a place would make a second server instead.
- */
-function itemOf(view: FoundView): McpMoveRequestDtoItemsInner {
-  const { server, edit, plan } = view;
-  const sources = plan.ticked.map((source) => source.id);
-  if (view.group === 'inGeniro') {
-    return { key: server.key, sources };
+/** Where an item lands when that is not the place the server was found for. */
+function placeFieldsOf(
+  server: McpDiscoveredServer,
+  scope: string,
+): Pick<McpMoveRequestDtoItemsInner, 'toGlobal' | 'projectId'> {
+  if (scope === GLOBAL_PLACE) {
+    return server.destination === 'global' ? {} : { toGlobal: true };
   }
-  const named = edit?.name !== undefined || server.renamedFrom !== null;
+  return scope === server.projectId ? {} : { projectId: scope };
+}
+
+/**
+ * The request that moves one server into `scope`, turning off the CLI copies
+ * ticked by default; with none ticked (Geniro holds its own sign-in or key for
+ * it) every copy is tied to it and stays on.
+ */
+function moveItemOf(
+  server: McpDiscoveredServer,
+  scope: string,
+  name: string,
+  renamed: boolean,
+): McpMoveRequestDtoItemsInner {
+  const open = openSources(server);
+  const ticked = open.filter((source) => source.ticked);
   return {
     key: server.key,
-    ...(named ? { name: plan.name } : {}),
-    sources,
-    ...(plan.toGlobal ? { toGlobal: true } : {}),
-    ...(plan.projectId === null ? {} : { projectId: plan.projectId }),
-    ...(plan.keepOn ? { keepCopiesOn: true } : {}),
+    ...(renamed || server.renamedFrom !== null ? { name } : {}),
+    sources: (ticked.length > 0 ? ticked : open).map((source) => source.id),
+    ...placeFieldsOf(server, scope),
+    ...(ticked.length === 0 ? { keepCopiesOn: true } : {}),
   };
 }
 
-/** A clashing row sits right after the row it clashed with. */
-function placeRenamed(views: FoundView[]): FoundView[] {
-  const renamed = views.filter((view) => view.server.renamedFrom !== null);
-  const plain = views.filter((view) => view.server.renamedFrom === null);
-  const out: FoundView[] = [];
-  for (const view of plain) {
-    out.push(view);
-    out.push(
-      ...renamed.filter((item) => item.server.renamedFrom === view.server.name),
-    );
-  }
-  out.push(...renamed.filter((item) => !out.includes(item)));
-  return out;
-}
-
-function countLabel(count: number, one: string, many = one + 's'): string {
-  return count + ' ' + (count === 1 ? one : many);
-}
-
-function subtitleOf(found: McpDiscoveredListDto | null): string | null {
-  const sources = (found?.servers ?? []).flatMap((server) => server.sources);
-  if (sources.length === 0) {
-    return null;
-  }
-  const profiles = new Set(
-    sources.map((source) => JSON.stringify([source.cli, source.profile])),
-  ).size;
-  return (
-    'Found in ' + cliNames(sources) + ' — ' + countLabel(profiles, 'profile')
-  );
-}
-
-function splitRequest(keys: readonly string[]): { split?: string[] } {
-  return keys.length === 0 ? {} : { split: [...keys] };
+/** The request that ties every CLI copy still on to the Geniro server `heldId`, turning them off. */
+function turnOffItemOf(
+  server: McpDiscoveredServer,
+  heldId: string,
+): McpMoveRequestDtoItemsInner {
+  return {
+    key: server.key,
+    sources: openSources(server).map((source) => source.id),
+    ...placeFieldsOf(server, scopeOfRegistryId(heldId)),
+  };
 }
 
 /** The projects a list's servers belong to, plus the ones this window moves into. */
@@ -269,33 +193,10 @@ async function readRegistries(
   };
 }
 
-function GroupHead({
-  title,
-  count,
-  lead,
-  children,
-}: {
-  title: string;
-  count: number;
-  lead: string;
-  children?: React.ReactNode;
-}): React.JSX.Element {
-  return (
-    <div className="flex flex-col gap-[2px]">
-      <div className="flex min-h-[28px] items-center gap-[8px]">
-        <h3 className="text-[14px] font-semibold">{title}</h3>
-        <span className="text-[13px] text-hint tabular-nums">{count}</span>
-        {children}
-      </div>
-      <p className="text-[12.5px] text-muted-foreground">{lead}</p>
-    </div>
-  );
-}
-
 /**
  * How many servers the CLIs hold that Geniro could move now — for a profile
- * alone with `only` — so an opener shows the window only when it has rows to
- * move; a copy of a server Geniro already holds opens nothing by itself.
+ * alone with `only` — leaving out the ones the person dismissed, so an opener
+ * shows the window only when it has something to offer.
  */
 export async function countServersToMove(
   api: Pick<McpRegistryApi, 'listDiscoveredMcpServers'>,
@@ -305,21 +206,23 @@ export async function countServersToMove(
     teams: TeamsClient | null,
   ) => Promise<CliProfileDir[]> = readCliProfileDirs,
 ): Promise<number> {
-  const profiles = await readProfiles(teams);
+  const [profiles, settings] = await Promise.all([
+    readProfiles(teams),
+    window.geniro.getSettings(),
+  ]);
   const list = await api.listDiscoveredMcpServers({
     mcpDiscoverRequestDto: only === null ? { profiles } : { profiles, only },
   });
-  return moveCountsOf(list.servers).ready;
+  return moveCountsOf(list.servers, new Set(settings.mcpMigrationDismissed))
+    .ready;
 }
 
 /**
- * The move window: where the servers were found on the left, and on the right
- * the ones ready to move, the ones Geniro already holds while a CLI still runs
- * its own copy, and the ones that cannot move. One place in its head takes
- * every server but one found in a project's folder. Move copies the picked
- * rows into Geniro and turns the ticked CLI copies off; it writes no CLI
- * config, signs in to nothing and copies no key — each moved row offers those
- * as its next step, on Review.
+ * The move window: one card per server the CLIs run, each with its own
+ * buttons that act at once — Move into the place picked in the head, turn the
+ * CLI copy off for one Geniro already holds, Dismiss — and its result in
+ * place. It writes no CLI config; a moved card offers its sign-in, key copy
+ * and check as its next step.
  */
 export function McpMigrationDialog({
   open,
@@ -333,24 +236,18 @@ export function McpMigrationDialog({
   remote = isRemoteRuntime(),
   onAddByHand,
   into = null,
-  initialSource = null,
 }: {
   open: boolean;
   onClose: () => void;
   /** The place the window opens on; absent opens on the global list. */
   into?: McpMoveDestination | null;
-  /** The source the window opens filtered to (a project's folder, from its banner). */
-  initialSource?: string | null;
   /** Opens Add server for a server whose key is written into its address or command line. */
   onAddByHand?: (server: McpDiscoveredServer) => void;
   only?: McpDiscoverRequestDtoOnly | null;
   api: McpMigrationClient | null;
-  /** Makes a project for a folder that has none, and lists the projects a server can move into. */
-  projects?:
-    | (Pick<ProjectsApi, 'createProject'> &
-        Partial<Pick<ProjectsApi, 'listProjects'>>)
-    | null;
-  teams?: TeamsClient | null;
+  /** Lists the projects a server can move into. */
+  projects?: Partial<Pick<ProjectsApi, 'listProjects'>> | null;
+  teams?: (TeamsClient & Partial<ProjectProfilesClient>) | null;
   client?: DaemonClient | null;
   readProfiles?: (teams: TeamsClient | null) => Promise<CliProfileDir[]>;
   remote?: boolean;
@@ -366,25 +263,23 @@ export function McpMigrationDialog({
     {},
   );
   const [error, setError] = useState<string | null>(null);
-  const [edits, setEdits] = useState<Record<string, RowEdit>>({});
-  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  const [names, setNames] = useState<Record<string, string>>({});
+  const [cards, setCards] = useState<Record<string, CardState>>({});
   const [done, setDone] = useState<Record<string, DoneRow>>({});
   const [steps, setSteps] = useState<Record<string, StepState>>({});
-  const [review, setReview] = useState(false);
   const [place, setPlace] = useState(intoPlace);
-  const [filter, setFilter] = useState<string | null>(null);
-  const [blockedOpen, setBlockedOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [dismissedOpen, setDismissedOpen] = useState(false);
   const movedInto = useRef(new Set<string>());
   const discoveryStale = useRef(true);
-  const [justMoved, setJustMoved] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const moves = useRef(0);
-  const splitKeys = useRef<string[]>([]);
-  const [creating, setCreating] = useState<Record<string, boolean>>({});
+  const seen = useRef(new Map<string, number>());
   const [places, setPlaces] = useState<readonly { id: string; name: string }[]>(
     [],
+  );
+  const { dismissed, dismiss, restore } = useMcpDismissed();
+  const project = useProjectCliProfiles(
+    teams,
+    place === GLOBAL_PLACE ? null : place,
+    client,
   );
 
   useEffect(() => {
@@ -396,9 +291,7 @@ export function McpMigrationDialog({
       .listProjects()
       .then((list) => {
         if (live) {
-          setPlaces(
-            list.map((project) => ({ id: project.id, name: project.name })),
-          );
+          setPlaces(list.map((item) => ({ id: item.id, name: item.name })));
         }
       })
       .catch(() => undefined);
@@ -412,7 +305,6 @@ export function McpMigrationDialog({
       return;
     }
     const discover = discoveryStale.current;
-    const movesBefore = moves.current;
     discoveryStale.current = false;
     try {
       const listing = discover
@@ -423,7 +315,6 @@ export function McpMigrationDialog({
                 ...(onlyAgent === null
                   ? {}
                   : { only: { agentKind: onlyAgent, dir: onlyDir } }),
-                ...splitRequest(splitKeys.current),
               },
             }),
           )
@@ -447,21 +338,18 @@ export function McpMigrationDialog({
         return;
       }
       foundRef.current = list;
-      const names: Taken = {
+      const takenNames: Taken = {
         global: new Set(registries.global.map((server) => server.name)),
       };
       for (const [projectId, servers] of Object.entries(registries.projects)) {
-        names[projectId] = new Set(servers.map((server) => server.name));
+        takenNames[projectId] = new Set(servers.map((server) => server.name));
       }
       const all = [
         ...registries.global,
         ...Object.values(registries.projects).flat(),
       ];
       setFound(list);
-      if (discover && movesBefore === moves.current) {
-        setJustMoved(new Set());
-      }
-      setTaken(names);
+      setTaken(takenNames);
       setRegistry(Object.fromEntries(all.map((server) => [server.id, server])));
     } catch (err: unknown) {
       if (live()) {
@@ -475,16 +363,14 @@ export function McpMigrationDialog({
     if (!open) {
       return;
     }
-    setEdits({});
-    setRowErrors({});
+    setNames({});
+    setCards({});
     setDone({});
     setSteps({});
-    setReview(false);
     setPlace(intoPlace);
-    setFilter(null);
-    setBlockedOpen(false);
+    setDismissedOpen(false);
     movedInto.current = new Set(intoPlace === GLOBAL_PLACE ? [] : [intoPlace]);
-    splitKeys.current = [];
+    seen.current = new Map();
     foundRef.current = null;
     discoveryStale.current = true;
     setError(null);
@@ -514,34 +400,17 @@ export function McpMigrationDialog({
     };
   }, [open, client, read]);
 
-  const editOf = (key: string, patch: RowEdit): void => {
-    setEdits((current) => ({
+  const setCard = (key: string, patch: Partial<CardState>): void => {
+    setCards((current) => ({
       ...current,
-      [key]: { ...current[key], ...patch },
+      [key]: { ...IDLE, ...current[key], ...patch },
     }));
   };
 
-  const setPicked = (keys: readonly string[], picked: boolean): void => {
-    setEdits((current) => {
-      const next = { ...current };
-      for (const key of keys) {
-        next[key] = { ...next[key], picked };
-      }
-      return next;
-    });
-  };
-
-  const setSplitOf = (mergeKey: string, apart: boolean): void => {
-    const others = splitKeys.current.filter((key) => key !== mergeKey);
-    splitKeys.current = apart ? [...others, mergeKey] : others;
-    discoveryStale.current = true;
-    read();
-  };
-
-  const updateStep = (id: string, patch: Partial<StepState>): void => {
+  const updateStep = (key: string, patch: Partial<StepState>): void => {
     setSteps((current) => ({
       ...current,
-      [id]: { ...EMPTY_STEP, ...current[id], ...patch },
+      [key]: { ...EMPTY_STEP, ...current[key], ...patch },
     }));
   };
 
@@ -558,9 +427,9 @@ export function McpMigrationDialog({
     }
   };
 
-  const placeName = (scope: string): string => {
+  const placeName = (scope: string, short = false): string => {
     if (scope === GLOBAL_PLACE) {
-      return GLOBAL_LABEL;
+      return short ? GLOBAL_SHORT : GLOBAL_LABEL;
     }
     if (into?.kind === 'project' && into.projectId === scope) {
       return into.name;
@@ -573,337 +442,290 @@ export function McpMigrationDialog({
     );
   };
 
-  const doneEntries = Object.entries(done);
-  const movedEntries = doneEntries
-    .map(([id, row]) => {
-      const registered = registry[registryIdOf(row.scope, row.name)] ?? null;
-      const step = steps[id] ?? EMPTY_STEP;
-      return { id, row, step, state: movedStateOf(row, registered, step) };
-    })
-    .sort((a, b) => Number(needsYou(b.state)) - Number(needsYou(a.state)));
-  const shownServers = (found?.servers ?? []).filter(
-    (server) => !justMoved.has(server.key),
-  );
-  const views: FoundView[] = placeRenamed(
-    shownServers.map((server) => {
-      const edit = edits[server.key];
-      const plan = planOf(server, edit, place, taken);
-      const group = moveGroupOf(server);
-      return {
-        server,
-        group,
-        edit,
-        plan,
-        picked:
-          group === 'ready' &&
-          (edit?.picked ?? (plan.canPick && plan.nameError === null)),
-      };
-    }),
-  );
-  const ready = views.filter((view) => view.group === 'ready');
-  const held = views.filter((view) => view.group === 'inGeniro');
-  const pickedReady = ready.filter((view) => view.plan.canPick && view.picked);
-  const tickedHeld = held.filter((view) => view.plan.ticked.length > 0);
-  const selected = [...pickedReady, ...tickedHeld];
-  const copiesOff =
-    pickedReady
-      .filter((view) => !view.plan.keepOn)
-      .reduce((sum, view) => sum + view.plan.ticked.length, 0) +
-    tickedHeld.reduce((sum, view) => sum + view.plan.ticked.length, 0);
-  const signInCount = pickedReady.filter(
-    (view) => view.server.signIn === 'oauth',
-  ).length;
-  const nothingLeft = found !== null && ready.length === 0 && held.length === 0;
-  const sources = moveSourcesOf(shownServers);
-  const sourceEntries =
-    sources.clis.reduce((sum, cli) => sum + cli.profiles.length, 0) +
-    sources.folders.length;
-  const shownFilter =
-    filter !== null &&
-    (filter === ALL_SOURCES ||
-      shownServers.some((server) => inSource(server, filter)))
-      ? filter
-      : initialSourceOf(shownServers, initialSource, only);
-  const inView = (view: FoundView): boolean =>
-    inSource(view.server, shownFilter);
-  const subtitle = subtitleOf(found);
-  const notMoved = views.filter(
-    (view) => rowErrors[view.server.key] !== undefined,
-  );
-
-  const move = async (): Promise<void> => {
-    if (api === null || selected.length === 0 || busy) {
+  const act = async (
+    server: McpDiscoveredServer,
+    item: McpMoveRequestDtoItemsInner,
+    landing: { scope: string; registryId: string; joined: boolean },
+  ): Promise<void> => {
+    const key = server.key;
+    if (api === null || cards[key]?.busy === true) {
       return;
     }
-    if (pickedReady.some((view) => view.plan.nameError !== null)) {
-      setReview(false);
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    setRowErrors({});
+    setCard(key, { busy: true, error: null });
     try {
       const profiles = await readProfiles(teams);
       const result = await api.moveDiscoveredMcpServers({
-        mcpMoveRequestDto: {
-          profiles,
-          items: selected.map(itemOf),
-          ...splitRequest(splitKeys.current),
-        },
+        mcpMoveRequestDto: { profiles, items: [item] },
       });
-      const skipped = new Map(
-        result.skipped.map((item) => [item.key, item.reason]),
-      );
-      const moved = new Set(result.moved);
-      const nowDone: Record<string, DoneRow> = {};
-      const errors: Record<string, string> = {};
-      for (const view of selected) {
-        const reason = skipped.get(view.server.key);
-        const joined = view.group === 'inGeniro';
-        const registryId = joined
-          ? (view.server.inGeniro ?? '')
-          : registryIdOf(view.plan.scope, view.plan.name);
-        if (reason !== undefined) {
-          errors[view.server.key] = reason;
-        } else if (moved.has(registryId)) {
-          const row: DoneRow = {
-            server: view.server,
-            scope: view.plan.scope,
-            name: registryId.slice(registryId.lastIndexOf('/') + 1),
-            joined,
-          };
-          nowDone[view.server.key + '\n' + row.scope + '\n' + row.name] = row;
-          if (row.scope !== GLOBAL_PLACE) {
-            movedInto.current.add(row.scope);
-          }
-        } else {
-          errors[view.server.key] = 'Geniro did not move it.';
+      const reason = result.skipped.find((skip) => skip.key === key)?.reason;
+      if (reason !== undefined) {
+        setCard(key, { error: reason });
+      } else if (result.moved.includes(landing.registryId)) {
+        if (landing.scope !== GLOBAL_PLACE) {
+          movedInto.current.add(landing.scope);
         }
+        setDone((current) => ({
+          ...current,
+          [key]: {
+            server,
+            scope: landing.scope,
+            name: landing.registryId.slice(
+              landing.registryId.lastIndexOf('/') + 1,
+            ),
+            joined: landing.joined,
+          },
+        }));
+      } else {
+        setCard(key, { error: 'Geniro did not move it.' });
       }
-      const movedKeys = new Set(
-        Object.values(nowDone).map((row) => row.server.key),
-      );
-      moves.current += 1;
-      setDone((existing) => ({ ...existing, ...nowDone }));
-      setJustMoved(movedKeys);
-      setEdits((existing) =>
-        Object.fromEntries(
-          Object.entries(existing).filter(([key]) => !movedKeys.has(key)),
-        ),
-      );
-      setRowErrors(errors);
-      setReview(true);
     } catch (err: unknown) {
-      setError(describeDaemonError(err));
+      setCard(key, { error: describeDaemonError(err) });
     } finally {
-      setBusy(false);
+      setCard(key, { busy: false });
       refresh();
     }
   };
 
-  const createProject = (server: McpDiscoveredServer): void => {
-    if (projects === null || server.folder === null) {
-      return;
-    }
-    const key = server.key;
-    setCreating((existing) => ({ ...existing, [key]: true }));
-    projects
-      .createProject({
-        createProjectDto: {
-          name: lastSegment(server.folder) ?? 'Project',
-          folder: server.folder,
-        },
-      })
-      .then(() => refresh())
-      .catch((err: unknown) =>
-        setRowErrors((existing) => ({
-          ...existing,
-          [key]: describeDaemonError(err),
-        })),
-      )
-      .finally(() =>
-        setCreating((existing) => ({ ...existing, [key]: false })),
-      );
-  };
-
-  const copyKeys = (id: string, row: DoneRow): void => {
+  const copyKeys = (key: string, row: DoneRow): void => {
     if (api === null) {
       return;
     }
-    updateStep(id, { busy: true, error: null });
+    updateStep(key, { busy: true, error: null });
     api
       .copyMcpRegistryServerSecrets({ scope: row.scope, name: row.name })
-      .then(() => updateStep(id, { copied: true }))
+      .then(() => updateStep(key, { copied: true }))
       .catch((err: unknown) =>
-        updateStep(id, { error: describeDaemonError(err) }),
+        updateStep(key, { error: describeDaemonError(err) }),
       )
-      .finally(() => updateStep(id, { busy: false }));
+      .finally(() => updateStep(key, { busy: false }));
   };
 
-  const check = (id: string, row: DoneRow): void => {
+  const check = (key: string, row: DoneRow): void => {
     if (api === null) {
       return;
     }
-    updateStep(id, { busy: true, checking: true, error: null });
+    updateStep(key, { busy: true, checking: true, error: null });
     api
       .checkMcpRegistryServer({ scope: row.scope, name: row.name })
       .then((checked) =>
         setRegistry((existing) => ({ ...existing, [checked.id]: checked })),
       )
       .catch((err: unknown) =>
-        updateStep(id, { error: describeDaemonError(err) }),
+        updateStep(key, { error: describeDaemonError(err) }),
       )
-      .finally(() => updateStep(id, { busy: false, checking: false }));
+      .finally(() => updateStep(key, { busy: false, checking: false }));
   };
 
-  const tickReady = (view: FoundView, sourceId: string, on: boolean): void => {
-    const key = view.server.key;
-    if (on && view.plan.keepOn) {
-      editOf(key, {
-        keepOn: false,
-        picked: true,
-        ticks: Object.fromEntries(
-          openSources(view.server).map((source) => [
-            source.id,
-            source.id === sourceId,
-          ]),
-        ),
-      });
-      return;
+  const listed = found?.servers ?? [];
+  const servers = [
+    ...listed,
+    ...Object.values(done)
+      .map((row) => row.server)
+      .filter((server) => !listed.some((item) => item.key === server.key)),
+  ].map((server) => done[server.key]?.server ?? server);
+  for (const server of servers) {
+    if (!seen.current.has(server.key)) {
+      seen.current.set(server.key, seen.current.size);
     }
-    const left = view.plan.ticked.filter(
-      (source) => source.id !== sourceId,
-    ).length;
-    if (!on && left === 0) {
-      editOf(key, { keepOn: true });
-      return;
-    }
-    setEdits((current) => ({
-      ...current,
-      [key]: {
-        ...current[key],
-        ...(on ? { picked: true } : {}),
-        ticks: { ...current[key]?.ticks, [sourceId]: on },
-      },
-    }));
-  };
-
-  const tickHeld = (view: FoundView, sourceId: string, on: boolean): void => {
-    const key = view.server.key;
-    setEdits((current) => ({
-      ...current,
-      [key]: {
-        ...current[key],
-        ticks: { ...current[key]?.ticks, [sourceId]: on },
-      },
-    }));
-  };
-
-  const readyShown = ready.filter(inView);
-  const heldShown = held.filter(inView);
-  const blockedShown = views.filter(
-    (view) => view.group === 'blocked' && inView(view),
+  }
+  const forProject = (server: McpDiscoveredServer): number =>
+    project !== null && foundForProject(server, project) ? 0 : 1;
+  const ordered = [...servers].sort(
+    (a, b) =>
+      forProject(a) - forProject(b) ||
+      GROUP_ORDER[moveGroupOf(a, place)] - GROUP_ORDER[moveGroupOf(b, place)] ||
+      (seen.current.get(a.key) ?? 0) - (seen.current.get(b.key) ?? 0),
   );
-  const movableShown = readyShown.filter((view) => view.plan.canPick);
-  const allPicked =
-    movableShown.length > 0 && movableShown.every((view) => view.picked);
+  const offered = ordered.filter(
+    (server) => done[server.key] !== undefined || !dismissed.has(server.key),
+  );
+  const dismissedServers = ordered.filter(
+    (server) => done[server.key] === undefined && dismissed.has(server.key),
+  );
 
-  const groupsBody = (
-    <div className="flex flex-col gap-[20px]">
-      {readyShown.length === 0 ? null : (
-        <section
-          aria-label="Ready to move"
-          className="flex flex-col gap-[10px]">
-          <GroupHead
-            title="Ready to move"
-            count={readyShown.length}
-            lead="Not in Geniro yet. Each moves once, even when several profiles have it.">
-            <Button
-              type="button"
+  const heldLabelOf = (server: McpDiscoveredServer): string | null => {
+    const ids =
+      server.heldIn.length > 0
+        ? server.heldIn
+        : server.inGeniro === null
+          ? []
+          : [server.inGeniro];
+    const labels = [
+      ...new Set(ids.map((id) => placeName(scopeOfRegistryId(id), true))),
+    ];
+    return labels.length === 0 ? null : labels.join(', ');
+  };
+
+  const cardOf = (server: McpDiscoveredServer, isDismissed: boolean) => {
+    const key = server.key;
+    const group = moveGroupOf(server, place);
+    const scope = targetScopeOf(server, place);
+    const heldId = heldInPlace(server, scope);
+    const name = names[key] ?? server.name;
+    const editable = group === 'ready' && isEditableName(server);
+    const nameError = editable ? nameErrorOf(name, taken[scope]) : null;
+    const state = cards[key] ?? IDLE;
+    return (
+      <McpMoveCard
+        key={key}
+        server={server}
+        group={group}
+        projectSources={
+          new Set(
+            project === null
+              ? []
+              : server.sources
+                  .filter((source) => isProjectSource(source, project))
+                  .map((source) => source.id),
+          )
+        }
+        heldLabel={heldLabelOf(server)}
+        elsewhere={
+          group === 'ready' && scope !== place ? placeName(scope) : null
+        }
+        name={
+          editable
+            ? {
+                initial: name,
+                check: (next) => nameErrorOf(next, taken[scope]),
+                onCommit: (next) =>
+                  setNames((current) => ({ ...current, [key]: next })),
+              }
+            : null
+        }
+        nameError={nameError}
+        busy={state.busy}
+        error={state.error}
+        dismissed={isDismissed}
+        onMove={() =>
+          void act(
+            server,
+            moveItemOf(server, scope, name, names[key] !== undefined),
+            { scope, registryId: registryIdOf(scope, name), joined: false },
+          )
+        }
+        onTurnOff={() => {
+          if (heldId !== null) {
+            void act(server, turnOffItemOf(server, heldId), {
+              scope: scopeOfRegistryId(heldId),
+              registryId: heldId,
+              joined: true,
+            });
+          }
+        }}
+        onDismiss={() => void dismiss(key).catch(showProblem)}
+        onRestore={() => void restore(key).catch(showProblem)}
+        onAddByHand={
+          onAddByHand === undefined ? null : () => onAddByHand(server)
+        }
+      />
+    );
+  };
+
+  const showProblem = (err: unknown): void => {
+    setError(describeDaemonError(err));
+  };
+
+  const doneCardOf = (key: string, row: DoneRow): React.JSX.Element | null => {
+    if (api === null) {
+      return null;
+    }
+    const step = steps[key] ?? EMPTY_STEP;
+    const registered = registry[registryIdOf(row.scope, row.name)] ?? null;
+    return (
+      <MovedRow
+        key={key}
+        done={row}
+        state={movedStateOf(row, registered, step)}
+        step={step}
+        remote={remote}
+        api={api}
+        onSignIn={() => updateStep(key, { signingIn: true, error: null })}
+        onSignedIn={() => updateStep(key, { signingIn: false, signedIn: true })}
+        onSignInCancel={() => updateStep(key, { signingIn: false })}
+        onCopy={() => copyKeys(key, row)}
+        onCheck={() => check(key, row)}
+      />
+    );
+  };
+
+  const loading = found === null && error === null;
+  const unreadable = found?.unreadable ?? [];
+  const placeItems = [
+    { value: GLOBAL_PLACE, label: GLOBAL_LABEL },
+    ...(into?.kind === 'project' &&
+    !places.some((item) => item.id === into.projectId)
+      ? [{ value: into.projectId, label: into.name }]
+      : []),
+    ...places.map((item) => ({ value: item.id, label: item.name })),
+  ];
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={
+        <span className="flex min-w-0 flex-wrap items-center gap-x-[5px] gap-y-[2px]">
+          <span className="max-w-full truncate">Move MCP servers</span>
+          <span
+            data-slot="mcp-migration-place"
+            className="flex min-w-0 items-center gap-[2px]">
+            <label
+              htmlFor={placeFieldId}
+              className="text-[14px] leading-[1.4] font-normal text-muted-foreground">
+              into
+            </label>
+            <Select
+              id={placeFieldId}
+              aria-label="Move to"
               variant="ghost"
-              size="sm"
-              className="ml-auto"
-              disabled={movableShown.length === 0}
-              onClick={() =>
-                setPicked(
-                  movableShown.map((view) => view.server.key),
-                  !allPicked,
-                )
-              }>
-              {allPicked ? 'Clear' : 'Select all'}
-            </Button>
-          </GroupHead>
-          <ul className="flex flex-col gap-[8px]">
-            {readyShown.map((view) => {
-              const { server, plan } = view;
-              return (
-                <ReadyRow
-                  key={server.key}
-                  server={server}
-                  placeLabel={placeName(plan.scope)}
-                  ownFolder={server.destination === 'project'}
-                  checked={plan.canPick && view.picked}
-                  canPick={plan.canPick}
-                  keepOn={plan.keepOn}
-                  ticked={new Set(plan.ticked.map((source) => source.id))}
-                  name={
-                    isEditableName(server)
-                      ? {
-                          initial: plan.name,
-                          check: (name) => nameErrorOf(name, taken[plan.scope]),
-                          onCommit: (name) =>
-                            editOf(server.key, { name, picked: true }),
-                        }
-                      : null
-                  }
-                  error={rowErrors[server.key] ?? null}
-                  creating={creating[server.key] === true}
-                  onPick={(picked) => editOf(server.key, { picked })}
-                  onTick={(sourceId, on) => tickReady(view, sourceId, on)}
-                  onSplit={setSplitOf}
-                  onCreateProject={
-                    projects === null ? null : () => createProject(server)
-                  }
-                />
-              );
+              className="text-[14px] font-semibold"
+              side="bottom"
+              value={place}
+              groups={[{ items: placeItems }]}
+              onValueChange={pickPlace}
+            />
+          </span>
+        </span>
+      }
+      className="h-[min(760px,100%)] max-w-[720px] max-sm:h-full max-sm:max-w-none"
+      flush>
+      <div className="flex h-full min-h-0 flex-col gap-[10px] overflow-y-auto p-[16px] max-sm:p-[12px]">
+        {error === null ? null : (
+          <ErrorBanner message={error} onDismiss={() => setError(null)} />
+        )}
+        {loading ? (
+          <p role="status" className="text-[13px] text-muted-foreground">
+            Looking for the servers in your CLIs…
+          </p>
+        ) : null}
+        {!loading && offered.length === 0 && found !== null ? (
+          <EmptyState heading="Nothing to move">
+            {dismissedServers.length === 0
+              ? 'Your CLIs use no MCP servers Geniro could take over.'
+              : 'The rest are dismissed; restore one below to move it.'}
+          </EmptyState>
+        ) : null}
+        {offered.length === 0 ? null : (
+          <ul
+            aria-label="Servers in your CLIs"
+            className="flex flex-col gap-[8px]">
+            {offered.map((server) => {
+              const row = done[server.key];
+              return row === undefined
+                ? cardOf(server, false)
+                : doneCardOf(server.key, row);
             })}
           </ul>
-        </section>
-      )}
-      {heldShown.length === 0 ? null : (
-        <section
-          aria-label="Already in Geniro"
-          className="flex flex-col gap-[10px]">
-          <GroupHead
-            title="Already in Geniro"
-            count={heldShown.length}
-            lead="Geniro already runs these, but a CLI profile still runs its own copy too, so agents there get the server twice."
-          />
-          <ul className="flex flex-col gap-[8px]">
-            {heldShown.map((view) => (
-              <InGeniroRow
-                key={view.server.key}
-                server={view.server}
-                placeLabel={placeName(view.plan.scope)}
-                ticked={new Set(view.plan.ticked.map((source) => source.id))}
-                error={rowErrors[view.server.key] ?? null}
-                onTick={(sourceId, on) => tickHeld(view, sourceId, on)}
-              />
-            ))}
-          </ul>
-        </section>
-      )}
-      {blockedShown.length === 0 ? null : (
-        <section
-          aria-label="Can’t be moved"
-          className="flex flex-col gap-[10px]">
-          <button
-            type="button"
-            aria-expanded={blockedOpen}
-            onClick={() => setBlockedOpen((value) => !value)}
-            className="flex flex-col gap-[2px] rounded-lg text-left focus-outline">
-            <span className="flex min-h-[28px] items-center gap-[8px]">
-              {blockedOpen ? (
+        )}
+        {dismissedServers.length === 0 ? null : (
+          <section aria-label="Dismissed" className="flex flex-col gap-[8px]">
+            <button
+              type="button"
+              aria-expanded={dismissedOpen}
+              onClick={() => setDismissedOpen((value) => !value)}
+              className="flex min-h-[28px] items-center gap-[6px] self-start rounded-lg text-[13px] text-muted-foreground focus-outline">
+              {dismissedOpen ? (
                 <ChevronDown
                   aria-hidden="true"
                   className="size-[14px] text-hint"
@@ -914,332 +736,23 @@ export function McpMigrationDialog({
                   className="size-[14px] text-hint"
                 />
               )}
-              <span className="text-[14px] font-semibold">Can’t be moved</span>
-              <span className="text-[13px] text-hint tabular-nums">
-                {blockedShown.length}
-              </span>
-            </span>
-            <span className="pl-[22px] text-[12.5px] text-muted-foreground">
-              Geniro can’t run these. Each keeps working in its CLI.
-            </span>
-          </button>
-          <Expand open={blockedOpen}>
-            <ul className="flex flex-col gap-[8px]">
-              {blockedShown.map((view) => (
-                <BlockedRow
-                  key={view.server.key}
-                  server={view.server}
-                  onAddByHand={
-                    onAddByHand === undefined
-                      ? null
-                      : () => onAddByHand(view.server)
-                  }
-                />
-              ))}
-            </ul>
-          </Expand>
-        </section>
-      )}
-      {found !== null &&
-      readyShown.length + heldShown.length + blockedShown.length === 0 ? (
-        <p className="text-[13px] text-muted-foreground">
-          Nothing found in this profile.
-        </p>
-      ) : null}
-    </div>
-  );
-
-  const turnedOff = selected.flatMap((view) => {
-    if (view.plan.keepOn || view.plan.ticked.length === 0) {
-      return [];
-    }
-    const labels = sourceLabels(openSources(view.server));
-    return [
-      view.server.name +
-        ' in ' +
-        view.plan.ticked
-          .map((source) => labels.get(source.id) ?? source.cli)
-          .join(', '),
-    ];
-  });
-  const byPlace = new Map<string, string[]>();
-  for (const view of pickedReady) {
-    const label = placeName(view.plan.scope);
-    byPlace.set(label, [...(byPlace.get(label) ?? []), view.plan.name]);
-  }
-  const facts = [
-    ...[...byPlace].map(([label, names]) => ({
-      label: 'Moves to ' + label,
-      names,
-    })),
-    {
-      label: 'Its own copy turned off in your CLIs',
-      names: turnedOff,
-    },
-    {
-      label: 'Stays on in your CLIs too',
-      names: pickedReady
-        .filter((view) => view.plan.keepOn)
-        .map((view) => view.server.name),
-    },
-    {
-      label: 'You sign in',
-      names: pickedReady
-        .filter((view) => view.server.signIn === 'oauth')
-        .map((view) => view.server.name),
-    },
-    {
-      label: 'You copy a key to the Keychain',
-      names: pickedReady
-        .filter((view) => view.server.secretCount > 0)
-        .map((view) => view.server.name),
-    },
-    {
-      label: 'Sign-in checked after moving',
-      names: pickedReady
-        .filter((view) => view.server.signIn === 'unknown')
-        .map((view) => view.server.name),
-    },
-    {
-      label: 'Command servers approved as shown',
-      names: pickedReady
-        .filter((view) => view.server.kind === 'command')
-        .map((view) => view.server.name),
-    },
-  ].filter((fact) => fact.names.length > 0);
-
-  const reviewBody = (
-    <section aria-label="Review" className="flex flex-col gap-[10px]">
-      <GroupHead
-        title="Review"
-        count={selected.length + doneEntries.length}
-        lead={REVIEW_LEAD}
-      />
-      {doneEntries.length === 0 || api === null ? null : (
-        <div className="flex flex-col gap-[8px]">
-          <h3 className="text-[13px] font-semibold">Done</h3>
-          <ul className="flex flex-col gap-[8px]">
-            {movedEntries.map(({ id, row, state, step }) => (
-              <MovedRow
-                key={id}
-                done={row}
-                state={state}
-                remote={remote}
-                api={api}
-                step={step}
-                onSignIn={() =>
-                  updateStep(id, { signingIn: true, error: null })
-                }
-                onSignedIn={() =>
-                  updateStep(id, { signingIn: false, signedIn: true })
-                }
-                onSignInCancel={() => updateStep(id, { signingIn: false })}
-                onCopy={() => copyKeys(id, row)}
-                onCheck={() => check(id, row)}
-              />
-            ))}
-          </ul>
-        </div>
-      )}
-      {facts.length === 0 ? null : (
-        <ul
-          data-slot="mcp-migration-facts"
-          className="flex flex-col rounded-[10px] bg-card">
-          {facts.map((fact) => (
-            <li
-              key={fact.label}
-              className="flex flex-wrap items-baseline justify-between gap-[4px] border-t border-border px-[14px] py-[10px] text-[13px] first:border-t-0">
-              <span>{fact.label}</span>
-              <span className="min-w-0 break-words text-[12.5px] text-muted-foreground">
-                {fact.names.join(', ')}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {notMoved.length === 0 ? null : (
-        <ul className="flex flex-col gap-[6px]">
-          {notMoved.map((view) => (
-            <li
-              key={view.server.key}
-              className="flex flex-col gap-[2px] text-[13px]">
-              <span>{view.server.name}</span>
-              <ErrorText>{rowErrors[view.server.key] ?? ''}</ErrorText>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-
-  const loading = found === null && error === null;
-  const showReview = review || (nothingLeft && doneEntries.length > 0);
-  let body: React.JSX.Element;
-  if (loading) {
-    body = (
-      <p role="status" className="text-[13px] text-muted-foreground">
-        Looking for the servers in your CLIs…
-      </p>
-    );
-  } else if (showReview) {
-    body = reviewBody;
-  } else if (found !== null && shownServers.length === 0) {
-    body = (
-      <EmptyState heading="Nothing to move">
-        Your CLIs use no MCP servers Geniro could take over.
-      </EmptyState>
-    );
-  } else {
-    body = groupsBody;
-  }
-
-  const summary = [
-    pickedReady.length + ' of ' + ready.length + ' selected',
-    copiesOff === 0
-      ? null
-      : countLabel(copiesOff, 'copy', 'copies') + ' in your CLIs to turn off',
-    signInCount === 0 ? null : signInCount + ' will ask you to sign in',
-  ]
-    .filter((part) => part !== null)
-    .join(' · ');
-  const moveLabel =
-    pickedReady.length > 0
-      ? 'Move ' + countLabel(pickedReady.length, 'server')
-      : 'Turn off ' + countLabel(copiesOff, 'copy', 'copies');
-  const placeItems = [
-    { value: GLOBAL_PLACE, label: GLOBAL_LABEL },
-    ...(into?.kind === 'project' &&
-    !places.some((item) => item.id === into.projectId)
-      ? [{ value: into.projectId, label: into.name }]
-      : []),
-    ...places.map((item) => ({ value: item.id, label: item.name })),
-  ];
-  const showSources = !loading && !showReview && sourceEntries > 1;
-
-  return (
-    <Dialog
-      open={open}
-      onClose={busy ? () => undefined : onClose}
-      title={
-        <span className="flex min-w-0 flex-wrap items-baseline gap-x-[12px]">
-          <span className="max-w-full truncate">
-            Move your MCP servers to Geniro
-          </span>
-          {subtitle === null ? null : (
-            <span
-              title={subtitle}
-              className="max-w-full truncate text-[13px] font-normal text-muted-foreground">
-              {subtitle}
-            </span>
-          )}
-        </span>
-      }
-      className="h-[min(800px,100%)] max-w-[1000px] max-sm:h-full max-sm:max-w-none"
-      flush>
-      <div className="flex h-full min-h-0 flex-col">
-        <div
-          data-slot="mcp-migration-place-bar"
-          className="flex flex-wrap items-center gap-x-[10px] gap-y-[4px] border-b border-border px-[20px] py-[10px]">
-          <label
-            htmlFor={placeFieldId}
-            className="text-[13px] font-medium text-foreground">
-            Move to
-          </label>
-          <Select
-            id={placeFieldId}
-            aria-label="Move to"
-            variant="ghost"
-            side="bottom"
-            value={place}
-            groups={[{ items: placeItems }]}
-            onValueChange={pickPlace}
-          />
-          <span className="min-w-0 text-[12px] text-hint">
-            A server found in a project’s folder goes to that project.
-          </span>
-        </div>
-        <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-          {showSources ? (
-            <McpMigrationSources
-              sources={sources}
-              value={shownFilter}
-              onSelect={setFilter}
-              unreadable={(found?.unreadable ?? []).map((item) => item.reason)}
-            />
-          ) : null}
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[16px] overflow-y-auto p-[20px]">
-            {error === null ? null : (
-              <ErrorBanner message={error} onDismiss={() => setError(null)} />
-            )}
-            {body}
-          </div>
-        </div>
-        <div
-          data-slot="mcp-migration-footer"
-          className="flex flex-wrap items-center gap-[8px] border-t border-border px-[20px] py-[12px]">
-          {nothingLeft ? (
-            <>
-              <p className="mr-auto text-[13px] text-muted-foreground">
-                {doneEntries.length > 0
-                  ? 'Nothing left to move. Geniro’s servers run from the next turn.'
-                  : 'Nothing left to move.'}
-              </p>
-              <Button type="button" size="sm" onClick={onClose}>
-                Close
-              </Button>
-            </>
-          ) : (
-            <>
-              <span className="mr-auto text-[12.5px] text-muted-foreground max-sm:w-full">
-                {summary}
-              </span>
-              {showReview ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => setReview(false)}>
-                  Back
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onClick={onClose}>
-                  Not now
-                </Button>
-              )}
-              {showReview ? (
-                selected.length === 0 && doneEntries.length > 0 ? (
-                  <Button type="button" size="sm" onClick={onClose}>
-                    Close
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    size="sm"
-                    busy={busy}
-                    disabled={selected.length === 0}
-                    onClick={() => void move()}>
-                    {moveLabel}
-                  </Button>
-                )
-              ) : (
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={selected.length === 0}
-                  onClick={() => setReview(true)}>
-                  Next: Review
-                  <ArrowRight aria-hidden="true" />
-                </Button>
-              )}
-            </>
-          )}
-        </div>
+              {'Dismissed · ' + dismissedServers.length}
+            </button>
+            <Expand open={dismissedOpen}>
+              <ul className="flex flex-col gap-[8px]">
+                {dismissedServers.map((server) => cardOf(server, true))}
+              </ul>
+            </Expand>
+          </section>
+        )}
+        {unreadable.map((item) => (
+          <p
+            key={item.cli + '\n' + (item.file ?? item.reason)}
+            data-slot="mcp-unreadable"
+            className="text-[12px] break-words text-hint">
+            {item.reason}
+          </p>
+        ))}
       </div>
     </Dialog>
   );

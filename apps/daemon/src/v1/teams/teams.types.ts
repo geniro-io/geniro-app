@@ -832,6 +832,19 @@ export const ProjectTeamOverlaysSchema = z.object({
   overlays: z.array(ProjectTeamOverlaySchema),
 });
 
+export const ProjectCliProfilesSchema = z
+  .object({
+    folder: z.string(),
+    profiles: z.array(
+      z.object({
+        agentKind: AgentKindSchema,
+        dir: z.string().nullable(),
+      }),
+    ),
+  })
+  .meta({ id: 'ProjectCliProfiles' });
+export type ProjectCliProfiles = z.infer<typeof ProjectCliProfilesSchema>;
+
 export const SaveTeamOverlaySchema = z.object({
   overlay: TeamOverlaySchema,
   baseHash: z

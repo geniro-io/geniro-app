@@ -10,7 +10,11 @@ import { MCP_NAME_MAX } from '../settings/mcp-server-draft';
 import { AttentionBar } from './attention-bar';
 import { ErrorText } from './error-text';
 import { Field } from './field';
-import { lastSegment, namedProfileOf } from './mcp-migration-groups';
+import {
+  lastSegment,
+  type McpMoveGroup,
+  namedProfileOf,
+} from './mcp-migration-groups';
 import { McpServerIcon } from './mcp-server-icon';
 import {
   addressOf,
@@ -23,20 +27,15 @@ import {
   McpSignInOnMac,
   McpSignInPanel,
 } from './mcp-sign-in-panel';
-import { StatusDot, type StatusTone } from './status-dot';
+import { StatusDot } from './status-dot';
 import { Button } from './ui/button';
-import { Checkbox } from './ui/checkbox';
 import { Input } from './ui/input';
 import { Row, RowText } from './ui/row';
-import { Switch } from './ui/switch';
 import { Tag } from './ui/tag';
 import { cn } from './ui/utils';
 
 const KEY_COPY = 'Copy key(s) to Keychain';
-const TURN_OFF_HINT =
-  'Agents there use Geniro’s server instead. Your CLI config files stay as they are.';
-const KEEP_ON_HINT =
-  'Its own copy stays on too, so agents there get this server twice.';
+const PROJECT_COPY = ' · this project';
 
 function profileName(source: McpDiscoveredSource): string {
   return namedProfileOf(source) ?? DEFAULT_PROFILE_NAME;
@@ -135,115 +134,11 @@ export function sourcesLine(server: McpDiscoveredServer): string {
   return 'From ' + [...new Set(parts)].join('; ');
 }
 
-function addressText(server: McpDiscoveredServer): string {
-  if (server.renamedFrom !== null) {
-    return 'renamed — ' + server.renamedFrom + ' is taken';
-  }
-  return addressOf(server.target);
-}
-
-/** The sources as tags after a lead word: `Found in  claude · work  codex`. */
-function SourceLine({
-  lead,
-  server,
-  sources,
-  children,
-}: {
-  lead: string;
-  server: McpDiscoveredServer;
-  sources: readonly McpDiscoveredSource[];
-  children?: React.ReactNode;
-}): React.JSX.Element {
-  const labels = sourceLabels(sources);
-  return (
-    <div
-      data-slot="mcp-migration-sources"
-      title={sourcesLine(server)}
-      className="flex min-w-0 flex-wrap items-center gap-x-[6px] gap-y-[4px] text-[12px] text-muted-foreground">
-      <span className="shrink-0">{lead}</span>
-      {sources.map((source) => (
-        <Tag key={source.id} className="max-w-[220px]">
-          <span className="truncate">
-            {labels.get(source.id) ?? profileName(source)}
-          </span>
-        </Tag>
-      ))}
-      {children}
-    </div>
-  );
-}
-
-function RowHead({
-  server,
-  children,
-}: {
-  server: McpDiscoveredServer;
-  children?: React.ReactNode;
-}): React.JSX.Element {
-  return (
-    <Row gap={2.5}>
-      <McpServerIcon name={server.name} size={28} />
-      <RowText
-        title={server.name}
-        className="max-w-[45%] text-[13px] font-medium">
-        {server.name}
-      </RowText>
-      <RowText
-        title={server.target}
-        className="min-w-0 flex-1 text-[12.5px] text-muted-foreground">
-        {addressText(server)}
-      </RowText>
-      {children === undefined ? null : (
-        <span className="ml-auto flex shrink-0 items-center gap-[12px]">
-          {children}
-        </span>
-      )}
-    </Row>
-  );
-}
-
-/** The profiles a row can turn its CLI's own copy off in, each a tick, with what that does in words. */
-function TurnOffLine({
-  lead,
-  sources,
-  ticked,
-  disabled = false,
-  hint,
-  onTick,
-}: {
-  lead: string;
-  sources: readonly McpDiscoveredSource[];
-  ticked: ReadonlySet<string>;
-  disabled?: boolean;
-  hint: string | null;
-  onTick: (sourceId: string, ticked: boolean) => void;
-}): React.JSX.Element {
-  const labels = sourceLabels(sources);
-  return (
-    <div className="flex min-w-0 flex-col gap-[4px]">
-      <div
-        data-slot="mcp-migration-switch-off-clis"
-        className="flex min-w-0 flex-wrap items-center gap-x-[16px] gap-y-[6px]">
-        <span className="text-[12px] text-muted-foreground">{lead}</span>
-        {sources.map((source) => (
-          <Checkbox
-            key={source.id}
-            label={labels.get(source.id) ?? profileName(source)}
-            checked={ticked.has(source.id)}
-            disabled={disabled}
-            onCheckedChange={(next) => onTick(source.id, next)}
-          />
-        ))}
-      </div>
-      {hint === null ? null : (
-        <span
-          data-slot="mcp-migration-turn-off-hint"
-          className="text-[12px] break-words text-hint">
-          {hint}
-        </span>
-      )}
-    </div>
-  );
+/** Its address, then why its name changed, so two servers of one name still read apart. */
+function addressText(server: McpDiscoveredServer, address: string): string {
+  return server.renamedFrom === null
+    ? address
+    : address + ' · renamed — ' + server.renamedFrom + ' is taken';
 }
 
 /**
@@ -289,220 +184,223 @@ function RowName({
           }
         }}
       />
-      <div className="min-h-[18px]">
-        {error === null ? null : <ErrorText>{error}</ErrorText>}
-      </div>
+      {error === null ? null : <ErrorText>{error}</ErrorText>}
     </Field>
   );
 }
 
-/** The status word beside a row: what the move will ask of the person, and nothing it cannot know. */
-export function readyStatusOf(
-  server: McpDiscoveredServer,
-  checked: boolean,
-): { tone: StatusTone; word: string } | null {
-  if (!checked) {
-    return { tone: 'unknown', word: 'Stays in the CLI' };
-  }
-  if (server.signIn === 'oauth') {
-    return { tone: 'warn', word: 'Sign in after' };
-  }
-  if (server.secretCount > 0) {
-    return { tone: 'warn', word: 'Copy the key after' };
-  }
-  if (server.signIn === 'unknown') {
-    return { tone: 'unknown', word: 'Sign-in checked after moving' };
-  }
-  return null;
-}
-
-/** Why no profile is ticked, for a server Geniro already holds a sign-in or key for. */
-function heldHint(
-  server: McpDiscoveredServer,
-  tickedCount: number,
-): string | null {
-  if (server.signIn === 'none' || tickedCount > 0) {
-    return null;
-  }
-  const own =
-    server.signIn === 'oauth' || server.signIn === 'unknown'
-      ? 'sign-in'
-      : 'key';
-  return (
-    'Geniro already holds its own ' +
-    own +
-    ' for it, so no profile is ticked: tick one only if it uses the same account.'
-  );
-}
-
-/** A same-named set's split action: its addresses kept apart, or, once split, moved back as one. */
-function splitActionOf(server: McpDiscoveredServer): {
-  mergeKey: string;
-  caption: string | null;
-  label: string;
-  apart: boolean;
-} | null {
-  if (server.mergeKey === null) {
-    return null;
-  }
-  return server.variants > 1
-    ? {
-        mergeKey: server.mergeKey,
-        caption: server.variants + ' addresses, moved as one server',
-        label: 'Keep apart',
-        apart: true,
-      }
-    : {
-        mergeKey: server.mergeKey,
-        caption: null,
-        label: 'Move as one',
-        apart: false,
-      };
-}
-
 const ROW_CARD =
-  'flex min-w-0 flex-col gap-[8px] rounded-[10px] bg-card px-[14px] py-[10px]';
+  'flex min-w-0 flex-col gap-[8px] rounded-[10px] bg-card px-[14px] py-[10px] max-sm:px-[12px]';
 
-export interface ReadyRowProps {
+export interface McpMoveCardProps {
   server: McpDiscoveredServer;
-  /** Where it moves, as people read it. */
-  placeLabel: string;
-  /** It goes to the project whose folder it was found in, whatever the window's place. */
-  ownFolder: boolean;
-  checked: boolean;
-  /** Can be switched on: a profile is ticked. */
-  canPick: boolean;
-  keepOn: boolean;
-  ticked: ReadonlySet<string>;
-  /** The name field for a renamed or clashing row; null for the rest. */
+  group: McpMoveGroup;
+  /** The sources the picked project's own agents load; empty when the window moves to Global. */
+  projectSources: ReadonlySet<string>;
+  /** Where Geniro already holds a server with its address, as people read it; null when nowhere. */
+  heldLabel: string | null;
+  /** Where Move puts it when that is not the picked place: the project whose folder it was found in. */
+  elsewhere: string | null;
+  /** The name field for a renamed or clashing server; null for the rest. */
   name: {
     initial: string;
     check: (name: string) => string | null;
     onCommit: (name: string) => void;
   } | null;
+  nameError: string | null;
+  busy: boolean;
   error: string | null;
-  creating: boolean;
-  onPick: (picked: boolean) => void;
-  onTick: (sourceId: string, ticked: boolean) => void;
-  onSplit: (mergeKey: string, apart: boolean) => void;
-  /** Absent where no project can be made. */
-  onCreateProject: (() => void) | null;
+  dismissed: boolean;
+  onMove: () => void;
+  onTurnOff: () => void;
+  onDismiss: () => void;
+  onRestore: () => void;
+  /** Opens Add server for a server whose key is written into its address; absent where Add server is not at hand. */
+  onAddByHand: (() => void) | null;
 }
 
-/** A server not in Geniro yet: its switch, where it was found, where it goes and which own copies go off. */
-export function ReadyRow({
+function CardActions({
   server,
-  placeLabel,
-  ownFolder,
-  checked,
-  canPick,
-  keepOn,
-  ticked,
-  name,
+  group,
+  nameError,
+  busy,
   error,
-  creating,
-  onPick,
-  onTick,
-  onSplit,
-  onCreateProject,
-}: ReadyRowProps): React.JSX.Element {
-  const open = openSources(server);
-  const status = readyStatusOf(server, checked);
-  const split = splitActionOf(server);
-  const hint = heldHint(server, ticked.size);
-  const noProject =
-    server.destination === 'no_project' ? lastSegment(server.folder) : null;
-  const showTicks = open.length > 0 && (checked || !canPick);
+  dismissed,
+  onMove,
+  onTurnOff,
+  onDismiss,
+  onRestore,
+  onAddByHand,
+}: Omit<
+  McpMoveCardProps,
+  'projectSources' | 'heldLabel' | 'elsewhere' | 'name'
+>): React.JSX.Element {
+  const retry = error !== null;
+  if (dismissed) {
+    return (
+      <Button type="button" variant="ghost" size="sm" onClick={onRestore}>
+        Restore
+      </Button>
+    );
+  }
+  const dismiss = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      disabled={busy}
+      title="Stop offering it here. Your CLI keeps it as it is."
+      onClick={onDismiss}>
+      Dismiss
+    </Button>
+  );
+  if (group === 'blocked') {
+    return (
+      <>
+        {server.keyInDefinition && onAddByHand !== null ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            title={`Add ${server.name} yourself, with its key in a secret field`}
+            onClick={onAddByHand}>
+            Add by hand…
+          </Button>
+        ) : null}
+        {dismiss}
+      </>
+    );
+  }
+  if (group === 'inGeniro') {
+    return (
+      <>
+        {openSources(server).length === 0 ? null : (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            busy={busy}
+            title="Agents there use Geniro’s server instead. Your CLI config files stay as they are."
+            onClick={onTurnOff}>
+            {retry ? 'Try again' : 'Turn off CLI copy'}
+          </Button>
+        )}
+        {dismiss}
+      </>
+    );
+  }
+  return (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        busy={busy}
+        disabled={nameError !== null}
+        onClick={onMove}>
+        {retry ? 'Try again' : 'Move'}
+      </Button>
+      {dismiss}
+    </>
+  );
+}
+
+/**
+ * One server found in the CLIs, with its own buttons: Move, or turn its CLI
+ * copy off when Geniro already holds it, and Dismiss. Its chips are where it
+ * was found; the ones the picked project's agents load say "this project".
+ */
+export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
+  const { server, group, projectSources, heldLabel, elsewhere, name, error } =
+    props;
+  const labels = sourceLabels(server.sources);
+  const sources = [...server.sources].sort(
+    (a, b) =>
+      Number(projectSources.has(b.id)) - Number(projectSources.has(a.id)),
+  );
   return (
     <li
-      data-slot="mcp-migration-row"
+      data-slot="mcp-move-card"
       data-mcp-key={server.key}
-      data-group="ready"
+      data-group={group}
+      data-dismissed={props.dismissed ? '' : undefined}
       className="flex min-w-0 flex-col gap-[6px]">
-      <div className={ROW_CARD}>
-        <RowHead server={server}>
-          {status === null ? null : (
-            <StatusDot
-              tone={status.tone}
-              word={status.word}
-              className="max-sm:hidden"
-            />
-          )}
-          <Switch
-            aria-label={'Move ' + server.name}
-            title={
-              canPick
-                ? checked
-                  ? 'Leave it in the CLI'
-                  : 'Move it to Geniro'
-                : 'Tick a profile below first'
-            }
-            checked={checked}
-            disabled={!canPick}
-            onCheckedChange={onPick}
-          />
-        </RowHead>
-        <SourceLine lead="Found in" server={server} sources={server.sources}>
+      <div className={cn(ROW_CARD, props.dismissed && 'opacity-70')}>
+        <Row gap={2.5}>
+          <McpServerIcon name={server.name} size={28} />
+          <RowText
+            title={server.name}
+            className="min-w-0 text-[13px] font-medium">
+            {server.name}
+          </RowText>
+          <RowText
+            title={addressText(server, server.target)}
+            className="min-w-0 flex-1 text-[12.5px] text-muted-foreground">
+            {addressText(server, addressOf(server.target))}
+          </RowText>
+        </Row>
+        {group === 'blocked' ? (
           <span
-            data-slot="mcp-migration-place"
-            className="flex shrink-0 items-center gap-[4px] text-foreground">
-            <ArrowRight aria-hidden="true" className="size-[12px] text-hint" />
-            <span className="max-w-[240px] truncate" title={placeLabel}>
-              {placeLabel}
-            </span>
-            {ownFolder ? <span className="text-hint">(its folder)</span> : null}
+            data-slot="mcp-move-card-blocked"
+            className="min-w-0 text-[12.5px] break-words text-foreground">
+            {server.blocked}
           </span>
-        </SourceLine>
-        {noProject === null ? null : (
-          <div className="flex min-w-0 flex-wrap items-center gap-x-[10px] gap-y-[4px]">
-            <span
-              title={server.folder ?? undefined}
-              className="min-w-0 text-[12px] break-words text-muted-foreground">
-              {'Found in the folder ' +
-                noProject +
-                ', which no Geniro project has. It moves to ' +
-                placeLabel +
-                ', or make a project for the folder.'}
-            </span>
-            {onCreateProject === null ? null : (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                busy={creating}
-                onClick={onCreateProject}>
-                Create project
-              </Button>
-            )}
-          </div>
-        )}
-        {split === null ? null : (
-          <div className="flex flex-wrap items-center gap-x-[8px] gap-y-[2px]">
-            {split.caption === null ? null : (
-              <span className="text-[12px] text-hint">{split.caption}</span>
-            )}
-            <Button
-              type="button"
-              variant="link"
-              size="sm"
-              onClick={() => onSplit(split.mergeKey, split.apart)}>
-              {split.label}
-            </Button>
-          </div>
-        )}
-        {showTicks ? (
-          <TurnOffLine
-            lead="Then turn off its own copy in"
-            sources={open}
-            ticked={keepOn ? new Set() : ticked}
-            hint={
-              hint ??
-              (keepOn || ticked.size === 0 ? KEEP_ON_HINT : TURN_OFF_HINT)
-            }
-            onTick={onTick}
-          />
         ) : null}
-        {name === null ? null : (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-[8px] gap-y-[6px]">
+          <div
+            data-slot="mcp-move-card-sources"
+            title={sourcesLine(server)}
+            className="flex min-w-0 flex-auto flex-wrap items-center gap-[6px]">
+            {heldLabel === null ? null : (
+              <StatusDot
+                tone="ok"
+                word={'In Geniro · ' + heldLabel}
+                className="max-w-full text-[12px]"
+              />
+            )}
+            {sources.map((source) => {
+              const own = projectSources.has(source.id);
+              return (
+                <Tag
+                  key={source.id}
+                  data-project-copy={own ? '' : undefined}
+                  title={
+                    own ? 'This project’s agents load this copy' : undefined
+                  }
+                  className={cn(
+                    'max-w-[260px]',
+                    own && 'bg-info-soft text-foreground',
+                    source.moved && 'line-through',
+                  )}>
+                  <span className="truncate">
+                    {labels.get(source.id) ?? source.cli}
+                  </span>
+                  {own ? (
+                    <span data-slot="mcp-move-card-own" className="shrink-0">
+                      {PROJECT_COPY}
+                    </span>
+                  ) : null}
+                </Tag>
+              );
+            })}
+            {elsewhere === null ? null : (
+              <span
+                data-slot="mcp-move-card-elsewhere"
+                className="flex min-w-0 items-center gap-[4px] text-[12px] text-muted-foreground">
+                <ArrowRight
+                  aria-hidden="true"
+                  className="size-[12px] text-hint"
+                />
+                <span className="truncate" title={elsewhere}>
+                  {elsewhere}
+                </span>
+              </span>
+            )}
+          </div>
+          <div className="ml-auto flex shrink-0 items-center gap-[6px]">
+            <CardActions {...props} />
+          </div>
+        </div>
+        {name === null || props.dismissed ? null : (
           <div className="max-w-[320px]">
             <RowName
               initial={name.initial}
@@ -513,96 +411,6 @@ export function ReadyRow({
         )}
       </div>
       {error === null ? null : <ErrorText>{error}</ErrorText>}
-    </li>
-  );
-}
-
-export interface InGeniroRowProps {
-  server: McpDiscoveredServer;
-  /** Where Geniro keeps it, as people read it. */
-  placeLabel: string;
-  ticked: ReadonlySet<string>;
-  error: string | null;
-  onTick: (sourceId: string, ticked: boolean) => void;
-}
-
-/** A server Geniro already holds while a CLI profile still runs its own copy: one action, the profiles to turn that copy off in. */
-export function InGeniroRow({
-  server,
-  placeLabel,
-  ticked,
-  error,
-  onTick,
-}: InGeniroRowProps): React.JSX.Element {
-  const open = openSources(server);
-  return (
-    <li
-      data-slot="mcp-migration-row"
-      data-mcp-key={server.key}
-      data-group="inGeniro"
-      className="flex min-w-0 flex-col gap-[6px]">
-      <div className={ROW_CARD}>
-        <RowHead server={server}>
-          <StatusDot tone="ok" word={'In Geniro · ' + placeLabel} />
-        </RowHead>
-        <SourceLine
-          lead="Its own copy is still on in"
-          server={server}
-          sources={open}
-        />
-        <TurnOffLine
-          lead="Turn off its own copy in"
-          sources={open}
-          ticked={ticked}
-          hint={
-            server.signIn === 'none'
-              ? 'Agents there then use Geniro’s server instead.'
-              : 'Tick a profile only if it signs in with the same account as Geniro’s server. Agents there then use Geniro’s server instead.'
-          }
-          onTick={onTick}
-        />
-      </div>
-      {error === null ? null : <ErrorText>{error}</ErrorText>}
-    </li>
-  );
-}
-
-/** A server Geniro cannot run: why, where it was found, and Add by hand for one whose key is written into it. */
-export function BlockedRow({
-  server,
-  onAddByHand,
-}: {
-  server: McpDiscoveredServer;
-  /** Opens Add server for a server whose key is written into its address; absent where Add server is not at hand. */
-  onAddByHand: (() => void) | null;
-}): React.JSX.Element {
-  return (
-    <li
-      data-slot="mcp-migration-row"
-      data-mcp-key={server.key}
-      data-group="blocked"
-      className="flex min-w-0 flex-col">
-      <div className={ROW_CARD}>
-        <RowHead server={server} />
-        <span
-          data-slot="mcp-migration-blocked"
-          className="min-w-0 text-[12.5px] break-words text-foreground">
-          {server.blocked}
-        </span>
-        <SourceLine lead="In" server={server} sources={server.sources}>
-          {server.keyInDefinition && onAddByHand !== null ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="ml-auto"
-              title={`Add ${server.name} yourself, with its key in a secret field`}
-              onClick={onAddByHand}>
-              Add by hand…
-            </Button>
-          ) : null}
-        </SourceLine>
-      </div>
     </li>
   );
 }
@@ -766,23 +574,23 @@ export function MovedRow({
       data-mcp-moved={done.name}
       data-needs-you={needs ? '' : undefined}
       className={cn(
-        'relative flex min-w-0 flex-col gap-[6px] rounded-[10px] px-[14px] py-[10px]',
+        'relative flex min-w-0 flex-col gap-[6px] rounded-[10px] px-[14px] py-[10px] max-sm:px-[12px]',
         needs ? 'bg-attention-soft' : 'bg-card',
       )}>
       {needs ? <AttentionBar inset="card" /> : null}
       <Row gap={2.5}>
-        {needs ? (
-          <TriangleAlert
-            aria-hidden="true"
-            className="size-[14px] shrink-0 text-attention"
-          />
-        ) : null}
         <McpServerIcon name={done.name} size={28} />
         <RowText className="text-[13px] font-medium">{done.name}</RowText>
         {problem === null ? null : (
-          <RowText className="text-[12.5px]">{problem}</RowText>
+          <span className="flex min-w-0 shrink-[4] items-center gap-[4px]">
+            <TriangleAlert
+              aria-hidden="true"
+              className="size-[14px] shrink-0 text-attention"
+            />
+            <RowText className="text-[12.5px]">{problem}</RowText>
+          </span>
         )}
-        <span className="ml-auto shrink-0 text-[12.5px] text-muted-foreground">
+        <span className="ml-auto min-w-0 shrink-[16] truncate text-[12.5px] max-sm:hidden text-muted-foreground">
           {done.joined ? 'Its own copy is off now' : 'Moved to Geniro'}
         </span>
       </Row>

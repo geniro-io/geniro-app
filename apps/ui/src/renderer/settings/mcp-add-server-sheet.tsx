@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
   McpDiscoveredSource,
@@ -19,6 +19,7 @@ import { Button } from '../components/ui/button';
 import { Checkbox } from '../components/ui/checkbox';
 import { CodeEditor } from '../components/ui/code-editor';
 import { JSON_LANGUAGE } from '../components/ui/code-language';
+import { Dialog } from '../components/ui/dialog';
 import { FieldError, Input } from '../components/ui/input';
 import { Row } from '../components/ui/row';
 import { SegmentedControl } from '../components/ui/segmented-control';
@@ -123,7 +124,7 @@ const SIGN_IN_HINT: Record<DraftSignIn, string> = {
 };
 
 /**
- * Add a server to Geniro's own list, or edit one, in the side panel — as a
+ * Add a server to Geniro's own list, or edit one, in a dialog (a side panel when editing) — as a
  * form or as JSON. Mounted only while it is open, so the secret values it
  * holds are gone when it closes; a secret the server already keeps is never
  * shown and stays as it is unless a new value is typed. Its fields hold their
@@ -175,6 +176,7 @@ export function McpAddServerSheet({
     editing === null ? '' : serverJsonOf(editing),
   );
   const [viewError, setViewError] = useState<string | null>(null);
+  const nameRef = useRef<HTMLInputElement | null>(null);
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -404,252 +406,266 @@ export function McpAddServerSheet({
       return failed === undefined ? null : describeDaemonError(failed.reason);
     });
 
+  const heading =
+    editing === null ? 'Add an MCP server' : `Edit ${editing.name}`;
+  const subline =
+    editing !== null
+      ? 'You review the change before agents get it'
+      : project === null
+        ? 'Every agent can use it once it’s ready'
+        : `Only ${project.name}’s chats and cards get it`;
+  const guardedClose = busy ? () => undefined : onClose;
+  const actions = (
+    <div className="flex justify-end gap-2">
+      <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
+        Cancel
+      </Button>
+      <Button type="button" busy={busy} disabled={searching} onClick={submit}>
+        {editing === null ? 'Add server' : 'Save'}
+      </Button>
+    </div>
+  );
+  const content = (
+    <div className="flex flex-col gap-4">
+      <SegmentedControl
+        ariaLabel="Edit as"
+        options={VIEW_OPTIONS}
+        value={view}
+        onSelect={switchView}
+      />
+      {viewError === null ? null : <ErrorText>{viewError}</ErrorText>}
+      {editing !== null ? null : (
+        <Field
+          label="Name"
+          htmlFor="mcp-server-name"
+          hint={
+            check.errors.name === undefined && trimmedName !== ''
+              ? `Agents call it mcp.${trimmedName}`
+              : 'mcp.<name>'
+          }>
+          <Input
+            id="mcp-server-name"
+            ref={nameRef}
+            value={draft.name}
+            placeholder="linear"
+            maxLength={MCP_NAME_MAX}
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={shown.name !== undefined}
+            onChange={(event) => update({ name: event.target.value })}
+          />
+          <DraftError message={shown.name} />
+        </Field>
+      )}
+
+      {view === 'json' ? (
+        <Field
+          label="Definition"
+          htmlFor="mcp-server-json"
+          hint={
+            editing === null
+              ? 'A header or env value that looks like a key goes to the Keychain, and so does one written as {"secret": "…"}.'
+              : '{"secret": true} keeps the value the Keychain holds; write a new value to replace it.'
+          }>
+          <CodeEditor
+            id="mcp-server-json"
+            language={JSON_LANGUAGE}
+            rows={14}
+            value={jsonText}
+            invalid={viewError !== null}
+            placeholder={
+              '{\n  "url": "https://mcp.example.com/mcp",\n  "auth": "oauth"\n}'
+            }
+            onChange={(text) => {
+              setJsonText(text);
+              setViewError(null);
+            }}
+          />
+        </Field>
+      ) : (
+        <>
+          <Field label="Runs as">
+            <SegmentedControl
+              ariaLabel="Runs as"
+              options={KIND_OPTIONS}
+              value={draft.kind}
+              onSelect={(kind) => update({ kind })}
+            />
+          </Field>
+
+          {draft.kind === 'remote' ? (
+            <>
+              <Field label="URL" htmlFor="mcp-server-url">
+                <Input
+                  id="mcp-server-url"
+                  type="url"
+                  inputMode="url"
+                  placeholder="https://mcp.example.com/mcp"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={draft.url}
+                  aria-invalid={shown.url !== undefined}
+                  onChange={(event) => update({ url: event.target.value })}
+                />
+                <DraftError message={shown.url} />
+              </Field>
+
+              <Field label="Sign-in" hint={SIGN_IN_HINT[draft.signIn]}>
+                <SegmentedControl
+                  ariaLabel="Sign-in"
+                  options={SIGN_IN_OPTIONS}
+                  value={draft.signIn}
+                  onSelect={(signIn) => update({ signIn })}
+                />
+              </Field>
+
+              {draft.signIn === 'key' ? (
+                <>
+                  <Field label="Header name" htmlFor="mcp-server-header">
+                    <Input
+                      id="mcp-server-header"
+                      value={draft.headerName}
+                      autoComplete="off"
+                      spellCheck={false}
+                      aria-invalid={shown.headerName !== undefined}
+                      onChange={(event) =>
+                        update({ headerName: event.target.value })
+                      }
+                    />
+                    <DraftError message={shown.headerName} />
+                  </Field>
+                  <Field label="Key" htmlFor="mcp-server-key">
+                    <SecretField
+                      id="mcp-server-key"
+                      {...keyHint(
+                        stored.headers.includes(draft.headerName.trim()),
+                        missing.has(draft.headerName.trim()),
+                        'Paste the key',
+                      )}
+                      value={draft.headerValue}
+                      aria-invalid={shown.headerValue !== undefined}
+                      onChange={(event) =>
+                        update({ headerValue: event.target.value })
+                      }
+                    />
+                    <DraftError message={shown.headerValue} />
+                  </Field>
+                </>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <Field label="Command" htmlFor="mcp-server-command">
+                <Input
+                  id="mcp-server-command"
+                  placeholder="npx"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={draft.command}
+                  aria-invalid={shown.command !== undefined}
+                  onChange={(event) => update({ command: event.target.value })}
+                />
+                <DraftError message={shown.command} />
+              </Field>
+
+              <Field
+                label="Arguments"
+                htmlFor="mcp-server-args"
+                hint="One per line.">
+                <Textarea
+                  id="mcp-server-args"
+                  rows={3}
+                  spellCheck={false}
+                  value={draft.args}
+                  onChange={(event) => update({ args: event.target.value })}
+                />
+              </Field>
+
+              <Field label="Environment">
+                {draft.env.map((row) => (
+                  <EnvRow
+                    key={row.id}
+                    row={row}
+                    missing={missing.has(row.name.trim())}
+                    onChange={(patch) => editEnv(row.id, patch)}
+                    onRemove={() => removeEnv(row.id)}
+                  />
+                ))}
+                <DraftError message={shown.env} />
+                <div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={addEnv}>
+                    Add variable
+                  </Button>
+                </div>
+              </Field>
+            </>
+          )}
+        </>
+      )}
+
+      {shownCopies.length === 0 || view === 'json' ? null : (
+        <Field label="Also in your CLIs">
+          {shownCopies.map((copy) => (
+            <Checkbox
+              key={copy.id}
+              checked={ticked.has(copy.id)}
+              onCheckedChange={(on) => toggleCopy(copy.id, on)}
+              label={`Switch off ${copy.cli} · ${copy.profileName ?? 'Default'}${
+                copy.scope === 'user'
+                  ? ''
+                  : ` · ${copy.scope}${
+                      copy.folder === null
+                        ? ''
+                        : ` ${
+                            copy.folder
+                              .split('/')
+                              .filter((part) => part !== '')
+                              .at(-1) ?? ''
+                          }`
+                    }`
+              }’s copy`}
+            />
+          ))}
+        </Field>
+      )}
+      {matchError === null ? null : <ErrorText>{matchError}</ErrorText>}
+      {error === null ? null : <ErrorText>{error}</ErrorText>}
+    </div>
+  );
+
+  if (editing === null) {
+    return (
+      <Dialog
+        open
+        onClose={guardedClose}
+        title={heading}
+        initialFocus={nameRef}
+        className="max-w-[560px]">
+        <div className="flex flex-col gap-4">
+          <p className="text-[13px] leading-[1.5] text-muted-foreground">
+            {subline}
+          </p>
+          {content}
+          {actions}
+        </div>
+      </Dialog>
+    );
+  }
+
   return (
     <SideSheet
       open
-      onClose={busy ? () => undefined : onClose}
+      onClose={guardedClose}
       width={420}
-      title={editing === null ? 'Add an MCP server' : `Edit ${editing.name}`}
-      sub={
-        editing !== null
-          ? 'You review the change before agents get it'
-          : project === null
-            ? 'Every agent can use it once it’s ready'
-            : `Only ${project.name}’s chats and cards get it`
-      }
-      phoneBar={{
-        title: editing === null ? 'Add an MCP server' : `Edit ${editing.name}`,
-        sub: 'MCP servers',
-      }}
-      footer={
-        <div className="flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={busy}
-            onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            busy={busy}
-            disabled={searching}
-            onClick={submit}>
-            {editing === null ? 'Add server' : 'Save'}
-          </Button>
-        </div>
-      }>
-      <div className="flex flex-col gap-4">
-        <SegmentedControl
-          ariaLabel="Edit as"
-          options={VIEW_OPTIONS}
-          value={view}
-          onSelect={switchView}
-        />
-        {viewError === null ? null : <ErrorText>{viewError}</ErrorText>}
-        {editing !== null ? null : (
-          <Field
-            label="Name"
-            htmlFor="mcp-server-name"
-            hint={
-              check.errors.name === undefined && trimmedName !== ''
-                ? `Agents call it mcp.${trimmedName}`
-                : 'mcp.<name>'
-            }>
-            <Input
-              id="mcp-server-name"
-              autoFocus
-              value={draft.name}
-              placeholder="linear"
-              maxLength={MCP_NAME_MAX}
-              autoComplete="off"
-              spellCheck={false}
-              aria-invalid={shown.name !== undefined}
-              onChange={(event) => update({ name: event.target.value })}
-            />
-            <DraftError message={shown.name} />
-          </Field>
-        )}
-
-        {view === 'json' ? (
-          <Field
-            label="Definition"
-            htmlFor="mcp-server-json"
-            hint={
-              editing === null
-                ? 'A header or env value that looks like a key goes to the Keychain, and so does one written as {"secret": "…"}.'
-                : '{"secret": true} keeps the value the Keychain holds; write a new value to replace it.'
-            }>
-            <CodeEditor
-              id="mcp-server-json"
-              language={JSON_LANGUAGE}
-              rows={14}
-              value={jsonText}
-              invalid={viewError !== null}
-              placeholder={
-                '{\n  "url": "https://mcp.example.com/mcp",\n  "auth": "oauth"\n}'
-              }
-              onChange={(text) => {
-                setJsonText(text);
-                setViewError(null);
-              }}
-            />
-          </Field>
-        ) : (
-          <>
-            <Field label="Runs as">
-              <SegmentedControl
-                ariaLabel="Runs as"
-                options={KIND_OPTIONS}
-                value={draft.kind}
-                onSelect={(kind) => update({ kind })}
-              />
-            </Field>
-
-            {draft.kind === 'remote' ? (
-              <>
-                <Field label="URL" htmlFor="mcp-server-url">
-                  <Input
-                    id="mcp-server-url"
-                    type="url"
-                    inputMode="url"
-                    placeholder="https://mcp.example.com/mcp"
-                    autoComplete="off"
-                    spellCheck={false}
-                    value={draft.url}
-                    aria-invalid={shown.url !== undefined}
-                    onChange={(event) => update({ url: event.target.value })}
-                  />
-                  <DraftError message={shown.url} />
-                </Field>
-
-                <Field label="Sign-in" hint={SIGN_IN_HINT[draft.signIn]}>
-                  <SegmentedControl
-                    ariaLabel="Sign-in"
-                    options={SIGN_IN_OPTIONS}
-                    value={draft.signIn}
-                    onSelect={(signIn) => update({ signIn })}
-                  />
-                </Field>
-
-                {draft.signIn === 'key' ? (
-                  <>
-                    <Field label="Header name" htmlFor="mcp-server-header">
-                      <Input
-                        id="mcp-server-header"
-                        value={draft.headerName}
-                        autoComplete="off"
-                        spellCheck={false}
-                        aria-invalid={shown.headerName !== undefined}
-                        onChange={(event) =>
-                          update({ headerName: event.target.value })
-                        }
-                      />
-                      <DraftError message={shown.headerName} />
-                    </Field>
-                    <Field label="Key" htmlFor="mcp-server-key">
-                      <SecretField
-                        id="mcp-server-key"
-                        {...keyHint(
-                          stored.headers.includes(draft.headerName.trim()),
-                          missing.has(draft.headerName.trim()),
-                          'Paste the key',
-                        )}
-                        value={draft.headerValue}
-                        aria-invalid={shown.headerValue !== undefined}
-                        onChange={(event) =>
-                          update({ headerValue: event.target.value })
-                        }
-                      />
-                      <DraftError message={shown.headerValue} />
-                    </Field>
-                  </>
-                ) : null}
-              </>
-            ) : (
-              <>
-                <Field label="Command" htmlFor="mcp-server-command">
-                  <Input
-                    id="mcp-server-command"
-                    placeholder="npx"
-                    autoComplete="off"
-                    spellCheck={false}
-                    value={draft.command}
-                    aria-invalid={shown.command !== undefined}
-                    onChange={(event) =>
-                      update({ command: event.target.value })
-                    }
-                  />
-                  <DraftError message={shown.command} />
-                </Field>
-
-                <Field
-                  label="Arguments"
-                  htmlFor="mcp-server-args"
-                  hint="One per line.">
-                  <Textarea
-                    id="mcp-server-args"
-                    rows={3}
-                    spellCheck={false}
-                    value={draft.args}
-                    onChange={(event) => update({ args: event.target.value })}
-                  />
-                </Field>
-
-                <Field label="Environment">
-                  {draft.env.map((row) => (
-                    <EnvRow
-                      key={row.id}
-                      row={row}
-                      missing={missing.has(row.name.trim())}
-                      onChange={(patch) => editEnv(row.id, patch)}
-                      onRemove={() => removeEnv(row.id)}
-                    />
-                  ))}
-                  <DraftError message={shown.env} />
-                  <div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={addEnv}>
-                      Add variable
-                    </Button>
-                  </div>
-                </Field>
-              </>
-            )}
-          </>
-        )}
-
-        {shownCopies.length === 0 || view === 'json' ? null : (
-          <Field label="Also in your CLIs">
-            {shownCopies.map((copy) => (
-              <Checkbox
-                key={copy.id}
-                checked={ticked.has(copy.id)}
-                onCheckedChange={(on) => toggleCopy(copy.id, on)}
-                label={`Switch off ${copy.cli} · ${copy.profileName ?? 'Default'}${
-                  copy.scope === 'user'
-                    ? ''
-                    : ` · ${copy.scope}${
-                        copy.folder === null
-                          ? ''
-                          : ` ${
-                              copy.folder
-                                .split('/')
-                                .filter((part) => part !== '')
-                                .at(-1) ?? ''
-                            }`
-                      }`
-                }’s copy`}
-              />
-            ))}
-          </Field>
-        )}
-        {matchError === null ? null : <ErrorText>{matchError}</ErrorText>}
-        {error === null ? null : <ErrorText>{error}</ErrorText>}
-      </div>
+      title={heading}
+      sub={subline}
+      phoneBar={{ title: heading, sub: 'MCP servers' }}
+      footer={actions}>
+      {content}
     </SideSheet>
   );
 }

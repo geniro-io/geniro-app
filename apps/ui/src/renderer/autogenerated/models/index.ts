@@ -11207,12 +11207,6 @@ export interface McpDiscoverRequestDto {
      * @memberof McpDiscoverRequestDto
      */
     only?: McpDiscoverRequestDtoOnly;
-    /**
-     * `mergeKey`s whose same-named servers are listed one per address
-     * @type {Array<string>}
-     * @memberof McpDiscoverRequestDto
-     */
-    split?: Array<string>;
 }
 /**
  * List only the servers this profile has that are not moved yet
@@ -11378,23 +11372,17 @@ export interface McpDiscoveredServer {
      */
     inGeniro: string | null;
     /**
+     * Registry ids, in any place, of Geniro servers with the same URL or command line
+     * @type {Array<string>}
+     * @memberof McpDiscoveredServer
+     */
+    heldIn: Array<string>;
+    /**
      * 
      * @type {string}
      * @memberof McpDiscoveredServer
      */
     renamedFrom: string | null;
-    /**
-     * How many URLs or command lines it stands for: one name found in several CLIs at different addresses is one server by default
-     * @type {number}
-     * @memberof McpDiscoveredServer
-     */
-    variants: number;
-    /**
-     * 
-     * @type {string}
-     * @memberof McpDiscoveredServer
-     */
-    mergeKey: string | null;
 }
 
 
@@ -11583,12 +11571,6 @@ export interface McpMoveRequestDto {
      * @memberof McpMoveRequestDto
      */
     profiles: Array<MemoryImportPreviewRequestDtoProfilesInner>;
-    /**
-     * `mergeKey`s whose same-named servers are listed one per address
-     * @type {Array<string>}
-     * @memberof McpMoveRequestDto
-     */
-    split?: Array<string>;
     /**
      * 
      * @type {Array<McpMoveRequestDtoItemsInner>}
@@ -16276,6 +16258,46 @@ export interface ProjectChatsDiscardedDto {
      */
     deleted: number;
 }
+/**
+ * 
+ * @export
+ * @interface ProjectCliProfiles
+ */
+export interface ProjectCliProfiles {
+    /**
+     * 
+     * @type {string}
+     * @memberof ProjectCliProfiles
+     */
+    folder: string;
+    /**
+     * 
+     * @type {Array<ProjectCliProfilesProfilesInner>}
+     * @memberof ProjectCliProfiles
+     */
+    profiles: Array<ProjectCliProfilesProfilesInner>;
+}
+/**
+ * 
+ * @export
+ * @interface ProjectCliProfilesProfilesInner
+ */
+export interface ProjectCliProfilesProfilesInner {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof ProjectCliProfilesProfilesInner
+     */
+    agentKind: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof ProjectCliProfilesProfilesInner
+     */
+    dir: string | null;
+}
+
+
 /**
  * 
  * @export

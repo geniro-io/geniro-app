@@ -35,8 +35,6 @@ function aSource(overrides: Partial<McpDiscoveredSource>): McpDiscoveredSource {
 
 function aFound(overrides: Partial<McpDiscoveredServer>): McpDiscoveredServer {
   return {
-    variants: 1,
-    mergeKey: null,
     key: 'k-demo',
     name: 'demo',
     kind: 'remote',
@@ -53,6 +51,7 @@ function aFound(overrides: Partial<McpDiscoveredServer>): McpDiscoveredServer {
     nameTaken: false,
     inGeniro: null,
     renamedFrom: null,
+    heldIn: [],
     ...overrides,
   };
 }
@@ -170,21 +169,22 @@ const LONG = aFound({
 const LIST = [LINEAR, RENAMED, NOTES, SCRATCH, SENTRY, IN_GENIRO, KEYED, FIGMA];
 
 /** Answers after a beat, as the daemon does. The list after a move drops what moved. */
-function storyApi(
-  before: McpDiscoveredServer[],
-  after: McpDiscoveredServer[],
-): McpMigrationClient {
-  let moved = false;
+function storyApi(list: McpDiscoveredServer[]): McpMigrationClient {
+  const movedKeys = new Set<string>();
+  const moved = (): boolean => movedKeys.size > 0;
   const later = <T,>(value: T): Promise<T> =>
     new Promise((resolve) => {
       setTimeout(() => resolve(value), 300);
     });
   return {
     listDiscoveredMcpServers: () =>
-      later({ servers: moved ? after : before, unreadable: [] }),
+      later({
+        servers: list.filter((server) => !movedKeys.has(server.key)),
+        unreadable: [],
+      }),
     listMcpRegistryServers: () =>
       later({
-        servers: moved
+        servers: moved()
           ? [
               { ...aKeyedServer('linear'), status: 'ready' as const },
               { ...aKeyedServer('linear-work'), status: 'ready' as const },
@@ -201,8 +201,10 @@ function storyApi(
         projectDisabled: [],
         redirectUri: null,
       }),
-    moveDiscoveredMcpServers: () => {
-      moved = true;
+    moveDiscoveredMcpServers: ({ mcpMoveRequestDto }) => {
+      for (const item of mcpMoveRequestDto.items) {
+        movedKeys.add(item.key);
+      }
       return later({
         moved: [
           'global/linear',
@@ -250,7 +252,7 @@ const meta = {
   args: {
     open: true,
     onClose: () => undefined,
-    api: storyApi(LIST, [SCRATCH]),
+    api: storyApi(LIST),
     readProfiles: () => Promise.resolve(PROFILES),
     remote: false,
   },
@@ -271,16 +273,7 @@ type Story = StoryObj<typeof meta>;
 
 export const Choose: Story = {};
 
-export const Unticked: Story = {
-  play: async ({ canvasElement }) => {
-    const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(
-      await body.findByRole('switch', { name: 'Move linear' }),
-    );
-  },
-};
-
-/** Opened after a CLI profile was added: the window starts on that profile. */
+/** Opened after a CLI profile was added: the window lists that profile's servers. */
 export const OneProfile: Story = {
   args: { only: { agentKind: 'claude', dir: '/Users/me/.claude-work' } },
 };
@@ -291,13 +284,13 @@ export const FromProject: Story = {
 };
 
 export const LongNames: Story = {
-  args: { api: storyApi([LONG, LINEAR, SENTRY], []) },
+  args: { api: storyApi([LONG, LINEAR, SENTRY]) },
 };
 
 export const Loading: Story = {
   args: {
     api: {
-      ...storyApi(LIST, LIST),
+      ...storyApi(LIST),
       listDiscoveredMcpServers: () => new Promise(() => {}),
     },
   },
@@ -306,7 +299,7 @@ export const Loading: Story = {
 export const ReadFails: Story = {
   args: {
     api: {
-      ...storyApi(LIST, LIST),
+      ...storyApi(LIST),
       listDiscoveredMcpServers: () =>
         Promise.reject(
           new Error(
@@ -318,18 +311,19 @@ export const ReadFails: Story = {
 };
 
 export const NothingLeft: Story = {
-  args: { api: storyApi([], []) },
+  args: { api: storyApi([]) },
 };
 
+/** Sentry moved from its own card: the card shows its sign-in step, the others stay as they were. */
 export const AfterMove: Story = {
-  args: { api: storyApi(LIST, [SCRATCH]) },
+  args: { api: storyApi(LIST) },
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(
-      await body.findByRole('button', { name: 'Next: Review' }),
-    );
-    await userEvent.click(
-      await body.findByRole('button', { name: 'Move 6 servers' }),
-    );
+    const sentry = await body.findByText('sentry');
+    const card = sentry.closest<HTMLElement>('[data-mcp-key]');
+    if (card === null) {
+      throw new Error('no sentry card');
+    }
+    await userEvent.click(within(card).getByRole('button', { name: 'Move' }));
   },
 };

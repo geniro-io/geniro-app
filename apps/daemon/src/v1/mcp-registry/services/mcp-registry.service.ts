@@ -39,6 +39,7 @@ import {
   signInOf,
   targetOf,
 } from '../utils/mcp-server-file';
+import { moveProblemOf } from '../utils/move-problem';
 import { McpDiscoveryService, movedKey } from './mcp-discovery.service';
 import { McpOAuthService } from './mcp-oauth.service';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
@@ -494,13 +495,8 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
   async move(
     items: readonly McpMoveItem[],
     profiles: CliProfileDirs,
-    split: readonly string[] = [],
   ): Promise<McpMoveResult> {
-    const { candidates } = await this.discovery.candidates(
-      profiles,
-      null,
-      split,
-    );
+    const { candidates } = await this.discovery.candidates(profiles);
     const result: McpMoveResult = { moved: [], skipped: [] };
     const reached: { projectId: string | null; name: string }[] = [];
     for (const item of items) {
@@ -565,12 +561,13 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
             : { match: discoveredKeyOf(definition) }),
         };
       });
+      const place = mcpServerId(projectId, '');
       const sameServer =
-        item.name === undefined &&
-        candidate.inGeniro !== null &&
-        candidate.inGeniro ===
-          mcpServerId(projectId, candidate.inGeniroName ?? '')
-          ? candidate.inGeniroName
+        item.name === undefined
+          ? (candidate.heldIn
+              .filter((id) => id.startsWith(place))
+              .map((id) => id.slice(place.length))
+              .find((held) => held !== '' && !held.includes('/')) ?? null)
           : null;
       const name = sameServer ?? item.name ?? candidate.name;
       const existing = await files.get(name);
@@ -602,13 +599,11 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
             ),
           );
         } catch (error) {
-          if (
-            !(error instanceof BadRequestException) &&
-            !(error instanceof ConflictException)
-          ) {
+          const reason = moveProblemOf(error);
+          if (reason === null) {
             throw error;
           }
-          result.skipped.push({ key, reason: error.message });
+          result.skipped.push({ key, reason });
           continue;
         }
         result.moved.push(mcpServerId(projectId, name));
@@ -627,10 +622,11 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
           approve: true,
         });
       } catch (error) {
-        if (!(error instanceof BadRequestException)) {
+        const reason = moveProblemOf(error);
+        if (reason === null) {
           throw error;
         }
-        result.skipped.push({ key, reason: error.message });
+        result.skipped.push({ key, reason });
         continue;
       }
       result.moved.push(mcpServerId(projectId, name));

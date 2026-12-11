@@ -279,11 +279,7 @@ export class McpRegistryController {
   @ApiOperation({ operationId: 'listDiscoveredMcpServers' })
   @ZodResponse({ status: 200, type: McpDiscoveredListDto })
   discovered(@Body() body: McpDiscoverRequestDto): Promise<McpDiscoveredList> {
-    return this.discovery.list(
-      body.profiles,
-      body.only ?? null,
-      body.split ?? [],
-    );
+    return this.discovery.list(body.profiles, body.only ?? null);
   }
 
   /** The CLI copies of a URL or command line, for Add's "switch off the copy" ticks. */
@@ -303,7 +299,7 @@ export class McpRegistryController {
   @ApiOperation({ operationId: 'moveDiscoveredMcpServers' })
   @ZodResponse({ status: 200, type: McpMoveResultDto })
   move(@Body() body: McpMoveRequestDto): Promise<McpMoveResult> {
-    return this.registry.move(body.items, body.profiles, body.split ?? []);
+    return this.registry.move(body.items, body.profiles);
   }
 
   /** The delete-project dialog's "move them to the global list instead". */

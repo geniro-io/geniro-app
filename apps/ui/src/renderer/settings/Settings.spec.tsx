@@ -2095,6 +2095,7 @@ describe('Settings — sign in to a new configuration', () => {
           nameTaken: false,
           inGeniro: null,
           renamedFrom: null,
+          heldIn: [],
         },
       ],
       unreadable: [],
@@ -2172,9 +2173,7 @@ describe('Settings — sign in to a new configuration', () => {
         only: { agentKind: 'claude', dir: NEW_DIR },
       }),
     });
-    expect(document.body.textContent).toContain(
-      'Move your MCP servers to Geniro',
-    );
+    expect(document.body.textContent).toContain('Move MCP servers');
   });
 
   it('makes the folder, copies the ticked MCP server into it, lists it and signs in there', async () => {

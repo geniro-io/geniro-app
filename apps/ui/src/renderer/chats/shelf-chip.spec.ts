@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { cn } from '../components/ui/utils';
 import {
   SHELF_ACTION_CLASS,
   SHELF_COUNTER_CLASS,
@@ -41,5 +42,13 @@ describe('shelfChip — one chip look in two roles', () => {
     const action = tokens(shelfChip({ role: 'action', tone: 'destructive' }));
     expect(action).not.toContain('bg-destructive-soft');
     expect(action).toContain('bg-accent');
+  });
+
+  it('keeps an attention action on its fill under the pointer, as the shelf merges its classes', () => {
+    const more = tokens(cn(shelfChip({ role: 'action', tone: 'attention' })));
+    expect(more).toContain('bg-attention-soft');
+    expect(more).toContain('is-hover:bg-attention-soft');
+    expect(more).not.toContain('is-hover:bg-card');
+    expect(more).not.toContain('bg-accent');
   });
 });

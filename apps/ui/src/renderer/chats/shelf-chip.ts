@@ -59,7 +59,11 @@ export const shelfChip = cva(SHELF_CHIP_BASE, {
       tone: 'destructive',
       class: NEEDS_USER_FILL.destructive,
     },
-    { role: 'action', tone: 'attention', class: NEEDS_USER_FILL.attention },
+    {
+      role: 'action',
+      tone: 'attention',
+      class: `${NEEDS_USER_FILL.attention} is-hover:${NEEDS_USER_FILL.attention}`,
+    },
     {
       role: 'counter',
       interactive: true,

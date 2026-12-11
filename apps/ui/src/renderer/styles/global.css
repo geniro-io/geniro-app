@@ -405,6 +405,15 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+    scrollbar-width: thin;
+  }
+
+  /*
+   * Classic macOS scrollbars draw a 15px light bar on every scroller the app
+   * does not style; these keep it thin and quiet.
+   */
+  html {
+    scrollbar-color: var(--border-strong) transparent;
   }
 
   html,
@@ -781,6 +790,11 @@
  * Tokens only, like every other colour in this file.
  */
 @layer components {
+  /* Chromium drops ::-webkit-scrollbar styling on an element whose scrollbar-width or -color is not auto. */
+  .scroll-x-visible {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
   .scroll-x-visible::-webkit-scrollbar {
     height: 8px;
   }

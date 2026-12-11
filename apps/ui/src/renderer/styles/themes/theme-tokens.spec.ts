@@ -115,6 +115,18 @@ describe('theme token files', () => {
     }
   });
 
+  it('thins the classic macOS scrollbar with a token, and keeps .scroll-x-visible on its own styled track', () => {
+    // Chromium drops ::-webkit-scrollbar styling on any element whose scrollbar-width or -color is not auto, so the one class that styles its track must reset both or lose it.
+    const css = stripComments(readFileSync(GLOBAL_CSS, 'utf8'));
+    expect(css).toMatch(
+      /html\s*\{\s*scrollbar-color:\s*var\(--border-strong\)\s+transparent;\s*\}/,
+    );
+    expect(css).toMatch(/\*\s*\{[^}]*scrollbar-width:\s*thin;[^}]*\}/);
+    expect(css).toMatch(
+      /\.scroll-x-visible\s*\{\s*scrollbar-width:\s*auto;\s*scrollbar-color:\s*auto;\s*\}/,
+    );
+  });
+
   it('maps every semantic colour token through @theme inline', () => {
     // The other half of "adding a token": a token declared in every theme file
     // but absent from the `@theme inline` map emits no `--color-*` utility, so

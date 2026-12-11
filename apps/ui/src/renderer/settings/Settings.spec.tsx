@@ -313,6 +313,13 @@ beforeEach(() => {
     .mockResolvedValue(updateState({ phase: 'up-to-date' }));
   geniro.installUpdate.mockReset();
   geniro.onUpdateState.mockReset().mockReturnValue(() => {});
+  geniro.getCliUpdates
+    .mockReset()
+    .mockResolvedValue({ updating: [], results: {} });
+  geniro.forgetCliUpdateResults
+    .mockReset()
+    .mockResolvedValue({ updating: [], results: {} });
+  geniro.onCliUpdates.mockReset().mockReturnValue(() => {});
   geniro.testNotification
     .mockReset()
     .mockResolvedValue({ posted: true, shown: true, reason: null });

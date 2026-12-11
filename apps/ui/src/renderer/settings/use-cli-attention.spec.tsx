@@ -3,12 +3,17 @@ import { act, memo } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { CliDetection, CliKind, CliUpdates } from '../../shared/contracts';
+import type {
+  CliDetection,
+  CliKind,
+  CliUpdateResult,
+  CliUpdates,
+} from '../../shared/contracts';
 import { DETECTION_MAX_AGE_MS } from '../teams/use-sign-in-health';
 import {
   type CliAttention,
   countCliSignInsNeeded,
-  countCliUpdatesAvailable,
+  countCliUpdatesWaiting,
   signInsNeededText,
   useCliAttention,
 } from './use-cli-attention';
@@ -42,15 +47,74 @@ const updateAvailable = (): CliDetection['update'] => ({
   checkUnavailableReason: null,
 });
 
-describe('countCliUpdatesAvailable', () => {
+const finishedUpdate = (ok: boolean): CliUpdateResult => ({
+  kind: 'claude',
+  ok,
+  previousVersion: '1.0.0',
+  version: ok ? '1.1.0' : '1.0.0',
+  output: ok ? null : 'permission denied',
+  reason: ok ? null : 'permission denied',
+});
+
+describe('countCliUpdatesWaiting', () => {
+  const idle = { updating: new Set<CliKind>(), results: {} };
+
   it('counts installed CLIs that said a newer version exists', () => {
     expect(
-      countCliUpdatesAvailable([
-        det('claude', { update: updateAvailable() }),
-        det('codex'),
-        det('cursor-agent', { found: false, update: updateAvailable() }),
-      ]),
+      countCliUpdatesWaiting(
+        [
+          det('claude', { update: updateAvailable() }),
+          det('codex'),
+          det('cursor-agent', { found: false, update: updateAvailable() }),
+        ],
+        idle,
+      ),
     ).toBe(1);
+  });
+
+  it('leaves out a CLI whose update is running now', () => {
+    expect(
+      countCliUpdatesWaiting([det('claude', { update: updateAvailable() })], {
+        updating: new Set<CliKind>(['claude']),
+        results: {},
+      }),
+    ).toBe(0);
+  });
+
+  it('leaves out a CLI whose last update finished, even while its check still says one waits', () => {
+    expect(
+      countCliUpdatesWaiting([det('claude', { update: updateAvailable() })], {
+        updating: new Set<CliKind>(),
+        results: { claude: finishedUpdate(true) },
+      }),
+    ).toBe(0);
+  });
+
+  it('keeps a CLI whose last update failed while its check still says one waits', () => {
+    expect(
+      countCliUpdatesWaiting([det('claude', { update: updateAvailable() })], {
+        updating: new Set<CliKind>(),
+        results: { claude: finishedUpdate(false) },
+      }),
+    ).toBe(1);
+  });
+
+  it('never counts a CLI that could not be asked or said it is current', () => {
+    expect(
+      countCliUpdatesWaiting(
+        [
+          det('claude'),
+          det('codex', {
+            update: {
+              available: false,
+              latestVersion: null,
+              checkUnavailableReason: null,
+            },
+          }),
+        ],
+        idle,
+      ),
+    ).toBe(0);
   });
 });
 
@@ -283,6 +347,26 @@ describe('useCliAttention', () => {
     });
 
     expect(shown('sign-ins')).toBe('1');
+  });
+
+  it('counts an update out while it runs, and back in once it failed with a newer version still waiting', async () => {
+    detectClis.mockResolvedValue([
+      det('claude', { update: updateAvailable() }),
+    ]);
+    await act(async () => {
+      root.render(<Probe />);
+    });
+    expect(shown('updates')).toBe('1');
+
+    await act(async () => {
+      push({ updating: ['claude'], results: {} });
+    });
+    expect(shown('updates')).toBe('0');
+
+    await act(async () => {
+      push({ updating: [], results: { claude: finishedUpdate(false) } });
+    });
+    expect(shown('updates')).toBe('1');
   });
 
   it('reads the CLIs afresh once an update ends, so the badge drops the CLI just updated', async () => {

@@ -925,6 +925,112 @@ describe('AgentConfigList — the update band', () => {
   });
 });
 
+describe('AgentConfigList — the update dot', () => {
+  const baseProps = {
+    clis: bothFound,
+    open: { claude: true, 'cursor-agent': true },
+    onToggle: vi.fn(),
+    binaryPaths: createLiveValue({}),
+    onBinaryPathChange: vi.fn(),
+    onBrowse: vi.fn(),
+  };
+  const waiting = {
+    available: true,
+    latestVersion: null,
+    checkUnavailableReason: null,
+  };
+  const updateDots = (el: HTMLElement): HTMLElement[] => [
+    ...el.querySelectorAll<HTMLElement>('[aria-label="Update available"]'),
+  ];
+
+  it('draws a dot on the icon of a CLI whose update waits, and on no other row', () => {
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[det('claude', { update: waiting }), det('cursor-agent')]}
+        onUpdate={vi.fn()}
+      />,
+    );
+
+    const rows = el.querySelectorAll('[data-slot="agent-row"]');
+    expect(updateDots(el)).toHaveLength(1);
+    expect(updateDots(el)[0]!.getAttribute('title')).toBe('Update available');
+    expect(rows[0]!.contains(updateDots(el)[0]!)).toBe(true);
+    expect(
+      rows[1]!.querySelector('[aria-label="Update available"]'),
+    ).toBeNull();
+  });
+
+  it("draws no dot while that CLI's update runs", () => {
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[det('claude', { update: waiting })]}
+        onUpdate={vi.fn()}
+        updating={new Set(['claude'] as const)}
+      />,
+    );
+
+    expect(updateDots(el)).toHaveLength(0);
+  });
+
+  it('draws no dot on a list with no update handler — onboarding’s shape', () => {
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[det('claude', { update: waiting })]}
+      />,
+    );
+
+    expect(updateDots(el)).toHaveLength(0);
+  });
+
+  it('draws no dot for a CLI that could not be asked, that is current, or that is not installed', () => {
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[
+          det('claude'),
+          det('cursor-agent', {
+            update: {
+              available: false,
+              latestVersion: null,
+              checkUnavailableReason: null,
+            },
+          }),
+          det('codex', {
+            found: false,
+            path: null,
+            version: null,
+            update: waiting,
+          }),
+        ]}
+        onUpdate={vi.fn()}
+      />,
+    );
+
+    expect(updateDots(el)).toHaveLength(0);
+  });
+
+  it('keeps the dot beside the Not signed in state, for a signed-out CLI whose update waits', () => {
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[
+          det('claude', { loggedIn: false, update: waiting }),
+          det('cursor-agent'),
+        ]}
+        onUpdate={vi.fn()}
+        onSignIn={vi.fn()}
+      />,
+    );
+
+    const row = el.querySelector('[data-slot="agent-row"]')!;
+    expect(row.textContent).toContain('Not signed in');
+    expect(row.querySelector('[aria-label="Update available"]')).not.toBeNull();
+  });
+});
+
 describe('AgentConfigList — the install band', () => {
   const baseProps = {
     clis: [
@@ -1243,7 +1349,7 @@ describe('AgentConfigList — the update press, More settings and the row layout
     expect(buttonsNamed(el, 'More settings')).toHaveLength(0);
   });
 
-  it('lets the version give way first on a narrow row: the name and the state never shrink', () => {
+  it('on a narrow row the name stays whole, and the status shares one flex row with the version without shrinking of its own', () => {
     const el = render(
       <AgentConfigList
         {...baseProps}
@@ -1257,10 +1363,39 @@ describe('AgentConfigList — the update press, More settings and the row layout
     expect(row.querySelector('[data-slot="agent-name"]')!.className).toContain(
       'shrink-0',
     );
-    expect(row.querySelector('[data-slot="agent-state"]')!.className).toContain(
-      'shrink-0',
+    const version = row.querySelector<HTMLElement>('.type-mono')!;
+    expect(version.className).toContain('truncate');
+    expect(version.className).not.toMatch(/shrink-\[/);
+    const state = row.querySelector<HTMLElement>('[data-slot="agent-state"]')!;
+    expect(state.className).toContain('shrink-0');
+    expect(state.className).toContain('max-w-full');
+    expect(state.parentElement).toBe(version.parentElement);
+    expect(state.parentElement!.className).toContain('min-w-0');
+    expect(state.querySelector('.truncate')).not.toBeNull();
+    expect(state.title).toBe(state.textContent.trim());
+  });
+
+  it('keeps the whole state text on hover when the update version runs long', () => {
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[
+          det('claude', {
+            update: {
+              available: true,
+              latestVersion: '2026.12.11-cafe123',
+              checkUnavailableReason: null,
+            },
+          }),
+        ]}
+        onUpdate={vi.fn()}
+      />,
     );
-    expect(row.querySelector('.type-mono')!.className).toContain('truncate');
+
+    const state = groupOf(el, 0).querySelector<HTMLElement>(
+      '[data-slot="agent-state"]',
+    )!;
+    expect(state.title).toBe('Update available · 2026.12.11-cafe123');
   });
 });
 

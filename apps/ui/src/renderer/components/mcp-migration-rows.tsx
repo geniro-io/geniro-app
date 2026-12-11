@@ -49,14 +49,16 @@ function scopeTextOf(source: McpDiscoveredSource): string {
   return 'plugin · ' + (source.name.split(':').pop() ?? source.name);
 }
 
+/** A CLI, with its profile's name where the profile has one: `claude`, `claude · Work`. */
+function cliAndProfile(source: McpDiscoveredSource): string {
+  const name = namedProfileOf(source);
+  return name === null ? source.cli : source.cli + ' · ' + name;
+}
+
 /** A CLI's default profile reads as the CLI alone; its name is spelled only where two would read alike. */
 const LABEL_LEVELS: readonly ((source: McpDiscoveredSource) => string)[] = [
-  (source) => {
-    const name = namedProfileOf(source);
-    return name === null ? source.cli : source.cli + ' · ' + name;
-  },
-  (source) =>
-    source.cli + ' · ' + profileName(source) + ' · ' + scopeTextOf(source),
+  cliAndProfile,
+  (source) => cliAndProfile(source) + ' · ' + scopeTextOf(source),
   (source) =>
     source.cli +
     ' · ' +
@@ -122,10 +124,8 @@ const SCOPE_WORDS: Record<McpDiscoveredSource['scope'], string> = {
 export function sourcesLine(server: McpDiscoveredServer): string {
   const parts = server.sources.map((source) => {
     const file = shortFile(source.file);
-    const profile = namedProfileOf(source);
     return (
-      source.cli +
-      (profile === null ? '' : ' · ' + profile) +
+      cliAndProfile(source) +
       ' — ' +
       SCOPE_WORDS[source.scope] +
       (file === null ? '' : ' (' + file + ')')
@@ -134,11 +134,11 @@ export function sourcesLine(server: McpDiscoveredServer): string {
   return 'From ' + [...new Set(parts)].join('; ');
 }
 
-/** Its address, then why its name changed, so two servers of one name still read apart. */
-function addressText(server: McpDiscoveredServer, address: string): string {
+/** Why a renamed server's name changed, so two servers of one name still read apart. */
+function renameNoteOf(server: McpDiscoveredServer): string | null {
   return server.renamedFrom === null
-    ? address
-    : address + ' · renamed — ' + server.renamedFrom + ' is taken';
+    ? null
+    : '· renamed — ' + server.renamedFrom + ' is taken';
 }
 
 /**
@@ -323,14 +323,26 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
       : group === 'blocked' && server.blocked !== null
         ? { slot: 'mcp-move-card-blocked', text: server.blocked }
         : null;
+  const note = renameNoteOf(server);
   const address = (
     <RowText
       data-slot="mcp-move-card-address"
-      title={addressText(server, server.target)}
-      className="shrink-[8] text-[12.5px] text-muted-foreground">
-      {addressText(server, addressOf(server.target))}
+      title={note === null ? server.target : server.target + ' ' + note}
+      className={cn(
+        'text-[12.5px] text-muted-foreground',
+        problem === null ? 'shrink-[8]' : 'flex-[1_1_0]',
+      )}>
+      {addressOf(server.target)}
     </RowText>
   );
+  const renamed =
+    note === null ? null : (
+      <RowText
+        data-slot="mcp-move-card-renamed"
+        className="text-[12.5px] text-muted-foreground">
+        {note}
+      </RowText>
+    );
   const extras = (
     <>
       {elsewhere === null ? null : (
@@ -364,16 +376,17 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
         className={cn(ROW_CARD, props.dismissed && 'opacity-70')}>
         <McpServerIcon name={server.name} size={28} />
         <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
-          <Row gap={1.5}>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-[6px] gap-y-[4px]">
             <RowText
               title={server.name}
-              className="max-w-[50%] shrink-0 text-[13px] font-medium">
+              className="max-w-full shrink-0 text-[13px] font-medium">
               {server.name}
             </RowText>
+            {/* The 6px gap before the address is kept free: a full line would push the address onto its own line. */}
             <div
               data-slot="mcp-move-card-sources"
               title={sourcesLine(server)}
-              className="flex min-w-0 shrink-[2] items-center gap-[6px]">
+              className="flex min-w-0 max-w-[calc(100%_-_6px)] flex-wrap items-center gap-[6px]">
               {sources.map((source) => {
                 const own = projectSources.has(source.id);
                 return (
@@ -384,7 +397,7 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
                       own ? 'This project’s agents load this copy' : undefined
                     }
                     className={cn(
-                      'max-w-[260px] min-w-0 shrink',
+                      'max-w-full shrink-0',
                       own && 'bg-info-soft text-foreground',
                       source.moved && 'line-through',
                     )}>
@@ -401,22 +414,26 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
               })}
             </div>
             {problem === null ? null : address}
+            {problem === null ? null : renamed}
             {problem === null ? null : extras}
-          </Row>
+          </div>
           {problem === null ? (
             <Row gap={1.5}>
               {address}
+              {renamed}
               {extras}
             </Row>
           ) : (
             <ErrorText
               data-slot={problem.slot}
-              className="flex items-start gap-[4px] text-[12.5px]">
+              className="flex min-w-0 items-start gap-[4px] text-[12.5px]">
               <TriangleAlert
                 aria-hidden="true"
                 className="size-[14px] shrink-0"
               />
-              <span>{problem.text}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                {problem.text}
+              </span>
             </ErrorText>
           )}
         </div>

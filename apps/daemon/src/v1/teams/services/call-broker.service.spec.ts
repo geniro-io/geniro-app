@@ -9945,6 +9945,54 @@ describe('CallBroker — a later report of a settled call', () => {
     });
   });
 
+  it('await_agent with no call_id waits on a collected call whose callee works by itself again', async () => {
+    const working = new Set<string>();
+    const { broker, deferred } = harness({
+      launch: 'defer',
+      conversationWorksOffTurn: (conversationId) => working.has(conversationId),
+    });
+    await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'build it',
+      mode: 'async',
+    });
+    deferred[0]!.resolve(
+      settledWith({ finalText: 'build started', sessionId: 'sess-helper' }),
+    );
+    await settle();
+    expect(await broker.awaitAgent('run-1', 'orch', {})).toMatchObject({
+      status: 'ok',
+    });
+    expect(await broker.awaitAgent('run-1', 'orch', {})).toMatchObject({
+      status: 'error',
+      error: expect.stringContaining('NO_OPEN_CALLS'),
+    });
+
+    working.add('call-1');
+    expect(
+      await broker.awaitAgent('run-1', 'orch', { timeout_ms: 1000 }),
+    ).toMatchObject({
+      status: 'pending',
+      call_id: 'call-1',
+      waiting_on: [{ call_id: 'call-1', agent: 'helper' }],
+      note: expect.stringContaining('went back to work'),
+    });
+
+    const waiting = broker.awaitAgent('run-1', 'orch', {});
+    await settle();
+    broker.noteLateReport('run-1', 'call-1', 'build done');
+    working.delete('call-1');
+    expect(await waiting).toMatchObject({
+      status: 'ok',
+      result: { call_id: 'call-1', text: 'build done', later_report: true },
+    });
+    expect(await broker.awaitAgent('run-1', 'orch', {})).toMatchObject({
+      status: 'error',
+      error: expect.stringContaining('NO_OPEN_CALLS'),
+    });
+  });
+
   it('tells a caller that is working about the later report, without waking it', async () => {
     const tells: string[] = [];
     const wakeNode = vi.fn(() => true);

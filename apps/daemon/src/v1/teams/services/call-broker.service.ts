@@ -2399,6 +2399,42 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   ): Promise<CallEnvelope> {
     const callId = args.call_id!;
     const calleeId = state.threads.get(callId)!.calleeId;
+    const report = this.laterReportLanding(state, callId);
+    const outcome = signal?.aborted
+      ? ABANDONED
+      : await this.whileWaiting(state, caller, () =>
+          this.untilAbandoned(
+            signal,
+            this.untilDeadline(timeoutMs, report.landed),
+          ),
+        );
+    report.stop();
+    if (outcome === true) {
+      return this.awaitAgent(runId, caller, { call_id: callId }, signal);
+    }
+    if (outcome === ABANDONED) {
+      return {
+        status: 'error',
+        error: `AWAIT_ABANDONED: the request collecting '${callId}' ended before the callee did — its later report is still collectable`,
+      };
+    }
+    return {
+      status: 'pending',
+      call_id: callId,
+      agent: calleeId,
+      ...(outcome === INTERRUPTED
+        ? { interrupted: 'user_message' as const, note: USER_MESSAGE_NOTE }
+        : outcome === STOPPING
+          ? { note: DAEMON_STOPPING_NOTE }
+          : { note: this.workingAfterCollectedNote(state, caller, callId) }),
+    };
+  }
+
+  /** Resolves once a later report of `callId` lands; `stop` stops listening. */
+  private laterReportLanding(
+    state: RunCallState,
+    callId: string,
+  ): { landed: Promise<true>; stop: () => void } {
     let stop = (): void => {};
     const landed = new Promise<true>((resolve) => {
       const waiters = state.laterReportWaiters.get(callId) ?? new Set();
@@ -2412,34 +2448,31 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         }
       };
     });
-    const outcome = signal?.aborted
-      ? ABANDONED
-      : await this.whileWaiting(state, caller, () =>
-          this.untilAbandoned(signal, this.untilDeadline(timeoutMs, landed)),
-        );
-    stop();
-    if (outcome === true) {
-      return this.awaitAgent(runId, caller, { call_id: callId }, signal);
-    }
-    if (outcome === ABANDONED) {
-      return {
-        status: 'error',
-        error: `AWAIT_ABANDONED: the request collecting '${callId}' ended before the callee did — its later report is still collectable`,
-      };
-    }
-    const agent = this.calleeName(state, caller, calleeId);
-    return {
-      status: 'pending',
-      call_id: callId,
-      agent: calleeId,
-      ...(outcome === INTERRUPTED
-        ? { interrupted: 'user_message' as const, note: USER_MESSAGE_NOTE }
-        : outcome === STOPPING
-          ? { note: DAEMON_STOPPING_NOTE }
-          : {
-              note: `${agent} went back to work on '${callId}' by itself after you collected it; its report comes back as a new result of '${callId}'. Collect it with await_agent(call_id: '${callId}').`,
-            }),
-    };
+    return { landed, stop };
+  }
+
+  private workingAfterCollectedNote(
+    state: RunCallState,
+    caller: string,
+    callId: string,
+  ): string {
+    const agent = this.calleeName(
+      state,
+      caller,
+      state.threads.get(callId)!.calleeId,
+    );
+    return `${agent} went back to work on '${callId}' by itself after you collected it; its report comes back as a new result of '${callId}'. Collect it with await_agent(call_id: '${callId}').`;
+  }
+
+  /** The caller's collected calls whose callee works again by itself, its report not in yet. */
+  private resumedAfterCollected(state: RunCallState, caller: string): string[] {
+    return [...state.threads.keys()]
+      .filter(
+        (callId) =>
+          !state.pendingAsync.has(callId) &&
+          this.worksAfterCollected(state, caller, callId),
+      )
+      .sort(byCallNumber);
   }
 
   private alreadyCollected(
@@ -2530,7 +2563,12 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       const ownCancelled = [...state.ownCancellations].filter(
         ([, record]) => record.owner === caller && !record.reported,
       );
-      if (open.length === 0 && ownCancelled.length === 0) {
+      const resumed = this.resumedAfterCollected(state, caller);
+      if (
+        open.length === 0 &&
+        ownCancelled.length === 0 &&
+        resumed.length === 0
+      ) {
         return {
           status: 'error',
           error:
@@ -2581,12 +2619,22 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         return collectedSettled;
       }
       const leases: WaitLease[] = [];
+      const reports = resumed.map((callId) => ({
+        callId,
+        ...this.laterReportLanding(state, callId),
+      }));
       const questionsSeen: string[] = [];
       // The question the race returned: undefined until it is decided, null
       // when it returned a result instead.
       let shown: string | null | undefined;
-      const first = Promise.race(
-        open.map(([callId, entry]) => {
+      const first = Promise.race<{
+        callId: string;
+        envelope: CallEnvelope | null;
+      }>([
+        ...reports.map(({ callId, landed }) =>
+          landed.then(() => ({ callId, envelope: null })),
+        ),
+        ...open.map(([callId, entry]) => {
           const lease: WaitLease = { release: () => {} };
           leases.push(lease);
           return this.listen(state, callId, entry.settled, lease).then(
@@ -2601,9 +2649,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
             },
           );
         }),
-      ).then((outcome) => {
+      ]).then((outcome) => {
         shown =
-          outcome.envelope.status === 'question'
+          outcome.envelope?.status === 'question'
             ? outcome.envelope.call_id
             : null;
         return outcome;
@@ -2619,6 +2667,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       );
       for (const lease of leases) {
         lease.release();
+      }
+      for (const report of reports) {
+        report.stop();
       }
       if (typeof outcome === 'symbol') {
         shown = null;
@@ -2638,19 +2689,37 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         outcome === INTERRUPTED ||
         outcome === STOPPING
       ) {
-        const waitingOn = open.map(([callId, entry]) => ({
-          call_id: callId,
-          agent: entry.calleeId,
-        }));
+        const waitingOn = [
+          ...open.map(([callId, entry]) => ({
+            call_id: callId,
+            agent: entry.calleeId,
+          })),
+          ...resumed.map((callId) => ({
+            call_id: callId,
+            agent: state.threads.get(callId)!.calleeId,
+          })),
+        ];
         return {
           status: 'pending',
           ...waitingOn[0]!,
           waiting_on: waitingOn,
           ...(outcome === INTERRUPTED
             ? { interrupted: 'user_message' as const, note: USER_MESSAGE_NOTE }
-            : {}),
-          ...(outcome === STOPPING ? { note: DAEMON_STOPPING_NOTE } : {}),
+            : outcome === STOPPING
+              ? { note: DAEMON_STOPPING_NOTE }
+              : resumed.length > 0
+                ? {
+                    note: resumed
+                      .map((callId) =>
+                        this.workingAfterCollectedNote(state, caller, callId),
+                      )
+                      .join(' '),
+                  }
+                : {}),
         };
+      }
+      if (outcome.envelope === null) {
+        continue;
       }
       if (outcome.envelope.status === 'question') {
         this.rearmQuestionTtl(runId, outcome.envelope.call_id);

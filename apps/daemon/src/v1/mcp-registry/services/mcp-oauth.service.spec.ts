@@ -13,6 +13,7 @@ import {
 } from '../../agents/__tests__/fake-keychain';
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import type { AgentMcpService } from '../../agents/services/agent-mcp.service';
 import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import {
   McpGatewayDirectory,
@@ -122,6 +123,9 @@ function harness(
     { listAll: () => Promise.resolve([]) } as unknown as ProjectDao,
     store,
     { read: () => null } as unknown as AppSettingsSnapshotService,
+    {
+      accountConnectorsOf: () => Promise.resolve([]),
+    } as unknown as AgentMcpService,
   );
   const registry = new McpRegistryService(
     store,

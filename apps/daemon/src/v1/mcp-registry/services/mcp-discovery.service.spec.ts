@@ -8,8 +8,10 @@ import type {
   AgentMcpServerSource,
   AgentMcpServerSources,
 } from '../../agents/adapters/adapter.types';
+import type { AgentMcpServer } from '../../agents/adapters/adapter.types';
 import type { AgentAdapter } from '../../agents/adapters/agent-adapter';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import type { AgentMcpService } from '../../agents/services/agent-mcp.service';
 import type { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import type { AgentKind } from '../../runs/runs.types';
@@ -45,8 +47,42 @@ function source(
 function fakeAdapter(read: SourcesRead, catalogClient = false): AgentAdapter {
   return {
     readMcpServerSources: read,
-    getConfig: () => ({ mcp: { catalogClient } }),
+    getConfig: () => ({
+      identity: { displayName: catalogClient ? 'Claude' : 'Cursor' },
+      mcp: {
+        catalogClient,
+        accountConnectorPrefix: catalogClient ? 'claude.ai ' : null,
+      },
+    }),
   } as unknown as AgentAdapter;
+}
+
+type ConnectorsOf = AgentMcpService['accountConnectorsOf'];
+
+function fakeAgentMcp(
+  connectorsOf: ConnectorsOf = () => Promise.resolve([]),
+): AgentMcpService {
+  return { accountConnectorsOf: connectorsOf } as unknown as AgentMcpService;
+}
+
+function connector(name: string, url: string): AgentMcpServer {
+  return {
+    name,
+    target: url,
+    transport: 'http',
+    status: 'connected',
+    detail: null,
+  };
+}
+
+function discoveryOf(
+  adapters: AgentAdapterRegistry,
+  projects: ProjectDao,
+  store: McpServerStoreService,
+  settings: AppSettingsSnapshotService,
+  agentMcp: AgentMcpService = fakeAgentMcp(),
+): McpDiscoveryService {
+  return new McpDiscoveryService(adapters, projects, store, settings, agentMcp);
 }
 
 function fakeRegistry(
@@ -112,7 +148,7 @@ describe('McpDiscoveryService', () => {
     const store = new McpServerStoreService({
       root: tempDir('mcp-discovery-root-'),
     });
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude }),
       fakeProjects([
         { id: 'p-a', name: 'Alpha', folder: folderA },
@@ -176,7 +212,7 @@ describe('McpDiscoveryService', () => {
         ),
       ]),
     );
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude }),
       fakeProjects([{ id: 'p-a', name: 'Alpha', folder }]),
       new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
@@ -211,7 +247,7 @@ describe('McpDiscoveryService', () => {
         ),
       ]),
     );
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude }),
       fakeProjects([]),
       new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
@@ -244,7 +280,7 @@ describe('McpDiscoveryService', () => {
         ),
       ]),
     );
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude }),
       fakeProjects([]),
       new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
@@ -278,7 +314,7 @@ describe('McpDiscoveryService', () => {
         ),
       ]),
     );
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude }),
       fakeProjects([]),
       new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
@@ -311,7 +347,7 @@ describe('McpDiscoveryService', () => {
         ),
       ]),
     );
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude }),
       fakeProjects([]),
       new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
@@ -340,7 +376,7 @@ describe('McpDiscoveryService', () => {
         ),
       ]),
     );
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude }),
       fakeProjects([]),
       new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
@@ -369,7 +405,7 @@ describe('McpDiscoveryService', () => {
         ),
       ]),
     );
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude }),
       fakeProjects([]),
       new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
@@ -389,7 +425,7 @@ describe('McpDiscoveryService', () => {
         source('user', null, 'docs', { command: 'npx' }, '/home/.claude.json'),
       ]),
     );
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude }),
       fakeProjects([]),
       new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
@@ -417,7 +453,7 @@ describe('McpDiscoveryService', () => {
         ),
       ]),
     );
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude }),
       fakeProjects([]),
       new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
@@ -458,7 +494,7 @@ describe('McpDiscoveryService', () => {
     const store = new McpServerStoreService({
       root: tempDir('mcp-discovery-root-'),
     });
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude, 'cursor-agent': cursor }),
       fakeProjects([]),
       store,
@@ -510,7 +546,7 @@ describe('McpDiscoveryService', () => {
     const store = new McpServerStoreService({
       root: tempDir('mcp-discovery-root-'),
     });
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ 'cursor-agent': cursor }),
       fakeProjects([{ id: 'p-a', name: 'Alpha', folder: folderA }]),
       store,
@@ -542,7 +578,7 @@ describe('McpDiscoveryService', () => {
       reads.push(configDir);
       return answer([]);
     });
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude }),
       fakeProjects([]),
       new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
@@ -583,7 +619,7 @@ describe('McpDiscoveryService', () => {
         ]),
         { approve: true },
       );
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude }),
       fakeProjects([]),
       store,
@@ -616,7 +652,7 @@ describe('McpDiscoveryService', () => {
         ),
       ]),
     );
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude }),
       fakeProjects([]),
       new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
@@ -663,7 +699,7 @@ describe('McpDiscoveryService', () => {
     const store = new McpServerStoreService({
       root: tempDir('mcp-discovery-root-'),
     });
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude }),
       fakeProjects([]),
       store,
@@ -707,7 +743,7 @@ describe('McpDiscoveryService', () => {
         ]),
         { approve: true },
       );
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude }),
       fakeProjects([]),
       store,
@@ -746,7 +782,7 @@ describe('McpDiscoveryService', () => {
       ),
       { approve: true },
     );
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ 'cursor-agent': cursor }),
       fakeProjects([{ id: 'p-a', name: 'Alpha', folder }]),
       store,
@@ -783,7 +819,7 @@ describe('McpDiscoveryService', () => {
     await store
       .files(null)
       .write('context7', registryFile('context7'), { approve: true });
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude }),
       fakeProjects([]),
       store,
@@ -825,7 +861,7 @@ describe('McpDiscoveryService', () => {
     await store
       .files(null)
       .write('context7-work', registryFile('context7-work'), { approve: true });
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude }),
       fakeProjects([]),
       store,
@@ -859,7 +895,7 @@ describe('McpDiscoveryService', () => {
     await store
       .files(null)
       .write('context7', registryFile('context7'), { approve: true });
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude }),
       fakeProjects([]),
       store,
@@ -894,7 +930,7 @@ describe('McpDiscoveryService', () => {
     const store = new McpServerStoreService({
       root: tempDir('mcp-discovery-root-'),
     });
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude, grok, 'cursor-agent': cursor }),
       fakeProjects([]),
       store,
@@ -948,7 +984,7 @@ describe('McpDiscoveryService', () => {
         [{ file: broken, reason: 'not valid JSON (Unexpected end)' }],
       ),
     );
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude, 'cursor-agent': cursor }),
       fakeProjects([]),
       new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
@@ -994,7 +1030,7 @@ describe('McpDiscoveryService', () => {
         ),
       ]),
     );
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude }),
       fakeProjects([]),
       new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
@@ -1018,7 +1054,7 @@ describe('McpDiscoveryService', () => {
     const cursor = fakeAdapter(() =>
       answer([source('user', null, 'slack', slack, '/home/.cursor/mcp.json')]),
     );
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ claude, 'cursor-agent': cursor }),
       fakeProjects([]),
       new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
@@ -1048,7 +1084,7 @@ describe('McpDiscoveryService', () => {
         ),
       ]),
     );
-    const discovery = new McpDiscoveryService(
+    const discovery = discoveryOf(
       fakeRegistry({ 'cursor-agent': cursor }),
       fakeProjects([]),
       new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
@@ -1059,5 +1095,183 @@ describe('McpDiscoveryService', () => {
 
     expect(found?.heldBy).toBeNull();
     expect(found?.blocked).not.toBeNull();
+  });
+
+  it('offers the user’s Cursor copy and Claude’s account connectors of a catalog-only host as one server kept in Claude', async () => {
+    const slackUrl = 'https://mcp.slack.com/mcp';
+    const claude = fakeAdapter(() => answer([]), true);
+    const cursor = fakeAdapter(() =>
+      answer([
+        source(
+          'user',
+          null,
+          'slack',
+          { type: 'http', url: slackUrl },
+          '/home/.cursor/mcp.json',
+        ),
+      ]),
+    );
+    const asked: (string | null)[] = [];
+    const discovery = discoveryOf(
+      fakeRegistry({ claude, 'cursor-agent': cursor }),
+      fakeProjects([]),
+      new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
+      fakeSettings([{ agent: 'claude', dir: '/profiles/work', name: 'Work' }]),
+      fakeAgentMcp((_agent, dir) => {
+        asked.push(dir);
+        return Promise.resolve([
+          connector('claude.ai Slack', slackUrl),
+          connector('claude.ai Figma', 'https://mcp.figma.com/mcp'),
+          connector('claude.ai Linear', 'https://mcp.linear.app/mcp'),
+        ]);
+      }),
+    );
+
+    const { candidates } = await discovery.candidates([
+      { agentKind: 'claude', dir: '/profiles/work' },
+    ]);
+
+    expect(asked.sort()).toEqual(['/profiles/work', null].sort());
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]).toMatchObject({
+      name: 'slack',
+      heldBy: 'claude',
+      blocked: null,
+      destination: 'global',
+    });
+    expect(
+      candidates[0]?.sources.map((entry) => [
+        entry.cli,
+        entry.scope,
+        entry.name,
+        entry.profile,
+        entry.ticked,
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        ['cursor-agent', 'user', 'slack', null, false],
+        ['claude', 'connector', 'claude.ai Slack', null, true],
+        ['claude', 'connector', 'claude.ai Slack', '/profiles/work', true],
+      ]),
+    );
+  });
+
+  it('asks for no account connectors while no catalog-only server is found', async () => {
+    const claude = fakeAdapter(
+      () =>
+        answer([
+          source(
+            'user',
+            null,
+            'linear',
+            { url: 'https://mcp.linear.app/mcp' },
+            '/home/.claude.json',
+          ),
+        ]),
+      true,
+    );
+    let asked = 0;
+    const discovery = discoveryOf(
+      fakeRegistry({ claude }),
+      fakeProjects([]),
+      new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
+      fakeSettings([]),
+      fakeAgentMcp(() => {
+        asked += 1;
+        return Promise.resolve([]);
+      }),
+    );
+
+    await discovery.candidates([]);
+
+    expect(asked).toBe(0);
+  });
+
+  it('says how to have a catalog-only server listed when Claude keeps no copy of it', async () => {
+    const claude = fakeAdapter(() => answer([]), true);
+    const cursor = fakeAdapter(() =>
+      answer([
+        source(
+          'user',
+          null,
+          'figma',
+          { type: 'http', url: 'https://mcp.figma.com/mcp' },
+          '/home/.cursor/mcp.json',
+        ),
+      ]),
+    );
+    const discovery = discoveryOf(
+      fakeRegistry({ claude, 'cursor-agent': cursor }),
+      fakeProjects([]),
+      new McpServerStoreService({ root: tempDir('mcp-discovery-root-') }),
+      fakeSettings([]),
+    );
+
+    const [found] = (await discovery.candidates([])).candidates;
+
+    expect(found?.heldBy).toBeNull();
+    expect(found?.blocked).toBe(
+      'Figma lets only clients in its catalog connect. Connect it in Claude and it can be added here, kept in Claude.',
+    );
+  });
+
+  it('names a profile whose account connectors cannot be listed, and keeps a server already listed as kept in Claude out of the offers', async () => {
+    const slackUrl = 'https://mcp.slack.com/mcp';
+    const claude = fakeAdapter(() => answer([]), true);
+    const cursor = fakeAdapter(() =>
+      answer([
+        source(
+          'user',
+          null,
+          'slack',
+          { type: 'http', url: slackUrl },
+          '/home/.cursor/mcp.json',
+        ),
+      ]),
+    );
+    const store = new McpServerStoreService({
+      root: tempDir('mcp-discovery-root-'),
+    });
+    await store.files(null).write(
+      'slack',
+      mcpServerFileText(
+        McpServerFileSchema.parse({
+          name: 'slack',
+          kind: 'remote',
+          url: slackUrl,
+          auth: 'oauth',
+          heldBy: 'claude',
+          movedFrom: [
+            {
+              cli: 'claude',
+              profile: null,
+              scope: 'connector',
+              name: 'claude.ai Slack',
+              on: true,
+            },
+          ],
+        }),
+      ),
+      { approve: true },
+    );
+    const discovery = discoveryOf(
+      fakeRegistry({ claude, 'cursor-agent': cursor }),
+      fakeProjects([]),
+      store,
+      fakeSettings([]),
+      fakeAgentMcp(() => Promise.resolve(null)),
+    );
+
+    const listed = await discovery.list([]);
+
+    expect(listed.servers).toEqual([]);
+    expect(listed.unreadable).toEqual([
+      expect.objectContaining({
+        cli: 'claude',
+        reason: expect.stringContaining(
+          'account connectors could not be listed',
+        ),
+      }),
+    ]);
   });
 });

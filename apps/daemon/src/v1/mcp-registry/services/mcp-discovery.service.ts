@@ -10,6 +10,7 @@ import type {
   AgentMcpUnreadableFile,
 } from '../../agents/adapters/adapter.types';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { AgentMcpService } from '../../agents/services/agent-mcp.service';
 import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { AgentKind } from '../../runs/runs.types';
@@ -62,6 +63,7 @@ export class McpDiscoveryService {
     private readonly projects: ProjectDao,
     private readonly store: McpServerStoreService,
     private readonly settings: AppSettingsSnapshotService,
+    private readonly agentMcp: AgentMcpService,
   ) {}
 
   async list(
@@ -125,6 +127,10 @@ export class McpDiscoveryService {
       definition: CliMcpDefinition;
       needsSignIn: boolean;
     }[] = [];
+    const profilesRead = new Map<
+      AgentKind,
+      { dir: string | null; name: string | null }[]
+    >();
     await Promise.all(
       [...this.adapters.all()].map(async ([kind, adapter]) => {
         const dirs = [
@@ -141,6 +147,7 @@ export class McpDiscoveryService {
             name: named.get(`${kind}\n${dir}`) ?? null,
           })),
         ];
+        profilesRead.set(kind, reads);
         let reason: string | null = null;
         for (const profile of reads) {
           const read = await adapter
@@ -180,15 +187,27 @@ export class McpDiscoveryService {
       }),
     );
 
+    const { moved, servers: registered } = await this.registered();
+    if (
+      found.some((entry) => catalogOnlyReasonOf(entry.definition) !== null) ||
+      registered.some((server) => server.heldBy !== null)
+    ) {
+      found.push(...(await this.catalogConnectors(profilesRead, unreadable)));
+    }
+
     const byFolder = new Map<string, (typeof projects)[number]>();
     for (const project of projects) {
       byFolder.set(project.folder, project);
     }
-    const { moved, servers: registered } = await this.registered();
     const groups = new Map<string, typeof found>();
     for (const entry of dedupeSources(found)) {
       const key = discoveredKeyOf(entry.definition);
       groups.set(key, [...(groups.get(key) ?? []), entry]);
+    }
+    for (const [key, entries] of groups) {
+      if (entries.every((entry) => entry.source.scope === 'connector')) {
+        groups.delete(key);
+      }
     }
     for (const [key, entries] of [...groups]) {
       if (entries.some((entry) => entry.source.folder === null)) {
@@ -253,9 +272,14 @@ export class McpDiscoveryService {
                   .catalogClient,
             );
       const heldBy =
-        keeper === undefined || keyInDefinitionOf(keeper.definition)
-          ? null
-          : keeper.source.cli;
+        keeper === undefined
+          ? (registered.find(
+              (server) =>
+                server.identity === identity && server.heldBy !== null,
+            )?.heldBy ?? null)
+          : keyInDefinitionOf(keeper.definition)
+            ? null
+            : keeper.source.cli;
       tickSources(
         sources,
         signIn === 'none',
@@ -280,7 +304,7 @@ export class McpDiscoveryService {
         folder,
         projectId,
         projectName: project?.name ?? null,
-        blocked: heldBy === null ? blockedReasonOf(first.definition) : null,
+        blocked: heldBy === null ? this.blockedReason(first.definition) : null,
         heldBy,
         keyInDefinition: keyInDefinitionOf(first.definition),
         nameTaken:
@@ -343,13 +367,103 @@ export class McpDiscoveryService {
   }
 
   /**
+   * The account connectors of each catalog client's profiles that sit on a
+   * catalog-only host: that CLI's own copy of a server the host admits it for.
+   * A profile whose connectors cannot be listed is named in `unreadable`.
+   */
+  private async catalogConnectors(
+    profilesRead: ReadonlyMap<
+      AgentKind,
+      readonly { dir: string | null; name: string | null }[]
+    >,
+    unreadable: McpDiscoveredList['unreadable'],
+  ): Promise<
+    {
+      source: McpDiscoveredSource;
+      definition: CliMcpDefinition;
+      needsSignIn: boolean;
+    }[]
+  > {
+    const found: {
+      source: McpDiscoveredSource;
+      definition: CliMcpDefinition;
+      needsSignIn: boolean;
+    }[] = [];
+    for (const [kind, reads] of profilesRead) {
+      const mcp = this.adapters.for(kind).getConfig().mcp;
+      if (!mcp.catalogClient || mcp.accountConnectorPrefix === null) {
+        continue;
+      }
+      for (const profile of reads) {
+        const connectors = await this.agentMcp
+          .accountConnectorsOf(kind, profile.dir)
+          .catch(() => null);
+        if (connectors === null) {
+          unreadable.push({
+            cli: kind,
+            file: null,
+            reason: `${kind}: its account connectors could not be listed${profile.name === null ? '' : ` in profile ${profile.name}`}, so a copy kept there is not offered.`,
+          });
+          continue;
+        }
+        for (const connector of connectors) {
+          const definition = readCliMcpDefinition({
+            type: connector.transport === 'sse' ? 'sse' : 'http',
+            url: connector.target,
+          });
+          if (definition === null || catalogOnlyReasonOf(definition) === null) {
+            continue;
+          }
+          found.push({
+            source: sourceOf(kind, profile, {
+              scope: 'connector',
+              folder: null,
+              name: connector.name,
+              file: null,
+            }),
+            definition,
+            needsSignIn: connector.status === 'needs_auth',
+          });
+        }
+      }
+    }
+    return found;
+  }
+
+  /** Why a server cannot move; for a catalog-only host, also how to have it listed through a CLI the host admits. */
+  private blockedReason(definition: CliMcpDefinition): string | null {
+    const reason = blockedReasonOf(definition);
+    if (
+      reason === null ||
+      catalogOnlyReasonOf(definition) !== reason ||
+      keyInDefinitionOf(definition)
+    ) {
+      return reason;
+    }
+    const clients = [...this.adapters.all()]
+      .map(([, adapter]) => adapter.getConfig())
+      .filter((config) => config.mcp.catalogClient)
+      .map((config) => config.identity.displayName);
+    if (clients.length === 0) {
+      return reason;
+    }
+    const names = clients.join(' or ');
+    return `${reason} Connect it in ${names} and it can be added here, kept in ${names}.`;
+  }
+
+  /**
    * Every CLI source a registry file says it was moved from, with the URL or
    * command it was moved at, and each registry server's list, name and
    * URL-or-command identity.
    */
   private async registered(): Promise<{
     moved: Set<string>;
-    servers: { projectId: string | null; name: string; identity: string }[];
+    servers: {
+      projectId: string | null;
+      name: string;
+      identity: string;
+      heldBy: AgentKind | null;
+    }[];
   }> {
     const projects = await this.projects.listAll();
     const scopes = [null, ...projects.map((project) => project.id)];
@@ -361,6 +475,7 @@ export class McpDiscoveryService {
       projectId: string | null;
       name: string;
       identity: string;
+      heldBy: AgentKind | null;
     }[] = [];
     lists.forEach((list, index) => {
       for (const stored of list) {
@@ -373,6 +488,7 @@ export class McpDiscoveryService {
           projectId: scopes[index] ?? null,
           name: stored.key,
           identity: stored.value === null ? '' : discoveredKeyOf(stored.value),
+          heldBy: stored.value?.heldBy ?? null,
         });
       }
     });
@@ -516,7 +632,9 @@ function slotOf(list: string, name: string): string {
 function sourceOf(
   cli: AgentKind,
   profile: { dir: string | null; name: string | null },
-  source: AgentMcpServerSource,
+  source: Pick<AgentMcpServerSource, 'folder' | 'name' | 'file'> & {
+    scope: McpDiscoveredSource['scope'];
+  },
 ): McpDiscoveredSource {
   return {
     cli,
@@ -547,7 +665,7 @@ function unreadableFileReason(
     : `${cli} could not read ${file}: ${reason}. Its servers there are not listed.`;
 }
 
-/** A CLI that ignores its profile for MCP reads answers the same file under each; keep the first. */
+/** A CLI that ignores its profile for MCP reads answers the same file under each; keep the first. An account connector is each profile's own. */
 function dedupeSources<T extends { source: McpDiscoveredSource }>(
   found: readonly T[],
 ): T[] {
@@ -559,6 +677,7 @@ function dedupeSources<T extends { source: McpDiscoveredSource }>(
       source.scope,
       source.folder,
       source.name,
+      source.scope === 'connector' ? source.profile : null,
     ]);
     if (seen.has(key)) {
       return false;

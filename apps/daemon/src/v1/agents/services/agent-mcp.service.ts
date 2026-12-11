@@ -476,6 +476,50 @@ export class AgentMcpService {
   }
 
   /**
+   * The account connectors one profile's listing names, each with its target: a
+   * listing of any folder answers, since a connector belongs to the account. The
+   * newest one still fresh is taken; otherwise the folderless listing is asked,
+   * blocking. Null when this CLI has no connectors or could not be listed.
+   */
+  async accountConnectorsOf(
+    agent: AgentKind,
+    configDir: string | null,
+  ): Promise<AgentMcpServer[] | null> {
+    const prefix = this.adapters.for(agent).getConfig()
+      .mcp.accountConnectorPrefix;
+    if (prefix === null) {
+      return null;
+    }
+    const profile =
+      configDir === null ? null : resolveValidConfigDir(configDir);
+    const fresh = [...this.cache.entries()]
+      .filter(
+        ([key, entry]) =>
+          sameAgentAndProfile(key, agent, profile) &&
+          this.now() - entry.fetchedAt < this.ttlMs,
+      )
+      .sort(([, a], [, b]) => b.fetchedAt - a.fetchedAt)[0]?.[1];
+    let servers = fresh?.servers;
+    if (servers === undefined) {
+      const { result } = await this.readServers(agent, null, {
+        configDir: profile,
+        blocking: true,
+        listingOnly: true,
+      });
+      if (!result.ok) {
+        return null;
+      }
+      servers = result.servers;
+    }
+    return servers.filter(
+      (server) =>
+        server.name.startsWith(prefix) &&
+        server.target !== null &&
+        server.target !== '',
+    );
+  }
+
+  /**
    * What is already known of the FOLDERLESS listing (the team editor's) for one
    * profile, without asking anything: the newest cached reading of any CLI
    * version, merged with the turn harvest. Never dials, never spawns, never

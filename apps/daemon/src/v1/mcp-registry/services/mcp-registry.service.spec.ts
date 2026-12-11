@@ -22,6 +22,7 @@ import type { AgentMcpServerSource } from '../../agents/adapters/adapter.types';
 import type { AgentAdapter } from '../../agents/adapters/agent-adapter';
 import { ClaudeAdapter } from '../../agents/adapters/claude/claude.adapter';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import type { AgentMcpService } from '../../agents/services/agent-mcp.service';
 import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import type { KeychainCommandRunner } from '../../agents/utils/keychain-store';
 import type { CliProfileDirs } from '../../app-settings/app-settings.types';
@@ -133,6 +134,9 @@ function harness(
     projectDao,
     store,
     settings,
+    {
+      accountConnectorsOf: () => Promise.resolve([]),
+    } as unknown as AgentMcpService,
   );
   const events = new McpRegistryEventBus();
   const oauth = new McpOAuthService(store, secrets, events, {

@@ -3766,3 +3766,66 @@ describe('AgentMcpService — knownStatus', () => {
     });
   });
 });
+
+describe('AgentMcpService.accountConnectorsOf', () => {
+  const remote = (name: string, target: string | null): AgentMcpServer => ({
+    ...server(name),
+    target,
+    transport: 'http',
+  });
+
+  it('answers the connectors a fresh listing of any folder names, without listing again', async () => {
+    const { service, listMcpServers } = harness(
+      () =>
+        Promise.resolve([
+          server('codegraph'),
+          remote('claude.ai Slack', 'https://mcp.slack.com/mcp'),
+          remote('claude.ai Unnamed', null),
+        ]),
+      { accountConnectorPrefix: 'claude.ai ' },
+    );
+    await service.list(AgentKind.Claude, realDir());
+
+    const connectors = await service.accountConnectorsOf(
+      AgentKind.Claude,
+      null,
+    );
+
+    expect(connectors?.map((row) => [row.name, row.target])).toEqual([
+      ['claude.ai Slack', 'https://mcp.slack.com/mcp'],
+    ]);
+    expect(listMcpServers).toHaveBeenCalledTimes(1);
+  });
+
+  it('lists the folderless directory when no fresh listing is known, and answers null when that fails', async () => {
+    const ok = harness(
+      () =>
+        Promise.resolve([
+          remote('claude.ai Figma', 'https://mcp.figma.com/mcp'),
+        ]),
+      { accountConnectorPrefix: 'claude.ai ' },
+    );
+    expect(
+      (await ok.service.accountConnectorsOf(AgentKind.Claude, null))?.map(
+        (row) => row.name,
+      ),
+    ).toEqual(['claude.ai Figma']);
+    expect(ok.listMcpServers).toHaveBeenCalledTimes(1);
+
+    const failing = harness(() => Promise.reject(new Error('boom')), {
+      accountConnectorPrefix: 'claude.ai ',
+    });
+    await expect(
+      failing.service.accountConnectorsOf(AgentKind.Claude, null),
+    ).resolves.toBeNull();
+  });
+
+  it('answers null for a CLI with no account connectors, asking nothing', async () => {
+    const { service, listMcpServers } = harness(() => Promise.resolve([]));
+
+    await expect(
+      service.accountConnectorsOf(AgentKind.Claude, null),
+    ).resolves.toBeNull();
+    expect(listMcpServers).not.toHaveBeenCalled();
+  });
+});

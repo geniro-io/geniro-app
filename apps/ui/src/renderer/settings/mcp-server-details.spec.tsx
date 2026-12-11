@@ -308,7 +308,7 @@ describe('McpServerDetails', () => {
 
     const facts = document.querySelector('[data-slot="mcp-server-facts"]');
     expect(facts?.textContent).toContain(
-      'Kept in claude · only agents on claude get it',
+      'Kept in claude · only agents on claude get it, wherever claude loads it; its place here changes nothing',
     );
     expect(facts?.textContent).toContain('Through claude');
     const labels = [...document.querySelectorAll('button')].map((button) =>

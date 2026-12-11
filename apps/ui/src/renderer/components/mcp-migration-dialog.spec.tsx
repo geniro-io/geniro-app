@@ -754,7 +754,9 @@ describe('McpMigrationDialog', () => {
     const card = cardOf('k-kept');
     expect(
       card.querySelector('[data-slot="mcp-move-card-held"]')?.textContent,
-    ).toBe('Kept in claude · only agents on claude get it');
+    ).toBe(
+      'Kept in claude · only agents on claude get it, wherever claude loads it; its place here changes nothing',
+    );
     expect(buttonLabels(card)).toEqual(['Add to list', 'Dismiss']);
     await press(buttonIn(card, 'Add to list'));
 

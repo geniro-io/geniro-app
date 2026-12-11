@@ -16,6 +16,7 @@ import { CodexAdapter } from '../../agents/adapters/codex/codex.adapter';
 import { CursorAcpAdapter } from '../../agents/adapters/cursor-acp/cursor-acp.adapter';
 import { GrokAdapter } from '../../agents/adapters/grok/grok.adapter';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import type { AgentMcpService } from '../../agents/services/agent-mcp.service';
 import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import {
   McpGatewayDirectory,
@@ -114,6 +115,9 @@ function harness(
     {
       read: () => ({ settings: { configProfiles } }),
     } as unknown as AppSettingsSnapshotService,
+    {
+      accountConnectorsOf: () => Promise.resolve([]),
+    } as unknown as AgentMcpService,
   );
   const registry = new McpRegistryService(
     store,

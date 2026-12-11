@@ -864,7 +864,9 @@ function CallTotals({
       data-slot="call-totals"
       title={`Total over ${calls}: each row states its own call`}
       className="flex shrink-0 items-center gap-[8px] text-[12px] text-hint tabular-nums">
-      <span data-slot="call-totals-label">total</span>
+      <span data-slot="call-totals-label" className="hidden sm:block">
+        total
+      </span>
       <CallClock slot="call-totals" clockMs={clockMs} clockRunning={running} />
       {costUsd === null ? null : (
         <span data-slot="call-totals-cost">{formatExactUsd(costUsd)}</span>
@@ -970,6 +972,7 @@ export function CallActivityBlock({
       eyebrowIcon={<UsersRound aria-hidden="true" />}
       title="Team activity"
       meta={meta}
+      figuresInline
       figures={<CallTotals blocks={blocks} />}>
       <WorkRows>
         {blocks.map((block) => (

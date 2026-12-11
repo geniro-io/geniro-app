@@ -864,6 +864,28 @@ describe('BlockShell figures', () => {
     expect(lineBreak?.className).toContain('max-sm:basis-full');
   });
 
+  it('keeps the figures on the title line on a phone with figuresInline, and lets them wrap only when they cannot fit', () => {
+    act(() =>
+      root.render(
+        <BlockShell
+          eyebrow="Team"
+          eyebrowIcon={<span />}
+          title="Team activity"
+          figuresInline
+          figures={<span>total</span>}>
+          <p>body</p>
+        </BlockShell>,
+      ),
+    );
+
+    const header = container.querySelector('[data-slot="block-header"]')!;
+    expect(header.querySelector('[data-slot="phone-line-break"]')).toBeNull();
+    expect(header.className).toContain('max-sm:flex-wrap');
+    expect(header.firstElementChild?.className).toContain('max-sm:flex-auto');
+    const figures = container.querySelector('[data-slot="block-figures"]');
+    expect(figures?.className).not.toContain('max-sm:order-4');
+  });
+
   it('right-aligns the figures on a phone when no state mark stands beside them', () => {
     act(() =>
       root.render(

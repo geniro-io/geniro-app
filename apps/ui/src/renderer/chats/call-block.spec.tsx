@@ -3867,6 +3867,38 @@ describe('a call’s figures in the team activity header', () => {
     }
   });
 
+  it('hides the total label on a phone and keeps its tooltip', () => {
+    renderCalls(callsOf([{ callId: 'call-1', status: 'completed' }]), {
+      'call-1': {
+        contextTokens: 30_000,
+        contextWindowTokens: 200_000,
+        spend: { tokens: null, costUsd: 0.2 },
+        clocks: [clock({ closedMs: 12_000, runningSince: NOW - 99_000 })],
+      },
+    });
+
+    const total = totals();
+    const label = total?.querySelector('[data-slot="call-totals-label"]');
+    expect(label?.className).toContain('hidden');
+    expect(label?.className).toContain('sm:block');
+    expect(total?.getAttribute('title')).toContain('Total over 1 call:');
+  });
+
+  it('keeps Team activity figures inline on a phone, with no line break before them', () => {
+    renderCalls(callsOf([{ callId: 'call-1', status: 'completed' }]), {
+      'call-1': {
+        contextTokens: 30_000,
+        contextWindowTokens: 200_000,
+        spend: { tokens: null, costUsd: 0.2 },
+        clocks: [clock({ closedMs: 12_000, runningSince: NOW - 99_000 })],
+      },
+    });
+
+    const header = container.querySelector('[data-slot="block-header"]')!;
+    expect(header.querySelector('[data-slot="phone-line-break"]')).toBeNull();
+    expect(totals()).not.toBeNull();
+  });
+
   it('totals a settled call by its closed time only, never its open stretch', () => {
     renderCalls(
       callsOf([

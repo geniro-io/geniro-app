@@ -743,6 +743,7 @@ export function BlockShell({
   toggleLabel,
   headerAction,
   figures,
+  figuresInline = false,
   summary,
   memoryKey,
   children,
@@ -769,6 +770,11 @@ export function BlockShell({
    * line with the state, so the title keeps the first line to itself.
    */
   figures?: React.ReactNode;
+  /**
+   * Keeps the figures on the title line on a phone while they fit; they take
+   * a line of their own only when they cannot, so nothing is cut.
+   */
+  figuresInline?: boolean;
   /** One line of where this block has got to, shown only while it is SHUT. */
   summary?: React.ReactNode;
   /** Where the fold is remembered within the open thread. */
@@ -833,7 +839,8 @@ export function BlockShell({
           <span
             data-slot="block-figures"
             className={cn(
-              'flex min-w-0 items-center max-sm:order-4',
+              'flex min-w-0 items-center',
+              !figuresInline && 'max-sm:order-4',
               stateMark === null && 'max-sm:ml-auto',
             )}>
             {figures}
@@ -883,16 +890,25 @@ export function BlockShell({
             aria-expanded={open}
             aria-label={toggleLabel}
             onClick={fold.toggle}
-            className="flex min-h-[36px] min-w-0 flex-1 items-center gap-[8px] rounded-md text-left text-[13px] font-normal focus-outline">
+            className={cn(
+              'flex min-h-[36px] min-w-0 flex-1 items-center gap-[8px] rounded-md text-left text-[13px] font-normal focus-outline',
+              figuresInline && 'max-sm:flex-auto',
+            )}>
             {identity}
           </button>
         ) : (
-          <div className="flex min-w-0 flex-1 items-center gap-[8px]">
+          <div
+            className={cn(
+              'flex min-w-0 flex-1 items-center gap-[8px]',
+              figuresInline && 'max-sm:flex-auto',
+            )}>
             {identity}
           </div>
         )}
         {aside}
-        {hasFigures ? <PhoneLineBreak className="max-sm:order-3" /> : null}
+        {hasFigures && !figuresInline ? (
+          <PhoneLineBreak className="max-sm:order-3" />
+        ) : null}
       </div>
       {open ? (
         <BlockCollapseContext.Provider

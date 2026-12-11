@@ -269,7 +269,12 @@ import { GlobalChatSearchDialog } from './global-chat-search-dialog';
 import { goalCounts, type GoalsActions } from './goals-list';
 import type { RunGoals } from './goals-section';
 import { type GroupCommand, GroupHeader } from './group-header';
-import { isCallRow, mergeAnchorRows, withAnchors } from './history-anchors';
+import {
+  isCallRow,
+  mergeAnchorRows,
+  requestsClosedOnDaemon,
+  withAnchors,
+} from './history-anchors';
 import type { HostedThread } from './hosted-thread';
 import { openChangeChat } from './improvement-chat-setup';
 import { foldsHolding } from './jump-folds';
@@ -692,6 +697,7 @@ const NO_PROJECTS: ProjectTargetRef[] = [];
 const NO_NOTIFIED_RUNS: ChatRun[] = [];
 const NO_ENTRIES: TranscriptEntry[] = [];
 const NO_OPEN_REQUESTS: readonly ChatItem[] = [];
+const NO_CLOSED_REQUESTS: ReadonlySet<string> = new Set();
 const NO_WAITING_CARDS: WaitingCardEntry[] = [];
 
 /** A card pinned above the composer: an open request, or a waiting analysis or lessons card. */
@@ -943,11 +949,15 @@ function topEntryKey(entries: readonly TranscriptEntry[]): string | null {
  * A call block's lifecycle in the panel's run vocabulary. A `pending` call has
  * been asked for and is not over, which the panel's rows call `running` —
  * unless it is waiting under the run's active-turn cap, which they call
- * `queued`.
+ * `queued`. A callee back at work in a call that already returned is
+ * `running`, as its card says.
  */
 function callThreadStatusOf(
-  block: Pick<CallBlockEntry, 'status' | 'queued'>,
+  block: Pick<CallBlockEntry, 'status' | 'queued' | 'calleeWorking'>,
 ): AgentThread['status'] {
+  if (block.calleeWorking) {
+    return 'running';
+  }
   if (block.status !== 'pending') {
     return block.status;
   }
@@ -4763,15 +4773,22 @@ export function Chats({
     [ensureFolder, composerChatFields, createChatRun, activateRun, addRun],
   );
 
-  /** The sidebar's + : back to the new-run composer. Nothing is created —
-   *  the run (chat or team) is only seeded when the composer sends. */
-  const newChat = useLatestCallback((): void => {
+  /** Leave the open thread for the new-run composer, re-listing nothing: a
+   *  row filed away or deleted re-files itself, and a re-list would move and
+   *  re-mark every other row in the same frame. */
+  const closeOpenThread = useLatestCallback((): void => {
     deactivateRun();
-    refreshRuns();
     setComposerProject((current) =>
       current.source === 'folder' ? current : FOLDER_PROJECT,
     );
-  }, [deactivateRun, refreshRuns]);
+  }, [deactivateRun]);
+
+  /** The sidebar's + : back to the new-run composer. Nothing is created —
+   *  the run (chat or team) is only seeded when the composer sends. */
+  const newChat = useLatestCallback((): void => {
+    closeOpenThread();
+    refreshRuns();
+  }, [closeOpenThread, refreshRuns]);
 
   useEffect(() => {
     if (!active || firstLaunchAgent === null) {
@@ -4786,7 +4803,7 @@ export function Chats({
   /**
    * Shelve one chat and take its row off whichever list is on screen.
    *
-   * Below `newChat` for the reason `confirmDelete` is: it hands the window
+   * Below `closeOpenThread` for the reason `confirmDelete` is: it hands the window
    * back to the composer when the thread being filed away is the open one.
    */
   const archiveRun = useLatestCallback(
@@ -4796,9 +4813,9 @@ export function Chats({
       // its actions change. It is only under `Active chats` that it has left
       // the listing, and there leaving its transcript up would put a thread on
       // screen with no row anywhere beside it.
-      placeRun(archived, newChat);
+      placeRun(archived, closeOpenThread);
     },
-    [chatApi, placeRun, newChat],
+    [chatApi, placeRun, closeOpenThread],
   );
 
   /**
@@ -4847,7 +4864,7 @@ export function Chats({
     (runId: string): void => {
       void chatApi
         .unarchiveChat({ runId })
-        .then((run) => placeRun(run, newChat))
+        .then((run) => placeRun(run, closeOpenThread))
         .catch((err: unknown) =>
           setError(
             stripFailureOf(err, {
@@ -4856,7 +4873,7 @@ export function Chats({
           ),
         );
     },
-    [chatApi, placeRun, newChat, setError],
+    [chatApi, placeRun, closeOpenThread, setError],
   );
 
   /**
@@ -4880,7 +4897,7 @@ export function Chats({
             return;
           }
           // `all` keeps it listed; the re-file is what re-enables the composer.
-          placeRun(run, newChat);
+          placeRun(run, closeOpenThread);
         })
         .catch((err: unknown) =>
           setError(
@@ -4890,7 +4907,15 @@ export function Chats({
           ),
         );
     },
-    [chatApi, chatScope, showScope, activateRun, placeRun, newChat, setError],
+    [
+      chatApi,
+      chatScope,
+      showScope,
+      activateRun,
+      placeRun,
+      closeOpenThread,
+      setError,
+    ],
   );
 
   /**
@@ -4967,13 +4992,20 @@ export function Chats({
       // The open transcript belongs to a run that no longer exists: leave its
       // room and fall back to the composer, rather than leaving a dead
       // transcript on screen whose Send would 404.
-      dropRun(deleting.id, newChat);
+      dropRun(deleting.id, closeOpenThread);
     } catch (err) {
       setDeleteError(String(err));
     } finally {
       setDeleteBusy(false);
     }
-  }, [deleting, chatApi, teamApi, dropRun, newChat, forgetContextReading]);
+  }, [
+    deleting,
+    chatApi,
+    teamApi,
+    dropRun,
+    closeOpenThread,
+    forgetContextReading,
+  ]);
 
   /**
    * A run destroyed somewhere else — another window, the browser client, a
@@ -4989,7 +5021,7 @@ export function Chats({
    *
    * Subscribed HERE rather than in `use-chat-run`, where its siblings live,
    * because closing the open transcript is this component's own business —
-   * `newChat` resets the composer as well as leaving the room, and the hook
+   * `closeOpenThread` resets the composer as well as leaving the room, and the hook
    * holds neither.
    */
   useEffect(
@@ -4997,7 +5029,7 @@ export function Chats({
       client.onRunDeleted((runId) => {
         forgetContextReading(runId);
         forgetThread(runId);
-        dropRun(runId, newChat);
+        dropRun(runId, closeOpenThread);
         // A deleted thread's analysis went with it (the daemon's cascade), so
         // its setup dialog has no subject left.
         setAnalysisSetup((open) =>
@@ -5006,7 +5038,7 @@ export function Chats({
             : open,
         );
       }),
-    [client, dropRun, newChat, forgetContextReading],
+    [client, dropRun, closeOpenThread, forgetContextReading],
   );
 
   /**
@@ -5017,11 +5049,13 @@ export function Chats({
    * sidebar while a client joins only the run it shows. REPORTED as "I deleted
    * threads from mobile, but still can see it on PC" — the phone had archived
    * them, and nothing told the desktop. Here rather than in `use-chat-run`
-   * for the reason its sibling above is: closing the open thread is `newChat`.
+   * for the reason its sibling above is: closing the open thread is
+   * `closeOpenThread`.
    */
   useEffect(
-    () => client.onRunsChanged((runs) => refileChangedRuns(runs, newChat)),
-    [client, refileChangedRuns, newChat],
+    () =>
+      client.onRunsChanged((runs) => refileChangedRuns(runs, closeOpenThread)),
+    [client, refileChangedRuns, closeOpenThread],
   );
 
   /**
@@ -5767,6 +5801,25 @@ export function Chats({
     [transcriptRows],
   );
   /**
+   * What the open run holds AS A WHOLE, from the daemon — its open cards, calls,
+   * delegates, commands and teams. Every readout below that is not the
+   * transcript's own rows reads it, with the window's own reading winning where
+   * it holds the same thing (`use-run-state.ts`).
+   */
+  const {
+    state: runState,
+    refresh: refreshRunState,
+    loaded: runStateLoaded,
+    fresh: runStateFresh,
+  } = useRunState(chatApi, client, activeRunId, reconnectNonce);
+  const closedOnDaemon = useMemo(
+    () =>
+      runStateFresh
+        ? requestsClosedOnDaemon(transcriptRows, activeRunId, runState)
+        : NO_CLOSED_REQUESTS,
+    [runStateFresh, transcriptRows, activeRunId, runState],
+  );
+  /**
    * The agents holding an approval card nobody has answered yet.
    *
    * The SAME three exclusions the card itself renders with (a persisted
@@ -5785,26 +5838,15 @@ export function Chats({
         id === null ||
         verdicts.has(id) ||
         unanswerableIds.has(id) ||
-        deadRequestKeys.has(`${item.runId}:${id}`)
+        deadRequestKeys.has(`${item.runId}:${id}`) ||
+        closedOnDaemon.has(item.id)
       ) {
         return null;
       }
       return id;
     },
-    [verdicts, unanswerableIds, deadRequestKeys],
+    [verdicts, unanswerableIds, deadRequestKeys, closedOnDaemon],
   );
-  /**
-   * What the open run holds AS A WHOLE, from the daemon — its open cards, calls,
-   * delegates, commands and teams. Every readout below that is not the
-   * transcript's own rows reads it, with the window's own reading winning where
-   * it holds the same thing (`use-run-state.ts`).
-   */
-  const {
-    state: runState,
-    refresh: refreshRunState,
-    loaded: runStateLoaded,
-    fresh: runStateFresh,
-  } = useRunState(chatApi, client, activeRunId, reconnectNonce);
   const pressRaisedWorkingRef = useRef(false);
   const beforeHostedPress = useLatestCallback(
     async (action: LiveAction): Promise<void> => {
@@ -8967,17 +9009,19 @@ export function Chats({
           (callId) => callEndedPerDaemon(stateCalls, runState, callId) === null,
         );
         const status =
-          thread.status === 'running' && openCallIds.length === 0
-            ? (callEndedPerDaemon(
-                stateCalls,
-                runState,
-                thread.callIds[thread.callIds.length - 1] ?? '',
-              ) ?? thread.status)
-            : // The activity fold opens every call as running at its
-              // `call_started`; the card knows it is still waiting to start.
-              thread.status === 'running' && block?.queued === true
-              ? 'queued'
-              : thread.status;
+          block?.calleeWorking === true
+            ? 'running'
+            : thread.status === 'running' && openCallIds.length === 0
+              ? (callEndedPerDaemon(
+                  stateCalls,
+                  runState,
+                  thread.callIds[thread.callIds.length - 1] ?? '',
+                ) ?? thread.status)
+              : // The activity fold opens every call as running at its
+                // `call_started`; the card knows it is still waiting to start.
+                thread.status === 'running' && block?.queued === true
+                ? 'queued'
+                : thread.status;
         // The daemon's whole-run figure first: the window's fold sums only the
         // turns it holds, so a conversation started above it read a fraction.
         const usage = withLiveCost(
@@ -9048,7 +9092,9 @@ export function Chats({
         const block = callBlockIndex.get(callId);
         const recorded = stateCalls.get(callId);
         return block !== undefined
-          ? (callEndedPerDaemon(stateCalls, runState, callId) ??
+          ? block.calleeWorking
+            ? 'running'
+            : (callEndedPerDaemon(stateCalls, runState, callId) ??
               callThreadStatusOf(block))
           : recorded !== undefined
             ? recorded.status === 'running' && recorded.queued

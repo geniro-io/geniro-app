@@ -36,7 +36,7 @@ import {
   TranscriptCardFooter,
 } from '../components/transcript-card';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import { decisionTextOf } from './board-attention';
+import { decisionTextOf, outcomeOutdatedOf } from './board-attention';
 import {
   type InboxAction,
   inboxActionsOf,
@@ -134,7 +134,8 @@ export function InboxThreadCard({
   const pages = useThreadDonePages(runId, at);
   const outcome = kind === 'failed' ? null : (card.run.outcome ?? null);
   const reply = kind === 'failed' ? null : (card.reply ?? null);
-  const recorded = reply === null ? nonEmpty(outcome?.summary) : null;
+  const outdated = kind !== 'failed' && outcomeOutdatedOf(card);
+  const recorded = outdated ? null : nonEmpty(outcome?.summary);
   const fallback =
     kind === 'failed'
       ? nonEmpty(card.failure)
@@ -241,13 +242,16 @@ export function InboxThreadCard({
                 : {
                     text: fallback,
                     folded: true,
-                    updatedAt: reply === null ? null : at,
+                    updatedAt: outdated ? at : null,
                   }
           }
           needsYou={
             kind === 'failed'
               ? null
-              : (decisionTextOf(card.run, reply) ?? outcome?.needsYou ?? null)
+              : (decisionTextOf(card.run, outdated) ??
+                (outdated && reply === null
+                  ? null
+                  : (outcome?.needsYou ?? null)))
           }
           reply={reply}
           memoryKey={`attention:${cardKey}:summary`}

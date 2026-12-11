@@ -18,9 +18,9 @@ import {
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
 import { CommandCenterThreadStartDao } from '../dao/command-center-thread-start.dao';
 import type { CommandCenterRosterEntry } from '../entity/command-center-roster.entity';
+import { readAfterOutcome } from '../utils/after-outcome';
 import { boardColumnOf, finishStands } from '../utils/board-column';
-import { finishKeyHash } from '../utils/finish-key';
-import { readRepliesAfterOutcome } from '../utils/replies-after-outcome';
+import { finishKeyHash, outcomeClosedBy } from '../utils/finish-key';
 import { cardsByRun, taskRefOf } from '../utils/task-ref';
 import { threadReportOf } from '../utils/thread-report';
 
@@ -178,7 +178,7 @@ export class CommandCenterService {
     const taskOf = cardsByRun(tasks);
     const columnOf = (run: RunWire): CommandCenterColumn =>
       boardColumnOf(run, taskOf.get(run.id)?.status ?? null);
-    const [agentMessages, failures, replies] = await Promise.all([
+    const [agentMessages, failures, afterOutcome] = await Promise.all([
       this.itemDao.latestAgentMessageTextPerRun(
         runs
           .filter((run) => finishStands(run, columnOf(run)))
@@ -189,7 +189,7 @@ export class CommandCenterService {
         runs.filter((run) => run.status === 'failed').map((run) => run.id),
         em,
       ),
-      readRepliesAfterOutcome(this.itemDao, runs, em),
+      readAfterOutcome(this.itemDao, runs, em),
     ]);
     const onRoster = new Map(
       rosterRows
@@ -208,11 +208,12 @@ export class CommandCenterService {
       const lastMail = lastContact.get(run.id) ?? null;
       const task = taskOf.get(run.id) ?? null;
       const column = columnOf(run);
-      const reply = replies.get(run.id) ?? null;
+      const after = afterOutcome.get(run.id) ?? null;
+      const reply = after?.reply ?? null;
       const finished = finishStands(run, column);
       const report = finished
         ? threadReportOf(
-            reply === null ? run.outcome?.summary : null,
+            after === null ? run.outcome?.summary : null,
             agentMessages.get(run.id) ?? null,
           )
         : null;
@@ -238,7 +239,8 @@ export class CommandCenterService {
           reply === null
             ? null
             : { at: reply.at, text: threadReportOf(null, reply.text) ?? '' },
-        finishKey: finished ? finishKeyHash(run, reply) : null,
+        outcomeOutdated: after !== null,
+        finishKey: finished ? finishKeyHash(run, outcomeClosedBy(after)) : null,
       };
     });
     return cards.sort((a, b) =>

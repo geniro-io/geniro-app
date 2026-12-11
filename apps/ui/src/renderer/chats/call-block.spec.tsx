@@ -2217,6 +2217,10 @@ describe('CallBlock', () => {
     const words = detail?.querySelector('[data-slot="block-summary"]');
     expect(words?.className).toContain('min-w-0');
     expect(words?.className).not.toMatch(/shrink-\[/);
+    const rest = detail?.querySelector('[data-slot="call-line-rest"]');
+    expect(rest?.contains(words ?? null)).toBe(true);
+    expect(rest?.className).toContain('flex-[1_1_0%]');
+    expect(rest?.className).toContain('min-w-[40%]');
   });
 
   it('opens the CALLEE conversation’s full readout from the footer ring — plan limits included', async () => {

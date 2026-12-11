@@ -32,8 +32,9 @@ import type {
 import { CommandCenterDoneDismissalDao } from '../dao/command-center-done-dismissal.dao';
 import { CommandCenterNoticeDao } from '../dao/command-center-notice.dao';
 import type { CommandCenterNotice } from '../entity/command-center-notice.entity';
+import { readAfterOutcome } from '../utils/after-outcome';
 import { finishStands } from '../utils/board-column';
-import { finishKeyHash } from '../utils/finish-key';
+import { finishKeyHash, outcomeClosedBy } from '../utils/finish-key';
 import {
   type NoticeReading,
   type OpenNotice,
@@ -41,7 +42,6 @@ import {
   readingsByKey,
   signInAccountsOf,
 } from '../utils/notice-plan';
-import { readRepliesAfterOutcome } from '../utils/replies-after-outcome';
 import { CommandCenterService } from './command-center.service';
 import { CommandCenterEventBus } from './command-center-events.bus';
 
@@ -291,8 +291,8 @@ export class CommandCenterNoticesService
     if (column === undefined || !finishStands(run, column)) {
       return null;
     }
-    const replies = await readRepliesAfterOutcome(this.items, [run]);
-    return finishKeyHash(run, replies.get(run.id) ?? null);
+    const after = await readAfterOutcome(this.items, [run]);
+    return finishKeyHash(run, outcomeClosedBy(after.get(run.id)));
   }
 
   async review(kind: 'share-sign-in' | 'memory-conflicts'): Promise<void> {

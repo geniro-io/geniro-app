@@ -861,6 +861,74 @@ export class ItemDao extends BaseDao<Item> {
   }
 
   /**
+   * For each run named with a seq, the end of the second turn of its own flow
+   * that ended after that seq — the first turn begun after the one the seq was
+   * written in — as its seq and when; a run with fewer such turn ends is
+   * absent. A turn end a call's callee or a delegate wrote never counts.
+   *
+   * One statement per {@link ARMS_PER_READ} runs, each run its own `LIMIT 2`
+   * arm up its `(run_id, kind, seq)` index from the seq, as
+   * {@link newestMessagePerRun} reads.
+   */
+  async secondTurnEndAfterPerRun(
+    after: ReadonlyMap<string, number>,
+    txEm?: EntityManager,
+  ): Promise<Map<string, { seq: number; at: string }>> {
+    const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
+      convertValues: false,
+    });
+    const turnEndsOf = ([runId, seq]: [string, number]) =>
+      db
+        .selectFrom(
+          db
+            .selectFrom('items')
+            .select('id')
+            .where('run_id', '=', runId)
+            .where('kind', '=', 'turn_complete')
+            .where('seq', '>', seq)
+            .where('deleted_at', 'is', null)
+            .where('payload', 'not like', '%parentToolUseId%')
+            .where('payload', 'not like', '%"callId":%')
+            .orderBy('seq', 'asc')
+            .limit(2)
+            .as('arm'),
+        )
+        .select('arm.id');
+    const runs = [...after];
+    const ends = new Map<string, { seq: number; createdAt: number }[]>();
+    for (let at = 0; at < runs.length; at += ARMS_PER_READ) {
+      if (at > 0) {
+        await yieldToEventLoop();
+      }
+      const [first, ...rest] = runs
+        .slice(at, at + ARMS_PER_READ)
+        .map(turnEndsOf);
+      const ids = rest.reduce((union, arm) => union.unionAll(arm), first!);
+      const rows = await db
+        .selectFrom('items')
+        .select(['run_id', 'seq', 'created_at'])
+        .where('id', 'in', ids)
+        .execute();
+      for (const row of rows) {
+        const list = ends.get(row.run_id) ?? [];
+        list.push({ seq: row.seq, createdAt: Number(row.created_at) });
+        ends.set(row.run_id, list);
+      }
+    }
+    const second = new Map<string, { seq: number; at: string }>();
+    for (const [runId, list] of ends) {
+      const end = list.sort((a, b) => a.seq - b.seq)[1];
+      if (end !== undefined) {
+        second.set(runId, {
+          seq: end.seq,
+          at: new Date(end.createdAt).toISOString(),
+        });
+      }
+    }
+    return second;
+  }
+
+  /**
    * Each run's newest `error` row's message — why a failed thread stopped. A
    * run with no error row, or whose newest one carries no message, is absent.
    */

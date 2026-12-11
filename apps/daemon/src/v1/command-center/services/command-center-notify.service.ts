@@ -39,16 +39,17 @@ import type { CommandCenterColumn } from '../command-center.types';
 import { CommandCenterDoneDismissalDao } from '../dao/command-center-done-dismissal.dao';
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
 import type { CommandCenterRosterEntry } from '../entity/command-center-roster.entity';
+import { readAfterOutcome } from '../utils/after-outcome';
 import { boardColumnOf } from '../utils/board-column';
 import {
   failureKeyHash,
   finishCarriesAttention,
   finishKeyHash,
   finishKeyOf,
+  outcomeClosedBy,
 } from '../utils/finish-key';
 import type { ManagerAnnounced } from '../utils/manager-announced';
 import { managerWake } from '../utils/manager-wake';
-import { readRepliesAfterOutcome } from '../utils/replies-after-outcome';
 import { threadReportOf } from '../utils/thread-report';
 import { CommandCenterService } from './command-center.service';
 import { CommandCenterChatService } from './command-center-chat.service';
@@ -366,8 +367,8 @@ export class CommandCenterNotifyService
     if (column !== 'done' || previous === 'done') {
       return;
     }
-    const replies = await readRepliesAfterOutcome(this.itemDao, [run], em);
-    const finish = finishKeyHash(run, replies.get(runId) ?? null);
+    const after = await readAfterOutcome(this.itemDao, [run], em);
+    const finish = finishKeyHash(run, outcomeClosedBy(after.get(runId)));
     if (entry.announcedFinish === finish) {
       return;
     }

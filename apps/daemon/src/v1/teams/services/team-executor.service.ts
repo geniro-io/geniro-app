@@ -1388,6 +1388,19 @@ export class TeamExecutorService
   /** Per run, whether a wake it accepted has not opened its turn yet. */
   private readonly wakesOpening = new Map<string, () => boolean>();
 
+  /**
+   * Per run, how its NEWEST pass holds the run open for a kept process's
+   * off-turn stretch. The stretch's rows come through the pass that last ran
+   * that member's turn, often an earlier one; held there, that earlier pass
+   * reopened the run under its own handle, and the newest pass — whose
+   * capability the broker wakes callers through — then read itself
+   * superseded and dropped the wake a later report started.
+   */
+  private readonly stretchHolders = new Map<
+    string,
+    () => Promise<(() => void) | null>
+  >();
+
   /** Told whenever one of a run's conversations ends its turn. */
   private readonly conversationTurnEndListeners = new Set<
     (runId: string, caller: string) => void
@@ -3508,6 +3521,7 @@ export class TeamExecutorService
     this.monitorWakers.delete(runId);
     this.wakerStopped.delete(runId);
     this.wakesOpening.delete(runId);
+    this.stretchHolders.delete(runId);
     // A browser card is deferred, so no member's settle retires it; the run's
     // destruction does, with nothing written for a transcript that is gone.
     this.approvals.sweepDeferred(runId);
@@ -6831,9 +6845,12 @@ export class TeamExecutorService
     };
 
     /** Hold the run open for the stretch `sessionKey` just claimed, unless it has ended meanwhile. */
+    this.stretchHolders.set(runId, holdRunForStretch);
     const holdForClaimedStretch = async (sessionKey: string): Promise<void> => {
       const claim = this.offTurnNodes.get(sessionKey);
-      const release = await holdRunForStretch();
+      const release = await (
+        this.stretchHolders.get(runId) ?? holdRunForStretch
+      )();
       if (claim !== undefined && this.offTurnNodes.get(sessionKey) === claim) {
         claim.release = release;
       } else {
@@ -11690,6 +11707,8 @@ export class TeamExecutorService
           isSuperseded: supersededByNextPass,
           conversationHoldsWork: (conversationId) =>
             this.sessions.holdsWorkFor(callSessionKey(runId, conversationId)),
+          conversationWorksOffTurn: (conversationId) =>
+            this.offTurnNodes.has(callSessionKey(runId, conversationId)),
           monitorsOwed: (caller) =>
             this.monitors?.isRunningFor(runId, caller) === true ||
             this.monitorOutputHeld(runId, caller),

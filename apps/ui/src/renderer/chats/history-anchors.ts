@@ -62,6 +62,30 @@ export function withAnchors(
 }
 
 /**
+ * The window's card rows a state read already covers yet no longer lists as
+ * open: answered or retired on the daemon while the window still draws them
+ * unanswered. A row past the read's `throughSeq` is the window's to judge.
+ */
+export function requestsClosedOnDaemon(
+  items: readonly ChatItem[],
+  runId: string | null,
+  state: { openRequests: readonly ChatItem[]; throughSeq: number },
+): ReadonlySet<string> {
+  const open = new Set(state.openRequests.map((item) => item.id));
+  return new Set(
+    items
+      .filter(
+        (item) =>
+          item.kind === 'approval_request' &&
+          item.runId === runId &&
+          item.seq <= state.throughSeq &&
+          !open.has(item.id),
+      )
+      .map((item) => item.id),
+  );
+}
+
+/**
  * The ids of the anchors that are NOT the window's own rows — the ones a fold
  * must never draw as a row of their own.
  */

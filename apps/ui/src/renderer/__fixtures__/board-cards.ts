@@ -24,6 +24,7 @@ export function boardCard(
     activity = null,
     failure = null,
     reply = null,
+    outcomeOutdated = reply !== null,
     flag = null,
   }: {
     column?: CommandCenterCard['column'];
@@ -38,6 +39,7 @@ export function boardCard(
     activity?: string | null;
     failure?: string | null;
     reply?: { text: string; at: string } | null;
+    outcomeOutdated?: boolean;
     flag?: { message: string; seq: number } | null;
   } = {},
 ): CommandCenterCard {
@@ -83,5 +85,6 @@ export function boardCard(
     agentReport,
     failure,
     reply,
+    outcomeOutdated,
   } as unknown as CommandCenterCard;
 }

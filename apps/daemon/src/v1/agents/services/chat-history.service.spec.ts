@@ -1464,6 +1464,90 @@ describe('ChatHistoryService (in-memory sqlite)', () => {
       .map(itemToWire);
   }
 
+  describe('a chat promoted into a team after a read of it as a chat', () => {
+    async function promoteChat(runId: string): Promise<void> {
+      await new RunDao(orm.em.fork()).promoteToTeam(
+        runId,
+        { teamId: `chat:${runId}`, teamOrigin: 'chat' },
+        orm.em.fork(),
+      );
+    }
+
+    it("answers its callee's steps, though the first read was a chat's", async () => {
+      await new RunDao(orm.em.fork()).create({ id: 'run-a' });
+      const history = readingService();
+      await history.callMessages('run-a', 'call-1', 5, true);
+      await promoteChat('run-a');
+      await dao.create({
+        runId: 'run-a',
+        seq: 1,
+        kind: 'call_started',
+        memberId: 'manager',
+        payload: JSON.stringify({ callId: 'call-1', calleeNodeId: 'eng' }),
+      });
+      await dao.create({
+        runId: 'run-a',
+        seq: 2,
+        kind: 'tool_call',
+        memberId: 'eng',
+        payload: JSON.stringify({ id: 't1', name: 'Bash', callId: 'call-1' }),
+      });
+      await dao.create({
+        runId: 'run-a',
+        seq: 3,
+        kind: 'message',
+        memberId: 'eng',
+        payload: JSON.stringify({ text: 'checked', callId: 'call-1' }),
+      });
+
+      const { messages } = await history.callMessages(
+        'run-a',
+        'call-1',
+        5,
+        true,
+      );
+
+      expect(messages.map((item) => item.seq)).toEqual([2, 3]);
+    });
+
+    it("reads a root page as the run's own flow, with no callee's row", async () => {
+      await new RunDao(orm.em.fork()).create({ id: 'run-a' });
+      const history = readingService();
+      await history.read('run-a', -1, { limit: 50 }, { root: true });
+      await promoteChat('run-a');
+      await dao.create({
+        runId: 'run-a',
+        seq: 1,
+        kind: 'call_started',
+        memberId: 'manager',
+        payload: JSON.stringify({ callId: 'call-1', calleeNodeId: 'eng' }),
+      });
+      await dao.create({
+        runId: 'run-a',
+        seq: 2,
+        kind: 'tool_call',
+        memberId: 'eng',
+        payload: JSON.stringify({ id: 't1', name: 'Bash', callId: 'call-1' }),
+      });
+      await dao.create({
+        runId: 'run-a',
+        seq: 3,
+        kind: 'message',
+        memberId: 'eng',
+        payload: JSON.stringify({ text: 'checked', callId: 'call-1' }),
+      });
+
+      const { items } = await history.read(
+        'run-a',
+        -1,
+        { limit: 50 },
+        { root: true },
+      );
+
+      expect(items.map((item) => item.seq)).toEqual([1]);
+    });
+  });
+
   it('anchors a call the page streams into with its start and settle from outside it', async () => {
     await insert(1, 'call_started', { callId: 'call-3', calleeNodeId: 'qa' });
     await insert(2, 'call_result', { callId: 'call-3', status: 'ok' });

@@ -269,7 +269,12 @@ import { GlobalChatSearchDialog } from './global-chat-search-dialog';
 import { goalCounts, type GoalsActions } from './goals-list';
 import type { RunGoals } from './goals-section';
 import { type GroupCommand, GroupHeader } from './group-header';
-import { isCallRow, mergeAnchorRows, withAnchors } from './history-anchors';
+import {
+  isCallRow,
+  mergeAnchorRows,
+  requestsClosedOnDaemon,
+  withAnchors,
+} from './history-anchors';
 import type { HostedThread } from './hosted-thread';
 import { openChangeChat } from './improvement-chat-setup';
 import { foldsHolding } from './jump-folds';
@@ -692,6 +697,7 @@ const NO_PROJECTS: ProjectTargetRef[] = [];
 const NO_NOTIFIED_RUNS: ChatRun[] = [];
 const NO_ENTRIES: TranscriptEntry[] = [];
 const NO_OPEN_REQUESTS: readonly ChatItem[] = [];
+const NO_CLOSED_REQUESTS: ReadonlySet<string> = new Set();
 const NO_WAITING_CARDS: WaitingCardEntry[] = [];
 
 /** A card pinned above the composer: an open request, or a waiting analysis or lessons card. */
@@ -5767,6 +5773,25 @@ export function Chats({
     [transcriptRows],
   );
   /**
+   * What the open run holds AS A WHOLE, from the daemon — its open cards, calls,
+   * delegates, commands and teams. Every readout below that is not the
+   * transcript's own rows reads it, with the window's own reading winning where
+   * it holds the same thing (`use-run-state.ts`).
+   */
+  const {
+    state: runState,
+    refresh: refreshRunState,
+    loaded: runStateLoaded,
+    fresh: runStateFresh,
+  } = useRunState(chatApi, client, activeRunId, reconnectNonce);
+  const closedOnDaemon = useMemo(
+    () =>
+      runStateFresh
+        ? requestsClosedOnDaemon(transcriptRows, activeRunId, runState)
+        : NO_CLOSED_REQUESTS,
+    [runStateFresh, transcriptRows, activeRunId, runState],
+  );
+  /**
    * The agents holding an approval card nobody has answered yet.
    *
    * The SAME three exclusions the card itself renders with (a persisted
@@ -5785,26 +5810,15 @@ export function Chats({
         id === null ||
         verdicts.has(id) ||
         unanswerableIds.has(id) ||
-        deadRequestKeys.has(`${item.runId}:${id}`)
+        deadRequestKeys.has(`${item.runId}:${id}`) ||
+        closedOnDaemon.has(item.id)
       ) {
         return null;
       }
       return id;
     },
-    [verdicts, unanswerableIds, deadRequestKeys],
+    [verdicts, unanswerableIds, deadRequestKeys, closedOnDaemon],
   );
-  /**
-   * What the open run holds AS A WHOLE, from the daemon — its open cards, calls,
-   * delegates, commands and teams. Every readout below that is not the
-   * transcript's own rows reads it, with the window's own reading winning where
-   * it holds the same thing (`use-run-state.ts`).
-   */
-  const {
-    state: runState,
-    refresh: refreshRunState,
-    loaded: runStateLoaded,
-    fresh: runStateFresh,
-  } = useRunState(chatApi, client, activeRunId, reconnectNonce);
   const pressRaisedWorkingRef = useRef(false);
   const beforeHostedPress = useLatestCallback(
     async (action: LiveAction): Promise<void> => {

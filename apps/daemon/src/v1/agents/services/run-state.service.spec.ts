@@ -331,6 +331,32 @@ describe('RunStateService (in-memory sqlite)', () => {
     expect(state.openRequests.map((row) => row.seq)).toEqual([2]);
   });
 
+  it('returns a deferred question and a card that stands across turns, as open as any other', async () => {
+    await createRun('completed');
+    await insert(1, 'approval_request', { id: 'req-deferred' });
+    await insert(2, 'approval_request', { id: 'req-standing' });
+    for (const [requestId, standing] of [
+      ['req-deferred', false],
+      ['req-standing', true],
+    ] as const) {
+      approvals.track({
+        runId: 'run-a',
+        memberId: 'agent',
+        requestId,
+        toolName: 'ask_user_question',
+        input: {},
+        question: true,
+        deferred: true,
+        standing,
+        respond: vi.fn(() => true),
+      });
+    }
+
+    const state = await service().read('run-a');
+
+    expect(state.openRequests.map((row) => row.seq)).toEqual([1, 2]);
+  });
+
   it('lists every call with its standing, over the whole run', async () => {
     await createRun('running', 'dev-team');
     await insert(1, 'call_started', { callId: 'call-1', calleeNodeId: 'qa' });

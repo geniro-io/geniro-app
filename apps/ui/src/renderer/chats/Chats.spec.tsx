@@ -18676,6 +18676,39 @@ describe('Chats — what the status badge says the run is doing', () => {
     expect(headerStatus(container)).toContain('Needs your approval');
   });
 
+  it('takes down a card the window draws unanswered once the state read covers it and lists it closed', async () => {
+    api.listRunItems.mockResolvedValue([
+      msg(0, 'user', 'hi'),
+      approval('r1', 1, 'req-closed'),
+    ]);
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      throughSeq: 2,
+    });
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(container.querySelector('[data-slot="pinned-request"]')).toBeNull();
+    expect(headerStatus(container)).not.toContain('Needs your approval');
+  });
+
+  it('keeps a card the window drew after the state read, which that read could not cover', async () => {
+    const asked = approval('r1', 4, 'req-new');
+    api.listRunItems.mockResolvedValue([asked]);
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      throughSeq: 3,
+    });
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(
+      container.querySelector('[data-slot="pinned-request"]'),
+    ).not.toBeNull();
+  });
+
   it('lets the pinned question shrink to a column shorter than its cap', async () => {
     api.listRunItems.mockResolvedValue([
       msg(0, 'user', 'hi'),

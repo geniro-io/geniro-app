@@ -42,6 +42,10 @@ import {
   type AvatarLook,
   MemberAvatar,
 } from '../components/member-avatar';
+import {
+  DECIDING_SHORT_TEXT,
+  DECIDING_TEXT,
+} from '../components/thread-labels';
 import { BottomSheet } from '../components/ui/bottom-sheet';
 import { Button } from '../components/ui/button';
 import { Menu, type MenuGroup, type MenuItem } from '../components/ui/menu';
@@ -282,8 +286,8 @@ interface PillReading {
 
 /** A decision the thread waits on the user for: alone while nothing it started runs, beside its live state while something does. */
 const DECIDING_PILL: PillReading = {
-  label: 'Needs your decision',
-  shortLabel: 'Decide',
+  label: DECIDING_TEXT,
+  shortLabel: DECIDING_SHORT_TEXT,
   icon: Flag,
   glyphClass: 'text-attention',
   spin: false,

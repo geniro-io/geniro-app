@@ -178,6 +178,30 @@ describe('ThreadCard — the head', () => {
     );
     expect(el.querySelector('[data-slot="thread-head-go"]')).not.toBeNull();
   });
+
+  it('draws a flag beside the live state as its short word, between the state and the agent', () => {
+    const el = render({
+      status: 'monitoring',
+      statusText: 'On a monitor',
+      attention: 'monitoring',
+      flag: 'beside',
+    });
+    const labels = el.querySelector('[data-slot="thread-card-labels"]')!;
+    const flag = labels.querySelector<HTMLElement>(
+      '[data-slot="thread-card-flag"]',
+    )!;
+
+    expect(
+      [...labels.children].map((chip) => chip.getAttribute('data-slot')),
+    ).toEqual(['thread-card-status', 'thread-card-flag', 'thread-card-agent']);
+    expect(
+      flag.querySelector('[aria-hidden="true"]:not(svg)')!.textContent,
+    ).toBe('Decide');
+    expect(flag.querySelector('.sr-only')!.textContent).toBe(
+      'Needs your decision',
+    );
+    expect(flag.title).toBe('Needs your decision');
+  });
 });
 
 describe('ThreadCard — project', () => {

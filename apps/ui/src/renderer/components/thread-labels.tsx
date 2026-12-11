@@ -32,6 +32,9 @@ export type ThreadAttention =
 /** The words of a thread whose agent raised a flag for the user. */
 export const DECIDING_TEXT = 'Needs your decision';
 
+/** Those words where a row has no room for them, as the phone's header pill reads them. */
+export const DECIDING_SHORT_TEXT = 'Decide';
+
 /** The tone of a flag's chip and label. */
 export const DECIDING_CHIP_TONE = 'bg-attention-soft text-attention';
 
@@ -43,7 +46,11 @@ export const DECIDING_CHIP_TONE = 'bg-attention-soft text-attention';
  */
 export type ThreadFlagMark = 'alone' | 'beside';
 
-/** A flag standing beside a thread's live state, as a label. */
+/**
+ * A flag standing beside a thread's live state, as a label: the flag and its
+ * short word, so it shares one row with the state and the agent; the full
+ * words are its tooltip and what a screen reader hears.
+ */
 export function DecisionLabel({ slot }: { slot: string }): React.JSX.Element {
   return (
     <Tag
@@ -54,7 +61,8 @@ export function DecisionLabel({ slot }: { slot: string }): React.JSX.Element {
         DECIDING_CHIP_TONE,
       )}>
       <Flag aria-hidden="true" className="size-3 shrink-0" />
-      {DECIDING_TEXT}
+      <span aria-hidden="true">{DECIDING_SHORT_TEXT}</span>
+      <span className="sr-only">{DECIDING_TEXT}</span>
     </Tag>
   );
 }

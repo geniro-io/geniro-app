@@ -19212,6 +19212,72 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
     expect(runDao.runs.get(run.id)?.status).toBe('completed');
   });
 
+  it('wakes the caller with a later report that lands after a LATER pass of the run has ended', async () => {
+    const { service, claude, runDao, run, callee } =
+      await callerDoneWhileCalleeKeepsWorking();
+    await service.sendMessage(run.id, 'and update the ticket');
+    await drain();
+    for (const turn of claude.starts) {
+      if (!turn.settled && turn !== callee) {
+        completeTurn(turn, 'ticket updated');
+      }
+    }
+    await drain();
+    expect(runDao.runs.get(run.id)?.status).toBe('completed');
+    const startsBefore = claude.starts.length;
+
+    callee.emitOffTurn({ type: 'text', text: 'the take finished' });
+    await drain();
+    callee.emitOffTurn({
+      type: 'turn_complete',
+      usage: null,
+      stopReason: 'end_turn',
+      finalText: 'video ready at out/v1.mp4',
+    });
+    await drain();
+    expect(claude.starts).toHaveLength(startsBefore + 1);
+    expect(claude.starts[startsBefore]!.input.prompt).toContain(
+      'kept working after call-1 returned to you',
+    );
+    expect(runDao.runs.get(run.id)?.status).toBe('running');
+    completeTurn(claude.starts[startsBefore]!, 'told the user');
+    await drain();
+    expect(runDao.runs.get(run.id)?.status).toBe('completed');
+  });
+
+  it('keeps the run open for a callee stretch that begins during a LATER pass, after that pass’s lead ends', async () => {
+    const { service, claude, runDao, run, callee } =
+      await callerDoneWhileCalleeKeepsWorking();
+    await service.sendMessage(run.id, 'and update the ticket');
+    await drain();
+    callee.emitOffTurn({ type: 'text', text: 'the take failed, recording again' });
+    await drain();
+    for (const turn of claude.starts) {
+      if (!turn.settled && turn !== callee) {
+        completeTurn(turn, 'ticket updated');
+      }
+    }
+    await drain();
+    expect(runDao.runs.get(run.id)?.status).toBe('running');
+    const startsBefore = claude.starts.length;
+
+    callee.emitOffTurn({
+      type: 'turn_complete',
+      usage: null,
+      stopReason: 'end_turn',
+      finalText: 'video ready at out/v1.mp4',
+    });
+    await drain();
+
+    expect(claude.starts).toHaveLength(startsBefore + 1);
+    expect(claude.starts[startsBefore]!.input.prompt).toContain(
+      'kept working after call-1 returned to you',
+    );
+    completeTurn(claude.starts[startsBefore]!, 'told the user');
+    await drain();
+    expect(runDao.runs.get(run.id)?.status).toBe('completed');
+  });
+
   it('does not wake the caller for late work that ends with no report', async () => {
     const { claude, itemDao, runDao, run, callee } =
       await callerDoneWhileCalleeKeepsWorking();

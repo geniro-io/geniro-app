@@ -135,11 +135,23 @@ export function sourcesLine(server: McpDiscoveredServer): string {
   return 'From ' + [...new Set(parts)].join('; ');
 }
 
-/** Why a renamed server's name changed, so two servers of one name still read apart. */
-function renameNoteOf(server: McpDiscoveredServer): string | null {
-  return server.renamedFrom === null
-    ? null
-    : '· renamed — ' + server.renamedFrom + ' is taken';
+/**
+ * Why a server's name in Geniro differs from its CLI name: taken there, or
+ * longer than Geniro allows. A name the user typed has no note for the rename.
+ */
+function renameNoteOf(
+  server: McpDiscoveredServer,
+  name: string,
+): string | null {
+  if (server.renamedFrom !== null) {
+    return name === server.name
+      ? '· renamed — ' + server.renamedFrom + ' is taken'
+      : null;
+  }
+  const long = server.sources
+    .map((source) => source.name.slice(source.name.lastIndexOf(':') + 1))
+    .find((name) => name.length > MCP_NAME_MAX);
+  return long === undefined ? null : '· shortened from ' + long;
 }
 
 /**
@@ -324,7 +336,7 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
       : group === 'blocked' && server.blocked !== null
         ? { slot: 'mcp-move-card-blocked', text: server.blocked }
         : null;
-  const note = renameNoteOf(server);
+  const note = renameNoteOf(server, name?.initial ?? server.name);
   const address = (
     <RowText
       data-slot="mcp-move-card-address"
@@ -335,7 +347,7 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
           ? 'flex-[1_1_0]'
           : note === null
             ? 'shrink-[8]'
-            : 'min-w-[35%] shrink-[8]',
+            : 'max-w-[65%] shrink-0',
       )}>
       {addressOf(server.target)}
     </RowText>
@@ -344,6 +356,7 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
     note === null ? null : (
       <RowText
         data-slot="mcp-move-card-renamed"
+        title={note}
         className="text-[12.5px] text-muted-foreground">
         {note}
       </RowText>
@@ -379,7 +392,7 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
       <div
         data-slot="mcp-move-card-row"
         className={cn(ROW_CARD, props.dismissed && 'opacity-70')}>
-        <McpServerIcon name={server.name} size={28} className="self-start" />
+        <McpServerIcon name={server.name} size={28} />
         <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
           <div className="flex min-w-0 flex-wrap items-center gap-x-[6px] gap-y-[4px]">
             <RowText
@@ -429,7 +442,7 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
               {extras}
             </Row>
           ) : (
-            <ErrorLine slot={problem.slot} text={problem.text} />
+            <ErrorLine slot={problem.slot} text={problem.text} wrapOnPhone />
           )}
         </div>
         <div
@@ -453,6 +466,16 @@ export function McpMoveCard(props: McpMoveCardProps): React.JSX.Element {
   );
 }
 
+/** What a moved row says of the CLI copies left on beside it, or null when none is. */
+export function copiesOnText(labels: readonly string[]): string | null {
+  if (labels.length === 0) {
+    return null;
+  }
+  return labels.length === 1
+    ? 'Its CLI copy stays on in ' + labels[0]
+    : 'Its CLI copies stay on in ' + labels.join(', ');
+}
+
 /** A server this window moved, kept for its next step once discovery drops it. */
 export interface DoneRow {
   server: McpDiscoveredServer;
@@ -461,6 +484,8 @@ export interface DoneRow {
   name: string;
   /** Geniro held it already: only its CLI copies were turned off. */
   joined: boolean;
+  /** The CLI copies the move left on beside it, as their row labels. */
+  copiesLeftOn: readonly string[];
 }
 
 export interface StepState {
@@ -555,6 +580,7 @@ export function MovedRow({
   const needs = needsYou(state);
   const problem = problemOf(state);
   const keyed = !done.joined && done.server.secretCount > 0;
+  const copiesOn = copiesOnText(done.copiesLeftOn);
   const signInStep = signInNeeded ? (
     remote ? (
       <McpSignInOnMac />
@@ -645,6 +671,18 @@ export function MovedRow({
           {signInStep}
           {checkStep}
           {copyStep}
+          {copiesOn === null ? null : (
+            <span
+              data-slot="mcp-moved-copies-on"
+              title={
+                copiesOn +
+                (done.copiesLeftOn.length === 1 ? '. Turn it' : '. Turn them') +
+                ' off on its card in Settings → MCP servers.'
+              }
+              className="min-w-0 truncate text-[12.5px] text-muted-foreground">
+              {copiesOn}
+            </span>
+          )}
           {signInStep === null && checkStep === null && copyStep === null ? (
             <span className="text-[12.5px] text-muted-foreground">Done ✓</span>
           ) : null}

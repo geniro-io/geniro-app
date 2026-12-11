@@ -86,6 +86,19 @@ describe('ErrorLine', () => {
     expect(details()?.getAttribute('aria-label')).toBe('Details: ' + FULL);
   });
 
+  it('wraps below sm instead of cutting when asked to, and cuts on every width otherwise', () => {
+    act(() => {
+      root.render(<ErrorLine text={FULL} wrapOnPhone />);
+    });
+    const span = container.querySelector<HTMLElement>('[role="alert"] span');
+    expect(span?.className).toContain('max-sm:whitespace-normal');
+
+    renderLine(FULL);
+    expect(
+      container.querySelector<HTMLElement>('[role="alert"] span')?.className,
+    ).not.toContain('max-sm:whitespace-normal');
+  });
+
   it('treats the text as not cut where the browser has no ResizeObserver', () => {
     vi.unstubAllGlobals();
     cutText(true);

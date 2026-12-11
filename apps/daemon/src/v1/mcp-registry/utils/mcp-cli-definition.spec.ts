@@ -545,6 +545,70 @@ describe('blockedReasonOf', () => {
   });
 });
 
+describe('keyInDefinitionOf — every part of an address', () => {
+  const pathKey = `sk-live-${'Ab3'.repeat(11)}`;
+  const userToken = `ghp_${'x7Y'.repeat(12)}`;
+
+  it('finds a key written as a segment of the URL path', () => {
+    const definition = definitionOf({
+      url: `https://mcp.example.com/${pathKey}/sse`,
+    });
+
+    expect(keyInDefinitionOf(definition)).toBe(true);
+    expect(blockedReasonOf(definition)).toBe(
+      'Its address holds a key, so Geniro does not copy it.',
+    );
+  });
+
+  it('finds a key written as the user part of the address', () => {
+    expect(
+      keyInDefinitionOf(
+        definitionOf({ url: `https://${userToken}@mcp.example.com/mcp` }),
+      ),
+    ).toBe(true);
+  });
+
+  it('finds a key-looking value under a parameter of any name', () => {
+    expect(
+      keyInDefinitionOf(
+        definitionOf({ url: `https://mcp.example.com/mcp?k=${userToken}` }),
+      ),
+    ).toBe(true);
+  });
+
+  it('lets a key-named parameter with no value through, since it holds no key', () => {
+    expect(
+      keyInDefinitionOf(
+        definitionOf({ url: 'https://mcp.example.com/mcp?api_key=' }),
+      ),
+    ).toBe(false);
+    expect(
+      keyInDefinitionOf(
+        definitionOf({ url: 'https://mcp.example.com/mcp?api_key=abc' }),
+      ),
+    ).toBe(true);
+  });
+
+  it('lets an address with ordinary path segments through', () => {
+    for (const url of [
+      'https://mcp.example.com/v1/sse',
+      'https://mcp.example.com/mcp/sse',
+      'https://mcp.example.com/v1/workspaces/acme-docs/sse',
+      'https://mcp.example.com/mcp?lang=en',
+    ]) {
+      expect(keyInDefinitionOf(definitionOf({ url }))).toBe(false);
+    }
+  });
+
+  it('masks the key in the path when it shows the address', () => {
+    expect(
+      displayTargetOf(
+        definitionOf({ url: `https://mcp.example.com/${pathKey}/sse?q=1` }),
+      ),
+    ).toBe('https://mcp.example.com/•••/sse?q=1');
+  });
+});
+
 describe('displayTargetOf', () => {
   it('masks the userinfo and the key parameter of an address, and keeps the rest', () => {
     const target = displayTargetOf(

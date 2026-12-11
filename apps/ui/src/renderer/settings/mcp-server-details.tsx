@@ -15,6 +15,7 @@ import type {
 import { AgentGlyph } from '../components/agent-glyph';
 import { CopyButton } from '../components/copy-button';
 import { McpClientIdDialog } from '../components/mcp-client-id-dialog';
+import { namedProfileOf } from '../components/mcp-migration-groups';
 import { McpServerIcon } from '../components/mcp-server-icon';
 import {
   addressOf,
@@ -441,7 +442,7 @@ function FoundCopyRow({
   const [first] = unmoved;
   const agents = cliNames(unmoved, agentOf);
   const names = unmoved
-    .map((source) => source.profileName ?? DEFAULT_PROFILE_NAME)
+    .map((source) => namedProfileOf(source) ?? DEFAULT_PROFILE_NAME)
     .join(', ');
   const title = `${agents} · ${names}`;
   return (

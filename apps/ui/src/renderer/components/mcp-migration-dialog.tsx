@@ -39,6 +39,7 @@ import {
   MovedRow,
   movedStateOf,
   openSources,
+  sourceLabels,
   type StepState,
 } from './mcp-migration-rows';
 import type { McpSignInClient } from './mcp-sign-in-panel';
@@ -96,18 +97,30 @@ interface CardState {
 
 const IDLE: CardState = { busy: false, error: null };
 
-function isEditableName(server: McpDiscoveredServer): boolean {
-  return server.renamedFrom !== null || server.nameTaken;
+function isEditableName(
+  server: McpDiscoveredServer,
+  takenThere: ReadonlySet<string> | undefined,
+  heldThere: boolean,
+): boolean {
+  return (
+    server.renamedFrom !== null ||
+    server.nameTaken ||
+    (!heldThere && takenThere?.has(server.name) === true)
+  );
 }
 
 function nameErrorOf(
   name: string,
   names: ReadonlySet<string> | undefined,
+  placeLabel: string,
 ): string | null {
-  return (
+  const error =
     checkDraft({ ...EMPTY_DRAFT, name }, names ?? new Set<string>()).errors
-      .name ?? null
-  );
+      .name ?? null;
+  if (error === null || names?.has(name.trim()) !== true) {
+    return error;
+  }
+  return placeLabel + ' already has a server with this name.';
 }
 
 function registryIdOf(scope: string, name: string): string {
@@ -147,6 +160,21 @@ function moveItemOf(
     ...placeFieldsOf(server, scope),
     ...(ticked.length === 0 ? { keepCopiesOn: true } : {}),
   };
+}
+
+/** The CLI copies a move leaves on, as their row labels: the ones not sent to turn off. */
+function copiesLeftOnOf(
+  server: McpDiscoveredServer,
+  item: McpMoveRequestDtoItemsInner,
+): string[] {
+  const labels = sourceLabels(server.sources);
+  return openSources(server)
+    .filter(
+      (source) =>
+        item.keepCopiesOn === true ||
+        item.sources?.includes(source.id) !== true,
+    )
+    .map((source) => labels.get(source.id) ?? source.cli);
 }
 
 /** The request that ties every CLI copy still on to the Geniro server `heldId`, turning them off. */
@@ -473,6 +501,7 @@ export function McpMigrationDialog({
               landing.registryId.lastIndexOf('/') + 1,
             ),
             joined: landing.joined,
+            copiesLeftOn: copiesLeftOnOf(server, item),
           },
         }));
       } else {
@@ -562,8 +591,14 @@ export function McpMigrationDialog({
     const scope = targetScopeOf(server, place);
     const heldId = heldInPlace(server, scope);
     const name = names[key] ?? server.name;
-    const editable = group === 'ready' && isEditableName(server);
-    const nameError = editable ? nameErrorOf(name, taken[scope]) : null;
+    const editable =
+      group === 'ready' &&
+      isEditableName(server, taken[scope], heldId !== null);
+    const takenLabel =
+      scope === GLOBAL_PLACE ? 'Your global list' : placeName(scope, true);
+    const nameError = editable
+      ? nameErrorOf(name, taken[scope], takenLabel)
+      : null;
     const state = cards[key] ?? IDLE;
     return (
       <McpMoveCard
@@ -587,7 +622,7 @@ export function McpMigrationDialog({
           editable
             ? {
                 initial: name,
-                check: (next) => nameErrorOf(next, taken[scope]),
+                check: (next) => nameErrorOf(next, taken[scope], takenLabel),
                 onCommit: (next) =>
                   setNames((current) => ({ ...current, [key]: next })),
               }

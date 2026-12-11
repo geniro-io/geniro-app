@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import type * as nodeFsModule from 'node:fs';
 import type { PathLike } from 'node:fs';
 import {
@@ -9,6 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, sep } from 'node:path';
+import { PassThrough, Writable } from 'node:stream';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -26,6 +28,7 @@ import { ALL_AGENT_ENV_KEYS } from './probe-env';
 
 const mocks = vi.hoisted(() => ({
   execFile: vi.fn(),
+  spawn: vi.fn(),
   sandbox: { root: '' },
   /** Every candidate path the module handed to accessSync (its X_OK probes). */
   probed: [] as string[],
@@ -37,7 +40,10 @@ const mocks = vi.hoisted(() => ({
   }[],
 }));
 
-vi.mock('node:child_process', () => ({ execFile: mocks.execFile }));
+vi.mock('node:child_process', () => ({
+  execFile: mocks.execFile,
+  spawn: mocks.spawn,
+}));
 
 // accessSync is fenced into the per-test sandbox: WELL_KNOWN_DIRS points at the
 // real host (~/.local/bin, /opt/homebrew/bin, …) where a dev machine very
@@ -141,6 +147,8 @@ beforeEach(() => {
   mocks.probed.length = 0;
   mocks.calls.length = 0;
   mocks.execFile.mockReset();
+  mocks.spawn.mockReset();
+  mocks.spawn.mockImplementation(exitingChild);
   delete process.env.CLAUDE_CONFIG_DIR;
 });
 
@@ -976,6 +984,239 @@ describe('detectClis', () => {
 
       expect((await detectCodex())?.loggedIn).toBeNull();
     });
+  });
+});
+
+/** What the fake codex answers `account/read` with. */
+type RpcScript =
+  { result: unknown } | { error: unknown } | { raw: string } | 'silent';
+
+interface FakeChild extends EventEmitter {
+  stdin: Writable;
+  stdout: PassThrough;
+  kill: ReturnType<typeof vi.fn>;
+}
+
+/** A codex child on pipes: `initialize` is answered, `account/read` as scripted. */
+function fakeCodexChild(accountRead: RpcScript): FakeChild {
+  const child = new EventEmitter() as FakeChild;
+  child.stdout = new PassThrough();
+  child.kill = vi.fn(() => true);
+  child.stdin = new Writable({
+    write(chunk: Buffer, _encoding, done) {
+      const request = JSON.parse(chunk.toString()) as {
+        id?: number;
+        method: string;
+      };
+      if (request.id === undefined) {
+        done();
+        return;
+      }
+      const script: RpcScript =
+        request.method === 'account/read' ? accountRead : { result: {} };
+      if (script === 'silent') {
+        done();
+        return;
+      }
+      if ('raw' in script) {
+        child.stdout.write(script.raw + '\n');
+        setImmediate(() => child.emit('close', 0, null));
+      } else {
+        child.stdout.write(
+          JSON.stringify({ id: request.id, ...script }) + '\n',
+        );
+      }
+      done();
+    },
+  });
+  return child;
+}
+
+/** A child that ends at once, as a CLI does when it cannot be asked. */
+function exitingChild(): FakeChild {
+  const child = new EventEmitter() as FakeChild;
+  child.stdout = new PassThrough();
+  child.stdin = new Writable({
+    write(_chunk, _encoding, done) {
+      done();
+    },
+  });
+  child.kill = vi.fn(() => true);
+  process.nextTick(() => child.emit('close', 1, null));
+  return child;
+}
+
+describe('account over JSON-RPC (codex)', () => {
+  const SIGNED_IN = { stderr: 'Logged in using ChatGPT\n', exitCode: 0 };
+  const PLUS = {
+    account: {
+      type: 'chatgpt',
+      email: 'dev@example.com',
+      planType: 'plus',
+      workspaceName: null,
+    },
+  };
+  const SIGN_IN_READING = { email: null, organization: null, plan: 'ChatGPT' };
+  const children: FakeChild[] = [];
+
+  function stubCodex(
+    login: { stderr: string; exitCode: number },
+    accountRead: RpcScript,
+  ): void {
+    const binDir = sandboxDir('bin');
+    fakeBinary(binDir, 'codex');
+    vi.stubEnv('PATH', binDir);
+    stubExec((_file, args) => {
+      if (args.join(' ') !== 'login status') {
+        return { stdout: 'codex-cli 0.157.1\n' };
+      }
+      return login.exitCode === 0
+        ? { stdout: '', stderr: login.stderr }
+        : Object.assign(new Error('Command failed: codex login status'), {
+            code: login.exitCode,
+            stdout: '',
+            stderr: login.stderr,
+          });
+    });
+    mocks.spawn.mockImplementation(() => {
+      const child = fakeCodexChild(accountRead);
+      children.push(child);
+      return child;
+    });
+  }
+
+  function withProfile(dir: string): Settings {
+    return {
+      ...settingsWith({}),
+      configProfiles: [
+        {
+          id: 'codex-work',
+          name: 'codex work',
+          agent: 'codex',
+          dir,
+          color: 'green',
+        },
+      ],
+    };
+  }
+
+  async function detectCodex(
+    settings: Settings,
+  ): Promise<CliDetection | undefined> {
+    return (await detectClis(settings)).find((d) => d.kind === 'codex');
+  }
+
+  beforeEach(() => {
+    children.length = 0;
+  });
+
+  it("names the account codex reports, asked under the profile's own CODEX_HOME", async () => {
+    stubCodex(SIGNED_IN, { result: PLUS });
+
+    const codex = await detectCodex(withProfile('/p/codex-work'));
+
+    const plus = {
+      email: 'dev@example.com',
+      organization: null,
+      plan: 'ChatGPT Plus',
+    };
+    expect(codex?.account).toEqual(plus);
+    expect(codex?.profileAccounts).toEqual({ '/p/codex-work': plus });
+    expect(mocks.spawn).toHaveBeenCalledWith(
+      expect.stringMatching(/codex$/),
+      ['app-server'],
+      expect.objectContaining({
+        env: expect.objectContaining({ CODEX_HOME: '/p/codex-work' }),
+      }),
+    );
+    expect(children.length).toBeGreaterThan(0);
+    for (const child of children) {
+      expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+    }
+  });
+
+  it('keeps the sign-in reading when the reply names no address', async () => {
+    stubCodex(SIGNED_IN, { result: { account: { type: 'apiKey' } } });
+
+    const codex = await detectCodex(settingsWith({}));
+
+    expect(codex?.account).toEqual(SIGN_IN_READING);
+  });
+
+  it('keeps the sign-in reading when codex answers account/read with an error', async () => {
+    stubCodex(SIGNED_IN, {
+      error: { code: -32601, message: 'method not found' },
+    });
+
+    const codex = await detectCodex(settingsWith({}));
+
+    expect(codex?.account).toEqual(SIGN_IN_READING);
+  });
+
+  it('keeps the sign-in reading when the reply is not JSON and the CLI exits', async () => {
+    stubCodex(SIGNED_IN, { raw: 'codex: unexpected output' });
+
+    const codex = await detectCodex(settingsWith({}));
+
+    expect(codex?.account).toEqual(SIGN_IN_READING);
+  });
+
+  it('kills a CLI that never answers at its deadline and keeps the sign-in reading', async () => {
+    stubCodex(SIGNED_IN, 'silent');
+    vi.useFakeTimers();
+    try {
+      const pending = detectCodex(settingsWith({}));
+      let finished = false;
+      void pending.finally(() => {
+        finished = true;
+      });
+      for (let tick = 0; tick < 20 && !finished; tick++) {
+        await vi.advanceTimersByTimeAsync(1000);
+      }
+      expect((await pending)?.account).toEqual(SIGN_IN_READING);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(children[0]?.kill).toHaveBeenCalledWith('SIGKILL');
+  });
+
+  it('keeps the sign-in reading when the CLI cannot be started', async () => {
+    stubCodex(SIGNED_IN, 'silent');
+    mocks.spawn.mockImplementation(() => {
+      const child = fakeCodexChild('silent');
+      process.nextTick(() =>
+        child.emit(
+          'error',
+          Object.assign(new Error('spawn codex ENOENT'), { code: 'ENOENT' }),
+        ),
+      );
+      return child;
+    });
+
+    const codex = await detectCodex(settingsWith({}));
+
+    expect(codex?.account).toEqual(SIGN_IN_READING);
+  });
+
+  it('keeps the sign-in reading when starting the CLI throws at once', async () => {
+    stubCodex(SIGNED_IN, { result: PLUS });
+    mocks.spawn.mockImplementation(() => {
+      throw new TypeError('The argument env is invalid');
+    });
+
+    const codex = await detectCodex(settingsWith({}));
+
+    expect(codex?.loggedIn).toBe(true);
+    expect(codex?.account).toEqual(SIGN_IN_READING);
+  });
+
+  it('asks for no account of a CLI that says it is signed out', async () => {
+    stubCodex({ stderr: 'Not logged in\n', exitCode: 1 }, { result: PLUS });
+
+    const codex = await detectCodex(settingsWith({}));
+
+    expect(codex?.loggedIn).toBe(false);
+    expect(children).toHaveLength(0);
   });
 });
 

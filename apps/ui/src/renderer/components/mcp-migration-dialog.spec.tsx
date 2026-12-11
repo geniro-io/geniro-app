@@ -273,6 +273,16 @@ async function commitName(input: HTMLInputElement): Promise<void> {
   });
 }
 
+function registryHoldsOnceMoved(...servers: McpRegistryServer[]): void {
+  api.listMcpRegistryServers.mockImplementation(() =>
+    Promise.resolve({
+      servers:
+        api.moveDiscoveredMcpServers.mock.calls.length > 0 ? servers : [],
+      projectDisabled: [],
+    }),
+  );
+}
+
 function movedRequest(): unknown {
   return api.moveDiscoveredMcpServers.mock.calls.at(-1)?.[0];
 }
@@ -353,13 +363,27 @@ describe('McpMigrationDialog', () => {
     ).toBeTruthy();
   });
 
-  it('keeps the server icon at the top of its card, whatever the card’s height', async () => {
+  it('centres the server icon on its card’s line with the text and buttons', async () => {
     await renderWith([FIGMA]);
 
-    const icon = cardOf('k-figma').querySelector<HTMLElement>(
+    const row = cardOf('k-figma').querySelector<HTMLElement>(
+      '[data-slot="mcp-move-card-row"]',
+    );
+    const icon = row?.querySelector<HTMLElement>(
       '[data-slot="mcp-server-icon"]',
     );
-    expect(icon?.classList.contains('self-start')).toBe(true);
+    expect(row?.classList.contains('items-center')).toBe(true);
+    expect(icon?.parentElement).toBe(row);
+    expect(icon?.classList.contains('self-start')).toBe(false);
+  });
+
+  it('lets a blocked reason wrap on a phone instead of cutting it behind Details', async () => {
+    await renderWith([FIGMA]);
+
+    const reason = cardOf('k-figma').querySelector<HTMLElement>(
+      '[data-slot="mcp-move-card-blocked"] span',
+    );
+    expect(reason?.className).toContain('max-sm:whitespace-normal');
   });
 
   it('lets a card’s chips wrap whole on its first line, and gives a rename a note of its own', async () => {
@@ -406,17 +430,14 @@ describe('McpMigrationDialog', () => {
       moved: ['global/sentry'],
       skipped: [],
     });
-    api.listMcpRegistryServers.mockResolvedValue({
-      servers: [
-        aServer({
-          id: 'global/sentry',
-          name: 'sentry',
-          signIn: 'oauth',
-          status: 'needs_sign_in',
-        }),
-      ],
-      projectDisabled: [],
-    });
+    registryHoldsOnceMoved(
+      aServer({
+        id: 'global/sentry',
+        name: 'sentry',
+        signIn: 'oauth',
+        status: 'needs_sign_in',
+      }),
+    );
     await renderWith([SENTRY, LINEAR]);
 
     await press(buttonIn(cardOf('k-sentry'), 'Move'));
@@ -434,6 +455,116 @@ describe('McpMigrationDialog', () => {
     expect(moved?.textContent).toContain('Moved to Geniro');
     expect(buttonLabels(moved!)).toContain('Sign in');
     expect(buttonLabels(cardOf('k-linear'))).toEqual(['Move', 'Dismiss']);
+  });
+
+  it('says on a moved card that the CLI copies stay on when none was ticked to turn off', async () => {
+    const held = aFound({
+      key: 'k-notion',
+      name: 'notion',
+      target: 'https://mcp.notion.test/mcp',
+      signIn: 'oauth',
+      sources: [aSource({ id: 'src-notion', name: 'notion', ticked: false })],
+    });
+    api.moveDiscoveredMcpServers.mockResolvedValue({
+      moved: ['global/notion'],
+      skipped: [],
+    });
+    registryHoldsOnceMoved(
+      aServer({ id: 'global/notion', name: 'notion', status: 'ready' }),
+    );
+    await renderWith([held, LINEAR]);
+
+    await press(buttonIn(cardOf('k-notion'), 'Move'));
+
+    expect(movedRequest()).toEqual({
+      mcpMoveRequestDto: {
+        profiles: PROFILES,
+        items: [
+          { key: 'k-notion', sources: ['src-notion'], keepCopiesOn: true },
+        ],
+      },
+    });
+    const moved = document.querySelector<HTMLElement>(
+      '[data-mcp-moved="notion"]',
+    );
+    expect(
+      moved?.querySelector('[data-slot="mcp-moved-copies-on"]')?.textContent,
+    ).toBe('Its CLI copy stays on in claude');
+  });
+
+  it('names on a moved card the CLI copy left on in a profile that was not ticked', async () => {
+    api.moveDiscoveredMcpServers.mockResolvedValue({
+      moved: ['global/sentry'],
+      skipped: [],
+    });
+    registryHoldsOnceMoved(
+      aServer({ id: 'global/sentry', name: 'sentry', status: 'ready' }),
+    );
+    await renderWith([SENTRY, LINEAR]);
+
+    await press(buttonIn(cardOf('k-sentry'), 'Move'));
+
+    expect(movedRequest()).toEqual({
+      mcpMoveRequestDto: {
+        profiles: PROFILES,
+        items: [{ key: 'k-sentry', sources: ['src-personal'] }],
+      },
+    });
+    const copiesOn = document.querySelector<HTMLElement>(
+      '[data-mcp-moved="sentry"] [data-slot="mcp-moved-copies-on"]',
+    );
+    expect(copiesOn?.textContent).toBe(
+      'Its CLI copy stays on in claude · Work',
+    );
+    expect(copiesOn?.title).toBe(
+      'Its CLI copy stays on in claude · Work. Turn it off on its card in Settings → MCP servers.',
+    );
+  });
+
+  it('says nothing of CLI copies on a moved card whose ticked copies were turned off', async () => {
+    api.moveDiscoveredMcpServers.mockResolvedValue({
+      moved: ['global/linear'],
+      skipped: [],
+    });
+    registryHoldsOnceMoved(
+      aServer({ id: 'global/linear', name: 'linear', status: 'ready' }),
+    );
+    await renderWith([LINEAR]);
+
+    await press(buttonIn(cardOf('k-linear'), 'Move'));
+
+    const moved = document.querySelector<HTMLElement>(
+      '[data-mcp-moved="linear"]',
+    );
+    expect(moved).not.toBeNull();
+    expect(
+      moved?.querySelector('[data-slot="mcp-moved-copies-on"]'),
+    ).toBeNull();
+  });
+
+  it('shows the CLI name a name longer than Geniro allows was shortened from', async () => {
+    const long = 'Acme Internal Knowledge Base Server';
+    await renderWith([
+      aFound({
+        key: 'k-acme',
+        name: 'acme-internal-knowledge-base-ser',
+        sources: [aSource({ id: 'src-acme', name: long })],
+      }),
+      LINEAR,
+    ]);
+
+    expect(
+      cardOf('k-acme').querySelector('[data-slot="mcp-move-card-renamed"]')
+        ?.textContent,
+    ).toBe('· shortened from ' + long);
+    const address = cardOf('k-acme').querySelector<HTMLElement>(
+      '[data-slot="mcp-move-card-address"]',
+    );
+    expect(address?.className).not.toContain('min-w-[');
+    expect(address?.classList.contains('shrink-0')).toBe(true);
+    expect(
+      cardOf('k-linear').querySelector('[data-slot="mcp-move-card-renamed"]'),
+    ).toBeNull();
   });
 
   it('moves a server found in a CLI profile into the project the window was opened for', async () => {
@@ -654,10 +785,7 @@ describe('McpMigrationDialog', () => {
       moved: ['global/docs'],
       skipped: [],
     });
-    api.listMcpRegistryServers.mockResolvedValue({
-      servers: [failed],
-      projectDisabled: [],
-    });
+    registryHoldsOnceMoved(failed);
     api.checkMcpRegistryServer.mockResolvedValue({
       ...failed,
       status: 'ready',
@@ -706,7 +834,7 @@ describe('McpMigrationDialog', () => {
     expect(buttonLabels(cardOf('k-linear'))).toEqual(['Try again', 'Dismiss']);
   });
 
-  it('moves a renamed server under the name committed in its field, and holds Move while the name is taken', async () => {
+  it('moves a renamed server under the name committed in its field, and says only that a typed name is taken', async () => {
     api.listMcpRegistryServers.mockResolvedValue({
       servers: [aServer({ id: 'global/linear', name: 'linear' })],
       projectDisabled: [],
@@ -724,6 +852,14 @@ describe('McpMigrationDialog', () => {
     });
     await commitName(input);
     expect(buttonIn(cardOf('k-linear-work'), 'Move').disabled).toBe(true);
+    expect(cardOf('k-linear-work').textContent).toContain(
+      'Your global list already has a server with this name.',
+    );
+    expect(
+      cardOf('k-linear-work').querySelector(
+        '[data-slot="mcp-move-card-renamed"]',
+      ),
+    ).toBeNull();
 
     await act(async () => {
       typeName(input, 'linear-eu');
@@ -739,6 +875,115 @@ describe('McpMigrationDialog', () => {
             key: 'k-linear-work',
             name: 'linear-eu',
             sources: ['src-linear-work'],
+          },
+        ],
+      },
+    });
+  });
+
+  it('offers no rename for a server the project it moves into already holds at the same address', async () => {
+    api.listMcpRegistryServers.mockImplementation(
+      (query?: { projectId?: string }) =>
+        Promise.resolve({
+          servers:
+            query?.projectId === 'p-web'
+              ? [
+                  aServer({
+                    id: 'project/p-web/linear',
+                    scope: 'project',
+                    projectId: 'p-web',
+                    name: 'linear',
+                    target: 'https://mcp.linear.app/mcp',
+                  }),
+                ]
+              : [],
+          projectDisabled: [],
+        }),
+    );
+    const projects = {
+      listProjects: vi
+        .fn()
+        .mockResolvedValue([{ id: 'p-web', name: 'acme-web' }]),
+    };
+    await renderWith([{ ...LINEAR, heldIn: ['project/p-web/linear'] }], {
+      projects,
+    });
+
+    const trigger = document.querySelector<HTMLButtonElement>(
+      '[data-slot="mcp-migration-place"] [data-menu-trigger]',
+    );
+    await press(trigger!);
+    const option = [
+      ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((item) => item.textContent?.includes('acme-web'));
+    await press(option as HTMLButtonElement);
+
+    expect(cardOf('k-linear').querySelector('input')).toBeNull();
+    expect(buttonLabels(cardOf('k-linear'))).toEqual([
+      'Turn off CLI copy',
+      'Dismiss',
+    ]);
+  });
+
+  it('shows a name taken in the project it moves into before Move, and holds Move until it is renamed', async () => {
+    api.listMcpRegistryServers.mockImplementation(
+      (query?: { projectId?: string }) =>
+        Promise.resolve({
+          servers:
+            query?.projectId === 'p-web'
+              ? [
+                  aServer({
+                    id: 'project/p-web/linear',
+                    scope: 'project',
+                    projectId: 'p-web',
+                    name: 'linear',
+                    target: 'https://linear.internal/mcp',
+                  }),
+                ]
+              : [],
+          projectDisabled: [],
+        }),
+    );
+    const projects = {
+      listProjects: vi
+        .fn()
+        .mockResolvedValue([{ id: 'p-web', name: 'acme-web' }]),
+    };
+    await renderWith([LINEAR], { projects });
+    expect(cardOf('k-linear').querySelector('input')).toBeNull();
+
+    const trigger = document.querySelector<HTMLButtonElement>(
+      '[data-slot="mcp-migration-place"] [data-menu-trigger]',
+    );
+    await press(trigger!);
+    const option = [
+      ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((item) => item.textContent?.includes('acme-web'));
+    await press(option as HTMLButtonElement);
+
+    const input = cardOf('k-linear').querySelector('input');
+    expect(input?.value).toBe('linear');
+    expect(
+      cardOf('k-linear').querySelector('[role="alert"]')?.textContent,
+    ).toBe('acme-web already has a server with this name.');
+    expect(buttonIn(cardOf('k-linear'), 'Move').disabled).toBe(true);
+    expect(api.moveDiscoveredMcpServers).not.toHaveBeenCalled();
+
+    await act(async () => {
+      typeName(input!, 'linear-public');
+    });
+    await commitName(input!);
+    await press(buttonIn(cardOf('k-linear'), 'Move'));
+
+    expect(movedRequest()).toEqual({
+      mcpMoveRequestDto: {
+        profiles: PROFILES,
+        items: [
+          {
+            key: 'k-linear',
+            name: 'linear-public',
+            sources: ['src-linear'],
+            projectId: 'p-web',
           },
         ],
       },
@@ -820,18 +1065,15 @@ describe('McpMigrationDialog', () => {
       moved: ['global/git-tools'],
       skipped: [],
     });
-    api.listMcpRegistryServers.mockResolvedValue({
-      servers: [
-        aServer({
-          id: 'global/git-tools',
-          name: 'git-tools',
-          kind: 'command',
-          signIn: 'env_secrets',
-          status: 'keys_missing',
-        }),
-      ],
-      projectDisabled: [],
-    });
+    registryHoldsOnceMoved(
+      aServer({
+        id: 'global/git-tools',
+        name: 'git-tools',
+        kind: 'command',
+        signIn: 'env_secrets',
+        status: 'keys_missing',
+      }),
+    );
     api.copyMcpRegistryServerSecrets.mockResolvedValue(undefined);
     await renderWith([KEYED]);
 

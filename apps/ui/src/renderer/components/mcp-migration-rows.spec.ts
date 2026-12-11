@@ -40,6 +40,7 @@ function aDone(
     scope: 'global',
     name: 'demo',
     joined,
+    copiesLeftOn: [],
   };
 }
 

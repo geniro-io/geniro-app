@@ -9,7 +9,7 @@ import { ComposingCard, formatComposedBytes } from './composing-card';
 import type { GeniroCardKind } from './geniro-tool';
 import { THINKING_WORDS, useLiveWord, WORKING_WORDS } from './live-words';
 import { MessageBubble } from './message-bubble';
-import { heldWaitPhrase } from './run-status';
+import { heldWaitPhrase, WAITING_FOR_AGENTS } from './run-status';
 import { NestedThreadContext } from './subagent-context';
 import { ThinkingScroller } from './thinking-block';
 import type { RunSettleAt } from './transcript-groups';
@@ -311,6 +311,7 @@ export function WorkingRow({
   waiting = null,
   held = null,
   heldUnit = null,
+  waitingForAgents = false,
 }: {
   /** Epoch ms this agent last showed something, or null if it never has. */
   since?: number | null;
@@ -330,6 +331,11 @@ export function WorkingRow({
   held?: number | null;
   /** What that held work is (the run's `holdingUnit`), or null when unnamed. */
   heldUnit?: RunDto['holdingUnit'];
+  /**
+   * A team lead that has ended its turn while a call it made is still out: it
+   * says it waits for agents rather than naming a rotating word.
+   */
+  waitingForAgents?: boolean;
 }): React.JSX.Element {
   const [mountedAt] = useState(() => Date.now());
   const runActivity = useContext(RunActivityContext);
@@ -357,8 +363,10 @@ export function WorkingRow({
       ? `Writing ${writing.tool}`
       : waiting !== null
         ? awaitingPhrase(waiting)
-        : (heldPhrase ?? activity);
-  const paused = writing === null && (waiting !== null || heldPhrase !== null);
+        : (heldPhrase ?? (waitingForAgents ? WAITING_FOR_AGENTS : activity));
+  const paused =
+    writing === null &&
+    (waiting !== null || heldPhrase !== null || waitingForAgents);
   return (
     <LiveRow
       paused={paused}

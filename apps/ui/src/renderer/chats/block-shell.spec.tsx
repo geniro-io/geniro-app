@@ -695,6 +695,20 @@ describe('WorkRow', () => {
     expect(onCollapse).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the state mark on the title line on a phone, and its desktop class', () => {
+    renderRow({
+      detail: 'Builder',
+      state: <span>running</span>,
+      figures: <span>1s</span>,
+    });
+
+    const state = slot('work-row-state');
+    expect(state?.className).toContain('max-sm:self-start');
+    expect(state?.className).toContain('max-sm:h-[1lh]');
+    expect(state?.className).toContain('max-sm:items-center');
+    expect(state?.className).toContain('shrink-0');
+  });
+
   it('spans an open body across the card, inset by 12px and never by a left indent', () => {
     renderRow({});
 
@@ -848,6 +862,35 @@ describe('BlockShell figures', () => {
     );
     expect(lineBreak).not.toBeNull();
     expect(lineBreak?.className).toContain('max-sm:basis-full');
+  });
+
+  it('keeps the header one line on a phone with figuresInline: no wrap, whole figures, the title gives way', () => {
+    act(() =>
+      root.render(
+        <BlockShell
+          eyebrow="Team"
+          eyebrowIcon={<svg data-testid="kind-glyph" />}
+          title="Team activity"
+          figuresInline
+          figures={<span>total</span>}>
+          <p>body</p>
+        </BlockShell>,
+      ),
+    );
+
+    const header = container.querySelector('[data-slot="block-header"]')!;
+    expect(header.querySelector('[data-slot="phone-line-break"]')).toBeNull();
+    expect(header.className).not.toContain('max-sm:flex-wrap');
+    const figures = container.querySelector('[data-slot="block-figures"]');
+    expect(figures?.className).not.toContain('max-sm:order-4');
+    expect(figures?.className).toContain('shrink-0');
+    expect(header.querySelector('[data-slot="row-text"]')?.className).toContain(
+      'truncate',
+    );
+    expect(
+      container.querySelector('[data-testid="kind-glyph"]')?.parentElement
+        ?.className,
+    ).toContain('max-sm:[&_svg]:hidden');
   });
 
   it('right-aligns the figures on a phone when no state mark stands beside them', () => {

@@ -326,6 +326,8 @@ export interface WorkingRowFacts {
   lead: string | null;
   /** Members answering a call that runs: their row is drawn inside the call. */
   callees: ReadonlySet<string>;
+  /** A call the run has out: running, or queued behind the run's turn cap. */
+  callsOut: boolean;
   /** Agents parked on a card the user has to answer, by live-text key. */
   awaitingAnswer: ReadonlySet<string>;
 }
@@ -363,4 +365,32 @@ export function workingRowKeys(
     keys.delete(key);
   }
   return keys;
+}
+
+/** Whether a call is still out: running, queued behind the run's turn cap included. */
+export function anyCallOut(calls: readonly RunCallState[]): boolean {
+  return calls.some((call) => call.status === 'running' || call.queued);
+}
+
+/**
+ * The working-row keys that wait on agents alone: a team's lead that has ended
+ * its turn while a call it made is still out. A lead in a turn of its own is
+ * drawn by that turn, so it waits on nothing.
+ */
+export function agentWaitKeys(
+  facts: WorkingRowFacts,
+  keys: ReadonlySet<string>,
+): Set<string> {
+  const waiting = new Set<string>();
+  const lead = facts.lead;
+  if (
+    facts.team &&
+    facts.callsOut &&
+    lead !== null &&
+    keys.has(lead) &&
+    !facts.membersInTurn.includes(lead)
+  ) {
+    waiting.add(lead);
+  }
+  return waiting;
 }

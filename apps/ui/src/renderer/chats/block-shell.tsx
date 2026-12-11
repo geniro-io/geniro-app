@@ -382,7 +382,11 @@ export function WorkRow({
           </span>
         ) : null}
         {state === undefined || state === null ? null : (
-          <span className="flex shrink-0 max-sm:order-1">{state}</span>
+          <span
+            data-slot="work-row-state"
+            className="flex shrink-0 max-sm:order-1 max-sm:h-[1lh] max-sm:items-center max-sm:self-start">
+            {state}
+          </span>
         )}
         {hasFigures ? <PhoneLineBreak className="max-sm:order-2" /> : null}
       </div>
@@ -739,6 +743,7 @@ export function BlockShell({
   toggleLabel,
   headerAction,
   figures,
+  figuresInline = false,
   summary,
   memoryKey,
   children,
@@ -765,6 +770,12 @@ export function BlockShell({
    * line with the state, so the title keeps the first line to itself.
    */
   figures?: React.ReactNode;
+  /**
+   * Keeps the header one line on a phone: the figures stay beside the title,
+   * the kind glyph is left off, and only the title gives way when the line is
+   * short, never a count or a figure.
+   */
+  figuresInline?: boolean;
   /** One line of where this block has got to, shown only while it is SHUT. */
   summary?: React.ReactNode;
   /** Where the fold is remembered within the open thread. */
@@ -783,7 +794,11 @@ export function BlockShell({
   const fold = useWorkFold({ memoryKey, collapsible, defaultOpen });
   const { open, rootRef, jumpToEnd } = fold;
   const kindIcon = (
-    <span className="flex shrink-0 items-center text-muted-foreground [&_svg]:size-[14px]">
+    <span
+      className={cn(
+        'flex shrink-0 items-center text-muted-foreground [&_svg]:size-[14px]',
+        figuresInline && 'max-sm:[&_svg]:hidden',
+      )}>
       {eyebrowIcon}
       <span className="sr-only">{eyebrow}</span>
     </span>
@@ -829,7 +844,8 @@ export function BlockShell({
           <span
             data-slot="block-figures"
             className={cn(
-              'flex min-w-0 items-center max-sm:order-4',
+              'flex min-w-0 items-center',
+              figuresInline ? 'shrink-0' : 'max-sm:order-4',
               stateMark === null && 'max-sm:ml-auto',
             )}>
             {figures}
@@ -871,7 +887,10 @@ export function BlockShell({
           headerRow,
           collapsible && 'transition-colors duration-fast hover:bg-accent',
           open && 'border-b border-border',
-          hasFigures && 'max-sm:flex-wrap max-sm:gap-y-[2px] max-sm:pb-[6px]',
+          hasFigures &&
+            !figuresInline &&
+            'max-sm:flex-wrap max-sm:gap-y-[2px] max-sm:pb-[6px]',
+          figuresInline && 'max-sm:gap-[6px]',
         )}>
         {collapsible ? (
           <button
@@ -879,16 +898,25 @@ export function BlockShell({
             aria-expanded={open}
             aria-label={toggleLabel}
             onClick={fold.toggle}
-            className="flex min-h-[36px] min-w-0 flex-1 items-center gap-[8px] rounded-md text-left text-[13px] font-normal focus-outline">
+            className={cn(
+              'flex min-h-[36px] min-w-0 flex-1 items-center gap-[8px] rounded-md text-left text-[13px] font-normal focus-outline',
+              figuresInline && 'max-sm:gap-[6px]',
+            )}>
             {identity}
           </button>
         ) : (
-          <div className="flex min-w-0 flex-1 items-center gap-[8px]">
+          <div
+            className={cn(
+              'flex min-w-0 flex-1 items-center gap-[8px]',
+              figuresInline && 'max-sm:gap-[6px]',
+            )}>
             {identity}
           </div>
         )}
         {aside}
-        {hasFigures ? <PhoneLineBreak className="max-sm:order-3" /> : null}
+        {hasFigures && !figuresInline ? (
+          <PhoneLineBreak className="max-sm:order-3" />
+        ) : null}
       </div>
       {open ? (
         <BlockCollapseContext.Provider

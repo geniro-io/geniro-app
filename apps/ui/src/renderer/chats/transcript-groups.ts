@@ -5628,6 +5628,11 @@ export function withLiveText(
   holdingFor: number | null = null,
   /** The run's `holdingUnit`: what that held work is. */
   holdingUnit: string | null = null,
+  /**
+   * The working rows of team leads that have ended their turn while a call they
+   * made runs: they read `Waiting for agents`, not a rotating word.
+   */
+  agentWaits: ReadonlySet<string> = new Set(),
 ): TranscriptEntry[] {
   if (liveText.size === 0 && workingAgents.size === 0) {
     return blocks as TranscriptEntry[];
@@ -5834,6 +5839,7 @@ export function withLiveText(
           ...waitPayload(
             workingNode === null ? undefined : memberWaits.get(workingNode),
           ),
+          ...(agentWaits.has(key) ? { waitAgents: true } : {}),
         },
       }),
       enclosingCallees,

@@ -186,6 +186,7 @@ function setUp(
         harness.announced.push(event);
       }
     },
+    announceRowWritten: () => undefined,
     allDeleted: () => harness.deleted.asObservable(),
     allChanged: () => harness.changed.asObservable(),
   } as unknown as AgentEventBus;

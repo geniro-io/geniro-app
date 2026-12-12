@@ -29,6 +29,7 @@ function bus(published: unknown[]): AgentEventBus {
   return {
     publish: (event: unknown) => published.push(event),
     publishRunStatus: vi.fn(),
+    announceRowWritten: vi.fn(),
   } as unknown as AgentEventBus;
 }
 

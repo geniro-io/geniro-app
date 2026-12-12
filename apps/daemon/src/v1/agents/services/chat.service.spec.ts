@@ -1371,6 +1371,11 @@ function setup(
     publish: (event: RunItemEvent) => published.push(event),
     publishDelta: (event: RunDeltaEvent) => deltas.push(event),
     publishRunStatus: (event: RunStatusEvent) => statuses.push(event),
+    announceRowWritten: (runId: string, at: string, preview: string | null) => {
+      if (preview !== null) {
+        statuses.push({ runId, status: null, preview, activityAt: at });
+      }
+    },
     activityOf: () => null,
     publishRunDeleted: (runId: string) => deletedRuns.push(runId),
     publishRunsChanged: (runs: RunWire[]) => changedRuns.push(runs),
@@ -13835,6 +13840,7 @@ describe('ChatService — approval modes (parity M1)', () => {
       runId: run.id,
       status: null,
       preview: 'halfway there',
+      activityAt: expect.any(String),
     });
     // And NOT as `summary`, which is terminal-only and is what the system
     // notification reads — a mid-turn sentence there would have a banner
@@ -13860,6 +13866,7 @@ describe('ChatService — approval modes (parity M1)', () => {
       runId: run.id,
       status: null,
       preview: 'my question',
+      activityAt: expect.any(String),
     });
   });
 

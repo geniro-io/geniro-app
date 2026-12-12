@@ -186,6 +186,7 @@ function service(
     publish: ({ item }: { item: WrittenRow }) => {
       published.push(item);
     },
+    announceRowWritten: () => undefined,
   } as unknown as AgentEventBus;
   const seqs = {
     reserve: async () => 99,

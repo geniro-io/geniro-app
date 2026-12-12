@@ -167,6 +167,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       secretNamesOf(file),
     );
     await this.oauth.dropStaleTokens(projectId, name);
+    this.disconnectIfOff(projectId, stored);
     return this.wire(projectId, stored);
   }
 
@@ -191,6 +192,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
       ...server,
       enabled,
     }));
+    this.disconnectIfOff(projectId, stored);
     return this.wire(projectId, stored);
   }
 
@@ -291,6 +293,15 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     return files.update(name, stored.hash, (text) =>
       mcpServerFileText(change(server), text),
     );
+  }
+
+  private disconnectIfOff(
+    projectId: string | null,
+    stored: StoredMcpServer,
+  ): void {
+    if (stored.value?.enabled === false) {
+      this.runtime.disconnect(mcpServerId(projectId, stored.key));
+    }
   }
 
   /** The file, its approved copy and its Keychain item. */

@@ -120,7 +120,8 @@ export class McpClientPool implements OnApplicationShutdown {
       return value;
     } catch (thrown) {
       const error = (connected ? answeredError(thrown) : null) ?? thrown;
-      if (cancelled(error)) {
+      const closedUnderIt = this.entries.get(launch.key) !== entry;
+      if (cancelled(error) || closedUnderIt) {
         throw error;
       }
       if (reachedServer(error)) {
@@ -148,13 +149,18 @@ export class McpClientPool implements OnApplicationShutdown {
     };
   }
 
-  /** Close every client of a server whose file or keys changed, and forget its outcome. */
-  forget(id: string): void {
+  /** Close every client of a server, cancelling the tasks they follow; its outcome is kept. */
+  close(id: string): void {
     for (const [key, entry] of this.entries) {
       if (entry.id === id) {
         this.drop(key, entry);
       }
     }
+  }
+
+  /** Close every client of a server whose file or keys changed, and forget its outcome. */
+  forget(id: string): void {
+    this.close(id);
     if (this.outcomes.delete(id)) {
       this.emit(id);
     }

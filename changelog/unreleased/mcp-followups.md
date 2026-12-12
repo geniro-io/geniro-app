@@ -5,6 +5,6 @@
 
 ### Fixed
 
-- **MCP servers:** deleting or switching off a server while one of its long tasks runs now asks the server to stop that task
+- **MCP servers:** deleting a server, or turning it off everywhere, while one of its long tasks runs now asks the server to stop that task
 - **MCP servers:** a sign-in the server turned down, or one that came back without a code, now says why on the server's row instead of only "Not signed in", on the phone too
 - **MCP servers:** a call a server runs as a long task now sends the same request headers and gets the same check of its answer as any other call

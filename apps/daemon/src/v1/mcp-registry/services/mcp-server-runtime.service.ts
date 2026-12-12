@@ -557,6 +557,11 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     return settle;
   }
 
+  /** Stop using a server that is switched off; what is known of it stays. */
+  disconnect(id: string): void {
+    this.pool.close(id);
+  }
+
   /** Forget a removed server's clients and outcome. */
   forget(id: string): void {
     this.pool.forget(id);

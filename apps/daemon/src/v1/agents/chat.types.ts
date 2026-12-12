@@ -539,6 +539,8 @@ export const ANALYSIS_SPEND_SECTIONS = [
   'byMember',
   'byModel',
 ] as const;
+/** What view=digest reads a page of, past the rows its own answer lists. */
+export const ANALYSIS_DIGEST_SECTIONS = ['toolUsage'] as const;
 export const ANALYSIS_SPAN_KINDS = [
   'turn',
   'call',
@@ -585,6 +587,14 @@ export const ReadAnalyzedThreadArgsSchema = z.object({
     .describe(
       'items: start at the first row written at or after this ISO time',
     ),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe(
+      'items: at most this many rows a page, within the page’s own row and size caps; omitted, as many as fit',
+    ),
   seq: z.number().int().min(0).optional().describe('item: which row'),
   pullRequest: z
     .string()
@@ -599,17 +609,18 @@ export const ReadAnalyzedThreadArgsSchema = z.object({
     .min(0)
     .optional()
     .describe(
-      'item, runs, team, history, spend, project, pr: the `next.offset` the previous page returned',
+      'digest, item, runs, team, history, spend, project, pr: the `next.offset` the previous page returned',
     ),
   section: z
     .enum([
       ...ANALYSIS_HISTORY_SECTIONS,
       ...ANALYSIS_SPEND_SECTIONS,
       ...ANALYSIS_RUNS_SECTIONS,
+      ...ANALYSIS_DIGEST_SECTIONS,
     ])
     .optional()
     .describe(
-      "Which part of a long answer to read, following each page's `next`. history: versions, changeLog, recommendations and members page by record; diff is one version's diff (needs `version`). spend: byProject, byMember and byModel page by record. runs: otherRuns pages the team's runs outside this analysis's sample by record, newest first",
+      "Which part of a long answer to read, following each page's `next`. history: versions, changeLog, recommendations and members page by record; diff is one version's diff (needs `version`). spend: byProject, byMember and byModel page by record. runs: otherRuns pages the team's runs outside this analysis's sample by record, newest first. digest: toolUsage pages the usage-counter rows past the ones view=digest lists, down to leftOut 0",
     ),
   version: z
     .union([z.number().int().min(1), z.string().max(200)])
@@ -946,6 +957,9 @@ export const ScriptTurnsSchema = z.object({
     .describe('by agent, then model, then group'),
 });
 export type ScriptTurnsWire = z.infer<typeof ScriptTurnsSchema>;
+
+/** Usage-counter subjects with calls view=digest lists, the most called first; its `section="toolUsage"` pages the rest. */
+export const SYSTEM_DIGEST_TOOL_USAGE_ROWS = 150;
 
 /** The usage counters as a system analysis reads them (`view=digest` `toolUsage`). */
 export const DigestToolUsageSchema = z

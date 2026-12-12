@@ -24,6 +24,7 @@ import {
   otherRunsAnswer,
   readAnalyzedThreadArgs,
   spendAnswer,
+  toolUsageAnswer,
 } from './read-analyzed-thread.reader';
 import { readAnalyzedThreadSchema } from './read-analyzed-thread.schema';
 
@@ -85,6 +86,20 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
               maskedAnswer({ ...(await this.systemHistory.read(runId)) }),
               read.query.offset ?? 0,
             ),
+          ),
+        );
+      }
+      if (
+        turn.system &&
+        read.query.view === 'digest' &&
+        read.query.section !== undefined
+      ) {
+        const frozen = await this.threads.frozenToolUsage(turn);
+        return this.text(
+          analyzedThreadResultText(
+            'error' in frozen
+              ? frozen.error
+              : toolUsageAnswer(frozen.usage, read.query),
           ),
         );
       }

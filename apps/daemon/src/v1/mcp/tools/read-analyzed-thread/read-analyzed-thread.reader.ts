@@ -1,6 +1,8 @@
 import {
+  ANALYSIS_DIGEST_SECTIONS,
   ANALYSIS_RUNS_SECTIONS,
   ANALYSIS_SPEND_SECTIONS,
+  type DigestToolUsage,
   type ReadAnalyzedThreadArgs,
   ReadAnalyzedThreadArgsSchema,
 } from '../../../agents/chat.types';
@@ -10,6 +12,7 @@ import {
   PAGE_BYTES,
   pagedAnswer,
 } from '../../../agents/services/thread-reader.service';
+import { shownToolUsage } from '../../../agents/utils/digest-tool-usage';
 import { asRecord } from '../../../agents/utils/json-util';
 import { redactSecrets } from '../../../diagnostics/utils/redact';
 import type { ToolArgs } from '../../mcp.types';
@@ -42,8 +45,10 @@ const HISTORY_RECORD_SECTIONS = [
 
 type SpendSection = (typeof ANALYSIS_SPEND_SECTIONS)[number];
 type RunsSection = (typeof ANALYSIS_RUNS_SECTIONS)[number];
+type DigestSection = (typeof ANALYSIS_DIGEST_SECTIONS)[number];
+type HistorySection = (typeof HISTORY_RECORD_SECTIONS)[number];
 type RecordSection =
-  (typeof HISTORY_RECORD_SECTIONS)[number] | SpendSection | RunsSection;
+  HistorySection | SpendSection | RunsSection | DigestSection;
 
 /** Room a page keeps for what surrounds its records. */
 const SECTION_ENVELOPE_BYTES = 200;
@@ -217,6 +222,14 @@ function isRunsSection(section: string): section is RunsSection {
   return (ANALYSIS_RUNS_SECTIONS as readonly string[]).includes(section);
 }
 
+function isDigestSection(section: string): section is DigestSection {
+  return (ANALYSIS_DIGEST_SECTIONS as readonly string[]).includes(section);
+}
+
+function isHistorySection(section: string): section is HistorySection {
+  return (HISTORY_RECORD_SECTIONS as readonly string[]).includes(section);
+}
+
 function wrongSection(view: string, section: string): Answer {
   return {
     error: 'INVALID_ARGS',
@@ -271,6 +284,33 @@ export function otherRunsAnswer(
 }
 
 /**
+ * The usage rows view=digest did not list, a page at a time; `leftOut` is what
+ * no page of them has reached, 0 once the last one is read.
+ */
+export function toolUsageAnswer(
+  usage: DigestToolUsage,
+  query: ReadAnalyzedThreadArgs,
+): Answer {
+  const section = query.section ?? '';
+  if (!isDigestSection(section)) {
+    return wrongSection('digest', section);
+  }
+  const rest = usage.rows.slice(shownToolUsage(usage).rows.length);
+  const page = sectionPage(
+    { [section]: rest },
+    section,
+    query.offset ?? 0,
+    query.part ?? 0,
+  );
+  const next = asRecord(page.next)?.offset;
+  return {
+    ...page,
+    leftOut:
+      usage.leftOut + (typeof next === 'number' ? rest.length - next : 0),
+  };
+}
+
+/**
  * A team's history, masked whole by the caller, as one page: the whole of it
  * while it fits, else its summary and then one section at a time. An `offset`
  * with no section still cuts the old chunks of the whole answer.
@@ -284,9 +324,9 @@ export function historyAnswer(
     return diffPage(history, query.version, offset);
   }
   if (query.section !== undefined) {
-    return isSpendSection(query.section) || isRunsSection(query.section)
-      ? wrongSection('history', query.section)
-      : sectionPage(history, query.section, offset, query.part ?? 0);
+    return isHistorySection(query.section)
+      ? sectionPage(history, query.section, offset, query.part ?? 0)
+      : wrongSection('history', query.section);
   }
   if (offset > 0) {
     return pagedAnswer(history, offset);

@@ -22,6 +22,7 @@ describe('jsonSchemaToTypeScript', () => {
         '  task_id: string;',
         '  status?: "todo" | "done";',
         '  labels?: string[];',
+        '  /** integer */',
         '  limit?: number | null;',
         '  meta?: {',
         '    pinned: boolean;',
@@ -29,6 +30,60 @@ describe('jsonSchemaToTypeScript', () => {
         '}',
       ].join('\n'),
     );
+  });
+
+  it('states the limits a type cannot, ignoring the bounds zod puts on every integer', () => {
+    const schema = toolInputSchema(
+      z.object({
+        score: z.number().int().min(1).max(5).describe('How sure.'),
+        rows: z.array(z.string()).min(1).max(6).optional(),
+        note: z.string().min(1).max(120).optional(),
+        ratio: z.number().positive().max(1).nullable().optional(),
+      }),
+    );
+
+    expect(jsonSchemaToTypeScript(schema)).toBe(
+      [
+        '{',
+        '  /** How sure. (integer, 1–5) */',
+        '  score: number;',
+        '  /** 1–6 items */',
+        '  rows?: string[];',
+        '  /** at most 120 characters */',
+        '  note?: string;',
+        '  /** more than 0, at most 1 */',
+        '  ratio?: number | null;',
+        '}',
+      ].join('\n'),
+    );
+  });
+
+  it('follows a $ref to its definition, and ends a schema that refers to itself', () => {
+    const Kind = z.enum(['a', 'b']).meta({ id: 'SpecKind' });
+    const schema = toolInputSchema(
+      z.object({ kind: Kind.describe('Which.'), other: Kind }),
+    );
+
+    expect(jsonSchemaToTypeScript(schema)).toBe(
+      [
+        '{',
+        '  /** Which. */',
+        '  kind: "a" | "b";',
+        '  other: "a" | "b";',
+        '}',
+      ].join('\n'),
+    );
+    expect(
+      jsonSchemaToTypeScript({
+        $defs: {
+          node: {
+            type: 'object',
+            properties: { next: { $ref: '#/$defs/node' } },
+          },
+        },
+        $ref: '#/$defs/node',
+      }),
+    ).toBe('{\n  next?: unknown;\n}');
   });
 
   it('reads a free-form object, a constant and an array of unions', () => {

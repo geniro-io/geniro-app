@@ -25,6 +25,7 @@ import {
   type AnalysisReadScope,
   type AnalysisSource,
   type AnalysisSpanKind,
+  type DigestToolUsage,
   type FoldedRun,
   type ReadAnalyzedThreadArgs,
   type RecommendationsTeamPopulation,
@@ -46,6 +47,7 @@ import { analysedRunIdsOf, analysedSourceOf } from '../utils/analysed-runs';
 import { CHAT_LANE, laneOf } from '../utils/analysis-lane';
 import { callWorkedMsByStart } from '../utils/call-worked';
 import { collapseImageBlocks } from '../utils/collapse-image-blocks';
+import { shownToolUsage, toolUsageIn } from '../utils/digest-tool-usage';
 import { eventLoopSlicer } from '../utils/event-loop-slices';
 import { failedCallErrors } from '../utils/failed-call-errors';
 import { type FailedCall, groupFailures } from '../utils/failure-groups';
@@ -188,6 +190,22 @@ function payloadText(payload: string): string {
 /** A JSON answer with every registered secret masked in its values. */
 export function maskedAnswer(answer: Answer): Answer {
   return JSON.parse(redactSecrets(JSON.stringify(answer))) as Answer;
+}
+
+/** The frozen counters as view=digest lists them, naming where the rest are. */
+function listedToolUsage(digest: Record<string, unknown>): unknown {
+  const usage = toolUsageIn(digest);
+  if (usage === null) {
+    return digest.toolUsage;
+  }
+  const shown = shownToolUsage(usage);
+  const unlisted = usage.rows.length - shown.rows.length;
+  return unlisted === 0
+    ? shown
+    : {
+        ...shown,
+        rest: `view=digest section="toolUsage" lists the other ${unlisted}`,
+      };
 }
 
 function clip(text: string, max: number, seq: number): string {
@@ -511,11 +529,53 @@ export class ThreadReaderService {
     turn: AnalysisReadScope,
     offset: number,
   ): Promise<Answer> {
+    const frozen = await this.frozenDigest(turn);
+    if ('error' in frozen) {
+      return frozen.error;
+    }
+    const { threads, flags, goneFlags, ...rest } = frozen.digest;
+    return pagedAnswer(
+      maskedAnswer({
+        ...rest,
+        toolUsage: listedToolUsage(frozen.digest),
+        threads,
+        flags,
+        goneFlags,
+        next: 'Read view=history next for what earlier system analyses proposed. Then open the threads that explain a pattern with view=overview runId=… — only these threads can be read.',
+      }),
+      offset,
+    );
+  }
+
+  /** The usage counters frozen on a system analysis, every row of them. */
+  async frozenToolUsage(
+    turn: AnalysisReadScope,
+  ): Promise<{ usage: DigestToolUsage } | { error: Answer }> {
+    const frozen = await this.frozenDigest(turn);
+    if ('error' in frozen) {
+      return frozen;
+    }
+    const usage = toolUsageIn(frozen.digest);
+    return usage !== null
+      ? { usage }
+      : {
+          error: {
+            error: 'DIGEST_GONE',
+            message: 'This analysis’s digest holds no usage counters.',
+          },
+        };
+  }
+
+  private async frozenDigest(
+    turn: AnalysisReadScope,
+  ): Promise<{ digest: Record<string, unknown> } | { error: Answer }> {
     if (!turn.system || turn.analysisRunId === undefined) {
       return {
-        error: 'UNSUPPORTED',
-        message:
-          'view=digest is a system analysis’s; this one reads its own thread or team — start with view=overview.',
+        error: {
+          error: 'UNSUPPORTED',
+          message:
+            'view=digest is a system analysis’s; this one reads its own thread or team — start with view=overview.',
+        },
       };
     }
     const run = await this.runDao.getById(turn.analysisRunId, this.em.fork());
@@ -528,23 +588,14 @@ export class ThreadReaderService {
     } catch {
       digest = null;
     }
-    if (digest === null) {
-      return {
-        error: 'DIGEST_GONE',
-        message: 'This analysis’s digest cannot be read.',
-      };
-    }
-    const { threads, flags, goneFlags, ...rest } = digest;
-    return pagedAnswer(
-      maskedAnswer({
-        ...rest,
-        threads,
-        flags,
-        goneFlags,
-        next: 'Read view=history next for what earlier system analyses proposed. Then open the threads that explain a pattern with view=overview runId=… — only these threads can be read.',
-      }),
-      offset,
-    );
+    return digest === null
+      ? {
+          error: {
+            error: 'DIGEST_GONE',
+            message: 'This analysis’s digest cannot be read.',
+          },
+        }
+      : { digest };
   }
 
   /**
@@ -1525,6 +1576,7 @@ export class ThreadReaderService {
       .sort((a, b) => a.startMs - b.startMs);
 
     const start = args.cursor ?? 0;
+    const cap = args.view === 'items' ? (args.limit ?? Infinity) : Infinity;
     const page: Answer[] = [];
     let used = ENVELOPE_BYTES;
     let index = start;
@@ -1543,7 +1595,7 @@ export class ThreadReaderService {
         ...texts.get(filtered[index]!),
       };
       const size = bytes(entry) + 1;
-      if (page.length > 0 && used + size > PAGE_BYTES) {
+      if (page.length >= cap || (page.length > 0 && used + size > PAGE_BYTES)) {
         break;
       }
       page.push(entry);
@@ -1818,13 +1870,14 @@ export class ThreadReaderService {
       },
       em,
     );
+    const cap = args.limit ?? ITEMS_READ_LIMIT;
     const page: Answer[] = [];
     let used = ENVELOPE_BYTES;
     let last: number | null = null;
     for (const row of rows) {
       const entry = itemEntry(row);
       const size = bytes(entry) + 1;
-      if (page.length > 0 && used + size > PAGE_BYTES) {
+      if (page.length >= cap || (page.length > 0 && used + size > PAGE_BYTES)) {
         break;
       }
       page.push(entry);

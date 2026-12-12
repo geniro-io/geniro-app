@@ -10,7 +10,6 @@ import {
   SYSTEM_DIGEST_SYSTEM_THREADS,
   SYSTEM_DIGEST_TOOL_ERRORS,
   SYSTEM_DIGEST_TOOL_ERRORS_PER_THREAD,
-  SYSTEM_DIGEST_TOOL_USAGE_ROWS,
   SYSTEM_DIGEST_TOOLS_PER_THREAD,
   SystemDigestSchema,
   type SystemPeriod,
@@ -347,7 +346,7 @@ describe('foldSystemDigest', () => {
     );
   });
 
-  it('lists the flags of a pinned system thread, and not those of one beyond the cap', () => {
+  it('marks a flag of a system thread beyond the cap as not readable', () => {
     const lessons = Array.from(
       { length: SYSTEM_DIGEST_SYSTEM_THREADS + 1 },
       (_, index) =>
@@ -368,11 +367,14 @@ describe('foldSystemDigest', () => {
     expect(digest.threads.map((thread) => thread.runId)).not.toContain(
       'lesson0',
     );
-    expect(digest.flags.map((item) => item.handle)).toEqual(['F-top']);
+    expect(digest.flags.map((item) => [item.handle, item.readable])).toEqual([
+      ['F-top', true],
+      ['F-low', false],
+    ]);
     expect(digest.totals.flags).toBe(2);
   });
 
-  it('lists the flags of a thread it reads, and not those of a run it does not read', () => {
+  it('lists a flag of a run it does not read, marked as not readable', () => {
     const digest = fold({
       candidates: [candidate('busy'), candidate('quiet')],
       flags: [
@@ -381,8 +383,12 @@ describe('foldSystemDigest', () => {
       ],
     });
 
-    expect(digest.flags.map((item) => item.handle)).toEqual(['F-busy']);
+    expect(digest.flags.map((item) => [item.handle, item.readable])).toEqual([
+      ['F-busy', true],
+      ['F-elsewhere', false],
+    ]);
     expect(digest.totals.flags).toBe(2);
+    expect(digest.excludedFlags).toBeUndefined();
   });
 
   it('lists a flag of a deleted run under goneFlags, and never among the flags', () => {
@@ -408,6 +414,8 @@ describe('foldSystemDigest', () => {
     expect(digest.goneFlags.at(-1)?.handle).toBe(
       `F-g${SYSTEM_DIGEST_GONE_FLAGS}`,
     );
+    expect(digest.excludedFlags).toBe(1);
+    expect(digest.excludedFlagsReason).toContain('deleted threads');
   });
 
   it('groups failed tool calls by tool and server, most frequent first, at most the per-thread limit', () => {
@@ -680,11 +688,8 @@ describe('digestToolUsage', () => {
     removalEligible: false,
   });
 
-  it('keeps the most called subjects up to the cap, counts the rest, and lists every never-called one', () => {
-    const rows = Array.from(
-      { length: SYSTEM_DIGEST_TOOL_USAGE_ROWS + 2 },
-      (_, i) => row(`t${i}`, 1_000 - i),
-    );
+  it('freezes every called subject, the most called first, and every never-called one', () => {
+    const rows = Array.from({ length: 152 }, (_, i) => row(`t${i}`, 1_000 - i));
     const usage = digestToolUsage(
       {
         countingSince: '2026-10-01T00:00:00.000Z',
@@ -698,9 +703,9 @@ describe('digestToolUsage', () => {
       '2026-11-27T10:00:00.000Z',
     );
 
-    expect(usage.rows).toHaveLength(SYSTEM_DIGEST_TOOL_USAGE_ROWS);
-    expect(usage.leftOut).toBe(2);
-    expect(usage.subjects).toBe(SYSTEM_DIGEST_TOOL_USAGE_ROWS + 2);
+    expect(usage.rows).toHaveLength(152);
+    expect(usage.leftOut).toBe(0);
+    expect(usage.subjects).toBe(152);
     expect(usage.rows[0]).toMatchObject({ name: 't0', calls: 1_000 });
     expect(usage.neverCalled).toEqual([
       expect.objectContaining({

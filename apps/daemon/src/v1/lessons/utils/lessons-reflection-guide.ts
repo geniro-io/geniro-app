@@ -27,7 +27,9 @@ Propose at most ${LESSONS_PER_REFLECTION_MAX} lessons. Zero is the normal outcom
     flagsFirstSection('thread'),
     `## The stretch you reflect on
 
-Your brief names it: the items after one seq up to and including another. Every lesson's evidence must lie inside it. You may read earlier items for context.`,
+Your brief names it: the items after one seq up to and including another. Every lesson's evidence must lie inside it. You may read earlier items for context.
+
+Ask for what you will use, not everything to sift afterwards: start view=items at the afterSeq your brief gives, narrow with \`kinds\`, \`role\` or \`memberId\` in the query itself, and follow \`next\` only until the rows reach the end of the stretch. For what the user said, read view="userMessages"; for one row's exact words, view=item seq=N. A query refused as INVALID_ARGS is corrected once, outside any paging loop, never sent again as it is.`,
     `## The five gates — a lesson must pass all of them; an uncertain gate fails
 
 1. Signal. It rests on something that went wrong OUTSIDE the agent's own opinion of its work: the user correcting or refusing the agent after it said it was done, an approval the user declined, a tool, check or test that failed and then passed once the agent changed what it did, a goal closed not achieved or dropped, an outcome recorded failed or partial, a team stage reopened, a review finding, a pitfall the team recorded in a team note (what failed and what worked instead). Cite that row's seq and quote it verbatim (8–200 characters, copied exactly). The agent criticising itself is not a signal.

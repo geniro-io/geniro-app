@@ -1,7 +1,6 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger } from '@nestjs/common';
 
-import { overLimit } from '../../../utils/over-limit';
 import type { AnalysisTurn } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
@@ -30,9 +29,6 @@ import type { LessonSegment } from '../entity/lesson-segment.entity';
 import {
   LESSON_EFFECT_REASON_MAX_CHARS,
   LESSON_EFFECTS_MAX,
-  LESSON_RULE_MAX_CHARS,
-  LESSON_TITLE_MAX_CHARS,
-  LESSON_WHY_MAX_CHARS,
   type LessonAutoApplied,
   type LessonDedup,
   type LessonEffect,
@@ -46,6 +42,7 @@ import {
   type LessonTarget,
 } from '../lessons.types';
 import { placesOfRun } from '../utils/lesson-places';
+import { lessonTextProblems } from '../utils/lesson-text';
 import { placesOf } from './lesson-proposal.service';
 import { LessonRowWriter } from './lesson-row.writer';
 import { LessonsConfigService } from './lessons-config.service';
@@ -285,7 +282,7 @@ export class LessonFilingService {
     const problems: { code: LessonRefusalCode; reason: string }[] = [];
     for (const [index, lesson] of lessons.entries()) {
       const at = `lessons[${index}]`;
-      for (const problem of this.textProblems(lesson)) {
+      for (const problem of lessonTextProblems(lesson)) {
         problems.push({
           code: problem.code,
           reason: `${at}: ${problem.reason}`,
@@ -784,51 +781,6 @@ export class LessonFilingService {
       }
     }
     return null;
-  }
-
-  private textProblems(
-    lesson: ProposedLesson,
-  ): { code: LessonRefusalCode; reason: string }[] {
-    const problems: { code: LessonRefusalCode; reason: string }[] = [];
-    const limits: [string, string, number][] = [
-      ['title', lesson.title, LESSON_TITLE_MAX_CHARS],
-      ['rule', lesson.rule, LESSON_RULE_MAX_CHARS],
-      ['why', lesson.why, LESSON_WHY_MAX_CHARS],
-    ];
-    for (const [field, text, max] of limits) {
-      const chars = [...text.trim()].length;
-      if (chars > max) {
-        problems.push({
-          code: 'TOO_LONG',
-          reason: overLimit(field, chars, max),
-        });
-      }
-    }
-    const texts = [
-      lesson.title,
-      lesson.rule,
-      lesson.why,
-      lesson.evidence.quote,
-    ];
-    if (
-      [lesson.title, lesson.rule, lesson.why].some((text) =>
-        hasHiddenText(text, false),
-      )
-    ) {
-      problems.push({
-        code: 'HIDDEN_TEXT',
-        reason:
-          'it holds invisible or format characters — write the lesson in plain visible text',
-      });
-    }
-    if (texts.some((text) => redactSecrets(text) !== text)) {
-      problems.push({
-        code: 'CONTAINS_SECRET',
-        reason:
-          'it contains a secret geniro knows about — write the lesson and quote without it',
-      });
-    }
-    return problems;
   }
 
   private async itemText(

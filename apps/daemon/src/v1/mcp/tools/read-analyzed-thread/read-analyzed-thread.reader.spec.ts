@@ -989,6 +989,7 @@ describe('ReadAnalyzedThreadTool', () => {
 
       expect(await errorOf('runs', 'versions')).toBe('INVALID_ARGS');
       expect(await errorOf('history', 'otherRuns')).toBe('INVALID_ARGS');
+      expect(await errorOf('history', 'toolUsage')).toBe('INVALID_ARGS');
       expect(await errorOf('spend', 'otherRuns')).toBe('INVALID_ARGS');
     });
 

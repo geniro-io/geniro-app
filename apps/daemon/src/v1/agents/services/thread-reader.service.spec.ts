@@ -1269,6 +1269,27 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       );
     });
 
+    it('cuts a failed-calls page of items at the limit and continues from its cursor', async () => {
+      const read = async (cursor?: number) =>
+        reader.read(source, {
+          view: 'items',
+          failed: true,
+          limit: 1,
+          ...(cursor === undefined ? {} : { cursor }),
+        });
+
+      const first = await read();
+      const second = await read((first.next as { cursor: number }).cursor);
+
+      expect(
+        (first.spans as { seq: number }[]).map((span) => span.seq),
+      ).toEqual([3]);
+      expect(
+        (second.spans as { seq: number }[]).map((span) => span.seq),
+      ).toEqual([5]);
+      expect(second.next).toBeNull();
+    });
+
     it('reads every failed call and result row of a page in one statement', async () => {
       const rowsAtSeqs = vi.spyOn(itemDao, 'rowsAtSeqs');
 

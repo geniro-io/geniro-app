@@ -290,6 +290,22 @@ describe('edit bridge — a script that fails after acting', () => {
       ['fs.edit("notes.txt","missing","y")', 'failed'],
     ]);
   });
+
+  it('lists a write that failed inside geniro as unknown', async () => {
+    const fx = await fixture();
+    await mkdir(join(fx.root, 'locked'));
+    await chmod(join(fx.root, 'locked'), 0o500);
+    const s = await scene(fx, { mode: 'auto' });
+
+    const answer = executeAnswerOf(
+      await executeCall(s.server, "await fs.write('locked/new.txt', 'x');"),
+    );
+
+    expect(answer.error?.message).toBe('fs.write failed inside Geniro');
+    expect(answer.started?.calls.map(({ state }) => state)).toEqual([
+      'unknown',
+    ]);
+  });
 });
 
 describe('edit bridge — fs.write writes a whole file', () => {

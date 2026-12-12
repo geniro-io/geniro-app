@@ -10,6 +10,8 @@ import {
 import { CallToolResultSchema } from '@modelcontextprotocol/core';
 import * as z from 'zod';
 
+import { answeredError } from './connection-problem';
+
 /** The MCP Tasks extension (2026-07-28): a server may answer `tools/call` with a task to poll. */
 export const MCP_TASKS_EXTENSION = 'io.modelcontextprotocol/tasks';
 
@@ -58,6 +60,8 @@ export interface RegistryToolCallOptions {
   signal?: AbortSignal;
   /** How long the whole call may take, a followed task included; a task is followed for at most `MCP_TASK_FOLLOW_LIMIT_MS` without one. */
   timeout?: number;
+  /** The call is ending without the server's word on it: what it asked for may still happen or have happened. */
+  onUnsettled?: () => void;
 }
 
 /**
@@ -75,6 +79,9 @@ export async function callRegistryTool(
   try {
     return await callFollowingTasks(client, call, options);
   } catch (err) {
+    if (!refusedByServer(err)) {
+      options.onUnsettled?.();
+    }
     // The SDK words a caller's abort as a timeout; a given-up call says
     // nothing about whether the server can be reached.
     if (options.signal?.aborted === true) {
@@ -84,10 +91,21 @@ export async function callRegistryTool(
   }
 }
 
+/** What the SDK throws once the server has run the tool: its own check of the answer. */
+const REJECTED_ANSWER =
+  /has an output schema but did not return structured content|^Structured content does not match|^Failed to validate structured content/;
+
+function refusedByServer(error: unknown): boolean {
+  const answer = answeredError(error) ?? error;
+  return (
+    answer instanceof ProtocolError && !REJECTED_ANSWER.test(answer.message)
+  );
+}
+
 async function callFollowingTasks(
   client: Client,
   call: RegistryToolCall,
-  { signal, timeout }: RegistryToolCallOptions,
+  { signal, timeout, onUnsettled }: RegistryToolCallOptions,
 ): Promise<CallToolResult> {
   if (!offersMcpTasks(client)) {
     return client.callTool(call, {
@@ -118,6 +136,7 @@ async function callFollowingTasks(
     readAnswer(McpTaskSchema, answer, 'tools/call'),
     signal,
     deadline,
+    onUnsettled,
   );
 }
 
@@ -135,6 +154,7 @@ async function followMcpTask(
   created: McpTask,
   signal: AbortSignal | undefined,
   deadline: number,
+  onUnsettled: (() => void) | undefined,
 ): Promise<CallToolResult> {
   let task = created;
   for (;;) {
@@ -148,8 +168,10 @@ async function followMcpTask(
           task.error?.data,
         );
       case 'cancelled':
+        onUnsettled?.();
         return failure(`${tool} was cancelled by the server${reason(task)}`);
       case 'input_required':
+        onUnsettled?.();
         await cancelMcpTask(client, task.taskId);
         return failure(
           `${tool} asked for input Geniro cannot give yet, so it was cancelled${reason(task)}`,
@@ -157,6 +179,7 @@ async function followMcpTask(
     }
     const wait = mcpTaskPollInterval(task.pollIntervalMs);
     if (Date.now() + wait > deadline) {
+      onUnsettled?.();
       await cancelMcpTask(client, task.taskId);
       return failure(`${tool} did not finish in time, so it was cancelled`);
     }
@@ -168,6 +191,7 @@ async function followMcpTask(
         signal === undefined ? {} : { signal },
       );
     } catch (err) {
+      onUnsettled?.();
       void cancelMcpTask(client, task.taskId);
       throw err;
     }

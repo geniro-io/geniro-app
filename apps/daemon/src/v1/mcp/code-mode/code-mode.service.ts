@@ -104,8 +104,8 @@ const RAN_CALLS_SHOWN = 20;
  * One call a script started that may have changed something — every `geniro`
  * call, and each acting call beside it — as the agent is told of it once the
  * script failed. `unknown`: it had not answered when the script stopped, it
- * failed inside geniro, or it is a command stopped before it ended, so it may
- * or may not have taken effect.
+ * failed inside geniro, or it ran and nothing says how it ended, so it may or
+ * may not have taken effect.
  */
 export interface StartedCall {
   call: string;
@@ -846,8 +846,8 @@ export class CodeModeService {
       settled: Promise.resolve(null),
     };
     const outcome = this.holdAndRun(script, index, label, prepared, pending);
-    pending.settled = outcome.then(({ answer, text, ran }) => {
-      if (ran && acts) {
+    pending.settled = outcome.then(({ answer, text, state }) => {
+      if (state !== 'refused' && acts) {
         script.ran.set(index, ranLine(call, text));
       }
       return answer.ok
@@ -861,16 +861,12 @@ export class CodeModeService {
       }
     }
     try {
-      const { answer, text, ran } = await outcome;
-      noteEffect(script.effects, prepared, call, answer, ran);
+      const { answer, text, state } = await outcome;
+      noteEffect(script.effects, prepared, call, answer, state !== 'refused');
       if (acts) {
         script.started.set(index, {
           call,
-          state: !ran
-            ? 'refused'
-            : !answer.ok
-              ? 'failed'
-              : (prepared.outcomeOf?.(answer.value) ?? 'done'),
+          state,
           answer: answerStart(text),
         });
       }
@@ -900,7 +896,11 @@ export class CodeModeService {
     label: string,
     prepared: PreparedScriptCall,
     pending: PendingCall,
-  ): Promise<{ answer: ScriptCallAnswer; text: string; ran: boolean }> {
+  ): Promise<{
+    answer: ScriptCallAnswer;
+    text: string;
+    state: StartedCall['state'];
+  }> {
     let action = prepared.action;
     if (action !== undefined && prepared.land !== undefined) {
       try {
@@ -910,7 +910,7 @@ export class CodeModeService {
         return {
           answer: { ok: false, error: { kind: 'tool', message: text } },
           text,
-          ran: false,
+          state: 'refused',
         };
       }
     }
@@ -938,7 +938,7 @@ export class CodeModeService {
         return {
           answer: { ok: false, error: { kind: 'denied', message: text } },
           text,
-          ran: false,
+          state: 'refused',
         };
       }
     }
@@ -947,14 +947,14 @@ export class CodeModeService {
       return {
         answer: { ok: true, value },
         text: JSON.stringify(value) ?? 'null',
-        ran: true,
+        state: prepared.outcomeOf?.(value) ?? 'done',
       };
     } catch (err) {
       const text = this.failureText(script, label, err);
       return {
         answer: { ok: false, error: { kind: 'tool', message: text } },
         text,
-        ran: true,
+        state: err instanceof ScriptCapabilityError ? err.outcome : 'unknown',
       };
     }
   }

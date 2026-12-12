@@ -113,6 +113,14 @@ export interface ScriptCallScope {
 /** A refusal the script is told about as it is, as a `GeniroToolError` of kind `tool`. */
 export class ScriptCapabilityError extends Error {
   override readonly name = 'ScriptCapabilityError';
+
+  constructor(
+    message: string,
+    /** `unknown` where what the call asked for may still have happened. */
+    readonly outcome: Exclude<ScriptCallOutcome, 'done'> = 'failed',
+  ) {
+    super(message);
+  }
 }
 
 /** "`a` and `b`", "`a`, `b` and `c`". */

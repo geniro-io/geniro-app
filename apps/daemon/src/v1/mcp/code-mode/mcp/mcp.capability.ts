@@ -265,16 +265,32 @@ export class McpCapability implements ScriptCapability {
     return {
       row: { name: toolName, input: args },
       action: { class: 'mcp', toolName, server, tool },
-      run: (scope) =>
-        this.on(caller, server, scope, async (client) =>
-          toolValue(
-            await callRegistryTool(
-              client,
-              { name: tool, arguments: args },
-              { signal: scope.signal },
-            ),
-          ),
-        ),
+      run: async (scope) => {
+        let mayHaveRun = false;
+        try {
+          return await this.on(caller, server, scope, async (client) => {
+            const value = toolValue(
+              await callRegistryTool(
+                client,
+                { name: tool, arguments: args },
+                {
+                  signal: scope.signal,
+                  onUnsettled: () => {
+                    mayHaveRun = true;
+                  },
+                },
+              ),
+            );
+            mayHaveRun = true;
+            return value;
+          });
+        } catch (err) {
+          if (mayHaveRun && err instanceof ScriptCapabilityError) {
+            throw new ScriptCapabilityError(err.message, 'unknown');
+          }
+          throw err;
+        }
+      },
     };
   }
 

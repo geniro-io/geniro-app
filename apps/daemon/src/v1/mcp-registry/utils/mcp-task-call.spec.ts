@@ -169,7 +169,16 @@ describe('callRegistryTool', () => {
       tasks: { endsAtPoll: 1_000, pollIntervalMs: 250 },
     });
 
-    expect(await callRegistryTool(client, call, { timeout: 1_500 })).toEqual({
+    let unsettled = false;
+
+    expect(
+      await callRegistryTool(client, call, {
+        timeout: 1_500,
+        onUnsettled: () => {
+          unsettled = true;
+        },
+      }),
+    ).toEqual({
       isError: true,
       content: [
         {
@@ -178,6 +187,7 @@ describe('callRegistryTool', () => {
         },
       ],
     });
+    expect(unsettled).toBe(true);
     await expect
       .poll(() => server.taskRequests())
       .toContain('tasks/cancel task-1');

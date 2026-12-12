@@ -195,10 +195,17 @@ export class ShellCapability implements ScriptCapability {
                 `sh.run could not start the command: ${result.spawnError}`,
               );
             }
-            scope.charge(
-              Buffer.byteLength(result.stdout) +
-                Buffer.byteLength(result.stderr),
-            );
+            try {
+              scope.charge(
+                Buffer.byteLength(result.stdout) +
+                  Buffer.byteLength(result.stderr),
+              );
+            } catch (err) {
+              throw new ScriptCapabilityError(
+                err instanceof Error ? err.message : String(err),
+                'unknown',
+              );
+            }
             return {
               exitCode: result.code,
               stdout: result.stdout,

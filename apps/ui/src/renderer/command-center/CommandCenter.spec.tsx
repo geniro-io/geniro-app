@@ -18,6 +18,7 @@ import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient, RunStatusEvent } from '../daemon-client';
 import { CommandCenter } from './CommandCenter';
 import type { GraphViewProps } from './graph-view';
+import { CORNER_Z } from './layers';
 import { ThreadCard } from './thread-card';
 import type { ThreadCardChatProps } from './thread-card-chat';
 import type * as useOpenRequestsModule from './use-open-requests';
@@ -2342,6 +2343,7 @@ describe('CommandCenter — the working tile on the canvas', () => {
     );
     expect(box.className).toContain('bottom-[16px]');
     expect(box.className).toContain('right-[16px]');
+    expect(box.style.zIndex).toBe(String(CORNER_Z));
   });
 
   it('draws no working tile when no thread is working', async () => {

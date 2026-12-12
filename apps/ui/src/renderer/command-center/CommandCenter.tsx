@@ -128,6 +128,7 @@ import {
 import { type GraphThread, workingThreadsInGraphOrder } from './graph-order';
 import type { GraphFocus } from './graph-view';
 import { InboxToggle } from './inbox-toggle';
+import { CORNER_Z } from './layers';
 import { ManagerDock } from './manager-dock';
 import { ManagerStart } from './manager-start';
 import { useNodePositions } from './node-positions';
@@ -1417,7 +1418,9 @@ export function CommandCenter({
                     className="relative flex min-h-0 min-w-0 flex-1 flex-col">
                     {graph}
                     {chatToggleHidden ? null : (
-                      <div className="pointer-events-none absolute right-[16px] bottom-[16px] z-20 flex items-center gap-[8px]">
+                      <div
+                        style={{ zIndex: CORNER_Z }}
+                        className="pointer-events-none absolute right-[16px] bottom-[16px] flex items-center gap-[8px]">
                         {workingThreads.length === 0 ? null : (
                           <WorkingThreadsCard
                             threads={workingThreads}

@@ -4934,29 +4934,15 @@ export function Chats({
   );
 
   /**
-   * Switch what the sidebar lists, keeping the open thread only where the new
-   * scope still holds it.
-   *
-   * Closing unconditionally was right while the filter had two disjoint sides —
-   * the thread on screen always belonged to the one being left. `Show all`
-   * breaks that: it holds every thread, so closing on the way in would shut a
-   * conversation the user is reading to show them a list that still contains
-   * it. A thread the new scope does NOT hold is still closed, because it would
-   * otherwise render on with its row absent from `runs` — and everything the
-   * transcript reads off that row goes with it: the header (title, status,
-   * Stop) disappears, and the archived-composer gate reads `undefined` and
-   * re-ENABLES a composer whose next send the daemon refuses.
+   * Switch what the sidebar lists, leaving the open thread open: a thread the
+   * new scope does not list keeps its row among the off-scope rows, which the
+   * header and the composer read as they read a listed one.
    */
   const handleShowScope = useLatestCallback(
     (next: ChatListScope): void => {
-      const open = runRowOf(activeRunId);
-      const kept = open !== undefined && inScope(open, next, activityWindow);
-      if (!kept) {
-        deactivateRun();
-      }
       showScope(next);
     },
-    [activeRunId, runRowOf, deactivateRun, showScope, activityWindow],
+    [showScope],
   );
 
   const handleActivityWindow = useLatestCallback(
@@ -12932,7 +12918,7 @@ export function Chats({
                               <div
                                 data-slot="transcript"
                                 style={TRANSCRIPT_COLUMN_GUTTER}
-                                className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-x-hidden overflow-y-auto py-4 [overflow-anchor:none] [&>*:first-child]:mt-auto">
+                                className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-x-hidden overflow-y-auto py-4 [overflow-anchor:none] max-sm:min-h-[40px] [&>*:first-child]:mt-auto">
                                 {/* A chat opens on its newest 1,000 items, so a long one
                     begins part-way through itself. SAID, rather than left as a
                     conversation that appears to start mid-sentence — and it is

@@ -288,6 +288,7 @@ function HeadPageLink({
       className={cn(HEAD_LINK_CLASS, 'max-w-[240px] min-w-0 shrink')}>
       <button
         type="button"
+        className="text-[12px]"
         data-slot="question-pages-head-link"
         data-state={state}
         aria-disabled={state === 'available' ? undefined : true}
@@ -353,6 +354,7 @@ function HeadPageLinks({
             <button
               ref={moreRef}
               type="button"
+              className="text-[12px]"
               data-slot="question-pages-head-more"
               aria-haspopup="menu"
               aria-expanded={menuOpen}

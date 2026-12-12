@@ -58,6 +58,10 @@ import { usePersistedFlag } from '../components/use-persisted-flag';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { formatDuration } from '../stats/stats-format';
+import {
+  attachedThreadLabel,
+  AttachedThreadRows,
+} from './attached-thread-rows';
 import { sourceOffsetAtPoint } from './description-caret';
 import { ageWords } from './due-date';
 import { TaskAttachments } from './task-attachments';
@@ -74,7 +78,11 @@ import {
 import { taskIdentifier } from './task-identifier';
 import { PanelSection, TaskPullRequests, TaskReport } from './task-report';
 import { taskStatusMeta } from './task-status';
-import { RUN_CONFIG_SOURCE_HINT, runConfigSource } from './task-target';
+import {
+  ATTACHED_RUN_HINT,
+  RUN_CONFIG_SOURCE_HINT,
+  runConfigSource,
+} from './task-target';
 import { useDescriptionPaste } from './use-description-paste';
 import { useTaskRunArchived } from './use-task-run-archived';
 
@@ -147,6 +155,7 @@ export function TaskDetail({
   onUploadFiles,
   onDetachFile,
   starting = false,
+  working = false,
   projectTaskKey = null,
   projectFolder = null,
   projectTarget = null,
@@ -185,6 +194,8 @@ export function TaskDetail({
   onDetachFile?: (attachmentId: string) => void;
   /** This card's run is being started right now. */
   starting?: boolean;
+  /** The daemon's queue reads an agent working this card — what its board card draws. */
+  working?: boolean;
   /** The board's prefix, for this card's identifier — `GEN` of `GEN-12`. */
   projectTaskKey?: string | null;
   /** The project's own folder — what this card's runs use while it names none. */
@@ -281,16 +292,17 @@ export function TaskDetail({
     maxWidth: MAX_WIDTH,
     handleEdge: 'left',
   });
-  // A card is being WORKED when it holds a run and sits in the column that
-  // says so. `runId` alone is its history — a reviewed task keeps the run that
-  // did the work and must still be startable again. A run the archive shelved,
-  // or the daemon no longer has, is not being worked whatever the column says.
+  // Worked only while the daemon's queue says an agent works it: a run whose
+  // turn ended leaves the card in progress until its agent moves it.
   const archive = useTaskRunArchived(chatsApi, teamsApi, task.runId, runClient);
+  const threadGone =
+    archive.state === 'archived' || archive.state === 'missing';
+  const attached = task.runAttached && !threadGone;
   const running =
     task.runId !== null &&
     task.status === 'in_progress' &&
-    archive.state !== 'archived' &&
-    archive.state !== 'missing';
+    !threadGone &&
+    working;
   const hasThread = task.runId !== null && archive.state !== 'missing';
   const shelved = archive.state === 'archived' && task.status === 'in_progress';
   const [tab, setTab] = useState<PanelTab>('task');
@@ -336,9 +348,13 @@ export function TaskDetail({
   const reason =
     onRun === undefined
       ? 'Open a project to run this task.'
-      : running
-        ? 'An agent is working this task.'
-        : null;
+      : attached
+        ? running
+          ? 'Working now. Run continues this thread.'
+          : 'Run continues this thread.'
+        : running
+          ? 'An agent is working this task.'
+          : null;
   const runSource = runConfigSource(task, projectTarget);
   const pullRequestCount = task.pullRequests.length;
   const statusLabel = taskStatusMeta(task.status).label;
@@ -351,10 +367,12 @@ export function TaskDetail({
       ? null
       : agentDisplayName(identities, task.agentKind);
   const actor =
-    task.teamSlug === null
-      ? agentName
-      : (teams.find((team) => team.slug === task.teamSlug)?.name ??
-        task.teamSlug);
+    attached && archive.run !== null
+      ? attachedThreadLabel(archive.run, teams, identities)
+      : task.teamSlug === null
+        ? agentName
+        : (teams.find((team) => team.slug === task.teamSlug)?.name ??
+          task.teamSlug);
   const factsWords = [
     actor,
     workedMs === null ? null : `worked ${formatDuration(workedMs)}`,
@@ -707,12 +725,22 @@ export function TaskDetail({
         </PropertyRow>
       </PropertyGroup>
 
-      <PropertyGroup name="Runs as" hint={RUN_CONFIG_SOURCE_HINT[runSource]}>
-        <TaskRunConfigRows
-          value={task}
-          onChange={onSave}
-          context={fieldsContext}
-        />
+      <PropertyGroup
+        name="Runs as"
+        hint={attached ? ATTACHED_RUN_HINT : RUN_CONFIG_SOURCE_HINT[runSource]}>
+        {attached ? (
+          <AttachedThreadRows
+            run={archive.run}
+            folder={archive.run?.cwd ?? task.worktreePath}
+            teams={teams}
+          />
+        ) : (
+          <TaskRunConfigRows
+            value={task}
+            onChange={onSave}
+            context={fieldsContext}
+          />
+        )}
         {task.branch === null ? null : (
           <PropertyRow name="Branch">
             <span
@@ -760,7 +788,9 @@ export function TaskDetail({
       {running ? (
         <div className="flex items-center gap-[8px] rounded-card bg-info-soft px-[12px] py-[9px] text-[12.5px]">
           <Spinner className="size-3" />
-          An agent is working this task in its own worktree.
+          {attached
+            ? 'An agent is working this task in its thread.'
+            : 'An agent is working this task in its own worktree.'}
         </div>
       ) : null}
       {running && task.stage !== null ? (

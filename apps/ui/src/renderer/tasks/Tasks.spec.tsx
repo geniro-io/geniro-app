@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import { type DaemonHandle, DEFAULT_SETTINGS } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
@@ -1065,6 +1073,25 @@ describe('the drop target', () => {
   });
 });
 
+const queueWith = (agentKind: 'claude' | null): void => {
+  mocks.readProjectQueue.mockResolvedValue({
+    running: 1,
+    waiting: 0,
+    eligible: [],
+    blocked: [],
+    active: [{ id: 't1', runId: 'run-1', agentKind }],
+  } as never);
+};
+
+const queueIdle = (): void => {
+  mocks.readProjectQueue.mockResolvedValue({
+    running: 0,
+    waiting: 0,
+    eligible: [],
+    blocked: [],
+  });
+};
+
 describe('the column surface', () => {
   it('files a task into the column whose + was pressed', async () => {
     // The whole point of a per-column add: pressing In review means a task
@@ -1725,6 +1752,8 @@ describe('the column surface', () => {
     mocks.reconcileTasks.mockResolvedValue([
       card({ status: TaskStatus.InProgress, runId: 'run-1' }),
     ]);
+    queueWith('claude');
+    onTestFinished(queueIdle);
     const el = await board();
     await openDetail(el);
 
@@ -1732,6 +1761,17 @@ describe('the column surface', () => {
     // The reason is VISIBLE text, not a title: a disabled button carries
     // `pointer-events-none`, so a tooltip on it can never be hovered.
     expect(el.textContent).toContain('An agent is working this task');
+  });
+
+  it('offers Run on a card in progress whose run the queue no longer lists as working', async () => {
+    mocks.reconcileTasks.mockResolvedValue([
+      card({ status: TaskStatus.InProgress, runId: 'run-1' }),
+    ]);
+    const el = await board();
+    await openDetail(el);
+
+    expect(runButton(el).disabled).toBe(false);
+    expect(el.textContent).not.toContain('An agent is working this task');
   });
 
   it('offers Run again once the card has come back for review', async () => {
@@ -1760,6 +1800,34 @@ describe('Tasks board — a card’s thread waiting on the user', () => {
     const el = await board(null, new Map([['run-1', 'unseen']]));
 
     expect(waitMark(el)).toBe('unseen');
+  });
+
+  it('draws no failed mark for a failure the attached thread had before the card was attached', async () => {
+    mocks.reconcileTasks.mockResolvedValue([
+      card({
+        status: TaskStatus.InProgress,
+        runId: 'run-1',
+        runAttached: true,
+        attachedRunEnding: 'failed',
+      }),
+    ]);
+    const el = await board(null, new Map([['run-1', 'failed']]));
+
+    expect(waitMark(el)).toBeNull();
+  });
+
+  it('marks a failure the attached thread had after the card was attached', async () => {
+    mocks.reconcileTasks.mockResolvedValue([
+      card({
+        status: TaskStatus.InProgress,
+        runId: 'run-1',
+        runAttached: true,
+        attachedRunEnding: null,
+      }),
+    ]);
+    const el = await board(null, new Map([['run-1', 'failed']]));
+
+    expect(waitMark(el)).toBe('failed');
   });
 
   it('marks nothing on a card that never had a run', async () => {
@@ -1949,28 +2017,11 @@ describe('deleting a working card from the board', () => {
     });
   };
 
-  const queueWith = (agentKind: 'claude' | null): void => {
-    mocks.readProjectQueue.mockResolvedValue({
-      running: 1,
-      waiting: 0,
-      eligible: [],
-      blocked: [],
-      active: [{ id: 't1', runId: 'run-1', agentKind }],
-    } as never);
-  };
-
   beforeEach(() => {
     mocks.reconcileTasks.mockResolvedValue([working()]);
   });
 
-  afterEach(() => {
-    mocks.readProjectQueue.mockResolvedValue({
-      running: 0,
-      waiting: 0,
-      eligible: [],
-      blocked: [],
-    });
-  });
+  afterEach(queueIdle);
 
   it('stops a chat run before it deletes the card', async () => {
     queueWith('claude');
@@ -2003,16 +2054,6 @@ describe('deleting a working card from the board', () => {
     expect(mocks.cancelChat).toHaveBeenCalled();
     expect(mocks.deleteTask).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain('cannot stop');
-  });
-
-  it('reads a team run off who the card runs as when the queue has no row for it', async () => {
-    mocks.reconcileTasks.mockResolvedValue([
-      working({ teamSlug: 'crew-not-in-the-library' }),
-    ]);
-    await deleteWithStop();
-
-    expect(mocks.cancelTeamRun).toHaveBeenCalledWith({ runId: 'run-1' });
-    expect(mocks.cancelChat).not.toHaveBeenCalled();
   });
 });
 

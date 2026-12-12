@@ -361,6 +361,11 @@ export const QueuedTaskSchema = z
       .describe(
         "The folder to cut this card's worktree from — the card's own if it names one, else the project's. RESOLVED here rather than sent as two fields, because the conductor is a timer in another process and the inheritance rule belongs to whoever owns the two rows",
       ),
+    runAttached: z
+      .boolean()
+      .describe(
+        'Whether the card is linked to a thread attach_task attached and that is not archived: the start continues that thread in its own folder, so no worktree is made for it',
+      ),
   })
   .meta({ id: 'QueuedTask' });
 export type QueuedTask = z.infer<typeof QueuedTaskSchema>;
@@ -546,6 +551,8 @@ export interface ProjectQueueRaw {
    * autopilot starts from; the queue skips it unless that column is a waiting one.
    */
   finishedTaskIds: string[];
+  /** Cards linked by `attach_task` to a thread that is not archived. */
+  attachedTaskIds: string[];
   /**
    * Of those, the ones an INTERRUPTION stopped rather than the user, with its
    * cause (`Task.interruptedBy`) — the board says why such a card waits.

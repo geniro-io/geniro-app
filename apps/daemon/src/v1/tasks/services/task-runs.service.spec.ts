@@ -2412,6 +2412,110 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     });
   });
 
+  describe('a card attach_task linked to a running thread', () => {
+    /** A card started on its thread, which has finished: the state an attach starts from. */
+    const linkedAndFinished = async (approval: Run['approval'] = null) => {
+      const task = await seed();
+      await service.start(task.id, start({ from: 'todo' }));
+      const run = await runDao.getById('run-1');
+      (run as Run).status = 'completed';
+      (run as Run).approval = approval;
+      const row = await taskDao.getById(task.id);
+      (row as Task).runAttachedAt = new Date();
+      await em.flush();
+      createChat.mockClear();
+      sendMessage.mockClear();
+      updateSettings.mockClear();
+      return task;
+    };
+
+    it('continues the attached thread on a Run press, with no new run, and names the card in its instructions', async () => {
+      const task = await linkedAndFinished();
+      await tasks.moveStatus(task.id, { from: 'in_progress', to: 'todo' });
+
+      await expect(
+        service.start(task.id, start({ from: 'todo' })),
+      ).resolves.toMatchObject({ status: 'in_progress', runId: 'run-1' });
+
+      expect(createChat).not.toHaveBeenCalled();
+      expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
+      expect(updateSettings).toHaveBeenCalledWith('run-1', {
+        taskInstructions: expect.stringContaining(
+          'This thread was attached to the board card',
+        ),
+      });
+    });
+
+    it('refuses an AUTOPILOT continuation of an attached thread that is not in auto, and leaves the card in its column', async () => {
+      const task = await linkedAndFinished(null);
+      await tasks.moveStatus(task.id, { from: 'in_progress', to: 'todo' });
+
+      await expect(
+        service.start(task.id, {
+          ...start({ from: 'todo' }),
+          startedBy: 'autopilot',
+        }),
+      ).rejects.toMatchObject({ errorCode: 'TASK_ATTACHED_RUN_ASKS' });
+
+      expect(sendMessage).not.toHaveBeenCalled();
+      expect(updateSettings).not.toHaveBeenCalled();
+      expect((await tasks.get(task.id)).status).toBe('todo');
+    });
+
+    it('lets the AUTOPILOT continue an attached thread that is in auto', async () => {
+      const task = await linkedAndFinished('auto');
+      await tasks.moveStatus(task.id, { from: 'in_progress', to: 'todo' });
+
+      await expect(
+        service.start(task.id, {
+          ...start({ from: 'todo' }),
+          startedBy: 'autopilot',
+        }),
+      ).resolves.toMatchObject({ status: 'in_progress', runId: 'run-1' });
+
+      expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
+    });
+
+    it('continues an attached thread that has never had a turn instead of calling it already running', async () => {
+      const task = await linkedAndFinished();
+      await runDao.updateById('run-1', { status: 'pending' }, em);
+      await tasks.moveStatus(task.id, { from: 'in_progress', to: 'todo' });
+
+      await expect(
+        service.start(task.id, start({ from: 'todo' })),
+      ).resolves.toMatchObject({ status: 'in_progress', runId: 'run-1' });
+
+      expect(createChat).not.toHaveBeenCalled();
+      expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
+    });
+
+    it('still refuses a Run press while the attached thread is working', async () => {
+      const task = await linkedAndFinished();
+      await runDao.updateById('run-1', { status: 'running' }, em);
+      await tasks.moveStatus(task.id, { from: 'in_progress', to: 'todo' });
+
+      await expect(
+        service.start(task.id, start({ from: 'todo' })),
+      ).rejects.toMatchObject({ errorCode: 'TASK_ALREADY_RUNNING' });
+
+      expect(sendMessage).not.toHaveBeenCalled();
+    });
+
+    it('drops the link to an archived thread, and starts the card as any other', async () => {
+      const task = await linkedAndFinished();
+      await runDao.updateById('run-1', { archivedAt: new Date() }, em);
+      await tasks.moveStatus(task.id, { from: 'in_progress', to: 'todo' });
+
+      await service.start(task.id, start({ from: 'todo' }));
+
+      expect(createChat).toHaveBeenCalledTimes(1);
+      expect(sendMessage).not.toHaveBeenCalledWith('run-1', expect.anything());
+      expect(
+        (await taskDao.getById(task.id, orm.em.fork()))?.runAttachedAt,
+      ).toBeNull();
+    });
+  });
+
   describe('a card the command center asked to start', () => {
     it('settles the request when its run starts, and announces the card once with it gone', async () => {
       const task = await seed();

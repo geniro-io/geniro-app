@@ -7,6 +7,7 @@ import {
   reportFailure,
   type RunStartDeps,
   type RunTask,
+  startRunIn,
   startRunOn,
   workPlaceOf,
 } from './task-run-start';
@@ -55,6 +56,11 @@ interface QueuedTask {
    * different repositories.
    */
   folder: string;
+  /**
+   * The card is attached to a thread already running: its start posts no
+   * branch and makes no worktree.
+   */
+  runAttached?: boolean;
 }
 
 interface ProjectQueue {
@@ -197,7 +203,13 @@ export class AutopilotConductor {
       // autopilot start in the project's repository while a hand-pressed Run
       // on the same card used the one it names.
       folder: task.folder,
+      attached: task.runAttached === true,
+      worktreePath: null,
     };
+    if (run.attached) {
+      await this.startAttached(handle, run);
+      return;
+    }
     const prepared = await prepareRunWorktree(this.deps, run);
     if (!prepared.ok) {
       this.deps.log(
@@ -241,6 +253,32 @@ export class AutopilotConductor {
             `autopilot could not release the worktree for "${task.title}": ${messageOf(cleanupError)}`,
           );
         });
+    }
+  }
+
+  /**
+   * An attached card continues its thread in that thread's own folder: no
+   * worktree and no branch, so a refusal has nothing to give back.
+   */
+  private async startAttached(
+    handle: DaemonHandle,
+    run: RunTask,
+  ): Promise<void> {
+    try {
+      await startRunIn(
+        this.deps,
+        handle,
+        run,
+        { stampDir: run.folder, branch: null },
+        { startedBy: 'autopilot', approval: AUTOPILOT_APPROVAL },
+      );
+      this.deps.log(
+        `autopilot continued "${run.title}" in its attached thread`,
+      );
+    } catch (error) {
+      this.deps.log(
+        `autopilot did not start "${run.title}": ${messageOf(error)}`,
+      );
     }
   }
 

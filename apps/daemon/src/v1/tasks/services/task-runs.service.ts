@@ -58,9 +58,8 @@ import {
 } from '../utils/task-blockers';
 import { parseTaskFiles } from '../utils/task-files';
 import {
+  composeTaskInstructions,
   composeTaskPrompt,
-  TASK_REPORT_INSTRUCTIONS,
-  TASK_REPORT_INSTRUCTIONS_TEAM,
 } from '../utils/task-prompt';
 import {
   scheduleFireFolder,
@@ -261,6 +260,10 @@ export class TaskRunsService {
       worktreePath: task.worktreePath,
     };
     const project = await this.requireProject(task.projectId, em);
+    const attached = await this.attachedRunOrUnmark(task, em);
+    if (attached !== null) {
+      return this.continueAttached(task, project, attached, input, em);
+    }
     // Most specific first: this press, then the card, then the project. The
     // first rung naming a target decides whether an agent or a team runs.
     const levels = [input, task, project];
@@ -345,7 +348,7 @@ export class TaskRunsService {
         settings: input,
         groupId,
         taskInstructions: (kind) =>
-          this.composeTaskInstructions(labelInstructions, kind),
+          composeTaskInstructions(labelInstructions, kind),
         owner: { taskId: task.id, ...identifierOf(task, project) },
       });
       runId = run.id;
@@ -602,10 +605,7 @@ export class TaskRunsService {
         // that changed respawns the thread's kept CLI process on this turn —
         // `AgentAdapter.sessionKey` hashes it — which is acceptable on an
         // explicit press of Run, and is the only way the change can reach it.
-        taskInstructions: this.composeTaskInstructions(
-          labelInstructions,
-          'agent',
-        ),
+        taskInstructions: composeTaskInstructions(labelInstructions, 'agent'),
       };
       // Before the send, which reads the run row for the turn.
       await this.chats.updateSettings(run.id, resolved);
@@ -679,6 +679,97 @@ export class TaskRunsService {
       });
       throw error;
     }
+  }
+
+  /**
+   * The thread `attach_task` linked to this card, while it is not archived.
+   * A link whose thread is archived or gone is no longer an attach: the marker
+   * is cleared and the press starts the card as any other.
+   */
+  private async attachedRunOrUnmark(
+    task: Task,
+    em: EntityManager,
+  ): Promise<Run | null> {
+    if (task.runId === null || task.runAttachedAt === null) {
+      return null;
+    }
+    const run = await this.runDao.getById(task.runId, em);
+    if (run && run.archivedAt === null) {
+      return run;
+    }
+    task.runAttachedAt = null;
+    task.attachedRunEnding = null;
+    await em.flush();
+    return null;
+  }
+
+  /**
+   * Continue an attached card's thread where it works, whatever the card's run
+   * configuration names: no worktree, no folder move, only the card's block
+   * refreshed. On failure the card goes back and the thread stays.
+   */
+  private async continueAttached(
+    task: Task,
+    project: Project,
+    run: Run,
+    input: StartTaskRun,
+    em: EntityManager,
+  ): Promise<TaskWire> {
+    await this.assertNotAlreadyRunning(task, em, { pendingIsIdle: true });
+    await this.assertAutopilotMayStart(project, task, input, em);
+    const kind = run.teamId === null ? 'agent' : 'team';
+    if (!(await this.attachedRunsUnattended(run, input, em))) {
+      throw new ConflictException(
+        'TASK_ATTACHED_RUN_ASKS',
+        `task ${task.id}: its attached thread ${run.id} may ask for approval — the autopilot leaves it alone until Run is pressed`,
+      );
+    }
+    const taskInstructions = composeTaskInstructions(
+      composeLabelInstructions(await this.labelInstructions.forTask(task)),
+      kind,
+      {
+        identifier: taskIdentifier(project.taskKey, task.number),
+        title: task.title,
+      },
+    );
+    await this.tasks.moveStatus(task.id, {
+      from: input.from,
+      to: 'in_progress',
+    });
+    try {
+      const message = await this.continuation(task, input, run, em);
+      if (kind === 'agent') {
+        await this.chats.updateSettings(run.id, { taskInstructions });
+        await this.chats.sendMessage(run.id, message);
+      } else {
+        await this.runDao.setTaskInstructions(run.id, taskInstructions, em);
+        await this.executor.sendMessage(run.id, message);
+      }
+      return await this.tasks.get(task.id);
+    } catch (error) {
+      await this.tasks.moveStatus(task.id, {
+        from: 'in_progress',
+        to: input.from,
+      });
+      throw error;
+    }
+  }
+
+  /**
+   * Whether the autopilot may continue an attached thread: a chat only in
+   * `auto`, a team only when its snapshot has no member that asks.
+   */
+  private async attachedRunsUnattended(
+    run: Run,
+    input: StartTaskRun,
+    em: EntityManager,
+  ): Promise<boolean> {
+    if (run.teamId !== null) {
+      return this.continuesUnattended(run, input, em);
+    }
+    return (
+      (input.startedBy ?? 'user') !== 'autopilot' || run.approval === 'auto'
+    );
   }
 
   /**
@@ -896,29 +987,6 @@ export class TaskRunsService {
   }
 
   /**
-   * What this card asks of the run working it: its LABEL instructions, then
-   * geniro's own report ask — the label block first because it is written for
-   * a class of card, and the ask this run itself needs is the more specific.
-   *
-   * Stored as `Run.taskInstructions`, never joined into the user's own
-   * `customInstructions`: `turnInstructionParts` places the pair directly
-   * after that text, so the turn reads user's own → label block → report ask,
-   * while the user's purge of their own text leaves this intact.
-   *
-   * `labelInstructions` is already final, so this only joins the two parts.
-   */
-  private composeTaskInstructions(
-    labelInstructions: string | null,
-    kind: ResolvedRunTarget['kind'],
-  ): string {
-    const ask =
-      kind === 'team'
-        ? TASK_REPORT_INSTRUCTIONS_TEAM
-        : TASK_REPORT_INSTRUCTIONS;
-    return labelInstructions === null ? ask : `${labelInstructions}\n\n${ask}`;
-  }
-
-  /**
    * Refuse a card whose agent is still working.
    *
    * The status check above cannot answer this on its own: a card dragged out
@@ -1030,12 +1098,17 @@ export class TaskRunsService {
   private async assertNotAlreadyRunning(
     task: Task,
     em: EntityManager,
+    { pendingIsIdle = false }: { pendingIsIdle?: boolean } = {},
   ): Promise<void> {
     if (task.runId === null) {
       return;
     }
     const run = await this.runDao.getById(task.runId, em);
-    if (run && !isTerminalRunStatus(run.status)) {
+    const idle =
+      !run ||
+      isTerminalRunStatus(run.status) ||
+      (pendingIsIdle && run.status === 'pending');
+    if (!idle) {
       throw new ConflictException(
         'TASK_ALREADY_RUNNING',
         `task ${task.id} is already being worked by run ${task.runId}`,

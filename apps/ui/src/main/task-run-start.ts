@@ -56,6 +56,13 @@ export interface RunTask {
    * process that holds both rows.
    */
   folder: string;
+  /**
+   * The card is attached to a thread already running: its run is that thread,
+   * in its own folder, so no worktree is made for it.
+   */
+  attached: boolean;
+  /** The card's own worktree folder, when it has one. */
+  worktreePath: string | null;
 }
 
 /**
@@ -165,8 +172,41 @@ export async function runSnapshotOf(
 export async function startRunOn(
   deps: RunStartDeps,
   handle: DaemonHandle,
-  task: RunTask,
+  task: Pick<RunTask, 'taskId' | 'status'>,
   worktree: Worktree,
+  starter: RunStarter,
+  prompt = '',
+): Promise<void> {
+  await startRunIn(
+    deps,
+    handle,
+    task,
+    { stampDir: worktree.path, branch: worktree.branch },
+    starter,
+    prompt,
+  );
+}
+
+/**
+ * Where a run starts: the folder its git stamp is read from, and the branch the
+ * daemon cuts its worktree on. A null branch posts none, and the run works in
+ * its folder as it is.
+ */
+export interface RunPlace {
+  stampDir: string;
+  branch: string | null;
+}
+
+/**
+ * Post the run that starts the card in `place`. The body never names a folder:
+ * the daemon finds the worktree from the card and the branch. Throws the
+ * daemon's refusal as a {@link DaemonRefusal}.
+ */
+export async function startRunIn(
+  deps: RunStartDeps,
+  handle: DaemonHandle,
+  task: Pick<RunTask, 'taskId' | 'status'>,
+  place: RunPlace,
   starter: RunStarter,
   prompt = '',
 ): Promise<void> {
@@ -174,12 +214,12 @@ export async function startRunOn(
     handle,
     `/v1/tasks/${encodeURIComponent(task.taskId)}/runs`,
     {
-      ...(worktree.branch === null ? {} : { branch: worktree.branch }),
+      ...(place.branch === null ? {} : { branch: place.branch }),
       from: task.status,
       ...(starter.approval === undefined ? {} : { approval: starter.approval }),
       startedBy: starter.startedBy,
       ...(prompt.trim() === '' ? {} : { prompt: prompt.trim() }),
-      ...(await runSnapshotOf(deps, worktree.path)),
+      ...(await runSnapshotOf(deps, place.stampDir)),
     },
     deps.fetchTimeoutMs,
   );
@@ -199,9 +239,10 @@ export interface CardPress {
 /**
  * Start a card for a Run press: make its worktree from the folder the daemon
  * holds for the card, post the start, and give back a worktree this press made
- * when the start is refused ({@link mayGiveBack}). Answers the failure as the
- * sentence to show rather than throwing it, since an error crossing IPC loses
- * everything but its text.
+ * when the start is refused ({@link mayGiveBack}). An attached card makes no
+ * worktree: its start posts no branch, and a refusal gives nothing back.
+ * Answers the failure as the sentence to show rather than throwing it, since an
+ * error crossing IPC loses everything but its text.
  */
 export async function startCardPress(
   deps: RunStartDeps,
@@ -215,23 +256,31 @@ export async function startCardPress(
   } catch (error) {
     return { ok: false, error: sentenceOf(error) };
   }
-  const prepared = await prepareRunWorktree(deps, task);
-  if (!prepared.ok) {
-    return { ok: false, error: prepared.gitLine };
+  let worktree: Worktree | null = null;
+  if (!task.attached) {
+    const prepared = await prepareRunWorktree(deps, task);
+    if (!prepared.ok) {
+      return { ok: false, error: prepared.gitLine };
+    }
+    worktree = prepared.worktree;
   }
-  const worktree = prepared.worktree;
+  const place: RunPlace =
+    worktree === null
+      ? { stampDir: task.worktreePath ?? task.folder, branch: null }
+      : { stampDir: worktree.path, branch: worktree.branch };
   try {
-    await startRunOn(
+    await startRunIn(
       deps,
       handle,
       task,
-      worktree,
+      place,
       { startedBy: 'user' },
       press.prompt,
     );
     return { ok: true };
   } catch (error) {
     if (
+      worktree !== null &&
       !worktree.reused &&
       (await mayGiveBack(deps, handle, task.taskId, error))
     ) {
@@ -259,6 +308,8 @@ async function cardToRun(
     title?: unknown;
     folder?: unknown;
     projectId?: unknown;
+    worktreePath?: unknown;
+    runAttached?: unknown;
   }>(
     handle,
     `/v1/tasks/${encodeURIComponent(press.taskId)}`,
@@ -285,6 +336,11 @@ async function cardToRun(
     title: typeof card.title === 'string' ? card.title : press.taskId,
     status: press.from,
     folder,
+    attached: card.runAttached === true,
+    worktreePath:
+      typeof card.worktreePath === 'string' && card.worktreePath.trim() !== ''
+        ? card.worktreePath
+        : null,
   };
 }
 

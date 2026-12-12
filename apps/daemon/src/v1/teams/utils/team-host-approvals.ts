@@ -11,6 +11,7 @@ import { isHostProjectInstructionsCall } from '../../agents/utils/host-project-i
 import { isHostQuestionCall } from '../../agents/utils/host-question';
 import { isHostResourceCall } from '../../agents/utils/host-resource-card';
 import { isHostAnswerReviewCommentCall } from '../../agents/utils/host-review-comments';
+import { isHostTaskLinkCall } from '../../agents/utils/host-task-link';
 import { isHostTeamProposalCall } from '../../agents/utils/host-teams';
 
 /**
@@ -22,7 +23,9 @@ import { isHostTeamProposalCall } from '../../agents/utils/host-teams';
  * only its own flag row (`isHostNotifyCall`); the lead's `propose_team`,
  * `save_project_instructions` and resource tools, whose own card is the gate;
  * reading Geniro's MCP list and checking an approved server
- * (`isHostMcpServersCall`); and `execute`, whose every call is held to this rule on its own.
+ * (`isHostMcpServersCall`); linking a card to a thread or unlinking it, called
+ * only on the user's words (`isHostTaskLinkCall`); and `execute`, whose every
+ * call is held to this rule on its own.
  */
 export function teamApprovesHostTool(
   serverName: string,
@@ -42,6 +45,7 @@ export function teamApprovesHostTool(
     isHostProjectInstructionsCall(serverName, toolName) ||
     isHostResourceCall(serverName, toolName) ||
     isHostMcpServersCall(serverName, toolName) ||
+    isHostTaskLinkCall(serverName, toolName) ||
     isHostExecuteCall(serverName, toolName)
   );
 }

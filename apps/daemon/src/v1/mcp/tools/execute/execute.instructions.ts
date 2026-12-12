@@ -33,10 +33,13 @@ export function executeInstructions(
     ...capabilities
       .filter((capability) => !capability.functions.has('describe'))
       .map((capability) => capability.namespace),
-  ].map((namespace) => `${namespace}.describe(name)`);
-  const describe = `${quotedList(describers)} ${describers.length === 1 ? 'returns' : 'each return'}`;
+  ];
+  const describe =
+    describers.length === 1
+      ? "`geniro.describe(name)` returns one's full input type and rules"
+      : `\`<namespace>.describe(name)\` returns one's full input type and rules, for ${quotedList(describers)}`;
   return [
-    `Run a script against Geniro's own API. Its functions, with the keys their input needs (${describe} one's full input type and rules: read it before a call you are unsure of):`,
+    `Run a script against Geniro's own API. Its functions, with the keys their input needs (${describe}; read it when unsure of a call):`,
     index,
     '',
     `Every Geniro tool is a function of the \`geniro\` object, called as \`await geniro.<name>(input)\` with the same input the tool takes. ${SCRIPT_RESULT_FORMAT} It throws a \`GeniroToolError\` (\`kind\`: \`tool\` or \`denied\`) when the tool refuses or the user denies it. Use one script for several calls — read, filter, act and summarise in code. Put every Geniro call of one step into ONE script, with \`Promise.all\` for calls that do not wait on each other, rather than several \`execute\` calls at once; and find a thing with a tool's search rather than reading a whole list page by page. A Geniro tool your list shows beside \`execute\` is also called directly for a single call.`,

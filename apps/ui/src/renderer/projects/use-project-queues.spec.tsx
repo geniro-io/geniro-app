@@ -286,6 +286,7 @@ describe('useProjectQueues', () => {
             status: TaskStatus.Todo,
             position: 2,
             folder: '/w',
+            runAttached: false,
           },
         ],
       }),

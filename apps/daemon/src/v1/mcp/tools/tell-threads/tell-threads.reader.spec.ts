@@ -57,6 +57,7 @@ function ops(
     archive: () => Promise.reject(new Error('unused')),
     restore: () => Promise.reject(new Error('unused')),
     read: () => Promise.reject(new Error('unused')),
+    resolveThread: () => Promise.reject(new Error('unused')),
     ...overrides,
   });
   return broker;

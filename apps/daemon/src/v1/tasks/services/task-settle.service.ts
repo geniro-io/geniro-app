@@ -2,6 +2,7 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 
 import { resumesUnattended } from '../../../utils/stop-cause';
+import type { RunWire } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
@@ -157,6 +158,16 @@ export class TaskSettleService implements OnModuleInit {
       });
     });
 
+    this.bus.allChanged().subscribe((runs) => {
+      void this.announceAttachedCards(runs).catch((error: unknown) => {
+        this.logger.warn(
+          `could not announce the cards attached to re-filed runs: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      });
+    });
+
     this.bus.allDeleted().subscribe((runId) => {
       void this.releaseDeletedRun(runId).catch((error: unknown) => {
         this.logger.warn(
@@ -166,6 +177,20 @@ export class TaskSettleService implements OnModuleInit {
         );
       });
     });
+  }
+
+  /** An attached card reads as attached only while its thread is not archived (`isRunAttached`). */
+  private async announceAttachedCards(runs: readonly RunWire[]): Promise<void> {
+    const em = this.em.fork();
+    for (const run of runs) {
+      if (run.taskId === null) {
+        continue;
+      }
+      const task = await this.taskDao.getById(run.taskId, em);
+      if (task?.runId === run.id && task.runAttachedAt !== null) {
+        this.tasks.announceInPlace(task);
+      }
+    }
   }
 
   /**
@@ -240,6 +265,10 @@ export class TaskSettleService implements OnModuleInit {
     if (!task || task.runId !== runId) {
       return;
     }
+    if (task.attachedRunEnding !== null) {
+      task.attachedRunEnding = null;
+      await em.flush();
+    }
     if (task.status !== 'failed') {
       this.tasks.announceInPlace(task);
       return;
@@ -309,6 +338,10 @@ export class TaskSettleService implements OnModuleInit {
     // started on a DIFFERENT run — an older run settling must not move a card
     // that has moved on from it.
     if (!task || task.runId !== runId) {
+      return;
+    }
+    // The ending the thread already had when the card was attached to it.
+    if (task.attachedRunEnding === status) {
       return;
     }
     // A Run press or a Follow up in flight: the start moves the card to

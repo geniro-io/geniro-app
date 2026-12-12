@@ -9,6 +9,7 @@ import type {
   ReadCommandCenterAnswer,
   RestoreThreadsAnswer,
   RestoreThreadsInput,
+  RosterThreadResolution,
   StartThreadAnswer,
   StartThreadInput,
   TellThreadsAnswer,
@@ -89,6 +90,15 @@ export class CommandCenterOpsBroker {
   ): Promise<ReadCommandCenterAnswer | { error: string }> {
     return this.guarded('read_command_center', managerRunId, (ops) =>
       ops.read(managerRunId),
+    );
+  }
+
+  resolveThread(
+    managerRunId: string,
+    name: string,
+  ): Promise<RosterThreadResolution | { error: string }> {
+    return this.guarded('resolve_thread', managerRunId, (ops) =>
+      ops.resolveThread(managerRunId, name),
     );
   }
 

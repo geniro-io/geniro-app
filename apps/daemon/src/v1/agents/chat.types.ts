@@ -2920,6 +2920,57 @@ export type HostBoardTool = (typeof HOST_BOARD_TOOLS)[number];
 export const HOST_BOARD_ASKED_TOOLS: readonly HostBoardTool[] = ['delete_task'];
 
 /**
+ * Link a board card to a thread that is already running, and unlink it —
+ * answered by the tasks module behind `TaskLinkBroker`. Approved without a
+ * card: the tools are called only when the user asked for the link in words.
+ */
+export const HOST_ATTACH_TASK_TOOL = 'attach_task';
+export const HOST_DETACH_TASK_TOOL = 'detach_task';
+
+/** Where an attached card's brief went: the caller's own answer, the thread's running turn, or nowhere. */
+export type AttachBriefDelivery = 'answer' | 'joined' | 'not_delivered';
+
+/** What `attach_task` did. */
+export interface TaskAttachAnswer {
+  key: string | null;
+  title: string;
+  /** The card's column before the link, and after it. */
+  from: string;
+  to: string;
+  branch: string | null;
+  folder: string | null;
+  /** Another card's worktree the thread works in, when it does. */
+  otherCardWorktree: string | null;
+  delivery: AttachBriefDelivery;
+  /** The brief, for the thread's own call. */
+  brief: string | null;
+}
+
+/** What `detach_task` did. */
+export interface TaskDetachAnswer {
+  key: string | null;
+  title: string;
+  status: string;
+}
+
+/** A link the tasks module refused, in a plain sentence, or a failure inside it. */
+export type TaskLinkOutcome<T> =
+  T | { refused: string } | { error: string; failure: 'internal' };
+
+/** What the tasks module installs behind `TaskLinkBroker`. */
+export interface TaskLinkHandler {
+  attach(input: {
+    task: string;
+    targetRunId: string;
+    callerRunId: string;
+  }): Promise<TaskAttachAnswer | { refused: string }>;
+  detach(input: {
+    task?: string;
+    targetRunId: string;
+  }): Promise<TaskDetachAnswer | { refused: string }>;
+}
+
+/**
  * An analysis's change to a project's instructions, put on a card with the
  * old and new text before anything is written — in every approval mode,
  * because the text reaches every later run in the project.
@@ -11011,7 +11062,21 @@ export interface CommandCenterOps {
     input: RestoreThreadsInput,
   ): Promise<RestoreThreadsAnswer>;
   read(managerRunId: string): Promise<ReadCommandCenterAnswer>;
+  /** The roster thread a name (handle, id or exact title) names. */
+  resolveThread(
+    managerRunId: string,
+    name: string,
+  ): Promise<RosterThreadResolution>;
 }
+
+/** A roster thread a manager's tool names, or why the name did not resolve. */
+export type RosterThreadResolution =
+  | { status: 'resolved'; runId: string; handle: string; title: string }
+  | {
+      status: 'unresolved';
+      code: TellThreadsUnresolvedCode;
+      candidates: { handle: string; title: string }[];
+    };
 
 /** What the command-center module tells the chat service about its manager. */
 export interface CommandCenterSource {

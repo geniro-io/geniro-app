@@ -207,6 +207,7 @@ import { SubagentRecoveryService } from './services/subagent-recovery.service';
 import { SurfaceBroker } from './services/surface.broker';
 import { SurfaceService } from './services/surface.service';
 import { SurfaceMediaService } from './services/surface-media.service';
+import { TaskLinkBroker } from './services/task-link.broker';
 import { TaskListCaptureService } from './services/task-list-capture.service';
 import { TeamBuilderBroker } from './services/team-builder.broker';
 import { TeamNoteBroker } from './services/team-note.broker';
@@ -339,6 +340,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     ProjectChatBroker,
     CommandCenterBroker,
     CommandCenterOpsBroker,
+    TaskLinkBroker,
     ChartBroker,
     CodeModeBroker,
     ComparisonBroker,
@@ -852,6 +854,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     ProjectChatBroker,
     CommandCenterBroker,
     CommandCenterOpsBroker,
+    TaskLinkBroker,
     // And the store behind it: a TEAM member publishes a page too, and the
     // executor is the turn that persists that row.
     ArtifactStoreService,

@@ -25,6 +25,7 @@ interface QueueBody {
     title: string;
     status: string;
     folder?: string;
+    runAttached?: boolean;
   }[];
   /**
    * The free slots, when a test needs the daemon's narrowing: the handout is
@@ -536,6 +537,111 @@ describe('AutopilotConductor', () => {
     await new AutopilotConductor(deps({ prepareWorktree })).tick();
 
     expect(starts).toEqual([]);
+  });
+
+  describe('a card attached to a running thread', () => {
+    const attached = {
+      p1: {
+        projectId: 'p1',
+        eligible: [
+          {
+            id: 't1',
+            title: 'thread card',
+            status: 'todo',
+            folder: '/thread',
+            runAttached: true,
+          },
+        ],
+      },
+    };
+
+    it('is continued in its thread with no worktree and no branch', async () => {
+      const { fetchMock, starts } = daemon(attached);
+      vi.stubGlobal('fetch', fetchMock);
+      const prepareWorktree = vi.fn(async () => ({
+        path: '/wt/t1',
+        branch: 'geniro/t1',
+        reused: false,
+      }));
+      const gitStamp = vi.fn(async () => ({ sha: START_SHA, dirty: false }));
+      const log = vi.fn();
+
+      await new AutopilotConductor(
+        deps({ prepareWorktree, gitStamp, log }),
+      ).tick();
+
+      expect(prepareWorktree).not.toHaveBeenCalled();
+      expect(gitStamp).toHaveBeenCalledWith('/thread');
+      expect(starts).toHaveLength(1);
+      expect(starts[0]?.body).not.toHaveProperty('branch');
+      expect(starts[0]?.body).toMatchObject({
+        from: 'todo',
+        approval: 'auto',
+        startedBy: 'autopilot',
+        startSha: START_SHA,
+      });
+      expect(log).toHaveBeenCalledWith(
+        'autopilot continued "thread card" in its attached thread',
+      );
+    });
+
+    it('is refused without anything given back', async () => {
+      const { fetchMock, refuse, reports } = daemon(attached);
+      refuse.add('/v1/tasks/t1/runs');
+      vi.stubGlobal('fetch', fetchMock);
+      const prepareWorktree = vi.fn(async () => ({
+        path: '/wt/t1',
+        branch: 'geniro/t1',
+        reused: false,
+      }));
+      const discardWorktree = vi.fn(async () => true);
+      const log = vi.fn();
+
+      await new AutopilotConductor(
+        deps({ prepareWorktree, discardWorktree, log }),
+      ).tick();
+
+      expect(prepareWorktree).not.toHaveBeenCalled();
+      expect(discardWorktree).not.toHaveBeenCalled();
+      expect(reports).toEqual([]);
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining('autopilot did not start "thread card"'),
+      );
+    });
+
+    it('starts it beside an ordinary card whose worktree cannot be made', async () => {
+      const { fetchMock, starts, reports } = daemon({
+        p1: {
+          projectId: 'p1',
+          eligible: [
+            {
+              id: 't1',
+              title: 'thread card',
+              status: 'todo',
+              runAttached: true,
+            },
+            { id: 't2', title: 'ordinary', status: 'todo' },
+          ],
+        },
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      const prepareWorktree = vi.fn(async ({ taskId }: { taskId: string }) => {
+        if (taskId === 't2') {
+          throw new Error('fatal: not a git repository');
+        }
+        return {
+          path: `/wt/${taskId}`,
+          branch: `geniro/${taskId}`,
+          reused: false,
+        };
+      });
+
+      await new AutopilotConductor(deps({ prepareWorktree })).tick();
+
+      expect(prepareWorktree).toHaveBeenCalledTimes(1);
+      expect(starts.map((start) => start.path)).toEqual(['/v1/tasks/t1/runs']);
+      expect(reports.map((report) => report.taskId)).toEqual(['t2']);
+    });
   });
 
   describe('a card whose worktree could not be made', () => {

@@ -126,6 +126,7 @@ export class TaskQueueService {
     const stopped = new Set(raw.stoppedTaskIds);
     const working = new Set(raw.active.map((active) => active.id));
     const finished = new Set(raw.finishedTaskIds);
+    const attached = new Set(raw.attachedTaskIds);
     const now = Date.now();
     for (const task of raw.waitingTasks) {
       // A card sitting in the intake column whose run is still LIVE is not
@@ -303,7 +304,9 @@ export class TaskQueueService {
     const queued = startable
       .slice()
       .sort((a, b) => a.position - b.position)
-      .map((task) => toQueued(task, raw.folder, raw.taskKey));
+      .map((task) =>
+        toQueued(task, raw.folder, raw.taskKey, attached.has(task.id)),
+      );
     return {
       projectId: raw.projectId,
       enabled: raw.enabled,
@@ -339,6 +342,7 @@ function toQueued(
   },
   projectFolder: string,
   taskKey: string | null,
+  runAttached: boolean,
 ): QueuedTask {
   return {
     id: task.id,
@@ -351,5 +355,6 @@ function toQueued(
     // of "null means the project's" is how the timer and the board come to cut
     // worktrees from two different repositories.
     folder: task.folder ?? projectFolder,
+    runAttached,
   };
 }

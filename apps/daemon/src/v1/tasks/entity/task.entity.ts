@@ -11,7 +11,7 @@ import { TimestampsEntity } from '@packages/mikroorm';
 
 import type { InterruptCause } from '../../../utils/stop-cause';
 import type { ChatApprovalMode } from '../../agents/chat.types';
-import type { AgentKind } from '../../runs/runs.types';
+import type { AgentKind, RunStatus } from '../../runs/runs.types';
 import type {
   TaskPriority,
   TaskSource,
@@ -171,6 +171,24 @@ export class Task extends TimestampsEntity {
    */
   @Property({ type: 'string', nullable: true })
   runId: string | null = null;
+
+  /**
+   * When {@link runId} was linked by `attach_task` rather than by a start of
+   * this card — null for a link a start wrote, and cleared whenever the link
+   * is rewritten or released. An attached run works in its own folder, so a
+   * Run press continues it there instead of cutting a worktree.
+   */
+  @Property({ type: DateTimeType, nullable: true })
+  runAttachedAt: Date | null = null;
+
+  /**
+   * The attached run's terminal status at the attach, when it had already
+   * ended `failed` or `cancelled`: an ending older than the link, which the
+   * board's settle and reconcile must not read as this card's. Cleared on the
+   * run's next working turn.
+   */
+  @Property({ type: 'string', nullable: true })
+  attachedRunEnding: RunStatus | null = null;
 
   /**
    * The agent's report on this card, as markdown — written only by the agent

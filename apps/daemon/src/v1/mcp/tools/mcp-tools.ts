@@ -31,6 +31,7 @@ import type { ResourceCardService } from '../../agents/services/resource-card.se
 import type { ReviewCommentsService } from '../../agents/services/review-comments.service';
 import type { RunOutcomeBroker } from '../../agents/services/run-outcome.broker';
 import type { SurfaceBroker } from '../../agents/services/surface.broker';
+import type { TaskLinkBroker } from '../../agents/services/task-link.broker';
 import type { TeamBuilderBroker } from '../../agents/services/team-builder.broker';
 import type { TeamNoteBroker } from '../../agents/services/team-note.broker';
 import type { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
@@ -63,6 +64,7 @@ import { AnswerReviewCommentTool } from './answer-review-comment/answer-review-c
 import { ArchiveThreadsTool } from './archive-threads/archive-threads.tool';
 import { ArtifactAnswersTool } from './artifact-answers/artifact-answers.tool';
 import { AskUserQuestionTool } from './ask-user-question/ask-user-question.tool';
+import { AttachTaskTool } from './attach-task/attach-task.tool';
 import { AwaitAgentTool } from './await-agent/await-agent.tool';
 import { BoardTools } from './board/board.tools';
 import { createBrowserTools } from './browser-shared/browser-tools';
@@ -76,6 +78,7 @@ import { DeleteMcpServerTool } from './delete-mcp-server/delete-mcp-server.tool'
 import { DeletePluginTool } from './delete-plugin/delete-plugin.tool';
 import { DeleteProjectTool } from './delete-project/delete-project.tool';
 import { DeleteTeamTool } from './delete-team/delete-team.tool';
+import { DetachTaskTool } from './detach-task/detach-task.tool';
 import { ExecuteTool } from './execute/execute.tool';
 import { ExportTeamTool } from './export-team/export-team.tool';
 import { FlagIssueTool } from './flag-issue/flag-issue.tool';
@@ -172,6 +175,7 @@ export interface McpToolDeps {
   plans: PlanBroker;
   notices: NotifyBroker;
   board: TaskBoardBroker;
+  taskLinks: TaskLinkBroker;
   history: GlobalChatSearchService;
   memory: MemoryService;
   knowledge: KnowledgeService;
@@ -271,6 +275,8 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
     new StopMonitorTool(deps.monitors),
     new ListMonitorsTool(deps.monitors),
     new BoardTools(deps.board),
+    new AttachTaskTool(deps.taskLinks),
+    new DetachTaskTool(deps.taskLinks),
     new SearchChatsTool(deps.history),
     new ReadChatContextTool(deps.history),
     new ListThreadsTool(deps.threadDelivery, deps),

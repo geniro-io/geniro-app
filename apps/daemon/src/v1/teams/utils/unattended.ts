@@ -12,6 +12,18 @@ export function isUnattendedApproval(
 }
 
 /**
+ * Whether a run's own writes to an armed board count as unattended work it may
+ * hand out: a team run (each member is gated by its own mode) or a chat in
+ * `auto`.
+ */
+export function runsUnattended(run: {
+  teamId: string | null;
+  approval: string | null;
+}): boolean {
+  return run.teamId !== null || isUnattendedApproval(run.approval);
+}
+
+/**
  * The members of a team that can stop and wait for a person to APPROVE
  * something — every member whose approval mode is not `auto`.
  *

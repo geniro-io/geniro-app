@@ -19,6 +19,7 @@ import {
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { keptSessionAdapter } from '../../agents/__tests__/kept-session';
+import type { RunWire } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
@@ -536,6 +537,42 @@ describe('TaskSettleService (in-memory sqlite)', () => {
     expect(await statusOf(task.id)).toBe('in_review');
   });
 
+  it('does nothing when the run settles into the ending it had when the card was attached to it', async () => {
+    const task = await working();
+    const row = await taskDao.getById(task.id, em);
+    (row as Task).attachedRunEnding = 'failed';
+    await em.flush();
+
+    await settleRun('run-1', 'failed');
+
+    expect(await statusOf(task.id)).toBe('in_progress');
+  });
+
+  it('still settles the card when the run ends in a different way than the one it had when attached', async () => {
+    const task = await working();
+    const row = await taskDao.getById(task.id, em);
+    (row as Task).attachedRunEnding = 'cancelled';
+    await em.flush();
+
+    await settleRun('run-1', 'failed');
+
+    expect(await statusOf(task.id)).toBe('failed');
+  });
+
+  it('forgets the ending it had when the thread works again', async () => {
+    const task = await working();
+    const row = await taskDao.getById(task.id, em);
+    (row as Task).attachedRunEnding = 'failed';
+    await em.flush();
+    service.onModuleInit();
+
+    await announce('running');
+
+    expect(
+      (await taskDao.getById(task.id, orm.em.fork()))?.attachedRunEnding,
+    ).toBeNull();
+  });
+
   it('does not revive a failed card that has moved on to another run', async () => {
     const task = await working();
     await tasks.moveStatus(task.id, { from: 'in_progress', to: 'failed' });
@@ -616,6 +653,44 @@ describe('TaskSettleService (in-memory sqlite)', () => {
       await service.settle('run-1', 'completed', 'reconcile');
 
       expect(announcedFor(task.id)).toEqual([]);
+    });
+  });
+
+  describe('a card attached to a thread that is re-filed', () => {
+    const refile = async (runId: string, taskId: string): Promise<void> => {
+      bus.publishRunsChanged([{ id: runId, taskId } as unknown as RunWire]);
+      await flushSettle();
+    };
+    const attach = async (taskId: string): Promise<void> => {
+      const row = await taskDao.getById(taskId, em);
+      (row as Task).runAttachedAt = new Date();
+      await em.flush();
+    };
+
+    it('announces the card when its attached thread is archived or restored', async () => {
+      const task = await working();
+      await attach(task.id);
+      service.onModuleInit();
+      changes.length = 0;
+
+      await refile('run-1', task.id);
+
+      expect(changes.filter((event) => event.taskId === task.id)).toEqual([
+        { taskId: task.id, projectId, status: 'in_progress' },
+      ]);
+    });
+
+    it('announces nothing for a card that started its own run, or one holding another run', async () => {
+      const own = await working('run-1');
+      const moved = await working('run-2');
+      await attach(moved.id);
+      service.onModuleInit();
+      changes.length = 0;
+
+      await refile('run-1', own.id);
+      await refile('run-3', moved.id);
+
+      expect(changes).toEqual([]);
     });
   });
 

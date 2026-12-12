@@ -1,6 +1,6 @@
 import type { McpAgentPlaceArgs } from '../../../mcp-registry/mcp-registry.types';
-import type { McpAgentServerView } from '../../../mcp-registry/utils/mcp-agent-view';
 import { gatewayDropsSentence } from '../../../mcp-registry/utils/gateway-drops';
+import type { McpAgentServerView } from '../../../mcp-registry/utils/mcp-agent-view';
 import type { ToolArgs } from '../../mcp.types';
 import { readToolArgs } from '../tool-args';
 import { checkMcpServerArgsSchema } from './check-mcp-server.schema';

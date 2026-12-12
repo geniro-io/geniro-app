@@ -11,7 +11,12 @@ import { MemberPerformance } from './member-performance';
 const meta = {
   title: 'Teams/MemberPerformance',
   component: MemberPerformance,
-  args: { row: REVIEWER, loading: false },
+  args: {
+    row: REVIEWER,
+    answered: true,
+    error: null,
+    onRetry: () => undefined,
+  },
   decorators: [(story) => <div className="w-[420px] p-4">{story()}</div>],
 } satisfies Meta<typeof MemberPerformance>;
 
@@ -25,6 +30,16 @@ export const Kept: Story = { args: { row: ENGINEER } };
 export const NotMeasured: Story = { args: { row: PLANNER } };
 
 export const NoTurnYet: Story = { args: { row: null } };
+
+export const Loading: Story = { args: { row: null, answered: false } };
+
+export const LoadFailed: Story = {
+  args: {
+    row: null,
+    answered: false,
+    error: 'The results could not be read.',
+  },
+};
 
 export const ManyChanges: Story = {
   args: {

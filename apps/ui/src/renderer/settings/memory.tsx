@@ -1388,6 +1388,8 @@ export function Memory({
         younger={cleanup.younger}
         next={cleanup.next}
         loading={cleanup.loading}
+        answered={cleanup.answered}
+        onRetry={cleanup.retry}
         error={cleanup.error}
         selected={cleanup.selected}
         tickSkipped={cleanup.tickSkipped}

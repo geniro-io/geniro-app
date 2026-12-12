@@ -209,6 +209,8 @@ const meta = {
     younger: 0,
     next: null,
     loading: false,
+    answered: true,
+    onRetry: () => undefined,
     error: null,
     selected: new Set<string>(),
     tickSkipped: null,
@@ -407,7 +409,18 @@ export const NothingToCleanUp: Story = {
   args: { rows: [], total: 0, younger: 0 },
 };
 
-export const Loading: Story = { args: { rows: [], total: 0, loading: true } };
+export const Loading: Story = {
+  args: { rows: [], total: 0, loading: true, answered: false },
+};
+
+export const LoadFailed: Story = {
+  args: {
+    rows: [],
+    total: 0,
+    answered: false,
+    error: 'The entries could not be read.',
+  },
+};
 
 export const Failed: Story = {
   args: {

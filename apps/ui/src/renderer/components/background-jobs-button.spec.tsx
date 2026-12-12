@@ -23,6 +23,7 @@ function mount(props: Partial<Parameters<typeof BackgroundJobsButton>[0]>) {
     onOpenThread: vi.fn(),
     onReview: vi.fn(),
     onShowHistory: vi.fn(),
+    onRetry: vi.fn(),
   };
   host = document.createElement('div');
   document.body.append(host);
@@ -132,12 +133,18 @@ describe('BackgroundJobsButton', () => {
     expect(document.body.textContent).not.toContain('Nothing has run');
   });
 
-  it('shows a failed first read as its reason, not as an empty panel', () => {
-    mount({ data: null, error: 'Error: daemon down' });
+  it('shows a failed first read as its reason with Retry, which reads again', () => {
+    const { onRetry } = mount({ data: null, error: 'Error: daemon down' });
 
     expect(document.body.textContent).toContain('Error: daemon down');
     expect(document.body.textContent).not.toContain('Loading background work…');
     expect(document.body.textContent).not.toContain('Nothing has run');
+    act(() => {
+      [...document.querySelectorAll<HTMLButtonElement>('button')]
+        .find((button) => button.textContent === 'Retry')!
+        .click();
+    });
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it('says nothing has run yet rather than drawing an empty panel', () => {

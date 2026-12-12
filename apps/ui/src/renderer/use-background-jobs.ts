@@ -19,7 +19,11 @@ export const BACKGROUND_JOBS_HISTORY_PAGE = 20;
 export function useBackgroundJobs(
   apis: DaemonApis | null,
   client: DaemonClient | null,
-): { data: BackgroundJobListDto | null; error: string | null } {
+): {
+  data: BackgroundJobListDto | null;
+  error: string | null;
+  retry: () => void;
+} {
   const [data, setData] = useState<BackgroundJobListDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const read = useLatestCallback(() => {
@@ -48,7 +52,7 @@ export function useBackgroundJobs(
     };
   }, [apis, client, read]);
 
-  return { data, error };
+  return { data, error, retry: read };
 }
 
 /** The full history, page by page, while its dialog is open. */

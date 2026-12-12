@@ -268,9 +268,11 @@ beforeEach(() => {
   fakes.timeline = {
     events: [],
     loading: false,
+    answered: true,
     error: null,
     hasMore: false,
     loadOlder: vi.fn(),
+    retry: vi.fn(),
   };
   fakes.requests = { requests: [], error: null, answer: vi.fn() };
   fakes.projects = {
@@ -2038,9 +2040,11 @@ function timelineWith(events: unknown[]): void {
   fakes.timeline = {
     events,
     loading: false,
+    answered: true,
     error: null,
     hasMore: false,
     loadOlder: vi.fn(),
+    retry: vi.fn(),
   };
 }
 

@@ -3239,6 +3239,27 @@ describe('Memory loading states', () => {
     ).toBeNull();
   });
 
+  it('shows a failed first cleanup read as an error with Retry, never as an empty list', async () => {
+    const api = fakeApi();
+    api.listMemoryReview.mockRejectedValueOnce(new Error('review boom'));
+    await render({ api });
+    await press(button(document.body, 'Review…'));
+
+    const dialog = document.querySelector<HTMLElement>(
+      '[data-slot="memory-cleanup"]',
+    )!;
+    const failed = dialog.querySelector('[data-slot="load-failed"]')!;
+    expect(failed.textContent).toContain('review boom');
+    expect(
+      dialog.querySelector('[data-slot="memory-cleanup-empty"]'),
+    ).toBeNull();
+
+    const reads = api.listMemoryReview.mock.calls.length;
+    await press(button(failed, 'Retry'));
+    expect(api.listMemoryReview.mock.calls.length).toBe(reads + 1);
+    expect(dialog.querySelector('[data-slot="load-failed"]')).toBeNull();
+  });
+
   it('names the findings loading and does not claim none were found before they answer', async () => {
     const api = fakeApi();
     api.listMemoryFindings.mockImplementation(never);

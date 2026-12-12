@@ -2225,7 +2225,9 @@ export function Teams({
             (row) => row.memberId === selected.id,
           ) ?? null
         }
-        loading={teamStats.loading}
+        answered={teamStats.data !== null}
+        error={teamStats.error}
+        onRetry={teamStats.reload}
       />
     );
 

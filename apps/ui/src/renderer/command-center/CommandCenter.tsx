@@ -1571,9 +1571,11 @@ export function CommandCenter({
                       <TimelinePanel
                         events={timeline.events}
                         loading={timeline.loading}
+                        answered={timeline.answered}
                         error={timeline.error}
                         hasMore={timeline.hasMore}
                         onLoadOlder={timeline.loadOlder}
+                        onRetry={timeline.retry}
                         onShowThread={showThread}
                         onReply={replyFrom}
                         openItemIds={openItemIds}

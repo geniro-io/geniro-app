@@ -60,9 +60,11 @@ function props(over: Partial<TimelinePanelProps> = {}): TimelinePanelProps {
   return {
     events: timelineFixtures(),
     loading: false,
+    answered: true,
     error: null,
     hasMore: true,
     onLoadOlder: vi.fn(),
+    onRetry: vi.fn(),
     onShowThread: vi.fn(),
     onReply: vi.fn(),
     openItemIds: new Set(),
@@ -699,7 +701,12 @@ describe('TimelinePanel — loading and errors', () => {
   });
 
   it('says it is loading, and nothing else, before any event has arrived', () => {
-    const el = render({ events: [], loading: true, hasMore: false });
+    const el = render({
+      events: [],
+      loading: true,
+      answered: false,
+      hasMore: false,
+    });
 
     expect(el.querySelector('[data-slot="loading-state"]')?.textContent).toBe(
       'Loading the timeline…',
@@ -715,16 +722,41 @@ describe('TimelinePanel — loading and errors', () => {
     expect(el.querySelector('[data-slot="timeline-event"]')).toBeNull();
   });
 
-  it('shows a load error in words, and does not claim the timeline is empty', () => {
+  it('shows a failed first read in words with Retry, never as an empty timeline', () => {
+    const onRetry = vi.fn();
+    const el = render({
+      events: [],
+      answered: false,
+      hasMore: false,
+      error: 'Could not load the timeline.',
+      onRetry,
+    });
+
+    expect(
+      el.querySelector('[data-slot="load-failed"]')?.textContent,
+    ).toContain('Could not load the timeline.');
+    expect(el.textContent).not.toContain('Nothing here yet');
+    expect(el.querySelector('[data-slot="loading-state"]')).toBeNull();
+    act(() => {
+      [...el.querySelectorAll<HTMLButtonElement>('button')]
+        .find((button) => button.textContent === 'Retry')!
+        .click();
+    });
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an empty timeline empty, with the error above it, when a re-read fails', () => {
     const el = render({
       events: [],
       hasMore: false,
-      error: 'Could not load the timeline.',
+      error: 'Could not refresh the timeline.',
     });
 
-    const alert = el.querySelector<HTMLElement>('[role="alert"]')!;
-    expect(alert.textContent).toBe('Could not load the timeline.');
-    expect(el.textContent).not.toContain('Nothing here yet');
+    expect(el.querySelector('[role="alert"]')!.textContent).toBe(
+      'Could not refresh the timeline.',
+    );
+    expect(el.textContent).toContain('Nothing here yet');
+    expect(el.querySelector('[data-slot="load-failed"]')).toBeNull();
   });
 
   it('keeps the events it has when an older page fails', () => {

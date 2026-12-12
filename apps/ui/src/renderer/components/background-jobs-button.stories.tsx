@@ -22,6 +22,7 @@ const meta = {
     data: BACKGROUND_JOBS,
     error: null,
     now: JOBS_NOW,
+    onRetry: () => undefined,
     onOpenThread: () => undefined,
     onReview: () => undefined,
     onShowHistory: () => undefined,

@@ -1299,6 +1299,7 @@ export function App(): React.JSX.Element {
                               onOpenChange={setBackgroundJobsOpen}
                               data={backgroundJobs.data}
                               error={backgroundJobs.error}
+                              onRetry={backgroundJobs.retry}
                               onOpenThread={openThreadFromTitleBar}
                               onReview={openLessonsReview}
                               onShowHistory={() =>

@@ -61,7 +61,11 @@ async function flush(): Promise<void> {
 }
 
 describe('useBackgroundJobs', () => {
-  let seen: { data: BackgroundJobListDto | null; error: string | null }[];
+  let seen: {
+    data: BackgroundJobListDto | null;
+    error: string | null;
+    retry: () => void;
+  }[];
 
   function Probe(): null {
     seen.push(useBackgroundJobs(apis, client));
@@ -96,10 +100,22 @@ describe('useBackgroundJobs', () => {
     changed.forEach((listener) => listener());
     await flush();
 
-    expect(seen.at(-1)).toEqual({
-      data: BACKGROUND_JOBS,
-      error: 'Error: daemon down',
-    });
+    expect(seen.at(-1)?.data).toEqual(BACKGROUND_JOBS);
+    expect(seen.at(-1)?.error).toBe('Error: daemon down');
+  });
+
+  it('reads again on retry after a failed first read', async () => {
+    listBackgroundJobs.mockRejectedValueOnce(new Error('daemon down'));
+    act(() => root.render(<Probe />));
+    await flush();
+    expect(seen.at(-1)?.data).toBeNull();
+
+    act(() => seen.at(-1)?.retry());
+    await flush();
+
+    expect(listBackgroundJobs).toHaveBeenCalledTimes(2);
+    expect(seen.at(-1)?.data).toEqual(BACKGROUND_JOBS);
+    expect(seen.at(-1)?.error).toBeNull();
   });
 });
 

@@ -1509,25 +1509,32 @@ describe('TaskDetail — a card attached to a thread', () => {
     expect(runsAs()?.textContent).not.toContain('from the attached thread');
   });
 
-  it('reads an attached thread that has never had a turn as idle, not as working', async () => {
-    await renderCard({
-      status: 'in_progress',
-      listChats: async () => [threadRun({ status: 'pending' })],
-      over: { runAttached: true },
-    });
+  it.each([
+    ['has never had a turn', 'pending'],
+    ['failed', 'failed'],
+    ['finished its turn', 'completed'],
+  ] as const)(
+    'reads an attached thread that %s as idle, not as working',
+    async (_label, status) => {
+      await renderCard({
+        status: 'in_progress',
+        listChats: async () => [threadRun({ status })],
+        over: { runAttached: true },
+      });
 
-    expect(runsAs()?.textContent).toContain('Run continues this thread.');
-    expect(runsAs()?.textContent).not.toContain('An agent is working');
-    openTab(container!, 'Result');
-    expect(container!.textContent).not.toContain(
-      'An agent is working this task',
-    );
-  });
+      expect(runsAs()?.textContent).toContain('Run continues this thread.');
+      expect(runsAs()?.textContent).not.toContain('An agent is working');
+      openTab(container!, 'Result');
+      expect(container!.textContent).not.toContain(
+        'An agent is working this task',
+      );
+    },
+  );
 
   it('says an agent works the card in its thread while it runs, in the group and on the Result tab', async () => {
     await renderCard({
       status: 'in_progress',
-      listChats: async () => [threadRun()],
+      listChats: async () => [threadRun({ status: 'running' })],
       over: { runAttached: true },
     });
 

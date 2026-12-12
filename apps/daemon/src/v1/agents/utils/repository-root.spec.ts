@@ -10,7 +10,10 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { mainRepositoryOfWorktree } from './repository-root';
+import {
+  checkedOutBranchOf,
+  mainRepositoryOfWorktree,
+} from './repository-root';
 
 // `repositoryRootOf` is pinned through `claudeProjectKey`'s spec, which is its
 // first reader and carries the probe it was transcribed from.
@@ -41,6 +44,23 @@ function worktree(repo: string, name: string): string {
   return tree;
 }
 
+/** A checkout of `name` on `branch`; its origin/HEAD names `defaultBranch` when given. */
+function checkout(
+  name: string,
+  branch: string,
+  defaultBranch?: string,
+): string {
+  const path = dir(name);
+  writeFileSync(join(dir(name, '.git'), 'HEAD'), `ref: refs/heads/${branch}\n`);
+  if (defaultBranch !== undefined) {
+    writeFileSync(
+      join(dir(name, '.git', 'refs', 'remotes', 'origin'), 'HEAD'),
+      `ref: refs/remotes/origin/${defaultBranch}\n`,
+    );
+  }
+  return path;
+}
+
 describe('mainRepositoryOfWorktree', () => {
   it('answers the main repository for a worktree, and for a folder inside one', async () => {
     const repo = dir('repo');
@@ -65,6 +85,78 @@ describe('mainRepositoryOfWorktree', () => {
     await expect(mainRepositoryOfWorktree(dir('plain'))).resolves.toBeNull();
     await expect(
       mainRepositoryOfWorktree(join(root, 'never-created')),
+    ).resolves.toBeNull();
+  });
+});
+
+describe('checkedOutBranchOf', () => {
+  it('answers the branch of a checkout, and the same from a folder inside it', async () => {
+    const path = checkout('repo', 'feature/login');
+
+    await expect(checkedOutBranchOf(path)).resolves.toBe('feature/login');
+    await expect(
+      checkedOutBranchOf(dir('repo', 'packages', 'app')),
+    ).resolves.toBe('feature/login');
+  });
+
+  it('answers null on main or master when no origin/HEAD names a default', async () => {
+    await expect(
+      checkedOutBranchOf(checkout('main-repo', 'main')),
+    ).resolves.toBeNull();
+    await expect(
+      checkedOutBranchOf(checkout('master-repo', 'master')),
+    ).resolves.toBeNull();
+  });
+
+  it('answers the branch that origin/HEAD does not name as the default', async () => {
+    await expect(
+      checkedOutBranchOf(checkout('repo', 'main', 'develop')),
+    ).resolves.toBe('main');
+    await expect(
+      checkedOutBranchOf(checkout('dev', 'develop', 'develop')),
+    ).resolves.toBeNull();
+  });
+
+  it('answers null for a detached HEAD', async () => {
+    const path = dir('repo');
+    writeFileSync(
+      join(dir('repo', '.git'), 'HEAD'),
+      '9fceb02d0ae598e95dc970b74767f19372d61af8\n',
+    );
+
+    await expect(checkedOutBranchOf(path)).resolves.toBeNull();
+  });
+
+  it('answers the branch of a linked worktree, and of a folder inside it', async () => {
+    const repo = dir('repo');
+    dir('repo', '.git');
+    const tree = worktree(repo, 'wt');
+    writeFileSync(
+      join(repo, '.git', 'worktrees', 'wt', 'HEAD'),
+      'ref: refs/heads/geniro/task-1\n',
+    );
+
+    await expect(checkedOutBranchOf(tree)).resolves.toBe('geniro/task-1');
+    await expect(checkedOutBranchOf(dir('wt', 'apps', 'ui'))).resolves.toBe(
+      'geniro/task-1',
+    );
+  });
+
+  it('reads origin/HEAD from the repository a linked worktree belongs to', async () => {
+    const repo = checkout('repo', 'main', 'develop');
+    const tree = worktree(repo, 'wt');
+    writeFileSync(
+      join(repo, '.git', 'worktrees', 'wt', 'HEAD'),
+      'ref: refs/heads/develop\n',
+    );
+
+    await expect(checkedOutBranchOf(tree)).resolves.toBeNull();
+  });
+
+  it('answers null for a folder in no repository, or one that is gone', async () => {
+    await expect(checkedOutBranchOf(dir('plain'))).resolves.toBeNull();
+    await expect(
+      checkedOutBranchOf(join(root, 'never-created')),
     ).resolves.toBeNull();
   });
 });

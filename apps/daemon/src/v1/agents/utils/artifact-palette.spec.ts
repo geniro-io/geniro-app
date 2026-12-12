@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ARTIFACT_PALETTE_SCRIPT } from './artifact-palette';
 
@@ -28,7 +28,7 @@ h1 { color: #8b1e3f; }
 .card { background: #fffaf0; border: 1px solid #d8c9a8; border-radius: 12px; }
 .raised { background: #ffffff; }
 .band { background: #3b2f2f; }
-.btn { background: #8b1e3f; color: #fff; border-radius: 2px; }
+.btn { background: #8b1e3f; color: #fff; border-radius: 1px; }
 .btn:hover { background: #f5efe0; }
 a { color: #8b1e3f; }
 .ok { background: #e3f1e0; color: #2f6b2a; }
@@ -39,7 +39,19 @@ a { color: #8b1e3f; }
 const PAPER_BODY =
   '<h1>Notes</h1><p class="lede">x</p><div class="card"><a href="#">a</a><button class="btn">b</button></div>';
 
+beforeEach(() => {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+    function (this: HTMLElement) {
+      return DOMRect.fromRect({
+        width: Number(this.dataset.w ?? 0),
+        height: Number(this.dataset.h ?? 0),
+      });
+    },
+  );
+});
+
 afterEach(() => {
+  vi.restoreAllMocks();
   document.head.innerHTML = '';
   document.body.innerHTML = '';
 });
@@ -156,6 +168,64 @@ describe('ARTIFACT_PALETTE_SCRIPT', () => {
     expect(later.style.cssText).toContain('--geniro-border');
     expect(document.getElementById('drawn')!.getAttribute('style')).toBe(
       'fill: #dc2626; color: #dc2626',
+    );
+  });
+});
+
+describe('ARTIFACT_PALETTE_SCRIPT on elements of different sizes', () => {
+  const AREAS = `
+body { background: #ffffff; color: #111111; }
+.hero { background: #4338ca; color: #ffffff; }
+.btn { background: #4338ca; color: #ffffff; }
+.panel { background: #1e1b4b; border: 1px solid #4338ca; }
+.chip { border: 1px solid #4338ca; }
+`;
+  const AREAS_BODY =
+    '<div class="hero" data-w="800" data-h="200"><h1>Deploy</h1></div><div class="panel" data-w="240" data-h="100">x</div><button class="btn" data-w="90" data-h="36">Go</button><span class="chip" data-w="60" data-h="22">y</span>';
+
+  it('gives an area a light tint with body text, and keeps the solid fill for a control', () => {
+    const sheet = page(AREAS, AREAS_BODY);
+    document.body.dataset.w = '1000';
+    run();
+
+    expect(ruleOf(sheet, '.hero').getPropertyValue('background-color')).toMatch(
+      /^color-mix\(in srgb, var\(--geniro-primary, [^)]*\) 6%, var\(--geniro-surface, [^)]*\)\)$/,
+    );
+    expect(ruleOf(sheet, '.hero').getPropertyValue('color')).toContain(
+      '--geniro-fg',
+    );
+    expect(ruleOf(sheet, '.btn').getPropertyValue('background-color')).toMatch(
+      /^var\(--geniro-primary, /,
+    );
+    expect(ruleOf(sheet, '.btn').getPropertyValue('color')).toContain(
+      '--geniro-primary-fg',
+    );
+  });
+
+  it('softens an accent border around an area, and keeps it on a small control', () => {
+    const sheet = page(AREAS, AREAS_BODY);
+    document.body.dataset.w = '1000';
+    run();
+
+    expect(ruleOf(sheet, '.panel').cssText).toMatch(
+      /border[^;]*color-mix\(in srgb, var\(--geniro-primary, [^)]*\) 25%, var\(--geniro-border, /,
+    );
+    expect(ruleOf(sheet, '.chip').cssText).not.toContain('40%');
+    expect(ruleOf(sheet, '.chip').cssText).toContain('--geniro-primary');
+  });
+
+  it('keeps a fill on a status pill whose own fill is close to a tinted ground', () => {
+    const sheet = page(
+      'body { background: #f5efe0; color: #3b2f2f; } .warn { background: #fbecc8; color: #8a5a00; } .plain { background: #f3ecdc; }',
+      '<span class="warn" data-w="56" data-h="22">At risk</span><div class="plain" data-w="56" data-h="22">x</div>',
+    );
+    run();
+
+    expect(ruleOf(sheet, '.warn').getPropertyValue('background-color')).toMatch(
+      /^color-mix\(in srgb, var\(--geniro-warning, [^)]*\) 14%, transparent\)$/,
+    );
+    expect(ruleOf(sheet, '.plain').getPropertyValue('background-color')).toBe(
+      'transparent',
     );
   });
 });

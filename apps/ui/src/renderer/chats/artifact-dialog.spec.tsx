@@ -190,4 +190,14 @@ describe('ArtifactDialog — the footer', () => {
 
     expect(footer()).toContain('No answers saved on the page');
   });
+
+  it('gives each footer note a one-line short form for a phone', async () => {
+    await mountWith(storeHolding({}));
+
+    const short = Array.from(
+      document.querySelectorAll('[data-slot="artifact-footer"] .sm\\:hidden'),
+      (node) => node.textContent,
+    );
+    expect(short).toEqual(['No answers saved', 'Update time not recorded']);
+  });
 });

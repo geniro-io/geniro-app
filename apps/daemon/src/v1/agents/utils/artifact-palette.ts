@@ -20,8 +20,14 @@ const TOKENS = Object.fromEntries(
  * band; neutral text becomes the body text, the muted text or the text on a
  * fill; a neutral border becomes the border token. A chromatic colour becomes
  * the success, warning or danger token whose hue is nearest, else the accent,
- * and a pale tint becomes a tint of it. Corner radii between 4px and 32px take
+ * and a pale tint becomes a tint of it. Corner radii between 2px and 32px take
  * the app's radius.
+ *
+ * Solid fills are for controls: a rule whose elements span an area (a header
+ * band, a card) gets a tint or the subtle panel instead, its text the body
+ * colour, and its accent border a softened one. A small element whose text is
+ * a status colour keeps a tint of that status even where its own fill is close
+ * to the ground, so a row of status pills stays a row of pills.
  *
  * Left as the page wrote it: anything already reading a `--geniro-` token,
  * style sheets loaded from a CDN (the browser does not let a page read them),
@@ -191,36 +197,97 @@ export const ARTIFACT_PALETTE_SCRIPT = `
     if (top) accentHue = (Math.atan2(top.y, top.x) * 180 / Math.PI + 360) % 360;
   }
   function tint(name) {
-    return 'color-mix(in srgb, ' + T[name] + ' 14%, transparent)';
+    return name === 'primary'
+      ? 'color-mix(in srgb, ' + T.primary + ' 6%, ' + T.surface + ')'
+      : 'color-mix(in srgb, ' + T[name] + ' 14%, transparent)';
   }
-  function background(c, state) {
+  var PSEUDO = /::?(hover|active|focus-visible|focus-within|focus|visited|before|after|placeholder|marker|selection|first-line|first-letter)\b/g;
+  function scope(selector, element) {
+    return { selector: selector, element: element, list: null };
+  }
+  function elementsOf(ctx) {
+    if (!ctx) return [];
+    if (!ctx.list) {
+      ctx.list = [];
+      if (ctx.element) ctx.list = [ctx.element];
+      else if (ctx.selector) {
+        try {
+          var found = document.querySelectorAll(ctx.selector.replace(PSEUDO, '') || '*:not(*)');
+          for (var i = 0; i < found.length && i < 40; i++) ctx.list.push(found[i]);
+        } catch (err) {
+          ctx.list = [];
+        }
+      }
+    }
+    return ctx.list;
+  }
+  function large(el) {
+    var r = el.getBoundingClientRect();
+    return r.height > 56 && r.width * r.height > 20000;
+  }
+  function spansArea(ctx) {
+    return elementsOf(ctx).some(large);
+  }
+  function filled(el) {
+    var cs = getComputedStyle(el);
+    var value = cs.backgroundColor;
+    var c = parse(value);
+    var painted = c ? c.a > 0.04 : !!value && value !== 'transparent' && value !== 'rgba(0, 0, 0, 0)';
+    return painted || (!!cs.backgroundImage && cs.backgroundImage !== 'none');
+  }
+  function onAreaFill(ctx) {
+    return elementsOf(ctx).some(function (el) {
+      for (var node = el; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
+        if (filled(node)) return large(node);
+      }
+      return false;
+    });
+  }
+  function statusText(ctx) {
+    var els = elementsOf(ctx);
+    for (var i = 0; i < els.length; i++) {
+      if (large(els[i])) return null;
+      var c = parse(getComputedStyle(els[i]).color);
+      if (!c) continue;
+      var t = describe(c);
+      if (t.chroma < WARM) continue;
+      var name = statusOf(t.hue);
+      return name === 'primary' ? null : name;
+    }
+    return null;
+  }
+  function background(c, state, ctx) {
     if (c.a < 0.04) return null;
     var t = onGround(c), d = Math.abs(t.l - ground.l);
     if (neutral(t)) {
+      if (d >= 0.35) return spansArea(ctx) ? T.subtle : T.fg;
+      var pill = !state && t.chroma >= NEUTRAL ? statusText(ctx) : null;
+      if (pill) return tint(pill);
       if (d < 0.035) return state ? T.subtle : 'transparent';
-      if (d >= 0.35) return T.fg;
       return t.l > ground.l ? T.surface : T.subtle;
     }
     var name = statusOf(t.hue);
-    if (d < 0.22) return tint(name);
+    if (d < 0.22 || spansArea(ctx)) return tint(name);
     return state ? 'color-mix(in srgb, ' + T[name] + ' 85%, ' + T.bg + ')' : T[name];
   }
-  function text(c) {
+  function text(c, state, ctx) {
     if (c.a < 0.04) return null;
     var t = onGround(c), k = contrast(t, ground);
-    if (k < 2.2) return T['primary-fg'];
+    if (k < 2.2) return onAreaFill(ctx) ? T.fg : T['primary-fg'];
     if (t.chroma < WARM) return k >= 7.5 ? T.fg : T.muted;
     return T[statusOf(t.hue)];
   }
-  function border(c) {
+  function border(c, state, ctx) {
     if (c.a < 0.04) return null;
     var t = onGround(c);
     if (neutral(t)) return T.border;
     var name = statusOf(t.hue);
-    return Math.abs(t.l - ground.l) < 0.22 ? 'color-mix(in srgb, ' + T[name] + ' 40%, ' + T.border + ')' : T[name];
+    return Math.abs(t.l - ground.l) < 0.22 || spansArea(ctx)
+      ? 'color-mix(in srgb, ' + T[name] + ' ' + (spansArea(ctx) ? 25 : 40) + '%, ' + T.border + ')'
+      : T[name];
   }
-  function shadow(c) {
-    return c.a >= 0.6 ? border(c) : null;
+  function shadow(c, state, ctx) {
+    return c.a >= 0.6 ? border(c, state, ctx) : null;
   }
   var ROLE = { background: background, text: text, border: border, shadow: shadow };
   function roleOf(prop) {
@@ -247,13 +314,13 @@ export const ARTIFACT_PALETTE_SCRIPT = `
     var changed = false;
     var out = value.replace(/(\\d*\\.?\\d+)(px|rem|em)\\b/g, function (all, n, unit) {
       var px = parseFloat(n) * (unit === 'px' ? 1 : 16);
-      if (px < 4 || px > 32) return all;
+      if (px < 2 || px > 32) return all;
       changed = true;
       return T.radius;
     });
     return changed ? out : null;
   }
-  function remap(value, role, state) {
+  function remap(value, role, state, ctx) {
     if (!value || value.indexOf('--geniro-') >= 0) return null;
     var plain = resolveVars(value, 0);
     if (plain === null) return null;
@@ -264,7 +331,7 @@ export const ARTIFACT_PALETTE_SCRIPT = `
       if (/^url\\(/.test(part)) return part;
       return part.replace(COLOUR, function (word) {
         var c = parse(word);
-        var next = c && map(c, state);
+        var next = c && map(c, state, ctx);
         if (!next) return word;
         changed = true;
         return next;
@@ -272,12 +339,12 @@ export const ARTIFACT_PALETTE_SCRIPT = `
     }).join('');
     return changed ? out : null;
   }
-  function restyle(style, state) {
+  function restyle(style, state, ctx) {
     if (!style) return;
     SHORTHANDS.forEach(function (prop) {
       var v = style.getPropertyValue(prop);
       if (!v || v.indexOf('var(') < 0 || v.indexOf('--geniro-') >= 0) return;
-      var next = remap(v, roleOf(prop), state);
+      var next = remap(v, roleOf(prop), state, ctx);
       if (next) style.setProperty(prop, next, style.getPropertyPriority(prop));
     });
     var props = [];
@@ -285,7 +352,7 @@ export const ARTIFACT_PALETTE_SCRIPT = `
     props.forEach(function (prop) {
       var role = roleOf(prop);
       if (!role) return;
-      var next = remap(style.getPropertyValue(prop), role, state);
+      var next = remap(style.getPropertyValue(prop), role, state, ctx);
       if (next) style.setProperty(prop, next, style.getPropertyPriority(prop));
     });
   }
@@ -293,7 +360,7 @@ export const ARTIFACT_PALETTE_SCRIPT = `
   function walk(rules) {
     for (var i = 0; i < rules.length; i++) {
       var rule = rules[i];
-      if (rule.style) restyle(rule.style, STATE.test(rule.selectorText || ''));
+      if (rule.style) restyle(rule.style, STATE.test(rule.selectorText || ''), scope(rule.selectorText || '', null));
       if (rule.cssRules) walk(rule.cssRules);
       if (rule.styleSheet) {
         try { walk(rule.styleSheet.cssRules); } catch (err) { /* a sheet from another origin cannot be read */ }
@@ -310,11 +377,11 @@ export const ARTIFACT_PALETTE_SCRIPT = `
       try { walk(sheet.cssRules); } catch (err) { /* a sheet from another origin cannot be read */ }
     }
   }
-  function inline(scope) {
-    var list = scope.querySelectorAll ? scope.querySelectorAll('[style]') : [];
-    if (scope.getAttribute && scope.getAttribute('style') !== null) restyle(scope.style, false);
+  function inline(root) {
+    var list = root.querySelectorAll ? root.querySelectorAll('[style]') : [];
+    if (root.getAttribute && root.getAttribute('style') !== null) restyle(root.style, false, scope(null, root));
     for (var i = 0; i < list.length; i++) {
-      if (!(list[i].closest && list[i].closest('svg'))) restyle(list[i].style, false);
+      if (!(list[i].closest && list[i].closest('svg'))) restyle(list[i].style, false, scope(null, list[i]));
     }
   }
   var pending = false;
@@ -335,7 +402,7 @@ export const ARTIFACT_PALETTE_SCRIPT = `
     for (var i = 0; i < records.length; i++) {
       var r = records[i];
       if (r.type === 'attributes') {
-        if (!(r.target.closest && r.target.closest('svg'))) restyle(r.target.style, false);
+        if (!(r.target.closest && r.target.closest('svg'))) restyle(r.target.style, false, scope(null, r.target));
       } else {
         later();
         return;

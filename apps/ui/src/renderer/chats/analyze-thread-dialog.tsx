@@ -35,34 +35,14 @@ import { AttachmentStrip } from './attachment-strip';
 import { isChatApprovalMode, targetAgentKind } from './composer-values';
 import { shortenPath } from './directory-select';
 import { setupFieldsOf } from './improvement-chat-setup';
-import { withModelParameter } from './model-parameters';
-import type { ModelSettingsSelectProps } from './model-settings-select';
 import { formatDuration } from './turn-duration';
-import { useAgentContextWindows } from './use-agent-context-windows';
-import { useAgentEfforts } from './use-agent-efforts';
-import { useAgentModelParameters } from './use-agent-model-parameters';
-import { useAgentModels } from './use-agent-models';
 import {
   ACCEPTED_IMAGE_TYPES,
   MAX_ATTACHMENT_BYTES,
   useAttachments,
 } from './use-attachments';
+import { AGENT_BLANK, useSetupModelSettings } from './use-setup-model-settings';
 import { WhoChip } from './who-chip';
-
-/** What a model, profile or agent change clears: these belong to the model that offered them. */
-const MODEL_BOUND_BLANK = {
-  contextWindow: null,
-  modelParameters: {},
-} satisfies Partial<AnalysisConfig>;
-
-/** A new CLI starts blank; it need not honour the mode picked for the last one. */
-const AGENT_BLANK = {
-  ...MODEL_BOUND_BLANK,
-  model: null,
-  effort: null,
-  configDir: null,
-  approval: null,
-} satisfies Partial<AnalysisConfig>;
 
 /**
  * The mode an analysis starts in until the user picks another. Twin of the
@@ -220,38 +200,11 @@ export function AnalyzeThreadDialog({
   }, [open, source?.id, team?.slug]);
 
   const kind = config.agent;
-  const profileless = configDirReasonFor(kind) !== null;
-  const configDir = profileless ? null : config.configDir;
-  const { models, loading: modelsLoading } = useAgentModels(
-    agentsApi,
-    open ? kind : null,
-    configDir,
-    config.model,
-  );
-  const efforts = useAgentEfforts(
-    agentsApi,
-    open ? kind : null,
-    config.model,
-    configDir,
-  );
-  const windows = useAgentContextWindows(
-    agentsApi,
-    open ? kind : null,
-    config.model,
-    configDir,
-  );
-  const parameters = useAgentModelParameters(
-    agentsApi,
-    open ? kind : null,
-    config.model,
-    configDir,
-  );
   const isTeam =
     team !== null || (source?.teamId !== null && source?.teamId !== undefined);
   const approval: ChatApprovalMode = isChatApprovalMode(config.approval)
     ? config.approval
     : ANALYSIS_DEFAULT_APPROVAL;
-  const approvalCapability = approvalCapabilityFor(kind);
 
   const set = (patch: Partial<AnalysisConfig>): void =>
     setConfig((current) => ({ ...current, ...patch }));
@@ -333,6 +286,23 @@ export function AnalyzeThreadDialog({
       .catch((err: unknown) => setError(describeDaemonError(err)));
   };
 
+  const { configDir, settings: modelSettings } = useSetupModelSettings({
+    agentsApi,
+    open,
+    config,
+    set,
+    approval,
+    // `plan` is withheld: an analysis that writes a plan and stops never reads.
+    withheld: PLAN_WITHHELD,
+    sources: {
+      recentConfigDirsFor,
+      configProfilesFor,
+      configDirReasonFor,
+      approvalCapabilityFor,
+    },
+    browse,
+  });
+
   const start = async (): Promise<void> => {
     if (subject === null || starting) {
       return;
@@ -389,46 +359,6 @@ export function AnalyzeThreadDialog({
       ? null
       : `${source.toolCalls} tool calls`,
   ].filter((fact): fact is string => fact !== null);
-
-  const modelSettings: ModelSettingsSelectProps = {
-    agentKind: kind,
-    models,
-    model: config.model,
-    onModelChange: (model) =>
-      set({ ...MODEL_BOUND_BLANK, model, effort: null }),
-    efforts: efforts.efforts,
-    effort: config.effort,
-    onEffortChange: (effort) => set({ effort }),
-    approvalCapability,
-    approval,
-    // `plan` is withheld: an analysis that writes a plan and stops never reads.
-    withheld: PLAN_WITHHELD,
-    onApprovalChange: (mode) => set({ approval: mode }),
-    windows: windows.windows,
-    contextWindow: config.contextWindow,
-    onContextWindowChange: (contextWindow) => set({ contextWindow }),
-    autoCompactPercent: config.autoCompactPercent,
-    onAutoCompactChange: (autoCompactPercent) => set({ autoCompactPercent }),
-    parameters: parameters.parameters,
-    parameterValues: config.modelParameters,
-    onParameterChange: (parameterId, value) =>
-      set({
-        modelParameters: withModelParameter(
-          config.modelParameters,
-          parameterId,
-          value,
-        ),
-      }),
-    configDir,
-    recentConfigDirs: [...recentConfigDirsFor(kind)],
-    configProfiles: configProfilesFor(kind),
-    configDirUnavailableReason: configDirReasonFor(kind),
-    onConfigDirChange: (next) =>
-      set({ ...MODEL_BOUND_BLANK, configDir: next, model: null }),
-    onBrowseConfigDir: () => browse((chosen) => set({ configDir: chosen })),
-    loading:
-      modelsLoading || efforts.loading || windows.loading || parameters.loading,
-  };
 
   const scopeCopy =
     team !== null

@@ -10164,6 +10164,33 @@ export const SystemChatLookupWireSchema = z.object({
 });
 export type SystemChatLookupWire = z.infer<typeof SystemChatLookupWireSchema>;
 
+/** One of a team's builder chats or a project's own chats, as the "Change with chat" chooser lists it. */
+export const ChangeChatSummarySchema = z
+  .object({
+    runId: z.string(),
+    title: z.string().nullable(),
+    status: RunStatusSchema,
+    createdAt: z.string(),
+    archivedAt: z
+      .string()
+      .nullable()
+      .describe('When it was archived; null while it is on the desk'),
+    agentKind: AgentKindSchema.nullable(),
+    model: z
+      .string()
+      .nullable()
+      .describe("The model it runs on; null for the CLI's own default"),
+  })
+  .meta({ id: 'ChangeChatSummary' });
+export type ChangeChatSummary = z.infer<typeof ChangeChatSummarySchema>;
+
+/** Every chat about one team or project, archived ones included, newest first. */
+// No `.meta({ id })` — a RESPONSE DTO ROOT.
+export const ChangeChatsWireSchema = z.object({
+  chats: z.array(ChangeChatSummarySchema),
+});
+export type ChangeChatsWire = z.infer<typeof ChangeChatsWireSchema>;
+
 /**
  * The reads a thread is opened with, by the name `GET /v1/chats/:runId/overview`
  * takes them under. Each is its own route as well — the one a hook re-reads

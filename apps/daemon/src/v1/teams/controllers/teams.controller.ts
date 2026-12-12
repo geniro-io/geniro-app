@@ -21,6 +21,7 @@ import { ZodResponse } from 'nestjs-zod';
 import { cameViaRemote } from '../../../auth/remote-marker';
 import type {
   ActionPressWire,
+  ChangeChatsWire,
   ItemWire,
   ReviewSendWire,
   RunWire,
@@ -33,6 +34,7 @@ import {
   ActionPressDto,
   AnalyzeTeamDto,
   CancelledDto,
+  ChangeChatsDto,
   ItemDto,
   ListChatsQueryDto,
   PressActionDto,
@@ -578,30 +580,45 @@ export class TeamsController {
   }
 
   /**
-   * The builder chat panel's conversation about this team — the one
-   * already open, or a new one started with the composer's chips. The chips
-   * are read only when there is nothing to reopen; changing an open chat's
-   * agent or model is `PATCH /v1/chats/:runId`.
-   */
-  @Post(':slug/chat')
-  @ApiOperation({ operationId: 'openTeamChat' })
-  @ZodResponse({ status: 201, type: RunDto })
-  openChat(
-    @Param('slug') slug: string,
-    @Body() dto: StartTeamChatDto,
-  ): Promise<RunWire> {
-    return this.teamChats.open(slug, dto);
-  }
-
-  /**
-   * This team's builder chat as it stands — archived ones included — or
-   * `chat: null` while none was opened. Never creates one; `POST` does.
+   * The newest of this team's builder chats — the one its page follows,
+   * archived ones included — or `chat: null` while there is none. Never
+   * creates one; `POST …/chats` does.
    */
   @Get(':slug/chat')
   @ApiOperation({ operationId: 'getTeamChat' })
   @ZodResponse({ status: 200, type: SystemChatLookupDto })
   async getChat(@Param('slug') slug: string): Promise<SystemChatLookupWire> {
     return { chat: await this.teamChats.find(slug) };
+  }
+
+  /** Every chat about this team, archived ones included, newest first; 404 for a team the library does not hold. */
+  @Get(':slug/chats')
+  @ApiOperation({ operationId: 'listTeamChats' })
+  @ZodResponse({ status: 200, type: ChangeChatsDto })
+  async listChats(@Param('slug') slug: string): Promise<ChangeChatsWire> {
+    return { chats: await this.teamChats.list(slug) };
+  }
+
+  /** A new chat about this team, whatever chats it already has; they stay. */
+  @Post(':slug/chats')
+  @ApiOperation({ operationId: 'startTeamChat' })
+  @ZodResponse({ status: 201, type: RunDto })
+  startChat(
+    @Param('slug') slug: string,
+    @Body() dto: StartTeamChatDto,
+  ): Promise<RunWire> {
+    return this.teamChats.start(slug, dto);
+  }
+
+  /** An earlier chat about the team, briefed on the team as it stands before the user comes back to it. */
+  @Post(':slug/chats/:runId/reopen')
+  @ApiOperation({ operationId: 'reopenTeamChat' })
+  @ZodResponse({ status: 201, type: RunDto })
+  reopenChat(
+    @Param('slug') slug: string,
+    @Param('runId') runId: string,
+  ): Promise<RunWire> {
+    return this.teamChats.reopen(slug, runId);
   }
 
   /**

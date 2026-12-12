@@ -13,6 +13,7 @@ import {
   AutoCompactPercentSchema,
   CALL_MESSAGES_MAX,
   CallMessagesWireSchema,
+  ChangeChatsWireSchema,
   ChatApprovalModeSchema,
   ChatExportWireSchema,
   ChatHistoryWireSchema,
@@ -614,6 +615,8 @@ export class RunDto extends createZodDto(RunWireSchema) {}
 export class ThreadAnalysisDto extends createZodDto(ThreadAnalysisWireSchema) {}
 /** Every analysis of a team — see `TeamAnalysesWireSchema`. */
 export class TeamAnalysesDto extends createZodDto(TeamAnalysesWireSchema) {}
+/** Every chat about one team or project — see `ChangeChatsWireSchema`. */
+export class ChangeChatsDto extends createZodDto(ChangeChatsWireSchema) {}
 /** A team's builder chat or a project's own chat, or null — see `SystemChatLookupWireSchema`. */
 export class SystemChatLookupDto extends createZodDto(
   SystemChatLookupWireSchema,

@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { NotFoundException } from '@packages/common';
 
-import type { RunWire } from '../../agents/chat.types';
+import type { ChangeChatSummary, RunWire } from '../../agents/chat.types';
 import { ChatService } from '../../agents/services/chat.service';
 import type { ProjectWire } from '../../projects/projects.types';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
@@ -51,8 +51,6 @@ export class ProjectChatService
   implements OnModuleInit, OnApplicationBootstrap, OnModuleDestroy
 {
   private readonly logger = new Logger(ProjectChatService.name);
-  /** Opens in flight, keyed by project — see `TeamChatService.opening`. */
-  private readonly opening = new Map<string, Promise<RunWire>>();
   private subscription: { unsubscribe(): void } | null = null;
 
   constructor(
@@ -88,20 +86,21 @@ export class ProjectChatService
     return this.chats.findProjectChat(projectId);
   }
 
+  /** Every own chat of the project, newest first, archived ones included; 404 for a project that does not exist. */
+  async list(projectId: string): Promise<ChangeChatSummary[]> {
+    await this.projects.get(projectId);
+    return this.chats.listProjectChats(projectId);
+  }
+
   /**
-   * The project's chat: the one that exists, or a new one in its folder.
-   * The composer settings apply only to a chat being created.
+   * A new chat about the project, started with the composer settings given —
+   * the earlier ones stay as they are.
    */
-  open(projectId: string, input: StartProjectChatInput): Promise<RunWire> {
-    const inFlight = this.opening.get(projectId);
-    if (inFlight !== undefined) {
-      return inFlight;
-    }
-    const started = this.openOnce(projectId, input).finally(() => {
-      this.opening.delete(projectId);
-    });
-    this.opening.set(projectId, started);
-    return started;
+  async start(
+    projectId: string,
+    input: StartProjectChatInput,
+  ): Promise<RunWire> {
+    return this.create(await this.projects.get(projectId), input);
   }
 
   /** **Destructive and irreversible**: throw the project's chat away so the next open starts afresh. */
@@ -109,19 +108,31 @@ export class ProjectChatService
     return this.chats.deleteProjectChats(projectId);
   }
 
-  private async openOnce(
-    projectId: string,
+  /**
+   * An earlier chat about the project, briefed on the project as it stands
+   * before the user comes back to it. 404 for a chat about another project.
+   */
+  async reopen(projectId: string, runId: string): Promise<RunWire> {
+    const project = await this.projects.get(projectId);
+    const chat = await this.chats.findProjectChat(projectId, runId);
+    if (chat === null) {
+      throw new NotFoundException(
+        'PROJECT_CHAT_NOT_FOUND',
+        `no chat ${runId} about project ${projectId}`,
+      );
+    }
+    await this.chats.refreshTeamInstructions(
+      chat.id,
+      await this.briefFor(projectId, chat.cwd ?? project.folder),
+    );
+    return chat;
+  }
+
+  private async create(
+    project: ProjectWire,
     input: StartProjectChatInput,
   ): Promise<RunWire> {
-    const project = await this.projects.get(projectId);
-    const existing = await this.chats.findProjectChat(projectId);
-    if (existing !== null) {
-      await this.chats.refreshTeamInstructions(
-        existing.id,
-        await this.briefFor(projectId, existing.cwd ?? project.folder),
-      );
-      return existing;
-    }
+    const projectId = project.id;
     return this.chats.createChat({
       ...input,
       approval: this.chats.offeredApproval(input.agentKind, input.approval),

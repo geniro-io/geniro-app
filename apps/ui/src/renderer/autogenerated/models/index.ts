@@ -3241,6 +3241,70 @@ export interface CapabilitiesDto {
      */
     maxActiveTurnsCeiling: number;
 }
+/**
+ * 
+ * @export
+ * @interface ChangeChatSummary
+ */
+export interface ChangeChatSummary {
+    /**
+     * 
+     * @type {string}
+     * @memberof ChangeChatSummary
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChangeChatSummary
+     */
+    title: string | null;
+    /**
+     * 
+     * @type {RunStatus}
+     * @memberof ChangeChatSummary
+     */
+    status: RunStatus;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChangeChatSummary
+     */
+    createdAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChangeChatSummary
+     */
+    archivedAt: string | null;
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof ChangeChatSummary
+     */
+    agentKind: AgentKind | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChangeChatSummary
+     */
+    model: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface ChangeChatsDto
+ */
+export interface ChangeChatsDto {
+    /**
+     * 
+     * @type {Array<ChangeChatSummary>}
+     * @memberof ChangeChatsDto
+     */
+    chats: Array<ChangeChatSummary>;
+}
 
 /**
  * 

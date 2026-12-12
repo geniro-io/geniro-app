@@ -15,6 +15,7 @@
 
 import * as runtime from '../runtime';
 import type {
+  ChangeChatsDto,
   CreateProjectDto,
   MeasureProjectInstructionSizesDto,
   ProjectChatsDiscardedDto,
@@ -46,14 +47,13 @@ export interface ProjectsApiGetProjectChatRequest {
     projectId: string;
 }
 
+export interface ProjectsApiListProjectChatsRequest {
+    projectId: string;
+}
+
 export interface ProjectsApiMeasureProjectInstructionSizesRequest {
     projectId: string;
     measureProjectInstructionSizesDto: MeasureProjectInstructionSizesDto;
-}
-
-export interface ProjectsApiOpenProjectChatRequest {
-    projectId: string;
-    startProjectChatDto: StartProjectChatDto;
 }
 
 export interface ProjectsApiReadProjectRequest {
@@ -68,8 +68,18 @@ export interface ProjectsApiRearmProjectAutopilotRequest {
     projectId: string;
 }
 
+export interface ProjectsApiReopenProjectChatRequest {
+    projectId: string;
+    runId: string;
+}
+
 export interface ProjectsApiResolveProjectForFolderRequest {
     path: string;
+}
+
+export interface ProjectsApiStartProjectChatRequest {
+    projectId: string;
+    startProjectChatDto: StartProjectChatDto;
 }
 
 export interface ProjectsApiUpdateProjectRequest {
@@ -271,6 +281,51 @@ export class ProjectsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async listProjectChatsRaw(requestParameters: ProjectsApiListProjectChatsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ChangeChatsDto>> {
+        if (requestParameters['projectId'] == null) {
+            throw new runtime.RequiredError(
+                'projectId',
+                'Required parameter "projectId" was null or undefined when calling listProjectChats().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/projects/{projectId}/chats`;
+        urlPath = urlPath.replace(`{${"projectId"}}`, encodeURIComponent(String(requestParameters['projectId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async listProjectChats(requestParameters: ProjectsApiListProjectChatsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ChangeChatsDto> {
+        const response = await this.listProjectChatsRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async listProjectsRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<Array<ProjectDto>>> {
         const queryParameters: any = {};
 
@@ -357,61 +412,6 @@ export class ProjectsApi extends runtime.BaseAPI {
      */
     async measureProjectInstructionSizes(requestParameters: ProjectsApiMeasureProjectInstructionSizesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ProjectInstructionSizesDto> {
         const response = await this.measureProjectInstructionSizesRaw(requestParameters, initOverrides);
-        return await response.value();
-    }
-
-    /**
-     * 
-     */
-    async openProjectChatRaw(requestParameters: ProjectsApiOpenProjectChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RunDto>> {
-        if (requestParameters['projectId'] == null) {
-            throw new runtime.RequiredError(
-                'projectId',
-                'Required parameter "projectId" was null or undefined when calling openProjectChat().'
-            );
-        }
-
-        if (requestParameters['startProjectChatDto'] == null) {
-            throw new runtime.RequiredError(
-                'startProjectChatDto',
-                'Required parameter "startProjectChatDto" was null or undefined when calling openProjectChat().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        headerParameters['Content-Type'] = 'application/json';
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("bearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/v1/projects/{projectId}/chat`;
-        urlPath = urlPath.replace(`{${"projectId"}}`, encodeURIComponent(String(requestParameters['projectId'])));
-
-        const response = await this.request({
-            path: urlPath,
-            method: 'POST',
-            headers: headerParameters,
-            query: queryParameters,
-            body: requestParameters['startProjectChatDto'],
-        }, initOverrides);
-
-        return new runtime.JSONApiResponse(response);
-    }
-
-    /**
-     * 
-     */
-    async openProjectChat(requestParameters: ProjectsApiOpenProjectChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RunDto> {
-        const response = await this.openProjectChatRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -553,6 +553,59 @@ export class ProjectsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async reopenProjectChatRaw(requestParameters: ProjectsApiReopenProjectChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RunDto>> {
+        if (requestParameters['projectId'] == null) {
+            throw new runtime.RequiredError(
+                'projectId',
+                'Required parameter "projectId" was null or undefined when calling reopenProjectChat().'
+            );
+        }
+
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling reopenProjectChat().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/projects/{projectId}/chats/{runId}/reopen`;
+        urlPath = urlPath.replace(`{${"projectId"}}`, encodeURIComponent(String(requestParameters['projectId'])));
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async reopenProjectChat(requestParameters: ProjectsApiReopenProjectChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RunDto> {
+        const response = await this.reopenProjectChatRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async resolveProjectForFolderRaw(requestParameters: ProjectsApiResolveProjectForFolderRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ProjectForFolderDto>> {
         if (requestParameters['path'] == null) {
             throw new runtime.RequiredError(
@@ -595,6 +648,61 @@ export class ProjectsApi extends runtime.BaseAPI {
      */
     async resolveProjectForFolder(requestParameters: ProjectsApiResolveProjectForFolderRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ProjectForFolderDto> {
         const response = await this.resolveProjectForFolderRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async startProjectChatRaw(requestParameters: ProjectsApiStartProjectChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RunDto>> {
+        if (requestParameters['projectId'] == null) {
+            throw new runtime.RequiredError(
+                'projectId',
+                'Required parameter "projectId" was null or undefined when calling startProjectChat().'
+            );
+        }
+
+        if (requestParameters['startProjectChatDto'] == null) {
+            throw new runtime.RequiredError(
+                'startProjectChatDto',
+                'Required parameter "startProjectChatDto" was null or undefined when calling startProjectChat().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/projects/{projectId}/chats`;
+        urlPath = urlPath.replace(`{${"projectId"}}`, encodeURIComponent(String(requestParameters['projectId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['startProjectChatDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async startProjectChat(requestParameters: ProjectsApiStartProjectChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RunDto> {
+        const response = await this.startProjectChatRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

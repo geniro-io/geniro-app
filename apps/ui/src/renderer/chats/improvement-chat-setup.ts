@@ -2,6 +2,7 @@ import {
   type AnalysisConfig,
   CLI_KINDS,
   type CliKind,
+  type Settings,
 } from '../../shared/contracts';
 import type {
   ChatApprovalMode,
@@ -17,7 +18,7 @@ import { isChatApprovalMode } from './composer-values';
  * `ask` would put a card in front of every save. A CLI without the mode opens
  * on its own default: the daemon narrows it.
  */
-const CHANGE_CHAT_DEFAULT_APPROVAL: ChatApprovalMode = 'acceptEdits';
+export const CHANGE_CHAT_DEFAULT_APPROVAL: ChatApprovalMode = 'acceptEdits';
 
 /** A config's model settings as a create payload names them: unset is absent. */
 export function setupFieldsOf(
@@ -47,14 +48,51 @@ export function setupFieldsOf(
   };
 }
 
+type ChangeChatMemory = Pick<
+  Settings,
+  'lastAnalysisConfig' | 'lastChangeChatApproval'
+>;
+
+function changeChatApprovalOf(settings: ChangeChatMemory): ChatApprovalMode {
+  return isChatApprovalMode(settings.lastChangeChatApproval)
+    ? settings.lastChangeChatApproval
+    : CHANGE_CHAT_DEFAULT_APPROVAL;
+}
+
 /**
- * Open a team's or a project's chat. A chat that already exists keeps its own
- * settings (the daemon ignores these); a new one starts on the last setup used
- * in these chats, unless `pickedAgent` names another CLI, whose models and
- * profiles the setup does not describe. These docks have no setup to fix a
- * refusal in, so a stale setup (an effort or a profile gone) opens on defaults.
+ * The setup a new team's or project's chat is offered: the last one used in
+ * these chats or an analysis, with these chats' own approval mode; with none
+ * remembered, `fallbackAgent` on its defaults.
  */
-export async function openChangeChat(
+export function changeChatSetupOf(
+  settings: ChangeChatMemory,
+  fallbackAgent: CliKind,
+): AnalysisConfig {
+  const approval = changeChatApprovalOf(settings);
+  const remembered = settings.lastAnalysisConfig;
+  if (remembered) {
+    return { ...remembered, approval };
+  }
+  return {
+    agent: fallbackAgent,
+    configDir: null,
+    model: null,
+    effort: null,
+    contextWindow: null,
+    autoCompactPercent: null,
+    modelParameters: {},
+    approval,
+  };
+}
+
+/**
+ * Start a new team's or project's chat with no setup dialog in front of it:
+ * on the last setup used in these chats, unless `pickedAgent` names another
+ * CLI, whose models and profiles the setup does not describe. Nothing here
+ * could fix a refusal, so a stale setup (an effort or a profile gone) starts
+ * on defaults.
+ */
+export async function startChangeChat(
   start: (dto: StartProjectChatDto) => Promise<RunDto>,
   pickedAgent?: CliKind,
 ): Promise<RunDto> {
@@ -63,9 +101,7 @@ export async function openChangeChat(
   const agentKind = pickedAgent ?? remembered?.agent ?? CLI_KINDS[0]!;
   const bare: StartProjectChatDto = {
     agentKind,
-    approval: isChatApprovalMode(settings.lastChangeChatApproval)
-      ? settings.lastChangeChatApproval
-      : CHANGE_CHAT_DEFAULT_APPROVAL,
+    approval: changeChatApprovalOf(settings),
     ...(await currentRunSettings()),
   };
   const setup =

@@ -43,6 +43,7 @@ describe('TeamChatService', () => {
     useTeamBrief: ReturnType<typeof vi.fn>;
     deleteTeamChats: ReturnType<typeof vi.fn>;
     offeredApproval: ReturnType<typeof vi.fn>;
+    listTeamChats: ReturnType<typeof vi.fn>;
   };
   let analyses: { deleteTeamAnalyses: ReturnType<typeof vi.fn> };
   let knowledge: {
@@ -69,6 +70,7 @@ describe('TeamChatService', () => {
       offeredApproval: vi.fn(
         (_kind: string, approval: string | undefined) => approval,
       ),
+      listTeamChats: vi.fn().mockResolvedValue([]),
     };
     analyses = { deleteTeamAnalyses: vi.fn().mockResolvedValue(undefined) };
     memory = {
@@ -109,10 +111,10 @@ describe('TeamChatService', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it('opens the chat in the library directory, pointed at the team file', async () => {
+  it('starts the chat in the library directory, pointed at the team file', async () => {
     const { slug } = await store.create(WF);
 
-    await service.open(slug, CHIPS);
+    await service.start(slug, CHIPS);
 
     const [input] = chats.createChat.mock.calls[0] as [
       Parameters<ChatService['createChat']>[0],
@@ -126,7 +128,7 @@ describe('TeamChatService', () => {
   it('writes the generated schema beside the teams and points the brief at it', async () => {
     const { slug } = await store.create(WF);
 
-    await service.open(slug, CHIPS);
+    await service.start(slug, CHIPS);
 
     const [input] = chats.createChat.mock.calls[0] as [
       Parameters<ChatService['createChat']>[0],
@@ -141,7 +143,7 @@ describe('TeamChatService', () => {
   it('carries the composer chips through to the chat', async () => {
     const { slug } = await store.create(WF);
 
-    await service.open(slug, CHIPS);
+    await service.start(slug, CHIPS);
 
     const [input] = chats.createChat.mock.calls[0] as [
       Parameters<ChatService['createChat']>[0],
@@ -151,13 +153,13 @@ describe('TeamChatService', () => {
     expect(input.approval).toBe('acceptEdits');
   });
 
-  it('opens on the CLI’s own default when the dock’s mode is one it does not offer', async () => {
+  it('starts on the CLI’s own default when the dock’s mode is one it does not offer', async () => {
     // The dock defaults to acceptEdits, which cursor does not offer; refusing
     // it would leave a cursor builder chat that cannot open at all.
     const { slug } = await store.create(WF);
     chats.offeredApproval.mockReturnValue(undefined);
 
-    await service.open(slug, { ...CHIPS, agentKind: 'cursor-agent' });
+    await service.start(slug, { ...CHIPS, agentKind: 'cursor-agent' });
 
     expect(chats.offeredApproval).toHaveBeenCalledWith(
       'cursor-agent',
@@ -172,7 +174,7 @@ describe('TeamChatService', () => {
   it('titles the thread after the team, so it is findable in the sidebar', async () => {
     const { slug } = await store.create(WF);
 
-    await service.open(slug, CHIPS);
+    await service.start(slug, CHIPS);
 
     const [input] = chats.createChat.mock.calls[0] as [
       Parameters<ChatService['createChat']>[0],
@@ -180,8 +182,6 @@ describe('TeamChatService', () => {
     expect(input.title).toBe('Team: Dev Team');
   });
 
-  // The panel is somewhere the user comes back to, so a second press must find
-  // yesterday's conversation rather than strand it behind a fresh one.
   it('looks the builder chat up without opening one', async () => {
     expect(await service.find('reviewer')).toBeNull();
     chats.findTeamChat.mockResolvedValue(runWire('existing-run'));
@@ -191,21 +191,31 @@ describe('TeamChatService', () => {
     expect(chats.createChat).not.toHaveBeenCalled();
   });
 
-  it('returns the existing chat and creates nothing when one is already open', async () => {
+  it('reopens an earlier chat about the team and creates nothing', async () => {
     const { slug } = await store.create(WF);
     chats.findTeamChat.mockResolvedValue(runWire('existing-run'));
 
-    await expect(service.open(slug, CHIPS)).resolves.toEqual(
+    await expect(service.reopen(slug, 'existing-run')).resolves.toEqual(
       runWire('existing-run'),
     );
+    expect(chats.findTeamChat).toHaveBeenCalledWith(slug, 'existing-run');
     expect(chats.createChat).not.toHaveBeenCalled();
   });
 
-  it('opens a builder chat bound to no project, and unbinds one bound before', async () => {
+  it('refuses to reopen a chat that is not about the team', async () => {
+    const { slug } = await store.create(WF);
+
+    await expect(service.reopen(slug, 'elsewhere')).rejects.toThrow(
+      NotFoundException,
+    );
+    expect(chats.refreshTeamInstructions).not.toHaveBeenCalled();
+  });
+
+  it('starts a builder chat bound to no project, and unbinds a reopened one bound before', async () => {
     const { slug } = await store.create(WF);
     await overlays.save(slug, 'p1', {});
 
-    await service.open(slug, CHIPS);
+    await service.start(slug, CHIPS);
 
     const [input] = chats.createChat.mock.calls[0] as [
       Parameters<ChatService['createChat']>[0],
@@ -214,7 +224,7 @@ describe('TeamChatService', () => {
     expect(input.teamInstructions).not.toContain('PROJECT OVERLAY —');
 
     chats.findTeamChat.mockResolvedValue(runWire('existing-run'));
-    await service.open(slug, CHIPS);
+    await service.reopen(slug, 'existing-run');
 
     expect(chats.bindTeamChatProject).toHaveBeenCalledWith(
       'existing-run',
@@ -228,12 +238,12 @@ describe('TeamChatService', () => {
 
   // Otherwise a conversation opened before an update, or before the team
   // was renamed, stays briefed on the old format and the old name for good.
-  it('re-briefs an existing chat with the current team name', async () => {
+  it('re-briefs a reopened chat with the current team name', async () => {
     const { slug } = await store.create(WF);
     await store.save(slug, { ...WF, name: 'Review Team' });
     chats.findTeamChat.mockResolvedValue(runWire('existing-run'));
 
-    await service.open(slug, CHIPS);
+    await service.reopen(slug, 'existing-run');
 
     expect(chats.refreshTeamInstructions).toHaveBeenCalledWith(
       'existing-run',
@@ -334,47 +344,56 @@ describe('TeamChatService', () => {
     await expect(source('gone', dir)).rejects.toBeInstanceOf(NotFoundException);
   });
 
-  // Measured in the running app: React's development double-effect fired two
-  // opens from one press, both found no chat, and both created one — two
-  // conversations for one team, with the older stranded.
-  it('creates ONE chat when two opens race for the same team', async () => {
+  it('starts a new chat with the chips given even while one is already open, leaving that one alone', async () => {
     const { slug } = await store.create(WF);
-
-    const [first, second] = await Promise.all([
-      service.open(slug, CHIPS),
-      service.open(slug, CHIPS),
-    ]);
-
-    expect(chats.createChat).toHaveBeenCalledTimes(1);
-    expect(first).toEqual(second);
-  });
-
-  it('opens again after the first one settled — the join is not a cache', async () => {
-    const { slug } = await store.create(WF);
-    await service.open(slug, CHIPS);
     chats.findTeamChat.mockResolvedValue(runWire('existing-run'));
 
-    await expect(service.open(slug, CHIPS)).resolves.toEqual(
-      runWire('existing-run'),
-    );
+    await expect(
+      service.start(slug, { ...CHIPS, agentKind: 'codex' }),
+    ).resolves.toEqual(runWire('new-run'));
+
+    const [input] = chats.createChat.mock.calls[0] as [
+      Parameters<ChatService['createChat']>[0],
+    ];
+    expect(input.agentKind).toBe('codex');
+    expect(input.model).toBe('opus');
+    expect(input.editsTeamSlug).toBe(slug);
+    expect(input.title).toBe('Team: Dev Team');
+    expect(input.teamInstructions).toContain(join(dir, `${slug}.team.yaml`));
+    expect(chats.refreshTeamInstructions).not.toHaveBeenCalled();
+    expect(chats.deleteTeamChats).not.toHaveBeenCalled();
   });
 
-  it('retries after a failed open rather than handing back the failure', async () => {
-    chats.findTeamChat.mockRejectedValueOnce(new Error('daemon down'));
+  it('starts a second chat on a second press — starts are never joined into one', async () => {
     const { slug } = await store.create(WF);
+    chats.createChat
+      .mockResolvedValueOnce(runWire('first'))
+      .mockResolvedValueOnce(runWire('second'));
 
-    await expect(service.open(slug, CHIPS)).rejects.toThrow('daemon down');
+    const [a, b] = await Promise.all([
+      service.start(slug, CHIPS),
+      service.start(slug, CHIPS),
+    ]);
 
-    await expect(service.open(slug, CHIPS)).resolves.toEqual(
-      runWire('new-run'),
-    );
+    expect([a.id, b.id].sort()).toEqual(['first', 'second']);
+    expect(chats.createChat).toHaveBeenCalledTimes(2);
   });
 
-  it('refuses a slug the library does not hold, without opening a chat', async () => {
-    await expect(service.open('no-such-team', CHIPS)).rejects.toThrow(
+  it('lists the chats about a team, and refuses a slug the library does not hold', async () => {
+    const { slug } = await store.create(WF);
+    chats.listTeamChats.mockResolvedValue([{ runId: 'a' }, { runId: 'b' }]);
+
+    await expect(service.list(slug)).resolves.toEqual([
+      { runId: 'a' },
+      { runId: 'b' },
+    ]);
+    expect(chats.listTeamChats).toHaveBeenCalledWith(slug);
+    await expect(service.list('no-such-team')).rejects.toThrow(
       NotFoundException,
     );
-    expect(chats.createChat).not.toHaveBeenCalled();
+    await expect(service.start('no-such-team', CHIPS)).rejects.toThrow(
+      NotFoundException,
+    );
   });
 
   it('discards every chat about one team without reading the library', async () => {

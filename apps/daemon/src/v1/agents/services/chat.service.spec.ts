@@ -293,6 +293,19 @@ class FakeRunDao {
     this.runs.set(run.id, run);
     return run;
   }
+  async listEditingTeam(slug: string): Promise<Run[]> {
+    return this.newestFirst((run) => run.editsTeamSlug === slug);
+  }
+  async listEditingProject(projectId: string): Promise<Run[]> {
+    return this.newestFirst(
+      (run) => run.editsProjectId === projectId && !run.editsTeamSlug,
+    );
+  }
+  private newestFirst(keep: (run: Run) => boolean): Run[] {
+    return [...this.runs.values()]
+      .filter(keep)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
   /**
    * Held open by a test that needs a write to be IN FLIGHT — the only way to
    * observe a guard that fires between a claim and the row it writes.
@@ -9304,6 +9317,62 @@ describe('ChatService', () => {
       },
     ]);
     await finishTurn(claude);
+  });
+
+  it('summarises a team’s and a project’s chats for the chooser, and finds one of them by id', async () => {
+    const { service, runDao } = setup();
+    const older = await service.createChat({
+      agentKind: 'claude',
+      cwd: dir,
+      editsTeamSlug: 'team',
+    });
+    const newer = await service.createChat({
+      agentKind: 'claude',
+      cwd: dir,
+      editsTeamSlug: 'team',
+    });
+    const project = await service.createChat({
+      agentKind: 'claude',
+      cwd: dir,
+      editsProjectId: 'p1',
+    });
+    await service.createChat({ agentKind: 'claude', cwd: dir });
+    Object.assign(runDao.runs.get(older.id)!, {
+      createdAt: new Date('2026-12-01T10:00:00Z'),
+      archivedAt: new Date('2026-12-05T10:00:00Z'),
+    });
+    Object.assign(runDao.runs.get(newer.id)!, {
+      createdAt: new Date('2026-12-10T10:00:00Z'),
+      model: 'claude-fable-5-2',
+    });
+
+    expect(await service.listTeamChats('team')).toEqual([
+      {
+        runId: newer.id,
+        title: null,
+        status: 'pending',
+        createdAt: '2026-12-10T10:00:00.000Z',
+        archivedAt: null,
+        agentKind: 'claude',
+        model: 'claude-fable-5-2',
+      },
+      expect.objectContaining({
+        runId: older.id,
+        createdAt: '2026-12-01T10:00:00.000Z',
+        archivedAt: '2026-12-05T10:00:00.000Z',
+        agentKind: 'claude',
+      }),
+    ]);
+    expect(
+      (await service.listProjectChats('p1')).map((chat) => chat.runId),
+    ).toEqual([project.id]);
+    expect((await service.findTeamChat('team'))?.id).toBe(newer.id);
+    expect((await service.findTeamChat('team', older.id))?.id).toBe(older.id);
+    expect(await service.findTeamChat('team', project.id)).toBeNull();
+    expect((await service.findProjectChat('p1', project.id))?.id).toBe(
+      project.id,
+    );
+    expect(await service.findProjectChat('p1', newer.id)).toBeNull();
   });
 
   it('offers a builder chat no analysis tools while its team has no run', async () => {

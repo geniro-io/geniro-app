@@ -43,7 +43,9 @@ const projectsApi = vi.hoisted(() => ({
   readProjectQueue: vi.fn(),
   resolveProjectForFolder: vi.fn(),
   measureProjectInstructionSizes: vi.fn(),
-  openProjectChat: vi.fn(),
+  startProjectChat: vi.fn(),
+  listProjectChats: vi.fn(),
+  reopenProjectChat: vi.fn(),
   discardProjectChat: vi.fn(),
   getProjectChat: vi.fn(),
 }));
@@ -1460,11 +1462,7 @@ describe('Projects page', () => {
     expect(onOpenTeams).toHaveBeenCalledTimes(1);
   });
 
-  it('opens the project’s own chat from the page’s header on the Chats screen, drawing no dock', async () => {
-    projectsApi.openProjectChat.mockResolvedValue({ id: 'chat-1' });
-    const onOpenThread = vi.fn();
-    await mountOpen({ onOpenThread });
-
+  async function pressChangeWithChat(): Promise<void> {
     await act(async () => {
       document.body
         .querySelector<HTMLButtonElement>(
@@ -1473,8 +1471,31 @@ describe('Projects page', () => {
         .click();
     });
     await settle();
+  }
 
-    expect(projectsApi.openProjectChat).toHaveBeenCalledWith({
+  async function pressNamed(label: string): Promise<void> {
+    await act(async () => {
+      [...document.body.querySelectorAll<HTMLButtonElement>('button')]
+        .find((button) => button.textContent?.trim() === label)!
+        .click();
+    });
+    await settle();
+  }
+
+  it('sets up a new project chat when it has none, then opens it on the Chats screen, drawing no dock', async () => {
+    projectsApi.listProjectChats.mockResolvedValue({ chats: [] });
+    projectsApi.startProjectChat.mockResolvedValue({ id: 'chat-1' });
+    const onOpenThread = vi.fn();
+    await mountOpen({ onOpenThread });
+
+    await pressChangeWithChat();
+    expect(projectsApi.listProjectChats).toHaveBeenCalledWith({
+      projectId: 'p1',
+    });
+    expect(projectsApi.startProjectChat).not.toHaveBeenCalled();
+    await pressNamed('Start chat');
+
+    expect(projectsApi.startProjectChat).toHaveBeenCalledWith({
       projectId: 'p1',
       startProjectChatDto: expect.objectContaining({
         approval: 'acceptEdits',
@@ -1486,28 +1507,41 @@ describe('Projects page', () => {
     ).toBeNull();
   });
 
-  it('brings an archived project chat back from the archive before it opens', async () => {
-    projectsApi.openProjectChat.mockResolvedValue({
-      id: 'chat-1',
-      archivedAt: '2026-11-20T10:00:00.000Z',
+  it('restores an archived project chat only on its Restore press, before it opens', async () => {
+    projectsApi.listProjectChats.mockResolvedValue({
+      chats: [
+        {
+          runId: 'chat-1',
+          title: 'Project: App',
+          status: 'completed',
+          createdAt: '2026-11-18T10:00:00.000Z',
+          archivedAt: '2026-11-20T10:00:00.000Z',
+          agentKind: 'claude',
+          model: null,
+        },
+      ],
     });
     const onOpenThread = vi.fn();
     await mountOpen({ onOpenThread });
 
-    await act(async () => {
-      document.body
-        .querySelector<HTMLButtonElement>(
-          'button[aria-label="Change with chat"]',
-        )!
-        .click();
-    });
-    await settle();
+    await pressChangeWithChat();
+    expect(chatsApi.unarchiveChat).not.toHaveBeenCalled();
+    expect(
+      document.body.querySelector('[data-slot="change-chat-chooser"]'),
+    ).not.toBeNull();
+    projectsApi.reopenProjectChat.mockResolvedValue({ id: 'chat-1' });
+    await pressNamed('Restore');
 
+    expect(projectsApi.reopenProjectChat).toHaveBeenCalledWith({
+      projectId: 'p1',
+      runId: 'chat-1',
+    });
     expect(chatsApi.unarchiveChat).toHaveBeenCalledWith({ runId: 'chat-1' });
     expect(onOpenThread).toHaveBeenCalledWith('chat-1');
     expect(chatsApi.unarchiveChat.mock.invocationCallOrder[0]!).toBeLessThan(
       onOpenThread.mock.invocationCallOrder[0]!,
     );
+    expect(projectsApi.startProjectChat).not.toHaveBeenCalled();
   });
 
   it('writes what was just typed in the instructions before the project chat’s turn starts', async () => {

@@ -1206,6 +1206,7 @@ async function renderCard({
   onDelete,
   over = {},
   teams = [],
+  working = false,
 }: {
   status?: TaskDto['status'];
   listChats: () => Promise<RunDto[]>;
@@ -1219,6 +1220,7 @@ async function renderCard({
   onDelete?: (options: { stopAgent: boolean }) => void | Promise<void>;
   over?: Partial<TaskDto>;
   teams?: readonly { slug: string; name: string }[];
+  working?: boolean;
 }): Promise<void> {
   unmountPrevious();
   container = document.createElement('div');
@@ -1241,6 +1243,7 @@ async function renderCard({
         teamsApi={{ listTeamRuns }}
         runClient={runClient}
         teams={teams}
+        working={working}
       />,
     );
   });
@@ -1536,6 +1539,7 @@ describe('TaskDetail — a card attached to a thread', () => {
       status: 'in_progress',
       listChats: async () => [threadRun({ status: 'running' })],
       over: { runAttached: true },
+      working: true,
     });
 
     expect(runsAs()?.textContent).toContain(
@@ -1546,6 +1550,69 @@ describe('TaskDetail — a card attached to a thread', () => {
       'An agent is working this task in its thread.',
     );
     expect(container!.textContent).not.toContain('its own worktree');
+  });
+});
+
+describe('TaskDetail — an attached card whose thread is gone or unread', () => {
+  const groupNamed = (name: string): HTMLElement | null =>
+    [...document.body.querySelectorAll('h3')]
+      .find((node) => node.textContent === name)
+      ?.closest('section') ?? null;
+
+  it('reads a card whose attached thread was archived as no longer attached', async () => {
+    let refile: ((runs: RunDto[]) => void) | null = null;
+    const live = {
+      id: 'run-1',
+      archivedAt: null,
+      status: 'completed',
+      agentKind: 'claude',
+      teamId: null,
+      cwd: '/tmp/thread',
+    } as unknown as RunDto;
+    await renderCard({
+      status: 'in_progress',
+      listChats: async () => [live],
+      over: { runAttached: true },
+      runClient: {
+        onRunStatus: () => () => undefined,
+        onRunsChanged: (listener) => {
+          refile = listener;
+          return () => undefined;
+        },
+        onRunDeleted: () => () => undefined,
+      },
+    });
+    expect(groupNamed('Runs as')?.textContent).toContain(
+      'from the attached thread',
+    );
+
+    act(() => {
+      refile?.([{ ...live, archivedAt: '2026-12-12T10:00:00.000Z' }]);
+    });
+
+    const group = groupNamed('Runs as');
+    expect(group?.textContent).not.toContain('from the attached thread');
+    expect(group?.textContent).not.toContain('Run continues this thread.');
+    expect(
+      document.body.querySelector('[aria-label="Agent or team for this task"]'),
+    ).not.toBeNull();
+  });
+
+  it('never says an agent works an attached card whose thread it cannot read', async () => {
+    await renderCard({
+      status: 'in_progress',
+      listChats: () => Promise.reject(new Error('daemon unreachable')),
+      over: { runAttached: true },
+    });
+
+    expect(document.body.textContent).not.toContain('Follow the agent');
+    expect(groupNamed('Runs as')?.textContent).toContain(
+      'Run continues this thread.',
+    );
+    expect(groupNamed('Runs as')?.textContent).not.toContain('Working now');
+    expect(
+      document.body.querySelector('[data-slot="result-mark"]'),
+    ).toBeNull();
   });
 });
 

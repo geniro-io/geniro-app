@@ -947,6 +947,7 @@ export function Tasks({
           // carries the previous card's text and blur writes it onto this one.
           key={openTask.id}
           task={openTask}
+          working={activeByTask.has(openTask.id)}
           projectTaskKey={openTaskProject?.taskKey ?? null}
           projectFolder={openTaskProject?.folder ?? null}
           projectTarget={

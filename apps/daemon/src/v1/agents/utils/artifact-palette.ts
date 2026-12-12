@@ -25,9 +25,13 @@ const TOKENS = Object.fromEntries(
  *
  * Solid fills are for controls: a rule whose elements span an area (a header
  * band, a card) gets a tint or the subtle panel instead, its text the body
- * colour, and its accent border a softened one. A small element whose text is
- * a status colour keeps a tint of that status even where its own fill is close
- * to the ground, so a row of status pills stays a row of pills.
+ * colour, and its accent border a softened one. A colour filling a label that
+ * is not a control (a pill, a badge, a band) becomes a tint of it with its text
+ * in that colour, while a fill with no text (a bar, a dot) stays solid, and
+ * a small element whose text is a status colour keeps a tint of that status
+ * even where its own fill is close to the ground, so a row of status pills
+ * stays a row of pills. A dark or greyish colour (a brown, a slate) is ink,
+ * never a status: as a border it becomes the body text colour, as its text does.
  *
  * Left as the page wrote it: anything already reading a `--geniro-` token,
  * style sheets loaded from a CDN (the browser does not let a page read them),
@@ -221,12 +225,23 @@ export const ARTIFACT_PALETTE_SCRIPT = `
     }
     return ctx.list;
   }
+  var CONTROLS = 'button, a[href], input, select, textarea, summary, [role="button"], [class*="btn"], [class*="button"]';
+  function control(el) {
+    try { return el.matches(CONTROLS); } catch (err) { return false; }
+  }
+  var tinted = new WeakMap();
+  function labels(ctx) {
+    return elementsOf(ctx).some(function (el) { return !control(el) && /\\S/.test(el.textContent || ''); });
+  }
   function large(el) {
     var r = el.getBoundingClientRect();
-    return r.height > 56 && r.width * r.height > 20000;
+    return r.height > 40 && r.width * r.height > 20000;
   }
   function spansArea(ctx) {
-    return elementsOf(ctx).some(large);
+    return elementsOf(ctx).some(function (el) { return !control(el) && large(el); });
+  }
+  function quiet(t) {
+    return neutral(t) || (t.chroma < WARM && Math.abs(t.l - ground.l) >= 0.22);
   }
   function filled(el) {
     var cs = getComputedStyle(el);
@@ -235,13 +250,27 @@ export const ARTIFACT_PALETTE_SCRIPT = `
     var painted = c ? c.a > 0.04 : !!value && value !== 'transparent' && value !== 'rgba(0, 0, 0, 0)';
     return painted || (!!cs.backgroundImage && cs.backgroundImage !== 'none');
   }
-  function onAreaFill(ctx) {
-    return elementsOf(ctx).some(function (el) {
-      for (var node = el; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
-        if (filled(node)) return large(node);
-      }
-      return false;
-    });
+  function fillOf(el) {
+    for (var node = el; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
+      if (filled(node)) return node;
+    }
+    return null;
+  }
+  function onFill(ctx) {
+    var els = elementsOf(ctx);
+    for (var i = 0; i < els.length; i++) {
+      var fill = fillOf(els[i]);
+      if (!fill) continue;
+      if (large(fill)) return T.fg;
+      if (control(fill)) continue;
+      if (tinted.has(fill)) return T[tinted.get(fill)];
+      var c = parse(getComputedStyle(fill).backgroundColor);
+      if (!c) continue;
+      var t = describe(c);
+      if (t.chroma < WARM) continue;
+      return T[statusOf(t.hue)];
+    }
+    return T['primary-fg'];
   }
   function statusText(ctx) {
     var els = elementsOf(ctx);
@@ -259,7 +288,7 @@ export const ARTIFACT_PALETTE_SCRIPT = `
   function background(c, state, ctx) {
     if (c.a < 0.04) return null;
     var t = onGround(c), d = Math.abs(t.l - ground.l);
-    if (neutral(t)) {
+    if (quiet(t)) {
       if (d >= 0.35) return spansArea(ctx) ? T.subtle : T.fg;
       var pill = !state && t.chroma >= NEUTRAL ? statusText(ctx) : null;
       if (pill) return tint(pill);
@@ -267,20 +296,23 @@ export const ARTIFACT_PALETTE_SCRIPT = `
       return t.l > ground.l ? T.surface : T.subtle;
     }
     var name = statusOf(t.hue);
-    if (d < 0.22 || spansArea(ctx)) return tint(name);
+    if (d < 0.22 || spansArea(ctx) || labels(ctx)) {
+      elementsOf(ctx).forEach(function (el) { tinted.set(el, name); });
+      return tint(name);
+    }
     return state ? 'color-mix(in srgb, ' + T[name] + ' 85%, ' + T.bg + ')' : T[name];
   }
   function text(c, state, ctx) {
     if (c.a < 0.04) return null;
     var t = onGround(c), k = contrast(t, ground);
-    if (k < 2.2) return onAreaFill(ctx) ? T.fg : T['primary-fg'];
+    if (k < 2.2) return onFill(ctx);
     if (t.chroma < WARM) return k >= 7.5 ? T.fg : T.muted;
     return T[statusOf(t.hue)];
   }
   function border(c, state, ctx) {
     if (c.a < 0.04) return null;
     var t = onGround(c);
-    if (neutral(t)) return T.border;
+    if (quiet(t)) return !spansArea(ctx) && contrast(t, ground) >= 7.5 ? T.fg : T.border;
     var name = statusOf(t.hue);
     return Math.abs(t.l - ground.l) < 0.22 || spansArea(ctx)
       ? 'color-mix(in srgb, ' + T[name] + ' ' + (spansArea(ctx) ? 25 : 40) + '%, ' + T.border + ')'

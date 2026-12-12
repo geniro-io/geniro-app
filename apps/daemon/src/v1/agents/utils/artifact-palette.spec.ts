@@ -229,3 +229,60 @@ body { background: #ffffff; color: #111111; }
     );
   });
 });
+
+describe('ARTIFACT_PALETTE_SCRIPT on dark warm colours and status fills', () => {
+  it('reads a dark brown as ink in a border and in text alike, never as a status', () => {
+    const sheet = page(
+      'body { background: #f5efe0; color: #3b2f2f; } .btn { border: 2px solid #8b1e3f; color: #8b1e3f; } .btn.sel { border: 2px solid #5a3e36; color: #5a3e36; }',
+      '<button class="btn" data-w="90" data-h="36">a</button><button class="btn sel" data-w="90" data-h="36">b</button>',
+    );
+    run();
+
+    const sel = ruleOf(sheet, '.btn.sel');
+    expect(sel.getPropertyValue('color')).toMatch(/^var\(--geniro-fg, /);
+    expect(sel.cssText).toMatch(/border[^;]*var\(--geniro-fg, /);
+    expect(sel.cssText).not.toContain('--geniro-danger');
+  });
+
+  it('turns a solid status fill on a pill or a band into a tint with status text, and keeps it solid on a control or a bar', () => {
+    const sheet = page(
+      'body { background: #ffffff; color: #111111; } h1 { color: #4338ca; } .band { background: #16a34a; color: #ffffff; } .delete { background: #dc2626; color: #ffffff; } .bar { background: #16a34a; }',
+      '<h1>Report</h1><div class="bar" data-w="300" data-h="8"></div><span id="pill" style="background: #dc2626; color: #ffffff; border-radius: 999px" data-w="60" data-h="22">Failed</span><div class="band" data-w="800" data-h="52">Deployed</div><button class="delete" data-w="90" data-h="36">Delete</button>',
+    );
+    document.body.dataset.w = '1000';
+    run();
+
+    const pill = document.getElementById('pill')!.style;
+    expect(pill.cssText).toMatch(
+      /background[^;]*color-mix\(in srgb, var\(--geniro-danger, [^)]*\) 14%, transparent\)/,
+    );
+    expect(pill.getPropertyValue('color')).toMatch(/^var\(--geniro-danger, /);
+    expect(ruleOf(sheet, '.band').getPropertyValue('background-color')).toMatch(
+      /^color-mix\(in srgb, var\(--geniro-success, [^)]*\) 14%, transparent\)$/,
+    );
+    expect(ruleOf(sheet, '.band').getPropertyValue('color')).toMatch(
+      /^var\(--geniro-fg, /,
+    );
+    expect(
+      ruleOf(sheet, '.delete').getPropertyValue('background-color'),
+    ).toMatch(/^var\(--geniro-danger, /);
+    expect(ruleOf(sheet, '.bar').getPropertyValue('background-color')).toMatch(
+      /^var\(--geniro-success, /,
+    );
+  });
+
+  it('gives a label filled with the accent a tint of it and accent text', () => {
+    const sheet = page(
+      'body { background: #ffffff; color: #111111; } h1 { color: #4338ca; } .badge { background: #4338ca; color: #ffffff; }',
+      '<h1>Report</h1><span class="badge" data-w="40" data-h="20">New</span>',
+    );
+    run();
+
+    expect(
+      ruleOf(sheet, '.badge').getPropertyValue('background-color'),
+    ).toMatch(/^color-mix\(in srgb, var\(--geniro-primary, /);
+    expect(ruleOf(sheet, '.badge').getPropertyValue('color')).toMatch(
+      /^var\(--geniro-primary, /,
+    );
+  });
+});

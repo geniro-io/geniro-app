@@ -8,8 +8,8 @@ import { registerOverlayCloser } from '../overlay-closers';
 import { usePhoneBackEntry } from '../use-phone-back-entry';
 import { pushEscapeLayer } from './escape-layers';
 import { useReturnFocus } from './return-focus';
-import { showInTopLayer } from './top-layer';
 import { Row, RowText } from './row';
+import { showInTopLayer } from './top-layer';
 import { PANEL_EXIT_MS, usePresence } from './use-presence';
 import { cn } from './utils';
 

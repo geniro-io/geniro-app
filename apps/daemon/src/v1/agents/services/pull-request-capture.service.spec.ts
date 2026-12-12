@@ -1,9 +1,9 @@
 import type * as timersPromisesModule from 'node:timers/promises';
 
 import type { EntityManager } from '@mikro-orm/sqlite';
-import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { spyOnLogger } from '../../../__tests__/spy-on-logger';
 import type { Item } from '../../runs/entity/item.entity';
 import type { Run } from '../../runs/entity/run.entity';
 import { AgentKind } from '../../runs/runs.types';
@@ -2197,9 +2197,7 @@ describe('PullRequestCaptureService — telling the activity ledger which pull r
         call(1, 'toolu_1', 'gh pr create'),
         result(2, 'toolu_1', CREATED, OPENED_AT),
       ];
-      const warn = vi
-        .spyOn(Logger.prototype, 'warn')
-        .mockImplementation(() => {});
+      const warn = spyOnLogger(PullRequestCaptureService.name);
       const { service, captured } = announcing(rows, {
         ...daos(rows).itemDao,
         earliestToolResultTimes,

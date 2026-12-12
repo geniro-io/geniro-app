@@ -8,9 +8,9 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { spyOnLogger } from '../../../__tests__/spy-on-logger';
 import type * as environments from '../../../environments';
 import { DAEMON_HEARTBEAT_NAME } from '../../../utils/handshake';
 import {
@@ -93,9 +93,7 @@ describe('DaemonHeartbeatService', () => {
   });
 
   it('logs a failed write once, not on every beat, and again after a recovery', () => {
-    const warn = vi
-      .spyOn(Logger.prototype, 'warn')
-      .mockImplementation(() => undefined);
+    const warn = spyOnLogger(DaemonHeartbeatService.name);
     const missing = join(dir, 'missing');
     userData.dir = missing;
 

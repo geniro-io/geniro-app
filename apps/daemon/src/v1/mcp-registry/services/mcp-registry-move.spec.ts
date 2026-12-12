@@ -2,7 +2,15 @@ import { chmodSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { NotFoundException } from '@packages/common';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from 'vitest';
 
 import type { RuntimeInfo } from '../../../auth/runtime';
 import {
@@ -49,6 +57,7 @@ interface Harness {
   gateway: McpGatewayService;
   keychain: FakeKeychain;
   pool: McpClientPool;
+  checks: MockInstance<McpServerRuntime['check']>;
 }
 
 /** The registry over a real store and real Claude config files in a temp home. */
@@ -97,6 +106,7 @@ function harness(
     tempListsStore(),
   );
   runtime.onModuleInit();
+  const checks = vi.spyOn(runtime, 'check');
   const discovery = new McpDiscoveryService(
     adapters,
     { listAll: () => Promise.resolve(projectRows) } as unknown as ProjectDao,
@@ -123,7 +133,7 @@ function harness(
     discovery,
   );
   gateway.onModuleInit();
-  return { store, discovery, registry, gateway, keychain, pool };
+  return { store, discovery, registry, gateway, keychain, pool, checks };
 }
 
 function turnOf(
@@ -175,6 +185,10 @@ describe('McpRegistryService moves a server out of the CLI profiles', () => {
   });
 
   afterEach(async () => {
+    // A check left running logs its failure inside a later spec file's tests.
+    await Promise.allSettled(
+      h?.checks.mock.results.map((result): unknown => result.value) ?? [],
+    );
     h?.pool.onApplicationShutdown();
     h = null;
     await Promise.all(servers.splice(0).map((server) => server.close()));
@@ -240,7 +254,7 @@ describe('McpRegistryService moves a server out of the CLI profiles', () => {
   });
 
   it('ticks a no-sign-in command server in every profile that holds it, and moves it from both', async () => {
-    const command = { command: 'npx', args: ['tool-mcp'] };
+    const command = { command: 'false', args: ['tool-mcp'] };
     const { discovery, registry, store } = setUp(
       { tool: command },
       { tool: command },
@@ -550,15 +564,17 @@ describe('McpRegistryService moves a server out of the CLI profiles', () => {
   });
 
   it('ties a CLI copy to the server a project already holds when an item names that project', async () => {
+    const live = await startLoopbackMcpServer({ tools: ['echo'] });
+    servers.push(live);
     const folder = tempDir('mcp-move-project-');
     const { discovery, registry, store } = setUp(
-      { linear: keyed(LINEAR_A) },
+      { linear: keyed(live.url) },
       {},
       [{ id: 'p1', name: 'App', folder }],
     );
     await registry.add('p1', 'linear-app', {
       kind: 'remote',
-      url: LINEAR_A,
+      url: live.url,
       auth: 'none',
     });
     const listed = (await discovery.list(profiles)).servers[0];

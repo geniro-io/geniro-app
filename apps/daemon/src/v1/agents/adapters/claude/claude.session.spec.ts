@@ -1,9 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FakeChild, fakeSpawn } from '../../__tests__/fake-child';
 import type { AgentTurnInput } from '../adapter.types';
 import { ClaudeAdapter } from './claude.adapter';
-import { CLAUDE_BROWSER_TOOLS_OPTION } from './claude.const';
+import {
+  CLAUDE_BROWSER_TOOLS_OPTION,
+  CLAUDE_MCP_READY_POLL_MS,
+} from './claude.const';
 
 /** A real chat turn: a mode is what keeps stdin — and so the session — open. */
 const CHAT: AgentTurnInput = {
@@ -533,7 +536,13 @@ class McpStatusChild extends FakeChild {
 }
 
 describe('a claude session holds its first prompt for the MCP servers', () => {
+  // The gate's poll gaps run on fake timers, so they never race a real deadline.
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('sends nothing until the CLI reports every server settled', async () => {
+    vi.useFakeTimers();
     // The wiring, pinned end to end: the gate lives on the driver and the hold
     // lives in the transport, but neither does anything unless the session
     // actually hands one to the other. Without that one line the fix is inert
@@ -553,14 +562,16 @@ describe('a claude session holds its first prompt for the MCP servers', () => {
     // Polling has begun and the user's message has NOT gone out with it.
     expect(child.stdin.written).not.toContain('first');
 
-    await vi.waitFor(() => expect(child.stdin.written).toContain('first'));
+    await vi.advanceTimersByTimeAsync(3 * CLAUDE_MCP_READY_POLL_MS);
+    expect(child.stdin.written).toContain('first');
     // Three readings: pending, settled, and the repeat that confirms it.
     expect(child.polls).toBe(3);
     endTurn(child);
     await first?.done;
-  }, 10_000);
+  });
 
   it('does not hold the SECOND turn — the wait belongs to the process', async () => {
+    vi.useFakeTimers();
     // Re-asking would add the poll gap to every message of the chat, and could
     // never find anything: the servers have been up since the first turn.
     const child = new McpStatusChild([[{ name: 'a', status: 'connected' }]]);
@@ -570,7 +581,8 @@ describe('a claude session holds its first prompt for the MCP servers', () => {
     });
 
     const first = session.startTurn(CHAT, () => {});
-    await vi.waitFor(() => expect(child.stdin.written).toContain('first'));
+    await vi.advanceTimersByTimeAsync(2 * CLAUDE_MCP_READY_POLL_MS);
+    expect(child.stdin.written).toContain('first');
     endTurn(child);
     await first?.done;
     const pollsAfterFirst = child.polls;
@@ -583,7 +595,7 @@ describe('a claude session holds its first prompt for the MCP servers', () => {
     expect(child.polls).toBe(pollsAfterFirst);
     endTurn(child);
     await second?.done;
-  }, 10_000);
+  });
 
   it('does not hold a turn that loads no servers by construction', async () => {
     // `isolateMcpServers` runs under `--strict-mcp-config` with an empty

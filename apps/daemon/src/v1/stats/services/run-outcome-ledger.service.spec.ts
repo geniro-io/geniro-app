@@ -3,7 +3,6 @@ import {
   MikroORM,
   UnderscoreNamingStrategy,
 } from '@mikro-orm/sqlite';
-import { Logger } from '@nestjs/common';
 import {
   afterAll,
   afterEach,
@@ -15,6 +14,7 @@ import {
   vi,
 } from 'vitest';
 
+import { spyOnLogger } from '../../../__tests__/spy-on-logger';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import type {
   ItemWire,
@@ -209,9 +209,7 @@ describe('RunOutcomeLedgerService (in-memory sqlite)', () => {
     });
 
     it('copies nothing for any other row, and warns for an outcome it cannot read', async () => {
-      const warn = vi
-        .spyOn(Logger.prototype, 'warn')
-        .mockImplementation(() => undefined);
+      const warn = spyOnLogger(RunOutcomeLedgerService.name);
 
       publish(3, 'team_note', { kind: 'fact', text: 'x' });
       publish(4, 'run_outcome', { ...payload(), acceptance: 'merged' });
@@ -226,9 +224,7 @@ describe('RunOutcomeLedgerService (in-memory sqlite)', () => {
     });
 
     it('warns and carries on when the ledger write fails', async () => {
-      const warn = vi
-        .spyOn(Logger.prototype, 'warn')
-        .mockImplementation(() => undefined);
+      const warn = spyOnLogger(RunOutcomeLedgerService.name);
       vi.spyOn(dao, 'upsertRunOutcome').mockRejectedValueOnce(
         new Error('database is locked'),
       );
@@ -241,9 +237,7 @@ describe('RunOutcomeLedgerService (in-memory sqlite)', () => {
   });
 
   it('logs a failed boot sweep instead of throwing it into the bus subscription', async () => {
-    const warn = vi
-      .spyOn(Logger.prototype, 'warn')
-      .mockImplementation(() => undefined);
+    const warn = spyOnLogger(RunOutcomeLedgerService.name);
     vi.spyOn(service, 'sweep').mockRejectedValueOnce(new Error('disk I/O'));
 
     expect(() => service.onModuleInit()).not.toThrow();

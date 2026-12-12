@@ -1,7 +1,7 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
-import { Logger } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { spyOnLogger } from '../../../__tests__/spy-on-logger';
 import type { ItemWire, PromptCacheWarmupSpend } from '../../agents/chat.types';
 import type { NodeStateDao } from '../../agents/dao/node-state.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
@@ -353,9 +353,7 @@ describe('UsageRecorderService', () => {
     recordOnce = vi.fn(async () => {
       throw new Error('disk full');
     });
-    const warn = vi
-      .spyOn(Logger.prototype, 'warn')
-      .mockImplementation(() => {});
+    const warn = spyOnLogger(UsageRecorderService.name);
     start();
 
     bus.publish({ runId: 'run-a', item: usageItem() });
@@ -366,7 +364,6 @@ describe('UsageRecorderService', () => {
     // subscription down with it.
     bus.publish({ runId: 'run-a', item: usageItem({ seq: 5 }) });
     await vi.waitFor(() => expect(recordOnce).toHaveBeenCalledTimes(2));
-    warn.mockRestore();
   });
   describe('polled spend', () => {
     /** A cursor run the account poll has priced, as its run row reads. */
@@ -502,9 +499,7 @@ describe('UsageRecorderService', () => {
       recordPolledSpend = vi.fn(async () => {
         throw new Error('disk full');
       });
-      const warn = vi
-        .spyOn(Logger.prototype, 'warn')
-        .mockImplementation(() => {});
+      const warn = spyOnLogger(UsageRecorderService.name);
       start();
 
       announceSpend();
@@ -515,7 +510,6 @@ describe('UsageRecorderService', () => {
       await vi.waitFor(() =>
         expect(recordPolledSpend).toHaveBeenCalledTimes(2),
       );
-      warn.mockRestore();
     });
   });
 
@@ -592,9 +586,7 @@ describe('UsageRecorderService', () => {
       recordPromptCacheWarmup = vi.fn(async () => {
         throw new Error('disk full');
       });
-      const warn = vi
-        .spyOn(Logger.prototype, 'warn')
-        .mockImplementation(() => {});
+      const warn = spyOnLogger(UsageRecorderService.name);
       start();
 
       bus.publishPromptCacheWarmup(warmupSpend());
@@ -605,7 +597,6 @@ describe('UsageRecorderService', () => {
       await vi.waitFor(() =>
         expect(recordPromptCacheWarmup).toHaveBeenCalledTimes(2),
       );
-      warn.mockRestore();
     });
   });
 });

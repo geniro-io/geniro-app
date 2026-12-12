@@ -150,6 +150,7 @@ function toolUsageRow(subject: string, calls: number): ToolUsageRowWire {
     subagentCalls: 0,
     scriptCalls: 0,
     cliScriptCalls: 0,
+    agents: [],
     errors: 0,
     refused: 0,
     avgDurationMs: null,

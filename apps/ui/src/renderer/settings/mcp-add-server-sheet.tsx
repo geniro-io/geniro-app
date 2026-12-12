@@ -10,6 +10,10 @@ import type {
 import { ErrorText } from '../components/error-text';
 import { Field } from '../components/field';
 import {
+  lastSegment,
+  profileLabelOf,
+} from '../components/mcp-migration-groups';
+import {
   copyRequestOf,
   registryScopeOf,
 } from '../components/mcp-server-labels';
@@ -614,18 +618,13 @@ export function McpAddServerSheet({
               key={copy.id}
               checked={ticked.has(copy.id)}
               onCheckedChange={(on) => toggleCopy(copy.id, on)}
-              label={`Switch off ${copy.cli} · ${copy.profileName ?? 'Default'}${
+              label={`Switch off ${copy.cli} · ${profileLabelOf(copy)}${
                 copy.scope === 'user'
                   ? ''
                   : ` · ${copy.scope}${
                       copy.folder === null
                         ? ''
-                        : ` ${
-                            copy.folder
-                              .split('/')
-                              .filter((part) => part !== '')
-                              .at(-1) ?? ''
-                          }`
+                        : ` ${lastSegment(copy.folder) ?? ''}`
                     }`
               }’s copy`}
             />

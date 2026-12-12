@@ -15,11 +15,11 @@ import {
   lastSegment,
   type McpMoveGroup,
   namedProfileOf,
+  profileLabelOf,
 } from './mcp-migration-groups';
 import { McpServerIcon } from './mcp-server-icon';
 import {
   addressOf,
-  DEFAULT_PROFILE_NAME,
   registryStatus,
   signsIn,
 } from './mcp-server-labels';
@@ -37,10 +37,6 @@ import { cn } from './ui/utils';
 
 const KEY_COPY = 'Copy key(s) to Keychain';
 const PROJECT_COPY = ' · this project';
-
-function profileName(source: McpDiscoveredSource): string {
-  return namedProfileOf(source) ?? DEFAULT_PROFILE_NAME;
-}
 
 /** A plugin reads as `plugin · <server>`: the last part of its `plugin:<plugin>:<server>` name. */
 function scopeTextOf(source: McpDiscoveredSource): string {
@@ -63,7 +59,7 @@ const LABEL_LEVELS: readonly ((source: McpDiscoveredSource) => string)[] = [
   (source) =>
     source.cli +
     ' · ' +
-    profileName(source) +
+    profileLabelOf(source) +
     ' (' +
     (lastSegment(source.profile) ?? 'default folder') +
     ') · ' +

@@ -1,5 +1,6 @@
 import * as React from 'react';
 
+import { readableDaemonError } from '../daemon-api';
 import { cn } from './ui/utils';
 
 /**
@@ -16,7 +17,7 @@ export function ErrorText({
       role="alert"
       className={cn('text-sm break-words text-destructive', className)}
       {...props}>
-      {children}
+      {typeof children === 'string' ? readableDaemonError(children) : children}
     </p>
   );
 }

@@ -95,13 +95,17 @@ describe('useBackgroundJobs', () => {
   it('keeps the last answer and says why a read failed', async () => {
     act(() => root.render(<Probe />));
     await flush();
-    listBackgroundJobs.mockRejectedValueOnce(new Error('daemon down'));
+    listBackgroundJobs.mockRejectedValueOnce(
+      new Error(
+        'daemon GET /v1/background-jobs?limit=8 failed (500): {"statusCode":500,"code":"INTERNAL"}',
+      ),
+    );
 
     changed.forEach((listener) => listener());
     await flush();
 
     expect(seen.at(-1)?.data).toEqual(BACKGROUND_JOBS);
-    expect(seen.at(-1)?.error).toBe('Error: daemon down');
+    expect(seen.at(-1)?.error).toBe('The daemon answered with an error (500).');
   });
 
   it('reads again on retry after a failed first read', async () => {
@@ -157,7 +161,7 @@ describe('useBackgroundJobHistory', () => {
     act(() => root.render(<Probe open />));
     await flush();
 
-    expect(history?.error).toBe('Error: daemon down');
+    expect(history?.error).toBe('daemon down');
     expect(history?.loading).toBe(false);
 
     act(() => history?.loadMore());

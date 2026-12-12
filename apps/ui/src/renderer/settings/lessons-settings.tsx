@@ -220,7 +220,7 @@ export function LessonsSettingsPanel({
           configProfiles: settings.configProfiles,
         });
       })
-      .catch((err: unknown) => setError(String(err)));
+      .catch((err: unknown) => setError(describeDaemonError(err)));
   }, []);
 
   const reloadSpend = useLatestCallback((): void => {
@@ -265,7 +265,7 @@ export function LessonsSettingsPanel({
       .updateSettings({ lessons: next })
       .catch((err: unknown) => {
         setLessons(before);
-        setError(String(err));
+        setError(describeDaemonError(err));
       });
   };
 

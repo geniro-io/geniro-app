@@ -131,12 +131,17 @@ describe('BackgroundJobsButton', () => {
 
     expect(document.body.textContent).toContain('Loading background work…');
     expect(document.body.textContent).not.toContain('Nothing has run');
+    expect(document.body.textContent).not.toContain('nothing running');
   });
 
   it('shows a failed first read as its reason with Retry, which reads again', () => {
     const { onRetry } = mount({ data: null, error: 'Error: daemon down' });
 
+    expect(document.body.textContent).toContain(
+      'Couldn’t load background work.',
+    );
     expect(document.body.textContent).toContain('Error: daemon down');
+    expect(document.body.textContent).not.toContain('nothing running');
     expect(document.body.textContent).not.toContain('Loading background work…');
     expect(document.body.textContent).not.toContain('Nothing has run');
     act(() => {

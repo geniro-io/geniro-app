@@ -540,6 +540,27 @@ describe('SearchSettings', () => {
     expect(storage.forgetStorageReading).toHaveBeenCalled();
   });
 
+  it('names a failed status read in words with Retry, never the request', async () => {
+    const h = harness(state({ phase: 'ready', modelBytes: TOTAL }), null);
+    h.api.getEmbeddingStatus.mockRejectedValueOnce(
+      new Error(
+        'daemon GET /v1/embeddings/status failed (500): {"statusCode":500,"code":"INTERNAL"}',
+      ),
+    );
+    await mount(<SearchSettings api={h.api} events={h.events} />);
+
+    const failed = container!.querySelector('[data-slot="load-failed"]')!;
+    expect(failed.textContent).toContain('Couldn’t load the search status.');
+    expect(failed.textContent).toContain(
+      'The daemon answered with an error (500).',
+    );
+    expect(textOf()).not.toContain('/v1/embeddings/status');
+
+    await press(buttonNamed('Retry'));
+
+    expect(h.api.getEmbeddingStatus).toHaveBeenCalledTimes(2);
+  });
+
   it('re-reads the index status at most once a second while its changes keep arriving', async () => {
     const h = harness(state({ phase: 'ready', modelBytes: TOTAL }));
     await mount(<SearchSettings api={h.api} events={h.events} />);

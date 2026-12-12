@@ -2374,6 +2374,7 @@ export function Teams({
                   stats={teamStats.data}
                   loading={teamStats.loading}
                   error={teamStats.error}
+                  onRetry={teamStats.reload}
                   memberOf={(memberId) => {
                     const member = open.members.find(
                       (entry) => entry.id === memberId,

@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { DataState } from './load-state';
+import { DataState, LoadFailed } from './load-state';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -128,5 +128,30 @@ describe('DataState', () => {
   it('draws a node loader as given, such as a skeleton', () => {
     const view = render({ loading: <div data-testid="skeleton" /> });
     expect(view.querySelector('[data-testid="skeleton"]')).not.toBeNull();
+  });
+});
+
+describe('LoadFailed inline', () => {
+  it('puts what did not load, the readable reason and Retry on one line', () => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    const onRetry = vi.fn();
+    act(() => {
+      root!.render(
+        <LoadFailed
+          layout="inline"
+          what="this sub-agent’s steps"
+          message='Error: daemon GET /v1/chats/r/calls/c failed (500): {"statusCode":500}'
+          onRetry={onRetry}
+        />,
+      );
+    });
+    const alert = container.querySelector('[data-slot="load-failed"]')!;
+    expect(alert.textContent).toBe(
+      'Couldn’t load this sub-agent’s steps.The daemon answered with an error (500).Retry',
+    );
+    act(() => alert.querySelector('button')?.click());
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });

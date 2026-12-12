@@ -103,6 +103,7 @@ import {
   daemonErrorCode,
   daemonErrorDetail,
   daemonErrorStatus,
+  describeDaemonError,
   isRunBusyError,
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
@@ -1883,6 +1884,13 @@ export function Chats({
   const phoneListPage =
     narrowViewport && activeRunId === null && !mobileComposeOpen;
   const phoneDetailPage = narrowViewport && !phoneListPage;
+  const listShowsItsFailure =
+    !isHosted &&
+    activeRunId === null &&
+    runs.length === 0 &&
+    error !== null &&
+    stripMessageOf(error).source === 'runs' &&
+    (!narrowViewport || phoneListPage);
 
   // Null unless there IS something older, so the scroll listener's own guard is
   // "can this thread page at all" rather than a second copy of that question.
@@ -7181,7 +7189,7 @@ export function Chats({
    * branch up to date without losing that work.
    */
   const composerNotice: GitNotice | null =
-    error !== null
+    error !== null && !listShowsItsFailure
       ? {
           message: stripMessageOf(error).message,
           tone: 'error',
@@ -7381,7 +7389,7 @@ export function Chats({
           return;
         }
         setError(
-          `Could not load team terminal targets: ${err instanceof Error ? err.message : String(err)}`,
+          `Couldn’t load this team’s agents and terminals: ${describeDaemonError(err)}`,
         );
       });
     return () => {
@@ -11880,7 +11888,9 @@ export function Chats({
                       composer and thread pages — off screen while a phone
                       shows this page, where a failed listing would otherwise
                       read as "No chats yet". */}
-                          {phoneListPage && error !== null ? (
+                          {phoneListPage &&
+                          error !== null &&
+                          !listShowsItsFailure ? (
                             <ErrorBanner
                               className="mx-3 mb-2"
                               message={stripMessageOf(error).message}
@@ -12209,7 +12219,7 @@ export function Chats({
                                       <LoadFailed
                                         className="h-auto"
                                         what="your chats"
-                                        message={stripMessageOf(error).message}
+                                        message={stripMessageOf(error).reason}
                                         onRetry={refreshRuns}
                                       />
                                     </li>

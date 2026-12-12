@@ -645,7 +645,7 @@ export function Storage({
       );
       await measure();
     } catch (err) {
-      setError(String(err));
+      setError(describeDaemonError(err));
     }
   };
 
@@ -661,7 +661,7 @@ export function Storage({
         await measure();
       }
     } catch (err) {
-      setError(String(err));
+      setError(describeDaemonError(err));
     }
   };
 

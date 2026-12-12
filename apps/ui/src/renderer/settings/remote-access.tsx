@@ -24,6 +24,7 @@ import { Button } from '../components/ui/button';
 import { Row, RowText } from '../components/ui/row';
 import { Switch } from '../components/ui/switch';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { describeDaemonError } from '../daemon-api';
 import { isRemoteRuntime } from '../remote/remote-session';
 import {
   REMOTE_ACCESS_SETTINGS,
@@ -399,7 +400,7 @@ export function RemoteAccess({
         // Said rather than swallowed: with nothing read, the switch sits
         // disabled and the page would give no reason why.
         if (mountedRef.current && epoch === pressEpochRef.current) {
-          setError(String(err));
+          setError(describeDaemonError(err));
         }
       });
   }, []);
@@ -500,7 +501,7 @@ export function RemoteAccess({
             return;
           }
           setState((prev) => (prev ? { ...prev, enabled: !next } : prev));
-          setError(String(err));
+          setError(describeDaemonError(err));
         })
         .finally(() => {
           if (mountedRef.current) {
@@ -526,7 +527,7 @@ export function RemoteAccess({
       })
       .catch((err: unknown) => {
         if (mountedRef.current) {
-          setError(String(err));
+          setError(describeDaemonError(err));
         }
       })
       .finally(() => {
@@ -552,7 +553,7 @@ export function RemoteAccess({
         })
         .catch((err: unknown) => {
           if (mountedRef.current) {
-            setError(String(err));
+            setError(describeDaemonError(err));
           }
         })
         .finally(() => {
@@ -577,7 +578,7 @@ export function RemoteAccess({
       })
       .catch((err: unknown) => {
         if (mountedRef.current) {
-          setError(String(err));
+          setError(describeDaemonError(err));
         }
       })
       .finally(() => {

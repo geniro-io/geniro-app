@@ -15,7 +15,7 @@ import { ConfirmActionButton } from '../components/confirm-action-button';
 import { ErrorText } from '../components/error-text';
 import { LiveInput } from '../components/live-text-fields';
 import { useOwnLiveValue } from '../components/live-value';
-import { LoadingState } from '../components/load-state';
+import { LoadFailed, LoadingState } from '../components/load-state';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
@@ -777,9 +777,14 @@ export function SearchSettings({
         {actionError === null ? null : <ErrorText>{actionError}</ErrorText>}
         {scopeError === null ? null : <ErrorText>{scopeError}</ErrorText>}
         {stateReadError === null && statusReadError === null ? null : (
-          <ErrorText>
-            {`Could not read the search status: ${stateReadError ?? statusReadError ?? ''}`}
-          </ErrorText>
+          <LoadFailed
+            className="h-auto items-start p-0 text-left"
+            what="the search status"
+            message={stateReadError ?? statusReadError ?? ''}
+            {...(stateReadError === null
+              ? { onRetry: () => void readNow() }
+              : {})}
+          />
         )}
       </SettingsGroup>
       {onDisk && state !== null ? (

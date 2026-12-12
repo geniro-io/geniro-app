@@ -2826,7 +2826,8 @@ describe('CommandCenter — the board error strip', () => {
     fakes.board = board;
     fakes.apis = { teams: { listTeams: () => Promise.resolve([]) } };
     await renderPage();
-    expect(container.textContent).toContain('Could not read the board');
+    expect(container.textContent).toContain('Couldn’t refresh the board');
+    expect(container.querySelector('[data-slot="load-failed"]')).toBeNull();
 
     act(() => {
       container
@@ -2838,6 +2839,35 @@ describe('CommandCenter — the board error strip', () => {
 
     act(() => {
       buttonNamed('Retry').click();
+    });
+    expect(board.retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a failed first read in the graph pane in place of its loader, with no strip', async () => {
+    const board = {
+      ...(boardOf([]) as Record<string, unknown>),
+      cards: null,
+      error:
+        'daemon GET /v1/command-center/board failed (500): {"statusCode":500}',
+    } as unknown as { retry: ReturnType<typeof vi.fn> };
+    fakes.board = board;
+    fakes.apis = { teams: { listTeams: () => Promise.resolve([]) } };
+    await renderPage();
+
+    const pane = container.querySelector(
+      '[data-slot="command-center-graph-pane"]',
+    )!;
+    expect(pane.textContent).toContain('Couldn’t load the board.');
+    expect(pane.textContent).toContain(
+      'The daemon answered with an error (500).',
+    );
+    expect(pane.textContent).not.toContain('Loading threads…');
+    expect(container.querySelector('[aria-label="Dismiss error"]')).toBeNull();
+
+    act(() => {
+      [...pane.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Retry')!
+        .click();
     });
     expect(board.retry).toHaveBeenCalledTimes(1);
   });

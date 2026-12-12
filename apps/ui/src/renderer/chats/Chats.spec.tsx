@@ -17255,8 +17255,15 @@ describe('Chats sidebar loading state', () => {
     const { client } = makeClient();
     const container = await mount(client);
 
-    expect(container.querySelector('[data-slot="load-failed"]')).not.toBeNull();
+    const failed = container.querySelector('[data-slot="load-failed"]')!;
+    expect(
+      failed.querySelector('[data-slot="load-failed-title"]')?.textContent,
+    ).toBe('Couldn’t load your chats.');
+    expect(
+      failed.querySelector('[data-slot="load-failed-detail"]')?.textContent,
+    ).toBe('daemon down');
     expect(container.textContent).not.toContain('No chats yet');
+    expect(container.textContent.split('daemon down')).toHaveLength(2);
   });
 
   it('reserves "No chats yet" for a resolved-but-empty list', async () => {
@@ -17550,7 +17557,7 @@ describe('Chats error strip', () => {
     expect(container.textContent).toContain('no longer in your library');
     // Not the raw 404 line: that is the message this replaces.
     expect(container.textContent).not.toContain(
-      'Could not load team terminal targets',
+      'Couldn’t load this team’s agents and terminals',
     );
 
     await act(async () => {
@@ -17583,8 +17590,9 @@ describe('Chats error strip', () => {
     await clickRun(container, 'review-team');
 
     expect(container.textContent).toContain(
-      'Could not load team terminal targets',
+      'Couldn’t load this team’s agents and terminals: boom',
     );
+    expect(container.textContent).not.toContain('/v1/teams/review-team');
     expect(deleteRunButton(container)).toBeNull();
     // Still closeable — every failure is.
     expect(dismissButton(container)).not.toBeNull();
@@ -24163,7 +24171,8 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     });
 
     const list = container.querySelector('[data-slot="chat-list"]')!;
-    expect(list.textContent).toContain('daemon said no');
+    expect(list.textContent).toContain('Couldn’t load your chats.');
+    expect(container.textContent.split('daemon said no')).toHaveLength(2);
   });
 
   it('leaves a composer refusal behind on Back, rather than carrying it onto the list page', async () => {

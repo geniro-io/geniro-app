@@ -617,7 +617,7 @@ export function Memory({
         setAutoForgetDays(settings.memoryAutoForgetAfterDays);
         setRemoveNotUseful(settings.memoryRemoveNotUseful);
       })
-      .catch((err: unknown) => setError(String(err)));
+      .catch((err: unknown) => setError(describeDaemonError(err)));
   }, []);
 
   const current = memory ?? DEFAULT_MEMORY;
@@ -629,7 +629,7 @@ export function Memory({
       await window.geniro.updateSettings({ memoryAutoForgetAfterDays: days });
       setAutoForgetDays(days);
     } catch (err: unknown) {
-      setError(String(err));
+      setError(describeDaemonError(err));
       throw err;
     }
   };
@@ -641,7 +641,7 @@ export function Memory({
       setRemoveNotUseful(on);
       cleanup.refreshSummary();
     } catch (err: unknown) {
-      setError(String(err));
+      setError(describeDaemonError(err));
     }
   };
 
@@ -653,7 +653,7 @@ export function Memory({
       .updateSettings({ memory: nextMemory })
       .catch((err: unknown) => {
         setMemory(before);
-        setError(String(err));
+        setError(describeDaemonError(err));
       });
   };
 

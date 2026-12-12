@@ -466,8 +466,8 @@ export function Sharing({
         setSharingError(null);
       })
       .catch((err: unknown) => {
-        setError(String(err));
-        setSharingError(String(err));
+        setError(describeDaemonError(err));
+        setSharingError(describeDaemonError(err));
       });
   }, []);
 
@@ -510,7 +510,7 @@ export function Sharing({
       })
       .catch((err: unknown) => {
         setSharing(before);
-        setError(String(err));
+        setError(describeDaemonError(err));
         return false;
       });
   };

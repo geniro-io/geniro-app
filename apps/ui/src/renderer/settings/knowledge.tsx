@@ -14,7 +14,7 @@ import { SegmentedControl } from '../components/ui/segmented-control';
 import { Switch } from '../components/ui/switch';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import type { DaemonApis } from '../daemon-api';
+import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useKnowledgeCounts } from '../knowledge/use-knowledge';
 import { KNOWLEDGE_SETTINGS } from './catalog/knowledge';
@@ -52,7 +52,7 @@ export function Knowledge({
     void window.geniro
       .getSettings()
       .then((settings) => setKnowledge(settings.knowledge))
-      .catch((err: unknown) => setError(String(err)));
+      .catch((err: unknown) => setError(describeDaemonError(err)));
   }, []);
 
   useEffect(readSettings, [readSettings]);
@@ -70,7 +70,7 @@ export function Knowledge({
       )
       .catch((err: unknown) => {
         setKnowledge(before);
-        setError(String(err));
+        setError(describeDaemonError(err));
       });
   };
 

@@ -79,7 +79,7 @@ import {
   type WindowBounds,
   type WindowRect,
 } from '../components/floating-window';
-import { LoadingState } from '../components/load-state';
+import { LoadFailed, LoadingState } from '../components/load-state';
 import type { MemoryTeamOption } from '../components/memory-form';
 import {
   ThreadArchiveContext,
@@ -1224,7 +1224,15 @@ export function CommandCenter({
       data-slot="command-center-graph-pane"
       className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       {board.cards === null ? (
-        <LoadingState>Loading threads…</LoadingState>
+        board.error === null ? (
+          <LoadingState>Loading threads…</LoadingState>
+        ) : (
+          <LoadFailed
+            what="the board"
+            message={board.error}
+            onRetry={board.retry}
+          />
+        )
       ) : shown.length === 0 ? (
         <EmptyState className="m-auto">
           No active threads. Open the manager’s chat and ask it to start one.
@@ -1384,9 +1392,9 @@ export function CommandCenter({
                     </div>
                   </header>
                 )}
-                {board.error === null ? null : (
+                {board.error === null || board.cards === null ? null : (
                   <ErrorBanner
-                    message={`Could not read the board: ${board.error}`}
+                    message={`Couldn’t refresh the board: ${board.error}`}
                     onDismiss={board.dismissError}
                     action={
                       <Button

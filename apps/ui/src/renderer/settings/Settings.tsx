@@ -79,7 +79,7 @@ import { cn } from '../components/ui/utils';
 import { useDebouncedPersist } from '../components/use-debounced-persist';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import { createDaemonApis } from '../daemon-api';
+import { createDaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { formatBytes } from '../format-bytes';
 import type { PracticeController } from '../practice/use-practice';
@@ -741,7 +741,7 @@ export function Settings({
         }
       } catch (err) {
         if (generation === persistGenerationRef.current[domain]) {
-          setError(String(err));
+          setError(describeDaemonError(err));
         }
       }
     },
@@ -772,7 +772,7 @@ export function Settings({
         )
         .catch((err: unknown) => {
           setFastActions(previous);
-          setError(String(err));
+          setError(describeDaemonError(err));
         });
     },
     [saveState.save],
@@ -846,7 +846,7 @@ export function Settings({
         })
         .catch((err: unknown) => {
           setConfigProfiles(previous);
-          setError(String(err));
+          setError(describeDaemonError(err));
         });
     },
     [saveState.save],
@@ -944,7 +944,7 @@ export function Settings({
             : `Removed from ${cleared} existing ${cleared === 1 ? 'run' : 'runs'}.`,
         );
       } catch (err) {
-        setError(String(err));
+        setError(describeDaemonError(err));
       } finally {
         setForgetting(false);
       }
@@ -1135,7 +1135,7 @@ export function Settings({
           setError(result.unavailableReason);
         }
       } catch (err) {
-        setError(String(err));
+        setError(describeDaemonError(err));
       }
       await refreshClis();
     },
@@ -1346,7 +1346,7 @@ export function Settings({
         )
         .catch((err: unknown) => {
           setTheme(previous);
-          setError(String(err));
+          setError(describeDaemonError(err));
         });
     },
     [saveState.save, theme],
@@ -1434,7 +1434,7 @@ export function Settings({
         )
         .catch((err: unknown) => {
           setCodeModeBridges((current) => ({ ...current, [bridge]: !on }));
-          setError(String(err));
+          setError(describeDaemonError(err));
         });
     },
     [saveState.save],

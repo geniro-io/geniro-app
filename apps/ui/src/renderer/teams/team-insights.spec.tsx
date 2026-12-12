@@ -447,4 +447,21 @@ describe('TeamStatsTab', () => {
     expect(container.querySelector('table[aria-label="Stages"]')).toBeNull();
     expect(container.textContent).not.toContain('No tool calls recorded yet.');
   });
+
+  it('names a failed first read in place of the figures, never the raw request', () => {
+    render(
+      null,
+      false,
+      'daemon GET /v1/stats/teams/dev failed (500): {"statusCode":500}',
+    );
+    const failed = container.querySelector('[data-slot="load-failed"]')!;
+    expect(failed.textContent).toContain(
+      'Couldn’t load this team’s statistics.',
+    );
+    expect(failed.textContent).toContain(
+      'The daemon answered with an error (500).',
+    );
+    expect(container.textContent).not.toContain('/v1/stats');
+    expect(container.querySelector('[data-slot="team-stats"]')).toBeNull();
+  });
 });

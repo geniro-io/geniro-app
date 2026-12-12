@@ -649,6 +649,8 @@ export function Tasks({
           <ProjectPicker
             projects={board.projects}
             loading={!board.projectsLoaded}
+            failed={!board.projectsLoaded && board.projectsError !== null}
+            onRetry={board.refreshProjects}
             selectedProjectId={board.selectedProjectId}
             onSelect={board.selectProject}
             onNewProject={() => {

@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 
+import { LoadFailed } from '../components/load-state';
 import { ThreadActionButton } from '../components/thread-head';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -114,9 +115,7 @@ function ContextMessages({
           Reading the thread…
         </p>
       ) : state.kind === 'failed' ? (
-        <p className="text-xs text-destructive">
-          Could not read the thread’s messages.
-        </p>
+        <LoadFailed layout="inline" what="the thread’s messages" />
       ) : last === undefined ? (
         <p className="text-xs text-muted-foreground">
           The thread said nothing before this question.

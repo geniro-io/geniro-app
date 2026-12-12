@@ -10,6 +10,7 @@ import {
   describeSaveFailure,
   isRunBusyError,
   MCP_ROUTE_TIMEOUT_MS,
+  readableDaemonError,
   REQUEST_TIMEOUT_MS,
   SYSTEM_ANALYSIS_TIMEOUT_MS,
 } from './daemon-api';
@@ -386,6 +387,37 @@ describe('describeDaemonError on a request the client gave up on', () => {
       ),
     ).toBe('Nothing to analyse.');
     expect(describeDaemonError(new Error('boom'))).toBe('boom');
+  });
+});
+
+describe('readableDaemonError', () => {
+  const envelope =
+    'daemon GET /v1/background-jobs?limit=8 failed (500): {"statusCode":500,"code":"INTERNAL","fields":[]}';
+
+  it('reads the envelope out of an error turned into text with String(err)', () => {
+    expect(readableDaemonError(`Error: ${envelope}`)).toBe(
+      'The daemon answered with an error (500).',
+    );
+  });
+
+  it('keeps a screen’s own words before the envelope and reads the daemon’s sentence', () => {
+    expect(
+      readableDaemonError(
+        'Could not load team terminal targets: daemon GET /v1/teams/x failed (409): {"code":"X","message":"The team is busy."}',
+      ),
+    ).toBe('Could not load team terminal targets: The team is busy.');
+  });
+
+  it('leaves text that holds no envelope as it is', () => {
+    expect(readableDaemonError('Nothing to analyse.')).toBe(
+      'Nothing to analyse.',
+    );
+  });
+
+  it('turns an error with no daemon sentence into words, never its JSON', () => {
+    expect(describeDaemonError(new Error(envelope))).toBe(
+      'The daemon answered with an error (500).',
+    );
   });
 });
 

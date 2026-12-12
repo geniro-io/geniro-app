@@ -87,7 +87,11 @@ export function BackgroundJobsButton({
               Background work
             </span>
             <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-              {running === 0 ? 'nothing running' : `${running} running`}
+              {data === null
+                ? null
+                : running === 0
+                  ? 'nothing running'
+                  : `${running} running`}
             </span>
           </div>
           <div className="min-h-0 overflow-y-auto px-1.5 py-1.5">

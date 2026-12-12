@@ -33,20 +33,54 @@ export function LoadingState({
 
 /**
  * A first read that failed: a sentence naming what did not load, the daemon's
- * own reason under it in small text, and a way to ask again.
+ * own reason under it in small text, and a way to ask again. `inline` puts the
+ * three on one line, for a read inside a row, a card or a list.
  */
 export function LoadFailed({
   className,
   what,
-  message,
+  message = '',
   onRetry,
+  layout = 'block',
   ...props
 }: Omit<React.ComponentProps<'div'>, 'children'> & {
   what: string;
-  message: string;
+  message?: string;
   onRetry?: () => void;
+  layout?: 'block' | 'inline';
 }): React.JSX.Element {
   const detail = readableDaemonError(message).trim();
+  if (layout === 'inline') {
+    return (
+      <div
+        role="alert"
+        data-slot="load-failed"
+        className={cn(
+          'flex min-w-0 flex-wrap items-center gap-x-[6px] gap-y-[2px] text-[12px] text-muted-foreground',
+          className,
+        )}
+        {...props}>
+        <span data-slot="load-failed-title" className="text-foreground">
+          Couldn’t load {what}.
+        </span>
+        {detail === '' ? null : (
+          <span data-slot="load-failed-detail" className="min-w-0 break-words">
+            {detail}
+          </span>
+        )}
+        {onRetry === undefined ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-[24px] px-[8px] text-[12px]"
+            onClick={onRetry}>
+            Retry
+          </Button>
+        )}
+      </div>
+    );
+  }
   return (
     <div
       role="alert"

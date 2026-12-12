@@ -22,7 +22,7 @@ import {
   useLiveValue,
   useOwnLiveValue,
 } from '../components/live-value';
-import { LoadingState } from '../components/load-state';
+import { LoadFailed, LoadingState } from '../components/load-state';
 import { SettingsGroup } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
@@ -297,14 +297,17 @@ export function ToolUsageGroup({
       title="Tools and capabilities"
       description="How often agents use each tool and Geniro feature, counted by Geniro itself."
       hint="Geniro counts every tool call, and the capabilities, skills and slash commands agents used. Use it to see what is worth keeping and what nobody calls.">
-      {error !== null ? (
-        <div
-          data-slot="tool-usage-error"
-          className="flex min-w-0 flex-wrap items-center gap-2">
-          <ErrorText>{error}</ErrorText>
-          <Button type="button" size="sm" variant="outline" onClick={reload}>
-            Retry
-          </Button>
+      {error !== null && data !== null ? <ErrorText>{error}</ErrorText> : null}
+      {error !== null && data === null ? (
+        <div data-slot="tool-usage-error">
+          <SettingsPanel>
+            <LoadFailed
+              className="h-auto"
+              what="tool usage"
+              message={error}
+              onRetry={reload}
+            />
+          </SettingsPanel>
         </div>
       ) : data === null ? (
         <LoadingState data-slot="tool-usage-loading" className="h-auto p-0">
@@ -725,13 +728,13 @@ function ToolCardDialog({
           </Figure>
           <Figure label="Outcome">{outcomeText(row)}</Figure>
         </dl>
-        {error !== null ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <ErrorText>{error}</ErrorText>
-            <Button type="button" size="sm" variant="outline" onClick={retry}>
-              Retry
-            </Button>
-          </div>
+        {error !== null && data === null ? (
+          <LoadFailed
+            layout="inline"
+            what="who called it"
+            message={error}
+            onRetry={retry}
+          />
         ) : data === null ? (
           <LoadingState className="h-auto p-0">
             Loading who called it…

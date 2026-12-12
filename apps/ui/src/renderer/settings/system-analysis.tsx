@@ -26,7 +26,7 @@ import { TargetSelect } from '../chats/target-select';
 import { CARD_BUTTON_CLASS } from '../components/card-hover';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
-import { LoadingState } from '../components/load-state';
+import { LoadFailed, LoadingState } from '../components/load-state';
 import { ModelPrice as ModelPriceText } from '../components/model-price';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import {
@@ -235,7 +235,9 @@ export function SystemAnalysisPage({
     scope !== null && scope.totals.threadsWithSignals === 0;
   const threadsText =
     scope === null
-      ? 'Reading the period…'
+      ? state.scopeError === null
+        ? 'Reading the period…'
+        : null
       : nothingToAnalyse
         ? NOTHING_TO_ANALYSE
         : totalsText(scope.totals);
@@ -278,9 +280,17 @@ export function SystemAnalysisPage({
             {...settingRow(SYSTEM_ANALYSIS_SETTINGS.threads)}
             action
             description={
-              <span data-slot="system-analysis-totals">{threadsText}</span>
-            }
-            error={state.scopeError}>
+              threadsText === null ? (
+                <LoadFailed
+                  layout="inline"
+                  what="this period’s threads"
+                  message={state.scopeError ?? ''}
+                  onRetry={state.retryScope}
+                />
+              ) : (
+                <span data-slot="system-analysis-totals">{threadsText}</span>
+              )
+            }>
             <Button
               type="button"
               size="sm"
@@ -334,6 +344,7 @@ export function SystemAnalysisPage({
           hasMore={state.hasMore}
           loadingMore={state.loadingMore}
           error={state.listError}
+          onRetry={state.retryList}
           onOpen={onOpenReport}
           onMore={state.loadMore}
         />
@@ -559,6 +570,7 @@ function PastAnalyses({
   hasMore,
   loadingMore,
   error,
+  onRetry,
   onOpen,
   onMore,
 }: {
@@ -566,6 +578,7 @@ function PastAnalyses({
   hasMore: boolean;
   loadingMore: boolean;
   error: string | null;
+  onRetry: () => void;
   onOpen: (run: CommandCenterCardRun) => void;
   onMore: () => void;
 }): React.JSX.Element {
@@ -573,15 +586,21 @@ function PastAnalyses({
     <div
       data-slot="system-analysis-past"
       className="flex min-w-0 flex-col gap-[8px]">
-      {error === null ? null : <ErrorText>{error}</ErrorText>}
       {rows === null ? (
-        error === null ? (
-          <SettingsPanel>
+        <SettingsPanel>
+          {error === null ? (
             <LoadingState className="h-auto">
               Loading past analyses…
             </LoadingState>
-          </SettingsPanel>
-        ) : null
+          ) : (
+            <LoadFailed
+              className="h-auto"
+              what="past analyses"
+              message={error}
+              onRetry={onRetry}
+            />
+          )}
+        </SettingsPanel>
       ) : rows.length === 0 ? (
         <SettingsPanel>
           <Row className="min-h-row px-[14px] py-[10px]">
@@ -595,6 +614,7 @@ function PastAnalyses({
           ))}
         </SettingsList>
       )}
+      {rows !== null && error !== null ? <ErrorText>{error}</ErrorText> : null}
       {hasMore ? (
         <Button
           type="button"

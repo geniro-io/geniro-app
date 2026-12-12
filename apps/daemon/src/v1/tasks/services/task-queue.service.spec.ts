@@ -433,6 +433,60 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     expect(queue.active.map((row) => row.runId)).toEqual([live.id]);
   });
 
+  describe('a card attached to its thread', () => {
+    it('reports runAttached on a queued card whose attach linked a thread, and not on one its own start made', async () => {
+      const attachedRun = await runDao.create({
+        status: 'completed',
+        agentKind: 'claude',
+        teamId: null,
+      });
+      const startedRun = await runDao.create({
+        status: 'completed',
+        agentKind: 'claude',
+        teamId: null,
+      });
+      await em.flush();
+      const attached = await addTask('attached', 'todo', 0, attachedRun.id);
+      const started = await addTask('started', 'todo', 1, startedRun.id);
+      const row = await taskDao.getById(attached.id, em);
+      (row as Task).runAttachedAt = new Date();
+      await em.flush();
+
+      const queue = await service.read(projectId);
+
+      expect(
+        queue.eligible.find((task) => task.id === attached.id),
+      ).toMatchObject({
+        runAttached: true,
+      });
+      expect(
+        queue.eligible.find((task) => task.id === started.id),
+      ).toMatchObject({
+        runAttached: false,
+      });
+    });
+
+    it('reports nothing attached once the thread the card was linked to is archived', async () => {
+      const run = await runDao.create({
+        status: 'completed',
+        agentKind: 'claude',
+        teamId: null,
+      });
+      await em.flush();
+      const card = await addTask('linked', 'todo', 0, run.id);
+      const row = await taskDao.getById(card.id, em);
+      (row as Task).runAttachedAt = new Date();
+      run.archivedAt = new Date();
+      await em.flush();
+
+      const queue = await service.read(projectId);
+
+      expect(queue.eligible.find((task) => task.id === card.id)).toMatchObject({
+        runAttached: false,
+      });
+    });
+  });
+
   describe('a card whose run finished', () => {
     async function addFinishedRun(teamId: string | null): Promise<Run> {
       const run = await runDao.create({

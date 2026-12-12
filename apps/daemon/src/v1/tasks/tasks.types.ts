@@ -332,6 +332,11 @@ export const TaskWireSchema = z.object({
     .string()
     .nullable()
     .describe('The chat run currently serving this task, if any'),
+  runAttached: z
+    .boolean()
+    .describe(
+      'Whether runId is a thread attach_task linked to this card, still not archived: it works in its own folder, so a Run press continues it there and no worktree is made for the card',
+    ),
   startRequest: z
     .object({
       requestedAt: z.iso.datetime(),

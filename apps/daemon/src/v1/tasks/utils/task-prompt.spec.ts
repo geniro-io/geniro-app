@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { TASK_PROMPT_FILES_SHOWN } from '../tasks.types';
 import { reportImagePaths } from './report-images';
 import {
+  attachedTaskLine,
+  composeTaskInstructions,
   composeTaskPrompt,
   TASK_REPORT_INSTRUCTIONS,
   TASK_REPORT_INSTRUCTIONS_TEAM,
@@ -128,6 +130,42 @@ describe('composeTaskPrompt — attached files', () => {
     expect(prompt).not.toContain(`/u/shots/${TASK_PROMPT_FILES_SHOWN}.png`);
     expect(prompt).toContain(
       `…and 12 more — get_task lists all ${files.length} with their paths.`,
+    );
+  });
+});
+
+describe('composeTaskInstructions — the card a thread was attached to', () => {
+  const card = { identifier: 'KEY-1', title: 'Ship it' };
+  const line = attachedTaskLine(card);
+
+  it('puts the attached line first, ahead of the label block and the report ask', () => {
+    const text = composeTaskInstructions('LABEL BLOCK', 'agent', card);
+
+    expect(text.startsWith(line)).toBe(true);
+    expect(text.indexOf('LABEL BLOCK')).toBeGreaterThan(line.length);
+    expect(text.endsWith(TASK_REPORT_INSTRUCTIONS)).toBe(true);
+  });
+
+  it('reads as the label block and the report ask when no card was attached', () => {
+    expect(composeTaskInstructions('LABEL BLOCK', 'agent')).toBe(
+      `LABEL BLOCK\n\n${TASK_REPORT_INSTRUCTIONS}`,
+    );
+    expect(composeTaskInstructions(null, 'agent')).toBe(
+      TASK_REPORT_INSTRUCTIONS,
+    );
+  });
+
+  it('asks a team thread for the team report ask', () => {
+    expect(
+      composeTaskInstructions(null, 'team', card).endsWith(
+        TASK_REPORT_INSTRUCTIONS_TEAM,
+      ),
+    ).toBe(true);
+  });
+
+  it('names a card with no key by its title alone', () => {
+    expect(attachedTaskLine({ identifier: null, title: 'Ship it' })).toContain(
+      'the board card "Ship it"',
     );
   });
 });

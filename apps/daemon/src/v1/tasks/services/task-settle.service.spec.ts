@@ -536,6 +536,42 @@ describe('TaskSettleService (in-memory sqlite)', () => {
     expect(await statusOf(task.id)).toBe('in_review');
   });
 
+  it('does nothing when the run settles into the ending it had when the card was attached to it', async () => {
+    const task = await working();
+    const row = await taskDao.getById(task.id, em);
+    (row as Task).attachedRunEnding = 'failed';
+    await em.flush();
+
+    await settleRun('run-1', 'failed');
+
+    expect(await statusOf(task.id)).toBe('in_progress');
+  });
+
+  it('still settles the card when the run ends in a different way than the one it had when attached', async () => {
+    const task = await working();
+    const row = await taskDao.getById(task.id, em);
+    (row as Task).attachedRunEnding = 'cancelled';
+    await em.flush();
+
+    await settleRun('run-1', 'failed');
+
+    expect(await statusOf(task.id)).toBe('failed');
+  });
+
+  it('forgets the ending it had when the thread works again', async () => {
+    const task = await working();
+    const row = await taskDao.getById(task.id, em);
+    (row as Task).attachedRunEnding = 'failed';
+    await em.flush();
+    service.onModuleInit();
+
+    await announce('running');
+
+    expect(
+      (await taskDao.getById(task.id, orm.em.fork()))?.attachedRunEnding,
+    ).toBeNull();
+  });
+
   it('does not revive a failed card that has moved on to another run', async () => {
     const task = await working();
     await tasks.moveStatus(task.id, { from: 'in_progress', to: 'failed' });

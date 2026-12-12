@@ -32,6 +32,7 @@ import {
   type TaskWire,
 } from '../tasks.types';
 import { releaseTaskRuns } from '../utils/release-task-runs';
+import { isRunAttached } from '../utils/run-attached';
 import { blockersRefusal, parseBlockedBy } from '../utils/task-blockers';
 import { parseTaskFiles } from '../utils/task-files';
 import { parseLabels } from '../utils/task-labels';
@@ -385,12 +386,13 @@ export class TasksService implements OnModuleInit {
     const blockers = await this.blockersOf(tasks, em);
     return tasks.map((task) =>
       task.runId === null
-        ? toWire(task, [], null, blockers)
+        ? toWire(task, [], null, blockers, false)
         : toWire(
             task,
             facts.pullRequests.get(task.runId) ?? [],
             facts.stages.get(task.runId) ?? null,
             blockers,
+            facts.archived.has(task.runId),
           ),
     );
   }
@@ -514,7 +516,7 @@ export class TasksService implements OnModuleInit {
   private async wireOf(task: Task, em: EntityManager): Promise<TaskWire> {
     const blockers = await this.blockersOf([task], em);
     if (task.runId === null) {
-      return toWire(task, [], null, blockers);
+      return toWire(task, [], null, blockers, false);
     }
     const facts = await this.runDao.boardFactsOf([task.runId], em);
     return toWire(
@@ -522,6 +524,7 @@ export class TasksService implements OnModuleInit {
       facts.pullRequests.get(task.runId) ?? [],
       facts.stages.get(task.runId) ?? null,
       blockers,
+      facts.archived.has(task.runId),
     );
   }
 
@@ -745,6 +748,8 @@ export class TasksService implements OnModuleInit {
     }
     if (patch.runId !== undefined) {
       task.runId = patch.runId;
+      task.runAttachedAt = null;
+      task.attachedRunEnding = null;
     }
     if (patch.report !== undefined) {
       task.report = patch.report;
@@ -952,6 +957,7 @@ function toWire(
   stage: TaskStageLine | null,
   /** The live cards this card's blockers name; an id missing here is a deleted card. */
   blockers: ReadonlyMap<string, Task>,
+  runArchived: boolean,
 ): TaskWire {
   return {
     id: task.id,
@@ -988,6 +994,7 @@ function toWire(
     branch: task.branch,
     worktreePath: task.worktreePath,
     runId: task.runId,
+    runAttached: isRunAttached(task, runArchived),
     startRequest:
       task.startRequestedAt === null
         ? null

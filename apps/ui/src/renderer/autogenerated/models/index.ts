@@ -17022,6 +17022,12 @@ export interface QueuedTask {
      * @memberof QueuedTask
      */
     folder: string;
+    /**
+     * Whether the card is linked to a thread attach_task attached and that is not archived: the start continues that thread in its own folder, so no worktree is made for it
+     * @type {boolean}
+     * @memberof QueuedTask
+     */
+    runAttached: boolean;
 }
 
 
@@ -23725,6 +23731,12 @@ export interface TaskDto {
      * @memberof TaskDto
      */
     runId: string | null;
+    /**
+     * Whether runId is a thread attach_task linked to this card, still not archived: it works in its own folder, so a Run press continues it there and no worktree is made for the card
+     * @type {boolean}
+     * @memberof TaskDto
+     */
+    runAttached: boolean;
     /**
      * 
      * @type {TaskDtoStartRequest}

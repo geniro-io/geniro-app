@@ -524,6 +524,64 @@ describe('CommandCenterOpsService', () => {
     });
   });
 
+  describe('resolveThread', () => {
+    it('resolves a roster thread by its handle, with its run and its title', async () => {
+      await expect(service.resolveThread(MANAGER, 't1')).resolves.toEqual({
+        status: 'resolved',
+        runId: 'thread-1',
+        handle: 't1',
+        title: 'Billing cache',
+      });
+    });
+
+    it('resolves a roster thread by its exact title', async () => {
+      await expect(service.resolveThread(MANAGER, 'Docs')).resolves.toEqual({
+        status: 'resolved',
+        runId: 'thread-2',
+        handle: 't2',
+        title: 'Docs',
+      });
+    });
+
+    it('answers a name two roster threads share as ambiguous, with both candidates', async () => {
+      rosterOf([
+        { handle: 't1', runId: 'thread-1', title: 'Billing' },
+        { handle: 't2', runId: 'thread-2', title: 'Billing' },
+        { handle: 't3', runId: 'thread-3', title: 'Docs' },
+      ]);
+
+      await expect(service.resolveThread(MANAGER, 'Billing')).resolves.toEqual({
+        status: 'unresolved',
+        code: 'AMBIGUOUS_TARGET',
+        candidates: [
+          { handle: 't1', title: 'Billing' },
+          { handle: 't2', title: 'Billing' },
+        ],
+      });
+    });
+
+    it('answers an unknown name as THREAD_NOT_FOUND, with no candidates', async () => {
+      await expect(service.resolveThread(MANAGER, 'nowhere')).resolves.toEqual({
+        status: 'unresolved',
+        code: 'THREAD_NOT_FOUND',
+        candidates: [],
+      });
+    });
+
+    it('refuses a call from a run that is not the manager', async () => {
+      await expect(service.resolveThread('chat-1', 't1')).rejects.toThrow(
+        'only the command center manager may call this tool',
+      );
+    });
+
+    it('answers a call from a run that is not the manager as an error through the broker', async () => {
+      await expect(broker.resolveThread('chat-1', 't1')).resolves.toEqual({
+        error:
+          'The command center could not answer: only the command center manager may call this tool',
+      });
+    });
+  });
+
   describe('note', () => {
     it('sets the note on the thread’s roster row and publishes a roster change', async () => {
       await db.seedRoster(MANAGER, 'thread-1', 't1');

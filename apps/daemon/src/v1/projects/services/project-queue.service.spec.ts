@@ -388,6 +388,28 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
     expect(queue.finishedTaskIds).toEqual([finished.id]);
   });
 
+  it('names as attached the cards whose thread attach_task linked, and not one whose run is archived', async () => {
+    const attached = await addTask(
+      'attached',
+      'in_progress',
+      0,
+      (await addRun('running')).id,
+    );
+    await addTask('started', 'in_progress', 1, (await addRun('running')).id);
+    const archived = await addRun('running');
+    archived.archivedAt = new Date();
+    const gone = await addTask('gone', 'in_progress', 2, archived.id);
+    for (const task of [attached, gone]) {
+      const row = await taskDao.getById(task.id, em);
+      (row as Task).runAttachedAt = new Date();
+    }
+    await em.flush();
+
+    const queue = await service.readRaw(projectId);
+
+    expect(queue.attachedTaskIds).toEqual([attached.id]);
+  });
+
   it('names as stopped a card the settle MARKED, after its run has moved past `cancelled`', async () => {
     // The user typed into the stopped thread; its run now reads `completed`.
     // The card's own mark is what still says they stopped it — once, however

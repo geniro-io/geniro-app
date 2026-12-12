@@ -20,6 +20,7 @@ import { TaskBoardVocabularyService } from './services/task-board-vocabulary.ser
 import { TaskEventBus } from './services/task-events.bus';
 import { TaskFilesService } from './services/task-files.service';
 import { TaskImageService } from './services/task-image.service';
+import { TaskLinkService } from './services/task-link.service';
 import { TaskMergeService } from './services/task-merge.service';
 import { TaskQueueService } from './services/task-queue.service';
 import { TaskRunsService } from './services/task-runs.service';
@@ -83,6 +84,7 @@ import { TasksService } from './services/tasks.service';
     TaskBoardVocabularyService,
     TaskMergeService,
     TaskQueueService,
+    TaskLinkService,
   ],
   exports: [TaskDao, TaskEventBus, TasksService, TaskRunsService],
 })

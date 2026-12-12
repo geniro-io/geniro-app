@@ -1248,26 +1248,31 @@ export class RunDao extends BaseDao<Run> {
   ): Promise<{
     pullRequests: Map<string, RunPullRequest[]>;
     stages: Map<string, TaskStageLine>;
+    archived: Set<string>;
   }> {
     const stages = new Map<string, TaskStageLine>();
+    const archived = new Set<string>();
     const ids = [...new Set(runIds)];
     if (ids.length === 0) {
-      return { pullRequests: new Map(), stages };
+      return { pullRequests: new Map(), stages, archived };
     }
     const rows = await this.getRepo(txEm).find(
       { id: { $in: ids } },
       {
-        fields: ['id', 'pullRequests', 'stageProgress'],
+        fields: ['id', 'pullRequests', 'stageProgress', 'archivedAt'],
         disableIdentityMap: true,
       },
     );
     for (const row of rows) {
+      if (row.archivedAt !== null) {
+        archived.add(row.id);
+      }
       const progress = readRunStageProgress(row.stageProgress);
       if (progress !== null) {
         stages.set(row.id, stageLineOf(progress));
       }
     }
-    return { pullRequests: pullRequestsByRun(rows), stages };
+    return { pullRequests: pullRequestsByRun(rows), stages, archived };
   }
 
   /**
@@ -1310,6 +1315,22 @@ export class RunDao extends BaseDao<Run> {
     await this.getRepo(txEm).nativeUpdate(
       { id: runId },
       { pendingQuestion: value },
+    );
+  }
+
+  /**
+   * Write a team run's card block (`Run.taskInstructions`), which the
+   * executor reads at each pass; a chat's goes through
+   * `ChatService.updateSettings`.
+   */
+  async setTaskInstructions(
+    runId: string,
+    value: string | null,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await this.getRepo(txEm).nativeUpdate(
+      { id: runId },
+      { taskInstructions: value?.trim() || null },
     );
   }
 

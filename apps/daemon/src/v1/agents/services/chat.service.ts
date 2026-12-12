@@ -215,6 +215,7 @@ import {
 } from '../utils/host-resource-card';
 import { isHostAnswerReviewCommentCall } from '../utils/host-review-comments';
 import { isHostScheduleCall } from '../utils/host-schedules';
+import { isHostTaskLinkCall } from '../utils/host-task-link';
 import {
   isHostBuilderTeamCall,
   isHostLibraryReadCall,
@@ -3164,9 +3165,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * underneath a turn that is writing into the old profile as they happen.
    *
    * `taskInstructions` is NOT on the HTTP route — `UpdateChatSettingsDto` does
-   * not carry it. Its one caller is `TaskRunsService.resume`, which refreshes a
-   * card's label block and report ask before continuing the card's thread; it
-   * goes through here so every write to a chat's run row keeps one owner. Like
+   * not carry it. Its callers are `TaskRunsService`, which refreshes a card's
+   * label block and report ask before continuing the card's thread, and
+   * `TaskLinkService`, which names the card a thread was attached to; it goes
+   * through here so every write to a chat's run row keeps one owner. Like
    * `model`, it only describes the NEXT turn, so it needs no busy refusal.
    */
   async updateSettings(
@@ -7087,6 +7089,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         (this.mcpGrants?.allows(runId, toolName) ?? false) ||
         // A step writes one line into this run's own history: `isHostMilestoneCall`.
         isHostMilestoneCall(hostServerName, toolName) ||
+        // Called only on the user's own words; the link service refuses what
+        // this chat's mode may not do: `isHostTaskLinkCall`.
+        isHostTaskLinkCall(hostServerName, toolName) ||
         isHostChartCall(hostServerName, toolName) ||
         // Running a script decides nothing: each Geniro call it makes is held
         // to this same rule on its own (`CodeModeService`).

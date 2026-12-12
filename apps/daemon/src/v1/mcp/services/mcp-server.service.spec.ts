@@ -26,6 +26,7 @@ import {
   HOST_ANALYZED_THREAD_TOOL,
   HOST_ANSWER_REVIEW_COMMENT_TOOL,
   HOST_ARTIFACT_TOOL,
+  HOST_ATTACH_TASK_TOOL,
   HOST_BOARD_TOOLS,
   HOST_BROWSER_CLICK_TOOL,
   HOST_BROWSER_GET_COOKIES_TOOL,
@@ -39,6 +40,7 @@ import {
   HOST_CHART_TOOL,
   HOST_CHECK_MCP_SERVER_TOOL,
   HOST_COMPARISON_TOOL,
+  HOST_DETACH_TASK_TOOL,
   HOST_GALLERY_TOOL,
   HOST_GOALS_TOOL,
   HOST_KNOWLEDGE_READ_TOOL,
@@ -81,6 +83,9 @@ import {
   HOST_TEAM_NOTES_TOOL,
   HOST_UI_TOOL,
   MAX_ARTIFACT_HTML_BYTES,
+  type TaskAttachAnswer,
+  type TaskDetachAnswer,
+  type TaskLinkHandler,
   type UsageSignal,
 } from '../../agents/chat.types';
 import type { ChatSearchIndexDao } from '../../agents/dao/chat-search-index.dao';
@@ -122,6 +127,7 @@ import type { ResourceCardService } from '../../agents/services/resource-card.se
 import type { ReviewCommentsService } from '../../agents/services/review-comments.service';
 import { RunOutcomeBroker } from '../../agents/services/run-outcome.broker';
 import { SurfaceBroker } from '../../agents/services/surface.broker';
+import { TaskLinkBroker } from '../../agents/services/task-link.broker';
 import { TeamBuilderBroker } from '../../agents/services/team-builder.broker';
 import {
   TeamNoteBroker,
@@ -215,8 +221,10 @@ import type {
   McpToolListing,
   McpToolResult,
 } from '../mcp.types';
+import { attachTaskResultText } from '../tools/attach-task/attach-task.reader';
 import { PAGE_CONTENT_PREFACE } from '../tools/browser-shared/browser-outcome';
 import { createBrowserTools } from '../tools/browser-shared/browser-tools';
+import { detachTaskResultText } from '../tools/detach-task/detach-task.reader';
 import { EXECUTE_INDEX_BUDGET_CHARS } from '../tools/execute/execute.instructions';
 import { ExecuteTool } from '../tools/execute/execute.tool';
 import { GoalsTool } from '../tools/goals/goals.tool';
@@ -389,6 +397,11 @@ function service(
   resourceCards = new ResourceCardBroker(),
   // Classic unless a case hands one: every tool is listed by name.
   codeMode?: McpToolDeps['codeMode'],
+  // Not installed unless a case installs one: neither link tool is listed.
+  taskLinks = new TaskLinkBroker(
+    new CommandCenterBroker(),
+    new CommandCenterOpsBroker(),
+  ),
 ): McpServerService {
   return new McpServerService(
     createMcpTools({
@@ -396,6 +409,7 @@ function service(
       questionPages: questionPages,
       commandCenters,
       commandCenterOps: new CommandCenterOpsBroker(),
+      taskLinks,
       calls: callBroker,
       questions,
       charts,
@@ -522,6 +536,11 @@ async function everyHostTool(): Promise<ToolListing[]> {
   }
   const board = new TaskBoardBroker();
   board.install({ tools: () => BOARD_TOOLS, call: noop });
+  const taskLinks = new TaskLinkBroker(
+    new CommandCenterBroker(),
+    new CommandCenterOpsBroker(),
+  );
+  taskLinks.install({ attach: noop, detach: noop });
   const analysis = new AnalysisBroker();
   analysis.register('run-1', 'agent', {
     turn: {
@@ -582,6 +601,8 @@ async function everyHostTool(): Promise<ToolListing[]> {
     pluginCards,
     undefined,
     resourceCards,
+    undefined,
+    taskLinks,
   );
   const listedOn = async (runId: string): Promise<ToolListing[]> =>
     (
@@ -5498,6 +5519,10 @@ describe('McpServerService — what the descriptions tell a model', () => {
       threadDelivery: {} as ThreadDeliveryService,
       commandCenters: new CommandCenterBroker(),
       commandCenterOps: new CommandCenterOpsBroker(),
+      taskLinks: new TaskLinkBroker(
+        new CommandCenterBroker(),
+        new CommandCenterOpsBroker(),
+      ),
       browser: fakeBrowser({ status: 'done', text: '' }, false).broker,
       attachments: {} as AttachmentStoreService,
       calls: new CallBroker(),
@@ -5609,6 +5634,10 @@ describe('McpServerService — what the descriptions tell a model', () => {
       threadDelivery: {} as ThreadDeliveryService,
       commandCenters: new CommandCenterBroker(),
       commandCenterOps: new CommandCenterOpsBroker(),
+      taskLinks: new TaskLinkBroker(
+        new CommandCenterBroker(),
+        new CommandCenterOpsBroker(),
+      ),
       browser: fakeBrowser({ status: 'done', text: '' }, false).broker,
       attachments: {} as AttachmentStoreService,
       calls: new CallBroker(),
@@ -5939,6 +5968,10 @@ describe('McpServerService — what the descriptions tell a model', () => {
       threadDelivery: {} as ThreadDeliveryService,
       commandCenters: new CommandCenterBroker(),
       commandCenterOps: new CommandCenterOpsBroker(),
+      taskLinks: new TaskLinkBroker(
+        new CommandCenterBroker(),
+        new CommandCenterOpsBroker(),
+      ),
       browser: fakeBrowser({ status: 'done', text: '' }, false).broker,
       attachments: {} as AttachmentStoreService,
       calls: new CallBroker(),
@@ -6090,6 +6123,10 @@ describe('McpServerService — what the descriptions tell a model', () => {
         threadDelivery: {} as ThreadDeliveryService,
         commandCenters: new CommandCenterBroker(),
         commandCenterOps: new CommandCenterOpsBroker(),
+        taskLinks: new TaskLinkBroker(
+          new CommandCenterBroker(),
+          new CommandCenterOpsBroker(),
+        ),
         browser: fakeBrowser({ status: 'done', text: '' }, false).broker,
         attachments: {} as AttachmentStoreService,
         calls: new CallBroker(),
@@ -6250,6 +6287,10 @@ describe('McpServerService — what the descriptions tell a model', () => {
       threadDelivery: {} as ThreadDeliveryService,
       commandCenters: new CommandCenterBroker(),
       commandCenterOps: new CommandCenterOpsBroker(),
+      taskLinks: new TaskLinkBroker(
+        new CommandCenterBroker(),
+        new CommandCenterOpsBroker(),
+      ),
       browser: fakeBrowser({ status: 'done', text: '' }, false).broker,
       attachments: {} as AttachmentStoreService,
       calls: new CallBroker(),
@@ -6325,6 +6366,10 @@ describe('McpServerService — what the descriptions tell a model', () => {
         threadDelivery: {} as ThreadDeliveryService,
         commandCenters: new CommandCenterBroker(),
         commandCenterOps: new CommandCenterOpsBroker(),
+        taskLinks: new TaskLinkBroker(
+          new CommandCenterBroker(),
+          new CommandCenterOpsBroker(),
+        ),
         browser: fakeBrowser({ status: 'done', text: '' }, false).broker,
         attachments: {} as AttachmentStoreService,
         calls: new CallBroker(),
@@ -9033,5 +9078,270 @@ describe("execute's function index", () => {
       expect.arrayContaining(['execute', ...CODE_MODE_DIRECT_TOOLS]),
     );
     expect(second).toEqual(first);
+  });
+});
+
+describe('McpServerService — the attach_task and detach_task tools', () => {
+  const ATTACHED: TaskAttachAnswer = {
+    key: 'GEN-12',
+    title: 'Ship it',
+    from: 'In progress',
+    to: 'In progress',
+    branch: 'feat/billing',
+    folder: '/work/billing',
+    otherCardWorktree: null,
+    delivery: 'answer',
+    brief: 'Brief: rebase on main.',
+  };
+  const DETACHED: TaskDetachAnswer = {
+    key: 'GEN-12',
+    title: 'Ship it',
+    status: 'In progress',
+  };
+
+  /** A link service installed with the given handler; the rest answers as the board does. */
+  const linksWith = (
+    handler: Partial<TaskLinkHandler> = {},
+    managers = new CommandCenterBroker(),
+  ): TaskLinkBroker => {
+    const links = new TaskLinkBroker(managers, new CommandCenterOpsBroker());
+    links.install({
+      attach: () => Promise.resolve(ATTACHED),
+      detach: () => Promise.resolve(DETACHED),
+      ...handler,
+    });
+    return links;
+  };
+
+  const subjectWith = (links: TaskLinkBroker): McpServerService =>
+    serviceWith(38, links);
+
+  const listedNames = async (target: McpServerService): Promise<string[]> => {
+    const { json } = await post(
+      target,
+      'run-1',
+      'agent',
+      rpc('tools/list', {}),
+    );
+    return (json().result as { tools: { name: string }[] }).tools.map(
+      (tool) => tool.name,
+    );
+  };
+
+  const callTool = async (
+    target: McpServerService,
+    name: string,
+    args: Record<string, unknown>,
+  ) => {
+    const { json } = await post(
+      target,
+      'run-1',
+      'agent',
+      rpc('tools/call', { name, arguments: args }),
+    );
+    return json().result as { content: { text: string }[]; isError?: boolean };
+  };
+
+  it('is not listed while no link service is installed', async () => {
+    const names = await listedNames(service());
+
+    expect(names).not.toContain(HOST_ATTACH_TASK_TOOL);
+    expect(names).not.toContain(HOST_DETACH_TASK_TOOL);
+  });
+
+  it('is listed once a link service is installed', async () => {
+    const names = await listedNames(subjectWith(linksWith()));
+
+    expect(names).toEqual(
+      expect.arrayContaining([HOST_ATTACH_TASK_TOOL, HOST_DETACH_TASK_TOOL]),
+    );
+  });
+
+  it('lists `thread` only to the command center manager, for attach and for detach', async () => {
+    const schemaProps = async (target: McpServerService) => {
+      const { json } = await post(
+        target,
+        'run-1',
+        'agent',
+        rpc('tools/list', {}),
+      );
+      const tools = (
+        json().result as {
+          tools: {
+            name: string;
+            inputSchema: { properties: Record<string, unknown> };
+          }[];
+        }
+      ).tools;
+      return [HOST_ATTACH_TASK_TOOL, HOST_DETACH_TASK_TOOL].map((name) =>
+        Object.keys(
+          tools.find((tool) => tool.name === name)?.inputSchema.properties ??
+            {},
+        ),
+      );
+    };
+    const managers = new CommandCenterBroker();
+
+    const before = await schemaProps(subjectWith(linksWith({}, managers)));
+    managers.register('run-1', 'agent', { managerRunId: 'run-1' });
+    const after = await schemaProps(subjectWith(linksWith({}, managers)));
+
+    expect(before).toEqual([['task'], ['task']]);
+    expect(after).toEqual([
+      ['task', 'thread'],
+      ['task', 'thread'],
+    ]);
+  });
+
+  it('refuses a thread named by a caller that is not the command center, without reaching the link service', async () => {
+    const attach = vi.fn<TaskLinkHandler['attach']>(() =>
+      Promise.resolve(ATTACHED),
+    );
+    const detach = vi.fn<TaskLinkHandler['detach']>(() =>
+      Promise.resolve(DETACHED),
+    );
+    const target = subjectWith(linksWith({ attach, detach }));
+
+    const attached = await callTool(target, HOST_ATTACH_TASK_TOOL, {
+      task: 'GEN-12',
+      thread: 'billing',
+    });
+    const detached = await callTool(target, HOST_DETACH_TASK_TOOL, {
+      task: 'GEN-12',
+      thread: 'billing',
+    });
+
+    expect(attached.isError).toBe(true);
+    expect(attached.content[0]?.text).toMatch(
+      /^Not linked: Only the command center may name another thread/,
+    );
+    expect(detached.isError).toBe(true);
+    expect(detached.content[0]?.text).toMatch(
+      /^Not unlinked: Only the command center may name another thread/,
+    );
+    expect(attach).not.toHaveBeenCalled();
+    expect(detach).not.toHaveBeenCalled();
+  });
+
+  it('answers a refused link as an error that says why, for attach and for detach', async () => {
+    const target = subjectWith(
+      linksWith({
+        attach: () =>
+          Promise.resolve({ refused: 'GEN-12 is held by a live thread.' }),
+        detach: () =>
+          Promise.resolve({ refused: 'GEN-12 was started from the board.' }),
+      }),
+    );
+
+    expect(
+      await callTool(target, HOST_ATTACH_TASK_TOOL, { task: 'GEN-12' }),
+    ).toEqual({
+      content: [
+        { type: 'text', text: 'Not linked: GEN-12 is held by a live thread.' },
+      ],
+      isError: true,
+    });
+    expect(
+      await callTool(target, HOST_DETACH_TASK_TOOL, { task: 'GEN-12' }),
+    ).toEqual({
+      content: [
+        {
+          type: 'text',
+          text: 'Not unlinked: GEN-12 was started from the board.',
+        },
+      ],
+      isError: true,
+    });
+  });
+
+  it('hands an attach to the link service with the caller run, and answers the reader text', async () => {
+    const attach = vi.fn<TaskLinkHandler['attach']>(() =>
+      Promise.resolve(ATTACHED),
+    );
+
+    const result = await callTool(
+      subjectWith(linksWith({ attach })),
+      HOST_ATTACH_TASK_TOOL,
+      {
+        task: 'GEN-12',
+      },
+    );
+
+    expect(attach).toHaveBeenCalledWith({
+      task: 'GEN-12',
+      targetRunId: 'run-1',
+      callerRunId: 'run-1',
+    });
+    expect(result.isError).toBe(false);
+    expect(result.content[0]?.text).toBe(attachTaskResultText(ATTACHED));
+  });
+
+  it('hands a detach to the link service with the caller run, and answers the reader text', async () => {
+    const detach = vi.fn<TaskLinkHandler['detach']>(() =>
+      Promise.resolve(DETACHED),
+    );
+
+    const result = await callTool(
+      subjectWith(linksWith({ detach })),
+      HOST_DETACH_TASK_TOOL,
+      {
+        task: 'GEN-12',
+      },
+    );
+
+    expect(detach).toHaveBeenCalledWith({
+      task: 'GEN-12',
+      targetRunId: 'run-1',
+    });
+    expect(result.isError).toBe(false);
+    expect(result.content[0]?.text).toBe(detachTaskResultText(DETACHED));
+  });
+
+  it('refuses a malformed attach in-protocol, without reaching the link service', async () => {
+    const attach = vi.fn<TaskLinkHandler['attach']>(() =>
+      Promise.resolve(ATTACHED),
+    );
+
+    const result = await callTool(
+      subjectWith(linksWith({ attach })),
+      HOST_ATTACH_TASK_TOOL,
+      {},
+    );
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toMatch(/^INVALID_ARGS: /);
+    expect(attach).not.toHaveBeenCalled();
+  });
+
+  it('marks an internal failure of attach as internal on the tool result, through createMcpTools', async () => {
+    const attach = linksWith({
+      attach: () => Promise.reject(new Error('database is locked')),
+    });
+    const tool = createMcpTools({
+      ...({} as Parameters<typeof createMcpTools>[0]),
+      taskLinks: attach,
+    }).find((candidate) => candidate.handles(HOST_ATTACH_TASK_TOOL));
+    if (tool === undefined) {
+      throw new Error('attach_task is not among the MCP tools');
+    }
+
+    const result = await tool.call(HOST_ATTACH_TASK_TOOL, { task: 'GEN-12' }, {
+      runId: 'run-1',
+      memberId: 'agent',
+      conversationId: null,
+      caller: 'agent',
+      requestId: 1,
+    } as McpCallContext);
+
+    expect(result).toEqual({
+      content: [
+        {
+          type: 'text',
+          text: 'The board could not answer: database is locked',
+        },
+      ],
+      isError: true,
+      failure: 'internal',
+    });
   });
 });

@@ -14,6 +14,7 @@ import {
   type ReadCommandCenterAnswer,
   type RestoreThreadsAnswer,
   type RestoreThreadsInput,
+  type RosterThreadResolution,
   SINGLE_AGENT_NODE,
   type TellThreadsAnswer,
   type TellThreadsInput,
@@ -114,6 +115,8 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
       archive: (managerRunId, input) => this.archive(managerRunId, input),
       restore: (managerRunId, input) => this.restore(managerRunId, input),
       read: (managerRunId) => this.read(managerRunId),
+      resolveThread: (managerRunId, name) =>
+        this.resolveThread(managerRunId, name),
     });
   }
 
@@ -234,6 +237,23 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
           error instanceof BaseException ? error.errorCode : 'DELIVERY_FAILED',
       };
     }
+  }
+
+  /** The roster thread `name` names, for a manager's tool that acts on one thread. */
+  async resolveThread(
+    managerRunId: string,
+    name: string,
+  ): Promise<RosterThreadResolution> {
+    await this.assertManager(managerRunId);
+    const found = await this.resolve(name, await this.nameable(managerRunId));
+    return 'thread' in found
+      ? {
+          status: 'resolved',
+          runId: found.thread.runId,
+          handle: found.thread.handle,
+          title: found.thread.title,
+        }
+      : { status: 'unresolved', ...found };
   }
 
   async note(

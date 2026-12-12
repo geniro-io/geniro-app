@@ -80,6 +80,7 @@ export function queuedCard(key: string, title: string): QueuedTask {
     status: TaskStatus.Todo,
     position: Number(key.split('-')[1] ?? 0),
     folder: '/work',
+    runAttached: false,
   };
 }
 

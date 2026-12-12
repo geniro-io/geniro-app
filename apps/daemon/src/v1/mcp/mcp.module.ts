@@ -34,6 +34,7 @@ import { ResourceCardService } from '../agents/services/resource-card.service';
 import { ReviewCommentsService } from '../agents/services/review-comments.service';
 import { RunOutcomeBroker } from '../agents/services/run-outcome.broker';
 import { SurfaceBroker } from '../agents/services/surface.broker';
+import { TaskLinkBroker } from '../agents/services/task-link.broker';
 import { TeamBuilderBroker } from '../agents/services/team-builder.broker';
 import { TeamNoteBroker } from '../agents/services/team-note.broker';
 import { TeamProposalBroker } from '../agents/services/team-proposal.broker';
@@ -174,6 +175,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         mcpServers: McpAgentToolsService,
         geniroTools: GeniroToolsModeService,
         scripts: CodeModeService,
+        taskLinks: TaskLinkBroker,
       ) =>
         createMcpTools({
           calls,
@@ -234,6 +236,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
           appSettings,
           mcpServers,
           codeMode: { mode: geniroTools, scripts },
+          taskLinks,
         }),
       inject: [
         CallBroker,
@@ -295,6 +298,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         McpAgentToolsService,
         GeniroToolsModeService,
         CodeModeService,
+        TaskLinkBroker,
       ],
     },
     McpServerService,

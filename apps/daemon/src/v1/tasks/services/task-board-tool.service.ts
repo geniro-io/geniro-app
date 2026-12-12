@@ -40,7 +40,10 @@ import { TaskBoardBroker } from '../../teams/services/task-board.broker';
 import { TeamStoreService } from '../../teams/services/team-store.service';
 import type { BoardCaller, TaskBoardToolAnswer } from '../../teams/teams.types';
 import { configDirToken } from '../../teams/utils/config-dir-redaction';
-import { isUnattendedApproval } from '../../teams/utils/unattended';
+import {
+  isUnattendedApproval,
+  runsUnattended,
+} from '../../teams/utils/unattended';
 import { LabelInstructionDao } from '../dao/label-instruction.dao';
 import { TaskDao } from '../dao/task.dao';
 import { createTaskSchema, updateTaskSchema } from '../dto/task.dto';
@@ -77,6 +80,7 @@ import {
 import { resolveRunTarget } from '../utils/run-target';
 import { parseBlockedBy, unfinishedBlockers } from '../utils/task-blockers';
 import { parseLabels } from '../utils/task-labels';
+import { findTaskByRef, heldCardOf } from '../utils/task-refs';
 import { TaskBoardVocabularyService } from './task-board-vocabulary.service';
 import { TaskFilesService } from './task-files.service';
 import { TasksService } from './tasks.service';
@@ -842,10 +846,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     const run = await this.runDao.getById(runId, em);
-    if (
-      run !== null &&
-      (run.teamId !== null || isUnattendedApproval(run.approval))
-    ) {
+    if (run !== null && runsUnattended(run)) {
       return;
     }
     const mode =
@@ -975,31 +976,18 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     em: EntityManager,
     preferProjectId?: string,
   ): Promise<Task | null> {
-    const byKey = /^([A-Za-z0-9]+)-(\d+)$/.exec(value);
-    if (byKey !== null) {
-      const key = byKey[1]!.toUpperCase();
-      const projects = (await this.projectDao.listAll(em)).filter(
-        (project) => project.taskKey?.toUpperCase() === key,
+    const found = await findTaskByRef(
+      value,
+      { projectDao: this.projectDao, taskDao: this.taskDao },
+      em,
+      preferProjectId,
+    );
+    if (Array.isArray(found)) {
+      throw invalid(
+        `${value} names a card in ${found.length} projects that share the key ${value.split('-')[0]!.toUpperCase()} — pass the card id instead (ids: ${found.map((task) => task.id).join(', ')})`,
       );
-      const found = await this.taskDao.findByNumber(
-        projects.map((project) => project.id),
-        Number(byKey[2]),
-        em,
-      );
-      const preferred = found.filter(
-        (task) => task.projectId === preferProjectId,
-      );
-      if (found.length === 1 || preferred.length === 1) {
-        return (preferred[0] ?? found[0])!;
-      }
-      if (found.length > 1) {
-        throw invalid(
-          `${value} names a card in ${found.length} projects that share the key ${key} — pass the card id instead (ids: ${found.map((task) => task.id).join(', ')})`,
-        );
-      }
-      return null;
     }
-    return this.taskDao.getById(value, em);
+    return found;
   }
 
   /**
@@ -1186,12 +1174,11 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     runId: string,
     em: EntityManager,
   ): Promise<Task | null> {
-    const run = await this.runDao.getById(runId, em);
-    if (!run?.taskId) {
-      return null;
-    }
-    const task = await this.taskDao.getById(run.taskId, em);
-    return task !== null && task.runId === runId ? task : null;
+    return heldCardOf(
+      runId,
+      { runDao: this.runDao, taskDao: this.taskDao },
+      em,
+    );
   }
 }
 

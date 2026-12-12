@@ -10,6 +10,7 @@ import { isTerminalRunStatus } from '../../runs/runs.types';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import type { Task } from '../../tasks/entity/task.entity';
 import { TASK_STATUSES, type TaskStatus } from '../../tasks/tasks.types';
+import { isRunAttached } from '../../tasks/utils/run-attached';
 import { ProjectDao } from '../dao/project.dao';
 import { Project } from '../entity/project.entity';
 import type { ProjectQueueRaw, RawActiveTask } from '../projects.types';
@@ -52,6 +53,7 @@ export class ProjectQueueService {
       active,
       stopped: cancelled,
       finished,
+      attached,
     } = await this.readRuns(tasks, project.taskKey, em);
     // The CARD's own record first — it outlives the user carrying the thread
     // on, which moves the run past `cancelled` (see `Task.stoppedAt`). The
@@ -103,6 +105,7 @@ export class ProjectQueueService {
       taskKey: project.taskKey,
       stoppedTaskIds: stopped,
       finishedTaskIds: finished,
+      attachedTaskIds: attached,
       interruptedTasks: new Map(
         tasks.flatMap((task) =>
           task.stoppedAt !== null && task.interruptedBy !== null
@@ -155,6 +158,7 @@ export class ProjectQueueService {
     active: RawActiveTask[];
     stopped: string[];
     finished: string[];
+    attached: string[];
   }> {
     const byRunId = new Map(
       tasks
@@ -162,7 +166,7 @@ export class ProjectQueueService {
         .map((task) => [task.runId as string, task]),
     );
     if (byRunId.size === 0) {
-      return { active: [], stopped: [], finished: [] };
+      return { active: [], stopped: [], finished: [], attached: [] };
     }
     const runs = await this.runDao.getAll(
       { id: { $in: [...byRunId.keys()] } },
@@ -177,12 +181,16 @@ export class ProjectQueueService {
     const active: RawActiveTask[] = [];
     const stopped: string[] = [];
     const finished: string[] = [];
+    const attached: string[] = [];
     for (const run of runs) {
       const task = byRunId.get(run.id);
       if (task === undefined) {
         continue;
       }
       const taskId = task.id;
+      if (isRunAttached(task, run.archivedAt !== null)) {
+        attached.push(taskId);
+      }
       if (run.status === 'cancelled') {
         stopped.push(taskId);
       }
@@ -207,7 +215,7 @@ export class ProjectQueueService {
         startedAt: (lastGivenWork.get(run.id) ?? run.createdAt).toISOString(),
       });
     }
-    return { active, stopped, finished };
+    return { active, stopped, finished, attached };
   }
 
   private async require(

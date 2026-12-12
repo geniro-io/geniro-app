@@ -416,6 +416,83 @@ describe('TasksService (in-memory sqlite)', () => {
     expect(board.find((card) => card.id === plain.id)?.stage).toBeNull();
   });
 
+  /** Mark a card as one `attach_task` linked to its run, as the link service writes it. */
+  const markAttached = async (
+    taskId: string,
+    ending: 'failed' | null = null,
+  ) => {
+    const row = await taskDao.getById(taskId, em);
+    (row as Task).runAttachedAt = new Date();
+    (row as Task).attachedRunEnding = ending;
+    await em.flush();
+  };
+
+  it('reports a card as attached only while the thread its attach linked is still there', async () => {
+    const attached = await cardWithRun(
+      'in_progress',
+      'running',
+      'run-attached',
+    );
+    await markAttached(attached.id);
+    const started = await cardWithRun('in_progress', 'running', 'run-started');
+    const archived = await cardWithRun(
+      'in_progress',
+      'running',
+      'run-archived',
+    );
+    await markAttached(archived.id);
+    await new RunDao(em).updateById('run-archived', { archivedAt: new Date() });
+    const plain = await service.create({ projectId, title: 'no thread' });
+
+    expect((await service.get(attached.id)).runAttached).toBe(true);
+    expect((await service.get(started.id)).runAttached).toBe(false);
+    expect((await service.get(archived.id)).runAttached).toBe(false);
+    expect((await service.get(plain.id)).runAttached).toBe(false);
+    const board = await service.listForProject(projectId);
+    expect(board.find((card) => card.id === attached.id)?.runAttached).toBe(
+      true,
+    );
+    expect(board.find((card) => card.id === archived.id)?.runAttached).toBe(
+      false,
+    );
+  });
+
+  it.each([
+    ['another run', 'run-next'],
+    ['no run', null],
+  ] as const)(
+    'forgets the attach marks when the card is pointed at %s',
+    async (_label, runId) => {
+      const attached = await cardWithRun('in_progress', 'running', 'run-first');
+      await new RunDao(em).create({
+        id: 'run-next',
+        teamId: null,
+        status: 'running',
+        agentKind: 'claude',
+      });
+      await markAttached(attached.id, 'failed');
+
+      await service.update(attached.id, { runId });
+
+      expect(await taskDao.getById(attached.id, orm.em.fork())).toMatchObject({
+        runAttachedAt: null,
+        attachedRunEnding: null,
+      });
+    },
+  );
+
+  it('keeps the attach marks through an update that leaves the run alone', async () => {
+    const attached = await cardWithRun('in_progress', 'running', 'run-kept');
+    await markAttached(attached.id, 'failed');
+
+    await service.update(attached.id, { title: 'renamed' });
+
+    expect(await taskDao.getById(attached.id, orm.em.fork())).toMatchObject({
+      runAttachedAt: expect.any(Date),
+      attachedRunEnding: 'failed',
+    });
+  });
+
   it('marks the work FINISHED on a move to Done whose run has stopped', async () => {
     const task = await cardWithRun('in_review', 'completed');
     changes.length = 0;

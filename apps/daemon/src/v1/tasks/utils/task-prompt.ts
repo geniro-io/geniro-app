@@ -114,6 +114,50 @@ export const TASK_REPORT_INSTRUCTIONS_TEAM = [
   REPORT_FALLBACK,
 ].join('\n');
 
+/** A card as an attached thread is told about it: its key, when it has one, and its title. */
+export interface AttachedCardRef {
+  identifier: string | null;
+  title: string;
+}
+
+/**
+ * What a thread `attach_task` linked to a card is told about that card, ahead
+ * of the report ask: it was running before the card was its, so nothing else
+ * in its conversation names the card.
+ */
+export function attachedTaskLine(card: AttachedCardRef): string {
+  const name =
+    card.identifier === null
+      ? `"${card.title}"`
+      : `${card.identifier} "${card.title}"`;
+  return `This thread was attached to the board card ${name} while it was already running, and from now on it works that card: \`get_task\` with no argument reads it, and \`update_task\` writes its report and moves it.`;
+}
+
+/**
+ * A card's run instructions (`Run.taskInstructions`): the label block and
+ * geniro's report ask, and for an attached thread the line naming its card
+ * first. The label block comes before the ask because it is written for a
+ * class of card, and the ask this run itself needs is the more specific.
+ *
+ * Never joined into the user's own `customInstructions`: the turn places this
+ * right after that text, and the user's purge of their own leaves it intact.
+ */
+export function composeTaskInstructions(
+  labelInstructions: string | null,
+  kind: 'agent' | 'team',
+  attached: AttachedCardRef | null = null,
+): string {
+  const ask =
+    kind === 'team' ? TASK_REPORT_INSTRUCTIONS_TEAM : TASK_REPORT_INSTRUCTIONS;
+  return [
+    attached === null ? null : attachedTaskLine(attached),
+    labelInstructions,
+    ask,
+  ]
+    .filter((part): part is string => part !== null)
+    .join('\n\n');
+}
+
 /**
  * The task's own brief, as the agent's opening message.
  *

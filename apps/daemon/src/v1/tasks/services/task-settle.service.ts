@@ -240,6 +240,10 @@ export class TaskSettleService implements OnModuleInit {
     if (!task || task.runId !== runId) {
       return;
     }
+    if (task.attachedRunEnding !== null) {
+      task.attachedRunEnding = null;
+      await em.flush();
+    }
     if (task.status !== 'failed') {
       this.tasks.announceInPlace(task);
       return;
@@ -309,6 +313,10 @@ export class TaskSettleService implements OnModuleInit {
     // started on a DIFFERENT run — an older run settling must not move a card
     // that has moved on from it.
     if (!task || task.runId !== runId) {
+      return;
+    }
+    // The ending the thread already had when the card was attached to it.
+    if (task.attachedRunEnding === status) {
       return;
     }
     // A Run press or a Follow up in flight: the start moves the card to

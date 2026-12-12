@@ -351,7 +351,7 @@ export function TaskDetail({
       ? 'Open a project to run this task.'
       : task.runAttached
         ? running
-          ? 'An agent is working this task in its thread. Run continues this thread.'
+          ? 'Working now. Run continues this thread.'
           : 'Run continues this thread.'
         : running
           ? 'An agent is working this task.'

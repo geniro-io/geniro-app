@@ -1539,7 +1539,7 @@ describe('TaskDetail — a card attached to a thread', () => {
     });
 
     expect(runsAs()?.textContent).toContain(
-      'An agent is working this task in its thread. Run continues this thread.',
+      'Working now. Run continues this thread.',
     );
     openTab(container!, 'Result');
     expect(container!.textContent).toContain(

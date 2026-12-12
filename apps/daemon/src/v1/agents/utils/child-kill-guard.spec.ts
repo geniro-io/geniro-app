@@ -11,17 +11,9 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { Logger } from '@nestjs/common';
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
+import { spyOnLogger } from '../../../__tests__/spy-on-logger';
 import {
   installChildKillGuard,
   KILL_GUARD_MARKER_FILE,
@@ -448,9 +440,7 @@ describe('the installed guard', () => {
     guardedEnv();
     rmSync(guardDir, { recursive: true, force: true });
     writeFileSync(guardDir, '');
-    const warn = vi
-      .spyOn(Logger.prototype, 'warn')
-      .mockImplementation(() => undefined);
+    const warn = spyOnLogger('KillGuard');
     try {
       const first = withChildKillGuard({ HOME: home, PATH: tools });
       const second = withChildKillGuard({ HOME: home, PATH: tools });
@@ -459,7 +449,6 @@ describe('the installed guard', () => {
       expect(second).toEqual({ HOME: home, PATH: tools });
       expect(warn).toHaveBeenCalledTimes(1);
     } finally {
-      warn.mockRestore();
       rmSync(guardDir, { force: true });
     }
   });

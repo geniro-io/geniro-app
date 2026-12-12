@@ -1,6 +1,6 @@
-import { Logger } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
+import { spyOnLogger } from '../../../__tests__/spy-on-logger';
 import { HOST_SAVE_MCP_SERVER_TOOL } from '../chat.types';
 import { ApprovalRegistry, type PendingApproval } from './approval-registry';
 
@@ -133,24 +133,18 @@ describe('ApprovalRegistry card ids', () => {
   it('says so when a track DISPLACES a card that is still pending', () => {
     // The displaced card stays on screen, and a verdict on it now answers the
     // new request — the wrong-card defect, which nothing else would surface.
-    const warn = vi
-      .spyOn(Logger.prototype, 'warn')
-      .mockImplementation(() => undefined);
-    try {
-      const registry = new ApprovalRegistry();
-      registry.track(pending({ memberId: 'a', toolName: 'Write' }));
-      expect(warn).not.toHaveBeenCalled();
+    const warn = spyOnLogger(ApprovalRegistry.name);
+    const registry = new ApprovalRegistry();
+    registry.track(pending({ memberId: 'a', toolName: 'Write' }));
+    expect(warn).not.toHaveBeenCalled();
 
-      registry.track(pending({ memberId: 'b', toolName: 'Bash' }));
+    registry.track(pending({ memberId: 'b', toolName: 'Bash' }));
 
-      expect(warn).toHaveBeenCalledTimes(1);
-      expect(String(warn.mock.calls[0]![0])).toMatch(
-        /replaced one still pending/,
-      );
-      expect(String(warn.mock.calls[0]![0])).toContain("'Write' on a");
-    } finally {
-      warn.mockRestore();
-    }
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toMatch(
+      /replaced one still pending/,
+    );
+    expect(String(warn.mock.calls[0]![0])).toContain("'Write' on a");
   });
 });
 

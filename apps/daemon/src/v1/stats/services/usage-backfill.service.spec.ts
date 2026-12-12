@@ -17,6 +17,7 @@ import {
   vi,
 } from 'vitest';
 
+import { spyOnLogger } from '../../../__tests__/spy-on-logger';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { NodeStateDao } from '../../agents/dao/node-state.dao';
@@ -455,14 +456,11 @@ describe('UsageBackfillService (in-memory sqlite)', () => {
       usageDao,
       activityDao,
     );
-    const warn = vi
-      .spyOn(Logger.prototype, 'warn')
-      .mockImplementation(() => {});
+    const warn = spyOnLogger(UsageBackfillService.name);
 
     await expect(broken.onModuleInit()).resolves.toBeUndefined();
 
     expect(String(warn.mock.calls[0]?.[0])).toContain('database is locked');
-    warn.mockRestore();
   });
   describe('polled spend', () => {
     it('seeds the polled row of every priced run, and of no other', async () => {
@@ -813,9 +811,7 @@ describe('UsageBackfillService (in-memory sqlite)', () => {
       await startRun('run-a', '2026-08-01T09:00:00.000Z', [opened(218, 4)]);
       await startRun('run-b', '2026-08-02T09:00:00.000Z');
       await transcriptRow('run-a', 4, '2026-08-05T12:00:00.000Z');
-      const log = vi
-        .spyOn(Logger.prototype, 'log')
-        .mockImplementation(() => {});
+      const log = spyOnLogger(UsageBackfillService.name, 'log');
 
       expect(await service.backfillActivity()).toEqual({
         threads: 2,
@@ -948,9 +944,7 @@ describe('UsageBackfillService (in-memory sqlite)', () => {
       vi.spyOn(activityDao, 'insertMissing').mockRejectedValue(
         new Error('disk is full'),
       );
-      const warn = vi
-        .spyOn(Logger.prototype, 'warn')
-        .mockImplementation(() => {});
+      const warn = spyOnLogger(UsageBackfillService.name);
 
       await expect(service.onModuleInit()).resolves.toBeUndefined();
 

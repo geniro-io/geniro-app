@@ -3,7 +3,6 @@ import {
   MikroORM,
   UnderscoreNamingStrategy,
 } from '@mikro-orm/sqlite';
-import { Logger } from '@nestjs/common';
 import {
   afterAll,
   afterEach,
@@ -15,6 +14,7 @@ import {
   vi,
 } from 'vitest';
 
+import { spyOnLogger } from '../../../__tests__/spy-on-logger';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { UsageActivityDao } from '../dao/usage-activity.dao';
@@ -115,9 +115,7 @@ describe('UsageActivityRecorderService (in-memory sqlite)', () => {
   });
 
   it('records the other pull requests of a capture when one of them cannot be written', async () => {
-    const warn = vi
-      .spyOn(Logger.prototype, 'warn')
-      .mockImplementation(() => {});
+    const warn = spyOnLogger(UsageActivityRecorderService.name);
     vi.spyOn(dao, 'insertPullRequestOnce').mockRejectedValueOnce(
       new Error('disk is full'),
     );
@@ -152,9 +150,7 @@ describe('UsageActivityRecorderService (in-memory sqlite)', () => {
   });
 
   it('reports a write that fails, and records the next event all the same', async () => {
-    const warn = vi
-      .spyOn(Logger.prototype, 'warn')
-      .mockImplementation(() => {});
+    const warn = spyOnLogger(UsageActivityRecorderService.name);
     vi.spyOn(dao, 'insertThreadOnce').mockRejectedValueOnce(
       new Error('disk is full'),
     );

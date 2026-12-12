@@ -1,6 +1,6 @@
-import { Logger } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { spyOnLogger } from '../../../__tests__/spy-on-logger';
 import {
   EVENT_LOOP_BLOCK_WARN_MS,
   EventLoopWatchdogService,
@@ -28,9 +28,7 @@ describe('EventLoopWatchdogService', () => {
   });
 
   it('warns with how long the loop could not turn, even when its check is the first thing to run after the block', async () => {
-    const warn = vi
-      .spyOn(Logger.prototype, 'warn')
-      .mockImplementation(() => undefined);
+    const warn = spyOnLogger(EventLoopWatchdogService.name);
     watchdog.onModuleInit();
     await turn();
 
@@ -44,9 +42,7 @@ describe('EventLoopWatchdogService', () => {
   });
 
   it('stays quiet while the loop keeps turning', async () => {
-    const warn = vi
-      .spyOn(Logger.prototype, 'warn')
-      .mockImplementation(() => undefined);
+    const warn = spyOnLogger(EventLoopWatchdogService.name);
     watchdog.onModuleInit();
     await turn(200);
 

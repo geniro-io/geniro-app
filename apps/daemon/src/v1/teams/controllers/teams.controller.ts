@@ -655,7 +655,7 @@ export class TeamsController {
     @Param('slug') slug: string,
     @Query() query: AnalysisRunsQueryDto,
   ): Promise<AnalysisRunsCountWire> {
-    return this.teamAnalyses.count(slug, query.days);
+    return this.teamAnalyses.count(slug, query.days, query.maxRuns);
   }
 
   /**

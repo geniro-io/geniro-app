@@ -167,13 +167,20 @@ export const STAND_SCENARIO_NAMES = [
   'crowded-threads',
   'pinned-cards',
   'artifact-looks',
+  'team-analysis-runs',
   'readme',
 ] as const;
 
 export type StandScenarioName = (typeof STAND_SCENARIO_NAMES)[number];
 
-/** A whole profile rather than a state beside the fixtures, so `all` leaves it out. */
-const PROFILE_SCENARIOS: readonly StandScenarioName[] = ['readme'];
+/**
+ * What `all` leaves out: `readme` is a whole profile rather than a state beside the fixtures,
+ * and the analysis team's runs would crowd the chat list.
+ */
+const NOT_IN_ALL: readonly StandScenarioName[] = [
+  'readme',
+  'team-analysis-runs',
+];
 
 /** `teamsDir` is the team library the scenarios write to; unset, it is the profile's own. */
 export type StandScenariosContext = {
@@ -186,8 +193,9 @@ export type StandScenariosContext = {
 /**
  * The scenarios `GENIRO_SEED_SCENARIOS` names, in the order they are known.
  *
- * Unset or blank means none. `all` means every scenario but `readme`. Anything unknown
- * throws before a row is written, so a typo never leaves a half-seeded profile.
+ * Unset or blank means none. `all` means every scenario but `readme` and
+ * `team-analysis-runs`. Anything unknown throws before a row is written, so a
+ * typo never leaves a half-seeded profile.
  */
 export function standScenariosFrom(
   value: string | undefined,
@@ -214,8 +222,7 @@ export function standScenariosFrom(
   }
   const every = named.includes('all');
   return STAND_SCENARIO_NAMES.filter(
-    (name) =>
-      named.includes(name) || (every && !PROFILE_SCENARIOS.includes(name)),
+    (name) => named.includes(name) || (every && !NOT_IN_ALL.includes(name)),
   );
 }
 
@@ -277,6 +284,9 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     }
     if (context.scenarios.includes('crowded-threads')) {
       await saveLibraryTeam(context.teamsDir, CROWDED_TEAM_ID, CROWDED_TEAM);
+    }
+    if (context.scenarios.includes('team-analysis-runs')) {
+      await saveLibraryTeam(context.teamsDir, ANALYSIS_TEAM_ID, ANALYSIS_TEAM);
     }
     if (context.scenarios.includes('readme')) {
       await finishReadme(em, { teamsDir: context.teamsDir, userDataDir });
@@ -398,6 +408,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'waiting-questions': writeWaitingQuestions,
   'long-transcript': writeLongTranscript,
   'waterfall-figures': writeWaterfallFigures,
+  'team-analysis-runs': writeTeamAnalysisRuns,
   'large-team-transcript': writeLargeTeamTranscript,
   'busy-team-thread': writeBusyTeamThread,
   'board-states': writeBoardStates,
@@ -3081,6 +3092,48 @@ function writeBusyTeamThread(em: EntityManager, cwd: string): void {
     },
     items,
   });
+}
+
+const ANALYSIS_TEAM_ID = 'stand-analysis-team';
+
+const ANALYSIS_TEAM = TeamSchema.parse({
+  name: 'Analysis team',
+  members: [
+    {
+      id: 'lead',
+      name: 'Lead',
+      role: 'Runs the work and answers the user',
+      agent: 'claude',
+      approval: 'auto',
+    },
+  ],
+  triggers: [{ kind: 'first-message', member: 'lead' }],
+  instructionBlocks: [],
+});
+
+/** A run every hour for 140 hours, so a week's period holds more runs than any limit reads. */
+const ANALYSIS_RUN_COUNT = 140;
+
+/** Team runs spread over the last week, for the run-limit count of an analysis. */
+function writeTeamAnalysisRuns(em: EntityManager, cwd: string): void {
+  for (let n = 0; n < ANALYSIS_RUN_COUNT; n += 1) {
+    writeChat(em, {
+      id: `${STAND_PREFIX}analysis-run-${String(n).padStart(3, '0')}`,
+      title: `Analysis team run ${n + 1}`,
+      minutesAgo: 60 + n * 60,
+      cwd,
+      team: {
+        teamId: ANALYSIS_TEAM_ID,
+        snapshot: teamSnapshotOf(ANALYSIS_TEAM),
+        members: [{ id: 'lead', agentKind: 'claude' as const }],
+      },
+      items: [
+        say(`Run ${n + 1} of the analysis team.`),
+        leadOf(reply('Done.')),
+        leadOf(turnComplete()),
+      ],
+    });
+  }
 }
 
 /** The popup's run starts this many minutes before now; every time in the timeline counts minutes from that start. */

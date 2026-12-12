@@ -37,7 +37,7 @@ export class SystemAnalysesController {
   scope(
     @Query() query: SystemAnalysisScopeQueryDto,
   ): Promise<SystemAnalysisScope> {
-    return this.analyses.scope(query.days);
+    return this.analyses.scope(query.days, query.maxThreads);
   }
 
   /** The system analyses run before, newest first. */

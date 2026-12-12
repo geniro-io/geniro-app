@@ -28,6 +28,7 @@ import {
   daemonErrorCode,
   describeDaemonError,
 } from '../daemon-api';
+import { analysisRunLimitGroups } from './analysis-run-limit';
 import { PLAN_WITHHELD } from './approval-mode-select';
 import { AttachFilesButton } from './attach-files-button';
 import { AttachmentStrip } from './attachment-strip';
@@ -80,10 +81,13 @@ export function periodLabel(days: number): string {
   return days === 1 ? 'Last day' : `Last ${days} days`;
 }
 
-/** What a period's count means for the analysis: what it holds and what it reads. */
+/** What a period's count means for the analysis: what it holds and what the limit lets it read. */
 function countSentence(answer: AnalysisRunsCountDto): string {
   if (answer.analysed === 0) {
     return 'No runs in this period';
+  }
+  if (answer.inPeriod === 1) {
+    return '1 run in this period — it will be analysed';
   }
   if (answer.inPeriod > answer.analysed) {
     const newest =
@@ -92,7 +96,7 @@ function countSentence(answer: AnalysisRunsCountDto): string {
         : `the newest ${answer.analysed}`;
     return `${answer.inPeriod} runs in this period — ${newest} will be analysed`;
   }
-  return `${answer.analysed} ${answer.analysed === 1 ? 'run' : 'runs'} will be analysed`;
+  return `${answer.inPeriod} runs in this period — all ${answer.inPeriod} will be analysed`;
 }
 
 /** A library team "Analyze & improve" is set up for. */
@@ -169,8 +173,10 @@ export function AnalyzeThreadDialog({
   const [config, setConfig] = useState<AnalysisConfig>(composerSetup);
   const focus = useOwnLiveValue('');
   const [days, setDays] = useState(DEFAULT_ANALYSED_DAYS);
+  const [maxRuns, setMaxRuns] = useState<number | null>(null);
   const [count, setCount] = useState<{
     days: number;
+    maxRuns: number | null;
     answer: AnalysisRunsCountDto | null;
   } | null>(null);
   const [folder, setFolder] = useState<string | null>(null);
@@ -191,6 +197,7 @@ export function AnalyzeThreadDialog({
     setConfig(composerSetup);
     focus.set('');
     setDays(DEFAULT_ANALYSED_DAYS);
+    setMaxRuns(null);
     setFolder(null);
     setFolderGone(false);
     setError(null);
@@ -285,22 +292,28 @@ export function AnalyzeThreadDialog({
     }
     let live = true;
     teamApi
-      .countTeamAnalysisRuns({ slug: teamSlug, days })
+      .countTeamAnalysisRuns({
+        slug: teamSlug,
+        days,
+        ...(maxRuns === null ? {} : { maxRuns }),
+      })
       .then((answer) => {
         if (live) {
-          setCount({ days, answer });
+          setCount({ days, maxRuns, answer });
         }
       })
       .catch(() => {
         if (live) {
-          setCount({ days, answer: null });
+          setCount({ days, maxRuns, answer: null });
         }
       });
     return () => {
       live = false;
     };
-  }, [open, teamSlug, teamApi, days]);
-  const counted = count?.days === days ? count : null;
+  }, [open, teamSlug, teamApi, days, maxRuns]);
+  const counted =
+    count?.days === days && count.maxRuns === maxRuns ? count : null;
+  const shownLimit = maxRuns ?? counted?.answer?.maxRuns ?? null;
   const countText =
     counted === null
       ? 'Counting…'
@@ -342,7 +355,11 @@ export function AnalyzeThreadDialog({
         subject.kind === 'team'
           ? await subject.api.analyzeTeam({
               slug: subject.slug,
-              analyzeTeamDto: { ...dto, days },
+              analyzeTeamDto: {
+                ...dto,
+                days,
+                ...(maxRuns === null ? {} : { maxRuns }),
+              },
             })
           : await chatApi.analyzeThread({
               runId: subject.run.id,
@@ -465,7 +482,7 @@ export function AnalyzeThreadDialog({
         </div>
 
         <div className="flex flex-col gap-2">
-          <div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
+          <div className="flex items-center gap-x-2 gap-y-1 max-sm:flex-wrap text-[12.5px] text-muted-foreground">
             <span className="shrink-0">Run as</span>
             <WhoChip
               target={kind}
@@ -479,7 +496,7 @@ export function AnalyzeThreadDialog({
               look="pill"
             />
             <span
-              className="min-w-0 truncate"
+              className="min-w-0 truncate max-sm:whitespace-normal max-sm:break-words"
               data-slot="analysis-folder"
               title="Repository changes are made in this folder">
               in{' '}
@@ -536,6 +553,14 @@ export function AnalyzeThreadDialog({
                   },
                 ]}
                 onValueChange={(next) => setDays(Number(next))}
+              />
+              <Select
+                variant="ghost"
+                aria-label="Most runs to analyse"
+                value={shownLimit === null ? null : String(shownLimit)}
+                placeholder="Up to … runs"
+                groups={analysisRunLimitGroups('runs')}
+                onValueChange={(next) => setMaxRuns(Number(next))}
               />
               <span
                 className="text-[12px] text-muted-foreground"

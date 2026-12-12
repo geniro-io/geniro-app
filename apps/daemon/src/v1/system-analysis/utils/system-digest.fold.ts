@@ -19,7 +19,6 @@ import {
   type DigestToolError,
   type FailedToolCallsByKind,
   type PeriodToolError,
-  SYSTEM_ANALYSIS_MAX_THREADS,
   SYSTEM_DIGEST_GONE_FLAGS,
   SYSTEM_DIGEST_SYSTEM_THREADS,
   SYSTEM_DIGEST_TOOL_ERROR_CHARS,
@@ -234,7 +233,7 @@ function toolErrorOf(
  * The period's troubled threads, ranked: what a system analysis reads. Pure —
  * the service gathers the rows. A thread with no signal is left out; ties go
  * to the newest activity, then the run id, so the same rows always rank the
- * same way. Up to SYSTEM_ANALYSIS_MAX_THREADS of the user's threads are pinned
+ * same way. Up to `maxThreads` of the user's threads are pinned
  * and up to SYSTEM_DIGEST_SYSTEM_THREADS of geniro's own, each group in that
  * order. Failed calls are counted over every candidate, ranked or not.
  */
@@ -245,6 +244,8 @@ export function foldSystemDigest(input: {
   flags: readonly AgentFlagWire[];
   /** Runs that no longer exist. */
   goneRunIds: ReadonlySet<string>;
+  /** The most of the user's threads pinned for the analysis. */
+  maxThreads: number;
 }): SystemDigest {
   const flagsByRun = new Map<string, AgentFlagWire[]>();
   for (const flag of input.flags) {
@@ -298,7 +299,7 @@ export function foldSystemDigest(input: {
     scored.map(({ thread }) => thread),
     (thread) => thread.kind,
     {
-      user: SYSTEM_ANALYSIS_MAX_THREADS,
+      user: input.maxThreads,
       system: SYSTEM_DIGEST_SYSTEM_THREADS,
     },
   );
@@ -327,6 +328,7 @@ export function foldSystemDigest(input: {
   return {
     period: input.period,
     totals: {
+      threadsInPeriod: input.candidates.length,
       threadsWithSignals: scored.length,
       flags: input.flags.length,
       failedToolCalls: allCalls.length,

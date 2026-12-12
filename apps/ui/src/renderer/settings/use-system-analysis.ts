@@ -58,9 +58,11 @@ export function useSystemAnalysis(
   api: SystemAnalysisApi | null,
   client: SystemAnalysisClient | null,
   days: number,
+  maxThreads: number | null,
 ): SystemAnalysisState {
   const [scope, setScope] = useState<{
     days: number;
+    maxThreads: number | null;
     value: SystemAnalysisScopeDto;
   } | null>(null);
   const [scopeError, setScopeError] = useState<string | null>(null);
@@ -80,12 +82,12 @@ export function useSystemAnalysis(
     setScopeError(null);
     api
       .readSystemAnalysisScope(
-        { days },
+        { days, ...(maxThreads === null ? {} : { maxThreads }) },
         { signal: AbortSignal.timeout(SYSTEM_ANALYSIS_TIMEOUT_MS) },
       )
       .then((value) => {
         if (live) {
-          setScope({ days, value });
+          setScope({ days, maxThreads, value });
         }
       })
       .catch((err: unknown) => {
@@ -96,7 +98,7 @@ export function useSystemAnalysis(
     return () => {
       live = false;
     };
-  }, [api, days, scopeAsk]);
+  }, [api, days, maxThreads, scopeAsk]);
 
   const retryScope = useLatestCallback(
     () => setScopeAsk((asked) => asked + 1),
@@ -194,7 +196,10 @@ export function useSystemAnalysis(
   }, [running, reload]);
 
   return {
-    scope: scope?.days === days ? scope.value : null,
+    scope:
+      scope?.days === days && scope.maxThreads === maxThreads
+        ? scope.value
+        : null,
     scopeError,
     analyses: page?.rows ?? null,
     listError,

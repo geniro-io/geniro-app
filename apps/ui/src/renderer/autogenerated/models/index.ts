@@ -1750,11 +1750,17 @@ export interface AnalysisRunsCountDto {
      */
     inPeriod: number;
     /**
-     * the runs a team analysis over the period would read, at most the cap
+     * the runs a team analysis over the period would read, at most maxRuns
      * @type {number}
      * @memberof AnalysisRunsCountDto
      */
     analysed: number;
+    /**
+     * the most runs the count applied, the limit a start would read
+     * @type {number}
+     * @memberof AnalysisRunsCountDto
+     */
+    maxRuns: number;
 }
 /**
  * 
@@ -1847,11 +1853,17 @@ export interface AnalyzeTeamDto {
      */
     agentOptions?: { [key: string]: { [key: string]: boolean; }; };
     /**
-     * The period to read, in days: the team's runs started within it, newest first, at most 30 of them
+     * The period to read, in days: the team's runs started within it, newest first
      * @type {number}
      * @memberof AnalyzeTeamDto
      */
     days: number;
+    /**
+     * At most this many of those runs are read, newest first; 100 when absent
+     * @type {number}
+     * @memberof AnalyzeTeamDto
+     */
+    maxRuns?: number;
 }
 
 
@@ -22281,6 +22293,12 @@ export interface StartSystemAnalysisDto {
      * @memberof StartSystemAnalysisDto
      */
     days: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof StartSystemAnalysisDto
+     */
+    maxThreads?: number;
 }
 
 
@@ -23167,6 +23185,12 @@ export interface SystemAnalysisScopeDto {
      * @memberof SystemAnalysisScopeDto
      */
     threads: Array<DigestThread>;
+    /**
+     * 
+     * @type {number}
+     * @memberof SystemAnalysisScopeDto
+     */
+    maxThreads: number;
 }
 
 /**
@@ -23398,6 +23422,12 @@ export interface SystemChatLookupDto {
  * @interface SystemDigestTotals
  */
 export interface SystemDigestTotals {
+    /**
+     * 
+     * @type {number}
+     * @memberof SystemDigestTotals
+     */
+    threadsInPeriod?: number;
     /**
      * 
      * @type {number}

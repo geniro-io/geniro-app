@@ -259,8 +259,25 @@ export const analyzeThreadSchema = z.object({
 });
 export class AnalyzeThreadDto extends createZodDto(analyzeThreadSchema) {}
 
-/** At most this many of a team's runs in the period are read by one analysis. */
-export const MAX_ANALYSED_TEAM_RUNS = 30;
+/** How many of a team's runs, or of a user's threads, one analysis reads when its start names no limit. */
+export const DEFAULT_ANALYSED_RUNS = 100;
+
+/** The most runs, or threads, one analysis may be asked to read. */
+export const MAX_ANALYSED_RUNS = 200;
+
+/** How many runs or threads one analysis reads: 1 to MAX_ANALYSED_RUNS. */
+export const AnalysedRunsLimitSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(MAX_ANALYSED_RUNS);
+
+/** {@link AnalysedRunsLimitSchema} read from a query string. */
+export const AnalysedRunsLimitQuerySchema = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .max(MAX_ANALYSED_RUNS);
 
 /** The longest period, in days, a team analysis reaches back over. */
 export const MAX_ANALYSED_TEAM_DAYS = 365;
@@ -273,8 +290,11 @@ export const analyzeTeamSchema = analyzeThreadSchema.extend({
     .min(1)
     .max(MAX_ANALYSED_TEAM_DAYS)
     .describe(
-      `The period to read, in days: the team's runs started within it, newest first, at most ${MAX_ANALYSED_TEAM_RUNS} of them`,
+      "The period to read, in days: the team's runs started within it, newest first",
     ),
+  maxRuns: AnalysedRunsLimitSchema.optional().describe(
+    `At most this many of those runs are read, newest first; ${DEFAULT_ANALYSED_RUNS} when absent`,
+  ),
 });
 export class AnalyzeTeamDto extends createZodDto(analyzeTeamSchema) {}
 

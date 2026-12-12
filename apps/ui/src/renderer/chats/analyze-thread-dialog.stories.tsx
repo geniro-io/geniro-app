@@ -65,7 +65,7 @@ export const Team: Story = {
       api: {
         analyzeTeam: () => Promise.resolve(SOURCE),
         countTeamAnalysisRuns: () =>
-          Promise.resolve({ inPeriod: 12, analysed: 12 }),
+          Promise.resolve({ inPeriod: 12, analysed: 12, maxRuns: 100 }),
       } as unknown as TeamsApi,
     },
     sourceLabel: 'Dev Team',

@@ -70,13 +70,14 @@ export class TeamAnalysisService implements OnApplicationBootstrap {
     return this.analyses.startTeam({ slug, name: team.name }, input);
   }
 
-  /** How many of the team's runs a period of `days` holds, and how many it would analyse; 404 for a team the library lacks. */
+  /** How many of the team's runs a period of `days` holds, and how many a start at `maxRuns` would analyse; 404 for a team the library lacks. */
   async count(
     slug: string,
     days: number,
-  ): Promise<{ inPeriod: number; analysed: number }> {
+    maxRuns?: number,
+  ): Promise<{ inPeriod: number; analysed: number; maxRuns: number }> {
     await this.store.get(slug);
-    return this.analyses.countTeamRunsInPeriod(slug, days);
+    return this.analyses.countTeamRunsInPeriod(slug, days, maxRuns);
   }
 
   /**

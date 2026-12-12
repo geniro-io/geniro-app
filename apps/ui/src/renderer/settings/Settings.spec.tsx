@@ -381,6 +381,7 @@ describe('Settings system analysis section', () => {
   beforeEach(() => {
     systemAnalysesApi.readSystemAnalysisScope.mockReset().mockResolvedValue({
       period: { ...PAST_ANALYSIS.period },
+      maxThreads: 100,
       totals: {
         threadsWithSignals: 0,
         flags: 0,

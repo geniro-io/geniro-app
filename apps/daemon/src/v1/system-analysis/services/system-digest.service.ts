@@ -70,11 +70,14 @@ export class SystemDigestService {
   ) {}
 
   /** The digest, and the threads it ranks pinned at their snapshots: what a system analysis reads. */
-  async build(period: {
-    from: Date;
-    to: Date;
-    days: number;
-  }): Promise<{ digest: SystemDigest; runs: AnalysedRun[] }> {
+  async build(
+    period: {
+      from: Date;
+      to: Date;
+      days: number;
+    },
+    maxThreads: number,
+  ): Promise<{ digest: SystemDigest; runs: AnalysedRun[] }> {
     const em = this.em.fork();
     const window = { since: period.from, until: period.to };
     const [active, flags, failedCalls] = await Promise.all([
@@ -148,6 +151,7 @@ export class SystemDigestService {
       candidates,
       flags: wires,
       goneRunIds,
+      maxThreads,
     });
     const usage = digestToolUsage(
       await this.toolUsage.list(),

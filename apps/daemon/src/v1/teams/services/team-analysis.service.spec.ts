@@ -96,14 +96,16 @@ describe('TeamAnalysisService', () => {
     const { slug } = await store.create(WF);
     analyses.countTeamRunsInPeriod.mockResolvedValue({
       inPeriod: 45,
-      analysed: 30,
+      analysed: 10,
+      maxRuns: 10,
     });
 
-    await expect(service.count(slug, 30)).resolves.toEqual({
+    await expect(service.count(slug, 30, 10)).resolves.toEqual({
       inPeriod: 45,
-      analysed: 30,
+      analysed: 10,
+      maxRuns: 10,
     });
-    expect(analyses.countTeamRunsInPeriod).toHaveBeenCalledWith(slug, 30);
+    expect(analyses.countTeamRunsInPeriod).toHaveBeenCalledWith(slug, 30, 10);
   });
 
   it('sweeps the analyses of teams the library no longer holds, and only those', async () => {

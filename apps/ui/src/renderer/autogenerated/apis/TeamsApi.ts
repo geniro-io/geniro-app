@@ -95,6 +95,7 @@ export interface TeamsApiCheckTeamAnalysisJudgeRequest {
 export interface TeamsApiCountTeamAnalysisRunsRequest {
     slug: string;
     days: number;
+    maxRuns?: number;
 }
 
 export interface TeamsApiCreateTeamRequest {
@@ -557,6 +558,10 @@ export class TeamsApi extends runtime.BaseAPI {
 
         if (requestParameters['days'] != null) {
             queryParameters['days'] = requestParameters['days'];
+        }
+
+        if (requestParameters['maxRuns'] != null) {
+            queryParameters['maxRuns'] = requestParameters['maxRuns'];
         }
 
         const headerParameters: runtime.HTTPHeaders = {};

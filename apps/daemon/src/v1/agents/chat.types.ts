@@ -1767,6 +1767,8 @@ export interface StartThreadAnalysis {
 export interface StartTeamAnalysis extends StartThreadAnalysis {
   /** The period to read, in days: the runs the team started within it. */
   days: number;
+  /** The most of those runs to read, newest first; DEFAULT_ANALYSED_RUNS when absent. */
+  maxRuns?: number;
 }
 
 /** One analysed run as `view=runs` folds it, read at its own snapshot. */

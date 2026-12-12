@@ -14,6 +14,7 @@ import type { RunWire } from '../chat.types';
 import { HOST_TEAM_CHANGE_TOOL } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { RunDao } from '../dao/run.dao';
+import { DEFAULT_ANALYSED_RUNS } from '../dto/chat.dto';
 import { writeAnalysedRuns } from '../utils/analysed-runs';
 import type { AgentEventBus } from './agent-events.bus';
 import type { ChatService } from './chat.service';
@@ -609,7 +610,7 @@ describe('ThreadAnalysisService.startTeam', () => {
 
     expect(runDao.newestTeamRuns).toHaveBeenCalledWith(
       'team',
-      30,
+      DEFAULT_ANALYSED_RUNS,
       expect.any(Date),
       expect.anything(),
     );
@@ -635,7 +636,7 @@ describe('ThreadAnalysisService.startTeam', () => {
     );
   });
 
-  it('reads the runs started in the period, newest first, at most 30, and counts that same set', async () => {
+  it('reads every run of the period when the start names no limit, newest first, and counts that same set', async () => {
     const rows = Array.from({ length: 45 }, (_, index) => ({
       id: `p${index}`,
       createdAt: new Date(Date.now() - index * 60_000),
@@ -648,14 +649,38 @@ describe('ThreadAnalysisService.startTeam', () => {
 
     await expect(
       service.countTeamRunsInPeriod(TARGET.slug, 7),
-    ).resolves.toEqual({ inPeriod: 45, analysed: 30 });
+    ).resolves.toEqual({ inPeriod: 45, analysed: 45, maxRuns: 100 });
     await service.startTeam(TARGET, { agentKind: 'claude', days: 7 });
 
     expect(
       createChat.mock.calls[0]![0].analysisTeam?.runs.map(
         (run: { runId: string }) => run.runId,
       ),
-    ).toEqual(rows.slice(0, 30).map((row) => row.id));
+    ).toEqual(rows.map((row) => row.id));
+  });
+
+  it('reads only the newest maxRuns runs of the period when the start names a limit', async () => {
+    const rows = Array.from({ length: 45 }, (_, index) => ({
+      id: `p${index}`,
+      createdAt: new Date(Date.now() - index * 60_000),
+    }));
+    const seqs = Object.fromEntries(rows.map((row) => [row.id, 3]));
+    const { service, createChat } = build(rows, seqs);
+
+    await expect(
+      service.countTeamRunsInPeriod(TARGET.slug, 7, 10),
+    ).resolves.toEqual({ inPeriod: 45, analysed: 10, maxRuns: 10 });
+    await service.startTeam(TARGET, {
+      agentKind: 'claude',
+      days: 7,
+      maxRuns: 10,
+    });
+
+    expect(
+      createChat.mock.calls[0]![0].analysisTeam?.runs.map(
+        (run: { runId: string }) => run.runId,
+      ),
+    ).toEqual(rows.slice(0, 10).map((row) => row.id));
   });
 
   it('counts and reads only the runs started inside the period it is given', async () => {
@@ -672,14 +697,14 @@ describe('ThreadAnalysisService.startTeam', () => {
     const short = build(runs, seqs);
     await expect(
       short.service.countTeamRunsInPeriod(TARGET.slug, 3),
-    ).resolves.toEqual({ inPeriod: 1, analysed: 1 });
+    ).resolves.toEqual({ inPeriod: 1, analysed: 1, maxRuns: 100 });
     await short.service.startTeam(TARGET, { agentKind: 'claude', days: 3 });
     expect(readIds(short)).toEqual(['fresh']);
 
     const long = build(runs, seqs);
     await expect(
       long.service.countTeamRunsInPeriod(TARGET.slug, 30),
-    ).resolves.toEqual({ inPeriod: 2, analysed: 2 });
+    ).resolves.toEqual({ inPeriod: 2, analysed: 2, maxRuns: 100 });
     await long.service.startTeam(TARGET, { agentKind: 'claude', days: 30 });
     expect(readIds(long)).toEqual(['fresh', 'older']);
   });
@@ -699,7 +724,7 @@ describe('ThreadAnalysisService.startTeam', () => {
 
     await expect(
       service.countTeamRunsInPeriod(TARGET.slug, 7),
-    ).resolves.toEqual({ inPeriod: 1, analysed: 1 });
+    ).resolves.toEqual({ inPeriod: 1, analysed: 1, maxRuns: 100 });
   });
 
   it('refuses a period with no runs the way a team never run is refused', async () => {
@@ -710,7 +735,7 @@ describe('ThreadAnalysisService.startTeam', () => {
 
     await expect(
       service.countTeamRunsInPeriod(TARGET.slug, 7),
-    ).resolves.toEqual({ inPeriod: 0, analysed: 0 });
+    ).resolves.toEqual({ inPeriod: 0, analysed: 0, maxRuns: 100 });
     await expect(
       service.startTeam(TARGET, { agentKind: 'claude', days: 7 }),
     ).rejects.toMatchObject({ errorCode: 'ANALYSIS_NO_RUNS' });

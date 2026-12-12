@@ -24,11 +24,10 @@ import {
   type SystemAnalysisDb,
   systemAnalysisDb,
 } from '../__tests__/system-analysis-db';
-import {
-  SYSTEM_ANALYSIS_MAX_THREADS,
-  SYSTEM_DIGEST_PAYLOAD_CANDIDATES,
-} from '../system-analysis.types';
+import { SYSTEM_DIGEST_PAYLOAD_CANDIDATES } from '../system-analysis.types';
 import { SystemDigestService } from './system-digest.service';
+
+const USER_THREADS = 30;
 
 const PERIOD = {
   from: new Date('2026-11-01T00:00:00.000Z'),
@@ -147,7 +146,7 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
       },
     ]);
 
-    const { digest } = await digests.build(PERIOD);
+    const { digest } = await digests.build(PERIOD, USER_THREADS);
 
     expect(digest.toolUsage).toMatchObject({
       asOf: PERIOD.to.toISOString(),
@@ -210,7 +209,7 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
     ]);
     await fork.flush();
 
-    const { digest } = await digests.build(PERIOD);
+    const { digest } = await digests.build(PERIOD, USER_THREADS);
 
     expect(digest.scriptTurns).toMatchObject({
       days: 7,
@@ -258,7 +257,7 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
 
     await db.seedFlag('gone-run', 'work', AT, { handle: 'F-gone' });
 
-    const { digest, runs } = await digests.build(PERIOD);
+    const { digest, runs } = await digests.build(PERIOD, USER_THREADS);
 
     expect(digest.threads.map((thread) => thread.runId)).toEqual([
       'busy-chat',
@@ -268,6 +267,7 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
     expect(digest.threads[1]?.kind).toBe('system_analysis');
     expect(digest.threads[2]?.signals.analysisRefusals).toBe(1);
     expect(digest.totals).toEqual({
+      threadsInPeriod: 4,
       threadsWithSignals: 3,
       flags: 4,
       failedToolCalls: 0,
@@ -322,7 +322,7 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
     await db.seedToolCall('shell-chat', AT, 'Bash', null, 1);
     await db.seedToolCall('shell-chat', AT, 'Read', null, 2);
 
-    const { digest } = await digests.build(PERIOD);
+    const { digest } = await digests.build(PERIOD, USER_THREADS);
 
     expect(digest.threads.map((thread) => thread.runId)).toEqual([
       'tools-chat',
@@ -353,7 +353,7 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
 
   it("pins geniro's own threads beside the 30 user threads, though every user thread has more failed calls than the cap", async () => {
     const rows: object[] = [];
-    for (let index = 0; index <= SYSTEM_ANALYSIS_MAX_THREADS; index++) {
+    for (let index = 0; index <= USER_THREADS; index++) {
       const runId = `user-${index}`;
       rows.push(runRow(runId), itemRow(runId, 0));
       for (let call = 0; call < 10; call++) {
@@ -372,7 +372,7 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
     );
     await db.persistAll(rows);
 
-    const { digest, runs } = await digests.build(PERIOD);
+    const { digest, runs } = await digests.build(PERIOD, USER_THREADS);
 
     const kindOf = (runId: string) =>
       digest.threads.find((thread) => thread.runId === runId)?.kind;
@@ -380,7 +380,7 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
     expect(kindOf('analysis-run')).toBe('thread_analysis');
     expect(
       digest.threads.filter((thread) => thread.runId.startsWith('user-')),
-    ).toHaveLength(SYSTEM_ANALYSIS_MAX_THREADS);
+    ).toHaveLength(USER_THREADS);
     expect(digest.totals.systemThreads).toBe(2);
     expect(runs.map((run) => run.runId)).toEqual(
       expect.arrayContaining(['lessons-run', 'analysis-run']),
@@ -409,7 +409,7 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
     await db.persistAll(rows);
     await db.seedDroppedLesson('lessons-run', 1);
 
-    const { digest } = await digests.build(PERIOD);
+    const { digest } = await digests.build(PERIOD, USER_THREADS);
 
     expect(
       digest.threads.find((thread) => thread.runId === 'lessons-run')?.signals
@@ -428,7 +428,7 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
       turnTaken = true;
     });
 
-    const { digest } = await digests.build(PERIOD);
+    const { digest } = await digests.build(PERIOD, USER_THREADS);
 
     expect(digest.threads).toHaveLength(3);
     expect(turnTaken).toBe(true);

@@ -6,7 +6,6 @@ import {
   DigestToolUsageSchema,
 } from '../../agents/chat.types';
 import {
-  SYSTEM_ANALYSIS_MAX_THREADS,
   SYSTEM_DIGEST_GONE_FLAGS,
   SYSTEM_DIGEST_SYSTEM_THREADS,
   SYSTEM_DIGEST_TOOL_ERRORS,
@@ -103,12 +102,15 @@ function flag(
   };
 }
 
+const USER_THREADS = 30;
+
 function fold(over: Partial<Parameters<typeof foldSystemDigest>[0]> = {}) {
   return foldSystemDigest({
     period: PERIOD,
     candidates: [],
     flags: [],
     goneRunIds: new Set(),
+    maxThreads: USER_THREADS,
     ...over,
   });
 }
@@ -218,24 +220,35 @@ describe('foldSystemDigest', () => {
     ]);
   });
 
-  it('caps the threads it lists at the most troubled ones, counting every thread with a signal', () => {
-    expect(SYSTEM_ANALYSIS_MAX_THREADS).toBe(30);
-    const candidates = Array.from(
-      { length: SYSTEM_ANALYSIS_MAX_THREADS + 1 },
-      (_, index) =>
-        candidate(`r${String(index).padStart(2, '0')}`, {
-          analysisRefusals: index + 1,
-        }),
+  it('caps the threads it lists at maxThreads, the most troubled ones, counting every thread with a signal', () => {
+    const candidates = Array.from({ length: USER_THREADS + 1 }, (_, index) =>
+      candidate(`r${String(index).padStart(2, '0')}`, {
+        analysisRefusals: index + 1,
+      }),
     );
 
     const digest = fold({ candidates });
 
-    expect(digest.threads).toHaveLength(SYSTEM_ANALYSIS_MAX_THREADS);
+    expect(digest.threads).toHaveLength(USER_THREADS);
     expect(digest.threads[0]?.runId).toBe('r30');
     expect(digest.threads.map((thread) => thread.runId)).not.toContain('r00');
-    expect(digest.totals.threadsWithSignals).toBe(
-      SYSTEM_ANALYSIS_MAX_THREADS + 1,
+    expect(digest.totals.threadsWithSignals).toBe(USER_THREADS + 1);
+  });
+
+  it("pins as many of the user's threads as maxThreads asks for, and counts every thread of the period", () => {
+    const candidates = Array.from({ length: 5 }, (_, index) =>
+      candidate(`r${index}`, { analysisRefusals: index + 1 }),
     );
+
+    const digest = fold({ candidates, maxThreads: 3 });
+
+    expect(digest.threads.map((thread) => thread.runId)).toEqual([
+      'r4',
+      'r3',
+      'r2',
+    ]);
+    expect(digest.totals.threadsInPeriod).toBe(5);
+    expect(digest.totals.threadsWithSignals).toBe(5);
   });
 
   it("pins up to SYSTEM_DIGEST_SYSTEM_THREADS of geniro's own threads, the most troubled first", () => {
@@ -260,12 +273,10 @@ describe('foldSystemDigest', () => {
   });
 
   it("pins geniro's own threads beside the user threads, even when every user thread outranks them", () => {
-    const users = Array.from(
-      { length: SYSTEM_ANALYSIS_MAX_THREADS },
-      (_, index) =>
-        candidate(`user${String(index).padStart(2, '0')}`, {
-          analysisRefusals: index + 20,
-        }),
+    const users = Array.from({ length: USER_THREADS }, (_, index) =>
+      candidate(`user${String(index).padStart(2, '0')}`, {
+        analysisRefusals: index + 20,
+      }),
     );
 
     const digest = fold({
@@ -275,19 +286,17 @@ describe('foldSystemDigest', () => {
       ],
     });
 
-    expect(digest.threads).toHaveLength(SYSTEM_ANALYSIS_MAX_THREADS + 1);
+    expect(digest.threads).toHaveLength(USER_THREADS + 1);
     expect(digest.threads.map((thread) => thread.runId)).toContain(
       'reflection',
     );
   });
 
   it("pins an earlier system analysis among geniro's own threads, with its kind", () => {
-    const users = Array.from(
-      { length: SYSTEM_ANALYSIS_MAX_THREADS },
-      (_, index) =>
-        candidate(`user${String(index).padStart(2, '0')}`, {
-          analysisRefusals: index + 20,
-        }),
+    const users = Array.from({ length: USER_THREADS }, (_, index) =>
+      candidate(`user${String(index).padStart(2, '0')}`, {
+        analysisRefusals: index + 20,
+      }),
     );
 
     const digest = fold({
@@ -303,17 +312,15 @@ describe('foldSystemDigest', () => {
     expect(
       digest.threads.find((thread) => thread.runId === 'past-system')?.kind,
     ).toBe('system_analysis');
-    expect(digest.threads).toHaveLength(SYSTEM_ANALYSIS_MAX_THREADS + 1);
+    expect(digest.threads).toHaveLength(USER_THREADS + 1);
     expect(digest.totals.systemThreads).toBe(1);
   });
 
   it('keeps each group under its own cap: a system thread never takes a user slot, nor a user thread a system one', () => {
-    const users = Array.from(
-      { length: SYSTEM_ANALYSIS_MAX_THREADS + 1 },
-      (_, index) =>
-        candidate(`user${String(index).padStart(2, '0')}`, {
-          analysisRefusals: index + 1,
-        }),
+    const users = Array.from({ length: USER_THREADS + 1 }, (_, index) =>
+      candidate(`user${String(index).padStart(2, '0')}`, {
+        analysisRefusals: index + 1,
+      }),
     );
     const lessons = Array.from(
       { length: SYSTEM_DIGEST_SYSTEM_THREADS + 5 },
@@ -328,7 +335,7 @@ describe('foldSystemDigest', () => {
 
     const pinned = digest.threads.map((thread) => thread.runId);
     expect(pinned.filter((runId) => runId.startsWith('user'))).toHaveLength(
-      SYSTEM_ANALYSIS_MAX_THREADS,
+      USER_THREADS,
     );
     expect(pinned.filter((runId) => runId.startsWith('lesson'))).toHaveLength(
       SYSTEM_DIGEST_SYSTEM_THREADS,
@@ -584,15 +591,11 @@ describe('foldSystemDigest', () => {
   });
 
   it('names an example from a thread the digest reads first, and marks one only an unread thread has', () => {
-    const ranked = Array.from(
-      { length: SYSTEM_ANALYSIS_MAX_THREADS },
-      (_, index) =>
-        candidate(`read-${String(index).padStart(2, '0')}`, {
-          analysisRefusals: 1,
-          failedTools: [
-            failed('goals', 'geniro', 1, 'INVALID_ARGS: no goal 4'),
-          ],
-        }),
+    const ranked = Array.from({ length: USER_THREADS }, (_, index) =>
+      candidate(`read-${String(index).padStart(2, '0')}`, {
+        analysisRefusals: 1,
+        failedTools: [failed('goals', 'geniro', 1, 'INVALID_ARGS: no goal 4')],
+      }),
     );
     const unread = candidate('unread', {
       lastActivityAt: new Date('2026-11-02T10:00:00.000Z'),
@@ -611,7 +614,7 @@ describe('foldSystemDigest', () => {
       'unread',
     );
     expect(byTool.get('goals')).toMatchObject({
-      count: SYSTEM_ANALYSIS_MAX_THREADS + 1,
+      count: USER_THREADS + 1,
       readable: true,
     });
     expect(byTool.get('goals')?.example.runId).not.toBe('unread');

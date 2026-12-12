@@ -10,12 +10,11 @@ import {
   ScriptTurnsSchema,
 } from '../agents/chat.types';
 import {
+  AnalysedRunsLimitQuerySchema,
+  AnalysedRunsLimitSchema,
   analyzeThreadSchema,
-  MAX_ANALYSED_TEAM_RUNS,
 } from '../agents/dto/chat.dto';
 
-/** Most of the user's threads one system analysis reads; the rest of the period is counted, not read. */
-export const SYSTEM_ANALYSIS_MAX_THREADS = MAX_ANALYSED_TEAM_RUNS;
 /** Most of geniro's own threads (thread and team analyses, lessons reflections and checks, earlier system analyses) one system analysis reads, beside the user's. */
 export const SYSTEM_DIGEST_SYSTEM_THREADS = 10;
 /** Candidates whose transcripts a digest reads for corrections and refused approvals. */
@@ -134,6 +133,8 @@ export type SystemPeriod = z.infer<typeof SystemPeriodSchema>;
 
 export const SystemDigestTotalsSchema = z
   .object({
+    /** Threads active in the period, with or without a signal. */
+    threadsInPeriod: z.number().int().optional(),
     /** Threads active in the period with any signal, before the cap. */
     threadsWithSignals: z.number().int(),
     flags: z.number().int(),
@@ -177,12 +178,14 @@ export type SystemDigest = z.infer<typeof SystemDigestSchema>;
 
 export const SystemAnalysisScopeQuerySchema = z.object({
   days: z.coerce.number().int().min(1).max(SYSTEM_ANALYSIS_DAYS_MAX),
+  maxThreads: AnalysedRunsLimitQuerySchema.optional(),
 });
 
 export const SystemAnalysisScopeSchema = z.object({
   period: SystemPeriodSchema,
   totals: SystemDigestTotalsSchema,
   threads: z.array(DigestThreadSchema),
+  maxThreads: AnalysedRunsLimitSchema,
 });
 export type SystemAnalysisScope = z.infer<typeof SystemAnalysisScopeSchema>;
 
@@ -191,6 +194,7 @@ export const StartSystemAnalysisSchema = analyzeThreadSchema
   .omit({ cwd: true, images: true })
   .extend({
     days: z.number().int().min(1).max(SYSTEM_ANALYSIS_DAYS_MAX),
+    maxThreads: AnalysedRunsLimitSchema.optional(),
   });
 export type StartSystemAnalysis = z.infer<typeof StartSystemAnalysisSchema>;
 

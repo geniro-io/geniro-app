@@ -498,7 +498,7 @@ describe('AnalyzeThreadDialog', () => {
         }),
       countTeamAnalysisRuns: ReturnType<typeof vi.fn> = vi
         .fn()
-        .mockResolvedValue({ inPeriod: 12, analysed: 12 }),
+        .mockResolvedValue({ inPeriod: 12, analysed: 12, maxRuns: 100 }),
     ): Promise<{ rerender: () => Promise<void> }> {
       container = document.createElement('div');
       document.body.appendChild(container);
@@ -560,7 +560,7 @@ describe('AnalyzeThreadDialog', () => {
       expect(
         document.querySelector('[data-slot="analysis-period-count"]')
           ?.textContent,
-      ).toBe('12 runs will be analysed');
+      ).toBe('12 runs in this period — all 12 will be analysed');
     });
 
     it('warns when most members run the judge’s own vendor, and switches to another agent on a press', async () => {
@@ -607,9 +607,18 @@ describe('AnalyzeThreadDialog', () => {
       )!;
     }
 
-    async function pickPeriod(label: string): Promise<void> {
+    function limitTrigger(): HTMLElement {
+      return document.querySelector<HTMLElement>(
+        '[aria-label="Most runs to analyse"]',
+      )!;
+    }
+
+    async function pickFrom(
+      trigger: HTMLElement,
+      label: string,
+    ): Promise<void> {
       act(() => {
-        periodTrigger().click();
+        trigger.click();
       });
       const option = [
         ...document.querySelectorAll<HTMLElement>('[role="option"]'),
@@ -619,10 +628,14 @@ describe('AnalyzeThreadDialog', () => {
       });
     }
 
+    async function pickPeriod(label: string): Promise<void> {
+      await pickFrom(periodTrigger(), label);
+    }
+
     it('offers the period of runs to analyse, opening on the last 7 days', async () => {
       const countTeamAnalysisRuns = vi
         .fn()
-        .mockResolvedValue({ inPeriod: 12, analysed: 12 });
+        .mockResolvedValue({ inPeriod: 12, analysed: 12, maxRuns: 100 });
       await renderTeam(vi.fn(), vi.fn(), undefined, countTeamAnalysisRuns);
 
       expect(document.body.textContent).toContain('Analyze team');
@@ -637,7 +650,9 @@ describe('AnalyzeThreadDialog', () => {
         slug: 'dev-team',
         days: 7,
       });
-      expect(countLine().textContent).toBe('12 runs will be analysed');
+      expect(countLine().textContent).toBe(
+        '12 runs in this period — all 12 will be analysed',
+      );
     });
 
     it('says how many runs the period holds, and that the cap leaves some out', async () => {
@@ -653,13 +668,55 @@ describe('AnalyzeThreadDialog', () => {
         vi.fn(async ({ days }: { days: number }) => counts[days]),
       );
 
-      expect(countLine().textContent).toBe('12 runs will be analysed');
+      expect(countLine().textContent).toBe(
+        '12 runs in this period — all 12 will be analysed',
+      );
       await pickPeriod('Last day');
-      expect(countLine().textContent).toBe('1 run will be analysed');
+      expect(countLine().textContent).toBe(
+        '1 run in this period — it will be analysed',
+      );
       await pickPeriod('Last 30 days');
       expect(countLine().textContent).toBe(
         '45 runs in this period — the newest 30 will be analysed',
       );
+    });
+
+    it('offers how many runs to read, 100 by default, and counts and starts with the one picked', async () => {
+      const analyzeTeam = vi.fn().mockResolvedValue({ id: 'analysis' });
+      const countTeamAnalysisRuns = vi.fn(
+        async ({ maxRuns }: { maxRuns?: number }) =>
+          maxRuns === 30
+            ? { inPeriod: 140, analysed: 30, maxRuns: 30 }
+            : { inPeriod: 140, analysed: 100, maxRuns: 100 },
+      );
+      await renderTeam(analyzeTeam, vi.fn(), undefined, countTeamAnalysisRuns);
+
+      expect(limitTrigger().textContent).toContain('Up to 100 runs');
+      expect(countLine().textContent).toBe(
+        '140 runs in this period — the newest 100 will be analysed',
+      );
+      expect(countTeamAnalysisRuns).toHaveBeenLastCalledWith({
+        slug: 'dev-team',
+        days: 7,
+      });
+
+      await pickFrom(limitTrigger(), 'Up to 30 runs');
+
+      expect(countTeamAnalysisRuns).toHaveBeenLastCalledWith({
+        slug: 'dev-team',
+        days: 7,
+        maxRuns: 30,
+      });
+      expect(countLine().textContent).toBe(
+        '140 runs in this period — the newest 30 will be analysed',
+      );
+
+      await press('Start analysis');
+
+      expect(analyzeTeam).toHaveBeenCalledWith({
+        slug: 'dev-team',
+        analyzeTeamDto: expect.objectContaining({ days: 7, maxRuns: 30 }),
+      });
     });
 
     it('says there are no runs in the period, and does not start the analysis', async () => {

@@ -23,7 +23,7 @@ import {
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
-import { MAX_ANALYSED_TEAM_RUNS } from '../dto/chat.dto';
+import { DEFAULT_ANALYSED_RUNS } from '../dto/chat.dto';
 import { isAnalysisRun, readAnalysedRuns } from '../utils/analysed-runs';
 import { parseJsonColumn } from '../utils/json-util';
 import {
@@ -318,21 +318,23 @@ export class ThreadAnalysisService
 
   /**
    * How many of a team's runs started in the last `days` days (archived ones
-   * included), and how many of them a team analysis over that period reads: the
+   * included), and how many of them a team analysis reads at `maxRuns`: the
    * same set {@link startTeam} reads.
    */
   async countTeamRunsInPeriod(
     slug: string,
     days: number,
-  ): Promise<{ inPeriod: number; analysed: number }> {
+    maxRuns?: number,
+  ): Promise<{ inPeriod: number; analysed: number; maxRuns: number }> {
     const since = periodStart(days);
+    const limit = maxRuns ?? DEFAULT_ANALYSED_RUNS;
     const inPeriod = await this.runDao.countTeamRunsSince(
       slug,
       since,
       this.em.fork(),
     );
-    const analysed = await this.teamRunsSince(slug, since);
-    return { inPeriod, analysed: analysed.length };
+    const analysed = await this.teamRunsSince(slug, since, limit);
+    return { inPeriod, analysed: analysed.length, maxRuns: limit };
   }
 
   /**
@@ -349,6 +351,7 @@ export class ThreadAnalysisService
     const snapshots = await this.teamRunsSince(
       target.slug,
       periodStart(input.days),
+      input.maxRuns ?? DEFAULT_ANALYSED_RUNS,
     );
     if (snapshots.length === 0) {
       throw new ConflictException(
@@ -457,13 +460,9 @@ export class ThreadAnalysisService
   private teamRunsSince(
     slug: string,
     since: Date,
+    limit: number,
   ): Promise<(AnalysedRun & { cwd: string | null })[]> {
-    return teamRunSnapshots(
-      this.snapshotReaders(),
-      slug,
-      MAX_ANALYSED_TEAM_RUNS,
-      since,
-    );
+    return teamRunSnapshots(this.snapshotReaders(), slug, limit, since);
   }
 
   private snapshotReaders(): RunSnapshotReaders {

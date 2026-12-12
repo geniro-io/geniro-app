@@ -73,7 +73,9 @@ function scopeOf(
 ): SystemAnalysisScopeDto {
   return {
     period: { ...PERIOD, days },
+    maxThreads: 100,
     totals: {
+      threadsInPeriod: 12,
       threadsWithSignals,
       flags: 3,
       failedToolCalls: 4,
@@ -396,6 +398,24 @@ describe('SystemAnalysisPage', () => {
     expect(totalsText()).toContain('5 threads with signals');
   });
 
+  it('offers how many threads to read, 100 by default, and reads the period again with the one picked', async () => {
+    const api = fakeApi();
+    await renderPage({ api: asApi(api) });
+
+    expect(
+      container.querySelector('[aria-label="Most threads to analyse"]')
+        ?.textContent,
+    ).toContain('Up to 100 threads');
+    expect(totalsText()).toContain('12 threads in this period');
+
+    await choose('Most threads to analyse', 'Up to 30 threads');
+
+    expect(api.readSystemAnalysisScope).toHaveBeenLastCalledWith(
+      { days: 7, maxThreads: 30 },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
   it('reads Scripts and turns over the period picked, and again when it changes', async () => {
     const statsApi = statsApiStub();
     await renderPage({ statsApi });
@@ -428,6 +448,26 @@ describe('SystemAnalysisPage', () => {
     expect(writes.at(-1)).toMatchObject({
       lastAnalysisConfig: { agent: 'claude', model: 'opus' },
     });
+  });
+
+  it('starts over the thread limit picked', async () => {
+    const api = fakeApi();
+    await renderPage({ api: asApi(api) });
+
+    await choose('Most threads to analyse', 'Up to 50 threads');
+    await press(button(container, 'Start analysis'));
+
+    expect(api.startSystemAnalysis).toHaveBeenCalledWith(
+      {
+        startSystemAnalysisDto: {
+          agentKind: 'claude',
+          model: 'opus',
+          days: 7,
+          maxThreads: 50,
+        },
+      },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
   });
 
   it('drops the model of the old agent when the agent is changed, so Start names only the new one', async () => {

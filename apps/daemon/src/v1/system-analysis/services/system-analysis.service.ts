@@ -6,6 +6,7 @@ import {
   ANALYSIS_DEFAULT_APPROVAL,
   type RunWire,
 } from '../../agents/chat.types';
+import { DEFAULT_ANALYSED_RUNS } from '../../agents/dto/chat.dto';
 import { ChatService } from '../../agents/services/chat.service';
 import {
   systemAnalysisBrief,
@@ -40,6 +41,7 @@ type DigestBuild = Awaited<ReturnType<SystemDigestService['build']>>;
 export class SystemAnalysisService {
   private kept: {
     days: number;
+    maxThreads: number;
     at: number;
     build: Promise<DigestBuild>;
   } | null = null;
@@ -55,18 +57,23 @@ export class SystemAnalysisService {
     @Optional() private readonly folder?: string,
   ) {}
 
-  async scope(days: number): Promise<SystemAnalysisScope> {
-    const { digest } = await this.buildFresh(days);
+  async scope(days: number, maxThreads?: number): Promise<SystemAnalysisScope> {
+    const limit = maxThreads ?? DEFAULT_ANALYSED_RUNS;
+    const { digest } = await this.buildFresh(days, limit);
     return {
       period: digest.period,
       totals: digest.totals,
       threads: digest.threads,
+      maxThreads: limit,
     };
   }
 
   async start(input: StartSystemAnalysis): Promise<RunWire> {
-    const { days, ...setup } = input;
-    const { digest, runs } = await this.takeBuild(days);
+    const { days, maxThreads, ...setup } = input;
+    const { digest, runs } = await this.takeBuild(
+      days,
+      maxThreads ?? DEFAULT_ANALYSED_RUNS,
+    );
     if (runs.length === 0) {
       throw new ConflictException(
         'SYSTEM_ANALYSIS_NOTHING',
@@ -97,11 +104,12 @@ export class SystemAnalysisService {
     return (await this.chats.findSystemAnalysis(run.id)) ?? run;
   }
 
-  private buildFresh(days: number): Promise<DigestBuild> {
+  private buildFresh(days: number, maxThreads: number): Promise<DigestBuild> {
     const entry = {
       days,
+      maxThreads,
       at: Date.now(),
-      build: this.digests.build(systemPeriodOf(days)),
+      build: this.digests.build(systemPeriodOf(days), maxThreads),
     };
     this.kept = entry;
     entry.build.catch(() => {
@@ -113,12 +121,13 @@ export class SystemAnalysisService {
   }
 
   /** The scope read's build for the same `days` while it is fresh, taken so no second start reads it; a build that fails is made again. */
-  private takeBuild(days: number): Promise<DigestBuild> {
+  private takeBuild(days: number, maxThreads: number): Promise<DigestBuild> {
     const kept = this.kept;
     this.kept = null;
-    const fresh = () => this.digests.build(systemPeriodOf(days));
+    const fresh = () => this.digests.build(systemPeriodOf(days), maxThreads);
     return kept !== null &&
       kept.days === days &&
+      kept.maxThreads === maxThreads &&
       Date.now() - kept.at < SYSTEM_DIGEST_REUSE_MS
       ? kept.build.catch(fresh)
       : fresh();

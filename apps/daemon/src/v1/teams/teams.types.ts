@@ -29,6 +29,7 @@ import {
   StageProgressSchema,
 } from '../agents/chat.types';
 import {
+  AnalysedRunsLimitQuerySchema,
   createChatSchema,
   MAX_ANALYSED_TEAM_DAYS,
 } from '../agents/dto/chat.dto';
@@ -3252,6 +3253,9 @@ export const AnalysisRunsQuerySchema = z.object({
     .min(1)
     .max(MAX_ANALYSED_TEAM_DAYS)
     .describe('how many days back the runs started in'),
+  maxRuns: AnalysedRunsLimitQuerySchema.optional().describe(
+    'the most of those runs to count, newest first (100 when absent)',
+  ),
 });
 
 /** How many of a team's runs a period holds, and how many a team analysis over it reads. */
@@ -3266,8 +3270,12 @@ export const AnalysisRunsCountSchema = z.object({
     .number()
     .int()
     .describe(
-      'the runs a team analysis over the period would read, at most the cap',
+      'the runs a team analysis over the period would read, at most maxRuns',
     ),
+  maxRuns: z
+    .number()
+    .int()
+    .describe('the most runs the count applied, the limit a start would read'),
 });
 // No `.meta({ id })`: a response DTO root (see UsageStatsWireSchema).
 export type AnalysisRunsCountWire = z.infer<typeof AnalysisRunsCountSchema>;

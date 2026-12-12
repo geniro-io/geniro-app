@@ -35,6 +35,7 @@ export interface SystemAnalysesApiListSystemAnalysesRequest {
 
 export interface SystemAnalysesApiReadSystemAnalysisScopeRequest {
     days: number;
+    maxThreads?: number;
 }
 
 export interface SystemAnalysesApiStartSystemAnalysisRequest {
@@ -161,6 +162,10 @@ export class SystemAnalysesApi extends runtime.BaseAPI {
 
         if (requestParameters['days'] != null) {
             queryParameters['days'] = requestParameters['days'];
+        }
+
+        if (requestParameters['maxThreads'] != null) {
+            queryParameters['maxThreads'] = requestParameters['maxThreads'];
         }
 
         const headerParameters: runtime.HTTPHeaders = {};

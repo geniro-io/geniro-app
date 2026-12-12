@@ -5,6 +5,10 @@ export const SYSTEM_ANALYSIS_SETTINGS = defineSettings('system-analysis', {
     label: 'Period',
     hint: 'The threads whose last activity falls in this period are read.',
   },
+  mostThreads: {
+    label: 'Most threads',
+    hint: "How many of the user's threads with signals the analysis reads, highest score first; geniro's own threads are read beside them, up to 10.",
+  },
   threads: {
     label: 'Threads',
     hint: 'Threads with a signal in the period. Start needs at least one.',

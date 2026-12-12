@@ -38,6 +38,22 @@ function briefOf(
   });
 }
 
+describe('lessonsReflectionGuide', () => {
+  it('says how to read the stretch without loading what it will not use', () => {
+    const guide = lessonsReflectionGuide(true);
+
+    for (const part of [
+      'start view=items at the afterSeq your brief gives',
+      'follow `next` only until the rows reach the end of the stretch',
+      'view="userMessages"',
+      'view=item seq=N',
+      'INVALID_ARGS is corrected once, outside any paging loop',
+    ]) {
+      expect(guide).toContain(part);
+    }
+  });
+});
+
 describe('lessonsReflectionBrief', () => {
   it('lists the shared-memory entries the thread’s agents had in front of them, for effects', () => {
     const brief = briefOf(NO_PLACE, [

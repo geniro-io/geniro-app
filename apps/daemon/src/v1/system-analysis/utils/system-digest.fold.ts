@@ -24,7 +24,6 @@ import {
   SYSTEM_DIGEST_TOOL_ERROR_CHARS,
   SYSTEM_DIGEST_TOOL_ERRORS,
   SYSTEM_DIGEST_TOOL_ERRORS_PER_THREAD,
-  SYSTEM_DIGEST_TOOL_USAGE_ROWS,
   SYSTEM_DIGEST_TOOLS_PER_THREAD,
   SYSTEM_DIGEST_WEIGHTS,
   type SystemDigest,
@@ -54,9 +53,8 @@ function usageFiguresOf(row: ToolUsageRowWire): ToolUsageFigures {
 }
 
 /**
- * The usage counters as a system analysis reads them: the
- * {@link SYSTEM_DIGEST_TOOL_USAGE_ROWS} most called subjects and every
- * subject this build has that was never used.
+ * The usage counters a system analysis freezes: every subject with a call, the
+ * most called first, and every subject this build has that was never used.
  */
 export function digestToolUsage(
   list: ToolUsageListWire,
@@ -69,8 +67,8 @@ export function digestToolUsage(
     originsSince: list.originsSince,
     subjects: list.rows.length,
     calls: list.rows.reduce((sum, row) => sum + row.calls, 0),
-    leftOut: Math.max(0, list.rows.length - SYSTEM_DIGEST_TOOL_USAGE_ROWS),
-    rows: list.rows.slice(0, SYSTEM_DIGEST_TOOL_USAGE_ROWS).map(usageFiguresOf),
+    leftOut: 0,
+    rows: list.rows.map(usageFiguresOf),
     neverCalled: list.neverCalled.map(usageFiguresOf),
   };
 }
@@ -304,6 +302,7 @@ export function foldSystemDigest(input: {
     },
   );
   const read = new Set(threads.map((thread) => thread.runId));
+  const gone = input.flags.filter((flag) => input.goneRunIds.has(flag.runId));
   const allCalls = input.candidates.flatMap(
     (candidate) => candidate.failedTools,
   );
@@ -338,10 +337,16 @@ export function foldSystemDigest(input: {
         SYSTEM_KINDS.has(thread.kind),
       ).length,
     },
-    flags: input.flags.filter((flag) => read.has(flag.runId)),
-    goneFlags: input.flags
-      .filter((flag) => input.goneRunIds.has(flag.runId))
-      .slice(-SYSTEM_DIGEST_GONE_FLAGS),
+    flags: input.flags
+      .filter((flag) => !input.goneRunIds.has(flag.runId))
+      .map((flag) => ({ ...flag, readable: read.has(flag.runId) })),
+    goneFlags: gone.slice(-SYSTEM_DIGEST_GONE_FLAGS),
+    ...(gone.length > SYSTEM_DIGEST_GONE_FLAGS
+      ? {
+          excludedFlags: gone.length - SYSTEM_DIGEST_GONE_FLAGS,
+          excludedFlagsReason: `the oldest flags of deleted threads: only their newest ${SYSTEM_DIGEST_GONE_FLAGS} are listed`,
+        }
+      : {}),
     geniroToolErrors,
     threads,
   };

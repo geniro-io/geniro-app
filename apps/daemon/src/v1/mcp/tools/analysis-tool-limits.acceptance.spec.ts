@@ -241,7 +241,11 @@ describe('read_analyzed_thread', () => {
   it('cuts an items page at limit and misses no row across pages', async () => {
     await db.seedRun('thread');
     for (let seq = 0; seq < 70; seq += 1) {
-      await db.seedItem('thread', seq, new Date(Date.UTC(2026, 10, 5, 10, seq)));
+      await db.seedItem(
+        'thread',
+        seq,
+        new Date(Date.UTC(2026, 10, 5, 10, seq)),
+      );
     }
     const tool = toolFor({});
 
@@ -328,7 +332,6 @@ describe('read_analyzed_thread', () => {
       },
     });
 
-    let offset = 0;
     let text = '';
     let page = await read(tool, { view: 'digest' });
     while (typeof page.text === 'string') {
@@ -336,7 +339,7 @@ describe('read_analyzed_thread', () => {
       if (page.next === null) {
         break;
       }
-      offset = (page.next as { offset: number }).offset;
+      const { offset } = page.next as { offset: number };
       page = await read(tool, { view: 'digest', offset });
     }
     const answer = text === '' ? page : (JSON.parse(text) as typeof page);
@@ -346,14 +349,17 @@ describe('read_analyzed_thread', () => {
     const listed = answer.flags as { handle: string; readable: boolean }[];
     expect(listed.filter((flag) => !flag.readable).length).toBeGreaterThan(0);
     expect(
-      new Set([...listed, ...answer.goneFlags].map((f: any) => f.handle)).size +
-        (answer.excludedFlags ?? 0),
+      new Set(
+        [...listed, ...(answer.goneFlags as { handle: string }[])].map(
+          (flag) => flag.handle,
+        ),
+      ).size + (answer.excludedFlags ?? 0),
     ).toBe(answer.totals.flags);
 
     const rest = await read(tool, { view: 'digest', section: 'toolUsage' });
-    expect(
-      (rest.records as { name: string }[]).map((row) => row.name),
-    ).toEqual(['tool_150', 'tool_151', 'tool_152', 'tool_153', 'tool_154']);
+    expect((rest.records as { name: string }[]).map((row) => row.name)).toEqual(
+      ['tool_150', 'tool_151', 'tool_152', 'tool_153', 'tool_154'],
+    );
     expect(rest.leftOut).toBe(0);
     expect(rest.next).toBeNull();
   });

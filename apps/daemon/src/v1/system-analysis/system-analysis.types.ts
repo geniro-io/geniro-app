@@ -30,8 +30,6 @@ export const SYSTEM_DIGEST_TOOL_ERRORS = 15;
 /** How much of a period error signature's first error text the digest quotes. */
 export const SYSTEM_DIGEST_TOOL_ERROR_CHARS = 200;
 export const SYSTEM_ANALYSIS_DAYS_MAX = 90;
-/** Usage-counter subjects with calls a digest lists, the most called first; every never-called one is listed beside them. */
-export const SYSTEM_DIGEST_TOOL_USAGE_ROWS = 150;
 /** How long a start reuses the digest the scope read built for the same period length. */
 export const SYSTEM_DIGEST_REUSE_MS = 5 * 60_000;
 
@@ -156,15 +154,23 @@ export const SystemDigestTotalsSchema = z
   .meta({ id: 'SystemDigestTotals' });
 export type SystemDigestTotals = z.infer<typeof SystemDigestTotalsSchema>;
 
+export const DigestFlagSchema = AgentFlagWireSchema.extend({
+  /** False on a flag whose thread the digest does not read. */
+  readable: z.boolean().optional(),
+}).meta({ id: 'DigestFlag' });
+
 /** What a system analysis was started on, frozen onto its run (`Run.analysisDigest`). */
 export const SystemDigestSchema = z
   .object({
     period: SystemPeriodSchema,
     totals: SystemDigestTotalsSchema,
-    /** Every flag of the period on a thread the digest reads, oldest first. */
-    flags: z.array(AgentFlagWireSchema),
+    /** Every flag of the period on a thread that still exists, oldest first. */
+    flags: z.array(DigestFlagSchema),
     /** Flags of threads deleted since, which can be read only here. */
     goneFlags: z.array(AgentFlagWireSchema),
+    /** Flags of the period this digest lists nowhere. */
+    excludedFlags: z.number().int().optional(),
+    excludedFlagsReason: z.string().optional(),
     /** The period's geniro tool failures by tool and error signature, the most frequent first. */
     geniroToolErrors: z.array(PeriodToolErrorSchema).optional(),
     /** Every tool and capability's use, counted for good rather than over the period. */

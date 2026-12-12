@@ -765,7 +765,7 @@ export function checkToolItems(
     const figures = figuresOf(usage, tool);
     if (figures === undefined) {
       problems.push(
-        `UNKNOWN_TOOL_SUBJECT — ${item.id}: ${tool.subjectKind} ${tool.subject}${tool.source === '' ? '' : ` (${tool.source})`} is not in view=digest toolUsage — name a subject, its kind and source exactly as it lists them`,
+        `UNKNOWN_TOOL_SUBJECT — ${item.id}: ${tool.subjectKind} ${tool.subject}${tool.source === '' ? '' : ` (${tool.source})`} is not in view=digest toolUsage (section="toolUsage" lists the rows past its first page of subjects) — name a subject, its kind and source exactly as it lists them`,
       );
       continue;
     }

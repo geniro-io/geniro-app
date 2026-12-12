@@ -751,6 +751,7 @@ export function CommandCenter({
     agentsApi: apis.agents,
     teamsApi: apis.teams,
     chatsApi: apis.chats,
+    tasksApi: apis.tasks,
     archive: async (target, lessons) => {
       await apis.chats.archiveChat({ runId: target.id, lessons });
       setOffBoard(null);
@@ -772,6 +773,8 @@ export function CommandCenter({
         'Untitled thread',
       work: archiveWorkOf(card.run),
       isTeam: card.run.teamId !== null && card.run.teamId !== undefined,
+      taskId: card.run.taskId,
+      taskIdentifier: card.run.taskIdentifier,
     });
   }, []);
   // Keyed on which runs the board holds, not on their cards: every card reads

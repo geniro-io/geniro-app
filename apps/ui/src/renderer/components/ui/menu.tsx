@@ -600,6 +600,28 @@ export function Menu({
         setFlipped(true);
       }
     }
+    if (
+      !floatingSubmenu &&
+      floating &&
+      rect.width > 0 &&
+      rect.left < VIEWPORT_MARGIN
+    ) {
+      setBox((current) => {
+        if (current === null || typeof current.right !== 'number') {
+          return current;
+        }
+        const corrected = Math.max(
+          VIEWPORT_MARGIN,
+          Math.min(
+            current.right,
+            window.innerWidth - VIEWPORT_MARGIN - rect.width,
+          ),
+        );
+        return corrected === current.right
+          ? current
+          : { ...current, right: corrected };
+      });
+    }
     if (side === 'right') {
       const trigger = measuredTriggerRef.current;
       if (floatingSubmenu && box !== null && trigger) {

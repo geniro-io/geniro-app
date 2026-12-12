@@ -734,6 +734,7 @@ export function Sharing({
             />
           </SettingsPanelRow>
           <DataState
+            what="places to share to"
             data={sharing}
             error={sharingError}
             loading={
@@ -837,6 +838,7 @@ export function Sharing({
         }>
         <SettingsPanel>
           <DataState
+            what="shared pages"
             data={remote ? NO_SHARES : sharesRead}
             error={sharesError}
             loading={

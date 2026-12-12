@@ -669,6 +669,7 @@ export function Storage({
     return (
       <SettingsGroups>
         <DataState
+          what="the data folder’s size"
           data={null}
           error={error}
           onRetry={() => {

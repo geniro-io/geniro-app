@@ -151,6 +151,7 @@ function BackgroundJobsBody({
 }): React.JSX.Element {
   return (
     <DataState
+      what="background work"
       data={data}
       error={error}
       loading="Loading background work…"

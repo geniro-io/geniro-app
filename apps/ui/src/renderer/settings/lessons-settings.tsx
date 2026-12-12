@@ -21,11 +21,12 @@ import { ChoiceModelSettings } from '../chats/choice-model-settings';
 import { segmentTitle } from '../chats/lesson-labels';
 import { TargetSelect } from '../chats/target-select';
 import { ErrorBanner } from '../components/error-banner';
+import { DataState, LoadingState } from '../components/load-state';
 import { SettingsGroup } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { Select } from '../components/ui/select';
 import { useLatestCallback } from '../components/use-latest-callback';
-import type { DaemonApis } from '../daemon-api';
+import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { MEMORY_SETTINGS } from './catalog/memory';
 import { LessonsHistory } from './lessons-history';
@@ -110,12 +111,34 @@ function spendSummary(spend: LessonsSpendDto): string {
 
 function SpendReadout({
   spend,
+  error,
+  onRetry,
 }: {
   spend: LessonsSpendDto | null;
-}): React.JSX.Element | null {
-  if (spend === null) {
-    return null;
-  }
+  error: string | null;
+  onRetry: () => void;
+}): React.JSX.Element {
+  return (
+    <DataState
+      what="what lessons cost"
+      data={spend}
+      error={error}
+      loading={
+        <LoadingState className="h-auto justify-start p-0">
+          Loading spend…
+        </LoadingState>
+      }
+      onRetry={onRetry}>
+      {(read) => <SpendFigures spend={read} />}
+    </DataState>
+  );
+}
+
+function SpendFigures({
+  spend,
+}: {
+  spend: LessonsSpendDto;
+}): React.JSX.Element {
   return (
     <div data-slot="lessons-spend" className="flex flex-col gap-1 text-sm">
       <p>{spendSummary(spend)}</p>
@@ -185,6 +208,7 @@ export function LessonsSettingsPanel({
   });
   const [error, setError] = useState<string | null>(null);
   const [spend, setSpend] = useState<LessonsSpendDto | null>(null);
+  const [spendError, setSpendError] = useState<string | null>(null);
 
   useEffect(() => {
     void window.geniro
@@ -205,8 +229,11 @@ export function LessonsSettingsPanel({
     }
     void lessonsApi
       .getLessonsSpend()
-      .then(setSpend)
-      .catch(() => undefined);
+      .then((read) => {
+        setSpend(read);
+        setSpendError(null);
+      })
+      .catch((err: unknown) => setSpendError(describeDaemonError(err)));
   }, [lessonsApi]);
 
   useEffect(() => {
@@ -393,7 +420,11 @@ export function LessonsSettingsPanel({
           </div>
         </SettingsPanelRow>
         <SettingsPanelRow layout="block" label="Spend">
-          <SpendReadout spend={spend} />
+          <SpendReadout
+            spend={spend}
+            error={spendError}
+            onRetry={reloadSpend}
+          />
         </SettingsPanelRow>
         <LessonsHistory
           lessonsApi={lessonsApi}

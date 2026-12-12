@@ -611,6 +611,7 @@ export function RemoteAccess({
 
       {state === null ? (
         <DataState
+          what="remote access"
           data={state}
           error={error}
           loading={

@@ -86,6 +86,7 @@ export function Knowledge({
       )}
       <SettingsGroup title="Agent knowledge">
         <DataState
+          what="knowledge settings"
           data={knowledge}
           error={error}
           loading={

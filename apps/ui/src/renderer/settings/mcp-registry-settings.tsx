@@ -300,6 +300,7 @@ function GlobalServers({
 
       {servers === null ? (
         <DataState
+          what="MCP servers"
           data={servers}
           error={controller.serversError}
           loading={

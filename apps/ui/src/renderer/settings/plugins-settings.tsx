@@ -191,6 +191,7 @@ export function PluginsSettings({
         count={plugins === null ? null : plugins.length}
         hint="An agent makes a plugin when you ask for one in a chat. Its command runs only once you approve it, here or in that chat’s Plugins block, and only in the folders you pick.">
         <DataState
+          what="plugins"
           data={plugins}
           error={readError}
           loading="Loading plugins…"

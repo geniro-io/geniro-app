@@ -202,6 +202,7 @@ export function LabelInstructionsDialog({
         ) : null}
 
         <DataState
+          what="label instructions"
           data={loaded ? rows : null}
           error={error}
           loading="Loading label instructions…"

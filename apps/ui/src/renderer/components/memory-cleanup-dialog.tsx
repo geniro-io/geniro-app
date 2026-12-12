@@ -666,6 +666,7 @@ export function MemoryCleanupDialog({
           )}
           {tab === 'checks' ? null : (
             <DataState
+              what="entries"
               data={answered ? rows : null}
               error={error}
               loading={

@@ -188,6 +188,8 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     .describeDaemonError,
   describeSaveFailure: (await importOriginal<typeof daemonApiModule>())
     .describeSaveFailure,
+  readableDaemonError: (await importOriginal<typeof daemonApiModule>())
+    .readableDaemonError,
   // Read by the MCP listing a selected member asks for.
   MCP_ROUTE_TIMEOUT_MS: 60_000,
   createDaemonApis: () => ({
@@ -3723,7 +3725,9 @@ describe('Teams — a team another screen asked to open', () => {
     });
 
     expect(getTeam).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain('failed (503)');
+    expect(document.body.textContent).toContain('Couldn’t load teams.');
+    expect(document.body.textContent).toContain('down');
+    expect(document.body.textContent).not.toContain('daemon GET');
     expect(onHandled).toHaveBeenCalledTimes(1);
   });
 

@@ -14,8 +14,6 @@ import { ProjectCard, type ProjectTeam } from './project-card';
 import { PROJECT_MEANING } from './project-meaning';
 import type { ProjectQueueReading } from './use-project-queues';
 
-export const LIST_UNREAD = 'The projects could not be read.';
-
 const COLUMN = 'mx-auto w-full max-w-[1120px] px-[16px] sm:px-[24px]';
 
 /**
@@ -25,7 +23,7 @@ const COLUMN = 'mx-auto w-full max-w-[1120px] px-[16px] sm:px-[24px]';
 export function ProjectsLibrary({
   projects,
   banner = null,
-  failed = false,
+  error = null,
   onRetry,
   teams,
   queues,
@@ -38,7 +36,7 @@ export function ProjectsLibrary({
   projects: readonly ProjectDto[] | null;
   banner?: React.ReactNode;
   /** The list could not be read: said in place of the loading line, since the banner can be dismissed. */
-  failed?: boolean;
+  error?: string | null;
   onRetry?: () => void;
   teams: readonly ProjectTeam[];
   queues: ReadonlyMap<string, ProjectQueueReading>;
@@ -89,8 +87,9 @@ export function ProjectsLibrary({
           {banner}
 
           <DataState
+            what="projects"
             data={projects}
-            error={failed ? LIST_UNREAD : null}
+            error={error}
             loading="Loading projects…"
             {...(onRetry === undefined ? {} : { onRetry })}
             empty={

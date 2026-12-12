@@ -747,6 +747,7 @@ export function Tasks({
             words state; the two cannot disagree, since `useBoard` fills an
             empty selection from the list in the same write that sets it. */}
         <DataState
+          what="your tasks"
           data={board.projectsLoaded ? board.projects : null}
           error={board.projectsError}
           loading="Loading your tasks…"

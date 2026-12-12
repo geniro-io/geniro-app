@@ -487,6 +487,7 @@ export function AttentionGallery({
             <LoadingState>Loading your inbox…</LoadingState>
           ) : (
             <LoadFailed
+              what="your inbox"
               message={error}
               {...(onRetry === undefined ? {} : { onRetry })}
             />

@@ -233,6 +233,7 @@ export function LessonsHistory({
           )}
           <div className="-mx-1 max-h-[min(40rem,70vh)] overflow-y-auto px-1">
             <DataState
+              what="lessons"
               data={pages === null ? null : pages.proposals}
               error={history.error}
               loading={

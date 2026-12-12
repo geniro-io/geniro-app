@@ -12208,6 +12208,7 @@ export function Chats({
                                     <li>
                                       <LoadFailed
                                         className="h-auto"
+                                        what="your chats"
                                         message={stripMessageOf(error).message}
                                         onRetry={refreshRuns}
                                       />

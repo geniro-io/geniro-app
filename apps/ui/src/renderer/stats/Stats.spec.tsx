@@ -898,7 +898,7 @@ describe('Stats', () => {
     expect(el.querySelector('[data-slot="stats-hero"]')).toBeNull();
   });
 
-  it('draws a skeleton of the final size while loading, not text', async () => {
+  it('draws a skeleton of the final size while loading, under a line naming what loads', async () => {
     mocks.readUsageStats.mockReturnValue(
       new Promise<UsageStatsDto>(() => {
         // never settles
@@ -911,7 +911,9 @@ describe('Stats', () => {
       skeleton.querySelectorAll('[data-slot="kpi-tile"][data-state="loading"]')
         .length,
     ).toBe(4);
-    expect(el.textContent).not.toContain('Loading');
+    expect(skeleton.querySelector('[role="status"]')?.textContent).toBe(
+      'Loading your stats…',
+    );
   });
 
   it('shows the dates the daemon actually reported on, beside the title', async () => {

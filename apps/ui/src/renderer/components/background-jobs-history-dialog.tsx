@@ -44,6 +44,7 @@ export function BackgroundJobsHistoryDialog({
         data-slot="background-jobs-history-list"
         className="-mx-1.5 flex max-h-[min(36rem,70vh)] flex-col gap-0.5 overflow-y-auto">
         <DataState
+          what="background work"
           data={answered ? jobs : null}
           error={error}
           loading="Loading background work…"

@@ -1027,6 +1027,7 @@ export function Memory({
         </>
       ) : null}
       <DataState
+        what="memory entries"
         data={loaded ? entries : null}
         error={error}
         loading={

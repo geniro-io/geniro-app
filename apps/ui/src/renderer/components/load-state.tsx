@@ -1,7 +1,7 @@
 import * as React from 'react';
 
+import { readableDaemonError } from '../daemon-api';
 import { EmptyState } from './empty-state';
-import { ErrorText } from './error-text';
 import { Button } from './ui/button';
 import { Spinner } from './ui/spinner';
 import { cn } from './ui/utils';
@@ -31,25 +31,43 @@ export function LoadingState({
   );
 }
 
-/** A first read that failed: why, and a way to ask again. */
+/**
+ * A first read that failed: a sentence naming what did not load, the daemon's
+ * own reason under it in small text, and a way to ask again.
+ */
 export function LoadFailed({
   className,
+  what,
   message,
   onRetry,
   ...props
 }: Omit<React.ComponentProps<'div'>, 'children'> & {
+  what: string;
   message: string;
   onRetry?: () => void;
 }): React.JSX.Element {
+  const detail = readableDaemonError(message).trim();
   return (
     <div
+      role="alert"
       data-slot="load-failed"
       className={cn(
-        'flex h-full flex-col items-center justify-center gap-[8px] p-[24px] text-center',
+        'flex h-full flex-col items-center justify-center gap-[6px] p-[24px] text-center',
         className,
       )}
       {...props}>
-      <ErrorText className="max-w-[420px]">{message}</ErrorText>
+      <p
+        data-slot="load-failed-title"
+        className="text-[13px] font-medium text-foreground">
+        Couldn’t load {what}.
+      </p>
+      {detail === '' ? null : (
+        <p
+          data-slot="load-failed-detail"
+          className="max-w-[420px] text-[12px] break-words text-muted-foreground">
+          {detail}
+        </p>
+      )}
       {onRetry === undefined ? null : (
         <Button type="button" variant="ghost" size="sm" onClick={onRetry}>
           Retry
@@ -71,6 +89,7 @@ function isEmptyList(data: unknown): boolean {
  */
 export function DataState<T>({
   data,
+  what,
   error = null,
   loading,
   onRetry,
@@ -79,6 +98,7 @@ export function DataState<T>({
   children,
 }: {
   data: T | null;
+  what: string;
   error?: string | null;
   loading: React.ReactNode;
   onRetry?: () => void;
@@ -99,6 +119,7 @@ export function DataState<T>({
   if (error !== null) {
     return (
       <LoadFailed
+        what={what}
         message={error}
         {...(onRetry === undefined ? {} : { onRetry })}
       />

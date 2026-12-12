@@ -266,6 +266,9 @@ function StatsSkeleton(): React.JSX.Element {
     <div
       data-slot="stats-skeleton"
       className="flex flex-col gap-[18px] max-sm:gap-[12px]">
+      <LoadingState className="h-auto justify-start p-0">
+        Loading your stats…
+      </LoadingState>
       <div className="grid grid-cols-2 gap-[10px] sm:grid-cols-4">
         {['Spent', 'Agent time', 'Threads', 'Pull requests'].map((caption) => (
           <KpiTile

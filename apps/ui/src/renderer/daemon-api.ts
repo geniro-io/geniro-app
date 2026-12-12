@@ -204,6 +204,33 @@ export function daemonAnswerLost(err: unknown): boolean {
   );
 }
 
+/**
+ * A failure message already turned into text, made readable: the daemon's own
+ * sentence out of the uniform envelope, never its method, path or JSON body.
+ * Text that is not the envelope comes back as it is.
+ */
+export function readableDaemonError(message: string): string {
+  const detail = daemonErrorDetail(message);
+  if (detail !== null) {
+    return detail;
+  }
+  const match =
+    /^daemon \S+ \S+ failed \((\d{3}|no answer)\)(?:: (.*))?$/s.exec(message);
+  if (match === null) {
+    return message;
+  }
+  if (match[1] === 'no answer') {
+    const reason = match[2]?.trim() ?? '';
+    return reason === ''
+      ? `${DAEMON_UNREACHABLE}.`
+      : `${DAEMON_UNREACHABLE} — ${reason}`;
+  }
+  const body = match[2]?.trim() ?? '';
+  return body !== '' && body.length <= 200 && !/^[{[<]/.test(body)
+    ? body
+    : `The daemon answered with an error (${match[1]}).`;
+}
+
 /** The sentence to show for a failed call: the daemon's own, else the error's. */
 export function describeDaemonError(err: unknown): string {
   const detail = daemonErrorDetail(err);

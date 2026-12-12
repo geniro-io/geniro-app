@@ -29,6 +29,7 @@ function render(
     root!.render(
       <DataState<string[]>
         data={null}
+        what="your tasks"
         loading="Loading your tasks…"
         empty="No tasks yet."
         {...props}>
@@ -59,21 +60,62 @@ describe('DataState', () => {
     expect(view.textContent).toBe('No tasks yet.');
   });
 
-  it('shows a failed first read as the error with Retry, not as empty', () => {
+  it('shows a failed first read as what did not load, with the daemon’s own reason under it and Retry', () => {
     const onRetry = vi.fn();
     const view = render({
-      error: 'daemon GET /v1/tasks failed (500)',
+      error:
+        'daemon GET /v1/tasks failed (500): {"code":"BOOM","message":"The database is busy."}',
       onRetry,
     });
-    expect(view.querySelector('[role="alert"]')?.textContent).toBe(
-      'daemon GET /v1/tasks failed (500)',
-    );
+    const alert = view.querySelector('[role="alert"]')!;
+    expect(
+      alert.querySelector('[data-slot="load-failed-title"]')?.textContent,
+    ).toBe('Couldn’t load your tasks.');
+    expect(
+      alert.querySelector('[data-slot="load-failed-detail"]')?.textContent,
+    ).toBe('The database is busy.');
+    expect(alert.textContent).not.toContain('daemon GET');
+    expect(alert.textContent).not.toContain('{');
     expect(view.textContent).not.toContain('No tasks yet.');
     const retry = [...view.querySelectorAll('button')].find(
       (button) => button.textContent === 'Retry',
     );
     act(() => retry?.click());
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('says the status of an error the daemon gave no sentence for, never its method, path or body', () => {
+    const view = render({
+      error: 'daemon GET /v1/tasks failed (502): <html>Bad gateway</html>',
+    });
+    expect(
+      view.querySelector('[data-slot="load-failed-detail"]')?.textContent,
+    ).toBe('The daemon answered with an error (502).');
+  });
+
+  it('shows a plain-text body the daemon sent as it is', () => {
+    const view = render({
+      error: 'daemon GET /v1/tasks failed (503): the daemon is shutting down',
+    });
+    expect(
+      view.querySelector('[data-slot="load-failed-detail"]')?.textContent,
+    ).toBe('the daemon is shutting down');
+  });
+
+  it('says the daemon could not be reached when it did not answer', () => {
+    const view = render({
+      error: 'daemon GET /v1/tasks failed (no answer): Failed to fetch',
+    });
+    expect(
+      view.querySelector('[data-slot="load-failed-detail"]')?.textContent,
+    ).toBe('Could not reach the daemon — Failed to fetch');
+  });
+
+  it('keeps a reason that is already a sentence as it is', () => {
+    const view = render({ error: 'The items could not be read.' });
+    expect(
+      view.querySelector('[data-slot="load-failed-detail"]')?.textContent,
+    ).toBe('The items could not be read.');
   });
 
   it('keeps data on screen through a re-read that failed', () => {

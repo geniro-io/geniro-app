@@ -29,13 +29,15 @@ export const Sheet: Story = {
         </div>
         <div className="h-[120px]">
           <LoadFailed
-            message="daemon GET /v1/projects failed (500): the database is busy"
+            what="your projects"
+            message='daemon GET /v1/projects failed (500): {"code":"BUSY","message":"The database is busy."}'
             onRetry={() => undefined}
           />
         </div>
         <div className="h-[80px]">
           <DataState<string[]>
             data={[]}
+            what="projects"
             loading="Loading projects…"
             empty="No projects yet.">
             {(rows) => rows.join(', ')}

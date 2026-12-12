@@ -201,6 +201,7 @@ export function ProjectMcpServers({
         />
       )}
       <DataState
+        what="MCP servers"
         data={servers}
         error={controller.serversError}
         loading={

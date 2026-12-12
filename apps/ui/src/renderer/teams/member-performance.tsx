@@ -438,6 +438,7 @@ export function MemberPerformance({
 }): React.JSX.Element {
   return (
     <DataState
+      what="results"
       data={answered ? { row } : null}
       error={error}
       loading="Loading results…"

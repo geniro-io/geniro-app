@@ -383,12 +383,9 @@ export function Scheduled({
           <div className={cn(COLUMN, 'flex flex-col gap-[22px] py-[20px]')}>
             {banner}
             <DataState
+              what="scheduled tasks"
               data={schedules}
-              error={
-                list.error === null
-                  ? null
-                  : 'The scheduled tasks could not be read.'
-              }
+              error={list.error}
               loading="Loading scheduled tasks…"
               onRetry={list.reload}
               empty={

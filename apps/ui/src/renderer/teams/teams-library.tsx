@@ -76,6 +76,7 @@ export function TeamsLibrary({
           {error && summaries !== null ? <ErrorText>{error}</ErrorText> : null}
 
           <DataState
+            what="teams"
             data={summaries}
             error={error}
             loading="Loading teams…"

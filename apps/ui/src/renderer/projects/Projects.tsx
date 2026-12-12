@@ -24,7 +24,7 @@ import {
 } from './project-detail';
 import { ProjectMoreMenu } from './project-more-menu';
 import { ProjectPageSlotsContext } from './project-page-slots';
-import { LIST_UNREAD, ProjectsLibrary } from './projects-library';
+import { ProjectsLibrary } from './projects-library';
 import { UnboundRunConfigs } from './unbound-run-configs';
 import { useBindRunConfigsByFolder } from './use-bind-run-configs';
 import { useProjectQueues } from './use-project-queues';
@@ -244,7 +244,7 @@ export function Projects({
         <ProjectsLibrary
           projects={projects}
           banner={banner}
-          failed={listed.error !== null}
+          error={listed.error}
           onRetry={listed.reload}
           teams={sources.teams}
           queues={queues}
@@ -316,7 +316,8 @@ export function Projects({
                           <LoadingState>Loading projects…</LoadingState>
                         ) : (
                           <LoadFailed
-                            message={LIST_UNREAD}
+                            what="projects"
+                            message={listed.error}
                             onRetry={listed.reload}
                           />
                         )

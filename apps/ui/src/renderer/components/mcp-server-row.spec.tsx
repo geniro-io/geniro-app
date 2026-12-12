@@ -151,21 +151,39 @@ describe('McpServerRow', () => {
     expect(onStateLine?.className.split(' ')).toContain('shrink-0');
   });
 
-  it('keeps the line off a phone unless it is why the server waits on the user', () => {
-    const classesOf = (row: HTMLElement): string[] =>
+  it('leaves the line off a phone unless it is why the server waits on the user', () => {
+    const row = renderRow({ line: 'mcp.example.test' });
+
+    expect(
       row
         .querySelector<HTMLElement>('[data-slot="mcp-server-line"]')!
-        .className.split(' ');
+        .className.split(' '),
+    ).toContain('max-sm:hidden');
+    expect(row.querySelector('[data-slot="mcp-server-phone-line"]')).toBeNull();
+  });
 
-    expect(classesOf(renderRow({ line: 'mcp.example.test' }))).toContain(
-      'max-sm:hidden',
-    );
+  it('draws the reason under the row on a phone, wrapping to two lines and opening the details', () => {
+    const onPress = vi.fn();
+    const row = renderRow({
+      line: 'Connection closed',
+      lineLead: 'Off in this project',
+      lineOnPhone: true,
+      open: { title: 'Details of stand-echo', onPress },
+    });
+    const reason = row.querySelector<HTMLElement>(
+      '[data-slot="mcp-server-phone-line"]',
+    )!;
 
-    const classes = classesOf(
-      renderRow({ line: 'Connection closed', lineOnPhone: true }),
+    expect(reason.parentElement).toBe(row);
+    expect(reason.textContent).toBe('Off in this project · Connection closed');
+    const classes = reason.className.split(' ');
+    expect(classes).toEqual(
+      expect.arrayContaining(['sm:hidden', 'line-clamp-2']),
     );
-    expect(classes).not.toContain('max-sm:hidden');
-    expect(classes).toContain('truncate');
+    expect(classes).not.toContain('truncate');
+
+    act(() => reason.click());
+    expect(onPress).toHaveBeenCalledTimes(1);
   });
 
   it('draws a compact row on one line, with no line under the name', () => {

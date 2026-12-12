@@ -753,10 +753,8 @@ export function McpMigrationDialog({
           <p
             data-slot="mcp-migration-claude-note"
             className="type-description text-muted-foreground">
-            Geniro passes on each server’s tools, prompts and resources. Skills
-            a server offers, and its long tasks run in the background, reach
-            Claude only from its own copy — the server’s check in Geniro names
-            them.
+            Claude needs its own copy of a server for skills and background
+            tasks.
           </p>
         ) : null}
         {loading ? (

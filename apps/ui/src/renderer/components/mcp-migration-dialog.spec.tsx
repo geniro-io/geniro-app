@@ -1209,11 +1209,11 @@ describe('McpMigrationDialog — what Claude loses through Geniro', () => {
     });
   }
 
-  it('says the skills and long tasks stay with Claude’s own copy while a Move would turn a Claude copy off', async () => {
+  it('says the skills and background tasks stay with Claude’s own copy while a Move would turn a Claude copy off', async () => {
     await renderWith([LINEAR]);
 
     expect(noteOf()?.textContent).toBe(
-      'Geniro passes on each server’s tools, prompts and resources. Skills a server offers, and its long tasks run in the background, reach Claude only from its own copy — the server’s check in Geniro names them.',
+      'Claude needs its own copy of a server for skills and background tasks.',
     );
   });
 

@@ -909,12 +909,8 @@ export function McpServerDetails({
       {dropsLine === null ? null : (
         <p
           data-slot="mcp-server-gateway-drops"
-          className="text-[13px] leading-[18px]">
-          <span className="text-attention">{dropsLine}</span>
-          <span className="text-muted-foreground">
-            {' '}
-            Only Claude’s own copy of the server has them.
-          </span>
+          className="text-[13px] leading-[18px] text-attention">
+          {dropsLine}
         </p>
       )}
       {loadedCopies.length + loadedFound.length === 0 ? null : (

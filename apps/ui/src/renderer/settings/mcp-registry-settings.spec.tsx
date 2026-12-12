@@ -337,12 +337,9 @@ describe('McpRegistrySettings', () => {
     await renderPage();
 
     const onPhone = (name: string): boolean =>
-      !document
-        .querySelector<HTMLElement>(
-          `[data-mcp-server="${name}"] [data-slot="mcp-server-line"]`,
-        )!
-        .className.split(' ')
-        .includes('max-sm:hidden');
+      document.querySelector(
+        `[data-mcp-server="${name}"] [data-slot="mcp-server-phone-line"]`,
+      ) !== null;
 
     expect(['postgres', 'sentry', 'broken'].map(onPhone)).toEqual([
       true,

@@ -56,9 +56,8 @@ export function resourcesLabel(count: number | null): string {
 
 const GATEWAY_LOSS: Record<McpRegistryServer['gatewayDrops'][number], string> =
   {
-    skills: 'does not load the skills it offers',
-    tasks:
-      'waits for its long tasks to finish instead of running them in the background',
+    skills: 'skills',
+    tasks: 'background tasks',
   };
 
 /** What Claude loses reaching a server through Geniro; null when nothing. */
@@ -67,7 +66,7 @@ export function gatewayDropsLine(
 ): string | null {
   return drops.length === 0
     ? null
-    : `Through Geniro, Claude ${drops.map((drop) => GATEWAY_LOSS[drop]).join(' and ')}.`;
+    : `Claude needs its own copy of this server for ${drops.map((drop) => GATEWAY_LOSS[drop]).join(' and ')}.`;
 }
 
 /**

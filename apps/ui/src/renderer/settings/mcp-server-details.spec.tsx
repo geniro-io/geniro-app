@@ -191,7 +191,7 @@ describe('McpServerDetails', () => {
       document.querySelector('[data-slot="mcp-server-gateway-drops"]')
         ?.textContent,
     ).toBe(
-      'Through Geniro, Claude does not load the skills it offers and waits for its long tasks to finish instead of running them in the background. Only Claude’s own copy of the server has them.',
+      'Claude needs its own copy of this server for skills and background tasks.',
     );
   });
 
@@ -200,7 +200,7 @@ describe('McpServerDetails', () => {
     const tasksOnly = document.querySelector(
       '[data-slot="mcp-server-gateway-drops"]',
     )?.textContent;
-    expect(tasksOnly).toContain('long tasks');
+    expect(tasksOnly).toContain('background tasks');
     expect(tasksOnly).not.toContain('skills');
 
     renderDetails(aServer({ gatewayDrops: [] }));

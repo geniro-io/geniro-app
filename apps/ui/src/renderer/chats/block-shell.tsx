@@ -745,6 +745,7 @@ export function BlockShell({
   figures,
   figuresInline = false,
   summary,
+  attached,
   memoryKey,
   children,
 }: {
@@ -778,6 +779,8 @@ export function BlockShell({
   figuresInline?: boolean;
   /** One line of where this block has got to, shown only while it is SHUT. */
   summary?: React.ReactNode;
+  /** Drawn under the body, or under the summary while the block is shut: what a header control shows on its own press. */
+  attached?: React.ReactNode;
   /** Where the fold is remembered within the open thread. */
   memoryKey?: string;
   children: React.ReactNode;
@@ -930,6 +933,7 @@ export function BlockShell({
           {summary}
         </div>
       ) : null}
+      {attached}
     </div>
   );
 }

@@ -19,6 +19,7 @@ import {
 import { formatRelativeTime } from '../chats/relative-time';
 import { ConfirmActionButton } from '../components/confirm-action-button';
 import { ErrorBanner } from '../components/error-banner';
+import { DataState } from '../components/load-state';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
@@ -667,18 +668,26 @@ export function Storage({
   if (reading === null) {
     return (
       <SettingsGroups>
-        {error === null ? null : (
-          <ErrorBanner message={error} onDismiss={() => setError(null)} />
-        )}
-        <div role="status" className="flex flex-col gap-[8px]">
-          <span className="sr-only">Measuring the data folder…</span>
-          <Skeleton variant="line" className="h-[28px] w-[120px]" />
-          <SettingsPanel>
-            <StorageRowSkeleton />
-            <StorageRowSkeleton />
-            <StorageRowSkeleton />
-          </SettingsPanel>
-        </div>
+        <DataState
+          data={null}
+          error={error}
+          onRetry={() => {
+            setError(null);
+            void measure();
+          }}
+          loading={
+            <div role="status" className="flex flex-col gap-[8px]">
+              <span className="sr-only">Measuring the data folder…</span>
+              <Skeleton variant="line" className="h-[28px] w-[120px]" />
+              <SettingsPanel>
+                <StorageRowSkeleton />
+                <StorageRowSkeleton />
+                <StorageRowSkeleton />
+              </SettingsPanel>
+            </div>
+          }>
+          {() => null}
+        </DataState>
       </SettingsGroups>
     );
   }

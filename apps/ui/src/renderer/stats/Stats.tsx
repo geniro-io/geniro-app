@@ -14,6 +14,7 @@ import { projectColorsOf } from '../command-center/project-colors';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { KpiTile } from '../components/kpi-tile';
+import { LoadingState } from '../components/load-state';
 import {
   PAGE_BODY_SCROLL,
   PageHeader,
@@ -119,7 +120,7 @@ export function Stats({
   const points = useMemo(() => (data ? toDayPoints(data.days) : []), [data]);
 
   if (!handle) {
-    return <EmptyState>Connecting to the daemon…</EmptyState>;
+    return <LoadingState>Connecting to the daemon…</LoadingState>;
   }
 
   const dates = data

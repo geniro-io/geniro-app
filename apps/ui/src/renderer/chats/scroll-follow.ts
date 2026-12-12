@@ -232,8 +232,13 @@ export function createTouchScrollGuard(): {
       touchedAt = now;
     },
     touchEnd(now: number): void {
+      // The end is heard on the window, so a tap anywhere else ends here too;
+      // only a touch that began on the transcript may pause the follow.
+      const live = touching(now);
       touchedAt = null;
-      settleUntil = now + TOUCH_SETTLE_MS;
+      if (live) {
+        settleUntil = now + TOUCH_SETTLE_MS;
+      }
     },
     scrolled(now: number): void {
       // Only a scroll the FINGER started extends the pause — a scroll this app

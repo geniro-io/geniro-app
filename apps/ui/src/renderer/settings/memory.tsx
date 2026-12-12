@@ -28,6 +28,7 @@ import { CountBadge } from '../components/count-badge';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { createLiveValue, useOwnLiveValue } from '../components/live-value';
+import { DataState, LoadingState } from '../components/load-state';
 import {
   BatchSummary,
   MemoryCleanupDialog,
@@ -1025,25 +1026,36 @@ export function Memory({
           ) : null}
         </>
       ) : null}
-      {loaded && entries.length === 0 ? (
-        focus !== null ? (
-          <EmptyState className="h-auto py-8">No entry {focus}.</EmptyState>
-        ) : defaultFilters ? (
-          <EmptyState className="py-8" icon={TAB_EMPTY_ICON[filters.status]}>
-            {TAB_EMPTY[filters.status]}
-          </EmptyState>
-        ) : (
-          <EmptyState className="h-auto py-8">
-            No entry matches. Try other words, or clear the filters.
-          </EmptyState>
-        )
-      ) : (
-        <SettingsList aria-label="Memory entries">
-          {entries.map((entry) => (
-            <li key={entry.id}>{row(entry)}</li>
-          ))}
-        </SettingsList>
-      )}
+      <DataState
+        data={loaded ? entries : null}
+        error={error}
+        loading={
+          <LoadingState className="h-auto py-8">
+            Loading memory entries…
+          </LoadingState>
+        }
+        onRetry={read}
+        empty={
+          focus !== null ? (
+            <EmptyState className="h-auto py-8">No entry {focus}.</EmptyState>
+          ) : defaultFilters ? (
+            <EmptyState className="py-8" icon={TAB_EMPTY_ICON[filters.status]}>
+              {TAB_EMPTY[filters.status]}
+            </EmptyState>
+          ) : (
+            <EmptyState className="h-auto py-8">
+              No entry matches. Try other words, or clear the filters.
+            </EmptyState>
+          )
+        }>
+        {() => (
+          <SettingsList aria-label="Memory entries">
+            {entries.map((entry) => (
+              <li key={entry.id}>{row(entry)}</li>
+            ))}
+          </SettingsList>
+        )}
+      </DataState>
       {next !== null ? (
         <Button
           type="button"
@@ -1339,7 +1351,7 @@ export function Memory({
 
   return (
     <div data-slot="memory" className="flex min-w-0 flex-col gap-[16px]">
-      {error !== null && (
+      {error !== null && loaded && (
         <ErrorBanner message={error} onDismiss={() => setError(null)} />
       )}
       {note !== null && (

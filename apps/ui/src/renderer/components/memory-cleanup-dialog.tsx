@@ -10,6 +10,7 @@ import { formatRelativeTime } from '../chats/relative-time';
 import { ClampedText } from './clamped-text';
 import { EmptyState } from './empty-state';
 import { ErrorText } from './error-text';
+import { LoadingState } from './load-state';
 import { MemoryRow } from './memory-row';
 import { deletedForGood } from './memory-row-text';
 import type { MemorySortVerdict } from './memory-sort-panel';
@@ -18,7 +19,6 @@ import { tabId, tabPanelId, TabStrip } from './tab-strip';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
 import { OptionIndicator } from './ui/option-list';
-import { Spinner } from './ui/spinner';
 import { Tag } from './ui/tag';
 
 export type MemoryCleanupTab = 'cold' | 'checks' | 'kept' | 'forgotten';
@@ -661,12 +661,9 @@ export function MemoryCleanupDialog({
             <ErrorText>{error}</ErrorText>
           )}
           {tab === 'checks' ? null : loading && rows.length === 0 ? (
-            <p
-              role="status"
-              className="m-0 flex items-center gap-2 text-sm text-muted-foreground">
-              <Spinner />
-              Loading…
-            </p>
+            <LoadingState className="h-auto py-6">
+              Loading entries…
+            </LoadingState>
           ) : rows.length === 0 ? (
             error === null ? (
               <EmptyState data-slot="memory-cleanup-empty">

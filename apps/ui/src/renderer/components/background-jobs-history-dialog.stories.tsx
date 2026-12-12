@@ -13,6 +13,7 @@ const meta = {
     jobs: [...BACKGROUND_JOBS.active, ...BACKGROUND_JOBS.finished],
     hasMore: true,
     loading: false,
+    answered: true,
     error: null,
     now: JOBS_NOW,
     onLoadMore: () => undefined,

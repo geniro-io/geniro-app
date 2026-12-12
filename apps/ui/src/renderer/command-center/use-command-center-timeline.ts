@@ -51,7 +51,7 @@ export function useCommandCenterTimeline(
 ): CommandCenterTimelineState {
   const [events, setEvents] = useState<CommandCenterTimelineEvent[]>([]);
   const [nextBefore, setNextBefore] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
   const olderLoaded = useRef(false);

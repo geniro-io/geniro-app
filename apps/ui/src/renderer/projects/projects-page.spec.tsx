@@ -437,6 +437,26 @@ function updates(): ProjectsApiUpdateProjectRequest[] {
 }
 
 describe('Projects page', () => {
+  it('shows a failed first read of the list with Retry, which reads it again', async () => {
+    projectsApi.listProjects
+      .mockRejectedValueOnce(new Error('daemon down'))
+      .mockResolvedValue([aProject({ id: 'p1', name: 'Geniro' })]);
+    const el = await mount();
+
+    expect(el.querySelector('[data-slot="load-failed"]')).not.toBeNull();
+    expect(el.textContent).not.toContain('No projects yet');
+
+    await act(async () => {
+      [...el.querySelectorAll<HTMLButtonElement>('button')]
+        .find((button) => button.textContent === 'Retry')!
+        .click();
+    });
+    await settle();
+
+    expect(el.querySelector('[data-slot="load-failed"]')).toBeNull();
+    expect(el.textContent).toContain('Geniro');
+  });
+
   it('shows the daemon’s projects as cards with their key, folder and queue', async () => {
     projectsApi.listProjects.mockResolvedValue([
       aProject({

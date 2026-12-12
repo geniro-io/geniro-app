@@ -125,6 +125,21 @@ describe('BackgroundJobsButton', () => {
     expect(handlers.onOpenChange).toHaveBeenLastCalledWith(false);
   });
 
+  it('names what loads before the first answer, never "nothing has run"', () => {
+    mount({ data: null });
+
+    expect(document.body.textContent).toContain('Loading background work…');
+    expect(document.body.textContent).not.toContain('Nothing has run');
+  });
+
+  it('shows a failed first read as its reason, not as an empty panel', () => {
+    mount({ data: null, error: 'Error: daemon down' });
+
+    expect(document.body.textContent).toContain('Error: daemon down');
+    expect(document.body.textContent).not.toContain('Loading background work…');
+    expect(document.body.textContent).not.toContain('Nothing has run');
+  });
+
   it('says nothing has run yet rather than drawing an empty panel', () => {
     mount({ data: NO_BACKGROUND_JOBS });
 

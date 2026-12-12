@@ -122,6 +122,37 @@ afterEach(async () => {
 });
 
 describe('RemoteAccess', () => {
+  it('names what loads before the gateway answers, and draws no switch', async () => {
+    geniro.getRemoteAccess.mockReturnValue(
+      new Promise<never>(() => {
+        // never settles
+      }),
+    );
+    await mount();
+
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      'Loading remote access…',
+    );
+    expect(container.querySelector('#settings-remote-access')).toBeNull();
+  });
+
+  it('shows a failed first read with Retry', async () => {
+    geniro.getRemoteAccess
+      .mockRejectedValueOnce(new Error('gateway down'))
+      .mockResolvedValue(OFF);
+    await mount();
+
+    expect(container.querySelector('[data-slot="load-failed"]')).not.toBeNull();
+    await act(async () => {
+      [...container.querySelectorAll('button')]
+        .find((b) => b.textContent === 'Retry')
+        ?.click();
+    });
+    await act(async () => undefined);
+
+    expect(container.querySelector('#settings-remote-access')).not.toBeNull();
+  });
+
   it('reflects the switch off and shows none of the listening-only panels', async () => {
     await mount();
     const toggle = container.querySelector('#settings-remote-access')!;

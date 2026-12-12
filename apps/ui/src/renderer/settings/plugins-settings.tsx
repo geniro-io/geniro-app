@@ -12,6 +12,7 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { ErrorText } from '../components/error-text';
+import { DataState } from '../components/load-state';
 import { keepIfSame } from '../components/same-read';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsList, SettingsPanel } from '../components/settings-panel';
@@ -71,6 +72,7 @@ export function PluginsSettings({
 }): React.JSX.Element {
   const [plugins, setPlugins] = useState<PluginSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
   const [editing, setEditing] = useState<PluginSummary | null>(null);
   const [reviewing, setReviewing] = useState<PluginSummary | null>(null);
   const [editingFile, setEditingFile] = useState<PluginSummary | null>(null);
@@ -86,8 +88,16 @@ export function PluginsSettings({
     }
     void api
       .listPlugins()
-      .then(({ plugins: next }) => setPlugins(next))
-      .catch((err: unknown) => setError(describeDaemonError(err)));
+      .then(({ plugins: next }) => {
+        setPlugins(next);
+        setError((shown) => (shown === readError ? null : shown));
+        setReadError(null);
+      })
+      .catch((err: unknown) => {
+        const message = describeDaemonError(err);
+        setError(message);
+        setReadError(message);
+      });
   }, [api]);
 
   useEffect(() => {
@@ -169,7 +179,7 @@ export function PluginsSettings({
 
   return (
     <SettingsGroups>
-      {error === null ? null : (
+      {error === null || (plugins === null && error === readError) ? null : (
         <ErrorBanner message={error} onDismiss={() => setError(null)} />
       )}
       {finder.failure === null ? null : (
@@ -180,37 +190,44 @@ export function PluginsSettings({
         title="Plugins"
         count={plugins === null ? null : plugins.length}
         hint="An agent makes a plugin when you ask for one in a chat. Its command runs only once you approve it, here or in that chat’s Plugins block, and only in the folders you pick.">
-        {plugins === null ? null : plugins.length === 0 ? (
-          <SettingsPanel>
-            <EmptyState
-              icon={<Puzzle className="size-[18px]" />}
-              heading="No plugins yet">
-              Ask an agent in a chat to make one — for example, “make a plugin
-              that shows the last prod deploys”.
-            </EmptyState>
-          </SettingsPanel>
-        ) : (
-          <SettingsList aria-label="Plugins">
-            {sortByRunOrder(plugins).map((plugin) => (
-              <PluginRow
-                key={plugin.slug}
-                plugin={plugin}
-                remote={remote}
-                onToggle={(enabled) =>
-                  void apply(plugin, { enabled }).then(reportFailure)
-                }
-                onFolders={() => setEditing(plugin)}
-                onReview={() => setReviewing(plugin)}
-                onEditFile={() => setEditingFile(plugin)}
-                onFinder={() => finder.show(plugin.path)}
-                onDelete={() => {
-                  setAskError(null);
-                  setAsking(plugin);
-                }}
-              />
-            ))}
-          </SettingsList>
-        )}
+        <DataState
+          data={plugins}
+          error={readError}
+          loading="Loading plugins…"
+          onRetry={read}
+          empty={
+            <SettingsPanel>
+              <EmptyState
+                icon={<Puzzle className="size-[18px]" />}
+                heading="No plugins yet">
+                Ask an agent in a chat to make one — for example, “make a plugin
+                that shows the last prod deploys”.
+              </EmptyState>
+            </SettingsPanel>
+          }>
+          {(list) => (
+            <SettingsList aria-label="Plugins">
+              {sortByRunOrder(list).map((plugin) => (
+                <PluginRow
+                  key={plugin.slug}
+                  plugin={plugin}
+                  remote={remote}
+                  onToggle={(enabled) =>
+                    void apply(plugin, { enabled }).then(reportFailure)
+                  }
+                  onFolders={() => setEditing(plugin)}
+                  onReview={() => setReviewing(plugin)}
+                  onEditFile={() => setEditingFile(plugin)}
+                  onFinder={() => finder.show(plugin.path)}
+                  onDelete={() => {
+                    setAskError(null);
+                    setAsking(plugin);
+                  }}
+                />
+              ))}
+            </SettingsList>
+          )}
+        </DataState>
       </SettingsGroup>
 
       {editing === null ? null : (

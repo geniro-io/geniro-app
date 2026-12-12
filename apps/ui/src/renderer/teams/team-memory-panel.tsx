@@ -7,6 +7,7 @@ import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { LessonsGroup, ownLessonsValue } from '../components/lessons-group';
 import { createLiveValue, type LiveValue } from '../components/live-value';
+import { LoadingState } from '../components/load-state';
 import { MemoryForm, type MemoryFormValue } from '../components/memory-form';
 import { MemoryRow } from '../components/memory-row';
 import { SearchField } from '../components/search-panel';
@@ -14,7 +15,6 @@ import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsList } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
-import { Spinner } from '../components/ui/spinner';
 import {
   awaitsApproval,
   editingOf,
@@ -200,10 +200,7 @@ export function TeamMemoryPanel({
             />
           )}
           {memories.loading ? (
-            <EmptyState className="gap-2">
-              <Spinner />
-              Loading team memories…
-            </EmptyState>
+            <LoadingState>Loading team memories…</LoadingState>
           ) : entries.length === 0 ? (
             readError === null ? (
               <EmptyState icon={<Brain aria-hidden="true" />}>

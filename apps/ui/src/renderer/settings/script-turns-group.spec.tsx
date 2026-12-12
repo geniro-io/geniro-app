@@ -114,6 +114,17 @@ describe('ScriptTurnsGroup', () => {
     container.remove();
   });
 
+  it('names what loads before the answer and draws no table', async () => {
+    stateOf(null);
+    await render();
+
+    expect(
+      container.querySelector('[data-slot="script-turns-loading"]')
+        ?.textContent,
+    ).toBe('Loading script turns…');
+    expect(container.querySelector('table')).toBeNull();
+  });
+
   it('titles the group Scripts and turns', async () => {
     stateOf(turns([group('claude', 'none')]));
     await render();

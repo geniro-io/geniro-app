@@ -20,6 +20,8 @@ export interface WaitingItemsStore {
   projects: readonly { id: string; name: string }[];
   /** The library teams an entry may name, for its scope line and its edit form. */
   teams: readonly MemoryTeamOption[];
+  /** A list that has not answered yet failed its last read, so the cards would be short of it. */
+  readFailed: boolean;
   reloadMemories: () => void;
   reloadLessons: () => void;
   reloadKnowledge: () => void;

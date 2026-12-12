@@ -3205,3 +3205,56 @@ describe('Memory waiting entries', () => {
     ).not.toBeNull();
   });
 });
+
+describe('Memory loading states', () => {
+  const never = (): Promise<never> =>
+    new Promise<never>(() => {
+      // never settles
+    });
+  const loaders = (scope: ParentNode): (string | null)[] =>
+    [...scope.querySelectorAll('[role="status"]')].map((n) => n.textContent);
+
+  it('names the entries loading and shows no empty state until the list answers', async () => {
+    const api = fakeApi();
+    api.listMemories.mockImplementation(never);
+    await render({ api });
+
+    expect(loaders(container)).toContain('Loading memory entries…');
+    expect(container.textContent).not.toContain('No entry matches');
+    expect(container.querySelector('[aria-label="Memory entries"]')).toBeNull();
+  });
+
+  it('names the cleanup list loading until the review answers', async () => {
+    const api = fakeApi();
+    api.listMemoryReview.mockImplementation(never);
+    await render({ api });
+    await press(button(document.body, 'Review…'));
+
+    const dialog = document.querySelector<HTMLElement>(
+      '[data-slot="memory-cleanup"]',
+    )!;
+    expect(loaders(dialog)).toContain('Loading entries…');
+    expect(
+      dialog.querySelector('[data-slot="memory-cleanup-empty"]'),
+    ).toBeNull();
+  });
+
+  it('names the findings loading and does not claim none were found before they answer', async () => {
+    const api = fakeApi();
+    api.listMemoryFindings.mockImplementation(never);
+    await render({ api });
+    await press(button(document.body, 'Review…'));
+    const conflicts = [
+      ...document.querySelectorAll<HTMLElement>(
+        '[data-slot="memory-cleanup"] button',
+      ),
+    ].find((b) => b.textContent?.startsWith('Conflicts'))!;
+    await press(conflicts);
+
+    const dialog = document.querySelector<HTMLElement>(
+      '[data-slot="memory-cleanup"]',
+    )!;
+    expect(loaders(dialog)).toContain('Loading findings…');
+    expect(dialog.querySelector('[data-slot="memory-check-empty"]')).toBeNull();
+  });
+});

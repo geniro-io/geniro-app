@@ -126,13 +126,17 @@ afterEach(() => {
   container.remove();
 });
 
-function render(stats: TeamStatsDto | null): void {
+function render(
+  stats: TeamStatsDto | null,
+  loading = false,
+  error: string | null = null,
+): void {
   act(() => {
     root.render(
       <TeamStatsTab
         stats={stats}
-        loading={false}
-        error={null}
+        loading={loading}
+        error={error}
         memberOf={(memberId) =>
           memberId === 'engineer' ? { name: 'Engineer' } : null
         }
@@ -407,6 +411,21 @@ describe('TeamStatsTab', () => {
 
     expect(container.textContent).toContain('No runs yet.');
     expect(container.querySelector('table[aria-label="By member"]')).toBeNull();
+  });
+
+  it('names what loads before the first answer and keeps "No runs yet." for an empty one', () => {
+    render(null, true);
+
+    expect(container.textContent).toContain('Loading statistics…');
+    expect(container.textContent).not.toContain('No runs yet.');
+  });
+
+  it('draws neither the loader nor "No runs yet." when the first read failed', () => {
+    render(null, false, 'boom');
+
+    expect(container.textContent).toContain('boom');
+    expect(container.textContent).not.toContain('Loading statistics…');
+    expect(container.textContent).not.toContain('No runs yet.');
   });
 
   it('heads the member figures so each column says what it counts', () => {

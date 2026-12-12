@@ -356,6 +356,14 @@
 }
 
 /*
+ * A loader: drawn at once, seen only once an answer is slower than a glance,
+ * so an instant one never flashes it.
+ */
+@utility animate-fade-in-late {
+  animation: fade-in var(--motion-base) var(--motion-ease) 150ms backwards;
+}
+
+/*
  * Leaving takes two thirds of the time arriving did. A surface that must keep
  * its place on screen while it leaves holds `both` so the last frame stays.
  */

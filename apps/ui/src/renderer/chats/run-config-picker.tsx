@@ -25,6 +25,7 @@ import {
   type LiveValue,
   useLiveValueFact,
 } from '../components/live-value';
+import { LoadingState } from '../components/load-state';
 import { RowActionsMenu } from '../components/row-actions-menu';
 import { SettingsGroup } from '../components/settings-group';
 import {
@@ -98,6 +99,7 @@ export function RunConfigPicker({
   openEditing,
   asDialog = true,
   configs,
+  configsLoaded = true,
   agentsApi,
   teams,
   projects,
@@ -136,6 +138,8 @@ export function RunConfigPicker({
    */
   asDialog?: boolean;
   configs: readonly RunConfig[];
+  /** False until the saved configurations have been read; the empty note waits for it. */
+  configsLoaded?: boolean;
   agentsApi: DaemonApis['agents'] | null;
   teams: readonly TargetTeam[];
   /** The projects a configuration may bind its runs to. */
@@ -345,10 +349,16 @@ export function RunConfigPicker({
       ) : null}
       {configs.length === 0 && newEditor === null ? (
         <SettingsPanel>
-          <EmptyState className="flex-col gap-1 py-10">
-            <span className="text-foreground">No configurations yet</span>
-            <span className="max-w-sm text-xs">{emptyNote}</span>
-          </EmptyState>
+          {configsLoaded ? (
+            <EmptyState className="flex-col gap-1 py-10">
+              <span className="text-foreground">No configurations yet</span>
+              <span className="max-w-sm text-xs">{emptyNote}</span>
+            </EmptyState>
+          ) : (
+            <LoadingState className="h-auto py-10">
+              Loading your configurations…
+            </LoadingState>
+          )}
         </SettingsPanel>
       ) : (
         <SettingsList className="overflow-hidden">

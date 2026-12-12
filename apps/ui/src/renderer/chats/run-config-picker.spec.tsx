@@ -261,6 +261,15 @@ describe('RunConfigPicker — list', () => {
     expect(onDelete).toHaveBeenCalledWith('rc-1');
   });
 
+  it('names what loads, and never says no configurations yet, before the configurations were read', () => {
+    render({ configs: [], configsLoaded: false });
+
+    expect(
+      document.body.querySelector('[data-slot="loading-state"]')?.textContent,
+    ).toBe('Loading your configurations…');
+    expect(document.body.textContent).not.toContain('No configurations yet');
+  });
+
   it('an empty set says so rather than showing a bare list', () => {
     render({ configs: [] });
 

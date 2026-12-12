@@ -102,6 +102,39 @@ afterEach(() => {
 });
 
 describe('Knowledge settings', () => {
+  it('names what loads before settings are read, and draws no switch', async () => {
+    window.geniro = createPreloadStub({
+      getSettings: () =>
+        new Promise<never>(() => {
+          // never settles
+        }),
+    });
+    await render();
+
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      'Loading knowledge settings…',
+    );
+    expect(switchOf()).toBeNull();
+  });
+
+  it('shows a failed first read with Retry, and reads again on it', async () => {
+    install(DEFAULT_SETTINGS.knowledge);
+    const read = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('no settings'))
+      .mockResolvedValue({ ...DEFAULT_SETTINGS });
+    window.geniro = createPreloadStub({ getSettings: read });
+    await render();
+
+    expect(container.querySelector('[data-slot="load-failed"]')).not.toBeNull();
+    const retry = [...container.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Retry',
+    )!;
+    await press(retry);
+
+    expect(switchOf()).not.toBeNull();
+  });
+
   it('disables the agent-writes choice while agent knowledge is off', async () => {
     install({ enabled: false, agentWrites: 'review' });
     await render();

@@ -43,6 +43,7 @@ function render(
     root.render(
       <FastActionsPane
         actions={[action()]}
+        loaded
         onSave={onSave}
         onDelete={onDelete}
         {...props}
@@ -104,6 +105,14 @@ const descriptionField = (): HTMLTextAreaElement =>
   container.querySelector('textarea') as HTMLTextAreaElement;
 
 describe('FastActionsPane — list', () => {
+  it('names what loads before settings are read, and says nothing is empty', () => {
+    render({ actions: [], loaded: false });
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      'Loading fast actions…',
+    );
+    expect(container.textContent).not.toContain('No fast actions yet');
+  });
+
   it('pressing a row opens THAT action in the editor', () => {
     // The row's press is an edit, not a press of the action: this screen is
     // where actions are written, and the buttons that USE one live under the

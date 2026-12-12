@@ -79,6 +79,7 @@ import {
   type WindowBounds,
   type WindowRect,
 } from '../components/floating-window';
+import { LoadingState } from '../components/load-state';
 import type { MemoryTeamOption } from '../components/memory-form';
 import {
   ThreadArchiveContext,
@@ -141,7 +142,11 @@ import { readRun, ThreadCardChat } from './thread-card-chat';
 import { ThreadWindow } from './thread-window';
 import { useThreadWindows } from './thread-windows';
 import { TimelinePanel } from './timeline-panel';
-import { attentionSplitText, useAttentionCards } from './use-attention-cards';
+import {
+  attentionReadFailure,
+  attentionSplitText,
+  useAttentionCards,
+} from './use-attention-cards';
 import { useCommandCenterBoard } from './use-command-center-board';
 import { useCommandCenterTimeline } from './use-command-center-timeline';
 import { useManagerChoice } from './use-manager-choice';
@@ -1086,14 +1091,34 @@ export function CommandCenter({
   ];
   const attention = useAttentionCards({
     requests: openRequests.requests,
+    requestsLoaded: openRequests.loaded,
     boardCards: board.cards,
     waiting: waitingItems,
     notices: noticeStore,
+    noticesRead: managerNotices.read,
     doneDismissals,
   });
   const needsCount = attention.counts.total;
   const needsSplit = attentionSplitText(attention.counts);
   const [retryError, setRetryError] = useState<string | null>(null);
+  const inboxError =
+    attentionReadFailure({
+      requestsError: openRequests.error,
+      boardCards: board.cards,
+      boardError: board.error,
+      waiting: waitingItems,
+    }) ?? retryError;
+  const retryInbox = useLatestCallback(() => {
+    openRequests.retry();
+    if (board.cards === null) {
+      board.retry();
+    }
+    if (waitingItems?.readFailed === true) {
+      waitingItems.reloadMemories();
+      waitingItems.reloadLessons();
+      waitingItems.reloadKnowledge();
+    }
+  }, [openRequests, board, waitingItems]);
   const retryThread = useLatestCallback(
     async (runId: string): Promise<void> => {
       setRetryError(null);
@@ -1199,16 +1224,13 @@ export function CommandCenter({
       data-slot="command-center-graph-pane"
       className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       {board.cards === null ? (
-        <p className="p-6 text-sm text-muted-foreground">Loading threads…</p>
+        <LoadingState>Loading threads…</LoadingState>
       ) : shown.length === 0 ? (
         <EmptyState className="m-auto">
           No active threads. Open the manager’s chat and ask it to start one.
         </EmptyState>
       ) : (
-        <Suspense
-          fallback={
-            <p className="p-6 text-sm text-muted-foreground">Loading graph…</p>
-          }>
+        <Suspense fallback={<LoadingState>Loading graph…</LoadingState>}>
           <HeldGraph
             held={narrow && chatOpen}
             draw={() => (
@@ -1577,8 +1599,10 @@ export function CommandCenter({
                                 onClose={() => setGalleryOpen(false)}
                                 cards={attention.cards}
                                 counts={attention.counts}
+                                loaded={attention.loaded}
+                                onRetry={retryInbox}
                                 phone={narrow}
-                                error={openRequests.error ?? retryError}
+                                error={inboxError}
                                 renderCard={(card) => (
                                   <AttentionCardBody
                                     card={card}

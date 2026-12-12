@@ -383,8 +383,11 @@ describe('ToolUsageGroup', () => {
       ),
     );
     expect(
-      container.querySelector('[data-slot="tool-usage-loading"]'),
-    ).not.toBeNull();
+      container.querySelector('[data-slot="tool-usage-loading"]')?.textContent,
+    ).toBe('Loading tool usage…');
+    expect(
+      container.querySelector('[data-slot="tool-usage-empty"]'),
+    ).toBeNull();
   });
 
   it('shows the error and reads again on Retry', async () => {

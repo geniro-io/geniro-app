@@ -1083,6 +1083,7 @@ describe('Stats', () => {
     const el = await render(<Stats handle={null} />);
 
     expect(el.textContent).toContain('Connecting to the daemon');
+    expect(el.querySelector('[data-slot="loading-state"]')).not.toBeNull();
     expect(mocks.readUsageStats).not.toHaveBeenCalled();
   });
 });

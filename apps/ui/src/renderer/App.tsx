@@ -33,7 +33,7 @@ import {
   BottomTabBar,
   useBottomTabBarShown,
 } from './components/bottom-tab-bar';
-import { EmptyState } from './components/empty-state';
+import { LoadingState } from './components/load-state';
 import {
   countServersToMove,
   McpMigrationDialog,
@@ -1399,6 +1399,7 @@ export function App(): React.JSX.Element {
                             jobs={backgroundHistory.jobs}
                             hasMore={backgroundHistory.hasMore}
                             loading={backgroundHistory.loading}
+                            answered={backgroundHistory.answered}
                             error={backgroundHistory.error}
                             onLoadMore={backgroundHistory.loadMore}
                             onOpenThread={openThreadFromTitleBar}
@@ -1505,7 +1506,7 @@ export function App(): React.JSX.Element {
                             ) : null}
                           </div>
                           <Suspense
-                            fallback={<EmptyState>Loading…</EmptyState>}>
+                            fallback={<LoadingState>Loading…</LoadingState>}>
                             {/* `min-h-0 flex-1`, not `h-full`: `main` is now a flex COLUMN whose
               first child can be the connection strip, so a child claiming the
               full height would push the views past the bottom of the window

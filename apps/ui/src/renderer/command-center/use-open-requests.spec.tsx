@@ -112,6 +112,16 @@ describe('askingKey', () => {
 });
 
 describe('useOpenRequests', () => {
+  it('is not loaded until the first read answers, and loaded after', async () => {
+    const { apis, client, readRunState } = fakes();
+    readRunState.mockReturnValue(new Promise(() => {}));
+    const pending = await mount(apis, client, THREADS);
+    expect(pending.current.loaded).toBe(false);
+
+    const answered = await mount(fakes().apis, client, THREADS);
+    expect(answered.current.loaded).toBe(true);
+  });
+
   it('reads each waiting thread’s open cards from its own run state', async () => {
     const { apis, client, readRunState } = fakes();
     const state = await mount(apis, client, THREADS);

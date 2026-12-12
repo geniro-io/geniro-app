@@ -335,6 +335,27 @@ describe('SearchSettings', () => {
     vi.useRealTimers();
   });
 
+  it('names what loads before the model state and settings answer, and draws no switch', async () => {
+    const h = harness(state({ phase: 'off' }));
+    window.geniro = createPreloadStub({
+      ...(h.geniro as object),
+      getSettings: () =>
+        new Promise<never>(() => {
+          // never settles
+        }),
+      getSearchModelState: () =>
+        new Promise<never>(() => {
+          // never settles
+        }),
+    });
+    await mount(<SearchSettings api={h.api} events={h.events} />);
+
+    expect(container?.querySelector('[role="status"]')?.textContent).toBe(
+      'Loading search settings…',
+    );
+    expect(container?.querySelector('#settings-search-enabled')).toBeNull();
+  });
+
   it('shows the switch off with the download size from the pinned model', async () => {
     const h = harness(state({ phase: 'off' }));
     await mount(<SearchSettings api={h.api} events={h.events} />);

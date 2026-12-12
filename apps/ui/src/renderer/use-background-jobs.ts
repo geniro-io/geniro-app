@@ -56,6 +56,8 @@ export interface BackgroundJobHistory {
   jobs: BackgroundJob[];
   hasMore: boolean;
   loading: boolean;
+  /** The first page answered once, so an empty list means nothing has run. */
+  answered: boolean;
   error: string | null;
   loadMore: () => void;
 }
@@ -73,6 +75,7 @@ export function useBackgroundJobHistory(
   const [jobs, setJobs] = useState<BackgroundJob[]>([]);
   const [nextBefore, setNextBefore] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [answered, setAnswered] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
   const generationRef = useRef(generation);
@@ -99,6 +102,7 @@ export function useBackgroundJobHistory(
               : [...shown, ...answer.finished],
           );
           setNextBefore(answer.nextBefore);
+          setAnswered(true);
           setError(null);
         })
         .catch((err: unknown) => {
@@ -138,9 +142,15 @@ export function useBackgroundJobHistory(
     jobs,
     hasMore: nextBefore !== null,
     loading,
+    answered,
     error,
     loadMore: () => {
-      if (nextBefore !== null && !loading) {
+      if (loading) {
+        return;
+      }
+      if (!answered) {
+        readPage(null, generation);
+      } else if (nextBefore !== null) {
         readPage(nextBefore, generation);
       }
     },

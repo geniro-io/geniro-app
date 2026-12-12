@@ -26,6 +26,7 @@ import { TargetSelect } from '../chats/target-select';
 import { CARD_BUTTON_CLASS } from '../components/card-hover';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
+import { LoadingState } from '../components/load-state';
 import { ModelPrice as ModelPriceText } from '../components/model-price';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import {
@@ -576,12 +577,9 @@ function PastAnalyses({
       {rows === null ? (
         error === null ? (
           <SettingsPanel>
-            <Row gap={2} className="min-h-row px-[14px] py-[10px]">
-              <Spinner />
-              <RowText className="text-[12.5px] text-muted-foreground">
-                Loading…
-              </RowText>
-            </Row>
+            <LoadingState className="h-auto">
+              Loading past analyses…
+            </LoadingState>
           </SettingsPanel>
         ) : null
       ) : rows.length === 0 ? (

@@ -809,6 +809,54 @@ describe('Teams — the library list', () => {
     expect(listTeams).toHaveBeenCalledTimes(2);
   });
 
+  it('names what loads until the library answers, then draws the empty state', async () => {
+    const answer = deferred<TeamSummaryDto[]>();
+    listTeams.mockImplementation(() => answer.promise);
+    await paint(true);
+    expect(container.textContent).toContain('Loading teams…');
+    expect(container.textContent).not.toContain('Agents that work together');
+
+    await act(async () => {
+      answer.resolve([]);
+    });
+    expect(container.textContent).not.toContain('Loading teams…');
+    expect(container.textContent).toContain('Agents that work together');
+  });
+
+  it('says a failed first read with Retry instead of an empty library, and reads again on Retry', async () => {
+    listTeams.mockImplementationOnce(async () => {
+      throw new Error('disk gone');
+    });
+    await paint(true);
+    expect(container.textContent).toContain('disk gone');
+    expect(container.textContent).not.toContain('Loading teams…');
+    expect(container.textContent).not.toContain('Agents that work together');
+
+    listTeams.mockImplementation(async () => [summary('dev-team', 'Dev Team')]);
+    const retry = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Retry',
+    );
+    await act(async () => {
+      retry!.click();
+    });
+    expect(container.textContent).toContain('Dev Team');
+  });
+
+  it('names the wait for the daemon connection', async () => {
+    await act(async () => {
+      root.render(
+        <Teams
+          handle={null}
+          client={null}
+          active
+          onOpenProject={openProject}
+          onOpenThread={onOpenThread}
+        />,
+      );
+    });
+    expect(container.textContent).toContain('Connecting to the daemon…');
+  });
+
   it('does not read the library while the screen is hidden', async () => {
     await paint(false);
     expect(listTeams).not.toHaveBeenCalled();

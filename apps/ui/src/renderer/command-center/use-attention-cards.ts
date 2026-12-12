@@ -54,10 +54,13 @@ const GROUP: Record<AttentionKind, number> = {
 
 export interface AttentionSources {
   requests: readonly OpenRequest[];
+  requestsLoaded: boolean;
   boardCards: readonly CommandCenterCard[] | null;
   waiting: WaitingItemsStore | null;
   /** The manager chat's notices with the live readings their cards draw from. */
   notices: SettingsNoticesStore;
+  /** The manager's notices answered or failed once; a failed read draws no notice cards. */
+  noticesRead: boolean;
   /** How far the user dismissed each thread's finish. */
   doneDismissals: ThreadDoneDismissals;
 }
@@ -116,7 +119,7 @@ export function attentionCardsOf({
   waiting,
   notices,
   doneDismissals,
-}: AttentionSources): AttentionCard[] {
+}: Omit<AttentionSources, 'requestsLoaded' | 'noticesRead'>): AttentionCard[] {
   const dismissalsKnown = notices.notices !== null;
   const cards: AttentionCard[] = requests.map((request) => ({
     key: `request:${request.runId}:${request.requestId}`,
@@ -246,11 +249,52 @@ export function attentionSplitText(counts: AttentionCounts): string {
     .join(' · ');
 }
 
+/** Whether every source of the cards has answered once, so an empty list means nothing waits. */
+export function attentionSourcesAnswered({
+  requestsLoaded,
+  boardCards,
+  waiting,
+  noticesRead,
+}: AttentionSources): boolean {
+  return (
+    requestsLoaded &&
+    boardCards !== null &&
+    noticesRead &&
+    (waiting === null ||
+      (waiting.memories !== null &&
+        waiting.lessons !== null &&
+        waiting.knowledge !== null))
+  );
+}
+
+/** Why a source of the cards has no answer yet, for the Inbox to show with Retry in place of "All caught up". */
+export function attentionReadFailure({
+  requestsError,
+  boardCards,
+  boardError,
+  waiting,
+}: {
+  requestsError: string | null;
+  boardCards: readonly CommandCenterCard[] | null;
+  boardError: string | null;
+  waiting: WaitingItemsStore | null;
+}): string | null {
+  return (
+    requestsError ??
+    (boardCards === null ? boardError : null) ??
+    (waiting?.readFailed === true
+      ? 'The items waiting for your review could not be read.'
+      : null)
+  );
+}
+
 export function useAttentionCards(sources: AttentionSources): {
   cards: AttentionCard[];
   counts: AttentionCounts;
+  loaded: boolean;
 } {
   const { requests, boardCards, waiting, notices, doneDismissals } = sources;
+  const loaded = attentionSourcesAnswered(sources);
   return useMemo(() => {
     const cards = attentionCardsOf({
       requests,
@@ -259,6 +303,6 @@ export function useAttentionCards(sources: AttentionSources): {
       notices,
       doneDismissals,
     });
-    return { cards, counts: attentionCountsOf(cards) };
-  }, [requests, boardCards, waiting, notices, doneDismissals]);
+    return { cards, counts: attentionCountsOf(cards), loaded };
+  }, [requests, boardCards, waiting, notices, doneDismissals, loaded]);
 }

@@ -131,9 +131,10 @@ describe('MemberPerformance', () => {
   it('says a member with no turn has none yet, and waits while loading', () => {
     render(null);
     expect(container.textContent).toBe('It has not taken a turn yet.');
+    expect(container.querySelector('[data-slot="loading-state"]')).toBeNull();
 
     render(null, true);
-    expect(container.textContent).toBe('Loading…');
+    expect(container.textContent).toBe('Loading results…');
   });
 });
 

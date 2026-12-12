@@ -37,7 +37,6 @@ import { useFollowedChat } from '../chats/use-followed-chat';
 import { CliServerLoginProgress } from '../components/cli-login-progress';
 import { usePendingTexts } from '../components/committed-text';
 import { ConfirmDialog } from '../components/confirm-dialog';
-import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
 import { LeadTag } from '../components/lead-mark';
 import {
@@ -47,6 +46,7 @@ import {
   useOwnLiveValue,
   useSettledLiveValue,
 } from '../components/live-value';
+import { LoadingState } from '../components/load-state';
 import type { CliCopy } from '../components/mcp-section';
 import { MemberAvatar } from '../components/member-avatar';
 import { MemberRow } from '../components/member-row';
@@ -1535,7 +1535,7 @@ export function Teams({
   const teamScopes = useTeamScopes(api, activeSlug, active);
 
   if (!handle) {
-    return <EmptyState>Connecting to the daemon…</EmptyState>;
+    return <LoadingState>Connecting to the daemon…</LoadingState>;
   }
 
   if (team === null) {
@@ -1546,6 +1546,7 @@ export function Teams({
           client={client}
           summaries={summaries}
           error={createOpen || pendingDelete ? null : error}
+          onRetry={() => void refreshList()}
           onOpen={(slug) => void openTeam(slug)}
           onDelete={(summary) => {
             setMemoryFate('forget');

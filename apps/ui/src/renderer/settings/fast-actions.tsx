@@ -17,6 +17,7 @@ import {
   type LiveValue,
   useLiveValueFact,
 } from '../components/live-value';
+import { LoadingState } from '../components/load-state';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsList, SettingsPanel } from '../components/settings-panel';
 import { ShowAllButton, useShowAll } from '../components/show-all';
@@ -50,10 +51,12 @@ const NAME_REQUIRED = 'Give the action a name.';
  */
 export function FastActionsPane({
   actions,
+  loaded = true,
   onSave,
   onDelete,
 }: {
   actions: readonly FastAction[];
+  loaded?: boolean;
   /** Create when the id is null, replace when it names an existing entry. */
   onSave: (draft: FastActionDraft, id: string | null) => void;
   onDelete: (id: string) => void;
@@ -137,11 +140,13 @@ export function FastActionsPane({
       <SettingsGroup
         title="Your actions"
         count={
-          editing || !listed ? null : `${actions.length} of ${MAX_FAST_ACTIONS}`
+          editing || !listed || !loaded
+            ? null
+            : `${actions.length} of ${MAX_FAST_ACTIONS}`
         }
         hint="A fast action is a message you write once and reuse, like “Review the branch and report findings”. Its button appears under the message box on the new-chat screen. Pressing it writes the text into the message box and sends nothing, so you can still edit it, add to it, or change the agent before you send."
         actions={
-          editing || !listed ? undefined : (
+          editing || !listed || !loaded ? undefined : (
             <Button
               type="button"
               variant="outline"
@@ -154,7 +159,9 @@ export function FastActionsPane({
           )
         }>
         {error ? <ErrorText>{error}</ErrorText> : null}
-        {editing ? (
+        {!loaded ? (
+          <LoadingState className="h-auto">Loading fast actions…</LoadingState>
+        ) : editing ? (
           <FastActionEditor
             draft={editing.draft}
             isNew={editing.id === null}

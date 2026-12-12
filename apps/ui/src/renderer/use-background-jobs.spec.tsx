@@ -122,6 +122,36 @@ describe('useBackgroundJobHistory', () => {
     expect(listBackgroundJobs).not.toHaveBeenCalled();
   });
 
+  it('reports no answer until the first page has answered', async () => {
+    listBackgroundJobs.mockReturnValue(
+      new Promise(() => {
+        // never settles
+      }),
+    );
+    act(() => root.render(<Probe open />));
+
+    expect(history?.answered).toBe(false);
+    expect(history?.jobs).toEqual([]);
+  });
+
+  it('asks for the first page again from loadMore when the first read failed', async () => {
+    listBackgroundJobs
+      .mockRejectedValueOnce(new Error('daemon down'))
+      .mockResolvedValueOnce({ ...BACKGROUND_JOBS, nextBefore: null });
+    act(() => root.render(<Probe open />));
+    await flush();
+
+    expect(history?.error).toBe('Error: daemon down');
+    expect(history?.loading).toBe(false);
+
+    act(() => history?.loadMore());
+    await flush();
+
+    expect(history?.answered).toBe(true);
+    expect(history?.jobs).toHaveLength(5);
+    expect(history?.error).toBeNull();
+  });
+
   it('pages the history from the cursor and starts over on a change', async () => {
     const older = backgroundJob({ id: 'lessons:old' });
     listBackgroundJobs

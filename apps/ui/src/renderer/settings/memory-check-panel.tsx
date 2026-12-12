@@ -13,6 +13,7 @@ import {
   useLiveValueFact,
   useOwnLiveValue,
 } from '../components/live-value';
+import { LoadingState } from '../components/load-state';
 import { MemoryRow } from '../components/memory-row';
 import { memoryTypeLabel } from '../components/memory-types';
 import { sentence } from '../components/recommendations-card';
@@ -444,7 +445,13 @@ export function MemoryCheckPanel({
         </ErrorText>
       )}
       {check.findings.length === 0 ? (
-        check.running ? null : (
+        check.running ? null : !check.findingsLoaded ? (
+          check.error === null ? (
+            <LoadingState className="h-auto py-8">
+              Loading findings…
+            </LoadingState>
+          ) : null
+        ) : (
           <EmptyState data-slot="memory-check-empty">
             {check.setAside > 0
               ? 'Every finding is set aside for later.'

@@ -234,6 +234,32 @@ describe('createTouchScrollGuard', () => {
     expect(guard.active(TOUCH_MAX_SILENCE_MS)).toBe(false);
   });
 
+  it('is not paused by a tap that ended outside the transcript', () => {
+    // The end is heard on the window, so the tap that opens a chat window, or a
+    // press on Send, ends here with no touch begun on the transcript.
+    const guard = createTouchScrollGuard();
+    guard.touchEnd(100);
+
+    expect(guard.active(101)).toBe(false);
+  });
+
+  it('is not paused by a tap outside after a touch whose end went unheard', () => {
+    const guard = createTouchScrollGuard();
+    guard.touchStart(0);
+    guard.touchEnd(TOUCH_MAX_SILENCE_MS + 500);
+
+    expect(guard.active(TOUCH_MAX_SILENCE_MS + 501)).toBe(false);
+  });
+
+  it('settles after a touch that began on the transcript', () => {
+    const guard = createTouchScrollGuard();
+    guard.touchStart(0);
+    guard.touchEnd(100);
+
+    expect(guard.active(100 + TOUCH_SETTLE_MS - 1)).toBe(true);
+    expect(guard.active(100 + TOUCH_SETTLE_MS)).toBe(false);
+  });
+
   it('is not kept alive by scrolls nobody touched — the follow’s own writes', () => {
     const guard = createTouchScrollGuard();
     guard.scrolled(0);

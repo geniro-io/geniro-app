@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
   McpDiscoveredListDto,
@@ -124,6 +124,8 @@ export function useMcpRegistryController({
     null,
   );
   const [error, setError] = useState<string | null>(null);
+  const [serversError, setServersError] = useState<string | null>(null);
+  const serversErrorRef = useRef<string | null>(null);
   const [redirectUri, setRedirectUri] = useState<string | null>(null);
   const [projectDisabled, setProjectDisabled] = useState<readonly string[]>([]);
   const [detailsId, setDetailsId] = useState<string | null>(null);
@@ -160,10 +162,17 @@ export function useMcpRegistryController({
         setServers((held) => keepUnchanged(held, kept));
         setRedirectUri(list.redirectUri);
         setProjectDisabled(list.projectDisabled);
+        const failed = serversErrorRef.current;
+        serversErrorRef.current = null;
+        setError((shown) => (shown === failed ? null : shown));
+        setServersError(null);
       }
     } catch (err: unknown) {
       if (live()) {
-        setError(describeDaemonError(err));
+        const message = describeDaemonError(err);
+        serversErrorRef.current = message;
+        setError(message);
+        setServersError(message);
       }
     }
   });
@@ -598,6 +607,7 @@ export function useMcpRegistryController({
 
   return {
     servers,
+    serversError,
     /** The global servers the project switched off, as the last read answered; empty off a project. */
     projectDisabled,
     discovered,

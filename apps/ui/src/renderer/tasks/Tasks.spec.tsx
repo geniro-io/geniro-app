@@ -1406,6 +1406,69 @@ describe('the column surface', () => {
     ).toBe(false);
   });
 
+  it('names what loads until the project list answers, never the empty board', async () => {
+    let answer: (rows: ProjectDto[]) => void = () => undefined;
+    mocks.listProjects.mockReturnValue(
+      new Promise<ProjectDto[]>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const el = await board();
+
+    expect(el.querySelector('[role="status"]')?.textContent).toBe(
+      'Loading your tasks…',
+    );
+    expect(el.textContent).not.toContain(PROJECT_MEANING);
+    expect(el.textContent).not.toContain('No projects yet');
+    expect(el.textContent).toContain('Loading projects…');
+
+    await act(async () => {
+      answer([]);
+    });
+    expect(el.querySelector('[role="status"]')).toBeNull();
+    expect(el.textContent).toContain(PROJECT_MEANING);
+  });
+
+  it('shows a failed first project read with Retry, not as an empty board', async () => {
+    mocks.listProjects.mockRejectedValueOnce(new Error('the database is busy'));
+    const el = await board();
+
+    expect(
+      el.querySelector('[data-slot="load-failed"]')?.textContent,
+    ).toContain('the database is busy');
+    expect(el.textContent).not.toContain(PROJECT_MEANING);
+
+    const retry = [...el.querySelectorAll('button')].find(
+      (node) => node.textContent === 'Retry',
+    );
+    await act(async () => {
+      retry!.click();
+    });
+    expect(mocks.listProjects).toHaveBeenCalledTimes(2);
+    expect(el.querySelector('[data-slot="load-failed"]')).toBeNull();
+  });
+
+  it('keeps the board and shows a banner when a later project read fails', async () => {
+    mocks.listProjects.mockResolvedValueOnce([project]);
+    const client = new DaemonClient(handle, {});
+    let reconnect!: () => void;
+    vi.spyOn(client, 'onReconnect').mockImplementation((listener) => {
+      reconnect = listener;
+      return () => undefined;
+    });
+    const el = await board(client);
+    expect(el.textContent).toContain(project.name);
+
+    mocks.listProjects.mockRejectedValueOnce(new Error('the database is busy'));
+    await act(async () => {
+      reconnect();
+    });
+
+    expect(el.querySelector('[data-slot="load-failed"]')).toBeNull();
+    expect(el.textContent).toContain(project.name);
+    expect(el.textContent).toContain('the database is busy');
+  });
+
   it('says what a project is on the empty board', async () => {
     mocks.listProjects.mockResolvedValue([]);
     const el = await board();

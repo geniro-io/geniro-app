@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
+import { LoadFailed, LoadingState } from '../components/load-state';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
@@ -88,6 +89,9 @@ export interface AttentionGalleryProps {
   counts: AttentionCounts;
   /** Full screen, where Back closes it. */
   phone: boolean;
+  /** False until every source of the cards has answered once; "All caught up" waits for it. */
+  loaded?: boolean;
+  onRetry?: () => void;
   /** Why the last answer or Dismiss did not land, or null. */
   error?: string | null;
   renderCard: (card: AttentionCard) => React.ReactNode;
@@ -161,6 +165,8 @@ export function AttentionGallery({
   cards,
   counts,
   phone,
+  loaded = true,
+  onRetry,
   error = null,
   renderCard,
 }: AttentionGalleryProps): React.JSX.Element | null {
@@ -471,12 +477,21 @@ export function AttentionGallery({
         aria-label="Cards waiting on you"
         onKeyDown={onKeyDown}
         className="flex h-full min-h-0 flex-col gap-[10px] pb-[max(14px,env(safe-area-inset-bottom))] outline-none">
-        {error === null ? null : (
+        {error === null || (!loaded && cards.length === 0) ? null : (
           <ErrorText className="mx-5 rounded-md bg-destructive/10 px-3 py-2 text-sm">
             {error}
           </ErrorText>
         )}
-        {cards.length === 0 ? (
+        {!loaded && cards.length === 0 ? (
+          error === null ? (
+            <LoadingState>Loading your inbox…</LoadingState>
+          ) : (
+            <LoadFailed
+              message={error}
+              {...(onRetry === undefined ? {} : { onRetry })}
+            />
+          )
+        ) : cards.length === 0 ? (
           <EmptyState
             data-slot="attention-gallery-empty"
             className="m-auto"

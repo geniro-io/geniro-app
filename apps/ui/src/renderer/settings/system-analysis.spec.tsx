@@ -322,6 +322,22 @@ afterEach(() => {
 });
 
 describe('SystemAnalysisPage', () => {
+  it('names the past analyses loading and says none exist only after the list answers', async () => {
+    const api = fakeApi();
+    api.listSystemAnalyses.mockReturnValue(
+      new Promise<never>(() => {
+        // never settles
+      }),
+    );
+    await renderPage({ api: asApi(api) });
+
+    const past = container.querySelector('[data-slot="system-analysis-past"]');
+    expect(past?.querySelector('[role="status"]')?.textContent).toBe(
+      'Loading past analyses…',
+    );
+    expect(past?.textContent).not.toContain('No analysis yet.');
+  });
+
   it('shows the threads of the period picked, and reads the period again when it changes', async () => {
     const api = fakeApi();
     await renderPage({ api: asApi(api) });

@@ -26,6 +26,8 @@ export interface DebugLogState {
   paused: boolean;
   error: string | null;
   loading: boolean;
+  /** Whether the backfill has answered once, so an empty list means nothing was recorded. */
+  loaded: boolean;
 }
 
 /**
@@ -59,6 +61,7 @@ export function useDebugLog(
   const [paused, setPaused] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const lastSeqRef = useRef(-1);
   // Read by the socket callback, which is registered once — state would be
   // captured stale there, and a paused panel would keep growing.
@@ -96,6 +99,7 @@ export function useDebugLog(
         setDropped((prev) => prev + page.dropped);
         lastSeqRef.current = page.lastSeq;
         append(page.entries);
+        setLoaded(true);
         setError(null);
       })
       .catch((err: unknown) => setError(String(err)))
@@ -174,6 +178,7 @@ export function useDebugLog(
     paused,
     error,
     loading,
+    loaded,
     setChannels,
     setPaused,
     clear,

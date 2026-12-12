@@ -701,7 +701,9 @@ describe('TimelinePanel — loading and errors', () => {
   it('says it is loading, and nothing else, before any event has arrived', () => {
     const el = render({ events: [], loading: true, hasMore: false });
 
-    expect(el.textContent).toContain('Loading the timeline');
+    expect(el.querySelector('[data-slot="loading-state"]')?.textContent).toBe(
+      'Loading the timeline…',
+    );
     expect(el.textContent).not.toContain('Nothing here yet');
     expect(el.querySelector('[data-slot="timeline-days"]')).toBeNull();
   });

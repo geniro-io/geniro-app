@@ -176,6 +176,10 @@ function withoutEdit(
 
 export interface BoardApi {
   projects: ProjectDto[];
+  /** Whether the project list has answered once; until then `projects` is no answer. */
+  projectsLoaded: boolean;
+  /** Why the FIRST project read failed; later failures go to `error`. */
+  projectsError: string | null;
   /** The open project, or null for every project's cards on one board. */
   selectedProjectId: string | null;
   tasks: TaskDto[];
@@ -291,6 +295,8 @@ export function useBoard(
 ): BoardApi {
   const [queue, setQueue] = useState<ProjectQueueDto | null>(null);
   const [projects, setProjects] = useState<ProjectDto[]>([]);
+  const [projectsLoaded, setProjectsLoaded] = useState(false);
+  const [projectsError, setProjectsError] = useState<string | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
     null,
   );
@@ -353,6 +359,8 @@ export function useBoard(
           return;
         }
         setProjects(rows);
+        setProjectsLoaded(true);
+        setProjectsError(null);
         // A selection pointing at a project that is no longer here has to GO:
         // the Projects page can delete the project this board is showing, and the
         // screen is latch-mounted so it never remounts to notice. Null is the
@@ -364,8 +372,13 @@ export function useBoard(
         );
       })
       .catch((err: unknown) => {
-        if (!cancelled) {
+        if (cancelled) {
+          return;
+        }
+        if (projectsLoaded) {
           setError(describeDaemonError(err));
+        } else {
+          setProjectsError(describeDaemonError(err));
         }
       });
     return () => {
@@ -1133,6 +1146,8 @@ export function useBoard(
 
   return {
     projects,
+    projectsLoaded,
+    projectsError,
     selectedProjectId,
     tasks,
     activeTasks,

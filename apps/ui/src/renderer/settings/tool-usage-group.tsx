@@ -22,12 +22,12 @@ import {
   useLiveValue,
   useOwnLiveValue,
 } from '../components/live-value';
+import { LoadingState } from '../components/load-state';
 import { SettingsGroup } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Select } from '../components/ui/select';
-import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
 import {
@@ -307,11 +307,9 @@ export function ToolUsageGroup({
           </Button>
         </div>
       ) : data === null ? (
-        <span
-          data-slot="tool-usage-loading"
-          className="inline-flex items-center gap-1 text-[13px] text-muted-foreground">
-          <Spinner /> Loading…
-        </span>
+        <LoadingState data-slot="tool-usage-loading" className="h-auto p-0">
+          Loading tool usage…
+        </LoadingState>
       ) : (
         <>
           <SettingsPanel>
@@ -735,9 +733,9 @@ function ToolCardDialog({
             </Button>
           </div>
         ) : data === null ? (
-          <span className="inline-flex items-center gap-1 text-[13px] text-muted-foreground">
-            <Spinner /> Loading…
-          </span>
+          <LoadingState className="h-auto p-0">
+            Loading who called it…
+          </LoadingState>
         ) : (
           <>
             <SplitList

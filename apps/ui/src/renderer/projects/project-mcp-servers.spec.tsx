@@ -96,6 +96,32 @@ afterEach(async () => {
 });
 
 describe('ProjectMcpServers', () => {
+  it('names what loads before the list answers and shows no empty state', async () => {
+    await renderPanel({
+      listMcpRegistryServers: vi.fn().mockReturnValue(
+        new Promise<never>(() => {
+          // never settles
+        }),
+      ),
+    });
+
+    expect(container?.querySelector('[role="status"]')?.textContent).toBe(
+      'Loading MCP servers…',
+    );
+    expect(container?.textContent).not.toContain('No MCP servers yet');
+  });
+
+  it('shows a failed first read with Retry, not the empty state', async () => {
+    await renderPanel({
+      listMcpRegistryServers: vi.fn().mockRejectedValue(new Error('down')),
+    });
+
+    expect(
+      container?.querySelector('[data-slot="load-failed"]'),
+    ).not.toBeNull();
+    expect(container?.textContent).not.toContain('No MCP servers yet');
+  });
+
   it('switches a shared server off for this project alone', async () => {
     const api = {
       listMcpRegistryServers: vi.fn().mockResolvedValue({

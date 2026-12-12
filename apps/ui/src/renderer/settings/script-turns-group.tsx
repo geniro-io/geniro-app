@@ -13,11 +13,11 @@ import { formatShortDate } from '../chats/relative-time';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
 import { type FigureColumn, FigureTable } from '../components/figure-table';
+import { LoadingState } from '../components/load-state';
 import { SettingsGroup } from '../components/settings-group';
 import { Button } from '../components/ui/button';
 import { Row, RowText } from '../components/ui/row';
 import { Select } from '../components/ui/select';
-import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import {
   formatCount,
@@ -279,11 +279,9 @@ export function ScriptTurnsGroup({
           </Button>
         </div>
       ) : data === null ? (
-        <span
-          data-slot="script-turns-loading"
-          className="inline-flex items-center gap-1 text-[13px] text-muted-foreground">
-          <Spinner /> Loading…
-        </span>
+        <LoadingState data-slot="script-turns-loading" className="h-auto p-0">
+          Loading script turns…
+        </LoadingState>
       ) : (
         <ScriptTurnsBody data={data} />
       )}

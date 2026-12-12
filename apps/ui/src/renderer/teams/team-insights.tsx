@@ -10,6 +10,7 @@ import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
 import { type FigureColumn, FigureTable } from '../components/figure-table';
 import { KpiStrip, KpiTile } from '../components/kpi-tile';
+import { LoadingState } from '../components/load-state';
 import { MemberAvatar } from '../components/member-avatar';
 import { MemberMarks } from '../components/member-marks';
 import { ToolUsageTables } from '../components/tool-usage-tables';
@@ -131,9 +132,13 @@ export function TeamStatsTab({
       <MetricsSection title="By member">
         {stats && stats.runs > 0 ? (
           <MemberTable stats={stats} memberOf={memberOf} narrow={narrow} />
+        ) : stats === null ? (
+          error !== null && !loading ? null : (
+            <LoadingState>Loading statistics…</LoadingState>
+          )
         ) : (
           <EmptyState icon={<BarChart3 aria-hidden="true" />}>
-            {loading ? 'Loading…' : 'No runs yet.'}
+            No runs yet.
           </EmptyState>
         )}
       </MetricsSection>

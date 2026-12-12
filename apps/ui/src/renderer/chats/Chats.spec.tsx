@@ -17243,7 +17243,19 @@ describe('Chats sidebar loading state', () => {
     const { client } = makeClient();
     const container = await mount(client);
 
-    expect(container.textContent).toContain('Loading chats…');
+    expect(
+      container.querySelector('[data-slot="loading-state"]')?.textContent,
+    ).toContain('Loading chats…');
+    expect(container.textContent).not.toContain('No chats yet');
+  });
+
+  it('shows the failure with Retry, never "No chats yet", when the first listing failed', async () => {
+    api.listChats.mockRejectedValue(new Error('daemon down'));
+    teamApi.listTeamRuns.mockRejectedValue(new Error('daemon down'));
+    const { client } = makeClient();
+    const container = await mount(client);
+
+    expect(container.querySelector('[data-slot="load-failed"]')).not.toBeNull();
     expect(container.textContent).not.toContain('No chats yet');
   });
 

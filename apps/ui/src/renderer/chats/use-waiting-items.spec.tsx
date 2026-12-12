@@ -145,6 +145,24 @@ describe('useWaitingItems', () => {
     expect([...(latest?.knowledge?.keys() ?? [])]).toEqual(['r2', 'r3']);
   });
 
+  it('says a list failed its first read, and clears it once a re-read answers', async () => {
+    const { apis, listLessonProposals } = fakeApis();
+    listLessonProposals
+      .mockReset()
+      .mockRejectedValueOnce(new Error('daemon down'))
+      .mockResolvedValue({ proposals: [] });
+    const { client } = fakeClient();
+    await render(apis, client);
+
+    expect(latest?.lessons).toBeNull();
+    expect(latest?.readFailed).toBe(true);
+
+    await act(async () => latest?.reloadLessons());
+
+    expect(latest?.lessons?.size).toBe(0);
+    expect(latest?.readFailed).toBe(false);
+  });
+
   it('is not loaded before the first answer', async () => {
     const { apis } = fakeApis();
     const { client } = fakeClient();

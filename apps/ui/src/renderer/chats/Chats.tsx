@@ -78,6 +78,7 @@ import { CliLoginProgress } from '../components/cli-login-progress';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { ErrorBanner } from '../components/error-banner';
 import { useOwnLiveValue, useSettledLiveValue } from '../components/live-value';
+import { LoadFailed, LoadingState } from '../components/load-state';
 import {
   panelDragging,
   PanelResizeHandle,
@@ -1561,6 +1562,7 @@ export function Chats({
    * re-read whenever this tab becomes visible again.
    */
   const [runConfigs, setRunConfigs] = useState<RunConfig[]>([]);
+  const [runConfigsLoaded, setRunConfigsLoaded] = useState(false);
   const [runConfigPickerOpen, setRunConfigPickerOpen] = useState(false);
   /** Whether the dialog opens on the LIST or straight into a new entry. */
   const [runConfigPickerMode, setRunConfigPickerMode] = useState<
@@ -3265,6 +3267,7 @@ export function Chats({
     void window.geniro.getSettings().then((s) => {
       setFastActions(s.fastActions ?? []);
       setRunConfigs(s.runConfigs ?? []);
+      setRunConfigsLoaded(true);
       setRecentFolders(s.recentFolders ?? []);
       setRecentConfigDirsByAgent(s.recentConfigDirs ?? {});
       setConfigProfiles(s.configProfiles ?? []);
@@ -3338,6 +3341,7 @@ export function Chats({
       setConfigProfiles(s.configProfiles ?? []);
       setFastActions(s.fastActions ?? []);
       setRunConfigs(s.runConfigs ?? []);
+      setRunConfigsLoaded(true);
       if (s.lastChatTarget) {
         setTarget(s.lastChatTarget);
       }
@@ -11886,8 +11890,10 @@ export function Chats({
                           ) : null}
                           <ul className="m-0 flex min-h-0 flex-1 list-none flex-col overflow-y-auto p-0 pb-[10px]">
                             {!runsLoaded && runs.length === 0 ? (
-                              <li className="px-2 py-1.5 text-sm text-muted-foreground">
-                                Loading chats…
+                              <li>
+                                <LoadingState className="h-auto justify-start p-[8px]">
+                                  Loading chats…
+                                </LoadingState>
                               </li>
                             ) : (
                               <>
@@ -12197,11 +12203,22 @@ export function Chats({
                                   },
                                 )}
                                 {runs.length === 0 ? (
-                                  <li className="px-[16px] py-[8px] text-[13px] text-muted-foreground">
-                                    {chatScope === 'archived'
-                                      ? 'Nothing archived yet'
-                                      : 'No chats yet'}
-                                  </li>
+                                  error !== null &&
+                                  stripMessageOf(error).source === 'runs' ? (
+                                    <li>
+                                      <LoadFailed
+                                        className="h-auto"
+                                        message={stripMessageOf(error).message}
+                                        onRetry={refreshRuns}
+                                      />
+                                    </li>
+                                  ) : (
+                                    <li className="px-[16px] py-[8px] text-[13px] text-muted-foreground">
+                                      {chatScope === 'archived'
+                                        ? 'Nothing archived yet'
+                                        : 'No chats yet'}
+                                    </li>
+                                  )
                                 ) : null}
                                 {hasOlderRuns ? (
                                   <li>
@@ -13804,6 +13821,7 @@ export function Chats({
                         open={runConfigPickerOpen}
                         openTo={runConfigPickerMode}
                         configs={runConfigs}
+                        configsLoaded={runConfigsLoaded}
                         agentsApi={agentsApi}
                         teams={teams}
                         projects={projects}

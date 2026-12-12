@@ -46,8 +46,11 @@ export function ProjectPicker({
   onSelect,
   onNewProject,
   onOpenProjectPage,
+  loading = false,
 }: {
   projects: ProjectDto[];
+  /** The list has not answered yet, so an empty one says nothing. */
+  loading?: boolean;
   /** Null is every project at once. */
   selectedProjectId: string | null;
   onSelect: (projectId: string | null) => void;
@@ -113,7 +116,7 @@ export function ProjectPicker({
           ? ALL_PROJECTS
           : selectedProjectId
       }
-      placeholder="No projects yet"
+      placeholder={loading ? 'Loading projects…' : 'No projects yet'}
       triggerLabel={
         selected === null && projects.length === 0 ? undefined : (
           <span className="text-[14px] font-semibold max-sm:text-[22px]">

@@ -7,6 +7,7 @@ import { projectColorsOf } from '../command-center/project-colors';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
 import { LIBRARY_GRID_CLASS } from '../components/library-card';
+import { DataState } from '../components/load-state';
 import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
@@ -25,6 +26,7 @@ const COLUMN = 'mx-auto w-full max-w-[1120px] px-[16px] sm:px-[24px]';
 export function TeamsLibrary({
   summaries,
   error,
+  onRetry,
   projects,
   onOpen,
   onDelete,
@@ -34,6 +36,7 @@ export function TeamsLibrary({
 }: {
   summaries: readonly TeamSummary[] | null;
   error: string | null;
+  onRetry?: () => void;
   projects?: readonly ProjectTargetRef[];
   onOpen: (slug: string) => void;
   onDelete: (summary: TeamSummary) => void;
@@ -70,35 +73,40 @@ export function TeamsLibrary({
       />
       <div className={PAGE_BODY_SCROLL}>
         <div className={cn(COLUMN, 'flex flex-col gap-[22px] py-[20px]')}>
-          {error ? <ErrorText>{error}</ErrorText> : null}
+          {error && summaries !== null ? <ErrorText>{error}</ErrorText> : null}
 
-          {summaries === null ? (
-            <p className="text-sm text-muted-foreground">Loading teams…</p>
-          ) : summaries.length === 0 ? (
-            <EmptyState
-              icon={<Users aria-hidden="true" />}
-              actions={<NewTeamButton onNew={onNew} />}>
-              Agents that work together. Runs start from the Chats page.
-            </EmptyState>
-          ) : (
-            <ul data-slot="team-library" className={LIBRARY_GRID_CLASS}>
-              {summaries.map((summary) => {
-                const warnings = warningsOf?.(summary.slug);
-                return (
-                  <TeamCard
-                    key={summary.slug}
-                    summary={summary}
-                    warningCount={warnings?.count ?? null}
-                    warningsCheckedAt={warnings?.mcpCheckedAt ?? null}
-                    blocking={warnings?.blocking ?? false}
-                    defaults={defaultsOf.get(summary.slug)}
-                    onOpen={onOpen}
-                    onDelete={onDelete}
-                  />
-                );
-              })}
-            </ul>
-          )}
+          <DataState
+            data={summaries}
+            error={error}
+            loading="Loading teams…"
+            {...(onRetry === undefined ? {} : { onRetry })}
+            empty={
+              <EmptyState
+                icon={<Users aria-hidden="true" />}
+                actions={<NewTeamButton onNew={onNew} />}>
+                Agents that work together. Runs start from the Chats page.
+              </EmptyState>
+            }>
+            {(list) => (
+              <ul data-slot="team-library" className={LIBRARY_GRID_CLASS}>
+                {list.map((summary) => {
+                  const warnings = warningsOf?.(summary.slug);
+                  return (
+                    <TeamCard
+                      key={summary.slug}
+                      summary={summary}
+                      warningCount={warnings?.count ?? null}
+                      warningsCheckedAt={warnings?.mcpCheckedAt ?? null}
+                      blocking={warnings?.blocking ?? false}
+                      defaults={defaultsOf.get(summary.slug)}
+                      onOpen={onOpen}
+                      onDelete={onDelete}
+                    />
+                  );
+                })}
+              </ul>
+            )}
+          </DataState>
         </div>
       </div>
     </div>

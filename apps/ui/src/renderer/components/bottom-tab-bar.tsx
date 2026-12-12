@@ -98,6 +98,7 @@ export function BottomTabBar({
               aria-label={navAnnouncement(item.label, count, detail)}
               title={navAnnouncement(item.label, 0, detail)}
               aria-current={active ? 'page' : undefined}
+              data-tab={item.view}
               onPointerDown={() => {
                 focusBeforeTab.current = document.activeElement;
               }}

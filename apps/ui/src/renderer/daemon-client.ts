@@ -29,6 +29,7 @@ import {
 import { readStageActor } from './chats/stage-change-payload';
 import { readUserFlag } from './chats/user-flag-payload';
 import { daemonBaseUrl } from './daemon-api';
+import { socketEvents } from './debug/ui-freeze-recorder';
 import { isRemoteRuntime } from './remote/remote-session';
 
 /** The refusal an agent reads when Electron main could not run its browser operation. */
@@ -1836,6 +1837,7 @@ export class DaemonClient {
       this.events.onError?.(`${reason} (${endpoint})`);
     });
     socket.onAny((event: string, data: unknown) => {
+      socketEvents.note(event);
       this.events.onMessage?.(event, data);
       if (event === 'joined') {
         this.resolveJoined(data);

@@ -53,6 +53,7 @@ import { createDaemonApis } from './daemon-api';
 import { DaemonClient } from './daemon-client';
 import { DebugPanel } from './debug/debug-panel';
 import { reportUiErrors } from './debug/report-ui-errors';
+import { recordUiFreezes } from './debug/ui-freeze-recorder';
 import { HeldRunsDialog } from './held-runs/held-runs-dialog';
 import { useHeldRuns } from './held-runs/use-held-runs';
 import type { KnowledgeRequest } from './knowledge/Knowledge';
@@ -861,6 +862,10 @@ export function App(): React.JSX.Element {
     }
     return reportUiErrors(apis);
   }, [apis]);
+
+  // The times this window stopped answering go to the Mac's own freeze log,
+  // the phone's included, with no switch to turn on.
+  useEffect(() => (apis ? recordUiFreezes(apis) : undefined), [apis]);
 
   // A run's banner brings the chat view with it — main has already raised the
   // window. Which thread it opens is `Chats`' own listener on the same channel;

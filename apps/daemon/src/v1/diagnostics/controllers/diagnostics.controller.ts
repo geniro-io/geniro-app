@@ -13,10 +13,13 @@ import {
   DebugLogQueryDto,
   DebugSettingsDto,
   DiagnosticsReportDto,
+  UiFreezeAckDto,
+  UiFreezeRecordDto,
   UiLogDto,
 } from '../dto/diagnostics.dto';
 import { DebugLogService } from '../services/debug-log.service';
 import { DiagnosticsReportService } from '../services/diagnostics-report.service';
+import { UiFreezeLogService } from '../services/ui-freeze-log.service';
 
 /**
  * The debug surface: read the log, choose what is recorded, hand the daemon a
@@ -32,6 +35,7 @@ export class DiagnosticsController {
   constructor(
     private readonly log: DebugLogService,
     private readonly report: DiagnosticsReportService,
+    private readonly freezes: UiFreezeLogService,
   ) {}
 
   @Get('logs')
@@ -64,6 +68,14 @@ export class DiagnosticsController {
   recordUiLog(@Body() body: UiLogDto): { channels: DebugChannel[] } {
     this.log.recordFromUi(body);
     return { channels: this.log.enabledChannels() };
+  }
+
+  /** A time a window stopped answering, kept in `ui-freezes.jsonl` (`UiFreezeLogService`). */
+  @Post('ui-freezes')
+  @ApiOperation({ operationId: 'recordUiFreeze' })
+  @ZodResponse({ status: 201, type: UiFreezeAckDto })
+  recordUiFreeze(@Body() body: UiFreezeRecordDto): { written: boolean } {
+    return { written: this.freezes.record(body) };
   }
 
   @Get('report')

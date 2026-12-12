@@ -13,6 +13,7 @@ import {
   REQUEST_TIMEOUT_MS,
   SYSTEM_ANALYSIS_TIMEOUT_MS,
 } from './daemon-api';
+import { daemonRequests } from './debug/ui-freeze-recorder';
 
 const handle: DaemonHandle = {
   host: '127.0.0.1',
@@ -44,6 +45,25 @@ afterEach(() => {
 });
 
 describe('createDaemonApis', () => {
+  it('lists each request in the freeze recorder by path, without its query', async () => {
+    stubFetch({
+      ok: true,
+      json: () => Promise.resolve([]),
+      headers: new Headers({ 'content-length': '2048' }),
+    });
+
+    await createDaemonApis(handle).chats.listChats({ scope: 'all', limit: 5 });
+
+    expect(daemonRequests.around(0, performance.now() + 1).at(-1)).toEqual({
+      method: 'GET',
+      path: '/v1/chats',
+      ms: expect.any(Number) as number,
+      status: 200,
+      bytes: 2048,
+      open: false,
+    });
+  });
+
   it('sends the bearer token and a JSON body to the daemon base URL', async () => {
     const fetchMock = stubFetch({
       ok: true,

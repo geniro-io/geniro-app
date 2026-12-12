@@ -87,6 +87,74 @@ export const UiLogInputSchema = z.object({
 });
 export type UiLogInput = z.infer<typeof UiLogInputSchema>;
 
+const UiScreenNameSchema = z.string().max(64);
+
+/** A daemon request a window had open, or that finished, around a freeze. */
+export const UiFreezeRequestSchema = z
+  .object({
+    method: z.string().max(10),
+    /** The path alone: a query can carry what a user typed, so it never travels. */
+    path: z.string().max(200),
+    ms: z.number().int().min(0),
+    status: z.number().int().nullable(),
+    bytes: z.number().int().min(0).nullable(),
+    /** Still waiting for its answer when the freeze was recorded. */
+    open: z.boolean(),
+  })
+  .meta({ id: 'UiFreezeRequest' });
+
+/** What a window last pressed before a freeze. */
+export const UiFreezeInputSchema = z
+  .object({
+    control: z.string().max(80),
+    from: UiScreenNameSchema,
+    to: UiScreenNameSchema,
+    ms: z.number().int().min(0),
+    msBefore: z.number().int().min(0),
+  })
+  .meta({ id: 'UiFreezeInput' });
+
+/**
+ * One time a window stopped answering, as the window itself saw it: a
+ * heartbeat that came late (`stall`), a press whose next frame came late
+ * (`slow-input`), or a page that ended without closing while it was on
+ * screen (`ended-unresponsive`). Sizes, screen names and timings only — never
+ * a title or any text a user wrote or read.
+ */
+export const UiFreezeRecordSchema = z.object({
+  kind: z.enum(['stall', 'slow-input', 'ended-unresponsive']),
+  ms: z.number().int().min(0),
+  client: z.enum(['desktop', 'paired-device']),
+  userAgent: z.string().max(300),
+  viewport: z.string().max(20),
+  screen: UiScreenNameSchema,
+  from: UiScreenNameSchema.optional(),
+  control: z.string().max(80).optional(),
+  longestBlockMs: z.number().int().min(0).optional(),
+  domNodes: z.number().int().min(0).optional(),
+  transcriptRows: z.number().int().min(0).optional(),
+  fromDomNodes: z.number().int().min(0).optional(),
+  fromTranscriptRows: z.number().int().min(0).optional(),
+  sinceLoadMs: z.number().int().min(0),
+  sinceForegroundMs: z.number().int().min(0),
+  lastInput: UiFreezeInputSchema.optional(),
+  requests: z.array(UiFreezeRequestSchema).max(24),
+  socketEvents: z
+    .array(
+      z.object({
+        name: z.string().max(40),
+        count: z.number().int().min(0),
+      }),
+    )
+    .max(12),
+  /** Freezes this window did not send in the minute before, over its rate limit. */
+  droppedBefore: z.number().int().min(0),
+});
+export type UiFreezeRecord = z.infer<typeof UiFreezeRecordSchema>;
+
+/** Whether a freeze reached its file; the debug log line is written either way. */
+export const UiFreezeAckSchema = z.object({ written: z.boolean() });
+
 /**
  * The one-paste answer to "what is your setup and what just happened".
  *

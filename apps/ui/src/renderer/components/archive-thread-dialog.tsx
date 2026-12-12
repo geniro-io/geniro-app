@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
 import {
@@ -517,6 +517,30 @@ export function ArchiveThreadDialog({
   );
 }
 
+/**
+ * One read of the thread's card: `tasks` is what the dialog shows once the card
+ * answered (null before), `settled` resolves once every pull request state is
+ * read too. It never rejects: an unreadable card is no card, an unreadable pull
+ * request is not merged.
+ */
+interface LinkedTasksReading {
+  tasks: readonly ArchiveLinkedTask[] | null;
+  settled: Promise<readonly ArchiveLinkedTask[]>;
+}
+
+/** Whether the shown rows already decide which cards close, so a press needs no wait. */
+function linkedTasksKnown(
+  tasks: readonly ArchiveLinkedTask[] | null,
+  picks: ReadonlyMap<string, boolean>,
+): tasks is readonly ArchiveLinkedTask[] {
+  return (
+    tasks !== null &&
+    tasks.every(
+      (task) => task.pullRequests !== 'checking' || picks.has(task.id),
+    )
+  );
+}
+
 /** What `useArchiveThread` hands its screen: the opener and the dialog to draw. */
 export interface ArchiveThreadFlow {
   ask: (target: ArchiveTarget) => void;
@@ -569,6 +593,7 @@ export function useArchiveThread({
     () => new Map(),
   );
   const [linkedTasksRead, setLinkedTasksRead] = useState(0);
+  const linkedTasksReading = useRef<LinkedTasksReading | null>(null);
   const taskId = target?.taskId ?? null;
   const taskIdentifier = target?.taskIdentifier ?? null;
   const targetId = target?.id ?? null;
@@ -630,33 +655,43 @@ export function useArchiveThread({
   }, [teamsApi, chatsApi, targetId, isTeam, teamRunning, hasBackground]);
   useEffect(() => {
     if (targetId === null || taskId === null || tasksApi === null) {
+      linkedTasksReading.current = null;
       return;
     }
     let live = true;
-    tasksApi
+    const shownBefore = linkedTasksReading.current?.tasks ?? null;
+    const reading: LinkedTasksReading = {
+      tasks: null,
+      settled: Promise.resolve([]),
+    };
+    const show = (tasks: readonly ArchiveLinkedTask[]): void => {
+      if (live) {
+        reading.tasks = tasks;
+        setLinkedTasks(tasks);
+      }
+    };
+    reading.settled = tasksApi
       .readTask({ taskId })
-      .then(async (task) => {
+      .then(async (task): Promise<readonly ArchiveLinkedTask[]> => {
         const linked = linkedTaskOf(task, {
           id: targetId,
           taskIdentifier,
         });
-        if (!live) {
-          return;
+        if (linked === null) {
+          show([]);
+          return [];
         }
-        setLinkedTasks((shown) => {
-          if (linked === null) {
-            return [];
-          }
-          const known = shown.find((t) => t.id === linked.id)?.pullRequests;
-          return [
-            linked.pullRequests === 'checking' &&
-            (known === 'merged' || known === 'unmerged')
-              ? { ...linked, pullRequests: known }
-              : linked,
-          ];
-        });
-        if (linked === null || linked.pullRequests !== 'checking') {
-          return;
+        const known = shownBefore?.find(
+          (t) => t.id === linked.id,
+        )?.pullRequests;
+        show([
+          linked.pullRequests === 'checking' &&
+          (known === 'merged' || known === 'unmerged')
+            ? { ...linked, pullRequests: known }
+            : linked,
+        ]);
+        if (linked.pullRequests !== 'checking') {
+          return [linked];
         }
         const merged = await Promise.resolve()
           .then(() =>
@@ -664,17 +699,17 @@ export function useArchiveThread({
           )
           .then(pullRequestsMerged)
           .catch(() => false);
-        if (live) {
-          setLinkedTasks([
-            { ...linked, pullRequests: merged ? 'merged' : 'unmerged' },
-          ]);
-        }
+        const read: readonly ArchiveLinkedTask[] = [
+          { ...linked, pullRequests: merged ? 'merged' : 'unmerged' },
+        ];
+        show(read);
+        return read;
       })
-      .catch(() => {
-        if (live) {
-          setLinkedTasks([]);
-        }
+      .catch((): readonly ArchiveLinkedTask[] => {
+        show([]);
+        return [];
       });
+    linkedTasksReading.current = reading;
     return () => {
       live = false;
     };
@@ -717,6 +752,7 @@ export function useArchiveThread({
     setExtractChoice(null);
     setWorkers(null);
     setProcesses(null);
+    linkedTasksReading.current = null;
     setLinkedTasks([]);
     setCloseLinkedTasks(true);
     setTaskPicks(new Map());
@@ -733,10 +769,14 @@ export function useArchiveThread({
     }
     setBusy(true);
     setError(null);
-    const closing =
-      closeLinkedTasks && tasksApi !== null
-        ? linkedTasks.filter((task) => closesTask(task, taskPicks))
-        : [];
+    const reading = closeLinkedTasks ? linkedTasksReading.current : null;
+    const known =
+      reading === null
+        ? []
+        : linkedTasksKnown(reading.tasks, taskPicks)
+          ? reading.tasks
+          : await reading.settled;
+    const closing = known.filter((task) => closesTask(task, taskPicks));
     for (const task of closing) {
       try {
         await tasksApi?.moveTaskStatus({
@@ -777,7 +817,6 @@ export function useArchiveThread({
     extractLessons,
     closeLinkedTasks,
     tasksApi,
-    linkedTasks,
     taskPicks,
   ]);
 

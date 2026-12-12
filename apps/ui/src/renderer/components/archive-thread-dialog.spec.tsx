@@ -1328,7 +1328,7 @@ describe('useArchiveThread — linked board cards', () => {
     });
   });
 
-  it('holds back a card whose pull requests could not be read, and one still being read', async () => {
+  it('holds back a card whose pull requests could not be read', async () => {
     renderTaskFlow({
       task: { ...CARD, pullRequests: [PULL_REQUEST] },
       pullRequests: vi.fn(() =>
@@ -1341,18 +1341,120 @@ describe('useArchiveThread — linked board cards', () => {
     expect(rows()[0]?.textContent).toContain('PR not merged');
     expect(rowBox().getAttribute('aria-checked')).toBe('false');
     await press('Cancel');
+  });
 
-    const { move } = renderTaskFlow({
+  function pending<T>(): {
+    promise: Promise<T>;
+    resolve: (value: T) => void;
+    reject: (err: Error) => void;
+  } {
+    let resolve: (value: T) => void = () => undefined;
+    let reject: (err: Error) => void = () => undefined;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  it('waits on a press made while the pull requests are still being read, then closes the card they show merged', async () => {
+    const read = pending<PullRequestRefResult[]>();
+    const calls: string[] = [];
+    const move = vi.fn(() => {
+      calls.push('move');
+      return Promise.resolve(CARD);
+    });
+    const archive = vi.fn<Archive>(() => {
+      calls.push('archive');
+      return Promise.resolve();
+    });
+    renderTaskFlow({
       task: { ...CARD, pullRequests: [PULL_REQUEST] },
-      pullRequests: vi.fn(() => new Promise(() => {})),
+      pullRequests: vi.fn(() => read.promise),
+      move,
+      archive,
     });
     await openDialog();
     await settle();
 
-    expect(rows()[0]?.textContent).not.toContain('PR not merged');
-    expect(rowBox().getAttribute('aria-checked')).toBe('false');
     await press('Archive');
+
+    expect(archive).not.toHaveBeenCalled();
+    expect(
+      document.body.querySelector('button[aria-busy="true"]')?.textContent,
+    ).toContain('Archiving…');
+
+    await act(async () => {
+      read.resolve([prResult({ state: 'merged' })]);
+    });
+
+    expect(move).toHaveBeenCalledWith({
+      taskId: 'task-12',
+      moveTaskStatusDto: { from: TaskStatus.InProgress, to: TaskStatus.Done },
+    });
+    expect(calls).toEqual(['move', 'archive']);
+  });
+
+  it('waits on a press made before the card answered, then closes it', async () => {
+    const card = pending<TaskDto>();
+    const { move, archive } = renderTaskFlow({
+      readTask: vi.fn(() => card.promise),
+    });
+    await openDialog();
+
+    await press('Archive');
+    expect(archive).not.toHaveBeenCalled();
+
+    await act(async () => {
+      card.resolve(CARD);
+    });
+
+    expect(move).toHaveBeenCalledTimes(1);
+    expect(archive).toHaveBeenCalledWith(LINKED, undefined);
+  });
+
+  it('archives without closing the card when the pull request read it waited on fails', async () => {
+    const read = pending<PullRequestRefResult[]>();
+    const { move, archive } = renderTaskFlow({
+      task: { ...CARD, pullRequests: [PULL_REQUEST] },
+      pullRequests: vi.fn(() => read.promise),
+    });
+    await openDialog();
+    await settle();
+
+    await press('Archive');
+    await act(async () => {
+      read.reject(new Error('gh timed out'));
+    });
+
     expect(move).not.toHaveBeenCalled();
+    expect(archive).toHaveBeenCalledWith(LINKED, undefined);
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('archives at once while the pull requests are read when the user picked the card by hand or unticked "Close linked tasks"', async () => {
+    const never = (): Promise<PullRequestRefResult[]> => new Promise(() => {});
+    for (const pick of ['tick', 'untick', 'master'] as const) {
+      const { move, archive } = renderTaskFlow({
+        task: { ...CARD, pullRequests: [PULL_REQUEST] },
+        pullRequests: vi.fn(never),
+      });
+      await openDialog();
+      await settle();
+
+      if (pick === 'master') {
+        await click(master()!);
+      } else {
+        await click(rowBox());
+        if (pick === 'untick') {
+          await click(rowBox());
+        }
+      }
+      await press('Archive');
+
+      expect(archive).toHaveBeenCalledWith(LINKED, undefined);
+      expect(move).toHaveBeenCalledTimes(pick === 'tick' ? 1 : 0);
+    }
   });
 
   it('marks a card whose only pull request was closed without merging "PR not merged" and leaves it unticked', async () => {

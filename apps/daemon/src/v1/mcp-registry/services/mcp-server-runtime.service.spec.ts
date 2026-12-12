@@ -726,7 +726,7 @@ describe('McpServerRuntime.check — after a server stops answering', () => {
     expect(await stateOf(h, null, 'joined')).toMatchObject({
       status: 'ready',
     });
-    expect(live.initializes()).toBe(1);
+    expect(live.connects()).toBe(1);
   });
 });
 
@@ -786,7 +786,7 @@ describe('McpServerRuntime across a relaunch', () => {
       inventory: { tools: 2, prompts: 0, resources: 0 },
     });
     expect(state.outcome?.at).toBe(before.outcome?.at);
-    expect(live.initializes()).toBe(1);
+    expect(live.connects()).toBe(1);
   });
 
   it('lets the next connection correct a kept state', async () => {

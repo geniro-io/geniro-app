@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import type { Client, Tool } from '@modelcontextprotocol/client';
 
 /** The longest tool name a CLI's model API accepts, `mcp__<server>__<tool>` included. */
 export const MCP_TOOL_NAME_LIMIT = 64;

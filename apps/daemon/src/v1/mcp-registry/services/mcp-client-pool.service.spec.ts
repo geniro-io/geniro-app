@@ -1,10 +1,8 @@
 import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 
-import {
-  GetPromptResultSchema,
-  McpError,
-} from '@modelcontextprotocol/sdk/types.js';
+import { ProtocolError } from '@modelcontextprotocol/client';
+import { GetPromptResultSchema } from '@modelcontextprotocol/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { RuntimeInfo } from '../../../auth/runtime';
@@ -22,6 +20,7 @@ import {
   STDIO_SERVER_ENV,
   writeStdioServerScript,
 } from '../__tests__/stdio-mcp-server';
+import { callRegistryTool } from '../utils/mcp-task-call';
 import { McpClientPool, type McpServerLaunch } from './mcp-client-pool.service';
 import { McpServerProcesses } from './mcp-server-processes.service';
 
@@ -113,7 +112,7 @@ describe('McpClientPool', () => {
       clients.use(launchAt(live.url), (client) =>
         client.callTool({ name: 'missing', arguments: {} }),
       ),
-    ).resolves.toMatchObject({ isError: true });
+    ).rejects.toBeInstanceOf(ProtocolError);
     expect(clients.lastOutcome(ID)).toMatchObject({ ok: true, error: null });
 
     await expect(
@@ -123,7 +122,7 @@ describe('McpClientPool', () => {
           GetPromptResultSchema,
         ),
       ),
-    ).rejects.toBeInstanceOf(McpError);
+    ).rejects.toBeInstanceOf(ProtocolError);
     expect(clients.lastOutcome(ID)).toMatchObject({ ok: true, error: null });
 
     await expect(
@@ -171,7 +170,7 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
       (await client.listTools()).tools.map((tool) => tool.name),
     );
     expect(names).toEqual(['echo']);
-    expect(live.initializes()).toBe(1);
+    expect(live.connects()).toBe(1);
   });
 
   it('falls back to SSE on the auto transport when the server answers no Streamable HTTP', async () => {
@@ -193,7 +192,7 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
 
     expect(names).toEqual(['echo']);
     expect(clients.lastOutcome(ID)).toMatchObject({ ok: true, error: null });
-    expect(legacy.initializes()).toBe(1);
+    expect(legacy.connects()).toBe(1);
   });
 
   it('does not fall back to SSE when the server is set to Streamable HTTP, and records it failed', async () => {
@@ -216,12 +215,12 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
         },
         async (client) => client.listTools(),
       ),
-    ).rejects.toThrow('Streamable HTTP error: Error POSTing to endpoint: ');
+    ).rejects.toThrow('Error POSTing to endpoint: ');
     expect(clients.lastOutcome(ID)).toMatchObject({
       ok: false,
-      error: 'Streamable HTTP error: Error POSTing to endpoint: ',
+      error: 'Error POSTing to endpoint: ',
     });
-    expect(legacy.initializes()).toBe(0);
+    expect(legacy.connects()).toBe(0);
   });
 
   it('gives the Streamable HTTP reason on the auto transport when the host refuses the connection, trying no SSE', async () => {
@@ -243,7 +242,7 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
       async (client) => client.listTools(),
     );
 
-    await expect(failure).rejects.toThrow(/^fetch failed$/);
+    await expect(failure).rejects.toThrow(/fetch failed$/);
     expect(clients.lastOutcome(ID)).toMatchObject({
       ok: false,
       error: `Connection refused — 127.0.0.1:${port}`,
@@ -328,7 +327,7 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
     await clients.use(launchAt(second.url, 'second'), (client) =>
       client.listTools(),
     );
-    expect([first.initializes(), second.initializes()]).toEqual([1, 1]);
+    expect([first.connects(), second.connects()]).toEqual([1, 1]);
 
     clients.onApplicationShutdown();
     await clients.use(launchAt(first.url, 'first'), (client) =>
@@ -337,6 +336,59 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
     await clients.use(launchAt(second.url, 'second'), (client) =>
       client.listTools(),
     );
-    expect([first.initializes(), second.initializes()]).toEqual([2, 2]);
+    expect([first.connects(), second.connects()]).toEqual([2, 2]);
+  });
+});
+
+describe('McpClientPool — protocol eras and McpTasks', () => {
+  it('speaks 2026-07-28 to a server that does, and 2025 to one that does not', async () => {
+    const modern = await serve({ tools: ['echo'] });
+    const legacy = await serve({ tools: ['echo'], era: 'legacy' });
+    const clients = pool();
+
+    const eras = [
+      await clients.use(launchAt(modern.url, 'modern'), async (client) =>
+        client.getProtocolEra(),
+      ),
+      await clients.use(launchAt(legacy.url, 'legacy'), async (client) =>
+        client.getProtocolEra(),
+      ),
+    ];
+
+    expect(eras).toEqual(['modern', 'legacy']);
+    expect(modern.discovers()).toBe(1);
+    expect(clients.lastOutcome(ID)).toMatchObject({ ok: true, error: null });
+  });
+
+  it('records an answer a 2026-07-28 server sends with an HTTP error status as its own answer, not as unreachable', async () => {
+    const live = await serve({ tools: ['echo'] });
+    const clients = pool();
+
+    const failure = clients.use(launchAt(live.url), (client) =>
+      client.getPrompt({ name: 'missing' }),
+    );
+
+    await expect(failure).rejects.toBeInstanceOf(ProtocolError);
+    await expect(failure).rejects.toThrow('Method not found');
+    expect(clients.lastOutcome(ID)).toMatchObject({ ok: true, error: null });
+  });
+
+  it('follows a tool call a server runs as an McpTask to its result', async () => {
+    const live = await serve({ tools: ['report'], tasks: { endsAtPoll: 3 } });
+    const clients = pool();
+
+    const result = await clients.use(launchAt(live.url), (client) =>
+      callRegistryTool(client, { name: 'report', arguments: {} }),
+    );
+
+    expect(result).toEqual({
+      content: [{ type: 'text', text: 'report via task' }],
+    });
+    expect(live.taskRequests()).toEqual([
+      'tasks/get task-1',
+      'tasks/get task-1',
+      'tasks/get task-1',
+    ]);
+    expect(clients.lastOutcome(ID)).toMatchObject({ ok: true, error: null });
   });
 });

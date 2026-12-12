@@ -1,9 +1,15 @@
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import {
+  CLIENT_CAPABILITIES_META_KEY,
+  createMcpHandler,
+  legacyStatelessFallback,
+  McpServer,
+  type ServerExtension,
+} from '@modelcontextprotocol/server';
+import { SSEServerTransport } from '@modelcontextprotocol/server-legacy/sse';
+import { z } from 'zod';
 
 export interface LoopbackMcpOffers {
   /** Each tool answers with its own name as text. */
@@ -15,12 +21,31 @@ export interface LoopbackMcpOffers {
   delayMs?: number;
   /** A request without `Authorization: Bearer <key>` answers 401. */
   key?: string;
+  /** `legacy` speaks only the 2025 protocol; the default serves both eras. */
+  era?: 'legacy' | 'both';
+  /** Every tool call from a client that declares the Tasks extension is answered with an McpTask. */
+  tasks?: LoopbackMcpTasks;
+}
+
+export interface LoopbackMcpTasks {
+  /** The `tasks/get` that finds the task ended: 1 is the first poll. */
+  endsAtPoll?: number;
+  end?: 'completed' | 'failed' | 'cancelled' | 'input_required';
+  pollIntervalMs?: number;
+  /** The `tasks/get` that fails with a server error instead of answering, the task left running. */
+  failsAtPoll?: number;
+  /** The task a call is answered with carries no id. */
+  malformed?: boolean;
 }
 
 export interface LoopbackMcpServer {
   url: string;
-  /** Sessions opened so far: an initialize request, or an SSE stream for the older transport. */
-  initializes(): number;
+  /** Connections opened so far: a `server/discover` or an `initialize`, or an SSE stream for the older transport. */
+  connects(): number;
+  /** The `server/discover` requests answered so far. */
+  discovers(): number;
+  /** Every `tasks/get` and `tasks/cancel`, in order, as `<method> <taskId>`. */
+  taskRequests(): string[];
   close(): Promise<void>;
 }
 
@@ -32,7 +57,14 @@ export interface LoopbackMcpServer {
 export async function startLoopbackMcpServer(
   offers: LoopbackMcpOffers = {},
 ): Promise<LoopbackMcpServer> {
-  let initializes = 0;
+  let connects = 0;
+  let discovers = 0;
+  const tasks = new LoopbackTasks(offers.tasks);
+  const factory = () => offeredServer(offers, tasks);
+  const serve =
+    offers.era === 'legacy'
+      ? legacyStatelessFallback(factory)
+      : createMcpHandler(factory).fetch;
   const http = createServer((request, response) => {
     if (
       offers.key !== undefined &&
@@ -43,26 +75,29 @@ export async function startLoopbackMcpServer(
     }
     void bodyOf(request)
       .then((body) => {
-        if (isInitialize(body)) {
-          initializes += 1;
+        if (methodOf(body) === 'server/discover') {
+          discovers += 1;
+        }
+        if (
+          methodOf(body) === 'initialize' ||
+          methodOf(body) === 'server/discover'
+        ) {
+          connects += 1;
         }
         return later(offers.delayMs ?? 0).then(() => body);
       })
-      .then((body) => {
-        const mcp = offeredServer(offers);
-        const transport = new StreamableHTTPServerTransport({
-          sessionIdGenerator: undefined,
+      .then(async (body) => {
+        const answer = await serve(webRequest(request, body), {
+          parsedBody: body,
         });
-        response.on('close', () => {
-          void transport.close();
-          void mcp.close();
-        });
-        return mcp
-          .connect(transport)
-          .then(() => transport.handleRequest(request, response, body));
+        response.writeHead(answer.status, Object.fromEntries(answer.headers));
+        response.end(Buffer.from(await answer.arrayBuffer()));
       })
       .catch(() => {
-        response.writeHead(400).end();
+        if (!response.headersSent) {
+          response.writeHead(400);
+        }
+        response.end();
       });
   });
   await new Promise<void>((resolve) => {
@@ -71,9 +106,12 @@ export async function startLoopbackMcpServer(
   const { port } = http.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${port}/mcp`,
-    initializes: () => initializes,
+    connects: () => connects,
+    discovers: () => discovers,
+    taskRequests: () => tasks.requests(),
     close: () =>
       new Promise<void>((resolve) => {
+        tasks.stop();
         http.closeAllConnections();
         http.close(() => resolve());
       }),
@@ -94,7 +132,7 @@ export async function startLoopbackSseMcpServer(
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
     if (request.method === 'GET' && url.pathname === '/sse') {
       opened += 1;
-      const mcp = offeredServer(offers);
+      const mcp = offeredServer(offers, new LoopbackTasks(undefined));
       const transport = new SSEServerTransport('/messages', response);
       streams.set(transport.sessionId, transport);
       response.on('close', () => {
@@ -120,7 +158,9 @@ export async function startLoopbackSseMcpServer(
   const { port } = http.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${port}/sse`,
-    initializes: () => opened,
+    connects: () => opened,
+    discovers: () => 0,
+    taskRequests: () => [],
     close: () =>
       new Promise<void>((resolve) => {
         http.closeAllConnections();
@@ -140,12 +180,24 @@ async function bodyOf(request: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-function isInitialize(body: unknown): boolean {
-  return (
-    typeof body === 'object' &&
-    body !== null &&
-    (body as { method?: unknown }).method === 'initialize'
-  );
+function methodOf(body: unknown): unknown {
+  return typeof body === 'object' && body !== null
+    ? (body as { method?: unknown }).method
+    : undefined;
+}
+
+function webRequest(request: IncomingMessage, body: unknown): Request {
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(request.headers)) {
+    if (typeof value === 'string' && name !== 'content-length') {
+      headers.set(name, value);
+    }
+  }
+  return new Request(`http://127.0.0.1${request.url ?? '/'}`, {
+    method: request.method,
+    headers,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
 }
 
 export interface SilentServer {
@@ -198,12 +250,142 @@ export async function freePort(): Promise<number> {
   return port;
 }
 
-function offeredServer(offers: LoopbackMcpOffers): McpServer {
-  const mcp = new McpServer({ name: 'loopback', version: '1.0.0' });
+const TASKS_EXTENSION = 'io.modelcontextprotocol/tasks';
+
+interface LoopbackTask {
+  taskId: string;
+  tool: string;
+  polls: number;
+  status: string;
+  createdAt: string;
+}
+
+/** The McpTasks a loopback server hands out, ended on the poll its offers name. */
+class LoopbackTasks {
+  private readonly byId = new Map<string, LoopbackTask>();
+  private readonly seen: string[] = [];
+
+  constructor(private readonly offers: LoopbackMcpTasks | undefined) {}
+
+  get on(): boolean {
+    return this.offers !== undefined;
+  }
+
+  create(tool: string): Record<string, unknown> {
+    const task: LoopbackTask = {
+      taskId: `task-${this.byId.size + 1}`,
+      tool,
+      polls: 0,
+      status: 'working',
+      createdAt: new Date().toISOString(),
+    };
+    this.byId.set(task.taskId, task);
+    if (this.offers?.malformed === true) {
+      const { taskId: _taskId, ...rest } = this.view(task);
+      return { resultType: 'task', ...rest };
+    }
+    return { resultType: 'task', ...this.view(task) };
+  }
+
+  get(taskId: string): Record<string, unknown> {
+    this.seen.push(`tasks/get ${taskId}`);
+    const task = this.byId.get(taskId);
+    if (task === undefined) {
+      throw Object.assign(new Error('Task not found'), { code: -32602 });
+    }
+    task.polls += 1;
+    if (task.polls === this.offers?.failsAtPoll) {
+      throw Object.assign(new Error('task store unavailable'), {
+        code: -32603,
+      });
+    }
+    if (
+      task.status === 'working' &&
+      task.polls >= (this.offers?.endsAtPoll ?? 1)
+    ) {
+      task.status = this.offers?.end ?? 'completed';
+    }
+    return { resultType: 'complete', ...this.view(task) };
+  }
+
+  cancel(taskId: string): Record<string, unknown> {
+    this.seen.push(`tasks/cancel ${taskId}`);
+    const task = this.byId.get(taskId);
+    if (task !== undefined && task.status !== 'completed') {
+      task.status = 'cancelled';
+    }
+    return { resultType: 'complete' };
+  }
+
+  requests(): string[] {
+    return [...this.seen];
+  }
+
+  stop(): void {
+    this.byId.clear();
+  }
+
+  private view(task: LoopbackTask): Record<string, unknown> {
+    const base: Record<string, unknown> = {
+      taskId: task.taskId,
+      status: task.status,
+      createdAt: task.createdAt,
+      lastUpdatedAt: new Date().toISOString(),
+      ttlMs: null,
+      pollIntervalMs: this.offers?.pollIntervalMs ?? 10,
+    };
+    if (task.status === 'completed') {
+      base.result = {
+        content: [{ type: 'text', text: `${task.tool} via task` }],
+      };
+    }
+    if (task.status === 'failed') {
+      base.error = { code: -32000, message: `${task.tool} broke` };
+    }
+    if (task.status === 'input_required') {
+      base.statusMessage = 'which project?';
+    }
+    return base;
+  }
+}
+
+function tasksExtension(tasks: LoopbackTasks): ServerExtension {
+  const params = z.looseObject({ taskId: z.string() });
+  return {
+    id: TASKS_EXTENSION,
+    setup(ctx) {
+      ctx.setRequestHandler('tasks/get', { params }, async ({ taskId }) =>
+        tasks.get(taskId),
+      );
+      ctx.setRequestHandler('tasks/cancel', { params }, async ({ taskId }) =>
+        tasks.cancel(taskId),
+      );
+    },
+  };
+}
+
+function offeredServer(
+  offers: LoopbackMcpOffers,
+  tasks: LoopbackTasks,
+): McpServer {
+  const mcp = new McpServer(
+    { name: 'loopback', version: '1.0.0' },
+    tasks.on ? { extensions: [tasksExtension(tasks)] } : {},
+  );
   for (const name of offers.tools ?? []) {
-    mcp.registerTool(name, { description: `${name} tool` }, () => ({
-      content: [{ type: 'text', text: name }],
-    }));
+    mcp.registerTool(name, { description: `${name} tool` }, (ctx) => {
+      const envelope = ctx.mcpReq.envelope as
+        | Record<string, { extensions?: Record<string, unknown> } | undefined>
+        | undefined;
+      const declared =
+        envelope?.[CLIENT_CAPABILITIES_META_KEY]?.extensions?.[
+          TASKS_EXTENSION
+        ] !== undefined;
+      if (tasks.on && declared) {
+        return tasks.create(name) as never;
+      }
+      return { content: [{ type: 'text' as const, text: name }] };
+    });
   }
   for (const name of offers.prompts ?? []) {
     mcp.registerPrompt(name, {}, () => ({ messages: [] }));

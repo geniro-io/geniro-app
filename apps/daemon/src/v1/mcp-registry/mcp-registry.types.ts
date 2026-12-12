@@ -568,6 +568,7 @@ export const McpOAuthCallbackQuerySchema = z.object({
   code: z.string().max(4096).optional(),
   error: z.string().max(256).optional(),
   error_description: z.string().max(1024).optional(),
+  iss: z.string().max(2048).optional(),
 });
 
 /** The DI token of the command runner the Keychain writes go through. */

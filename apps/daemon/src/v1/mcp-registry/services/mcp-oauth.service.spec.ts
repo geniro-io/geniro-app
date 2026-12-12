@@ -923,6 +923,71 @@ describe('McpOAuthService sign-in', () => {
     });
   });
 
+  it('stops a return whose iss names another provider before the code is exchanged, and shows none of its text', async () => {
+    await putRemote(h, fake, 'remote-tools', { auth: 'oauth' });
+    const { signInId, authorizeUrl } = await startSignIn(h, 'remote-tools');
+    const { code, state } = await approveInBrowser(authorizeUrl);
+    fake.forgetRequests();
+
+    const done = await h.oauth.complete({
+      state,
+      code,
+      iss: 'https://elsewhere.example',
+      error: 'access_denied',
+      error_description: 'Open https://elsewhere.example to continue',
+    });
+
+    expect(done).toMatchObject({ ok: false });
+    expect(done.message).not.toContain('elsewhere');
+    expect(h.oauth.status(signInId)).toMatchObject({
+      state: 'failed',
+      error:
+        'The sign-in came back from a different provider than the one Geniro opened',
+    });
+    expect(fake.seen('/token')).toEqual([]);
+    expect(await h.registry.get(null, 'remote-tools')).toMatchObject({
+      status: 'needs_sign_in',
+      detail:
+        'The sign-in came back from a different provider than the one Geniro opened',
+    });
+  });
+
+  it('stops a return with no iss from a provider that says it always sends one', async () => {
+    fake.options.issSupported = true;
+    await putRemote(h, fake, 'remote-tools');
+    const { authorizeUrl } = await startSignIn(h, 'remote-tools');
+    const { code, state } = await approveInBrowser(authorizeUrl);
+    fake.forgetRequests();
+
+    expect(await h.oauth.complete({ state, code })).toMatchObject({
+      ok: false,
+    });
+    expect(fake.seen('/token')).toEqual([]);
+  });
+
+  it('signs in when iss names the provider the sign-in began at', async () => {
+    fake.options.issSupported = true;
+    await putRemote(h, fake, 'remote-tools');
+    const { authorizeUrl } = await startSignIn(h, 'remote-tools');
+    const { code, state } = await approveInBrowser(authorizeUrl);
+
+    expect(
+      await h.oauth.complete({ state, code, iss: fake.url }),
+    ).toMatchObject({ ok: true });
+  });
+
+  it('registers itself as a native app, as its loopback return address makes it', async () => {
+    await putRemote(h, fake, 'remote-tools');
+    await startSignIn(h, 'remote-tools');
+
+    const registration = fake.seen('/register')[0];
+    expect(registration).toBeDefined();
+    expect(JSON.parse(registration!.body)).toMatchObject({
+      application_type: 'native',
+      redirect_uris: [CALLBACK],
+    });
+  });
+
   it('refuses a return whose state was never issued', async () => {
     await putRemote(h, fake, 'remote-tools');
     await startSignIn(h, 'remote-tools');

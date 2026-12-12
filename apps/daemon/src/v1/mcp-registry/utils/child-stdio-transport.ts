@@ -1,11 +1,11 @@
 import type { ChildProcess } from 'node:child_process';
 
 import {
+  type JSONRPCMessage,
   ReadBuffer,
   serializeMessage,
-} from '@modelcontextprotocol/sdk/shared/stdio.js';
-import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
+  type Transport,
+} from '@modelcontextprotocol/client';
 
 /**
  * An MCP client transport over the pipes of a child the daemon spawned itself.

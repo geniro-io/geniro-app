@@ -1,4 +1,9 @@
-import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
+import {
+  ProtocolError,
+  SdkError,
+  SdkErrorCode,
+  SdkHttpError,
+} from '@modelcontextprotocol/client';
 
 /** The operating system's error under a failed connection. */
 interface SystemError {
@@ -39,7 +44,11 @@ export function systemErrorOf(error: unknown, depth = 0): SystemError | null {
     return null;
   }
   const record = error as Record<string, unknown>;
-  if (typeof record.code === 'string' && SYSTEM_CODE.test(record.code)) {
+  if (
+    !(error instanceof SdkError) &&
+    typeof record.code === 'string' &&
+    SYSTEM_CODE.test(record.code)
+  ) {
     return {
       code: record.code,
       address: typeof record.address === 'string' ? record.address : undefined,
@@ -66,12 +75,15 @@ export function systemErrorOf(error: unknown, depth = 0): SystemError | null {
  * words do not cover keeps its own message.
  */
 export function connectionProblem(error: unknown): string {
-  if (error instanceof McpError) {
-    if (error.code === Number(ErrorCode.ConnectionClosed)) {
+  if (error instanceof SdkError) {
+    if (error.code === SdkErrorCode.ConnectionClosed) {
       return 'Connection closed';
     }
-    if (error.code === Number(ErrorCode.RequestTimeout)) {
+    if (error.code === SdkErrorCode.RequestTimeout) {
       return 'No answer in time';
+    }
+    if (error.code === SdkErrorCode.InvalidResult) {
+      return UNREADABLE_ANSWER;
     }
   }
   const system = systemErrorOf(error);
@@ -99,11 +111,14 @@ function fetchProblem(error: unknown): string {
   return reason === 'bad port' ? 'Port not allowed' : 'Connection failed';
 }
 
+const UNREADABLE_ANSWER = 'The server sent an answer Geniro could not read';
+
 const FIXED_WORDS: readonly string[] = [
   'Port not allowed',
   'Connection failed',
   'Connection closed',
   'No answer in time',
+  UNREADABLE_ANSWER,
   'Certificate not trusted',
   ...Object.values(WORDS),
 ];
@@ -141,4 +156,33 @@ function worded(code: string, place: string | null): string {
       ? 'Certificate not trusted'
       : `Connection failed (${code})`);
   return place === null ? words : `${words} — ${place}`;
+}
+
+/**
+ * A JSON-RPC error a 2026-07-28 server sent with an HTTP error status, which
+ * the SDK raises as a failed POST: the server answered, so it is its answer.
+ */
+export function answeredError(error: unknown): ProtocolError | null {
+  if (
+    !(error instanceof SdkHttpError) ||
+    error.status === 401 ||
+    error.status === 403 ||
+    typeof error.data.text !== 'string'
+  ) {
+    return null;
+  }
+  let body: unknown;
+  try {
+    body = JSON.parse(error.data.text);
+  } catch {
+    return null;
+  }
+  if (typeof body !== 'object' || body === null) {
+    return null;
+  }
+  const answer = (body as { error?: unknown }).error as
+    { code?: unknown; message?: unknown; data?: unknown } | undefined;
+  return typeof answer?.code === 'number' && typeof answer.message === 'string'
+    ? new ProtocolError(answer.code, answer.message, answer.data)
+    : null;
 }

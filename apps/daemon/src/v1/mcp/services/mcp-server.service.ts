@@ -1,12 +1,9 @@
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {
-  CallToolRequestSchema,
   type CallToolResult,
-  CancelledNotificationSchema,
-  ListToolsRequestSchema,
+  type ListToolsResult,
   type RequestId,
-} from '@modelcontextprotocol/sdk/types.js';
+  Server,
+} from '@modelcontextprotocol/server';
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
@@ -18,9 +15,9 @@ import { hostEndpointPath } from '../../agents/utils/host-endpoint';
 import { UsageRegistryService } from '../../stats/services/usage-registry.service';
 import type { CallEnvelope } from '../../teams/teams.types';
 import { callerKey } from '../../teams/utils/caller-key';
-import { closeQuietly } from '../../teams/utils/close-quietly';
 import type { McpCallContext, McpTool } from '../mcp.types';
 import { MCP_TOOLS } from '../tools/mcp-tools';
+import { McpHttpExchange } from '../utils/mcp-http-exchange';
 import { serveToolCall, wireResult } from '../utils/serve-tool-call';
 import {
   type ServedToolCall,
@@ -37,10 +34,11 @@ import {
  * and `propose_plan` — to a turn whose transcript can draw them.
  * The listing is composed per request rather than fixed, so a chat is
  * never offered agents to call and a team member is never offered a card
- * nobody is watching. Stateless by design: every POST builds a fresh
- * SDK `Server` + transport pair (no session ids, plain JSON responses), so
- * nothing leaks between requests and the per-run call token in the guard is
- * the only session there is.
+ * nobody is watching. Stateless by design: every POST builds a fresh SDK
+ * `Server`, in whichever protocol era the client speaks
+ * (`utils/mcp-http-exchange.ts`), so nothing leaks between requests and the
+ * per-run call token in the guard is the only session there is. It never
+ * declares the Tasks extension: a parked call stays one blocking request.
  *
  * The tools themselves are not written here: each is one directory under
  * `tools/`, and this host only asks every entry what it offers and hands a
@@ -61,6 +59,7 @@ import {
 @Injectable()
 export class McpServerService implements OnModuleInit {
   private readonly logger = new Logger(McpServerService.name);
+  private readonly exchange = new McpHttpExchange(this.logger);
 
   /**
    * The PARKING tool calls currently in flight, keyed by (run, caller, JSON-RPC
@@ -111,60 +110,19 @@ export class McpServerService implements OnModuleInit {
      */
     conversationId: string | null = null,
   ): Promise<void> {
-    // Fastify must not double-send: the SDK transport writes to the raw
-    // response stream directly.
-    reply.hijack();
-    const res = reply.raw;
-    // Trips when this response's socket closes — the ONE signal that says a
-    // reply can no longer be delivered. `whileCancellable` beside it answers a
-    // different question: that one is the client's own
-    // `notifications/cancelled`, which a client that simply dropped the
-    // connection never gets to send. A claude CLI aborting its own fetch after
-    // ~338s is exactly that case, and it is why `await_agent` needs this
-    // rather than the cancellation map.
-    const gone = new AbortController();
-    try {
-      const server = this.buildServer(
-        runId,
-        memberId,
-        gone.signal,
-        conversationId,
-        cameViaRemote(req.headers),
-      );
-      const transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: undefined,
-        enableJsonResponse: true,
-      });
-      res.on('close', () => {
-        // BEFORE the teardown: a handler still blocked on a callee has to
-        // learn that its reader has gone while it can still decline to consume
-        // what it was waiting for.
-        gone.abort();
-        closeQuietly(transport);
-        closeQuietly(server);
-      });
-      await server.connect(transport);
-      await transport.handleRequest(req.raw, res, req.body);
-    } catch (err) {
-      // The real message may carry internal paths — log it daemon-side, hand
-      // the caller a fixed JSON-RPC error (never the Nest ExceptionsFilter's
-      // {statusCode, code, …} body, which an MCP client can't parse).
-      this.logger.error(
-        `MCP request failed for run ${runId}/${memberId}: ${err instanceof Error ? err.message : String(err)}`,
-      );
-      if (!res.headersSent) {
-        res.writeHead(500, { 'content-type': 'application/json' });
-      }
-      if (!res.writableEnded) {
-        res.end(
-          JSON.stringify({
-            jsonrpc: '2.0',
-            error: { code: -32603, message: 'internal error' },
-            id: null,
-          }),
-        );
-      }
-    }
+    await this.exchange.serve(
+      req,
+      reply,
+      (gone) =>
+        this.buildServer(
+          runId,
+          memberId,
+          gone,
+          conversationId,
+          cameViaRemote(req.headers),
+        ),
+      `run ${runId}/${memberId}`,
+    );
   }
 
   /** The JSON-RPC 405 for the non-POST methods a stateless server rejects. */
@@ -269,23 +227,20 @@ export class McpServerService implements OnModuleInit {
     // in a stateless server is always empty (see `inFlightCalls`) — so nothing
     // is lost by taking the notification over, and leaving the default in place
     // is what let a parked card outlive the call it belonged to.
-    server.setNotificationHandler(
-      CancelledNotificationSchema,
-      (notification) => {
-        const requestId = notification.params.requestId;
-        // The id is what names WHICH call was given up on, and this endpoint
-        // routinely has more than one parked at a time (a chat can hold a
-        // question and a plan card at once). A notification that carries none
-        // is therefore unactionable — cancelling all of them on a guess would
-        // close cards the agent is still waiting on.
-        if (requestId === undefined) {
-          return;
-        }
-        this.cancelCall(runId, caller, requestId);
-      },
-    );
+    server.setNotificationHandler('notifications/cancelled', (notification) => {
+      const requestId = notification.params.requestId;
+      // The id is what names WHICH call was given up on, and this endpoint
+      // routinely has more than one parked at a time (a chat can hold a
+      // question and a plan card at once). A notification that carries none
+      // is therefore unactionable — cancelling all of them on a guess would
+      // close cards the agent is still waiting on.
+      if (requestId === undefined) {
+        return;
+      }
+      this.cancelCall(runId, caller, requestId);
+    });
 
-    server.setRequestHandler(ListToolsRequestSchema, async () => {
+    server.setRequestHandler('tools/list', async () => {
       // Composed per request from what this member can actually DO rather than
       // fixed: each tool decides whether it is offered (a team member has
       // callees to reach, a turn that registered an asker has a question to
@@ -301,11 +256,12 @@ export class McpServerService implements OnModuleInit {
         conversationId,
         tools: tools.map((tool) => tool.name),
       });
-      return { tools };
+      // Every listing's schema is an object schema; the type says only Record.
+      return { tools } as ListToolsResult;
     });
 
     const endpointPath = hostEndpointPath(runId, memberId, conversationId);
-    server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+    server.setRequestHandler('tools/call', async (request, ctx) => {
       const name = request.params.name;
       const args = request.params.arguments ?? {};
       const answer = (result: CallToolResult): CallToolResult => {
@@ -328,11 +284,11 @@ export class McpServerService implements OnModuleInit {
         memberId,
         conversationId,
         caller,
-        requestId: extra.requestId,
+        requestId: ctx.mcpReq.id,
         gone,
         remote,
         whileCancellable: (call) =>
-          this.whileCancellable(runId, caller, extra.requestId, call),
+          this.whileCancellable(runId, caller, ctx.mcpReq.id, call),
       };
       const served: ServedToolCall = {
         runId,

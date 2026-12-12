@@ -766,9 +766,8 @@ export function App(): React.JSX.Element {
         setConnectionError(message);
       },
     });
-    client.onTeamsChanged(() => {
-      announceTeamsChanged();
-    });
+    client.onTeamsChanged(announceTeamsChanged);
+    client.onReconnect(announceTeamsChanged);
     clientRef.current = client;
     client.connect();
     setHandle(daemonHandle);

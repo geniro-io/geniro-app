@@ -157,6 +157,7 @@ export const STAND_SCENARIO_NAMES = [
   'long-transcript',
   'waterfall-figures',
   'large-team-transcript',
+  'busy-team-thread',
   'board-states',
   'chat-cards',
   'command-center-feed',
@@ -405,6 +406,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'long-transcript': writeLongTranscript,
   'waterfall-figures': writeWaterfallFigures,
   'large-team-transcript': writeLargeTeamTranscript,
+  'busy-team-thread': writeBusyTeamThread,
   'board-states': writeBoardStates,
   'chat-cards': writeChatCards,
   'command-center-feed': writeCommandCenterFeed,
@@ -2822,6 +2824,214 @@ function writeLargeTeamTranscript(em: EntityManager, cwd: string): void {
       teamId: LARGE_TEAM_ID,
       snapshot: teamSnapshotOf(LARGE_TEAM),
       members: [{ id: 'lead', agentKind: 'claude' }],
+    },
+    items,
+  });
+}
+
+const BUSY_TEAM_ID = 'stand-busy-team';
+
+/** The busy team thread's id, before {@link fixtureId}. */
+export const BUSY_TEAM_THREAD = 'stand-busy-team-thread';
+
+const BUSY_TEAM = TeamSchema.parse({
+  name: 'Busy thread team',
+  members: ['lead', 'builder', 'reviewer', 'researcher', 'qa'].map((id) => ({
+    id,
+    name: id.charAt(0).toUpperCase() + id.slice(1),
+    role:
+      id === 'lead'
+        ? 'Runs the work and answers the user'
+        : 'Works on what the lead hands over',
+    agent: 'claude',
+    approval: 'auto',
+  })),
+  triggers: [{ kind: 'first-message', member: 'lead' }],
+  instructionBlocks: [],
+});
+
+/** Rows of each call's conversation, the sizes a long real team thread's newest page names. */
+export const BUSY_TEAM_CALL_ROWS = [605, 285, 259, 12, 5] as const;
+const BUSY_TEAM_CALLEES = [
+  'builder',
+  'reviewer',
+  'researcher',
+  'qa',
+  'builder',
+] as const;
+/** Rounds of the lead's own work between two calls. */
+const BUSY_TEAM_LEAD_ROUNDS = 8;
+
+const BUSY_LINE =
+  'const quote = { id: order.id, total: order.total, currency: order.currency };\n';
+const busyText = (bytes: number): string =>
+  BUSY_LINE.repeat(Math.ceil(bytes / BUSY_LINE.length));
+
+/** One step of a callee: a thought, a tool call and its result, cycling Bash, Read, Edit and Write. */
+function busyCalleeStep(
+  callId: string,
+  memberId: string,
+  step: number,
+): SeedItem[] {
+  const of = (
+    kind: ItemKind,
+    payload: Record<string, unknown>,
+    role: string | null = null,
+  ): SeedItem => ({
+    kind,
+    role,
+    memberId,
+    payload: { ...payload, callId },
+  });
+  const id = `${callId}-step-${step}`;
+  const file = `src/orders/step-${step % 40}.ts`;
+  const tool = (['Bash', 'Read', 'Edit', 'Write'] as const)[step % 4];
+  const input =
+    tool === 'Bash'
+      ? { command: `pnpm test ${file}` }
+      : tool === 'Read'
+        ? { file_path: file }
+        : tool === 'Edit'
+          ? {
+              file_path: file,
+              old_string: busyText(500),
+              new_string: busyText(600),
+            }
+          : { file_path: file, content: busyText(1_500) };
+  return [
+    of('reasoning', { text: busyText(300) }, 'assistant'),
+    of('tool_call', { id, name: tool, input }),
+    of('tool_result', {
+      id,
+      name: tool,
+      result: busyText(1_100),
+      isError: false,
+    }),
+  ];
+}
+
+/** One call of the busy thread: its start, `rows` rows of the callee's work, its end. */
+function busyCall(n: number, rows: number): SeedItem[] {
+  const callId = `busy-call-${n}`;
+  const callee = BUSY_TEAM_CALLEES[n % BUSY_TEAM_CALLEES.length] ?? 'builder';
+  const ends = { callId, callerNodeId: 'lead', calleeNodeId: callee };
+  const work: SeedItem[] = [];
+  for (let step = 0; work.length < rows - 4; step += 1) {
+    work.push(...busyCalleeStep(callId, callee, step));
+  }
+  const report = `Call ${n} done: ${busyText(400)}`;
+  return [
+    leadOf({
+      kind: 'call_started',
+      payload: {
+        ...ends,
+        mode: 'async',
+        title: `Piece ${n} of the batch`,
+        message: busyText(2_000),
+      },
+    }),
+    {
+      kind: 'status',
+      memberId: callee,
+      payload: { nodeId: callee, status: 'running', callId },
+    },
+    ...work.slice(0, rows - 4),
+    {
+      kind: 'message',
+      role: 'assistant',
+      memberId: callee,
+      payload: { text: report, callId },
+    },
+    {
+      kind: 'status',
+      memberId: callee,
+      payload: { nodeId: callee, status: 'completed', callId },
+    },
+    leadOf({
+      kind: 'call_result',
+      payload: {
+        ...ends,
+        mode: 'async',
+        sessionId: null,
+        status: 'ok',
+        result: report,
+      },
+    }),
+  ];
+}
+
+/** A round of the lead's own work: a thought, a script with its answer, a team note and a reply. */
+function busyLeadRound(n: number): SeedItem[] {
+  const id = `busy-lead-${n}`;
+  return [
+    leadOf({
+      kind: 'reasoning',
+      role: 'assistant',
+      payload: { text: busyText(900) },
+    }),
+    leadOf({
+      kind: 'tool_call',
+      payload: {
+        id,
+        name: 'mcp__geniro__execute',
+        input: {
+          description: `Check the board, round ${n}`,
+          code: busyText(2_000),
+        },
+      },
+    }),
+    leadOf({
+      kind: 'tool_result',
+      payload: {
+        id,
+        name: 'mcp__geniro__execute',
+        result: busyText(2_600),
+        isError: false,
+      },
+    }),
+    leadOf({
+      kind: 'team_note',
+      payload: {
+        kind: 'decision',
+        text: `Round ${n}: ${busyText(300)}`,
+        nodeId: 'lead',
+        conversationId: null,
+      },
+    }),
+    leadOf(reply(`Round ${n} is filed. ${busyText(500)}`)),
+  ];
+}
+
+/**
+ * A long team thread whose newest page has the shape of a real one the phone
+ * opens: the lead's own rounds of scripts and notes, with five calls whose
+ * conversations hold 605, 285, 259, 12 and 5 rows of edits, diffs and results.
+ */
+function writeBusyTeamThread(em: EntityManager, cwd: string): void {
+  const items: SeedItem[] = [
+    say('Take the whole batch of bug cards, one pull request each.'),
+  ];
+  BUSY_TEAM_CALL_ROWS.forEach((rows, n) => {
+    for (let round = 0; round < BUSY_TEAM_LEAD_ROUNDS; round += 1) {
+      items.push(...busyLeadRound(n * BUSY_TEAM_LEAD_ROUNDS + round));
+    }
+    items.push(...busyCall(n, rows), leadOf(turnComplete()));
+  });
+  items.push(
+    leadOf(reply('Every piece is in review.')),
+    leadOf(turnComplete()),
+  );
+  writeChat(em, {
+    id: BUSY_TEAM_THREAD,
+    title: 'Busy team thread — five calls',
+    minutesAgo: 30,
+    cwd,
+    team: {
+      teamId: BUSY_TEAM_ID,
+      snapshot: teamSnapshotOf(BUSY_TEAM),
+      members: ['lead', 'builder', 'reviewer', 'researcher', 'qa'].map(
+        (id) => ({ id, agentKind: 'claude' as const }),
+      ),
     },
     items,
   });

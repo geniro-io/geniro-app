@@ -2,14 +2,27 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterAll, describe, expect, it } from 'vitest';
+import type { Client } from '@modelcontextprotocol/client';
+import {
+  McpServer,
+  ProtocolError,
+  ProtocolErrorCode,
+} from '@modelcontextprotocol/server';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
 import { ChatGrants } from '../../agents/services/chat-grants';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
+import {
+  freePort,
+  type LoopbackMcpServer,
+  type LoopbackMcpTasks,
+  startLoopbackMcpServer,
+} from '../../mcp-registry/__tests__/loopback-mcp-server';
 import type { McpGatewayService } from '../../mcp-registry/services/mcp-gateway.service';
 import {
   FakeMcpGateway,
   type ReceivedCall,
+  type RegistryServerDouble,
   trackerServer,
 } from '../__tests__/fake-mcp-gateway';
 import {
@@ -26,7 +39,7 @@ import {
   RUN_ID,
   waitFor,
 } from './__tests__/execute-harness';
-import { ScriptSandbox } from './script-sandbox';
+import { SCRIPT_LIMITS, ScriptSandbox } from './script-sandbox';
 
 const sandbox = new ScriptSandbox();
 /** The chat's folder: a script reads it through a capability, so it must exist. */
@@ -250,5 +263,174 @@ describe('execute — a registry server in a script', () => {
     const reply = await executeCall(server, 'return typeof mcp;');
 
     expect(executeAnswerOf(reply).result).toBe('undefined');
+  });
+});
+
+/** A server with one tool for each way a call can end without doing what was asked. */
+function flakyServer(): McpServer {
+  const never = (): Promise<never> => new Promise<never>(() => {});
+  const mcp = new McpServer(
+    { name: 'flaky', version: '1.0.0' },
+    { capabilities: { tools: {} } },
+  );
+  const text = (value: string) => ({
+    content: [{ type: 'text' as const, text: value }],
+  });
+  const inputSchema = { type: 'object' as const };
+  const names = ['hang', 'drop', 'unchecked', 'refuse', 'reject', 'huge'];
+  mcp.server.setRequestHandler('tools/list', () => ({
+    tools: names.map((name) => ({
+      name,
+      inputSchema,
+      ...(name === 'unchecked'
+        ? { outputSchema: { type: 'object' as const, required: ['count'] } }
+        : {}),
+    })),
+  }));
+  mcp.server.setRequestHandler('tools/call', ({ params }) => {
+    switch (params.name) {
+      case 'drop':
+        void mcp.close();
+        return never();
+      case 'unchecked':
+        return text('saved');
+      case 'refuse':
+        return { ...text('no such project'), isError: true };
+      case 'reject':
+        throw new ProtocolError(
+          ProtocolErrorCode.InvalidParams,
+          'a title is required',
+        );
+      case 'huge':
+        return text('x'.repeat(SCRIPT_LIMITS.readBytes - 100));
+      default:
+        return never();
+    }
+  });
+  return mcp;
+}
+
+/** The gateway with a client that waits 200 ms for a tool's answer and holds the tool list, as a pooled one does. */
+class ImpatientGateway extends FakeMcpGateway {
+  override use<T>(
+    runId: string,
+    memberId: string,
+    name: string,
+    work: (client: Client) => Promise<T>,
+  ): Promise<{ value: T } | null> {
+    return super.use(runId, memberId, name, async (client) => {
+      await client.listTools();
+      const callTool = client.callTool.bind(client);
+      client.callTool = (params, options) =>
+        callTool(params, {
+          ...options,
+          timeout: params.name === 'huge' ? 30_000 : 200,
+        });
+      return work(client);
+    });
+  }
+}
+
+describe('execute — a script that fails after calling a registry server', () => {
+  const loopbacks: LoopbackMcpServer[] = [];
+
+  afterEach(async () => {
+    await Promise.all(loopbacks.splice(0).map((server) => server.close()));
+  });
+
+  async function startedStates(
+    servers: [string, RegistryServerDouble][],
+    code: string,
+  ): Promise<string[]> {
+    const modes = new GeniroToolsModeService();
+    modes.set('code');
+    const { server, codeMode } = buildExecuteServer(sandbox, modes, [], {
+      service: new ImpatientGateway(
+        new Map(servers),
+      ) as unknown as McpGatewayService,
+      grants: new ChatGrants(),
+    });
+    lendSink(codeMode, { folder, mode: 'auto', decide: () => true });
+
+    const reply = await executeCall(server, `${code}\nthrow new Error('x');`);
+
+    return (executeAnswerOf(reply).started?.calls ?? []).map(
+      ({ call, state }) => `${call.slice(0, call.indexOf('{'))}${state}`,
+    );
+  }
+
+  it("lists a call the server never answered as unknown, and the server's own refusal as failed", async () => {
+    const gone = new URL(`http://127.0.0.1:${await freePort()}/mcp`);
+
+    const states = await startedStates(
+      [
+        ['flaky', flakyServer],
+        ['gone', () => gone],
+      ],
+      `await Promise.allSettled([
+        mcp.flaky.hang({}),
+        mcp.flaky.drop({}),
+        mcp.flaky.unchecked({}),
+        mcp.flaky.refuse({}),
+        mcp.flaky.reject({}),
+        mcp.gone.save({}),
+      ]);`,
+    );
+
+    expect(states).toEqual([
+      'mcp.call("flaky","hang",unknown',
+      'mcp.call("flaky","drop",unknown',
+      'mcp.call("flaky","unchecked",unknown',
+      'mcp.call("flaky","refuse",failed',
+      'mcp.call("flaky","reject",failed',
+      'mcp.call("gone","save",failed',
+    ]);
+  });
+
+  it("lists a task stopped before it ended as unknown, and a task's own failure as failed", async () => {
+    const tasks: [string, LoopbackMcpTasks][] = [
+      ['cancelled', { end: 'cancelled' }],
+      ['asks', { end: 'input_required' }],
+      ['lost', { failsAtPoll: 1 }],
+      ['broke', { end: 'failed' }],
+    ];
+    const servers: [string, RegistryServerDouble][] = [];
+    for (const [name, offers] of tasks) {
+      const loopback = await startLoopbackMcpServer({
+        tools: ['report'],
+        tasks: { pollIntervalMs: 250, ...offers },
+      });
+      loopbacks.push(loopback);
+      servers.push([name, () => new URL(loopback.url)]);
+    }
+
+    const states = await startedStates(
+      servers,
+      `await Promise.allSettled(
+        ['cancelled', 'asks', 'lost', 'broke'].map((name) => mcp[name].report({})),
+      );`,
+    );
+
+    expect(states).toEqual([
+      'mcp.call("cancelled","report",unknown',
+      'mcp.call("asks","report",unknown',
+      'mcp.call("lost","report",unknown',
+      'mcp.call("broke","report",failed',
+    ]);
+  });
+
+  it('lists a call or a command whose answer passed the read limit as unknown', async () => {
+    const states = await startedStates(
+      [['flaky', flakyServer]],
+      `await mcp.flaky.huge({});
+      await sh.run('printf %01000d 0').catch(() => {});
+      await mcp.flaky.huge({}).catch(() => {});`,
+    );
+
+    expect(states).toEqual([
+      'mcp.call("flaky","huge",done',
+      'sh.run("printf %01000d 0"unknown',
+      'mcp.call("flaky","huge",unknown',
+    ]);
   });
 });

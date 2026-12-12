@@ -1,5 +1,8 @@
 import type { ScriptAction } from '../../agents/utils/script-action-policy';
 
+/** How a call that ran ended, as a failed script's `started` list says it. */
+export type ScriptCallOutcome = 'done' | 'failed' | 'unknown';
+
 /**
  * A namespace of a code-mode script beside `geniro` (`fs`), whose functions
  * the daemon serves itself rather than through a Geniro tool.
@@ -77,6 +80,11 @@ export interface PreparedScriptCall {
   land?(scope: ScriptCallScope): Promise<ScriptAction>;
   /** Resolves with what the script gets back, or throws a {@link ScriptCapabilityError}. */
   run(scope: ScriptCallScope): Promise<unknown>;
+  /**
+   * How a call {@link run} resolved ended, where what it resolved with can say
+   * it did not do what was asked; absent: it is done.
+   */
+  outcomeOf?(value: unknown): ScriptCallOutcome;
 }
 
 /** What one script lends each call of a capability. */
@@ -105,6 +113,14 @@ export interface ScriptCallScope {
 /** A refusal the script is told about as it is, as a `GeniroToolError` of kind `tool`. */
 export class ScriptCapabilityError extends Error {
   override readonly name = 'ScriptCapabilityError';
+
+  constructor(
+    message: string,
+    /** `unknown` where what the call asked for may still have happened. */
+    readonly outcome: Exclude<ScriptCallOutcome, 'done'> = 'failed',
+  ) {
+    super(message);
+  }
 }
 
 /** "`a` and `b`", "`a`, `b` and `c`". */

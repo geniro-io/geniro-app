@@ -213,9 +213,51 @@ describe.each(['zsh', 'bash'] as const)('kill guard in %s -c', (shell) => {
     expect(result.stderr).toBe('');
     expect(recordedCalls()).toEqual(['-TERM 23456']);
   });
+
+  it.each([
+    ['pkill -f "gh pr view"', 'pkill'],
+    ['pkill -TERM -P 23456', 'pkill'],
+    ['command pkill -9 node', 'pkill'],
+    ['env pkill -f vite', 'pkill'],
+    ['printf "vite\\n" | xargs pkill -f', 'pkill'],
+    ['killall node', 'killall'],
+    ['killall -9 -u "$USER" node', 'killall'],
+  ])('refuses %s by name before any program could signal', (line, program) => {
+    const result = run(shell, line);
+
+    // GNU xargs exits 123 when its command fails, BSD xargs exits 1.
+    expect(line.includes('xargs ') ? [1, 123] : [1]).toContain(result.status);
+    expect(result.stderr).toContain(
+      `geniro: refused kill: ${program} picks processes by name or command line`,
+    );
+    expect(recordedCalls()).toEqual([]);
+  });
+
+  it.each(['pkill', 'killall'])(
+    'resolves %s to the guard before any other program on PATH',
+    (program) => {
+      const result = run(shell, `command -v ${program}`);
+
+      expect(result.stdout.trim()).toBe(join(guardDir, 'bin', program));
+    },
+  );
 });
 
 describe('kill guard in login shells', () => {
+  it.each(['zsh', 'bash'] as const)(
+    '%s -l refuses pkill by name before any program could signal',
+    (shell) => {
+      const result = run(
+        shell,
+        'pkill -0 -f geniro-kill-guard-spec-no-such-process-5f1c',
+        { flags: ['-l', '-c'], safe: false },
+      );
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('geniro: refused kill: pkill');
+    },
+  );
+
   it.each([
     [
       'zsh',

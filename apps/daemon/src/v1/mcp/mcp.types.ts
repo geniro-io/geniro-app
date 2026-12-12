@@ -38,6 +38,8 @@ export type McpToolResult = {
   failure?: HostToolFailure;
   /** Set on a card's answer: the verdict reaches the agent as a message of its own, so a code-mode script that handed its call back is not told the outcome too. Never sent on the wire. */
   answerFollows?: true;
+  /** Set on an `execute` answer whose error is the one a `geniro` call inside the script answered, which was counted as that tool's own. Never sent on the wire. */
+  failedInCall?: true;
 };
 
 /** WHO a listing is for: one member of one run, in one of its conversations. */

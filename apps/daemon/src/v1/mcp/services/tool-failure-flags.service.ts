@@ -35,7 +35,10 @@ interface RefusalStreak {
  * conversation. Each raises at most one flag per tool per thread
  * (`FlagBroker.raiseAutomatic`); the streak of error answers is counted per
  * endpoint and tool, in memory, and a call that succeeds ends it, as does
- * `AUTO_FLAG_REFUSAL_WINDOW_MS` without another error answer.
+ * `AUTO_FLAG_REFUSAL_WINDOW_MS` without another error answer. An `execute`
+ * answer that only carries the error of a `geniro` call inside it
+ * (`failedInCall`) is that call's incident, already counted as its tool's, so
+ * it neither counts toward nor ends `execute`'s own streak.
  */
 @Injectable()
 export class ToolFailureFlagsService {
@@ -47,6 +50,9 @@ export class ToolFailureFlagsService {
     const now = Date.now();
     this.dropStale(now);
     const key = `${call.endpointPath}\u0000${call.tool}`;
+    if (result.failedInCall === true) {
+      return;
+    }
     const text = result.content.map((part) => part.text).join('\n');
     if (result.failure !== undefined) {
       this.raise(

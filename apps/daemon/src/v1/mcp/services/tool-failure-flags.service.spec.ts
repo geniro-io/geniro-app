@@ -62,6 +62,21 @@ describe('ToolFailureFlagsService', () => {
     ]);
   });
 
+  it("leaves execute's own streak alone for an answer carrying an inner call's error", () => {
+    const { raised, service } = setup();
+    const script = call({ tool: 'execute' });
+
+    service.answered(script, refused('boom'));
+    service.answered(script, { ...refused('NO_SUCH_TAB'), failedInCall: true });
+    service.answered(script, refused('boom'));
+    expect(raised).toEqual([]);
+    service.answered(script, refused('boom'));
+
+    expect(raised.map(({ input }) => input.cause)).toEqual([
+      'tool_refused:execute',
+    ]);
+  });
+
   it('lets a streak lapse once its last error answer is older than the window', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-26T10:00:00Z'));

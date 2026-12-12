@@ -192,6 +192,7 @@ export function buildExecuteServer(
   modes: GeniroToolsModeService,
   extra: readonly BaseMcpTool[] = [],
   gateway?: { service: McpGatewayService; grants: ChatGrants },
+  flags: ToolFailureFlagsService = NO_TOOL_FLAGS,
 ) {
   const approvals = new ApprovalRegistry();
   const bus = new AgentEventBus();
@@ -201,7 +202,7 @@ export function buildExecuteServer(
     sandbox,
     codeMode,
     approvals,
-    NO_TOOL_FLAGS,
+    flags,
     bus,
     NAMES_EVERY_PATH,
     new FilesCapability(modes, processes),
@@ -219,7 +220,7 @@ export function buildExecuteServer(
     tools,
     RUNTIME,
     new HostToolResultLedger(),
-    NO_TOOL_FLAGS,
+    flags,
     bus,
     NO_USAGE_REGISTRY,
   );

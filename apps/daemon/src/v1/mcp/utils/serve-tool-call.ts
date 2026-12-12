@@ -25,6 +25,7 @@ function answerOutcome(result: McpToolResult): 'ok' | 'refused' | 'failed' {
 export function wireResult({
   failure: _failure,
   answerFollows: _answerFollows,
+  failedInCall: _failedInCall,
   ...result
 }: McpToolResult): CallToolResult {
   if (result.images === undefined) {

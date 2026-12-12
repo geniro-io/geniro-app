@@ -63,8 +63,22 @@ function shellWord(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
+const SIGNAL_ONLY_CHECKED = 'Signal only PIDs you listed and checked.';
+
+/** Programs that pick their targets by name or command line, so none of them is known to be the caller's own. */
+const BY_NAME_KILLERS = ['pkill', 'killall'] as const;
+
 function refusal(reason: string): string {
-  return `refuse "${reason} Signal only PIDs you listed and checked."`;
+  return `refuse "${reason} ${SIGNAL_ONLY_CHECKED}"`;
+}
+
+function byNameRefusal(program: string): string {
+  return [
+    '#!/bin/sh',
+    `printf 'geniro: refused kill: %s\\n' ${shellWord(`${program} picks processes by name or command line, so it reaches other threads' and apps' processes too. List candidates with pgrep, check each one is yours, then kill those PIDs. ${SIGNAL_ONLY_CHECKED}`)} >&2`,
+    'exit 1',
+    '',
+  ].join('\n');
 }
 
 function checkScript(): string {
@@ -194,6 +208,12 @@ export function killGuardFiles(
       ].join('\n'),
       executable: true,
     },
+    ...Object.fromEntries(
+      BY_NAME_KILLERS.map((program) => [
+        `${BIN_DIR}/${program}`,
+        { content: byNameRefusal(program), executable: true },
+      ]),
+    ),
     [ZSH_GUARD_FILE]: { content: zshGuard(dir, kills), executable: false },
     [BASH_ENV_FILE]: { content: bashEnv(dir, kills), executable: false },
   };

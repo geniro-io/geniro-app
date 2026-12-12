@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   type BrowserAgentHost,
@@ -1444,5 +1444,265 @@ describe('runBrowserAgentRequest navigate', () => {
 
     expect(forced).toMatchObject({ ok: true });
     expect(leaves).toEqual([true, false]);
+  });
+});
+
+describe('a browser operation that runs past its time limit', () => {
+  const PREFIX = 'The browser operation took longer than 18 s';
+  const AT_GOOD = 'Tab t1 shows https://good.test/.';
+  const NOTHING_SENT = 'Nothing was sent to the page, so repeating is safe.';
+  const sentNote = (action: string): string =>
+    `The ${action} was sent to the page and may have taken effect: check it with browser_snapshot before you repeat it.`;
+  const box = { model: { content: [0, 0, 10, 0, 10, 10, 0, 10] } };
+  const click: BrowserOp = { kind: 'click', tab: 't1', ref: 'e1' };
+  const snapshot: BrowserOp = {
+    kind: 'snapshot',
+    tab: 't1',
+    interactive: false,
+    text: false,
+  };
+
+  const never = (): Promise<never> => new Promise(() => {});
+  const late = <T>(value: T, ms = 20_000): Promise<T> =>
+    new Promise((resolve) => {
+      setTimeout(() => resolve(value), ms);
+    });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function timedOut(host: BrowserAgentHost, op: BrowserOp) {
+    const pending = runBrowserAgentRequest(host, request(op));
+    await vi.advanceTimersByTimeAsync(18_001);
+    return pending;
+  }
+
+  const failedWith = (detail: string) => ({
+    id: 'q1',
+    ok: false,
+    error: `${PREFIX} ${detail}`,
+    failure: 'timeout',
+  });
+
+  const mouseEvents = (debug: FakeDebugger): unknown[] =>
+    debug.sendCommand.mock.calls
+      .filter(([method]) => method === 'Input.dispatchMouseEvent')
+      .map(([, params]) => params?.type);
+
+  it('says a click was sent, sends nothing more and frees the tab', async () => {
+    const { host, debug, tab } = rig();
+    tab.refs.set('e1', 41);
+    debug.handlers['DOM.getBoxModel'] = () => box;
+    debug.handlers['Input.dispatchMouseEvent'] = (params) =>
+      params?.type === 'mousePressed' ? late({}) : {};
+
+    const reply = await timedOut(host, click);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(reply).toEqual(
+      failedWith(
+        `while sending the input to the page. ${sentNote('click')} ${AT_GOOD}`,
+      ),
+    );
+    expect(mouseEvents(debug)).toEqual(['mouseMoved', 'mousePressed']);
+    debug.handlers['Accessibility.getFullAXTree'] = () => ({ nodes: [] });
+    expect(await runBrowserAgentRequest(host, request(snapshot))).toMatchObject(
+      { ok: true },
+    );
+  });
+
+  it('says nothing was sent when the element was still being located', async () => {
+    const { host, debug, tab } = rig();
+    tab.refs.set('e1', 41);
+    debug.handlers['DOM.getBoxModel'] = () => late(box);
+
+    const reply = await timedOut(host, click);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(reply).toEqual(
+      failedWith(`while locating the element. ${NOTHING_SENT} ${AT_GOOD}`),
+    );
+    expect(mouseEvents(debug)).toEqual([]);
+  });
+
+  it('says a clicked page was still loading and stops that load', async () => {
+    const { host, debug, tab, contents } = rig();
+    tab.refs.set('e1', 41);
+    contents.isLoading = () => true;
+    debug.handlers['DOM.getBoxModel'] = () => box;
+    debug.handlers['Input.dispatchMouseEvent'] = (params) =>
+      params?.type === 'mouseReleased' ? late({}, 17_000) : {};
+
+    const reply = await timedOut(host, click);
+
+    expect(reply).toEqual(
+      failedWith(
+        `while waiting for the page to settle. ${sentNote('click')} Tab t1 shows https://good.test/; it was still loading, so its load was stopped.`,
+      ),
+    );
+    expect(
+      (contents as unknown as { stop: ReturnType<typeof vi.fn> }).stop,
+    ).toHaveBeenCalled();
+  });
+
+  it.each<[string, BrowserOp, string, string]>([
+    [
+      'typing',
+      { kind: 'type', tab: 't1', ref: 'e1', text: 'a', submit: false },
+      'Input.insertText',
+      'sending the input to the page',
+    ],
+    [
+      'key press',
+      { kind: 'press', tab: 't1', key: 'Enter' },
+      'Input.dispatchKeyEvent',
+      'sending the input to the page',
+    ],
+    [
+      'selection',
+      { kind: 'select', tab: 't1', ref: 'e1', values: ['a'] },
+      'Runtime.callFunctionOn',
+      'running a script in the page',
+    ],
+  ])('says the %s was sent', async (action, op, hung, step) => {
+    const { host, debug, tab } = rig();
+    tab.refs.set('e1', 41);
+    debug.handlers['DOM.resolveNode'] = () => ({ object: { objectId: 'o1' } });
+    debug.handlers[hung] = never;
+
+    const reply = await timedOut(host, op);
+
+    expect(reply).toEqual(
+      failedWith(`while ${step}. ${sentNote(action)} ${AT_GOOD}`),
+    );
+  });
+
+  it('does not count selecting the old text before typing as sent input', async () => {
+    const { host, debug, tab } = rig();
+    tab.refs.set('e1', 41);
+    debug.handlers['DOM.resolveNode'] = () => ({ object: { objectId: 'o1' } });
+    debug.handlers['Runtime.callFunctionOn'] = never;
+
+    const reply = await timedOut(host, {
+      kind: 'type',
+      tab: 't1',
+      ref: 'e1',
+      text: 'a',
+      submit: false,
+    });
+
+    expect(reply).toEqual(
+      failedWith(
+        `while running a script in the page. ${NOTHING_SENT} ${AT_GOOD}`,
+      ),
+    );
+  });
+
+  const screenshot = (width?: number): BrowserOp => ({
+    kind: 'screenshot',
+    tab: 't1',
+    fullPage: false,
+    view: false,
+    ...(width === undefined ? {} : { width }),
+  });
+
+  it.each<[string, BrowserOp, string]>([
+    ['Runtime.enable', snapshot, 'attaching to the tab'],
+    ['Accessibility.getFullAXTree', snapshot, 'reading the page'],
+    [
+      'Runtime.evaluate',
+      { kind: 'evaluate', tab: 't1', expression: '1' },
+      'running a script in the page',
+    ],
+    ['Page.captureScreenshot', screenshot(), 'capturing the screenshot'],
+    [
+      'Emulation.setDeviceMetricsOverride',
+      screenshot(800),
+      'resizing the page',
+    ],
+    [
+      'Page.getLayoutMetrics',
+      screenshot(800),
+      'waiting for Page.getLayoutMetrics',
+    ],
+  ])(
+    'names where a read hung at %s stopped, with no word about input',
+    async (hung, op, step) => {
+      const { host, debug } = rig();
+      debug.handlers['Runtime.evaluate'] = () => ({
+        result: { type: 'object', value: [433, 763] },
+      });
+      debug.handlers[hung] = never;
+
+      const reply = await timedOut(host, op);
+
+      expect(reply).toEqual(failedWith(`while ${step}. ${AT_GOOD}`));
+    },
+  );
+
+  it('says no tab was opened yet and closes one that turns up late', async () => {
+    const { host } = rig();
+    host.openTab = vi.fn(async () => late('t1'));
+
+    const reply = await timedOut(host, {
+      kind: 'open',
+      url: 'https://good.test/',
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(reply).toEqual(
+      failedWith('while opening the tab. No tab was opened yet.'),
+    );
+    expect(host.closeTab).toHaveBeenCalledWith('r1', 't1');
+  });
+
+  it('keeps the tab whose page never loaded and says to use it', async () => {
+    const { host, tab, contents } = rig();
+    contents.isLoading = () => true;
+    host.openTab = vi.fn(async (_runId, _url, options) => {
+      host.attachAgentOp(tab, options!.agentOp);
+      return late('t1', 5_000);
+    });
+
+    const reply = await timedOut(host, {
+      kind: 'open',
+      url: 'https://good.test/',
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(reply).toEqual(
+      failedWith(
+        'while waiting for the page to load. Tab t1 was opened: use it with browser_snapshot or browser_navigate instead of opening another. Tab t1 shows https://good.test/; it was still loading, so its load was stopped.',
+      ),
+    );
+    expect(host.closeTab).not.toHaveBeenCalled();
+    expect(
+      (contents as unknown as { stop: ReturnType<typeof vi.fn> }).stop,
+    ).toHaveBeenCalled();
+    expect(tab.op).toBeNull();
+  });
+
+  it('keeps a tab created before the limit without loading it afterwards', async () => {
+    const { host, tab, loadUrl } = rig();
+    host.openTab = vi.fn(async (_runId, _url, options) => {
+      host.attachAgentOp(tab, options!.agentOp);
+      return late('t1');
+    });
+
+    const reply = await timedOut(host, {
+      kind: 'open',
+      url: 'https://good.test/',
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(reply).toMatchObject({
+      error: expect.stringContaining('Tab t1 was opened'),
+    });
+    expect(host.closeTab).not.toHaveBeenCalled();
+    expect(loadUrl).not.toHaveBeenCalled();
   });
 });

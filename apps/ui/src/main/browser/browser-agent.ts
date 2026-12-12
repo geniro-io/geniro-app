@@ -73,6 +73,31 @@ class AgentError extends Error {}
 
 class AgentTimeoutError extends AgentError {}
 
+type PageAction = 'click' | 'typing' | 'key press' | 'selection';
+
+const DOMAIN_STEPS: Record<string, string> = {
+  Accessibility: 'reading the page',
+  DOM: 'locating the element',
+  Emulation: 'resizing the page',
+  Input: 'sending the input to the page',
+  Runtime: 'running a script in the page',
+};
+
+const stepOf = (method: string): string =>
+  method === 'Page.captureScreenshot'
+    ? 'capturing the screenshot'
+    : (DOMAIN_STEPS[method.split('.', 1)[0]!] ?? `waiting for ${method}`);
+
+const LOADING_STEP = 'waiting for the page to load';
+
+const pageState = (tab: BrowserTab): string => {
+  const contents = tab.view.webContents;
+  const loading = contents.isLoading()
+    ? '; it was still loading, so its load was stopped'
+    : '';
+  return `Tab ${tab.id} shows ${contents.getURL() || '(blank)'}${loading}.`;
+};
+
 interface Done {
   text: string;
   png?: string;
@@ -185,7 +210,11 @@ async function ensureAttached(tab: BrowserTab): Promise<void> {
   }
 }
 
-async function guarded<T>(op: AgentOp, work: () => Promise<T>): Promise<T> {
+async function guarded<T>(
+  op: AgentOp,
+  work: () => Promise<T>,
+  timeoutDetail: () => string,
+): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   let onAbort: (() => void) | undefined;
   const interrupted = new Promise<never>((_resolve, reject) => {
@@ -197,7 +226,7 @@ async function guarded<T>(op: AgentOp, work: () => Promise<T>): Promise<T> {
     timer = setTimeout(() => {
       reject(
         new AgentTimeoutError(
-          `The browser operation took longer than ${OP_TIMEOUT_MS / 1000} s`,
+          `The browser operation took longer than ${OP_TIMEOUT_MS / 1000} s ${timeoutDetail()}`,
         ),
       );
       op.abort();
@@ -369,6 +398,7 @@ function checkOp(op: AgentOp): void {
 }
 
 async function settle(ctx: Ctx): Promise<void> {
+  ctx.op.step = 'waiting for the page to settle';
   await sleep(SETTLE_MS);
   if (ctx.tab.view.webContents.isLoading()) {
     await waitForLoad(ctx.tab, SETTLE_LOAD_WAIT_MS);
@@ -603,51 +633,68 @@ async function openOp(
     allowedHosts: req.allowedHosts,
     vettedHosts: [new URL(url).hostname, ...host.userHosts(req.runId)],
   });
+  let kept: BrowserTab | undefined;
+  const timeoutDetail = (): string => {
+    kept = host.listTabs(req.runId).find((tab) => tab.op === agentOp);
+    return kept === undefined
+      ? `while ${agentOp.step}. No tab was opened yet.`
+      : `while ${agentOp.step}. Tab ${kept.id} was opened: use it with browser_snapshot or browser_navigate instead of opening another. ${pageState(kept)}`;
+  };
+  agentOp.step = 'opening the tab';
   try {
-    return await guarded(agentOp, async () => {
-      const id = await host.openTab(req.runId, null, {
-        openedBy: req.memberName,
-        agentOp,
-        ...(op.name === undefined ? {} : { name: op.name }),
-        ...(op.color === undefined ? {} : { color: op.color }),
-        ...(op.ownCookies === undefined
-          ? {}
-          : {
-              ownCookiesLabel: op.ownCookies.label,
-              beforeLoad: (session: Session) =>
-                putCookies(session, op.ownCookies?.cookies ?? []),
-            }),
-      });
-      const tab = host.getTab(req.runId, id);
-      if (tab === undefined) {
-        throw new AgentError('The tab was closed before it loaded');
-      }
-      if (agentOp.signal.aborted) {
-        await host.closeTab(req.runId, id);
-        throw new AgentError(AGENT_STOP_SENTENCE);
-      }
-      const loaded = waitForLoad(tab, LOAD_WAIT_MS);
-      host.loadUrl(tab, url);
-      await loaded;
-      if (agentOp.signal.aborted) {
-        await host.closeTab(req.runId, id);
-        throw new AgentError(AGENT_STOP_SENTENCE);
-      }
-      checkOp(agentOp);
-      const contents = tab.view.webContents;
-      const title = shortTitle(contents.getTitle());
-      if (tab.error !== null) {
+    return await guarded(
+      agentOp,
+      async () => {
+        const id = await host.openTab(req.runId, null, {
+          openedBy: req.memberName,
+          agentOp,
+          ...(op.name === undefined ? {} : { name: op.name }),
+          ...(op.color === undefined ? {} : { color: op.color }),
+          ...(op.ownCookies === undefined
+            ? {}
+            : {
+                ownCookiesLabel: op.ownCookies.label,
+                beforeLoad: (session: Session) =>
+                  putCookies(session, op.ownCookies?.cookies ?? []),
+              }),
+        });
+        const tab = host.getTab(req.runId, id);
+        if (tab === undefined) {
+          throw new AgentError('The tab was closed before it loaded');
+        }
+        const giveUpIfAborted = async (): Promise<void> => {
+          if (!agentOp.signal.aborted) {
+            return;
+          }
+          if (kept === undefined) {
+            await host.closeTab(req.runId, id);
+          }
+          throw new AgentError(AGENT_STOP_SENTENCE);
+        };
+        await giveUpIfAborted();
+        const loaded = waitForLoad(tab, LOAD_WAIT_MS);
+        agentOp.step = LOADING_STEP;
+        host.loadUrl(tab, url);
+        await loaded;
+        await giveUpIfAborted();
+        checkOp(agentOp);
+        const contents = tab.view.webContents;
+        const title = shortTitle(contents.getTitle());
+        if (tab.error !== null) {
+          return {
+            text: `Opened ${url} as tab ${id}, but it did not load: ${tab.error.description}`,
+            tab: id,
+          };
+        }
         return {
-          text: `Opened ${url} as tab ${id}, but it did not load: ${tab.error.description}`,
+          text: `Opened ${contents.getURL() || url} as tab ${id}${title === '' ? '' : ` — ${title}`}`,
           tab: id,
         };
-      }
-      return {
-        text: `Opened ${contents.getURL() || url} as tab ${id}${title === '' ? '' : ` — ${title}`}`,
-        tab: id,
-      };
-    });
+      },
+      timeoutDetail,
+    );
   } finally {
+    kept?.view.webContents.stop();
     agentOp.end();
   }
 }
@@ -658,7 +705,10 @@ async function tabOp(
   tabId: string,
   vettedHosts: string[],
   work: (ctx: Ctx) => Promise<Done>,
-  readsCurrentPage = true,
+  {
+    readsCurrentPage = true,
+    action,
+  }: { readsCurrentPage?: boolean; action?: PageAction } = {},
 ): Promise<Done> {
   const tab = host.getTab(req.runId, tabId);
   if (tab === undefined) {
@@ -688,11 +738,14 @@ async function tabOp(
     tab,
     op,
     send: async <T>(method: string, params?: Record<string, unknown>) => {
+      op.step = 'attaching to the tab';
       attached ??= ensureAttached(tab);
       await attached;
       if (op.signal.aborted) {
         throw new AgentError(AGENT_STOP_SENTENCE);
       }
+      op.step = stepOf(method);
+      op.sent ||= method.startsWith('Input.');
       return (await tab.view.webContents.debugger.sendCommand(
         method,
         params,
@@ -702,8 +755,19 @@ async function tabOp(
       endCommands.push(params === undefined ? { method } : { method, params });
     },
   };
+  const timeoutDetail = (): string => {
+    const effect =
+      action === undefined
+        ? []
+        : [
+            op.sent
+              ? `The ${action} was sent to the page and may have taken effect: check it with browser_snapshot before you repeat it.`
+              : 'Nothing was sent to the page, so repeating is safe.',
+          ];
+    return [`while ${op.step}.`, ...effect, pageState(tab)].join(' ');
+  };
   try {
-    const done = await guarded(op, () => work(ctx));
+    const done = await guarded(op, () => work(ctx), timeoutDetail);
     return { ...done, tab: done.tab ?? tab.id };
   } finally {
     const contents = tab.view.webContents;
@@ -966,6 +1030,7 @@ async function selectOption(
       'DOM.resolveNode',
       { backendNodeId },
     );
+    ctx.op.sent = true;
     const response = await ctx.send<{ result?: RemoteObject }>(
       'Runtime.callFunctionOn',
       {
@@ -1092,7 +1157,7 @@ async function execute(
         op.tab,
         [new URL(url).hostname],
         (ctx) => navigateTab(ctx, url, op.force === true),
-        false,
+        { readsCurrentPage: false },
       );
     }
     case 'snapshot':
@@ -1100,38 +1165,71 @@ async function execute(
         snapshot(ctx, { interactive: op.interactive, text: op.text }),
       );
     case 'click':
-      return tabOp(host, req, op.tab, [], async (ctx) => {
-        const point = await centreOf(ctx, backendIdOf(ctx.tab, op.ref), op.ref);
-        const mouse = { x: point.x, y: point.y, button: 'left', clickCount: 1 };
-        await ctx.send('Input.dispatchMouseEvent', {
-          type: 'mouseMoved',
-          x: point.x,
-          y: point.y,
-        });
-        await ctx.send('Input.dispatchMouseEvent', {
-          type: 'mousePressed',
-          ...mouse,
-        });
-        await ctx.send('Input.dispatchMouseEvent', {
-          type: 'mouseReleased',
-          ...mouse,
-        });
-        await settle(ctx);
-        return { text: `Clicked ${op.ref}` };
-      });
+      return tabOp(
+        host,
+        req,
+        op.tab,
+        [],
+        async (ctx) => {
+          const point = await centreOf(
+            ctx,
+            backendIdOf(ctx.tab, op.ref),
+            op.ref,
+          );
+          const mouse = {
+            x: point.x,
+            y: point.y,
+            button: 'left',
+            clickCount: 1,
+          };
+          await ctx.send('Input.dispatchMouseEvent', {
+            type: 'mouseMoved',
+            x: point.x,
+            y: point.y,
+          });
+          await ctx.send('Input.dispatchMouseEvent', {
+            type: 'mousePressed',
+            ...mouse,
+          });
+          await ctx.send('Input.dispatchMouseEvent', {
+            type: 'mouseReleased',
+            ...mouse,
+          });
+          await settle(ctx);
+          return { text: `Clicked ${op.ref}` };
+        },
+        { action: 'click' },
+      );
     case 'type':
-      return tabOp(host, req, op.tab, [], (ctx) =>
-        typeInto(ctx, op.ref, op.text, op.submit),
+      return tabOp(
+        host,
+        req,
+        op.tab,
+        [],
+        (ctx) => typeInto(ctx, op.ref, op.text, op.submit),
+        { action: 'typing' },
       );
     case 'press':
-      return tabOp(host, req, op.tab, [], async (ctx) => {
-        await pressKey(ctx, op.key);
-        await settle(ctx);
-        return { text: `Pressed ${op.key}` };
-      });
+      return tabOp(
+        host,
+        req,
+        op.tab,
+        [],
+        async (ctx) => {
+          await pressKey(ctx, op.key);
+          await settle(ctx);
+          return { text: `Pressed ${op.key}` };
+        },
+        { action: 'key press' },
+      );
     case 'select':
-      return tabOp(host, req, op.tab, [], (ctx) =>
-        selectOption(ctx, op.ref, op.values),
+      return tabOp(
+        host,
+        req,
+        op.tab,
+        [],
+        (ctx) => selectOption(ctx, op.ref, op.values),
+        { action: 'selection' },
       );
     case 'scroll':
       return tabOp(host, req, op.tab, [], (ctx) => scroll(ctx, op.ref, op.dy));

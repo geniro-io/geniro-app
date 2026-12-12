@@ -120,4 +120,50 @@ describe('fitShelf', () => {
       fitShelf({ content: [], status: [], available: 300, gap: 6, more: 50 }),
     ).toEqual({ contentShown: [], statusShown: [], squeezed: false });
   });
+
+  it('shows a kept counter first, whatever the content chips would take, and fills the rest around it', () => {
+    // more 50 + kept 40 + gap = 96; then 100 + 80 with their gaps reaches 288,
+    // so the third chip and the other counter have no room left.
+    expect(
+      fitShelf({
+        content: [100, 80, 50],
+        status: [40, 40],
+        statusKept: [false, true],
+        available: 300,
+        gap: 6,
+        more: 50,
+      }),
+    ).toEqual({
+      contentShown: [true, true, false],
+      statusShown: [false, true],
+      squeezed: false,
+    });
+    expect(
+      fitShelf({
+        content: [150, 100, 60],
+        status: [60, 40],
+        statusKept: [false, true],
+        available: 300,
+        gap: 6,
+        more: 50,
+      }).statusShown,
+    ).toEqual([false, true]);
+  });
+
+  it('keeps a kept counter beside a first chip wider than the row, which alone gives way', () => {
+    expect(
+      fitShelf({
+        content: [150, 100],
+        status: [60, 40],
+        statusKept: [false, true],
+        available: 100,
+        gap: 6,
+        more: 50,
+      }),
+    ).toEqual({
+      contentShown: [true, false],
+      statusShown: [false, true],
+      squeezed: true,
+    });
+  });
 });

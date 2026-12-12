@@ -18,6 +18,7 @@ import {
 } from './conversation-work-chips';
 import { formatClockTime } from './relative-time';
 import { SHELF_CHIP_WRAPPER_CLASS, shelfChip } from './shelf-chip';
+import { SHELF_KEPT_SLOT } from './shelf-fit';
 import { CallGlyph } from './shelf-glyphs';
 import { useThreadFlag, useThreadFlags } from './thread-ui-memory';
 import { payloadString } from './transcript-payload';
@@ -372,7 +373,7 @@ export function WorkingAgentsChip({
   const dimmed = !panelOpen && live.length === 0 && unseenFailures.length === 0;
   return (
     <HoverPopover
-      slot="working-agents-toggle"
+      slot={SHELF_KEPT_SLOT}
       label={`Agents · ${summary}`}
       title={`Agents · ${summary}`}
       panelLabel="Agents this run started"

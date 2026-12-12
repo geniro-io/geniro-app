@@ -14,12 +14,16 @@ export const SHELF_MORE_SLOT = 'shelf-more';
  * decides (the figures are tabular).
  */
 export const SHELF_MORE_SIZER_SLOT = 'shelf-more-sizer';
+/** The status counter the folded row always shows, whatever else it hides: who works on the thread. */
+export const SHELF_KEPT_SLOT = 'working-agents-toggle';
 
 export interface ShelfFitInput {
   /** Widths of the content chips, left to right. */
   content: readonly number[];
   /** Widths of the status counters, left to right. */
   status: readonly number[];
+  /** Which status counters are shown whatever else has no room. */
+  statusKept?: readonly boolean[];
   /** The row's content width. */
   available: number;
   /** The gap between two neighbours. */
@@ -43,9 +47,9 @@ function span(widths: readonly number[], gap: number): number {
 
 /**
  * Which items the one-line shelf shows: everything when everything fits, else
- * the content chips from the left up to the first that has no room, and then,
- * in the room still left, the status counters from the right end up to the
- * first that has none — every shown chip whole and in its usual place, beside
+ * the kept status counters first, then the content chips from the left up to
+ * the first that has no room, and then, in the room still left, the other
+ * status counters from the right end up to the first that has none — every shown chip whole and in its usual place, beside
  * the "N more" chip. While counters exist, one gap is held back for the gap
  * between the content group and the status group, which stands even when every
  * counter is hidden.
@@ -53,6 +57,7 @@ function span(widths: readonly number[], gap: number): number {
 export function fitShelf({
   content,
   status,
+  statusKept = [],
   available,
   gap,
   more,
@@ -68,6 +73,12 @@ export function fitShelf({
   const contentShown = content.map(() => false);
   const statusShown = status.map(() => false);
   let used = more;
+  status.forEach((width, index) => {
+    if (statusKept[index] === true) {
+      statusShown[index] = true;
+      used += gap + width;
+    }
+  });
   const place = (
     widths: readonly number[],
     shown: boolean[],
@@ -91,7 +102,14 @@ export function fitShelf({
     contentShown[0] = true;
     return { contentShown, statusShown, squeezed: true };
   }
-  place(status, statusShown, status.map((_, index) => index).reverse());
+  place(
+    status,
+    statusShown,
+    status
+      .map((_, index) => index)
+      .filter((index) => statusKept[index] !== true)
+      .reverse(),
+  );
   if (used === more) {
     statusShown[status.length - 1] = true;
     return { contentShown, statusShown, squeezed: true };
@@ -173,6 +191,9 @@ export function useShelfFit(
       const result = fitShelf({
         content: content.map(widthOf),
         status: counters.map(widthOf),
+        statusKept: counters.map(
+          (item) => item.dataset.slot === SHELF_KEPT_SLOT,
+        ),
         available:
           shelf.clientWidth -
           (parseFloat(style.paddingLeft) || 0) -
@@ -181,17 +202,25 @@ export function useShelfFit(
         more: more === null ? 0 : widthOf(more),
       });
       const hiddenItems: HTMLElement[] = [];
-      const place = (items: HTMLElement[], shown: boolean[]): void => {
+      const place = (
+        items: HTMLElement[],
+        shown: boolean[],
+        squeezes: boolean,
+      ): void => {
         items.forEach((item, index) => {
           const hidden = !shown[index];
           if (hidden) {
             hiddenItems.push(item);
           }
-          mark(item, apply && hidden, apply && result.squeezed && !hidden);
+          mark(item, apply && hidden, apply && squeezes && !hidden);
         });
       };
-      place(content, result.contentShown);
-      place(counters, result.statusShown);
+      place(content, result.contentShown, result.squeezed);
+      place(
+        counters,
+        result.statusShown,
+        result.squeezed && !result.contentShown.some(Boolean),
+      );
       const next: ShelfFit = {
         hidden: hiddenItems.length,
         needsUser: hiddenItems.some(

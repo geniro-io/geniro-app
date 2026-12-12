@@ -25,7 +25,7 @@ import { basename, dirname, join, normalize, resolve } from 'node:path';
  * Never throws. A folder that cannot be resolved answers as itself.
  */
 export async function repositoryRootOf(cwd: string): Promise<string> {
-  const start = nfc(resolve(await realpath(cwd).catch(() => cwd)));
+  const start = await startOf(cwd);
   const root = await gitRootOf(start);
   return normalize(root === null ? start : await canonicalRootOf(root));
 }
@@ -44,13 +44,84 @@ export async function repositoryRootOf(cwd: string): Promise<string> {
 export async function mainRepositoryOfWorktree(
   cwd: string,
 ): Promise<string | null> {
-  const start = nfc(resolve(await realpath(cwd).catch(() => cwd)));
+  const start = await startOf(cwd);
   const root = await gitRootOf(start);
   if (root === null) {
     return null;
   }
   const canonical = await canonicalRootOf(root);
   return canonical === root ? null : normalize(canonical);
+}
+
+/**
+ * The branch a folder's git checkout or linked worktree has checked out, read
+ * from its files alone — or null when that is the default branch, a detached
+ * HEAD, or a folder in no repository.
+ *
+ * The default is the branch `origin/HEAD` names; without one, `main` and
+ * `master` both count. Never throws.
+ */
+export async function checkedOutBranchOf(
+  folder: string,
+): Promise<string | null> {
+  const root = await gitRootOf(await startOf(folder));
+  if (root === null) {
+    return null;
+  }
+  const dirs = await gitDirsOf(root);
+  if (dirs === null) {
+    return null;
+  }
+  const head = await readPlainFile(join(dirs.gitdir, 'HEAD'));
+  const branch = /^ref: refs\/heads\/(.+)$/u.exec(head ?? '')?.[1];
+  if (branch === undefined) {
+    return null;
+  }
+  const defaults = await defaultBranchesOf(dirs.commondir);
+  return defaults.includes(branch) ? null : branch;
+}
+
+/**
+ * The gitdir of a git root and the common dir that holds its shared refs: the
+ * `.git` folder itself, or for a `.git` FILE naming a gitdir, that gitdir and
+ * the `commondir` it points at. Null for any other `.git`.
+ */
+async function gitDirsOf(
+  root: string,
+): Promise<{ gitdir: string; commondir: string } | null> {
+  const dotGit = join(root, '.git');
+  const entry = await stat(dotGit).catch(() => null);
+  if (entry?.isDirectory() === true) {
+    return { gitdir: dotGit, commondir: dotGit };
+  }
+  const pointer = await readPlainFile(dotGit);
+  if (pointer === null || !pointer.startsWith('gitdir:')) {
+    return null;
+  }
+  const gitdir = resolve(root, pointer.slice('gitdir:'.length).trim());
+  const commonValue = await readPlainFile(join(gitdir, 'commondir'));
+  return {
+    gitdir,
+    commondir: commonValue === null ? gitdir : resolve(gitdir, commonValue),
+  };
+}
+
+/** The branch `origin/HEAD` names in the common dir, else `main` and `master`. */
+async function defaultBranchesOf(
+  commondir: string,
+): Promise<readonly string[]> {
+  const remoteHead = await readPlainFile(
+    join(commondir, 'refs', 'remotes', 'origin', 'HEAD'),
+  );
+  const named = /^ref: refs\/remotes\/origin\/(.+)$/u.exec(
+    remoteHead ?? '',
+  )?.[1];
+  return named === undefined ? ['main', 'master'] : [named];
+}
+
+/** The folder's real path, NFC-normalized; its own path when it cannot be resolved. */
+async function startOf(folder: string): Promise<string> {
+  return nfc(resolve(await realpath(folder).catch(() => folder)));
 }
 
 /** Every path is keyed NFC-normalized, as claude keys its own. */

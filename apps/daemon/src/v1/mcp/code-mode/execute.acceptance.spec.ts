@@ -1,9 +1,15 @@
 import { afterAll, describe, expect, it } from 'vitest';
 
-import type { GeniroToolsMode } from '../../agents/chat.types';
+import type {
+  AutomaticFlagInput,
+  GeniroToolsMode,
+} from '../../agents/chat.types';
+import type { FlagBroker } from '../../agents/services/flag.broker';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
+import type { McpToolResult } from '../mcp.types';
 import type { McpServerService } from '../services/mcp-server.service';
-import type { BaseMcpTool } from '../tools/base-mcp-tool';
+import { ToolFailureFlagsService } from '../services/tool-failure-flags.service';
+import { BaseMcpTool } from '../tools/base-mcp-tool';
 import {
   buildExecuteServer,
   contentOf,
@@ -617,5 +623,222 @@ describe('execute — the script description', () => {
     expect(card.payload).not.toHaveProperty('scriptPurpose');
     expect(approvals.resolve(RUN_ID, String(card.payload.id), true)).toBe(true);
     expect(executeAnswerOf(await reply).calls).toBe(1);
+  });
+});
+
+const refusing = (name: string, text: string): BaseMcpTool =>
+  new FakeTool(name, `Refuses every ${name} call.`, () => ({
+    content: [{ type: 'text', text }],
+    isError: true,
+  }));
+
+class SlowTool extends BaseMcpTool {
+  readonly name = 'slow_save';
+
+  protected isOffered(): boolean {
+    return true;
+  }
+
+  protected instructions(): string {
+    return 'Saves something, slowly.';
+  }
+
+  protected inputSchema(): Record<string, unknown> {
+    return { type: 'object', properties: {} };
+  }
+
+  protected run(): Promise<McpToolResult> {
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        resolve({
+          content: [{ type: 'text', text: 'saved late' }],
+          isError: false,
+        });
+      }, 300);
+    });
+  }
+}
+
+function flagged() {
+  const causes: string[] = [];
+  const flags = new ToolFailureFlagsService({
+    raiseAutomatic: (_runId: string, input: AutomaticFlagInput) => {
+      causes.push(input.cause);
+      return Promise.resolve('F-000001');
+    },
+  } as unknown as FlagBroker);
+  return { causes, flags };
+}
+
+describe('execute — a script that fails partway', () => {
+  it('lists every call it started, in start order, with what each came to', async () => {
+    const { server, codeMode } = build('code', [
+      refusing('memory_save', 'INVALID_ENTRY: the title is 124 characters'),
+      new SlowTool(),
+    ]);
+    lendSink(codeMode);
+
+    const reply = await executeCall(
+      server,
+      `
+        await geniro.update_task({ id: 't1' });
+        await Promise.all([
+          geniro.memory_save({ title: 'x' }),
+          geniro.slow_save({}),
+        ]);
+      `,
+    );
+
+    const answer = executeAnswerOf(reply);
+    expect(answer.error).toMatchObject({
+      kind: 'tool',
+      message: 'INVALID_ENTRY: the title is 124 characters',
+    });
+    expect(answer.started?.calls).toEqual([
+      {
+        call: 'geniro.update_task({"id":"t1"})',
+        state: 'done',
+        answer: '{"updated":"t1"}',
+      },
+      {
+        call: 'geniro.memory_save({"title":"x"})',
+        state: 'failed',
+        answer: 'INVALID_ENTRY: the title is 124 characters',
+      },
+      { call: 'geniro.slow_save({})', state: 'unknown' },
+    ]);
+    expect(answer.started?.note).toContain('do not make it again');
+  });
+
+  it('marks a call that failed inside geniro as unknown, with its answer', async () => {
+    const { server, codeMode } = build('code', [
+      new FakeTool('memory_save', 'Saves a memory.', () => ({
+        content: [{ type: 'text', text: 'the database is locked' }],
+        isError: true,
+        failure: 'internal',
+      })),
+    ]);
+    lendSink(codeMode);
+
+    const reply = await executeCall(
+      server,
+      "await geniro.memory_save({ title: 'x' });",
+    );
+
+    expect(executeAnswerOf(reply).started?.calls).toEqual([
+      {
+        call: 'geniro.memory_save({"title":"x"})',
+        state: 'unknown',
+        answer: 'the database is locked',
+      },
+    ]);
+  });
+
+  it('marks a call the run forbids as refused', async () => {
+    const { server, codeMode } = build();
+    lendSink(codeMode, { decide: (tool) => tool !== toolName('update_task') });
+
+    const reply = await executeCall(
+      server,
+      "await geniro.show_chart({ series: [1] }); await geniro.update_task({ id: 't1' });",
+    );
+
+    expect(
+      executeAnswerOf(reply).started?.calls.map(({ call, state }) => [
+        call,
+        state,
+      ]),
+    ).toEqual([
+      ['geniro.show_chart({"series":[1]})', 'done'],
+      ['geniro.update_task({"id":"t1"})', 'refused'],
+    ]);
+  });
+
+  it('adds no list to a script that succeeds or fails before starting any call', async () => {
+    const { server, codeMode } = build();
+    lendSink(codeMode);
+
+    const succeeded = await executeCall(
+      server,
+      "return await geniro.update_task({ id: 't1' });",
+    );
+    const threw = await executeCall(server, "throw new Error('boom');");
+
+    expect(executeAnswerOf(succeeded).started).toBeUndefined();
+    expect(executeAnswerOf(threw).started).toBeUndefined();
+  });
+});
+
+describe('execute — failure flags', () => {
+  function buildFlagged(extra: readonly BaseMcpTool[]) {
+    const { causes, flags } = flagged();
+    const modes = new GeniroToolsModeService();
+    modes.set('code');
+    const built = buildExecuteServer(sandbox, modes, extra, undefined, flags);
+    lendSink(built.codeMode);
+    return { causes, server: built.server };
+  }
+
+  it("raises one flag, the inner tool's, when scripts fail on that tool's refusal", async () => {
+    const { causes, server } = buildFlagged([
+      refusing('report_recommendations', 'Not recorded: remove names hotspot'),
+    ]);
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const reply = await executeCall(
+        server,
+        'await geniro.report_recommendations({});',
+      );
+      expect(isErrorOf(reply)).toBe(true);
+    }
+
+    expect(causes).toEqual(['tool_refused:report_recommendations']);
+  });
+
+  it('counts each inner tool on its own and never execute, across different refusals in one series', async () => {
+    const { causes, server } = buildFlagged([
+      refusing(
+        'call_agent',
+        "INVALID_ARGS: 'title' must be a non-empty string",
+      ),
+      refusing('team_note', 'INVALID_ARGS: kind is required'),
+    ]);
+
+    for (const tool of [
+      'call_agent',
+      'team_note',
+      'call_agent',
+      'team_note',
+      'call_agent',
+    ]) {
+      await executeCall(server, `await geniro.${tool}({});`);
+    }
+
+    expect(causes).toEqual(['tool_refused:call_agent']);
+  });
+
+  it("still flags execute for the script's own errors", async () => {
+    const { causes, server } = buildFlagged([]);
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await executeCall(server, "throw new Error('boom');");
+    }
+
+    expect(causes).toEqual(['tool_refused:execute']);
+  });
+
+  it('flags execute when the script turns an inner refusal into an error of its own', async () => {
+    const { causes, server } = buildFlagged([
+      refusing('team_note', 'INVALID_ARGS: kind is required'),
+    ]);
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await executeCall(
+        server,
+        "try { await geniro.team_note({}); } catch { throw new Error('note failed'); }",
+      );
+    }
+
+    expect(causes).toEqual(['tool_refused:team_note', 'tool_refused:execute']);
   });
 });

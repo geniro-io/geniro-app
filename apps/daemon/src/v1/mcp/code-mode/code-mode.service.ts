@@ -99,6 +99,27 @@ const CALL_LABEL_INPUT_CHARS = 200;
 const RAN_RESULT_CHARS = 300;
 const RAN_CALLS_SHOWN = 20;
 
+/**
+ * One call a script started that may have changed something — every `geniro`
+ * call, and each acting call beside it — as the agent is told of it once the
+ * script failed. `unknown`: it had not answered when the script stopped, or
+ * failed inside geniro, so it may or may not have taken effect.
+ */
+export interface StartedCall {
+  call: string;
+  state: 'done' | 'failed' | 'refused' | 'unknown';
+  /** The start of its answer, which names what it saved or why it was refused; absent while unknown. */
+  answer?: string;
+}
+
+/** The calls a failed script had started, in the order it started them. */
+export interface StartedCalls {
+  note: string;
+  calls: StartedCall[];
+  /** How many more started after the last one listed. */
+  notShown?: number;
+}
+
 /** What `execute` answers, serialized as its text. */
 export interface ExecuteAnswer {
   result?: unknown;
@@ -110,7 +131,12 @@ export interface ExecuteAnswer {
   waiting?: { tool: string; card: string | null };
   /** What the script's acting calls did; absent when it made none. */
   effects?: ScriptEffects;
+  /** On a script that failed, what each call it started came to; absent otherwise or when it started none. */
+  started?: StartedCalls;
 }
+
+const STARTED_CALLS_NOTE =
+  'These calls started before the script failed. A done call took effect: do not make it again. Fix and repeat only the failed or refused ones, and check whether an unknown one took effect before making it again.';
 
 /**
  * What a script's calls beside `geniro` changed or were refused, so a script
@@ -166,6 +192,10 @@ interface ScriptCall {
   handedBack: boolean;
   /** The calls of this script that ran, by index, each as the agent is reminded of it once the script hands back. */
   ran: Map<number, string>;
+  /** Every call that may change something, by index, as it stands now. */
+  started: Map<number, StartedCall>;
+  /** The error answers of `geniro` calls that ran, each already counted as its own tool's failure. */
+  failedAnswers: Set<string>;
   /** The CLI's own permission rules, read once per script on first need (null: it keeps none). */
   rules: () => Promise<ScriptPermissionRules | null>;
   /** The hooks the CLI runs before its tool for an action, read once per script and action on first need. */
@@ -217,11 +247,7 @@ function capabilityCallLabel(label: string, args: readonly unknown[]): string {
 
 /** One call that ran, with the start of its result, as the agent is reminded of it. */
 function ranLine(call: string, result: string): string {
-  const cut =
-    result.length > RAN_RESULT_CHARS
-      ? `${result.slice(0, RAN_RESULT_CHARS)}…`
-      : result;
-  return `- ${call} → ${cut}`;
+  return `- ${call} → ${answerStart(result)}`;
 }
 
 /**
@@ -306,6 +332,33 @@ function noteEffect(
     case 'mcp':
       effects.mcpCalls += 1;
   }
+}
+
+/** What a failed script's calls came to, when it started any that may change something. */
+function startedOf(script: ScriptCall): Pick<ExecuteAnswer, 'started'> {
+  if (script.started.size === 0) {
+    return {};
+  }
+  const calls = [...script.started.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([, call]) => call);
+  const shown = calls.slice(0, RAN_CALLS_SHOWN);
+  return {
+    started: {
+      note: STARTED_CALLS_NOTE,
+      calls: shown,
+      ...(calls.length > shown.length
+        ? { notShown: calls.length - shown.length }
+        : {}),
+    },
+  };
+}
+
+/** A call's answer cut as the agent is reminded of it. */
+function answerStart(text: string): string {
+  return text.length > RAN_RESULT_CHARS
+    ? `${text.slice(0, RAN_RESULT_CHARS)}…`
+    : text;
 }
 
 /** The effects of a script, when it made any acting call. */
@@ -481,6 +534,8 @@ export class CodeModeService {
       described: new Set(),
       handedBack: false,
       ran: new Map(),
+      started: new Map(),
+      failedAnswers: new Set(),
       rules: readRules,
       hooks: (action) => {
         const { adapter, place } = sink.policy(context.caller);
@@ -552,6 +607,7 @@ export class CodeModeService {
               error: outcome.error,
               ...describedOf(script),
               ...effectsOf(script),
+              ...startedOf(script),
             };
       } finally {
         if (handBack !== null) {
@@ -566,7 +622,10 @@ export class CodeModeService {
         context.gone?.removeEventListener('abort', stopAll);
       }
     });
-    return this.answer(answer, script.images, limit);
+    const failedInCall =
+      answer.error?.kind === 'tool' &&
+      script.failedAnswers.has(answer.error.message);
+    return this.answer(answer, script.images, limit, failedInCall);
   }
 
   private handBackNow(script: ScriptCall): void {
@@ -639,13 +698,14 @@ export class CodeModeService {
     const tag =
       script.parentCallId === null ? {} : { parentCallId: script.parentCallId };
     const caller = script.context.caller;
+    const label = callLabel(name, shown);
+    script.started.set(index, { call: label, state: 'unknown' });
     await script.sink.persist(caller, 'tool_call', null, {
       id: rowId,
       name: mcpName,
       input: shown,
       ...tag,
     });
-    const label = callLabel(name, shown);
     const pending: PendingCall = {
       tool: name,
       call: label,
@@ -675,6 +735,20 @@ export class CodeModeService {
     }
     try {
       const { result, text, ran } = await run;
+      script.started.set(index, {
+        call: label,
+        state: !ran
+          ? 'refused'
+          : result?.failure !== undefined
+            ? 'unknown'
+            : result?.isError === true
+              ? 'failed'
+              : 'done',
+        answer: answerStart(text),
+      });
+      if (ran && (result?.isError === true || result?.failure !== undefined)) {
+        script.failedAnswers.add(text);
+      }
       await script.sink
         .persist(caller, 'tool_result', null, {
           id: rowId,
@@ -751,15 +825,18 @@ export class CodeModeService {
     const tag =
       script.parentCallId === null ? {} : { parentCallId: script.parentCallId };
     const caller = script.context.caller;
+    const call = capabilityCallLabel(label, args);
+    const acts =
+      prepared.action !== undefined && prepared.action.class !== 'read';
+    if (acts) {
+      script.started.set(index, { call, state: 'unknown' });
+    }
     await script.sink.persist(caller, 'tool_call', null, {
       id: rowId,
       name: prepared.row.name,
       input: prepared.row.input,
       ...tag,
     });
-    const call = capabilityCallLabel(label, args);
-    const acts =
-      prepared.action !== undefined && prepared.action.class !== 'read';
     const pending: PendingCall = {
       tool: label,
       call,
@@ -784,6 +861,13 @@ export class CodeModeService {
     try {
       const { answer, text, ran } = await outcome;
       noteEffect(script.effects, prepared, call, answer, ran);
+      if (acts) {
+        script.started.set(index, {
+          call,
+          state: !ran ? 'refused' : answer.ok ? 'done' : 'failed',
+          answer: answerStart(text),
+        });
+      }
       await script.sink
         .persist(caller, 'tool_result', null, {
           id: rowId,
@@ -1170,6 +1254,7 @@ export class CodeModeService {
     answer: ExecuteAnswer,
     images: McpToolImage[],
     limit: number | null,
+    failedInCall = false,
   ): McpToolResult {
     const text = JSON.stringify(answer);
     return {
@@ -1178,6 +1263,7 @@ export class CodeModeService {
       ],
       isError: answer.error !== undefined && answer.error.kind !== 'waiting',
       ...(images.length === 0 ? {} : { images }),
+      ...(failedInCall ? { failedInCall: true } : {}),
     };
   }
 }

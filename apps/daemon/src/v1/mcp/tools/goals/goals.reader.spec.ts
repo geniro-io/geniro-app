@@ -41,6 +41,37 @@ describe('readGoals', () => {
     });
   });
 
+  it('reads outcome as the status a goal is closed with, on complete only', () => {
+    const close = {
+      action: 'complete',
+      id: 'g1',
+      evidence: 'tests green',
+    };
+    expect(readGoals({ ...close, outcome: 'achieved' })).toEqual({
+      ...close,
+      status: 'achieved',
+    });
+    expect(
+      readGoals({ ...close, outcome: 'achieved', status: 'achieved' }),
+    ).toEqual({ ...close, status: 'achieved' });
+    expect(
+      readGoals({ ...close, status: 'achieved', outcome: 'dropped' }),
+    ).toEqual({
+      error:
+        'send status once — status and outcome name the same argument and disagree ("achieved" and "dropped")',
+    });
+    const reopen = readGoals({
+      action: 'reopen',
+      id: 'g1',
+      outcome: 'achieved',
+    });
+    expect('error' in reopen && reopen.error).toContain('outcome');
+  });
+
+  it('declares outcome beside status, so a client that checks arguments sends it', () => {
+    expect(goalsSchema().properties).toHaveProperty('outcome');
+  });
+
   it('reads title as text, and text wins when both are sent', () => {
     expect(
       readGoals({

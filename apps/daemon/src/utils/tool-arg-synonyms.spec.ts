@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
   applyArgSynonyms,
   clampCount,
+  countFromText,
   leadWithCall,
+  positiveCount,
+  readCounts,
   withSynonymProperties,
 } from './tool-arg-synonyms';
 
@@ -39,6 +42,18 @@ describe('applyArgSynonyms', () => {
       ok: false,
       error:
         'send id once — monitor and monitor_id name the same argument and disagree',
+    });
+  });
+
+  it('adds the two values to a refusal when asked to', () => {
+    expect(
+      applyArgSynonyms({ id: 'm1', monitor: 'm2' }, synonyms, {
+        showValues: true,
+      }),
+    ).toEqual({
+      ok: false,
+      error:
+        'send id once — id and monitor name the same argument and disagree ("m1" and "m2")',
     });
   });
 
@@ -183,6 +198,29 @@ describe('clampCount', () => {
     expect(clampCount({ limit: '250' }, 'limit', 200)).toEqual({
       limit: '250',
     });
+  });
+});
+
+describe('a count a model sent as text', () => {
+  it('reads digit text as the number and leaves anything else as it came', () => {
+    expect(countFromText(' 41 ')).toBe(41);
+    for (const value of ['41a', '-1', '1.5', '', '2026-12-01', null, 7]) {
+      expect(countFromText(value)).toBe(value);
+    }
+  });
+
+  it('takes a count from 1 up, as a number or its digits, and nothing else', () => {
+    expect(positiveCount(3)).toBe(3);
+    expect(positiveCount('3')).toBe(3);
+    for (const value of [0, '0', -1, 1.5, 'three', null, undefined]) {
+      expect(positiveCount(value)).toBeNull();
+    }
+  });
+
+  it('reads only the named counts, and adds none that was not sent', () => {
+    expect(
+      readCounts({ since: '4', author: '4' }, ['since', 'before']),
+    ).toStrictEqual({ since: 4, author: '4' });
   });
 });
 

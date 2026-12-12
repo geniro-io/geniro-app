@@ -16,7 +16,8 @@ export function showArtifactSchema(
       title: {
         type: 'string',
         description:
-          'What the page IS, as its heading and its row in the panel — e.g. "Migration plan". Keep it short.',
+          'What the page IS, as its heading and its row in the panel — e.g. "Migration plan". Keep it short. ' +
+          'Required with html; with edits, leave it out to keep the title the page has.',
       },
       html: {
         type: 'string',
@@ -91,6 +92,5 @@ export function showArtifactSchema(
           }
         : {}),
     },
-    required: ['title'],
   };
 }

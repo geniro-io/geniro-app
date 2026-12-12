@@ -97,6 +97,12 @@ export function pagesNamedIn(
   });
 }
 
+/** What is told of a question that needs more pages than a card shows: every one of them, so none is dropped unseen. */
+export function tooManyQuestionPagesText(ids: readonly string[]): string {
+  const quoted = ids.map((id) => `'${id}'`).join(', ');
+  return `A card shows at most ${MAX_QUESTION_ATTACHMENTS} pages, and this question needs ${ids.length}: ${quoted}. Put what the user must judge on one summary page, pass that page in 'artifacts' and name no other page in the question.`;
+}
+
 /** What a CLI's own question tool is told when its words name pages it cannot carry. */
 export function cliQuestionNamesPagesText(
   pages: readonly QuestionPage[],
@@ -104,8 +110,11 @@ export function cliQuestionNamesPagesText(
   const named = pages
     .map((page) => `«${page.title}» ('${page.artifactId}')`)
     .join(', ');
-  const ids = pages.map((page) => `'${page.artifactId}'`).join(', ');
-  return `Not asked: this question names ${named}, a page this thread published, and a question tool of your CLI's own carries no page, so the user would get the card without it. Ask it again with geniro's ask_user_question and artifacts: [${ids}].`;
+  const ids = pages.map((page) => page.artifactId);
+  const lead = `Not asked: this question names ${named}, a page this thread published, and a question tool of your CLI's own carries no page, so the user would get the card without it.`;
+  return ids.length > MAX_QUESTION_ATTACHMENTS
+    ? `${lead} Ask it again with geniro's ask_user_question. ${tooManyQuestionPagesText(ids)}`
+    : `${lead} Ask it again with geniro's ask_user_question and artifacts: [${ids.map((id) => `'${id}'`).join(', ')}].`;
 }
 
 /**

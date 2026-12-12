@@ -1,3 +1,4 @@
+import { positiveCount } from '../../../../utils/tool-arg-synonyms';
 import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type { CallEnvelope, CallMode } from '../../../teams/teams.types';
 import {
@@ -7,7 +8,7 @@ import {
 import type { McpCallContext, McpListContext } from '../../mcp.types';
 import { CallMcpTool } from '../call-mcp-tool';
 import { callAgentInstructions } from './call-agent.instructions';
-import { poolMemberArg, validateCallAgentArgs } from './call-agent.reader';
+import { validateCallAgentArgs } from './call-agent.reader';
 import { callAgentSchema } from './call-agent.schema';
 
 /** `call_agent` — invoke another member of this team. */
@@ -57,7 +58,7 @@ export class CallAgentTool extends CallMcpTool {
             ? { folder: args.folder.trim() }
             : {}),
           ...(args.member !== undefined
-            ? { member: poolMemberArg(args.member)! }
+            ? { member: positiveCount(args.member)! }
             : {}),
           origin: rowOriginOf(context),
         },

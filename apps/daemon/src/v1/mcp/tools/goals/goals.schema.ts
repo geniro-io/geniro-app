@@ -1,6 +1,10 @@
 import { withSynonymProperties } from '../../../../utils/tool-arg-synonyms';
 import { toolInputSchema } from '../tool-args';
-import { GOAL_SYNONYMS, GoalsArgsSchema } from './goals.reader';
+import {
+  GOAL_ENDING_SYNONYMS,
+  GOAL_SYNONYMS,
+  GoalsArgsSchema,
+} from './goals.reader';
 
 /** `goals`' arguments, generated from the schema the reader holds them to. */
 export function goalsSchema(): Record<string, unknown> {
@@ -31,18 +35,21 @@ export function goalsSchema(): Record<string, unknown> {
     Record<string, unknown>
   >;
   const goals = properties.goals!;
-  return {
-    ...schema,
-    required: ['action'],
-    properties: {
-      ...properties,
-      goals: {
-        ...goals,
-        items: withSynonymProperties(
-          goals.items as Record<string, unknown>,
-          GOAL_SYNONYMS,
-        ),
+  return withSynonymProperties(
+    {
+      ...schema,
+      required: ['action'],
+      properties: {
+        ...properties,
+        goals: {
+          ...goals,
+          items: withSynonymProperties(
+            goals.items as Record<string, unknown>,
+            GOAL_SYNONYMS,
+          ),
+        },
       },
     },
-  };
+    GOAL_ENDING_SYNONYMS,
+  );
 }

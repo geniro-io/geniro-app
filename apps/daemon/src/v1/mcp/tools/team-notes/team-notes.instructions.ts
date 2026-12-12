@@ -18,7 +18,7 @@ export function teamNotesInstructions(): string {
     "unless `include_superseded`. Narrow it by `kind`, by `author` (an agent's name), or by note " +
     `number with \`since\` / \`before\`. One reply holds at most \`limit\` notes (default ${TEAM_NOTES_DEFAULT_LIMIT}, ` +
     `at most ${TEAM_NOTES_MAX_LIMIT}) and about ${TEAM_NOTES_REPLY_BUDGET_CHARS.toLocaleString('en-US')} characters; when ` +
-    'more remain it says how many and the `before` value that fetches the next older ones (a no-filter reply says to call again instead). After ' +
+    'more remain it says how many and gives the call that fetches the next older ones. After ' +
     'the app restarts, every note you did not write counts as unread again (a superseded one never does) until you read it.'
   );
 }

@@ -2,6 +2,7 @@ import {
   applyArgSynonyms,
   type ArgSynonyms,
   leadWithCall,
+  positiveCount,
 } from '../../../../utils/tool-arg-synonyms';
 import {
   CALL_MODES,
@@ -171,7 +172,7 @@ function checkCallAgentArgs(
       "'folder' must be a non-empty path to a subfolder of this chat's folder",
     );
   }
-  if (args.member !== undefined && poolMemberArg(args.member) === null) {
+  if (args.member !== undefined && positiveCount(args.member) === null) {
     return invalidArgsEnvelope(
       "'member' must be a pool member number (1, 2, …)",
     );
@@ -206,19 +207,4 @@ function titleFromMessage(message: string): string {
         .join('')
         .trimEnd()}…`
     : line;
-}
-
-/**
- * `call_agent`'s `member`, read leniently in one direction only: a model that
- * writes `"2"` means member 2, while anything that is not a whole number from
- * 1 up names no member and is refused.
- */
-export function poolMemberArg(value: unknown): number | null {
-  const member =
-    typeof value === 'string' && /^\d+$/.test(value.trim())
-      ? Number(value.trim())
-      : value;
-  return typeof member === 'number' && Number.isInteger(member) && member >= 1
-    ? member
-    : null;
 }

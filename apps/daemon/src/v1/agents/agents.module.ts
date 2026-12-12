@@ -439,8 +439,12 @@ import { defaultSpawn } from './utils/spawn-cli';
     },
     {
       provide: ArtifactStoreService,
-      useFactory: (runs: RunDao) => new ArtifactStoreService({ runs }),
-      inject: [RunDao],
+      useFactory: (runs: RunDao, items: ItemDao, em: EntityManager) =>
+        new ArtifactStoreService({
+          runs,
+          artifactRows: (runId) => items.artifactRows(runId, em.fork()),
+        }),
+      inject: [RunDao, ItemDao, EntityManager],
     },
     {
       provide: SkillsService,

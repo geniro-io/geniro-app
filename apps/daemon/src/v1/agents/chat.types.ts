@@ -2774,9 +2774,16 @@ export const ArtifactKindSchema = z
   .meta({ id: 'ArtifactKind' });
 export type ArtifactKind = z.infer<typeof ArtifactKindSchema>;
 
-/** One `show_artifact` call, as the panel will publish it: a whole page, or edits to the latest one. */
-export type HostArtifact = HostArtifactFields &
-  ({ html: string } | { patch: ArtifactPatch });
+/**
+ * One `show_artifact` call, as the panel will publish it: a whole page, or edits
+ * to the latest one, which keeps the title it has when the call names none.
+ */
+export type HostArtifact =
+  | (HostArtifactFields & { html: string })
+  | (Omit<HostArtifactFields, 'title'> & {
+      title?: string;
+      patch: ArtifactPatch;
+    });
 
 export interface HostArtifactFields {
   /**
@@ -2811,7 +2818,7 @@ export interface HostArtifactFields {
  * knows its update landed on the page it meant.
  */
 export type HostArtifactOutcome =
-  | { status: 'published'; artifactId: string; version: number }
+  | { status: 'published'; artifactId: string; version: number; title: string }
   | { status: 'rejected'; reason: string; failure?: HostToolFailure }
   | { status: 'unavailable'; reason: string; failure?: HostToolFailure };
 

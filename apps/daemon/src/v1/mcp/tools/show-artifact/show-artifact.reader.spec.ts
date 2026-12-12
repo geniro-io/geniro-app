@@ -247,8 +247,12 @@ describe('readHostArtifact with edits', () => {
     ).toMatch(/^edit 1: old_string and new_string must both be text/);
   });
 
-  it('still needs a title', () => {
-    expect(refusal(call({ title: undefined }))).toContain("'title'");
+  it('reads edits sent with no title, or a blank one, as keeping the page’s own', () => {
+    for (const title of [undefined, '   ']) {
+      const read = readPatch(call({ title }));
+      expect(read?.id).toBe('plan');
+      expect(read).not.toHaveProperty('title');
+    }
   });
 });
 
@@ -258,6 +262,7 @@ describe('hostArtifactResultText', () => {
       status: 'published',
       artifactId: 'plan',
       version: 1,
+      title: 'Plan',
     });
     expect(text).toContain('plan');
     expect(text).toContain('revise');
@@ -269,6 +274,7 @@ describe('hostArtifactResultText', () => {
         status: 'published',
         artifactId: 'plan',
         version: 1,
+        title: 'Plan',
       }),
     ).toContain('version 1');
     expect(
@@ -276,6 +282,7 @@ describe('hostArtifactResultText', () => {
         status: 'published',
         artifactId: 'plan',
         version: 3,
+        title: 'Plan',
       }),
     ).toContain('base_version 3');
   });
@@ -286,6 +293,7 @@ describe('hostArtifactResultText', () => {
         status: 'published',
         artifactId: 'plan',
         version: 4,
+        title: 'Plan',
       }),
     ).toContain('version 4');
   });
@@ -312,8 +320,8 @@ describe('hostArtifactResultText', () => {
     // The whole point of a host-drawn page is that it does not re-enter the
     // conversation. This goes red if a receipt is ever built from the html.
     for (const outcome of [
-      { status: 'published', artifactId: 'plan', version: 1 },
-      { status: 'published', artifactId: 'plan', version: 2 },
+      { status: 'published', artifactId: 'plan', version: 1, title: 'Plan' },
+      { status: 'published', artifactId: 'plan', version: 2, title: 'Plan' },
       { status: 'rejected', reason: 'too large' },
       { status: 'unavailable', reason: 'nowhere to draw' },
     ] as const) {
@@ -337,6 +345,7 @@ describe('hostArtifactResultText with a share', () => {
     status: 'published',
     artifactId: 'report',
     version: 1,
+    title: 'Report',
   } as const;
 
   it('adds the link on its own line under the receipt', () => {

@@ -1143,7 +1143,13 @@ describe('ArtifactStoreService', () => {
 
       expect(result).toEqual({
         ok: true,
-        stored: { artifactId: 'plan', version: 2, key, kind: null },
+        stored: {
+          artifactId: 'plan',
+          version: 2,
+          title: 'Plan',
+          key,
+          kind: null,
+        },
       });
       expect(store.read(RUN, 'plan', 2, key)).toBe(
         '<h1>Plan</h1><p>step two</p>',
@@ -1152,6 +1158,46 @@ describe('ArtifactStoreService', () => {
         '<h1>Plan</h1><p>step one</p>',
       );
       expect(files()).toEqual(['meta.json', 'v1.html', 'v2.html']);
+    });
+
+    it('takes the title of the page’s newest row when the edits name none', async () => {
+      await keyOf('<p>a</p>');
+      const row = (seq: number, artifactId: string, title: string) => ({
+        seq,
+        createdAt: new Date(0),
+        payload: JSON.stringify({ artifactId, version: 1, title, key: 'k' }),
+      });
+      const titled = new ArtifactStoreService({
+        root,
+        artifactRows: async () => [
+          row(1, 'plan', 'Old name'),
+          row(2, 'plan', 'New name'),
+          row(3, 'other', 'Other page'),
+        ],
+      });
+
+      const result = await titled.publish(RUN, {
+        id: 'plan',
+        patch: { baseVersion: 1, edits: [edit('a', 'b')] },
+      });
+
+      expect(result.ok && result.stored.title).toBe('New name');
+    });
+
+    it('asks for a title, and writes nothing, when no row records the page’s own', async () => {
+      await keyOf('<p>a</p>');
+
+      expect(
+        await store.publish(RUN, {
+          id: 'plan',
+          patch: { baseVersion: 1, edits: [edit('a', 'b')] },
+        }),
+      ).toEqual({
+        ok: false,
+        reason:
+          "no title is recorded for this page — send 'title' with the edits",
+      });
+      expect(files()).toEqual(['meta.json', 'v1.html']);
     });
 
     it('applies the edits in order, each to the result of the ones before it', async () => {

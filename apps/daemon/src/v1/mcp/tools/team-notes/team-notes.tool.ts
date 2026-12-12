@@ -39,6 +39,6 @@ export class TeamNotesTool extends BaseMcpTool {
       return this.invalidArgs(query.error);
     }
     const outcome = await this.notes.read(runId, memberId, caller, query);
-    return this.answerTo(outcome, teamNotesResultText(outcome));
+    return this.answerTo(outcome, teamNotesResultText(outcome, query));
   }
 }

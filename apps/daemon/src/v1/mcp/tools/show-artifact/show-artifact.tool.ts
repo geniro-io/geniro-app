@@ -70,7 +70,7 @@ export class ShowArtifactTool extends BaseMcpTool {
             {
               runId,
               artifactId: outcome.artifactId,
-              title: artifact.title,
+              title: outcome.title,
               // Woken with the link if the share has to wait for the user
               // to sign in.
               asker: {

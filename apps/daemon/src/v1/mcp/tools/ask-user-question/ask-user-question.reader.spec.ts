@@ -108,7 +108,19 @@ describe('the deferred arm', () => {
 });
 
 describe('namedPagesLeftOutText', () => {
-  it('names the page the card would leave out, and the artifacts to pass instead, three at most', () => {
+  it('names the page the card would leave out, and the artifacts to pass instead', () => {
+    const text = namedPagesLeftOutText(
+      [
+        { artifactId: 'plan', title: 'Launch plan', version: 1 },
+        { artifactId: 'report', title: 'Quarterly report', version: 1 },
+      ],
+      ['voices'],
+    );
+    expect(text).toContain("«Launch plan» ('plan')");
+    expect(text).toContain("artifacts: ['voices', 'plan', 'report']");
+  });
+
+  it('lists every page needed and offers no ready list when a card cannot show them all', () => {
     const text = namedPagesLeftOutText(
       [
         { artifactId: 'plan', title: 'Launch plan', version: 1 },
@@ -117,7 +129,11 @@ describe('namedPagesLeftOutText', () => {
       ],
       ['voices'],
     );
-    expect(text).toContain("«Launch plan» ('plan')");
-    expect(text).toContain("artifacts: ['voices', 'plan', 'report']");
+    expect(text).toContain(
+      "at most 3 pages, and this question needs 4: 'voices', 'plan', 'report', 'chart'.",
+    );
+    expect(text).toContain('one summary page');
+    expect(text).not.toContain('artifacts: [');
+    expect(text).toContain('The question was not asked.');
   });
 });

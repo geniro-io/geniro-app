@@ -1975,11 +1975,16 @@ function setup(
     // A stub store: the real one refuses the short run ids these fakes mint,
     // and what it writes is pinned in its own spec.
     {
-      publish: async () =>
+      publish: async (_runId: string, artifact: { title?: string }) =>
         pageStore.refusal === null
           ? {
               ok: true,
-              stored: { artifactId: 'artifact-1', version: 1, key: 'page-key' },
+              stored: {
+                artifactId: 'artifact-1',
+                version: 1,
+                title: artifact.title,
+                key: 'page-key',
+              },
             }
           : { ok: false, reason: pageStore.refusal },
     } as unknown as ArtifactStoreService,

@@ -236,8 +236,8 @@ import { proposePlanInstructions } from '../tools/propose-plan/propose-plan.inst
 import { showArtifactInstructions } from '../tools/show-artifact/show-artifact.instructions';
 import { ShowArtifactTool } from '../tools/show-artifact/show-artifact.tool';
 import { showUiInstructions } from '../tools/show-ui/show-ui.instructions';
-import { TeamNotesTool } from '../tools/team-notes/team-notes.tool';
 import { ShowUiTool } from '../tools/show-ui/show-ui.tool';
+import { TeamNotesTool } from '../tools/team-notes/team-notes.tool';
 import { McpServerService } from './mcp-server.service';
 import type {
   ServedToolCall,
@@ -3607,7 +3607,12 @@ describe('McpServerService', () => {
     const published: unknown[] = [];
     artifacts.register('run-1', 'agent', async (artifact) => {
       published.push(artifact);
-      return { status: 'published', artifactId: 'migration-plan', version: 1 };
+      return {
+        status: 'published',
+        artifactId: 'migration-plan',
+        version: 1,
+        title: 'Migration plan',
+      };
     });
     const { json } = await post(
       artifactService(artifacts),
@@ -3645,7 +3650,12 @@ describe('McpServerService', () => {
     const callers: string[] = [];
     artifacts.register('run-1', 'agent', async (_artifact, caller) => {
       callers.push(caller);
-      return { status: 'published', artifactId: 'plan', version: 1 };
+      return {
+        status: 'published',
+        artifactId: 'plan',
+        version: 1,
+        title: 'Plan',
+      };
     });
     const call = rpc('tools/call', {
       name: HOST_ARTIFACT_TOOL,
@@ -3666,6 +3676,7 @@ describe('McpServerService', () => {
         status: 'published',
         artifactId: 'x',
         version: 1,
+        title: 'X',
       }));
       if (inTeam) {
         // What the executor does for every team run.
@@ -3714,6 +3725,7 @@ describe('McpServerService', () => {
         status: 'published',
         artifactId: 'report',
         version: 2,
+        title: 'Report',
       }));
       return artifacts;
     };
@@ -3897,7 +3909,12 @@ describe('McpServerService', () => {
     const published: unknown[] = [];
     artifacts.register('run-1', 'agent', async (artifact) => {
       published.push(artifact);
-      return { status: 'published', artifactId: 'plan', version: 3 };
+      return {
+        status: 'published',
+        artifactId: 'plan',
+        version: 3,
+        title: 'Plan',
+      };
     });
     const { json } = await post(
       artifactService(artifacts),
@@ -3978,7 +3995,7 @@ describe('McpServerService', () => {
     const published: unknown[] = [];
     artifacts.register('run-1', 'agent', async (artifact) => {
       published.push(artifact);
-      return { status: 'published', artifactId: 'x', version: 1 };
+      return { status: 'published', artifactId: 'x', version: 1, title: 'X' };
     });
     const { json } = await post(
       artifactService(artifacts),

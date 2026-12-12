@@ -35,6 +35,7 @@ import {
   MAX_ARTIFACT_HTML_BYTES,
   MAX_ARTIFACT_ID_LENGTH,
 } from '../chat.types';
+import type { ItemDao } from '../dao/item.dao';
 import type { RunDao } from '../dao/run.dao';
 import { applyArtifactEdits } from '../utils/artifact-edits';
 import {
@@ -66,6 +67,7 @@ import {
   readStoredNames,
   withStoredMedia,
 } from '../utils/artifact-page-media';
+import { readArtifactRow } from '../utils/artifact-row';
 import { fsErrorCode } from '../utils/fs-error-code';
 import { localMediaRoots, systemMediaRoots } from '../utils/local-media-roots';
 
@@ -79,12 +81,19 @@ export interface ArtifactStoreOptions {
    * image may come from are the system temp ones.
    */
   runs?: Pick<RunDao, 'getById'>;
+  /**
+   * The run's `show_artifact` rows, oldest first: where a page's title is read
+   * from when edits name none.
+   */
+  artifactRows?: (runId: string) => ReturnType<ItemDao['artifactRows']>;
 }
 
 /** What one published artifact is, once it is on disk. */
 export interface StoredArtifact {
   artifactId: string;
   version: number;
+  /** The title this publish named, else the one the page already had. */
+  title: string;
   key: string;
   /** The page's kind: the one this publish named, else the one its previous version kept. */
   kind: ArtifactKind | null;
@@ -93,12 +102,12 @@ export interface StoredArtifact {
 /** The transcript row that announces a stored page. */
 export function hostArtifactRowOf(
   stored: StoredArtifact,
-  artifact: HostArtifactFields,
+  artifact: Pick<HostArtifactFields, 'summary'>,
 ): HostArtifactRow {
   return {
     artifactId: stored.artifactId,
     version: stored.version,
-    title: artifact.title,
+    title: stored.title,
     key: stored.key,
     ...(artifact.summary === undefined ? {} : { summary: artifact.summary }),
     ...(stored.kind === null ? {} : { kind: stored.kind }),
@@ -171,6 +180,7 @@ export class ArtifactStoreService {
   private readonly logger = new Logger(ArtifactStoreService.name);
   private readonly root: string;
   private readonly runs: Pick<RunDao, 'getById'> | undefined;
+  private readonly artifactRows: ArtifactStoreOptions['artifactRows'];
   /**
    * Runs this process has removed. A publish that was reading its images when the
    * run went away checks this before it writes, so it cannot recreate the run's
@@ -182,6 +192,7 @@ export class ArtifactStoreService {
     this.root =
       options.root ?? join(environment.userDataDir, ARTIFACTS_DIR_NAME);
     this.runs = options.runs;
+    this.artifactRows = options.artifactRows;
   }
 
   /**
@@ -213,6 +224,7 @@ export class ArtifactStoreService {
     }
     let source: string;
     let base: PatchBase | null = null;
+    let title = artifact.title;
     if ('patch' in artifact) {
       const resolved = this.resolvePatch(runId, artifact.id, artifact.patch);
       if (!resolved.ok) {
@@ -220,8 +232,16 @@ export class ArtifactStoreService {
       }
       base = resolved.base;
       source = resolved.source;
+      title ??= await this.titleOf(runId, base.artifactId);
     } else {
       source = artifact.html;
+    }
+    if (title === undefined) {
+      return {
+        ok: false,
+        reason:
+          "no title is recorded for this page — send 'title' with the edits",
+      };
     }
     const bytes = Buffer.byteLength(source, 'utf8');
     if (bytes > MAX_ARTIFACT_HTML_BYTES) {
@@ -345,10 +365,26 @@ export class ArtifactStoreService {
       stored: {
         artifactId,
         version: meta.version,
+        title,
         key: meta.key,
         kind: meta.kind ?? null,
       },
     };
+  }
+
+  /** The title the page's newest row carries, or undefined when the run has none. */
+  private async titleOf(
+    runId: string,
+    artifactId: string,
+  ): Promise<string | undefined> {
+    const rows = (await this.artifactRows?.(runId)) ?? [];
+    for (const row of rows.toReversed()) {
+      const page = readArtifactRow(row);
+      if (page?.artifactId === artifactId) {
+        return page.title;
+      }
+    }
+    return undefined;
   }
 
   /**

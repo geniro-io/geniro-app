@@ -3578,6 +3578,7 @@ describe('ChatService', () => {
         status: 'published',
         artifactId: 'plan',
         version: 1,
+        title: 'Migration plan',
       });
       const rows = itemDao.items.filter(
         (item) => item.kind === 'show_artifact',
@@ -3635,6 +3636,7 @@ describe('ChatService', () => {
         status: 'published',
         artifactId: 'plan',
         version: 2,
+        title: 'Migration plan (revised)',
       });
       const rows = itemDao.items.filter(
         (item) => item.kind === 'show_artifact',

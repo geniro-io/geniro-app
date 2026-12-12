@@ -12,12 +12,16 @@ export type SynonymArgs =
  * A synonym sent beside that name, or beside another synonym of it, must agree
  * with it — unless `canonicalWins`, where a synonym sent beside the name it
  * stands for is dropped and the name's value kept. A null is left for the
- * tool's own reader, which reads it as absent.
+ * tool's own reader, which reads it as absent. `showValues` adds the two
+ * values to a refusal, for an argument whose values are short.
  */
 export function applyArgSynonyms(
   args: Record<string, unknown>,
   synonyms: ArgSynonyms,
-  { canonicalWins = false }: { canonicalWins?: boolean } = {},
+  {
+    canonicalWins = false,
+    showValues = false,
+  }: { canonicalWins?: boolean; showValues?: boolean } = {},
 ): SynonymArgs {
   const renamed = new Map<string, unknown>();
   const givenAs = new Map<string, string>();
@@ -40,9 +44,12 @@ export function applyArgSynonyms(
       earlier !== undefined &&
       JSON.stringify(renamed.get(name)) !== JSON.stringify(value)
     ) {
+      const values = showValues
+        ? ` (${JSON.stringify(renamed.get(name))} and ${JSON.stringify(value)})`
+        : '';
       return {
         ok: false,
-        error: `send ${name} once — ${earlier} and ${key} name the same argument and disagree`,
+        error: `send ${name} once — ${earlier} and ${key} name the same argument and disagree${values}`,
       };
     }
     renamed.set(name, value);
@@ -113,6 +120,35 @@ export function withSynonymProperties(
 /** A refusal that opens with the call the tool expects, then says what was wrong. */
 export function leadWithCall(rightCall: string, reason: string): string {
   return `${rightCall}\n${reason}`;
+}
+
+/** A whole number a model wrote as text ("41") read as the number; anything else as it came. */
+export function countFromText(value: unknown): unknown {
+  return typeof value === 'string' && /^\d+$/.test(value.trim())
+    ? Number(value.trim())
+    : value;
+}
+
+/** A count from 1 up, sent as a number or as its digits; else null. */
+export function positiveCount(value: unknown): number | null {
+  const count = countFromText(value);
+  return typeof count === 'number' && Number.isSafeInteger(count) && count >= 1
+    ? count
+    : null;
+}
+
+/** The call's arguments with each named count that came as digit text read as a number. */
+export function readCounts(
+  args: Record<string, unknown>,
+  keys: readonly string[],
+): Record<string, unknown> {
+  const read = { ...args };
+  for (const key of keys) {
+    if (Object.hasOwn(read, key)) {
+      read[key] = countFromText(read[key]);
+    }
+  }
+  return read;
 }
 
 /** A count over its tool's limit, read as the limit instead of refused. */

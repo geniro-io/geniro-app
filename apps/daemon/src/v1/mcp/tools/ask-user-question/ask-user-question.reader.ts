@@ -3,6 +3,7 @@ import { MAX_HOST_QUESTION_TITLE_LENGTH } from '../../../agents/utils/host-quest
 import {
   MAX_QUESTION_ATTACHMENTS,
   type QuestionPage,
+  tooManyQuestionPagesText,
 } from '../../../agents/utils/question-attachments';
 
 export const MAX_QUESTION_ARTIFACT_ID_LENGTH = 200;
@@ -45,10 +46,7 @@ export function readQuestionArtifacts(
     }
   }
   if (ids.length > MAX_QUESTION_ATTACHMENTS) {
-    return {
-      ok: false,
-      error: `'artifacts' may name at most ${MAX_QUESTION_ATTACHMENTS} pages.`,
-    };
+    return { ok: false, error: tooManyQuestionPagesText(ids) };
   }
   return { ok: true, ids };
 }
@@ -74,11 +72,12 @@ export function namedPagesLeftOutText(
   const named = leftOut
     .map((page) => `«${page.title}» ('${page.artifactId}')`)
     .join(', ');
-  const ids = [...passed, ...leftOut.map((page) => page.artifactId)]
-    .slice(0, MAX_QUESTION_ATTACHMENTS)
-    .map((id) => `'${id}'`)
-    .join(', ');
-  return `The question names ${named}, a page this thread published, but 'artifacts' does not pass it, so the card would show no page. Ask again with artifacts: [${ids}]. The question was not asked.`;
+  const ids = [...passed, ...leftOut.map((page) => page.artifactId)];
+  const retry =
+    ids.length > MAX_QUESTION_ATTACHMENTS
+      ? tooManyQuestionPagesText(ids)
+      : `Ask again with artifacts: [${ids.map((id) => `'${id}'`).join(', ')}].`;
+  return `The question names ${named}, a page this thread published, but 'artifacts' does not pass it, so the card would show no page. ${retry} The question was not asked.`;
 }
 
 /**

@@ -5,6 +5,7 @@ import {
   type ArgSynonyms,
   clampCount,
   leadWithCall,
+  readCounts,
 } from '../../../../utils/tool-arg-synonyms';
 import {
   TEAM_NOTES_DEFAULT_LIMIT,
@@ -75,29 +76,73 @@ function readNotesArgs(args: Record<string, unknown>) {
         'team_notes has no word search — narrow it by kind, author, since or before',
     };
   }
+  if (
+    [args.page, args.offset].some(
+      (value) => value !== undefined && value !== null,
+    )
+  ) {
+    return {
+      ok: false as const,
+      error:
+        'team_notes has no page or offset — read older notes with before, the note number the last reply names',
+    };
+  }
   const renamed = applyArgSynonyms(args, TEAM_NOTES_SYNONYMS);
-  return renamed.ok
-    ? readToolArgs(
-        TeamNotesArgsSchema,
-        clampCount(renamed.args, 'limit', TEAM_NOTES_MAX_LIMIT),
-      )
-    : renamed;
+  if (!renamed.ok) {
+    return renamed;
+  }
+  const counted = readCounts(renamed.args, ['since', 'before', 'limit']);
+  const notANumber = ['since', 'before'].find(
+    (key) => typeof counted[key] === 'string',
+  );
+  if (notANumber !== undefined) {
+    return {
+      ok: false as const,
+      error: `\`${notANumber}\` is a note number, not a time — send the number a note's header or the last reply names`,
+    };
+  }
+  return readToolArgs(
+    TeamNotesArgsSchema,
+    clampCount(counted, 'limit', TEAM_NOTES_MAX_LIMIT),
+  );
 }
 
-function listHeader(outcome: TeamNotesReadOutcome): string {
-  const older =
+/** The call that reads the page after this one, with the filters of this read. */
+function nextPageCall(
+  query: TeamNotesQuery,
+  nextBefore: number | null,
+): string {
+  const given = [
+    query.since === null ? null : `since: ${query.since}`,
+    query.kinds.length === 0 ? null : `kind: ${JSON.stringify(query.kinds)}`,
+    query.author === null ? null : `author: ${JSON.stringify(query.author)}`,
+    query.includeSuperseded ? 'include_superseded: true' : null,
+    query.limit === TEAM_NOTES_DEFAULT_LIMIT ? null : `limit: ${query.limit}`,
+    nextBefore === null ? null : `before: ${nextBefore}`,
+  ].filter((argument) => argument !== null);
+  return `team_notes({${given.join(', ')}})`;
+}
+
+function listHeader(
+  outcome: TeamNotesReadOutcome,
+  query: TeamNotesQuery,
+): string {
+  const rest =
     outcome.olderRemaining > 0 && outcome.nextBefore !== null
-      ? ` ${outcome.olderRemaining} older ${outcome.olderRemaining === 1 ? 'note matches' : 'notes match'}: call again with before=${outcome.nextBefore}.`
-      : '';
-  return `${outcome.notes.length} team ${outcome.notes.length === 1 ? 'note' : 'notes'}, newest first.${older}`;
+      ? `${outcome.olderRemaining} older ${outcome.olderRemaining === 1 ? 'note matches' : 'notes match'}. Next page (since and before are note numbers, not times): ${nextPageCall(query, outcome.nextBefore)}.`
+      : 'That is every note that matches.';
+  return `${outcome.notes.length} team ${outcome.notes.length === 1 ? 'note' : 'notes'}, newest first. ${rest}`;
 }
 
-function unreadHeader(outcome: TeamNotesReadOutcome): string {
-  const more =
+function unreadHeader(
+  outcome: TeamNotesReadOutcome,
+  query: TeamNotesQuery,
+): string {
+  const rest =
     outcome.olderRemaining > 0
-      ? ` ${outcome.olderRemaining} more unread: call team_notes again.`
-      : '';
-  return `${outcome.notes.length} unread team ${outcome.notes.length === 1 ? 'note' : 'notes'}, newest first.${more}`;
+      ? `${outcome.olderRemaining} more unread. Next page: ${nextPageCall(query, null)}.`
+      : 'That is every unread note.';
+  return `${outcome.notes.length} unread team ${outcome.notes.length === 1 ? 'note' : 'notes'}, newest first. ${rest}`;
 }
 
 /**
@@ -107,6 +152,7 @@ function unreadHeader(outcome: TeamNotesReadOutcome): string {
  */
 export function teamNotesResultText(
   outcome: TeamNotesReadOutcome | HostSinkUnavailable,
+  query: TeamNotesQuery,
   tag = randomFenceTag('note'),
 ): string {
   if (outcome.status === 'unavailable') {
@@ -119,7 +165,9 @@ export function teamNotesResultText(
     );
   } else {
     lines.push(
-      outcome.unreadOnly ? unreadHeader(outcome) : listHeader(outcome),
+      outcome.unreadOnly
+        ? unreadHeader(outcome, query)
+        : listHeader(outcome, query),
       ...fencedTeamNotes(outcome.notes, tag),
     );
   }

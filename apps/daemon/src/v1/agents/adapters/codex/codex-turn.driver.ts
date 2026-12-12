@@ -844,6 +844,10 @@ export class CodexTurnDriver {
         return 'starting the conversation';
       case 'thread_resume':
         return 'reopening the conversation';
+      case 'account_read':
+        return 'reading its sign-in';
+      case 'model_list':
+        return 'listing its models';
       case 'turn_start':
         return 'starting the turn';
       case 'compact':

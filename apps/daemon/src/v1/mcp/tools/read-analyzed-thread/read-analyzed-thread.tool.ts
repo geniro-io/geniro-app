@@ -94,7 +94,7 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
         read.query.view === 'digest' &&
         read.query.section !== undefined
       ) {
-        const frozen = await this.threads.digestToolUsage(turn);
+        const frozen = await this.threads.frozenToolUsage(turn);
         return this.text(
           analyzedThreadResultText(
             'error' in frozen

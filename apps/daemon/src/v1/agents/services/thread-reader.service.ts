@@ -26,7 +26,6 @@ import {
   type AnalysisSource,
   type AnalysisSpanKind,
   type DigestToolUsage,
-  DigestToolUsageSchema,
   type FoldedRun,
   type ReadAnalyzedThreadArgs,
   type RecommendationsTeamPopulation,
@@ -48,7 +47,7 @@ import { analysedRunIdsOf, analysedSourceOf } from '../utils/analysed-runs';
 import { CHAT_LANE, laneOf } from '../utils/analysis-lane';
 import { callWorkedMsByStart } from '../utils/call-worked';
 import { collapseImageBlocks } from '../utils/collapse-image-blocks';
-import { shownToolUsage } from '../utils/digest-tool-usage';
+import { shownToolUsage, toolUsageIn } from '../utils/digest-tool-usage';
 import { eventLoopSlicer } from '../utils/event-loop-slices';
 import { failedCallErrors } from '../utils/failed-call-errors';
 import { type FailedCall, groupFailures } from '../utils/failure-groups';
@@ -194,13 +193,13 @@ export function maskedAnswer(answer: Answer): Answer {
 }
 
 /** The frozen counters as view=digest lists them, naming where the rest are. */
-function listedToolUsage(toolUsage: unknown): unknown {
-  const parsed = DigestToolUsageSchema.safeParse(toolUsage);
-  if (!parsed.success) {
-    return toolUsage;
+function listedToolUsage(digest: Record<string, unknown>): unknown {
+  const usage = toolUsageIn(digest);
+  if (usage === null) {
+    return digest.toolUsage;
   }
-  const shown = shownToolUsage(parsed.data);
-  const unlisted = parsed.data.rows.length - shown.rows.length;
+  const shown = shownToolUsage(usage);
+  const unlisted = usage.rows.length - shown.rows.length;
   return unlisted === 0
     ? shown
     : {
@@ -534,11 +533,11 @@ export class ThreadReaderService {
     if ('error' in frozen) {
       return frozen.error;
     }
-    const { threads, flags, goneFlags, toolUsage, ...rest } = frozen.digest;
+    const { threads, flags, goneFlags, ...rest } = frozen.digest;
     return pagedAnswer(
       maskedAnswer({
         ...rest,
-        toolUsage: listedToolUsage(toolUsage),
+        toolUsage: listedToolUsage(frozen.digest),
         threads,
         flags,
         goneFlags,
@@ -549,16 +548,16 @@ export class ThreadReaderService {
   }
 
   /** The usage counters frozen on a system analysis, every row of them. */
-  async digestToolUsage(
+  async frozenToolUsage(
     turn: AnalysisReadScope,
   ): Promise<{ usage: DigestToolUsage } | { error: Answer }> {
     const frozen = await this.frozenDigest(turn);
     if ('error' in frozen) {
       return frozen;
     }
-    const parsed = DigestToolUsageSchema.safeParse(frozen.digest.toolUsage);
-    return parsed.success
-      ? { usage: parsed.data }
+    const usage = toolUsageIn(frozen.digest);
+    return usage !== null
+      ? { usage }
       : {
           error: {
             error: 'DIGEST_GONE',

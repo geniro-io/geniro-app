@@ -14,7 +14,6 @@ import {
   type AnalysisSink,
   type AnalysisTurn,
   type DigestToolUsage,
-  DigestToolUsageSchema,
   type ItemWire,
   KNOWLEDGE_ITEM_KINDS,
   KNOWLEDGE_MOVE_SOURCES,
@@ -30,6 +29,7 @@ import {
   type RecommendationsTeamStats,
   type RecommendationsTiming,
   type RowOrigin,
+  SYSTEM_DIGEST_TOOL_USAGE_ROWS,
   SYSTEM_RECOMMENDATION_TARGETS,
   type TeamPopulationReader,
   type TeamVersionIndexReader,
@@ -45,7 +45,7 @@ import {
   overlayProjectIdsOf,
 } from '../utils/analysed-runs';
 import { laneOf } from '../utils/analysis-lane';
-import { asRecord } from '../utils/json-util';
+import { toolUsageIn } from '../utils/digest-tool-usage';
 import {
   everySelectedMarked,
   knowledgeWriteOf,
@@ -398,10 +398,7 @@ export class AnalysisReportsService {
     if (run?.analysisDigest === null || run?.analysisDigest === undefined) {
       return null;
     }
-    const parsed = DigestToolUsageSchema.safeParse(
-      asRecord(JSON.parse(run.analysisDigest))?.toolUsage,
-    );
-    return parsed.success ? parsed.data : null;
+    return toolUsageIn(JSON.parse(run.analysisDigest));
   }
 
   /** Each flag an item says it answers must be one agents raised. */
@@ -765,7 +762,7 @@ export function checkToolItems(
     const figures = figuresOf(usage, tool);
     if (figures === undefined) {
       problems.push(
-        `UNKNOWN_TOOL_SUBJECT — ${item.id}: ${tool.subjectKind} ${tool.subject}${tool.source === '' ? '' : ` (${tool.source})`} is not in view=digest toolUsage (section="toolUsage" lists the rows past its first page of subjects) — name a subject, its kind and source exactly as it lists them`,
+        `UNKNOWN_TOOL_SUBJECT — ${item.id}: ${tool.subjectKind} ${tool.subject}${tool.source === '' ? '' : ` (${tool.source})`} is not in view=digest toolUsage (section="toolUsage" lists the rows past the first ${SYSTEM_DIGEST_TOOL_USAGE_ROWS}) — name a subject, its kind and source exactly as it lists them`,
       );
       continue;
     }

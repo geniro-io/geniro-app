@@ -225,7 +225,8 @@ describe.each(['zsh', 'bash'] as const)('kill guard in %s -c', (shell) => {
   ])('refuses %s by name before any program could signal', (line, program) => {
     const result = run(shell, line);
 
-    expect(result.status).toBe(1);
+    // GNU xargs exits 123 when its command fails, BSD xargs exits 1.
+    expect(line.includes('xargs ') ? [1, 123] : [1]).toContain(result.status);
     expect(result.stderr).toContain(
       `geniro: refused kill: ${program} picks processes by name or command line`,
     );

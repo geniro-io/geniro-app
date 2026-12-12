@@ -181,6 +181,7 @@ describe('McpServerRow', () => {
       expect.arrayContaining(['sm:hidden', 'line-clamp-2']),
     );
     expect(classes).not.toContain('truncate');
+    expect(classes.filter((name) => /^(p|py|pb)-/.test(name))).toEqual([]);
 
     act(() => reason.click());
     expect(onPress).toHaveBeenCalledTimes(1);

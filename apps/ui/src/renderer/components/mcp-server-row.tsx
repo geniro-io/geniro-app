@@ -223,7 +223,7 @@ export function McpServerRow({
         <p
           data-slot="mcp-server-phone-line"
           onClick={open?.onPress}
-          className="-mt-[4px] line-clamp-2 pr-[14px] pb-[8px] pl-[54px] text-[12px] break-words text-muted-foreground sm:hidden">
+          className="-mt-[4px] mb-[8px] line-clamp-2 pr-[14px] pl-[54px] text-[12px] break-words text-muted-foreground sm:hidden">
           {lineText}
         </p>
       )}

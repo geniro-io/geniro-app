@@ -7,3 +7,4 @@
 ### Fixed
 
 - **Phone:** the Project, Folder and Branch sheets of a new chat mark the current choice
+- **Phone:** sheets close with a swipe down; a swipe inside a list scrolls it and closes only from the top.

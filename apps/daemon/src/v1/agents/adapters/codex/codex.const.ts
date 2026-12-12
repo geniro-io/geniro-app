@@ -26,7 +26,7 @@ export const CODEX_MODEL_MISMATCH_MESSAGE =
  * runs on the sign-in's own default instead of failing.
  */
 export const CODEX_MODEL_SUBSTITUTED_MESSAGE =
-  "codex's config.toml names %configured, which this ChatGPT sign-in cannot run, so this conversation runs on %model, the sign-in's default. Pick a model in the model menu to choose another.";
+  "%configured isn't available on this ChatGPT sign-in, so %model is used.";
 
 /** The provider `thread/start` names for OpenAI's own models. */
 export const CODEX_OPENAI_PROVIDER = 'openai';

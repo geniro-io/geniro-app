@@ -1460,7 +1460,7 @@ describe('a turn with no model picked, on OpenAI’s models', () => {
       type: 'notice',
       severity: 'info',
       message:
-        "codex's config.toml names gpt-6.1-sol, which this ChatGPT sign-in cannot run, so this conversation runs on gpt-6-luna, the sign-in's default. Pick a model in the model menu to choose another.",
+        "gpt-6.1-sol isn't available on this ChatGPT sign-in, so gpt-6-luna is used.",
     });
   });
 

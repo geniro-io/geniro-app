@@ -18,6 +18,9 @@ export interface AgentOpInit {
  */
 export class AgentOp {
   readonly memberName: string;
+  step = 'starting';
+  /** Set once input or a navigation has left for the page. */
+  sent = false;
   blockedHost: string | null = null;
   authBlocked = false;
   /** Set when the page's beforeunload guard kept it. */

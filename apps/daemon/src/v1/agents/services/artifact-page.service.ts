@@ -48,6 +48,7 @@ export class ArtifactPageService {
             artifactId,
             key,
           ),
+          this.store.kind(runId, artifactId, key),
         );
   }
 
@@ -144,6 +145,9 @@ export class ArtifactPageService {
     const html = this.store.read(runId, artifactId, version, key);
     return html === null
       ? null
-      : renderArtifactDocument(this.inline(runId, artifactId, key, html));
+      : renderArtifactDocument(
+          this.inline(runId, artifactId, key, html),
+          this.store.kind(runId, artifactId, key),
+        );
   }
 }

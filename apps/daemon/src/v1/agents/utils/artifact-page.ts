@@ -1,3 +1,4 @@
+import type { ArtifactKind } from '../chat.types';
 import {
   ARTIFACT_IMAGE_FILE,
   ARTIFACT_IMAGES_DIR,
@@ -523,6 +524,12 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
 })();
 `.trim();
 
+const BODY_FONT_SIZE = '14px';
+const BODY_LINE_HEIGHT = '1.55';
+const HEADING_LINE_HEIGHT = '1.3';
+const HEADING_WEIGHT = '600';
+const HEADING_SIZE = { h1: '1.6em', h2: '1.3em', h3: '1.1em', h4: '1em' };
+
 /**
  * The base styling every artifact starts from — in the app's frame AND in the
  * file the user saves, so the two look the same.
@@ -546,11 +553,11 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
  * past the frame, as block layout never did. A page that styles `html` or
  * `body` itself still wins.
  *
- * How a bare element looks is {@link ELEMENT_STYLE}'s, one layer lower.
- * Everything else about how a page LOOKS is the agent's, and is asked for where
- * the agent can act on it — the `show_artifact` tool's own description — rather
- * than legislated here, since a page's own CSS wins by construction and a floor
- * cannot reach inside its markup.
+ * How a bare element looks is {@link ELEMENT_STYLE}'s, one layer lower. The
+ * type and the ground every page shares whatever its own CSS says are the house
+ * style's ({@link houseStyleBlock}); everything else about how a page LOOKS is
+ * the agent's, and is asked for where the agent can act on it — the
+ * `show_artifact` tool's own description.
  *
  * The GROUND is not here, because the two readings need different ones: see
  * {@link FRAME_GROUND}.
@@ -566,8 +573,8 @@ body {
   padding: 16px;
   color: ${themeVar('fg')};
   font-family: ${themeVar('font')};
-  font-size: 14px;
-  line-height: 1.55;
+  font-size: ${BODY_FONT_SIZE};
+  line-height: ${BODY_LINE_HEIGHT};
   -webkit-font-smoothing: antialiased;
 }
 :root { color-scheme: light dark; }
@@ -610,11 +617,11 @@ a { color: ${themeVar('primary')}; }
  */
 const ELEMENT_STYLE = `
 :root { accent-color: ${themeVar('primary')}; }
-h1, h2, h3, h4, h5, h6 { margin: 1.5em 0 0.5em; line-height: 1.3; font-weight: 600; text-wrap: pretty; }
-h1 { font-size: 1.6em; margin-top: 0; }
-h2 { font-size: 1.3em; }
-h3 { font-size: 1.1em; }
-h4, h5, h6 { font-size: 1em; }
+h1, h2, h3, h4, h5, h6 { margin: 1.5em 0 0.5em; line-height: ${HEADING_LINE_HEIGHT}; font-weight: ${HEADING_WEIGHT}; text-wrap: pretty; }
+h1 { font-size: ${HEADING_SIZE.h1}; margin-top: 0; }
+h2 { font-size: ${HEADING_SIZE.h2}; }
+h3 { font-size: ${HEADING_SIZE.h3}; }
+h4, h5, h6 { font-size: ${HEADING_SIZE.h4}; }
 ul, ol { padding-left: 1.5em; }
 li::marker { color: ${themeVar('muted')}; }
 hr { border: 0; border-top: 1px solid ${themeVar('border')}; margin: 1.5em 0; }
@@ -661,6 +668,11 @@ const ELEMENT_STYLE_BLOCK = `<style data-geniro="elements">@layer geniro-element
  * pasted into it — the frame shows the app's own background through, so a page
  * that sets none inherits the user's theme. A page that sets its own still wins.
  *
+ * It stays in `geniro-base`, where a page that sets its own ground still wins,
+ * because only a `prototype` page keeps its own; every other page gets the same
+ * transparent ground from the house style ({@link houseStyleBlock}), which no
+ * page rule beats.
+ *
  * The saved file must NOT carry it: a file has nothing behind it, so it would
  * land on the browser's white. Its ground is baked in by the renderer's export
  * (`artifact-export.ts`), with the theme the user was looking at; this block is
@@ -693,6 +705,54 @@ function baseStyleBlock(ground: string | null): string {
   return `${ELEMENT_STYLE_BLOCK}<style data-geniro="base">@layer geniro-base {\n${css}\n}</style>`;
 }
 
+const ICON_ELEMENTS =
+  ':empty, [class*="material-symbols"], [class*="material-icons"], .fa, [class^="fa-"], [class*=" fa-"], .bi, [class^="bi-"], [class*=" bi-"]';
+const MONO_ELEMENTS = 'code, kbd, samp, pre:not(.mermaid), .g-mono';
+
+/**
+ * The house style: the face, the ground, the body text and the heading scale
+ * every page shares, whichever agent wrote it and whatever its own CSS says.
+ *
+ * It lives in `geniro-house`, the FIRST layer ({@link ARTIFACT_LAYER_ORDER}),
+ * and is written only in `!important` declarations. An important declaration
+ * in the earliest layer outranks every other author declaration — unlayered or
+ * in a later layer, important or not, a Tailwind utility and an inline
+ * `style` attribute included; only an inline `!important` beats it. So a page
+ * that imports a serif or paints its body cream still reads in the app's face
+ * on the app's ground, and the description no longer has to be obeyed for the
+ * pages to agree.
+ *
+ * Icon fonts keep their own face, or their glyphs turn into letters: an empty
+ * element has no text of its own, only the glyph its `::before` draws, and the
+ * ligature and class-named fonts are listed. Colours,
+ * surfaces and layout inside the page stay the page's: the kit and the
+ * description ask for them, and forcing them would flatten every component.
+ */
+function houseStyleBlock(ground: string): string {
+  const css = `
+html, body { background: ${ground} !important; color: ${themeVar('fg')} !important; }
+body { font-size: ${BODY_FONT_SIZE} !important; line-height: ${BODY_LINE_HEIGHT} !important; }
+:where(html, body, body *:not(${ICON_ELEMENTS})) { font-family: ${themeVar('font')} !important; }
+:where(${MONO_ELEMENTS}, :is(${MONO_ELEMENTS}) *) { font-family: ${themeVar('font-mono')} !important; }
+:where(h1, h2, h3, h4) { font-weight: ${HEADING_WEIGHT} !important; line-height: ${HEADING_LINE_HEIGHT} !important; letter-spacing: normal !important; text-transform: none !important; font-style: normal !important; }
+:where(h1) { font-size: ${HEADING_SIZE.h1} !important; }
+:where(h2) { font-size: ${HEADING_SIZE.h2} !important; }
+:where(h3) { font-size: ${HEADING_SIZE.h3} !important; }
+:where(h4) { font-size: ${HEADING_SIZE.h4} !important; }
+`.trim();
+  return `<style data-geniro="house">@layer geniro-house {\n${css}\n}</style>`;
+}
+
+/** Geniro's styles for one reading of a page of this kind. */
+function geniroStyle(
+  kind: ArtifactKind | null,
+  ground: string | null,
+  houseGround: string,
+): string {
+  const base = baseStyleBlock(ground);
+  return kind === 'prototype' ? base : `${base}${houseStyleBlock(houseGround)}`;
+}
+
 /** `block` spliced in just before the document's last `</body>`, or appended. */
 function appendBlock(html: string, block: string): string {
   // A function replacer, so a `$&` or `$1` occurring in the agent's own styles
@@ -722,11 +782,18 @@ function appendBlock(html: string, block: string): string {
  *
  * The page RUNTIME is the exception and goes in FRONT (`withArtifactRuntime`):
  * it defines helpers the page's own script calls, so it has to exist first.
+ *
+ * `kind` is the one the page was published under: a `prototype` (a mockup of
+ * another product) keeps its own type and ground; every other page gets the
+ * house style.
  */
-export function renderArtifactPage(html: string): string {
+export function renderArtifactPage(
+  html: string,
+  kind: ArtifactKind | null = null,
+): string {
   return appendBlock(
     withArtifactRuntime(html),
-    `${baseStyleBlock(FRAME_GROUND)}<script>${ARTIFACT_WRAPPER_SCRIPT}</script>`,
+    `${geniroStyle(kind, FRAME_GROUND, 'transparent')}<script>${ARTIFACT_WRAPPER_SCRIPT}</script>`,
   );
 }
 
@@ -735,8 +802,15 @@ export function renderArtifactPage(html: string): string {
  * calls and the same base style the frame gives it — a saved page must look as
  * it did in the app — but without the frame wrapper, which is a handshake with
  * an embedder a file opened on its own will never have, and without the
- * frame's transparent ground ({@link FRAME_GROUND}).
+ * frame's transparent ground ({@link FRAME_GROUND}). The house style's ground
+ * is the theme's background instead, which the export and a share fill in.
  */
-export function renderArtifactDocument(html: string): string {
-  return appendBlock(withArtifactRuntime(html), baseStyleBlock(null));
+export function renderArtifactDocument(
+  html: string,
+  kind: ArtifactKind | null = null,
+): string {
+  return appendBlock(
+    withArtifactRuntime(html),
+    geniroStyle(kind, null, themeVar('bg')),
+  );
 }

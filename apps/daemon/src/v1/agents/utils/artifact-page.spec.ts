@@ -230,12 +230,12 @@ describe('the element floor', () => {
       page,
     )?.[1] ?? '';
 
-  it('sits in the LOWEST layer, under Tailwind’s preflight and every rule the page writes', () => {
+  it('sits in the LOWEST layer for normal rules, under Tailwind’s preflight and every rule the page writes', () => {
     // Above `base`, it would undo the reset a Tailwind page's utilities are
     // written against (`ul` with bullets back, `h1` sized up again).
     expect(elementsOf(renderArtifactPage('<p>x</p>'))).toContain('h2 {');
     const order = ARTIFACT_LAYER_ORDER.replace(/^@layer |;$/g, '').split(', ');
-    expect(order[0]).toBe('geniro-elements');
+    expect(order.slice(0, 2)).toEqual(['geniro-house', 'geniro-elements']);
     expect(order.indexOf('geniro-elements')).toBeLessThan(
       order.indexOf('base'),
     );
@@ -278,6 +278,107 @@ describe('the element floor', () => {
     expect(framed.length).toBeGreaterThan(0);
     expect(elementsOf(renderArtifactDocument('<body><p>x</p></body>'))).toBe(
       framed,
+    );
+  });
+});
+
+describe('the house style', () => {
+  const houseOf = (page: string): string =>
+    /<style data-geniro="house">@layer geniro-house \{\n([\s\S]*?)\n\}<\/style>/.exec(
+      page,
+    )?.[1] ?? '';
+  const framed = houseOf(renderArtifactPage('<body><p>x</p></body>', 'report'));
+  const saved = houseOf(
+    renderArtifactDocument('<body><p>x</p></body>', 'report'),
+  );
+
+  it('is the FIRST layer and writes only important declarations, so no rule of the page outranks it', () => {
+    // Important declarations rank by layer in reverse: the earliest layer's
+    // beats every unlayered or later one, inline style attributes included.
+    const order = ARTIFACT_LAYER_ORDER.replace(/^@layer |;$/g, '').split(', ');
+    expect(order[0]).toBe('geniro-house');
+    const declarations = framed
+      .match(/\{([^}]*)\}/g)!
+      .flatMap((rule) => rule.slice(1, -1).split(';'))
+      .map((d) => d.trim())
+      .filter(Boolean);
+    expect(declarations.length).toBeGreaterThan(10);
+    for (const declaration of declarations) {
+      expect(declaration).toMatch(/!important$/);
+    }
+  });
+
+  it('sets the app’s face everywhere but icon fonts, and its mono on code and g-mono', () => {
+    expect(framed).toMatch(
+      /:where\(html, body, body \*:not\(:empty, \[class\*="material-symbols"\], \[class\*="material-icons"\], \.fa, \[class\^="fa-"\], \[class\*=" fa-"\], \.bi, [^)]*\)\) \{ font-family: var\(--geniro-font, [^;]*!important; \}/,
+    );
+    expect(framed).toMatch(
+      /:where\(code, kbd, samp, pre:not\(\.mermaid\), \.g-mono, :is\(code, kbd, samp, pre:not\(\.mermaid\), \.g-mono\) \*\) \{ font-family: var\(--geniro-font-mono, /,
+    );
+    // The mono rule comes after the face rule: both match a code span, and
+    // with equal weight the later one decides.
+    expect(framed.indexOf('--geniro-font-mono')).toBeGreaterThan(
+      framed.indexOf('--geniro-font,'),
+    );
+  });
+
+  it('holds the body text and the element floor’s heading scale', () => {
+    expect(framed).toContain(
+      'body { font-size: 14px !important; line-height: 1.55 !important; }',
+    );
+    const elements = /<style data-geniro="elements">([\s\S]*?)<\/style>/.exec(
+      renderArtifactPage('<p>x</p>'),
+    )![1]!;
+    for (const [tag, size] of [
+      ['h1', '1.6em'],
+      ['h2', '1.3em'],
+      ['h3', '1.1em'],
+      ['h4', '1em'],
+    ]) {
+      expect(framed).toContain(
+        `:where(${tag}) { font-size: ${size} !important; }`,
+      );
+      expect(elements).toMatch(
+        new RegExp(`${tag}[^{]*\\{ font-size: ${size};`),
+      );
+    }
+    expect(framed).toMatch(
+      /:where\(h1, h2, h3, h4\) \{ font-weight: 600 !important; line-height: 1\.3 !important; letter-spacing: normal !important; text-transform: none !important; font-style: normal !important; \}/,
+    );
+  });
+
+  it('grounds the framed page on the app behind it and a saved or shared page on the theme’s background', () => {
+    expect(framed).toMatch(
+      /^html, body \{ background: transparent !important; color: var\(--geniro-fg, [^)]*\) !important; \}/,
+    );
+    expect(saved).toMatch(
+      /^html, body \{ background: var\(--geniro-bg, [^)]*\) !important; color: var\(--geniro-fg, /,
+    );
+  });
+
+  it('reads every token with a fallback, so it holds before the theme lands', () => {
+    for (const css of [framed, saved]) {
+      expect(css).not.toMatch(/var\(--geniro-[a-z0-9-]+\)/);
+    }
+  });
+
+  it('applies to a page that named no kind, and leaves a prototype its own type and ground', () => {
+    expect(houseOf(renderArtifactPage('<p>x</p>'))).toBe(framed);
+    const mockup = renderArtifactPage('<body><p>x</p></body>', 'prototype');
+    expect(mockup).not.toContain('data-geniro="house"');
+    expect(mockup).toContain('html, body { background: transparent; }');
+    expect(
+      renderArtifactDocument('<body><p>x</p></body>', 'prototype'),
+    ).not.toContain('geniro-house {');
+  });
+
+  it('lands before the document’s last `</body>`, with the base style', () => {
+    const page = renderArtifactPage('<html><body><p>x</p></body></html>');
+    expect(page.indexOf('data-geniro="house"')).toBeGreaterThan(
+      page.indexOf('data-geniro="base"'),
+    );
+    expect(page.indexOf('data-geniro="house"')).toBeLessThan(
+      page.lastIndexOf('</body>'),
     );
   });
 });

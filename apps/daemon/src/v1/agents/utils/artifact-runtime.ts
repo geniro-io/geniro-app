@@ -857,7 +857,7 @@ export const ARTIFACT_KIT_STYLE = `
 :where(.g-btn-secondary) { background: ${themeVar('surface')}; color: ${themeVar('fg')}; border-color: ${themeVar('border')}; }
 :where(.g-btn:focus-visible, .g-kanban-card:focus-visible) { outline: 2px solid ${themeVar('primary')}; outline-offset: 2px; }
 :where(svg.lucide) { width: 1em; height: 1em; flex: none; }
-:where(code, kbd, pre:not(.mermaid)) { font-family: ${themeVar('font-mono')}; }
+:where(code, kbd, pre:not(.mermaid), .g-mono) { font-family: ${themeVar('font-mono')}; }
 :where(:not(pre) > code) { font-size: 0.92em; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, ${themeVar('fg')} 10%, transparent); }
 :where(pre:not(.mermaid)) { padding: 12px; overflow-x: auto; font-size: 12.5px; line-height: 1.5; background: ${themeVar('subtle')}; border-radius: ${themeVar('radius')}; }
 :where(pre.mermaid) { margin: 0; overflow-x: auto; background: transparent; }
@@ -881,12 +881,16 @@ export const ARTIFACT_KIT_STYLE = `
  * reset its utilities assume. Without Tailwind its layers are simply empty, and
  * any CSS the page writes outside a layer outranks all of them.
  *
+ * `geniro-house` comes FIRST and holds only `!important` declarations, which
+ * rank in reverse: the earliest layer's important beats everything the page
+ * writes, so the house style (`artifact-page.ts`) holds on every page.
+ *
  * TWIN PARSER: `ARTIFACT_LAYER_ORDER` in
  * `apps/ui/src/renderer/chats/artifact-export.ts` restates this for the saved
  * file, whose theme block comes first; its spec reads this file.
  */
 export const ARTIFACT_LAYER_ORDER =
-  '@layer geniro-elements, theme, base, geniro-base, geniro, components, utilities;';
+  '@layer geniro-house, geniro-elements, theme, base, geniro-base, geniro, components, utilities;';
 
 /**
  * Tailwind v4's browser build reads every `<style type="text/tailwindcss">` in

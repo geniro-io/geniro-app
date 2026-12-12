@@ -29,8 +29,8 @@ export function showArtifactInstructions(
 ): string {
   return (
     'Publish a PAGE you have written — one HTML document this app shows beside the ' +
-    'conversation and opens full-screen, with your own layout, your own styling and working ' +
-    'interaction. ' +
+    'conversation and opens full-screen, with your own layout and working interaction, drawn in the ' +
+    'app’s house style. ' +
     'Use it when the answer is a THING TO LOOK AT rather than something to read in order: a plan laid ' +
     'out as phases with their dependencies, a mechanism drawn as a diagram, an architecture the reader ' +
     'should be able to explore, a comparison with controls to filter it, a small calculator they can ' +
@@ -108,7 +108,8 @@ export function showArtifactInstructions(
     'imports, separate local script/style files and lazy chunks do not run here; the final page must ' +
     'not depend on a dev server, runtime compilation or data fetching. Prefer native HTML or Preact ' +
     'for a small artifact rather than scaffolding an app for it. ' +
-    'Other packages from cdnjs, cdn.jsdelivr.net/npm or unpkg load too, and Google Fonts stylesheets. ' +
+    'Other packages from cdnjs, cdn.jsdelivr.net/npm or unpkg load too, and for a prototype Google Fonts ' +
+    'stylesheets. ' +
     'Everything else is blocked without an error: the page has no network of its own, so fetch(), XHR ' +
     'and WebSockets silently fail — put the data in the page. ' +
     'BUILDING BLOCKS in the app’s own look — use them for these standard parts rather than writing CSS ' +
@@ -118,25 +119,30 @@ export function showArtifactInstructions(
     '-warning, -danger, -info) for a status or pill, g-table inside a g-table-wrap (g-num on numeric ' +
     'cells and their header), numbered steps as g-step > g-step-num + g-step-body, a note as g-callout ' +
     '(+ -success, -warning, -danger), a folded section as details.g-disclosure > summary + ' +
-    'g-disclosure-body, label/value pairs as dl.g-kv, g-nowrap, g-kanban > ' +
+    'g-disclosure-body, label/value pairs as dl.g-kv, g-nowrap, g-mono for an id, path or hash set in ' +
+    'the app’s monospace, g-kanban > ' +
     'g-kanban-col > g-kanban-head + g-kanban-list > g-kanban-card, g-btn (+ g-btn-secondary), g-row, ' +
-    "g-muted. Your own rules always win over them — except CSS you put in Tailwind's @layer base, which " +
+    "g-muted. Your own rules win over them — except CSS you put in Tailwind's @layer base, which " +
     "ranks below geniro's base styles (body padding, link colour); write those rules unlayered. " +
-    "By default, keep the outer page transparent on the app's background and use its theme tokens: " +
+    'HOUSE STYLE: the app applies it to every page but a prototype, over any CSS the page writes — its ' +
+    'font on all text (its monospace on code, kbd, pre and g-mono), its ground behind the page ' +
+    '(transparent in the app, the theme background in a saved or shared copy) and its text colour, body ' +
+    'text at 14px and one size, weight and line height for each heading h1–h4. So write no ' +
+    'font-family, font import, html or body background, heading size, letter-spacing or capitals of ' +
+    'your own: the app overrides them. A look the brief names ("editorial", "paper", "journal") shapes ' +
+    'the composition only, never the house style. Colour every surface and text from the theme tokens: ' +
     '--geniro-fg, --geniro-muted, --geniro-bg, --geniro-surface, --geniro-subtle, ' +
     '--geniro-border, --geniro-primary, --geniro-primary-fg, --geniro-success, --geniro-warning, ' +
     '--geniro-danger, --geniro-chart-1…5 (series colours, in order), --geniro-radius, --geniro-font ' +
     'and --geniro-font-mono, each with a fallback (`var(--geniro-fg, #111)`). ' +
-    'When the brief calls for a distinct brand or a product mockup, define your own scoped palette, ' +
-    'surfaces and typography with readable fallbacks; Google Fonts are supported. Pair custom foreground ' +
+    'Only a page of kind prototype — a mockup of another product’s interface — keeps a palette, surfaces ' +
+    'and typography of its own, with readable fallbacks. Pair custom foreground ' +
     'and background colours explicitly: a page that sets its own text colour sets its own background too, ' +
     'and the reverse, or the app paints it on the ground that matches its text. Follow the actual host appearance using geniro.theme().dark ' +
     'and update on the window event geniro:theme; system prefers-color-scheme alone can disagree with ' +
     "the app's selected theme. Keep both appearances legible unless the user explicitly requested a " +
-    'fixed theme. A look the brief names ("Journal", "editorial", "paper") is a style, not a fixed ' +
-    'theme: draw its colours from the theme tokens, or give its own palette a dark variant that follows ' +
-    'geniro.theme().dark and geniro:theme. ' +
-    'The kit is a starting point; your own CSS can change its type, geometry and surfaces. ' +
+    'fixed theme; a prototype’s own palette gets a dark variant that follows geniro.theme().dark and ' +
+    'geniro:theme. ' +
     'To REVISE a page you already published, call this again with the SAME artifact_id — it replaces ' +
     'the page in place as a new version rather than adding a second one, which is how a plan stays ' +
     'current while you work. A different id, or none, makes a new page. ' +
@@ -145,7 +151,8 @@ export function showArtifactInstructions(
     'the last receipt named, so you never resend the whole page. Send html when you rewrite most of it. ' +
     'Edits against a version that is no longer the latest are refused; the refusal names the latest. ' +
     "Name the page's kind — plan, report, acceptance, review, comparison, prototype or other — so " +
-    "the user's cards can say what it is. " +
+    "the user's cards can say what it is; prototype only for a mockup of another product's interface, " +
+    'the one kind the house style leaves alone. ' +
     'Call it ONCE per page, and do not also write the content out as text: the user sees the page, so ' +
     'restating it shows the same thing twice. Say what it SHOWS, and what you want them to notice. ' +
     'When you then ask the user a question whose answer depends on the page, pass its artifact_id in ask_user_question’s artifacts ' +

@@ -128,6 +128,12 @@ describe('the component kit', () => {
     expect(kit).toContain(`@layer geniro {\n${ARTIFACT_KIT_STYLE}\n}`);
   });
 
+  it('sets g-mono in the app’s monospace, like code', () => {
+    expect(ARTIFACT_KIT_STYLE).toContain(
+      ':where(code, kbd, pre:not(.mermaid), .g-mono) { font-family: var(--geniro-font-mono, ',
+    );
+  });
+
   it('holds only the edge margins inside its boxes against the page, nothing else', () => {
     // A page's `h3 { margin: 24px 0 8px }` otherwise pushed a step's heading
     // a line below its number; every other kit value stays the page's to beat.

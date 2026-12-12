@@ -6657,21 +6657,26 @@ describe('McpServerService — what the descriptions tell a model', () => {
     }
   });
 
-  it('says a look the brief names is a style that still follows the dark theme', async () => {
+  it('states one house style the app applies, and invites no look of an agent’s own', async () => {
     const description = find(await everyHostTool(), HOST_ARTIFACT_TOOL);
-    const start = description.indexOf('is a style, not a fixed theme');
-    expect(start).toBeGreaterThan(-1);
-    const sentence = description.slice(
-      description.lastIndexOf('. ', start),
-      description.indexOf('. ', start),
+    expect(description).toContain(
+      'HOUSE STYLE: the app applies it to every page but a prototype, over any CSS the page writes',
     );
-    for (const named of ['"Journal"', '"editorial"', '"paper"']) {
-      expect(sentence).toContain(named);
+    expect(description).toMatch(
+      /A look the brief names \("editorial", "paper", "journal"\) shapes the composition only, never the house style\./,
+    );
+    expect(description).toContain('Pages differ by composition');
+    for (const invitation of [
+      'Choose a specific visual direction',
+      'Preserve a requested aesthetic',
+      'Google Fonts are supported',
+      'is a style, not a fixed theme',
+      'The kit is a starting point',
+      'your own styling',
+      'define your own scoped palette',
+    ]) {
+      expect(description).not.toContain(invitation);
     }
-    expect(sentence).toContain('theme tokens');
-    expect(sentence).toMatch(
-      /dark variant that follows geniro\.theme\(\)\.dark and geniro:theme/,
-    );
   });
 
   it('names only library URLs the page’s own policy admits', async () => {

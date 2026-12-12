@@ -336,8 +336,10 @@ export function SystemAnalysisPage({
               capabilitiesLoading={capabilitiesLoading}
             />
           )}
-          <Row className="min-h-row justify-between px-[14px] py-[10px]">
-            <RowText className="text-[12.5px] text-hint">
+          <Row
+            stackOnPhone
+            className="min-h-row justify-between px-[14px] py-[10px]">
+            <RowText wrapOnPhone className="text-[12.5px] text-hint">
               {nothingToAnalyse
                 ? 'Start needs at least one thread with a signal.'
                 : 'Writes one report.'}
@@ -502,7 +504,9 @@ function ThreadsDialog({
             }
           />
           <span className="grow" />
-          <RowText className="text-[12px] text-hint tabular-nums">
+          <RowText
+            wrapOnPhone
+            className="text-[12px] text-hint tabular-nums sm:shrink-0">
             {`${periodLabel(days)} · ${plural(threads.length, 'thread', 'threads')}`}
           </RowText>
         </Row>
@@ -520,7 +524,9 @@ function ThreadsDialog({
                     <RowText className="text-[13px] font-medium">
                       {thread.title ?? 'Untitled thread'}
                     </RowText>
-                    <RowText className="text-[12.5px] text-muted-foreground">
+                    <RowText
+                      wrapOnPhone
+                      className="text-[12.5px] text-muted-foreground">
                       {signalWords(thread.signals).join(' · ') ||
                         KIND_LABEL[thread.kind]}
                     </RowText>
@@ -565,12 +571,12 @@ function RunningAnalysis({
       className="min-h-row justify-between px-[14px] py-[10px]">
       <Spinner />
       <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
-        <RowText className="text-[13px] font-medium">
+        <RowText wrapOnPhone className="text-[13px] font-medium">
           {row.period === null
             ? 'An analysis is working.'
             : `An analysis of the last ${row.period.days} days is working.`}
         </RowText>
-        <RowText className="text-[12.5px] text-muted-foreground">
+        <RowText wrapOnPhone className="text-[12.5px] text-muted-foreground">
           {[startedText(row.run.createdAt), agent]
             .filter((part): part is string => part !== null)
             .join(' · ')}

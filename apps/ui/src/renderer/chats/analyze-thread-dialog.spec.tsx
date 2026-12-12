@@ -196,14 +196,16 @@ describe('AnalyzeThreadDialog', () => {
     );
   });
 
-  it('keeps the folder on the Run as line instead of wrapping it below', async () => {
+  it('keeps the folder on the Run as line at desktop width, and wraps it only on a phone', async () => {
     await render(source({ cwd: '/Users/me/code/atlas-web' }), vi.fn());
 
     const line = document.querySelector(
       '[data-slot="analysis-folder"]',
     )?.parentElement;
     expect(line?.textContent).toContain('Run as');
-    expect(line?.className).not.toContain('flex-wrap');
+    const classes = line?.className.split(' ') ?? [];
+    expect(classes).not.toContain('flex-wrap');
+    expect(classes).toContain('max-sm:flex-wrap');
   });
 
   it('draws the Run as chip with a border, as the reference does', async () => {

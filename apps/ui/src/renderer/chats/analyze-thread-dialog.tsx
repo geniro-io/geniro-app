@@ -482,7 +482,7 @@ export function AnalyzeThreadDialog({
         </div>
 
         <div className="flex flex-col gap-2">
-          <div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
+          <div className="flex items-center gap-x-2 gap-y-1 max-sm:flex-wrap text-[12.5px] text-muted-foreground">
             <span className="shrink-0">Run as</span>
             <WhoChip
               target={kind}
@@ -496,7 +496,7 @@ export function AnalyzeThreadDialog({
               look="pill"
             />
             <span
-              className="min-w-0 truncate"
+              className="min-w-0 truncate max-sm:whitespace-normal max-sm:break-words"
               data-slot="analysis-folder"
               title="Repository changes are made in this folder">
               in{' '}

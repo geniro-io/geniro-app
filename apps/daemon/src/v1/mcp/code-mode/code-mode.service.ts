@@ -67,6 +67,7 @@ import { McpCapability } from './mcp/mcp.capability';
 import {
   describeCapabilityFunction,
   type PreparedScriptCall,
+  type ScriptCallOutcome,
   type ScriptCallScope,
   type ScriptCapability,
   type ScriptCapabilityCaller,
@@ -102,12 +103,13 @@ const RAN_CALLS_SHOWN = 20;
 /**
  * One call a script started that may have changed something — every `geniro`
  * call, and each acting call beside it — as the agent is told of it once the
- * script failed. `unknown`: it had not answered when the script stopped, or
- * failed inside geniro, so it may or may not have taken effect.
+ * script failed. `unknown`: it had not answered when the script stopped, it
+ * failed inside geniro, or it is a command stopped before it ended, so it may
+ * or may not have taken effect.
  */
 export interface StartedCall {
   call: string;
-  state: 'done' | 'failed' | 'refused' | 'unknown';
+  state: ScriptCallOutcome | 'refused';
   /** The start of its answer, which names what it saved or why it was refused; absent while unknown. */
   answer?: string;
 }
@@ -864,7 +866,11 @@ export class CodeModeService {
       if (acts) {
         script.started.set(index, {
           call,
-          state: !ran ? 'refused' : answer.ok ? 'done' : 'failed',
+          state: !ran
+            ? 'refused'
+            : !answer.ok
+              ? 'failed'
+              : (prepared.outcomeOf?.(answer.value) ?? 'done'),
           answer: answerStart(text),
         });
       }

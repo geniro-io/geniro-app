@@ -144,6 +144,34 @@ describe('sh bridge — running a command', () => {
   });
 });
 
+describe('sh bridge — a script that fails after running commands', () => {
+  it('lists a command that exited non-zero as failed and one stopped or killed before it ended as unknown, so none of them reads as done', async () => {
+    const { server } = await script();
+
+    const answer = executeAnswerOf(
+      await executeCall(
+        server,
+        `
+          await sh.run('true');
+          await sh.run('exit 3');
+          await sh.run('sleep 5', { timeoutMs: 300 });
+          await sh.run('kill -KILL $$');
+          throw new Error('boom');
+        `,
+      ),
+    );
+
+    expect(
+      answer.started?.calls.map(({ call, state }) => [call, state]),
+    ).toEqual([
+      ['sh.run("true")', 'done'],
+      ['sh.run("exit 3")', 'failed'],
+      ['sh.run("sleep 5",{"timeoutMs":300})', 'unknown'],
+      ['sh.run("kill -KILL $$")', 'unknown'],
+    ]);
+  });
+});
+
 describe('sh bridge — the folder a command runs in', () => {
   it('refuses a cwd outside the chat folders as a folder the chat may not use', async () => {
     const { server } = await script();

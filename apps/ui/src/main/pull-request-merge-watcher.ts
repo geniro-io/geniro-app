@@ -1,4 +1,9 @@
-import type { DaemonHandle, PullRequestRef } from '../shared/contracts';
+import type {
+  DaemonHandle,
+  PullRequestRef,
+  PullRequestRefResult,
+} from '../shared/contracts';
+import { pullRequestsMerged } from '../shared/pull-requests-landed';
 import { readPullRequestsByRef } from './pull-requests';
 
 /**
@@ -21,9 +26,10 @@ const FETCH_TIMEOUT_MS = 10_000;
  *
  * The daemon already caps the CARDS it hands out; this caps the lookups, which
  * is the figure that actually costs a process per repository — one card can
- * name a dozen pull requests if its agent opened that many. Cards are taken in
- * the order the daemon gave them (longest-waiting first), so a capped sweep
- * still reaches every card eventually.
+ * name a dozen pull requests if its agent opened that many. Cards are taken
+ * whole, in the order the daemon gave them (longest-waiting first), so a card
+ * is never judged on part of its pull requests and a capped sweep still
+ * reaches every card eventually.
  */
 const MAX_WATCHED_PULL_REQUESTS = 60;
 
@@ -75,10 +81,11 @@ export interface MergeWatcherDeps {
  * them. A renderer timer would also die with the window and be throttled in
  * the background long before that.
  *
- * It DECIDES nothing about the board. Each tick reports a fact — this pull
- * request merged, and when — and the daemon decides what that means for the
- * card, which is what keeps the rule (a merge ends a card in review, and ends
- * nothing else) in the process that holds the row. Being wrong about a card's
+ * It reports a merge only once none of the card's pull requests is open or
+ * unreadable (`pullRequestsMerged`, the archive dialog's rule too): a card in
+ * review waits for every one of them. The daemon decides what the report
+ * means for the card, which keeps the rest of the rule (a merge ends a card
+ * in review, and ends nothing else) in the process that holds the row. Being wrong about a card's
  * column therefore costs a no-op rather than a card dragged out of the column
  * its user just chose for it. The one merge it leaves UNREPORTED is one that
  * happened before its card last reached Done (see `endsCard`): the daemon
@@ -167,23 +174,34 @@ export class PullRequestMergeWatcher {
       return;
     }
     const read = this.deps.readPullRequests ?? readPullRequestsByRef;
+    const byUrl = new Map<string, PullRequestRefResult>();
+    for (const result of await read(wanted)) {
+      byUrl.set(result.ref.url, result);
+    }
     // Every merged pull request, with GitHub's merge time — or null when gh
     // gave none, which is a different answer from "not merged".
     const merged = new Map<string, string | null>();
-    for (const result of await read(wanted)) {
-      if (result.pullRequest?.state === 'merged') {
-        merged.set(result.ref.url, result.pullRequest.mergedAt ?? null);
+    for (const [url, { pullRequest }] of byUrl) {
+      if (pullRequest?.state === 'merged') {
+        merged.set(url, pullRequest.mergedAt ?? null);
       }
     }
     if (merged.size === 0) {
       return;
     }
     for (const task of tasks) {
-      // The FIRST merged one that can still end the card, because one is
-      // enough: the card is ended by its work having landed, and a card whose
-      // agent opened three pull requests is not waiting for all three.
-      //
-      // "Can still end it" is the round. A card re-opened after Done continues
+      const results = task.pullRequests.flatMap((row) => {
+        const result = byUrl.get(row.url);
+        return result === undefined ? [] : [result];
+      });
+      if (
+        results.length < task.pullRequests.length ||
+        !pullRequestsMerged(results)
+      ) {
+        continue;
+      }
+      // The first merged one that can still end the card. "Can still end it"
+      // is the round. A card re-opened after Done continues
       // the same thread, so the pull request that ended it the first time is
       // listed and merged still. Reported, it is refused every sweep; taken
       // first, it hid this round's merge behind it. So a merge counts only if
@@ -380,8 +398,9 @@ function endsCard(mergedAt: string | null, lastDoneAt: number | null): boolean {
  *
  * Deduplicated by URL because two cards can name the same pull request — one
  * agent's branch reviewed for two tasks — and asking twice about it buys
- * nothing. The cap is applied over the flattened list rather than per card, so
- * one card with fifty captures cannot starve the rest.
+ * nothing. A card is taken whole or left for a later sweep, since its column
+ * is decided on all of its pull requests; the first card is always taken, so
+ * one with more captures than the cap is still read.
  */
 function refsOf(
   tasks: readonly AwaitingMergeTask[],
@@ -389,10 +408,11 @@ function refsOf(
 ): PullRequestRef[] {
   const byUrl = new Map<string, PullRequestRef>();
   for (const task of tasks) {
-    for (const row of task.pullRequests) {
-      if (byUrl.size >= limit) {
-        return [...byUrl.values()];
-      }
+    const added = task.pullRequests.filter((row) => !byUrl.has(row.url));
+    if (byUrl.size > 0 && byUrl.size + added.length > limit) {
+      continue;
+    }
+    for (const row of added) {
       byUrl.set(row.url, {
         owner: row.owner,
         repo: row.repo,

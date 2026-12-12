@@ -44,6 +44,7 @@ import {
   serializeTeamYaml,
 } from '../utils/team-yaml';
 import { avatarIdsIn, AvatarStoreService } from './avatar-store.service';
+import type { TeamLibraryEventBus } from './team-library-events.bus';
 
 export { TEAM_SUFFIX, TEAMS_DIR_NAME };
 
@@ -98,6 +99,7 @@ export class TeamStoreService {
   constructor(
     options: TeamStoreOptions = {},
     private readonly avatars?: AvatarStoreService,
+    private readonly events?: TeamLibraryEventBus,
   ) {
     this.dir =
       options.teamsDir ?? join(environment.userDataDir, TEAMS_DIR_NAME);
@@ -247,12 +249,14 @@ export class TeamStoreService {
         }
         throw err;
       }
+      this.events?.publish({ slug });
       return { slug, team, hash: teamFileHash(content) };
     }
     const landed = await this.createDerivedSlug(
       slugifyTeamName(team.name),
       content,
     );
+    this.events?.publish({ slug: landed });
     return { slug: landed, team, hash: teamFileHash(content) };
   }
 
@@ -275,6 +279,7 @@ export class TeamStoreService {
     this.saving.set(slug, next);
     try {
       const { wire, dropped } = await next;
+      this.events?.publish({ slug });
       void this.avatars?.sweep(dropped);
       return wire;
     } finally {
@@ -329,6 +334,7 @@ export class TeamStoreService {
     }
     const named = avatarIdsIn(await readFile(path, 'utf8').catch(() => null));
     await rm(path);
+    this.events?.publish({ slug });
     void this.avatars?.sweep(named);
   }
 
@@ -352,6 +358,7 @@ export class TeamStoreService {
       slugifyTeamName(importedName),
       content,
     );
+    this.events?.publish({ slug });
     return { slug, team, hash: teamFileHash(content) };
   }
 

@@ -107,6 +107,8 @@ vi.mock('./daemon-client', () => ({
     close(): void {
       daemonClients.live.delete(this);
     }
+    readonly teamsChangedListeners: (() => void)[] = [];
+    readonly reconnectListeners: (() => void)[] = [];
     isActive(): boolean {
       return daemonClients.live.has(this);
     }
@@ -115,6 +117,10 @@ vi.mock('./daemon-client', () => ({
       return () => {};
     }
     onProjectsChanged(): () => void {
+      return () => {};
+    }
+    onTeamsChanged(listener: () => void): () => void {
+      this.teamsChangedListeners.push(listener);
       return () => {};
     }
     // A started practice follows its sample threads.
@@ -130,7 +136,8 @@ vi.mock('./daemon-client', () => ({
     onTaskChanged(): () => void {
       return () => {};
     }
-    onReconnect(): () => void {
+    onReconnect(listener: () => void): () => void {
+      this.reconnectListeners.push(listener);
       return () => {};
     }
     onMcpRegistryChanged(): () => void {
@@ -252,6 +259,7 @@ import type { WaitReading } from './chats/waiting';
 import { DaemonClient } from './daemon-client';
 import type * as remoteSessionModule from './remote/remote-session';
 import type * as tasksModule from './tasks/Tasks';
+import { teamLibraryWrites } from './teams/team-write-signals';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -503,6 +511,43 @@ describe('App — its daemon effect run again', () => {
 
     expect(daemonClients.live.size).toBe(1);
     expect(daemonClients.live.has(ended!)).toBe(false);
+  });
+});
+
+describe('App — the team library', () => {
+  it('counts a write on a teams_changed push, and again when the socket reconnects', async () => {
+    daemonClients.live.clear();
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    const [client] = [...daemonClients.live] as {
+      teamsChangedListeners: (() => void)[];
+      reconnectListeners: (() => void)[];
+    }[];
+    const before = teamLibraryWrites.get();
+
+    await act(async () => {
+      client!.teamsChangedListeners.forEach((listener) => listener());
+    });
+    expect(teamLibraryWrites.get()).toBe(before + 1);
+
+    await act(async () => {
+      client!.reconnectListeners.forEach((listener) => listener());
+    });
+    await flush();
+    expect(teamLibraryWrites.get()).toBe(before + 2);
   });
 });
 

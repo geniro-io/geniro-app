@@ -27,6 +27,7 @@ import {
   PROJECT_MEANING,
   PROJECT_MEANING_MORE,
 } from '../projects/project-meaning';
+import { teamLibraryWrites } from '../teams/team-write-signals';
 import {
   AutopilotControl,
   autopilotIsPaused,
@@ -166,7 +167,9 @@ export function Tasks({
    * Re-read on the `active` transition rather than once at mount: this screen
    * is latch-mounted and the library is editable on the Teams page while
    * it stays mounted, so a mount-only read would go on offering yesterday's
-   * teams for the life of the window. A failed read is the EMPTY list and
+   * teams for the life of the window. While on view it also re-reads on
+   * every library write (`teamLibraryWrites`), the daemon's included, so a
+   * team made elsewhere shows by name rather than slug. A failed read is the EMPTY list and
    * never an error on this screen — a board is perfectly usable while the
    * pickers offer less than they could.
    */
@@ -180,12 +183,27 @@ export function Tasks({
     if (!active || apis === null) {
       return;
     }
-    void apis.teams
-      .listTeams()
-      .then(setTeams)
-      .catch(() => {
-        setTeams([]);
-      });
+    let live = true;
+    const read = (): void => {
+      void apis.teams
+        .listTeams()
+        .then((listed) => {
+          if (live) {
+            setTeams(listed);
+          }
+        })
+        .catch(() => {
+          if (live) {
+            setTeams([]);
+          }
+        });
+    };
+    read();
+    const offLibrary = teamLibraryWrites.subscribe(read);
+    return () => {
+      live = false;
+      offLibrary();
+    };
   }, [active, apis]);
   /**
    * Which CLIs this machine has, read ONCE — mount-only, the shape `Chats`

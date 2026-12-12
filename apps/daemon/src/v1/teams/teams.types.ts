@@ -3279,3 +3279,12 @@ export const AnalysisRunsCountSchema = z.object({
 });
 // No `.meta({ id })`: a response DTO root (see UsageStatsWireSchema).
 export type AnalysisRunsCountWire = z.infer<typeof AnalysisRunsCountSchema>;
+
+/**
+ * One library team created, saved, imported or deleted, broadcast as
+ * `teams_changed`. TWIN PARSER: `parseTeamsChanged` in
+ * `apps/ui/src/renderer/daemon-client.ts`.
+ */
+export interface TeamsChangedEvent {
+  slug: string;
+}

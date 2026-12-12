@@ -51,6 +51,7 @@ import { ShareEventBus } from '../../shares/services/share-events.bus';
 import { UsageEventBus } from '../../stats/services/usage-events.bus';
 import { SystemAnalysisEventBus } from '../../system-analysis/services/system-analysis-events.bus';
 import { TaskEventBus } from '../../tasks/services/task-events.bus';
+import { TeamLibraryEventBus } from '../../teams/services/team-library-events.bus';
 import { WsPresenceService } from '../services/ws-presence.service';
 
 /**
@@ -206,6 +207,7 @@ export class NotificationsGateway
   private commandCenterContactSubscription?: Subscription;
   private projectSubscription?: Subscription;
   private scheduleSubscription?: Subscription;
+  private teamLibrarySubscription?: Subscription;
   private resourceAlertSubscription?: Subscription;
   private stopSignInsChanged?: () => void;
   /**
@@ -244,6 +246,7 @@ export class NotificationsGateway
     @Optional() private readonly schedules?: ScheduleEventBus,
     @Optional() private readonly mcpRegistry?: McpRegistryEventBus,
     @Optional() private readonly accountSignIns?: AccountSignIns,
+    @Optional() private readonly teamLibrary?: TeamLibraryEventBus,
   ) {}
 
   afterInit(server: Server): void {
@@ -578,6 +581,21 @@ export class NotificationsGateway
       error: (err: unknown) =>
         this.logger.error(`project event bus errored: ${String(err)}`),
     });
+    // A team library write goes to every client, paired devices included: every
+    // surface that names a team by its library name reads the list again.
+    this.teamLibrarySubscription = this.teamLibrary?.allChanges().subscribe({
+      next: (change) => {
+        try {
+          server.emit('teams_changed', change);
+        } catch (err) {
+          this.logger.error(
+            `failed to broadcast teams_changed for ${change.slug}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      },
+      error: (err: unknown) =>
+        this.logger.error(`team library event bus errored: ${String(err)}`),
+    });
     // A schedule write or fire goes to every client, paired devices included:
     // the Scheduled page reads it on any of them.
     this.scheduleSubscription = this.schedules?.allChanges().subscribe({
@@ -734,6 +752,7 @@ export class NotificationsGateway
     this.activityTimeSubscription?.unsubscribe();
     this.taskSubscription?.unsubscribe();
     this.scheduleSubscription?.unsubscribe();
+    this.teamLibrarySubscription?.unsubscribe();
     this.shareSubscription?.unsubscribe();
     this.memorySubscription?.unsubscribe();
     this.lessonsSubscription?.unsubscribe();

@@ -130,6 +130,7 @@ import type { SettingsSection } from '../settings/Settings';
 import { useLineSnapshots } from '../stats/use-line-snapshots';
 import { stripFailureOf, stripMessageOf } from '../strip-failure';
 import { memberRegistryOf } from '../teams/node-mcp-switches';
+import { teamLibraryWrites } from '../teams/team-write-signals';
 import { useMemberRegistryServers } from '../teams/use-node-mcp';
 import type { AgentTerminal } from '../terminal/use-terminal-tabs';
 import { useSharedCapabilities } from '../use-capabilities';
@@ -1979,19 +1980,34 @@ export function Chats({
   // The team library is editable on the Teams page while this tab stays
   // mounted (hidden), so refetch it every time the tab becomes visible — a
   // mount-only fetch would leave the target selector stale after a save or
-  // delete over there.
+  // delete over there — and on every library write while it is on view.
   const [teamsLoaded, setTeamsLoaded] = useState(false);
   useEffect(() => {
     if (!active) {
       return;
     }
-    void teamApi
-      .listTeams()
-      .then((list) => {
-        setTeams(list);
-        setTeamsLoaded(true);
-      })
-      .catch(() => setTeams([]));
+    let live = true;
+    const read = (): void => {
+      void teamApi
+        .listTeams()
+        .then((list) => {
+          if (live) {
+            setTeams(list);
+            setTeamsLoaded(true);
+          }
+        })
+        .catch(() => {
+          if (live) {
+            setTeams([]);
+          }
+        });
+    };
+    read();
+    const offLibrary = teamLibraryWrites.subscribe(read);
+    return () => {
+      live = false;
+      offLibrary();
+    };
   }, [active, teamApi]);
 
   // A remembered team target can be gone (deleted/renamed on the Teams

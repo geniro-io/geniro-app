@@ -144,6 +144,7 @@ import { teamFiguresOf, TeamSummary as TeamSummaryStrip } from './team-summary';
 import { TeamDeleteProjects, TeamUsedBy } from './team-used-by';
 import { validateTeam } from './team-validate';
 import { TeamVersionsDialog } from './team-versions-dialog';
+import { teamLibraryWrites } from './team-write-signals';
 import { TeamsLibrary } from './teams-library';
 import {
   AUTOSAVE_DELAY_MS,
@@ -503,6 +504,15 @@ export function Teams({
     }
     void refreshList();
   }, [active, refreshList]);
+
+  useEffect(() => {
+    if (!active || started) {
+      return;
+    }
+    return teamLibraryWrites.subscribe(() => {
+      void refreshList();
+    });
+  }, [active, started, refreshList]);
 
   useEffect(() => {
     if (!notice) {

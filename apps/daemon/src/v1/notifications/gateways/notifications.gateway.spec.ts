@@ -35,6 +35,7 @@ import { ShareEventBus } from '../../shares/services/share-events.bus';
 import { UsageEventBus } from '../../stats/services/usage-events.bus';
 import { SystemAnalysisEventBus } from '../../system-analysis/services/system-analysis-events.bus';
 import { TaskEventBus } from '../../tasks/services/task-events.bus';
+import { TeamLibraryEventBus } from '../../teams/services/team-library-events.bus';
 import { WsPresenceService } from '../services/ws-presence.service';
 import { NotificationsGateway } from './notifications.gateway';
 
@@ -870,6 +871,51 @@ describe('NotificationsGateway', () => {
 
     gw.onModuleDestroy();
     bus.publishThreadMessagesChanged('r2');
+    expect(emit).toHaveBeenCalledTimes(1);
+  });
+
+  it('broadcasts a team library write to every client, phone included, until destroyed', () => {
+    const teams = new TeamLibraryEventBus();
+    const gw = new NotificationsGateway(
+      runtime,
+      new AgentEventBus(),
+      new ApprovalRegistry(),
+      new WsPresenceService(),
+      debugLog(),
+      new UsageEventBus(),
+      new TaskEventBus(),
+      partials(),
+      subagents(),
+      new ShareEventBus(),
+      new MemoryEventBus(),
+      new ProjectEventBus(),
+      new KnowledgeEventBus(),
+      new ResourceAlertEventBus(),
+      new BrowserBridgeService(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      teams,
+    );
+    const emit = vi.fn();
+    const to = vi.fn(() => ({ emit: vi.fn() }));
+    gw.afterInit({ emit, to } as unknown as Server);
+
+    teams.publish({ slug: 'release-team' });
+    expect(emit).toHaveBeenCalledWith('teams_changed', {
+      slug: 'release-team',
+    });
+    expect(to).not.toHaveBeenCalled();
+
+    gw.onModuleDestroy();
+    teams.publish({ slug: 'release-team' });
     expect(emit).toHaveBeenCalledTimes(1);
   });
 

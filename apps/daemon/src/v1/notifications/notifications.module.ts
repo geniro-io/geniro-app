@@ -17,6 +17,7 @@ import { SharesModule } from '../shares/shares.module';
 import { StatsModule } from '../stats/stats.module';
 import { SystemAnalysisModule } from '../system-analysis/system-analysis.module';
 import { TasksModule } from '../tasks/tasks.module';
+import { TeamsModule } from '../teams/teams.module';
 import { NotificationsGateway } from './gateways/notifications.gateway';
 import { WsPresenceService } from './services/ws-presence.service';
 
@@ -40,6 +41,7 @@ import { WsPresenceService } from './services/ws-presence.service';
   // Mac's browser window, a leaf with no dependency on this channel.
   // `BackgroundJobsModule` for the background jobs registry, which imports nothing.
   // `SystemAnalysisModule` for its change bus; nothing it imports imports this.
+  // `TeamsModule` for the team library bus, on the same terms.
   imports: [
     AgentsModule,
     DiagnosticsModule,
@@ -58,6 +60,7 @@ import { WsPresenceService } from './services/ws-presence.service';
     SystemAnalysisModule,
     CommandCenterModule,
     SchedulesModule,
+    TeamsModule,
   ],
   providers: [NotificationsGateway, WsPresenceService],
   // Exported for the idle shutdown: "is anyone connected?" is a fact only this

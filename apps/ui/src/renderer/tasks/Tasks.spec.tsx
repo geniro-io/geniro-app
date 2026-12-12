@@ -31,6 +31,7 @@ import {
   PROJECT_MEANING,
   PROJECT_MEANING_MORE,
 } from '../projects/project-meaning';
+import { announceTeamsChanged } from '../teams/team-write-signals';
 import { aProject, aTask } from './__tests__/fixtures';
 
 const mocks = vi.hoisted(() => ({
@@ -748,6 +749,22 @@ describe('Tasks board', () => {
     expect(
       cardNode(el).querySelector(`[title="Project: ${project.name}"]`),
     ).not.toBeNull();
+  });
+
+  it('names a team made after the board opened once the library announces it', async () => {
+    const teamCard = card({ teamSlug: 'release-team', agentKind: null });
+    mocks.reconcileTasks.mockResolvedValue([teamCard]);
+    const el = await board();
+    expect(cardNode(el).textContent).not.toContain('Release team');
+
+    mocks.listTeams.mockResolvedValue([
+      { slug: 'release-team', name: 'Release team', memberCount: 2 },
+    ] as never);
+    await act(async () => {
+      announceTeamsChanged();
+    });
+
+    expect(cardNode(el).textContent).toContain('Release team');
   });
 
   it('moves a focused card with alt and an arrow, and keeps focus on it', async () => {

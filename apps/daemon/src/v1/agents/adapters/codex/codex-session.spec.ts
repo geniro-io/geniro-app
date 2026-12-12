@@ -1487,7 +1487,11 @@ describe('a turn with no model picked, on OpenAI’s models', () => {
   it('keeps the config’s model when the list has more pages than were read', () => {
     const session = openOnOpenAi();
     answer(session, 'account/read', chatgpt);
-    answer(session, 'model/list', offered(['gpt-6-luna'], { nextCursor: 'p2' }));
+    answer(
+      session,
+      'model/list',
+      offered(['gpt-6-luna'], { nextCursor: 'p2' }),
+    );
     expect(frameFor('turn/start').params).not.toHaveProperty('model');
   });
 

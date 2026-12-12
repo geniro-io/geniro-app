@@ -4,8 +4,8 @@ import { atomicCreate } from './atomic-file';
 import {
   isSameProcess,
   readProcessStartTimes,
-  startTimeToRecord,
   type StartTimeProbe,
+  startTimeToRecord,
 } from './process-identity';
 
 /**

@@ -435,7 +435,7 @@ describe('ComposerPanel — settings that stay open on a pick', () => {
 });
 
 describe('ComposerPanel — a phone level that closes on a pick', () => {
-  it('checks the row matching the level\'s value, and closes the sheet on a pick', async () => {
+  it("checks the row matching the level's value, and closes the sheet on a pick", async () => {
     Object.defineProperty(window, 'matchMedia', {
       configurable: true,
       value: (query: string) => ({

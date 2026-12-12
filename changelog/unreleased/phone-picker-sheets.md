@@ -1,7 +1,8 @@
 ### Improved
 
-- **Phone:** a pick in the model settings sheet returns to the list of settings, which shows the new value, so the next setting is one press away; the sheet stays open until Done, Back, or a tap outside
-- **Model prices** now say which rate is which: `$8 in / $40 out per 1M`
+- **Model settings:** every setting shows its current value in the first list, in one order everywhere — Model, Effort, Approval, Profile, then Auto-compact, Code mode and the rest under Advanced — with no More settings level to open
+- **Phone:** a pick in the model settings sheet returns to that list, which shows the new value, so the next setting is one press away; the sheet stays open until Done, Back, or a tap outside
+- **Model prices** say which rate is which: `$8 in / $40 out per 1M`, and the model list states its unit once above its prices
 
 ### Fixed
 

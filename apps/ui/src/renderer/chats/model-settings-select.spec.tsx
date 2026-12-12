@@ -268,7 +268,10 @@ describe('ModelSettingsSelect', () => {
     const priced = submenuRow(el, 'Opus 5.5')!;
     expect(
       priced.querySelector('[data-slot="menu-item-hint"]')?.textContent,
-    ).toBe('$4 in / $20 out per 1M');
+    ).toBe('$4 / $20');
+    expect(submenuGroups(el)[0]?.textContent).toContain(
+      'Price per 1M tokens: input / output',
+    );
     expect(priced.getAttribute('title')).toContain('cache read $0.40');
     expect(
       submenuRow(el, 'Unknown')!.querySelector('[data-slot="menu-item-hint"]'),
@@ -342,11 +345,19 @@ describe('ModelSettingsSelect', () => {
     expect(trigger(el).textContent).toContain('Claude Opus 5');
     open(el);
     expect(axisRows(el)).toEqual([
+      'Model',
       'Effort',
       'Context window',
       'Optimize For',
-      'Model',
     ]);
+    const groups = [
+      ...el
+        .querySelector<HTMLElement>('[role="listbox"]')!
+        .querySelectorAll<HTMLElement>('[data-slot="menu-group"]'),
+    ];
+    expect(groups).toHaveLength(2);
+    expect(groups[1]!.textContent).toMatch(/^Advanced/);
+    expect(groups[1]!.textContent).toContain('Context window');
   });
 
   it('states the inherited model where a card names none, and its default rows read “project default”', () => {
@@ -412,7 +423,7 @@ describe('ModelSettingsSelect', () => {
     open(el);
     // Offered with a model that has no axes of its own: a share of the window
     // belongs to no model.
-    expect(axisRows(el)).toEqual(['Auto-compact', 'Model']);
+    expect(axisRows(el)).toEqual(['Model', 'Auto-compact']);
     expect(axisRow(el, 'Auto-compact')?.textContent).toContain('at 80%');
 
     openAxis(el, 'Auto-compact');
@@ -432,11 +443,7 @@ describe('ModelSettingsSelect', () => {
     expect(axisRows(el)).not.toContain('Auto-compact');
   });
 
-  it('leads with the PROFILE, and offers its recents behind it', () => {
-    // ASKED FOR as "давай еще Default profile тоже засунем в Opus Submenu" — it
-    // was a chip beside this one. It leads because that is the order the
-    // run-configuration editor teaches: profile, approval, then the model and
-    // everything the model offers.
+  it('lists the PROFILE with the main settings, after the model, and offers its recents behind it', () => {
     const chosen: (string | null)[] = [];
     const { el } = render({
       configDir: '/profiles/personal',
@@ -447,7 +454,7 @@ describe('ModelSettingsSelect', () => {
     });
 
     open(el);
-    expect(axisRows(el)[0]).toBe('Profile');
+    expect(axisRows(el).slice(0, 2)).toEqual(['Model', 'Profile']);
     // The LEAF on the row, like the chip it replaced: a full path is a
     // paragraph in a row that has four other settings beside it.
     expect(axisRow(el, 'Profile')?.textContent).toContain('personal');
@@ -761,13 +768,13 @@ describe('ModelSettingsSelect', () => {
     expect(axisRow(el, 'Optimize For')?.textContent).toContain('Balance');
   });
 
-  it('puts the MODEL row last, with the only search field behind it', () => {
+  it('puts the MODEL row first, with the only search field behind it', () => {
     // Thirty-four rows is where typing beats scrolling; five is not, and a
     // filter over the first level would hide the axes it exists to show.
     const { el } = render({ parameters: [OPTIMIZE_FOR] });
 
     open(el);
-    expect(axisRows(el).at(-1)).toBe('Model');
+    expect(axisRows(el)[0]).toBe('Model');
     expect(el.querySelector('input')).toBeNull();
     openAxis(el, 'Model');
     expect(
@@ -876,7 +883,7 @@ describe('ModelSettingsSelect', () => {
     act(() => {
       submenuRows(el)[0]!.click();
     });
-    expect(axisRows(el)).toEqual(['Effort', 'Optimize For', 'Model']);
+    expect(axisRows(el)).toEqual(['Model', 'Effort', 'Optimize For']);
     expect(submenuRows(el).map((row) => row.textContent)).toEqual([
       'Intelligence',
       'Balance',
@@ -1108,7 +1115,7 @@ describe('ModelSettingsSelect', () => {
     const { el } = render({ model: 'claude-opus-5', settingsLoading: true });
 
     open(el);
-    expect(axisRows(el)).toEqual(['Reading what this model offers…', 'Model']);
+    expect(axisRows(el)).toEqual(['Model', 'Reading what this model offers…']);
     // …and it is a statement, not a picker: there is nothing behind it yet.
     expect(
       axisRow(el, 'Reading what this model offers…')?.hasAttribute('disabled'),
@@ -1125,7 +1132,7 @@ describe('ModelSettingsSelect', () => {
     });
 
     open(el);
-    expect(axisRows(el)).toEqual(['Effort', 'Model']);
+    expect(axisRows(el)).toEqual(['Model', 'Effort']);
   });
 
   it('rebuilds the rows when any input the panel reads changes', () => {

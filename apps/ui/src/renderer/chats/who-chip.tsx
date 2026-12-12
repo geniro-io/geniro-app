@@ -1,5 +1,5 @@
 import type { VariantProps } from 'class-variance-authority';
-import { SlidersHorizontal, UsersRound } from 'lucide-react';
+import { UsersRound } from 'lucide-react';
 import * as React from 'react';
 
 import type { CliDetection, CliKind } from '../../shared/contracts';
@@ -25,6 +25,8 @@ import {
 } from './composer-panel';
 import { targetAgentKind } from './composer-values';
 import {
+  ADVANCED_SETTINGS_LABEL,
+  modelSettingsGroups,
   modelSettingsPick,
   modelSettingsRows,
   type ModelSettingsSelectProps,
@@ -38,14 +40,7 @@ const TEAM_PREFIX = 'team:';
 type ChipLook = NonNullable<VariantProps<typeof chipVariants>['look']>;
 
 /** The axes the first level of the settings pane states, in its order. */
-const PRIMARY_AXES = [
-  'axis:model:',
-  'axis:effort:',
-  'axis:approval:',
-  'axis:profile:',
-];
-
-/** Everything else the model offers — context window, auto-compact, parameters — waits under More settings. */
+/** Everything else the model offers — context window, auto-compact, parameters — stands under Advanced, its value on its row. */
 function toPanelItem(
   row: MenuItem,
   onPick: (value: string) => void,
@@ -127,8 +122,8 @@ function useTeamLoads(
  *
  * Left: the search, the agents (a CLI this machine cannot run is shown, disabled,
  * with its state) and the teams. Right: the chosen agent's settings — Model, Effort,
- * Approval and Profile, and More settings holding the context window, auto-compact
- * and the model's parameters. Every value and every second level is the model
+ * Approval and Profile, then under Advanced the context window, auto-compact and
+ * the model's parameters, each with its value. Every value and every second level is the model
  * settings control's own, so the two never disagree about what a setting offers.
  *
  * The right pane shows a team while one is chosen or a team row holds the pointer
@@ -371,29 +366,16 @@ export function WhoChip({
     });
   } else if (settings !== undefined) {
     const pick = (value: string): void => modelSettingsPick(settings, value);
-    const primary = PRIMARY_AXES.map((value) =>
-      modelRows.find((row) => row.value === value),
-    ).filter((row): row is MenuItem => row !== undefined);
-    const more = modelRows.filter((row) => !PRIMARY_AXES.includes(row.value));
+    const { main, advanced } = modelSettingsGroups(modelRows);
     rightSections.push({
       label: whoText,
-      items: primary.map((row) => toPanelItem(row, pick)),
+      items: main.map((row) => toPanelItem(row, pick)),
     });
-    if (more.length > 0) {
+    if (advanced.length > 0) {
       rightSections.push({
+        label: ADVANCED_SETTINGS_LABEL,
         divider: true,
-        items: [
-          {
-            key: 'more-settings',
-            label: 'More settings',
-            icon: <SlidersHorizontal />,
-            submenu: {
-              groups: [{ items: more }],
-              onSelect: pick,
-              stayOpen: true,
-            },
-          },
-        ],
+        items: advanced.map((row) => toPanelItem(row, pick)),
       });
     }
   }

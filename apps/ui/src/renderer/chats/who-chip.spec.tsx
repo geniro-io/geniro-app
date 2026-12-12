@@ -622,6 +622,19 @@ describe('WhoChip', () => {
     expect(pane).toContain('Profile');
   });
 
+  it('lists every other setting with its value on the first level, under Advanced, with no More settings level', () => {
+    const el = render({
+      settings: { ...settings(), autoCompactPercent: 80 },
+    });
+
+    expect(row(el, 'more-settings')).toBeNull();
+    const autoCompact = row(el, 'axis:autocompact:');
+    expect(autoCompact.textContent).toContain('at 80%');
+    expect(
+      autoCompact.closest('[data-slot="composer-panel-pane"]')?.textContent,
+    ).toContain('Advanced');
+  });
+
   it('hovering an agent row while a team is chosen shows nothing new', async () => {
     const el = render({ target: 'team:dev-team', loadTeam: loadTeamStub });
     await settle();

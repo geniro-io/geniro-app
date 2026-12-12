@@ -20,11 +20,11 @@ export function modelDisplayName(models: AgentModel[], model: string): string {
   return named?.label ?? model;
 }
 
-/** A picker row's right-hand price, or nothing for a model nothing priced. */
+/** A picker row's right-hand price, its unit in the list's heading (`MODEL_PRICE_UNITS`); nothing for a model nothing priced. */
 export function modelHint(model: AgentModel): string | undefined {
   return model.price === null || model.price === undefined
     ? undefined
-    : modelPriceText(model.price);
+    : modelPriceText(model.price, true);
 }
 
 /** A picker row's tooltip: why it cannot run, else every rate it is priced at. */

@@ -112,7 +112,9 @@ describe('BottomSheet — Done', () => {
       </BottomSheet>
     );
     render(sheet(false));
-    expect(document.querySelector('[data-slot="bottom-sheet-done"]')).toBeNull();
+    expect(
+      document.querySelector('[data-slot="bottom-sheet-done"]'),
+    ).toBeNull();
 
     act(() => {
       root!.render(sheet(true));

@@ -17,6 +17,9 @@ export function modelPriceText(
     : `${input} in / ${output} out per 1M`;
 }
 
+/** The heading over a list of {@link modelPriceText} `compact` prices: what the two figures are. */
+export const MODEL_PRICE_UNITS = 'Price per 1M tokens: input / output';
+
 /** Every rate the catalog states, for the tooltip over {@link modelPriceText}. */
 export function modelPriceTitle(price: ModelPriceRates): string {
   const lines = [

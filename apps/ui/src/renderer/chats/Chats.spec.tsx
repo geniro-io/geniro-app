@@ -26179,6 +26179,81 @@ describe('Chats — one hosted conversation', () => {
     } as HostedThread & { open: ReturnType<typeof vi.fn> };
   }
 
+  it('lands on the tail when a thread read while hidden is shown, in the commit that shows it', async () => {
+    api.listRunItems.mockResolvedValue([
+      hostedRow(msg(0, 'user', 'what changed?')),
+      hostedRow(msg(1, 'assistant', 'three threads finished')),
+    ]);
+    const { client } = makeClient();
+    const scrollTo = Element.prototype.scrollTo as ReturnType<typeof vi.fn>;
+    const hosted = hostedThread();
+    const container = await mount(client, undefined, {
+      hosted,
+      active: false,
+    });
+    expect(container.querySelector('[data-transcript-seq]')).not.toBeNull();
+    const scroller = container
+      .querySelector('[data-transcript-seq]')!
+      .closest<HTMLElement>('.overflow-y-auto')!;
+    Object.defineProperty(scroller, 'scrollHeight', {
+      configurable: true,
+      value: 2400,
+    });
+    scrollTo.mockClear();
+
+    await act(async () => {
+      roots
+        .at(-1)!
+        .render(
+          <Chats client={client} handle={handle} hosted={hosted} active />,
+        );
+    });
+    expect(scrollTo).toHaveBeenCalledWith({ top: 2400, behavior: 'auto' });
+    expect(scrollTo.mock.contexts).toContain(scroller);
+  });
+
+  it('follows the tail again as a hidden thread that was following is shown', async () => {
+    api.listRunItems.mockResolvedValue([
+      hostedRow(msg(0, 'user', 'what changed?')),
+    ]);
+    const { client, emitItem } = makeClient();
+    const scrollTo = Element.prototype.scrollTo as ReturnType<typeof vi.fn>;
+    const hosted = hostedThread();
+    const container = await mount(client, undefined, { hosted });
+    const scroller = container
+      .querySelector('[data-transcript-seq]')!
+      .closest<HTMLElement>('.overflow-y-auto')!;
+    await act(async () => {
+      roots
+        .at(-1)!
+        .render(
+          <Chats
+            client={client}
+            handle={handle}
+            hosted={hosted}
+            active={false}
+          />,
+        );
+    });
+    await act(async () => {
+      emitItem(hostedRow(msg(1, 'assistant', 'one waits on you')));
+    });
+    Object.defineProperty(scroller, 'scrollHeight', {
+      configurable: true,
+      value: 1800,
+    });
+    scrollTo.mockClear();
+
+    await act(async () => {
+      roots
+        .at(-1)!
+        .render(
+          <Chats client={client} handle={handle} hosted={hosted} active />,
+        );
+    });
+    expect(scrollTo).toHaveBeenCalledWith({ top: 1800, behavior: 'auto' });
+  });
+
   it('after the first character, typing redraws no feed row and not the screen, while other threads announce', async () => {
     api.listRunItems.mockResolvedValue([
       hostedRow(msg(0, 'user', 'what changed?')),

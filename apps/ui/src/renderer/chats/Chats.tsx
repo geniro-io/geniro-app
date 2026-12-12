@@ -8005,13 +8005,15 @@ export function Chats({
     [approvalCardFor, openRequestId],
   );
   // A freshly opened thread lands on its tail in the frame that first draws
-  // it — a layout effect, so no frame is painted at the top of the page.
+  // it on screen — a layout effect, so no frame is painted at the top of the
+  // page. A hidden screen has no box to scroll, so the landing waits for it.
   // Instant, not smooth: animating a scroll the user never asked for, through
   // a transcript they have not seen, is just a delay.
   useLayoutEffect(() => {
     const scroller = transcriptEndRef.current?.parentElement;
     if (
       !pendingScrollRef.current ||
+      !active ||
       transcriptEntries.length === 0 ||
       !scroller
     ) {
@@ -8020,7 +8022,14 @@ export function Chats({
     pendingScrollRef.current = false;
     followingRef.current = true;
     followTail(scroller);
-  }, [transcriptEntries]);
+  }, [transcriptEntries, active]);
+  useLayoutEffect(() => {
+    const scroller = transcriptEndRef.current?.parentElement;
+    if (!active || !scroller || !followingRef.current) {
+      return;
+    }
+    followTail(scroller);
+  }, [active]);
   /**
    * Keep paging while what is loaded does not FILL the pane.
    *

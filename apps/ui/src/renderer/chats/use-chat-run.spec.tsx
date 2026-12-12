@@ -981,6 +981,70 @@ describe('useChatRun', () => {
     expect(harness.state().offScopeRuns[0]?.status).toBe('completed');
   });
 
+  describe('a thread the scope on show does not list', () => {
+    async function hideBehindArchive(harness: Harness): Promise<void> {
+      chatApi.listChats.mockResolvedValue([]);
+      await act(async () => {
+        harness.state().showScope('archived');
+      });
+      expect(harness.state().runs).toEqual([]);
+    }
+
+    it('opens a working one as working, so its composer queues', async () => {
+      const { client } = makeClient();
+      chatApi.listRunItems.mockResolvedValue([msg('r1', 0, 'user', 'go')]);
+      const harness = await mount(client);
+      await hideBehindArchive(harness);
+      harness.queued.add('r1');
+
+      await open(harness, 'r1');
+
+      expect(harness.state().streaming).toBe(true);
+      expect(harness.drain).not.toHaveBeenCalled();
+    });
+
+    it('releases an open team thread’s queue when it settles with no terminal row', async () => {
+      chatApi.listChats.mockResolvedValue([
+        { ...run1, teamId: 'dev-team' },
+        run2,
+      ]);
+      const { client, emitRunStatus } = makeClient();
+      chatApi.listRunItems.mockResolvedValue([msg('r1', 0, 'user', 'go')]);
+      const harness = await mount(client);
+      await hideBehindArchive(harness);
+      await open(harness, 'r1');
+      harness.queued.add('r1');
+
+      await act(async () => {
+        emitRunStatus({ runId: 'r1', status: 'completed' });
+      });
+
+      expect(harness.drain).toHaveBeenCalledTimes(1);
+      expect(harness.drain).toHaveBeenCalledWith('r1');
+    });
+
+    it('releases its queue when a reconnect replays the turn’s end', async () => {
+      const { client, fireDisconnect, fireReconnect } = makeClient();
+      chatApi.listRunItems.mockResolvedValue([msg('r1', 0, 'user', 'go')]);
+      const harness = await mount(client);
+      await hideBehindArchive(harness);
+      await open(harness, 'r1');
+      harness.queued.add('r1');
+      chatApi.listRunItems.mockResolvedValue([turnEnd('r1', 1)]);
+
+      await act(async () => {
+        fireDisconnect();
+        fireReconnect();
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+
+      expect(harness.drain).toHaveBeenCalledTimes(1);
+      expect(harness.drain).toHaveBeenCalledWith('r1');
+    });
+  });
+
   it('keeps a run taken in while an older listing was in flight when that listing lands', async () => {
     // The listing read its rows before the board started the run, so it is
     // silent about it — never a witness that it is gone.

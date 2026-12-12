@@ -4,6 +4,7 @@ import { atomicCreate } from './atomic-file';
 import {
   isSameProcess,
   readProcessStartTimes,
+  startTimeToRecord,
   type StartTimeProbe,
 } from './process-identity';
 
@@ -75,7 +76,7 @@ export async function acquireInstanceLock(
 ): Promise<() => void> {
   const probe = options.startTimes ?? readProcessStartTimes;
   const pid = options.pid ?? process.pid;
-  const startedAt = ownStartTime(pid, probe);
+  const startedAt = startTimeToRecord(probe, pid);
 
   const claim = async (): Promise<boolean> => {
     try {
@@ -190,18 +191,6 @@ export function releaseInstanceLock(
   if (readLock(path)?.pid === pid) {
     rmSync(path, { force: true });
   }
-}
-
-/**
- * The kernel's start time for `pid`, falling back to this process's own uptime.
- *
- * The fallback matters only if `ps` is unavailable: it is accurate to a few
- * milliseconds, which is well inside the identity tolerance, but it can only
- * describe THIS process — so a probe failure degrades the lock to
- * "pid-identified", never to "unidentified".
- */
-function ownStartTime(pid: number, probe: StartTimeProbe): number {
-  return probe([pid]).get(pid) ?? Date.now() - process.uptime() * 1000;
 }
 
 /** The current lock's contents, or null when there is nothing usable to read. */

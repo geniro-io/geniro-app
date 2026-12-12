@@ -53,14 +53,21 @@ describe('ChildJournal', () => {
     });
   });
 
-  it('stamps the owner with THIS process’s start time, not the moment it wrote', () => {
-    // What lets the reaper tell a live owner from a recycled pid: the stamp
-    // has to be when the daemon STARTED, which is what the kernel reports for
-    // it. A write time would drift past the identity tolerance the moment the
-    // daemon had been up a few seconds.
+  it('stamps the owner with the kernel’s reading of THIS process’s start, the one the reaper compares', () => {
+    const probed: number[][] = [];
+    new ChildJournal(path, undefined, Date.now, (pids) => {
+      probed.push(pids);
+      return new Map([[process.pid, 1_234_000]]);
+    }).record(1, 'a');
+
+    expect(probed).toEqual([[process.pid]]);
+    expect(readRaw().ownerStartedAt).toBe(1_234_000);
+  });
+
+  it('falls back to this process’s uptime when the kernel cannot be read', () => {
     const startedAt = Date.now() - process.uptime() * 1000;
 
-    new ChildJournal(path).record(1, 'a');
+    new ChildJournal(path, undefined, Date.now, () => new Map()).record(1, 'a');
 
     expect(Math.abs(readRaw().ownerStartedAt - startedAt)).toBeLessThan(50);
   });

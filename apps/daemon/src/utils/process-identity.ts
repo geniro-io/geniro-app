@@ -111,6 +111,23 @@ export function parseStartTimes(
 }
 
 /**
+ * The start time to record for `pid` (this process by default), for a later
+ * {@link isSameProcess} to compare: the kernel's own reading, the same
+ * rounding the check reads, so the two agree to the second. Falls back to
+ * this process's uptime only when `ps` cannot answer — which describes THIS
+ * process alone, and can sit a whole second or more off what `ps` reports
+ * (`lstart` is truncated; on Linux so is the boot time it is counted from).
+ */
+export function startTimeToRecord(
+  probe: StartTimeProbe = readProcessStartTimes,
+  pid: number = process.pid,
+): number {
+  return (
+    probe([pid]).get(pid) ?? Math.round(Date.now() - process.uptime() * 1000)
+  );
+}
+
+/**
  * Whether `pid` is alive AND is still the process that was recorded as having
  * started at `recordedStartedAt`.
  *

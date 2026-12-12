@@ -401,4 +401,102 @@ describe('startCardPress', () => {
       'could not release the worktree for "Ship it": EBUSY',
     );
   });
+
+  it('makes no worktree for an attached card, and posts its start with no branch', async () => {
+    const { starts } = daemon({
+      card: card({
+        folder: '/repo',
+        runAttached: true,
+        worktreePath: '/thread',
+      }),
+      projectFolder: '/repo',
+      start: { status: 201 },
+    });
+    const d = deps();
+
+    const result = await startCardPress(
+      d,
+      handle,
+      { taskId: 't1', from: 'todo', prompt: 'keep going' },
+      () => undefined,
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(d.prepareWorktree).not.toHaveBeenCalled();
+    expect(d.gitStamp).toHaveBeenCalledWith('/thread');
+    expect(starts).toHaveLength(1);
+    expect(starts[0]).not.toHaveProperty('branch');
+    expect(starts[0]).toMatchObject({
+      from: 'todo',
+      startedBy: 'user',
+      prompt: 'keep going',
+      startSha: START_SHA,
+    });
+  });
+
+  it("reads an attached card's git stamp from its folder when it names no worktree", async () => {
+    daemon({
+      card: card({ folder: '/thread', runAttached: true }),
+      projectFolder: null,
+      start: { status: 201 },
+    });
+    const d = deps();
+
+    await startCardPress(
+      d,
+      handle,
+      { taskId: 't1', from: 'todo' },
+      () => undefined,
+    );
+
+    expect(d.gitStamp).toHaveBeenCalledWith('/thread');
+  });
+
+  it('gives nothing back when the start of an attached card is refused', async () => {
+    const { reads } = daemon({
+      card: card({
+        folder: '/thread',
+        runAttached: true,
+        worktreePath: '/thread',
+      }),
+      projectFolder: '/repo',
+      start: refusal(400, 'TASK_STATUS_CONFLICT', 'task t1 moved'),
+    });
+    const d = deps();
+
+    const result = await startCardPress(
+      d,
+      handle,
+      { taskId: 't1', from: 'todo' },
+      () => undefined,
+    );
+
+    expect(result).toEqual({ ok: false, error: 'task t1 moved' });
+    expect(d.prepareWorktree).not.toHaveBeenCalled();
+    expect(d.discardWorktree).not.toHaveBeenCalled();
+    expect(reads).toEqual(['/v1/tasks/t1']);
+  });
+
+  it('cuts a worktree for a card that is not attached, whatever path it names', async () => {
+    const { starts } = daemon({
+      card: card({ runAttached: 'yes', worktreePath: '/old' }),
+      projectFolder: '/repo',
+      start: { status: 201 },
+    });
+    const d = deps();
+
+    await startCardPress(
+      d,
+      handle,
+      { taskId: 't1', from: 'todo' },
+      () => undefined,
+    );
+
+    expect(d.prepareWorktree).toHaveBeenCalledWith({
+      taskId: 't1',
+      folder: '/repo',
+    });
+    expect(d.gitStamp).toHaveBeenCalledWith('/wt/t1');
+    expect(starts[0]).toMatchObject({ branch: 'geniro/task-t1' });
+  });
 });

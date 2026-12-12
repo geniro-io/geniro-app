@@ -81,11 +81,15 @@ export interface PanelPane {
   sections: PanelSection[];
 }
 
-/** The rows of a shared menu's groups, as the panel draws them on a phone. */
+/**
+ * The rows of a shared menu's groups, as the panel draws them on a phone; a row
+ * is checked by the menu's own rule, its `checked` else a match with `value`.
+ */
 export function menuGroupsToSections(
   groups: MenuGroup[],
   onPick: (value: string) => void,
   stayOpen = false,
+  value?: string,
 ): PanelSection[] {
   return groups.map((group) => ({
     ...(group.label === undefined ? {} : { label: group.label }),
@@ -95,7 +99,11 @@ export function menuGroupsToSections(
       ...(item.icon === undefined ? {} : { icon: item.icon }),
       ...(item.subLabel === undefined ? {} : { subLabel: item.subLabel }),
       ...(item.hint === undefined ? {} : { hint: item.hint }),
-      ...(item.checked === undefined ? {} : { checked: item.checked }),
+      ...(item.checked === undefined
+        ? value === undefined || item.submenu !== undefined
+          ? {}
+          : { checked: item.action !== true && item.value === value }
+        : { checked: item.checked }),
       ...(item.disabled === undefined ? {} : { disabled: item.disabled }),
       ...(item.title === undefined ? {} : { title: item.title }),
       ...(item.action === true ? { action: true } : {}),
@@ -327,7 +335,12 @@ function drillLevels(
       break;
     }
     const stayOpen = sub.stayOpen === true;
-    sections = menuGroupsToSections(sub.groups, sub.onSelect, stayOpen);
+    sections = menuGroupsToSections(
+      sub.groups,
+      sub.onSelect,
+      stayOpen,
+      sub.value,
+    );
     levels.push({ title: item.label, sections, stayOpen });
   }
   return levels;
@@ -337,7 +350,7 @@ function drillLevels(
  * A composer's floating panel: one or more panes of rows side by side, each row
  * committing a value or opening its second level. On a phone the same panes open
  * as a bottom sheet, one above the other, and a row with a second level drills
- * into it.
+ * into it; a pick in a level that stays open returns to the level above.
  */
 /** A pane's filter field, its text kept by the field so that typing redraws the field alone. */
 function PaneSearch({
@@ -429,7 +442,7 @@ export function ComposerPanel({
         onCloseSubmenu={() => undefined}
         onPicked={
           top?.stayOpen === true && item.action !== true
-            ? () => undefined
+            ? () => setDrill(drill.slice(0, levels.length - 1))
             : onClose
         }
       />
@@ -438,6 +451,7 @@ export function ComposerPanel({
       <BottomSheet
         open={open}
         onClose={onClose}
+        done
         title={top === null ? label : top.title}>
         <div data-slot="composer-panel" className="flex flex-col p-[4px]">
           {top === null ? null : (

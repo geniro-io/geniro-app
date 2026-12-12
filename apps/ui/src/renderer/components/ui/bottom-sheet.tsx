@@ -9,6 +9,7 @@ import { usePhoneBackEntry } from '../use-phone-back-entry';
 import { pushEscapeLayer } from './escape-layers';
 import { useReturnFocus } from './return-focus';
 import { showInTopLayer } from './top-layer';
+import { Row, RowText } from './row';
 import { PANEL_EXIT_MS, usePresence } from './use-presence';
 import { cn } from './utils';
 
@@ -21,19 +22,22 @@ const BOTTOM_SHEET_BACK_OWNER = 'bottom-sheet';
  * It rises over a scrim in the panel step and leaves a third faster; reduced
  * motion only fades it. Shown in the top layer, so nothing paints over it.
  *
- * Back, Escape and a press on the scrim close it, each once: it holds a
- * browser history entry while open and every way out pops that entry.
+ * Back, Escape, a press on the scrim and its Done (`done`) close it, each once:
+ * it holds a browser history entry while open and every way out pops that entry.
  */
 export function BottomSheet({
   open,
   onClose,
   title,
+  done = false,
   children,
   className,
 }: {
   open: boolean;
   onClose: () => void;
   title?: React.ReactNode;
+  /** A Done press in the title row, for a sheet whose picks leave it open. */
+  done?: boolean;
   children: React.ReactNode;
   className?: string;
 }): React.JSX.Element | null {
@@ -104,12 +108,28 @@ export function BottomSheet({
           aria-hidden="true"
           className="mx-auto mb-[8px] h-[4px] w-[36px] shrink-0 rounded-[2px] bg-hint/50"
         />
-        {title === undefined ? null : (
-          <div
-            data-slot="bottom-sheet-title"
-            className="px-[12px] pt-[4px] pb-[8px] text-[13px] text-muted-foreground">
-            {title}
-          </div>
+        {title === undefined && !done ? null : (
+          <Row
+            gap={2}
+            className={cn(
+              'px-[12px] pt-[4px] pb-[8px]',
+              done && 'pt-0 pr-[2px] pb-[2px]',
+            )}>
+            <RowText
+              data-slot="bottom-sheet-title"
+              className="flex-1 text-[13px] text-muted-foreground">
+              {title}
+            </RowText>
+            {done ? (
+              <button
+                type="button"
+                data-slot="bottom-sheet-done"
+                className="h-touch shrink-0 rounded-control px-[10px] text-[15px] font-semibold text-foreground transition-colors duration-fast ease-standard focus-outline is-hover:bg-accent"
+                onClick={close}>
+                Done
+              </button>
+            ) : null}
+          </Row>
         )}
         <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
       </div>

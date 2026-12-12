@@ -3,15 +3,18 @@ import { formatTokens, formatUsdRate } from '../chats/agent-activity';
 import { cn } from './ui/utils';
 
 /**
- * `$4 / $20 per 1M` — input, then output, per million tokens; `$4 / $20`
+ * `$4 in / $20 out per 1M` — input and output per million tokens; `$4 / $20`
  * compact, where the tooltip carries the unit.
  */
 export function modelPriceText(
   price: ModelPriceRates,
   compact = false,
 ): string {
-  const rates = `${formatUsdRate(price.input)} / ${formatUsdRate(price.output)}`;
-  return compact ? rates : `${rates} per 1M`;
+  const input = formatUsdRate(price.input);
+  const output = formatUsdRate(price.output);
+  return compact
+    ? `${input} / ${output}`
+    : `${input} in / ${output} out per 1M`;
 }
 
 /** Every rate the catalog states, for the tooltip over {@link modelPriceText}. */

@@ -268,7 +268,7 @@ describe('ModelSettingsSelect', () => {
     const priced = submenuRow(el, 'Opus 5.5')!;
     expect(
       priced.querySelector('[data-slot="menu-item-hint"]')?.textContent,
-    ).toBe('$4 / $20 per 1M');
+    ).toBe('$4 in / $20 out per 1M');
     expect(priced.getAttribute('title')).toContain('cache read $0.40');
     expect(
       submenuRow(el, 'Unknown')!.querySelector('[data-slot="menu-item-hint"]'),

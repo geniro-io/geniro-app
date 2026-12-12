@@ -103,6 +103,38 @@ describe('BottomSheet', () => {
   });
 });
 
+describe('BottomSheet — Done', () => {
+  it('draws Done only when asked, and a press on it calls onClose once', async () => {
+    const onClose = vi.fn();
+    const sheet = (done: boolean): React.ReactElement => (
+      <BottomSheet open onClose={onClose} title="Model" done={done}>
+        <p>Body</p>
+      </BottomSheet>
+    );
+    render(sheet(false));
+    expect(document.querySelector('[data-slot="bottom-sheet-done"]')).toBeNull();
+
+    act(() => {
+      root!.render(sheet(true));
+    });
+    const done = document.querySelector<HTMLButtonElement>(
+      '[data-slot="bottom-sheet-done"]',
+    );
+    expect(done?.textContent).toBe('Done');
+    act(() => {
+      done!.click();
+    });
+
+    await vi.waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('BottomSheet — the phone tab bar', () => {
   it('ends above the tab bar below sm while the keyboard is down, and keeps its card off the safe area there', () => {
     render(

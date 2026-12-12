@@ -187,6 +187,21 @@ describe('McpServerRow', () => {
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
+  it('ends the wide line with its tail and leaves the tail off a phone', () => {
+    const row = renderRow({
+      line: 'Connection closed',
+      lineTail: 'checked 5m ago',
+      lineOnPhone: true,
+    });
+
+    expect(
+      row.querySelector('[data-slot="mcp-server-line"]')?.textContent,
+    ).toBe('Connection closed · checked 5m ago');
+    expect(
+      row.querySelector('[data-slot="mcp-server-phone-line"]')?.textContent,
+    ).toBe('Connection closed');
+  });
+
   it('draws a compact row on one line, with no line under the name', () => {
     const row = renderRow({
       density: 'compact',

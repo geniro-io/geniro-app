@@ -123,6 +123,7 @@ export const McpRegistryRow = memo(function McpRegistryRow(
       word={props.checking ? 'Checking…' : (words?.word ?? status.word)}
       line={words?.why ?? props.line ?? registryLineOf(server)}
       lineBad={words?.whyBad ?? false}
+      lineTail={words?.whyTail}
       fix={
         need === null ? null : (
           <FixAction
@@ -155,6 +156,7 @@ function RegistryRow({
   line,
   lineLead = null,
   lineBad,
+  lineTail,
   fix,
   children,
 }: McpRegistryRowProps & {
@@ -162,6 +164,7 @@ function RegistryRow({
   word: string;
   line: string;
   lineBad: boolean;
+  lineTail?: string;
   fix: React.ReactNode;
   children?: React.ReactNode;
 }): React.JSX.Element {
@@ -178,6 +181,7 @@ function RegistryRow({
       }
       line={line}
       lineBad={lineBad}
+      lineTail={lineTail}
       lineOnPhone={
         server.status === 'failed' ||
         server.status === 'needs_sign_in' ||

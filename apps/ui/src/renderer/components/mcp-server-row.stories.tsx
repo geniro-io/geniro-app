@@ -32,7 +32,8 @@ function Rows(): React.JSX.Element {
         slot="story"
         name="stand-dead-remote"
         tag="Global"
-        line="Connection refused · checked 3h ago"
+        line="Connection refused"
+        lineTail="checked 3h ago"
         lineBad
         lineOnPhone
         tone="bad"

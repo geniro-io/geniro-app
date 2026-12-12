@@ -33,6 +33,8 @@ export interface McpServerRowProps {
   /** The second line of a regular row: its address, or why it waits on the user. */
   line?: string | null;
   lineBad?: boolean;
+  /** Ends the line where there is room; the line under a phone row leaves it out. */
+  lineTail?: string | null;
   /** Shows the line on a phone too, under the row, two lines at most. */
   lineOnPhone?: boolean;
   /** A quiet fact that stands before the line whatever it says, as where the server is switched off. */
@@ -71,6 +73,7 @@ export function McpServerRow({
   tagTitle,
   line = null,
   lineBad = false,
+  lineTail = null,
   lineOnPhone = false,
   lineLead = null,
   dim = false,
@@ -97,12 +100,13 @@ export function McpServerRow({
         <span className="min-w-0 truncate">{tag}</span>
       </Tag>
     );
-  const shownLine = compact || line === '' ? null : line;
-  const phoneLine = lineOnPhone ? shownLine : null;
-  const lineText = (
+  const wholeLine = [line, lineTail].filter(Boolean).join(' · ');
+  const shownLine = compact || wholeLine === '' ? null : wholeLine;
+  const phoneLine = lineOnPhone && !compact && line ? line : null;
+  const lineText = (text: string): React.ReactNode => (
     <>
       {lineLead === null ? null : `${lineLead} · `}
-      <span className={cn(lineBad && 'text-destructive')}>{line}</span>
+      <span className={cn(lineBad && 'text-destructive')}>{text}</span>
     </>
   );
   const lead = (
@@ -138,7 +142,7 @@ export function McpServerRow({
             data-slot="mcp-server-line"
             title={lineLead === null ? shownLine : `${lineLead} · ${shownLine}`}
             className="truncate text-[12px] text-muted-foreground max-sm:hidden">
-            {lineText}
+            {lineText(shownLine)}
           </span>
         )}
         {compact ? null : (
@@ -224,7 +228,7 @@ export function McpServerRow({
           data-slot="mcp-server-phone-line"
           onClick={open?.onPress}
           className="-mt-[4px] mb-[8px] line-clamp-2 pr-[14px] pl-[54px] text-[12px] break-words text-muted-foreground sm:hidden">
-          {lineText}
+          {lineText(phoneLine)}
         </p>
       )}
       {children}

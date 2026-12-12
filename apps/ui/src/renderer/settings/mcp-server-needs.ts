@@ -65,6 +65,8 @@ export interface McpNeedWords {
   tone: StatusTone;
   word: string;
   why: string;
+  /** Ends the why where a row has the room: a phone's line leaves it out. */
+  whyTail?: string;
   /** The why is the server's own failure, drawn in the destructive colour. */
   whyBad: boolean;
 }
@@ -146,9 +148,8 @@ export function needWords(
       return {
         tone: 'bad',
         word: status.word,
-        why: [server.detail, checkedAgo(server.lastCheckedAt, now)]
-          .filter((part): part is string => part !== null && part !== '')
-          .join(' · '),
+        why: server.detail ?? '',
+        whyTail: checkedAgo(server.lastCheckedAt, now),
         whyBad: true,
       };
   }

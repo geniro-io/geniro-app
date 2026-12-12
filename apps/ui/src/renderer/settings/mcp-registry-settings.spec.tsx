@@ -324,7 +324,10 @@ describe('McpRegistrySettings', () => {
         LINEAR,
         STRIPE,
         SENTRY,
-        POSTGRES,
+        aServer({
+          ...POSTGRES,
+          lastCheckedAt: new Date(Date.now() - 15 * 60_000).toISOString(),
+        }),
         aServer({
           id: 'global/broken',
           name: 'broken',
@@ -347,6 +350,16 @@ describe('McpRegistrySettings', () => {
       true,
     ]);
     expect(['linear', 'stripe'].map(onPhone)).toEqual([false, false]);
+    const textOf = (slot: string): string | null | undefined =>
+      document.querySelector(
+        `[data-mcp-server="postgres"] [data-slot="${slot}"]`,
+      )?.textContent;
+    expect(textOf('mcp-server-phone-line')).toBe(
+      'Connection refused — 127.0.0.1:5432',
+    );
+    expect(textOf('mcp-server-line')).toBe(
+      'Connection refused — 127.0.0.1:5432 · checked 15m ago',
+    );
   });
 
   it('names what loads before the servers answer and draws no server group', async () => {

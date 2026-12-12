@@ -104,6 +104,7 @@ import type { DaemonClient } from '../daemon-client';
 import { useProjects } from '../projects/use-projects';
 import { useRunConfigSources } from '../projects/use-run-config-sources';
 import { sameJson } from '../same-json';
+import { teamLibraryWrites } from '../teams/team-write-signals';
 import { useSharedCapabilities } from '../use-capabilities';
 import { AnswerPopover } from './answer-popover';
 import { AttentionCardBody } from './attention-card';
@@ -347,17 +348,22 @@ export function CommandCenter({
     .join(',');
   useEffect(() => {
     let live = true;
-    void apis.teams
-      .listTeams()
-      .then((teams) => {
-        if (live) {
-          setTeamFaces(teamFacesOf(teams));
-          setLibraryTeams(teams.map(({ slug, name }) => ({ slug, name })));
-        }
-      })
-      .catch(() => undefined);
+    const read = (): void => {
+      void apis.teams
+        .listTeams()
+        .then((teams) => {
+          if (live) {
+            setTeamFaces(teamFacesOf(teams));
+            setLibraryTeams(teams.map(({ slug, name }) => ({ slug, name })));
+          }
+        })
+        .catch(() => undefined);
+    };
+    read();
+    const offLibrary = teamLibraryWrites.subscribe(read);
     return () => {
       live = false;
+      offLibrary();
     };
   }, [apis, unknownTeams]);
   const [sidebar, setSidebar] = useState<SidebarTab | null>(null);

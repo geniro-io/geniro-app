@@ -72,6 +72,7 @@ import type { ScheduledRequest } from './scheduled/Scheduled';
 import { useSchedules } from './scheduled/use-schedules';
 import { answerLineFlush } from './stats/line-flush';
 import type { BoardRequest } from './tasks/Tasks';
+import { announceTeamsChanged } from './teams/team-write-signals';
 import { TerminalPanel } from './terminal/terminal-panel';
 import { useTerminalShortcut } from './terminal/use-terminal-shortcut';
 import {
@@ -764,6 +765,9 @@ export function App(): React.JSX.Element {
         setConnected(false);
         setConnectionError(message);
       },
+    });
+    client.onTeamsChanged(() => {
+      announceTeamsChanged();
     });
     clientRef.current = client;
     client.connect();

@@ -18,6 +18,7 @@ import {
   parseSchedulesChanged,
   parseSystemAnalysesChanged,
   parseTaskChanged,
+  parseTeamsChanged,
   parseThreadMessagesChanged,
   parseUsageRecorded,
   RESYNC_AFTER_HIDDEN_MS,
@@ -1358,6 +1359,28 @@ describe('parseDeletedRunId — the run_deleted twin', () => {
     // A blank string is not a run identity; degrading to null here means "no
     // ghost row gets cleared" rather than "clear every run in the sidebar".
     expect(parseDeletedRunId({ runId: '' })).toBeNull();
+  });
+});
+
+describe('parseTeamsChanged — the teams_changed twin', () => {
+  it('reads the team a library write named, and nothing else', () => {
+    expect(parseTeamsChanged({ slug: 'release-team' })).toEqual({
+      slug: 'release-team',
+    });
+    expect(parseTeamsChanged({ slug: 3 })).toBeNull();
+    expect(parseTeamsChanged(null)).toBeNull();
+  });
+
+  it('hands a teams_changed event to every team listener', () => {
+    const client = new DaemonClient(handle, {});
+    const seen: string[] = [];
+    client.onTeamsChanged((event) => seen.push(event.slug));
+    client.connect();
+
+    mocks.ref.any?.('teams_changed', { slug: 'release-team' });
+    mocks.ref.any?.('projects_changed', { projectId: 'p1' });
+
+    expect(seen).toEqual(['release-team']);
   });
 });
 

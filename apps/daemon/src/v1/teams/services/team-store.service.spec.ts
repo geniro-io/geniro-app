@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { member, teamOf } from '../__tests__/team-builders';
 import type { Team } from '../teams.types';
 import type { AvatarStoreService } from './avatar-store.service';
+import { TeamLibraryEventBus } from './team-library-events.bus';
 import { TeamStoreService } from './team-store.service';
 
 const WF: Team = teamOf(
@@ -195,6 +196,38 @@ describe('TeamStoreService', () => {
       'm6',
     ]);
     expect(summary?.portrait[0]).toMatchObject({ name: 'm1', avatar: picture });
+  });
+
+  describe('library change events', () => {
+    it('announces every create, derived-slug create, save, import and delete, and nothing for a refused save', async () => {
+      const events = new TeamLibraryEventBus();
+      const seen: string[] = [];
+      events.allChanges().subscribe(({ slug }) => seen.push(slug));
+      const announced = new TeamStoreService(
+        { teamsDir: dir },
+        undefined,
+        events,
+      );
+
+      const named = await announced.create(WF, 'named-team');
+      await announced.create(WF);
+      await announced.save('named-team', WF, named.hash);
+      await expect(
+        announced.save('named-team', WF, 'stale-hash'),
+      ).rejects.toMatchObject({ errorCode: 'TEAM_CHANGED' });
+      const external = join(dir, 'outside.team.yaml');
+      await writeFile(external, SOLO_YAML('Outside'));
+      const imported = await announced.importFrom(external);
+      await announced.delete('named-team');
+
+      expect(seen).toEqual([
+        'named-team',
+        'review-team',
+        'named-team',
+        imported.slug,
+        'named-team',
+      ]);
+    });
   });
 
   describe('avatar sweep', () => {

@@ -43,6 +43,7 @@ import { TeamChangeLogService } from './services/team-change-log.service';
 import { TeamChatService } from './services/team-chat.service';
 import { TeamExecutorService } from './services/team-executor.service';
 import { TeamHealthService } from './services/team-health.service';
+import { TeamLibraryEventBus } from './services/team-library-events.bus';
 import { TeamLiveWorkSources } from './services/team-live-work.service';
 import { TeamOverlayService } from './services/team-overlay.service';
 import { TeamOverlayStoreService } from './services/team-overlay-store.service';
@@ -86,11 +87,12 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
       useFactory: (runs: RunDao) => new AvatarStoreService(runs),
       inject: [RunDao],
     },
+    TeamLibraryEventBus,
     {
       provide: TeamStoreService,
-      useFactory: (avatars: AvatarStoreService) =>
-        new TeamStoreService({}, avatars),
-      inject: [AvatarStoreService],
+      useFactory: (avatars: AvatarStoreService, events: TeamLibraryEventBus) =>
+        new TeamStoreService({}, avatars, events),
+      inject: [AvatarStoreService, TeamLibraryEventBus],
     },
     {
       provide: TeamOverlayStoreService,
@@ -150,6 +152,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
   // restore, which writes the library too, and for its team history read.
   // `RestartContinuationService` for `main.ts`, which starts it on listen.
   exports: [
+    TeamLibraryEventBus,
     RestartContinuationService,
     ThreadDeliveryService,
     TeamStoreService,

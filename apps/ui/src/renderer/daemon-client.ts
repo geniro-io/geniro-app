@@ -1202,6 +1202,25 @@ export function parseProjectsChanged(
     : null;
 }
 
+/** One library team created, saved, imported or deleted. */
+export interface TeamsChangedEvent {
+  slug: string;
+}
+
+/**
+ * Read a `teams_changed` payload, or null when it is not one.
+ *
+ * TWIN PARSER: mirrors the daemon's `TeamsChangedEvent`
+ * (`apps/daemon/src/v1/teams/teams.types.ts`). Change one and change the other.
+ */
+export function parseTeamsChanged(data: unknown): TeamsChangedEvent | null {
+  if (typeof data !== 'object' || data === null) {
+    return null;
+  }
+  const { slug } = data as Record<string, unknown>;
+  return typeof slug === 'string' ? { slug } : null;
+}
+
 /** What a schedule write was. */
 export type ScheduleChangeReason =
   'saved' | 'deleted' | 'fired' | 'skipped' | 'missed' | 'paused' | 'settled';
@@ -1738,6 +1757,9 @@ export class DaemonClient {
   private readonly schedulesChangedListeners = new Set<
     (event: SchedulesChangedEvent) => void
   >();
+  private readonly teamsChangedListeners = new Set<
+    (event: TeamsChangedEvent) => void
+  >();
   private readonly joinWaiters = new Map<string, Set<JoinWaiter>>();
   private readonly debugListeners = new Set<(entry: DebugLogEntry) => void>();
   /**
@@ -1948,6 +1970,14 @@ export class DaemonClient {
         if (project) {
           for (const listener of this.projectsChangedListeners) {
             listener(project);
+          }
+        }
+      }
+      if (event === 'teams_changed') {
+        const team = parseTeamsChanged(data);
+        if (team) {
+          for (const listener of this.teamsChangedListeners) {
+            listener(team);
           }
         }
       }
@@ -2250,6 +2280,14 @@ export class DaemonClient {
     this.projectsChangedListeners.add(listener);
     return () => {
       this.projectsChangedListeners.delete(listener);
+    };
+  }
+
+  /** Subscribe to every team library write, client-wide like {@link onProjectsChanged}. */
+  onTeamsChanged(listener: (event: TeamsChangedEvent) => void): () => void {
+    this.teamsChangedListeners.add(listener);
+    return () => {
+      this.teamsChangedListeners.delete(listener);
     };
   }
 

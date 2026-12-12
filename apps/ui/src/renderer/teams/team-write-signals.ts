@@ -1,6 +1,6 @@
 import { createLiveValue } from '../components/live-value';
 
-/** Moves on every team-library write this window makes: the daemon pushes nothing for teams. */
+/** Moves on every team-library write: this window's own, and each `teams_changed` the daemon announces (`App`). */
 export const teamLibraryWrites = createLiveValue(0);
 
 export interface OverlaySaved {

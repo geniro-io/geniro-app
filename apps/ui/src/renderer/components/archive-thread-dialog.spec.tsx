@@ -22,7 +22,6 @@ import {
   archiveWorkOf,
   closesTask,
   linkedTaskOf,
-  pullRequestsMerged,
   stillRunningLines,
   useArchiveThread,
 } from './archive-thread-dialog';
@@ -1064,28 +1063,6 @@ describe('linkedTaskOf', () => {
     expect(
       linkedTaskOf({ ...CARD, status: TaskStatus.Done }, LINKED),
     ).toBeNull();
-  });
-});
-
-describe('pullRequestsMerged', () => {
-  it('holds a card back while any pull request is open or could not be read', () => {
-    expect(
-      pullRequestsMerged([
-        prResult({ state: 'merged' }),
-        prResult({ state: 'open' }),
-      ]),
-    ).toBe(false);
-    expect(pullRequestsMerged([prResult(null)])).toBe(false);
-  });
-
-  it('holds a card back when none of its pull requests was merged, and lets a closed one beside a merged one pass', () => {
-    expect(pullRequestsMerged([prResult({ state: 'closed' })])).toBe(false);
-    expect(
-      pullRequestsMerged([
-        prResult({ state: 'merged' }),
-        prResult({ state: 'closed' }),
-      ]),
-    ).toBe(true);
   });
 });
 

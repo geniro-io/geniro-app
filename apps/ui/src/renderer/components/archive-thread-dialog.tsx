@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import type { PullRequestRefResult } from '../../shared/contracts';
+import { pullRequestsMerged } from '../../shared/pull-requests-landed';
 import {
   type ArchiveChatLessonsEnum,
   type OpenMonitor,
@@ -288,17 +288,6 @@ export function linkedTaskOf(
     status: task.status,
     pullRequests: task.pullRequests.length === 0 ? 'none' : 'checking',
   };
-}
-
-/** An unreadable pull request counts as not merged; a closed one beside a merged one does not hold the card back. */
-export function pullRequestsMerged(
-  results: readonly Pick<PullRequestRefResult, 'pullRequest'>[],
-): boolean {
-  return (
-    results.every(
-      ({ pullRequest }) => pullRequest !== null && pullRequest.state !== 'open',
-    ) && results.some(({ pullRequest }) => pullRequest?.state === 'merged')
-  );
 }
 
 export function closesTask(

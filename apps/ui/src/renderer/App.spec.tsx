@@ -117,6 +117,9 @@ vi.mock('./daemon-client', () => ({
     onProjectsChanged(): () => void {
       return () => {};
     }
+    onTeamsChanged(): () => void {
+      return () => {};
+    }
     // A started practice follows its sample threads.
     onRunsChanged(): () => void {
       return () => {};

@@ -36,6 +36,22 @@ function readTable(): ProcessRow[] {
     .map(([pid = 0, ppid = 0, pgid = 0]) => ({ pid, ppid, pgid }));
 }
 
+/**
+ * A pid with no process and no process group left is no longer this worker's:
+ * the kernel hands it to the next process, which may be a stranger's or a
+ * double's invented pid. A leader that exited stays while its group lives.
+ */
+function forgetExited(state: GuardState, table: ProcessRow[]): void {
+  const live = new Set(table.flatMap((row) => [row.pid, row.pgid]));
+  for (const pids of [state.spawned, state.seen]) {
+    for (const pid of pids) {
+      if (!live.has(pid)) {
+        pids.delete(pid);
+      }
+    }
+  }
+}
+
 function noteDescendants(state: GuardState, table: ProcessRow[]): void {
   const parentOf = new Map(table.map((row) => [row.pid, row.ppid]));
   const mine = (pid: number) =>
@@ -111,6 +127,7 @@ export function installHostSignalGuard(): void {
       return kill(pid, signal);
     }
     const table = readTable();
+    forgetExited(state, table);
     noteDescendants(state, table);
     if (!isOwn(state, pid, table)) {
       state.refused.push({ pid, signal });

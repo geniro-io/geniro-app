@@ -335,6 +335,27 @@ describe('SearchSettings', () => {
     vi.useRealTimers();
   });
 
+  it('names what loads before the model state and settings answer, and draws no switch', async () => {
+    const h = harness(state({ phase: 'off' }));
+    window.geniro = createPreloadStub({
+      ...(h.geniro as object),
+      getSettings: () =>
+        new Promise<never>(() => {
+          // never settles
+        }),
+      getSearchModelState: () =>
+        new Promise<never>(() => {
+          // never settles
+        }),
+    });
+    await mount(<SearchSettings api={h.api} events={h.events} />);
+
+    expect(container?.querySelector('[role="status"]')?.textContent).toBe(
+      'Loading search settings…',
+    );
+    expect(container?.querySelector('#settings-search-enabled')).toBeNull();
+  });
+
   it('shows the switch off with the download size from the pinned model', async () => {
     const h = harness(state({ phase: 'off' }));
     await mount(<SearchSettings api={h.api} events={h.events} />);
@@ -517,6 +538,27 @@ describe('SearchSettings', () => {
     expect(h.geniro.deleteSearchModel).toHaveBeenCalledTimes(1);
     expect(h.api.deleteEmbeddingIndex).toHaveBeenCalledTimes(1);
     expect(storage.forgetStorageReading).toHaveBeenCalled();
+  });
+
+  it('names a failed status read in words with Retry, never the request', async () => {
+    const h = harness(state({ phase: 'ready', modelBytes: TOTAL }), null);
+    h.api.getEmbeddingStatus.mockRejectedValueOnce(
+      new Error(
+        'daemon GET /v1/embeddings/status failed (500): {"statusCode":500,"code":"INTERNAL"}',
+      ),
+    );
+    await mount(<SearchSettings api={h.api} events={h.events} />);
+
+    const failed = container!.querySelector('[data-slot="load-failed"]')!;
+    expect(failed.textContent).toContain('Couldn’t load the search status.');
+    expect(failed.textContent).toContain(
+      'The daemon answered with an error (500).',
+    );
+    expect(textOf()).not.toContain('/v1/embeddings/status');
+
+    await press(buttonNamed('Retry'));
+
+    expect(h.api.getEmbeddingStatus).toHaveBeenCalledTimes(2);
   });
 
   it('re-reads the index status at most once a second while its changes keep arriving', async () => {

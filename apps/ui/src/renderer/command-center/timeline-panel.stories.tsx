@@ -14,9 +14,11 @@ const meta = {
   args: {
     events: timelineFixtures(),
     loading: false,
+    answered: true,
     error: null,
     hasMore: true,
     onLoadOlder: () => {},
+    onRetry: () => {},
     onShowThread: fn(),
     onReply: fn(),
     openItemIds: new Set<string>(),
@@ -74,7 +76,7 @@ export const LoadingOlder: Story = {
 };
 
 export const Loading: Story = {
-  args: { events: [], loading: true, hasMore: false },
+  args: { events: [], loading: true, answered: false, hasMore: false },
 };
 
 export const Empty: Story = {
@@ -84,6 +86,7 @@ export const Empty: Story = {
 export const LoadFailed: Story = {
   args: {
     events: [],
+    answered: false,
     hasMore: false,
     error: 'Could not load the timeline: the daemon answered 500.',
   },

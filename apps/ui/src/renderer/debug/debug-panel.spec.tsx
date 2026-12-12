@@ -148,6 +148,34 @@ describe('DebugPanel', () => {
     expect(container.textContent).toContain('live line');
   });
 
+  it('names what loads until the backfill answers, never "Nothing recorded yet."', async () => {
+    const { apis, readDebugLog } = makeApis();
+    let answer: (page: unknown) => void = () => undefined;
+    readDebugLog.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const { client } = makeClient();
+    await mount(apis, client);
+
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      'Loading the debug log…',
+    );
+    expect(container.textContent).not.toContain('Nothing recorded yet.');
+
+    await act(async () =>
+      answer({
+        entries: [],
+        channels: ['daemon'],
+        filePath: null,
+        dropped: 0,
+        lastSeq: 0,
+      }),
+    );
+    expect(container.textContent).toContain('Nothing recorded yet.');
+  });
+
   it('asks the daemon to start streaming, and to stop on unmount', async () => {
     // The daemon only sends the debug room to sockets that asked. Failing to
     // unsubscribe would keep every agent-stdio line flowing to a panel nobody

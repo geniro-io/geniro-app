@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect } from 'react';
 
-import { Button } from '../components/ui/button';
+import { LoadFailed } from '../components/load-state';
 import { Spinner } from '../components/ui/spinner';
 import { OlderMessagesControl } from './older-messages-control';
 
@@ -65,19 +65,13 @@ export function CallConversationPager({
   }
   if (state.failed) {
     return (
-      <div
+      <LoadFailed
+        layout="inline"
         data-slot="call-conversation-failed"
-        className="flex h-6 items-center gap-1.5 text-xs text-muted-foreground">
-        Couldn’t load this conversation.
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="px-2 text-xs"
-          onClick={() => loader.retry(conversation)}>
-          Retry
-        </Button>
-      </div>
+        className="min-h-6"
+        what="this conversation"
+        onRetry={() => loader.retry(conversation)}
+      />
     );
   }
   if (!state.hasOlder) {

@@ -383,8 +383,11 @@ describe('ToolUsageGroup', () => {
       ),
     );
     expect(
-      container.querySelector('[data-slot="tool-usage-loading"]'),
-    ).not.toBeNull();
+      container.querySelector('[data-slot="tool-usage-loading"]')?.textContent,
+    ).toBe('Loading tool usage…');
+    expect(
+      container.querySelector('[data-slot="tool-usage-empty"]'),
+    ).toBeNull();
   });
 
   it('shows the error and reads again on Retry', async () => {
@@ -392,8 +395,8 @@ describe('ToolUsageGroup', () => {
     api.readToolUsage.mockRejectedValueOnce(new Error('daemon down'));
     await renderGroup(api);
     expect(
-      container.querySelector('[data-slot="tool-usage-error"]'),
-    ).not.toBeNull();
+      container.querySelector('[data-slot="tool-usage-error"]')?.textContent,
+    ).toContain('Couldn’t load tool usage.daemon down');
     await press(button('Retry', container));
     expect(api.readToolUsage).toHaveBeenCalledTimes(2);
     expect(

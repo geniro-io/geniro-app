@@ -377,6 +377,39 @@ describe('the Scheduled list', () => {
     ).toBe(true);
   });
 
+  it('names what loads until the list answers, never "nothing yet"', async () => {
+    api.listSchedules.mockReturnValue(
+      new Promise(() => {
+        // never settles
+      }),
+    );
+    const el = await mount();
+
+    expect(el.textContent).toContain('Loading scheduled tasks…');
+    expect(el.textContent).not.toContain('No scheduled tasks yet');
+  });
+
+  it('shows a failed first read with Retry, which reads the list again', async () => {
+    api.listSchedules
+      .mockRejectedValueOnce(new Error('daemon down'))
+      .mockResolvedValue({ schedules: [aSchedule()] });
+    const el = await mount();
+
+    expect(el.querySelector('[data-slot="load-failed"]')).not.toBeNull();
+    expect(el.textContent).not.toContain('No scheduled tasks yet');
+
+    press(
+      [...el.querySelectorAll<HTMLButtonElement>('button')].find(
+        (button) => button.textContent === 'Retry',
+      ) ?? null,
+    );
+    await settle();
+
+    expect(api.listSchedules).toHaveBeenCalledTimes(2);
+    expect(el.querySelector('[data-slot="load-failed"]')).toBeNull();
+    expect(el.textContent).toContain(aSchedule().name);
+  });
+
   it('marks a missed run and offers Run now and Dismiss', async () => {
     api.listSchedules.mockResolvedValue({
       schedules: [

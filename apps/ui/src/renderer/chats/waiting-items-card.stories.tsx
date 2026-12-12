@@ -94,6 +94,7 @@ const STORE: WaitingItemsStore = {
   knowledge: new Map(),
   projects: [{ id: 'proj-1', name: 'Billing' }],
   teams: [],
+  readFailed: false,
   reloadMemories: noop,
   reloadLessons: noop,
   reloadKnowledge: noop,

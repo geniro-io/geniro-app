@@ -83,7 +83,7 @@ describe('TeamUsedBy', () => {
   it('says when the list could not be read, and draws nothing when no project defaults to it', () => {
     draw({ reading: { scopes: [], failed: true } });
     expect(container.textContent).toContain(
-      'Could not read which projects use this team.',
+      'Couldn’t load which projects use this team.',
     );
     draw({ reading: { scopes: [SCOPES[1]!], failed: false } });
     expect(container.querySelector('[data-slot="team-used-by"]')).toBeNull();

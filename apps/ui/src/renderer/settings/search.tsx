@@ -15,6 +15,7 @@ import { ConfirmActionButton } from '../components/confirm-action-button';
 import { ErrorText } from '../components/error-text';
 import { LiveInput } from '../components/live-text-fields';
 import { useOwnLiveValue } from '../components/live-value';
+import { LoadFailed, LoadingState } from '../components/load-state';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
@@ -656,120 +657,134 @@ export function SearchSettings({
         : onDiskParts(phase, state.modelBytes, indexBytes);
   const meaningOn = state !== null && switchReadsOn(state.phase);
   const customWindow = windowValue === CUSTOM_WINDOW;
+  const firstReadPending =
+    (state === null && stateReadError === null) ||
+    (semantic === null && scopeError === null);
 
   return (
     <SettingsGroups>
       <SettingsGroup
         title="Search by meaning"
         hint="Word search keeps working whether or not this is on. Turning it on downloads the search model once, from Geniro's releases, and it runs on this Mac. Chats are indexed in the background at low priority, about four hours of CPU for your current history and then about ten minutes a day; the index grows about 150 MB a month, and chats pause while the Mac runs on battery.">
-        <SettingsPanel>
-          <SettingsPanelRow
-            {...settingRow(SEARCH_SETTINGS.searchByMeaning)}
-            htmlFor="settings-search-enabled"
-            description={rowDescription(
-              SEARCH_SETTINGS.searchByMeaning,
-              switchLine(),
-            )}>
-            <Switch
-              id="settings-search-enabled"
-              checked={meaningOn}
-              disabled={state === null || unsupported || remote}
-              onCheckedChange={(on) =>
-                act(() => window.geniro.setSearchByMeaning(on))
-              }
-            />
-          </SettingsPanelRow>
-          {stateRows}
-          <SettingsPanelRow
-            {...settingRow(SEARCH_SETTINGS.memoryNotes)}
-            htmlFor="settings-search-source-memory"
-            description="Find notes that mean the same thing, not only the same words.">
-            <Switch
-              id="settings-search-source-memory"
-              checked={sources.memory}
-              disabled={scopeOff}
-              onCheckedChange={(on) => setSource('memory', on)}
-            />
-          </SettingsPanelRow>
-          <SettingsPanelRow
-            {...settingRow(SEARCH_SETTINGS.knowledgeDocuments)}
-            htmlFor="settings-search-source-knowledge"
-            description="Find documents that mean the same thing, not only the same words.">
-            <Switch
-              id="settings-search-source-knowledge"
-              checked={sources.knowledge}
-              disabled={scopeOff}
-              onCheckedChange={(on) => setSource('knowledge', on)}
-            />
-          </SettingsPanelRow>
-          <SettingsPanelRow
-            {...settingRow(SEARCH_SETTINGS.chatMessages)}
-            htmlFor="settings-search-source-chats"
-            description="Indexing chats takes the most CPU and disk.">
-            <Switch
-              id="settings-search-source-chats"
-              checked={sources.chats}
-              disabled={scopeOff}
-              onCheckedChange={(on) => setSource('chats', on)}
-            />
-          </SettingsPanelRow>
-          <SettingsPanelRow
-            {...settingRow(SEARCH_SETTINGS.indexChatsFrom)}
-            htmlFor="settings-search-chat-window"
-            description={
-              customWindow
-                ? 'Pick a period, or Custom for any number of whole days.'
-                : 'Older chats leave the meaning index; word search still finds them.'
-            }
-            error={windowError}>
-            <span className="flex min-w-0 items-center gap-[8px]">
-              <Select
-                id="settings-search-chat-window"
-                aria-label="Index chats from"
-                className="w-[120px]"
-                groups={CHAT_WINDOW_OPTIONS}
-                value={windowValue}
-                disabled={scopeOff || !sources.chats}
-                onValueChange={pickWindow}
+        {firstReadPending ? (
+          <LoadingState className="h-auto">
+            Loading search settings…
+          </LoadingState>
+        ) : (
+          <SettingsPanel>
+            <SettingsPanelRow
+              {...settingRow(SEARCH_SETTINGS.searchByMeaning)}
+              htmlFor="settings-search-enabled"
+              description={rowDescription(
+                SEARCH_SETTINGS.searchByMeaning,
+                switchLine(),
+              )}>
+              <Switch
+                id="settings-search-enabled"
+                checked={meaningOn}
+                disabled={state === null || unsupported || remote}
+                onCheckedChange={(on) =>
+                  act(() => window.geniro.setSearchByMeaning(on))
+                }
               />
-              {customWindow ? (
-                <>
-                  <LiveInput
-                    id="settings-search-chat-days"
-                    type="number"
-                    inputMode="numeric"
-                    aria-label="Number of days"
-                    min={SEMANTIC_SEARCH_WINDOW_MIN_DAYS}
-                    max={SEMANTIC_SEARCH_WINDOW_MAX_DAYS}
-                    className="w-[52px]"
-                    text={customDays}
-                    disabled={scopeOff || !sources.chats}
-                    onChange={() => {
-                      setWindowError(null);
-                      if (!customOpen) {
-                        setCustomOpen(true);
-                      }
-                    }}
-                    onBlur={commitDays}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        commitDays();
-                      }
-                    }}
-                  />
-                  <span className="text-[12px] text-hint">days</span>
-                </>
-              ) : null}
-            </span>
-          </SettingsPanelRow>
-          {statusRows}
-        </SettingsPanel>
+            </SettingsPanelRow>
+            {stateRows}
+            <SettingsPanelRow
+              {...settingRow(SEARCH_SETTINGS.memoryNotes)}
+              htmlFor="settings-search-source-memory"
+              description="Find notes that mean the same thing, not only the same words.">
+              <Switch
+                id="settings-search-source-memory"
+                checked={sources.memory}
+                disabled={scopeOff}
+                onCheckedChange={(on) => setSource('memory', on)}
+              />
+            </SettingsPanelRow>
+            <SettingsPanelRow
+              {...settingRow(SEARCH_SETTINGS.knowledgeDocuments)}
+              htmlFor="settings-search-source-knowledge"
+              description="Find documents that mean the same thing, not only the same words.">
+              <Switch
+                id="settings-search-source-knowledge"
+                checked={sources.knowledge}
+                disabled={scopeOff}
+                onCheckedChange={(on) => setSource('knowledge', on)}
+              />
+            </SettingsPanelRow>
+            <SettingsPanelRow
+              {...settingRow(SEARCH_SETTINGS.chatMessages)}
+              htmlFor="settings-search-source-chats"
+              description="Indexing chats takes the most CPU and disk.">
+              <Switch
+                id="settings-search-source-chats"
+                checked={sources.chats}
+                disabled={scopeOff}
+                onCheckedChange={(on) => setSource('chats', on)}
+              />
+            </SettingsPanelRow>
+            <SettingsPanelRow
+              {...settingRow(SEARCH_SETTINGS.indexChatsFrom)}
+              htmlFor="settings-search-chat-window"
+              description={
+                customWindow
+                  ? 'Pick a period, or Custom for any number of whole days.'
+                  : 'Older chats leave the meaning index; word search still finds them.'
+              }
+              error={windowError}>
+              <span className="flex min-w-0 items-center gap-[8px]">
+                <Select
+                  id="settings-search-chat-window"
+                  aria-label="Index chats from"
+                  className="w-[120px]"
+                  groups={CHAT_WINDOW_OPTIONS}
+                  value={windowValue}
+                  disabled={scopeOff || !sources.chats}
+                  onValueChange={pickWindow}
+                />
+                {customWindow ? (
+                  <>
+                    <LiveInput
+                      id="settings-search-chat-days"
+                      type="number"
+                      inputMode="numeric"
+                      aria-label="Number of days"
+                      min={SEMANTIC_SEARCH_WINDOW_MIN_DAYS}
+                      max={SEMANTIC_SEARCH_WINDOW_MAX_DAYS}
+                      className="w-[52px]"
+                      text={customDays}
+                      disabled={scopeOff || !sources.chats}
+                      onChange={() => {
+                        setWindowError(null);
+                        if (!customOpen) {
+                          setCustomOpen(true);
+                        }
+                      }}
+                      onBlur={commitDays}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          commitDays();
+                        }
+                      }}
+                    />
+                    <span className="text-[12px] text-hint">days</span>
+                  </>
+                ) : null}
+              </span>
+            </SettingsPanelRow>
+            {statusRows}
+          </SettingsPanel>
+        )}
         {actionError === null ? null : <ErrorText>{actionError}</ErrorText>}
         {scopeError === null ? null : <ErrorText>{scopeError}</ErrorText>}
         {stateReadError === null && statusReadError === null ? null : (
-          <ErrorText>
-            {`Could not read the search status: ${stateReadError ?? statusReadError ?? ''}`}
-          </ErrorText>
+          <LoadFailed
+            className="h-auto items-start p-0 text-left"
+            what="the search status"
+            message={stateReadError ?? statusReadError ?? ''}
+            {...(stateReadError === null
+              ? { onRetry: () => void readNow() }
+              : {})}
+          />
         )}
       </SettingsGroup>
       {onDisk && state !== null ? (

@@ -285,3 +285,52 @@ describe('LabelInstructionsDialog', () => {
     ).toBe(0);
   });
 });
+
+describe('LabelInstructionsDialog — before the first answer', () => {
+  it('names what loads and says nothing is empty until the list answers', async () => {
+    const { api, list } = stubApi([]);
+    let answer: (rows: LabelInstructionDto[]) => void = () => undefined;
+    list.mockReturnValue(
+      new Promise<LabelInstructionDto[]>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await render(api);
+
+    expect(document.body.textContent).toContain('Loading label instructions…');
+    expect(document.body.textContent).not.toContain(
+      'No label has instructions yet.',
+    );
+
+    await act(async () => {
+      answer([]);
+    });
+
+    expect(document.body.textContent).not.toContain(
+      'Loading label instructions…',
+    );
+    expect(document.body.textContent).toContain(
+      'No label has instructions yet.',
+    );
+  });
+
+  it('shows a failed first read with Retry, not the empty line', async () => {
+    const { api, list } = stubApi([]);
+    list.mockRejectedValueOnce(new Error('daemon down'));
+    await render(api);
+
+    expect(document.body.textContent).toContain('daemon down');
+    expect(document.body.textContent).not.toContain(
+      'No label has instructions yet.',
+    );
+
+    list.mockResolvedValueOnce([row()]);
+    await act(async () => {
+      button('Retry').click();
+    });
+
+    expect(
+      document.body.querySelectorAll('[data-slot="label-instruction"]'),
+    ).toHaveLength(1);
+  });
+});

@@ -345,6 +345,37 @@ describe('PluginsSettings', () => {
     ).toBe('true');
   });
 
+  it('names what loads and shows no empty state until the list answers', async () => {
+    api.listPlugins.mockReturnValue(
+      new Promise<never>(() => {
+        // never settles
+      }),
+    );
+    const el = await mount();
+
+    expect(el.querySelector('[role="status"]')?.textContent).toBe(
+      'Loading plugins…',
+    );
+    expect(el.textContent).not.toContain('No plugins yet');
+  });
+
+  it('shows a failed first read with Retry instead of the empty state', async () => {
+    api.listPlugins.mockRejectedValueOnce(new Error('boom'));
+    const el = await mount();
+
+    expect(el.querySelector('[data-slot="load-failed"]')).not.toBeNull();
+    expect(el.textContent).not.toContain('No plugins yet');
+    api.listPlugins.mockResolvedValue({ plugins: [] });
+    await act(async () => {
+      [...el.querySelectorAll('button')]
+        .find((b) => b.textContent === 'Retry')
+        ?.click();
+    });
+    await settle();
+    expect(el.textContent).toContain('No plugins yet');
+    expect(el.textContent).not.toContain('boom');
+  });
+
   it('shows the empty state when no plugin exists yet', async () => {
     api.listPlugins.mockResolvedValue({ plugins: [] });
     const el = await mount();

@@ -51,6 +51,7 @@ import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { InstructionPreview } from '../components/instruction-preview';
 import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
+import { LoadingState } from '../components/load-state';
 import {
   countServersToMove,
   McpMigrationDialog,
@@ -78,7 +79,7 @@ import { cn } from '../components/ui/utils';
 import { useDebouncedPersist } from '../components/use-debounced-persist';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import { createDaemonApis } from '../daemon-api';
+import { createDaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { formatBytes } from '../format-bytes';
 import type { PracticeController } from '../practice/use-practice';
@@ -467,6 +468,7 @@ export function Settings({
    * a chat has ever been opened.
    */
   const [configProfiles, setConfigProfiles] = useState<ConfigProfile[]>([]);
+  const [settingsRead, setSettingsRead] = useState(false);
   const [open, setOpen] = useState<Partial<Record<CliKind, boolean>>>({});
   const binaryPaths = useOwnLiveValue<Partial<Record<CliKind, string>>>({});
   const [checkForUpdates, setCheckForUpdates] = useState(true);
@@ -682,6 +684,7 @@ export function Settings({
       }
       setFastActions(s.fastActions ?? []);
       setConfigProfiles(s.configProfiles ?? []);
+      setSettingsRead(true);
     });
     void window.geniro.getStatus().then((s) => {
       setIsPackaged(s.isPackaged);
@@ -738,7 +741,7 @@ export function Settings({
         }
       } catch (err) {
         if (generation === persistGenerationRef.current[domain]) {
-          setError(String(err));
+          setError(describeDaemonError(err));
         }
       }
     },
@@ -769,7 +772,7 @@ export function Settings({
         )
         .catch((err: unknown) => {
           setFastActions(previous);
-          setError(String(err));
+          setError(describeDaemonError(err));
         });
     },
     [saveState.save],
@@ -843,7 +846,7 @@ export function Settings({
         })
         .catch((err: unknown) => {
           setConfigProfiles(previous);
-          setError(String(err));
+          setError(describeDaemonError(err));
         });
     },
     [saveState.save],
@@ -941,7 +944,7 @@ export function Settings({
             : `Removed from ${cleared} existing ${cleared === 1 ? 'run' : 'runs'}.`,
         );
       } catch (err) {
-        setError(String(err));
+        setError(describeDaemonError(err));
       } finally {
         setForgetting(false);
       }
@@ -1132,7 +1135,7 @@ export function Settings({
           setError(result.unavailableReason);
         }
       } catch (err) {
-        setError(String(err));
+        setError(describeDaemonError(err));
       }
       await refreshClis();
     },
@@ -1343,7 +1346,7 @@ export function Settings({
         )
         .catch((err: unknown) => {
           setTheme(previous);
-          setError(String(err));
+          setError(describeDaemonError(err));
         });
     },
     [saveState.save, theme],
@@ -1431,7 +1434,7 @@ export function Settings({
         )
         .catch((err: unknown) => {
           setCodeModeBridges((current) => ({ ...current, [bridge]: !on }));
-          setError(String(err));
+          setError(describeDaemonError(err));
         });
     },
     [saveState.save],
@@ -1624,64 +1627,70 @@ export function Settings({
                           kind,
                           configDirCapability.unavailableReasonFor(kind) ===
                           null ? (
-                            <ConfigProfileList
-                              agent={kind}
-                              profiles={configProfiles.filter(
-                                (profile) => profile.agent === kind,
-                              )}
-                              onChange={(next) =>
-                                persistConfigProfiles(
-                                  [
-                                    ...configProfiles.filter(
-                                      (profile) => profile.agent !== kind,
-                                    ),
-                                    ...next,
-                                  ],
-                                  configProfiles,
-                                )
-                              }
-                              onPickDirectory={() =>
-                                window.geniro.pickProjectFolder()
-                              }
-                              // Withheld until the daemon answers, on the card's
-                              // own rule above: an absent handler renders no
-                              // control, which is the honest state on a slow launch.
-                              onSignIn={
-                                apis
-                                  ? (dir) => void signInToCli(kind, dir)
-                                  : undefined
-                              }
-                              onSignOut={
-                                apis
-                                  ? (dir) => void signOutFromCli(kind, dir)
-                                  : undefined
-                              }
-                              onCreateNew={
-                                apis && !remote
-                                  ? () => setNewConfigFor(kind)
-                                  : undefined
-                              }
-                              signingIn={login.starting?.configDir ?? null}
-                              // The progress panel is the CARD's, drawn under this
-                              // list for every sign-in on it — so a flow still
-                              // RUNNING there blocks a row as much as one starting.
-                              // A FINISHED one does not: the panel stays up until
-                              // Dismiss, so blocking on it would leave every row
-                              // dead after the first sign-in succeeded.
-                              busy={
-                                login.starting !== null ||
-                                (login.login !== null &&
-                                  !isLoginOver(login.login.session))
-                              }
-                              logins={
-                                clis?.find((cli) => cli.kind === kind)
-                                  ?.profileLogins
-                              }
-                              accounts={
-                                clis?.find((cli) => cli.kind === kind)
-                                  ?.profileAccounts
-                              }
-                            />
+                            !settingsRead ? (
+                              <LoadingState className="h-auto p-[8px]">
+                                Loading configurations…
+                              </LoadingState>
+                            ) : (
+                              <ConfigProfileList
+                                agent={kind}
+                                profiles={configProfiles.filter(
+                                  (profile) => profile.agent === kind,
+                                )}
+                                onChange={(next) =>
+                                  persistConfigProfiles(
+                                    [
+                                      ...configProfiles.filter(
+                                        (profile) => profile.agent !== kind,
+                                      ),
+                                      ...next,
+                                    ],
+                                    configProfiles,
+                                  )
+                                }
+                                onPickDirectory={() =>
+                                  window.geniro.pickProjectFolder()
+                                }
+                                // Withheld until the daemon answers, on the card's
+                                // own rule above: an absent handler renders no
+                                // control, which is the honest state on a slow launch.
+                                onSignIn={
+                                  apis
+                                    ? (dir) => void signInToCli(kind, dir)
+                                    : undefined
+                                }
+                                onSignOut={
+                                  apis
+                                    ? (dir) => void signOutFromCli(kind, dir)
+                                    : undefined
+                                }
+                                onCreateNew={
+                                  apis && !remote
+                                    ? () => setNewConfigFor(kind)
+                                    : undefined
+                                }
+                                signingIn={login.starting?.configDir ?? null}
+                                // The progress panel is the CARD's, drawn under this
+                                // list for every sign-in on it — so a flow still
+                                // RUNNING there blocks a row as much as one starting.
+                                // A FINISHED one does not: the panel stays up until
+                                // Dismiss, so blocking on it would leave every row
+                                // dead after the first sign-in succeeded.
+                                busy={
+                                  login.starting !== null ||
+                                  (login.login !== null &&
+                                    !isLoginOver(login.login.session))
+                                }
+                                logins={
+                                  clis?.find((cli) => cli.kind === kind)
+                                    ?.profileLogins
+                                }
+                                accounts={
+                                  clis?.find((cli) => cli.kind === kind)
+                                    ?.profileAccounts
+                                }
+                              />
+                            )
                           ) : null,
                         ]),
                       )}
@@ -2274,6 +2283,7 @@ export function Settings({
               ) : section === 'fast-actions' ? (
                 <FastActionsPane
                   actions={fastActions}
+                  loaded={settingsRead}
                   onSave={saveFastAction}
                   onDelete={deleteFastAction}
                 />

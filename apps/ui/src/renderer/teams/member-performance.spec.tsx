@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   assessment,
@@ -72,9 +72,23 @@ function figure(
   };
 }
 
-function render(row: TeamStatsMember | null, loading = false): void {
+function render(
+  row: TeamStatsMember | null,
+  read: {
+    answered?: boolean;
+    error?: string | null;
+    onRetry?: () => void;
+  } = {},
+): void {
   act(() => {
-    root.render(<MemberPerformance row={row} loading={loading} />);
+    root.render(
+      <MemberPerformance
+        row={row}
+        answered={read.answered ?? true}
+        error={read.error ?? null}
+        onRetry={read.onRetry ?? (() => undefined)}
+      />,
+    );
   });
 }
 
@@ -131,9 +145,29 @@ describe('MemberPerformance', () => {
   it('says a member with no turn has none yet, and waits while loading', () => {
     render(null);
     expect(container.textContent).toBe('It has not taken a turn yet.');
+    expect(container.querySelector('[data-slot="loading-state"]')).toBeNull();
 
-    render(null, true);
-    expect(container.textContent).toBe('Loading…');
+    render(null, { answered: false });
+    expect(container.textContent).toBe('Loading results…');
+  });
+
+  it('shows a failed read as an error with Retry, never as no turns yet', () => {
+    const onRetry = vi.fn();
+    render(null, {
+      answered: false,
+      error: 'daemon GET failed (500)',
+      onRetry,
+    });
+
+    expect(container.textContent).not.toContain('It has not taken a turn yet.');
+    const failed = container.querySelector('[data-slot="load-failed"]')!;
+    expect(failed.textContent).toContain('daemon GET failed (500)');
+    act(() => {
+      [...failed.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Retry')!
+        .click();
+    });
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });
 

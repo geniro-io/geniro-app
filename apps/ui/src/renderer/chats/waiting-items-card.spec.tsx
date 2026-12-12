@@ -117,6 +117,7 @@ function storeOf(patch: Partial<WaitingItemsStore> = {}) {
     knowledge: new Map(),
     projects: [{ id: 'proj-1', name: 'Billing' }],
     teams: [{ slug: 'dev-team', name: 'Dev Team' }],
+    readFailed: false,
     reloadMemories: vi.fn(),
     reloadLessons: vi.fn(),
     reloadKnowledge: vi.fn(),

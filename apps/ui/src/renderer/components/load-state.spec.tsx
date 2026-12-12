@@ -1,0 +1,157 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { DataState, LoadFailed } from './load-state';
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | null = null;
+let container: HTMLDivElement | null = null;
+
+afterEach(() => {
+  act(() => root?.unmount());
+  container?.remove();
+  root = null;
+  container = null;
+});
+
+function render(
+  props: Partial<React.ComponentProps<typeof DataState<string[]>>>,
+): HTMLDivElement {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  act(() => {
+    root!.render(
+      <DataState<string[]>
+        data={null}
+        what="your tasks"
+        loading="Loading your tasks…"
+        empty="No tasks yet."
+        {...props}>
+        {(rows) => (
+          <ul>
+            {rows.map((row) => (
+              <li key={row}>{row}</li>
+            ))}
+          </ul>
+        )}
+      </DataState>,
+    );
+  });
+  return container;
+}
+
+describe('DataState', () => {
+  it('names what loads before the first answer, never the empty state', () => {
+    const view = render({});
+    const status = view.querySelector('[role="status"]');
+    expect(status?.textContent).toBe('Loading your tasks…');
+    expect(view.textContent).not.toContain('No tasks yet.');
+  });
+
+  it('shows the empty state only once the data came back empty', () => {
+    const view = render({ data: [] });
+    expect(view.querySelector('[role="status"]')).toBeNull();
+    expect(view.textContent).toBe('No tasks yet.');
+  });
+
+  it('shows a failed first read as what did not load, with the daemon’s own reason under it and Retry', () => {
+    const onRetry = vi.fn();
+    const view = render({
+      error:
+        'daemon GET /v1/tasks failed (500): {"code":"BOOM","message":"The database is busy."}',
+      onRetry,
+    });
+    const alert = view.querySelector('[role="alert"]')!;
+    expect(
+      alert.querySelector('[data-slot="load-failed-title"]')?.textContent,
+    ).toBe('Couldn’t load your tasks.');
+    expect(
+      alert.querySelector('[data-slot="load-failed-detail"]')?.textContent,
+    ).toBe('The database is busy.');
+    expect(alert.textContent).not.toContain('daemon GET');
+    expect(alert.textContent).not.toContain('{');
+    expect(view.textContent).not.toContain('No tasks yet.');
+    const retry = [...view.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Retry',
+    );
+    act(() => retry?.click());
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('says the status of an error the daemon gave no sentence for, never its method, path or body', () => {
+    const view = render({
+      error: 'daemon GET /v1/tasks failed (502): <html>Bad gateway</html>',
+    });
+    expect(
+      view.querySelector('[data-slot="load-failed-detail"]')?.textContent,
+    ).toBe('The daemon answered with an error (502).');
+  });
+
+  it('shows a plain-text body the daemon sent as it is', () => {
+    const view = render({
+      error: 'daemon GET /v1/tasks failed (503): the daemon is shutting down',
+    });
+    expect(
+      view.querySelector('[data-slot="load-failed-detail"]')?.textContent,
+    ).toBe('the daemon is shutting down');
+  });
+
+  it('says the daemon could not be reached when it did not answer', () => {
+    const view = render({
+      error: 'daemon GET /v1/tasks failed (no answer): Failed to fetch',
+    });
+    expect(
+      view.querySelector('[data-slot="load-failed-detail"]')?.textContent,
+    ).toBe('Could not reach the daemon — Failed to fetch');
+  });
+
+  it('keeps a reason that is already a sentence as it is', () => {
+    const view = render({ error: 'The items could not be read.' });
+    expect(
+      view.querySelector('[data-slot="load-failed-detail"]')?.textContent,
+    ).toBe('The items could not be read.');
+  });
+
+  it('keeps data on screen through a re-read that failed', () => {
+    const view = render({ data: ['Ship it'], error: 'daemon GET failed' });
+    expect(view.querySelector('li')?.textContent).toBe('Ship it');
+    expect(view.querySelector('[role="alert"]')).toBeNull();
+    expect(view.querySelector('[role="status"]')).toBeNull();
+  });
+
+  it('draws a node loader as given, such as a skeleton', () => {
+    const view = render({ loading: <div data-testid="skeleton" /> });
+    expect(view.querySelector('[data-testid="skeleton"]')).not.toBeNull();
+  });
+});
+
+describe('LoadFailed inline', () => {
+  it('puts what did not load, the readable reason and Retry on one line', () => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    const onRetry = vi.fn();
+    act(() => {
+      root!.render(
+        <LoadFailed
+          layout="inline"
+          what="this sub-agent’s steps"
+          message='Error: daemon GET /v1/chats/r/calls/c failed (500): {"statusCode":500}'
+          onRetry={onRetry}
+        />,
+      );
+    });
+    const alert = container.querySelector('[data-slot="load-failed"]')!;
+    expect(alert.textContent).toBe(
+      'Couldn’t load this sub-agent’s steps.The daemon answered with an error (500).Retry',
+    );
+    act(() => alert.querySelector('button')?.click());
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+});

@@ -31,7 +31,10 @@ export interface OpenRequest {
 
 export interface OpenRequestsState {
   requests: readonly OpenRequest[];
+  /** False until the first read of the open cards has answered. */
+  loaded: boolean;
   error: string | null;
+  retry: () => void;
   /**
    * Answer one card the way its thread answers it: the verdict over the
    * socket, then any pasted screenshots as the next message of that thread.
@@ -94,6 +97,7 @@ export function useOpenRequests(
   onAnswered?: (runId: string) => void,
 ): OpenRequestsState {
   const [requests, setRequests] = useState<OpenRequest[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
   const generation = useRef(0);
@@ -125,6 +129,7 @@ export function useOpenRequests(
           return;
         }
         setRequests(perThread.flat());
+        setLoaded(true);
         setSettled(new Set());
         setError(null);
       })
@@ -186,7 +191,9 @@ export function useOpenRequests(
     requests: requests.filter(
       (request) => !settled.has(`${request.runId}:${request.requestId}`),
     ),
+    loaded,
     error,
+    retry: read,
     answer,
   };
 }

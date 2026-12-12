@@ -14,6 +14,7 @@ import { mcpConfigActions } from '../chats/mcp-config-actions';
 import { CliServerLoginProgress } from '../components/cli-login-progress';
 import { ConfirmActionButton } from '../components/confirm-action-button';
 import type { LiveValue } from '../components/live-value';
+import { LoadFailed, LoadingState } from '../components/load-state';
 import { MemberAvatar } from '../components/member-avatar';
 import { MemberRow } from '../components/member-row';
 import { NoteBox } from '../components/note-box';
@@ -641,9 +642,9 @@ export function ProjectTeamOverrides({
       ))}
 
       {team === null || overlay === null ? (
-        <p className="m-0 text-sm text-muted-foreground">
-          {teamError === null ? 'Reading the team…' : null}
-        </p>
+        teamError === null ? (
+          <LoadingState>Loading the team…</LoadingState>
+        ) : null
       ) : (
         <MenuAnchorContext.Provider value="viewport">
           <div className="flex min-w-0 items-start gap-[12px]">
@@ -788,11 +789,13 @@ export function ProjectKeptOverlays({
   const kept = overlays.filter((entry) => !entry.active && entry.hasOverlay);
   if (failed) {
     return (
-      <p
-        data-slot="project-kept-overlays"
-        className="m-0 text-sm text-muted-foreground">
-        Could not read which teams {projectName} keeps overrides of.
-      </p>
+      <div data-slot="project-kept-overlays">
+        <LoadFailed
+          layout="inline"
+          what={`which teams ${projectName} keeps overrides of`}
+          onRetry={() => void read()}
+        />
+      </div>
     );
   }
   if (kept.length === 0) {

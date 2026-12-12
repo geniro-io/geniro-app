@@ -15,6 +15,7 @@ import { Popover } from '../components/ui/popover';
 import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
+import { describeDaemonError } from '../daemon-api';
 import { shortenPath } from './directory-select';
 import {
   GROUP_COLOR_LABEL,
@@ -175,7 +176,7 @@ export const GroupHeader = memo(function GroupHeader({
       await onRename(group.id, name);
       setEditing(false);
     } catch (err) {
-      setError(String(err));
+      setError(describeDaemonError(err));
     } finally {
       setBusy(false);
     }

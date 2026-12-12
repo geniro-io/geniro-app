@@ -10,6 +10,7 @@ import { formatUsd, markEstimate } from '../chats/agent-activity';
 import type { DiffRow } from '../chats/team-proposal-payload';
 import { ConfirmActionButton } from '../components/confirm-action-button';
 import { DiffFigures } from '../components/diff-figures';
+import { LoadFailed } from '../components/load-state';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Tag } from '../components/ui/tag';
@@ -426,13 +427,12 @@ export function TeamVersionsDialog({
   let body: React.ReactNode;
   if (error !== null && data === null) {
     body = (
-      <div role="alert" className="flex flex-col items-start gap-2 text-sm">
-        <p className="font-medium">Couldn't load versions</p>
-        <p className="text-xs text-muted-foreground">{error}</p>
-        <Button type="button" size="sm" variant="outline" onClick={onRetry}>
-          Retry
-        </Button>
-      </div>
+      <LoadFailed
+        className="h-auto"
+        what="this team’s versions"
+        message={error}
+        onRetry={onRetry}
+      />
     );
   } else if (data === null || loading) {
     body = (

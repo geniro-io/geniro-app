@@ -17243,8 +17243,27 @@ describe('Chats sidebar loading state', () => {
     const { client } = makeClient();
     const container = await mount(client);
 
-    expect(container.textContent).toContain('Loading chats…');
+    expect(
+      container.querySelector('[data-slot="loading-state"]')?.textContent,
+    ).toContain('Loading chats…');
     expect(container.textContent).not.toContain('No chats yet');
+  });
+
+  it('shows the failure with Retry, never "No chats yet", when the first listing failed', async () => {
+    api.listChats.mockRejectedValue(new Error('daemon down'));
+    teamApi.listTeamRuns.mockRejectedValue(new Error('daemon down'));
+    const { client } = makeClient();
+    const container = await mount(client);
+
+    const failed = container.querySelector('[data-slot="load-failed"]')!;
+    expect(
+      failed.querySelector('[data-slot="load-failed-title"]')?.textContent,
+    ).toBe('Couldn’t load your chats.');
+    expect(
+      failed.querySelector('[data-slot="load-failed-detail"]')?.textContent,
+    ).toBe('daemon down');
+    expect(container.textContent).not.toContain('No chats yet');
+    expect(container.textContent.split('daemon down')).toHaveLength(2);
   });
 
   it('reserves "No chats yet" for a resolved-but-empty list', async () => {
@@ -17538,7 +17557,7 @@ describe('Chats error strip', () => {
     expect(container.textContent).toContain('no longer in your library');
     // Not the raw 404 line: that is the message this replaces.
     expect(container.textContent).not.toContain(
-      'Could not load team terminal targets',
+      'Couldn’t load this team’s agents and terminals',
     );
 
     await act(async () => {
@@ -17571,8 +17590,9 @@ describe('Chats error strip', () => {
     await clickRun(container, 'review-team');
 
     expect(container.textContent).toContain(
-      'Could not load team terminal targets',
+      'Couldn’t load this team’s agents and terminals: boom',
     );
+    expect(container.textContent).not.toContain('/v1/teams/review-team');
     expect(deleteRunButton(container)).toBeNull();
     // Still closeable — every failure is.
     expect(dismissButton(container)).not.toBeNull();
@@ -24151,7 +24171,8 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     });
 
     const list = container.querySelector('[data-slot="chat-list"]')!;
-    expect(list.textContent).toContain('daemon said no');
+    expect(list.textContent).toContain('Couldn’t load your chats.');
+    expect(container.textContent.split('daemon said no')).toHaveLength(2);
   });
 
   it('leaves a composer refusal behind on Back, rather than carrying it onto the list page', async () => {
@@ -26157,6 +26178,81 @@ describe('Chats — one hosted conversation', () => {
       ...overrides,
     } as HostedThread & { open: ReturnType<typeof vi.fn> };
   }
+
+  it('lands on the tail when a thread read while hidden is shown, in the commit that shows it', async () => {
+    api.listRunItems.mockResolvedValue([
+      hostedRow(msg(0, 'user', 'what changed?')),
+      hostedRow(msg(1, 'assistant', 'three threads finished')),
+    ]);
+    const { client } = makeClient();
+    const scrollTo = Element.prototype.scrollTo as ReturnType<typeof vi.fn>;
+    const hosted = hostedThread();
+    const container = await mount(client, undefined, {
+      hosted,
+      active: false,
+    });
+    expect(container.querySelector('[data-transcript-seq]')).not.toBeNull();
+    const scroller = container
+      .querySelector('[data-transcript-seq]')!
+      .closest<HTMLElement>('.overflow-y-auto')!;
+    Object.defineProperty(scroller, 'scrollHeight', {
+      configurable: true,
+      value: 2400,
+    });
+    scrollTo.mockClear();
+
+    await act(async () => {
+      roots
+        .at(-1)!
+        .render(
+          <Chats client={client} handle={handle} hosted={hosted} active />,
+        );
+    });
+    expect(scrollTo).toHaveBeenCalledWith({ top: 2400, behavior: 'auto' });
+    expect(scrollTo.mock.contexts).toContain(scroller);
+  });
+
+  it('follows the tail again as a hidden thread that was following is shown', async () => {
+    api.listRunItems.mockResolvedValue([
+      hostedRow(msg(0, 'user', 'what changed?')),
+    ]);
+    const { client, emitItem } = makeClient();
+    const scrollTo = Element.prototype.scrollTo as ReturnType<typeof vi.fn>;
+    const hosted = hostedThread();
+    const container = await mount(client, undefined, { hosted });
+    const scroller = container
+      .querySelector('[data-transcript-seq]')!
+      .closest<HTMLElement>('.overflow-y-auto')!;
+    await act(async () => {
+      roots
+        .at(-1)!
+        .render(
+          <Chats
+            client={client}
+            handle={handle}
+            hosted={hosted}
+            active={false}
+          />,
+        );
+    });
+    await act(async () => {
+      emitItem(hostedRow(msg(1, 'assistant', 'one waits on you')));
+    });
+    Object.defineProperty(scroller, 'scrollHeight', {
+      configurable: true,
+      value: 1800,
+    });
+    scrollTo.mockClear();
+
+    await act(async () => {
+      roots
+        .at(-1)!
+        .render(
+          <Chats client={client} handle={handle} hosted={hosted} active />,
+        );
+    });
+    expect(scrollTo).toHaveBeenCalledWith({ top: 1800, behavior: 'auto' });
+  });
 
   it('after the first character, typing redraws no feed row and not the screen, while other threads announce', async () => {
     api.listRunItems.mockResolvedValue([

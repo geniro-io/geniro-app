@@ -3,7 +3,8 @@ import * as React from 'react';
 import { cn } from './ui/utils';
 
 /**
- * The one message for "nothing here yet", loading or connecting. A bare message
+ * The one message for "nothing here", once a read has answered or where nothing
+ * is read (a loader before the first answer is `load-state.tsx`). A bare message
  * is a one-line note in its pane. With an icon, a heading or an action it is the
  * sheet's centred block: the icon, the heading, the text under it and the action.
  */

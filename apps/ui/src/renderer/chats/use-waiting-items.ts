@@ -82,8 +82,13 @@ export function useWaitingSet<T extends { id: string }>(
   active: boolean,
   read: (apis: DaemonApis) => Promise<readonly T[]>,
   subscribe: Subscribe,
-): { items: ReadonlyMap<string, T> | null; reload: () => void } {
+): {
+  items: ReadonlyMap<string, T> | null;
+  failed: boolean;
+  reload: () => void;
+} {
   const [items, setItems] = useState<ReadonlyMap<string, T> | null>(null);
+  const [failed, setFailed] = useState(false);
   const generation = useRef(0);
 
   const reload = useLatestCallback(() => {
@@ -95,9 +100,14 @@ export function useWaitingSet<T extends { id: string }>(
       (list) => {
         if (mine === generation.current) {
           setItems(new Map(list.map((item) => [item.id, item])));
+          setFailed(false);
         }
       },
-      () => undefined,
+      () => {
+        if (mine === generation.current) {
+          setFailed(true);
+        }
+      },
     );
   }, [active, apis, read]);
 
@@ -120,7 +130,7 @@ export function useWaitingSet<T extends { id: string }>(
     };
   }, [active, client, reload, subscribe]);
 
-  return { items, reload };
+  return { items, failed, reload };
 }
 
 /**
@@ -171,6 +181,10 @@ export function useWaitingItems(
             memories: memories.items,
             lessons: lessons.items,
             knowledge: knowledge.items,
+            readFailed:
+              (memories.items === null && memories.failed) ||
+              (lessons.items === null && lessons.failed) ||
+              (knowledge.items === null && knowledge.failed),
             projects,
             teams,
             reloadMemories: memories.reload,
@@ -183,6 +197,9 @@ export function useWaitingItems(
       memories.items,
       lessons.items,
       knowledge.items,
+      memories.failed,
+      lessons.failed,
+      knowledge.failed,
       projects,
       teams,
       memories.reload,

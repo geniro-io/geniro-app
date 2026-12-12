@@ -78,6 +78,7 @@ import { CliLoginProgress } from '../components/cli-login-progress';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { ErrorBanner } from '../components/error-banner';
 import { useOwnLiveValue, useSettledLiveValue } from '../components/live-value';
+import { LoadFailed, LoadingState } from '../components/load-state';
 import {
   panelDragging,
   PanelResizeHandle,
@@ -102,6 +103,7 @@ import {
   daemonErrorCode,
   daemonErrorDetail,
   daemonErrorStatus,
+  describeDaemonError,
   isRunBusyError,
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
@@ -1561,6 +1563,7 @@ export function Chats({
    * re-read whenever this tab becomes visible again.
    */
   const [runConfigs, setRunConfigs] = useState<RunConfig[]>([]);
+  const [runConfigsLoaded, setRunConfigsLoaded] = useState(false);
   const [runConfigPickerOpen, setRunConfigPickerOpen] = useState(false);
   /** Whether the dialog opens on the LIST or straight into a new entry. */
   const [runConfigPickerMode, setRunConfigPickerMode] = useState<
@@ -1881,6 +1884,13 @@ export function Chats({
   const phoneListPage =
     narrowViewport && activeRunId === null && !mobileComposeOpen;
   const phoneDetailPage = narrowViewport && !phoneListPage;
+  const listShowsItsFailure =
+    !isHosted &&
+    activeRunId === null &&
+    runs.length === 0 &&
+    error !== null &&
+    stripMessageOf(error).source === 'runs' &&
+    (!narrowViewport || phoneListPage);
 
   // Null unless there IS something older, so the scroll listener's own guard is
   // "can this thread page at all" rather than a second copy of that question.
@@ -3265,6 +3275,7 @@ export function Chats({
     void window.geniro.getSettings().then((s) => {
       setFastActions(s.fastActions ?? []);
       setRunConfigs(s.runConfigs ?? []);
+      setRunConfigsLoaded(true);
       setRecentFolders(s.recentFolders ?? []);
       setRecentConfigDirsByAgent(s.recentConfigDirs ?? {});
       setConfigProfiles(s.configProfiles ?? []);
@@ -3338,6 +3349,7 @@ export function Chats({
       setConfigProfiles(s.configProfiles ?? []);
       setFastActions(s.fastActions ?? []);
       setRunConfigs(s.runConfigs ?? []);
+      setRunConfigsLoaded(true);
       if (s.lastChatTarget) {
         setTarget(s.lastChatTarget);
       }
@@ -7180,7 +7192,7 @@ export function Chats({
    * branch up to date without losing that work.
    */
   const composerNotice: GitNotice | null =
-    error !== null
+    error !== null && !listShowsItsFailure
       ? {
           message: stripMessageOf(error).message,
           tone: 'error',
@@ -7380,7 +7392,7 @@ export function Chats({
           return;
         }
         setError(
-          `Could not load team terminal targets: ${err instanceof Error ? err.message : String(err)}`,
+          `Couldn’t load this team’s agents and terminals: ${describeDaemonError(err)}`,
         );
       });
     return () => {
@@ -7996,13 +8008,15 @@ export function Chats({
     [approvalCardFor, openRequestId],
   );
   // A freshly opened thread lands on its tail in the frame that first draws
-  // it — a layout effect, so no frame is painted at the top of the page.
+  // it on screen — a layout effect, so no frame is painted at the top of the
+  // page. A hidden screen has no box to scroll, so the landing waits for it.
   // Instant, not smooth: animating a scroll the user never asked for, through
   // a transcript they have not seen, is just a delay.
   useLayoutEffect(() => {
     const scroller = transcriptEndRef.current?.parentElement;
     if (
       !pendingScrollRef.current ||
+      !active ||
       transcriptEntries.length === 0 ||
       !scroller
     ) {
@@ -8011,7 +8025,14 @@ export function Chats({
     pendingScrollRef.current = false;
     followingRef.current = true;
     followTail(scroller);
-  }, [transcriptEntries]);
+  }, [transcriptEntries, active]);
+  useLayoutEffect(() => {
+    const scroller = transcriptEndRef.current?.parentElement;
+    if (!active || !scroller || !followingRef.current) {
+      return;
+    }
+    followTail(scroller);
+  }, [active]);
   /**
    * Keep paging while what is loaded does not FILL the pane.
    *
@@ -11879,7 +11900,9 @@ export function Chats({
                       composer and thread pages — off screen while a phone
                       shows this page, where a failed listing would otherwise
                       read as "No chats yet". */}
-                          {phoneListPage && error !== null ? (
+                          {phoneListPage &&
+                          error !== null &&
+                          !listShowsItsFailure ? (
                             <ErrorBanner
                               className="mx-3 mb-2"
                               message={stripMessageOf(error).message}
@@ -11889,8 +11912,10 @@ export function Chats({
                           ) : null}
                           <ul className="m-0 flex min-h-0 flex-1 list-none flex-col overflow-y-auto p-0 pb-[10px]">
                             {!runsLoaded && runs.length === 0 ? (
-                              <li className="px-2 py-1.5 text-sm text-muted-foreground">
-                                Loading chats…
+                              <li>
+                                <LoadingState className="h-auto justify-start p-[8px]">
+                                  Loading chats…
+                                </LoadingState>
                               </li>
                             ) : (
                               <>
@@ -12200,11 +12225,23 @@ export function Chats({
                                   },
                                 )}
                                 {runs.length === 0 ? (
-                                  <li className="px-[16px] py-[8px] text-[13px] text-muted-foreground">
-                                    {chatScope === 'archived'
-                                      ? 'Nothing archived yet'
-                                      : 'No chats yet'}
-                                  </li>
+                                  error !== null &&
+                                  stripMessageOf(error).source === 'runs' ? (
+                                    <li>
+                                      <LoadFailed
+                                        className="h-auto"
+                                        what="your chats"
+                                        message={stripMessageOf(error).reason}
+                                        onRetry={refreshRuns}
+                                      />
+                                    </li>
+                                  ) : (
+                                    <li className="px-[16px] py-[8px] text-[13px] text-muted-foreground">
+                                      {chatScope === 'archived'
+                                        ? 'Nothing archived yet'
+                                        : 'No chats yet'}
+                                    </li>
+                                  )
                                 ) : null}
                                 {hasOlderRuns ? (
                                   <li>
@@ -13807,6 +13844,7 @@ export function Chats({
                         open={runConfigPickerOpen}
                         openTo={runConfigPickerMode}
                         configs={runConfigs}
+                        configsLoaded={runConfigsLoaded}
                         agentsApi={agentsApi}
                         teams={teams}
                         projects={projects}

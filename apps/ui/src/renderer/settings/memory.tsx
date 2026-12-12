@@ -28,6 +28,7 @@ import { CountBadge } from '../components/count-badge';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { createLiveValue, useOwnLiveValue } from '../components/live-value';
+import { DataState, LoadingState } from '../components/load-state';
 import {
   BatchSummary,
   MemoryCleanupDialog,
@@ -616,7 +617,7 @@ export function Memory({
         setAutoForgetDays(settings.memoryAutoForgetAfterDays);
         setRemoveNotUseful(settings.memoryRemoveNotUseful);
       })
-      .catch((err: unknown) => setError(String(err)));
+      .catch((err: unknown) => setError(describeDaemonError(err)));
   }, []);
 
   const current = memory ?? DEFAULT_MEMORY;
@@ -628,7 +629,7 @@ export function Memory({
       await window.geniro.updateSettings({ memoryAutoForgetAfterDays: days });
       setAutoForgetDays(days);
     } catch (err: unknown) {
-      setError(String(err));
+      setError(describeDaemonError(err));
       throw err;
     }
   };
@@ -640,7 +641,7 @@ export function Memory({
       setRemoveNotUseful(on);
       cleanup.refreshSummary();
     } catch (err: unknown) {
-      setError(String(err));
+      setError(describeDaemonError(err));
     }
   };
 
@@ -652,7 +653,7 @@ export function Memory({
       .updateSettings({ memory: nextMemory })
       .catch((err: unknown) => {
         setMemory(before);
-        setError(String(err));
+        setError(describeDaemonError(err));
       });
   };
 
@@ -1025,25 +1026,37 @@ export function Memory({
           ) : null}
         </>
       ) : null}
-      {loaded && entries.length === 0 ? (
-        focus !== null ? (
-          <EmptyState className="h-auto py-8">No entry {focus}.</EmptyState>
-        ) : defaultFilters ? (
-          <EmptyState className="py-8" icon={TAB_EMPTY_ICON[filters.status]}>
-            {TAB_EMPTY[filters.status]}
-          </EmptyState>
-        ) : (
-          <EmptyState className="h-auto py-8">
-            No entry matches. Try other words, or clear the filters.
-          </EmptyState>
-        )
-      ) : (
-        <SettingsList aria-label="Memory entries">
-          {entries.map((entry) => (
-            <li key={entry.id}>{row(entry)}</li>
-          ))}
-        </SettingsList>
-      )}
+      <DataState
+        what="memory entries"
+        data={loaded ? entries : null}
+        error={error}
+        loading={
+          <LoadingState className="h-auto py-8">
+            Loading memory entries…
+          </LoadingState>
+        }
+        onRetry={read}
+        empty={
+          focus !== null ? (
+            <EmptyState className="h-auto py-8">No entry {focus}.</EmptyState>
+          ) : defaultFilters ? (
+            <EmptyState className="py-8" icon={TAB_EMPTY_ICON[filters.status]}>
+              {TAB_EMPTY[filters.status]}
+            </EmptyState>
+          ) : (
+            <EmptyState className="h-auto py-8">
+              No entry matches. Try other words, or clear the filters.
+            </EmptyState>
+          )
+        }>
+        {() => (
+          <SettingsList aria-label="Memory entries">
+            {entries.map((entry) => (
+              <li key={entry.id}>{row(entry)}</li>
+            ))}
+          </SettingsList>
+        )}
+      </DataState>
       {next !== null ? (
         <Button
           type="button"
@@ -1339,7 +1352,7 @@ export function Memory({
 
   return (
     <div data-slot="memory" className="flex min-w-0 flex-col gap-[16px]">
-      {error !== null && (
+      {error !== null && loaded && (
         <ErrorBanner message={error} onDismiss={() => setError(null)} />
       )}
       {note !== null && (
@@ -1376,6 +1389,8 @@ export function Memory({
         younger={cleanup.younger}
         next={cleanup.next}
         loading={cleanup.loading}
+        answered={cleanup.answered}
+        onRetry={cleanup.retry}
         error={cleanup.error}
         selected={cleanup.selected}
         tickSkipped={cleanup.tickSkipped}

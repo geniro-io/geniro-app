@@ -30,6 +30,7 @@ import { paletteMenuItems } from '../components/ui/palette-menu';
 import { Row, RowText } from '../components/ui/row';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
+import { describeDaemonError } from '../daemon-api';
 import { PRACTICE_SAMPLE_TAG } from '../practice/practice-content';
 import { PracticeSampleContext } from '../practice/practice-sample-context';
 import { plainPreview } from './brief-text';
@@ -655,7 +656,7 @@ export const ChatListItem = memo(function ChatListItem({
     } catch (err) {
       // Stay open carrying the reason: closing would discard the typed name
       // and leave the failure invisible.
-      setError(String(err));
+      setError(describeDaemonError(err));
     } finally {
       setBusy(false);
     }

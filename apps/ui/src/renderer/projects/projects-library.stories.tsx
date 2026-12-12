@@ -103,7 +103,8 @@ export const Loading: Story = { args: { projects: null } };
 export const ReadFailed: Story = {
   args: {
     projects: null,
-    failed: true,
+    error:
+      'daemon GET /v1/projects failed (500): {"code":"BOOM","message":"the disk is gone"}',
     banner: (
       <p className="rounded-control bg-destructive/10 px-3 py-2 text-sm text-destructive">
         daemon GET /v1/projects failed (500): the disk is gone

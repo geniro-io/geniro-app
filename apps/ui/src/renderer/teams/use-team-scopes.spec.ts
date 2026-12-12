@@ -87,7 +87,24 @@ describe('useTeamScopes', () => {
       'dev',
     );
     await settle();
-    expect(latest).toEqual({ scopes: [], failed: true });
+    expect(latest).toMatchObject({ scopes: [], failed: true });
+  });
+
+  it('reads again on retry after a failed read', async () => {
+    const listTeamOverlays = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('daemon unreachable'))
+      .mockResolvedValueOnce({ scopes: [overlayScope('atlas')] });
+    show(apiWith(listTeamOverlays), 'dev');
+    await settle();
+    expect(latest?.failed).toBe(true);
+    act(() => latest?.retry?.());
+    await settle();
+    expect(listTeamOverlays).toHaveBeenCalledTimes(2);
+    expect(latest).toMatchObject({
+      scopes: [overlayScope('atlas')],
+      failed: false,
+    });
   });
 
   it('ignores the answer to a read started for the team before the switch', async () => {
@@ -100,7 +117,10 @@ describe('useTeamScopes', () => {
     show(api, 'old-team');
     show(api, 'new-team');
     await settle();
-    expect(latest).toEqual({ scopes: [overlayScope('atlas')], failed: false });
+    expect(latest).toMatchObject({
+      scopes: [overlayScope('atlas')],
+      failed: false,
+    });
     stale.resolve({ scopes: [overlayScope('ghost')] });
     await settle();
     expect(latest?.scopes).toEqual([overlayScope('atlas')]);

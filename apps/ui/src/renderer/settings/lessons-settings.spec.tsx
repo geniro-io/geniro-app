@@ -423,6 +423,48 @@ describe('Lessons settings', () => {
     expect(spend.read).toHaveBeenCalledTimes(2);
   });
 
+  it('names the spend loading until it answers', async () => {
+    install(DEFAULT_SETTINGS.lessons);
+    const pending = spendApi(
+      vi.fn(
+        () =>
+          new Promise<LessonsSpendDto>(() => {
+            // never settles
+          }),
+      ),
+    );
+    await render({ lessonsApi: pending.api });
+    expect(text()).toContain('Loading spend…');
+  });
+
+  it('shows a failed spend read as an error with Retry that reads again', async () => {
+    install(DEFAULT_SETTINGS.lessons);
+    const read = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error(
+          'daemon GET /v1/lessons/spend failed (500): {"code":"BOOM","message":"The ledger is locked."}',
+        ),
+      )
+      .mockResolvedValue(SPEND);
+    await render({
+      lessonsApi: { getLessonsSpend: read } as unknown as DaemonApis['lessons'],
+    });
+    const failed = container.querySelector('[data-slot="load-failed"]')!;
+    expect(failed.textContent).toContain('Couldn’t load what lessons cost.');
+    expect(failed.textContent).toContain('The ledger is locked.');
+    await act(async () => {
+      [...failed.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Retry')!
+        .click();
+    });
+    await settle();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(
+      container.querySelector('[data-slot="lessons-spend"]'),
+    ).not.toBeNull();
+  });
+
   it('no longer lists lessons that were not reflected yet', async () => {
     install(DEFAULT_SETTINGS.lessons);
     await render({ lessonsApi: spendApi().api });

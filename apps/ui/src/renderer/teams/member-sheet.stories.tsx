@@ -59,7 +59,14 @@ function Stateful({
             Always-on instructions: ~1.2k tokens
           </p>
         }
-        performance={<MemberPerformance row={REVIEWER} loading={false} />}
+        performance={
+          <MemberPerformance
+            row={REVIEWER}
+            answered
+            error={null}
+            onRetry={() => undefined}
+          />
+        }
         removeWarning="Ada handles the first message; the entry becomes empty."
         canRemove
         uploadAvatar={async () => 'stored.png'}

@@ -137,6 +137,7 @@ export function useMemoryCleanup(
   const [younger, setYounger] = useState<number | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [answered, setAnswered] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [warned, setWarned] = useState<ReadonlySet<string>>(new Set());
@@ -186,6 +187,7 @@ export function useMemoryCleanup(
           return;
         }
         setRows(page.rows);
+        setAnswered(true);
         depth.current = page.rows.length;
         setTotal(page.total);
         setYounger(page.younger);
@@ -293,6 +295,7 @@ export function useMemoryCleanup(
     setTabState(nextTab);
     setNotice(null);
     setRows([]);
+    setAnswered(false);
     clearPicks();
     dropEvery();
   };
@@ -300,6 +303,7 @@ export function useMemoryCleanup(
   const setFilters = (nextFilters: MemoryCleanupFilters): void => {
     setFiltersState(nextFilters);
     setRows([]);
+    setAnswered(false);
     clearPicks();
     dropEvery();
   };
@@ -546,6 +550,7 @@ export function useMemoryCleanup(
     younger,
     next,
     loading,
+    answered,
     error,
     selected,
     tickSkipped:
@@ -565,6 +570,7 @@ export function useMemoryCleanup(
     purge,
     autoForgetFigure,
     refreshSummary: readSummary,
+    retry: readPage,
     loadMore,
     everyRow,
     readingEvery,

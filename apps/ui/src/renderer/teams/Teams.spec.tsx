@@ -188,6 +188,8 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     .describeDaemonError,
   describeSaveFailure: (await importOriginal<typeof daemonApiModule>())
     .describeSaveFailure,
+  readableDaemonError: (await importOriginal<typeof daemonApiModule>())
+    .readableDaemonError,
   // Read by the MCP listing a selected member asks for.
   MCP_ROUTE_TIMEOUT_MS: 60_000,
   createDaemonApis: () => ({
@@ -807,6 +809,54 @@ describe('Teams — the library list', () => {
 
     await paint(true);
     expect(listTeams).toHaveBeenCalledTimes(2);
+  });
+
+  it('names what loads until the library answers, then draws the empty state', async () => {
+    const answer = deferred<TeamSummaryDto[]>();
+    listTeams.mockImplementation(() => answer.promise);
+    await paint(true);
+    expect(container.textContent).toContain('Loading teams…');
+    expect(container.textContent).not.toContain('Agents that work together');
+
+    await act(async () => {
+      answer.resolve([]);
+    });
+    expect(container.textContent).not.toContain('Loading teams…');
+    expect(container.textContent).toContain('Agents that work together');
+  });
+
+  it('says a failed first read with Retry instead of an empty library, and reads again on Retry', async () => {
+    listTeams.mockImplementationOnce(async () => {
+      throw new Error('disk gone');
+    });
+    await paint(true);
+    expect(container.textContent).toContain('disk gone');
+    expect(container.textContent).not.toContain('Loading teams…');
+    expect(container.textContent).not.toContain('Agents that work together');
+
+    listTeams.mockImplementation(async () => [summary('dev-team', 'Dev Team')]);
+    const retry = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Retry',
+    );
+    await act(async () => {
+      retry!.click();
+    });
+    expect(container.textContent).toContain('Dev Team');
+  });
+
+  it('names the wait for the daemon connection', async () => {
+    await act(async () => {
+      root.render(
+        <Teams
+          handle={null}
+          client={null}
+          active
+          onOpenProject={openProject}
+          onOpenThread={onOpenThread}
+        />,
+      );
+    });
+    expect(container.textContent).toContain('Connecting to the daemon…');
   });
 
   it('does not read the library while the screen is hidden', async () => {
@@ -3675,7 +3725,9 @@ describe('Teams — a team another screen asked to open', () => {
     });
 
     expect(getTeam).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain('failed (503)');
+    expect(document.body.textContent).toContain('Couldn’t load teams.');
+    expect(document.body.textContent).toContain('down');
+    expect(document.body.textContent).not.toContain('daemon GET');
     expect(onHandled).toHaveBeenCalledTimes(1);
   });
 

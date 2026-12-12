@@ -14,6 +14,7 @@ import { projectColorsOf } from '../command-center/project-colors';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { KpiTile } from '../components/kpi-tile';
+import { LoadFailed, LoadingState } from '../components/load-state';
 import {
   PAGE_BODY_SCROLL,
   PageHeader,
@@ -111,15 +112,11 @@ export function Stats({
     };
   }, [apis]);
   const projects = useProjectRefs(apis, client);
-  const { data, loading, error, reload, dismiss } = useStats(
-    apis,
-    period,
-    client,
-  );
+  const { data, error, reload, dismiss } = useStats(apis, period, client);
   const points = useMemo(() => (data ? toDayPoints(data.days) : []), [data]);
 
   if (!handle) {
-    return <EmptyState>Connecting to the daemon…</EmptyState>;
+    return <LoadingState>Connecting to the daemon…</LoadingState>;
   }
 
   const dates = data
@@ -181,7 +178,7 @@ export function Stats({
             WIDE_PAGE_COLUMN,
             'flex flex-col gap-[18px] pt-[18px] pb-[24px] max-sm:gap-[12px] max-sm:pt-[6px]',
           )}>
-          {error ? (
+          {error && data ? (
             <ErrorBanner
               message={error}
               onDismiss={dismiss}
@@ -197,9 +194,16 @@ export function Stats({
               }
             />
           ) : null}
-          {loading && !data ? (
+          {error && !data ? (
+            <LoadFailed
+              className="h-auto py-[48px]"
+              what="your stats"
+              message={error}
+              onRetry={reload}
+            />
+          ) : !data ? (
             <StatsSkeleton />
-          ) : data ? (
+          ) : (
             <StatsBody
               data={data}
               period={period}
@@ -214,7 +218,7 @@ export function Stats({
               dates={dates ?? ''}
               dimensions={dimensionsOf(data, teamNames, projects)}
             />
-          ) : null}
+          )}
         </div>
       </div>
     </div>
@@ -265,6 +269,9 @@ function StatsSkeleton(): React.JSX.Element {
     <div
       data-slot="stats-skeleton"
       className="flex flex-col gap-[18px] max-sm:gap-[12px]">
+      <LoadingState className="h-auto justify-start p-0">
+        Loading your stats…
+      </LoadingState>
       <div className="grid grid-cols-2 gap-[10px] sm:grid-cols-4">
         {['Spent', 'Agent time', 'Threads', 'Pull requests'].map((caption) => (
           <KpiTile

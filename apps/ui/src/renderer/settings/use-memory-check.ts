@@ -64,6 +64,7 @@ export function useMemoryCheck(
   },
 ) {
   const [findings, setFindings] = useState<MemoryFinding[]>([]);
+  const [findingsLoaded, setFindingsLoaded] = useState(false);
   const [pairs, setPairs] = useState<MemoryReviewPairsDto | null>(null);
   const [pairsLoading, setPairsLoading] = useState(false);
   const [running, setRunning] = useState(false);
@@ -84,7 +85,10 @@ export function useMemoryCheck(
     }
     void api
       .listMemoryFindings()
-      .then(({ findings: stored }) => setFindings(stored))
+      .then(({ findings: stored }) => {
+        setFindings(stored);
+        setFindingsLoaded(true);
+      })
       .catch((err: unknown) => setError(describeDaemonError(err)));
   }, [api, open]);
 
@@ -302,6 +306,7 @@ export function useMemoryCheck(
 
   return {
     findings: shown,
+    findingsLoaded,
     total: findings.length,
     setAside: findings.length - shown.length,
     pairs,

@@ -350,7 +350,8 @@ describe('TeamVersionsDialog', () => {
     const { onRetry } = render({ data: null, error: 'boom' });
 
     const alert = document.body.querySelector('[role="alert"]');
-    expect(alert?.textContent).toContain("Couldn't load versions");
+    expect(alert?.textContent).toContain('Couldn’t load this team’s versions.');
+    expect(alert?.textContent).toContain('boom');
     const retry = [...alert!.querySelectorAll('button')].find(
       (button) => button.textContent === 'Retry',
     );

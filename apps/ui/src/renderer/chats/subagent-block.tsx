@@ -1,6 +1,7 @@
 import { Bot, Maximize2 } from 'lucide-react';
 import { memo, useContext, useEffect } from 'react';
 
+import { LoadFailed } from '../components/load-state';
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
 import { formatExactUsd, formatTokens } from './agent-activity';
@@ -563,20 +564,13 @@ function DelegateStepsPager({
   }
   if (state.failed) {
     return (
-      <div
-        role="status"
+      <LoadFailed
+        layout="inline"
         data-slot="delegate-steps-failed"
-        className="flex h-6 items-center gap-1.5 text-xs text-muted-foreground">
-        Couldn’t load this sub-agent’s steps.
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="px-2 text-xs"
-          onClick={() => loader.retry(delegateId)}>
-          Retry
-        </Button>
-      </div>
+        className="min-h-6"
+        what="this sub-agent’s steps"
+        onRetry={() => loader.retry(delegateId)}
+      />
     );
   }
   if (state.loading && !state.hasOlder) {

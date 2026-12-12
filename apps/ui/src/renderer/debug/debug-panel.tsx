@@ -18,6 +18,7 @@ import {
   useLiveValue,
   useOwnLiveValue,
 } from '../components/live-value';
+import { LoadingState } from '../components/load-state';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { Button } from '../components/ui/button';
 import { Chip } from '../components/ui/chip';
@@ -89,6 +90,7 @@ export function DebugPanel({
     dropped,
     paused,
     error,
+    loaded,
     setChannels,
     setPaused,
     clear,
@@ -273,7 +275,12 @@ export function DebugPanel({
         </p>
       ) : null}
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 pb-2">
-        <DebugList entries={entries} filter={filter} paused={paused} />
+        <DebugList
+          entries={entries}
+          filter={filter}
+          paused={paused}
+          loading={!loaded && error === null}
+        />
       </div>
     </aside>
   );
@@ -284,10 +291,12 @@ function DebugList({
   entries,
   filter,
   paused,
+  loading,
 }: {
   entries: readonly DebugLogEntry[];
   filter: LiveValue<string>;
   paused: boolean;
+  loading: boolean;
 }): React.JSX.Element {
   const text = useLiveValue(filter);
   const shown = useMemo(() => {
@@ -321,7 +330,11 @@ function DebugList({
 
   return (
     <>
-      {shown.length === 0 ? (
+      {loading && entries.length === 0 ? (
+        <LoadingState className="h-auto justify-start p-0 py-2">
+          Loading the debug log…
+        </LoadingState>
+      ) : shown.length === 0 ? (
         <p className="py-2 text-xs text-muted-foreground">
           {entries.length === 0
             ? 'Nothing recorded yet.'

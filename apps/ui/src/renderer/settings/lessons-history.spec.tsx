@@ -224,6 +224,25 @@ describe('Lessons history', () => {
     expect(button('Open…')).toBeDefined();
   });
 
+  it('names the lessons loading in the open window, and shows neither none nor a list before the page answers', async () => {
+    const { api, listLessonHistory } = lessonsApi(() =>
+      page([wire({ id: 'one' })], null),
+    );
+    await render(api);
+    listLessonHistory.mockReturnValue(
+      new Promise<never>(() => {
+        // never settles
+      }),
+    );
+    await press(button('Open…'));
+
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector('[role="status"]')?.textContent).toBe(
+      'Loading lessons…',
+    );
+    expect(dialog.textContent).not.toContain('No lessons yet.');
+  });
+
   it('says there are no lessons yet and offers nothing to open', async () => {
     const { api } = lessonsApi(() =>
       page([], null, {

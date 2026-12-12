@@ -170,6 +170,31 @@ afterEach(() => {
 });
 
 describe('TeamMemoryPanel', () => {
+  it('names what loads before the list answers, and only then says there are none', async () => {
+    const { apis, memories } = fakeApis([]);
+    let answer: (list: MemoryListDto) => void = () => undefined;
+    memories.listMemories.mockReturnValueOnce(
+      new Promise<MemoryListDto>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await act(async () => {
+      root.render(<Harness apis={apis} client={null} />);
+    });
+    await settle();
+    expect(memories.listMemories).toHaveBeenCalledTimes(1);
+
+    expect(container.textContent).toContain('Loading team memories…');
+    expect(container.textContent).not.toContain('No team memories yet.');
+
+    await act(async () => {
+      answer({ memories: [], tracks: [], next: null });
+    });
+
+    expect(container.textContent).not.toContain('Loading team memories…');
+    expect(container.textContent).toContain('No team memories yet.');
+  });
+
   it('draws the rows the daemon lists for this team’s scope, named for the team', async () => {
     const { apis, memories } = fakeApis();
     await render(apis);

@@ -10,6 +10,7 @@ import { ErrorBanner } from '../components/error-banner';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { LiveInput } from '../components/live-text-fields';
 import { useOwnLiveValue } from '../components/live-value';
+import { DataState } from '../components/load-state';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Label } from '../components/ui/label';
@@ -54,6 +55,7 @@ export function LabelInstructionsDialog({
   onChanged?: () => void;
 }): React.JSX.Element {
   const [rows, setRows] = useState<LabelInstructionDto[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const labelText = useOwnLiveValue('');
   const instructionsText = useOwnLiveValue('');
@@ -69,6 +71,7 @@ export function LabelInstructionsDialog({
         selectedProjectId === null ? {} : { projectId: selectedProjectId },
       );
       setRows(loaded);
+      setLoaded(true);
       return loaded;
     } catch (err: unknown) {
       setError(describeDaemonError(err));
@@ -189,7 +192,7 @@ export function LabelInstructionsDialog({
       title="Label instructions"
       className="max-w-[540px]">
       <div className="flex flex-col gap-3">
-        {error !== null ? (
+        {error !== null && loaded ? (
           <ErrorBanner
             message={error}
             onDismiss={() => {
@@ -198,54 +201,68 @@ export function LabelInstructionsDialog({
           />
         ) : null}
 
-        {rows.length === 0 && draft === null ? (
-          <p className="m-0 text-sm text-muted-foreground">
-            No label has instructions yet.
-          </p>
-        ) : null}
+        <DataState
+          what="label instructions"
+          data={loaded ? rows : null}
+          error={error}
+          loading="Loading label instructions…"
+          onRetry={() => {
+            setError(null);
+            void load();
+          }}>
+          {() => (
+            <>
+              {rows.length === 0 && draft === null ? (
+                <p className="m-0 text-sm text-muted-foreground">
+                  No label has instructions yet.
+                </p>
+              ) : null}
 
-        {rows.length === 0 ? null : (
-          <ul
-            data-slot="label-instructions-list"
-            className="m-0 flex list-none flex-col overflow-hidden rounded-card bg-card p-0">
-            {rows.map((row, index) => (
-              <li
-                key={row.id}
-                data-slot="label-instruction"
-                className={cn(
-                  'flex min-h-[40px] min-w-0 items-center gap-[9px] px-[11px]',
-                  index > 0 && 'border-t border-border',
-                  draft?.id === row.id && 'bg-accent',
-                )}>
-                <span
-                  aria-hidden
-                  className={cn(
-                    'size-[8px] shrink-0 rounded-full',
-                    labelDotClass(row.label),
-                  )}
-                />
-                <span className="shrink-0 text-[11.5px] font-medium">
-                  {row.label}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-[11.5px] text-muted-foreground">
-                  {row.instructions.split('\n')[0]}
-                </span>
-                <span className="shrink-0 text-[11px] text-hint">
-                  {scopeName(row.projectId)}
-                </span>
-                <RowActions
-                  label={row.label}
-                  onEdit={() => {
-                    editRow(row);
-                  }}
-                  onDelete={() => {
-                    void remove(row);
-                  }}
-                />
-              </li>
-            ))}
-          </ul>
-        )}
+              {rows.length === 0 ? null : (
+                <ul
+                  data-slot="label-instructions-list"
+                  className="m-0 flex list-none flex-col overflow-hidden rounded-card bg-card p-0">
+                  {rows.map((row, index) => (
+                    <li
+                      key={row.id}
+                      data-slot="label-instruction"
+                      className={cn(
+                        'flex min-h-[40px] min-w-0 items-center gap-[9px] px-[11px]',
+                        index > 0 && 'border-t border-border',
+                        draft?.id === row.id && 'bg-accent',
+                      )}>
+                      <span
+                        aria-hidden
+                        className={cn(
+                          'size-[8px] shrink-0 rounded-full',
+                          labelDotClass(row.label),
+                        )}
+                      />
+                      <span className="shrink-0 text-[11.5px] font-medium">
+                        {row.label}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-[11.5px] text-muted-foreground">
+                        {row.instructions.split('\n')[0]}
+                      </span>
+                      <span className="shrink-0 text-[11px] text-hint">
+                        {scopeName(row.projectId)}
+                      </span>
+                      <RowActions
+                        label={row.label}
+                        onEdit={() => {
+                          editRow(row);
+                        }}
+                        onDelete={() => {
+                          void remove(row);
+                        }}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </DataState>
 
         {draft === null ? null : (
           <div

@@ -13,9 +13,13 @@ const REFRESH_DELAY_MS = 1500;
 export interface CommandCenterTimelineState {
   events: readonly CommandCenterTimelineEvent[];
   loading: boolean;
+  /** The newest page answered once, so no events means nothing happened yet. */
+  answered: boolean;
   error: string | null;
   hasMore: boolean;
   loadOlder: () => void;
+  /** Read the newest page again, as after a failed first read. */
+  retry: () => void;
 }
 
 /**
@@ -52,6 +56,7 @@ export function useCommandCenterTimeline(
   const [events, setEvents] = useState<CommandCenterTimelineEvent[]>([]);
   const [nextBefore, setNextBefore] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [answered, setAnswered] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
   const olderLoaded = useRef(false);
@@ -71,6 +76,7 @@ export function useCommandCenterTimeline(
         if (!olderLoaded.current) {
           setNextBefore(page.nextBefore);
         }
+        setAnswered(true);
         setError(null);
       })
       .catch((err: unknown) => {
@@ -157,8 +163,10 @@ export function useCommandCenterTimeline(
   return {
     events,
     loading,
+    answered,
     error,
     hasMore: nextBefore !== null,
     loadOlder,
+    retry: readNewest,
   };
 }

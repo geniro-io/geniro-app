@@ -318,6 +318,44 @@ afterEach(async () => {
 });
 
 describe('McpRegistrySettings', () => {
+  it('names what loads before the servers answer and draws no server group', async () => {
+    api.listMcpRegistryServers.mockReturnValue(
+      new Promise<never>(() => {
+        // never settles
+      }),
+    );
+    await renderPage();
+
+    expect(container?.querySelector('[role="status"]')?.textContent).toBe(
+      'Loading MCP servers…',
+    );
+    expect(container?.textContent).not.toContain('No servers yet');
+  });
+
+  it('shows a failed first read with Retry, and no stale error once the retry answers', async () => {
+    api.listMcpRegistryServers.mockRejectedValueOnce(
+      new Error('registry down'),
+    );
+    await renderPage();
+
+    expect(
+      container?.querySelector('[data-slot="load-failed"]')?.textContent,
+    ).toContain('registry down');
+
+    await act(async () => {
+      [...(container?.querySelectorAll('button') ?? [])]
+        .find((button) => button.textContent === 'Retry')
+        ?.click();
+    });
+    await act(async () => undefined);
+
+    expect(container?.querySelector('[data-slot="load-failed"]')).toBeNull();
+    expect(container?.textContent).not.toContain('registry down');
+    expect(
+      container?.querySelector('[data-mcp-server="playwright"]'),
+    ).not.toBeNull();
+  });
+
   it('lists the servers that wait on the user first, and the rest under them, as the same rows', async () => {
     await renderPage();
 

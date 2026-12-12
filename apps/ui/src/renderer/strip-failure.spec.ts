@@ -41,6 +41,9 @@ describe('stripFailureOf', () => {
       "Couldn't load your chats: Geniro's background service isn't answering. It usually comes back by itself; try again in a moment.",
     );
     expect(failure.message).not.toMatch(/FetchError|interceptors/);
+    expect(failure.reason).toBe(
+      "Geniro's background service isn't answering. It usually comes back by itself; try again in a moment.",
+    );
     expect(failure.detail).toBe(
       'daemon GET /v1/chats failed (no answer): Failed to fetch',
     );
@@ -147,6 +150,7 @@ describe('clearFailureFrom', () => {
 describe('stripMessageOf', () => {
   it('reads a plain notice and a failure alike', () => {
     expect(stripMessageOf('Choose a folder first.')).toEqual({
+      reason: 'Choose a folder first.',
       message: 'Choose a folder first.',
       detail: null,
       source: null,

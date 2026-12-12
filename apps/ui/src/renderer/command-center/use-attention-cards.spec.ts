@@ -12,7 +12,9 @@ import type { WaitingItemsStore } from '../chats/waiting-items-context';
 import {
   attentionCardsOf,
   attentionCountsOf,
+  attentionReadFailure,
   type AttentionSources,
+  attentionSourcesAnswered,
   attentionSplitText,
 } from './use-attention-cards';
 
@@ -77,9 +79,11 @@ function waiting(memoryAt: string): WaitingItemsStore {
 function sources(over: Partial<AttentionSources> = {}): AttentionSources {
   return {
     requests: [],
+    requestsLoaded: true,
     boardCards: [],
     waiting: null,
     notices: noticeStore([]),
+    noticesRead: true,
     doneDismissals: doneDismissals(),
     ...over,
   };
@@ -87,6 +91,86 @@ function sources(over: Partial<AttentionSources> = {}): AttentionSources {
 
 const kinds = (s: AttentionSources): string[] =>
   attentionCardsOf(s).map((card) => card.kind);
+
+describe('attentionSourcesAnswered', () => {
+  it('holds until the requests, the board, the notices and every waiting list answered', () => {
+    expect(attentionSourcesAnswered(sources())).toBe(true);
+    expect(attentionSourcesAnswered(sources({ requestsLoaded: false }))).toBe(
+      false,
+    );
+    expect(attentionSourcesAnswered(sources({ boardCards: null }))).toBe(false);
+    expect(attentionSourcesAnswered(sources({ noticesRead: false }))).toBe(
+      false,
+    );
+    expect(
+      attentionSourcesAnswered(
+        sources({
+          waiting: {
+            ...waiting('2026-11-27T08:00:00.000Z'),
+            lessons: null,
+          } as unknown as WaitingItemsStore,
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      attentionSourcesAnswered(
+        sources({ waiting: waiting('2026-11-27T08:00:00.000Z') }),
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('attentionReadFailure', () => {
+  const answered = {
+    requestsError: null,
+    boardCards: [],
+    boardError: null,
+    waiting: null,
+  };
+
+  it('names no failure once every source answered', () => {
+    expect(attentionReadFailure(answered)).toBeNull();
+  });
+
+  it('names a board read that failed before the board answered', () => {
+    expect(
+      attentionReadFailure({
+        ...answered,
+        boardCards: null,
+        boardError: 'board down',
+      }),
+    ).toBe('board down');
+  });
+
+  it('leaves a board read that failed after the board answered to the page', () => {
+    expect(
+      attentionReadFailure({ ...answered, boardError: 'board down' }),
+    ).toBeNull();
+  });
+
+  it('names a waiting list whose read failed', () => {
+    expect(
+      attentionReadFailure({
+        ...answered,
+        waiting: {
+          ...waiting('2026-11-27T08:00:00.000Z'),
+          readFailed: true,
+        },
+      }),
+    ).toBe('The items waiting for your review could not be read.');
+  });
+
+  it('puts the open requests’ failure first', () => {
+    expect(
+      attentionReadFailure({
+        ...answered,
+        requestsError: 'requests down',
+        boardCards: null,
+        boardError: 'board down',
+      }),
+    ).toBe('requests down');
+  });
+});
 
 describe('attentionCardsOf', () => {
   it('orders questions and approvals, failed, finished, reviews, then notices', () => {

@@ -612,6 +612,37 @@ describe('Settings → Sharing', () => {
     );
   });
 
+  it('names what loads before places and shares answer, and claims neither is empty', async () => {
+    install({
+      destinations: [GCS],
+      defaultDestinationId: 'company',
+      agentsMayShare: true,
+      autoRevokeAfterDays: null,
+    });
+    window.geniro = createPreloadStub({
+      getSettings: () =>
+        new Promise<never>(() => {
+          // never settles
+        }),
+    });
+    const api = fakeApi();
+    api.listShares.mockReturnValue(
+      new Promise<never>(() => {
+        // never settles
+      }),
+    );
+    await render(api);
+
+    const loaders = [...container.querySelectorAll('[role="status"]')].map(
+      (node) => node.textContent,
+    );
+    expect(loaders).toEqual(['Loading places…', 'Loading shared pages…']);
+    expect(container.textContent).not.toContain('Nothing is shared right now.');
+    expect(container.textContent).not.toContain(
+      'Set up a storage place to upload shared pages to.',
+    );
+  });
+
   it('offers no Revoke all while nothing is shared', async () => {
     install({
       destinations: [GCS],

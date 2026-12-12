@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { useLatestCallback } from './components/use-latest-callback';
+import { describeDaemonError } from './daemon-api';
 import type { DaemonClient } from './daemon-client';
 
 /**
@@ -90,7 +91,7 @@ export function useLiveDaemonRead<S extends object, T>(
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : String(err));
+          setError(describeDaemonError(err));
           setLoading(false);
         }
       });

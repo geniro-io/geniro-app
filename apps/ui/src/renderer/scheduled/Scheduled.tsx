@@ -8,6 +8,7 @@ import { useNotice } from '../components/action-notice';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
+import { DataState } from '../components/load-state';
 import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import { SettingsList } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
@@ -381,68 +382,75 @@ export function Scheduled({
         <div className={PAGE_BODY_SCROLL}>
           <div className={cn(COLUMN, 'flex flex-col gap-[22px] py-[20px]')}>
             {banner}
-            {schedules === null ? (
-              <p className="text-sm text-muted-foreground">
-                {list.error === null
-                  ? 'Loading scheduled tasks…'
-                  : 'The scheduled tasks could not be read.'}
-              </p>
-            ) : schedules.length === 0 ? (
-              <EmptyState
-                icon={<CalendarClock aria-hidden="true" />}
-                heading="No scheduled tasks yet"
-                actions={
-                  <Button
-                    type="button"
-                    className="gap-[6px] rounded-control"
-                    onClick={startNew}>
-                    <Plus aria-hidden="true" className="size-[14px] shrink-0" />
-                    New schedule
-                  </Button>
-                }>
-                A schedule starts an agent run in a project on a timer, each run
-                in its own worktree.
-              </EmptyState>
-            ) : groups.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No schedules in this project.
-              </p>
-            ) : (
-              groups.map((group) => {
-                const color = colors.get(group.projectId);
-                return (
-                  <section
-                    key={group.projectId}
-                    aria-label={group.name}
-                    data-slot="schedule-group"
-                    className="flex flex-col gap-[8px]">
-                    <header className="flex min-h-[28px] items-center gap-[8px]">
-                      {color === undefined ? null : (
-                        <PaletteDot color={color} />
-                      )}
-                      <h2 className="type-group-title truncate">
-                        {group.name}
-                      </h2>
-                      <span className="text-[12px] text-hint tabular-nums">
-                        {group.rows.length}
-                      </span>
-                    </header>
-                    <SettingsList aria-label={`${group.name} schedules`}>
-                      {group.rows.map((schedule) => (
-                        <ScheduleRow
-                          key={schedule.id}
-                          schedule={schedule}
-                          who={whoOf(schedule)}
-                          selected={schedule.id === shownId}
-                          busy={pending.has(schedule.id)}
-                          actions={actions}
-                        />
-                      ))}
-                    </SettingsList>
-                  </section>
-                );
-              })
-            )}
+            <DataState
+              what="scheduled tasks"
+              data={schedules}
+              error={list.error}
+              loading="Loading scheduled tasks…"
+              onRetry={list.reload}
+              empty={
+                <EmptyState
+                  icon={<CalendarClock aria-hidden="true" />}
+                  heading="No scheduled tasks yet"
+                  actions={
+                    <Button
+                      type="button"
+                      className="gap-[6px] rounded-control"
+                      onClick={startNew}>
+                      <Plus
+                        aria-hidden="true"
+                        className="size-[14px] shrink-0"
+                      />
+                      New schedule
+                    </Button>
+                  }>
+                  A schedule starts an agent run in a project on a timer, each
+                  run in its own worktree.
+                </EmptyState>
+              }>
+              {() =>
+                groups.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No schedules in this project.
+                  </p>
+                ) : (
+                  groups.map((group) => {
+                    const color = colors.get(group.projectId);
+                    return (
+                      <section
+                        key={group.projectId}
+                        aria-label={group.name}
+                        data-slot="schedule-group"
+                        className="flex flex-col gap-[8px]">
+                        <header className="flex min-h-[28px] items-center gap-[8px]">
+                          {color === undefined ? null : (
+                            <PaletteDot color={color} />
+                          )}
+                          <h2 className="type-group-title truncate">
+                            {group.name}
+                          </h2>
+                          <span className="text-[12px] text-hint tabular-nums">
+                            {group.rows.length}
+                          </span>
+                        </header>
+                        <SettingsList aria-label={`${group.name} schedules`}>
+                          {group.rows.map((schedule) => (
+                            <ScheduleRow
+                              key={schedule.id}
+                              schedule={schedule}
+                              who={whoOf(schedule)}
+                              selected={schedule.id === shownId}
+                              busy={pending.has(schedule.id)}
+                              actions={actions}
+                            />
+                          ))}
+                        </SettingsList>
+                      </section>
+                    );
+                  })
+                )
+              }
+            </DataState>
           </div>
         </div>
       </div>

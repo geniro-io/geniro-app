@@ -23,6 +23,7 @@ function mount(props: Partial<Parameters<typeof BackgroundJobsButton>[0]>) {
     onOpenThread: vi.fn(),
     onReview: vi.fn(),
     onShowHistory: vi.fn(),
+    onRetry: vi.fn(),
   };
   host = document.createElement('div');
   document.body.append(host);
@@ -123,6 +124,32 @@ describe('BackgroundJobsButton', () => {
     expect(handlers.onShowHistory).toHaveBeenCalledTimes(1);
     expect(handlers.onOpenChange).toHaveBeenCalledTimes(3);
     expect(handlers.onOpenChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it('names what loads before the first answer, never "nothing has run"', () => {
+    mount({ data: null });
+
+    expect(document.body.textContent).toContain('Loading background work…');
+    expect(document.body.textContent).not.toContain('Nothing has run');
+    expect(document.body.textContent).not.toContain('nothing running');
+  });
+
+  it('shows a failed first read as its reason with Retry, which reads again', () => {
+    const { onRetry } = mount({ data: null, error: 'Error: daemon down' });
+
+    expect(document.body.textContent).toContain(
+      'Couldn’t load background work.',
+    );
+    expect(document.body.textContent).toContain('Error: daemon down');
+    expect(document.body.textContent).not.toContain('nothing running');
+    expect(document.body.textContent).not.toContain('Loading background work…');
+    expect(document.body.textContent).not.toContain('Nothing has run');
+    act(() => {
+      [...document.querySelectorAll<HTMLButtonElement>('button')]
+        .find((button) => button.textContent === 'Retry')!
+        .click();
+    });
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it('says nothing has run yet rather than drawing an empty panel', () => {

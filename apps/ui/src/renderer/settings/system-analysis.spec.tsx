@@ -322,6 +322,61 @@ afterEach(() => {
 });
 
 describe('SystemAnalysisPage', () => {
+  it('names the past analyses loading and says none exist only after the list answers', async () => {
+    const api = fakeApi();
+    api.listSystemAnalyses.mockReturnValue(
+      new Promise<never>(() => {
+        // never settles
+      }),
+    );
+    await renderPage({ api: asApi(api) });
+
+    const past = container.querySelector('[data-slot="system-analysis-past"]');
+    expect(past?.querySelector('[role="status"]')?.textContent).toBe(
+      'Loading past analyses…',
+    );
+    expect(past?.textContent).not.toContain('No analysis yet.');
+  });
+
+  it('names a failed period read with Retry and drops the reading line', async () => {
+    const api = fakeApi();
+    api.readSystemAnalysisScope.mockRejectedValueOnce(
+      new Error(
+        'daemon GET /v1/system-analyses/scope?days=7 failed (500): {"statusCode":500}',
+      ),
+    );
+    await renderPage({ api: asApi(api) });
+
+    expect(container.textContent).not.toContain('Reading the period…');
+    const failed = container.querySelector('[data-slot="load-failed"]')!;
+    expect(failed.textContent).toContain(
+      'Couldn’t load this period’s threads.',
+    );
+    expect(failed.textContent).toContain(
+      'The daemon answered with an error (500).',
+    );
+
+    await act(async () => {
+      [...failed.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Retry')!
+        .click();
+    });
+    await act(async () => {});
+
+    expect(api.readSystemAnalysisScope).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('[data-slot="load-failed"]')).toBeNull();
+  });
+
+  it('names a failed first list read with Retry', async () => {
+    const api = fakeApi();
+    api.listSystemAnalyses.mockRejectedValueOnce(new Error('boom'));
+    await renderPage({ api: asApi(api) });
+
+    const past = container.querySelector('[data-slot="system-analysis-past"]')!;
+    expect(past.textContent).toContain('Couldn’t load past analyses.');
+    expect(past.querySelector('[role="status"]')).toBeNull();
+  });
+
   it('shows the threads of the period picked, and reads the period again when it changes', async () => {
     const api = fakeApi();
     await renderPage({ api: asApi(api) });

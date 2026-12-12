@@ -27,6 +27,7 @@ function mount(
         jobs={BACKGROUND_JOBS.finished}
         hasMore
         loading={false}
+        answered
         error={null}
         now={JOBS_NOW}
         {...handlers}
@@ -73,5 +74,36 @@ describe('BackgroundJobsHistoryDialog', () => {
     expect(document.body.textContent).toContain(
       'Nothing has run in the background yet.',
     );
+  });
+
+  it('names what loads, not "nothing has run", before the first page', () => {
+    mount({ jobs: [], hasMore: false, loading: true, answered: false });
+
+    expect(document.body.textContent).toContain('Loading background work…');
+    expect(document.body.textContent).not.toContain('Nothing has run');
+  });
+
+  it('keeps "nothing has run" through a failed re-read once the first page answered', () => {
+    mount({ jobs: [], hasMore: false, error: 'boom' });
+
+    expect(document.body.textContent).toContain('Nothing has run');
+    expect(document.querySelector('[data-slot="load-failed"]')).toBeNull();
+  });
+
+  it('shows a failed first page with Retry, which asks again', () => {
+    const { onLoadMore } = mount({
+      jobs: [],
+      hasMore: false,
+      answered: false,
+      error: 'boom',
+    });
+
+    expect(document.body.textContent).toContain('boom');
+    expect(document.body.textContent).not.toContain('Nothing has run');
+    const retry = [
+      ...document.querySelectorAll<HTMLButtonElement>('button'),
+    ].find((button) => button.textContent === 'Retry');
+    act(() => retry?.click());
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
 });

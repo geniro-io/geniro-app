@@ -10,6 +10,7 @@ import { formatRelativeTime } from '../chats/relative-time';
 import { ClampedText } from './clamped-text';
 import { EmptyState } from './empty-state';
 import { ErrorText } from './error-text';
+import { DataState, LoadingState } from './load-state';
 import { MemoryRow } from './memory-row';
 import { deletedForGood } from './memory-row-text';
 import type { MemorySortVerdict } from './memory-sort-panel';
@@ -18,7 +19,6 @@ import { tabId, tabPanelId, TabStrip } from './tab-strip';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
 import { OptionIndicator } from './ui/option-list';
-import { Spinner } from './ui/spinner';
 import { Tag } from './ui/tag';
 
 export type MemoryCleanupTab = 'cold' | 'checks' | 'kept' | 'forgotten';
@@ -404,6 +404,8 @@ export function MemoryCleanupDialog({
   younger,
   next,
   loading,
+  answered,
+  onRetry,
   error,
   selected,
   tickSkipped,
@@ -444,6 +446,8 @@ export function MemoryCleanupDialog({
   younger: number | null;
   next: string | null;
   loading: boolean;
+  answered: boolean;
+  onRetry: () => void;
   error: string | null;
   selected: ReadonlySet<string>;
   /** How many entries that look like a rule the last Select all left out. */
@@ -657,63 +661,70 @@ export function MemoryCleanupDialog({
             </section>
           ) : null}
           {tab === 'checks' ? checkPanel : null}
-          {error === null || tab === 'checks' ? null : (
+          {error === null || tab === 'checks' || !answered ? null : (
             <ErrorText>{error}</ErrorText>
           )}
-          {tab === 'checks' ? null : loading && rows.length === 0 ? (
-            <p
-              role="status"
-              className="m-0 flex items-center gap-2 text-sm text-muted-foreground">
-              <Spinner />
-              Loading…
-            </p>
-          ) : rows.length === 0 ? (
-            error === null ? (
-              <EmptyState data-slot="memory-cleanup-empty">
-                {empty()}
-              </EmptyState>
-            ) : null
-          ) : (
-            <div className="flex min-w-0 flex-col gap-1">
-              {tab === 'cold' ? (
-                <div className="flex min-w-0 items-center justify-between gap-2">
-                  <span
-                    data-slot="memory-cleanup-list-head"
-                    className="text-xs text-muted-foreground">
-                    {total === 1
-                      ? '1 entry nobody has read lately'
-                      : `${total.toLocaleString('en-US')} entries nobody has read lately`}
-                    {tickSkipped !== null && tickSkipped > 0
-                      ? ` · Select all left out ${tickSkipped.toLocaleString('en-US')} that ${tickSkipped === 1 ? 'looks' : 'look'} like a rule`
-                      : ''}
-                  </span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    title="Tick every entry in this list, except the ones that look like a rule."
-                    disabled={ticking}
-                    onClick={onSelectAll}>
-                    Select all
-                  </Button>
+          {tab === 'checks' ? null : (
+            <DataState
+              what="entries"
+              data={answered ? rows : null}
+              error={error}
+              loading={
+                <LoadingState className="h-auto py-6">
+                  Loading entries…
+                </LoadingState>
+              }
+              onRetry={onRetry}
+              empty={
+                error === null ? (
+                  <EmptyState data-slot="memory-cleanup-empty">
+                    {empty()}
+                  </EmptyState>
+                ) : null
+              }>
+              {(list) => (
+                <div className="flex min-w-0 flex-col gap-1">
+                  {tab === 'cold' ? (
+                    <div className="flex min-w-0 items-center justify-between gap-2">
+                      <span
+                        data-slot="memory-cleanup-list-head"
+                        className="text-xs text-muted-foreground">
+                        {total === 1
+                          ? '1 entry nobody has read lately'
+                          : `${total.toLocaleString('en-US')} entries nobody has read lately`}
+                        {tickSkipped !== null && tickSkipped > 0
+                          ? ` · Select all left out ${tickSkipped.toLocaleString('en-US')} that ${tickSkipped === 1 ? 'looks' : 'look'} like a rule`
+                          : ''}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        title="Tick every entry in this list, except the ones that look like a rule."
+                        disabled={ticking}
+                        onClick={onSelectAll}>
+                        Select all
+                      </Button>
+                    </div>
+                  ) : null}
+                  <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
+                    {list.map(row)}
+                  </ul>
+                  {next !== null ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="self-start"
+                      disabled={loading}
+                      onClick={onLoadMore}>
+                      Show more ({(total - rows.length).toLocaleString('en-US')}{' '}
+                      left)
+                    </Button>
+                  ) : null}
                 </div>
-              ) : null}
-              <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
-                {rows.map(row)}
-              </ul>
-              {next !== null ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="self-start"
-                  disabled={loading}
-                  onClick={onLoadMore}>
-                  Show more ({(total - rows.length).toLocaleString('en-US')}{' '}
-                  left)
-                </Button>
-              ) : null}
-            </div>
+              )}
+            </DataState>
           )}
           {tab === 'cold' && picked > 0 ? (
             <div className="sticky -bottom-4 -mx-5 -mb-4 flex flex-wrap items-center justify-between gap-2 border-t border-border bg-card px-5 py-3">

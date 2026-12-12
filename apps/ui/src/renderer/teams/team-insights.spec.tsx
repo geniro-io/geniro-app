@@ -126,13 +126,17 @@ afterEach(() => {
   container.remove();
 });
 
-function render(stats: TeamStatsDto | null): void {
+function render(
+  stats: TeamStatsDto | null,
+  loading = false,
+  error: string | null = null,
+): void {
   act(() => {
     root.render(
       <TeamStatsTab
         stats={stats}
-        loading={false}
-        error={null}
+        loading={loading}
+        error={error}
         memberOf={(memberId) =>
           memberId === 'engineer' ? { name: 'Engineer' } : null
         }
@@ -409,6 +413,21 @@ describe('TeamStatsTab', () => {
     expect(container.querySelector('table[aria-label="By member"]')).toBeNull();
   });
 
+  it('names what loads before the first answer and keeps "No runs yet." for an empty one', () => {
+    render(null, true);
+
+    expect(container.textContent).toContain('Loading statistics…');
+    expect(container.textContent).not.toContain('No runs yet.');
+  });
+
+  it('draws neither the loader nor "No runs yet." when the first read failed', () => {
+    render(null, false, 'boom');
+
+    expect(container.textContent).toContain('boom');
+    expect(container.textContent).not.toContain('Loading statistics…');
+    expect(container.textContent).not.toContain('No runs yet.');
+  });
+
   it('heads the member figures so each column says what it counts', () => {
     render(STATS);
 
@@ -427,5 +446,22 @@ describe('TeamStatsTab', () => {
     );
     expect(container.querySelector('table[aria-label="Stages"]')).toBeNull();
     expect(container.textContent).not.toContain('No tool calls recorded yet.');
+  });
+
+  it('names a failed first read in place of the figures, never the raw request', () => {
+    render(
+      null,
+      false,
+      'daemon GET /v1/stats/teams/dev failed (500): {"statusCode":500}',
+    );
+    const failed = container.querySelector('[data-slot="load-failed"]')!;
+    expect(failed.textContent).toContain(
+      'Couldn’t load this team’s statistics.',
+    );
+    expect(failed.textContent).toContain(
+      'The daemon answered with an error (500).',
+    );
+    expect(container.textContent).not.toContain('/v1/stats');
+    expect(container.querySelector('[data-slot="team-stats"]')).toBeNull();
   });
 });

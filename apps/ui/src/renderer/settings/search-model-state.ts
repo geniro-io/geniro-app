@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import type { SearchModelState } from '../../shared/contracts';
+import { describeDaemonError } from '../daemon-api';
 
 /** Megabytes as the copy says them: decimal, as the release page does. */
 export function megabytes(bytes: number): number {
@@ -30,7 +31,7 @@ export function searchModelLine(state: SearchModelState): string | null {
 }
 
 export function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  return describeDaemonError(err);
 }
 
 /** The search model's state as main reports it, read once and then followed. */

@@ -36,6 +36,7 @@ import {
   type LiveValue,
   useLiveValueFact,
 } from '../components/live-value';
+import { DataState, LoadingState } from '../components/load-state';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { ShowAllButton, useShowAll } from '../components/show-all';
@@ -119,6 +120,8 @@ const EMPTY_DRAFT: Draft = {
   login: '',
   patterns: '',
 };
+
+const NO_SHARES: Share[] = [];
 
 /** Places and shared pages shown before Show all. */
 const SHOWN_LIMIT = 5;
@@ -414,7 +417,10 @@ export function Sharing({
 }): React.JSX.Element {
   const settingsSave = useSettingsSave();
   const [sharing, setSharing] = useState<SharingSettings | null>(null);
-  const [shares, setShares] = useState<Share[]>([]);
+  const [sharesRead, setShares] = useState<Share[] | null>(null);
+  const [sharesError, setSharesError] = useState<string | null>(null);
+  const [sharingError, setSharingError] = useState<string | null>(null);
+  const shares = remote ? NO_SHARES : (sharesRead ?? NO_SHARES);
   const [received, setReceived] = useState<string | null>(null);
   const [draft, setDraft] = useState<LiveValue<Draft> | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -443,17 +449,32 @@ export function Sharing({
       .then((answer) => {
         setShares(answer.shares);
         setReceived(answer.configReceivedAt);
+        setSharesError(null);
       })
-      .catch((err: unknown) => setError(describeDaemonError(err)));
+      .catch((err: unknown) => {
+        const message = describeDaemonError(err);
+        setError(message);
+        setSharesError(message);
+      });
   }, [api, remote]);
 
-  useEffect(() => {
+  const readSettings = useLatestCallback((): void => {
     void window.geniro
       .getSettings()
-      .then((settings) => setSharing(settings.sharing))
-      .catch((err: unknown) => setError(String(err)));
+      .then((settings) => {
+        setSharing(settings.sharing);
+        setSharingError(null);
+      })
+      .catch((err: unknown) => {
+        setError(describeDaemonError(err));
+        setSharingError(describeDaemonError(err));
+      });
+  }, []);
+
+  useEffect(() => {
+    readSettings();
     readShares();
-  }, [readShares]);
+  }, [readSettings, readShares]);
 
   // Main hands a saved value to the daemon as it writes the file, and that
   // push is not awaited by the save, so the "has these settings" line is
@@ -489,7 +510,7 @@ export function Sharing({
       })
       .catch((err: unknown) => {
         setSharing(before);
-        setError(String(err));
+        setError(describeDaemonError(err));
         return false;
       });
   };
@@ -658,9 +679,11 @@ export function Sharing({
 
   return (
     <SettingsGroups>
-      {error !== null && (
-        <ErrorBanner message={error} onDismiss={() => setError(null)} />
-      )}
+      {error !== null &&
+        !(sharing === null && error === sharingError) &&
+        !(sharesRead === null && error === sharesError) && (
+          <ErrorBanner message={error} onDismiss={() => setError(null)} />
+        )}
 
       <SettingsGroup title="Agents">
         <SettingsPanel>
@@ -710,31 +733,42 @@ export function Sharing({
               }}
             />
           </SettingsPanelRow>
-          {current.destinations.length === 0 ? (
-            <SettingsPanelRow layout="block">
-              <Row gap={4} className="justify-between">
-                <RowText className="text-[12px] text-muted-foreground">
-                  Set up a storage place to upload shared pages to.
-                </RowText>
-                {addButton}
-              </Row>
-            </SettingsPanelRow>
-          ) : (
-            <ul className="m-0 list-none divide-y divide-border p-0">
-              {shownPlaces.map((destination) => (
-                <PlaceRow
-                  key={destination.id}
-                  destination={destination}
-                  state={checks[destination.id]}
-                  api={api}
-                  retryNote={retryNotes[destination.id] || null}
-                  onCheck={() => check(destination)}
-                  onSettled={(session) => signedIn(destination, session)}
-                  onRemove={() => removeDestination(destination.id)}
-                />
-              ))}
-            </ul>
-          )}
+          <DataState
+            what="places to share to"
+            data={sharing}
+            error={sharingError}
+            loading={
+              <LoadingState className="h-auto">Loading places…</LoadingState>
+            }
+            onRetry={readSettings}
+            isEmpty={(value) => value.destinations.length === 0}
+            empty={
+              <SettingsPanelRow layout="block">
+                <Row gap={4} className="justify-between">
+                  <RowText className="text-[12px] text-muted-foreground">
+                    Set up a storage place to upload shared pages to.
+                  </RowText>
+                  {addButton}
+                </Row>
+              </SettingsPanelRow>
+            }>
+            {() => (
+              <ul className="m-0 list-none divide-y divide-border p-0">
+                {shownPlaces.map((destination) => (
+                  <PlaceRow
+                    key={destination.id}
+                    destination={destination}
+                    state={checks[destination.id]}
+                    api={api}
+                    retryNote={retryNotes[destination.id] || null}
+                    onCheck={() => check(destination)}
+                    onSettled={(session) => signedIn(destination, session)}
+                    onRemove={() => removeDestination(destination.id)}
+                  />
+                ))}
+              </ul>
+            )}
+          </DataState>
         </SettingsPanel>
         <ShowAllButton
           total={current.destinations.length}
@@ -803,74 +837,86 @@ export function Sharing({
           )
         }>
         <SettingsPanel>
-          {shares.length === 0 ? (
-            <SettingsPanelRow layout="block">
-              <p className="m-0 text-[13px] text-muted-foreground">
-                Nothing is shared right now.
-              </p>
-            </SettingsPanelRow>
-          ) : (
-            <ul className="m-0 list-none divide-y divide-border p-0">
-              {shownShares.map((share) => (
-                <li
-                  key={share.id}
-                  data-slot="sharing-share"
-                  className="min-h-[46px] px-[14px] py-[9px]">
-                  <Row gap={2.5}>
-                    <span
-                      aria-hidden="true"
-                      className="flex size-[28px] shrink-0 items-center justify-center rounded-[7px] bg-accent text-muted-foreground">
-                      <FileText className="size-[14px]" />
-                    </span>
-                    <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
-                      <RowText className="block text-[13px] font-medium">
-                        {share.title}
-                      </RowText>
-                      <RowText className="block text-[12px] text-muted-foreground">
-                        {share.destinationName} · Shared{' '}
-                        <time dateTime={share.createdAt}>
-                          {formatDateTime(share.createdAt)}
-                        </time>
-                        {share.sharedVersion > 0
-                          ? ` · v${share.sharedVersion}`
-                          : ''}
-                        {` · ${share.sharedBy === 'agent' ? 'by an agent' : 'by you'}`}
-                        {SHARE_STATUS_NOTE[share.status] ?? ''}
-                      </RowText>
-                    </div>
-                    {share.sharedVersion === 0 ? null : links[share.id] ===
-                      undefined ? (
-                      <Button
-                        type="button"
-                        size="sm"
+          <DataState
+            what="shared pages"
+            data={remote ? NO_SHARES : sharesRead}
+            error={sharesError}
+            loading={
+              <LoadingState className="h-auto">
+                Loading shared pages…
+              </LoadingState>
+            }
+            onRetry={readShares}
+            empty={
+              <SettingsPanelRow layout="block">
+                <p className="m-0 text-[13px] text-muted-foreground">
+                  Nothing is shared right now.
+                </p>
+              </SettingsPanelRow>
+            }>
+            {() => (
+              <ul className="m-0 list-none divide-y divide-border p-0">
+                {shownShares.map((share) => (
+                  <li
+                    key={share.id}
+                    data-slot="sharing-share"
+                    className="min-h-[46px] px-[14px] py-[9px]">
+                    <Row gap={2.5}>
+                      <span
+                        aria-hidden="true"
+                        className="flex size-[28px] shrink-0 items-center justify-center rounded-[7px] bg-accent text-muted-foreground">
+                        <FileText className="size-[14px]" />
+                      </span>
+                      <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
+                        <RowText className="block text-[13px] font-medium">
+                          {share.title}
+                        </RowText>
+                        <RowText className="block text-[12px] text-muted-foreground">
+                          {share.destinationName} · Shared{' '}
+                          <time dateTime={share.createdAt}>
+                            {formatDateTime(share.createdAt)}
+                          </time>
+                          {share.sharedVersion > 0
+                            ? ` · v${share.sharedVersion}`
+                            : ''}
+                          {` · ${share.sharedBy === 'agent' ? 'by an agent' : 'by you'}`}
+                          {SHARE_STATUS_NOTE[share.status] ?? ''}
+                        </RowText>
+                      </div>
+                      {share.sharedVersion === 0 ? null : links[share.id] ===
+                        undefined ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          title="Build this page's full link, key included, so you can copy it."
+                          onClick={() => showLink(share.id)}>
+                          Get link
+                        </Button>
+                      ) : (
+                        <CopyButton
+                          text={links[share.id] ?? ''}
+                          label="Copy link"
+                          showLabel
+                        />
+                      )}
+                      <ConfirmActionButton
                         variant="ghost"
-                        title="Build this page's full link, key included, so you can copy it."
-                        onClick={() => showLink(share.id)}>
-                        Get link
-                      </Button>
-                    ) : (
-                      <CopyButton
-                        text={links[share.id] ?? ''}
-                        label="Copy link"
-                        showLabel
-                      />
-                    )}
-                    <ConfirmActionButton
-                      variant="ghost"
-                      size="sm"
-                      title="Delete the uploaded copy so the link stops opening."
-                      question="Revoke this link?"
-                      description="The shared page is deleted where it was uploaded, and the link stops opening for everyone who has it. This cannot be undone."
-                      confirmLabel="Revoke"
-                      busyLabel="Revoking…"
-                      onConfirm={() => revoke(share.id)}>
-                      Revoke
-                    </ConfirmActionButton>
-                  </Row>
-                </li>
-              ))}
-            </ul>
-          )}
+                        size="sm"
+                        title="Delete the uploaded copy so the link stops opening."
+                        question="Revoke this link?"
+                        description="The shared page is deleted where it was uploaded, and the link stops opening for everyone who has it. This cannot be undone."
+                        confirmLabel="Revoke"
+                        busyLabel="Revoking…"
+                        onConfirm={() => revoke(share.id)}>
+                        Revoke
+                      </ConfirmActionButton>
+                    </Row>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </DataState>
         </SettingsPanel>
         <ShowAllButton
           total={shares.length}

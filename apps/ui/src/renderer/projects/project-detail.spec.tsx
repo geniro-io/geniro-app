@@ -16,6 +16,7 @@ import {
 } from '../practice/practice-sample-context';
 import { ProjectDetail } from './project-detail';
 import type * as projectSummaryModule from './project-summary';
+import { ProjectsLibrary } from './projects-library';
 import type { RunConfigSources } from './use-run-config-sources';
 
 (
@@ -365,5 +366,60 @@ describe('ProjectDetail · saving the instructions', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('ProjectsLibrary · before the list answers', () => {
+  function draw(props: {
+    projects: ProjectDto[] | null;
+    error?: string | null;
+    onRetry?: () => void;
+  }): void {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() =>
+      root!.render(
+        <ProjectsLibrary
+          {...props}
+          teams={[]}
+          queues={new Map()}
+          onOpen={vi.fn()}
+          onNew={vi.fn()}
+        />,
+      ),
+    );
+  }
+
+  it('names what loads and says nothing of an empty library', () => {
+    draw({ projects: null });
+    expect(container!.textContent).toContain('Loading projects…');
+    expect(container!.textContent).not.toContain('No projects yet');
+  });
+
+  it('draws the empty state once the list came back empty', () => {
+    draw({ projects: [] });
+    expect(container!.textContent).not.toContain('Loading projects…');
+    expect(container!.textContent).toContain('No projects yet');
+  });
+
+  it('says a failed first read with Retry, never empty', () => {
+    const onRetry = vi.fn();
+    draw({
+      projects: null,
+      error:
+        'daemon GET /v1/projects failed (500): {"code":"BOOM","message":"the disk is gone"}',
+      onRetry,
+    });
+    expect(container!.textContent).toContain('Couldn’t load projects.');
+    expect(container!.textContent).toContain('the disk is gone');
+    expect(container!.textContent).not.toContain('daemon GET');
+    expect(container!.textContent).not.toContain('No projects yet');
+    act(() => {
+      [...container!.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Retry')!
+        .click();
+    });
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });

@@ -396,6 +396,47 @@ describe('ProjectTeamOverrides — the member sheet in project mode', () => {
   });
 });
 
+describe('ProjectTeamOverrides — before the team is read', () => {
+  it('names what loads while the team and its overlay are unanswered', async () => {
+    teamsApi.getTeam.mockReturnValue(
+      new Promise(() => {
+        // never settles
+      }),
+    );
+    teamsApi.getTeamOverlay.mockReturnValue(
+      new Promise(() => {
+        // never settles
+      }),
+    );
+    container = document.createElement('div');
+    sheet = document.createElement('div');
+    document.body.append(container, sheet);
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <ProjectPageSlotsContext.Provider value={{ sheet }}>
+          <ProjectTeamOverrides
+            projectId="p1"
+            projectName="Billing API"
+            projectFolder="/work/billing"
+            slug="crew"
+            apis={apis}
+            chatWorking={false}
+            reloadKey={0}
+            flushRef={{ current: null }}
+            onOpenTeam={() => undefined}
+          />
+        </ProjectPageSlotsContext.Provider>,
+      );
+    });
+
+    expect(
+      container.querySelector('[data-slot="loading-state"]'),
+    ).not.toBeNull();
+    expect(container.textContent).toContain('Loading the team…');
+  });
+});
+
 describe('ProjectTeamOverrides — the save state the page reads', () => {
   it('reports a refused overlay write as failed, in a plain sentence, and a retry that saves again', async () => {
     teamsApi.getTeam.mockResolvedValue({

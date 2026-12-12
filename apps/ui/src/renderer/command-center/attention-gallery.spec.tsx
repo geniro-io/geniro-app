@@ -71,6 +71,7 @@ function paint(
       <textarea aria-label={`answer ${card.key}`} />
     </div>
   ),
+  extra: Partial<React.ComponentProps<typeof AttentionGallery>> = {},
 ): HTMLElement {
   container ??= document.createElement('div');
   if (!container.isConnected) {
@@ -85,6 +86,7 @@ function paint(
         cards={cards}
         counts={attentionCountsOf(cards)}
         phone={phone}
+        {...extra}
         renderCard={render}
       />,
     ),
@@ -389,6 +391,35 @@ describe('AttentionGallery', () => {
     });
 
     expect(window.history.length - before).toBe(1);
+  });
+
+  it('names the inbox it loads, and never says all caught up, before its sources answered', () => {
+    paint([], vi.fn(), false, true, undefined, { loaded: false });
+
+    expect(
+      document.body.querySelector('[data-slot="loading-state"]')?.textContent,
+    ).toContain('Loading your inbox…');
+    expect(document.body.textContent).not.toContain('All caught up');
+  });
+
+  it('shows a failed first read with Retry instead of all caught up', () => {
+    const onRetry = vi.fn();
+    paint([], vi.fn(), false, true, undefined, {
+      loaded: false,
+      error: 'daemon down',
+      onRetry,
+    });
+
+    expect(
+      document.body.querySelector('[data-slot="load-failed"]')?.textContent,
+    ).toContain('daemon down');
+    expect(document.body.textContent).not.toContain('All caught up');
+    act(() =>
+      document.body
+        .querySelector<HTMLButtonElement>('[data-slot="load-failed"] button')!
+        .click(),
+    );
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it('says all caught up when nothing waits', () => {

@@ -11,6 +11,7 @@ import type { RemoteAccessState } from '../../shared/remote';
 import { formatRelativeTime } from '../chats/relative-time';
 import { CopyButton } from '../components/copy-button';
 import { ErrorText } from '../components/error-text';
+import { DataState, LoadingState } from '../components/load-state';
 import { QrCode } from '../components/qr-code';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import {
@@ -23,6 +24,7 @@ import { Button } from '../components/ui/button';
 import { Row, RowText } from '../components/ui/row';
 import { Switch } from '../components/ui/switch';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { describeDaemonError } from '../daemon-api';
 import { isRemoteRuntime } from '../remote/remote-session';
 import {
   REMOTE_ACCESS_SETTINGS,
@@ -398,7 +400,7 @@ export function RemoteAccess({
         // Said rather than swallowed: with nothing read, the switch sits
         // disabled and the page would give no reason why.
         if (mountedRef.current && epoch === pressEpochRef.current) {
-          setError(String(err));
+          setError(describeDaemonError(err));
         }
       });
   }, []);
@@ -499,7 +501,7 @@ export function RemoteAccess({
             return;
           }
           setState((prev) => (prev ? { ...prev, enabled: !next } : prev));
-          setError(String(err));
+          setError(describeDaemonError(err));
         })
         .finally(() => {
           if (mountedRef.current) {
@@ -525,7 +527,7 @@ export function RemoteAccess({
       })
       .catch((err: unknown) => {
         if (mountedRef.current) {
-          setError(String(err));
+          setError(describeDaemonError(err));
         }
       })
       .finally(() => {
@@ -551,7 +553,7 @@ export function RemoteAccess({
         })
         .catch((err: unknown) => {
           if (mountedRef.current) {
-            setError(String(err));
+            setError(describeDaemonError(err));
           }
         })
         .finally(() => {
@@ -576,7 +578,7 @@ export function RemoteAccess({
       })
       .catch((err: unknown) => {
         if (mountedRef.current) {
-          setError(String(err));
+          setError(describeDaemonError(err));
         }
       })
       .finally(() => {
@@ -606,172 +608,192 @@ export function RemoteAccess({
 
   return (
     <SettingsGroups>
-      {error ? <ErrorText>{error}</ErrorText> : null}
+      {error && state !== null ? <ErrorText>{error}</ErrorText> : null}
 
-      <SettingsPanel>
-        <SettingsPanelRow
-          {...settingRow(REMOTE_ACCESS_SETTINGS.remoteAccess)}
-          htmlFor="settings-remote-access"
-          description={rowDescription(
-            REMOTE_ACCESS_SETTINGS.remoteAccess,
-            state?.enabled
-              ? REMOTE_ACCESS_STATE_LINE.on
-              : REMOTE_ACCESS_STATE_LINE.off,
-          )}>
-          <Switch
-            id="settings-remote-access"
-            checked={state?.enabled ?? false}
-            disabled={state === null || togglePending}
-            onCheckedChange={onToggle}
-          />
-        </SettingsPanelRow>
-        {/* Exactly the state `enabled`/`listening` are two fields for: the
-            switch is on and the port never bound. */}
-        {state?.enabled && !state.listening && state.unavailableReason ? (
-          <SettingsPanelRow layout="block">
-            <ErrorText>{state.unavailableReason}</ErrorText>
-          </SettingsPanelRow>
-        ) : null}
-      </SettingsPanel>
-
-      {state?.enabled && state.listening ? (
+      {state === null ? (
+        <DataState
+          what="remote access"
+          data={state}
+          error={error}
+          loading={
+            <LoadingState className="h-auto">
+              Loading remote access…
+            </LoadingState>
+          }
+          onRetry={() => {
+            setError(null);
+            refresh();
+          }}>
+          {() => null}
+        </DataState>
+      ) : (
         <>
-          <SettingsGroup
-            title="Open on a device"
-            description="The addresses to type or scan on the phone."
-            hint={OPEN_HINT}>
-            <SettingsPanel>
-              <div className="flex items-stretch">
-                <div className="min-w-0 flex-1 divide-y divide-border">
-                  {state.hostUrl ? (
-                    <RemoteLinkRow
-                      label="This device (.local)"
-                      url={state.hostUrl}
-                    />
-                  ) : null}
-                  {state.addressUrl ? (
-                    <RemoteLinkRow
-                      label="This device (IP address, if .local doesn’t resolve)"
-                      url={state.addressUrl}
-                    />
-                  ) : null}
-                </div>
-                {state.hostUrl ? (
-                  <QrCell
-                    value={state.hostUrl}
-                    label="Scan to open this device’s link on your phone"
-                  />
-                ) : null}
-              </div>
-            </SettingsPanel>
-          </SettingsGroup>
-
-          <SettingsGroup
-            title={REMOTE_ACCESS_SETTINGS.pairingCode.label}
-            hint={REMOTE_ACCESS_SETTINGS.pairingCode.hint}>
-            <SettingsPanel>
-              <SettingsPanelRow
-                layout="block"
-                settingId={REMOTE_ACCESS_SETTINGS.pairingCode.id}>
-                <Row gap={4} className="justify-between">
-                  <div className="flex min-w-0 flex-col gap-[4px]">
-                    {state.pairingCode ? (
-                      <span className="font-mono text-[24px] leading-[28px] font-semibold tracking-[0.1em] whitespace-nowrap">
-                        {formatPairingCode(state.pairingCode)}
-                      </span>
-                    ) : remote ? (
-                      <span
-                        data-slot="pairing-code-elsewhere"
-                        className="text-[13px] text-muted-foreground">
-                        {regeneratedHere
-                          ? 'New code is on your computer’s screen'
-                          : 'Shown on your computer'}
-                      </span>
-                    ) : (
-                      <span className="text-[13px] text-muted-foreground">
-                        No code yet
-                      </span>
-                    )}
-                    <span className="text-[12px] text-muted-foreground">
-                      {codeLine}
-                    </span>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="default"
-                    className="shrink-0 gap-[6px]"
-                    title="Replace the pairing code with a new one now."
-                    disabled={regenerating}
-                    onClick={onRegenerate}>
-                    {regenerating ? (
-                      <Loader2
-                        aria-hidden="true"
-                        className="size-3.5 shrink-0 animate-spin"
-                      />
-                    ) : (
-                      <RefreshCw
-                        aria-hidden="true"
-                        className="size-3.5 shrink-0"
-                      />
-                    )}
-                    New code
-                  </Button>
-                </Row>
+          <SettingsPanel>
+            <SettingsPanelRow
+              {...settingRow(REMOTE_ACCESS_SETTINGS.remoteAccess)}
+              htmlFor="settings-remote-access"
+              description={rowDescription(
+                REMOTE_ACCESS_SETTINGS.remoteAccess,
+                state?.enabled
+                  ? REMOTE_ACCESS_STATE_LINE.on
+                  : REMOTE_ACCESS_STATE_LINE.off,
+              )}>
+              <Switch
+                id="settings-remote-access"
+                checked={state?.enabled ?? false}
+                disabled={state === null || togglePending}
+                onCheckedChange={onToggle}
+              />
+            </SettingsPanelRow>
+            {/* Exactly the state `enabled`/`listening` are two fields for: the
+            switch is on and the port never bound. */}
+            {state?.enabled && !state.listening && state.unavailableReason ? (
+              <SettingsPanelRow layout="block">
+                <ErrorText>{state.unavailableReason}</ErrorText>
               </SettingsPanelRow>
-            </SettingsPanel>
-          </SettingsGroup>
+            ) : null}
+          </SettingsPanel>
 
-          <TunnelPanel
-            tunnel={state.tunnel}
-            pending={tunnelPending}
-            onOpen={() =>
-              runTunnel('open', () => window.geniro.startRemoteTunnel())
-            }
-            onClose={() =>
-              runTunnel('close', () => window.geniro.stopRemoteTunnel())
-            }
-          />
+          {state?.enabled && state.listening ? (
+            <>
+              <SettingsGroup
+                title="Open on a device"
+                description="The addresses to type or scan on the phone."
+                hint={OPEN_HINT}>
+                <SettingsPanel>
+                  <div className="flex items-stretch">
+                    <div className="min-w-0 flex-1 divide-y divide-border">
+                      {state.hostUrl ? (
+                        <RemoteLinkRow
+                          label="This device (.local)"
+                          url={state.hostUrl}
+                        />
+                      ) : null}
+                      {state.addressUrl ? (
+                        <RemoteLinkRow
+                          label="This device (IP address, if .local doesn’t resolve)"
+                          url={state.addressUrl}
+                        />
+                      ) : null}
+                    </div>
+                    {state.hostUrl ? (
+                      <QrCell
+                        value={state.hostUrl}
+                        label="Scan to open this device’s link on your phone"
+                      />
+                    ) : null}
+                  </div>
+                </SettingsPanel>
+              </SettingsGroup>
 
-          <SettingsGroup
-            title="Paired devices"
-            count={state.devices.length === 0 ? null : state.devices.length}
-            description={
-              state.devices.length === 0 ? undefined : DEVICES_DESCRIPTION
-            }
-            hint={DEVICES_HINT}>
-            {state.devices.length === 0 ? (
-              <SettingsPanel>
-                <SettingsPanelRow layout="block">
-                  <p className="m-0 text-[13px] text-muted-foreground">
-                    No device has paired yet.
-                  </p>
-                </SettingsPanelRow>
-              </SettingsPanel>
-            ) : (
-              <>
-                <SettingsList>
-                  {shownDevices.map((device) => (
-                    <DeviceRow
-                      key={device.id}
-                      device={device}
-                      onRevoke={onRevoke}
-                      revoking={revokingId === device.id}
+              <SettingsGroup
+                title={REMOTE_ACCESS_SETTINGS.pairingCode.label}
+                hint={REMOTE_ACCESS_SETTINGS.pairingCode.hint}>
+                <SettingsPanel>
+                  <SettingsPanelRow
+                    layout="block"
+                    settingId={REMOTE_ACCESS_SETTINGS.pairingCode.id}>
+                    <Row gap={4} className="justify-between">
+                      <div className="flex min-w-0 flex-col gap-[4px]">
+                        {state.pairingCode ? (
+                          <span className="font-mono text-[24px] leading-[28px] font-semibold tracking-[0.1em] whitespace-nowrap">
+                            {formatPairingCode(state.pairingCode)}
+                          </span>
+                        ) : remote ? (
+                          <span
+                            data-slot="pairing-code-elsewhere"
+                            className="text-[13px] text-muted-foreground">
+                            {regeneratedHere
+                              ? 'New code is on your computer’s screen'
+                              : 'Shown on your computer'}
+                          </span>
+                        ) : (
+                          <span className="text-[13px] text-muted-foreground">
+                            No code yet
+                          </span>
+                        )}
+                        <span className="text-[12px] text-muted-foreground">
+                          {codeLine}
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="default"
+                        className="shrink-0 gap-[6px]"
+                        title="Replace the pairing code with a new one now."
+                        disabled={regenerating}
+                        onClick={onRegenerate}>
+                        {regenerating ? (
+                          <Loader2
+                            aria-hidden="true"
+                            className="size-3.5 shrink-0 animate-spin"
+                          />
+                        ) : (
+                          <RefreshCw
+                            aria-hidden="true"
+                            className="size-3.5 shrink-0"
+                          />
+                        )}
+                        New code
+                      </Button>
+                    </Row>
+                  </SettingsPanelRow>
+                </SettingsPanel>
+              </SettingsGroup>
+
+              <TunnelPanel
+                tunnel={state.tunnel}
+                pending={tunnelPending}
+                onOpen={() =>
+                  runTunnel('open', () => window.geniro.startRemoteTunnel())
+                }
+                onClose={() =>
+                  runTunnel('close', () => window.geniro.stopRemoteTunnel())
+                }
+              />
+
+              <SettingsGroup
+                title="Paired devices"
+                count={state.devices.length === 0 ? null : state.devices.length}
+                description={
+                  state.devices.length === 0 ? undefined : DEVICES_DESCRIPTION
+                }
+                hint={DEVICES_HINT}>
+                {state.devices.length === 0 ? (
+                  <SettingsPanel>
+                    <SettingsPanelRow layout="block">
+                      <p className="m-0 text-[13px] text-muted-foreground">
+                        No device has paired yet.
+                      </p>
+                    </SettingsPanelRow>
+                  </SettingsPanel>
+                ) : (
+                  <>
+                    <SettingsList>
+                      {shownDevices.map((device) => (
+                        <DeviceRow
+                          key={device.id}
+                          device={device}
+                          onRevoke={onRevoke}
+                          revoking={revokingId === device.id}
+                        />
+                      ))}
+                    </SettingsList>
+                    <ShowAllButton
+                      total={state.devices.length}
+                      limit={DEVICES_SHOWN}
+                      expanded={devicesExpanded}
+                      onToggle={() => setDevicesExpanded(!devicesExpanded)}
+                      noun="devices"
                     />
-                  ))}
-                </SettingsList>
-                <ShowAllButton
-                  total={state.devices.length}
-                  limit={DEVICES_SHOWN}
-                  expanded={devicesExpanded}
-                  onToggle={() => setDevicesExpanded(!devicesExpanded)}
-                  noun="devices"
-                />
-              </>
-            )}
-          </SettingsGroup>
+                  </>
+                )}
+              </SettingsGroup>
+            </>
+          ) : null}
         </>
-      ) : null}
+      )}
     </SettingsGroups>
   );
 }

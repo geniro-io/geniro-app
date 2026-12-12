@@ -107,7 +107,6 @@ vi.mock('../daemon-api', async (importOriginal) => {
 });
 
 const { Projects } = await import('./Projects');
-const { LIST_UNREAD } = await import('./projects-library');
 const { PROJECT_MEANING } = await import('./project-meaning');
 
 (
@@ -437,6 +436,26 @@ function updates(): ProjectsApiUpdateProjectRequest[] {
 }
 
 describe('Projects page', () => {
+  it('shows a failed first read of the list with Retry, which reads it again', async () => {
+    projectsApi.listProjects
+      .mockRejectedValueOnce(new Error('daemon down'))
+      .mockResolvedValue([aProject({ id: 'p1', name: 'Geniro' })]);
+    const el = await mount();
+
+    expect(el.querySelector('[data-slot="load-failed"]')).not.toBeNull();
+    expect(el.textContent).not.toContain('No projects yet');
+
+    await act(async () => {
+      [...el.querySelectorAll<HTMLButtonElement>('button')]
+        .find((button) => button.textContent === 'Retry')!
+        .click();
+    });
+    await settle();
+
+    expect(el.querySelector('[data-slot="load-failed"]')).toBeNull();
+    expect(el.textContent).toContain('Geniro');
+  });
+
   it('shows the daemon’s projects as cards with their key, folder and queue', async () => {
     projectsApi.listProjects.mockResolvedValue([
       aProject({
@@ -2513,14 +2532,17 @@ describe('Projects page', () => {
 
     const gallery = await mount();
 
+    const failedIn = (scope: ParentNode): string =>
+      scope.querySelector('[data-slot="load-failed"]')?.textContent ?? '';
     expect(gallery.textContent).toContain('the disk is gone');
     expect(gallery.textContent).not.toContain('Loading projects…');
-    expect(gallery.textContent).toContain(LIST_UNREAD);
+    expect(failedIn(gallery)).toContain('Couldn’t load projects.');
     await act(async () => {
       buttonNamed('Dismiss error').click();
     });
-    expect(gallery.textContent).not.toContain('the disk is gone');
-    expect(gallery.textContent).toContain(LIST_UNREAD);
+    expect(failedIn(gallery)).toContain('Couldn’t load projects.');
+    expect(failedIn(gallery)).toContain('the disk is gone');
+    expect(failedIn(gallery)).not.toContain('daemon GET');
 
     act(() => {
       root!.unmount();
@@ -2530,12 +2552,12 @@ describe('Projects page', () => {
 
     expect(page.textContent).toContain('the disk is gone');
     expect(page.textContent).not.toContain('Loading projects…');
-    expect(page.textContent).toContain(LIST_UNREAD);
+    expect(failedIn(page)).toContain('Couldn’t load projects.');
     await act(async () => {
       buttonNamed('Dismiss error').click();
     });
-    expect(page.textContent).not.toContain('the disk is gone');
-    expect(page.textContent).toContain(LIST_UNREAD);
+    expect(failedIn(page)).toContain('Couldn’t load projects.');
+    expect(failedIn(page)).toContain('the disk is gone');
   });
 
   it('opens New project on the sample folder while the practice waits for its project, and records the project it makes', async () => {

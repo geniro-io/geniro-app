@@ -1055,6 +1055,30 @@ describe('Storage', () => {
     clock.mockRestore();
   });
 
+  it('shows a failed first measurement with Retry, never an empty or blank page', async () => {
+    const api = {
+      getStorageUsage: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('daemon down'))
+        .mockResolvedValue(usage()),
+      getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
+      cleanStorage: vi.fn(),
+    };
+    await act(async () => root.render(<Storage api={api} remote={false} />));
+    await flush();
+
+    expect(container.querySelector('[data-slot="load-failed"]')).not.toBeNull();
+    expect(container.textContent).toContain('daemon down');
+    const retry = [...container.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Retry',
+    )!;
+    await act(async () => retry.click());
+    await flush();
+
+    expect(container.querySelector('[data-slot="load-failed"]')).toBeNull();
+    expect(figureOf('Database')).toBe('9.0 GB');
+  });
+
   it('joins a measurement still under way instead of starting another', async () => {
     const first = deferred<StorageUsageDto>();
     const api = {

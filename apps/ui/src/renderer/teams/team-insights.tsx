@@ -7,9 +7,9 @@ import {
   isEstimatedCost,
 } from '../chats/agent-activity';
 import { EmptyState } from '../components/empty-state';
-import { ErrorText } from '../components/error-text';
 import { type FigureColumn, FigureTable } from '../components/figure-table';
 import { KpiStrip, KpiTile } from '../components/kpi-tile';
+import { LoadFailed, LoadingState } from '../components/load-state';
 import { MemberAvatar } from '../components/member-avatar';
 import { MemberMarks } from '../components/member-marks';
 import { ToolUsageTables } from '../components/tool-usage-tables';
@@ -44,12 +44,14 @@ export function TeamStatsTab({
   stats,
   loading,
   error,
+  onRetry,
   memberOf,
   stageTitleOf = (stageId) => stageId,
 }: {
   stats: TeamStatsDto | null;
   loading: boolean;
   error: string | null;
+  onRetry?: () => void;
   /** A member's name and look, or null once it is no longer on the team. */
   memberOf: MemberOf;
   /** A stage's title, or its id once it is no longer on the team. */
@@ -59,11 +61,17 @@ export function TeamStatsTab({
   const estimated = stats?.estimatedCostUsd;
   const metrics = stats?.metrics;
   const goals = metrics?.goals;
+  if (error !== null && stats === null && !loading) {
+    return (
+      <LoadFailed
+        what="this team’s statistics"
+        message={error}
+        {...(onRetry === undefined ? {} : { onRetry })}
+      />
+    );
+  }
   return (
     <div data-slot="team-stats" className="@container flex flex-col gap-8">
-      {error !== null && stats === null ? (
-        <ErrorText>Couldn't load statistics: {error}</ErrorText>
-      ) : null}
       <div className="flex flex-col gap-3">
         <KpiStrip divided>
           <KpiTile
@@ -131,9 +139,11 @@ export function TeamStatsTab({
       <MetricsSection title="By member">
         {stats && stats.runs > 0 ? (
           <MemberTable stats={stats} memberOf={memberOf} narrow={narrow} />
+        ) : stats === null ? (
+          <LoadingState>Loading statistics…</LoadingState>
         ) : (
           <EmptyState icon={<BarChart3 aria-hidden="true" />}>
-            {loading ? 'Loading…' : 'No runs yet.'}
+            No runs yet.
           </EmptyState>
         )}
       </MetricsSection>

@@ -1,0 +1,171 @@
+import * as React from 'react';
+
+import { readableDaemonError } from '../daemon-api';
+import { EmptyState } from './empty-state';
+import { Button } from './ui/button';
+import { Spinner } from './ui/spinner';
+import { cn } from './ui/utils';
+
+/**
+ * What a pane draws before its first answer: the spinner and words naming what
+ * loads. It is in the DOM at once but fades in late, so an answer that comes
+ * back within a frame or two never flashes it.
+ */
+export function LoadingState({
+  className,
+  children,
+  ...props
+}: React.ComponentProps<'div'>): React.JSX.Element {
+  return (
+    <div
+      role="status"
+      data-slot="loading-state"
+      className={cn(
+        'flex h-full animate-fade-in-late items-center justify-center gap-[8px] p-[24px] text-center text-sm text-muted-foreground',
+        className,
+      )}
+      {...props}>
+      <Spinner className="size-[14px]" />
+      <span>{children}</span>
+    </div>
+  );
+}
+
+/**
+ * A first read that failed: a sentence naming what did not load, the daemon's
+ * own reason under it in small text, and a way to ask again. `inline` puts the
+ * three on one line, for a read inside a row, a card or a list.
+ */
+export function LoadFailed({
+  className,
+  what,
+  message = '',
+  onRetry,
+  layout = 'block',
+  ...props
+}: Omit<React.ComponentProps<'div'>, 'children'> & {
+  what: string;
+  message?: string;
+  onRetry?: () => void;
+  layout?: 'block' | 'inline';
+}): React.JSX.Element {
+  const detail = readableDaemonError(message).trim();
+  if (layout === 'inline') {
+    return (
+      <div
+        role="alert"
+        data-slot="load-failed"
+        className={cn(
+          'flex min-w-0 flex-wrap items-center gap-x-[6px] gap-y-[2px] text-[12px] text-muted-foreground',
+          className,
+        )}
+        {...props}>
+        <span data-slot="load-failed-title" className="text-foreground">
+          Couldn’t load {what}.
+        </span>
+        {detail === '' ? null : (
+          <span data-slot="load-failed-detail" className="min-w-0 break-words">
+            {detail}
+          </span>
+        )}
+        {onRetry === undefined ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-[24px] px-[8px] text-[12px]"
+            onClick={onRetry}>
+            Retry
+          </Button>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div
+      role="alert"
+      data-slot="load-failed"
+      className={cn(
+        'flex h-full flex-col items-center justify-center gap-[6px] p-[24px] text-center',
+        className,
+      )}
+      {...props}>
+      <p
+        data-slot="load-failed-title"
+        className="text-[13px] font-medium text-foreground">
+        Couldn’t load {what}.
+      </p>
+      {detail === '' ? null : (
+        <p
+          data-slot="load-failed-detail"
+          className="max-w-[420px] text-[12px] break-words text-muted-foreground">
+          {detail}
+        </p>
+      )}
+      {onRetry === undefined ? null : (
+        <Button type="button" variant="ghost" size="sm" onClick={onRetry}>
+          Retry
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function isEmptyList(data: unknown): boolean {
+  return Array.isArray(data) && data.length === 0;
+}
+
+/**
+ * The one gate between a read and what it draws. Until the first answer: the
+ * loader. A first read that failed: the error with Retry. Once data is here it
+ * stays drawn, through a re-read and a re-read that fails (the screen's own
+ * banner says so), and the empty state shows only for data that came back empty.
+ */
+export function DataState<T>({
+  data,
+  what,
+  error = null,
+  loading,
+  onRetry,
+  isEmpty = isEmptyList,
+  empty,
+  children,
+}: {
+  data: T | null;
+  what: string;
+  error?: string | null;
+  loading: React.ReactNode;
+  onRetry?: () => void;
+  isEmpty?: (data: T) => boolean;
+  empty?: React.ReactNode;
+  children: (data: T) => React.ReactNode;
+}): React.JSX.Element {
+  if (data !== null) {
+    if (empty !== undefined && isEmpty(data)) {
+      return (
+        <>
+          {typeof empty === 'string' ? <EmptyState>{empty}</EmptyState> : empty}
+        </>
+      );
+    }
+    return <>{children(data)}</>;
+  }
+  if (error !== null) {
+    return (
+      <LoadFailed
+        what={what}
+        message={error}
+        {...(onRetry === undefined ? {} : { onRetry })}
+      />
+    );
+  }
+  return (
+    <>
+      {typeof loading === 'string' ? (
+        <LoadingState>{loading}</LoadingState>
+      ) : (
+        loading
+      )}
+    </>
+  );
+}

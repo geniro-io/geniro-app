@@ -1,6 +1,7 @@
 import { CircleAlert, TriangleAlert, X } from 'lucide-react';
 import * as React from 'react';
 
+import { readableDaemonError } from '../daemon-api';
 import { CopyButton } from './copy-button';
 import { ErrorText } from './error-text';
 import { Button } from './ui/button';
@@ -103,7 +104,7 @@ export function ErrorBanner({
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <ErrorText role={announce} className={text}>
-          {message}
+          {readableDaemonError(message)}
           {detail === null ? null : (
             <>
               {' '}

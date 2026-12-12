@@ -42,6 +42,10 @@ export interface SystemAnalysisState {
   /** The past analyses, newest first; null until the first page answers. */
   analyses: readonly SystemAnalysisRow[] | null;
   listError: string | null;
+  /** Reads the period's scope again after it failed. */
+  retryScope: () => void;
+  /** Reads the past analyses again after they failed. */
+  retryList: () => void;
   hasMore: boolean;
   loadingMore: boolean;
   /** Appends the next page of older analyses. */
@@ -60,6 +64,7 @@ export function useSystemAnalysis(
     value: SystemAnalysisScopeDto;
   } | null>(null);
   const [scopeError, setScopeError] = useState<string | null>(null);
+  const [scopeAsk, setScopeAsk] = useState(0);
   const [page, setPage] = useState<ListPage | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -91,7 +96,12 @@ export function useSystemAnalysis(
     return () => {
       live = false;
     };
-  }, [api, days]);
+  }, [api, days, scopeAsk]);
+
+  const retryScope = useLatestCallback(
+    () => setScopeAsk((asked) => asked + 1),
+    [],
+  );
 
   const reload = useLatestCallback(async (): Promise<void> => {
     if (api === null) {
@@ -188,6 +198,8 @@ export function useSystemAnalysis(
     scopeError,
     analyses: page?.rows ?? null,
     listError,
+    retryScope,
+    retryList: () => void reload(),
     hasMore: page !== null && page.next !== null,
     loadingMore,
     loadMore,

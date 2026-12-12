@@ -6,13 +6,15 @@ import {
   type KnowledgeSettings,
 } from '../../shared/contracts';
 import { ErrorBanner } from '../components/error-banner';
+import { DataState, LoadingState } from '../components/load-state';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Switch } from '../components/ui/switch';
+import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import type { DaemonApis } from '../daemon-api';
+import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useKnowledgeCounts } from '../knowledge/use-knowledge';
 import { KNOWLEDGE_SETTINGS } from './catalog/knowledge';
@@ -46,12 +48,14 @@ export function Knowledge({
   const counts = useKnowledgeCounts(apis, client);
   const narrow = useNarrowViewport();
 
-  useEffect(() => {
+  const readSettings = useLatestCallback((): void => {
     void window.geniro
       .getSettings()
       .then((settings) => setKnowledge(settings.knowledge))
-      .catch((err: unknown) => setError(String(err)));
+      .catch((err: unknown) => setError(describeDaemonError(err)));
   }, []);
+
+  useEffect(readSettings, [readSettings]);
 
   const current = knowledge ?? DEFAULT_KNOWLEDGE;
 
@@ -66,7 +70,7 @@ export function Knowledge({
       )
       .catch((err: unknown) => {
         setKnowledge(before);
-        setError(String(err));
+        setError(describeDaemonError(err));
       });
   };
 
@@ -77,42 +81,58 @@ export function Knowledge({
 
   return (
     <SettingsGroups>
-      {error !== null && (
+      {error !== null && knowledge !== null && (
         <ErrorBanner message={error} onDismiss={() => setError(null)} />
       )}
       <SettingsGroup title="Agent knowledge">
-        <SettingsPanel>
-          <SettingsPanelRow
-            {...settingRow(KNOWLEDGE_SETTINGS.agentKnowledge)}
-            htmlFor="settings-knowledge-enabled"
-            description={KNOWLEDGE_SETTINGS.agentKnowledge.description}>
-            <Switch
-              id="settings-knowledge-enabled"
-              checked={current.enabled}
-              disabled={knowledge === null}
-              onCheckedChange={(on) =>
-                saveSettings({ ...current, enabled: on })
-              }
-            />
-          </SettingsPanelRow>
-          <SettingsPanelRow
-            {...settingRow(KNOWLEDGE_SETTINGS.agentWrites)}
-            layout="choice"
-            description="Wait for my review: a new document or change waits for you first.">
-            <div id="settings-knowledge-agent-writes">
-              <SegmentedControl
-                ariaLabel="Agent writes"
-                options={KNOWLEDGE_AGENT_WRITES}
-                value={current.agentWrites}
-                disabled={knowledge === null || !current.enabled}
-                size={narrow ? 'touch' : 'default'}
-                onSelect={(value) =>
-                  saveSettings({ ...current, agentWrites: value })
-                }
-              />
-            </div>
-          </SettingsPanelRow>
-        </SettingsPanel>
+        <DataState
+          what="knowledge settings"
+          data={knowledge}
+          error={error}
+          loading={
+            <LoadingState className="h-auto">
+              Loading knowledge settings…
+            </LoadingState>
+          }
+          onRetry={() => {
+            setError(null);
+            readSettings();
+          }}>
+          {() => (
+            <SettingsPanel>
+              <SettingsPanelRow
+                {...settingRow(KNOWLEDGE_SETTINGS.agentKnowledge)}
+                htmlFor="settings-knowledge-enabled"
+                description={KNOWLEDGE_SETTINGS.agentKnowledge.description}>
+                <Switch
+                  id="settings-knowledge-enabled"
+                  checked={current.enabled}
+                  disabled={knowledge === null}
+                  onCheckedChange={(on) =>
+                    saveSettings({ ...current, enabled: on })
+                  }
+                />
+              </SettingsPanelRow>
+              <SettingsPanelRow
+                {...settingRow(KNOWLEDGE_SETTINGS.agentWrites)}
+                layout="choice"
+                description="Wait for my review: a new document or change waits for you first.">
+                <div id="settings-knowledge-agent-writes">
+                  <SegmentedControl
+                    ariaLabel="Agent writes"
+                    options={KNOWLEDGE_AGENT_WRITES}
+                    value={current.agentWrites}
+                    disabled={knowledge === null || !current.enabled}
+                    size={narrow ? 'touch' : 'default'}
+                    onSelect={(value) =>
+                      saveSettings({ ...current, agentWrites: value })
+                    }
+                  />
+                </div>
+              </SettingsPanelRow>
+            </SettingsPanel>
+          )}
+        </DataState>
       </SettingsGroup>
       {onOpenKnowledge === undefined ? null : (
         <SettingsPanel>

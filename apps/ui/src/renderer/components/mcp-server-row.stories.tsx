@@ -34,6 +34,7 @@ function Rows(): React.JSX.Element {
         tag="Global"
         line="Connection refused · checked 3h ago"
         lineBad
+        lineOnPhone
         tone="bad"
         word="Can't connect"
         open={{ title: 'Details', onPress: noop }}

@@ -33,6 +33,8 @@ export interface McpServerRowProps {
   /** The second line of a regular row: its address, or why it waits on the user. */
   line?: string | null;
   lineBad?: boolean;
+  /** Keeps the line on a phone, where it is otherwise left out. */
+  lineOnPhone?: boolean;
   /** A quiet fact that stands before the line whatever it says, as where the server is switched off. */
   lineLead?: string | null;
   /** A server that is off here: its name reads quieter. */
@@ -69,6 +71,7 @@ export function McpServerRow({
   tagTitle,
   line = null,
   lineBad = false,
+  lineOnPhone = false,
   lineLead = null,
   dim = false,
   struck = false,
@@ -126,7 +129,10 @@ export function McpServerRow({
           <span
             data-slot="mcp-server-line"
             title={lineLead === null ? line : `${lineLead} · ${line}`}
-            className="truncate text-[12px] text-muted-foreground max-sm:hidden">
+            className={cn(
+              'truncate text-[12px] text-muted-foreground',
+              !lineOnPhone && 'max-sm:hidden',
+            )}>
             {lineLead === null ? null : `${lineLead} · `}
             <span className={cn(lineBad && 'text-destructive')}>{line}</span>
           </span>

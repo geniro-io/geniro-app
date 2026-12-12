@@ -151,6 +151,23 @@ describe('McpServerRow', () => {
     expect(onStateLine?.className.split(' ')).toContain('shrink-0');
   });
 
+  it('keeps the line off a phone unless it is why the server waits on the user', () => {
+    const classesOf = (row: HTMLElement): string[] =>
+      row
+        .querySelector<HTMLElement>('[data-slot="mcp-server-line"]')!
+        .className.split(' ');
+
+    expect(classesOf(renderRow({ line: 'mcp.example.test' }))).toContain(
+      'max-sm:hidden',
+    );
+
+    const classes = classesOf(
+      renderRow({ line: 'Connection closed', lineOnPhone: true }),
+    );
+    expect(classes).not.toContain('max-sm:hidden');
+    expect(classes).toContain('truncate');
+  });
+
   it('draws a compact row on one line, with no line under the name', () => {
     const row = renderRow({
       density: 'compact',

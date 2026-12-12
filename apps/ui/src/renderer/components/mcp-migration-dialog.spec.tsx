@@ -1189,6 +1189,85 @@ describe('McpMigrationDialog', () => {
   });
 });
 
+describe('McpMigrationDialog — what Claude loses through Geniro', () => {
+  const noteOf = (): HTMLElement | null =>
+    document.querySelector<HTMLElement>(
+      '[data-slot="mcp-migration-claude-note"]',
+    );
+
+  const heldStripe = aFound({
+    key: 'k-stripe',
+    name: 'stripe',
+    inGeniro: 'global/stripe',
+    sources: [aSource({ id: 'src-stripe', ticked: false })],
+  });
+
+  function registryHolds(gatewayDrops: McpRegistryServer['gatewayDrops']) {
+    api.listMcpRegistryServers.mockResolvedValue({
+      servers: [aServer({ id: 'global/stripe', name: 'stripe', gatewayDrops })],
+      projectDisabled: [],
+    });
+  }
+
+  it('says the skills and long tasks stay with Claude’s own copy while a Move would turn a Claude copy off', async () => {
+    await renderWith([LINEAR]);
+
+    expect(noteOf()?.textContent).toBe(
+      'Geniro passes on each server’s tools, prompts and resources. Skills a server offers, and its long tasks run in the background, reach Claude only from its own copy — the server’s check in Geniro names them.',
+    );
+  });
+
+  it.each([
+    ['only Codex copies', [aSource({ cli: 'codex' })], {}],
+    ['a Claude copy that is not ticked', [aSource({ ticked: false })], {}],
+    [
+      'a Claude copy already moved',
+      [aSource({ id: 'a', moved: true }), aSource({ id: 'b', cli: 'codex' })],
+      {},
+    ],
+    ['a server that cannot move', [aSource({})], { blocked: 'No.' }],
+  ] as const)('says nothing for %s', async (_case, sources, overrides) => {
+    await renderWith([aFound({ sources: [...sources], ...overrides })]);
+
+    expect(noteOf()).toBeNull();
+  });
+
+  it('says nothing once the only Claude copy is dismissed', async () => {
+    await window.geniro.updateSettings({ mcpMigrationDismissed: ['k-linear'] });
+    await renderWith([LINEAR]);
+
+    expect(noteOf()).toBeNull();
+  });
+
+  it('goes once the Claude copy’s server has moved', async () => {
+    api.moveDiscoveredMcpServers.mockResolvedValue({
+      moved: ['global/linear'],
+      skipped: [],
+    });
+    registryHoldsOnceMoved(aServer({ id: 'global/linear', name: 'linear' }));
+    await renderWith([LINEAR]);
+    expect(noteOf()).not.toBeNull();
+
+    await press(buttonIn(cardOf('k-linear'), 'Move'));
+
+    expect(noteOf()).toBeNull();
+  });
+
+  it('says it for a server Geniro already holds, whose Turn off would switch off Claude’s copy, when that server offers what is lost', async () => {
+    registryHolds(['skills']);
+    await renderWith([heldStripe]);
+
+    expect(noteOf()).not.toBeNull();
+  });
+
+  it('says nothing for a server Geniro already holds that offers nothing to lose', async () => {
+    registryHolds([]);
+    await renderWith([heldStripe]);
+
+    expect(noteOf()).toBeNull();
+  });
+});
+
 describe('countServersToMove', () => {
   it('counts the servers that can move, leaving out the dismissed ones', async () => {
     await window.geniro.updateSettings({ mcpMigrationDismissed: ['k-linear'] });

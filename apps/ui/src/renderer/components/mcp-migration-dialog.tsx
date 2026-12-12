@@ -684,6 +684,26 @@ export function McpMigrationDialog({
     );
   };
 
+  const switchesOffLossyClaudeCopy = offered.some((server) => {
+    if (done[server.key] !== undefined) {
+      return false;
+    }
+    const group = moveGroupOf(server, place);
+    if (group === 'blocked') {
+      return false;
+    }
+    const open = openSources(server);
+    if (group === 'ready') {
+      return open.some((source) => source.ticked && source.cli === 'claude');
+    }
+    const heldId = heldInPlace(server, targetScopeOf(server, place));
+    return (
+      heldId !== null &&
+      (registry[heldId]?.gatewayDrops.length ?? 0) > 0 &&
+      open.some((source) => source.cli === 'claude')
+    );
+  });
+
   const loading = found === null && error === null;
   const unreadable = found?.unreadable ?? [];
   const placeItems = [
@@ -729,6 +749,16 @@ export function McpMigrationDialog({
         {error === null ? null : (
           <ErrorBanner message={error} onDismiss={() => setError(null)} />
         )}
+        {switchesOffLossyClaudeCopy ? (
+          <p
+            data-slot="mcp-migration-claude-note"
+            className="type-description text-muted-foreground">
+            Geniro passes on each server’s tools, prompts and resources. Skills
+            a server offers, and its long tasks run in the background, reach
+            Claude only from its own copy — the server’s check in Geniro names
+            them.
+          </p>
+        ) : null}
         {loading ? (
           <p role="status" className="text-[13px] text-muted-foreground">
             Looking for the servers in your CLIs…

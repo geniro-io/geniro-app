@@ -178,6 +178,11 @@ function RegistryRow({
       }
       line={line}
       lineBad={lineBad}
+      lineOnPhone={
+        server.status === 'failed' ||
+        server.status === 'needs_sign_in' ||
+        server.status === 'invalid'
+      }
       lineLead={lineLead}
       dim={dim || server.status === 'disabled'}
       struck={struck}

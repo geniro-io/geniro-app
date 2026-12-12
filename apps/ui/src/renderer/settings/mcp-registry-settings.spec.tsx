@@ -318,6 +318,40 @@ afterEach(async () => {
 });
 
 describe('McpRegistrySettings', () => {
+  it('keeps on a phone the reason of a server that failed, needs a sign-in or has a broken file, and no other line', async () => {
+    api.listMcpRegistryServers.mockResolvedValue(
+      listOf(
+        LINEAR,
+        STRIPE,
+        SENTRY,
+        POSTGRES,
+        aServer({
+          id: 'global/broken',
+          name: 'broken',
+          status: 'invalid',
+          detail: 'line 3 is not YAML',
+          toolCount: null,
+        }),
+      ),
+    );
+    await renderPage();
+
+    const onPhone = (name: string): boolean =>
+      !document
+        .querySelector<HTMLElement>(
+          `[data-mcp-server="${name}"] [data-slot="mcp-server-line"]`,
+        )!
+        .className.split(' ')
+        .includes('max-sm:hidden');
+
+    expect(['postgres', 'sentry', 'broken'].map(onPhone)).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(['linear', 'stripe'].map(onPhone)).toEqual([false, false]);
+  });
+
   it('names what loads before the servers answer and draws no server group', async () => {
     api.listMcpRegistryServers.mockReturnValue(
       new Promise<never>(() => {

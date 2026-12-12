@@ -184,6 +184,32 @@ function aDiscovered(
 }
 
 describe('McpServerDetails', () => {
+  it('warns what Claude loses through Geniro when the server offers skills and long tasks', () => {
+    renderDetails(aServer({ gatewayDrops: ['skills', 'tasks'] }));
+
+    expect(
+      document.querySelector('[data-slot="mcp-server-gateway-drops"]')
+        ?.textContent,
+    ).toBe(
+      'Through Geniro, Claude does not load the skills it offers and waits for its long tasks to finish instead of running them in the background. Only Claude’s own copy of the server has them.',
+    );
+  });
+
+  it('names only the loss the server has, and warns of nothing when it has none', () => {
+    renderDetails(aServer({ gatewayDrops: ['tasks'] }));
+    const tasksOnly = document.querySelector(
+      '[data-slot="mcp-server-gateway-drops"]',
+    )?.textContent;
+    expect(tasksOnly).toContain('long tasks');
+    expect(tasksOnly).not.toContain('skills');
+
+    renderDetails(aServer({ gatewayDrops: [] }));
+
+    expect(
+      document.querySelector('[data-slot="mcp-server-gateway-drops"]'),
+    ).toBeNull();
+  });
+
   it('puts a failed server’s problem and the press that settles it above its facts', () => {
     renderDetails(
       aServer({

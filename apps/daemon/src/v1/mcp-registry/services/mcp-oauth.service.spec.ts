@@ -924,7 +924,7 @@ describe('McpOAuthService sign-in', () => {
   });
 
   it('stops a return whose iss names another provider before the code is exchanged, and shows none of its text', async () => {
-    await putRemote(h, fake, 'remote-tools');
+    await putRemote(h, fake, 'remote-tools', { auth: 'oauth' });
     const { signInId, authorizeUrl } = await startSignIn(h, 'remote-tools');
     const { code, state } = await approveInBrowser(authorizeUrl);
     fake.forgetRequests();
@@ -945,6 +945,11 @@ describe('McpOAuthService sign-in', () => {
         'The sign-in came back from a different provider than the one Geniro opened',
     });
     expect(fake.seen('/token')).toEqual([]);
+    expect(await h.registry.get(null, 'remote-tools')).toMatchObject({
+      status: 'needs_sign_in',
+      detail:
+        'The sign-in came back from a different provider than the one Geniro opened',
+    });
   });
 
   it('stops a return with no iss from a provider that says it always sends one', async () => {

@@ -34,6 +34,8 @@ export interface LoopbackMcpTasks {
   pollIntervalMs?: number;
   /** The `tasks/get` that fails with a server error instead of answering, the task left running. */
   failsAtPoll?: number;
+  /** The task a call is answered with carries no id. */
+  malformed?: boolean;
 }
 
 export interface LoopbackMcpServer {
@@ -278,6 +280,10 @@ class LoopbackTasks {
       createdAt: new Date().toISOString(),
     };
     this.byId.set(task.taskId, task);
+    if (this.offers?.malformed === true) {
+      const { taskId: _taskId, ...rest } = this.view(task);
+      return { resultType: 'task', ...rest };
+    }
     return { resultType: 'task', ...this.view(task) };
   }
 

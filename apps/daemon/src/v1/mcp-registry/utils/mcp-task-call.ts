@@ -21,9 +21,13 @@ export const mcpTasksExtension: ClientExtension = {
   },
 };
 
+/** How long a task is followed when the call names no deadline of its own. */
+export const MCP_TASK_FOLLOW_LIMIT_MS = 24 * 60 * 60 * 1000;
+
 const POLL_FLOOR_MS = 250;
 const POLL_CEILING_MS = 30_000;
 const POLL_DEFAULT_MS = 1_000;
+const CANCEL_WAIT_MS = 5_000;
 
 const McpTaskSchema = z.looseObject({
   taskId: z.string(),
@@ -52,7 +56,7 @@ export interface RegistryToolCall {
 
 export interface RegistryToolCallOptions {
   signal?: AbortSignal;
-  /** How long the whole call may take, a followed task included; none means until `signal`. */
+  /** How long the whole call may take, a followed task included; a task is followed for at most `MCP_TASK_FOLLOW_LIMIT_MS` without one. */
   timeout?: number;
 }
 
@@ -92,7 +96,7 @@ async function callFollowingTasks(
       resetTimeoutOnProgress: true,
     });
   }
-  const deadline = timeout === undefined ? undefined : Date.now() + timeout;
+  const deadline = Date.now() + (timeout ?? MCP_TASK_FOLLOW_LIMIT_MS);
   const answer = await client.request(
     {
       method: 'tools/call',
@@ -106,12 +110,12 @@ async function callFollowingTasks(
     },
   );
   if (answer.resultType !== 'task') {
-    return toolResult(answer);
+    return toolResult(answer, 'tools/call');
   }
   return followMcpTask(
     client,
     call.name,
-    McpTaskSchema.parse(answer),
+    readAnswer(McpTaskSchema, answer, 'tools/call'),
     signal,
     deadline,
   );
@@ -130,13 +134,13 @@ async function followMcpTask(
   tool: string,
   created: McpTask,
   signal: AbortSignal | undefined,
-  deadline: number | undefined,
+  deadline: number,
 ): Promise<CallToolResult> {
   let task = created;
   for (;;) {
     switch (task.status) {
       case 'completed':
-        return toolResult(task.result);
+        return toolResult(task.result, 'tasks/get');
       case 'failed':
         throw new ProtocolError(
           task.error?.code ?? ProtocolErrorCode.InternalError,
@@ -146,18 +150,15 @@ async function followMcpTask(
       case 'cancelled':
         return failure(`${tool} was cancelled by the server${reason(task)}`);
       case 'input_required':
-        cancelMcpTask(client, task.taskId);
+        await cancelMcpTask(client, task.taskId);
         return failure(
           `${tool} asked for input Geniro cannot give yet, so it was cancelled${reason(task)}`,
         );
     }
     const wait = mcpTaskPollInterval(task.pollIntervalMs);
-    if (deadline !== undefined && Date.now() + wait > deadline) {
-      cancelMcpTask(client, task.taskId);
-      throw new SdkError(
-        SdkErrorCode.RequestTimeout,
-        `${tool} did not finish in time`,
-      );
+    if (Date.now() + wait > deadline) {
+      await cancelMcpTask(client, task.taskId);
+      return failure(`${tool} did not finish in time, so it was cancelled`);
     }
     try {
       await pause(wait, signal);
@@ -167,15 +168,22 @@ async function followMcpTask(
         signal === undefined ? {} : { signal },
       );
     } catch (err) {
-      cancelMcpTask(client, task.taskId);
+      void cancelMcpTask(client, task.taskId);
       throw err;
     }
   }
 }
 
-function cancelMcpTask(client: Client, taskId: string): void {
-  client
-    .request({ method: 'tasks/cancel', params: { taskId } }, z.looseObject({}))
+/** Asks the server to stop a task; never fails, since the call ends either way. */
+async function cancelMcpTask(client: Client, taskId: string): Promise<void> {
+  await client
+    .request(
+      { method: 'tasks/cancel', params: { taskId } },
+      z.looseObject({}),
+      {
+        timeout: CANCEL_WAIT_MS,
+      },
+    )
     .catch(() => {});
 }
 
@@ -205,13 +213,27 @@ function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
   });
 }
 
-function toolResult(raw: unknown): CallToolResult {
-  const { resultType: _resultType, ...rest } = CallToolResultSchema.parse(
+function toolResult(raw: unknown, method: string): CallToolResult {
+  const { resultType: _resultType, ...rest } = readAnswer(
+    CallToolResultSchema,
     raw,
+    method,
   ) as CallToolResult & {
     resultType?: string;
   };
   return rest;
+}
+
+/** A server answer in the shape it must have; any other is the SDK's own invalid-result error. */
+function readAnswer<T>(schema: z.ZodType<T>, raw: unknown, method: string): T {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    throw new SdkError(
+      SdkErrorCode.InvalidResult,
+      `Invalid result for ${method}: ${parsed.error.message}`,
+    );
+  }
+  return parsed.data;
 }
 
 function failure(text: string): CallToolResult {

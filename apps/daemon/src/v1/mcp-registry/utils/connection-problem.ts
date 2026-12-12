@@ -82,6 +82,9 @@ export function connectionProblem(error: unknown): string {
     if (error.code === SdkErrorCode.RequestTimeout) {
       return 'No answer in time';
     }
+    if (error.code === SdkErrorCode.InvalidResult) {
+      return UNREADABLE_ANSWER;
+    }
   }
   const system = systemErrorOf(error);
   if (system !== null) {
@@ -108,11 +111,14 @@ function fetchProblem(error: unknown): string {
   return reason === 'bad port' ? 'Port not allowed' : 'Connection failed';
 }
 
+const UNREADABLE_ANSWER = 'The server sent an answer Geniro could not read';
+
 const FIXED_WORDS: readonly string[] = [
   'Port not allowed',
   'Connection failed',
   'Connection closed',
   'No answer in time',
+  UNREADABLE_ANSWER,
   'Certificate not trusted',
   ...Object.values(WORDS),
 ];

@@ -49,6 +49,8 @@ const CLIENT_REFUSALS: ReadonlySet<string> = new Set([
 const KEYCHAIN_SAVE_FAILED =
   'Geniro could not save the sign-in to the macOS Keychain.';
 const SIGNED_OUT_DURING_SIGN_IN = 'You signed out before this sign-in finished';
+const OTHER_ISSUER =
+  'The sign-in came back from a different provider than the one Geniro opened';
 const SIGN_IN_OFFER_TIMEOUT_MS = 5_000;
 /** An access token this close to its end is refreshed before it is used. */
 const REFRESH_MARGIN_MS = 60_000;
@@ -316,9 +318,10 @@ export class McpOAuthService {
     if (!fromExpectedIssuer(query.iss, pending.metadata)) {
       // RFC 9207: an answer from another authorization server is never
       // exchanged, and nothing it wrote is shown.
+      this.recordFailedSignIn(pending, OTHER_ISSUER, null);
       return fail(
         `The sign-in to ${pending.name} came back from a different provider than the one Geniro opened, so it was stopped. Try again in Geniro.`,
-        'The sign-in came back from a different provider than the one Geniro opened',
+        OTHER_ISSUER,
         null,
       );
     }

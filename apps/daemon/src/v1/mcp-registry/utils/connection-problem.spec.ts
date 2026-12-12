@@ -148,6 +148,20 @@ describe('isWordedProblem', () => {
   });
 });
 
+describe('connectionProblem of an answer the SDK could not read', () => {
+  it('says so in plain words and quotes none of the schema errors', () => {
+    const text = connectionProblem(
+      new SdkError(
+        SdkErrorCode.InvalidResult,
+        'Invalid result for tools/list: [ { "expected": "array", "path": ["tools"] } ]',
+      ),
+    );
+
+    expect(text).toBe('The server sent an answer Geniro could not read');
+    expect(isWordedProblem(text)).toBe(true);
+  });
+});
+
 describe('answeredError', () => {
   function postFailed(status: number, text?: string): SdkHttpError {
     return new SdkHttpError(

@@ -3,15 +3,17 @@ import {
   ProtocolError,
   StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   type LoopbackMcpOffers,
   type LoopbackMcpServer,
   startLoopbackMcpServer,
 } from '../__tests__/loopback-mcp-server';
+import { skewedClock } from '../__tests__/skewed-clock';
 import {
   callRegistryTool,
+  MCP_TASK_FOLLOW_LIMIT_MS,
   mcpTaskPollInterval,
   mcpTasksExtension,
 } from './mcp-task-call';
@@ -20,6 +22,7 @@ const servers: LoopbackMcpServer[] = [];
 const clients: Client[] = [];
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await Promise.all(clients.splice(0).map((client) => client.close()));
   await Promise.all(servers.splice(0).map((server) => server.close()));
 });
@@ -161,16 +164,44 @@ describe('callRegistryTool', () => {
       .toContain('tasks/cancel task-1');
   });
 
-  it('cancels the task and gives up once the call has run out of time', async () => {
+  it('cancels the task and answers a failed call once the call has run out of time', async () => {
     const { client, server } = await reach({
       tasks: { endsAtPoll: 1_000, pollIntervalMs: 250 },
     });
 
-    await expect(
-      callRegistryTool(client, call, { timeout: 1_500 }),
-    ).rejects.toThrow('report did not finish in time');
+    expect(await callRegistryTool(client, call, { timeout: 1_500 })).toEqual({
+      isError: true,
+      content: [
+        {
+          type: 'text',
+          text: 'report did not finish in time, so it was cancelled',
+        },
+      ],
+    });
     await expect
       .poll(() => server.taskRequests())
       .toContain('tasks/cancel task-1');
+  });
+
+  it('follows a task for at most a day when the call names no deadline', async () => {
+    const { client, server } = await reach({
+      tasks: { endsAtPoll: 1_000, pollIntervalMs: 250 },
+    });
+    const clock = skewedClock();
+
+    const call$ = callRegistryTool(client, call);
+    await expect.poll(() => server.taskRequests().length).toBeGreaterThan(0);
+    clock.by(MCP_TASK_FOLLOW_LIMIT_MS);
+
+    expect(await call$).toMatchObject({ isError: true });
+    expect(server.taskRequests()).toContain('tasks/cancel task-1');
+  });
+
+  it('reports a task answer it cannot read as an invalid result', async () => {
+    const { client } = await reach({ tasks: { malformed: true } });
+
+    await expect(callRegistryTool(client, call)).rejects.toMatchObject({
+      code: 'INVALID_RESULT',
+    });
   });
 });

@@ -3,7 +3,7 @@ import {
   StreamableHTTPClientTransport,
   type VersionNegotiationMode,
 } from '@modelcontextprotocol/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { RuntimeInfo } from '../../../auth/runtime';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
@@ -13,6 +13,7 @@ import {
   type LoopbackMcpTasks,
   startLoopbackMcpServer,
 } from '../../mcp-registry/__tests__/loopback-mcp-server';
+import { skewedClock } from '../../mcp-registry/__tests__/skewed-clock';
 import type { McpGatewayService } from '../../mcp-registry/services/mcp-gateway.service';
 import { MCP_TASKS_EXTENSION } from '../../mcp-registry/utils/mcp-task-call';
 import type { UsageRegistryService } from '../../stats/services/usage-registry.service';
@@ -100,6 +101,7 @@ const clients: Client[] = [];
 const registryServers: LoopbackMcpServer[] = [];
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await Promise.all(clients.splice(0).map((client) => client.close()));
   await Promise.all(routes.splice(0).map((route) => route.close()));
   await Promise.all(registryServers.splice(0).map((server) => server.close()));
@@ -235,6 +237,27 @@ describe.each([
     expect(
       textOf(await client.callTool({ name: 'report', arguments: {} })),
     ).toBe('report via task');
+  });
+
+  it("cancels an McpTask that runs past the gateway call's day and tells the CLI so", async () => {
+    const url = await runningTasks({
+      endsAtPoll: 1_000_000,
+      pollIntervalMs: 250,
+    });
+    const tasks = registryServers.at(-1)!;
+    const client = await gatewayTo(() => url);
+    const clock = skewedClock();
+
+    const call = client.callTool({ name: 'report', arguments: {} });
+    await expect.poll(() => tasks.taskRequests().length).toBeGreaterThan(0);
+    clock.by(24 * 60 * 60 * 1000);
+
+    expect(textOf(await call)).toBe(
+      'report did not finish in time, so it was cancelled',
+    );
+    await expect
+      .poll(() => tasks.taskRequests())
+      .toContain('tasks/cancel task-1');
   });
 
   it("hands the CLI the registry server's own error when its McpTask fails", async () => {

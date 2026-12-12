@@ -72,6 +72,7 @@ import {
   answeredCardItems,
 } from './stand-answered-cards';
 import {
+  BUSY_TEAM_CALL_ROWS,
   INBOX_CARDS_RUN_ID,
   INBOX_ONE_PAGE_RUN_ID,
   INBOX_QUESTION_PAGES_RUN_ID,
@@ -124,6 +125,7 @@ describe('standScenariosFrom', () => {
       'long-transcript',
       'waterfall-figures',
       'large-team-transcript',
+      'busy-team-thread',
       'board-states',
       'chat-cards',
       'command-center-feed',
@@ -1695,6 +1697,29 @@ describe('StandScenariosSeeder', () => {
       const run = await db.em.fork().findOneOrFail(Run, { id: LARGE });
       expect(run.teamId).toBe('stand-large-team');
     }, 120_000);
+  });
+
+  describe('busy-team-thread', () => {
+    it('writes a team run whose five calls hold the rows a long real thread does', async () => {
+      await seed(['busy-team-thread']);
+
+      const rows = await itemsOf(`${PREFIX}busy-team-thread`);
+      expect(
+        BUSY_TEAM_CALL_ROWS.map(
+          (_, n) =>
+            rows.filter((row) => row.inCall === `busy-call-${n}`).length,
+        ),
+      ).toEqual([...BUSY_TEAM_CALL_ROWS]);
+      expect(
+        rows
+          .filter((row) => row.kind === 'call_started')
+          .map((row) => row.memberId),
+      ).toEqual(['lead', 'lead', 'lead', 'lead', 'lead']);
+      const run = await db.em
+        .fork()
+        .findOneOrFail(Run, { id: `${PREFIX}busy-team-thread` });
+      expect(run.teamId).toBe('stand-busy-team');
+    });
   });
 
   describe('command-center-feed', () => {

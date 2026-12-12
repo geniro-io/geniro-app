@@ -26607,6 +26607,277 @@ export interface ToolUse {
 /**
  * 
  * @export
+ * @interface UiFreezeAckDto
+ */
+export interface UiFreezeAckDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof UiFreezeAckDto
+     */
+    written: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface UiFreezeRecordDto
+ */
+export interface UiFreezeRecordDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof UiFreezeRecordDto
+     */
+    kind: UiFreezeRecordDtoKindEnum;
+    /**
+     * 
+     * @type {number}
+     * @memberof UiFreezeRecordDto
+     */
+    ms: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof UiFreezeRecordDto
+     */
+    client: UiFreezeRecordDtoClientEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof UiFreezeRecordDto
+     */
+    userAgent: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UiFreezeRecordDto
+     */
+    viewport: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UiFreezeRecordDto
+     */
+    screen: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UiFreezeRecordDto
+     */
+    from?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UiFreezeRecordDto
+     */
+    control?: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof UiFreezeRecordDto
+     */
+    longestBlockMs?: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof UiFreezeRecordDto
+     */
+    domNodes?: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof UiFreezeRecordDto
+     */
+    transcriptRows?: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof UiFreezeRecordDto
+     */
+    fromDomNodes?: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof UiFreezeRecordDto
+     */
+    fromTranscriptRows?: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof UiFreezeRecordDto
+     */
+    sinceLoadMs: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof UiFreezeRecordDto
+     */
+    sinceForegroundMs: number;
+    /**
+     * 
+     * @type {UiFreezeRecordDtoUiFreezeInput}
+     * @memberof UiFreezeRecordDto
+     */
+    lastInput?: UiFreezeRecordDtoUiFreezeInput;
+    /**
+     * 
+     * @type {Array<UiFreezeRecordDtoUiFreezeRequest>}
+     * @memberof UiFreezeRecordDto
+     */
+    requests: Array<UiFreezeRecordDtoUiFreezeRequest>;
+    /**
+     * 
+     * @type {Array<UiFreezeRecordDtoSocketEventsInner>}
+     * @memberof UiFreezeRecordDto
+     */
+    socketEvents: Array<UiFreezeRecordDtoSocketEventsInner>;
+    /**
+     * 
+     * @type {number}
+     * @memberof UiFreezeRecordDto
+     */
+    droppedBefore: number;
+}
+
+
+/**
+ * @export
+ */
+export const UiFreezeRecordDtoKindEnum = {
+    Stall: 'stall',
+    SlowInput: 'slow-input',
+    EndedUnresponsive: 'ended-unresponsive'
+} as const;
+export type UiFreezeRecordDtoKindEnum = typeof UiFreezeRecordDtoKindEnum[keyof typeof UiFreezeRecordDtoKindEnum];
+
+/**
+ * @export
+ */
+export const UiFreezeRecordDtoClientEnum = {
+    Desktop: 'desktop',
+    PairedDevice: 'paired-device'
+} as const;
+export type UiFreezeRecordDtoClientEnum = typeof UiFreezeRecordDtoClientEnum[keyof typeof UiFreezeRecordDtoClientEnum];
+
+/**
+ * 
+ * @export
+ * @interface UiFreezeRecordDtoSocketEventsInner
+ */
+export interface UiFreezeRecordDtoSocketEventsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof UiFreezeRecordDtoSocketEventsInner
+     */
+    name: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof UiFreezeRecordDtoSocketEventsInner
+     */
+    count: number;
+}
+/**
+ * 
+ * @export
+ * @interface UiFreezeRecordDtoUiFreezeInput
+ */
+export interface UiFreezeRecordDtoUiFreezeInput {
+    /**
+     * 
+     * @type {string}
+     * @memberof UiFreezeRecordDtoUiFreezeInput
+     */
+    control: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UiFreezeRecordDtoUiFreezeInput
+     */
+    from: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UiFreezeRecordDtoUiFreezeInput
+     */
+    to: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof UiFreezeRecordDtoUiFreezeInput
+     */
+    ms: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof UiFreezeRecordDtoUiFreezeInput
+     */
+    msBefore: number;
+}
+/**
+ * 
+ * @export
+ * @interface UiFreezeRecordDtoUiFreezeRequest
+ */
+export interface UiFreezeRecordDtoUiFreezeRequest {
+    /**
+     * 
+     * @type {string}
+     * @memberof UiFreezeRecordDtoUiFreezeRequest
+     */
+    method: UiFreezeRecordDtoUiFreezeRequestMethodEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof UiFreezeRecordDtoUiFreezeRequest
+     */
+    path: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof UiFreezeRecordDtoUiFreezeRequest
+     */
+    ms: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof UiFreezeRecordDtoUiFreezeRequest
+     */
+    status: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof UiFreezeRecordDtoUiFreezeRequest
+     */
+    bytes: number | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof UiFreezeRecordDtoUiFreezeRequest
+     */
+    open: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const UiFreezeRecordDtoUiFreezeRequestMethodEnum = {
+    Get: 'GET',
+    Post: 'POST',
+    Put: 'PUT',
+    Patch: 'PATCH',
+    Delete: 'DELETE',
+    Head: 'HEAD',
+    Options: 'OPTIONS',
+    Other: 'OTHER'
+} as const;
+export type UiFreezeRecordDtoUiFreezeRequestMethodEnum = typeof UiFreezeRecordDtoUiFreezeRequestMethodEnum[keyof typeof UiFreezeRecordDtoUiFreezeRequestMethodEnum];
+
+/**
+ * 
+ * @export
  * @interface UiLogDto
  */
 export interface UiLogDto {

@@ -6,6 +6,8 @@ import {
   DebugLogPageSchema,
   DebugSettingsSchema,
   DiagnosticsReportSchema,
+  UiFreezeAckSchema,
+  UiFreezeRecordSchema,
   UiLogInputSchema,
 } from '../diagnostics.types';
 
@@ -30,6 +32,10 @@ export class DebugChannelsDto extends createZodDto(
 ) {}
 
 export class UiLogDto extends createZodDto(UiLogInputSchema) {}
+
+export class UiFreezeRecordDto extends createZodDto(UiFreezeRecordSchema) {}
+
+export class UiFreezeAckDto extends createZodDto(UiFreezeAckSchema) {}
 
 export class DiagnosticsReportDto extends createZodDto(
   DiagnosticsReportSchema,

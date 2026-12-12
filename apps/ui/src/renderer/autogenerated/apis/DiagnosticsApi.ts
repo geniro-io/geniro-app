@@ -19,12 +19,18 @@ import type {
   DebugLogPageDto,
   DebugSettingsDto,
   DiagnosticsReportDto,
+  UiFreezeAckDto,
+  UiFreezeRecordDto,
   UiLogDto,
 } from '../models/index';
 
 export interface DiagnosticsApiReadDebugLogRequest {
     afterSeq?: number;
     limit?: number;
+}
+
+export interface DiagnosticsApiRecordUiFreezeRequest {
+    uiFreezeRecordDto: UiFreezeRecordDto;
 }
 
 export interface DiagnosticsApiRecordUiLogRequest {
@@ -119,6 +125,53 @@ export class DiagnosticsApi extends runtime.BaseAPI {
      */
     async readDebugLog(requestParameters: DiagnosticsApiReadDebugLogRequest = {}, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<DebugLogPageDto> {
         const response = await this.readDebugLogRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async recordUiFreezeRaw(requestParameters: DiagnosticsApiRecordUiFreezeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<UiFreezeAckDto>> {
+        if (requestParameters['uiFreezeRecordDto'] == null) {
+            throw new runtime.RequiredError(
+                'uiFreezeRecordDto',
+                'Required parameter "uiFreezeRecordDto" was null or undefined when calling recordUiFreeze().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/diagnostics/ui-freezes`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['uiFreezeRecordDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async recordUiFreeze(requestParameters: DiagnosticsApiRecordUiFreezeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<UiFreezeAckDto> {
+        const response = await this.recordUiFreezeRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

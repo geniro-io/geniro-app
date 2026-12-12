@@ -1319,6 +1319,7 @@ export function ChatHeader({
         <HeaderIconButton
           icon={ChevronLeft}
           label="Back to chats"
+          slot="chat-back"
           onPress={onBack}
         />
       ) : null}

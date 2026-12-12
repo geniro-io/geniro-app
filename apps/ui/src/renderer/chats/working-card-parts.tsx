@@ -76,12 +76,15 @@ export function AgentsTile({
               activity === 'working'
                 ? 'border-info/25'
                 : 'border-muted-foreground/40',
-            )}>
-            {activity === 'working' ? (
-              <Spinner pace="frames" className="absolute inset-0 size-full" />
-            ) : null}
-          </span>
+            )}
+          />
         )}
+        {activity === 'working' ? (
+          <Spinner
+            pace="frames"
+            className="absolute -top-[10%] -left-[10%] size-[120%]"
+          />
+        ) : null}
         <MemberAvatar
           size={small ? 20 : 24}
           name={face.name}

@@ -678,7 +678,10 @@ export const ChatListItem = memo(function ChatListItem({
       activateLabel={label}
       suspendActivation={editing}
       attention={owed || unseen}
-      data={sample ? { 'data-practice-run': runId } : undefined}
+      data={{
+        'data-slot': 'chat-row',
+        ...(sample ? { 'data-practice-run': runId } : {}),
+      }}
       // Not while renaming: a text field inside a draggable element cannot be
       // selected with the mouse, because the drag starts instead.
       draggable={onDragStartRun !== undefined && !editing}

@@ -1,7 +1,16 @@
-import { Body, Controller, Get, Post, Put, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
+import { cameViaRemote } from '../../../auth/remote-marker';
 import type {
   DebugChannel,
   DebugLogPage,
@@ -74,8 +83,11 @@ export class DiagnosticsController {
   @Post('ui-freezes')
   @ApiOperation({ operationId: 'recordUiFreeze' })
   @ZodResponse({ status: 201, type: UiFreezeAckDto })
-  recordUiFreeze(@Body() body: UiFreezeRecordDto): { written: boolean } {
-    return { written: this.freezes.record(body) };
+  recordUiFreeze(
+    @Body() body: UiFreezeRecordDto,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+  ): { written: boolean } {
+    return { written: this.freezes.record(body, cameViaRemote(headers)) };
   }
 
   @Get('report')

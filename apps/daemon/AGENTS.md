@@ -119,7 +119,7 @@ Each area's invariants are a rule in `.claude/rules/` (table below), loaded when
 - `debug-sink` is a module-scope singleton (predates Nest).
 - `payload-preview` masks over a bounded window and masks the whole payload when two windows disagree. Never show a cut secret prefix.
 - Debug lines go to the `debug` room, never a broadcast.
-- A window's freezes (`POST /v1/diagnostics/ui-freezes`, open to a paired device) go to their own file, `logs/ui-freezes.jsonl` (`UiFreezeLogService`), because the debug log's five 8 MB files turn over within the hour on a busy Mac; the body is a closed schema of sizes, screen names and timings (`UiFreezeRecordSchema`), never free text.
+- A window's freezes (`POST /v1/diagnostics/ui-freezes`, open to a paired device) go to their own file, `logs/ui-freezes.jsonl` (`UiFreezeLogService`), because the debug log's five 8 MB files turn over within the hour on a busy Mac; the body is a closed schema of sizes, screen names and timings (`UiFreezeRecordSchema`: screens, controls, socket events and request paths each refused outside its pattern), never free text. The daemon keeps at most `UI_FREEZES_PER_MINUTE` a minute per origin, the Mac's window and the paired devices apart, judged by the gateway's mark rather than the body, and counts the rest into the next kept one.
 
 ### Handoff and sign-in
 

@@ -20,6 +20,7 @@ import {
   summaryOf,
   UI_FREEZE_LOG_MAX_BYTES,
   UI_FREEZE_LOG_NAME,
+  UI_FREEZES_PER_MINUTE,
   UiFreezeLogService,
 } from './ui-freeze-log.service';
 
@@ -91,8 +92,8 @@ describe('UiFreezeLogService', () => {
 
   it('appends one JSON line per freeze, readable by the user only', () => {
     const at = new Date(Date.UTC(2026, 11, 12, 11, 0, 0));
-    expect(service.record(STALL, at)).toBe(true);
-    expect(service.record({ ...STALL, ms: 900 }, at)).toBe(true);
+    expect(service.record(STALL, true, at)).toBe(true);
+    expect(service.record({ ...STALL, ms: 900 }, true, at)).toBe(true);
     const lines = readFileSync(file(), 'utf8').trim().split('\n');
     expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([
       { at: at.toISOString(), ...STALL },
@@ -102,7 +103,7 @@ describe('UiFreezeLogService', () => {
   });
 
   it('names each freeze in the debug log ui channel', () => {
-    service.record(STALL);
+    service.record(STALL, true);
     expect(record).toHaveBeenCalledWith(
       'ui',
       'warn',
@@ -118,9 +119,9 @@ describe('UiFreezeLogService', () => {
   });
 
   it('moves a full file to .1 and starts a new one', () => {
-    service.record(STALL);
+    service.record(STALL, true);
     writeFileSync(file(), 'x'.repeat(UI_FREEZE_LOG_MAX_BYTES));
-    service.record({ ...STALL, ms: 777 });
+    service.record({ ...STALL, ms: 777 }, true);
     expect(readFileSync(`${file()}.1`, 'utf8')).toHaveLength(
       UI_FREEZE_LOG_MAX_BYTES,
     );
@@ -131,19 +132,22 @@ describe('UiFreezeLogService', () => {
 
   it('masks a registered secret that reached a request path', () => {
     registerSecret('launch-token-0123456789abcdef', 'launch token');
-    service.record({
-      ...STALL,
-      requests: [
-        {
-          method: 'GET',
-          path: '/v1/x/launch-token-0123456789abcdef',
-          ms: 1,
-          status: 200,
-          bytes: null,
-          open: false,
-        },
-      ],
-    });
+    service.record(
+      {
+        ...STALL,
+        requests: [
+          {
+            method: 'GET',
+            path: '/v1/x/launch-token-0123456789abcdef',
+            ms: 1,
+            status: 200,
+            bytes: null,
+            open: false,
+          },
+        ],
+      },
+      true,
+    );
     expect(readFileSync(file(), 'utf8')).not.toContain(
       'launch-token-0123456789abcdef',
     );
@@ -152,10 +156,55 @@ describe('UiFreezeLogService', () => {
   it('answers false and still logs the line when the file cannot be written', () => {
     rmSync(userData.dir, { recursive: true, force: true });
     writeFileSync(userData.dir, 'not a folder');
-    expect(service.record(STALL)).toBe(false);
+    expect(service.record(STALL, true)).toBe(false);
     expect(record).toHaveBeenCalledTimes(1);
     expect(existsSync(file())).toBe(false);
     rmSync(userData.dir, { force: true });
+  });
+
+  const keptLines = (): UiFreezeRecord[] =>
+    existsSync(file())
+      ? readFileSync(file(), 'utf8')
+          .trim()
+          .split('\n')
+          .map((line) => JSON.parse(line) as UiFreezeRecord)
+      : [];
+
+  it('keeps at most the per-minute cap from one origin and counts the rest into the next kept one', () => {
+    const start = Date.UTC(2026, 11, 12, 11, 0, 0);
+    for (let index = 0; index < UI_FREEZES_PER_MINUTE; index++) {
+      expect(service.record(STALL, true, new Date(start + index))).toBe(true);
+    }
+    expect(service.record(STALL, true, new Date(start + 10))).toBe(false);
+    expect(service.record(STALL, true, new Date(start + 20))).toBe(false);
+    expect(keptLines()).toHaveLength(UI_FREEZES_PER_MINUTE);
+    expect(record).toHaveBeenCalledTimes(UI_FREEZES_PER_MINUTE);
+
+    expect(
+      service.record(
+        { ...STALL, droppedBefore: 1 },
+        true,
+        new Date(start + 60_000),
+      ),
+    ).toBe(true);
+    expect(keptLines().at(-1)?.droppedBefore).toBe(3);
+  });
+
+  it('counts the Mac window and the paired devices apart', () => {
+    const at = new Date(Date.UTC(2026, 11, 12, 11, 0, 0));
+    for (let index = 0; index < UI_FREEZES_PER_MINUTE + 3; index++) {
+      service.record(STALL, true, at);
+    }
+    expect(service.record(STALL, false, at)).toBe(true);
+  });
+
+  it('names the client by where the request came from, not by what the body says', () => {
+    service.record({ ...STALL, client: 'paired-device' }, false);
+    service.record({ ...STALL, client: 'desktop' }, true);
+    expect(keptLines().map((line) => line.client)).toEqual([
+      'desktop',
+      'paired-device',
+    ]);
   });
 
   it('says what each kind of freeze was in one line', () => {

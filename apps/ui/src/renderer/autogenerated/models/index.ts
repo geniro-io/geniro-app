@@ -26826,7 +26826,7 @@ export interface UiFreezeRecordDtoUiFreezeRequest {
      * @type {string}
      * @memberof UiFreezeRecordDtoUiFreezeRequest
      */
-    method: string;
+    method: UiFreezeRecordDtoUiFreezeRequestMethodEnum;
     /**
      * 
      * @type {string}
@@ -26858,6 +26858,23 @@ export interface UiFreezeRecordDtoUiFreezeRequest {
      */
     open: boolean;
 }
+
+
+/**
+ * @export
+ */
+export const UiFreezeRecordDtoUiFreezeRequestMethodEnum = {
+    Get: 'GET',
+    Post: 'POST',
+    Put: 'PUT',
+    Patch: 'PATCH',
+    Delete: 'DELETE',
+    Head: 'HEAD',
+    Options: 'OPTIONS',
+    Other: 'OTHER'
+} as const;
+export type UiFreezeRecordDtoUiFreezeRequestMethodEnum = typeof UiFreezeRecordDtoUiFreezeRequestMethodEnum[keyof typeof UiFreezeRecordDtoUiFreezeRequestMethodEnum];
+
 /**
  * 
  * @export

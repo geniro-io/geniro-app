@@ -87,14 +87,42 @@ export const UiLogInputSchema = z.object({
 });
 export type UiLogInput = z.infer<typeof UiLogInputSchema>;
 
-const UiScreenNameSchema = z.string().max(64);
+/**
+ * The closed shapes a freeze's names take on the wire, so a record can carry no
+ * free text: a screen is a view with its id masked (`chats/:id`), a control a
+ * component's slot with an optional tab (`bottom-tab-bar:chats`), a socket event
+ * its snake-case name, a request path its segments with no query, space or
+ * escape. TWIN PARSER: `apps/ui/src/renderer/debug/ui-freeze-recorder.ts`
+ * (`screenOf`, `controlOf`, `pathOf`, `SocketLedger`) makes its names fit.
+ */
+export const UI_SCREEN_NAME = /^[a-z][a-z-]{0,31}(?:\/:id)?$/;
+export const UI_CONTROL_NAME =
+  /^[a-z][a-z0-9-]{0,39}(?::[a-z][a-z0-9-]{0,39})?$/;
+export const UI_SOCKET_EVENT_NAME = /^[a-z][a-z0-9_]{0,39}$/;
+export const UI_REQUEST_PATH = /^\/[A-Za-z0-9/_.:-]{0,199}$/;
+const UI_VIEWPORT = /^\d{1,5}x\d{1,5}$/;
+const PRINTABLE_ASCII = /^[\x20-\x7e]*$/;
+
+export const UI_REQUEST_METHODS = [
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'HEAD',
+  'OPTIONS',
+  'OTHER',
+] as const;
+
+const UiScreenNameSchema = z.string().regex(UI_SCREEN_NAME);
+const UiControlNameSchema = z.string().regex(UI_CONTROL_NAME);
 
 /** A daemon request a window had open, or that finished, around a freeze. */
 export const UiFreezeRequestSchema = z
   .object({
-    method: z.string().max(10),
+    method: z.enum(UI_REQUEST_METHODS),
     /** The path alone: a query can carry what a user typed, so it never travels. */
-    path: z.string().max(200),
+    path: z.string().regex(UI_REQUEST_PATH),
     ms: z.number().int().min(0),
     status: z.number().int().nullable(),
     bytes: z.number().int().min(0).nullable(),
@@ -106,7 +134,7 @@ export const UiFreezeRequestSchema = z
 /** What a window last pressed before a freeze. */
 export const UiFreezeInputSchema = z
   .object({
-    control: z.string().max(80),
+    control: UiControlNameSchema,
     from: UiScreenNameSchema,
     to: UiScreenNameSchema,
     ms: z.number().int().min(0),
@@ -125,11 +153,11 @@ export const UiFreezeRecordSchema = z.object({
   kind: z.enum(['stall', 'slow-input', 'ended-unresponsive']),
   ms: z.number().int().min(0),
   client: z.enum(['desktop', 'paired-device']),
-  userAgent: z.string().max(300),
-  viewport: z.string().max(20),
+  userAgent: z.string().max(300).regex(PRINTABLE_ASCII),
+  viewport: z.string().regex(UI_VIEWPORT),
   screen: UiScreenNameSchema,
   from: UiScreenNameSchema.optional(),
-  control: z.string().max(80).optional(),
+  control: UiControlNameSchema.optional(),
   longestBlockMs: z.number().int().min(0).optional(),
   domNodes: z.number().int().min(0).optional(),
   transcriptRows: z.number().int().min(0).optional(),
@@ -142,12 +170,12 @@ export const UiFreezeRecordSchema = z.object({
   socketEvents: z
     .array(
       z.object({
-        name: z.string().max(40),
+        name: z.string().regex(UI_SOCKET_EVENT_NAME),
         count: z.number().int().min(0),
       }),
     )
     .max(12),
-  /** Freezes this window did not send in the minute before, over its rate limit. */
+  /** Freezes not kept in the minute before, over the window's or the daemon's rate limit. */
   droppedBefore: z.number().int().min(0),
 });
 export type UiFreezeRecord = z.infer<typeof UiFreezeRecordSchema>;

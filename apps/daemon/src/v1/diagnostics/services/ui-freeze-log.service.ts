@@ -16,6 +16,17 @@ export const UI_FREEZE_LOG_NAME = 'ui-freezes.jsonl';
 export const UI_FREEZE_LOG_MAX_BYTES = 1024 * 1024;
 
 /**
+ * The most freezes kept a minute from the Mac's window, and as many from the
+ * paired devices together, so a flood cannot push real ones out of the file.
+ * TWIN: `FREEZES_PER_MINUTE` in `apps/ui/src/renderer/debug/ui-freeze-recorder.ts`.
+ */
+export const UI_FREEZES_PER_MINUTE = 6;
+
+const MINUTE_MS = 60_000;
+
+type FreezeClient = UiFreezeRecord['client'];
+
+/**
  * Keeps the freezes the windows report — the desktop window's and a paired
  * device's — in a file of their own, one JSON line each, and names each one in
  * the debug log's `ui` channel.
@@ -28,10 +39,37 @@ export const UI_FREEZE_LOG_MAX_BYTES = 1024 * 1024;
 export class UiFreezeLogService {
   private readonly logger = new Logger(UiFreezeLogService.name);
   private failing = false;
+  private readonly kept = new Map<FreezeClient, number[]>();
+  private readonly dropped = new Map<FreezeClient, number>();
 
   constructor(private readonly log: DebugLogService) {}
 
-  record(record: UiFreezeRecord, now: Date = new Date()): boolean {
+  /**
+   * Keep one freeze. `remote` is where the request really came from (the
+   * gateway's mark), which decides `client` whatever the body says.
+   */
+  record(
+    body: UiFreezeRecord,
+    remote: boolean,
+    now: Date = new Date(),
+  ): boolean {
+    const client: FreezeClient = remote ? 'paired-device' : 'desktop';
+    const at = now.getTime();
+    const recent = (this.kept.get(client) ?? []).filter(
+      (keptAt) => at - keptAt < MINUTE_MS,
+    );
+    this.kept.set(client, recent);
+    if (recent.length >= UI_FREEZES_PER_MINUTE) {
+      this.dropped.set(client, (this.dropped.get(client) ?? 0) + 1);
+      return false;
+    }
+    recent.push(at);
+    const record: UiFreezeRecord = {
+      ...body,
+      client,
+      droppedBefore: body.droppedBefore + (this.dropped.get(client) ?? 0),
+    };
+    this.dropped.delete(client);
     this.log.record('ui', 'warn', summaryOf(record), {
       kind: record.kind,
       ms: String(record.ms),

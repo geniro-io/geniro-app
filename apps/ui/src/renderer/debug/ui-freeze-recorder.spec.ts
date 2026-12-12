@@ -15,6 +15,7 @@ import {
   SocketLedger,
   SUSPENDED_MS,
   UNCLOSED_PAGE_WINDOW_MS,
+  userAgentOf,
 } from './ui-freeze-recorder';
 
 class MemoryStorage {
@@ -93,11 +94,11 @@ describe('FreezeRecorder heartbeat', () => {
     h.socket.note('item');
     h.socket.note('item');
     h.socket.note('run_status');
-    h.beatAfter(HEARTBEAT_MS + 2_300);
+    h.beatAfter(2_400);
     expect(h.sent).toEqual([
       expect.objectContaining({
         kind: 'stall',
-        ms: 2_400,
+        ms: 2_500 - HEARTBEAT_MS / 2,
         client: 'paired-device',
         screen: 'chats/:id',
         domNodes: 8_000,
@@ -107,7 +108,7 @@ describe('FreezeRecorder heartbeat', () => {
           {
             method: 'GET',
             path: '/v1/chats/abc/items',
-            ms: 2_650,
+            ms: 2_500,
             status: null,
             bytes: null,
             open: true,
@@ -127,6 +128,30 @@ describe('FreezeRecorder heartbeat', () => {
         ],
       }),
     ]);
+  });
+
+  it.each([FREEZE_MS, 640, 1_000, 2_000])(
+    'records a block of %i ms whatever the beat it falls between, told to within half a beat',
+    (blockMs) => {
+      for (let phase = 0; phase < HEARTBEAT_MS; phase += 7) {
+        const h = harness();
+        h.beatAfter(HEARTBEAT_MS);
+        h.beatAfter(phase + blockMs);
+        expect(h.sent).toHaveLength(1);
+        const ms = h.sent[0]?.ms ?? 0;
+        expect(Math.abs(ms - blockMs)).toBeLessThanOrEqual(HEARTBEAT_MS / 2);
+      }
+    },
+  );
+
+  it('records no block shorter than a beat under the freeze line', () => {
+    const blockMs = FREEZE_MS - HEARTBEAT_MS - 1;
+    for (let phase = 0; phase < HEARTBEAT_MS; phase += 7) {
+      const h = harness();
+      h.beatAfter(HEARTBEAT_MS);
+      h.beatAfter(phase + blockMs);
+      expect(h.sent).toEqual([]);
+    }
   });
 
   it('takes a gap as long as a sleep for the page put away, not a freeze', () => {
@@ -166,18 +191,17 @@ describe('FreezeRecorder heartbeat', () => {
     h.view.screen = 'chats';
     h.recorder.painted();
     h.beatAfter(HEARTBEAT_MS);
-    h.advance(200);
-    h.beatAfter(HEARTBEAT_MS + 1_500);
+    h.beatAfter(1_800);
     expect(h.sent).toHaveLength(1);
     expect(h.sent[0]).toMatchObject({
       kind: 'stall',
-      ms: 1_700,
+      ms: 1_800 - HEARTBEAT_MS / 2,
       lastInput: {
         control: 'bottom-tab-bar:chats',
         from: 'chats/:id',
         to: 'chats',
         ms: 30,
-        msBefore: 250,
+        msBefore: HEARTBEAT_MS,
       },
     });
   });
@@ -203,17 +227,17 @@ describe('FreezeRecorder presses', () => {
     h.view.screen = 'chats';
     h.view.nodes = 1_200;
     h.view.rows = 0;
-    h.beatAfter(HEARTBEAT_MS + 1_800);
+    h.beatAfter(1_900);
     h.advance(40);
     h.recorder.painted();
     expect(h.sent).toEqual([
       expect.objectContaining({
         kind: 'slow-input',
-        ms: HEARTBEAT_MS + 1_840,
+        ms: 1_940,
         control: 'bottom-tab-bar:chats',
         from: 'chats/:id',
         screen: 'chats',
-        longestBlockMs: 1_800,
+        longestBlockMs: 1_900 - HEARTBEAT_MS / 2,
         fromDomNodes: 8_000,
         fromTranscriptRows: 250,
         domNodes: 1_200,
@@ -234,7 +258,7 @@ describe('FreezeRecorder presses', () => {
   it('keeps measuring a press through the history step it causes', () => {
     const h = harness();
     h.recorder.input(h.clock.now, 'bottom-tab-bar:chats');
-    h.beatAfter(HEARTBEAT_MS + 1_200);
+    h.beatAfter(1_300);
     h.recorder.input(h.clock.now, 'history');
     h.view.screen = 'chats';
     h.recorder.painted();
@@ -242,8 +266,8 @@ describe('FreezeRecorder presses', () => {
       expect.objectContaining({
         kind: 'slow-input',
         control: 'bottom-tab-bar:chats',
-        ms: HEARTBEAT_MS + 1_200,
-        longestBlockMs: 1_200,
+        ms: 1_300,
+        longestBlockMs: 1_300 - HEARTBEAT_MS / 2,
       }),
     ]);
   });
@@ -272,7 +296,7 @@ describe('FreezeRecorder across pages', () => {
     before.recorder.input(before.clock.now, 'bottom-tab-bar:chats');
     before.advance(20);
     before.recorder.painted();
-    for (let beat = 0; beat < 8; beat++) {
+    for (let beat = 0; beat < 20; beat++) {
       before.beatAfter(HEARTBEAT_MS);
     }
     const after = harness({
@@ -365,6 +389,32 @@ describe('names that travel', () => {
     expect(pathOf('/v1/chats/abc/items?limit=1')).toBe('/v1/chats/abc/items');
   });
 
+  it('masks every path segment that is an id or not a plain word', () => {
+    expect(pathOf('/v1/chats/5eed0000-0000-4000-8000-000000000006/items')).toBe(
+      '/v1/chats/:id/items',
+    );
+    expect(pathOf('/v1/tasks/12345/files/0123abcd')).toBe(
+      '/v1/tasks/:id/files/:id',
+    );
+    expect(pathOf('/v1/chats/owes 5000 rubles')).toBe('/v1/chats/:id');
+    expect(pathOf('/v1/chats/Иван')).toBe('/v1/chats/:id');
+    expect(pathOf('')).toBe('/');
+  });
+
+  it('names a request method only from the known ones', () => {
+    const ledger = new RequestLedger(() => 0);
+    ledger.start('Call Ivan', '/v1/chats');
+    ledger.start('patch', '/v1/chats');
+    expect(ledger.around(0, 1).map((request) => request.method)).toEqual([
+      'OTHER',
+      'PATCH',
+    ]);
+  });
+
+  it('keeps a browser name to printable ASCII', () => {
+    expect(userAgentOf('Safari\ncall Иван')).toBe('Safari?call ????');
+  });
+
   it('names a control by its component and tab, never by its text', () => {
     document.body.innerHTML = `
       <nav data-slot="bottom-tab-bar"><button data-tab="chats" aria-label="Chats, 3 waiting"><span>Chats</span></button></nav>
@@ -378,6 +428,12 @@ describe('names that travel', () => {
     expect(controlOf(document.querySelector('p'))).toBe('page');
     expect(controlOf(null)).toBe('page');
   });
+
+  it('names a control whose slot is not a plain name as unknown', () => {
+    document.body.innerHTML = `
+      <div data-slot="+7 916 555-01-23"><button data-tab="Call Ivan">x</button></div>`;
+    expect(controlOf(document.querySelector('button'))).toBe('unknown:unknown');
+  });
 });
 
 describe('SocketLedger', () => {
@@ -390,6 +446,16 @@ describe('SocketLedger', () => {
     ledger.note('agent_delta');
     expect(ledger.between(4_000, 6_000)).toEqual([
       { name: 'agent_delta', count: 2 },
+    ]);
+  });
+
+  it('counts an event whose name is not a plain name as other', () => {
+    const ledger = new SocketLedger(() => 0);
+    ledger.note('Ivan owes 5000');
+    ledger.note('run_status');
+    expect(ledger.between(0, 1)).toEqual([
+      { name: 'other', count: 1 },
+      { name: 'run_status', count: 1 },
     ]);
   });
 });

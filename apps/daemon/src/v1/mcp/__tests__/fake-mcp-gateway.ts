@@ -1,11 +1,16 @@
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import {
+  Client,
+  StreamableHTTPClientTransport,
+  type Tool,
+} from '@modelcontextprotocol/client';
+import {
+  InMemoryTransport,
   McpServer,
   ResourceTemplate,
-} from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+} from '@modelcontextprotocol/server';
 import { z } from 'zod';
+
+import { mcpTasksExtension } from '../../mcp-registry/utils/mcp-task-call';
 
 /** A tool whose gateway name, `mcp__geniro_linear__<tool>`, runs past the 64-character limit. */
 export const LONG_TOOL =
@@ -73,14 +78,17 @@ export function trackerServer(received: ReceivedCall[] = []): McpServer {
   return server;
 }
 
+/** A registry server in tests: built in process, or a real one listening at a URL. */
+export type RegistryServerDouble = () => McpServer | URL;
+
 /**
- * The gateway's side in tests: the servers a member is offered, each an
- * in-process MCP server reached through an SDK client, the way
- * `McpGatewayService.use` reaches its own.
+ * The gateway's side in tests: the servers a member is offered, each reached
+ * through an SDK client, the way `McpGatewayService.use` reaches its own — an
+ * in-process server directly, one at a URL as the client pool does.
  */
 export class FakeMcpGateway {
   constructor(
-    private readonly servers: ReadonlyMap<string, () => McpServer>,
+    private readonly servers: ReadonlyMap<string, RegistryServerDouble>,
     private readonly cliCopiesOff: ReadonlyMap<string, string[]> = new Map(),
   ) {}
 
@@ -129,16 +137,40 @@ export class FakeMcpGateway {
     if (build === undefined) {
       return null;
     }
-    const server = build();
-    const [serverEnd, clientEnd] = InMemoryTransport.createLinkedPair();
-    await server.connect(serverEnd);
-    const client = new Client({ name: 'geniro-test', version: '1.0.0' });
-    await client.connect(clientEnd);
+    const served = build();
+    const { client, close } =
+      served instanceof URL ? await overHttp(served) : await inProcess(served);
     try {
       return { value: await work(client) };
     } finally {
-      await client.close();
-      await server.close();
+      await close();
     }
   }
+}
+
+async function inProcess(
+  server: McpServer,
+): Promise<{ client: Client; close(): Promise<void> }> {
+  const [serverEnd, clientEnd] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverEnd);
+  const client = new Client({ name: 'geniro-test', version: '1.0.0' });
+  await client.connect(clientEnd);
+  return {
+    client,
+    close: async () => {
+      await client.close();
+      await server.close();
+    },
+  };
+}
+
+async function overHttp(
+  url: URL,
+): Promise<{ client: Client; close(): Promise<void> }> {
+  const client = new Client(
+    { name: 'geniro-test', version: '1.0.0' },
+    { extensions: [mcpTasksExtension], versionNegotiation: { mode: 'auto' } },
+  );
+  await client.connect(new StreamableHTTPClientTransport(url));
+  return { client, close: () => client.close() };
 }

@@ -1,7 +1,13 @@
-import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
+import {
+  ProtocolError,
+  SdkError,
+  SdkErrorCode,
+  SdkHttpError,
+} from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
 
 import {
+  answeredError,
   connectionProblem,
   isWordedProblem,
   systemErrorOf,
@@ -64,12 +70,12 @@ describe('connectionProblem', () => {
   it('words a dropped connection and a timeout the SDK reports', () => {
     expect(
       connectionProblem(
-        new McpError(ErrorCode.ConnectionClosed, 'Connection closed'),
+        new SdkError(SdkErrorCode.ConnectionClosed, 'Connection closed'),
       ),
     ).toBe('Connection closed');
     expect(
       connectionProblem(
-        new McpError(ErrorCode.RequestTimeout, 'Request timed out'),
+        new SdkError(SdkErrorCode.RequestTimeout, 'Request timed out'),
       ),
     ).toBe('No answer in time');
   });
@@ -139,5 +145,62 @@ describe('isWordedProblem', () => {
     expect(isWordedProblem('Connection refused — host\nkey=secret')).toBe(
       false,
     );
+  });
+});
+
+describe('connectionProblem of an answer the SDK could not read', () => {
+  it('says so in plain words and quotes none of the schema errors', () => {
+    const text = connectionProblem(
+      new SdkError(
+        SdkErrorCode.InvalidResult,
+        'Invalid result for tools/list: [ { "expected": "array", "path": ["tools"] } ]',
+      ),
+    );
+
+    expect(text).toBe('The server sent an answer Geniro could not read');
+    expect(isWordedProblem(text)).toBe(true);
+  });
+});
+
+describe('answeredError', () => {
+  function postFailed(status: number, text?: string): SdkHttpError {
+    return new SdkHttpError(
+      SdkErrorCode.ClientHttpFailedToOpenStream,
+      `Error POSTing to endpoint: ${status}`,
+      { status, ...(text === undefined ? {} : { text }) },
+    );
+  }
+
+  const jsonRpcError = JSON.stringify({
+    jsonrpc: '2.0',
+    id: 1,
+    error: { code: -32601, message: 'Prompt not found', data: { name: 'x' } },
+  });
+
+  it('reads a JSON-RPC error sent with an HTTP error status as the server answering', () => {
+    const answer = answeredError(postFailed(404, jsonRpcError));
+
+    expect(answer).toBeInstanceOf(ProtocolError);
+    expect(answer).toMatchObject({
+      code: -32601,
+      message: 'Prompt not found',
+      data: { name: 'x' },
+    });
+  });
+
+  it.each([
+    ['a 401, which asks for a sign-in', postFailed(401, jsonRpcError)],
+    ['a 403, which refuses the one sent', postFailed(403, jsonRpcError)],
+    ['a body that is not JSON', postFailed(500, 'Internal Server Error')],
+    ['a JSON body with no error', postFailed(502, '{"jsonrpc":"2.0"}')],
+    ['a JSON body that is not an object', postFailed(500, 'null')],
+    [
+      'an error without a numeric code',
+      postFailed(400, '{"error":{"code":"x","message":"bad"}}'),
+    ],
+    ['no body at all', postFailed(500)],
+    ['an error that is no HTTP failure', new Error('fetch failed')],
+  ])('leaves %s as it was', (_label, error) => {
+    expect(answeredError(error)).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-import type { RequestId } from '@modelcontextprotocol/sdk/types.js';
+import type { RequestId } from '@modelcontextprotocol/server';
 
 import type { HostToolFailure } from '../agents/chat.types';
 import type { MemoryActor } from '../memory/memory.types';

@@ -266,9 +266,8 @@ describe('the pinned ACP schema release', () => {
 
 describe('the validator this file runs on', () => {
   it('is a production dependency, imported by the A2UI validator alone', () => {
-    // It also satisfies an optional peer of `@modelcontextprotocol/sdk`, so a
-    // production import would resolve in CI even as a devDependency and be
-    // missing from the packaged daemon, which `pnpm deploy --prod` strips.
+    // A production import of a devDependency resolves in CI yet is missing
+    // from the packaged daemon, which `pnpm deploy --prod` strips.
     const src = join(__dirname, '..', '..', '..', '..');
     const importers = readdirSync(src, { recursive: true, encoding: 'utf8' })
       .filter((name) => name.endsWith('.ts') && !name.endsWith('.spec.ts'))

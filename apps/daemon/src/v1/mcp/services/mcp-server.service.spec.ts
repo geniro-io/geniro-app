@@ -871,10 +871,8 @@ function artifactService(
 }
 
 /**
- * Drive the service over a REAL loopback http server: the SDK's Node
- * transport converts IncomingMessage → web Request via @hono/node-server,
- * which needs a genuine socket-backed request — a hand-built fake gets a
- * blank 400 from the conversion layer, not from our code.
+ * Drive the service over a REAL loopback http server, the request handed to it
+ * as the Fastify route hands it one.
  */
 async function post(
   target: McpServerService,

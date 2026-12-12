@@ -1,21 +1,13 @@
-import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import type { Client } from '@modelcontextprotocol/client';
 import {
-  CallToolRequestSchema,
   type CallToolResult,
-  ErrorCode,
-  GetPromptRequestSchema,
-  ListPromptsRequestSchema,
   type ListPromptsResult,
-  ListResourcesRequestSchema,
   type ListResourcesResult,
-  ListResourceTemplatesRequestSchema,
   type ListResourceTemplatesResult,
-  ListToolsRequestSchema,
-  McpError,
-  ReadResourceRequestSchema,
-} from '@modelcontextprotocol/sdk/types.js';
+  ProtocolError,
+  ProtocolErrorCode,
+  Server,
+} from '@modelcontextprotocol/server';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
@@ -29,13 +21,14 @@ import {
   McpServerUnreachableError,
 } from '../../mcp-registry/services/mcp-gateway.service';
 import type { McpListKind } from '../../mcp-registry/services/mcp-server-lists.store';
-import { closeQuietly } from '../../teams/utils/close-quietly';
+import { callRegistryTool } from '../../mcp-registry/utils/mcp-task-call';
 import { gatewayServerInstructions } from '../code-mode/mcp/mcp.capability';
 import {
   allTools,
   listedToolName,
   originalToolName,
 } from '../utils/gateway-tool-names';
+import { McpHttpExchange } from '../utils/mcp-http-exchange';
 
 /** A gateway tool call's own deadline; the CLI's tool timeout is the one it lives by. */
 const GATEWAY_CALL_TIMEOUT_MS = 24 * 60 * 60 * 1000;
@@ -45,11 +38,14 @@ const GATEWAY_CALL_TIMEOUT_MS = 24 * 60 * 60 * 1000;
  * (`POST /v1/mcp/<runId>/<memberId>/servers/geniro_<name>`): every request is
  * passed to Geniro's client of that server — tools (none listed in code mode,
  * where `execute` reaches them), prompts and resources. Stateless, like
- * `McpServerService`: a fresh SDK server per POST.
+ * `McpServerService`: a fresh SDK server per POST, in either protocol era. A
+ * registry server that answers a call with an McpTask is followed to its end
+ * here, so the CLI always gets an ordinary tool result.
  */
 @Injectable()
 export class McpGatewayEndpointService {
   private readonly logger = new Logger(McpGatewayEndpointService.name);
+  private readonly exchange = new McpHttpExchange(this.logger);
 
   constructor(
     private readonly gateway: McpGatewayService,
@@ -63,40 +59,15 @@ export class McpGatewayEndpointService {
     req: FastifyRequest,
     reply: FastifyReply,
   ): Promise<void> {
-    reply.hijack();
-    const res = reply.raw;
-    try {
-      const listsTools = !(req.url.split('?')[1] ?? '')
-        .split('&')
-        .includes(MCP_GATEWAY_TOOLS_HIDDEN_QUERY);
-      const server = this.buildServer(runId, memberId, serverName, listsTools);
-      const transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: undefined,
-        enableJsonResponse: true,
-      });
-      res.on('close', () => {
-        closeQuietly(transport);
-        closeQuietly(server);
-      });
-      await server.connect(transport);
-      await transport.handleRequest(req.raw, res, req.body);
-    } catch (err) {
-      this.logger.error(
-        `MCP gateway request failed for run ${runId}/${memberId} (${serverName}): ${err instanceof Error ? err.message : String(err)}`,
-      );
-      if (!res.headersSent) {
-        res.writeHead(500, { 'content-type': 'application/json' });
-      }
-      if (!res.writableEnded) {
-        res.end(
-          JSON.stringify({
-            jsonrpc: '2.0',
-            error: { code: -32603, message: 'internal error' },
-            id: null,
-          }),
-        );
-      }
-    }
+    const listsTools = !(req.url.split('?')[1] ?? '')
+      .split('&')
+      .includes(MCP_GATEWAY_TOOLS_HIDDEN_QUERY);
+    await this.exchange.serve(
+      req,
+      reply,
+      () => this.buildServer(runId, memberId, serverName, listsTools),
+      `gateway run ${runId}/${memberId} (${serverName})`,
+    );
   }
 
   private buildServer(
@@ -135,19 +106,19 @@ export class McpGatewayEndpointService {
         served = await serve(work);
       } catch (err) {
         if (
-          err instanceof McpError ||
+          err instanceof ProtocolError ||
           err instanceof McpServerUnreachableError
         ) {
           throw err;
         }
-        throw new McpError(
-          ErrorCode.InternalError,
+        throw new ProtocolError(
+          ProtocolErrorCode.InternalError,
           `${name}: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
       if (served === null) {
-        throw new McpError(
-          ErrorCode.InvalidRequest,
+        throw new ProtocolError(
+          ProtocolErrorCode.InvalidRequest,
           `${serverName} is not offered to this agent`,
         );
       }
@@ -171,7 +142,7 @@ export class McpGatewayEndpointService {
           empty,
           waitMs,
         );
-    server.setRequestHandler(ListToolsRequestSchema, async () => {
+    server.setRequestHandler('tools/list', async () => {
       // In code mode the list is hidden, so the CLI gets its empty answer at
       // once; the listing still runs behind it and records the server as
       // reached (its CLI copy goes off from then on).
@@ -188,7 +159,7 @@ export class McpGatewayEndpointService {
           : [],
       };
     });
-    server.setRequestHandler(CallToolRequestSchema, (request, extra) =>
+    server.setRequestHandler('tools/call', (request, ctx) =>
       unreachableAsResult(name, () =>
         via(async (client) => {
           const tools = await allTools(client);
@@ -198,24 +169,20 @@ export class McpGatewayEndpointService {
             tools.map((entry) => entry.name),
           );
           if (tool === null) {
-            throw new McpError(
-              ErrorCode.InvalidParams,
+            throw new ProtocolError(
+              ProtocolErrorCode.InvalidParams,
               `${name} has no tool ${request.params.name}`,
             );
           }
-          return client.callTool(
+          return callRegistryTool(
+            client,
             { name: tool, arguments: request.params.arguments ?? {} },
-            undefined,
-            {
-              signal: extra.signal,
-              timeout: GATEWAY_CALL_TIMEOUT_MS,
-              resetTimeoutOnProgress: true,
-            },
+            { signal: ctx.mcpReq.signal, timeout: GATEWAY_CALL_TIMEOUT_MS },
           );
         }),
       ),
     );
-    server.setRequestHandler(ListPromptsRequestSchema, (request) =>
+    server.setRequestHandler('prompts/list', (request) =>
       via(
         async (client) =>
           offers(client, 'prompts')
@@ -226,10 +193,10 @@ export class McpGatewayEndpointService {
         }),
       ),
     );
-    server.setRequestHandler(GetPromptRequestSchema, (request) =>
+    server.setRequestHandler('prompts/get', (request) =>
       via((client) => client.getPrompt(request.params)),
     );
-    server.setRequestHandler(ListResourcesRequestSchema, (request) =>
+    server.setRequestHandler('resources/list', (request) =>
       via(
         async (client) =>
           offers(client, 'resources')
@@ -240,7 +207,7 @@ export class McpGatewayEndpointService {
         }),
       ),
     );
-    server.setRequestHandler(ListResourceTemplatesRequestSchema, (request) =>
+    server.setRequestHandler('resources/templates/list', (request) =>
       via(
         async (client) =>
           offers(client, 'resources')
@@ -253,7 +220,7 @@ export class McpGatewayEndpointService {
         ),
       ),
     );
-    server.setRequestHandler(ReadResourceRequestSchema, (request) =>
+    server.setRequestHandler('resources/read', (request) =>
       via((client) => client.readResource(request.params)),
     );
     return server;

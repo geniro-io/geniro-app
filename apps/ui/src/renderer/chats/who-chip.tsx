@@ -39,7 +39,6 @@ const TEAM_PREFIX = 'team:';
 
 type ChipLook = NonNullable<VariantProps<typeof chipVariants>['look']>;
 
-/** The axes the first level of the settings pane states, in its order. */
 /** Everything else the model offers — context window, auto-compact, parameters — stands under Advanced, its value on its row. */
 function toPanelItem(
   row: MenuItem,

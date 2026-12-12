@@ -1,17 +1,15 @@
 import type { ChildProcess } from 'node:child_process';
 
-import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import {
+  Client,
+  ProtocolError,
+  SdkHttpError,
   SSEClientTransport,
   SseError,
-} from '@modelcontextprotocol/sdk/client/sse.js';
-import {
   StreamableHTTPClientTransport,
-  StreamableHTTPError,
-} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { fetchWithinOrigin } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
+  UnauthorizedError,
+  type VersionNegotiationMode,
+} from '@modelcontextprotocol/client';
 import {
   Inject,
   Injectable,
@@ -23,7 +21,8 @@ import { RUNTIME_TOKEN, type RuntimeInfo } from '../../../auth/runtime';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import type { McpTransport } from '../mcp-registry.types';
 import { ChildStdioTransport } from '../utils/child-stdio-transport';
-import { connectionProblem } from '../utils/connection-problem';
+import { answeredError, connectionProblem } from '../utils/connection-problem';
+import { mcpTasksExtension } from '../utils/mcp-task-call';
 import {
   type McpServerCommand,
   McpServerProcesses,
@@ -112,11 +111,15 @@ export class McpClientPool implements OnApplicationShutdown {
     const entry = this.entryFor(launch);
     entry.users += 1;
     this.clearIdle(entry);
+    let connected = false;
     try {
-      const value = await work(await entry.client);
+      const client = await entry.client;
+      connected = true;
+      const value = await work(client);
       this.record(launch, null);
       return value;
-    } catch (error) {
+    } catch (thrown) {
+      const error = (connected ? answeredError(thrown) : null) ?? thrown;
       if (cancelled(error)) {
         throw error;
       }
@@ -220,13 +223,15 @@ export class McpClientPool implements OnApplicationShutdown {
     ms: number,
   ): Promise<Client> {
     const options = { timeout: ms };
-    const newClient = (): Client => {
-      const client = this.newClient();
+    const newClient = (era: VersionNegotiationMode): Client => {
+      const client = this.newClient(era);
       opened.push(client);
       return client;
     };
     if (launch.command !== undefined) {
-      const client = newClient();
+      // The SDK probes a stdio server on a sibling process it spawns itself;
+      // a command server's one process is ours to start, register and stop.
+      const client = newClient('legacy');
       const child = this.processes.start(launch.command);
       entry.child = child;
       await client.connect(new ChildStdioTransport(child), options);
@@ -239,7 +244,7 @@ export class McpClientPool implements OnApplicationShutdown {
     const url = new URL(remote.url);
     const requestInit = { headers: { ...remote.headers } };
     if (remote.transport !== 'sse') {
-      const client = newClient();
+      const client = newClient('auto');
       try {
         await client.connect(
           new StreamableHTTPClientTransport(url, {
@@ -259,18 +264,25 @@ export class McpClientPool implements OnApplicationShutdown {
         }
       }
     }
-    const client = newClient();
+    const client = newClient('legacy');
     await client.connect(
-      new SSEClientTransport(url, { requestInit, fetch: fetchWithinOrigin() }),
+      new SSEClientTransport(url, {
+        requestInit,
+        redirectPolicy: 'same-origin',
+      }),
       options,
     );
     return client;
   }
 
-  private newClient(): Client {
+  private newClient(era: VersionNegotiationMode): Client {
     return new Client(
       { name: 'geniro', version: this.runtime.version },
-      { capabilities: {} },
+      {
+        capabilities: {},
+        extensions: [mcpTasksExtension],
+        versionNegotiation: { mode: era },
+      },
     );
   }
 
@@ -354,11 +366,7 @@ function placeOfLaunch(launch: McpServerLaunch): string {
 
 /** The Streamable HTTP request was refused as one the endpoint does not take. */
 function speaksOnlySse(error: unknown): boolean {
-  return (
-    error instanceof StreamableHTTPError &&
-    error.code !== undefined &&
-    SSE_ONLY_STATUSES.has(error.code)
-  );
+  return error instanceof SdkHttpError && SSE_ONLY_STATUSES.has(error.status);
 }
 
 /** The caller gave the request up (a Stop, a cancelled call): nothing is known of the server. */
@@ -373,18 +381,14 @@ export function serverUnreachable(error: unknown): boolean {
 
 /** An error the server answered with: it was reached, whatever it said. */
 function reachedServer(error: unknown): boolean {
-  return (
-    error instanceof McpError &&
-    error.code !== Number(ErrorCode.ConnectionClosed) &&
-    error.code !== Number(ErrorCode.RequestTimeout)
-  );
+  return error instanceof ProtocolError;
 }
 
 /** A 401 from the server: a sign-in is wanted, or the one sent was refused. */
 function unauthorized(error: unknown): boolean {
   return (
     error instanceof UnauthorizedError ||
-    ((error instanceof StreamableHTTPError || error instanceof SseError) &&
-      error.code === 401)
+    (error instanceof SdkHttpError && error.status === 401) ||
+    (error instanceof SseError && error.code === 401)
   );
 }

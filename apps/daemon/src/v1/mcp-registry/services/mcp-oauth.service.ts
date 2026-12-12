@@ -1,24 +1,21 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import {
+  type AuthorizationServerMetadata,
+  checkResourceAllowed,
   discoverAuthorizationServerMetadata,
   discoverOAuthProtectedResourceMetadata,
   discoverOAuthServerInfo,
   exchangeAuthorization,
+  IssuerMismatchError,
+  OAuthError,
+  OAuthErrorCode,
+  type OAuthTokens,
   refreshAuthorization,
   registerClient,
   startAuthorization,
-} from '@modelcontextprotocol/sdk/client/auth.js';
-import {
-  InvalidClientError,
-  InvalidGrantError,
-  UnauthorizedClientError,
-} from '@modelcontextprotocol/sdk/server/auth/errors.js';
-import type {
-  AuthorizationServerMetadata,
-  OAuthTokens,
-} from '@modelcontextprotocol/sdk/shared/auth.js';
-import { checkResourceAllowed } from '@modelcontextprotocol/sdk/shared/auth-utils.js';
+  validateAuthorizationResponseIssuer,
+} from '@modelcontextprotocol/client';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { BadRequestException } from '@packages/common';
 
@@ -284,6 +281,7 @@ export class McpOAuthService {
     code?: string;
     error?: string;
     error_description?: string;
+    iss?: string;
   }): Promise<McpSignInCompletion> {
     this.sweep();
     const pending =
@@ -315,6 +313,15 @@ export class McpOAuthService {
     if (pending.epoch !== this.epochOf(pending.id)) {
       return signedOut();
     }
+    if (!fromExpectedIssuer(query.iss, pending.metadata)) {
+      // RFC 9207: an answer from another authorization server is never
+      // exchanged, and nothing it wrote is shown.
+      return fail(
+        `The sign-in to ${pending.name} came back from a different provider than the one Geniro opened, so it was stopped. Try again in Geniro.`,
+        'The sign-in came back from a different provider than the one Geniro opened',
+        null,
+      );
+    }
     if (query.error !== undefined || query.code === undefined) {
       return fail(
         `The sign-in to ${pending.name} was not finished. Return to Geniro to see why and try again.`,
@@ -330,6 +337,7 @@ export class McpOAuthService {
         metadata: pending.metadata,
         clientInformation: clientInformationOf(pending.client),
         authorizationCode: query.code,
+        ...(query.iss === undefined ? {} : { iss: query.iss }),
         codeVerifier: pending.codeVerifier,
         redirectUri: pending.client.redirectUri,
         resource: pending.resource,
@@ -756,10 +764,12 @@ export class McpOAuthService {
       renewed = tokensOf(next, tokens.resource, tokens.refreshToken);
       kept = await this.keepRenewal(id, bundle, tokens.accessToken, renewed);
     } catch (error) {
-      const final =
-        error instanceof InvalidGrantError ||
-        error instanceof InvalidClientError ||
-        error instanceof UnauthorizedClientError;
+      const final = oauthErrorIs(
+        error,
+        OAuthErrorCode.InvalidGrant,
+        OAuthErrorCode.InvalidClient,
+        OAuthErrorCode.UnauthorizedClient,
+      );
       this.refreshFailures.set(id, {
         accessToken: tokens.accessToken,
         error: errorText(error),
@@ -929,6 +939,7 @@ export class McpOAuthService {
       clientMetadata: {
         client_name: 'Geniro',
         client_uri: 'https://github.com/geniro-io/geniro-app',
+        application_type: 'native',
         redirect_uris: [redirectUri],
         grant_types: ['authorization_code', 'refresh_token'],
         response_types: ['code'],
@@ -1204,10 +1215,41 @@ function refusedSignInDetail(error: unknown): string {
     : `The provider refused the last sign-in: ${errorText(error)}`;
 }
 
+function oauthErrorIs(error: unknown, ...codes: OAuthErrorCode[]): boolean {
+  return (
+    error instanceof OAuthError &&
+    codes.some((code) => error.code === String(code))
+  );
+}
+
+/** RFC 9207: the callback's `iss` names the authorization server the sign-in began at. */
+function fromExpectedIssuer(
+  iss: string | undefined,
+  metadata: AuthorizationServerMetadata | undefined,
+): boolean {
+  try {
+    validateAuthorizationResponseIssuer({
+      iss,
+      expectedIssuer: metadata?.issuer,
+      issParameterSupported:
+        metadata?.authorization_response_iss_parameter_supported === true,
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof IssuerMismatchError) {
+      return false;
+    }
+    throw error;
+  }
+}
+
 function refusedTheClient(error: unknown): boolean {
   return (
-    error instanceof InvalidClientError ||
-    error instanceof UnauthorizedClientError ||
+    oauthErrorIs(
+      error,
+      OAuthErrorCode.InvalidClient,
+      OAuthErrorCode.UnauthorizedClient,
+    ) ||
     /invalid_client|unauthorized_client|client authentication/i.test(
       errorText(error),
     )

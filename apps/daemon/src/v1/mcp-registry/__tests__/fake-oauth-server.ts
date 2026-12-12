@@ -41,6 +41,8 @@ export interface FakeOAuthOptions {
   offlineAccess: boolean;
   /** How long /token holds an answer it has already decided, as a slow provider does. */
   tokenDelayMs: number;
+  /** Advertise RFC 9207: every authorization response names its issuer in `iss`. */
+  issSupported: boolean;
 }
 
 export interface FakeRequest {
@@ -98,6 +100,7 @@ const DEFAULT_OPTIONS: FakeOAuthOptions = {
   resourceScopes: null,
   offlineAccess: false,
   tokenDelayMs: 0,
+  issSupported: false,
 };
 
 /**
@@ -188,6 +191,9 @@ export async function startFakeOAuthServer(
         code_challenge_methods_supported: ['S256'],
         token_endpoint_auth_methods_supported: ['none'],
         client_id_metadata_document_supported: options.clientIdMetadata,
+        ...(options.issSupported
+          ? { authorization_response_iss_parameter_supported: true }
+          : {}),
         ...(options.offlineAccess
           ? { scopes_supported: ['openid', 'offline_access'] }
           : {}),

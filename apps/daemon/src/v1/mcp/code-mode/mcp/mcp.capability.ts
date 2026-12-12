@@ -1,9 +1,9 @@
-import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { CallToolResult, Client } from '@modelcontextprotocol/client';
 import { Injectable } from '@nestjs/common';
 
 import { gatewayServerName } from '../../../agents/utils/mcp-gateway';
 import { McpGatewayService } from '../../../mcp-registry/services/mcp-gateway.service';
+import { callRegistryTool } from '../../../mcp-registry/utils/mcp-task-call';
 import { allTools } from '../../utils/gateway-tool-names';
 import { jsonSchemaToTypeScript } from '../json-schema-to-ts';
 import {
@@ -268,9 +268,11 @@ export class McpCapability implements ScriptCapability {
       run: (scope) =>
         this.on(caller, server, scope, async (client) =>
           toolValue(
-            (await client.callTool({ name: tool, arguments: args }, undefined, {
-              signal: scope.signal,
-            })) as CallToolResult,
+            await callRegistryTool(
+              client,
+              { name: tool, arguments: args },
+              { signal: scope.signal },
+            ),
           ),
         ),
     };

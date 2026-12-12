@@ -1,6 +1,6 @@
 import { realpathSync } from 'node:fs';
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { Client } from '@modelcontextprotocol/client';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { tempDir } from '../../agents/__tests__/temp-dir';

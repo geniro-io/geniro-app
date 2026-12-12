@@ -1,15 +1,26 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { HISTORY_RESULT_PREFACE } from '../../agents/chat.types';
+import { AgentFlagDao } from '../../agents/dao/agent-flag.dao';
+import { GoalDao } from '../../agents/dao/goal.dao';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AnalysisBroker } from '../../agents/services/analysis.broker';
+import { AnalysisReportsService } from '../../agents/services/analysis-reports.service';
 import { ThreadReaderService } from '../../agents/services/thread-reader.service';
-import type { ToolUsageRowWire } from '../../stats/stats.types';
+import { LessonProposalDao } from '../../lessons/dao/lesson-proposal.dao';
+import { MetricLedgerDao } from '../../stats/dao/metric-ledger.dao';
+import { ScriptTurnsService } from '../../stats/services/script-turns.service';
+import type { ToolUsageService } from '../../stats/services/tool-usage.service';
+import type {
+  ToolUsageListWire,
+  ToolUsageRowWire,
+} from '../../stats/stats.types';
 import {
   type SystemAnalysisDb,
   systemAnalysisDb,
 } from '../../system-analysis/__tests__/system-analysis-db';
+import { SystemDigestService } from '../../system-analysis/services/system-digest.service';
 import {
   type DigestCandidate,
   digestToolUsage,
@@ -163,6 +174,18 @@ function toolUsageRow(subject: string, calls: number): ToolUsageRowWire {
   };
 }
 
+function usageList(tools: number): ToolUsageListWire {
+  return {
+    countingSince: null,
+    liveSince: null,
+    originsSince: null,
+    rows: Array.from({ length: tools }, (_, i) =>
+      toolUsageRow(`tool_${i}`, 1_000 - i),
+    ),
+    neverCalled: [],
+  };
+}
+
 function candidate(runId: string): DigestCandidate {
   return {
     runId,
@@ -272,18 +295,7 @@ describe('read_analyzed_thread', () => {
   });
 
   it('lists every tool past the digest page by section, down to leftOut 0, and every flag of the period', async () => {
-    const usage = digestToolUsage(
-      {
-        countingSince: null,
-        liveSince: null,
-        originsSince: null,
-        rows: Array.from({ length: 155 }, (_, i) =>
-          toolUsageRow(`tool_${i}`, 1_000 - i),
-        ),
-        neverCalled: [],
-      },
-      '2026-11-08T00:00:00.000Z',
-    );
+    const usage = digestToolUsage(usageList(155), '2026-11-08T00:00:00.000Z');
     const candidates = Array.from({ length: 41 }, (_, i) =>
       candidate(`run-${String(i).padStart(2, '0')}`),
     );
@@ -363,5 +375,133 @@ describe('read_analyzed_thread', () => {
     );
     expect(rest.leftOut).toBe(0);
     expect(rest.next).toBeNull();
+  });
+});
+
+describe('report_recommendations', () => {
+  let db: SystemAnalysisDb;
+
+  beforeAll(async () => {
+    db = await systemAnalysisDb();
+  });
+
+  afterAll(async () => {
+    await db.close();
+  });
+
+  it('takes a tool past the 150th row of the digest the analysis froze, and refuses an invented one', async () => {
+    const at = new Date('2026-11-05T10:00:00.000Z');
+    await db.seedRun('thread', { updatedAt: at });
+    await db.seedItem('thread', 4, at);
+    await db.seedFlag('thread', 'work', at);
+    const em = db.em.fork();
+    const { digest, runs } = await new SystemDigestService(
+      db.em,
+      new RunDao(em),
+      new ItemDao(em),
+      new GoalDao(em),
+      new AgentFlagDao(em),
+      new MetricLedgerDao(em),
+      new LessonProposalDao(em),
+      {
+        list: () => Promise.resolve(usageList(155)),
+      } as unknown as ToolUsageService,
+      new ScriptTurnsService(db.em, new MetricLedgerDao(em)),
+    ).build(
+      {
+        from: new Date('2026-11-01T00:00:00.000Z'),
+        to: new Date('2026-11-08T00:00:00.000Z'),
+        days: 7,
+      },
+      30,
+    );
+    await db.seedRun('analysis', { analysisDigest: JSON.stringify(digest) });
+    const written: Record<string, any>[] = [];
+    const reports = new AnalysisReportsService(
+      db.em,
+      new RunDao(em),
+      new ItemDao(em),
+      {} as never,
+      { enabled: true } as never,
+      {} as never,
+      {} as never,
+    );
+    const analysis = new AnalysisBroker();
+    analysis.register(
+      'analysis',
+      'agent',
+      reports.sinkFor(
+        {
+          analysisRunId: 'analysis',
+          sourceRunId: 'thread',
+          snapshotSeq: 4,
+          sourceWorking: false,
+          purpose: 'system',
+          system: { runs },
+        },
+        (_kind, payload) => {
+          written.push(payload);
+          return Promise.resolve({ seq: 1 } as never);
+        },
+      ),
+    );
+    const tool = new ReportRecommendationsTool(
+      analysis,
+      { enabled: true },
+      {} as never,
+      { agentsMayWrite: false },
+    );
+    const report = async (subject: string) => {
+      const result = await tool.call(
+        'report_recommendations',
+        {
+          hotspots: [],
+          items: [
+            {
+              id: 'G-1',
+              target: 'geniro',
+              territory: 'process',
+              kind: 'ADD',
+              location: 'apps/daemon/src/v1/mcp',
+              title: 'Say when the tool applies',
+              change: 'Name the case the tool is for in its description',
+              evidence: [{ runId: 'thread', seq: 4, quote: 'hi' }],
+              rootCause: 'The description names no case',
+              impact: {
+                minutesSaved: 5,
+                costSavedUsd: 0.1,
+                basis: 'the cited turn',
+                confidence: 3,
+                outcome: 'fewer wrong calls',
+              },
+              risk: { level: 'low', note: 'none' },
+              tool: {
+                subjectKind: 'tool',
+                subject,
+                source: 'geniro',
+                verdict: 'improve',
+              },
+            },
+          ],
+        },
+        CONTEXT,
+      );
+      return {
+        isError: result.isError,
+        text: (result.content[0] as { text: string }).text,
+      };
+    };
+
+    const invented = await report('tool_999');
+    expect(invented.isError).toBe(true);
+    expect(invented.text).toContain('UNKNOWN_TOOL_SUBJECT');
+    expect(written).toEqual([]);
+
+    const listed = await report('tool_152');
+    expect(listed.isError, listed.text).toBe(false);
+    expect(written[0]?.items[0].tool.figures).toMatchObject({
+      name: 'tool_152',
+      calls: 848,
+    });
   });
 });

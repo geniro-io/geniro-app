@@ -39,7 +39,20 @@ a { color: #8b1e3f; }
 const PAPER_BODY =
   '<h1>Notes</h1><p class="lede">x</p><div class="card"><a href="#">a</a><button class="btn">b</button></div>';
 
+// The page script's observers outlive their test: they are disconnected before the document is torn down.
+const observers: MutationObserver[] = [];
+
 beforeEach(() => {
+  const Native = window.MutationObserver;
+  vi.stubGlobal(
+    'MutationObserver',
+    class extends Native {
+      constructor(callback: MutationCallback) {
+        super(callback);
+        observers.push(this);
+      }
+    },
+  );
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
     function (this: HTMLElement) {
       return DOMRect.fromRect({
@@ -51,6 +64,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  observers.splice(0).forEach((observer) => observer.disconnect());
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   document.head.innerHTML = '';
   document.body.innerHTML = '';

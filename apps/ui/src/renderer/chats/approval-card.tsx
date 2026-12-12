@@ -56,7 +56,10 @@ import { MarkdownContent } from './markdown-content';
 import { insertPastedFilePaths } from './paste-file-paths';
 import { PlanCard, PROPOSE_PLAN, readPlan } from './plan-card';
 import { pluginCardOf, PluginProposalCard } from './plugin-proposal-card';
-import { QuestionAttachments } from './question-attachments';
+import {
+  QuestionAttachments,
+  QuestionPagesHeadLink,
+} from './question-attachments';
 import type { QuestionAttachmentSet } from './question-attachments-payload';
 import {
   type ResourceCard,
@@ -570,6 +573,9 @@ export function imagesAttachedNote(count: number): string {
     : `\n(${count === 1 ? '1 image' : `${count} images`} attached — sent as the next message)`;
 }
 
+/** The question's own header beside its pages: it keeps its words and leaves the pages' link its narrowest width, then gives way. */
+const HEAD_TEXT_CLASS =
+  'block min-w-0 max-w-[calc(100%-136px)] grow shrink-0 basis-auto';
 function QuestionCard({
   questions,
   requester,
@@ -580,6 +586,7 @@ function QuestionCard({
   memoryKey,
   fold,
   attached,
+  headerPages,
   runId,
   headline,
   onRespond,
@@ -593,6 +600,8 @@ function QuestionCard({
   /** The verdict row's time, drawn on its verdict. */
   verdictTime: string | null;
   attached?: QuestionAttachmentSet;
+  /** The pages linked in the header line, first by title and the rest behind +N. */
+  headerPages?: QuestionAttachmentSet;
   runId: string | null;
   verdict: boolean | null;
   /** What the user answered, once the transcript recorded it. */
@@ -892,7 +901,19 @@ function QuestionCard({
     questions.length > 1
       ? `${firstQuestionLine} (+${questions.length - 1} more)`
       : firstQuestionLine;
-  const questionHeader = (
+  const pagesLink =
+    headerPages === undefined || !runId ? null : (
+      <QuestionPagesHeadLink threadRunId={runId} set={headerPages} />
+    );
+  const foldable = !gallery && !docked;
+  const chevron = docked ? undefined : (
+    <FoldChevron
+      open={!collapsed}
+      slot="question-card-chevron"
+      className="size-[14px]"
+    />
+  );
+  const questionHeader = (aside: React.ReactNode, className?: string) => (
     <TranscriptCardHeader
       icon={<MessageCircleQuestion aria-hidden="true" />}
       title={
@@ -907,18 +928,56 @@ function QuestionCard({
           ? `· ${questions.length} questions`
           : (active.header ?? null)
       }
-      aside={
-        docked ? undefined : (
-          <FoldChevron
-            open={!collapsed}
-            slot="question-card-chevron"
-            className="size-[14px]"
-          />
-        )
-      }
+      aside={aside}
+      className={className}
     />
   );
-  const headerRow = docked && relayed ? null : questionHeader;
+  const toggleFold = (): void => setCollapsed(!collapsed);
+  // The whole header is the fold control, the way every other transcript
+  // fold is — a lone chevron at the far edge of a pinned card is a small
+  // target for the one press that gets the card out of the way.
+  const foldButton = (content: React.ReactNode, className: string) => (
+    <button
+      type="button"
+      data-slot="question-card-toggle"
+      aria-expanded={!collapsed}
+      title={collapsed ? 'Show the question' : 'Collapse the question'}
+      onClick={toggleFold}
+      className={cn('cursor-pointer text-left focus-outline', className)}>
+      {content}
+    </button>
+  );
+  const header =
+    pagesLink === null ? (
+      foldable ? (
+        foldButton(questionHeader(chevron), 'block w-full min-w-0')
+      ) : (
+        questionHeader(chevron)
+      )
+    ) : (
+      <Row data-slot="question-card-head" className="min-h-[36px] pr-[10px]">
+        {foldable ? (
+          foldButton(questionHeader(undefined, 'pr-0'), HEAD_TEXT_CLASS)
+        ) : (
+          <div className={HEAD_TEXT_CLASS}>
+            {questionHeader(undefined, 'pr-0')}
+          </div>
+        )}
+        {pagesLink}
+        {chevron === undefined ? null : (
+          <span
+            aria-hidden="true"
+            onClick={foldable ? toggleFold : undefined}
+            className={cn(
+              'flex shrink-0 pl-[8px] text-hint',
+              foldable && 'cursor-pointer',
+            )}>
+            {chevron}
+          </span>
+        )}
+      </Row>
+    );
+  const headerRow = docked && relayed ? null : header;
   const attachmentCards =
     attached === undefined || !runId ? null : (
       <QuestionAttachments
@@ -932,24 +991,7 @@ function QuestionCard({
       data-slot="question-card"
       data-collapsed={collapsed}
       needsYou={pending}>
-      {/* The whole header is the fold control, the way every other transcript
-          fold is — a lone chevron at the far edge of a pinned card is a small
-          target for the one press that gets the card out of the way. */}
-      {gallery ? (
-        (headline ?? headerRow)
-      ) : docked ? (
-        headerRow
-      ) : (
-        <button
-          type="button"
-          data-slot="question-card-toggle"
-          aria-expanded={!collapsed}
-          title={collapsed ? 'Show the question' : 'Collapse the question'}
-          onClick={() => setCollapsed(!collapsed)}
-          className="block w-full min-w-0 cursor-pointer text-left focus-outline">
-          {headerRow}
-        </button>
-      )}
+      {gallery ? (headline ?? headerRow) : headerRow}
       {collapsed && settled ? (
         <TranscriptCardBody className="flex flex-col gap-[8px]">
           {attachmentCards}
@@ -1983,6 +2025,7 @@ function ApprovalCardBody({
   onOpenProject,
   fold,
   attached,
+  headerPages = attached,
   runId,
   headline,
 }: {
@@ -2015,6 +2058,12 @@ function ApprovalCardBody({
    * relayed card, whose chips the relay draws.
    */
   attached?: QuestionAttachmentSet;
+  /**
+   * The pages the question card links in its header line; the pages it draws
+   * as chips (`attached`) by default. A relayed card links its pages there
+   * while the relay draws the chips.
+   */
+  headerPages?: QuestionAttachmentSet;
   runId?: string | null;
   /** The gallery's title row, passed to the card that draws the request. */
   headline?: React.ReactNode;
@@ -2212,6 +2261,7 @@ function ApprovalCardBody({
       memoryKey={questionMemoryKey(requestId)}
       fold={fold}
       attached={attached}
+      headerPages={headerPages}
       runId={runId ?? null}
       headline={headline}
       onRespond={onRespond}
@@ -2312,6 +2362,7 @@ function RelayedRequestCard({
         // Folded, the relay is the thread's card alone, so its pages are drawn
         // inside it; open, the relay draws them under the thread's messages.
         attached={fold.collapsed ? relay.attached : undefined}
+        headerPages={relay.attached}
         runId={relay.threadRunId}
         onRespond={onRespond}
       />

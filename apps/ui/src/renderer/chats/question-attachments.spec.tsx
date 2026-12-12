@@ -12,6 +12,7 @@ import type { PublishedArtifact } from './published-artifact';
 import {
   PAGE_UNAVAILABLE_TEXT,
   QuestionAttachments,
+  QuestionPagesHeadLink,
 } from './question-attachments';
 import type { QuestionAttachmentSet } from './question-attachments-payload';
 import {
@@ -443,6 +444,107 @@ describe('QuestionAttachments compact variant', () => {
       null,
     );
 
+    expect(container.innerHTML).toBe('');
+  });
+});
+
+describe('QuestionPagesHeadLink', () => {
+  const TWO_PAGES: QuestionAttachmentSet = {
+    attachments: [
+      { ...PLAN_SET.attachments[0]! },
+      { kind: 'artifact', artifactId: 'report', title: 'Report', version: 1 },
+    ],
+  };
+
+  function headLink(): HTMLButtonElement | null {
+    return document.querySelector<HTMLButtonElement>(
+      '[data-slot="question-pages-head-link"]',
+    );
+  }
+
+  function more(): HTMLButtonElement | null {
+    return document.querySelector<HTMLButtonElement>(
+      '[data-slot="question-pages-head-more"]',
+    );
+  }
+
+  it('names the first page by its title and version, and opens it full screen on a press', async () => {
+    await draw(
+      <QuestionPagesHeadLink threadRunId="thread-1" set={PLAN_SET} />,
+      readerWith([PLAN]),
+    );
+
+    expect(headLink()?.getAttribute('aria-label')).toBe(
+      'Plan for the cache, version 2',
+    );
+    expect(headLink()?.dataset.state).toBe('available');
+    expect(
+      headLink()?.querySelector('[data-slot="question-pages-head-version"]')
+        ?.textContent,
+    ).toBe('v2');
+    expect(more()).toBeNull();
+    expect(document.querySelector('iframe')).toBeNull();
+
+    act(() => headLink()?.click());
+
+    expect(document.querySelector('iframe')).not.toBeNull();
+  });
+
+  it('puts every page after the first behind +N, whose menu lists them all and opens the one picked', async () => {
+    await draw(
+      <QuestionPagesHeadLink threadRunId="thread-1" set={TWO_PAGES} />,
+      readerWith([PLAN, REPORT]),
+    );
+
+    expect(
+      document.querySelectorAll('[data-slot="question-pages-head-link"]'),
+    ).toHaveLength(1);
+    expect(more()?.textContent).toBe('+1');
+    expect(more()?.getAttribute('aria-label')).toBe('1 more page');
+
+    act(() => more()?.click());
+    const rows = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining('Plan for the cache'),
+      expect.stringContaining('Report'),
+    ]);
+    act(() => rows[1]?.click());
+
+    expect(document.querySelector('[role="option"]')).toBeNull();
+    expect(document.querySelector('iframe')?.getAttribute('src')).toContain(
+      'report',
+    );
+  });
+
+  it('draws a page the listing does not hold as unavailable, its note in the tooltip, opening nothing', async () => {
+    await draw(
+      <QuestionPagesHeadLink threadRunId="thread-1" set={PLAN_SET} />,
+      readerWith([]),
+    );
+
+    expect(headLink()?.dataset.state).toBe('unavailable');
+    expect(headLink()?.getAttribute('aria-disabled')).toBe('true');
+    expect(headLink()?.title).toContain(PAGE_UNAVAILABLE_TEXT);
+
+    act(() => headLink()?.click());
+
+    expect(document.querySelector('iframe')).toBeNull();
+  });
+
+  it('draws nothing for a question with no page, or without a thread reader', async () => {
+    await draw(
+      <QuestionPagesHeadLink
+        threadRunId="thread-1"
+        set={{ attachments: [] }}
+      />,
+      readerWith([PLAN]),
+    );
+    expect(container.innerHTML).toBe('');
+
+    await draw(
+      <QuestionPagesHeadLink threadRunId="thread-1" set={PLAN_SET} />,
+      null,
+    );
     expect(container.innerHTML).toBe('');
   });
 });

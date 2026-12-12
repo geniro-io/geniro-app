@@ -38,12 +38,15 @@ export function InboxCardTop({
   identity,
   at,
   action,
+  pages,
 }: {
   kind: InboxStatusKind;
   identity: ThreadIdentity;
   at: string | null;
   /** The card's one press on the status line, after the age. */
   action?: React.ReactNode;
+  /** The pages the card is about, linked on the status line before the age. */
+  pages?: React.ReactNode;
 }): React.JSX.Element {
   const status = STATUS[kind];
   const look = ATTENTION_GROUP_LOOK[status.group];
@@ -76,6 +79,7 @@ export function InboxCardTop({
             <span className="truncate">{identity.project}</span>
           </span>
         )}
+        {pages}
         {at === null ? null : (
           <time
             dateTime={at}

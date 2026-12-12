@@ -87,7 +87,7 @@ describe('AttentionCardBody in the gallery', () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
-  it("draws the question's page under the card head, ahead of its messages, and again in the question", async () => {
+  it("links the question's page on the card's status line, and draws it again in the question", async () => {
     const plan = 'План — привязать карточку к идущему треду';
     const questions = [
       {
@@ -145,36 +145,21 @@ describe('AttentionCardBody in the gallery', () => {
     });
 
     const status = container.querySelector('[data-slot="inbox-card-status"]');
-    const headPages = container.querySelector(
-      '[data-slot="thread-question-head-pages"]',
+    const links = container.querySelectorAll(
+      '[data-slot="question-pages-head-link"]',
     );
-    const messages = container.querySelector(
-      '[data-slot="thread-question-show-context"], [data-slot="thread-question-context"]',
-    );
-    expect(status).not.toBeNull();
-    expect(headPages).not.toBeNull();
-    expect(messages).not.toBeNull();
-    expect(
-      headPages!
-        .querySelector('[data-slot="question-attachment"] button')
-        ?.getAttribute('aria-label'),
-    ).toBe(`${plan}, version 1`);
-    expect(
-      status!.compareDocumentPosition(headPages!) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      headPages!.compareDocumentPosition(messages!) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    expect(links).toHaveLength(1);
+    expect(status?.contains(links[0]!)).toBe(true);
+    expect(links[0]?.getAttribute('aria-label')).toBe(`${plan}, version 1`);
     const pages = container.querySelectorAll(
       '[data-slot="question-attachment"]',
     );
-    expect(pages).toHaveLength(2);
+    expect(pages).toHaveLength(1);
     expect(
-      messages!.compareDocumentPosition(pages[1]!) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+      container
+        .querySelector('[data-slot="question-card"]')
+        ?.contains(pages[0]!),
+    ).toBe(true);
   });
 
   it('draws no action slot when no New popup window can open', () => {

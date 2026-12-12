@@ -25,7 +25,7 @@ import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { EventLine, type EventTone } from './agent-event-card';
 import { THREAD_QUESTION_CARD } from './geniro-tool';
-import { QuestionAttachments } from './question-attachments';
+import { QuestionPagesHeadLink } from './question-attachments';
 import {
   type QuestionAttachmentSet,
   readQuestionAttachmentSet,
@@ -238,11 +238,14 @@ export function ThreadRequestThread({
   threadRunId,
   title,
   slot = 'thread-question',
+  titleSuffix,
 }: {
   threadRunId: string;
   /** The thread's title, until its identity is known. */
   title: string;
   slot?: string;
+  /** Drawn on the title's line, after it. */
+  titleSuffix?: React.ReactNode;
 }): React.JSX.Element {
   const known = useThreadIdentity(threadRunId);
   const open = useContext(ThreadOpenContext);
@@ -252,6 +255,7 @@ export function ThreadRequestThread({
       identity={identity}
       slot={slot}
       onOpen={open === null ? undefined : () => open(threadRunId)}
+      titleSuffix={titleSuffix}
     />
   );
 }
@@ -266,6 +270,7 @@ export function ThreadRequestHead({
   title,
   slot = 'thread-question',
   head,
+  titleSuffix,
 }: {
   threadRunId: string;
   /** The thread's title, until its identity is known. */
@@ -273,6 +278,8 @@ export function ThreadRequestHead({
   slot?: string;
   /** Drawn first, in place of the thread's own head, by a card that heads the thread itself. */
   head?: React.ReactNode;
+  /** Drawn on the thread's title line, after the title. */
+  titleSuffix?: React.ReactNode;
 }): React.JSX.Element {
   return (
     <>
@@ -288,6 +295,7 @@ export function ThreadRequestHead({
           threadRunId={threadRunId}
           title={title}
           slot={slot}
+          titleSuffix={titleSuffix}
         />
       ) : null}
     </>
@@ -306,6 +314,7 @@ function ThreadRequestDockHead({
   title,
   state,
   meta,
+  attached,
 }: {
   threadRunId: string;
   /** The thread's title, until its identity is known. */
@@ -313,6 +322,8 @@ function ThreadRequestDockHead({
   state: MarkState;
   /** The card's count of questions, after the title; null for one question. */
   meta: string | null;
+  /** The pages the request attached, linked after its state. */
+  attached?: QuestionAttachmentSet;
 }): React.JSX.Element {
   const known = useThreadIdentity(threadRunId);
   const open = useContext(ThreadOpenContext);
@@ -327,21 +338,24 @@ function ThreadRequestDockHead({
         showChips={false}
         onOpen={open === null ? undefined : () => open(threadRunId)}
         titleSuffix={
-          <span className="flex shrink-0 items-center gap-1.5">
-            {meta === null ? null : (
-              <span className="text-[12px] whitespace-nowrap text-hint max-sm:hidden">
-                {meta}
+          <>
+            <span className="flex shrink-0 items-center gap-1.5">
+              {meta === null ? null : (
+                <span className="text-[12px] whitespace-nowrap text-hint max-sm:hidden">
+                  {meta}
+                </span>
+              )}
+              <span
+                role="img"
+                aria-label={word}
+                title={word}
+                data-slot="thread-question-state"
+                className="inline-flex">
+                <StateGlyph state={state} />
               </span>
-            )}
-            <span
-              role="img"
-              aria-label={word}
-              title={word}
-              data-slot="thread-question-state"
-              className="inline-flex">
-              <StateGlyph state={state} />
             </span>
-          </span>
+            <QuestionPagesHeadLink threadRunId={threadRunId} set={attached} />
+          </>
         }
         aside={
           <ThreadRequestActions
@@ -357,35 +371,6 @@ function ThreadRequestDockHead({
 
 /** Set around a docked relayed request's card: the thread line is drawn above it, so a question or a permission draws no header row of its own. */
 export const DockedRelayContext = createContext(false);
-
-/**
- * The pages a waiting request attached, drawn right under its head so they are
- * seen before the question; its messages draw them again under them.
- */
-export function ThreadRequestPages({
-  threadRunId,
-  attached,
-  className,
-}: {
-  threadRunId: string;
-  attached?: QuestionAttachmentSet;
-  className?: string;
-}): React.JSX.Element | null {
-  if (attached === undefined || attached.attachments.length === 0) {
-    return null;
-  }
-  return (
-    <div
-      data-slot="thread-question-head-pages"
-      className={cn('w-full min-w-0 empty:hidden', className)}>
-      <QuestionAttachments
-        threadRunId={threadRunId}
-        set={attached}
-        variant="compact"
-      />
-    </div>
-  );
-}
 
 /** The messages a waiting request was asked after, with the pages it attached. */
 export function ThreadRequestMessages({
@@ -412,11 +397,10 @@ export function ThreadRequestMessages({
 }
 
 /**
- * What a thread's waiting request is about: its head, the pages it attached,
- * what is drawn between them (a closed question's own line), then its messages.
- * The Needs you gallery draws it whole, its question drawing the pages again;
- * the manager chat's docked card draws its one-line head and its messages
- * apart, with its question between them.
+ * What a thread's waiting request is about: its head, what is drawn between
+ * them (a closed question's own line), then its messages. The Needs you gallery
+ * draws it whole; the manager chat's docked card draws its one-line head and its
+ * messages apart, with its question between them.
  */
 export function ThreadRequestContext({
   threadRunId,
@@ -449,11 +433,11 @@ export function ThreadRequestContext({
         slot={slot}
         head={head}
       />
-      <ThreadRequestPages threadRunId={threadRunId} attached={attached} />
       {asked}
       <ThreadRequestMessages
         threadRunId={threadRunId}
         threadRequestId={threadRequestId}
+        attached={attached}
         folded={messagesFolded}
       />
     </>
@@ -528,6 +512,14 @@ export function ThreadQuestionCard({
     <ThreadRequestHead
       threadRunId={relay.threadRunId}
       title={relay.threadTitle}
+      titleSuffix={
+        state === 'closed' ? (
+          <QuestionPagesHeadLink
+            threadRunId={relay.threadRunId}
+            set={relay.attached}
+          />
+        ) : undefined
+      }
     />
   );
   const dockHead = (
@@ -536,13 +528,7 @@ export function ThreadQuestionCard({
       title={relay.threadTitle}
       state={meta.mark}
       meta={questionCount > 1 ? `· ${questionCount} questions` : null}
-    />
-  );
-  const headPages = (
-    <ThreadRequestPages
-      threadRunId={relay.threadRunId}
       attached={relay.attached}
-      className={questionFirst ? 'px-[12px] pb-[8px]' : undefined}
     />
   );
   const messages = (
@@ -587,7 +573,6 @@ export function ThreadQuestionCard({
         <>
           <div className="flex min-w-0 flex-col">
             {dockHead}
-            {headPages}
             <DockedRelayContext.Provider value={true}>
               {children}
             </DockedRelayContext.Provider>
@@ -601,7 +586,6 @@ export function ThreadQuestionCard({
         <>
           {status}
           {head}
-          {headPages}
           {askedLine}
           {messages}
           {state === 'closed' ? (

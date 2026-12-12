@@ -47,8 +47,9 @@ import { McpServerProcesses } from './mcp-server-processes.service';
 import { McpServerRuntime } from './mcp-server-runtime.service';
 import { McpServerStoreService } from './mcp-server-store.service';
 
-const LINEAR_A = 'https://mcp.linear.app/mcp';
-const LINEAR_B = 'https://linear.other.example.com/mcp';
+// Ports nothing can listen on unprivileged, so no check leaves the machine.
+const LINEAR_A = 'http://127.0.0.1:1/mcp';
+const LINEAR_B = 'http://127.0.0.1:2/mcp';
 
 interface Harness {
   store: McpServerStoreService;
@@ -328,7 +329,7 @@ describe('McpRegistryService moves a server out of the CLI profiles', () => {
     writeClaudeConfig(home, { tool: { type: 'http', url: LINEAR_B } });
 
     expect((await discovery.list(profiles)).servers).toMatchObject([
-      { target: expect.stringContaining('linear.other.example.com') },
+      { target: expect.stringContaining(new URL(LINEAR_B).host) },
     ]);
     expect((await gateway.forTurn(turnOf())).cliOff).toEqual([]);
   });

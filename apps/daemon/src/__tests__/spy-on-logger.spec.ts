@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { spyOnLogger } from './spy-on-logger';
 
@@ -25,6 +25,12 @@ describe('spyOnLogger', () => {
   });
 
   it('gives the prototype back once its test ends', () => {
-    expect(vi.isMockFunction(Logger.prototype.warn)).toBe(false);
+    // These hooks run in reverse order, so this one runs after the restore.
+    onTestFinished(() => {
+      expect(vi.isMockFunction(Logger.prototype.warn)).toBe(false);
+    });
+    spyOnLogger('Mine');
+
+    expect(vi.isMockFunction(Logger.prototype.warn)).toBe(true);
   });
 });

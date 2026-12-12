@@ -853,7 +853,8 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     ...(typeof at === 'string' && Number.isFinite(Date.parse(at))
       ? { at }
       : {}),
-    ...(typeof activityAt === 'string' && Number.isFinite(Date.parse(activityAt))
+    ...(typeof activityAt === 'string' &&
+    Number.isFinite(Date.parse(activityAt))
       ? { activityAt }
       : {}),
     ...(parked === undefined ? {} : { awaiting: parked }),

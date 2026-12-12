@@ -120,7 +120,11 @@ export class AgentEventBus {
     const window = this.activityAtWindows.get(runId);
     if (preview !== null) {
       this.publishRunStatus({ runId, status: null, preview, activityAt: at });
-      if (window !== undefined && window.pending !== null && window.pending <= at) {
+      if (
+        window !== undefined &&
+        window.pending !== null &&
+        window.pending <= at
+      ) {
         window.pending = null;
       }
       return;

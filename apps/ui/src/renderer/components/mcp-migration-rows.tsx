@@ -18,11 +18,7 @@ import {
   profileLabelOf,
 } from './mcp-migration-groups';
 import { McpServerIcon } from './mcp-server-icon';
-import {
-  addressOf,
-  registryStatus,
-  signsIn,
-} from './mcp-server-labels';
+import { addressOf, registryStatus, signsIn } from './mcp-server-labels';
 import {
   type McpSignInClient,
   McpSignInOnMac,

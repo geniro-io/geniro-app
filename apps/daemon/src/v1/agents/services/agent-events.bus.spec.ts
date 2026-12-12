@@ -185,9 +185,7 @@ describe('AgentEventBus', () => {
     it('announces the first row at once, on its own stream and not to the status subscribers', () => {
       bus.announceRowWritten('r1', t(1), null);
 
-      expect(times).toEqual([
-        { runId: 'r1', status: null, activityAt: t(1) },
-      ]);
+      expect(times).toEqual([{ runId: 'r1', status: null, activityAt: t(1) }]);
       expect(statuses).toEqual([]);
     });
 

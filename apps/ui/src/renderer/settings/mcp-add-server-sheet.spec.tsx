@@ -172,11 +172,13 @@ describe('McpAddServerSheet — Also in your CLIs', () => {
     await renderSheet();
     await typeIn('#mcp-server-url', 'https://mcp.example.com/mcp');
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, MATCH_WAIT_MS));
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, MATCH_WAIT_MS);
+      });
     });
-    const labels = [
-      ...document.querySelectorAll('[role="checkbox"]'),
-    ].map((box) => box.textContent?.trim());
+    const labels = [...document.querySelectorAll('[role="checkbox"]')].map(
+      (box) => box.textContent?.trim(),
+    );
     expect(labels).toEqual([
       'Switch off claude · Default profile’s copy',
       'Switch off claude · work’s copy',

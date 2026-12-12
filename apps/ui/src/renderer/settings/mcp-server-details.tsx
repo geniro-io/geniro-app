@@ -441,9 +441,7 @@ function FoundCopyRow({
   const unmoved = found.sources.filter((source) => !source.moved);
   const [first] = unmoved;
   const agents = cliNames(unmoved, agentOf);
-  const names = unmoved
-    .map(profileLabelOf)
-    .join(', ');
+  const names = unmoved.map(profileLabelOf).join(', ');
   const title = `${agents} · ${names}`;
   return (
     <CopyRowFrame

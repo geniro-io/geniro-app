@@ -26,7 +26,6 @@ import { Checkbox } from './ui/checkbox';
 import { Row, RowText } from './ui/row';
 import { Spinner } from './ui/spinner';
 import { useLatestCallback } from './use-latest-callback';
-import { WarnPill } from './warn-pill';
 
 /** What a thread still has running, every part of which an archive stops. */
 export interface ArchiveWork {
@@ -291,12 +290,14 @@ export function linkedTaskOf(
   };
 }
 
-/** A pull request that could not be read counts as not merged. */
+/** An unreadable pull request counts as not merged; a closed one beside a merged one does not hold the card back. */
 export function pullRequestsMerged(
   results: readonly Pick<PullRequestRefResult, 'pullRequest'>[],
 ): boolean {
-  return results.every(
-    ({ pullRequest }) => pullRequest !== null && pullRequest.state !== 'open',
+  return (
+    results.every(
+      ({ pullRequest }) => pullRequest !== null && pullRequest.state !== 'open',
+    ) && results.some(({ pullRequest }) => pullRequest?.state === 'merged')
   );
 }
 
@@ -316,26 +317,37 @@ function linkedTaskName(task: ArchiveLinkedTask): string {
     : `${task.identifier} ${task.title}`;
 }
 
-function LinkedTaskLabel({
+function LinkedTaskName({
   task,
 }: {
   task: ArchiveLinkedTask;
 }): React.JSX.Element {
   return (
-    <Row gap={1.5} className="min-w-0">
-      <RowText title={linkedTaskName(task)}>
-        {task.identifier === null ? null : (
-          <span className="font-medium">{task.identifier} </span>
-        )}
-        {task.title}
-      </RowText>
-      <span className="shrink-0 whitespace-nowrap text-muted-foreground">
-        — {taskStatusMeta(task.status).label}
+    <RowText className="block" title={linkedTaskName(task)}>
+      {task.identifier === null ? null : (
+        <span className="font-medium">{task.identifier} </span>
+      )}
+      {task.title}
+    </RowText>
+  );
+}
+
+function LinkedTaskState({
+  task,
+}: {
+  task: ArchiveLinkedTask;
+}): React.JSX.Element {
+  return (
+    <Row gap={1.5}>
+      <span className="whitespace-nowrap">
+        {taskStatusMeta(task.status).label}
       </span>
       {task.pullRequests === 'checking' ? (
         <Spinner />
       ) : task.pullRequests === 'unmerged' ? (
-        <WarnPill className="shrink-0">PR not merged</WarnPill>
+        <span className="whitespace-nowrap font-medium text-attention">
+          · PR not merged
+        </span>
       ) : null}
     </Row>
   );
@@ -489,7 +501,8 @@ export function ArchiveThreadDialog({
                   checked={closeLinkedTasks && closesTask(task, taskPicks)}
                   disabled={!closeLinkedTasks}
                   onCheckedChange={(close) => onTaskPickChange(task.id, close)}
-                  label={<LinkedTaskLabel task={task} />}
+                  label={<LinkedTaskName task={task} />}
+                  description={<LinkedTaskState task={task} />}
                 />
               </li>
             ))}

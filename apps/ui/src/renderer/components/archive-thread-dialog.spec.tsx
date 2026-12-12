@@ -1072,16 +1072,20 @@ describe('pullRequestsMerged', () => {
     expect(
       pullRequestsMerged([
         prResult({ state: 'merged' }),
-        prResult({ state: 'closed' }),
-      ]),
-    ).toBe(true);
-    expect(
-      pullRequestsMerged([
-        prResult({ state: 'merged' }),
         prResult({ state: 'open' }),
       ]),
     ).toBe(false);
     expect(pullRequestsMerged([prResult(null)])).toBe(false);
+  });
+
+  it('holds a card back when none of its pull requests was merged, and lets a closed one beside a merged one pass', () => {
+    expect(pullRequestsMerged([prResult({ state: 'closed' })])).toBe(false);
+    expect(
+      pullRequestsMerged([
+        prResult({ state: 'merged' }),
+        prResult({ state: 'closed' }),
+      ]),
+    ).toBe(true);
   });
 });
 
@@ -1219,7 +1223,7 @@ describe('useArchiveThread — linked board cards', () => {
     expect(rows()).toHaveLength(1);
     expect(rows()[0]?.textContent).toContain('GEN-12');
     expect(rows()[0]?.textContent).toContain('Fix the login link');
-    expect(rows()[0]?.textContent).toContain('— In progress');
+    expect(rows()[0]?.textContent).toContain('In progress');
     expect(rowBox().getAttribute('aria-checked')).toBe('true');
   });
 
@@ -1351,6 +1355,22 @@ describe('useArchiveThread — linked board cards', () => {
     expect(move).not.toHaveBeenCalled();
   });
 
+  it('marks a card whose only pull request was closed without merging "PR not merged" and leaves it unticked', async () => {
+    const { move } = renderTaskFlow({
+      task: { ...CARD, pullRequests: [PULL_REQUEST] },
+      pullRequests: vi.fn(() =>
+        Promise.resolve([prResult({ state: 'closed' })]),
+      ),
+    });
+    await openDialog();
+    await settle();
+
+    expect(rows()[0]?.textContent).toContain('PR not merged');
+    expect(rowBox().getAttribute('aria-checked')).toBe('false');
+    await press('Archive');
+    expect(move).not.toHaveBeenCalled();
+  });
+
   it('ticks a card whose pull requests are all merged', async () => {
     const { move } = renderTaskFlow({
       task: { ...CARD, pullRequests: [PULL_REQUEST] },
@@ -1374,7 +1394,7 @@ describe('useArchiveThread — linked board cards', () => {
     await openDialog();
     await settle();
 
-    expect(rows()[0]?.textContent).toContain('— Failed');
+    expect(rows()[0]?.textContent).toContain('Failed');
     expect(rowBox().getAttribute('aria-checked')).toBe('true');
     await press('Archive');
     expect(move).toHaveBeenCalledWith({

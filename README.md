@@ -71,7 +71,7 @@ The transcript shows the stage moves and each call to a member as the run goes. 
 ### Task board
 
 A project board for agents: write a card and hit start, or let autopilot pick up cards by itself.
-Each card gets its own worktree and branch and runs a chat or a team, and a merged pull request or GitLab merge request closes it. [Task board in detail](docs/features/task-board.md).
+Each card gets its own worktree and branch and runs a chat or a team, and a merged pull request or GitLab merge request closes it, as does archiving its thread. [Task board in detail](docs/features/task-board.md).
 
 <img src="docs/screenshots/tasks-board.png" alt="The tasks board with a card open: its description, its properties and the run configuration it will use; the agent's report is on its Result tab" width="100%">
 

@@ -4835,6 +4835,7 @@ export function Chats({
     agentsApi,
     teamsApi: teamApi,
     chatsApi: apis.chats,
+    tasksApi: apis.tasks,
     archive: (target, lessons) => archiveRun(target.id, lessons),
   });
   const handleArchiveRun = useLatestCallback(
@@ -4848,6 +4849,8 @@ export function Chats({
         label: runLabel(run, teamNames),
         work: archiveWorkOf(run),
         isTeam: run.teamId !== null && run.teamId !== undefined,
+        taskId: run.taskId,
+        taskIdentifier: run.taskIdentifier,
       });
     },
     [runRowOf, askArchive, teamNames],

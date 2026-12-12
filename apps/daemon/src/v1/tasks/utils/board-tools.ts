@@ -116,6 +116,7 @@ const TASK_REF_ARG = {
 const TASK_REF_SYNONYMS: ArgSynonyms = {
   key: 'task',
   task_id: 'task',
+  taskId: 'task',
   id: 'task',
 };
 

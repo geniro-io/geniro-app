@@ -1468,7 +1468,10 @@ function setup(
   // key that opens it, and a double would pin the double. One root shared by
   // every setup() rather than a mkdtemp each — runs carry fresh uuids, so they
   // cannot collide, and a directory per setup would leak one per TEST.
-  const artifactStore = new ArtifactStoreService({ root: ARTIFACT_ROOT });
+  const artifactStore = new ArtifactStoreService({
+    root: ARTIFACT_ROOT,
+    artifactRows: (runId) => itemDao.artifactRows(runId),
+  });
   const notices = notifyBrokerForSpecs();
   // The REAL service over the fake adapters: what it refuses is exactly what
   // they decline to list, which is the behaviour the effort tests below pin.
@@ -3590,6 +3593,7 @@ describe('ChatService', () => {
         status: 'published',
         artifactId: 'plan',
         version: 1,
+        title: 'Migration plan',
       });
       const rows = itemDao.items.filter(
         (item) => item.kind === 'show_artifact',
@@ -3647,6 +3651,7 @@ describe('ChatService', () => {
         status: 'published',
         artifactId: 'plan',
         version: 2,
+        title: 'Migration plan (revised)',
       });
       const rows = itemDao.items.filter(
         (item) => item.kind === 'show_artifact',
@@ -3664,6 +3669,62 @@ describe('ChatService', () => {
       expect(artifactStore.read(run.id, 'plan', 2, String(keys[1]))).toBe(
         '<p>v2',
       );
+      await settle(claude);
+    });
+
+    it('keeps the page’s title for edits sent without one, and takes a new one when sent', async () => {
+      const { service, claude, artifacts, itemDao } = setup();
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await service.sendMessage(run.id, 'hello');
+      const publish = async (
+        artifact: Parameters<typeof artifacts.publish>[2],
+      ) => {
+        const outcome = await artifacts.publish(
+          run.id,
+          SINGLE_AGENT_NODE,
+          artifact,
+          SINGLE_AGENT_NODE,
+        );
+        await drain();
+        return outcome;
+      };
+      const edit = (oldString: string, newString: string) => ({
+        edits: [{ oldString, newString, replaceAll: false }],
+      });
+      await publish({ id: 'plan', title: 'Migration plan', html: '<p>one' });
+
+      const kept = await publish({
+        id: 'plan',
+        patch: { baseVersion: 1, ...edit('one', 'two') },
+      });
+      const renamed = await publish({
+        id: 'plan',
+        title: 'Cut-down plan',
+        patch: { baseVersion: 2, ...edit('two', 'three') },
+      });
+      const keptAgain = await publish({
+        id: 'plan',
+        patch: { baseVersion: 3, ...edit('three', 'four') },
+      });
+
+      expect([kept, renamed, keptAgain]).toMatchObject([
+        { status: 'published', version: 2, title: 'Migration plan' },
+        { status: 'published', version: 3, title: 'Cut-down plan' },
+        { status: 'published', version: 4, title: 'Cut-down plan' },
+      ]);
+      expect(
+        itemDao.items
+          .filter((item) => item.kind === 'show_artifact')
+          .map(
+            (item) =>
+              (JSON.parse(String(item.payload)) as { title: string }).title,
+          ),
+      ).toEqual([
+        'Migration plan',
+        'Migration plan',
+        'Cut-down plan',
+        'Cut-down plan',
+      ]);
       await settle(claude);
     });
 

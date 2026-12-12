@@ -20,6 +20,9 @@ import { readToolArgs } from '../tool-args';
 
 export const GOAL_SYNONYMS: ArgSynonyms = { title: 'text' };
 
+/** `record_outcome`'s word for how something ended, taken on `complete`. */
+export const GOAL_ENDING_SYNONYMS: ArgSynonyms = { outcome: 'status' };
+
 export const GOAL_ACTIONS = [
   'list',
   'set',
@@ -80,15 +83,19 @@ export type GoalsCall =
       evidence: string;
     };
 
-/** Each goal's synonyms read as the names they stand for. Never throws. */
+/** The call's synonyms, each goal's included, read as the names they stand for. Never throws. */
 function withGoalSynonyms(
   args: Record<string, unknown>,
 ): { ok: true; args: Record<string, unknown> } | { ok: false; error: string } {
-  if (!Array.isArray(args.goals)) {
-    return { ok: true, args };
+  const ending =
+    args.action === 'complete'
+      ? applyArgSynonyms(args, GOAL_ENDING_SYNONYMS, { showValues: true })
+      : { ok: true as const, args };
+  if (!ending.ok || !Array.isArray(ending.args.goals)) {
+    return ending;
   }
   const goals: unknown[] = [];
-  for (const goal of args.goals as unknown[]) {
+  for (const goal of ending.args.goals as unknown[]) {
     if (typeof goal !== 'object' || goal === null || Array.isArray(goal)) {
       goals.push(goal);
       continue;
@@ -103,7 +110,7 @@ function withGoalSynonyms(
     }
     goals.push(renamed.args);
   }
-  return { ok: true, args: { ...args, goals } };
+  return { ok: true, args: { ...ending.args, goals } };
 }
 
 /** The call, or what is wrong with it. Never throws. */

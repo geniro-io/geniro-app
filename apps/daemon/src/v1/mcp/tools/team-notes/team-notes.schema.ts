@@ -25,13 +25,13 @@ export function teamNotesSchema(): Record<string, unknown> {
           type: 'integer',
           minimum: 0,
           description:
-            'Only notes after this note number. 0 reads every note, including the ones you were already shown.',
+            'Only notes after this note number (a number from a note header, not a time). 0 reads every note, including the ones you were already shown.',
         },
         before: {
           type: 'integer',
           minimum: 1,
           description:
-            'Only notes before this note number — the value a reply hands back to fetch older ones.',
+            'Only notes before this note number (not a time) — the value a reply hands back to fetch older ones.',
         },
         limit: {
           type: 'integer',

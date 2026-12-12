@@ -10344,6 +10344,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         status: 'published',
         artifactId: stored.stored.artifactId,
         version: stored.stored.version,
+        title: stored.stored.title,
       };
     };
     const actionContext = {

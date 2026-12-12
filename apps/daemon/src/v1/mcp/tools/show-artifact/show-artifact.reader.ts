@@ -1,3 +1,4 @@
+import { positiveCount } from '../../../../utils/tool-arg-synonyms';
 import {
   ARTIFACT_ID_PATTERN,
   type ArtifactEdit,
@@ -56,7 +57,7 @@ export type HostArtifactRead =
   { ok: true; artifact: HostArtifact } | { ok: false; reason: string };
 
 const NO_PAGE =
-  "no page to show — 'html' must hold the document (or 'edits' with 'base_version' must change one you published), and 'title' must name it.";
+  "no page to show — 'html' must hold the whole document and 'title' must name it, or 'edits' with 'artifact_id' and 'base_version' must change a page you published.";
 
 /**
  * Read a `show_artifact` tool call's arguments into the page the panel will
@@ -75,8 +76,8 @@ const NO_PAGE =
  * to a character count taken before encoding. Leading and trailing whitespace
  * still goes — a model routinely wraps a document in a blank line.
  *
- * A title is required either way. A page with no heading has nothing to be
- * listed as in the rail, and a title with no document or edits is not a page.
+ * A whole document needs a title, since a page with no heading has nothing to be
+ * listed as in the rail. Edits may leave it out: the page keeps the one it has.
  */
 export function readHostArtifact(
   args: Record<string, unknown>,
@@ -95,27 +96,28 @@ export function readHostArtifact(
     };
   }
   const title = text(args.title, MAX_ARTIFACT_TITLE_LENGTH);
-  if (title === null || (html.length === 0 && !hasEdits)) {
-    return { ok: false, reason: NO_PAGE };
-  }
   const id = artifactId(args.artifact_id ?? args.id);
   const summary = text(args.summary, MAX_ARTIFACT_SUMMARY_LENGTH);
   const kind = ArtifactKindSchema.safeParse(
     typeof args.kind === 'string' ? args.kind.trim().toLowerCase() : args.kind,
   );
   const fields = {
-    title,
     ...(id === null ? {} : { id }),
     ...(summary === null ? {} : { summary }),
     ...(kind.success ? { kind: kind.data } : {}),
   };
   if (!hasEdits) {
-    return { ok: true, artifact: { ...fields, html } };
+    return title === null || html.length === 0
+      ? { ok: false, reason: NO_PAGE }
+      : { ok: true, artifact: { ...fields, title, html } };
   }
   const patch = readPatch(args, id);
   return typeof patch === 'string'
     ? { ok: false, reason: patch }
-    : { ok: true, artifact: { ...fields, patch } };
+    : {
+        ok: true,
+        artifact: { ...fields, ...(title === null ? {} : { title }), patch },
+      };
 }
 
 function readPatch(
@@ -125,7 +127,7 @@ function readPatch(
   if (id === null) {
     return "'edits' change a page you already published — name it with its artifact_id.";
   }
-  const baseVersion = readVersion(args.base_version);
+  const baseVersion = positiveCount(args.base_version);
   if (baseVersion === null) {
     return "'edits' need 'base_version': the version the last receipt for this page named.";
   }
@@ -165,16 +167,6 @@ function readEdit(entry: unknown): ArtifactEdit | string {
     newString,
     replaceAll: replaceAll === true || replaceAll === 'true',
   };
-}
-
-function readVersion(value: unknown): number | null {
-  const version =
-    typeof value === 'string' && /^\d+$/.test(value.trim())
-      ? Number(value.trim())
-      : value;
-  return Number.isSafeInteger(version) && (version as number) >= 1
-    ? (version as number)
-    : null;
 }
 
 /**

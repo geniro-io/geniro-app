@@ -3665,6 +3665,7 @@ export class TeamExecutorService
               status: 'published',
               artifactId: stored.stored.artifactId,
               version: stored.stored.version,
+              title: stored.stored.title,
             };
           },
         ),

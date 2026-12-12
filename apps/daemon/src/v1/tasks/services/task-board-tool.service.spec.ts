@@ -886,6 +886,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     ['key', { key: 'gen-1' }],
     ['task_id', { task_id: 'GEN-1' }],
     ['id', { id: 'GEN-1' }],
+    ['taskId', { taskId: 'GEN-1' }],
   ])('reads a card named by its %s as its task', async (_name, ref) => {
     await call('create_task', { project: 'GEN', title: 'x' });
 
@@ -898,6 +899,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
   it.each<[string, Record<string, unknown>]>([
     ['task_id', { task_id: 'GEN-1' }],
     ['id', { id: 'GEN-1' }],
+    ['taskId', { taskId: 'GEN-1' }],
   ])('changes a card named by its %s', async (_name, ref) => {
     await call('create_task', { project: 'GEN', title: 'old' });
 

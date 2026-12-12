@@ -222,4 +222,18 @@ describe('cliQuestionNamesPagesText', () => {
     expect(text).toContain("«Quarterly chart» ('chart-page')");
     expect(text).toContain("artifacts: ['plan-page', 'chart-page']");
   });
+
+  it('offers no ready list for more pages than a card shows, naming them all instead', () => {
+    const text = cliQuestionNamesPagesText([
+      page('plan-page', 'Launch plan'),
+      page('chart-page', 'Quarterly chart'),
+      page('report-page', 'Quarterly report'),
+      page('review-page', 'Review notes'),
+    ]);
+    expect(text).toContain("geniro's ask_user_question");
+    expect(text).toContain(
+      "needs 4: 'plan-page', 'chart-page', 'report-page', 'review-page'.",
+    );
+    expect(text).not.toContain('artifacts: [');
+  });
 });

@@ -12000,6 +12000,12 @@ export interface McpRegistryServer {
      */
     resourceCount: number | null;
     /**
+     * What the server declared at its last check that reaches a CLI only through the CLI's own copy: `skills` (Skills over MCP), `tasks` (MCP Tasks, which Geniro follows to the end itself, so the call cannot run in the background). Empty until it was reached
+     * @type {Array<string>}
+     * @memberof McpRegistryServer
+     */
+    gatewayDrops: Array<McpRegistryServerGatewayDropsEnum>;
+    /**
      * 
      * @type {string}
      * @memberof McpRegistryServer
@@ -12075,6 +12081,15 @@ export const McpRegistryServerStatusEnum = {
     Failed: 'failed'
 } as const;
 export type McpRegistryServerStatusEnum = typeof McpRegistryServerStatusEnum[keyof typeof McpRegistryServerStatusEnum];
+
+/**
+ * @export
+ */
+export const McpRegistryServerGatewayDropsEnum = {
+    Skills: 'skills',
+    Tasks: 'tasks'
+} as const;
+export type McpRegistryServerGatewayDropsEnum = typeof McpRegistryServerGatewayDropsEnum[keyof typeof McpRegistryServerGatewayDropsEnum];
 
 /**
  * @export

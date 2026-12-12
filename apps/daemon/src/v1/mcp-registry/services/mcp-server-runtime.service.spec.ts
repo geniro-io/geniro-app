@@ -612,6 +612,49 @@ describe('McpServerRuntime.check', () => {
     });
   });
 
+  it('names what the server declares that only reaches a CLI through its own copy, and keeps it across a relaunch', async () => {
+    const h = harness();
+    const live = await serve({ tools: ['echo'], tasks: {} });
+    await putServer(h.store, null, 'tasked', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+
+    await h.runtime.check(null, 'tasked');
+
+    const stored = await h.store.files(null).getOrThrow('tasked');
+    expect(
+      h.runtime.rowFields(await h.runtime.stateOf(null, stored), stored.value)
+        .gatewayDrops,
+    ).toEqual(['tasks']);
+    const after = await relaunch(h);
+    expect(
+      after.runtime.rowFields(
+        await after.runtime.stateOf(null, stored),
+        stored.value,
+      ).gatewayDrops,
+    ).toEqual(['tasks']);
+  });
+
+  it('names nothing a server without extensions loses', async () => {
+    const h = harness();
+    const live = await serve({ tools: ['echo'] });
+    await putServer(h.store, null, 'plain', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+
+    await h.runtime.check(null, 'plain');
+
+    const stored = await h.store.files(null).getOrThrow('plain');
+    expect(
+      h.runtime.rowFields(await h.runtime.stateOf(null, stored), stored.value)
+        .gatewayDrops,
+    ).toEqual([]);
+  });
+
   it('says the CLI copy is off only while one moved copy is not kept on', async () => {
     const h = harness();
     const live = await serve({ tools: ['echo'] });
@@ -783,7 +826,7 @@ describe('McpServerRuntime across a relaunch', () => {
     expect(state).toMatchObject({
       status: 'ready',
       remembered: true,
-      inventory: { tools: 2, prompts: 0, resources: 0 },
+      inventory: { tools: 2, prompts: 0, resources: 0, extensions: [] },
     });
     expect(state.outcome?.at).toBe(before.outcome?.at);
     expect(live.connects()).toBe(1);

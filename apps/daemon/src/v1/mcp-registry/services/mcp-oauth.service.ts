@@ -116,9 +116,9 @@ export interface McpSignInCompletion {
 
 /**
  * Geniro's own OAuth sign-in to a remote registry server: discovery (RFC 9728,
- * then RFC 8414), PKCE S256, the client found in that order — dynamic
- * registration, Geniro's metadata document where the server takes one and the
- * document answers, or a client id the user entered — and the tokens, bound to
+ * then RFC 8414), PKCE S256, the client found in that order — Geniro's
+ * metadata document where the server takes one and the document answers,
+ * dynamic registration, or a client id the user entered — and the tokens, bound to
  * the server URL, kept
  * only in the server's Keychain item. Credentials go only to the endpoints
  * the server's own metadata names, never across a redirect.
@@ -326,12 +326,16 @@ export class McpOAuthService {
       );
     }
     if (query.error !== undefined || query.code === undefined) {
-      return fail(
-        `The sign-in to ${pending.name} was not finished. Return to Geniro to see why and try again.`,
-        `The sign-in was not finished: ${query.error_description ?? query.error ?? 'no code came back'}`,
+      const detail = `The sign-in was not finished: ${query.error_description ?? query.error ?? 'no code came back'}`;
+      const problem =
         query.error !== undefined && CLIENT_REFUSALS.has(query.error)
           ? 'client'
-          : null,
+          : null;
+      this.recordFailedSignIn(pending, detail, problem);
+      return fail(
+        `The sign-in to ${pending.name} was not finished. Return to Geniro to see why and try again.`,
+        detail,
+        problem,
       );
     }
     let tokens: OAuthTokens;
@@ -873,16 +877,6 @@ export class McpOAuthService {
         return { client: { ...stored, issuer } };
       }
     }
-    let refused: string | null = null;
-    if (metadata?.registration_endpoint !== undefined) {
-      try {
-        return {
-          client: await this.register(issuer, metadata, redirectUri, scope),
-        };
-      } catch (error) {
-        refused = errorText(error);
-      }
-    }
     if (
       metadata?.client_id_metadata_document_supported === true &&
       (await this.clientMetadataAnswers())
@@ -895,6 +889,16 @@ export class McpOAuthService {
           issuer,
         },
       };
+    }
+    let refused: string | null = null;
+    if (metadata?.registration_endpoint !== undefined) {
+      try {
+        return {
+          client: await this.register(issuer, metadata, redirectUri, scope),
+        };
+      } catch (error) {
+        refused = errorText(error);
+      }
     }
     return {
       required:

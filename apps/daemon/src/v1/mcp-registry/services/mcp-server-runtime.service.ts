@@ -19,6 +19,7 @@ import {
   type McpServerFile,
   type McpServerStatus,
 } from '../mcp-registry.types';
+import { gatewayDropsOf } from '../utils/gateway-drops';
 import { secretNamesOf } from '../utils/mcp-server-file';
 import {
   McpClientPool,
@@ -43,6 +44,8 @@ export interface McpServerInventory {
   tools: number;
   prompts: number;
   resources: number;
+  /** The extension ids the server declared. */
+  extensions: string[];
 }
 
 /** A server's state as a row and a turn read it. */
@@ -447,6 +450,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     return this.pool
       .use(launch, async (client) => {
         const offers = client.getServerCapabilities() ?? {};
+        const extensions = Object.keys(offers.extensions ?? {});
         const [tools, prompts, resources] = await Promise.all([
           offers.tools ? allTools(client) : null,
           offers.prompts ? client.listPrompts() : null,
@@ -459,10 +463,12 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         if (resources !== null) {
           this.rememberList(launch, 'resources', resources);
         }
+        this.rememberList(launch, 'extensions', extensions);
         return {
           tools: tools?.length ?? 0,
           prompts: prompts?.prompts.length ?? 0,
           resources: resources?.resources.length ?? 0,
+          extensions,
         };
       })
       .catch(() => null);
@@ -494,6 +500,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     | 'toolCount'
     | 'promptCount'
     | 'resourceCount'
+    | 'gatewayDrops'
     | 'lastCheckedAt'
     | 'signInProblem'
   > {
@@ -507,6 +514,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       toolCount: state.inventory?.tools ?? null,
       promptCount: state.inventory?.prompts ?? null,
       resourceCount: state.inventory?.resources ?? null,
+      gatewayDrops: gatewayDropsOf(state.inventory?.extensions ?? []),
       lastCheckedAt: state.outcome?.at ?? null,
       signInProblem: state.signInProblem,
     };
@@ -670,6 +678,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         this.lists.known(id, definition, 'resources'),
         'resources',
       ),
+      extensions: stringsOf(this.lists.known(id, definition, 'extensions')),
     };
   }
 }
@@ -681,6 +690,12 @@ function lengthOf(value: unknown, key: string): number {
       ? (value as Record<string, unknown>)[key]
       : undefined;
   return Array.isArray(list) ? list.length : 0;
+}
+
+function stringsOf(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === 'string')
+    : [];
 }
 
 /** The list and the name of a server id. */

@@ -8754,6 +8754,7 @@ describe('Chats — opening a team run reads its whole-run lists once', () => {
       runId: 'r1',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         text: 'and the tests too',
       },
     });
@@ -10930,6 +10931,7 @@ describe('Chats queued messages', () => {
       runId: 'r1',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         waitForAnswer: true,
         text: 'look at this',
         images: [{ mediaType: 'image/png', data: PNG_BASE64 }],
@@ -10998,6 +11000,7 @@ describe('Chats queued messages', () => {
       runId: 'r1',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         text: '',
         images: [{ mediaType: 'image/png', data: PNG_BASE64 }],
       },
@@ -11785,6 +11788,7 @@ describe('Chats queued messages', () => {
       '[aria-label="Queued messages"]',
     )!;
     expect(queueRegion.textContent).toContain('queued question');
+    expect(queueRegion.querySelector('[data-queued-client-id]')).not.toBeNull();
     expect(container.querySelector('textarea')!.value).toBe('');
 
     // The turn settles → the queued message fires and the run works again.
@@ -11795,6 +11799,12 @@ describe('Chats queued messages', () => {
       runId: 'r1',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: {
+          pressedAt: expect.any(String),
+          decision: 'queue',
+          rule: 'agent-working',
+          drainKicked: false,
+        },
         waitForAnswer: true,
         text: 'queued question',
       },
@@ -11841,6 +11851,7 @@ describe('Chats queued messages', () => {
       runId: 'r1',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         text: 'create pr',
       },
     });
@@ -11888,6 +11899,7 @@ describe('Chats queued messages', () => {
       runId: 'r1',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         text: 'change the plan',
       },
     });
@@ -11954,6 +11966,7 @@ describe('Chats queued messages', () => {
       runId: 'r1',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         text: 'one more thing',
       },
     });
@@ -12119,6 +12132,7 @@ describe('Chats queued messages', () => {
       runId: 'r1',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         waitForAnswer: true,
         text: '/compact',
       },
@@ -12208,6 +12222,32 @@ describe('Chats queued messages', () => {
 
     // Twice: the refused send, then the kicked drain that actually delivers.
     expect(api.sendChatMessage).toHaveBeenCalledTimes(2);
+    expect(api.sendChatMessage).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        sendMessageDto: expect.objectContaining({
+          pressTrace: {
+            pressedAt: expect.any(String),
+            decision: 'send',
+            rule: null,
+            drainKicked: false,
+          },
+        }),
+      }),
+    );
+    expect(api.sendChatMessage).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        sendMessageDto: expect.objectContaining({
+          pressTrace: {
+            pressedAt: expect.any(String),
+            decision: 'queue',
+            rule: 'run-busy',
+            drainKicked: true,
+          },
+        }),
+      }),
+    );
     expect(container.textContent).not.toContain('RUN_BUSY');
     expect(
       container.querySelector('[aria-label="Queued messages"]'),
@@ -12256,6 +12296,7 @@ describe('Chats queued messages', () => {
       runId: 'r1',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         waitForAnswer: true,
         text: 'first',
       },
@@ -12273,6 +12314,7 @@ describe('Chats queued messages', () => {
       runId: 'r1',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         waitForAnswer: true,
         text: 'second',
       },
@@ -12535,6 +12577,7 @@ describe('Chats queued messages', () => {
       runId: 'r1',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         waitForAnswer: true,
         text: 'held back',
       },
@@ -12572,6 +12615,7 @@ describe('Chats queued messages', () => {
       runId: 'r1',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         backgroundWork: 'ask',
         text: 'first',
       },
@@ -12610,6 +12654,7 @@ describe('Chats queued messages', () => {
       runId: 'r1',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         waitForAnswer: true,
         text: 'first',
       },
@@ -12627,6 +12672,7 @@ describe('Chats queued messages', () => {
       runId: 'r1',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         waitForAnswer: true,
         text: 'second',
       },
@@ -12728,6 +12774,7 @@ describe('Chats queued messages', () => {
       runId: 'r2',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         waitForAnswer: true,
         text: 'second run',
       },
@@ -12980,6 +13027,7 @@ describe('Chats queued messages', () => {
       runId: 'r1',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         waitForAnswer: true,
         text: 'the second\nthought',
       },
@@ -13006,6 +13054,7 @@ describe('Chats queued messages', () => {
       runId: 'r1',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         text: 'urgent',
         backgroundWork: 'ask',
       },
@@ -13136,6 +13185,7 @@ describe('Chats queued messages', () => {
         runId: 'r1',
         sendMessageDto: {
           clientMessageId: expect.any(String),
+          pressTrace: expect.any(Object),
           waitForAnswer: true,
           text: 'second draft',
         },
@@ -13612,6 +13662,7 @@ describe('Chats queued messages', () => {
       runId: 'r1',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         waitForAnswer: true,
         text: 'later message',
       },
@@ -13842,6 +13893,7 @@ describe('Chats run composer chips', () => {
       runId: 'w1',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         text: 'and the tests too',
       },
     });
@@ -14219,6 +14271,7 @@ describe('Chats queued messages — a team run', () => {
       runId: 'w1',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         backgroundWork: 'ask',
         text: 'collect my feedback first',
       },
@@ -22863,6 +22916,7 @@ describe('Chats — a queue in a thread you are not watching', () => {
       runId: 'r1',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         waitForAnswer: true,
         text: QUEUED,
       },
@@ -22962,6 +23016,7 @@ describe('Chats — a queue in a thread you are not watching', () => {
       runId: 'r1',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         waitForAnswer: true,
         text: QUEUED,
       },
@@ -25773,6 +25828,7 @@ describe('Chats — a send and a paste that outlive a thread switch', () => {
       runId: 'r1',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         text: 'what is wrong here',
         images: [{ mediaType: 'image/png', data: READ_BASE64 }],
       },
@@ -25802,6 +25858,7 @@ describe('Chats — a send and a paste that outlive a thread switch', () => {
       runId: 'r-new',
       sendMessageDto: {
         clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
         text: 'first message',
         images: [{ mediaType: 'image/png', data: READ_BASE64 }],
       },

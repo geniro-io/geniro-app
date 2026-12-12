@@ -307,3 +307,48 @@ describe('useMessageQueue drain', () => {
     expect(queue.current.steerOutcomes.get(id)).toBeUndefined();
   });
 });
+
+describe('useMessageQueue press trace', () => {
+  const pressTrace = {
+    pressedAt: '2026-12-12T10:00:00.000Z',
+    decision: 'queue' as const,
+    rule: 'agent-working' as const,
+    drainKicked: false,
+  };
+
+  it('hands the queued press trace to the send of the drain and of Send now', async () => {
+    const queue = mount();
+    const sent: { text: string; trace: unknown }[] = [];
+    const handlers: MessageQueueHandlers = {
+      activeRunId: () => 'run-1',
+      send: (_runId, text, _images, _id, _terms, trace) => {
+        sent.push({ text, trace });
+        return Promise.resolve();
+      },
+      isWorking: () => false,
+      onHeldForAnswer: () => {},
+      onFailed: () => {},
+    };
+    queue.current.handlersRef.current = handlers;
+    let steered = '';
+    act(() => {
+      queue.current.enqueue('run-1', { text: 'one', images: [], pressTrace });
+      steered = queue.current.enqueue('run-1', {
+        text: 'two',
+        images: [],
+        pressTrace: { ...pressTrace, rule: 'behind-queue' },
+      });
+      queue.current.enqueue('run-1', { text: 'three', images: [] });
+    });
+
+    await act(() => queue.current.steer(steered));
+    await act(() => queue.current.drain('run-1'));
+    await act(() => queue.current.drain('run-1'));
+
+    expect(sent).toEqual([
+      { text: 'two', trace: { ...pressTrace, rule: 'behind-queue' } },
+      { text: 'one', trace: pressTrace },
+      { text: 'three', trace: undefined },
+    ]);
+  });
+});

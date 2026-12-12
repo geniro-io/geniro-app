@@ -245,6 +245,9 @@ export class TeamsController {
       dto.images,
       dto.clientMessageId,
       dto.backgroundWork,
+      undefined,
+      undefined,
+      dto.pressTrace,
     );
   }
 

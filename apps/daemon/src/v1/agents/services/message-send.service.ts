@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConflictException } from '@packages/common';
 
-import type { ItemWire } from '../chat.types';
+import type { ItemWire, PressTrace } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { itemToWire } from '../utils/item-wire';
 
@@ -17,6 +17,7 @@ export class MessageSendService {
     text: string,
     clientMessageId: string | undefined,
     deliver: () => Promise<ItemWire>,
+    pressTrace?: PressTrace,
   ): Promise<ItemWire> {
     if (clientMessageId === undefined) {
       return deliver();
@@ -58,6 +59,7 @@ export class MessageSendService {
           runId,
           delivered.id,
           clientMessageId,
+          pressTrace,
         ),
       );
     } finally {

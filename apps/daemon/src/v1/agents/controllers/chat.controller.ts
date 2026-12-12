@@ -755,6 +755,7 @@ export class ChatController {
       clientMessageId: dto.clientMessageId,
       backgroundWork: dto.backgroundWork,
       waitForAnswer: dto.waitForAnswer,
+      pressTrace: dto.pressTrace,
     });
   }
 

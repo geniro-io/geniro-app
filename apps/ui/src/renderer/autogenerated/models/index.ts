@@ -20851,6 +20851,12 @@ export interface SendMessageDto {
      * @memberof SendMessageDto
      */
     waitForAnswer?: boolean;
+    /**
+     * When the composer pressed Send and what it decided then; stored on the user row for diagnostics only
+     * @type {SendMessageDtoPressTrace}
+     * @memberof SendMessageDto
+     */
+    pressTrace?: SendMessageDtoPressTrace;
 }
 
 
@@ -20885,6 +20891,58 @@ export interface SendMessageDtoImagesInner {
     data: string;
 }
 
+
+/**
+ * 
+ * @export
+ * @interface SendMessageDtoPressTrace
+ */
+export interface SendMessageDtoPressTrace {
+    /**
+     * 
+     * @type {string}
+     * @memberof SendMessageDtoPressTrace
+     */
+    pressedAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SendMessageDtoPressTrace
+     */
+    decision: SendMessageDtoPressTraceDecisionEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof SendMessageDtoPressTrace
+     */
+    rule: SendMessageDtoPressTraceRuleEnum | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SendMessageDtoPressTrace
+     */
+    drainKicked: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const SendMessageDtoPressTraceDecisionEnum = {
+    Send: 'send',
+    Queue: 'queue'
+} as const;
+export type SendMessageDtoPressTraceDecisionEnum = typeof SendMessageDtoPressTraceDecisionEnum[keyof typeof SendMessageDtoPressTraceDecisionEnum];
+
+/**
+ * @export
+ */
+export const SendMessageDtoPressTraceRuleEnum = {
+    AgentWorking: 'agent-working',
+    BehindQueue: 'behind-queue',
+    RunBusy: 'run-busy'
+} as const;
+export type SendMessageDtoPressTraceRuleEnum = typeof SendMessageDtoPressTraceRuleEnum[keyof typeof SendMessageDtoPressTraceRuleEnum];
 
 /**
  * 

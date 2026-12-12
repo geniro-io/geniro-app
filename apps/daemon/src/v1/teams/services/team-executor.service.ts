@@ -65,6 +65,7 @@ import {
   type ItemWire,
   type McpTurnLoadout,
   type PersistedResetWake,
+  type PressTrace,
   type RestartContinuation,
   type RestartContinuationCall,
   type ReviewPayload,
@@ -2919,6 +2920,7 @@ export class TeamExecutorService
     storedText?: string,
     /** The review this message sends, which waits for the lead's turn to end. */
     review?: ReviewDelivery,
+    pressTrace?: PressTrace,
   ): Promise<ItemWire> {
     const em = this.em.fork();
     const run = await this.assertRunTakesMessage(em, runId, text, images);
@@ -2969,6 +2971,7 @@ export class TeamExecutorService
           review?.payload,
         );
       },
+      pressTrace,
     );
   }
 

@@ -636,6 +636,7 @@ class FakeItemDao {
     runId: string,
     itemId: string,
     clientMessageId: string,
+    pressTrace?: unknown,
   ): Promise<Item> {
     const item = this.items.find(
       (row) => row.runId === runId && row.id === itemId,
@@ -646,6 +647,7 @@ class FakeItemDao {
     item.payload = JSON.stringify({
       ...JSON.parse(item.payload),
       clientMessageId,
+      ...(pressTrace === undefined ? {} : { pressTrace }),
     });
     return item;
   }
@@ -8880,6 +8882,38 @@ describe('ChatService', () => {
     await drain();
     expect(await send('first', 'phone-1')).toEqual(first);
     expect(claude.handles).toHaveLength(1);
+  });
+
+  it('stores the press trace on the user row of a new turn and of a delivered follow-up, and nothing without one', async () => {
+    const { service, claude } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    const pressTrace = {
+      pressedAt: '2026-12-12T17:07:20.000Z',
+      decision: 'send' as const,
+      rule: null,
+      drainKicked: false,
+    };
+    const opening = await service.sendMessage(run.id, 'first', [], {
+      clientMessageId: 'phone-1',
+      pressTrace,
+    });
+    expect(opening.payload).toMatchObject({ pressTrace });
+    const queued = {
+      ...pressTrace,
+      decision: 'queue' as const,
+      rule: 'agent-working' as const,
+    };
+    const followUp = await service.sendMessage(run.id, 'second', [], {
+      clientMessageId: 'phone-2',
+      pressTrace: queued,
+    });
+    expect(followUp.payload).toMatchObject({ pressTrace: queued });
+    const plain = await service.sendMessage(run.id, 'third', [], {
+      clientMessageId: 'phone-3',
+    });
+    expect(plain.payload).not.toHaveProperty('pressTrace');
+    claude.finish();
+    await drain();
   });
 
   it("persists an Apply's selection on the message row it sends, once per press", async () => {

@@ -48,10 +48,7 @@ function button(label: string): HTMLButtonElement {
   const found = [
     ...document.body.querySelectorAll<HTMLButtonElement>('button'),
   ].find(
-    (el) =>
-      (
-        el.querySelector('[data-slot="button-busy-label"]') ?? el
-      ).textContent?.trim() === label,
+    (el) => (el.getAttribute('aria-label') ?? el.textContent)?.trim() === label,
   );
   if (!found) {
     throw new Error(`no "${label}" button (saw: ${document.body.textContent})`);
@@ -106,6 +103,19 @@ describe('ConfirmDialog', () => {
     click(button('Cancel'));
     expect(onConfirm).not.toHaveBeenCalled();
     expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('holds the confirm button’s width while busy and names the work to assistive tech', () => {
+    render();
+    expect(button('Delete').getAttribute('aria-label')).toBeNull();
+
+    render({ busy: true });
+    const confirm = button('Deleting…');
+    // The resting label, hidden, keeps the width, so Cancel does not move.
+    expect(
+      confirm.querySelector('[data-slot="button-label"]')?.textContent,
+    ).toBe('Delete');
+    expect(confirm.querySelector('[data-slot="button-busy-label"]')).toBeNull();
   });
 
   it('ignores Escape while busy, so a half-done delete keeps its dialog', () => {

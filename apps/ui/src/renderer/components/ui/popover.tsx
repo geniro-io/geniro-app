@@ -8,6 +8,7 @@ import { pushEscapeLayer } from './escape-layers';
 import { closeOnFrameFocus } from './frame-focus';
 import { MenuAnchorContext } from './menu-anchor';
 import { isInModalAbove } from './modal-above';
+import { followTrigger, uncappedRect } from './panel-placement';
 import { useReturnFocus } from './return-focus';
 import { showInTopLayer } from './top-layer';
 import { cn } from './utils';
@@ -181,7 +182,7 @@ export function Popover({
         return;
       }
       const rect = trigger.getBoundingClientRect();
-      const panel = panelEl?.getBoundingClientRect();
+      const panel = panelEl === null ? null : uncappedRect(panelEl);
       const height = panel?.height ?? 0;
       const width = panel?.width ?? 0;
       // What each side actually has, once the 6px gap and the edge margin are
@@ -239,12 +240,7 @@ export function Popover({
       });
     };
     measure();
-    window.addEventListener('resize', measure);
-    document.addEventListener('scroll', measure, true);
-    return () => {
-      window.removeEventListener('resize', measure);
-      document.removeEventListener('scroll', measure, true);
-    };
+    return followTrigger(() => panelRef.current, measure);
   }, [open, anchor, side, align, triggerRef, panelEl]);
 
   React.useEffect(() => {

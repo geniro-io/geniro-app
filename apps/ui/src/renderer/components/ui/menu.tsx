@@ -11,8 +11,10 @@ import { Kbd } from './kbd';
 import { MenuAnchorContext } from './menu-anchor';
 import { isInModalAbove } from './modal-above';
 import { PALETTE_BORDER_CLASS } from './palette';
+import { followTrigger, uncappedRect } from './panel-placement';
 import { POPOVER_PANEL_SELECTOR, popoverSurface } from './popover';
 import { useReturnFocus } from './return-focus';
+import { showInTopLayer } from './top-layer';
 import { cn } from './utils';
 
 /** One selectable row. `value` is what `onSelect` reports back. */
@@ -524,13 +526,16 @@ export function Menu({
       );
     };
     measure();
-    window.addEventListener('resize', measure);
-    document.addEventListener('scroll', measure, true);
-    return () => {
-      window.removeEventListener('resize', measure);
-      document.removeEventListener('scroll', measure, true);
-    };
+    return followTrigger(() => panelRef.current, measure);
   }, [open, floating, side, effectiveSide, align, measuredTriggerRef]);
+
+  // The top layer, so no transform or stacking context above the trigger can
+  // move or cover a floating panel. Declared before the pass that measures it.
+  React.useLayoutEffect(() => {
+    if (box !== null && panelRef.current !== null) {
+      showInTopLayer(panelRef.current);
+    }
+  }, [box]);
 
   React.useLayoutEffect(() => {
     if (!open) {
@@ -572,10 +577,7 @@ export function Menu({
     }
     // The panel's NATURAL size is what every decision below is made on: a cap
     // left in place would make a panel that now fits look as short as it was.
-    const appliedMaxHeight = panel.style.maxHeight;
-    panel.style.maxHeight = '';
-    const rect = panel.getBoundingClientRect();
-    panel.style.maxHeight = appliedMaxHeight;
+    const rect = uncappedRect(panel);
     const floatingSubmenu = side === 'right' && floating;
     if (!floatingSubmenu && rect.right > window.innerWidth) {
       // A floating panel is placed by an inline offset, so it is corrected by
@@ -923,6 +925,7 @@ export function Menu({
     <div
       ref={panelRef}
       id={id}
+      popover={box === null ? undefined : 'manual'}
       // The panel and its listbox are two elements (see the rows container
       // below), so what carries the surface and the placement needs a hook of
       // its own — `[role="listbox"]` now finds the rows, which have neither.
@@ -986,6 +989,8 @@ export function Menu({
             ? 'bottom-full mb-[6px]'
             : 'top-full mt-[6px]'),
         box === null && (align === 'start' && !flipped ? 'left-0' : 'right-0'),
+        // The browser's own popover box: a centred, padded panel.
+        box !== null && 'inset-auto m-0 p-0 text-inherit',
         className,
       )}>
       {replacing && onCloseSubmenu ? (

@@ -386,6 +386,36 @@ describe('ModelSettingsSelect', () => {
     expect(submenuRow(el, 'project default')).toBeDefined();
   });
 
+  it('says its default row passes no model, unlike a CLI’s own “Default” entry', () => {
+    const { el } = render({ model: null });
+
+    open(el);
+    openAxis(el, 'Model');
+
+    expect(submenuRow(el, 'default model')?.textContent).toContain(
+      'No model sent — the agent’s own setting decides',
+    );
+  });
+
+  it('leaves an inherited default row as its own label', () => {
+    const { el } = render({
+      model: null,
+      inherited: {
+        label: 'project default',
+        model: 'claude-opus-5',
+        effort: null,
+        parameterValues: {},
+      },
+    });
+
+    open(el);
+    openAxis(el, 'Model');
+
+    expect(submenuRow(el, 'project default')?.textContent).not.toContain(
+      'No model sent',
+    );
+  });
+
   it('shows an own value, checked, over the inherited one', () => {
     const { el } = render({
       model: 'auto-smart',

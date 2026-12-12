@@ -2,9 +2,10 @@
 import * as React from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { stubCssZoom } from '../../__tests__/stub-css-zoom';
+import { stubTopLayer } from '../../__tests__/stub-top-layer';
 import { POINTER_GRACE_MS } from '../use-pointer-grace';
 import { Dialog } from './dialog';
 import { Menu, type MenuGroup } from './menu';
@@ -1800,6 +1801,104 @@ describe('Menu — escaping a clipping container', () => {
 
     expect(panel(el).style.position).toBe('');
     expect(panel(el).className).toContain('top-full');
+  });
+
+  describe('in the top layer', () => {
+    let topLayer: ReturnType<typeof stubTopLayer>;
+    beforeEach(() => {
+      topLayer = stubTopLayer();
+    });
+    afterEach(() => {
+      topLayer.restore();
+    });
+
+    const renderFloating = (
+      wrap: (menu: React.ReactElement) => React.ReactElement,
+    ): HTMLDivElement => {
+      const { ref } = triggerAt({ top: 300, bottom: 340, left: 120 });
+      return render(
+        wrap(
+          <Menu
+            open
+            anchor="viewport"
+            triggerRef={ref}
+            side="bottom"
+            groups={BRANCHES}
+            onSelect={() => {}}
+            onClose={() => {}}
+          />,
+        ),
+      );
+    };
+
+    it('shows a floating panel there, so no transform above its trigger can move or cover it', () => {
+      const el = renderFloating((menu) => (
+        <div style={{ transform: 'translateY(200px)' }}>{menu}</div>
+      ));
+      const floating = panel(el);
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+
+      expect(floating.getAttribute('popover')).toBe('manual');
+      expect(floating.matches(':popover-open')).toBe(true);
+      expect(topLayer.shown).toEqual([floating]);
+      // Against the browser's own popover box: a centred panel with padding.
+      expect(floating.className.split(/\s+/)).toEqual(
+        expect.arrayContaining(['inset-auto', 'm-0', 'p-0']),
+      );
+    });
+
+    it('lands over the dialog it was opened from', () => {
+      renderFloating((menu) => (
+        <Dialog open onClose={vi.fn()} title="Above">
+          {menu}
+        </Dialog>
+      ));
+      const floating = panel(document.body);
+
+      expect(topLayer.shown).toHaveLength(2);
+      expect(topLayer.shown.at(-1)).toBe(floating);
+    });
+
+    it('shows a second level after the panel it came from, so it lands over it', () => {
+      const { ref } = triggerAt({ top: 100, bottom: 140, left: 120 });
+      const el = render(
+        <Menu
+          open
+          anchor="viewport"
+          triggerRef={ref}
+          side="bottom"
+          groups={[
+            {
+              items: [
+                {
+                  value: 'axis',
+                  label: 'Effort',
+                  submenu: [{ items: [ONE_ROW] }],
+                },
+              ],
+            },
+          ]}
+          onSelect={() => {}}
+          onClose={() => {}}
+        />,
+      );
+      act(() => {
+        rows(el)[0]!.click();
+      });
+
+      expect(topLayer.shown).toEqual([panel(el), secondLevel(el)]);
+    });
+
+    it('leaves an ancestor-placed panel in its ancestor’s layer', () => {
+      const el = render(
+        <Menu open groups={BRANCHES} onSelect={() => {}} onClose={() => {}} />,
+      );
+
+      expect(panel(el).hasAttribute('popover')).toBe(false);
+      expect(topLayer.shown).toEqual([]);
+    });
   });
 });
 

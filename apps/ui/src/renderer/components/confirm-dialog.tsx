@@ -43,7 +43,7 @@ export function ConfirmDialog({
    * red button there says the opposite of the sentence above it.
    */
   confirmVariant?: 'destructive' | 'default';
-  /** Replaces `confirmLabel` while busy (e.g. "Deleting…"). */
+  /** The confirm button's name while busy (e.g. "Deleting…"), its spinner standing over the label. */
   busyLabel: string;
   /** Disables the confirm button alone; Cancel stays usable. */
   confirmDisabled?: boolean;
@@ -94,7 +94,7 @@ export function ConfirmDialog({
                 type="button"
                 variant={confirmVariant}
                 busy={busy}
-                busyLabel={busyLabel}
+                aria-label={busy ? busyLabel : undefined}
                 disabled={confirmDisabled}
                 onClick={onConfirm}>
                 {confirmLabel}

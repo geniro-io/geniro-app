@@ -1381,8 +1381,10 @@ describe('useArchiveThread — linked board cards', () => {
 
     expect(archive).not.toHaveBeenCalled();
     expect(
-      document.body.querySelector('button[aria-busy="true"]')?.textContent,
-    ).toContain('Archiving…');
+      document.body
+        .querySelector('button[aria-busy="true"]')
+        ?.getAttribute('aria-label'),
+    ).toBe('Archiving…');
 
     await act(async () => {
       read.resolve([prResult({ state: 'merged' })]);

@@ -566,6 +566,10 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
           {
             value: encode(MODEL, DEFAULT),
             label: inherited?.label ?? 'default model',
+            subLabel:
+              inherited === undefined
+                ? 'No model sent — the agent’s own setting decides'
+                : undefined,
             checked: model === null && !customModel,
           },
           ...(onCustomModel === undefined

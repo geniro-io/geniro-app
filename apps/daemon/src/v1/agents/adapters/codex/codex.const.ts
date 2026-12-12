@@ -21,6 +21,24 @@ export const CODEX_MODEL_MISMATCH_MESSAGE =
   'Codex reported model %served for this turn; requested %requested.';
 
 /**
+ * Said once per conversation when no model was picked and the `model` of
+ * codex's config.toml is not one this ChatGPT sign-in can run, so the turn
+ * runs on the sign-in's own default instead of failing.
+ */
+export const CODEX_MODEL_SUBSTITUTED_MESSAGE =
+  "codex's config.toml names %configured, which this ChatGPT sign-in cannot run, so this conversation runs on %model, the sign-in's default. Pick a model in the model menu to choose another.";
+
+/** The provider `thread/start` names for OpenAI's own models. */
+export const CODEX_OPENAI_PROVIDER = 'openai';
+
+/**
+ * `account/read`'s `account.type` for a ChatGPT sign-in — the one whose
+ * models codex limits to what `model/list` offers it (measured on 0.177.3:
+ * any other model fails its turn with `modelNotFound`).
+ */
+export const CODEX_CHATGPT_ACCOUNT_TYPE = 'chatgpt';
+
+/**
  * The config-override flag the CLI takes at spawn (`-c key=value`, a dotted
  * path with a TOML value).
  */
@@ -129,6 +147,7 @@ export const CODEX_METHODS = {
   backgroundTerminalsList: 'thread/backgroundTerminals/list',
   backgroundTerminalsTerminate: 'thread/backgroundTerminals/terminate',
   modelList: 'model/list',
+  accountRead: 'account/read',
   skillsList: 'skills/list',
   rateLimitsRead: 'account/rateLimits/read',
   configRead: 'config/read',

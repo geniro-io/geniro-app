@@ -94,6 +94,12 @@ export class CodexSession implements TurnDriver {
   threadId: string | null = null;
   /** The model the thread runs on, as codex last stated it. */
   threadModel: string | null = null;
+  /**
+   * The model a turn with none picked runs on instead of the config's own,
+   * which this sign-in cannot run; null once checked and not needed,
+   * undefined until then.
+   */
+  substituteModel: string | null | undefined = undefined;
   /** The speed tier the thread runs on, as codex last stated it. */
   threadServiceTier: string | null = null;
   /** The newest token reading — the window's size between turns. */

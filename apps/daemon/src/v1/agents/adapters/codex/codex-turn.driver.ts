@@ -22,13 +22,16 @@ import {
   CODEX_ACTIVE_WRITER_MARKER,
   CODEX_ACTIVE_WRITER_RETRIES,
   CODEX_ACTIVE_WRITER_RETRY_MS,
+  CODEX_CHATGPT_ACCOUNT_TYPE,
   CODEX_COMPACT_PROMPT,
   CODEX_DELEGATE_LABEL_MAX_CHARS,
   CODEX_FAILED_TOOL_RESULT,
   CODEX_METHODS,
   CODEX_MODEL_MISMATCH_MESSAGE,
+  CODEX_MODEL_SUBSTITUTED_MESSAGE,
   CODEX_NOTIFICATIONS,
   CODEX_OLLAMA_PROVIDER,
+  CODEX_OPENAI_PROVIDER,
   CODEX_REASONING_SUMMARY,
   CODEX_SERVER_REQUESTS,
   CODEX_STEER_ANSWER_GRACE_MS,
@@ -69,6 +72,7 @@ import {
 } from './utils/codex-items.utils';
 import { codexTurnMcpOverrides } from './utils/codex-mcp.utils';
 import { withModelRefusalHint } from './utils/codex-model-errors.utils';
+import { codexModelInsteadOf } from './utils/codex-models.utils';
 import {
   codexServiceTierOf,
   priceAtServiceTier,
@@ -91,6 +95,8 @@ export type CodexPendingKind =
   | 'hooks_list'
   | 'thread_start'
   | 'thread_resume'
+  | 'account_read'
+  | 'model_list'
   | 'turn_start'
   | 'compact'
   | 'turn_steer'
@@ -362,9 +368,12 @@ export class CodexTurnDriver {
       return;
     }
     const { policy } = this.options;
+    const model = this.input.model
+      ? (ollamaModelName(this.input.model) ?? this.input.model)
+      : (this.session.substituteModel ?? null);
     const collaborationMode = this.session.collaborationModeFor(
       policy.plan,
-      ollamaModelName(this.input.model) ?? this.input.model ?? null,
+      model,
       this.input.effort ?? null,
     );
     this.switchesPlanMode = collaborationMode !== null;
@@ -377,9 +386,7 @@ export class CodexTurnDriver {
         cwd: this.input.cwd,
         approvalPolicy: policy.approvalPolicy,
         sandboxPolicy: policy.sandboxPolicy,
-        ...(this.input.model
-          ? { model: ollamaModelName(this.input.model) ?? this.input.model }
-          : {}),
+        ...(model ? { model } : {}),
         ...(this.input.effort ? { effort: this.input.effort } : {}),
         // Never `serviceTier`: that sticks to the thread, across a resume too
         // (measured on 0.166.0), so the user's own `codex resume` would stay on it.
@@ -476,6 +483,40 @@ export class CodexTurnDriver {
         events.push({ type: 'session', sessionId: threadId });
         if (this.session.threadModel) {
           events.push({ type: 'turn_model', model: this.session.threadModel });
+        }
+        this.beginOnRunnableModel(asString(record?.modelProvider), events);
+        break;
+      }
+      case 'account_read':
+        if (
+          asString(asRecord(asRecord(result)?.account)?.type) ===
+          CODEX_CHATGPT_ACCOUNT_TYPE
+        ) {
+          this.session.request(
+            CODEX_METHODS.modelList,
+            {},
+            'model_list',
+            events,
+          );
+          break;
+        }
+        this.session.substituteModel = null;
+        this.beginTurn(events);
+        break;
+      case 'model_list': {
+        const configured = this.session.threadModel;
+        const instead =
+          configured === null ? null : codexModelInsteadOf(configured, result);
+        this.session.substituteModel = instead;
+        if (configured !== null && instead !== null) {
+          events.push({
+            type: 'notice',
+            severity: 'info',
+            message: CODEX_MODEL_SUBSTITUTED_MESSAGE.replace(
+              '%configured',
+              configured,
+            ).replace('%model', instead),
+          });
         }
         this.beginTurn(events);
         break;
@@ -622,6 +663,16 @@ export class CodexTurnDriver {
     deliveryId: string | null = null,
   ): AgentEvent[] {
     switch (kind) {
+      case 'account_read':
+      case 'model_list': {
+        this.session.log(
+          `codex: could not tell whether this sign-in runs its config's model (${message})`,
+        );
+        this.session.substituteModel = null;
+        const events: AgentEvent[] = [];
+        this.beginTurn(events);
+        return events;
+      }
       case 'config_read': {
         // The conversation still opens — without the switches, said out loud
         // rather than run on a surface nobody chose.
@@ -732,6 +783,28 @@ export class CodexTurnDriver {
           },
         ];
     }
+  }
+
+  /**
+   * Begin the turn — first, when none was picked and codex runs OpenAI's own
+   * models, asking whether this sign-in can run the model codex's config
+   * names: a ChatGPT sign-in runs only what `model/list` offers it, and fails
+   * the turn on any other. Asked once per conversation.
+   */
+  private beginOnRunnableModel(
+    provider: string | null,
+    events: AgentEvent[],
+  ): void {
+    if (
+      this.input.model ||
+      this.session.substituteModel !== undefined ||
+      provider !== CODEX_OPENAI_PROVIDER ||
+      this.session.threadModel === null
+    ) {
+      this.beginTurn(events);
+      return;
+    }
+    this.session.request(CODEX_METHODS.accountRead, {}, 'account_read', events);
   }
 
   /** What `thread/start` and `thread/resume` both carry about this turn. */

@@ -109,7 +109,7 @@ describe('the model line', () => {
     const line = container.querySelector(
       '[data-slot="context-breakdown"] [data-slot="context-model"]',
     );
-    expect(line?.textContent).toBe('claude-opus-5$5 / $25 per 1M');
+    expect(line?.textContent).toBe('claude-opus-5$5 in / $25 out per 1M');
   });
 
   it('names the run’s model and its price with the plan when no breakdown names it', () => {
@@ -138,7 +138,7 @@ describe('the model line', () => {
     const line = container.querySelector(
       '[data-slot="plan-limits"] [data-slot="context-model"]',
     );
-    expect(line?.textContent).toBe('grok-4.7-high$2 / $6 per 1M');
+    expect(line?.textContent).toBe('grok-4.7-high$2 in / $6 out per 1M');
     expect(
       container.querySelectorAll('[data-slot="model-price"]'),
     ).toHaveLength(1);
@@ -166,7 +166,7 @@ describe('the model line', () => {
     );
     expect(
       container.querySelector('[data-slot="context-model"]')?.textContent,
-    ).toBe('gpt-6.1-sol$2 / $10 per 1M');
+    ).toBe('gpt-6.1-sol$2 in / $10 out per 1M');
   });
 
   it('names the model once, in the breakdown, when the breakdown names it, a plan beside or not', () => {

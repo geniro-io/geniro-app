@@ -8,8 +8,10 @@ import { registerOverlayCloser } from '../overlay-closers';
 import { usePhoneBackEntry } from '../use-phone-back-entry';
 import { pushEscapeLayer } from './escape-layers';
 import { useReturnFocus } from './return-focus';
+import { Row, RowText } from './row';
 import { showInTopLayer } from './top-layer';
 import { PANEL_EXIT_MS, usePresence } from './use-presence';
+import { useSheetDrag } from './use-sheet-drag';
 import { cn } from './utils';
 
 /** The history-entry owner of an open bottom sheet (see `usePhoneBackEntry`). */
@@ -21,19 +23,23 @@ const BOTTOM_SHEET_BACK_OWNER = 'bottom-sheet';
  * It rises over a scrim in the panel step and leaves a third faster; reduced
  * motion only fades it. Shown in the top layer, so nothing paints over it.
  *
- * Back, Escape and a press on the scrim close it, each once: it holds a
- * browser history entry while open and every way out pops that entry.
+ * Back, Escape, a press on the scrim, a swipe down and its Done (`done`) close
+ * it, each once: it holds a browser history entry while open and every way out
+ * pops that entry.
  */
 export function BottomSheet({
   open,
   onClose,
   title,
+  done = false,
   children,
   className,
 }: {
   open: boolean;
   onClose: () => void;
   title?: React.ReactNode;
+  /** A Done press in the title row, for a sheet whose picks leave it open. */
+  done?: boolean;
   children: React.ReactNode;
   className?: string;
 }): React.JSX.Element | null {
@@ -47,6 +53,14 @@ export function BottomSheet({
   // while it is still on screen, leaving.
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   useReturnFocus(mounted, undefined, () => rootRef.current);
+  const panelRef = React.useRef<HTMLDivElement | null>(null);
+  const scrimRef = React.useRef<HTMLDivElement | null>(null);
+  useSheetDrag({
+    panel: panelRef,
+    scrim: scrimRef,
+    enabled: mounted && !leaving,
+    onDismiss: close,
+  });
 
   React.useEffect(() => {
     if (!open) {
@@ -86,6 +100,7 @@ export function BottomSheet({
       )}
       onClick={close}>
       <div
+        ref={scrimRef}
         aria-hidden="true"
         className={cn(
           'absolute inset-0 bg-overlay',
@@ -93,6 +108,7 @@ export function BottomSheet({
         )}
       />
       <div
+        ref={panelRef}
         className={cn(
           'relative z-10 flex max-h-[85dvh] w-full flex-col rounded-t-sheet bg-card px-[8px] pt-[8px] pb-[max(22px,env(safe-area-inset-bottom))]',
           leaving ? 'animate-sheet-out-down' : 'animate-sheet-in-up',
@@ -102,16 +118,35 @@ export function BottomSheet({
         onClick={(event) => event.stopPropagation()}>
         <span
           aria-hidden="true"
+          data-slot="bottom-sheet-grip"
           className="mx-auto mb-[8px] h-[4px] w-[36px] shrink-0 rounded-[2px] bg-hint/50"
         />
-        {title === undefined ? null : (
-          <div
-            data-slot="bottom-sheet-title"
-            className="px-[12px] pt-[4px] pb-[8px] text-[13px] text-muted-foreground">
-            {title}
-          </div>
+        {title === undefined && !done ? null : (
+          <Row
+            gap={2}
+            className={cn(
+              'px-[12px] pt-[4px] pb-[8px]',
+              done && 'pt-0 pr-[2px] pb-[2px]',
+            )}>
+            <RowText
+              data-slot="bottom-sheet-title"
+              className="flex-1 text-[13px] text-muted-foreground">
+              {title}
+            </RowText>
+            {done ? (
+              <button
+                type="button"
+                data-slot="bottom-sheet-done"
+                className="h-touch shrink-0 rounded-control px-[10px] text-[15px] font-semibold text-foreground transition-colors duration-fast ease-standard focus-outline is-hover:bg-accent"
+                onClick={close}>
+                Done
+              </button>
+            ) : null}
+          </Row>
         )}
-        <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
+          {children}
+        </div>
       </div>
     </div>,
     document.body,

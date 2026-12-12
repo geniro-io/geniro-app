@@ -393,7 +393,7 @@ describe('ComposerPanel — settings that stay open on a pick', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('on a phone, stays on the drilled level and redraws its check', () => {
+  it('on a phone, returns to the list after a pick and shows the new value there, the sheet still open', async () => {
     Object.defineProperty(window, 'matchMedia', {
       configurable: true,
       value: (query: string) => ({
@@ -411,6 +411,12 @@ describe('ComposerPanel — settings that stay open on a pick', () => {
       click(rowOf(document.body, 'high'));
 
       expect(onClose).not.toHaveBeenCalled();
+      expect(
+        document.querySelector('[data-slot="composer-panel-back"]'),
+      ).toBeNull();
+      expect(rowOf(document.body, 'effort').textContent).toContain('high');
+
+      click(rowOf(document.body, 'effort'));
       expect(rowOf(document.body, 'high').getAttribute('aria-checked')).toBe(
         'true',
       );
@@ -418,8 +424,164 @@ describe('ComposerPanel — settings that stay open on a pick', () => {
         'false',
       );
 
-      click(document.querySelector('[data-slot="composer-panel-back"]'));
-      expect(rowOf(document.body, 'effort').textContent).toContain('high');
+      click(document.querySelector('[data-slot="bottom-sheet-done"]'));
+      await vi.waitFor(() => {
+        expect(onClose).toHaveBeenCalledTimes(1);
+      });
+    } finally {
+      Reflect.deleteProperty(window, 'matchMedia');
+    }
+  });
+});
+
+describe('ComposerPanel — a phone row that hands on to another control', () => {
+  it('closes the sheet from a level that stays open on picks', async () => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: (query: string) => ({
+        matches: true,
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }),
+    });
+    try {
+      const onClose = vi.fn();
+      const onSelect = vi.fn();
+      container = document.createElement('div');
+      document.body.appendChild(container);
+      root = createRoot(container);
+      act(() => {
+        root!.render(
+          <ComposerPanel
+            open
+            onClose={onClose}
+            triggerRef={{ current: null }}
+            label="Model and its settings"
+            panes={[
+              {
+                width: 248,
+                sections: [
+                  {
+                    items: [
+                      {
+                        key: 'model',
+                        label: 'Model',
+                        submenu: {
+                          stayOpen: true,
+                          onSelect,
+                          groups: [
+                            {
+                              items: [
+                                { value: 'opus', label: 'Opus' },
+                                {
+                                  value: 'custom',
+                                  label: 'Custom…',
+                                  closesMenu: true,
+                                },
+                              ],
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ]}
+          />,
+        );
+      });
+
+      act(() => {
+        rowOf(document.body, 'model').click();
+      });
+      act(() => {
+        rowOf(document.body, 'custom').click();
+      });
+
+      expect(onSelect).toHaveBeenCalledWith('custom');
+      await vi.waitFor(() => {
+        expect(onClose).toHaveBeenCalledTimes(1);
+      });
+    } finally {
+      Reflect.deleteProperty(window, 'matchMedia');
+    }
+  });
+});
+
+describe('ComposerPanel — a phone level that closes on a pick', () => {
+  it("checks the row matching the level's value, and closes the sheet on a pick", async () => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: (query: string) => ({
+        matches: true,
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }),
+    });
+    try {
+      const onClose = vi.fn();
+      const onSelect = vi.fn();
+      container = document.createElement('div');
+      document.body.appendChild(container);
+      root = createRoot(container);
+      act(() => {
+        root!.render(
+          <ComposerPanel
+            open
+            onClose={onClose}
+            triggerRef={{ current: null }}
+            label="Where"
+            panes={[
+              {
+                width: 248,
+                sections: [
+                  {
+                    items: [
+                      {
+                        key: 'project',
+                        label: 'Project',
+                        submenu: {
+                          value: 'beta',
+                          onSelect,
+                          groups: [
+                            {
+                              items: [
+                                { value: 'alpha', label: 'Alpha' },
+                                { value: 'beta', label: 'Beta' },
+                              ],
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ]}
+          />,
+        );
+      });
+
+      act(() => {
+        rowOf(document.body, 'project').click();
+      });
+      expect(rowOf(document.body, 'beta').getAttribute('aria-checked')).toBe(
+        'true',
+      );
+      expect(rowOf(document.body, 'alpha').getAttribute('aria-checked')).toBe(
+        'false',
+      );
+
+      act(() => {
+        rowOf(document.body, 'alpha').click();
+      });
+      expect(onSelect).toHaveBeenCalledWith('alpha');
+      await vi.waitFor(() => {
+        expect(onClose).toHaveBeenCalledTimes(1);
+      });
     } finally {
       Reflect.deleteProperty(window, 'matchMedia');
     }

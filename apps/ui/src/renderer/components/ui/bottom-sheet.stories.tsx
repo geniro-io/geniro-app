@@ -83,3 +83,17 @@ export const Sheet: Story = {
   },
   render: () => <ArchivedChatsSheet />,
 };
+
+/** A sheet whose picks leave it open: Done in its title row closes it. */
+export const WithDone: Story = {
+  args: { title: 'Model and its settings', done: true },
+  render: (args) => (
+    <BottomSheet {...args}>
+      <BottomSheetOptions
+        options={PERIOD_OPTIONS}
+        value="week"
+        onSelect={() => undefined}
+      />
+    </BottomSheet>
+  ),
+};

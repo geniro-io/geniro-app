@@ -42,6 +42,14 @@ export interface PanelItem {
   onActiveChange?: (active: boolean) => void;
   onSelect?: () => void;
   submenu?: PanelSubmenu;
+  /** On a phone: a level of panel rows with its own search, which a pick leaves for the list above. */
+  level?: PanelLevel;
+}
+
+export interface PanelLevel {
+  title: string;
+  search?: PanelPane['search'];
+  sections: PanelSection[];
 }
 
 export interface PanelSubmenu {
@@ -81,11 +89,15 @@ export interface PanelPane {
   sections: PanelSection[];
 }
 
-/** The rows of a shared menu's groups, as the panel draws them on a phone. */
+/**
+ * The rows of a shared menu's groups, as the panel draws them on a phone; a row
+ * is checked by the menu's own rule, its `checked` else a match with `value`.
+ */
 export function menuGroupsToSections(
   groups: MenuGroup[],
   onPick: (value: string) => void,
   stayOpen = false,
+  value?: string,
 ): PanelSection[] {
   return groups.map((group) => ({
     ...(group.label === undefined ? {} : { label: group.label }),
@@ -95,10 +107,16 @@ export function menuGroupsToSections(
       ...(item.icon === undefined ? {} : { icon: item.icon }),
       ...(item.subLabel === undefined ? {} : { subLabel: item.subLabel }),
       ...(item.hint === undefined ? {} : { hint: item.hint }),
-      ...(item.checked === undefined ? {} : { checked: item.checked }),
+      ...(item.checked === undefined
+        ? value === undefined || item.submenu !== undefined
+          ? {}
+          : { checked: item.action !== true && item.value === value }
+        : { checked: item.checked }),
       ...(item.disabled === undefined ? {} : { disabled: item.disabled }),
       ...(item.title === undefined ? {} : { title: item.title }),
-      ...(item.action === true ? { action: true } : {}),
+      ...(item.action === true || item.closesMenu === true
+        ? { action: true }
+        : {}),
       ...(item.submenu === undefined
         ? { onSelect: () => onPick(item.value) }
         : {
@@ -112,12 +130,13 @@ export function menuGroupsToSections(
   }));
 }
 
-function isActionRow(groups: MenuGroup[], value: string): boolean {
+function closesPanel(groups: MenuGroup[], value: string): boolean {
   return groups.some((group) =>
     group.items.some(
       (item) =>
-        (item.value === value && item.action === true) ||
-        (item.submenu !== undefined && isActionRow(item.submenu, value)),
+        (item.value === value &&
+          (item.action === true || item.closesMenu === true)) ||
+        (item.submenu !== undefined && closesPanel(item.submenu, value)),
     ),
   );
 }
@@ -156,6 +175,7 @@ function PanelRowView({
   const ref = React.useRef<HTMLButtonElement | null>(null);
   const pointerKind = React.useRef<string | null>(null);
   const submenu = item.submenu;
+  const opens = submenu !== undefined || item.level !== undefined;
   return (
     <div
       className="relative"
@@ -179,8 +199,8 @@ function PanelRowView({
         title={item.title}
         disabled={item.disabled}
         aria-checked={item.checked}
-        aria-haspopup={submenu === undefined ? undefined : 'menu'}
-        aria-expanded={submenu === undefined ? undefined : open}
+        aria-haspopup={opens ? 'menu' : undefined}
+        aria-expanded={opens ? open : undefined}
         className={cn(
           ROW_CLASS,
           open && 'bg-accent',
@@ -204,13 +224,13 @@ function PanelRowView({
         onFocus={() => item.onActiveChange?.(true)}
         onBlur={() => item.onActiveChange?.(false)}
         onKeyDown={(event) => {
-          if (submenu !== undefined && event.key === 'ArrowRight') {
+          if (opens && event.key === 'ArrowRight') {
             event.preventDefault();
             onOpen();
           }
         }}
         onClick={() => {
-          if (submenu !== undefined) {
+          if (opens) {
             onOpen();
             return;
           }
@@ -232,7 +252,7 @@ function PanelRowView({
             )}
           </span>
           {item.hint === undefined ? null : (
-            <span className="shrink-0 pl-[12px] text-[12px]/[16px] text-hint">
+            <span className="max-w-[60%] min-w-0 truncate pl-[12px] text-[12px]/[16px] text-hint">
               {item.hint}
             </span>
           )}
@@ -242,12 +262,12 @@ function PanelRowView({
               aria-hidden="true"
             />
           ) : null}
-          {submenu === undefined ? null : (
+          {opens ? (
             <ChevronRight
               className="size-[14px] shrink-0 text-hint"
               aria-hidden="true"
             />
-          )}
+          ) : null}
         </Row>
       </button>
       {submenu !== undefined && open ? (
@@ -266,7 +286,7 @@ function PanelRowView({
             submenu.onSelect(value);
             if (
               submenu.stayOpen !== true ||
-              isActionRow(submenu.groups, value)
+              closesPanel(submenu.groups, value)
             ) {
               onPicked();
             }
@@ -311,34 +331,34 @@ function PanelSectionView({
 function drillLevels(
   panes: PanelPane[],
   path: readonly string[],
-): { title: string; sections: PanelSection[]; stayOpen: boolean }[] {
-  const levels: {
-    title: string;
-    sections: PanelSection[];
-    stayOpen: boolean;
-  }[] = [];
+): (PanelLevel & { stayOpen: boolean })[] {
+  const levels: (PanelLevel & { stayOpen: boolean })[] = [];
   let sections = panes.flatMap((pane) => pane.sections);
   for (const key of path) {
     const item = sections
       .flatMap((section) => section.items)
       .find((candidate) => candidate.key === key);
+    if (item?.level !== undefined) {
+      levels.push({ ...item.level, stayOpen: true });
+      sections = item.level.sections;
+      continue;
+    }
     const sub = item?.submenu;
     if (item === undefined || sub === undefined) {
       break;
     }
     const stayOpen = sub.stayOpen === true;
-    sections = menuGroupsToSections(sub.groups, sub.onSelect, stayOpen);
+    sections = menuGroupsToSections(
+      sub.groups,
+      sub.onSelect,
+      stayOpen,
+      sub.value,
+    );
     levels.push({ title: item.label, sections, stayOpen });
   }
   return levels;
 }
 
-/**
- * A composer's floating panel: one or more panes of rows side by side, each row
- * committing a value or opening its second level. On a phone the same panes open
- * as a bottom sheet, one above the other, and a row with a second level drills
- * into it.
- */
 /** A pane's filter field, its text kept by the field so that typing redraws the field alone. */
 function PaneSearch({
   search,
@@ -356,6 +376,12 @@ function PaneSearch({
   );
 }
 
+/**
+ * A composer's floating panel: one or more panes of rows side by side, each row
+ * committing a value or opening its second level. On a phone the same panes open
+ * as a bottom sheet, one above the other, and a row with a second level drills
+ * into it; a pick in a level that stays open returns to the level above.
+ */
 export function ComposerPanel({
   open,
   onClose,
@@ -413,7 +439,7 @@ export function ComposerPanel({
     const search =
       top === null
         ? panes.find((pane) => pane.search !== undefined)?.search
-        : undefined;
+        : top.search;
     const renderRow = (item: PanelItem): React.JSX.Element => (
       <PanelRowView
         key={item.key}
@@ -422,14 +448,14 @@ export function ComposerPanel({
         openKey={null}
         hover={hover}
         onOpen={() => {
-          if (item.submenu !== undefined) {
+          if (item.submenu !== undefined || item.level !== undefined) {
             setDrill([...drill.slice(0, levels.length), item.key]);
           }
         }}
         onCloseSubmenu={() => undefined}
         onPicked={
           top?.stayOpen === true && item.action !== true
-            ? () => undefined
+            ? () => setDrill(drill.slice(0, levels.length - 1))
             : onClose
         }
       />
@@ -438,6 +464,7 @@ export function ComposerPanel({
       <BottomSheet
         open={open}
         onClose={onClose}
+        done
         title={top === null ? label : top.title}>
         <div data-slot="composer-panel" className="flex flex-col p-[4px]">
           {top === null ? null : (

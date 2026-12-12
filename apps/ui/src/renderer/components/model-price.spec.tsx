@@ -49,7 +49,7 @@ describe('ModelPrice', () => {
   it('reads input then output per million tokens, every other rate in its tooltip', () => {
     const tag = mount(SOL).querySelector('[data-slot="model-price"]');
 
-    expect(tag?.textContent).toBe('$2 / $10 per 1M');
+    expect(tag?.textContent).toBe('$2 in / $10 out per 1M');
     expect(tag?.getAttribute('title')).toBe(
       [
         'List price per 1M tokens (models.dev)',
@@ -82,7 +82,7 @@ describe('ModelPrice', () => {
       cacheWrite: 0.125,
       tiers: [],
     };
-    expect(modelPriceText(haiku)).toBe('$0.10 / $0.50 per 1M');
+    expect(modelPriceText(haiku)).toBe('$0.10 in / $0.50 out per 1M');
     expect(modelPriceTitle(haiku)).toContain('cache write $0.125');
   });
 });

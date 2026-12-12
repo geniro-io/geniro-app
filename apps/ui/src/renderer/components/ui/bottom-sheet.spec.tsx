@@ -2,7 +2,7 @@
 import * as React from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { closeOverlays } from '../overlay-closers';
 import { BottomSheet, BottomSheetOptions } from './bottom-sheet';
@@ -91,6 +91,40 @@ describe('BottomSheet', () => {
     expect(scrim).not.toBeNull();
     act(() => {
       scrim!.click();
+    });
+
+    await vi.waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('BottomSheet — Done', () => {
+  it('draws Done only when asked, and a press on it calls onClose once', async () => {
+    const onClose = vi.fn();
+    const sheet = (done: boolean): React.ReactElement => (
+      <BottomSheet open onClose={onClose} title="Model" done={done}>
+        <p>Body</p>
+      </BottomSheet>
+    );
+    render(sheet(false));
+    expect(
+      document.querySelector('[data-slot="bottom-sheet-done"]'),
+    ).toBeNull();
+
+    act(() => {
+      root!.render(sheet(true));
+    });
+    const done = document.querySelector<HTMLButtonElement>(
+      '[data-slot="bottom-sheet-done"]',
+    );
+    expect(done?.textContent).toBe('Done');
+    act(() => {
+      done!.click();
     });
 
     await vi.waitFor(() => {
@@ -263,5 +297,250 @@ describe('BottomSheet — giving focus back', () => {
       vi.useRealTimers();
       opener.remove();
     }
+  });
+});
+
+type Point = { x: number; y: number };
+
+const SWIPE_STEP_MS = 300;
+
+describe('BottomSheet — swipe down', () => {
+  let clock = 0;
+
+  beforeEach(() => {
+    clock = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function sheet(onClose: () => void, open = true): React.ReactElement {
+    return (
+      <BottomSheet open={open} onClose={onClose} title="Model" done>
+        <div data-testid="list">
+          <button type="button">Sonnet</button>
+        </div>
+        <input aria-label="Search models" data-testid="field" />
+      </BottomSheet>
+    );
+  }
+
+  function openSheet(onClose: () => void): HTMLElement {
+    render(sheet(onClose));
+    const panel = document.querySelector<HTMLElement>(
+      '[data-slot="bottom-sheet"] div.rounded-t-sheet',
+    )!;
+    Object.defineProperty(panel, 'offsetHeight', {
+      configurable: true,
+      value: 400,
+    });
+    return panel;
+  }
+
+  function grip(): HTMLElement {
+    return document.querySelector<HTMLElement>(
+      '[data-slot="bottom-sheet-grip"]',
+    )!;
+  }
+
+  function touch(target: Element, type: string, points: Point[]): Event {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'touches', {
+      value: points.map(({ x, y }) => ({ clientX: x, clientY: y })),
+    });
+    target.dispatchEvent(event);
+    return event;
+  }
+
+  function down(target: Element, at: Point): void {
+    touch(target, 'touchstart', [at]);
+  }
+
+  function move(target: Element, to: Point): Event {
+    clock += SWIPE_STEP_MS;
+    return touch(target, 'touchmove', [to]);
+  }
+
+  function up(target: Element): void {
+    clock += SWIPE_STEP_MS;
+    touch(target, 'touchend', []);
+  }
+
+  function pause(): Promise<void> {
+    return new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+  }
+
+  it('closes once on a drag down from the grip past the threshold, and leaves the sheet where the finger let go', async () => {
+    const onClose = vi.fn();
+    const panel = openSheet(onClose);
+
+    down(grip(), { x: 200, y: 100 });
+    move(grip(), { x: 200, y: 130 });
+    expect(panel.style.transform).toBe('translateY(30px)');
+    move(grip(), { x: 200, y: 250 });
+    up(grip());
+
+    await vi.waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+    await pause();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(panel.style.transform).toBe('translateY(150px)');
+  });
+
+  it('springs a short slow drag back without closing', async () => {
+    const onClose = vi.fn();
+    const panel = openSheet(onClose);
+
+    down(grip(), { x: 200, y: 100 });
+    move(grip(), { x: 200, y: 140 });
+    expect(panel.style.transform).toBe('translateY(40px)');
+    up(grip());
+    expect(panel.style.transform).toBe('');
+    await pause();
+    expect(onClose).not.toHaveBeenCalled();
+
+    down(grip(), { x: 200, y: 100 });
+    move(grip(), { x: 200, y: 130 });
+    move(grip(), { x: 200, y: 260 });
+    up(grip());
+    await vi.waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('after a drag that springs back, swallows a stray click but lets the next tap through', () => {
+    const onClose = vi.fn();
+    openSheet(onClose);
+    const row = [
+      ...document.querySelectorAll<HTMLButtonElement>('button'),
+    ].find((button) => button.textContent === 'Sonnet')!;
+    const pressed = vi.fn();
+    row.addEventListener('click', pressed);
+
+    down(grip(), { x: 200, y: 100 });
+    move(grip(), { x: 200, y: 140 });
+    up(grip());
+    row.click();
+    expect(pressed).not.toHaveBeenCalled();
+
+    down(grip(), { x: 200, y: 100 });
+    move(grip(), { x: 200, y: 140 });
+    up(grip());
+    down(row, { x: 200, y: 300 });
+    up(row);
+    row.click();
+    expect(pressed).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a drag that starts in a list scrolled down to the list, and closes it from the top', async () => {
+    const onClose = vi.fn();
+    const panel = openSheet(onClose);
+    const list = document.querySelector<HTMLElement>('[data-testid="list"]')!;
+    list.style.overflowY = 'auto';
+    Object.defineProperty(list, 'scrollHeight', {
+      configurable: true,
+      value: 800,
+    });
+    Object.defineProperty(list, 'clientHeight', {
+      configurable: true,
+      value: 300,
+    });
+    Object.defineProperty(list, 'scrollTop', {
+      configurable: true,
+      value: 120,
+    });
+    const row = list.querySelector('button')!;
+
+    down(row, { x: 200, y: 100 });
+    move(row, { x: 200, y: 300 });
+    expect(panel.style.transform).toBe('');
+    up(row);
+    await pause();
+    expect(onClose).not.toHaveBeenCalled();
+
+    Object.defineProperty(list, 'scrollTop', { configurable: true, value: 0 });
+    down(row, { x: 200, y: 100 });
+    move(row, { x: 200, y: 130 });
+    move(row, { x: 200, y: 300 });
+    up(row);
+    await vi.waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('leaves a horizontal swipe to the content, neither moving nor closing the sheet', async () => {
+    const onClose = vi.fn();
+    const panel = openSheet(onClose);
+
+    down(grip(), { x: 200, y: 100 });
+    const swipe = move(grip(), { x: 320, y: 110 });
+    expect(panel.style.transform).toBe('');
+    expect(swipe.defaultPrevented).toBe(false);
+    up(grip());
+    await pause();
+    expect(onClose).not.toHaveBeenCalled();
+
+    down(grip(), { x: 200, y: 100 });
+    move(grip(), { x: 200, y: 130 });
+    move(grip(), { x: 200, y: 300 });
+    up(grip());
+    await vi.waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('leaves a drag that starts in a text field to the field, neither moving nor closing the sheet', async () => {
+    const onClose = vi.fn();
+    const panel = openSheet(onClose);
+    const field = document.querySelector<HTMLInputElement>(
+      '[data-testid="field"]',
+    )!;
+
+    down(field, { x: 200, y: 100 });
+    move(field, { x: 200, y: 130 });
+    move(field, { x: 200, y: 300 });
+    expect(panel.style.transform).toBe('');
+    up(field);
+    await pause();
+    expect(onClose).not.toHaveBeenCalled();
+
+    down(grip(), { x: 200, y: 100 });
+    move(grip(), { x: 200, y: 130 });
+    move(grip(), { x: 200, y: 300 });
+    up(grip());
+    await vi.waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('takes over the touchmove of a drag, so the browser does not scroll under it', () => {
+    const onClose = vi.fn();
+    openSheet(onClose);
+
+    down(grip(), { x: 200, y: 100 });
+    const first = move(grip(), { x: 200, y: 130 });
+    expect(first.defaultPrevented).toBe(true);
+    up(grip());
+  });
+
+  it('stops following a drag once the sheet is leaving', () => {
+    const onClose = vi.fn();
+    const panel = openSheet(onClose);
+    down(grip(), { x: 200, y: 100 });
+    move(grip(), { x: 200, y: 130 });
+    expect(panel.style.transform).toBe('translateY(30px)');
+    up(grip());
+
+    act(() => {
+      root!.render(sheet(onClose, false));
+    });
+    down(grip(), { x: 200, y: 100 });
+    move(grip(), { x: 200, y: 130 });
+    expect(panel.style.transform).toBe('');
   });
 });

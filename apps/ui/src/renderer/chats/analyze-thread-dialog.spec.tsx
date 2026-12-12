@@ -405,12 +405,9 @@ describe('AnalyzeThreadDialog', () => {
     await render(source(), analyzeThread);
 
     openRunAs();
+    expect(panelRow('axis:autocompact:').textContent).toContain('at 80%');
     act(() => {
-      panelRow('more-settings').click();
-    });
-    expect(optionWith('Auto-compact', false).textContent).toContain('at 80%');
-    act(() => {
-      optionWith('Auto-compact', false).click();
+      panelRow('axis:autocompact:').click();
     });
     await act(async () => {
       optionWith('off', true).click();

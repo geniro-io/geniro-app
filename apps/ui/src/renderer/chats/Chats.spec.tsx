@@ -1039,7 +1039,7 @@ const optionLabel = (option: Element): string =>
 
 /**
  * The values of one axis of the model panel, left open. An axis is a row of
- * the panel's first level, or one of the rows behind More settings. Undefined
+ * the panel's first level. Undefined
  * when the panel carries no such axis, which is how "this model offers no
  * effort axis" reads.
  */
@@ -1055,22 +1055,12 @@ async function openAxis(
     await clickEl(chip);
   }
   const row = panelRowLabelled(container, axis);
-  if (row !== undefined) {
-    await clickEl(row);
-    return optionsOfPanel(container, 0);
-  }
-  const more = panelRowLabelled(container, 'More settings');
-  const item =
-    more === undefined
-      ? undefined
-      : (await clickEl(more),
-        optionsOfPanel(container, 0).find((o) => optionLabel(o) === axis));
-  if (item === undefined) {
+  if (row === undefined) {
     await clickEl(chip);
     return undefined;
   }
-  await clickEl(item);
-  return optionsOfPanel(container, 1);
+  await clickEl(row);
+  return optionsOfPanel(container, 0);
 }
 
 /** The rows of ONE axis of the model panel, read without committing. */

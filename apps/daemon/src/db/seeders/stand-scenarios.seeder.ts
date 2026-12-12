@@ -280,11 +280,7 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
       await saveLibraryTeam(context.teamsDir, CROWDED_TEAM_ID, CROWDED_TEAM);
     }
     if (context.scenarios.includes('team-analysis-runs')) {
-      await saveLibraryTeam(
-        context.teamsDir,
-        ANALYSIS_TEAM_ID,
-        ANALYSIS_TEAM,
-      );
+      await saveLibraryTeam(context.teamsDir, ANALYSIS_TEAM_ID, ANALYSIS_TEAM);
     }
     if (context.scenarios.includes('readme')) {
       await finishReadme(em, { teamsDir: context.teamsDir, userDataDir });

@@ -1529,7 +1529,7 @@ describe('a browser operation that runs past its time limit', () => {
     expect(mouseEvents(debug)).toEqual([]);
   });
 
-  it('says a clicked page is still settling and loading', async () => {
+  it('says a clicked page was still loading and stops that load', async () => {
     const { host, debug, tab, contents } = rig();
     tab.refs.set('e1', 41);
     contents.isLoading = () => true;
@@ -1541,9 +1541,12 @@ describe('a browser operation that runs past its time limit', () => {
 
     expect(reply).toEqual(
       failedWith(
-        `while waiting for the page to settle. ${sentNote('click')} Tab t1 shows https://good.test/ and is still loading.`,
+        `while waiting for the page to settle. ${sentNote('click')} Tab t1 shows https://good.test/; it was still loading, so its load was stopped.`,
       ),
     );
+    expect(
+      (contents as unknown as { stop: ReturnType<typeof vi.fn> }).stop,
+    ).toHaveBeenCalled();
   });
 
   it.each<[string, BrowserOp, string, string]>([
@@ -1673,7 +1676,7 @@ describe('a browser operation that runs past its time limit', () => {
 
     expect(reply).toEqual(
       failedWith(
-        'while waiting for the page to load. Tab t1 was opened: use it with browser_snapshot or browser_navigate instead of opening another. Tab t1 shows https://good.test/ and is still loading.',
+        'while waiting for the page to load. Tab t1 was opened: use it with browser_snapshot or browser_navigate instead of opening another. Tab t1 shows https://good.test/; it was still loading, so its load was stopped.',
       ),
     );
     expect(host.closeTab).not.toHaveBeenCalled();

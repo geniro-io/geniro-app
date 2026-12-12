@@ -73,7 +73,7 @@ class AgentError extends Error {}
 
 class AgentTimeoutError extends AgentError {}
 
-type PageAction = 'click' | 'typing' | 'key press' | 'selection' | 'navigation';
+type PageAction = 'click' | 'typing' | 'key press' | 'selection';
 
 const DOMAIN_STEPS: Record<string, string> = {
   Accessibility: 'reading the page',
@@ -92,7 +92,10 @@ const LOADING_STEP = 'waiting for the page to load';
 
 const pageState = (tab: BrowserTab): string => {
   const contents = tab.view.webContents;
-  return `Tab ${tab.id} shows ${contents.getURL() || '(blank)'}${contents.isLoading() ? ' and is still loading' : ''}.`;
+  const loading = contents.isLoading()
+    ? '; it was still loading, so its load was stopped'
+    : '';
+  return `Tab ${tab.id} shows ${contents.getURL() || '(blank)'}${loading}.`;
 };
 
 interface Done {
@@ -334,8 +337,6 @@ async function navigateTab(
   const deadline = Date.now() + LOAD_WAIT_MS;
   try {
     const loaded = waitForLoad(ctx.tab, LOAD_WAIT_MS);
-    ctx.op.step = LOADING_STEP;
-    ctx.op.sent = true;
     if (reload) {
       ctx.host.reload(ctx.tab);
     } else {
@@ -1156,7 +1157,7 @@ async function execute(
         op.tab,
         [new URL(url).hostname],
         (ctx) => navigateTab(ctx, url, op.force === true),
-        { readsCurrentPage: false, action: 'navigation' },
+        { readsCurrentPage: false },
       );
     }
     case 'snapshot':

@@ -19,7 +19,7 @@ export interface AgentOpInit {
 export class AgentOp {
   readonly memberName: string;
   step = 'starting';
-  /** Set once input or a navigation has left for the page. */
+  /** Set once input has left for the page. */
   sent = false;
   blockedHost: string | null = null;
   authBlocked = false;

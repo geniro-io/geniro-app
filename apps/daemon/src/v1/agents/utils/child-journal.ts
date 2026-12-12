@@ -1,6 +1,11 @@
 import { readFileSync, rmSync } from 'node:fs';
 
 import { atomicWriteSync } from '../../../utils/atomic-file';
+import {
+  readProcessStartTimes,
+  type StartTimeProbe,
+  startTimeToRecord,
+} from '../../../utils/process-identity';
 import type { RecordedGroup } from './process-descendants';
 
 /**
@@ -89,15 +94,6 @@ export interface ChildJournalFile {
 
 const JOURNAL_VERSION = 2;
 
-/**
- * This process's own start time, from `process.uptime()` — exact to a few
- * milliseconds and free, so no `ps` is spawned for it on the spawn path; well
- * inside the identity tolerance the reaper compares it with.
- */
-function ownStartedAt(): number {
-  return Math.round(Date.now() - process.uptime() * 1000);
-}
-
 /** Where a journal failure is reported. Never throws into a spawn path. */
 export interface ChildJournalLogger {
   warn(message: string): void;
@@ -117,13 +113,17 @@ export class ChildJournal {
 
   private readonly commandGroups = new Map<number, JournaledCommandGroups>();
 
-  private readonly ownerStartedAt = ownStartedAt();
+  /** Read once, when the journal is configured at boot, never on a spawn. */
+  private readonly ownerStartedAt: number;
 
   constructor(
     private readonly path: string,
     private readonly logger?: ChildJournalLogger,
     private readonly now: () => number = Date.now,
-  ) {}
+    startTimes: StartTimeProbe = readProcessStartTimes,
+  ) {
+    this.ownerStartedAt = startTimeToRecord(startTimes);
+  }
 
   /** Record a live process group. Returns what was recorded, for the caller's log. */
   record(pid: number, command: string): JournaledChild {

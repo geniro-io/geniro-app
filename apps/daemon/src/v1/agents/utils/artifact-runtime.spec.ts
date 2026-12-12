@@ -672,10 +672,25 @@ describe('the page runtime', () => {
       const instance = {
         setOption: vi.fn(),
         setTheme: vi.fn(),
+        resize: vi.fn(),
         isDisposed: () => false,
       };
       const init = vi.fn((..._args: unknown[]) => instance);
       return { init, instance };
+    };
+    const observeResizes = (): [Element, () => void][] => {
+      const observed: [Element, () => void][] = [];
+      (win as Record<string, unknown>).ResizeObserver = class {
+        private readonly callback: () => void;
+        constructor(callback: () => void) {
+          this.callback = callback;
+        }
+        observe(el: Element): void {
+          observed.push([el, this.callback]);
+        }
+        disconnect(): void {}
+      };
+      return observed;
     };
     const echarts = (): { init: (...args: unknown[]) => unknown } =>
       win.echarts as never;
@@ -768,6 +783,43 @@ describe('the page runtime', () => {
       expect((init.mock.calls[1]![1] as { color: string[] }).color[0]).toBe(
         'dark-1',
       );
+    });
+
+    it('redraws the page’s own chart when its element changes size, watching it once', () => {
+      const observed = observeResizes();
+      const { init, instance } = fakeEcharts();
+      run();
+      win.echarts = { init };
+      const el = document.getElementById('c')!;
+
+      echarts().init(el);
+      echarts().init(el);
+      expect(observed.map(([target]) => target)).toEqual([el]);
+      observed[0]![1]();
+      expect(instance.resize).toHaveBeenCalledTimes(1);
+
+      geniro().chart('#c', {});
+      expect(observed).toHaveLength(1);
+    });
+
+    it('redraws a chart with a theme of its own, and a prototype’s, leaving their look as drawn', () => {
+      for (const [kind, chosen] of [
+        [null, 'brand'],
+        ['prototype', undefined],
+      ] as const) {
+        const observed = observeResizes();
+        const { init, instance } = fakeEcharts();
+        run(kind);
+        win.echarts = { init };
+
+        echarts().init(document.getElementById('c'), chosen);
+
+        expect(themeOf(init)).toBe(chosen);
+        observed[0]![1]();
+        expect(instance.resize).toHaveBeenCalledTimes(1);
+        Reflect.deleteProperty(win, 'geniro');
+        Reflect.deleteProperty(win, 'echarts');
+      }
     });
 
     it('hands the page the same chart again for the same element, tracked once', () => {

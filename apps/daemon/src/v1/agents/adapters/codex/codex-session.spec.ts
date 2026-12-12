@@ -1416,6 +1416,133 @@ describe('mid-turn', () => {
   });
 });
 
+describe('a turn with no model picked, on OpenAI’s models', () => {
+  const CONFIGURED = 'gpt-6.1-sol';
+  const offered = (ids: string[], extra: Record<string, unknown> = {}) => ({
+    data: ids.map((id, index) => ({ id, isDefault: index === 0 })),
+    nextCursor: null,
+    ...extra,
+  });
+  const chatgpt = { account: { type: 'chatgpt' } };
+
+  function openOnOpenAi(first: AgentTurnInput = turnInput()): CodexSession {
+    const session = newSession(first);
+    session.onStdinReady(io());
+    answerHooksList(session);
+    emitted.push(
+      ...feed(session, {
+        id: frameFor('thread/start').id,
+        result: {
+          thread: { id: THREAD },
+          model: CONFIGURED,
+          modelProvider: 'openai',
+        },
+      }),
+    );
+    return session;
+  }
+
+  function answer(session: CodexSession, method: string, result: unknown) {
+    emitted.push(...feed(session, { id: frameFor(method).id, result }));
+  }
+
+  const methods = () => frames().map((frame) => frame.method);
+
+  it('runs the sign-in’s default when a ChatGPT sign-in cannot run the config’s model, and says so', () => {
+    const session = openOnOpenAi();
+    expect(methods()).not.toContain('turn/start');
+    answer(session, 'account/read', chatgpt);
+    answer(session, 'model/list', offered(['gpt-6-luna', 'gpt-5.6-luna']));
+    expect(frameFor('turn/start').params).toMatchObject({
+      model: 'gpt-6-luna',
+    });
+    expect(emitted).toContainEqual({
+      type: 'notice',
+      severity: 'info',
+      message:
+        "gpt-6.1-sol isn't available on this ChatGPT sign-in, so gpt-6-luna is used.",
+    });
+  });
+
+  it('keeps the config’s model when the sign-in offers it, hidden or not', () => {
+    for (const listed of [
+      offered(['gpt-6-luna', CONFIGURED]),
+      offered(['gpt-6-luna'], {
+        data: [
+          { id: 'gpt-6-luna', isDefault: true },
+          { id: CONFIGURED, hidden: true },
+        ],
+      }),
+    ]) {
+      written = [];
+      emitted = [];
+      const session = openOnOpenAi();
+      answer(session, 'account/read', chatgpt);
+      answer(session, 'model/list', listed);
+      expect(frameFor('turn/start').params).not.toHaveProperty('model');
+      expect(emitted.filter((event) => event.type === 'notice')).toEqual([]);
+    }
+  });
+
+  it('keeps the config’s model when the list has more pages than were read', () => {
+    const session = openOnOpenAi();
+    answer(session, 'account/read', chatgpt);
+    answer(
+      session,
+      'model/list',
+      offered(['gpt-6-luna'], { nextCursor: 'p2' }),
+    );
+    expect(frameFor('turn/start').params).not.toHaveProperty('model');
+  });
+
+  it('asks no model list of a sign-in that is not ChatGPT', () => {
+    const session = openOnOpenAi();
+    answer(session, 'account/read', { account: { type: 'apiKey' } });
+    expect(methods()).not.toContain('model/list');
+    expect(frameFor('turn/start').params).not.toHaveProperty('model');
+  });
+
+  it('still begins the turn, on codex’s own choice, when the sign-in cannot be read', () => {
+    const session = openOnOpenAi();
+    emitted.push(
+      ...feed(session, {
+        id: frameFor('account/read').id,
+        error: { code: -32600, message: 'not signed in' },
+      }),
+    );
+    expect(frameFor('turn/start').params).not.toHaveProperty('model');
+    expect(emitted.filter((event) => event.type === 'error')).toEqual([]);
+  });
+
+  it('asks nothing when a model was picked, or the thread runs another provider', () => {
+    openOnOpenAi(turnInput({ model: 'gpt-5.6-luna' }));
+    expect(methods()).not.toContain('account/read');
+    expect(frameFor('turn/start').params).toMatchObject({
+      model: 'gpt-5.6-luna',
+    });
+    written = [];
+    openSession();
+    expect(methods()).not.toContain('account/read');
+    expect(methods()).toContain('turn/start');
+  });
+
+  it('runs the next turn on the kept process on the same model without asking again', () => {
+    const session = openOnOpenAi();
+    answer(session, 'account/read', chatgpt);
+    answer(session, 'model/list', offered(['gpt-6-luna']));
+    feed(session, {
+      method: 'turn/completed',
+      params: { threadId: THREAD, turn: { id: TURN, status: 'completed' } },
+    });
+    written = [];
+    session.openTurn(io(), turnInput({ prompt: 'next' }));
+    expect(methods()).toEqual(['turn/start']);
+    expect(frameFor('turn/start').params).toMatchObject({
+      model: 'gpt-6-luna',
+    });
+  });
+});
+
 describe('later turns on the kept process', () => {
   it('opens the next turn with a turn/start and no second handshake', () => {
     const session = openSession();

@@ -64,3 +64,27 @@ export function readCodexModels(result: unknown): CodexModelEntry[] {
   }
   return models;
 }
+
+/**
+ * The model a turn with none picked should run on, when the `configured`
+ * one (the `model` codex's own config sets) is not among the models a
+ * `model/list` result offers: the list's default, else its first. Null when
+ * the configured model is listed — hidden ones count, since codex still runs
+ * them — or when the list cannot settle it (empty, or more pages to read).
+ */
+export function codexModelInsteadOf(
+  configured: string,
+  result: unknown,
+): string | null {
+  const record = asRecord(result);
+  const ids = asArray(record?.data).flatMap((entry) => {
+    const model = asRecord(entry);
+    const id = model ? (asString(model.id) ?? asString(model.model)) : null;
+    return id ? [id] : [];
+  });
+  if (ids.includes(configured) || asString(record?.nextCursor) !== null) {
+    return null;
+  }
+  const offered = readCodexModels(result);
+  return (offered.find((model) => model.isDefault) ?? offered[0])?.id ?? null;
+}

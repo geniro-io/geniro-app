@@ -98,7 +98,9 @@ export function takesHouseStyle(kind: ArtifactKind | null): boolean {
  * them look like part of the app without the agent restating the palette in
  * every option object. `geniro.chart(el, option)` creates an ECharts chart in
  * the app's theme and follows a theme switch; under the house style the page's
- * own `echarts.init` does too, unless it names a theme of its own. Chart.js
+ * own `echarts.init` does too, unless it names a theme of its own. Every
+ * ECharts chart, a prototype's included, is redrawn when its element changes
+ * size, which ECharts never does by itself. Chart.js
  * gets the same defaults and series palette the moment its UMD build assigns
  * `window.Chart`; Mermaid
  * diagrams, Lucide icons and highlight.js blocks are themed and drawn on
@@ -256,6 +258,20 @@ export function artifactRuntimeScript(kind: ArtifactKind | null): string {
 
   var charts = [];
   var echartsInit = null;
+  var sized = typeof WeakSet === 'function' ? new WeakSet() : null;
+
+  function followSize(instance, el) {
+    if (typeof ResizeObserver !== 'function' || !instance || typeof instance.resize !== 'function' || !el || typeof el !== 'object') return;
+    if (sized) {
+      if (sized.has(instance)) return;
+      sized.add(instance);
+    }
+    var observer = new ResizeObserver(function () {
+      if (instance.isDisposed && instance.isDisposed()) observer.disconnect();
+      else instance.resize();
+    });
+    observer.observe(el);
+  }
 
   function themedChart(echarts, el, opts) {
     var instance = (echartsInit || echarts.init).call(echarts, el, echartsTheme(theme()), opts);
@@ -277,8 +293,9 @@ export function artifactRuntimeScript(kind: ArtifactKind | null): string {
     function wrap(init) {
       echartsInit = init;
       return function (el, chosen, opts) {
-        if (stockTheme(chosen)) return themedChart(echarts, el, opts);
-        return init.call(echarts, el, chosen, opts);
+        var instance = HOUSE && stockTheme(chosen) ? themedChart(echarts, el, opts) : init.call(echarts, el, chosen, opts);
+        followSize(instance, el);
+        return instance;
       };
     }
     if (typeof echarts.init === 'function') {
@@ -297,7 +314,7 @@ export function artifactRuntimeScript(kind: ArtifactKind | null): string {
       }
     });
   }
-  if (HOUSE) whenGlobal('echarts', adoptEcharts);
+  whenGlobal('echarts', adoptEcharts);
 
   function chart(target, option, opts) {
     var echarts = window.echarts;
@@ -308,13 +325,7 @@ export function artifactRuntimeScript(kind: ArtifactKind | null): string {
     if (!el) throw new Error('geniro.chart found no element for ' + target);
     var instance = themedChart(echarts, el, opts);
     if (option) instance.setOption(option);
-    if (typeof ResizeObserver === 'function') {
-      var observer = new ResizeObserver(function () {
-        if (instance.isDisposed && instance.isDisposed()) observer.disconnect();
-        else instance.resize();
-      });
-      observer.observe(el);
-    }
+    followSize(instance, el);
     return instance;
   }
 

@@ -4,7 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { StopDetachedProcessesSchema } from '../chat.types';
 import type { RunDao } from '../dao/run.dao';
-import { historyQuerySchema, listChatsQuerySchema } from '../dto/chat.dto';
+import {
+  historyQuerySchema,
+  listChatsQuerySchema,
+  sendMessageSchema,
+} from '../dto/chat.dto';
 import type { AgentSessionRegistry } from '../services/agent-session.registry';
 import { ArchiveLessonsRegistry } from '../services/archive-lessons.registry';
 import type { MonitorRegistry } from '../services/monitor.registry';
@@ -476,5 +480,59 @@ describe('POST /v1/chats/:runId/archive', () => {
     ).rejects.toThrow('no such run');
 
     expect(archiveLessons.take(RUN)).toBeUndefined();
+  });
+});
+
+describe('POST /v1/chats/:runId/messages', () => {
+  const pressTrace = {
+    pressedAt: '2026-12-12T10:00:00.000+00:00',
+    decision: 'queue' as const,
+    rule: 'run-busy' as const,
+    drainKicked: true,
+  };
+
+  it('hands the press trace to the chat service with the message', async () => {
+    const chatService = { sendMessage: vi.fn(async () => ({ id: 'item-1' })) };
+    const controller = Object.create(
+      ChatController.prototype,
+    ) as ChatController;
+    Object.assign(controller, { chatService });
+
+    await controller.sendMessage(RUN, {
+      text: 'hello',
+      clientMessageId: 'cm-1',
+      pressTrace,
+    });
+
+    expect(chatService.sendMessage).toHaveBeenCalledWith(
+      RUN,
+      'hello',
+      undefined,
+      expect.objectContaining({ clientMessageId: 'cm-1', pressTrace }),
+    );
+  });
+
+  it('takes a well-formed press trace and refuses one with an unknown rule or a time without its zone', () => {
+    expect(
+      sendMessageSchema.safeParse({ text: 'hi', pressTrace }).success,
+    ).toBe(true);
+    expect(
+      sendMessageSchema.safeParse({
+        text: 'hi',
+        pressTrace: { ...pressTrace, pressedAt: new Date().toISOString() },
+      }).success,
+    ).toBe(true);
+    expect(
+      sendMessageSchema.safeParse({
+        text: 'hi',
+        pressTrace: { ...pressTrace, rule: 'later' },
+      }).success,
+    ).toBe(false);
+    expect(
+      sendMessageSchema.safeParse({
+        text: 'hi',
+        pressTrace: { ...pressTrace, pressedAt: 'yesterday' },
+      }).success,
+    ).toBe(false);
   });
 });

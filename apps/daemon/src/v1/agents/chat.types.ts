@@ -4053,6 +4053,16 @@ export type FollowUpBackgroundWork = z.infer<
   typeof FollowUpBackgroundWorkSchema
 >;
 
+export const PressTraceSchema = z
+  .object({
+    pressedAt: z.iso.datetime({ offset: true }),
+    decision: z.enum(['send', 'queue']),
+    rule: z.enum(['agent-working', 'behind-queue', 'run-busy']).nullable(),
+    drainKicked: z.boolean(),
+  })
+  .meta({ id: 'PressTrace' });
+export type PressTrace = z.infer<typeof PressTraceSchema>;
+
 /** A stored attachment read back for display (base64 — see AttachmentDataDto). */
 export interface AttachmentDataWire extends SendMessageImage {
   id: string;

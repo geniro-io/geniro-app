@@ -19,6 +19,7 @@ import type { SteerOutcomes } from './use-message-queue';
  */
 export interface QueuedStripMessage {
   id: string;
+  clientMessageId?: string;
   text: string;
   images: readonly unknown[];
 }
@@ -241,6 +242,7 @@ export function QueuedStrip({
           <div
             key={message.id}
             data-slot="queued-message"
+            data-queued-client-id={message.clientMessageId ?? message.id}
             // Dragged to reorder — REPORTED as "я хочу иметь возможность
             // drag-and-drop передвигать queue сообщений, чтобы контролировать,
             // какое сообщение следующим отправится первым". Same gesture as the

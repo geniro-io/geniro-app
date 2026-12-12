@@ -22,6 +22,7 @@ import type {
   MemberTurnReading,
   NewestKindPick,
   OwnToolCallCount,
+  PressTrace,
   RunPreview,
   SeqRange,
   ToolCallTime,
@@ -372,6 +373,7 @@ export class ItemDao extends BaseDao<Item> {
     runId: string,
     itemId: string,
     clientMessageId: string,
+    pressTrace?: PressTrace,
   ): Promise<Item> {
     const em = this.em.fork();
     await em
@@ -382,6 +384,12 @@ export class ItemDao extends BaseDao<Item> {
           eb.ref('payload'),
           eb.val('$.clientMessageId'),
           eb.val(clientMessageId),
+          ...(pressTrace === undefined
+            ? []
+            : [
+                eb.val('$.pressTrace'),
+                eb.fn<string>('json', [eb.val(JSON.stringify(pressTrace))]),
+              ]),
         ]),
       }))
       .where('id', '=', itemId)

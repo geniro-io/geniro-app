@@ -300,6 +300,7 @@ export const TranscriptEntryView = memo(function TranscriptEntryView({
     return (
       <div
         data-slot="user-message"
+        data-user-item-id={item.id}
         className="flex w-full min-w-0 flex-col items-end gap-[3px]">
         {content}
         {unsent ? null : <time className="text-[11px] text-hint">{time}</time>}

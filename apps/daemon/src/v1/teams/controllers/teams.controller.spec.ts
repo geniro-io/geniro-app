@@ -179,3 +179,36 @@ describe('GET /v1/teams/project-cli-profiles/:projectId', () => {
     expect(overlays.cliProfilesForProject).toHaveBeenCalledWith('p1');
   });
 });
+
+describe('POST /v1/teams/runs/:runId/messages', () => {
+  it('hands the press trace to the executor as the message it stores, behind no stored text or review', async () => {
+    const executor = { sendMessage: vi.fn(async () => ({ id: 'item-1' })) };
+    const controller = Object.create(
+      TeamsController.prototype,
+    ) as TeamsController;
+    Object.assign(controller, { executor });
+    const pressTrace = {
+      pressedAt: '2026-12-12T10:00:00.000+00:00',
+      decision: 'queue' as const,
+      rule: 'run-busy' as const,
+      drainKicked: true,
+    };
+
+    await controller.sendMessage('run-w', {
+      text: 'hello',
+      clientMessageId: 'cm-1',
+      pressTrace,
+    });
+
+    expect(executor.sendMessage).toHaveBeenCalledWith(
+      'run-w',
+      'hello',
+      undefined,
+      'cm-1',
+      undefined,
+      undefined,
+      undefined,
+      pressTrace,
+    );
+  });
+});

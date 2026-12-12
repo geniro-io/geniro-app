@@ -94,6 +94,7 @@ import {
   type HostRowWire,
   type ItemWire,
   type McpTurnLoadout,
+  type PressTrace,
   type ProjectChatSource,
   type RecommendationApply,
   type RestartContinuationCommand,
@@ -6790,6 +6791,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
        * for the user, so it never retires a question they have not seen.
        */
       waitForAnswer?: boolean;
+      pressTrace?: PressTrace;
       /**
        * The turn is geniro's, not the user's: `text` is still the prompt, but
        * the opening row is this `system` payload rather than a user message —
@@ -6844,6 +6846,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       options.storedText ?? text,
       options.clientMessageId,
       () => this.sendMessageOnce(em, run, text, images, options),
+      options.pressTrace,
     );
   }
 

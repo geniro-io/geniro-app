@@ -32,6 +32,7 @@ import {
   LocalImageWireSchema,
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_RUN_NOTES_LENGTH,
+  PressTraceSchema,
   RecommendationApplySchema,
   ReplyLanguageSchema,
   ReviewCommentCreateSchema,
@@ -419,6 +420,9 @@ export const sendMessageSchema = z
       .describe(
         'Sent by the queue, not by a press: refused RUN_AWAITS_ANSWER while a card waits for the user, whom a new turn would cut off from it',
       ),
+    pressTrace: PressTraceSchema.optional().describe(
+      'When the composer pressed Send and what it decided then; stored on the user row for diagnostics only',
+    ),
   })
   .refine(
     (dto) => dto.text.trim().length > 0 || (dto.images?.length ?? 0) > 0,

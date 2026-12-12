@@ -111,4 +111,55 @@ describe('queued-message-store', () => {
 
     expect(readStoredQueueState().queues).toEqual({});
   });
+
+  it('keeps the press trace with the message across a reload', () => {
+    const pressTrace = {
+      pressedAt: '2026-12-12T10:00:00.000Z',
+      decision: 'queue' as const,
+      rule: 'agent-working' as const,
+      drainKicked: false,
+    };
+    writeStoredQueueState({
+      queues: { 'run-1': [message({ clientMessageId: 'cm-1', pressTrace })] },
+      paused: NONE,
+      sending: {},
+    });
+
+    expect(readStoredQueueState().queues['run-1']?.[0]?.pressTrace).toEqual(
+      pressTrace,
+    );
+  });
+
+  it('reads a message stored before press traces, and keeps a message whose trace it cannot read without that trace', () => {
+    localStorage.setItem(
+      'geniro.queuedMessages',
+      JSON.stringify({
+        queues: {
+          'run-1': [
+            { id: 'old', text: 'before traces', images: [] },
+            { id: 'text', text: 'odd trace', images: [], pressTrace: 'soon' },
+            {
+              id: 'shape',
+              text: 'unknown rule',
+              images: [],
+              pressTrace: {
+                pressedAt: '2026-12-12T10:00:00.000Z',
+                decision: 'queue',
+                rule: 'later',
+                drainKicked: false,
+              },
+            },
+          ],
+        },
+      }),
+    );
+
+    expect(readStoredQueueState().queues).toEqual({
+      'run-1': [
+        { id: 'old', text: 'before traces', images: [] },
+        { id: 'text', text: 'odd trace', images: [] },
+        { id: 'shape', text: 'unknown rule', images: [] },
+      ],
+    });
+  });
 });

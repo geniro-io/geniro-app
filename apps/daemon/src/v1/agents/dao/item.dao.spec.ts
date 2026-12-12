@@ -383,6 +383,33 @@ describe('ItemDao (in-memory sqlite)', () => {
     expect(await dao.userMessageByClientId('run-a', 'missing')).toBeNull();
   });
 
+  it('stores the press trace as an object beside the client message id', async () => {
+    const row = await dao.create({
+      runId: 'run-a',
+      seq: 0,
+      kind: 'message',
+      role: 'user',
+      payload: JSON.stringify({ text: 'hello' }),
+    });
+    const pressTrace = {
+      pressedAt: '2026-12-12T17:07:20.000Z',
+      decision: 'queue' as const,
+      rule: 'agent-working' as const,
+      drainKicked: false,
+    };
+    const accepted = await dao.acknowledgeUserMessage(
+      'run-a',
+      row.id,
+      'phone-1',
+      pressTrace,
+    );
+    expect(JSON.parse(accepted.payload)).toEqual({
+      text: 'hello',
+      clientMessageId: 'phone-1',
+      pressTrace,
+    });
+  });
+
   describe('getByRun', () => {
     it('selects a root hand-off history before limiting, excluding its callees and incoming calls', async () => {
       const add = (

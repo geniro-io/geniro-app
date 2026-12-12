@@ -409,6 +409,12 @@ import {
 import { SectionToggle } from './section-toggle';
 import { SendButton } from './send-button';
 import { type SendFailure, sendFailureOf } from './send-failure';
+import {
+  daemonSendTracer,
+  type PressTrace,
+  pressTraceOf,
+  runBusyTraceOf,
+} from './send-trace';
 import { SenderRow } from './sender-row';
 import { SessionPicker } from './session-picker';
 import type {
@@ -1264,6 +1270,10 @@ export function Chats({
   command?: ChatCommand | null;
 }): React.JSX.Element {
   const apis = useMemo(() => createDaemonApis(handle), [handle]);
+  const sendTracer = useMemo(() => daemonSendTracer(apis), [apis]);
+  useLayoutEffect(() => {
+    sendTracer.committed();
+  });
   const projectRefs = useProjectRefs(apis, client);
   const projects = projectRefs ?? NO_PROJECTS;
   const {
@@ -5110,6 +5120,7 @@ export function Chats({
       statusBefore?: ChatRun['status'],
       clientMessageId = randomId(),
       queueTerms?: QueueSendTerms,
+      pressTrace?: PressTrace,
     ): Promise<void> => {
       await runPageGuard(runId);
       // The live plane belongs to the chat that is ON SCREEN. A background
@@ -5147,6 +5158,7 @@ export function Chats({
           clientMessageId,
           ...(images?.length ? { images } : {}),
           ...queueTerms,
+          ...(pressTrace === undefined ? {} : { pressTrace }),
         };
         const run = runRowOf(runId);
         // A team run's message goes to the agents its trigger feeds,
@@ -5155,6 +5167,7 @@ export function Chats({
           run?.teamId !== null && run?.teamId !== undefined
             ? await teamApi.sendTeamRunMessage({ runId, sendMessageDto })
             : await chatApi.sendChatMessage({ runId, sendMessageDto });
+        sendTracer.delivered(clientMessageId, userItem.id);
         addItem(userItem, true);
       } catch (err) {
         if (before !== null) {
@@ -5169,7 +5182,20 @@ export function Chats({
         throw err;
       }
     },
-    [chatApi, teamApi, addItem],
+    [chatApi, teamApi, addItem, sendTracer],
+  );
+
+  const tracePress = useLatestCallback(
+    (runId: string, clientMessageId: string, trace: PressTrace): void => {
+      sendTracer.press({
+        runId,
+        clientMessageId,
+        trace,
+        surface: hosted?.queueScope ?? 'chat',
+        client: isRemoteRuntime() ? 'phone' : 'desktop',
+      });
+    },
+    [sendTracer, hosted],
   );
 
   /**
@@ -5202,6 +5228,7 @@ export function Chats({
   /** The new-run composer's start: seed a fresh team run (fired from its
    *  trigger) or create a chat run and send its first message. */
   const send = useLatestCallback(async (): Promise<void> => {
+    const pressedAt = new Date().toISOString();
     // Spelled the way THIS agent spells it — see `withAgentSlashSpelling`. It
     // wraps the trim rather than sitting beside the refusal below, so every
     // use of `text` downstream (the send body, the optimistic row) is the one
@@ -5282,7 +5309,18 @@ export function Chats({
       }
       // Renders the user message even if join raced the publish; addItem
       // de-dupes when the WS copy arrives.
-      await startTurn(target.runId, text, images, target.created?.status);
+      const clientMessageId = randomId();
+      const pressTrace = pressTraceOf(pressedAt, { action: 'send' });
+      tracePress(target.runId, clientMessageId, pressTrace);
+      await startTurn(
+        target.runId,
+        text,
+        images,
+        target.created?.status,
+        clientMessageId,
+        undefined,
+        pressTrace,
+      );
     } catch (err) {
       // The daemon's own sentence, exactly as `drainQueue` and `sendQueuedNow`
       // already do it — this catch was the one send path left printing the raw
@@ -5316,6 +5354,7 @@ export function Chats({
     attachBusy,
     refuseUnknownCommand,
     addRun,
+    tracePress,
   ]);
 
   // What the queue sends through, and what it reports. A drain's failure is
@@ -5325,8 +5364,16 @@ export function Chats({
   useEffect(() => {
     messageQueue.handlersRef.current = {
       activeRunId: () => activeRunIdRef.current,
-      send: (runId, text, images, clientMessageId, terms) =>
-        startTurn(runId, text, images, undefined, clientMessageId, terms),
+      send: (runId, text, images, clientMessageId, terms, pressTrace) =>
+        startTurn(
+          runId,
+          text,
+          images,
+          undefined,
+          clientMessageId,
+          terms,
+          pressTrace,
+        ),
       isWorking: () => streamingRef.current,
       onHeldForAnswer: (runId) => {
         if (runId === activeRunIdRef.current) {
@@ -5366,7 +5413,13 @@ export function Chats({
         now = false,
         release = () => undefined,
         restore = () => undefined,
-      }: { now?: boolean; release?: () => void; restore?: () => void } = {},
+        pressedAt,
+      }: {
+        now?: boolean;
+        release?: () => void;
+        restore?: () => void;
+        pressedAt?: string;
+      } = {},
     ): Promise<void> => {
       const decision = followUpDelivery({
         streaming,
@@ -5377,9 +5430,14 @@ export function Chats({
         subagentsOut: delegatesOutRef.current.has(runId),
         shellsOut: shellsOutRef.current.has(runId),
       });
+      const pressTrace =
+        pressedAt === undefined ? undefined : pressTraceOf(pressedAt, decision);
+      if (pressTrace !== undefined) {
+        tracePress(runId, message.clientMessageId, pressTrace);
+      }
       if (decision.action === 'queue') {
         release();
-        const queuedId = enqueueMessage(runId, message);
+        const queuedId = enqueueMessage(runId, { ...message, pressTrace });
         if (now) {
           void messageQueue.steer(queuedId);
           return;
@@ -5409,6 +5467,8 @@ export function Chats({
           message.images,
           undefined,
           message.clientMessageId,
+          undefined,
+          pressTrace,
         );
       } catch (err) {
         if (isRunBusyError(err)) {
@@ -5424,7 +5484,11 @@ export function Chats({
           // fire-and-forget while `activateRun` reads `runsRef.current`), or
           // when a turn wedged without settling. Every one of those disagreements
           // used to surface the raw 409 JSON as a red banner.
-          enqueueMessage(runId, message);
+          enqueueMessage(runId, {
+            ...message,
+            pressTrace:
+              pressedAt === undefined ? undefined : runBusyTraceOf(pressedAt),
+          });
           // ...and kick the drain, which is what makes the queue more than a
           // holding pen here. The automatic drain fires on a TERMINAL ITEM, and in
           // this branch the renderer already believed no turn was running — so
@@ -5454,7 +5518,7 @@ export function Chats({
         restore();
       }
     },
-    [streaming, startTurn, enqueueMessage],
+    [streaming, startTurn, enqueueMessage, tracePress],
   );
 
   /**
@@ -5483,6 +5547,7 @@ export function Chats({
    */
   const sendFollowUp = useLatestCallback(
     async (now = false): Promise<void> => {
+      const pressedAt = new Date().toISOString();
       // Rewritten before anything reads it, for the reason `send` states — and it
       // matters more here, where the text may sit in the queue for the length of
       // a turn before it is handed over.
@@ -5584,6 +5649,7 @@ export function Chats({
         { text, images, clientMessageId },
         {
           now,
+          pressedAt,
           release: () => {
             setInput('');
             attachments.clear(sentKeys);

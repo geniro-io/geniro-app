@@ -385,6 +385,7 @@ class FakeItemDao {
     runId: string,
     itemId: string,
     clientMessageId: string,
+    pressTrace?: unknown,
   ): Promise<Item> {
     const item = this.items.find(
       (row) => row.runId === runId && row.id === itemId,
@@ -395,6 +396,7 @@ class FakeItemDao {
     item.payload = JSON.stringify({
       ...JSON.parse(item.payload),
       clientMessageId,
+      ...(pressTrace === undefined ? {} : { pressTrace }),
     });
     return item;
   }
@@ -2122,6 +2124,56 @@ describe('TeamExecutorService', () => {
     await expect(
       service.sendMessage(run.id, 'changed', [], 'root-2'),
     ).rejects.toMatchObject({ errorCode: 'CLIENT_MESSAGE_ID_CONFLICT' });
+    completeTurn(claude.starts[1]!, 'done');
+    await drain();
+  });
+
+  it('stores the press trace on the user row through live delivery and a new pass', async () => {
+    const { service, claude } = setup();
+    const run = await service.startRun({
+      slug: 'trace',
+      team: teamOf([member('a')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const live = {
+      pressedAt: '2026-12-12T17:07:20.000Z',
+      decision: 'queue' as const,
+      rule: 'behind-queue' as const,
+      drainKicked: true,
+    };
+    const delivered = await service.sendMessage(
+      run.id,
+      'more',
+      [],
+      'root-1',
+      undefined,
+      undefined,
+      undefined,
+      live,
+    );
+    expect(delivered.payload).toMatchObject({ pressTrace: live });
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    const fresh = {
+      ...live,
+      decision: 'send' as const,
+      rule: null,
+      drainKicked: false,
+    };
+    const walked = await service.sendMessage(
+      run.id,
+      'next',
+      [],
+      'root-2',
+      undefined,
+      undefined,
+      undefined,
+      fresh,
+    );
+    await drain();
+    expect(walked.payload).toMatchObject({ pressTrace: fresh });
     completeTurn(claude.starts[1]!, 'done');
     await drain();
   });

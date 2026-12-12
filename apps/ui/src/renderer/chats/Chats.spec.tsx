@@ -204,7 +204,7 @@ const teamApi = vi.hoisted(() => ({
   pressTeamAction: vi.fn(),
   dismissTeamAction: vi.fn(),
   discardTeamChat: vi.fn(),
-  openTeamChat: vi.fn(),
+  startTeamChat: vi.fn(),
 }));
 const capabilitiesApi = vi.hoisted(() => ({ getCapabilities: vi.fn() }));
 // There is no terminal panel to stub any more: the daemon resolves an
@@ -212,6 +212,7 @@ const capabilitiesApi = vi.hoisted(() => ({ getCapabilities: vi.fn() }));
 // this client call and window.geniro.openInTerminal.
 const handoffApi = vi.hoisted(() => ({ resolveHandoff: vi.fn() }));
 const projectsApi = vi.hoisted(() => ({
+  startProjectChat: vi.fn(),
   readProject: vi.fn(),
   listProjects: vi.fn((): Promise<ProjectDto[]> => Promise.resolve([])),
   resolveProjectForFolder: vi.fn((): Promise<{ project: ProjectDto | null }> =>
@@ -24689,7 +24690,9 @@ describe('Chats — system chats', () => {
 
   beforeEach(() => {
     teamApi.discardTeamChat.mockReset();
-    teamApi.openTeamChat.mockReset();
+    teamApi.startTeamChat.mockReset();
+    projectsApi.startProjectChat.mockReset();
+    api.deleteChat.mockReset().mockResolvedValue({ deleted: true });
   });
 
   it('draws the System section last, after the loose chats and the groups, each system chat with its kind', async () => {
@@ -25072,7 +25075,7 @@ describe('Chats — system chats', () => {
     ).toContain('replaces');
   });
 
-  it('asks before Start over throws a builder chat away, then opens the fresh one in its place', async () => {
+  it('asks before Start over throws a builder chat away, then opens a new one in its place, leaving the team’s other chats', async () => {
     const FRESH: ChatRun = {
       ...BUILDER,
       id: 'builder-2',
@@ -25081,7 +25084,7 @@ describe('Chats — system chats', () => {
     api.listChats.mockImplementation(async (params?: { runId?: string }) =>
       params?.runId === FRESH.id ? [FRESH] : [BUILDER],
     );
-    teamApi.openTeamChat.mockResolvedValue(FRESH);
+    teamApi.startTeamChat.mockResolvedValue(FRESH);
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'Dev Team change');
@@ -25090,19 +25093,92 @@ describe('Chats — system chats', () => {
     await act(async () => {
       startOver!.click();
     });
-    expect(teamApi.discardTeamChat).not.toHaveBeenCalled();
+    expect(teamApi.startTeamChat).not.toHaveBeenCalled();
     await act(async () => {
       buttonNamed('Start over', startOver)!.click();
     });
 
-    expect(teamApi.discardTeamChat).toHaveBeenCalledWith({ slug: 'dev-team' });
-    expect(teamApi.openTeamChat).toHaveBeenCalledWith(
+    expect(teamApi.startTeamChat).toHaveBeenCalledWith(
       expect.objectContaining({ slug: 'dev-team' }),
     );
-    expect(teamApi.discardTeamChat.mock.invocationCallOrder[0]!).toBeLessThan(
-      teamApi.openTeamChat.mock.invocationCallOrder[0]!,
-    );
+    expect(api.deleteChat).toHaveBeenCalledWith({ runId: 'builder-1' });
+    expect(teamApi.discardTeamChat).not.toHaveBeenCalled();
     expect(headerTitle(container)).toBe('Fresh team change');
+  });
+
+  it('starts a project chat over by deleting only that conversation', async () => {
+    const FRESH: ChatRun = {
+      ...PROJECT,
+      id: 'project-2',
+      title: 'Fresh project change',
+    };
+    api.listChats.mockImplementation(async (params?: { runId?: string }) =>
+      params?.runId === FRESH.id ? [FRESH] : [PROJECT],
+    );
+    projectsApi.startProjectChat.mockResolvedValue(FRESH);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Project change');
+
+    const startOver = buttonNamed('Start over');
+    await act(async () => {
+      startOver!.click();
+    });
+    await act(async () => {
+      buttonNamed('Start over', startOver)!.click();
+    });
+
+    expect(projectsApi.startProjectChat).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: 'p1' }),
+    );
+    expect(api.deleteChat).toHaveBeenCalledWith({ runId: 'project-1' });
+    expect(headerTitle(container)).toBe('Fresh project change');
+  });
+
+  it.each([
+    {
+      name: 'opens the new chat quietly when the old one is already gone',
+      code: 'RUN_NOT_FOUND',
+      shown: null,
+    },
+    {
+      name: 'says why the old chat could not be deleted, with the new one open',
+      code: 'RUN_BUSY',
+      shown: 'still working',
+    },
+  ])('Start over $name', async ({ code, shown }) => {
+    const FRESH: ChatRun = {
+      ...BUILDER,
+      id: 'builder-2',
+      title: 'Fresh team change',
+    };
+    api.listChats.mockImplementation(async (params?: { runId?: string }) =>
+      params?.runId === FRESH.id ? [FRESH] : [BUILDER],
+    );
+    teamApi.startTeamChat.mockResolvedValue(FRESH);
+    api.deleteChat.mockRejectedValue(
+      new Error(
+        `daemon DELETE /v1/chats/builder-1 failed (409): {"code":"${code}","message":"still working"}`,
+      ),
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Dev Team change');
+
+    const startOver = buttonNamed('Start over');
+    await act(async () => {
+      startOver!.click();
+    });
+    await act(async () => {
+      buttonNamed('Start over', startOver)!.click();
+    });
+
+    expect(headerTitle(container)).toBe('Fresh team change');
+    if (shown === null) {
+      expect(document.body.textContent).not.toContain('still working');
+    } else {
+      expect(document.body.textContent).toContain(shown);
+    }
   });
 
   it('keeps the builder chat when Start over is cancelled', async () => {
@@ -25118,8 +25194,8 @@ describe('Chats — system chats', () => {
       buttonNamed('Cancel')!.click();
     });
 
-    expect(teamApi.discardTeamChat).not.toHaveBeenCalled();
-    expect(teamApi.openTeamChat).not.toHaveBeenCalled();
+    expect(teamApi.startTeamChat).not.toHaveBeenCalled();
+    expect(api.deleteChat).not.toHaveBeenCalled();
     expect(headerTitle(container)).toBe('Dev Team change');
   });
 

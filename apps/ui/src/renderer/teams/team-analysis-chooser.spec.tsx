@@ -148,7 +148,8 @@ describe('TeamAnalysisChooser', () => {
     ).toBeNull();
     expect(shelved!.tagName).not.toBe('BUTTON');
     expect(
-      shelved!.querySelector('[data-slot="analysis-archived"]')?.textContent,
+      shelved!.querySelector('[data-slot="team-analysis-archived"]')
+        ?.textContent,
     ).toBe('Archived');
 
     act(() => {

@@ -2,8 +2,9 @@ import { existsSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { NotFoundException } from '@packages/common';
 
-import type { RunWire } from '../../agents/chat.types';
+import type { ChangeChatSummary, RunWire } from '../../agents/chat.types';
 import { ChatService } from '../../agents/services/chat.service';
 import { ThreadAnalysisService } from '../../agents/services/thread-analysis.service';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
@@ -50,25 +51,6 @@ function canonical(path: string): string {
 @Injectable()
 export class TeamChatService implements OnModuleInit {
   private readonly logger = new Logger(TeamChatService.name);
-
-  /**
-   * Opens in flight, keyed by team — a second ask joins the first instead
-   * of racing it.
-   *
-   * `open` is get-or-create over two awaits, so two calls that arrive together
-   * both find nothing and both create: the panel then has two conversations
-   * for one team and shows whichever is newer, stranding the other. It is
-   * not a hypothetical — React's development double-effect produces exactly
-   * this pair, and it was measured doing so (two `Team: Review Team` runs
-   * from one press).
-   *
-   * A promise rather than a lock, so the second caller gets the SAME answer
-   * rather than a second read of it; the entry is dropped whichever way the
-   * first settles, so a failure is retried rather than cached. It cannot help
-   * two DAEMONS, which is what `findTeamChat` answering newest-first is
-   * for — but there is only ever one daemon per userData dir.
-   */
-  private readonly opening = new Map<string, Promise<RunWire>>();
 
   private schemaPath: Promise<string> | undefined;
 
@@ -143,54 +125,54 @@ export class TeamChatService implements OnModuleInit {
     return this.chats.findTeamChat(slug);
   }
 
-  /**
-   * The chat for one team: the one that already exists, or a new one.
-   *
-   * Get-or-create rather than create, because the panel is a place the user
-   * comes BACK to — a second chat per press would leave the conversation they
-   * had yesterday stranded behind a thread that knows nothing. The composer
-   * settings therefore apply to a chat being created and are ignored for one
-   * that already exists; changing the agent or model of an open conversation
-   * is `PATCH /v1/chats/:runId`, exactly as it is on the chat screen.
-   *
-   * The team is READ first, so a slug naming nothing is the store's own
-   * 404 rather than a chat pointed at a file that is not there.
-   */
-  open(slug: string, input: StartTeamChatInput): Promise<RunWire> {
-    const inFlight = this.opening.get(slug);
-    if (inFlight !== undefined) {
-      return inFlight;
-    }
-    const started = this.openOnce(slug, input).finally(() => {
-      this.opening.delete(slug);
-    });
-    this.opening.set(slug, started);
-    return started;
+  /** Every chat about the team, newest first, archived ones included; 404 for a team the library lacks. */
+  async list(slug: string): Promise<ChangeChatSummary[]> {
+    await this.store.get(slug);
+    return this.chats.listTeamChats(slug);
   }
 
-  private async openOnce(
+  /**
+   * A new chat about the team, started with the composer settings given — the
+   * earlier ones stay as they are, so a second press is a second conversation.
+   */
+  async start(slug: string, input: StartTeamChatInput): Promise<RunWire> {
+    const { team } = await this.store.get(slug);
+    return this.create(slug, team, input);
+  }
+
+  /**
+   * An earlier chat about the team, made ready for the user to come back to:
+   * briefed on the team as it stands and editing the shared team alone (a
+   * project's own chat changes its overlay). 404 for a chat about another team.
+   */
+  async reopen(slug: string, runId: string): Promise<RunWire> {
+    const { team } = await this.store.get(slug);
+    const chat = await this.chats.findTeamChat(slug, runId);
+    if (chat === null) {
+      throw new NotFoundException(
+        'TEAM_CHAT_NOT_FOUND',
+        `no chat ${runId} about team ${slug}`,
+      );
+    }
+    await this.chats.bindTeamChatProject(chat.id, null);
+    await this.chats.refreshTeamInstructions(
+      chat.id,
+      await this.briefFor(
+        slug,
+        chat.cwd ?? this.store.locate(slug).directory,
+        null,
+        team,
+      ),
+    );
+    return chat;
+  }
+
+  private async create(
     slug: string,
+    team: Team,
     input: StartTeamChatInput,
   ): Promise<RunWire> {
-    const { team } = await this.store.get(slug);
     const location = this.store.locate(slug);
-    const existing = await this.chats.findTeamChat(slug);
-    if (existing !== null) {
-      // An open conversation is re-briefed rather than left on the text it was
-      // created with — see `ChatService.refreshTeamInstructions` — and edits
-      // the shared team alone: a project's own chat changes its overlay.
-      await this.chats.bindTeamChatProject(existing.id, null);
-      await this.chats.refreshTeamInstructions(
-        existing.id,
-        await this.briefFor(
-          slug,
-          existing.cwd ?? location.directory,
-          null,
-          team,
-        ),
-      );
-      return existing;
-    }
     const teamInstructions = await this.briefFor(
       slug,
       location.directory,

@@ -42,6 +42,7 @@ describe('ProjectChatService', () => {
     projectChatProjectIds: ReturnType<typeof vi.fn>;
     offeredApproval: ReturnType<typeof vi.fn>;
     useProjectChat: ReturnType<typeof vi.fn>;
+    listProjectChats: ReturnType<typeof vi.fn>;
   };
   let service: ProjectChatService;
 
@@ -78,6 +79,7 @@ describe('ProjectChatService', () => {
         (_kind: string, approval: string | undefined) => approval,
       ),
       useProjectChat: vi.fn(),
+      listProjectChats: vi.fn().mockResolvedValue([]),
     };
     const projects = {
       get: async (id: string) => {
@@ -113,8 +115,38 @@ describe('ProjectChatService', () => {
     await rm(folder, { recursive: true, force: true });
   });
 
-  it('opens a hidden chat in the project’s folder, under the project, briefed on its blocks', async () => {
-    await service.open('p1', CHIPS);
+  it('starts a new chat in the project’s folder with the chips given, even while one is open', async () => {
+    chats.findProjectChat.mockResolvedValue(runWire('existing-run', folder));
+
+    await expect(
+      service.start('p1', { ...CHIPS, agentKind: 'codex', model: 'gpt-5' }),
+    ).resolves.toEqual(runWire('new-run'));
+
+    const [input] = chats.createChat.mock.calls[0] as [
+      Parameters<ChatService['createChat']>[0],
+    ];
+    expect(input.agentKind).toBe('codex');
+    expect(input.model).toBe('gpt-5');
+    expect(input.cwd).toBe(folder);
+    expect(input.editsProjectId).toBe('p1');
+    expect(input.projectId).toBe('p1');
+    expect(brief()).toContain('Use pnpm.');
+    expect(chats.refreshTeamInstructions).not.toHaveBeenCalled();
+    expect(chats.deleteProjectChats).not.toHaveBeenCalled();
+  });
+
+  it('lists the project’s chats, and refuses a project that does not exist', async () => {
+    chats.listProjectChats.mockResolvedValue([{ runId: 'a' }]);
+
+    await expect(service.list('p1')).resolves.toEqual([{ runId: 'a' }]);
+    expect(chats.listProjectChats).toHaveBeenCalledWith('p1');
+    await expect(service.list('p2')).rejects.toThrow(NotFoundException);
+    await expect(service.start('p2', CHIPS)).rejects.toThrow(NotFoundException);
+    expect(chats.createChat).not.toHaveBeenCalled();
+  });
+
+  it('starts a hidden chat in the project’s folder, under the project, briefed on its blocks', async () => {
+    await service.start('p1', CHIPS);
 
     const [input] = chats.createChat.mock.calls[0] as [
       Parameters<ChatService['createChat']>[0],
@@ -152,7 +184,7 @@ describe('ProjectChatService', () => {
       members: { lead: { settings: { effort: 'max' } } },
     });
 
-    await service.open('p1', CHIPS);
+    await service.start('p1', CHIPS);
 
     expect(brief()).toContain('ITS TEAM');
     expect(brief()).toContain('with read_teams');
@@ -163,7 +195,7 @@ describe('ProjectChatService', () => {
   });
 
   it('tells a project that defaults to an agent that any team or project is within reach', async () => {
-    await service.open('p1', CHIPS);
+    await service.start('p1', CHIPS);
 
     expect(brief()).toContain('CHANGING ANY TEAM OR PROJECT');
     expect(brief()).toContain('`replaces` (its slug)');
@@ -179,7 +211,7 @@ describe('ProjectChatService', () => {
     );
     project = { ...project!, teamSlug: slug };
 
-    await service.open('p1', CHIPS);
+    await service.start('p1', CHIPS);
 
     expect(brief()).toContain('CHANGING ANY TEAM OR PROJECT');
     expect(brief()).toContain('`replaces` set to that slug');
@@ -196,18 +228,26 @@ describe('ProjectChatService', () => {
     expect(chats.createChat).not.toHaveBeenCalled();
   });
 
-  it('re-briefs the open chat instead of starting a second one', async () => {
+  it('re-briefs an earlier chat the user goes back to, and starts none', async () => {
     chats.findProjectChat.mockResolvedValue(runWire('existing', folder));
 
-    await expect(service.open('p1', CHIPS)).resolves.toEqual(
+    await expect(service.reopen('p1', 'existing')).resolves.toEqual(
       runWire('existing', folder),
     );
 
+    expect(chats.findProjectChat).toHaveBeenCalledWith('p1', 'existing');
     expect(chats.createChat).not.toHaveBeenCalled();
     expect(chats.refreshTeamInstructions).toHaveBeenCalledWith(
       'existing',
       expect.stringContaining('<project-instructions revision="3">'),
     );
+  });
+
+  it('refuses to reopen a chat that is not about the project', async () => {
+    await expect(service.reopen('p1', 'elsewhere')).rejects.toThrow(
+      NotFoundException,
+    );
+    expect(chats.refreshTeamInstructions).not.toHaveBeenCalled();
   });
 
   it('deletes the chat with its project, and keeps it while the project stands', async () => {

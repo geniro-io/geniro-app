@@ -2,8 +2,16 @@ import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
-import type { RunWire, SystemChatLookupWire } from '../../agents/chat.types';
-import { RunDto, SystemChatLookupDto } from '../../agents/dto/chat.dto';
+import type {
+  ChangeChatsWire,
+  RunWire,
+  SystemChatLookupWire,
+} from '../../agents/chat.types';
+import {
+  ChangeChatsDto,
+  RunDto,
+  SystemChatLookupDto,
+} from '../../agents/dto/chat.dto';
 import {
   ProjectChatsDiscardedDto,
   StartProjectChatDto,
@@ -17,22 +25,9 @@ export class ProjectChatController {
   constructor(private readonly chats: ProjectChatService) {}
 
   /**
-   * The project page's chat panel's conversation — the one already open, or a
-   * new one in the project's folder started with the composer's chips.
-   */
-  @Post(':projectId/chat')
-  @ApiOperation({ operationId: 'openProjectChat' })
-  @ZodResponse({ status: 201, type: RunDto })
-  open(
-    @Param('projectId') projectId: string,
-    @Body() dto: StartProjectChatDto,
-  ): Promise<RunWire> {
-    return this.chats.open(projectId, dto);
-  }
-
-  /**
-   * The project's own chat as it stands — archived ones included — or
-   * `chat: null` while none was opened. Never creates one; `POST` does.
+   * The newest of the project's own chats — the one its page follows,
+   * archived ones included — or `chat: null` while there is none. Never
+   * creates one; `POST …/chats` does.
    */
   @Get(':projectId/chat')
   @ApiOperation({ operationId: 'getProjectChat' })
@@ -41,6 +36,36 @@ export class ProjectChatController {
     @Param('projectId') projectId: string,
   ): Promise<SystemChatLookupWire> {
     return { chat: await this.chats.find(projectId) };
+  }
+
+  /** Every chat about the project, archived ones included, newest first. */
+  @Get(':projectId/chats')
+  @ApiOperation({ operationId: 'listProjectChats' })
+  @ZodResponse({ status: 200, type: ChangeChatsDto })
+  async list(@Param('projectId') projectId: string): Promise<ChangeChatsWire> {
+    return { chats: await this.chats.list(projectId) };
+  }
+
+  /** A new chat about the project, whatever chats it already has; they stay. */
+  @Post(':projectId/chats')
+  @ApiOperation({ operationId: 'startProjectChat' })
+  @ZodResponse({ status: 201, type: RunDto })
+  start(
+    @Param('projectId') projectId: string,
+    @Body() dto: StartProjectChatDto,
+  ): Promise<RunWire> {
+    return this.chats.start(projectId, dto);
+  }
+
+  /** An earlier chat about the project, briefed on the project as it stands before the user comes back to it. */
+  @Post(':projectId/chats/:runId/reopen')
+  @ApiOperation({ operationId: 'reopenProjectChat' })
+  @ZodResponse({ status: 201, type: RunDto })
+  reopen(
+    @Param('projectId') projectId: string,
+    @Param('runId') runId: string,
+  ): Promise<RunWire> {
+    return this.chats.reopen(projectId, runId);
   }
 
   /**

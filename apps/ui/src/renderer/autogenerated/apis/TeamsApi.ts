@@ -21,6 +21,7 @@ import type {
   AnalyzeTeamDto,
   AnswerHeldRunsDto,
   CancelledDto,
+  ChangeChatsDto,
   CreateTeamDto,
   ExportTeamDto,
   ExportedDto,
@@ -173,6 +174,10 @@ export interface TeamsApiListTeamAnalysesRequest {
     slug: string;
 }
 
+export interface TeamsApiListTeamChatsRequest {
+    slug: string;
+}
+
 export interface TeamsApiListTeamOverlaysRequest {
     slug: string;
 }
@@ -206,11 +211,6 @@ export interface TeamsApiMoveTeamRunStageRequest {
     moveTeamRunStageDto: MoveTeamRunStageDto;
 }
 
-export interface TeamsApiOpenTeamChatRequest {
-    slug: string;
-    startTeamChatDto: StartTeamChatDto;
-}
-
 export interface TeamsApiPressTeamActionRequest {
     runId: string;
     seq: number;
@@ -234,6 +234,11 @@ export interface TeamsApiReadTeamHealthRequest {
     slug: string;
     projectId?: string;
     probe?: ReadTeamHealthProbeEnum;
+}
+
+export interface TeamsApiReopenTeamChatRequest {
+    slug: string;
+    runId: string;
 }
 
 export interface TeamsApiSaveTeamRequest {
@@ -268,6 +273,11 @@ export interface TeamsApiSetTeamRunPoolMemberRequest {
     runId: string;
     memberId: string;
     setTeamRunPoolMemberDto: SetTeamRunPoolMemberDto;
+}
+
+export interface TeamsApiStartTeamChatRequest {
+    slug: string;
+    startTeamChatDto: StartTeamChatDto;
 }
 
 export interface TeamsApiStartTeamRunRequest {
@@ -1451,6 +1461,51 @@ export class TeamsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async listTeamChatsRaw(requestParameters: TeamsApiListTeamChatsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ChangeChatsDto>> {
+        if (requestParameters['slug'] == null) {
+            throw new runtime.RequiredError(
+                'slug',
+                'Required parameter "slug" was null or undefined when calling listTeamChats().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/{slug}/chats`;
+        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async listTeamChats(requestParameters: TeamsApiListTeamChatsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ChangeChatsDto> {
+        const response = await this.listTeamChatsRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async listTeamOverlaysRaw(requestParameters: TeamsApiListTeamOverlaysRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamOverlayScopesDto>> {
         if (requestParameters['slug'] == null) {
             throw new runtime.RequiredError(
@@ -1804,61 +1859,6 @@ export class TeamsApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async openTeamChatRaw(requestParameters: TeamsApiOpenTeamChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RunDto>> {
-        if (requestParameters['slug'] == null) {
-            throw new runtime.RequiredError(
-                'slug',
-                'Required parameter "slug" was null or undefined when calling openTeamChat().'
-            );
-        }
-
-        if (requestParameters['startTeamChatDto'] == null) {
-            throw new runtime.RequiredError(
-                'startTeamChatDto',
-                'Required parameter "startTeamChatDto" was null or undefined when calling openTeamChat().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        headerParameters['Content-Type'] = 'application/json';
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("bearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/v1/teams/{slug}/chat`;
-        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
-
-        const response = await this.request({
-            path: urlPath,
-            method: 'POST',
-            headers: headerParameters,
-            query: queryParameters,
-            body: requestParameters['startTeamChatDto'],
-        }, initOverrides);
-
-        return new runtime.JSONApiResponse(response);
-    }
-
-    /**
-     * 
-     */
-    async openTeamChat(requestParameters: TeamsApiOpenTeamChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RunDto> {
-        const response = await this.openTeamChatRaw(requestParameters, initOverrides);
-        return await response.value();
-    }
-
-    /**
-     * 
-     */
     async pressTeamActionRaw(requestParameters: TeamsApiPressTeamActionRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ActionPressDto>> {
         if (requestParameters['runId'] == null) {
             throw new runtime.RequiredError(
@@ -2093,6 +2093,59 @@ export class TeamsApi extends runtime.BaseAPI {
      */
     async readTeamHealth(requestParameters: TeamsApiReadTeamHealthRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamHealthDto> {
         const response = await this.readTeamHealthRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async reopenTeamChatRaw(requestParameters: TeamsApiReopenTeamChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RunDto>> {
+        if (requestParameters['slug'] == null) {
+            throw new runtime.RequiredError(
+                'slug',
+                'Required parameter "slug" was null or undefined when calling reopenTeamChat().'
+            );
+        }
+
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling reopenTeamChat().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/{slug}/chats/{runId}/reopen`;
+        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async reopenTeamChat(requestParameters: TeamsApiReopenTeamChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RunDto> {
+        const response = await this.reopenTeamChatRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -2455,6 +2508,61 @@ export class TeamsApi extends runtime.BaseAPI {
      */
     async setTeamRunPoolMember(requestParameters: TeamsApiSetTeamRunPoolMemberRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SetPoolMemberResultDto> {
         const response = await this.setTeamRunPoolMemberRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async startTeamChatRaw(requestParameters: TeamsApiStartTeamChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RunDto>> {
+        if (requestParameters['slug'] == null) {
+            throw new runtime.RequiredError(
+                'slug',
+                'Required parameter "slug" was null or undefined when calling startTeamChat().'
+            );
+        }
+
+        if (requestParameters['startTeamChatDto'] == null) {
+            throw new runtime.RequiredError(
+                'startTeamChatDto',
+                'Required parameter "startTeamChatDto" was null or undefined when calling startTeamChat().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/{slug}/chats`;
+        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['startTeamChatDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async startTeamChat(requestParameters: TeamsApiStartTeamChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RunDto> {
+        const response = await this.startTeamChatRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

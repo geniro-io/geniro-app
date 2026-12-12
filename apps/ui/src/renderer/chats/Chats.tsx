@@ -278,7 +278,7 @@ import {
   withAnchors,
 } from './history-anchors';
 import type { HostedThread } from './hosted-thread';
-import { openChangeChat } from './improvement-chat-setup';
+import { startChangeChat } from './improvement-chat-setup';
 import { foldsHolding } from './jump-folds';
 import { jumpAnchorProps } from './jump-target';
 import { JumpToLatest } from './jump-to-latest';
@@ -2997,7 +2997,10 @@ export function Chats({
     [chatApi, teamApi, teamNames, setError],
   );
 
-  /** A builder or project chat header's Start over: a new conversation in its place. */
+  /**
+   * A builder or project chat header's Start over: a new conversation in its
+   * place, this one deleted. The team's or project's other chats stay.
+   */
   const handleStartOver = useLatestCallback(
     (run: ChatRun): void => {
       const slug = run.editsTeamSlug ?? null;
@@ -3005,25 +3008,30 @@ export function Chats({
       void (async () => {
         let fresh: ChatRun;
         if (systemChatKindOf(run) === 'builder' && slug !== null) {
-          await teamApi.discardTeamChat({ slug });
-          fresh = await openChangeChat((startTeamChatDto) =>
-            teamApi.openTeamChat({ slug, startTeamChatDto }),
+          fresh = await startChangeChat((startTeamChatDto) =>
+            teamApi.startTeamChat({ slug, startTeamChatDto }),
           );
         } else if (systemChatKindOf(run) === 'project' && projectId !== null) {
-          await apis.projects.discardProjectChat({ projectId });
-          fresh = await openChangeChat((startProjectChatDto) =>
-            apis.projects.openProjectChat({ projectId, startProjectChatDto }),
+          fresh = await startChangeChat((startProjectChatDto) =>
+            apis.projects.startProjectChat({ projectId, startProjectChatDto }),
           );
         } else {
           return;
         }
         addRun(fresh);
         handleActivateRun(fresh.id);
+        try {
+          await chatApi.deleteChat({ runId: run.id });
+        } catch (err) {
+          if (daemonErrorCode(err) !== 'RUN_NOT_FOUND') {
+            throw err;
+          }
+        }
       })().catch((err: unknown) =>
         setError(stripFailureOf(err, { action: 'start this chat over' })),
       );
     },
-    [apis, teamApi, addRun, handleActivateRun, setError],
+    [apis, chatApi, teamApi, addRun, handleActivateRun, setError],
   );
 
   // Moved by each "Reflect now" the user starts, so the panel's button

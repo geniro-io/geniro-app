@@ -19,6 +19,7 @@ import {
 import { emptyRunState } from '../__tests__/run-state';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import type {
+  ChangeChatSummary,
   Team,
   TeamAnalysisSummary,
   TeamSummaryDto,
@@ -121,7 +122,9 @@ const {
   listTeams,
   getTeam,
   saveTeam,
-  openTeamChat,
+  startTeamChat,
+  listTeamChats,
+  reopenTeamChat,
   listRunItems,
   deleteTeam,
   getCapabilities,
@@ -172,7 +175,9 @@ const {
   listTeams: vi.fn(),
   getTeam: vi.fn(),
   saveTeam: vi.fn(),
-  openTeamChat: vi.fn(),
+  startTeamChat: vi.fn(),
+  listTeamChats: vi.fn(),
+  reopenTeamChat: vi.fn(),
   listRunItems: vi.fn(),
   deleteTeam: vi.fn(async () => ({ deleted: true, knowledgeRenamed: [] })),
 }));
@@ -198,7 +203,9 @@ vi.mock('../daemon-api', async (importOriginal) => ({
       listTeams,
       getTeam,
       saveTeam,
-      openTeamChat,
+      startTeamChat,
+      listTeamChats,
+      reopenTeamChat,
       discardTeamChat: vi.fn(async () => ({ deleted: 0 })),
       listTeamRuns: vi.fn(async () => []),
       deleteTeam,
@@ -421,9 +428,15 @@ beforeEach(() => {
     team: request.saveTeamDto.team,
     hash: 'saved-1',
   }));
-  openTeamChat
+  startTeamChat
     .mockReset()
     .mockImplementation(async () => ({ id: 'run-1', status: 'pending' }));
+  listTeamChats.mockReset().mockImplementation(async () => ({ chats: [] }));
+  reopenTeamChat
+    .mockReset()
+    .mockImplementation(async ({ runId }: { runId: string }) => ({
+      id: runId,
+    }));
   listRunItems.mockReset().mockImplementation(async () => []);
   deleteTeam
     .mockReset()
@@ -530,6 +543,22 @@ async function wait(ms: number): Promise<void> {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
   });
+}
+
+function changeChatSummary(
+  runId: string,
+  fields: Partial<ChangeChatSummary> = {},
+): ChangeChatSummary {
+  return {
+    runId,
+    title: 'Team: Dev Team',
+    status: 'completed',
+    createdAt: '2026-11-18T10:00:00.000Z',
+    archivedAt: null,
+    agentKind: 'claude',
+    model: null,
+    ...fields,
+  };
 }
 
 function analysisSummary(
@@ -975,35 +1004,136 @@ describe('Teams — the Change with chat control', () => {
   it('opens no chat until the control is pressed', async () => {
     await openBuilder();
 
-    expect(openTeamChat).not.toHaveBeenCalled();
+    expect(startTeamChat).not.toHaveBeenCalled();
     expect(onOpenThread).not.toHaveBeenCalled();
   });
 
-  it('opens the team’s builder chat on the Chats screen', async () => {
+  it('sets up a new chat when the team has none, then starts it on the agent picked and opens it', async () => {
     await openBuilder();
 
     await press('Change with chat');
 
-    expect(openTeamChat).toHaveBeenCalledWith(
-      expect.objectContaining({ slug: 'dev-team' }),
-    );
-    expect(onOpenThread).toHaveBeenCalledWith('run-1', undefined);
+    expect(listTeamChats).toHaveBeenCalledWith({ slug: 'dev-team' });
+    expect(
+      document.querySelector('[data-slot="change-chat-chooser"]'),
+    ).toBeNull();
+    expect(
+      document.querySelector('[data-slot="change-chat-setup"]'),
+    ).not.toBeNull();
+    expect(startTeamChat).not.toHaveBeenCalled();
+
+    await press('Start chat');
+
+    expect(startTeamChat).toHaveBeenCalledWith({
+      slug: 'dev-team',
+      startTeamChatDto: expect.objectContaining({
+        agentKind: 'claude',
+        approval: 'acceptEdits',
+      }),
+    });
+    expect(onOpenThread).toHaveBeenCalledWith('run-1');
+    expect(
+      document.querySelector('[data-slot="change-chat-setup"]'),
+    ).toBeNull();
   });
 
-  it('unarchives an archived builder chat before it opens', async () => {
-    openTeamChat.mockImplementation(async () => ({
-      id: 'run-1',
-      status: 'pending',
-      archivedAt: '2026-11-20T10:00:00.000Z',
+  it('drops the chats of a team the page left for another before they were read', async () => {
+    const late = deferred<{ chats: ChangeChatSummary[] }>();
+    listTeamChats.mockImplementationOnce(() => late.promise);
+    await openBuilder();
+    await press('Change with chat');
+    listTeams.mockImplementation(async () => [
+      summary('dev-team', 'Dev Team'),
+      summary('review-pair', 'Review Pair'),
+    ]);
+    await paint(true, undefined, undefined, {
+      request: 'review-pair',
+      onHandled: vi.fn(),
+    });
+    expect(getTeam).toHaveBeenCalledWith({ slug: 'review-pair' });
+
+    await act(async () => {
+      late.resolve({ chats: [] });
+    });
+
+    expect(
+      document.querySelector('[data-slot="change-chat-setup"]'),
+    ).toBeNull();
+    expect(
+      document.querySelector('[data-slot="change-chat-chooser"]'),
+    ).toBeNull();
+  });
+
+  it('offers to continue the latest chat, restoring an archived one only on that press', async () => {
+    listTeamChats.mockImplementation(async () => ({
+      chats: [
+        changeChatSummary('chat-2', {
+          archivedAt: '2026-11-20T10:00:00.000Z',
+        }),
+        changeChatSummary('chat-1'),
+      ],
     }));
     await openBuilder();
 
     await press('Change with chat');
 
-    expect(unarchiveChat).toHaveBeenCalledWith({ runId: 'run-1' });
+    const latest = document.querySelector('[data-slot="change-chat-latest"]');
+    expect(latest?.textContent).toContain('Chat from');
+    expect(latest?.textContent).toContain('Archived');
+    expect(
+      document.querySelectorAll('[data-slot="change-chat-earlier"]'),
+    ).toHaveLength(1);
+    expect(unarchiveChat).not.toHaveBeenCalled();
+
+    await press('Restore');
+
+    expect(reopenTeamChat).toHaveBeenCalledWith({
+      slug: 'dev-team',
+      runId: 'chat-2',
+    });
+    expect(unarchiveChat).toHaveBeenCalledWith({ runId: 'chat-2' });
     expect(unarchiveChat.mock.invocationCallOrder[0]!).toBeLessThan(
       onOpenThread.mock.invocationCallOrder[0]!,
     );
+    expect(onOpenThread).toHaveBeenCalledWith('chat-2');
+    expect(startTeamChat).not.toHaveBeenCalled();
+  });
+
+  it('says why the chats could not be read, and opens nothing', async () => {
+    listTeamChats.mockRejectedValue(
+      new Error('daemon GET /v1/teams/dev-team/chats failed (500): boom'),
+    );
+    await openBuilder();
+
+    await press('Change with chat');
+
+    expect(document.body.textContent).toContain('boom');
+    expect(
+      document.querySelector('[data-slot="change-chat-chooser"]'),
+    ).toBeNull();
+    expect(
+      document.querySelector('[data-slot="change-chat-setup"]'),
+    ).toBeNull();
+  });
+
+  it('starts a new chat from the chooser, leaving the earlier ones as they are', async () => {
+    listTeamChats.mockImplementation(async () => ({
+      chats: [changeChatSummary('chat-1', { status: 'running' })],
+    }));
+    await openBuilder();
+    await press('Change with chat');
+
+    await press('New chat');
+    expect(
+      document.querySelector('[data-slot="change-chat-chooser"]'),
+    ).toBeNull();
+    await press('Start chat');
+
+    expect(startTeamChat).toHaveBeenCalledWith(
+      expect.objectContaining({ slug: 'dev-team' }),
+    );
+    expect(unarchiveChat).not.toHaveBeenCalled();
+    expect(onOpenThread).toHaveBeenCalledWith('run-1');
   });
 });
 
@@ -3045,7 +3175,8 @@ describe('Teams — the builder header', () => {
     await menuRow('Analyze & improve…');
 
     expect(
-      document.querySelector('[data-slot="analysis-archived"]')?.textContent,
+      document.querySelector('[data-slot="team-analysis-archived"]')
+        ?.textContent,
     ).toBe('Archived');
     expect(document.body.textContent).toContain('no recommendations yet');
     expect(unarchiveChat).not.toHaveBeenCalled();
@@ -3480,7 +3611,7 @@ describe('first team from onboarding', () => {
     });
     expect(getTeam).toHaveBeenCalledWith({ slug: 'first-team' });
     expect(handled).toHaveBeenCalledTimes(1);
-    expect(openTeamChat).not.toHaveBeenCalled();
+    expect(startTeamChat).not.toHaveBeenCalled();
   });
 
   it('creates a one-member team for manual setup, on the chosen CLI, once the view is active', async () => {
@@ -3505,7 +3636,7 @@ describe('first team from onboarding', () => {
         },
       },
     });
-    expect(openTeamChat).not.toHaveBeenCalled();
+    expect(startTeamChat).not.toHaveBeenCalled();
   });
 
   it('opens the builder chat on the brief typed at first launch, on the CLI chosen', async () => {
@@ -3518,12 +3649,13 @@ describe('first team from onboarding', () => {
 
     await paint(true, launch, vi.fn());
 
-    expect(openTeamChat).toHaveBeenCalledWith(
+    expect(startTeamChat).toHaveBeenCalledWith(
       expect.objectContaining({
         slug: 'first-team',
         startTeamChatDto: expect.objectContaining({ agentKind: 'codex' }),
       }),
     );
+    expect(listTeamChats).not.toHaveBeenCalled();
     expect(onOpenThread).toHaveBeenCalledWith('run-1', 'Add a QA member');
   });
 });

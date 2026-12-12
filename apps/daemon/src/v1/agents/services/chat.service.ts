@@ -56,6 +56,7 @@ import {
   type AttachmentDataWire,
   type BrowserHostCardInput,
   BUILDER_CHAT_ANALYSED_RUNS,
+  type ChangeChatSummary,
   CHAT_DEFAULT_APPROVAL,
   type ChatApprovalMode,
   type ChatListScope,
@@ -391,6 +392,18 @@ import { TurnFolderService } from './turn-folder.service';
 import { UserQuestionBroker } from './user-question.broker';
 import { WallWorkService } from './wall-work.service';
 import { WriteFailureNotices } from './write-failure.notices';
+
+function changeChatSummaryOf(run: Run): ChangeChatSummary {
+  return {
+    runId: run.id,
+    title: run.title,
+    status: run.status,
+    createdAt: run.createdAt.toISOString(),
+    archivedAt: run.archivedAt?.toISOString() ?? null,
+    agentKind: run.agentKind,
+    model: run.model,
+  };
+}
 
 /** A deferred card another module raised — one that stands across turns. */
 /** The sentence under the badge while a turn is held for `count` units. */
@@ -3751,20 +3764,25 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * The chat opened to edit one library team, or null if there is none.
-   *
-   * Newest wins where several exist: nothing creates a second one, but a
-   * builder opened in two windows at once could race {@link createChat}, and
-   * answering the older row would strand the conversation the user is looking
-   * at.
+   * One chat opened to edit a library team — `runId`, or the newest, which
+   * is the one the team's page follows — or null if there is none.
    */
-  async findTeamChat(slug: string): Promise<RunWire | null> {
+  async findTeamChat(slug: string, runId?: string): Promise<RunWire | null> {
     const em = this.em.fork();
-    const [run] = await this.runDao.listEditingTeam(slug, em);
+    const runs = await this.runDao.listEditingTeam(slug, em);
+    const run =
+      runId === undefined ? runs[0] : runs.find((each) => each.id === runId);
     if (!run) {
       return null;
     }
     return this.wireOf(run, em);
+  }
+
+  /** Every chat opened to edit one library team, newest first — archived ones included. */
+  async listTeamChats(slug: string): Promise<ChangeChatSummary[]> {
+    return (await this.runDao.listEditingTeam(slug, this.em.fork())).map(
+      changeChatSummaryOf,
+    );
   }
 
   /**
@@ -3841,8 +3859,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * A thread's analysis, or null if it has none — newest wins, for the reason
-   * {@link findTeamChat} gives: two starts racing (two windows) leave two.
+   * A thread's analysis, or null if it has none — newest wins, since two
+   * starts racing (two windows) leave two.
    * `prefer` is the caller's own, answered while it still exists, so the
    * start that loses the race opens what it started.
    */
@@ -4044,14 +4062,26 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     }
   }
 
-  /** A project's own chat, or null if it has none — newest wins, as in {@link findTeamChat}. */
-  async findProjectChat(projectId: string): Promise<RunWire | null> {
+  /** One of a project's own chats — `runId`, or the newest — or null, as in {@link findTeamChat}. */
+  async findProjectChat(
+    projectId: string,
+    runId?: string,
+  ): Promise<RunWire | null> {
     const em = this.em.fork();
-    const [run] = await this.runDao.listEditingProject(projectId, em);
+    const runs = await this.runDao.listEditingProject(projectId, em);
+    const run =
+      runId === undefined ? runs[0] : runs.find((each) => each.id === runId);
     if (!run) {
       return null;
     }
     return this.wireOf(run, em);
+  }
+
+  /** Every own chat of one project, newest first — archived ones included. */
+  async listProjectChats(projectId: string): Promise<ChangeChatSummary[]> {
+    return (
+      await this.runDao.listEditingProject(projectId, this.em.fork())
+    ).map(changeChatSummaryOf);
   }
 
   /** The projects that have an own chat — what the orphan sweep checks. */

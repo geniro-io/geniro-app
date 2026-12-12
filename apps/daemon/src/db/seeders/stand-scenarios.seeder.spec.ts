@@ -119,7 +119,7 @@ describe('standScenariosFrom', () => {
     ]);
   });
 
-  it('reads all as every scenario but the readme profile', () => {
+  it('reads all as every scenario but the readme profile and the team analysis runs', () => {
     expect(standScenariosFrom('all')).toEqual([
       'waiting-question',
       'waiting-questions',
@@ -137,6 +137,11 @@ describe('standScenariosFrom', () => {
       'crowded-threads',
       'pinned-cards',
       'artifact-looks',
+    ]);
+  });
+
+  it('names team-analysis-runs, which all leaves out', () => {
+    expect(standScenariosFrom('team-analysis-runs')).toEqual([
       'team-analysis-runs',
     ]);
   });

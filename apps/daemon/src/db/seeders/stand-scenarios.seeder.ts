@@ -173,8 +173,14 @@ export const STAND_SCENARIO_NAMES = [
 
 export type StandScenarioName = (typeof STAND_SCENARIO_NAMES)[number];
 
-/** A whole profile rather than a state beside the fixtures, so `all` leaves it out. */
-const PROFILE_SCENARIOS: readonly StandScenarioName[] = ['readme'];
+/**
+ * What `all` leaves out: `readme` is a whole profile rather than a state beside the fixtures,
+ * and the analysis team's runs would crowd the chat list.
+ */
+const NOT_IN_ALL: readonly StandScenarioName[] = [
+  'readme',
+  'team-analysis-runs',
+];
 
 /** `teamsDir` is the team library the scenarios write to; unset, it is the profile's own. */
 export type StandScenariosContext = {
@@ -187,8 +193,9 @@ export type StandScenariosContext = {
 /**
  * The scenarios `GENIRO_SEED_SCENARIOS` names, in the order they are known.
  *
- * Unset or blank means none. `all` means every scenario but `readme`. Anything unknown
- * throws before a row is written, so a typo never leaves a half-seeded profile.
+ * Unset or blank means none. `all` means every scenario but `readme` and
+ * `team-analysis-runs`. Anything unknown throws before a row is written, so a
+ * typo never leaves a half-seeded profile.
  */
 export function standScenariosFrom(
   value: string | undefined,
@@ -215,8 +222,7 @@ export function standScenariosFrom(
   }
   const every = named.includes('all');
   return STAND_SCENARIO_NAMES.filter(
-    (name) =>
-      named.includes(name) || (every && !PROFILE_SCENARIOS.includes(name)),
+    (name) => named.includes(name) || (every && !NOT_IN_ALL.includes(name)),
   );
 }
 

@@ -151,6 +151,57 @@ describe('McpServerRow', () => {
     expect(onStateLine?.className.split(' ')).toContain('shrink-0');
   });
 
+  it('leaves the line off a phone unless it is why the server waits on the user', () => {
+    const row = renderRow({ line: 'mcp.example.test' });
+
+    expect(
+      row
+        .querySelector<HTMLElement>('[data-slot="mcp-server-line"]')!
+        .className.split(' '),
+    ).toContain('max-sm:hidden');
+    expect(row.querySelector('[data-slot="mcp-server-phone-line"]')).toBeNull();
+  });
+
+  it('draws the reason under the row on a phone, wrapping to two lines and opening the details', () => {
+    const onPress = vi.fn();
+    const row = renderRow({
+      line: 'Connection closed',
+      lineLead: 'Off in this project',
+      lineOnPhone: true,
+      open: { title: 'Details of stand-echo', onPress },
+    });
+    const reason = row.querySelector<HTMLElement>(
+      '[data-slot="mcp-server-phone-line"]',
+    )!;
+
+    expect(reason.parentElement).toBe(row);
+    expect(reason.textContent).toBe('Off in this project · Connection closed');
+    const classes = reason.className.split(' ');
+    expect(classes).toEqual(
+      expect.arrayContaining(['sm:hidden', 'line-clamp-2']),
+    );
+    expect(classes).not.toContain('truncate');
+    expect(classes.filter((name) => /^(p|py|pb)-/.test(name))).toEqual([]);
+
+    act(() => reason.click());
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends the wide line with its tail and leaves the tail off a phone', () => {
+    const row = renderRow({
+      line: 'Connection closed',
+      lineTail: 'checked 5m ago',
+      lineOnPhone: true,
+    });
+
+    expect(
+      row.querySelector('[data-slot="mcp-server-line"]')?.textContent,
+    ).toBe('Connection closed · checked 5m ago');
+    expect(
+      row.querySelector('[data-slot="mcp-server-phone-line"]')?.textContent,
+    ).toBe('Connection closed');
+  });
+
   it('draws a compact row on one line, with no line under the name', () => {
     const row = renderRow({
       density: 'compact',

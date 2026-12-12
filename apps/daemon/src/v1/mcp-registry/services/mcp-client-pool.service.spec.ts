@@ -391,4 +391,25 @@ describe('McpClientPool — protocol eras and McpTasks', () => {
     ]);
     expect(clients.lastOutcome(ID)).toMatchObject({ ok: true, error: null });
   });
+
+  it('cancels a task still running when its server is forgotten, before the client closes', async () => {
+    const live = await serve({
+      tools: ['report'],
+      tasks: { endsAtPoll: 1_000, pollIntervalMs: 250 },
+    });
+    const clients = pool();
+    const result = clients
+      .use(launchAt(live.url), (client) =>
+        callRegistryTool(client, { name: 'report', arguments: {} }),
+      )
+      .catch(() => undefined);
+    await expect.poll(() => live.taskRequests().length).toBeGreaterThan(0);
+
+    clients.forget(ID);
+
+    await expect
+      .poll(() => live.taskRequests())
+      .toContain('tasks/cancel task-1');
+    await result;
+  });
 });

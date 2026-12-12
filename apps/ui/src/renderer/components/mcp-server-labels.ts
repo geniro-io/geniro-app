@@ -54,6 +54,21 @@ export function resourcesLabel(count: number | null): string {
   return count === 1 ? '1 resource' : `${count} resources`;
 }
 
+const GATEWAY_LOSS: Record<McpRegistryServer['gatewayDrops'][number], string> =
+  {
+    skills: 'skills',
+    tasks: 'background tasks',
+  };
+
+/** What Claude loses reaching a server through Geniro; null when nothing. */
+export function gatewayDropsLine(
+  drops: McpRegistryServer['gatewayDrops'],
+): string | null {
+  return drops.length === 0
+    ? null
+    : `Claude needs its own copy of this server for ${drops.map((drop) => GATEWAY_LOSS[drop]).join(' and ')}.`;
+}
+
 /**
  * What the last check of a registry server found, in one line: the counts it
  * knows, then when it was checked. Tools are left out while the status word

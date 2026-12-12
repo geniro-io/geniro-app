@@ -13,6 +13,7 @@ import {
 import { skewedClock } from '../__tests__/skewed-clock';
 import {
   callRegistryTool,
+  cancelOpenMcpTasks,
   MCP_TASK_FOLLOW_LIMIT_MS,
   mcpTaskPollInterval,
   mcpTasksExtension,
@@ -206,6 +207,96 @@ describe('callRegistryTool', () => {
     expect(await call$).toMatchObject({ isError: true });
     expect(server.taskRequests()).toContain('tasks/cancel task-1');
   });
+
+  it('mirrors a header-marked argument into its header on a call the server may run as a task', async () => {
+    const { client, server } = await reach({
+      projectHeader: true,
+      tasks: {},
+    });
+
+    await callRegistryTool(client, {
+      name: 'report',
+      arguments: { project: 'Café' },
+    });
+    await callRegistryTool(client, call);
+
+    expect(server.projectHeaders()).toEqual([
+      `=?base64?${Buffer.from('Café').toString('base64')}?=`,
+      null,
+    ]);
+  });
+
+  it("holds a task's result to the tool's output schema", async () => {
+    const valid = await reach({
+      countOutput: true,
+      tasks: { structured: { count: 3 } },
+    });
+    const invalid = await reach({
+      countOutput: true,
+      tasks: { structured: { count: 'three' } },
+    });
+    const missing = await reach({ countOutput: true, tasks: {} });
+
+    expect(await callRegistryTool(valid.client, call)).toMatchObject({
+      structuredContent: { count: 3 },
+    });
+    await expect(callRegistryTool(invalid.client, call)).rejects.toThrow(
+      "Structured content does not match the tool's output schema",
+    );
+    await expect(callRegistryTool(missing.client, call)).rejects.toThrow(
+      'Tool report has an output schema but did not return structured content',
+    );
+  });
+
+  it('cancels the tasks a client still follows when it is about to close', async () => {
+    const { client, server } = await reach({
+      tasks: { endsAtPoll: 1_000, pollIntervalMs: 250 },
+    });
+    const call$ = callRegistryTool(client, call).catch(() => undefined);
+    await expect.poll(() => server.taskRequests().length).toBeGreaterThan(0);
+
+    await cancelOpenMcpTasks(client);
+    await client.close();
+    await call$;
+
+    expect(server.taskRequests()).toContain('tasks/cancel task-1');
+  });
+
+  it.each([
+    ['settled when the tool list cannot be read', 'tools/list', [], 0],
+    ['unsettled when the call gets no answer', 'tools/call', [null], 1],
+  ] as const)('leaves a call %s', async (_label, drops, sent, unsettled) => {
+    const { client, server } = await reach({ tasks: {}, drops });
+    const onUnsettled = vi.fn();
+
+    await expect(
+      callRegistryTool(client, call, { onUnsettled }),
+    ).rejects.toThrow();
+
+    expect(server.projectHeaders()).toEqual(sent);
+    expect(onUnsettled).toHaveBeenCalledTimes(unsettled);
+  });
+
+  it.each([
+    ['a plain', {}],
+    ['a task-running', { tasks: {} }],
+  ])(
+    'leaves a call given up before it is sent to %s server settled',
+    async (_label, offers) => {
+      const { client, server } = await reach(offers);
+      const onUnsettled = vi.fn();
+
+      await expect(
+        callRegistryTool(client, call, {
+          signal: AbortSignal.abort(),
+          onUnsettled,
+        }),
+      ).rejects.toMatchObject({ name: 'AbortError' });
+
+      expect(server.projectHeaders()).toEqual([]);
+      expect(onUnsettled).not.toHaveBeenCalled();
+    },
+  );
 
   it('reports a task answer it cannot read as an invalid result', async () => {
     const { client } = await reach({ tasks: { malformed: true } });

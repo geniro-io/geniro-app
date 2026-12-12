@@ -23,6 +23,7 @@ import {
   copyLabelOf,
   copyRequestOf,
   DEFAULT_PROFILE_NAME,
+  gatewayDropsLine,
   isOffEverywhere,
   keyRefused,
   lastSegmentOf,
@@ -669,6 +670,7 @@ export function McpServerDetails({
       : null;
   const signIn = signInLabel(server.signIn);
   const offers = offersOf(server);
+  const dropsLine = gatewayDropsLine(server.gatewayDrops);
   const checked = checkedAgo(server.lastCheckedAt);
   const offersSignIn = signsIn(server);
   const clis = cliNames(server.movedFrom, agentOf);
@@ -902,6 +904,13 @@ export function McpServerDetails({
           {pressLine === '' ? null : (
             <span className="text-muted-foreground"> {pressLine}</span>
           )}
+        </p>
+      )}
+      {dropsLine === null ? null : (
+        <p
+          data-slot="mcp-server-gateway-drops"
+          className="text-[13px] leading-[18px] text-attention">
+          {dropsLine}
         </p>
       )}
       {loadedCopies.length + loadedFound.length === 0 ? null : (

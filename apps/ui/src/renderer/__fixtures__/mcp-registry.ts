@@ -36,6 +36,7 @@ export function aRegistryServer(
     toolCount: null,
     signedIn: false,
     signInProblem: null,
+    gatewayDrops: [],
     ...overrides,
   };
 }

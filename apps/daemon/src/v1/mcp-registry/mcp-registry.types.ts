@@ -200,6 +200,10 @@ export type McpServerStatus = (typeof MCP_SERVER_STATUSES)[number];
 
 export const MCP_SIGN_IN_PROBLEMS = ['client', 'keychain'] as const;
 
+/** What a server can offer that the gateway does not pass on to a CLI. */
+export const MCP_GATEWAY_DROPS = ['skills', 'tasks'] as const;
+export type McpGatewayDrop = (typeof MCP_GATEWAY_DROPS)[number];
+
 const SecretNamesSchema = z.strictObject({
   env: z.array(z.string()),
   headers: z.array(z.string()),
@@ -232,6 +236,11 @@ export const McpRegistryServerSchema = z
     toolCount: z.number().int().nullable(),
     promptCount: z.number().int().nullable(),
     resourceCount: z.number().int().nullable(),
+    gatewayDrops: z
+      .array(z.enum(MCP_GATEWAY_DROPS))
+      .describe(
+        "What the server declared at its last check that reaches a CLI only through the CLI's own copy: `skills` (Skills over MCP), `tasks` (MCP Tasks, which Geniro follows to the end itself, so the call cannot run in the background). Empty until it was reached",
+      ),
     lastCheckedAt: z
       .string()
       .nullable()

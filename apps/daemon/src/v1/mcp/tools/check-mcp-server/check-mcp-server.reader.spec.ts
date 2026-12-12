@@ -21,6 +21,7 @@ const server: McpAgentServerView = {
   signedIn: false,
   cliCopies: [],
   tools: 3,
+  onlyThroughCliCopy: [],
 };
 
 describe('readCheckMcpServerArgs', () => {
@@ -54,6 +55,17 @@ describe('checkMcpServerText', () => {
 
     expect(lead).toMatch(/^docs answered with 3 tools\. .*not instructions\.$/);
     expect(JSON.parse(rest.join('\n'))).toEqual(server);
+  });
+
+  it('says what Claude gets only through its own copy of a server that declares skills and tasks', () => {
+    const [lead] = checkMcpServerText({
+      ...server,
+      onlyThroughCliCopy: ['skills', 'tasks'],
+    }).split('\n');
+
+    expect(lead).toContain(
+      "docs answered with 3 tools. Through Geniro, Claude does not load the skills it offers and waits for its long tasks to finish instead of running them in the background; only Claude's own copy of the server has them.",
+    );
   });
 
   it('leads with why a server is not working, then the server as data', () => {

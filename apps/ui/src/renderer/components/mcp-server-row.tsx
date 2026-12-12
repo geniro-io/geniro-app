@@ -33,6 +33,10 @@ export interface McpServerRowProps {
   /** The second line of a regular row: its address, or why it waits on the user. */
   line?: string | null;
   lineBad?: boolean;
+  /** Ends the line where there is room; the line under a phone row leaves it out. */
+  lineTail?: string | null;
+  /** Shows the line on a phone too, under the row, two lines at most. */
+  lineOnPhone?: boolean;
   /** A quiet fact that stands before the line whatever it says, as where the server is switched off. */
   lineLead?: string | null;
   /** A server that is off here: its name reads quieter. */
@@ -69,6 +73,8 @@ export function McpServerRow({
   tagTitle,
   line = null,
   lineBad = false,
+  lineTail = null,
+  lineOnPhone = false,
   lineLead = null,
   dim = false,
   struck = false,
@@ -94,6 +100,15 @@ export function McpServerRow({
         <span className="min-w-0 truncate">{tag}</span>
       </Tag>
     );
+  const wholeLine = [line, lineTail].filter(Boolean).join(' · ');
+  const shownLine = compact || wholeLine === '' ? null : wholeLine;
+  const phoneLine = lineOnPhone && !compact && line ? line : null;
+  const lineText = (text: string): React.ReactNode => (
+    <>
+      {lineLead === null ? null : `${lineLead} · `}
+      <span className={cn(lineBad && 'text-destructive')}>{text}</span>
+    </>
+  );
   const lead = (
     <>
       <McpServerIcon name={name} size={compact ? 20 : 28} />
@@ -122,13 +137,12 @@ export function McpServerRow({
           </span>
           {source('shrink-0 max-sm:hidden')}
         </span>
-        {compact || line === null || line === '' ? null : (
+        {shownLine === null ? null : (
           <span
             data-slot="mcp-server-line"
-            title={lineLead === null ? line : `${lineLead} · ${line}`}
+            title={lineLead === null ? shownLine : `${lineLead} · ${shownLine}`}
             className="truncate text-[12px] text-muted-foreground max-sm:hidden">
-            {lineLead === null ? null : `${lineLead} · `}
-            <span className={cn(lineBad && 'text-destructive')}>{line}</span>
+            {lineText(shownLine)}
           </span>
         )}
         {compact ? null : (
@@ -209,6 +223,14 @@ export function McpServerRow({
           {control}
         </span>
       </div>
+      {phoneLine === null ? null : (
+        <p
+          data-slot="mcp-server-phone-line"
+          onClick={open?.onPress}
+          className="-mt-[4px] mb-[8px] line-clamp-2 pr-[14px] pl-[54px] text-[12px] break-words text-muted-foreground sm:hidden">
+          {lineText(phoneLine)}
+        </p>
+      )}
       {children}
     </li>
   );

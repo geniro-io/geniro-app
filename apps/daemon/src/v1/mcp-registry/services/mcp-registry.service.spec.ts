@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { ConflictException, NotFoundException } from '@packages/common';
@@ -36,6 +37,7 @@ import {
   type McpServerInput,
 } from '../mcp-registry.types';
 import { mcpServerFileText } from '../utils/mcp-server-file';
+import { callRegistryTool } from '../utils/mcp-task-call';
 import { McpClientPool } from './mcp-client-pool.service';
 import { McpDiscoveryService } from './mcp-discovery.service';
 import { McpOAuthService } from './mcp-oauth.service';
@@ -65,6 +67,7 @@ interface Harness {
   cursorSources: AgentMcpServerSource[];
   /** The runtime's checks, answered without a connection unless `reach` is set. */
   checks: MockInstance<McpServerRuntime['check']>;
+  runtime: McpServerRuntime;
 }
 
 /**
@@ -174,6 +177,7 @@ function harness(
     projectBus,
     cursorSources,
     checks,
+    runtime,
   };
 }
 
@@ -1291,5 +1295,76 @@ describe('McpRegistryService', () => {
     } finally {
       service.onModuleDestroy();
     }
+  });
+});
+
+describe('McpRegistryService — a server switched off under an open task', () => {
+  async function openTask() {
+    const server = await startLoopbackMcpServer({
+      tools: ['report'],
+      tasks: { endsAtPoll: 1_000, pollIntervalMs: 500 },
+    });
+    const harnessed = harness(tempDir('mcp-registry-home-'), [], undefined, {
+      reach: true,
+    });
+    const input: McpServerInput = {
+      kind: 'remote',
+      url: server.url,
+      auth: 'none',
+    };
+    const added = await harnessed.service.add(null, 'tasks', input);
+    await harnessed.service.check(null, 'tasks');
+    const launch = await harnessed.runtime.launch(null, 'tasks', tmpdir());
+    const call = harnessed.runtime
+      .use(launch, (client) =>
+        callRegistryTool(client, { name: 'report', arguments: {} }),
+      )
+      .then(
+        () => 'ended',
+        () => 'ended',
+      );
+    await expect
+      .poll(() => server.taskRequests().length, { timeout: 5_000 })
+      .toBeGreaterThan(0);
+    return { ...harnessed, server, input, added, call };
+  }
+
+  type OpenTask = Awaited<ReturnType<typeof openTask>>;
+
+  it.each([
+    [
+      'its switch',
+      ({ service }: OpenTask) => service.setEnabled(null, 'tasks', false),
+    ],
+    [
+      'an edit that turns it off',
+      ({ service, input, added }: OpenTask) =>
+        service.edit(null, 'tasks', added.hash, { ...input, enabled: false }),
+    ],
+  ])(
+    'cancels the task and refuses new calls once %s is used',
+    async (_, switchOff) => {
+      const task = await openTask();
+
+      await switchOff(task);
+
+      await expect(task.call).resolves.toBe('ended');
+      expect(task.server.taskRequests().at(-1)).toBe('tasks/cancel task-1');
+      await expect(
+        task.runtime.launch(null, 'tasks', tmpdir()),
+      ).rejects.toThrow('tasks is not ready: disabled');
+      await task.server.close();
+    },
+  );
+
+  it('reads as reached once switched back on: the interrupted call is not held against it', async () => {
+    const task = await openTask();
+    await task.service.setEnabled(null, 'tasks', false);
+    await task.call;
+
+    const on = await task.service.setEnabled(null, 'tasks', true);
+
+    expect(on).toMatchObject({ status: 'ready', hash: task.added.hash });
+    await task.server.close();
   });
 });

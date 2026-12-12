@@ -355,7 +355,29 @@ describe('McpOAuthService sign-in', () => {
     });
   });
 
-  it('registers where the server offers both registration and the metadata document, so an unpublished document never blocks the sign-in', async () => {
+  it("signs in with Geniro's metadata document before registering, where the server offers both and the document answers", async () => {
+    await fake.close();
+    fake = await startFakeOAuthServer({
+      clientIdMetadata: true,
+      clientMetadataDocument: CIMD_DOCUMENT,
+    });
+    serveCimdFrom(fake);
+    await putRemote(h, fake, 'remote-tools');
+
+    const started = await h.oauth.start(null, 'remote-tools');
+
+    expect(fake.seen('/register')).toHaveLength(0);
+    expect(
+      new URL(started.authorizeUrl ?? '').searchParams.get('client_id'),
+    ).toBe(CIMD_URL);
+    const { code, state } = await approveInBrowser(started.authorizeUrl ?? '');
+    expect(await h.oauth.complete({ state, code })).toMatchObject({ ok: true });
+    expect(bundleOf(h.keychain, 'global/remote-tools').client?.via).toBe(
+      'cimd',
+    );
+  });
+
+  it('registers where the server offers both and the metadata document does not answer, so an unpublished document never blocks the sign-in', async () => {
     await fake.close();
     fake = await startFakeOAuthServer({ clientIdMetadata: true });
     serveCimdFrom(fake);
@@ -363,13 +385,13 @@ describe('McpOAuthService sign-in', () => {
 
     const started = await h.oauth.start(null, 'remote-tools');
 
+    expect(fake.seen('/oauth/client-metadata.json')).toHaveLength(1);
     expect(fake.seen('/register')).toHaveLength(1);
     expect(
       new URL(started.authorizeUrl ?? '').searchParams.get('client_id'),
     ).toMatch(/^dcr-/);
     const { code, state } = await approveInBrowser(started.authorizeUrl ?? '');
     expect(await h.oauth.complete({ state, code })).toMatchObject({ ok: true });
-    expect(fake.seen('/oauth/client-metadata.json')).toHaveLength(0);
   });
 
   it('a server that fetches the metadata document refuses it while it is unpublished', async () => {
@@ -920,6 +942,29 @@ describe('McpOAuthService sign-in', () => {
     expect(h.oauth.status(refused.signInId)).toMatchObject({
       state: 'failed',
       problem: 'client',
+    });
+  });
+
+  it('keeps on the server row why a return with an error, or with no code, failed', async () => {
+    await putRemote(h, fake, 'remote-tools', { auth: 'oauth' });
+    const denied = await startSignIn(h, 'remote-tools');
+    await h.oauth.complete({
+      state: new URL(denied.authorizeUrl).searchParams.get('state') ?? '',
+      error: 'access_denied',
+      error_description: 'The user said no',
+    });
+    expect(await h.registry.get(null, 'remote-tools')).toMatchObject({
+      status: 'needs_sign_in',
+      detail: 'The sign-in was not finished: The user said no',
+    });
+
+    const empty = await startSignIn(h, 'remote-tools');
+    await h.oauth.complete({
+      state: new URL(empty.authorizeUrl).searchParams.get('state') ?? '',
+    });
+    expect(await h.registry.get(null, 'remote-tools')).toMatchObject({
+      status: 'needs_sign_in',
+      detail: 'The sign-in was not finished: no code came back',
     });
   });
 

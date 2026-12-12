@@ -103,6 +103,8 @@ export interface McpAgentServerView {
   signedIn: boolean;
   cliCopies: { cli: string; profile: string; on: boolean }[];
   tools: number | null;
+  /** What it offers that reaches Claude only through Claude's own copy of it. */
+  onlyThroughCliCopy: McpRegistryServer['gatewayDrops'];
 }
 
 export function serverViewOf(
@@ -130,6 +132,7 @@ export function serverViewOf(
       on: from.on === true,
     })),
     tools: server.toolCount,
+    onlyThroughCliCopy: server.gatewayDrops,
   };
 }
 

@@ -10,9 +10,9 @@ import { isWordedProblem } from '../utils/connection-problem';
 /** `<userData>/` file the gateway keeps each registry server's last lists in. */
 export const MCP_SERVER_LISTS_FILE_NAME = 'mcp-server-lists.json';
 
-/** A list a CLI asks a server for while it starts. */
+/** A list a CLI asks a server for while it starts, or the extensions the server declares. */
 export type McpListKind =
-  'tools' | 'prompts' | 'resources' | 'resourceTemplates';
+  'tools' | 'prompts' | 'resources' | 'resourceTemplates' | 'extensions';
 
 /** How the last connection under a server file went: no key, and only a worded reason. */
 export interface McpKnownOutcome {
@@ -38,10 +38,12 @@ const SHAPES: Readonly<Record<McpListKind, (value: unknown) => boolean>> = {
   prompts: (value) => holdsArray(value, 'prompts'),
   resources: (value) => holdsArray(value, 'resources'),
   resourceTemplates: (value) => holdsArray(value, 'resourceTemplates'),
+  extensions: (value) =>
+    Array.isArray(value) && value.every((id) => typeof id === 'string'),
 };
 
 /**
- * The tools, prompts and resources each registry server listed last, and
+ * The tools, prompts, resources and extension ids each registry server gave last, and
  * whether it was last reached, kept across launches so a CLI starting while
  * the server is slow still gets them and its row reads what it knew. Only what
  * the server offered, its file's hash and that outcome with a worded reason;

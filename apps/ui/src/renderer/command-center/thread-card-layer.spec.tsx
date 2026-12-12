@@ -10,6 +10,7 @@ import {
 } from '../components/thread-archive';
 import { bareThreadIdentity } from '../components/thread-head';
 import type { PlacedBox } from './graph-layout';
+import { CARD_Z, CORNER_Z } from './layers';
 import type { CardSize } from './open-cards';
 import {
   type CanvasCard,
@@ -237,14 +238,18 @@ function headOf(runId: string): HTMLElement {
 }
 
 describe('ThreadCardLayer — the cards over the canvas', () => {
+  it('stands a card above the page corner, so the corner never covers its composer', () => {
+    drawLayer();
+    expect(Number(placedOf('a').style.zIndex)).toBeGreaterThan(CORNER_Z);
+  });
   it('stands a card at the default layer, raised one step while its head is pressed', () => {
     drawLayer();
-    expect(placedOf('a').style.zIndex).toBe('20');
+    expect(placedOf('a').style.zIndex).toBe(String(CARD_Z));
 
     act(() => {
       headOf('a').dispatchEvent(pointer('pointerdown', 10, 10));
     });
-    expect(placedOf('a').style.zIndex).toBe('21');
+    expect(placedOf('a').style.zIndex).toBe(String(CARD_Z + 1));
   });
   it('raises the card pressed last above the others', () => {
     drawLayer({
@@ -258,8 +263,8 @@ describe('ThreadCardLayer — the cards over the canvas', () => {
       headOf('b').dispatchEvent(pointer('pointerdown', 610, 10));
       headOf('b').dispatchEvent(pointer('pointerup', 610, 10));
     });
-    expect(placedOf('b').style.zIndex).toBe('21');
-    expect(placedOf('a').style.zIndex).toBe('20');
+    expect(placedOf('b').style.zIndex).toBe(String(CARD_Z + 1));
+    expect(placedOf('a').style.zIndex).toBe(String(CARD_Z));
   });
   it('draws one card per open thread that has a slot, each with its chat, and none for one without', () => {
     drawLayer({
@@ -1066,6 +1071,6 @@ describe('ThreadCardLayer — a resize or drag ends when its release is lost', (
       handleOf('se').dispatchEvent(pointer('pointerup', 120, 120));
     });
 
-    expect(placedOf('a').style.zIndex).toBe('21');
+    expect(placedOf('a').style.zIndex).toBe(String(CARD_Z + 1));
   });
 });

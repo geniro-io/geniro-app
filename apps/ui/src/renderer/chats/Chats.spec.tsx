@@ -15169,6 +15169,37 @@ describe('Chats sidebar list', () => {
     expect(client.leaveRun).not.toHaveBeenCalled();
   });
 
+  it('keeps a strip of the conversation on a phone above a dock with no cap of its own', async () => {
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const transcript = container.querySelector('[data-slot="transcript"]')!;
+    expect(transcript.className.split(' ')).toContain('max-sm:min-h-[40px]');
+  });
+
+  it('keeps a working thread open when Archived only does not list it', async () => {
+    const working = { ...run1, status: 'running' as const };
+    api.listChats.mockImplementation(
+      (params?: { scope?: string }): Promise<ChatRun[]> =>
+        Promise.resolve(params?.scope === 'archived' ? [] : [working]),
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    await pickScope(container, 'Archived only');
+
+    expect(api.listChats).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: 'archived' }),
+    );
+    expect(container.querySelector('aside li[draggable="true"]')).toBeNull();
+    expect(container.textContent).not.toContain('What are we building?');
+    expect(client.leaveRun).not.toHaveBeenCalled();
+    expect(
+      container.querySelector('[data-slot="chat-header"]')?.textContent,
+    ).toContain('My chat');
+  });
+
   it('offers Archive on the desk and keeps Delete for the archive alone', async () => {
     // "I wanna archive threads instead of delete, and then i can delete it
     // from archive" — the one-way door is reached only from the shelf.
@@ -15790,11 +15821,7 @@ describe('Chats sidebar list', () => {
     });
   });
 
-  it('switching sides closes the thread on screen', async () => {
-    // The two listings are disjoint, so the open thread belongs to the side
-    // being left. Left open it renders off a row that is no longer in `runs` —
-    // the header loses the title and Stop, and the archived-composer gate
-    // reads `undefined` and re-enables a composer the daemon then refuses.
+  it('switching sides keeps the thread on screen, still read as archived', async () => {
     api.listChats.mockImplementation(
       (params?: { scope?: string }): Promise<ChatRun[]> =>
         Promise.resolve(
@@ -15813,10 +15840,14 @@ describe('Chats sidebar list', () => {
 
     await pickScope(container, 'Active chats');
 
-    // Back on the landing composer, which is usable because it belongs to no
-    // thread — NOT an archived thread's composer that has quietly re-enabled.
-    expect(client.leaveRun).toHaveBeenCalledWith('r1');
-    expect(container.textContent).toContain('What are we building?');
+    expect(client.leaveRun).not.toHaveBeenCalled();
+    expect(
+      container.querySelector('[data-slot="chat-header"]')?.textContent,
+    ).toContain('My chat');
+    expect(
+      container.querySelector('[data-slot="archived-bar"]'),
+    ).not.toBeNull();
+    expect(container.textContent).not.toContain('What are we building?');
   });
 
   it.each([
@@ -19182,7 +19213,7 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
       vi.unstubAllGlobals();
     });
 
-    it('pins the open question at half height, and its toggle folds it to one line', async () => {
+    it('pins the open question with no cap of its own, and its toggle folds it to one line', async () => {
       api.listRunItems.mockResolvedValue([
         msg(0, 'user', 'hi'),
         approval('r1', 1, 'req-1'),
@@ -19192,8 +19223,7 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
       await clickRun(container, 'My chat');
 
       expect(pinned(container)).not.toBeNull();
-      expect(classesOf(pinned(container)!)).toContain('max-h-[50%]');
-      expect(classesOf(pinned(container)!)).not.toContain('max-sm:max-h-none');
+      expect(classesOf(pinned(container)!)).toContain('max-sm:max-h-none');
       expect(pinnedToggle(container).getAttribute('aria-expanded')).toBe(
         'true',
       );
@@ -19208,7 +19238,7 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
     });
   });
 
-  it('bounds the pinned card to half the chat column, phone included, and lets it scroll', async () => {
+  it('bounds the pinned card to half the chat column on a desktop, lifts it on a phone, and lets it scroll', async () => {
     // Half of the chat column, not of the window, so a short column (the
     // command center's manager window, a tablet browser) always leaves the
     // transcript the other half. The CLASSES, because jsdom lays nothing out.
@@ -19223,9 +19253,8 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
     const classes = classesOf(pinned(container)!);
     expect(classes).toContain('max-h-[50%]');
     expect(classes).not.toContain('max-h-[60vh]');
-    // A phone pins the card at the same half of its column.
-    expect(classes).not.toContain('max-sm:max-h-none');
-    expect(classes).not.toContain('max-sm:max-h-[60%]');
+    // A phone lifts the cap; the transcript keeps its own minimum instead.
+    expect(classes).toContain('max-sm:max-h-none');
     expect(
       classesOf(
         container.querySelector<HTMLElement>(

@@ -19,6 +19,7 @@ import {
   usePointerGesture,
 } from '../components/use-pointer-gesture';
 import type { PlacedBox } from './graph-layout';
+import { CARD_Z } from './layers';
 import { type CardSize, MIN_CARD_SIZE } from './open-cards';
 import {
   attentionGroundVariants,
@@ -41,7 +42,6 @@ export const ZOOM_SETTLE_MS = 160;
 
 /** The room a card leaves the graph pane's edges when it is as big as it may get. */
 const PANE_INSET = 16;
-const CARD_Z = 20;
 
 /** A thread open as a card on the canvas. */
 export interface CanvasCard {

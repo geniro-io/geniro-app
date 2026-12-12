@@ -161,7 +161,7 @@ The rules live in `.claude/rules/renderer-*.md`; start from `renderer-components
 - An unknown run is adopted by fetching that one row (`runId` on both listings), never by re-listing, and only on an announce of it doing something (a status or an activity). A pull-request, title or context announce never adopts.
 - `placeRun` re-files a row on archive or unarchive, and `dropRun` is for permanent delete only. Neither re-lists, the open thread's included (`closeOpenThread`, never `newChat`): a re-list would move and re-mark every other row in the same frame.
 - Row actions read `run.archivedAt`, never the scope.
-- A scope switch keeps the open thread only if the new scope lists it.
+- A scope switch never closes the open thread: one the new scope does not list keeps its row among `offScopeRuns`, which the header and the composer read (`findRunRow`).
 - System chats — analyses, team builder and project chats — are listed with `includeSystem` and drawn in one System section after every group and the loose list; they never join a group. Rules: `.claude/rules/ui-chats-calls.md` → System chats.
 - An archived chat is inert (`RUN_ARCHIVED`), but it can still be read: its row and the thread header's menu offer Analyze thread as on a live one. Archiving a running chat asks first, because it cancels the turn.
 - Groups: the auto-file rule matches the longest `autoCwd`, segment-wise, and a team claim outranks any folder claim. Adding a rule does not sweep existing chats.

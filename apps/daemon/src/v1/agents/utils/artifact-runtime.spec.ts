@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  type ArtifactKind,
   MAX_ARTIFACT_ANSWER_NAME_LENGTH,
   MAX_ARTIFACT_ANSWERS_BYTES,
 } from '../chat.types';
@@ -13,10 +14,10 @@ import {
   ARTIFACT_ANSWERS_EVENT,
   ARTIFACT_KIT_STYLE,
   ARTIFACT_LAYER_ORDER,
-  ARTIFACT_RUNTIME_SCRIPT,
   ARTIFACT_TAILWIND_THEME,
   ARTIFACT_THEME_EVENT,
   ARTIFACT_TOKEN_NAMES,
+  artifactRuntimeScript,
   themeVar,
   withArtifactRuntime,
 } from './artifact-runtime';
@@ -24,6 +25,19 @@ import {
 const RUNTIME_MARK = 'data-geniro="runtime"';
 
 describe('withArtifactRuntime', () => {
+  it('tells the runtime whether the page takes the house style, from its kind', () => {
+    const runtimeOf = (kind: ArtifactKind | null): string =>
+      withArtifactRuntime('<head></head>', kind);
+    expect(runtimeOf(null)).toContain(artifactRuntimeScript(null));
+    expect(runtimeOf('report')).toContain(artifactRuntimeScript('report'));
+    expect(runtimeOf('prototype')).toContain(
+      artifactRuntimeScript('prototype'),
+    );
+    expect(artifactRuntimeScript('prototype')).not.toBe(
+      artifactRuntimeScript(null),
+    );
+  });
+
   it('puts the runtime right after <head>, attributes and all, ahead of the page’s own script', () => {
     const html =
       '<!doctype html><html><head lang="en"><title>t</title><script src="https://cdnjs.cloudflare.com/x.js"></script></head><body><script>geniro.chart("#a", {})</script></body></html>';
@@ -193,8 +207,8 @@ describe('the page runtime', () => {
     'ResizeObserver',
   ];
 
-  const run = (): void => {
-    (new Function(ARTIFACT_RUNTIME_SCRIPT) as () => void)();
+  const run = (kind: ArtifactKind | null = null): void => {
+    (new Function(artifactRuntimeScript(kind)) as () => void)();
   };
   const flush = (): Promise<void> =>
     new Promise((resolve) => {
@@ -650,6 +664,122 @@ describe('the page runtime', () => {
       retheme();
 
       expect(instance.setTheme).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the page’s own echarts.init', () => {
+    const fakeEcharts = () => {
+      const instance = {
+        setOption: vi.fn(),
+        setTheme: vi.fn(),
+        isDisposed: () => false,
+      };
+      const init = vi.fn((..._args: unknown[]) => instance);
+      return { init, instance };
+    };
+    const echarts = (): { init: (...args: unknown[]) => unknown } =>
+      win.echarts as never;
+    const themeOf = (init: ReturnType<typeof fakeEcharts>['init']) =>
+      init.mock.calls[0]![1] as { color: string[] } | string | undefined;
+
+    beforeEach(() => {
+      document.body.innerHTML = '<div id="c"></div>';
+      document.documentElement.style.setProperty('--geniro-chart-1', 'light-1');
+    });
+
+    const switchTheme = (): void => {
+      document.documentElement.style.setProperty('--geniro-chart-1', 'dark-1');
+      retheme();
+    };
+
+    it('draws a chart with no theme of its own in the app’s, and follows a switch', () => {
+      const { init, instance } = fakeEcharts();
+      run();
+      win.echarts = { init };
+
+      expect(
+        echarts().init(document.getElementById('c'), undefined, {
+          renderer: 'svg',
+        }),
+      ).toBe(instance);
+      expect((themeOf(init) as { color: string[] }).color[0]).toBe('light-1');
+      expect(init.mock.calls[0]![2]).toEqual({ renderer: 'svg' });
+
+      switchTheme();
+      const [next] = instance.setTheme.mock.calls[0] as unknown as [
+        { color: string[] },
+      ];
+      expect(next.color[0]).toBe('dark-1');
+    });
+
+    it('catches init when the library assigns its global before it puts init on it', () => {
+      const { init } = fakeEcharts();
+      run();
+      const global: Record<string, unknown> = {};
+      win.echarts = global;
+      global.init = init;
+
+      echarts().init(document.getElementById('c'));
+
+      expect((themeOf(init) as { color: string[] }).color[0]).toBe('light-1');
+    });
+
+    it('treats ECharts’ stock dark and default themes as no theme', () => {
+      for (const stock of ['dark', 'default', null]) {
+        const { init } = fakeEcharts();
+        win.echarts = { init };
+        run();
+        echarts().init(document.getElementById('c'), stock);
+        expect((themeOf(init) as { color: string[] }).color[0]).toBe('light-1');
+        Reflect.deleteProperty(win, 'geniro');
+        Reflect.deleteProperty(win, 'echarts');
+      }
+    });
+
+    it('leaves a theme the page named or built itself, and does not re-theme it', () => {
+      for (const own of ['brand', { color: ['#ff0000'] }]) {
+        const { init, instance } = fakeEcharts();
+        win.echarts = { init };
+        run();
+        echarts().init(document.getElementById('c'), own);
+        expect(themeOf(init)).toBe(own);
+        switchTheme();
+        expect(instance.setTheme).not.toHaveBeenCalled();
+        Reflect.deleteProperty(win, 'geniro');
+        Reflect.deleteProperty(win, 'echarts');
+        document.documentElement.style.setProperty(
+          '--geniro-chart-1',
+          'light-1',
+        );
+      }
+    });
+
+    it('leaves a prototype’s own chart as the page drew it, while geniro.chart still themes', () => {
+      const { init, instance } = fakeEcharts();
+      run('prototype');
+      win.echarts = { init };
+
+      echarts().init(document.getElementById('c'));
+      expect(themeOf(init)).toBeUndefined();
+      switchTheme();
+      expect(instance.setTheme).not.toHaveBeenCalled();
+
+      geniro().chart('#c', {});
+      expect((init.mock.calls[1]![1] as { color: string[] }).color[0]).toBe(
+        'dark-1',
+      );
+    });
+
+    it('hands the page the same chart again for the same element, tracked once', () => {
+      const { init, instance } = fakeEcharts();
+      run();
+      win.echarts = { init };
+      echarts().init(document.getElementById('c'));
+      geniro().chart('#c', {});
+
+      switchTheme();
+
+      expect(instance.setTheme).toHaveBeenCalledTimes(1);
     });
   });
 

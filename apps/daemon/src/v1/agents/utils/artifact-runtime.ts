@@ -1,4 +1,5 @@
 import {
+  type ArtifactKind,
   MAX_ARTIFACT_ANSWER_NAME_LENGTH,
   MAX_ARTIFACT_ANSWERS_BYTES,
 } from '../chat.types';
@@ -83,13 +84,23 @@ export function themeVar(name: string): string {
 }
 
 /**
+ * Whether a page of this kind gets the house style: every kind but a
+ * `prototype`, a mockup of another product, which keeps its own look.
+ */
+export function takesHouseStyle(kind: ArtifactKind | null): boolean {
+  return kind !== 'prototype';
+}
+
+/**
  * geniro's own helpers inside an artifact page, run BEFORE the page's script.
  *
  * The page loads its libraries from the CDNs its CSP admits; this is what makes
  * them look like part of the app without the agent restating the palette in
  * every option object. `geniro.chart(el, option)` creates an ECharts chart in
- * the app's theme and follows a theme switch; Chart.js gets the same defaults
- * and series palette the moment its UMD build assigns `window.Chart`; Mermaid
+ * the app's theme and follows a theme switch; under the house style the page's
+ * own `echarts.init` does too, unless it names a theme of its own. Chart.js
+ * gets the same defaults and series palette the moment its UMD build assigns
+ * `window.Chart`; Mermaid
  * diagrams, Lucide icons and highlight.js blocks are themed and drawn on
  * DOMContentLoaded. Every adapter is a no-op when its library is absent, so a
  * page that uses none of them pays for a few kilobytes of dead code.
@@ -112,9 +123,11 @@ export function themeVar(name: string): string {
  * markers: it also ships in the RAW document a saved file is built from, which
  * carries none of the frame plumbing.
  */
-export const ARTIFACT_RUNTIME_SCRIPT = `
+export function artifactRuntimeScript(kind: ArtifactKind | null): string {
+  return `
 (function () {
   if (window.geniro) return;
+  var HOUSE = ${takesHouseStyle(kind)};
   var root = document.documentElement;
   var FALLBACK = ${JSON.stringify(FALLBACK)};
   var THEME_EVENT = ${JSON.stringify(ARTIFACT_THEME_EVENT)};
@@ -242,6 +255,50 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
   }
 
   var charts = [];
+  var echartsInit = null;
+
+  function themedChart(echarts, el, opts) {
+    var instance = (echartsInit || echarts.init).call(echarts, el, echartsTheme(theme()), opts);
+    if (charts.indexOf(instance) === -1) charts.push(instance);
+    return instance;
+  }
+
+  // ECharts' own names for its stock look: a chart drawn in one of them, or in
+  // none, has no theme of its own.
+  function stockTheme(chosen) {
+    return chosen === undefined || chosen === null || chosen === '' || chosen === 'default' || chosen === 'light' || chosen === 'dark';
+  }
+
+  // The UMD build assigns window.echarts an empty object and only then puts
+  // init on it, so init is caught by an accessor when it is not there yet.
+  function adoptEcharts(echarts) {
+    if (!echarts || typeof echarts !== 'object' || echarts.__geniro) return;
+    echarts.__geniro = true;
+    function wrap(init) {
+      echartsInit = init;
+      return function (el, chosen, opts) {
+        if (stockTheme(chosen)) return themedChart(echarts, el, opts);
+        return init.call(echarts, el, chosen, opts);
+      };
+    }
+    if (typeof echarts.init === 'function') {
+      echarts.init = wrap(echarts.init);
+      return;
+    }
+    var wrapped;
+    Object.defineProperty(echarts, 'init', {
+      configurable: true,
+      enumerable: true,
+      get: function () {
+        return wrapped;
+      },
+      set: function (value) {
+        wrapped = typeof value === 'function' ? wrap(value) : value;
+      }
+    });
+  }
+  if (HOUSE) whenGlobal('echarts', adoptEcharts);
+
   function chart(target, option, opts) {
     var echarts = window.echarts;
     if (!echarts || !echarts.init) {
@@ -249,9 +306,8 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
     }
     var el = typeof target === 'string' ? document.querySelector(target) : target;
     if (!el) throw new Error('geniro.chart found no element for ' + target);
-    var instance = echarts.init(el, echartsTheme(theme()), opts);
+    var instance = themedChart(echarts, el, opts);
     if (option) instance.setOption(option);
-    charts.push(instance);
     if (typeof ResizeObserver === 'function') {
       var observer = new ResizeObserver(function () {
         if (instance.isDisposed && instance.isDisposed()) observer.disconnect();
@@ -787,6 +843,7 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
   };
 })();
 `.trim();
+}
 
 /**
  * How code looks: inline code, a block, and highlight.js's token colours. Part
@@ -958,12 +1015,15 @@ function inOpenComment(text: string): boolean {
 }
 
 /** The agent's document with geniro's runtime, kit and Tailwind bridge in front of it. */
-export function withArtifactRuntime(html: string): string {
+export function withArtifactRuntime(
+  html: string,
+  kind: ArtifactKind | null = null,
+): string {
   return atHeadStart(
     html,
     `<style data-geniro="kit">${ARTIFACT_LAYER_ORDER}\n@layer geniro {\n${ARTIFACT_KIT_STYLE}\n}</style>` +
       `<style type="text/tailwindcss" data-geniro="tailwind">${ARTIFACT_TAILWIND_THEME}</style>` +
-      `<script data-geniro="runtime">${ARTIFACT_RUNTIME_SCRIPT}</script>`,
+      `<script data-geniro="runtime">${artifactRuntimeScript(kind)}</script>`,
   );
 }
 

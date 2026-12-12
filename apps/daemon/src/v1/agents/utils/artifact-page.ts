@@ -14,6 +14,7 @@ import {
   ARTIFACT_ANSWERS_EVENT,
   ARTIFACT_CODE_STYLE,
   ARTIFACT_THEME_EVENT,
+  takesHouseStyle,
   themeVar,
   withArtifactRuntime,
 } from './artifact-runtime';
@@ -771,7 +772,9 @@ function geniroStyle(
   houseGround: string,
 ): string {
   const base = baseStyleBlock(ground);
-  return kind === 'prototype' ? base : `${base}${houseStyleBlock(houseGround)}`;
+  return takesHouseStyle(kind)
+    ? `${base}${houseStyleBlock(houseGround)}`
+    : base;
 }
 
 /** `block` spliced in just before the document's last `</body>`, or appended. */
@@ -813,7 +816,7 @@ export function renderArtifactPage(
   kind: ArtifactKind | null = null,
 ): string {
   return appendBlock(
-    withArtifactRuntime(html),
+    withArtifactRuntime(html, kind),
     `${geniroStyle(kind, FRAME_GROUND, 'transparent')}<script>${ARTIFACT_WRAPPER_SCRIPT}</script>`,
   );
 }
@@ -831,7 +834,7 @@ export function renderArtifactDocument(
   kind: ArtifactKind | null = null,
 ): string {
   return appendBlock(
-    withArtifactRuntime(html),
+    withArtifactRuntime(html, kind),
     geniroStyle(kind, null, themeVar('bg')),
   );
 }

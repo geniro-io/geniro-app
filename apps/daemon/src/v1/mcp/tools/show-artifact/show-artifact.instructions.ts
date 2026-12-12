@@ -85,8 +85,9 @@ export function showArtifactInstructions(
     'LIBRARIES load from public CDNs with a plain <script src> in <head> — these exact URLs ' +
     'are pinned and allowed: ' +
     'ECharts https://cdnjs.cloudflare.com/ajax/libs/echarts/6.1.0/echarts.min.js — draw every chart ' +
-    "with `geniro.chart('#el', option)` (the element needs a height), which applies the app's palette " +
-    'and follows theme switches; ' +
+    "with `geniro.chart('#el', option)` (the element needs a height), which applies the app's palette, " +
+    'follows theme switches and resizes with its element; a plain echarts.init(el) with no theme of its ' +
+    'own gets the same on every page but a prototype; ' +
     'Chart.js https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.5.1/chart.umd.min.js (themed ' +
     'automatically); ' +
     'Mermaid https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.15.0/mermaid.min.js — write flowcharts, ' +
@@ -133,8 +134,9 @@ export function showArtifactInstructions(
     'attributes write to the theme token for its role — a background to the ground, a surface or a ' +
     'subtle panel, text to the body or muted colour, a border to the border, the page’s main accent to ' +
     '--geniro-primary, a green, amber or red to success, warning or danger — gives corners the app’s ' +
-    'radius, and gives code the app’s look whatever highlight theme the page loads; SVG, canvas charts ' +
-    'and pictures keep their colours. A look the brief names ("editorial", "paper", "journal") shapes ' +
+    'radius, and gives code the app’s look whatever highlight theme the page loads. An ECharts, Chart.js ' +
+    'or Mermaid chart takes the app’s colours except those its own options set; SVG you ' +
+    'draw, any other charting library and pictures keep their colours. A look the brief names ("editorial", "paper", "journal") shapes ' +
     'the composition only, never the house style. Colour every surface and text from the theme tokens: ' +
     '--geniro-fg, --geniro-muted, --geniro-bg, --geniro-surface, --geniro-subtle, ' +
     '--geniro-border, --geniro-primary, --geniro-primary-fg, --geniro-success, --geniro-warning, ' +

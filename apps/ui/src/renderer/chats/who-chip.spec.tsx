@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { CliDetection } from '../../shared/contracts';
+import { CLI_KINDS, type CliDetection } from '../../shared/contracts';
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
-import { AgentIdentityContext } from '../agent-identity';
+import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
 import type {
   AgentApprovalCapability,
   AgentModel,
@@ -734,6 +734,82 @@ describe('WhoChip', () => {
   it('draws the Teams heading over the teams it lists', () => {
     render();
     expect(panelHeadings()).toContain('Teams');
+  });
+
+  describe('on a phone', () => {
+    beforeEach(() => {
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        value: (query: string) => ({
+          matches: true,
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }),
+      });
+    });
+
+    afterEach(() => {
+      Reflect.deleteProperty(window, 'matchMedia');
+    });
+
+    const rowKeys = (): string[] =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          '[data-slot="composer-panel-row"]',
+        ),
+      ].map((node) => node.dataset.key ?? '');
+
+    it('starts with the agent row and every setting, the agents and teams one level down', () => {
+      render();
+
+      expect(rowKeys()).toEqual([
+        'who',
+        'axis:model:',
+        'axis:approval:',
+        'axis:autocompact:',
+      ]);
+      expect(row(document.body, 'who').textContent).toContain('Agent');
+      expect(row(document.body, 'who').textContent).toContain(
+        agentDisplayName(PUBLISHED_IDENTITIES, 'claude'),
+      );
+      expect(
+        document.querySelector('input[aria-label="Search agents and teams"]'),
+      ).toBeNull();
+    });
+
+    it('opens the agents and teams with their search, and a pick returns to the settings with the sheet open', () => {
+      const onTargetChange = vi.fn();
+      render({ onTargetChange });
+
+      act(() => {
+        row(document.body, 'who').click();
+      });
+      expect(
+        document.querySelector('input[aria-label="Search agents and teams"]'),
+      ).not.toBeNull();
+      expect(rowKeys()).toEqual([
+        ...CLI_KINDS,
+        'team:dev-team',
+        'team:figures',
+      ]);
+
+      act(() => {
+        row(document.body, 'team:dev-team').click();
+      });
+      expect(onTargetChange).toHaveBeenCalledWith('team:dev-team');
+      expect(rowKeys()[0]).toBe('who');
+      expect(
+        document.querySelector('[data-slot="composer-panel-back"]'),
+      ).toBeNull();
+      expect(chip(container!).getAttribute('aria-expanded')).toBe('true');
+    });
+
+    it('names a chosen team on its row', () => {
+      render({ target: 'team:dev-team', settings: undefined });
+      expect(row(document.body, 'who').textContent).toContain('Team');
+      expect(row(document.body, 'who').textContent).toContain('Dev Team');
+    });
   });
 
   it('a team is not read while the menu is closed', () => {

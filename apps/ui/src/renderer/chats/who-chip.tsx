@@ -16,6 +16,7 @@ import { Chip, ChipChevron, chipVariants } from '../components/ui/chip';
 import { LoadingChip } from '../components/ui/loading-chip';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import {
   ComposerPanel,
   type PanelPane,
@@ -109,6 +110,10 @@ function useTeamLoads(
  * the agent is fixed: the chip shows who answers and the model, and draws no left
  * pane (`onTargetChange` absent). With no pane to open, it is a static chip,
  * never a button.
+ *
+ * On a phone the settings come first: one Agent (or Team) row with the current
+ * one opens the search, the agents and the teams as a level of its own, which a
+ * pick leaves for the list; under it every setting with its value.
  */
 export function WhoChip({
   target,
@@ -166,6 +171,7 @@ export function WhoChip({
   const [hoveredTeam, setHoveredTeam] = React.useState<string | null>(null);
   const triggerRef = React.useRef<HTMLButtonElement | null>(null);
   const { loadOf, request } = useTeamLoads(loadTeam, open);
+  const phone = useNarrowViewport();
 
   React.useEffect(() => {
     if (!open) {
@@ -327,13 +333,14 @@ export function WhoChip({
                 ],
         };
 
+  const settingsFirst = phone && leftPane !== null;
   const rightSections: PanelSection[] = [];
   if (shownTeamSlug !== null) {
     const summary: TargetTeam = teams.find(
       (team) => team.slug === shownTeamSlug,
     ) ?? { slug: shownTeamSlug, name: shownTeamSlug };
     rightSections.push({
-      label: summary.name,
+      ...(settingsFirst ? {} : { label: summary.name }),
       items: [],
       content: (
         <TeamPreviewPane
@@ -350,16 +357,49 @@ export function WhoChip({
       ...modelSettingsSections(
         modelRows,
         (value) => modelSettingsPick(settings, value),
-        whoText,
+        settingsFirst ? undefined : whoText,
       ),
     );
   }
-  const panes: PanelPane[] = [
-    ...(leftPane === null ? [] : [leftPane]),
-    ...(rightSections.length === 0
-      ? []
-      : [{ width: 248, sections: rightSections }]),
-  ];
+  const panes: PanelPane[] =
+    settingsFirst && leftPane !== null
+      ? [
+          {
+            width: 248,
+            sections: [
+              {
+                items: [
+                  {
+                    key: 'who',
+                    label: isTeam ? 'Team' : 'Agent',
+                    ...(glyph === null ? {} : { icon: glyph }),
+                    hint:
+                      teamName ??
+                      (agentKind === null
+                        ? whoText
+                        : agentDisplayName(identities, agentKind)),
+                    level: {
+                      title: 'Agent or team',
+                      ...(leftPane.search === undefined
+                        ? {}
+                        : { search: leftPane.search }),
+                      sections: leftPane.sections,
+                    },
+                  },
+                ],
+              },
+              ...rightSections.map((section, index) =>
+                index === 0 ? { ...section, divider: true } : section,
+              ),
+            ],
+          },
+        ]
+      : [
+          ...(leftPane === null ? [] : [leftPane]),
+          ...(rightSections.length === 0
+            ? []
+            : [{ width: 248, sections: rightSections }]),
+        ];
 
   const label = (
     <>

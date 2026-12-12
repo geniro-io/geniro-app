@@ -42,6 +42,14 @@ export interface PanelItem {
   onActiveChange?: (active: boolean) => void;
   onSelect?: () => void;
   submenu?: PanelSubmenu;
+  /** On a phone: a level of panel rows with its own search, which a pick leaves for the list above. */
+  level?: PanelLevel;
+}
+
+export interface PanelLevel {
+  title: string;
+  search?: PanelPane['search'];
+  sections: PanelSection[];
 }
 
 export interface PanelSubmenu {
@@ -167,6 +175,7 @@ function PanelRowView({
   const ref = React.useRef<HTMLButtonElement | null>(null);
   const pointerKind = React.useRef<string | null>(null);
   const submenu = item.submenu;
+  const opens = submenu !== undefined || item.level !== undefined;
   return (
     <div
       className="relative"
@@ -190,8 +199,8 @@ function PanelRowView({
         title={item.title}
         disabled={item.disabled}
         aria-checked={item.checked}
-        aria-haspopup={submenu === undefined ? undefined : 'menu'}
-        aria-expanded={submenu === undefined ? undefined : open}
+        aria-haspopup={opens ? 'menu' : undefined}
+        aria-expanded={opens ? open : undefined}
         className={cn(
           ROW_CLASS,
           open && 'bg-accent',
@@ -215,13 +224,13 @@ function PanelRowView({
         onFocus={() => item.onActiveChange?.(true)}
         onBlur={() => item.onActiveChange?.(false)}
         onKeyDown={(event) => {
-          if (submenu !== undefined && event.key === 'ArrowRight') {
+          if (opens && event.key === 'ArrowRight') {
             event.preventDefault();
             onOpen();
           }
         }}
         onClick={() => {
-          if (submenu !== undefined) {
+          if (opens) {
             onOpen();
             return;
           }
@@ -243,7 +252,7 @@ function PanelRowView({
             )}
           </span>
           {item.hint === undefined ? null : (
-            <span className="shrink-0 pl-[12px] text-[12px]/[16px] text-hint">
+            <span className="max-w-[60%] min-w-0 truncate pl-[12px] text-[12px]/[16px] text-hint">
               {item.hint}
             </span>
           )}
@@ -253,12 +262,12 @@ function PanelRowView({
               aria-hidden="true"
             />
           ) : null}
-          {submenu === undefined ? null : (
+          {opens ? (
             <ChevronRight
               className="size-[14px] shrink-0 text-hint"
               aria-hidden="true"
             />
-          )}
+          ) : null}
         </Row>
       </button>
       {submenu !== undefined && open ? (
@@ -322,17 +331,18 @@ function PanelSectionView({
 function drillLevels(
   panes: PanelPane[],
   path: readonly string[],
-): { title: string; sections: PanelSection[]; stayOpen: boolean }[] {
-  const levels: {
-    title: string;
-    sections: PanelSection[];
-    stayOpen: boolean;
-  }[] = [];
+): (PanelLevel & { stayOpen: boolean })[] {
+  const levels: (PanelLevel & { stayOpen: boolean })[] = [];
   let sections = panes.flatMap((pane) => pane.sections);
   for (const key of path) {
     const item = sections
       .flatMap((section) => section.items)
       .find((candidate) => candidate.key === key);
+    if (item?.level !== undefined) {
+      levels.push({ ...item.level, stayOpen: true });
+      sections = item.level.sections;
+      continue;
+    }
     const sub = item?.submenu;
     if (item === undefined || sub === undefined) {
       break;
@@ -429,7 +439,7 @@ export function ComposerPanel({
     const search =
       top === null
         ? panes.find((pane) => pane.search !== undefined)?.search
-        : undefined;
+        : top.search;
     const renderRow = (item: PanelItem): React.JSX.Element => (
       <PanelRowView
         key={item.key}
@@ -438,7 +448,7 @@ export function ComposerPanel({
         openKey={null}
         hover={hover}
         onOpen={() => {
-          if (item.submenu !== undefined) {
+          if (item.submenu !== undefined || item.level !== undefined) {
             setDrill([...drill.slice(0, levels.length), item.key]);
           }
         }}

@@ -2815,6 +2815,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         workedMs !== undefined ||
         toolCalls !== undefined ||
         previewLine !== undefined ||
+        event.activityAt !== undefined ||
         event.holdingFor !== undefined ||
         event.sessionStarted !== undefined ||
         // The unread mark's two moments, announced on their own by the
@@ -2829,7 +2830,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           ...run,
           // The fields the dock mirrors too, each with the rule it follows —
           // see `runStatusRowFields`.
-          ...runStatusRowFields(event),
+          ...runStatusRowFields(event, run),
           // Each SET independently: the daemon sends the pair on a
           // settle, and either half is legitimately null there (a CLI
           // that reports no timing while calling tools is the ordinary

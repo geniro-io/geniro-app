@@ -403,6 +403,16 @@ export interface RunStatusEvent {
    */
   at?: string;
   /**
+   * TWIN PARSER: `RunStatusEvent.activityAt` in
+   * `apps/daemon/src/v1/agents/chat.types.ts`.
+   *
+   * When the run's newest transcript row was written — what the listings serve
+   * as `lastActivityAt` — sent at most once a second per run while it writes
+   * rows. It moves `lastActivityAt` alone, never `updatedAt`: a row is not a
+   * write to the run row. Absent asserts nothing.
+   */
+  activityAt?: string;
+  /**
    * Whether the run is parked on the user, on what — or `undefined` when this
    * event says nothing about it.
    *
@@ -757,6 +767,7 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     status,
     activity,
     at,
+    activityAt,
     awaiting,
     holdingFor,
     holdingUnit,
@@ -841,6 +852,9 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     // would sort, wrongly, and stay wherever it landed until the next refetch.
     ...(typeof at === 'string' && Number.isFinite(Date.parse(at))
       ? { at }
+      : {}),
+    ...(typeof activityAt === 'string' && Number.isFinite(Date.parse(activityAt))
+      ? { activityAt }
       : {}),
     ...(parked === undefined ? {} : { awaiting: parked }),
     // Absent stays absent, exactly like `awaiting`: an ordinary activity

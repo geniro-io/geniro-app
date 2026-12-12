@@ -626,6 +626,19 @@ describe('parseRunStatus — the run_status twin', () => {
     expect(skewed).not.toHaveProperty('seenAt');
   });
 
+  it('carries a written row’s time, and drops one that is not an instant', () => {
+    expect(
+      parseRunStatus({
+        runId: 'r1',
+        status: null,
+        activityAt: '2026-12-12T10:00:00.000Z',
+      }),
+    ).toMatchObject({ activityAt: '2026-12-12T10:00:00.000Z' });
+    expect(
+      parseRunStatus({ runId: 'r1', status: null, activityAt: 'soon' }),
+    ).not.toHaveProperty('activityAt');
+  });
+
   it('parses a run_status carrying a stray currentLead without it', () => {
     expect(
       parseRunStatus({ runId: 'r1', status: null, currentLead: 'bob' }),

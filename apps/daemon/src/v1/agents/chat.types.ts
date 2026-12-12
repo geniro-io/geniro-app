@@ -8739,6 +8739,22 @@ export interface RunStatusEvent {
    */
   at?: string;
   /**
+   * TWIN PARSER: `RunStatusEvent.activityAt` in
+   * `apps/ui/src/renderer/daemon-client.ts`.
+   *
+   * When the run's newest transcript row was written — the time the listings
+   * serve as `RunWire.lastActivityAt` — or absent when this announce says
+   * nothing about it. Unlike {@link at} it moves no `updatedAt`: a row is
+   * activity in the thread, not a write to the run row. Without it a team
+   * thread whose members worked in the background kept its load-time place in
+   * the list, and the next full listing moved it at once.
+   *
+   * At most once per `ACTIVITY_AT_EVERY_MS` per run, the last time always
+   * sent (`AgentEventBus.announceRowWritten`): a busy thread writes hundreds of
+   * rows a second, and each announce reaches every client.
+   */
+  activityAt?: string;
+  /**
    * What the run has to SAY about a status it just reached — the agent's
    * closing words, or a failure's own message.
    *

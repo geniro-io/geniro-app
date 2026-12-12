@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ItemWire, RunItemEvent, RunStatusEvent } from '../chat.types';
-import { AgentEventBus } from './agent-events.bus';
+import { ACTIVITY_AT_EVERY_MS, AgentEventBus } from './agent-events.bus';
 import { RunContextRegistry } from './run-context.registry';
 
 function wireItem(runId: string, seq: number): ItemWire {
@@ -159,6 +159,77 @@ describe('AgentEventBus', () => {
 
   it('names no phrase for a run it never announced one for', () => {
     expect(new AgentEventBus().activityOf('r-unknown')).toBeNull();
+  });
+
+  describe('a written row’s time', () => {
+    const t = (second: number): string =>
+      new Date(Date.UTC(2026, 11, 12, 10, 0, second)).toISOString();
+
+    let bus: AgentEventBus;
+    let times: RunStatusEvent[];
+    let statuses: RunStatusEvent[];
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      bus = new AgentEventBus();
+      times = [];
+      statuses = [];
+      bus.allActivityTimes().subscribe((e) => times.push(e));
+      bus.allStatuses().subscribe((e) => statuses.push(e));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('announces the first row at once, on its own stream and not to the status subscribers', () => {
+      bus.announceRowWritten('r1', t(1), null);
+
+      expect(times).toEqual([
+        { runId: 'r1', status: null, activityAt: t(1) },
+      ]);
+      expect(statuses).toEqual([]);
+    });
+
+    it('sends the rest of a window as one announce of its newest time, then opens a new window', async () => {
+      bus.announceRowWritten('r1', t(1), null);
+      bus.announceRowWritten('r1', t(3), null);
+      bus.announceRowWritten('r1', t(2), null);
+      bus.announceRowWritten('r2', t(2), null);
+
+      expect(times.map((e) => [e.runId, e.activityAt])).toEqual([
+        ['r1', t(1)],
+        ['r2', t(2)],
+      ]);
+
+      await vi.advanceTimersByTimeAsync(ACTIVITY_AT_EVERY_MS);
+      expect(times.map((e) => [e.runId, e.activityAt])).toEqual([
+        ['r1', t(1)],
+        ['r2', t(2)],
+        ['r1', t(3)],
+      ]);
+
+      await vi.advanceTimersByTimeAsync(ACTIVITY_AT_EVERY_MS);
+      bus.announceRowWritten('r1', t(9), null);
+      expect(times.at(-1)).toEqual({
+        runId: 'r1',
+        status: null,
+        activityAt: t(9),
+      });
+      expect(times).toHaveLength(4);
+    });
+
+    it('carries a preview row’s time on its preview announce, which an older pending time does not follow', async () => {
+      bus.announceRowWritten('r1', t(1), null);
+      bus.announceRowWritten('r1', t(2), null);
+      bus.announceRowWritten('r1', t(3), 'done');
+
+      expect(statuses).toEqual([
+        { runId: 'r1', status: null, preview: 'done', activityAt: t(3) },
+      ]);
+      await vi.advanceTimersByTimeAsync(ACTIVITY_AT_EVERY_MS);
+      expect(times.map((e) => e.activityAt)).toEqual([t(1)]);
+    });
   });
 
   it('stops delivering after unsubscribe', () => {

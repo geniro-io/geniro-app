@@ -329,6 +329,8 @@ describe('persistItemAndEmit', () => {
     created: Record<string, unknown>[];
     published: string[];
     statuses: RunStatusEvent[];
+    /** What each written row told the bus: its time and its preview line. */
+    announced: { runId: string; at: string; preview: string | null }[];
     wires: ItemWire[];
     /** The seqs the seam said were no longer in flight. */
     settled: number[];
@@ -338,6 +340,8 @@ describe('persistItemAndEmit', () => {
     // published" is an assertion rather than an assumption.
     const published: string[] = [];
     const statuses: RunStatusEvent[] = [];
+    const announced: { runId: string; at: string; preview: string | null }[] =
+      [];
     const wires: ItemWire[] = [];
     const settled: number[] = [];
     const deps = {
@@ -357,11 +361,19 @@ describe('persistItemAndEmit', () => {
           published.push('status');
           statuses.push(event);
         },
+        announceRowWritten: (
+          runId: string,
+          at: string,
+          preview: string | null,
+        ) => {
+          published.push('announce');
+          announced.push({ runId, at, preview });
+        },
       },
       calls: { inCallOf: () => Promise.resolve(inCall) },
       seqs: { settle: (_runId: string, seq: number) => settled.push(seq) },
     } as unknown as Parameters<typeof persistItemAndEmit>[0];
-    return { deps, created, published, statuses, wires, settled };
+    return { deps, created, published, statuses, announced, wires, settled };
   }
 
   const em = {
@@ -522,15 +534,19 @@ describe('persistItemAndEmit', () => {
       payload,
     });
 
-    it('announces a message’s text on the status channel, after the row is written and published', async () => {
-      const { deps, published, statuses } = fakeDeps();
+    it('announces a message’s text with the row’s time, after the row is written and published', async () => {
+      const { deps, published, announced } = fakeDeps();
 
       await persistItemAndEmit(deps, em, message({ text: 'halfway there' }));
 
-      expect(statuses).toEqual([
-        { runId: 'run-1', status: null, preview: 'halfway there' },
+      expect(announced).toEqual([
+        {
+          runId: 'run-1',
+          at: new Date(0).toISOString(),
+          preview: 'halfway there',
+        },
       ]);
-      expect(published).toEqual(['create', 'item', 'status']);
+      expect(published).toEqual(['create', 'item', 'announce']);
     });
 
     // A callee's or a delegate's words are another conversation the row cannot
@@ -550,12 +566,14 @@ describe('persistItemAndEmit', () => {
         { ...message({ text: 'not a message' }), kind: 'reasoning' as const },
       ],
       ['a message with no words', message({ text: '   ' })],
-    ])('stays silent for %s', async (_label, row) => {
-      const { deps, statuses } = fakeDeps();
+    ])('announces only the row’s time for %s', async (_label, row) => {
+      const { deps, announced } = fakeDeps();
 
       await persistItemAndEmit(deps, em, row);
 
-      expect(statuses).toEqual([]);
+      expect(announced).toEqual([
+        { runId: 'run-1', at: new Date(0).toISOString(), preview: null },
+      ]);
     });
   });
 });

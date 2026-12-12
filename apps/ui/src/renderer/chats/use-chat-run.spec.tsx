@@ -731,6 +731,31 @@ describe('useChatRun', () => {
     expect(row?.updatedAt).toBe('2026-09-24T10:00:00.000Z');
   });
 
+  it('moves a background run’s last activity with a written row’s time, leaving its updatedAt', async () => {
+    const { client, emitRunStatus } = makeClient();
+    const harness = await mount(client);
+    const before = harness.state().runs.find((run) => run.id === 'r1');
+
+    await act(async () => {
+      emitRunStatus({
+        runId: 'r1',
+        status: null,
+        activityAt: '2026-09-24T10:00:05.000Z',
+      });
+    });
+    await act(async () => {
+      emitRunStatus({
+        runId: 'r1',
+        status: null,
+        activityAt: '2026-09-24T10:00:01.000Z',
+      });
+    });
+
+    const row = harness.state().runs.find((run) => run.id === 'r1');
+    expect(row?.lastActivityAt).toBe('2026-09-24T10:00:05.000Z');
+    expect(row?.updatedAt).toBe(before?.updatedAt);
+  });
+
   it('keeps the runs list when a run it does not list announces a row field', async () => {
     const { client, emitRunStatus } = makeClient();
     const harness = await mount(client);

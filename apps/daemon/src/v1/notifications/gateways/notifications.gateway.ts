@@ -184,6 +184,7 @@ export class NotificationsGateway
   private busSubscription?: Subscription;
   private deltaSubscription?: Subscription;
   private statusSubscription?: Subscription;
+  private activityTimeSubscription?: Subscription;
   private deletedSubscription?: Subscription;
   private changedSubscription?: Subscription;
   private groupsSubscription?: Subscription;
@@ -301,6 +302,21 @@ export class NotificationsGateway
       },
       error: (err: unknown) =>
         this.logger.error(`run status bus errored: ${String(err)}`),
+    });
+    // A row's time rides the same event, from a stream of its own so the
+    // daemon's status subscribers never see it (`announceRowWritten`).
+    this.activityTimeSubscription = this.bus.allActivityTimes().subscribe({
+      next: (status) => {
+        try {
+          server.emit('run_status', status);
+        } catch (err) {
+          this.logger.error(
+            `failed to broadcast run_status for ${status.runId}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      },
+      error: (err: unknown) =>
+        this.logger.error(`run activity time bus errored: ${String(err)}`),
     });
     // A task write goes to EVERY client, not to a run's room — a board is not
     // scoped to one run, and a card can move from a window that has none of
@@ -715,6 +731,7 @@ export class NotificationsGateway
     this.busSubscription?.unsubscribe();
     this.deltaSubscription?.unsubscribe();
     this.statusSubscription?.unsubscribe();
+    this.activityTimeSubscription?.unsubscribe();
     this.taskSubscription?.unsubscribe();
     this.scheduleSubscription?.unsubscribe();
     this.shareSubscription?.unsubscribe();

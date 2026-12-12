@@ -1,5 +1,6 @@
 import { useContext } from 'react';
 
+import { questionAttachmentSetOf } from '../chats/question-attachments-payload';
 import { SettingsNoticeCard } from '../chats/settings-attention-cards';
 import { ThreadRequestContext } from '../chats/thread-question-card';
 import { useThreadCardOpeners, useThreadIdentity } from '../chats/thread-title';
@@ -34,6 +35,7 @@ function RequestBody({
         threadRunId={request.runId}
         threadRequestId={request.requestId}
         title={request.title}
+        attached={questionAttachmentSetOf(request.item.payload) ?? undefined}
         slot="attention-request"
         head={
           <InboxCardTop

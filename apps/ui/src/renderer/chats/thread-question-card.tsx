@@ -25,6 +25,7 @@ import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { EventLine, type EventTone } from './agent-event-card';
 import { THREAD_QUESTION_CARD } from './geniro-tool';
+import { QuestionAttachments } from './question-attachments';
 import {
   type QuestionAttachmentSet,
   readQuestionAttachmentSet,
@@ -357,6 +358,35 @@ function ThreadRequestDockHead({
 /** Set around a docked relayed request's card: the thread line is drawn above it, so a question or a permission draws no header row of its own. */
 export const DockedRelayContext = createContext(false);
 
+/**
+ * The pages a waiting request attached, drawn right under its head so they are
+ * seen before the question; its messages draw them again under them.
+ */
+export function ThreadRequestPages({
+  threadRunId,
+  attached,
+  className,
+}: {
+  threadRunId: string;
+  attached?: QuestionAttachmentSet;
+  className?: string;
+}): React.JSX.Element | null {
+  if (attached === undefined || attached.attachments.length === 0) {
+    return null;
+  }
+  return (
+    <div
+      data-slot="thread-question-head-pages"
+      className={cn('w-full min-w-0 empty:hidden', className)}>
+      <QuestionAttachments
+        threadRunId={threadRunId}
+        set={attached}
+        variant="compact"
+      />
+    </div>
+  );
+}
+
 /** The messages a waiting request was asked after, with the pages it attached. */
 export function ThreadRequestMessages({
   threadRunId,
@@ -382,10 +412,11 @@ export function ThreadRequestMessages({
 }
 
 /**
- * What a thread's waiting request is about: its head, what is drawn between
- * them (a closed question's own line), then its messages. The Needs you gallery
- * draws it whole; the manager chat's docked card draws its one-line head and its
- * messages apart, with its question between them.
+ * What a thread's waiting request is about: its head, the pages it attached,
+ * what is drawn between them (a closed question's own line), then its messages.
+ * The Needs you gallery draws it whole, its question drawing the pages again;
+ * the manager chat's docked card draws its one-line head and its messages
+ * apart, with its question between them.
  */
 export function ThreadRequestContext({
   threadRunId,
@@ -418,11 +449,11 @@ export function ThreadRequestContext({
         slot={slot}
         head={head}
       />
+      <ThreadRequestPages threadRunId={threadRunId} attached={attached} />
       {asked}
       <ThreadRequestMessages
         threadRunId={threadRunId}
         threadRequestId={threadRequestId}
-        attached={attached}
         folded={messagesFolded}
       />
     </>
@@ -507,6 +538,13 @@ export function ThreadQuestionCard({
       meta={questionCount > 1 ? `· ${questionCount} questions` : null}
     />
   );
+  const headPages = (
+    <ThreadRequestPages
+      threadRunId={relay.threadRunId}
+      attached={relay.attached}
+      className={questionFirst ? 'px-[12px] pb-[8px]' : undefined}
+    />
+  );
   const messages = (
     <ThreadRequestMessages
       threadRunId={relay.threadRunId}
@@ -549,6 +587,7 @@ export function ThreadQuestionCard({
         <>
           <div className="flex min-w-0 flex-col">
             {dockHead}
+            {headPages}
             <DockedRelayContext.Provider value={true}>
               {children}
             </DockedRelayContext.Provider>
@@ -562,6 +601,7 @@ export function ThreadQuestionCard({
         <>
           {status}
           {head}
+          {headPages}
           {askedLine}
           {messages}
           {state === 'closed' ? (

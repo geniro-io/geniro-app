@@ -389,6 +389,82 @@ describe('a thread question relayed into the manager chat', () => {
     expect(container.textContent).toContain('Two caches could be meant');
   });
 
+  it('docked, a relay’s pages stand under the thread line ahead of the question, and again under its messages', async () => {
+    const reader = stubThreadContextReader(() => Promise.resolve([]), {
+      artifacts: () =>
+        Promise.resolve([
+          {
+            artifactId: 'plan',
+            version: 1,
+            title: 'План — привязать карточку к идущему треду',
+            summary: null,
+            key: 'k',
+          },
+        ]),
+    });
+    await act(async () => {
+      root.render(
+        <CardLayoutProvider value="docked">
+          <ThreadContextReaderContext.Provider value={reader}>
+            <ApprovalCard
+              toolName={THREAD_QUESTION_CARD}
+              input={{
+                ...RELAYED_QUESTION,
+                toolName: 'ask_user_question',
+                attachments: [
+                  {
+                    kind: 'artifact',
+                    artifactId: 'plan',
+                    title: 'План — привязать карточку к идущему треду',
+                    version: 1,
+                  },
+                ],
+              }}
+              requestId="relay-1"
+              verdict={null}
+              onRespond={vi.fn()}
+            />
+          </ThreadContextReaderContext.Provider>
+        </CardLayoutProvider>,
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    const head = container.querySelector('[data-slot="thread-question-head"]')!;
+    const headPages = container.querySelector(
+      '[data-slot="thread-question-head-pages"]',
+    )!;
+    const question = container.querySelector('[data-slot="question-card"]')!;
+    const toggle = container.querySelector(
+      '[data-slot="thread-question-show-context"]',
+    )!;
+    expect(
+      headPages
+        .querySelector('[data-slot="question-attachment"] button')
+        ?.getAttribute('aria-label'),
+    ).toBe('План — привязать карточку к идущему треду, version 1');
+    expect(
+      head.compareDocumentPosition(headPages) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      headPages.compareDocumentPosition(question) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      question.querySelector('[data-slot="question-attachment"]'),
+    ).toBeNull();
+    const pages = [
+      ...container.querySelectorAll('[data-slot="question-attachment"]'),
+    ];
+    expect(pages).toHaveLength(2);
+    expect(
+      toggle.compareDocumentPosition(pages[1]!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('docked, a card of two questions counts them after the thread name', () => {
     const twoQuestions = {
       ...RELAYED_QUESTION,
@@ -1089,7 +1165,7 @@ describe('a relayed question once settled', () => {
     ).toHaveLength(0);
   });
 
-  it('draws every page of an open relay as its own compact card, in the order it was asked', async () => {
+  it('draws every page of an open relay as its own compact card, in the order it was asked, under the thread head and again under its messages', async () => {
     const reader = stubThreadContextReader(() => Promise.resolve([]), {
       artifacts: () =>
         Promise.resolve([
@@ -1142,20 +1218,38 @@ describe('a relayed question once settled', () => {
         setTimeout(resolve, 0);
       });
     });
-    const chips = [
-      ...card().querySelectorAll<HTMLElement>(
-        '[data-slot="question-attachment"]',
-      ),
-    ];
-    expect(
-      chips.map((chip) =>
+    const labelsIn = (scope: Element | null) =>
+      [
+        ...(scope?.querySelectorAll<HTMLElement>(
+          '[data-slot="question-attachment"]',
+        ) ?? []),
+      ].map((chip) => [
         chip.querySelector('button')?.getAttribute('aria-label'),
-      ),
-    ).toEqual(['Notes, version 1', 'Plan, version 1']);
-    expect(chips.map((chip) => chip.getAttribute('data-state'))).toEqual([
-      'available',
-      'available',
-    ]);
+        chip.getAttribute('data-state'),
+      ]);
+    const headPages = card().querySelector(
+      '[data-slot="thread-question-head-pages"]',
+    );
+    const both = [
+      ['Notes, version 1', 'available'],
+      ['Plan, version 1', 'available'],
+    ];
+    expect(labelsIn(headPages)).toEqual(both);
+    const head = card().querySelector('[data-slot="thread-question-head"]')!;
+    const messages = card().querySelector(
+      '[data-slot="thread-question-show-context"], [data-slot="thread-question-context"]',
+    )!;
+    expect(
+      head.compareDocumentPosition(headPages!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      headPages!.compareDocumentPosition(messages) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      card().querySelectorAll('[data-slot="question-attachment"]'),
+    ).toHaveLength(4);
     expect(card().querySelector('iframe')).toBeNull();
   });
 
@@ -1324,8 +1418,15 @@ describe('a relayed question once settled', () => {
     });
     expect(container.textContent).toContain('No longer open');
     const chips = card().querySelectorAll('[data-slot="question-attachment"]');
-    expect(chips).toHaveLength(1);
-    expect(chips[0]?.getAttribute('data-state')).toBe('available');
+    expect(chips).toHaveLength(2);
+    expect(
+      card()
+        .querySelector(
+          '[data-slot="thread-question-head-pages"] [data-slot="question-attachment"]',
+        )
+        ?.getAttribute('data-state'),
+    ).toBe('available');
+    expect(chips[1]?.getAttribute('data-state')).toBe('available');
     expect(card().querySelector('iframe')).toBeNull();
   });
 

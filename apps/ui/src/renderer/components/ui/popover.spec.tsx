@@ -68,6 +68,22 @@ function stubPanelBox(size: { height: number; width: number }): () => void {
   };
 }
 
+/** A panel whose box is what its cap leaves, as a browser lays it out. */
+function stubCappedPanelBox(natural: number): () => void {
+  const real = Element.prototype.getBoundingClientRect;
+  Element.prototype.getBoundingClientRect = function (this: Element): DOMRect {
+    if (this.getAttribute?.('role') === 'dialog') {
+      const cap = Number.parseFloat((this as HTMLElement).style.maxHeight);
+      const height = Number.isNaN(cap) ? natural : Math.min(natural, cap);
+      return { top: 0, left: 0, bottom: height, right: 260, height, width: 260 } as DOMRect;
+    }
+    return real.call(this);
+  };
+  return () => {
+    Element.prototype.getBoundingClientRect = real;
+  };
+}
+
 const panelOf = (container: HTMLElement): HTMLElement | null =>
   container.querySelector('[role="dialog"]');
 
@@ -287,6 +303,46 @@ describe('Popover — anchor="viewport"', () => {
     } finally {
       restore();
     }
+  });
+
+  it('flips a panel whose first pass already cut it to the requested side', () => {
+    // 254px below and 466px above: a 400px panel fits upward only, and once it
+    // is capped below it measures as if it fitted there.
+    const restore = stubCappedPanelBox(400);
+    try {
+      const panel = panelOf(
+        render(
+          <Harness
+            anchor="viewport"
+            rect={{ top: 480, bottom: 500, right: 900 }}
+          />,
+        ),
+      );
+
+      expect(panel?.style.bottom).toBe('294px'); // 768 − 480 + the 6px gap
+      expect(panel?.style.top).toBe('');
+      expect(panel?.style.maxHeight).toBe('466px');
+    } finally {
+      restore();
+    }
+  });
+
+  it('follows its trigger on a scroll outside the panel, not one inside it', () => {
+    const rect = { top: 80, bottom: 100, right: 900 };
+    const panel = panelOf(
+      render(<Harness anchor="viewport" rect={rect} />),
+    )!;
+
+    rect.bottom = 200;
+    act(() => {
+      panel.dispatchEvent(new Event('scroll'));
+    });
+    expect(panel.style.top).toBe('106px');
+
+    act(() => {
+      document.body.dispatchEvent(new Event('scroll'));
+    });
+    expect(panel.style.top).toBe('206px');
   });
 
   it('never lets a wide panel cross the far edge of the window', () => {

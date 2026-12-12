@@ -193,6 +193,22 @@ describe('Select', () => {
   });
 });
 
+describe('Select’s field look', () => {
+  it('answers a hover like the secondary button, keeping its open ring under the pointer', () => {
+    const el = render(
+      <Select groups={AGENTS} value="claude" onValueChange={() => {}} />,
+    );
+
+    expect(trigger(el).className.split(/\s+/)).toEqual(
+      expect.arrayContaining([
+        'is-hover:bg-card',
+        'is-hover:shadow-[inset_0_0_0_1px_var(--border)]',
+        'aria-expanded:is-hover:shadow-[inset_0_0_0_1.5px_var(--hint)]',
+      ]),
+    );
+  });
+});
+
 describe('Select on a narrow viewport', () => {
   afterEach(() => {
     narrow.phone = false;

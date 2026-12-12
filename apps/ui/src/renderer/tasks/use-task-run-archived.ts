@@ -16,6 +16,7 @@ type Settled = Exclude<TaskRunState, 'unknown'>;
 interface Reading {
   runId: string;
   state: Settled;
+  run: RunDto | null;
 }
 
 function stateOf(run: RunDto | undefined): Settled {
@@ -25,6 +26,10 @@ function stateOf(run: RunDto | undefined): Settled {
   return run.archivedAt === null || run.archivedAt === undefined
     ? 'live'
     : 'archived';
+}
+
+function readingOf(runId: string, run: RunDto | undefined): Reading {
+  return { runId, state: stateOf(run), run: run ?? null };
 }
 
 /**
@@ -37,7 +42,7 @@ export function useTaskRunArchived(
   teamApi: Pick<TeamsApi, 'listTeamRuns'> | null,
   runId: string | null,
   client: Pick<DaemonClient, 'onRunsChanged' | 'onRunDeleted'> | null,
-): { state: TaskRunState; reflect: (run: RunDto) => void } {
+): { state: TaskRunState; run: RunDto | null; reflect: (run: RunDto) => void } {
   const [reading, setReading] = useState<Reading | null>(null);
 
   useEffect(() => {
@@ -48,7 +53,7 @@ export function useTaskRunArchived(
     void readRunById(api, teamApi, runId, { includeSystem: true })
       .then((run) => {
         if (current) {
-          setReading({ runId, state: stateOf(run) });
+          setReading(readingOf(runId, run));
         }
       })
       .catch(() => undefined);
@@ -64,12 +69,12 @@ export function useTaskRunArchived(
     const offRuns = client.onRunsChanged((runs) => {
       const run = runs.find((row) => row.id === runId);
       if (run !== undefined) {
-        setReading({ runId, state: stateOf(run) });
+        setReading(readingOf(runId, run));
       }
     });
     const offDeleted = client.onRunDeleted((deleted) => {
       if (deleted === runId) {
-        setReading({ runId, state: 'missing' });
+        setReading({ runId, state: 'missing', run: null });
       }
     });
     return () => {
@@ -78,11 +83,12 @@ export function useTaskRunArchived(
     };
   }, [client, runId]);
 
+  const current = reading !== null && reading.runId === runId ? reading : null;
   return {
-    state:
-      reading !== null && reading.runId === runId ? reading.state : 'unknown',
+    state: current?.state ?? 'unknown',
+    run: current?.run ?? null,
     reflect: (run) => {
-      setReading({ runId: run.id, state: stateOf(run) });
+      setReading(readingOf(run.id, run));
     },
   };
 }

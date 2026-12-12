@@ -127,6 +127,8 @@ export const RUN_CONFIG_SOURCE_HINT: Record<RunConfigSource, string> = {
   task: 'set on this task',
 };
 
+export const ATTACHED_RUN_HINT = 'from the attached thread';
+
 export function runConfigSource(
   row: RunConfigFields,
   projectTarget: string | null,

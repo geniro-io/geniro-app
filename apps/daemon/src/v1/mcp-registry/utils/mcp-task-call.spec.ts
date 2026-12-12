@@ -262,6 +262,42 @@ describe('callRegistryTool', () => {
     expect(server.taskRequests()).toContain('tasks/cancel task-1');
   });
 
+  it.each([
+    ['settled when the tool list cannot be read', 'tools/list', [], 0],
+    ['unsettled when the call gets no answer', 'tools/call', [null], 1],
+  ] as const)('leaves a call %s', async (_label, drops, sent, unsettled) => {
+    const { client, server } = await reach({ tasks: {}, drops });
+    const onUnsettled = vi.fn();
+
+    await expect(
+      callRegistryTool(client, call, { onUnsettled }),
+    ).rejects.toThrow();
+
+    expect(server.projectHeaders()).toEqual(sent);
+    expect(onUnsettled).toHaveBeenCalledTimes(unsettled);
+  });
+
+  it.each([
+    ['a plain', {}],
+    ['a task-running', { tasks: {} }],
+  ])(
+    'leaves a call given up before it is sent to %s server settled',
+    async (_label, offers) => {
+      const { client, server } = await reach(offers);
+      const onUnsettled = vi.fn();
+
+      await expect(
+        callRegistryTool(client, call, {
+          signal: AbortSignal.abort(),
+          onUnsettled,
+        }),
+      ).rejects.toMatchObject({ name: 'AbortError' });
+
+      expect(server.projectHeaders()).toEqual([]);
+      expect(onUnsettled).not.toHaveBeenCalled();
+    },
+  );
+
   it('reports a task answer it cannot read as an invalid result', async () => {
     const { client } = await reach({ tasks: { malformed: true } });
 

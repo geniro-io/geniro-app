@@ -29,6 +29,8 @@ export interface LoopbackMcpOffers {
   projectHeader?: boolean;
   /** Each tool declares an output schema of one number, `count`. */
   countOutput?: boolean;
+  /** A request of this method has its connection closed unanswered. */
+  drops?: 'tools/list' | 'tools/call';
 }
 
 export interface LoopbackMcpTasks {
@@ -100,6 +102,10 @@ export async function startLoopbackMcpServer(
         return later(offers.delayMs ?? 0).then(() => body);
       })
       .then(async (body) => {
+        if (offers.drops !== undefined && methodOf(body) === offers.drops) {
+          request.socket.destroy();
+          return;
+        }
         const answer = await serve(webRequest(request, body), {
           parsedBody: body,
         });

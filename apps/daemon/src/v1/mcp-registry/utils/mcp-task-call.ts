@@ -83,10 +83,15 @@ export async function callRegistryTool(
   call: RegistryToolCall,
   options: RegistryToolCallOptions = {},
 ): Promise<CallToolResult> {
+  let sent = false;
+  const onSend = (): void => {
+    options.signal?.throwIfAborted();
+    sent = true;
+  };
   try {
-    return await callFollowingTasks(client, call, options);
+    return await callFollowingTasks(client, call, options, onSend);
   } catch (err) {
-    if (!refusedByServer(err)) {
+    if (sent && !refusedByServer(err)) {
       options.onUnsettled?.();
     }
     // The SDK words a caller's abort as a timeout; a given-up call says
@@ -113,8 +118,10 @@ async function callFollowingTasks(
   client: Client,
   call: RegistryToolCall,
   { signal, timeout, onUnsettled }: RegistryToolCallOptions,
+  onSend: () => void,
 ): Promise<CallToolResult> {
   if (!offersMcpTasks(client)) {
+    onSend();
     return client.callTool(call, {
       ...(signal === undefined ? {} : { signal }),
       ...(timeout === undefined ? {} : { timeout }),
@@ -124,6 +131,7 @@ async function callFollowingTasks(
   const deadline = Date.now() + (timeout ?? MCP_TASK_FOLLOW_LIMIT_MS);
   const tool = await listedTool(client, call.name);
   const headers = mcpParamHeaders(tool, call.arguments);
+  onSend();
   const answer = await client.request(
     {
       method: 'tools/call',

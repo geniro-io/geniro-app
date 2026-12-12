@@ -80,14 +80,16 @@ export function ArtifactDialog({
     return null;
   }
 
-  const answersText =
+  const savedText =
+    saved === 0
+      ? 'No answers saved'
+      : `${saved} ${saved === 1 ? 'answer' : 'answers'} saved`;
+  const answersText: [full: string, short: string] =
     answers === null
-      ? 'Answers are not available in this view'
+      ? ['Answers are not available in this view', 'Answers not available here']
       : saved === null
-        ? 'Reading answers…'
-        : saved === 0
-          ? 'No answers saved on the page'
-          : `${saved} ${saved === 1 ? 'answer' : 'answers'} saved on the page`;
+        ? ['Reading answers…', 'Reading answers…']
+        : [`${savedText} on the page`, savedText];
 
   return (
     <Dialog
@@ -132,10 +134,23 @@ export function ArtifactDialog({
         <footer
           className="flex h-[36px] shrink-0 items-center justify-between gap-3 border-t border-border px-4 text-[12px] text-muted-foreground"
           data-slot="artifact-footer">
-          <span>{answersText}</span>
-          <span>Updated time is not recorded for this page</span>
+          <FooterNote full={answersText[0]} short={answersText[1]} />
+          <FooterNote
+            full="Updated time is not recorded for this page"
+            short="Update time not recorded"
+          />
         </footer>
       </div>
     </Dialog>
+  );
+}
+
+/** One side of the footer: the full note, or its short form where a phone leaves room for one line only. */
+function FooterNote({ full, short }: { full: string; short: string }) {
+  return (
+    <span className="min-w-0 truncate" title={full}>
+      <span className="sm:hidden">{short}</span>
+      <span className="max-sm:hidden">{full}</span>
+    </span>
   );
 }

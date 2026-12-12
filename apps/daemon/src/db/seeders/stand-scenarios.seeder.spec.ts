@@ -72,6 +72,7 @@ import {
   answeredCardItems,
 } from './stand-answered-cards';
 import {
+  ARTIFACT_LOOKS_RUN_ID,
   BUSY_TEAM_CALL_ROWS,
   INBOX_CARDS_RUN_ID,
   INBOX_ONE_PAGE_RUN_ID,
@@ -135,6 +136,7 @@ describe('standScenariosFrom', () => {
       'relay-thread',
       'crowded-threads',
       'pinned-cards',
+      'artifact-looks',
     ]);
   });
 
@@ -1389,6 +1391,36 @@ describe('StandScenariosSeeder', () => {
         expect(existsSync(join(userDataRoot, store, RICH_THREAD_RUN_ID))).toBe(
           false,
         );
+      }
+    });
+  });
+
+  describe('artifact-looks', () => {
+    it('publishes one content in three looks and the journal again as a prototype, each page on disk with its kind', async () => {
+      await seed(['artifact-looks']);
+      const rows = (await itemsOf(ARTIFACT_LOOKS_RUN_ID))
+        .filter((row) => row.kind === 'show_artifact')
+        .map(
+          (row) =>
+            JSON.parse(row.payload) as { artifactId: string; kind: string },
+        );
+      expect(rows.map((row) => [row.artifactId, row.kind])).toEqual([
+        ['looks-journal', 'report'],
+        ['looks-neon', 'report'],
+        ['looks-tailwind', 'report'],
+        ['looks-prototype', 'prototype'],
+      ]);
+      for (const row of rows) {
+        const page = join(
+          userDataRoot,
+          'artifacts',
+          ARTIFACT_LOOKS_RUN_ID,
+          row.artifactId,
+        );
+        expect(readFileSync(join(page, 'v1.html'), 'utf8')).toContain('<body');
+        expect(
+          JSON.parse(readFileSync(join(page, 'meta.json'), 'utf8')),
+        ).toMatchObject({ version: 1, kind: row.kind });
       }
     });
   });

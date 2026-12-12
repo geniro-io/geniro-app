@@ -9,6 +9,9 @@ import { refusedSignals } from './host-signal-guard';
 
 const left: number[] = [];
 
+// Above Linux's PID_MAX_LIMIT and macOS's pid range: never a live process.
+const NEVER_A_PID = 4_200_000;
+
 function alive(pid: number): boolean {
   try {
     return process.kill(pid, 0);
@@ -70,7 +73,7 @@ describe('the host signal guard of the daemon specs', () => {
   });
 
   it('lets a group reap of a double with an invented pid fall back to the double', () => {
-    const fake = fakeGroupChild(4242);
+    const fake = fakeGroupChild(NEVER_A_PID);
     const before = refusedSignals().length;
 
     killProcessGroup(fake.child.pid, 'SIGKILL', () =>
@@ -78,9 +81,24 @@ describe('the host signal guard of the daemon specs', () => {
     );
 
     expect(refusedSignals().slice(before)).toEqual([
-      { pid: -4242, signal: 'SIGKILL' },
+      { pid: -NEVER_A_PID, signal: 'SIGKILL' },
     ]);
     expect(fake.directKills).toEqual(['SIGKILL']);
+  });
+
+  it('stops counting a child of its own once that child is gone, since its pid goes to the next process', async () => {
+    const child = spawn('/bin/sh', ['-c', 'exit 0'], { stdio: 'ignore' });
+    const pid = child.pid as number;
+    await once(child, 'exit');
+    const before = refusedSignals().length;
+
+    expect(() => process.kill(pid, 'SIGTERM')).toThrow(
+      expect.objectContaining({ code: 'ESRCH' }),
+    );
+
+    expect(refusedSignals().slice(before)).toEqual([
+      { pid, signal: 'SIGTERM' },
+    ]);
   });
 
   it('still signals a child this worker spawned', async () => {

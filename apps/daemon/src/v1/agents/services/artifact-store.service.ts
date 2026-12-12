@@ -406,6 +406,15 @@ export class ArtifactStoreService {
   }
 
   /**
+   * The kind a page was published under, or null when it named none or the
+   * request names nothing this store holds under that key.
+   */
+  kind(runId: string, artifactId: string, key: string): ArtifactKind | null {
+    const dir = this.locate(runId, artifactId, key);
+    return dir === null ? null : (this.readMeta(dir)?.kind ?? null);
+  }
+
+  /**
    * Where one stored audio or video file of a page lies on disk, its size and the
    * type it is served under, or null when the request names nothing this store
    * holds or presents the wrong key — the single null {@link readImage} answers,

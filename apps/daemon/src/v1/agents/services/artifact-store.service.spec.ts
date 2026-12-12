@@ -148,6 +148,18 @@ describe('ArtifactStoreService', () => {
       expect(none.ok && none.stored.kind).toBeNull();
     });
 
+    it('answers the kind a page was published under, only to its own key', async () => {
+      const page = await publish({ id: 'mock', kind: 'prototype' });
+      const plain = await publish({ id: 'other' });
+      if (!page.ok || !plain.ok) {
+        throw new Error('publish failed');
+      }
+
+      expect(store.kind(RUN, 'mock', page.stored.key)).toBe('prototype');
+      expect(store.kind(RUN, 'other', plain.stored.key)).toBeNull();
+      expect(store.kind(RUN, 'mock', 'wrong')).toBeNull();
+    });
+
     it('reads a kind it does not know in meta.json as none, and keeps the page publishing', async () => {
       const first = await publish({ id: 'plan', kind: 'plan' });
       expect(first.ok).toBe(true);

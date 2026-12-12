@@ -1,4 +1,5 @@
 import {
+  type ArtifactKind,
   MAX_ARTIFACT_ANSWER_NAME_LENGTH,
   MAX_ARTIFACT_ANSWERS_BYTES,
 } from '../chat.types';
@@ -83,13 +84,23 @@ export function themeVar(name: string): string {
 }
 
 /**
+ * Whether a page of this kind gets the house style: every kind but a
+ * `prototype`, a mockup of another product, which keeps its own look.
+ */
+export function takesHouseStyle(kind: ArtifactKind | null): boolean {
+  return kind !== 'prototype';
+}
+
+/**
  * geniro's own helpers inside an artifact page, run BEFORE the page's script.
  *
  * The page loads its libraries from the CDNs its CSP admits; this is what makes
  * them look like part of the app without the agent restating the palette in
  * every option object. `geniro.chart(el, option)` creates an ECharts chart in
- * the app's theme and follows a theme switch; Chart.js gets the same defaults
- * and series palette the moment its UMD build assigns `window.Chart`; Mermaid
+ * the app's theme and follows a theme switch; under the house style the page's
+ * own `echarts.init` does too, unless it names a theme of its own. Chart.js
+ * gets the same defaults and series palette the moment its UMD build assigns
+ * `window.Chart`; Mermaid
  * diagrams, Lucide icons and highlight.js blocks are themed and drawn on
  * DOMContentLoaded. Every adapter is a no-op when its library is absent, so a
  * page that uses none of them pays for a few kilobytes of dead code.
@@ -112,9 +123,11 @@ export function themeVar(name: string): string {
  * markers: it also ships in the RAW document a saved file is built from, which
  * carries none of the frame plumbing.
  */
-export const ARTIFACT_RUNTIME_SCRIPT = `
+export function artifactRuntimeScript(kind: ArtifactKind | null): string {
+  return `
 (function () {
   if (window.geniro) return;
+  var HOUSE = ${takesHouseStyle(kind)};
   var root = document.documentElement;
   var FALLBACK = ${JSON.stringify(FALLBACK)};
   var THEME_EVENT = ${JSON.stringify(ARTIFACT_THEME_EVENT)};
@@ -242,6 +255,50 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
   }
 
   var charts = [];
+  var echartsInit = null;
+
+  function themedChart(echarts, el, opts) {
+    var instance = (echartsInit || echarts.init).call(echarts, el, echartsTheme(theme()), opts);
+    if (charts.indexOf(instance) === -1) charts.push(instance);
+    return instance;
+  }
+
+  // ECharts' own names for its stock look: a chart drawn in one of them, or in
+  // none, has no theme of its own.
+  function stockTheme(chosen) {
+    return chosen === undefined || chosen === null || chosen === '' || chosen === 'default' || chosen === 'light' || chosen === 'dark';
+  }
+
+  // The UMD build assigns window.echarts an empty object and only then puts
+  // init on it, so init is caught by an accessor when it is not there yet.
+  function adoptEcharts(echarts) {
+    if (!echarts || typeof echarts !== 'object' || echarts.__geniro) return;
+    echarts.__geniro = true;
+    function wrap(init) {
+      echartsInit = init;
+      return function (el, chosen, opts) {
+        if (stockTheme(chosen)) return themedChart(echarts, el, opts);
+        return init.call(echarts, el, chosen, opts);
+      };
+    }
+    if (typeof echarts.init === 'function') {
+      echarts.init = wrap(echarts.init);
+      return;
+    }
+    var wrapped;
+    Object.defineProperty(echarts, 'init', {
+      configurable: true,
+      enumerable: true,
+      get: function () {
+        return wrapped;
+      },
+      set: function (value) {
+        wrapped = typeof value === 'function' ? wrap(value) : value;
+      }
+    });
+  }
+  if (HOUSE) whenGlobal('echarts', adoptEcharts);
+
   function chart(target, option, opts) {
     var echarts = window.echarts;
     if (!echarts || !echarts.init) {
@@ -249,9 +306,8 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
     }
     var el = typeof target === 'string' ? document.querySelector(target) : target;
     if (!el) throw new Error('geniro.chart found no element for ' + target);
-    var instance = echarts.init(el, echartsTheme(theme()), opts);
+    var instance = themedChart(echarts, el, opts);
     if (option) instance.setOption(option);
-    charts.push(instance);
     if (typeof ResizeObserver === 'function') {
       var observer = new ResizeObserver(function () {
         if (instance.isDisposed && instance.isDisposed()) observer.disconnect();
@@ -787,6 +843,28 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
   };
 })();
 `.trim();
+}
+
+/**
+ * How code looks: inline code, a block, and highlight.js's token colours. Part
+ * of the kit, and made binding on every page but a prototype by the house style
+ * (`artifact-page.ts`), since a highlight theme loaded from a CDN cannot be
+ * read or rewritten.
+ */
+export const ARTIFACT_CODE_STYLE = `
+:where(code, kbd, pre:not(.mermaid), .g-mono) { font-family: ${themeVar('font-mono')}; }
+:where(:not(pre) > code) { font-size: 0.92em; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, ${themeVar('fg')} 10%, transparent); }
+:where(pre:not(.mermaid)) { padding: 12px; overflow-x: auto; font-size: 12.5px; line-height: 1.5; background: ${themeVar('subtle')}; border-radius: ${themeVar('radius')}; }
+:where(pre.mermaid) { margin: 0; overflow-x: auto; background: transparent; }
+:where(.hljs-comment, .hljs-quote) { color: ${themeVar('muted')}; font-style: italic; }
+:where(.hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-type) { color: ${themeVar('chart-4')}; }
+:where(.hljs-string, .hljs-regexp, .hljs-addition) { color: ${themeVar('chart-2')}; }
+:where(.hljs-number, .hljs-literal, .hljs-symbol) { color: ${themeVar('chart-1')}; }
+:where(.hljs-title, .hljs-section, .hljs-function) { color: ${themeVar('chart-3')}; }
+:where(.hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable) { color: ${themeVar('chart-5')}; }
+:where(.hljs-deletion) { color: ${themeVar('danger')}; }
+:where(code.hljs, pre code.hljs) { padding: 0; background: transparent; color: inherit; }
+`.trim();
 
 /**
  * The component kit: a handful of classes that make a page look like part of
@@ -857,17 +935,7 @@ export const ARTIFACT_KIT_STYLE = `
 :where(.g-btn-secondary) { background: ${themeVar('surface')}; color: ${themeVar('fg')}; border-color: ${themeVar('border')}; }
 :where(.g-btn:focus-visible, .g-kanban-card:focus-visible) { outline: 2px solid ${themeVar('primary')}; outline-offset: 2px; }
 :where(svg.lucide) { width: 1em; height: 1em; flex: none; }
-:where(code, kbd, pre:not(.mermaid)) { font-family: ${themeVar('font-mono')}; }
-:where(:not(pre) > code) { font-size: 0.92em; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, ${themeVar('fg')} 10%, transparent); }
-:where(pre:not(.mermaid)) { padding: 12px; overflow-x: auto; font-size: 12.5px; line-height: 1.5; background: ${themeVar('subtle')}; border-radius: ${themeVar('radius')}; }
-:where(pre.mermaid) { margin: 0; overflow-x: auto; background: transparent; }
-:where(.hljs-comment, .hljs-quote) { color: ${themeVar('muted')}; font-style: italic; }
-:where(.hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-type) { color: ${themeVar('chart-4')}; }
-:where(.hljs-string, .hljs-regexp, .hljs-addition) { color: ${themeVar('chart-2')}; }
-:where(.hljs-number, .hljs-literal, .hljs-symbol) { color: ${themeVar('chart-1')}; }
-:where(.hljs-title, .hljs-section, .hljs-function) { color: ${themeVar('chart-3')}; }
-:where(.hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable) { color: ${themeVar('chart-5')}; }
-:where(.hljs-deletion) { color: ${themeVar('danger')}; }
+${ARTIFACT_CODE_STYLE}
 `.trim();
 
 /**
@@ -881,12 +949,16 @@ export const ARTIFACT_KIT_STYLE = `
  * reset its utilities assume. Without Tailwind its layers are simply empty, and
  * any CSS the page writes outside a layer outranks all of them.
  *
+ * `geniro-house` comes FIRST and holds only `!important` declarations, which
+ * rank in reverse: the earliest layer's important beats everything the page
+ * writes, so the house style (`artifact-page.ts`) holds on every page.
+ *
  * TWIN PARSER: `ARTIFACT_LAYER_ORDER` in
  * `apps/ui/src/renderer/chats/artifact-export.ts` restates this for the saved
  * file, whose theme block comes first; its spec reads this file.
  */
 export const ARTIFACT_LAYER_ORDER =
-  '@layer geniro-elements, theme, base, geniro-base, geniro, components, utilities;';
+  '@layer geniro-house, geniro-elements, theme, base, geniro-base, geniro, components, utilities;';
 
 /**
  * Tailwind v4's browser build reads every `<style type="text/tailwindcss">` in
@@ -943,12 +1015,15 @@ function inOpenComment(text: string): boolean {
 }
 
 /** The agent's document with geniro's runtime, kit and Tailwind bridge in front of it. */
-export function withArtifactRuntime(html: string): string {
+export function withArtifactRuntime(
+  html: string,
+  kind: ArtifactKind | null = null,
+): string {
   return atHeadStart(
     html,
     `<style data-geniro="kit">${ARTIFACT_LAYER_ORDER}\n@layer geniro {\n${ARTIFACT_KIT_STYLE}\n}</style>` +
       `<style type="text/tailwindcss" data-geniro="tailwind">${ARTIFACT_TAILWIND_THEME}</style>` +
-      `<script data-geniro="runtime">${ARTIFACT_RUNTIME_SCRIPT}</script>`,
+      `<script data-geniro="runtime">${artifactRuntimeScript(kind)}</script>`,
   );
 }
 

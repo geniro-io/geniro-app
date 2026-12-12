@@ -71,7 +71,7 @@ export function showArtifactSchema(
         type: 'string',
         enum: [...ArtifactKindSchema.options],
         description:
-          'What kind of page this is, which a card names it by: plan, report, acceptance (an acceptance report), review, comparison, prototype or other. Send it on the first publish; a revision that leaves it out keeps it.',
+          'What kind of page this is, which a card names it by: plan, report, acceptance (an acceptance report), review, comparison, prototype (a mockup of another product, the one kind drawn in its own look instead of the app’s house style) or other. Send it on the first publish; a revision that leaves it out keeps it.',
       },
       summary: {
         type: 'string',

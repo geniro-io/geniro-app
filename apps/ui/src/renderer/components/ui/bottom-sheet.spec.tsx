@@ -413,6 +413,30 @@ describe('BottomSheet — swipe down', () => {
     });
   });
 
+  it('after a drag that springs back, swallows a stray click but lets the next tap through', () => {
+    const onClose = vi.fn();
+    openSheet(onClose);
+    const row = [
+      ...document.querySelectorAll<HTMLButtonElement>('button'),
+    ].find((button) => button.textContent === 'Sonnet')!;
+    const pressed = vi.fn();
+    row.addEventListener('click', pressed);
+
+    down(grip(), { x: 200, y: 100 });
+    move(grip(), { x: 200, y: 140 });
+    up(grip());
+    row.click();
+    expect(pressed).not.toHaveBeenCalled();
+
+    down(grip(), { x: 200, y: 100 });
+    move(grip(), { x: 200, y: 140 });
+    up(grip());
+    down(row, { x: 200, y: 300 });
+    up(row);
+    row.click();
+    expect(pressed).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves a drag that starts in a list scrolled down to the list, and closes it from the top', async () => {
     const onClose = vi.fn();
     const panel = openSheet(onClose);

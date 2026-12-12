@@ -35,7 +35,11 @@ import {
   AUTO_COMPACT_PERCENTS,
   autoCompactLabel,
 } from './auto-compact';
-import { ComposerPanel, menuGroupsToSections } from './composer-panel';
+import {
+  ComposerPanel,
+  menuGroupsToSections,
+  type PanelSection,
+} from './composer-panel';
 import { folderName, shortenPath } from './directory-select';
 import {
   modelDescription,
@@ -496,14 +500,7 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
   })();
 
   /**
-   * The tool-approval posture, as the FIRST row.
-   *
-   * ASKED FOR as "add auto-approve option to model settings popover instead"
-   * — it was a chip of its own beside this one, and on `claude-opus-5` the
-   * row was already five pickers wide. It is not a model setting, which is
-   * exactly why it leads rather than being interleaved among the axes the
-   * model derives: those come and go as the vocabulary lands, and a row that
-   * is always there should not move when they do.
+   * The tool-approval posture, after the model's own Effort.
    *
    * Built by hand rather than through {@link axis}: that helper's shape is a
    * nullable value with a default arm, and there is no "default approval" to
@@ -620,6 +617,7 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
       // other model has).
       model !== null,
     ),
+    settingsLoading ? PENDING_AXES : null,
     approvalRow,
     profileRow,
     axis(
@@ -677,13 +675,13 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
         parameterLockReason(parameter, sessionStarted),
       ),
     ),
-    settingsLoading ? PENDING_AXES : null,
   ].filter((row): row is MenuItem => row !== null);
 }
 
 const PRIMARY_SETTINGS = [
   'axis:model:',
   'axis:effort:',
+  PENDING_AXES.value,
   'axis:approval:',
   'axis:profile:',
 ];
@@ -693,17 +691,32 @@ const PRIMARY_SETTINGS = [
  * Approval and Profile, then every other setting under Advanced, each row with
  * its value, so none waits behind a level of its own.
  */
-export function modelSettingsGroups(rows: MenuItem[]): {
-  main: MenuItem[];
-  advanced: MenuItem[];
-} {
-  return {
-    main: rows.filter((row) => PRIMARY_SETTINGS.includes(row.value)),
-    advanced: rows.filter((row) => !PRIMARY_SETTINGS.includes(row.value)),
-  };
+export function modelSettingsMenuGroups(
+  rows: MenuItem[],
+  mainLabel?: string,
+): MenuGroup[] {
+  const main = rows.filter((row) => PRIMARY_SETTINGS.includes(row.value));
+  const advanced = rows.filter((row) => !PRIMARY_SETTINGS.includes(row.value));
+  return [
+    { ...(mainLabel === undefined ? {} : { label: mainLabel }), items: main },
+    ...(advanced.length === 0 ? [] : [{ label: 'Advanced', items: advanced }]),
+  ];
 }
 
-export const ADVANCED_SETTINGS_LABEL = 'Advanced';
+/** The same list as panel sections, a hairline above Advanced; a pick keeps the panel open. */
+export function modelSettingsSections(
+  rows: MenuItem[],
+  pick: (value: string) => void,
+  mainLabel?: string,
+): PanelSection[] {
+  return menuGroupsToSections(
+    modelSettingsMenuGroups(rows, mainLabel),
+    pick,
+    true,
+  ).map((section, index) =>
+    index === 0 ? section : { ...section, divider: true },
+  );
+}
 
 /** Applies one pick from the model-and-settings menu to the caller's handlers. */
 export function modelSettingsPick(
@@ -943,13 +956,6 @@ export function ModelSettingsSelect(
   }
 
   const pick = (next: string): void => modelSettingsPick(props, next);
-  const { main, advanced } = modelSettingsGroups(rows);
-  const groups: MenuGroup[] = [
-    { items: main },
-    ...(advanced.length === 0
-      ? []
-      : [{ label: ADVANCED_SETTINGS_LABEL, items: advanced }]),
-  ];
   const triggerLabel =
     model !== null
       ? optionLabel(models, model)
@@ -992,15 +998,7 @@ export function ModelSettingsSelect(
           onClose={() => setSheetOpen(false)}
           triggerRef={triggerRef}
           label="Model and its settings"
-          panes={[
-            {
-              width: 248,
-              sections: menuGroupsToSections(groups, pick, true).map(
-                (section, index) =>
-                  index === 0 ? section : { ...section, divider: true },
-              ),
-            },
-          ]}
+          panes={[{ width: 248, sections: modelSettingsSections(rows, pick) }]}
         />
       </span>
     );
@@ -1022,7 +1020,7 @@ export function ModelSettingsSelect(
       // reported for being too wide.
       triggerLabel={triggerLabel}
       value={null}
-      groups={groups}
+      groups={modelSettingsMenuGroups(rows)}
       onValueChange={pick}
       stayOpenOnPick
     />

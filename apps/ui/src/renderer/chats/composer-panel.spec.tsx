@@ -434,6 +434,82 @@ describe('ComposerPanel — settings that stay open on a pick', () => {
   });
 });
 
+describe('ComposerPanel — a phone row that hands on to another control', () => {
+  it('closes the sheet from a level that stays open on picks', async () => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: (query: string) => ({
+        matches: true,
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }),
+    });
+    try {
+      const onClose = vi.fn();
+      const onSelect = vi.fn();
+      container = document.createElement('div');
+      document.body.appendChild(container);
+      root = createRoot(container);
+      act(() => {
+        root!.render(
+          <ComposerPanel
+            open
+            onClose={onClose}
+            triggerRef={{ current: null }}
+            label="Model and its settings"
+            panes={[
+              {
+                width: 248,
+                sections: [
+                  {
+                    items: [
+                      {
+                        key: 'model',
+                        label: 'Model',
+                        submenu: {
+                          stayOpen: true,
+                          onSelect,
+                          groups: [
+                            {
+                              items: [
+                                { value: 'opus', label: 'Opus' },
+                                {
+                                  value: 'custom',
+                                  label: 'Custom…',
+                                  closesMenu: true,
+                                },
+                              ],
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ]}
+          />,
+        );
+      });
+
+      act(() => {
+        rowOf(document.body, 'model').click();
+      });
+      act(() => {
+        rowOf(document.body, 'custom').click();
+      });
+
+      expect(onSelect).toHaveBeenCalledWith('custom');
+      await vi.waitFor(() => {
+        expect(onClose).toHaveBeenCalledTimes(1);
+      });
+    } finally {
+      Reflect.deleteProperty(window, 'matchMedia');
+    }
+  });
+});
+
 describe('ComposerPanel — a phone level that closes on a pick', () => {
   it("checks the row matching the level's value, and closes the sheet on a pick", async () => {
     Object.defineProperty(window, 'matchMedia', {

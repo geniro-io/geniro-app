@@ -106,7 +106,9 @@ export function menuGroupsToSections(
         : { checked: item.checked }),
       ...(item.disabled === undefined ? {} : { disabled: item.disabled }),
       ...(item.title === undefined ? {} : { title: item.title }),
-      ...(item.action === true ? { action: true } : {}),
+      ...(item.action === true || item.closesMenu === true
+        ? { action: true }
+        : {}),
       ...(item.submenu === undefined
         ? { onSelect: () => onPick(item.value) }
         : {
@@ -120,12 +122,13 @@ export function menuGroupsToSections(
   }));
 }
 
-function isActionRow(groups: MenuGroup[], value: string): boolean {
+function closesPanel(groups: MenuGroup[], value: string): boolean {
   return groups.some((group) =>
     group.items.some(
       (item) =>
-        (item.value === value && item.action === true) ||
-        (item.submenu !== undefined && isActionRow(item.submenu, value)),
+        (item.value === value &&
+          (item.action === true || item.closesMenu === true)) ||
+        (item.submenu !== undefined && closesPanel(item.submenu, value)),
     ),
   );
 }
@@ -274,7 +277,7 @@ function PanelRowView({
             submenu.onSelect(value);
             if (
               submenu.stayOpen !== true ||
-              isActionRow(submenu.groups, value)
+              closesPanel(submenu.groups, value)
             ) {
               onPicked();
             }
@@ -346,12 +349,6 @@ function drillLevels(
   return levels;
 }
 
-/**
- * A composer's floating panel: one or more panes of rows side by side, each row
- * committing a value or opening its second level. On a phone the same panes open
- * as a bottom sheet, one above the other, and a row with a second level drills
- * into it; a pick in a level that stays open returns to the level above.
- */
 /** A pane's filter field, its text kept by the field so that typing redraws the field alone. */
 function PaneSearch({
   search,
@@ -369,6 +366,12 @@ function PaneSearch({
   );
 }
 
+/**
+ * A composer's floating panel: one or more panes of rows side by side, each row
+ * committing a value or opening its second level. On a phone the same panes open
+ * as a bottom sheet, one above the other, and a row with a second level drills
+ * into it; a pick in a level that stays open returns to the level above.
+ */
 export function ComposerPanel({
   open,
   onClose,

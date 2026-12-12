@@ -114,6 +114,7 @@ function attachSheetDrag(
   }
 
   function onTouchStart(event: TouchEvent): void {
+    clickGuard?.();
     if (drag?.phase === 'dragging') {
       springBack();
     }

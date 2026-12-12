@@ -1122,6 +1122,27 @@ describe('ModelSettingsSelect', () => {
     ).toBe(true);
   });
 
+  it("holds the pending row in Effort's slot, above Approval, with no Advanced heading", () => {
+    const { el } = render({
+      model: 'claude-opus-5',
+      settingsLoading: true,
+      approvalCapability: { agent: 'claude', modes: ['ask'], probe: null },
+      approval: 'ask',
+    });
+
+    open(el);
+    expect(axisRows(el)).toEqual([
+      'Model',
+      PENDING_MODEL_SETTINGS_TEXT,
+      'Approval',
+    ]);
+    expect(
+      el
+        .querySelector<HTMLElement>('[role="listbox"]')!
+        .querySelectorAll('[data-slot="menu-group"]'),
+    ).toHaveLength(1);
+  });
+
   it('drops the pending row the moment an axis answers', () => {
     // The other half: the row stands in for the axes, so it must not outlive
     // them. Same props as above with the answer in — one row, not two.

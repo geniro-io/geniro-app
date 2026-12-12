@@ -340,7 +340,7 @@ describe('TasksService (in-memory sqlite)', () => {
   /** A card in `status` whose run is in `runStatus`. */
   const cardWithRun = async (
     status: 'in_progress' | 'in_review' | 'done',
-    runStatus: 'running' | 'completed',
+    runStatus: 'running' | 'completed' | 'failed',
     runId = 'run-1',
   ) => {
     const task = await service.create({ projectId, title: 'card', status });
@@ -480,6 +480,22 @@ describe('TasksService (in-memory sqlite)', () => {
       });
     },
   );
+
+  it('carries the ending an attached thread had before its attach on the card, until it is cleared', async () => {
+    const failedBefore = await cardWithRun(
+      'in_progress',
+      'failed',
+      'run-failed',
+    );
+    await markAttached(failedBefore.id, 'failed');
+    const clean = await cardWithRun('in_progress', 'running', 'run-clean');
+    await markAttached(clean.id);
+
+    expect((await service.get(failedBefore.id)).attachedRunEnding).toBe(
+      'failed',
+    );
+    expect((await service.get(clean.id)).attachedRunEnding).toBeNull();
+  });
 
   it('keeps the attach marks through an update that leaves the run alone', async () => {
     const attached = await cardWithRun('in_progress', 'running', 'run-kept');

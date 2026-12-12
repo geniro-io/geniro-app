@@ -298,7 +298,8 @@ export function TaskDetail({
     task.runId !== null &&
     task.status === 'in_progress' &&
     archive.state !== 'archived' &&
-    archive.state !== 'missing';
+    archive.state !== 'missing' &&
+    !(task.runAttached && archive.run?.status === 'pending');
   const hasThread = task.runId !== null && archive.state !== 'missing';
   const shelved = archive.state === 'archived' && task.status === 'in_progress';
   const [tab, setTab] = useState<PanelTab>('task');

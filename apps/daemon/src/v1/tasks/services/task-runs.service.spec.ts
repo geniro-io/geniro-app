@@ -2476,6 +2476,31 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
     });
 
+    it('continues an attached thread that has never had a turn instead of calling it already running', async () => {
+      const task = await linkedAndFinished();
+      await runDao.updateById('run-1', { status: 'pending' }, em);
+      await tasks.moveStatus(task.id, { from: 'in_progress', to: 'todo' });
+
+      await expect(
+        service.start(task.id, start({ from: 'todo' })),
+      ).resolves.toMatchObject({ status: 'in_progress', runId: 'run-1' });
+
+      expect(createChat).not.toHaveBeenCalled();
+      expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
+    });
+
+    it('still refuses a Run press while the attached thread is working', async () => {
+      const task = await linkedAndFinished();
+      await runDao.updateById('run-1', { status: 'running' }, em);
+      await tasks.moveStatus(task.id, { from: 'in_progress', to: 'todo' });
+
+      await expect(
+        service.start(task.id, start({ from: 'todo' })),
+      ).rejects.toMatchObject({ errorCode: 'TASK_ALREADY_RUNNING' });
+
+      expect(sendMessage).not.toHaveBeenCalled();
+    });
+
     it('drops the link to an archived thread, and starts the card as any other', async () => {
       const task = await linkedAndFinished();
       await runDao.updateById('run-1', { archivedAt: new Date() }, em);

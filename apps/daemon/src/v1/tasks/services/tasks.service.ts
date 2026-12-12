@@ -995,6 +995,7 @@ function toWire(
     worktreePath: task.worktreePath,
     runId: task.runId,
     runAttached: isRunAttached(task, runArchived),
+    attachedRunEnding: task.attachedRunEnding,
     startRequest:
       task.startRequestedAt === null
         ? null

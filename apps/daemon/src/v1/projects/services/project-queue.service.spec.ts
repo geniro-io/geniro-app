@@ -410,6 +410,29 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
     expect(queue.attachedTaskIds).toEqual([attached.id]);
   });
 
+  it('counts as working neither slot nor card an attached thread that has never had a turn, but keeps a started card whose run is still pending', async () => {
+    const attached = await addTask(
+      'attached',
+      'in_progress',
+      0,
+      (await addRun('pending')).id,
+    );
+    const starting = await addTask(
+      'starting',
+      'in_progress',
+      1,
+      (await addRun('pending')).id,
+    );
+    const row = await taskDao.getById(attached.id, em);
+    (row as Task).runAttachedAt = new Date();
+    await em.flush();
+
+    const queue = await service.readRaw(projectId);
+
+    expect(queue.active.map((active) => active.id)).toEqual([starting.id]);
+    expect(queue.attachedTaskIds).toEqual([attached.id]);
+  });
+
   it('names as stopped a card the settle MARKED, after its run has moved past `cancelled`', async () => {
     // The user typed into the stopped thread; its run now reads `completed`.
     // The card's own mark is what still says they stopped it — once, however

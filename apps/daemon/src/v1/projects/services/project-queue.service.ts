@@ -202,6 +202,10 @@ export class ProjectQueueService {
       if (isTerminalRunStatus(run.status) || run.archivedAt !== null) {
         continue;
       }
+      // An attached thread that has never had a turn is not working the card.
+      if (run.status === 'pending' && isRunAttached(task, false)) {
+        continue;
+      }
       // The RUN's own kind, not the card's: the card may have been re-pointed
       // at another agent since, and what is on screen is what is working.
       active.push({

@@ -1699,6 +1699,34 @@ describe('Tasks board — a card’s thread waiting on the user', () => {
     expect(waitMark(el)).toBe('unseen');
   });
 
+  it('draws no failed mark for a failure the attached thread had before the card was attached', async () => {
+    mocks.reconcileTasks.mockResolvedValue([
+      card({
+        status: TaskStatus.InProgress,
+        runId: 'run-1',
+        runAttached: true,
+        attachedRunEnding: 'failed',
+      }),
+    ]);
+    const el = await board(null, new Map([['run-1', 'failed']]));
+
+    expect(waitMark(el)).toBeNull();
+  });
+
+  it('marks a failure the attached thread had after the card was attached', async () => {
+    mocks.reconcileTasks.mockResolvedValue([
+      card({
+        status: TaskStatus.InProgress,
+        runId: 'run-1',
+        runAttached: true,
+        attachedRunEnding: null,
+      }),
+    ]);
+    const el = await board(null, new Map([['run-1', 'failed']]));
+
+    expect(waitMark(el)).toBe('failed');
+  });
+
   it('marks nothing on a card that never had a run', async () => {
     mocks.reconcileTasks.mockResolvedValue([
       card({ status: TaskStatus.InReview, runId: null }),

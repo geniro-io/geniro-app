@@ -29,8 +29,10 @@ const DETACHED: TaskDetachAnswer = {
   status: 'In progress',
 };
 
-const NOT_MANAGER =
+const NOT_MANAGER_ATTACH =
   'Only the command center may name another thread. Leave `thread` out to link your own thread.';
+const NOT_MANAGER_DETACH =
+  'Only the command center may name another thread. Leave `thread` out to unlink your own thread.';
 
 function linkHandler(): {
   attach: ReturnType<typeof vi.fn<TaskLinkHandler['attach']>>;
@@ -173,10 +175,10 @@ describe('TaskLinkBroker', () => {
     const resolve = vi.spyOn(ops, 'resolveThread');
 
     expect(await broker.attach({ ...CHAT, thread: 't1' }, 'GEN-12')).toEqual({
-      refused: NOT_MANAGER,
+      refused: NOT_MANAGER_ATTACH,
     });
     expect(await broker.detach({ ...CHAT, thread: 't1' }, undefined)).toEqual({
-      refused: NOT_MANAGER,
+      refused: NOT_MANAGER_DETACH,
     });
     expect(resolve).not.toHaveBeenCalled();
     expect(link.attach).not.toHaveBeenCalled();

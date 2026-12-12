@@ -715,7 +715,7 @@ export class TaskRunsService {
     input: StartTaskRun,
     em: EntityManager,
   ): Promise<TaskWire> {
-    await this.assertNotAlreadyRunning(task, em);
+    await this.assertNotAlreadyRunning(task, em, { pendingIsIdle: true });
     await this.assertAutopilotMayStart(project, task, input, em);
     const kind = run.teamId === null ? 'agent' : 'team';
     if (!(await this.attachedRunsUnattended(run, input, em))) {
@@ -1098,12 +1098,17 @@ export class TaskRunsService {
   private async assertNotAlreadyRunning(
     task: Task,
     em: EntityManager,
+    { pendingIsIdle = false }: { pendingIsIdle?: boolean } = {},
   ): Promise<void> {
     if (task.runId === null) {
       return;
     }
     const run = await this.runDao.getById(task.runId, em);
-    if (run && !isTerminalRunStatus(run.status)) {
+    const idle =
+      !run ||
+      isTerminalRunStatus(run.status) ||
+      (pendingIsIdle && run.status === 'pending');
+    if (!idle) {
       throw new ConflictException(
         'TASK_ALREADY_RUNNING',
         `task ${task.id} is already being worked by run ${task.runId}`,

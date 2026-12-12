@@ -23739,6 +23739,12 @@ export interface TaskDto {
     runAttached: boolean;
     /**
      * 
+     * @type {RunStatus}
+     * @memberof TaskDto
+     */
+    attachedRunEnding: RunStatus | null;
+    /**
+     * 
      * @type {TaskDtoStartRequest}
      * @memberof TaskDto
      */

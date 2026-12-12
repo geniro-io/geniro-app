@@ -90,7 +90,7 @@ export class TaskLinkBroker {
       return { refused: UNAVAILABLE };
     }
     try {
-      const target = await this.targetOf(caller);
+      const target = await this.targetOf(caller, tool);
       if (typeof target !== 'string') {
         return target;
       }
@@ -107,6 +107,7 @@ export class TaskLinkBroker {
 
   private async targetOf(
     caller: TaskLinkCaller,
+    tool: string,
   ): Promise<
     string | { refused: string } | { error: string; failure: 'internal' }
   > {
@@ -115,8 +116,7 @@ export class TaskLinkBroker {
     }
     if (!this.mayNameThread(caller.runId, caller.memberId)) {
       return {
-        refused:
-          'Only the command center may name another thread. Leave `thread` out to link your own thread.',
+        refused: `Only the command center may name another thread. Leave \`thread\` out to ${tool === 'detach_task' ? 'unlink' : 'link'} your own thread.`,
       };
     }
     const found = await this.ops.resolveThread(caller.runId, caller.thread);

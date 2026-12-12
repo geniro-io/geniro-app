@@ -7,7 +7,11 @@ import {
   TaskStageLineSchema,
 } from '../agents/chat.types';
 import type { AgentOptionsSnapshot } from '../agents/utils/agent-options';
-import { type AgentKind, AgentKindSchema } from '../runs/runs.types';
+import {
+  type AgentKind,
+  AgentKindSchema,
+  RunStatusSchema,
+} from '../runs/runs.types';
 
 /**
  * The board's columns, and the whole vocabulary a task's status may take.
@@ -337,6 +341,9 @@ export const TaskWireSchema = z.object({
     .describe(
       'Whether runId is a thread attach_task linked to this card, still not archived: it works in its own folder, so a Run press continues it there and no worktree is made for the card',
     ),
+  attachedRunEnding: RunStatusSchema.nullable().describe(
+    "How the attached thread's last turn ended (failed or cancelled) when attach_task linked it, while the thread has not worked since: that ending is the thread's history, not the card's; null otherwise",
+  ),
   startRequest: z
     .object({
       requestedAt: z.iso.datetime(),

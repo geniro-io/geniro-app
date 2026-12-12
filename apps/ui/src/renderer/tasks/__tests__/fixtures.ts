@@ -39,6 +39,7 @@ export function aTask(over: Partial<TaskDto> = {}): TaskDto {
     worktreePath: null,
     runId: null,
     runAttached: false,
+    attachedRunEnding: null,
     startRequest: null,
     report: null,
     reportedAt: null,

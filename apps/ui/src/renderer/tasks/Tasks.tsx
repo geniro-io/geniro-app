@@ -589,8 +589,13 @@ export function Tasks({
   // Read off the card's THREAD, so it holds after the run settles: an unread
   // reply on a card in review is exactly what the mark is for.
   const waitOf = useLatestCallback(
-    (task: TaskDto): WaitState | null =>
-      task.runId === null ? null : (waitingByRun?.get(task.runId) ?? null),
+    (task: TaskDto): WaitState | null => {
+      const wait =
+        task.runId === null ? null : (waitingByRun?.get(task.runId) ?? null);
+      return wait === 'failed' && task.attachedRunEnding === 'failed'
+        ? null
+        : wait;
+    },
     [waitingByRun],
   );
 

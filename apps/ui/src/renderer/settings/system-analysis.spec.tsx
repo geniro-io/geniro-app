@@ -296,6 +296,11 @@ async function choose(
   await press(item);
 }
 
+function periodCountText(): string | null | undefined {
+  return container.querySelector('[data-slot="system-analysis-period-count"]')
+    ?.textContent;
+}
+
 function totalsText(): string | null | undefined {
   return container.querySelector('[data-slot="system-analysis-totals"]')
     ?.textContent;
@@ -406,13 +411,59 @@ describe('SystemAnalysisPage', () => {
       container.querySelector('[aria-label="Most threads to analyse"]')
         ?.textContent,
     ).toContain('Up to 100 threads');
-    expect(totalsText()).toContain('12 threads in this period');
 
     await choose('Most threads to analyse', 'Up to 30 threads');
 
     expect(api.readSystemAnalysisScope).toHaveBeenLastCalledWith(
       { days: 7, maxThreads: 30 },
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
+  it('says under the period how many threads it holds and how many the limit lets the analysis read, and keeps the Threads row to the signals', async () => {
+    const two = [
+      digestThread('run-a', 'A', 'chat'),
+      digestThread('run-b', 'B', 'chat'),
+    ];
+    const scopes: Record<number, SystemAnalysisScopeDto> = {
+      7: {
+        ...scopeOf(7, 2, two),
+        totals: { ...scopeOf(7, 2).totals, threadsInPeriod: 151 },
+      },
+      3: {
+        ...scopeOf(3, 140, two),
+        totals: { ...scopeOf(3, 140).totals, threadsInPeriod: 28045 },
+      },
+      1: {
+        ...scopeOf(1, 1, [two[0]!]),
+        totals: { ...scopeOf(1, 1).totals, threadsInPeriod: 1 },
+      },
+      30: {
+        ...scopeOf(30, 0),
+        totals: { ...scopeOf(30, 0).totals, threadsInPeriod: 9 },
+      },
+    };
+    const api = fakeApi((days) => scopes[days]!);
+    await renderPage({ api: asApi(api) });
+
+    expect(periodCountText()).toBe(
+      '151 threads in this period — the 2 with signals will be analysed',
+    );
+    expect(totalsText()).not.toContain('in this period');
+
+    await choose('Period of the threads to analyse', 'Last 3 days');
+    expect(periodCountText()).toBe(
+      '28045 threads in this period — the 2 most troubled will be analysed',
+    );
+
+    await choose('Period of the threads to analyse', 'Last day');
+    expect(periodCountText()).toBe(
+      '1 thread in this period — the one with a signal will be analysed',
+    );
+
+    await choose('Period of the threads to analyse', 'Last 30 days');
+    expect(periodCountText()).toBe(
+      '9 threads in this period — none has a signal to analyse',
     );
   });
 

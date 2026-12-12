@@ -82,6 +82,7 @@ import {
   HOST_TEAM_NOTE_TOOL,
   HOST_TEAM_NOTES_TOOL,
   HOST_UI_TOOL,
+  type ItemWire,
   MAX_ARTIFACT_HTML_BYTES,
   type TaskAttachAnswer,
   type TaskDetachAnswer,
@@ -235,6 +236,7 @@ import { proposePlanInstructions } from '../tools/propose-plan/propose-plan.inst
 import { showArtifactInstructions } from '../tools/show-artifact/show-artifact.instructions';
 import { ShowArtifactTool } from '../tools/show-artifact/show-artifact.tool';
 import { showUiInstructions } from '../tools/show-ui/show-ui.instructions';
+import { TeamNotesTool } from '../tools/team-notes/team-notes.tool';
 import { ShowUiTool } from '../tools/show-ui/show-ui.tool';
 import { McpServerService } from './mcp-server.service';
 import type {
@@ -2112,6 +2114,65 @@ describe('McpServerService', () => {
     expect(asked).toEqual([['one-sheet', 'two-sheet', 'three-sheet']]);
   });
 
+  it('tools/call ask_user_question names every page of a question that needs more than a card shows, and offers no list', async () => {
+    const thread = [
+      { artifactId: 'draft-page', title: 'Draft sheet', version: 1 },
+      { artifactId: 'north-page', title: 'North plan', version: 1 },
+      { artifactId: 'south-page', title: 'South plan', version: 1 },
+      { artifactId: 'west-page', title: 'West plan', version: 1 },
+    ];
+    const questions = new UserQuestionBroker();
+    const asked: unknown[] = [];
+    questions.register('run-1', 'agent', async (qs) => {
+      asked.push(qs);
+      return { status: 'answered', answer: 'Yes' };
+    });
+    const pages = {
+      unknownPages: async () => ({
+        unknown: [],
+        published: thread.map((page) => page.artifactId),
+      }),
+      namedPagesLeftOut: async (
+        _runId: string,
+        words: Parameters<typeof pagesNamedIn>[0],
+        explicit: readonly string[] = [],
+      ) =>
+        pagesNamedIn(words, thread).filter(
+          (page) => !explicit.includes(page.artifactId),
+        ),
+    };
+    const { json } = await post(
+      serviceAskingPages(questions, pages),
+      'run-1',
+      'agent',
+      rpc('tools/call', {
+        name: HOST_QUESTION_TOOL,
+        arguments: {
+          questions: [
+            {
+              question: 'North plan, South plan or West plan?',
+              options: [{ label: 'North' }],
+            },
+          ],
+          artifacts: ['draft-page'],
+        },
+      }),
+    );
+    const result = json().result as {
+      content: { type: string; text: string }[];
+      isError: boolean;
+    };
+    const text = result.content[0]!.text;
+    expect(asked).toEqual([]);
+    expect(result.isError).toBe(true);
+    for (const page of thread) {
+      expect(text).toContain(`'${page.artifactId}'`);
+    }
+    expect(text).toContain('at most 3');
+    expect(text).toContain('one summary page');
+    expect(text).not.toContain('artifacts: [');
+  });
+
   it('tools/call ask_user_question refuses a question naming a page of the thread that it does not pass, and asks nobody', async () => {
     const questions = new UserQuestionBroker();
     const asked: unknown[] = [];
@@ -3679,6 +3740,34 @@ describe('McpServerService', () => {
       ).tools.find((t) => t.name === HOST_ARTIFACT_TOOL)!;
     };
 
+    it('shares edits sent without a title under the title the publish answered', async () => {
+      const artifacts = new ArtifactBroker();
+      artifacts.register('run-1', 'agent', async () => ({
+        status: 'published',
+        artifactId: 'report',
+        version: 2,
+        title: 'Kept title',
+      }));
+      const shares = fakeShares(true);
+      await post(
+        artifactService(artifacts, shares.service),
+        'run-1',
+        'agent',
+        rpc('tools/call', {
+          name: HOST_ARTIFACT_TOOL,
+          arguments: {
+            artifact_id: 'report',
+            base_version: 1,
+            edits: [{ old_string: 'a', new_string: 'b' }],
+            share: true,
+          },
+        }),
+      );
+      expect(shares.asked).toEqual([
+        { artifactId: 'report', title: 'Kept title', remote: false },
+      ]);
+    });
+
     it('offers the share switch only while the user lets agents share', async () => {
       const off = await listing(false);
       expect(off.inputSchema.properties).not.toHaveProperty('share');
@@ -3833,6 +3922,46 @@ describe('McpServerService', () => {
     expect(published).toEqual([
       {
         title: 'Plan',
+        id: 'plan',
+        patch: {
+          baseVersion: 2,
+          edits: [
+            { oldString: 'step one', newString: 'step two', replaceAll: false },
+          ],
+        },
+      },
+    ]);
+  });
+
+  it('hands edits sent without a title to the run, which keeps the page’s own', async () => {
+    const artifacts = new ArtifactBroker();
+    const published: unknown[] = [];
+    artifacts.register('run-1', 'agent', async (artifact) => {
+      published.push(artifact);
+      return {
+        status: 'published',
+        artifactId: 'plan',
+        version: 3,
+        title: 'Plan',
+      };
+    });
+    const { json } = await post(
+      artifactService(artifacts),
+      'run-1',
+      'agent',
+      rpc('tools/call', {
+        name: HOST_ARTIFACT_TOOL,
+        arguments: {
+          artifact_id: 'plan',
+          base_version: 2,
+          edits: [{ old_string: 'step one', new_string: 'step two' }],
+        },
+      }),
+    );
+    const result = json().result as { isError: boolean };
+    expect(result.isError).toBe(false);
+    expect(published).toEqual([
+      {
         id: 'plan',
         patch: {
           baseVersion: 2,
@@ -7784,8 +7913,18 @@ interface ToolCallReply {
 }
 
 /** One `tools/call` of `goals` through the endpoint, as `member` of `run-1` unless `at` names another run or a callee conversation. */
-async function callGoals(
+function callGoals(
   target: McpServerService,
+  member: string,
+  args: Record<string, unknown>,
+  at: { runId?: string; conversationId?: string } = {},
+): Promise<{ text: string; isError: boolean }> {
+  return callThroughEndpoint(target, 'goals', member, args, at);
+}
+
+async function callThroughEndpoint(
+  target: McpServerService,
+  name: string,
   member: string,
   args: Record<string, unknown>,
   at: { runId?: string; conversationId?: string } = {},
@@ -7826,7 +7965,7 @@ async function callGoals(
           jsonrpc: '2.0',
           id: 1,
           method: 'tools/call',
-          params: { name: 'goals', arguments: args },
+          params: { name, arguments: args },
         }),
       },
     );
@@ -7836,6 +7975,125 @@ async function callGoals(
     server.close();
   }
 }
+
+describe('team_notes through the MCP endpoint', () => {
+  let endpoint: McpServerService;
+  let broker: TeamNoteBroker;
+  const rows: { seq: number; payload: string; createdAt: Date }[] = [];
+
+  beforeEach(() => {
+    rows.length = 0;
+    const em = { fork: () => em } as unknown as EntityManager;
+    broker = new TeamNoteBroker(em, {
+      teamNoteRows: () => Promise.resolve([...rows]),
+      teamNoteCount: () => Promise.resolve(rows.length),
+    } as unknown as ItemDao);
+    for (const memberId of ['dev', 'qa']) {
+      broker.register('run-1', memberId, {
+        persistItem: (_member, _kind, _role, payload) => {
+          const seq = rows.length + 1;
+          rows.push({
+            seq,
+            payload: JSON.stringify(payload),
+            createdAt: new Date(seq * 1000),
+          });
+          return Promise.resolve({ seq } as ItemWire);
+        },
+        writer: (caller) => ({
+          memberId: caller.split('/')[0]!,
+          conversationId: null,
+          callId: null,
+        }),
+        agentName: (id) => id,
+      });
+    }
+    endpoint = new McpServerService(
+      [new TeamNotesTool(broker)],
+      { token: 'launch', version: '9.9.9', startedAt: 0, port: 4870 },
+      new HostToolResultLedger(),
+      NO_TOOL_FLAGS,
+      NO_USAGE_BUS,
+      NO_USAGE_REGISTRY,
+    );
+  });
+
+  const write = async (count: number): Promise<number[]> => {
+    const seqs: number[] = [];
+    for (let i = 0; i < count; i += 1) {
+      const outcome = await broker.write('run-1', 'qa', 'qa', {
+        kind: 'fact',
+        text: 'x'.repeat(15_000),
+      });
+      expect(outcome.status).toBe('written');
+      seqs.push(rows.at(-1)!.seq);
+    }
+    return seqs;
+  };
+
+  const read = (args: Record<string, unknown>) =>
+    callThroughEndpoint(endpoint, 'team_notes', 'dev', args);
+
+  const listed = (text: string): number[] =>
+    [...text.matchAll(/^note (\d+) · /gm)].map((match) => Number(match[1]));
+
+  const nextPage = (text: string): Record<string, unknown> | null => {
+    const call = /team_notes\(\{([^}]*)\}\)/.exec(text.split('\n')[0]!);
+    return call === null
+      ? null
+      : (JSON.parse(`{${call[1]!.replace(/(\w+):/g, '"$1":')}}`) as Record<
+          string,
+          unknown
+        >);
+  };
+
+  it('prints the call for the next page, and following it across a new note misses and repeats none', async () => {
+    const original = await write(10);
+    const pages: number[][] = [];
+    let reply = await read({ since: '0', kind: ['fact'] });
+    for (let guard = 0; guard < 5; guard += 1) {
+      expect(reply.isError).toBe(false);
+      pages.push(listed(reply.text));
+      const next = nextPage(reply.text);
+      if (next === null) {
+        break;
+      }
+      expect(next).toMatchObject({ since: 0, kind: ['fact'] });
+      if (pages.length === 1) {
+        await write(1);
+      }
+      reply = await read(next);
+    }
+
+    expect(pages.flat()).toEqual([...original].reverse());
+    expect(pages.length).toBeGreaterThan(1);
+    expect(reply.text.split('\n')[0]).toContain(
+      'That is every note that matches.',
+    );
+  });
+
+  it('reads counts sent as digit text, and says what to send for a date, a page or an offset', async () => {
+    const original = await write(2);
+
+    const byText = await read({
+      since: '0',
+      before: String(original[1]),
+      limit: '5',
+    });
+    expect(byText.isError).toBe(false);
+    expect(listed(byText.text)).toEqual([original[0]]);
+
+    const dated = await read({ since: '2026-12-01' });
+    expect(dated.isError).toBe(true);
+    expect(dated.text).toContain('note number, not a time');
+
+    for (const paging of [{ page: 2 }, { since: 0, offset: 50 }]) {
+      const refused = await read(paging);
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain('no page or offset');
+      expect(refused.text).toContain('before');
+    }
+  });
+});
 
 describe('goals through the MCP endpoint', () => {
   let db: GoalsDb;
@@ -7916,6 +8174,49 @@ describe('goals through the MCP endpoint', () => {
     expect(goals[0]!.evidence).toBe(
       'clicked Export, saved report.csv with 12 rows',
     );
+  });
+
+  it('closes a goal whose ending is named outcome, on complete only', async () => {
+    await callGoals(endpoint, 'dev', {
+      action: 'add',
+      goals: [{ text: 'a', source: 'agent' }],
+    });
+    const listed = await callGoals(endpoint, 'dev', {
+      action: 'list',
+      outcome: 'achieved',
+    });
+    expect(listed.isError).toBe(true);
+    expect(listed.text).toContain('outcome');
+
+    const closed = await callGoals(endpoint, 'dev', {
+      action: 'complete',
+      id: 'g1',
+      outcome: 'achieved',
+      evidence: 'the spec passes',
+    });
+    expect(closed.isError).toBe(false);
+    expect(closed.text).toContain('Closed g1 as achieved.');
+    expect((await db.service.list('run-1'))![0]!.status).toBe('achieved');
+  });
+
+  it('refuses an outcome that disagrees with status, naming both, and closes nothing', async () => {
+    await callGoals(endpoint, 'dev', {
+      action: 'add',
+      goals: [{ text: 'a', source: 'agent' }],
+    });
+
+    const refused = await callGoals(endpoint, 'dev', {
+      action: 'complete',
+      id: 'g1',
+      status: 'achieved',
+      outcome: 'not_achieved',
+      evidence: 'the spec passes',
+    });
+
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('"achieved"');
+    expect(refused.text).toContain('"not_achieved"');
+    expect((await db.service.list('run-1'))![0]!.status).toBe('open');
   });
 
   it('answers a second close as nothing changed, so a reopen closes the goal again', async () => {

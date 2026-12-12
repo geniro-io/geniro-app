@@ -50,6 +50,7 @@ function detail(
     onOpenThread?: (runId: string) => void;
     task?: TaskDto;
     projectTaskKey?: string | null;
+    working?: boolean;
   } = {},
 ): HTMLDivElement {
   const {
@@ -58,6 +59,7 @@ function detail(
     onOpenThread,
     task: given,
     projectTaskKey,
+    working,
     ...fields
   } = over;
   unmountPrevious();
@@ -74,6 +76,7 @@ function detail(
         onDelete={onDelete}
         onOpenThread={onOpenThread}
         projectTaskKey={projectTaskKey ?? null}
+        working={working}
       />,
     );
   });
@@ -284,10 +287,23 @@ describe('TaskDetail', () => {
     const el = detail({
       onRun: vi.fn(),
       task: aTask({ status: TaskStatus.InProgress, runId: 'run-1' }),
+      working: true,
     });
 
     expect(buttonNamed(el, 'Running').disabled).toBe(true);
     expect(el.textContent).toContain('An agent is working this task');
+  });
+
+  it('reads a card whose run ended as idle, though it stays in progress until its agent moves it', () => {
+    const el = detail({
+      onRun: vi.fn(),
+      task: aTask({ status: TaskStatus.InProgress, runId: 'run-1' }),
+      working: false,
+    });
+
+    expect(el.textContent).not.toContain('An agent is working this task');
+    expect(buttonNamed(el, 'Run task').disabled).toBe(false);
+    expect(el.querySelector('[data-slot="result-mark"]')).toBeNull();
   });
 
   it('deletes the card only once its popup confirms', async () => {
@@ -326,6 +342,7 @@ describe('TaskDetail', () => {
       onRun: vi.fn(),
       onDelete,
       task: aTask({ status: TaskStatus.InProgress, runId: 'run-1' }),
+      working: true,
     });
 
     pickFromMore('Delete task');
@@ -355,6 +372,7 @@ describe('TaskDetail', () => {
       onRun: vi.fn(),
       onDelete,
       task: aTask({ status: TaskStatus.InProgress, runId: 'run-1' }),
+      working: true,
     });
 
     pickFromMore('Delete task');
@@ -621,7 +639,9 @@ describe('priority and due date', () => {
   });
 
   it('marks the Result tab working, done or failed by the card', () => {
-    const markOf = (over: Partial<TaskDto>): string | null => {
+    const markOf = (
+      over: Partial<TaskDto> & { working?: boolean },
+    ): string | null => {
       const el = detail(over);
       const state =
         el
@@ -634,9 +654,9 @@ describe('priority and due date', () => {
       return state;
     };
 
-    expect(markOf({ status: TaskStatus.InProgress, runId: 'run-1' })).toBe(
-      'working',
-    );
+    expect(
+      markOf({ status: TaskStatus.InProgress, runId: 'run-1', working: true }),
+    ).toBe('working');
     expect(markOf({ status: TaskStatus.Done, runId: 'run-1' })).toBe(
       'completed',
     );
@@ -1168,6 +1188,7 @@ describe('TaskDetail — the card’s own thread', () => {
       runId: 'run-7',
       status: 'in_progress',
       onOpenThread: vi.fn(),
+      working: true,
     });
     // Scoped to a working card the control would be missing from exactly the
     // cards a reviewer opens: the conversation is the record of what was done.
@@ -1206,7 +1227,7 @@ async function renderCard({
   onDelete,
   over = {},
   teams = [],
-  working = false,
+  working = true,
 }: {
   status?: TaskDto['status'];
   listChats: () => Promise<RunDto[]>;
@@ -1523,6 +1544,7 @@ describe('TaskDetail — a card attached to a thread', () => {
         status: 'in_progress',
         listChats: async () => [threadRun({ status })],
         over: { runAttached: true },
+        working: false,
       });
 
       expect(runsAs()?.textContent).toContain('Run continues this thread.');
@@ -1603,6 +1625,7 @@ describe('TaskDetail — an attached card whose thread is gone or unread', () =>
       status: 'in_progress',
       listChats: () => Promise.reject(new Error('daemon unreachable')),
       over: { runAttached: true },
+      working: false,
     });
 
     expect(document.body.textContent).not.toContain('Follow the agent');
@@ -1610,9 +1633,7 @@ describe('TaskDetail — an attached card whose thread is gone or unread', () =>
       'Run continues this thread.',
     );
     expect(groupNamed('Runs as')?.textContent).not.toContain('Working now');
-    expect(
-      document.body.querySelector('[data-slot="result-mark"]'),
-    ).toBeNull();
+    expect(document.body.querySelector('[data-slot="result-mark"]')).toBeNull();
   });
 });
 

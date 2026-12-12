@@ -292,18 +292,17 @@ export function TaskDetail({
     maxWidth: MAX_WIDTH,
     handleEdge: 'left',
   });
-  // A card is being WORKED when it holds a run and sits in the column that
-  // says so. `runId` alone is its history — a reviewed task keeps the run that
-  // did the work and must still be startable again. A run the archive shelved,
-  // or the daemon no longer has, is not being worked whatever the column says.
+  // Worked only while the daemon's queue says an agent works it: a run whose
+  // turn ended leaves the card in progress until its agent moves it.
   const archive = useTaskRunArchived(chatsApi, teamsApi, task.runId, runClient);
-  const threadGone = archive.state === 'archived' || archive.state === 'missing';
+  const threadGone =
+    archive.state === 'archived' || archive.state === 'missing';
   const attached = task.runAttached && !threadGone;
   const running =
     task.runId !== null &&
     task.status === 'in_progress' &&
     !threadGone &&
-    (!attached || working);
+    working;
   const hasThread = task.runId !== null && archive.state !== 'missing';
   const shelved = archive.state === 'archived' && task.status === 'in_progress';
   const [tab, setTab] = useState<PanelTab>('task');
@@ -728,11 +727,7 @@ export function TaskDetail({
 
       <PropertyGroup
         name="Runs as"
-        hint={
-          attached
-            ? ATTACHED_RUN_HINT
-            : RUN_CONFIG_SOURCE_HINT[runSource]
-        }>
+        hint={attached ? ATTACHED_RUN_HINT : RUN_CONFIG_SOURCE_HINT[runSource]}>
         {attached ? (
           <AttachedThreadRows
             run={archive.run}

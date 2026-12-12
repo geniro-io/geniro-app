@@ -559,23 +559,19 @@ export function Tasks({
   /**
    * Stop the agent working a card. Throws on a refusal, so the delete it
    * precedes never runs under a live agent: the delete prunes the worktree it
-   * works in. The board holds no run rows, so the run's kind is read off the
-   * queue's working entry (a team run names no agent), else off who the card
-   * runs as.
+   * works in. The board holds no run rows, so the run and its kind are read
+   * off the queue's working entry, the one that offered the stop (a team run
+   * names no agent).
    */
   const stopTaskRun = useLatestCallback(
     async (task: TaskDto): Promise<void> => {
-      if (apis === null || task.runId === null) {
+      const active = activeByTask.get(task.id);
+      if (apis === null || active === undefined) {
         return;
       }
-      const active = activeByTask.get(task.id);
-      const teamRun =
-        active === undefined
-          ? teamSlugOfTask(task) !== null
-          : active.agentKind === null;
-      await cancelRun(apis, task.runId, teamRun);
+      await cancelRun(apis, active.runId, active.agentKind === null);
     },
-    [apis, activeByTask, teamSlugOfTask],
+    [apis, activeByTask],
   );
   const cannotStartById = useMemo(
     () =>

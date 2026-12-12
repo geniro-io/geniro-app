@@ -15,7 +15,9 @@ const DROPPED_BY_EXTENSION: Readonly<Record<string, McpGatewayDrop>> = {
  * which declares none of the server's extensions, and follows an McpTask to
  * its end itself.
  */
-export function gatewayDropsOf(extensions: readonly string[]): McpGatewayDrop[] {
+export function gatewayDropsOf(
+  extensions: readonly string[],
+): McpGatewayDrop[] {
   const dropped = new Set(
     extensions.flatMap((id) => {
       const drop = DROPPED_BY_EXTENSION[id];
@@ -27,7 +29,8 @@ export function gatewayDropsOf(extensions: readonly string[]): McpGatewayDrop[] 
 
 const LOSS: Readonly<Record<McpGatewayDrop, string>> = {
   skills: 'does not load the skills it offers',
-  tasks: 'waits for its long tasks to finish instead of running them in the background',
+  tasks:
+    'waits for its long tasks to finish instead of running them in the background',
 };
 
 /** What an agent is told a server loses through the gateway, or null when nothing. */

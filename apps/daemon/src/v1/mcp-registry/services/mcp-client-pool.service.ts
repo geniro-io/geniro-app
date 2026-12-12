@@ -22,7 +22,7 @@ import { AgentSessionRegistry } from '../../agents/services/agent-session.regist
 import type { McpTransport } from '../mcp-registry.types';
 import { ChildStdioTransport } from '../utils/child-stdio-transport';
 import { answeredError, connectionProblem } from '../utils/connection-problem';
-import { mcpTasksExtension } from '../utils/mcp-task-call';
+import { cancelOpenMcpTasks, mcpTasksExtension } from '../utils/mcp-task-call';
 import {
   type McpServerCommand,
   McpServerProcesses,
@@ -293,7 +293,10 @@ export class McpClientPool implements OnApplicationShutdown {
     this.entries.delete(key);
     this.clearIdle(entry);
     void entry.client
-      .then((client) => client.close())
+      .then(async (client) => {
+        await cancelOpenMcpTasks(client);
+        await client.close();
+      })
       .catch(() => undefined)
       .finally(() => {
         if (entry.child !== null) {

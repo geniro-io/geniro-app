@@ -25,6 +25,10 @@ export interface LoopbackMcpOffers {
   era?: 'legacy' | 'both';
   /** Every tool call from a client that declares the Tasks extension is answered with an McpTask. */
   tasks?: LoopbackMcpTasks;
+  /** Each tool takes a `project` argument mirrored into the `Mcp-Param-Project` header (SEP-2243). */
+  projectHeader?: boolean;
+  /** Each tool declares an output schema of one number, `count`. */
+  countOutput?: boolean;
 }
 
 export interface LoopbackMcpTasks {
@@ -36,6 +40,8 @@ export interface LoopbackMcpTasks {
   failsAtPoll?: number;
   /** The task a call is answered with carries no id. */
   malformed?: boolean;
+  /** The structured content a completed task's result carries. */
+  structured?: Record<string, unknown>;
 }
 
 export interface LoopbackMcpServer {
@@ -46,6 +52,8 @@ export interface LoopbackMcpServer {
   discovers(): number;
   /** Every `tasks/get` and `tasks/cancel`, in order, as `<method> <taskId>`. */
   taskRequests(): string[];
+  /** The `Mcp-Param-Project` header of every `tools/call`, in order; null where none came. */
+  projectHeaders(): (string | null)[];
   close(): Promise<void>;
 }
 
@@ -59,6 +67,7 @@ export async function startLoopbackMcpServer(
 ): Promise<LoopbackMcpServer> {
   let connects = 0;
   let discovers = 0;
+  const projectHeaders: (string | null)[] = [];
   const tasks = new LoopbackTasks(offers.tasks);
   const factory = () => offeredServer(offers, tasks);
   const serve =
@@ -77,6 +86,10 @@ export async function startLoopbackMcpServer(
       .then((body) => {
         if (methodOf(body) === 'server/discover') {
           discovers += 1;
+        }
+        if (methodOf(body) === 'tools/call') {
+          const header = request.headers['mcp-param-project'];
+          projectHeaders.push(typeof header === 'string' ? header : null);
         }
         if (
           methodOf(body) === 'initialize' ||
@@ -109,6 +122,7 @@ export async function startLoopbackMcpServer(
     connects: () => connects,
     discovers: () => discovers,
     taskRequests: () => tasks.requests(),
+    projectHeaders: () => [...projectHeaders],
     close: () =>
       new Promise<void>((resolve) => {
         tasks.stop();
@@ -161,6 +175,7 @@ export async function startLoopbackSseMcpServer(
     connects: () => opened,
     discovers: () => 0,
     taskRequests: () => [],
+    projectHeaders: () => [],
     close: () =>
       new Promise<void>((resolve) => {
         http.closeAllConnections();
@@ -337,6 +352,9 @@ class LoopbackTasks {
     if (task.status === 'completed') {
       base.result = {
         content: [{ type: 'text', text: `${task.tool} via task` }],
+        ...(this.offers?.structured === undefined
+          ? {}
+          : { structuredContent: this.offers.structured }),
       };
     }
     if (task.status === 'failed') {
@@ -372,20 +390,45 @@ function offeredServer(
     { name: 'loopback', version: '1.0.0' },
     tasks.on ? { extensions: [tasksExtension(tasks)] } : {},
   );
+  const answer = (name: string, envelope: unknown) => {
+    const capabilities = envelope as
+      | Record<string, { extensions?: Record<string, unknown> } | undefined>
+      | undefined;
+    const declared =
+      capabilities?.[CLIENT_CAPABILITIES_META_KEY]?.extensions?.[
+        TASKS_EXTENSION
+      ] !== undefined;
+    if (tasks.on && declared) {
+      // The SDK's server holds every answer to the output schema, a task included.
+      const placeholder =
+        offers.countOutput === true ? { structuredContent: { count: 0 } } : {};
+      return { ...tasks.create(name), ...placeholder } as never;
+    }
+    return { content: [{ type: 'text' as const, text: name }] };
+  };
   for (const name of offers.tools ?? []) {
-    mcp.registerTool(name, { description: `${name} tool` }, (ctx) => {
-      const envelope = ctx.mcpReq.envelope as
-        | Record<string, { extensions?: Record<string, unknown> } | undefined>
-        | undefined;
-      const declared =
-        envelope?.[CLIENT_CAPABILITIES_META_KEY]?.extensions?.[
-          TASKS_EXTENSION
-        ] !== undefined;
-      if (tasks.on && declared) {
-        return tasks.create(name) as never;
-      }
-      return { content: [{ type: 'text' as const, text: name }] };
-    });
+    const config = {
+      description: `${name} tool`,
+      ...(offers.countOutput === true
+        ? { outputSchema: z.object({ count: z.number() }) }
+        : {}),
+    };
+    if (offers.projectHeader === true) {
+      mcp.registerTool(
+        name,
+        {
+          ...config,
+          inputSchema: z.object({
+            project: z.string().optional().meta({ 'x-mcp-header': 'Project' }),
+          }),
+        },
+        (_args, ctx) => answer(name, ctx.mcpReq.envelope),
+      );
+    } else {
+      mcp.registerTool(name, config, (ctx) =>
+        answer(name, ctx.mcpReq.envelope),
+      );
+    }
   }
   for (const name of offers.prompts ?? []) {
     mcp.registerPrompt(name, {}, () => ({ messages: [] }));

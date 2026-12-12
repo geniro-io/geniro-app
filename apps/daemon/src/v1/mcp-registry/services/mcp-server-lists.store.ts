@@ -12,11 +12,7 @@ export const MCP_SERVER_LISTS_FILE_NAME = 'mcp-server-lists.json';
 
 /** A list a CLI asks a server for while it starts, or the extensions the server declares. */
 export type McpListKind =
-  | 'tools'
-  | 'prompts'
-  | 'resources'
-  | 'resourceTemplates'
-  | 'extensions';
+  'tools' | 'prompts' | 'resources' | 'resourceTemplates' | 'extensions';
 
 /** How the last connection under a server file went: no key, and only a worded reason. */
 export interface McpKnownOutcome {

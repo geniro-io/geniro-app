@@ -2,15 +2,18 @@ import {
   type CallToolResult,
   type Client,
   type ClientExtension,
+  fromJsonSchema,
   ProtocolError,
   ProtocolErrorCode,
   SdkError,
   SdkErrorCode,
+  type Tool,
 } from '@modelcontextprotocol/client';
 import { CallToolResultSchema } from '@modelcontextprotocol/core';
 import * as z from 'zod';
 
 import { answeredError } from './connection-problem';
+import { mcpParamHeaders } from './mcp-param-headers';
 
 /** The MCP Tasks extension (2026-07-28): a server may answer `tools/call` with a task to poll. */
 export const MCP_TASKS_EXTENSION = 'io.modelcontextprotocol/tasks';
@@ -47,9 +50,13 @@ const McpTaskSchema = z.looseObject({
 });
 type McpTask = z.infer<typeof McpTaskSchema>;
 
+/** Either answer `tools/call` may get once the extension is declared; each is read in full below. */
 const ToolCallAnswerSchema = z.looseObject({
   resultType: z.string().optional(),
 });
+
+/** The McpTasks each client is following, so a client closed under them cancels them first. */
+const openTasks = new WeakMap<Client, Set<string>>();
 
 export interface RegistryToolCall {
   name: string;
@@ -115,6 +122,8 @@ async function callFollowingTasks(
     });
   }
   const deadline = Date.now() + (timeout ?? MCP_TASK_FOLLOW_LIMIT_MS);
+  const tool = await listedTool(client, call.name);
+  const headers = mcpParamHeaders(tool, call.arguments);
   const answer = await client.request(
     {
       method: 'tools/call',
@@ -125,19 +134,70 @@ async function callFollowingTasks(
       ...(signal === undefined ? {} : { signal }),
       ...(timeout === undefined ? {} : { timeout }),
       resetTimeoutOnProgress: true,
+      ...(Object.keys(headers).length === 0 ? {} : { headers }),
     },
   );
-  if (answer.resultType !== 'task') {
-    return toolResult(answer, 'tools/call');
+  const result =
+    resultTypeOf(answer) === 'task'
+      ? await followMcpTask(
+          client,
+          call.name,
+          readAnswer(McpTaskSchema, answer, 'tools/call'),
+          signal,
+          deadline,
+          onUnsettled,
+        )
+      : toolResult(answer, 'tools/call');
+  return checkedOutput(call.name, tool, result);
+}
+
+/** The tool as the server lists it; the SDK serves a list it already holds. */
+async function listedTool(
+  client: Client,
+  name: string,
+): Promise<Tool | undefined> {
+  const { tools } = await client.listTools();
+  return tools.find((tool) => tool.name === name);
+}
+
+function resultTypeOf(answer: unknown): unknown {
+  return typeof answer === 'object' && answer !== null && 'resultType' in answer
+    ? answer.resultType
+    : undefined;
+}
+
+/** The output check `callTool` makes, which a call through `request()` skips. */
+async function checkedOutput(
+  name: string,
+  tool: Tool | undefined,
+  result: CallToolResult,
+): Promise<CallToolResult> {
+  if (tool?.outputSchema === undefined || result.isError === true) {
+    return result;
   }
-  return followMcpTask(
-    client,
-    call.name,
-    readAnswer(McpTaskSchema, answer, 'tools/call'),
-    signal,
-    deadline,
-    onUnsettled,
+  if (result.structuredContent === undefined) {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidRequest,
+      `Tool ${name} has an output schema but did not return structured content`,
+    );
+  }
+  const checked = await fromJsonSchema(tool.outputSchema)['~standard'].validate(
+    result.structuredContent,
   );
+  if (checked.issues !== undefined) {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      `Structured content does not match the tool's output schema: ${checked.issues.map((issue) => issue.message).join('; ')}`,
+    );
+  }
+  return result;
+}
+
+/** Cancels every McpTask this client still follows; for a client about to be closed. */
+export async function cancelOpenMcpTasks(client: Client): Promise<void> {
+  const taskIds = [...(openTasks.get(client) ?? [])];
+  openTasks.delete(client);
+  await Promise.all(taskIds.map((taskId) => cancelMcpTask(client, taskId)));
 }
 
 export function offersMcpTasks(client: Client): boolean {
@@ -149,6 +209,31 @@ export function offersMcpTasks(client: Client): boolean {
 }
 
 async function followMcpTask(
+  client: Client,
+  tool: string,
+  created: McpTask,
+  signal: AbortSignal | undefined,
+  deadline: number,
+  onUnsettled: (() => void) | undefined,
+): Promise<CallToolResult> {
+  const open = openTasks.get(client) ?? new Set<string>();
+  openTasks.set(client, open);
+  open.add(created.taskId);
+  try {
+    return await pollMcpTask(
+      client,
+      tool,
+      created,
+      signal,
+      deadline,
+      onUnsettled,
+    );
+  } finally {
+    open.delete(created.taskId);
+  }
+}
+
+async function pollMcpTask(
   client: Client,
   tool: string,
   created: McpTask,

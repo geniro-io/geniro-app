@@ -1405,7 +1405,13 @@ describe('useArchiveThread — linked board cards', () => {
 
   it('keeps the dialog up naming the card, archives nothing and reads the card again when its move fails', async () => {
     const { readTask, archive } = renderTaskFlow({
-      move: vi.fn(() => Promise.reject(new Error('TASK_STATUS_CONFLICT'))),
+      move: vi.fn(() =>
+        Promise.reject(
+          new Error(
+            'daemon PATCH /v1/tasks/task-12/status failed (409): {"statusCode":409,"code":"TASK_STATUS_CONFLICT","message":"The card moved on the board since it was read."}',
+          ),
+        ),
+      ),
     });
     await openDialog();
     await settle();
@@ -1415,8 +1421,9 @@ describe('useArchiveThread — linked board cards', () => {
 
     expect(archive).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain(
-      'Could not close GEN-12 Fix the login link',
+      'Could not close GEN-12 Fix the login link — The card moved on the board since it was read.',
     );
+    expect(document.body.textContent).not.toContain('daemon PATCH');
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
     expect(readTask).toHaveBeenCalledTimes(2);
   });
@@ -1424,7 +1431,11 @@ describe('useArchiveThread — linked board cards', () => {
   it('names the cards it already moved when the archive itself fails, and reads them again', async () => {
     const { readTask, move } = renderTaskFlow({
       archive: vi.fn<Archive>(() =>
-        Promise.reject(new Error('the daemon is not reachable')),
+        Promise.reject(
+          new Error(
+            'daemon POST /v1/chats/run-1/archive failed (500): {"statusCode":500,"message":"Internal server error"}',
+          ),
+        ),
       ),
     });
     await openDialog();
@@ -1434,10 +1445,10 @@ describe('useArchiveThread — linked board cards', () => {
     await settle();
 
     expect(move).toHaveBeenCalledTimes(1);
-    expect(document.body.textContent).toContain('the daemon is not reachable');
     expect(document.body.textContent).toContain(
-      'the daemon is not reachable — already moved to Done: GEN-12 Fix the login link.',
+      'Internal server error — already moved to Done: GEN-12 Fix the login link.',
     );
+    expect(document.body.textContent).not.toContain('daemon POST');
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
     expect(readTask).toHaveBeenCalledTimes(2);
   });

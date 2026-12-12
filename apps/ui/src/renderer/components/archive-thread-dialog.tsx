@@ -18,7 +18,7 @@ import {
 import { delegateLabel } from '../chats/run-state-readouts';
 import { useModelDisplayName } from '../chats/use-model-display-name';
 import { refOf } from '../chats/use-thread-pull-requests';
-import type { DaemonApis } from '../daemon-api';
+import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import { taskStatusMeta } from '../tasks/task-status';
 import { memberLabels } from '../teams/member-pick';
 import { ConfirmDialog } from './confirm-dialog';
@@ -309,6 +309,10 @@ export function closesTask(
     picks.get(task.id) ??
     (task.pullRequests === 'none' || task.pullRequests === 'merged')
   );
+}
+
+function failureReason(err: unknown): string {
+  return describeDaemonError(err).replace(/[.!?]+$/, '');
 }
 
 function linkedTaskName(task: ArchiveLinkedTask): string {
@@ -740,7 +744,9 @@ export function useArchiveThread({
           moveTaskStatusDto: { from: task.status, to: TaskStatus.Done },
         });
       } catch (err) {
-        setError(`Could not close ${linkedTaskName(task)}: ${String(err)}`);
+        setError(
+          `Could not close ${linkedTaskName(task)} — ${failureReason(err)}.`,
+        );
         setLinkedTasksRead((read) => read + 1);
         setBusy(false);
         return;
@@ -755,8 +761,8 @@ export function useArchiveThread({
     } catch (err) {
       setError(
         closing.length === 0
-          ? String(err)
-          : `${String(err)} — already moved to Done: ${closing.map(linkedTaskName).join(', ')}.`,
+          ? describeDaemonError(err)
+          : `${failureReason(err)} — already moved to Done: ${closing.map(linkedTaskName).join(', ')}.`,
       );
       if (closing.length > 0) {
         setLinkedTasksRead((read) => read + 1);

@@ -7,7 +7,7 @@ export const SYSTEM_ANALYSIS_SETTINGS = defineSettings('system-analysis', {
   },
   mostThreads: {
     label: 'Most threads',
-    hint: "How many of the user's threads with signals the analysis reads, highest score first; geniro's own threads are read beside them, up to 10.",
+    hint: "How many of your threads with signals are read, most troubled first; Geniro's own threads are read beside them, up to 10.",
   },
   threads: {
     label: 'Threads',

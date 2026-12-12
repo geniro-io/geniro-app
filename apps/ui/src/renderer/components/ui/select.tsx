@@ -15,7 +15,7 @@ export type { MenuGroup as SelectGroup };
  * The select and the time and date fields share it.
  */
 export const FIELD_TRIGGER_CLASS =
-  'inline-flex min-w-0 cursor-pointer items-center outline-none disabled:cursor-not-allowed h-control gap-[6px] rounded-control bg-accent pr-[8px] pl-[10px] text-[12.5px] text-foreground transition-[background-color,box-shadow] duration-fast ease-standard focus-outline aria-expanded:shadow-[inset_0_0_0_1.5px_var(--hint)] disabled:opacity-45 max-sm:h-[34px] max-sm:text-[14px]';
+  'inline-flex min-w-0 cursor-pointer items-center outline-none disabled:cursor-not-allowed h-control gap-[6px] rounded-control bg-accent pr-[8px] pl-[10px] text-[12.5px] text-foreground transition-[background-color,box-shadow] duration-fast ease-standard focus-outline is-hover:bg-card is-hover:shadow-[inset_0_0_0_1px_var(--border)] aria-expanded:shadow-[inset_0_0_0_1.5px_var(--hint)] aria-expanded:is-hover:shadow-[inset_0_0_0_1.5px_var(--hint)] disabled:opacity-45 max-sm:h-[34px] max-sm:text-[14px]';
 
 const triggerVariants = cva(
   'inline-flex min-w-0 cursor-pointer items-center outline-none disabled:cursor-not-allowed',

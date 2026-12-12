@@ -372,8 +372,7 @@ describe('RunProcesses — what the agents left detached', () => {
       ).click(),
     );
     const shown = (button: HTMLButtonElement): string | null =>
-      (button.querySelector('[data-slot="button-busy-label"]') ?? button)
-        .textContent;
+      button.getAttribute('aria-label') ?? button.textContent;
     const locked = [
       ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
     ].filter(

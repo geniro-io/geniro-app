@@ -75,7 +75,14 @@ function stubCappedPanelBox(natural: number): () => void {
     if (this.getAttribute?.('role') === 'dialog') {
       const cap = Number.parseFloat((this as HTMLElement).style.maxHeight);
       const height = Number.isNaN(cap) ? natural : Math.min(natural, cap);
-      return { top: 0, left: 0, bottom: height, right: 260, height, width: 260 } as DOMRect;
+      return {
+        top: 0,
+        left: 0,
+        bottom: height,
+        right: 260,
+        height,
+        width: 260,
+      } as DOMRect;
     }
     return real.call(this);
   };
@@ -329,9 +336,7 @@ describe('Popover — anchor="viewport"', () => {
 
   it('follows its trigger on a scroll outside the panel, not one inside it', () => {
     const rect = { top: 80, bottom: 100, right: 900 };
-    const panel = panelOf(
-      render(<Harness anchor="viewport" rect={rect} />),
-    )!;
+    const panel = panelOf(render(<Harness anchor="viewport" rect={rect} />))!;
 
     rect.bottom = 200;
     act(() => {

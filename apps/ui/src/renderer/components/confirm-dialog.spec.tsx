@@ -48,8 +48,7 @@ function button(label: string): HTMLButtonElement {
   const found = [
     ...document.body.querySelectorAll<HTMLButtonElement>('button'),
   ].find(
-    (el) =>
-      (el.getAttribute('aria-label') ?? el.textContent)?.trim() === label,
+    (el) => (el.getAttribute('aria-label') ?? el.textContent)?.trim() === label,
   );
   if (!found) {
     throw new Error(`no "${label}" button (saw: ${document.body.textContent})`);
@@ -116,9 +115,7 @@ describe('ConfirmDialog', () => {
     expect(
       confirm.querySelector('[data-slot="button-label"]')?.textContent,
     ).toBe('Delete');
-    expect(
-      confirm.querySelector('[data-slot="button-busy-label"]'),
-    ).toBeNull();
+    expect(confirm.querySelector('[data-slot="button-busy-label"]')).toBeNull();
   });
 
   it('ignores Escape while busy, so a half-done delete keeps its dialog', () => {

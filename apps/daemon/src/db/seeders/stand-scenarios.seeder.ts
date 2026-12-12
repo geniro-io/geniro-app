@@ -167,6 +167,7 @@ export const STAND_SCENARIO_NAMES = [
   'crowded-threads',
   'pinned-cards',
   'artifact-looks',
+  'team-analysis-runs',
   'readme',
 ] as const;
 
@@ -277,6 +278,13 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     }
     if (context.scenarios.includes('crowded-threads')) {
       await saveLibraryTeam(context.teamsDir, CROWDED_TEAM_ID, CROWDED_TEAM);
+    }
+    if (context.scenarios.includes('team-analysis-runs')) {
+      await saveLibraryTeam(
+        context.teamsDir,
+        ANALYSIS_TEAM_ID,
+        ANALYSIS_TEAM,
+      );
     }
     if (context.scenarios.includes('readme')) {
       await finishReadme(em, { teamsDir: context.teamsDir, userDataDir });
@@ -398,6 +406,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'waiting-questions': writeWaitingQuestions,
   'long-transcript': writeLongTranscript,
   'waterfall-figures': writeWaterfallFigures,
+  'team-analysis-runs': writeTeamAnalysisRuns,
   'large-team-transcript': writeLargeTeamTranscript,
   'busy-team-thread': writeBusyTeamThread,
   'board-states': writeBoardStates,
@@ -3081,6 +3090,48 @@ function writeBusyTeamThread(em: EntityManager, cwd: string): void {
     },
     items,
   });
+}
+
+const ANALYSIS_TEAM_ID = 'stand-analysis-team';
+
+const ANALYSIS_TEAM = TeamSchema.parse({
+  name: 'Analysis team',
+  members: [
+    {
+      id: 'lead',
+      name: 'Lead',
+      role: 'Runs the work and answers the user',
+      agent: 'claude',
+      approval: 'auto',
+    },
+  ],
+  triggers: [{ kind: 'first-message', member: 'lead' }],
+  instructionBlocks: [],
+});
+
+/** A run every hour for 140 hours, so a week's period holds more runs than any limit reads. */
+const ANALYSIS_RUN_COUNT = 140;
+
+/** Team runs spread over the last week, for the run-limit count of an analysis. */
+function writeTeamAnalysisRuns(em: EntityManager, cwd: string): void {
+  for (let n = 0; n < ANALYSIS_RUN_COUNT; n += 1) {
+    writeChat(em, {
+      id: `${STAND_PREFIX}analysis-run-${String(n).padStart(3, '0')}`,
+      title: `Analysis team run ${n + 1}`,
+      minutesAgo: 60 + n * 60,
+      cwd,
+      team: {
+        teamId: ANALYSIS_TEAM_ID,
+        snapshot: teamSnapshotOf(ANALYSIS_TEAM),
+        members: [{ id: 'lead', agentKind: 'claude' as const }],
+      },
+      items: [
+        say(`Run ${n + 1} of the analysis team.`),
+        leadOf(reply('Done.')),
+        leadOf(turnComplete()),
+      ],
+    });
+  }
 }
 
 /** The popup's run starts this many minutes before now; every time in the timeline counts minutes from that start. */

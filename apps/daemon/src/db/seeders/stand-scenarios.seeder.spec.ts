@@ -137,6 +137,7 @@ describe('standScenariosFrom', () => {
       'crowded-threads',
       'pinned-cards',
       'artifact-looks',
+      'team-analysis-runs',
     ]);
   });
 

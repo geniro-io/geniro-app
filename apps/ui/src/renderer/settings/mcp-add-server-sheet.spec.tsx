@@ -3,12 +3,17 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { aRegistryServer } from '../__fixtures__/mcp-registry';
+import {
+  aDiscoveredSource,
+  aRegistryServer,
+} from '../__fixtures__/mcp-registry';
 import { McpAddServerSheet } from './mcp-add-server-sheet';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
+
+const MATCH_WAIT_MS = 450;
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -149,6 +154,35 @@ describe('McpAddServerSheet — the name', () => {
     await typeIn('#mcp-server-name', 'qa-bad');
     expect(document.body.textContent).toContain('Agents call it mcp.qa-bad');
     expect(document.body.textContent).not.toContain('Use lowercase letters');
+  });
+});
+
+describe('McpAddServerSheet — Also in your CLIs', () => {
+  it('names a profile with no name of its own by its folder, and the CLI’s own one Default profile', async () => {
+    api.listMatchingMcpCopies.mockResolvedValue({
+      copies: [
+        aDiscoveredSource({ id: 'own', profile: null }),
+        aDiscoveredSource({
+          id: 'second',
+          profile: '/Users/me/configs/claude/work/',
+          ticked: false,
+        }),
+      ],
+    });
+    await renderSheet();
+    await typeIn('#mcp-server-url', 'https://mcp.example.com/mcp');
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, MATCH_WAIT_MS);
+      });
+    });
+    const labels = [...document.querySelectorAll('[role="checkbox"]')].map(
+      (box) => box.textContent?.trim(),
+    );
+    expect(labels).toEqual([
+      'Switch off claude · Default profile’s copy',
+      'Switch off claude · work’s copy',
+    ]);
   });
 });
 

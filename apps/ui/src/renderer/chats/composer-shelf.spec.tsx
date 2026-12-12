@@ -1811,6 +1811,40 @@ describe('ComposerShelf — whole chips, and the rest behind "N more"', () => {
     </ComposerShelf>
   );
 
+  it('always shows the working agents counter, at every width, and folds the other chips behind "N more"', () => {
+    const shelf = (): React.ReactElement => (
+      <ComposerShelf
+        status={
+          <>
+            {item('notes', 60)}
+            <span
+              data-slot="working-agents-toggle"
+              data-w={40}
+              data-item="agents">
+              agents
+            </span>
+          </>
+        }>
+        {item('changes', 150)}
+        {item('pr', 100)}
+        {item('project', 60)}
+      </ComposerShelf>
+    );
+    for (const width of [250, 200, 100]) {
+      shelfWidth = width;
+      const el = mount(shelf());
+      const agents = itemOf(el, 'agents');
+      expect(agents.hasAttribute('data-shelf-hidden')).toBe(false);
+      expect(agents.hasAttribute('data-shelf-squeezed')).toBe(false);
+      expect(itemOf(el, 'changes').hasAttribute('data-shelf-hidden')).toBe(
+        false,
+      );
+      expect(itemOf(el, 'notes').hasAttribute('data-shelf-hidden')).toBe(true);
+      expect(moreOf(el)).not.toBeNull();
+      expect(shelfOf(el).hasAttribute('data-unfolded')).toBe(false);
+    }
+  });
+
   it('stands the status cluster at the row’s right end, beside the chips and with no ground of its own', () => {
     const el = mount(crowded());
     const status = el.querySelector<HTMLElement>('[data-slot="shelf-status"]')!;

@@ -98,6 +98,7 @@ function setUp(): Harness {
         harness.announced.push(event);
       }
     },
+    announceRowWritten: () => undefined,
     allDeleted: () => new Subject<string>().asObservable(),
     allChanged: () => new Subject<RunWire[]>().asObservable(),
   } as unknown as AgentEventBus;

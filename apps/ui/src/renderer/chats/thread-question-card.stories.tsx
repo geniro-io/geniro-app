@@ -8,6 +8,8 @@ import {
 } from '../components/thread-head';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
+import type { PublishedArtifact } from './published-artifact';
+import type { QuestionAttachmentSet } from './question-attachments-payload';
 import {
   type RelayedQuestionLine,
   ThreadQuestionCard,
@@ -63,6 +65,37 @@ const READER: ThreadContextReader['read'] = () =>
     },
   ]);
 
+const PAGES: PublishedArtifact[] = [
+  {
+    artifactId: 'safari-plan',
+    version: 3,
+    title:
+      'Plan — serve PDF previews through the fallback viewer in Safari 17 and later',
+    summary: null,
+    key: 'p'.repeat(64),
+  },
+  {
+    artifactId: 'safari-acceptance',
+    version: 1,
+    title: 'Acceptance report',
+    summary: null,
+    key: 'a'.repeat(64),
+  },
+];
+
+const ATTACHED: QuestionAttachmentSet = {
+  attachments: PAGES.map((page) => ({
+    kind: 'artifact' as const,
+    artifactId: page.artifactId,
+    title: page.title,
+    version: page.version,
+  })),
+};
+
+const PAGE_HTML = `data:text/html;charset=utf-8,${encodeURIComponent(
+  '<!doctype html><body style="margin:0;padding:8px;font:14px system-ui;color:#222">The plan the thread published.</body>',
+)}`;
+
 const meta = {
   title: 'Chats/ThreadQuestionCard',
   component: ThreadQuestionCard,
@@ -78,6 +111,8 @@ const meta = {
         input={args.relay.input}
         questions={args.relay.questions}
         verdict={args.verdict}
+        headerPages={args.relay.attached}
+        runId={args.relay.threadRunId}
         onRespond={fn()}
       />
     </ThreadQuestionCard>
@@ -86,7 +121,10 @@ const meta = {
     (story) => (
       <div className="w-full max-w-[560px] bg-background p-4">
         <ThreadContextReaderContext.Provider
-          value={stubThreadContextReader(READER)}>
+          value={stubThreadContextReader(READER, {
+            artifacts: () => Promise.resolve(PAGES),
+            artifactUrl: () => () => PAGE_HTML,
+          })}>
           <ThreadIdentityContext.Provider value={IDENTITIES}>
             {story()}
           </ThreadIdentityContext.Provider>
@@ -161,5 +199,25 @@ export const DockedPlan: Story = {
       },
       questions: undefined,
     },
+  },
+};
+
+/** Pages the question attached: the first linked in the card's header line by its title and version, the rest behind +N, and the page chips under the thread's messages. */
+export const WithPages: Story = {
+  args: { relay: { ...RELAY, attached: ATTACHED } },
+};
+
+/** Pinned above the composer with its pages: the link stands in the one-line thread head. */
+export const DockedWithPages: Story = {
+  decorators: docked,
+  args: { relay: { ...RELAY, attached: ATTACHED } },
+};
+
+/** Closed with no answer: the link stands on the thread head's title line. */
+export const ClosedWithPages: Story = {
+  args: {
+    expired: true,
+    question: ASKED,
+    relay: { ...RELAY, attached: ATTACHED },
   },
 };

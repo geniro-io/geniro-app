@@ -3472,6 +3472,64 @@ describe("a question the thread asked, on the thread's own card", () => {
     expect(el.querySelector('iframe')).toBeNull();
   });
 
+  it("links the thread's own question's page in its header line, beside the fold control rather than inside it, and keeps the header a fold", async () => {
+    const reader = stubThreadContextReader(() => Promise.resolve([]), {
+      artifacts: () => Promise.resolve([PLAN]),
+    });
+    const el = render(
+      <ThreadContextReaderContext.Provider value={reader}>
+        <ApprovalCard
+          toolName="AskUserQuestion"
+          input={{ questions: QUESTIONS }}
+          questions={QUESTIONS}
+          verdict={null}
+          onRespond={vi.fn()}
+          runId="thread-1"
+          attached={{
+            attachments: [
+              {
+                kind: 'artifact',
+                artifactId: 'plan',
+                title: 'Plan',
+                version: 1,
+              },
+            ],
+          }}
+        />
+      </ThreadContextReaderContext.Provider>,
+    );
+    await flush();
+
+    const headLine = el.querySelector('[data-slot="question-card-head"]')!;
+    const toggle = headLine.querySelector<HTMLElement>(
+      '[data-slot="question-card-toggle"]',
+    )!;
+    const link = headLine.querySelector<HTMLElement>(
+      '[data-slot="question-pages-head-link"]',
+    )!;
+    expect(link.getAttribute('aria-label')).toBe('Plan, version 1');
+    expect(toggle.contains(link)).toBe(false);
+    expect(
+      link.compareDocumentPosition(
+        headLine.querySelector('[data-slot="question-card-chevron"]')!,
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    act(() => link.click());
+    expect(
+      el
+        .querySelector('[data-slot="question-card"]')
+        ?.getAttribute('data-collapsed'),
+    ).toBe('false');
+
+    act(() => toggle.click());
+    expect(
+      el
+        .querySelector('[data-slot="question-card"]')
+        ?.getAttribute('data-collapsed'),
+    ).toBe('true');
+  });
+
   it('draws no page for a question written before attachments existed', async () => {
     const reader = stubThreadContextReader(() => Promise.resolve([]), {
       artifacts: () => Promise.resolve([PLAN]),

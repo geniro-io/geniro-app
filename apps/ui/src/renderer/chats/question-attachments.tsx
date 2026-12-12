@@ -1,10 +1,16 @@
-import { useContext, useEffect, useState } from 'react';
+import { FileX, PanelTop } from 'lucide-react';
+import { useContext, useEffect, useRef, useState } from 'react';
 
+import { Chip } from '../components/ui/chip';
+import { Menu } from '../components/ui/menu';
+import { cn } from '../components/ui/utils';
 import {
   ArtifactCard,
+  ArtifactFullScreenDialog,
   LoadingArtifactCard,
   UnavailableArtifactCard,
 } from './artifact-block';
+import { pageKindLook } from './page-kind';
 import type { PublishedArtifact } from './published-artifact';
 import type {
   QuestionAttachment,
@@ -245,6 +251,199 @@ function AttachmentList({
         />
       ))}
     </div>
+  );
+}
+
+const HEAD_LINK_CLASS =
+  'h-[20px] gap-[4px] rounded-md px-[6px] text-[12px] [&>svg]:size-[12px]';
+
+function pageState(page: Page): 'loading' | 'unavailable' | 'available' {
+  return page === null
+    ? 'loading'
+    : page === 'gone'
+      ? 'unavailable'
+      : 'available';
+}
+
+function HeadPageLink({
+  attachment,
+  page,
+  onOpen,
+}: {
+  attachment: QuestionAttachment;
+  page: Page;
+  onOpen: () => void;
+}): React.JSX.Element {
+  const state = pageState(page);
+  const kind =
+    typeof page === 'object' && page !== null ? pageKindLook(page.kind) : null;
+  const Icon = state === 'unavailable' ? FileX : (kind?.icon ?? PanelTop);
+  const named = `${kind === null ? '' : `${kind.word} · `}${attachment.title} · v${attachment.version}`;
+  return (
+    <Chip
+      asChild
+      interactive={state === 'available'}
+      look="h"
+      tone={state === 'available' ? 'active' : 'muted'}
+      className={cn(HEAD_LINK_CLASS, 'max-w-[240px] min-w-0 shrink')}>
+      <button
+        type="button"
+        className="text-[12px]"
+        data-slot="question-pages-head-link"
+        data-state={state}
+        aria-disabled={state === 'available' ? undefined : true}
+        aria-label={`${kind === null ? '' : `${kind.word}, `}${attachment.title}, version ${attachment.version}`}
+        title={
+          state === 'unavailable' ? `${named}\n${PAGE_UNAVAILABLE_TEXT}` : named
+        }
+        onClick={state === 'available' ? onOpen : undefined}>
+        <Icon aria-hidden="true" />
+        <span className="min-w-0 truncate">{attachment.title}</span>
+        <span
+          data-slot="question-pages-head-version"
+          className="shrink-0 text-hint tabular-nums">
+          v{attachment.version}
+        </span>
+      </button>
+    </Chip>
+  );
+}
+
+function HeadPageLinks({
+  reader,
+  threadRunId,
+  set,
+}: {
+  reader: ThreadContextReader;
+  threadRunId: string;
+  set: QuestionAttachmentSet;
+}): React.JSX.Element | null {
+  const pages = usePages(reader, threadRunId, set);
+  const [opened, setOpened] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const [first] = set.attachments;
+  if (first === undefined) {
+    return null;
+  }
+  const more = set.attachments.length - 1;
+  const shown = set.attachments.find(
+    (attachment) => attachment.artifactId === opened,
+  );
+  const shownPage = shown === undefined ? null : pageOf(shown, pages);
+  return (
+    <span
+      data-slot="question-pages-head"
+      className={cn(
+        '-my-[2px] flex h-[16px] shrink-[100] items-center gap-[4px]',
+        more === 0 ? 'min-w-[64px]' : 'min-w-[100px]',
+      )}>
+      <HeadPageLink
+        attachment={first}
+        page={pageOf(first, pages)}
+        onOpen={() => setOpened(first.artifactId)}
+      />
+      {more === 0 ? null : (
+        <>
+          <Chip
+            asChild
+            interactive
+            look="h"
+            tone="muted"
+            className={cn(HEAD_LINK_CLASS, 'shrink-0 tabular-nums')}>
+            <button
+              ref={moreRef}
+              type="button"
+              className="text-[12px]"
+              data-slot="question-pages-head-more"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              aria-label={`${more} more ${more === 1 ? 'page' : 'pages'}`}
+              title={set.attachments
+                .slice(1)
+                .map((attachment) => attachment.title)
+                .join('\n')}
+              onClick={() => setMenuOpen((open) => !open)}>
+              +{more}
+            </button>
+          </Chip>
+          <Menu
+            open={menuOpen}
+            anchor="viewport"
+            triggerRef={moreRef}
+            side="bottom"
+            align="end"
+            groups={[
+              {
+                items: set.attachments.map((attachment) => {
+                  const page = pageOf(attachment, pages);
+                  const kind =
+                    typeof page === 'object' && page !== null
+                      ? pageKindLook(page.kind)
+                      : null;
+                  const Icon =
+                    page === 'gone' ? FileX : (kind?.icon ?? PanelTop);
+                  return {
+                    value: attachment.artifactId,
+                    label: attachment.title,
+                    hint: `v${attachment.version}`,
+                    icon: <Icon aria-hidden="true" />,
+                    action: true,
+                    disabled: pageState(page) !== 'available',
+                    title:
+                      page === 'gone'
+                        ? PAGE_UNAVAILABLE_TEXT
+                        : attachment.title,
+                  };
+                }),
+              },
+            ]}
+            onSelect={(artifactId) => {
+              setMenuOpen(false);
+              setOpened(artifactId);
+            }}
+            onClose={() => setMenuOpen(false)}
+          />
+        </>
+      )}
+      {shownPage === null || shownPage === 'gone' ? null : (
+        <ArtifactFullScreenDialog
+          artifact={shownPage}
+          open
+          onClose={() => setOpened(null)}
+        />
+      )}
+    </span>
+  );
+}
+
+/**
+ * The pages a question was asked about, as one link in its card's header line:
+ * the first page by its title and version, the rest behind +N, each opening
+ * full screen. It never makes its line taller; on a narrow line its title is
+ * cut beside the header's own. Nothing without the thread's reader or with no
+ * page.
+ */
+export function QuestionPagesHeadLink({
+  threadRunId,
+  set,
+}: {
+  threadRunId: string;
+  set: QuestionAttachmentSet | null | undefined;
+}): React.JSX.Element | null {
+  const reader = useContext(ThreadContextReaderContext);
+  if (
+    reader === null ||
+    set === null ||
+    set === undefined ||
+    set.attachments.length === 0
+  ) {
+    return null;
+  }
+  return (
+    <ThreadRunBindings reader={reader} threadRunId={threadRunId}>
+      <HeadPageLinks reader={reader} threadRunId={threadRunId} set={set} />
+    </ThreadRunBindings>
   );
 }
 

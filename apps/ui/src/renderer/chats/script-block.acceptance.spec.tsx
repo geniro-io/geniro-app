@@ -581,12 +581,11 @@ describe('ScriptBlock code', () => {
     const container = render(
       <ScriptBlock pair={scriptPair(ANSWERED)} defaultOpen />,
     );
-    const code = slotOf(container, 'script-code');
-    expect(code.textContent).not.toContain(
+    expect(container.textContent).not.toContain(
       'const tasks = await geniro.list_tasks({});',
     );
 
-    const toggle = code.querySelector<HTMLButtonElement>('button')!;
+    const toggle = slotOf(container, 'script-code-toggle') as HTMLButtonElement;
     expect(
       toggle.getAttribute('aria-label') ?? toggle.textContent?.trim(),
     ).toBe('Code');

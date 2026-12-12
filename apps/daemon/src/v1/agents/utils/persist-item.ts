@@ -105,15 +105,12 @@ export async function persistItemAndEmit(
   deps.bus.publish({ runId: row.runId, item: wire });
   // Items reach ONE run room and a client joins one at a time, so a thread
   // working in the background delivers none of them to the window watching the
-  // sidebar. Its preview line rides the client-wide status channel instead —
-  // announced HERE so every execution path (chat, team, any added later)
-  // pushes it, after the row is durable. `status: null` asserts no status;
+  // sidebar. Its preview line and its newest activity time ride the
+  // client-wide status channel instead — announced HERE so every execution path
+  // (chat, team, any added later) pushes them, after the row is durable. `status: null` asserts no status;
   // `activity` is left absent, since a null one would blank the phrase of a
   // turn still working.
-  const preview = threadPreviewOf(wire);
-  if (preview !== null) {
-    deps.bus.publishRunStatus({ runId: row.runId, status: null, preview });
-  }
+  deps.bus.announceRowWritten(row.runId, wire.createdAt, threadPreviewOf(wire));
   em.clear();
   return wire;
 }

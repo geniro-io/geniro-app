@@ -17,7 +17,10 @@ import { heldAfterAnnounce } from './run-status';
  * screen applies those through handlers of their own, which skip a value that
  * did not move so the sidebar does not re-render per event.
  */
-export function runStatusRowFields(event: RunStatusEvent): Partial<RunDto> {
+export function runStatusRowFields(
+  event: RunStatusEvent,
+  row?: Pick<RunDto, 'lastActivityAt'>,
+): Partial<RunDto> {
   const fields: Partial<RunDto> = {};
   if (event.status !== null) {
     fields.status = event.status;
@@ -53,6 +56,15 @@ export function runStatusRowFields(event: RunStatusEvent): Partial<RunDto> {
   if (event.at !== undefined) {
     fields.updatedAt = event.at;
     fields.lastActivityAt = event.at;
+  }
+  // A written row's time moves the activity clock alone, and only forward:
+  // a row's time is announced once a second, so a later write can land first.
+  const lastActivity = fields.lastActivityAt ?? row?.lastActivityAt ?? null;
+  if (
+    event.activityAt !== undefined &&
+    (lastActivity === null || event.activityAt > lastActivity)
+  ) {
+    fields.lastActivityAt = event.activityAt;
   }
   // Replaced wholesale, never merged: the daemon folds the whole transcript, so
   // the list it sends IS the current list. Merging it with what the row held

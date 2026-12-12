@@ -119,7 +119,7 @@ export function ThreadHead({
   compact?: boolean;
   /** False leaves the pull request and the labels out, for a head whose line has no room for them. */
   showChips?: boolean;
-  /** Drawn right after the title of a compact head, never cut. */
+  /** Drawn right after the title, on its line. */
   titleSuffix?: React.ReactNode;
   faceSize?: ThreadFaceSize;
   /** How many of a team's faces the face draws before its `+N`. */
@@ -221,6 +221,7 @@ export function ThreadHead({
             wrapped ? 'items-start' : 'items-center',
           )}>
           {title}
+          {titleSuffix}
           {pullRequest}
           {trailing}
         </div>

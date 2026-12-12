@@ -1304,6 +1304,47 @@ describe('Menu — escaping a clipping container', () => {
     }
   });
 
+  it("pushes an end-aligned floating panel back inside the window's left edge", () => {
+    const { ref } = triggerAt({ top: 300, bottom: 340, left: 280, right: 340 });
+    const spy = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: Element): DOMRect {
+        if (this.getAttribute('data-slot') !== 'menu-panel') {
+          return { top: 0, bottom: 0, left: 0, right: 0 } as DOMRect;
+        }
+        const right =
+          window.innerWidth -
+          Number.parseFloat((this as HTMLElement).style.right || '0');
+        return {
+          top: 346,
+          bottom: 446,
+          height: 100,
+          left: right - 380,
+          right,
+          width: 380,
+          toJSON: () => ({}),
+        } as DOMRect;
+      });
+    try {
+      const el = render(
+        <Menu
+          open
+          anchor="viewport"
+          triggerRef={ref}
+          side="bottom"
+          align="end"
+          groups={BRANCHES}
+          onSelect={() => {}}
+          onClose={() => {}}
+        />,
+      );
+
+      expect(panel(el).style.right).toBe(`${window.innerWidth - 8 - 380}px`);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('does not cap a floating panel from the commit BEFORE it is placed', () => {
     // The root cause of the reported "popover is cut", and it is upstream of
     // the placement itself. A floating panel is positioned in TWO commits — one

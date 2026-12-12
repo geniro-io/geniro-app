@@ -389,6 +389,76 @@ describe('a thread question relayed into the manager chat', () => {
     expect(container.textContent).toContain('Two caches could be meant');
   });
 
+  it('docked, a relay links its pages in the thread line itself, ahead of the question, and draws them again under its messages', async () => {
+    const reader = stubThreadContextReader(() => Promise.resolve([]), {
+      artifacts: () =>
+        Promise.resolve([
+          {
+            artifactId: 'plan',
+            version: 1,
+            title: 'План — привязать карточку к идущему треду',
+            summary: null,
+            key: 'k',
+          },
+        ]),
+    });
+    await act(async () => {
+      root.render(
+        <CardLayoutProvider value="docked">
+          <ThreadContextReaderContext.Provider value={reader}>
+            <ApprovalCard
+              toolName={THREAD_QUESTION_CARD}
+              input={{
+                ...RELAYED_QUESTION,
+                toolName: 'ask_user_question',
+                attachments: [
+                  {
+                    kind: 'artifact',
+                    artifactId: 'plan',
+                    title: 'План — привязать карточку к идущему треду',
+                    version: 1,
+                  },
+                ],
+              }}
+              requestId="relay-1"
+              verdict={null}
+              onRespond={vi.fn()}
+            />
+          </ThreadContextReaderContext.Provider>
+        </CardLayoutProvider>,
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    const head = container.querySelector('[data-slot="thread-question-head"]')!;
+    const link = head.querySelector('[data-slot="question-pages-head-link"]');
+    const question = container.querySelector('[data-slot="question-card"]')!;
+    const toggle = container.querySelector(
+      '[data-slot="thread-question-show-context"]',
+    )!;
+    expect(link?.getAttribute('aria-label')).toBe(
+      'План — привязать карточку к идущему треду, version 1',
+    );
+    expect(
+      container.querySelectorAll('[data-slot="question-pages-head-link"]'),
+    ).toHaveLength(1);
+    expect(
+      head.compareDocumentPosition(question) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      question.querySelector('[data-slot="question-attachment"]'),
+    ).toBeNull();
+    const pages = [
+      ...container.querySelectorAll('[data-slot="question-attachment"]'),
+    ];
+    expect(pages).toHaveLength(1);
+    expect(
+      toggle.compareDocumentPosition(pages[0]!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('docked, a card of two questions counts them after the thread name', () => {
     const twoQuestions = {
       ...RELAYED_QUESTION,
@@ -1089,7 +1159,7 @@ describe('a relayed question once settled', () => {
     ).toHaveLength(0);
   });
 
-  it('draws every page of an open relay as its own compact card, in the order it was asked', async () => {
+  it('links an open relay’s pages in its question header line beside the fold control, the first by name and the rest behind +N, and draws every page under its messages in the order asked', async () => {
     const reader = stubThreadContextReader(() => Promise.resolve([]), {
       artifacts: () =>
         Promise.resolve([
@@ -1142,21 +1212,57 @@ describe('a relayed question once settled', () => {
         setTimeout(resolve, 0);
       });
     });
-    const chips = [
-      ...card().querySelectorAll<HTMLElement>(
-        '[data-slot="question-attachment"]',
-      ),
-    ];
+    const headLine = card().querySelector('[data-slot="question-card-head"]')!;
+    const toggle = headLine.querySelector(
+      '[data-slot="question-card-toggle"]',
+    )!;
+    const link = headLine.querySelector(
+      '[data-slot="question-pages-head-link"]',
+    )!;
+    const chevron = headLine.querySelector(
+      '[data-slot="question-card-chevron"]',
+    )!;
+    expect(link.getAttribute('aria-label')).toBe('Notes, version 1');
     expect(
-      chips.map((chip) =>
+      headLine.querySelector('[data-slot="question-pages-head-more"]')
+        ?.textContent,
+    ).toBe('+1');
+    expect(toggle.contains(link)).toBe(false);
+    expect(
+      toggle.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      link.compareDocumentPosition(chevron) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      card()
+        .querySelector('[data-slot="thread-question-head"]')
+        ?.querySelector('[data-slot="question-pages-head-link"]'),
+    ).toBeNull();
+    expect(
+      card().querySelectorAll('[data-slot="question-pages-head-link"]'),
+    ).toHaveLength(1);
+    expect(
+      [
+        ...card().querySelectorAll<HTMLElement>(
+          '[data-slot="question-attachment"]',
+        ),
+      ].map((chip) => [
         chip.querySelector('button')?.getAttribute('aria-label'),
-      ),
-    ).toEqual(['Notes, version 1', 'Plan, version 1']);
-    expect(chips.map((chip) => chip.getAttribute('data-state'))).toEqual([
-      'available',
-      'available',
+        chip.getAttribute('data-state'),
+      ]),
+    ).toEqual([
+      ['Notes, version 1', 'available'],
+      ['Plan, version 1', 'available'],
     ]);
     expect(card().querySelector('iframe')).toBeNull();
+
+    act(() => (chevron.parentElement as HTMLElement).click());
+    expect(
+      card()
+        .querySelector('[data-slot="question-card"]')
+        ?.getAttribute('data-collapsed'),
+    ).toBe('true');
   });
 
   it('keeps every page of an answered relay as a chip under its folded card', async () => {
@@ -1281,7 +1387,7 @@ describe('a relayed question once settled', () => {
     ).not.toBeNull();
   });
 
-  it('draws the pages of a card closed with no answer as compact cards, loading no page', async () => {
+  it('links the pages of a card closed with no answer in the thread’s title line, and draws them as compact cards under its messages, loading no page', async () => {
     const reader = stubThreadContextReader(() => Promise.resolve([]), {
       artifacts: () =>
         Promise.resolve([
@@ -1323,6 +1429,10 @@ describe('a relayed question once settled', () => {
       });
     });
     expect(container.textContent).toContain('No longer open');
+    const link = card()
+      .querySelector('[data-slot="thread-question-head"]')
+      ?.querySelector<HTMLElement>('[data-slot="question-pages-head-link"]');
+    expect(link?.dataset.state).toBe('available');
     const chips = card().querySelectorAll('[data-slot="question-attachment"]');
     expect(chips).toHaveLength(1);
     expect(chips[0]?.getAttribute('data-state')).toBe('available');

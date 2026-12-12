@@ -17,6 +17,14 @@ import type {
 } from '../chat.types';
 import { RunContextRegistry } from './run-context.registry';
 
+/** The shortest gap between two `activityAt` announces of one run. */
+export const ACTIVITY_AT_EVERY_MS = 1_000;
+
+/** One run's open `activityAt` window: the newest row time not announced yet. */
+interface ActivityAtWindow {
+  pending: string | null;
+}
+
 /**
  * In-process pub-sub for persisted run items — the `session_stream`-style bus.
  * The chat service publishes each item AFTER it is persisted (persist-then-emit)
@@ -37,6 +45,8 @@ export class AgentEventBus {
   private readonly subject = new Subject<RunItemEvent>();
   private readonly deltas = new Subject<RunDeltaEvent>();
   private readonly statuses = new Subject<RunStatusEvent>();
+  private readonly activityTimes = new Subject<RunStatusEvent>();
+  private readonly activityAtWindows = new Map<string, ActivityAtWindow>();
   /** Each run's standing activity phrase — see {@link activityOf}. */
   private readonly activities = new Map<string, string>();
   private readonly deleted = new Subject<string>();
@@ -93,6 +103,62 @@ export class AgentEventBus {
   publishRunStatus(event: RunStatusEvent): void {
     this.rememberActivity(event);
     this.statuses.next(this.withContextReading(event));
+  }
+
+  /**
+   * A transcript row of `runId` was written at `at`: tell every client the
+   * run's newest activity time (`RunStatusEvent.activityAt`).
+   *
+   * A row with a preview line rides the preview's own announce, which goes out
+   * at once as before. Any other row is announced at most once per
+   * {@link ACTIVITY_AT_EVERY_MS}: the first at once, the rest of the window as
+   * one trailing announce of its newest time. Those go on a stream of their
+   * own ({@link allActivityTimes}), so the daemon's status subscribers — the
+   * board's re-read among them — never see them.
+   */
+  announceRowWritten(runId: string, at: string, preview: string | null): void {
+    const window = this.activityAtWindows.get(runId);
+    if (preview !== null) {
+      this.publishRunStatus({ runId, status: null, preview, activityAt: at });
+      if (
+        window !== undefined &&
+        window.pending !== null &&
+        window.pending <= at
+      ) {
+        window.pending = null;
+      }
+      return;
+    }
+    if (window !== undefined) {
+      window.pending =
+        window.pending === null || window.pending < at ? at : window.pending;
+      return;
+    }
+    this.activityAtWindows.set(runId, { pending: null });
+    this.activityTimes.next({ runId, status: null, activityAt: at });
+    this.closeActivityAtWindowLater(runId);
+  }
+
+  /** The announces {@link announceRowWritten} sends on their own, for the gateway alone. */
+  allActivityTimes(): Observable<RunStatusEvent> {
+    return this.activityTimes.asObservable();
+  }
+
+  private closeActivityAtWindowLater(runId: string): void {
+    setTimeout(() => {
+      const window = this.activityAtWindows.get(runId);
+      if (window === undefined || window.pending === null) {
+        this.activityAtWindows.delete(runId);
+        return;
+      }
+      this.activityTimes.next({
+        runId,
+        status: null,
+        activityAt: window.pending,
+      });
+      window.pending = null;
+      this.closeActivityAtWindowLater(runId);
+    }, ACTIVITY_AT_EVERY_MS).unref();
   }
 
   /**

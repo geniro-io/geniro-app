@@ -1298,7 +1298,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       ) {
         setStreaming(false);
       }
-      const run = runsRef.current.find((r) => r.id === runId);
+      const run = runRowOf(runId);
       if (queueMayDrainAfterReplay(run, last) && hasQueuedMessages(runId)) {
         drainQueueRef.current(runId);
       }
@@ -2276,7 +2276,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     // (Stop), not an enabled Send that a second message would race into a
     // RUN_BUSY. Derive it from the run's status + whether the replayed
     // transcript already ended on a terminal item.
-    const run = runsRef.current.find((r) => r.id === runId);
+    const run = runRowOf(runId);
     workingUnknownRef.current = run === undefined ? runId : null;
     const last = replayTail(rows);
     const endedOnTerminal =
@@ -2815,6 +2815,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         workedMs !== undefined ||
         toolCalls !== undefined ||
         previewLine !== undefined ||
+        event.activityAt !== undefined ||
         event.holdingFor !== undefined ||
         event.sessionStarted !== undefined ||
         // The unread mark's two moments, announced on their own by the
@@ -2829,7 +2830,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           ...run,
           // The fields the dock mirrors too, each with the rule it follows —
           // see `runStatusRowFields`.
-          ...runStatusRowFields(event),
+          ...runStatusRowFields(event, run),
           // Each SET independently: the daemon sends the pair on a
           // settle, and either half is legitimately null there (a CLI
           // that reports no timing while calling tools is the ordinary
@@ -3229,7 +3230,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         event.status !== null &&
         event.status !== 'running' &&
         settleReleasesQueue(event.status) &&
-        runsRef.current.find((row) => row.id === event.runId)?.teamId &&
+        runRowOf(event.runId)?.teamId &&
         hasQueuedMessages(event.runId)
       ) {
         drainQueueRef.current(event.runId);

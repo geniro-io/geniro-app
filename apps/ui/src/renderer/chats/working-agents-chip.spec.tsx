@@ -287,7 +287,7 @@ describe('WorkingAgentsChip', () => {
     expect(slot(toggleOf(el), 'working-agents-count')?.textContent).toBe('2');
   });
 
-  it('leads with the face of whoever works, and steps its ring while someone does', () => {
+  it('leads with the face of whoever works, and steps its ring while someone does, its arc on the ring outside the face', () => {
     const { el } = renderChip([
       named('call-1', 'Engineer', 'working'),
       named('call-2', 'QA', 'finished'),
@@ -300,9 +300,13 @@ describe('WorkingAgentsChip', () => {
     ).toBe('Engineer');
     const ring = slot(el, 'working-agents-tile-ring')!;
     expect(ring.className).not.toContain('animate-spin');
-    expect(ring.querySelector('[data-slot="spinner"]')?.className).toContain(
-      'spinner-frames',
-    );
+    const spinner = face.querySelector<HTMLElement>('[data-slot="spinner"]')!;
+    expect(spinner.className).toContain('spinner-frames');
+    expect(ring.contains(spinner)).toBe(false);
+    expect(spinner.parentElement).toBe(ring.parentElement);
+    expect(spinner.className).toContain('size-[120%]');
+    expect(spinner.className).toContain('-top-[10%]');
+    expect(spinner.className).toContain('-left-[10%]');
   });
 
   it('draws no ring and dims the square once everyone has finished', () => {

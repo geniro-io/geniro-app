@@ -1,5 +1,7 @@
 import { useContext } from 'react';
 
+import { QuestionPagesHeadLink } from '../chats/question-attachments';
+import { questionAttachmentSetOf } from '../chats/question-attachments-payload';
 import { SettingsNoticeCard } from '../chats/settings-attention-cards';
 import { ThreadRequestContext } from '../chats/thread-question-card';
 import { useThreadCardOpeners, useThreadIdentity } from '../chats/thread-title';
@@ -40,6 +42,12 @@ function RequestBody({
             kind={kind}
             identity={identity}
             at={request.item.createdAt}
+            pages={
+              <QuestionPagesHeadLink
+                threadRunId={request.runId}
+                set={questionAttachmentSetOf(request.item.payload)}
+              />
+            }
             action={
               openers.onPopOut === null ? undefined : (
                 <ThreadPopOutButton

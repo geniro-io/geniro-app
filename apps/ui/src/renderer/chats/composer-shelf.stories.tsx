@@ -28,6 +28,7 @@ import type { ShellRun } from './shell-activity';
 import type { AgentTaskRow } from './task-payload';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 import { TimelineChip } from './timeline-tab';
+import { WorkingAgentsChip } from './working-agents-chip';
 
 function note(seq: number, over: Partial<TeamNote>): TeamNote {
   return {
@@ -516,6 +517,57 @@ export const EmptyShelf: Story = {
           />
         }>
         {null}
+      </ComposerShelf>
+    </div>
+  ),
+};
+
+/** A crowded shelf at the reader's width: the working agents' chip always stands at the row's right end, and the other chips fold behind "N more". */
+export const AgentsChipAlwaysShown: Story = {
+  render: (args) => (
+    <div className="w-full bg-background p-3">
+      <ComposerShelf
+        status={
+          <>
+            <TeamNotesChip {...args} />
+            <TaskListChip done={2} total={6} tasks={tasks} live={false} />
+            <TimelineChip goals={goals} stages={stages} onOpen={() => {}} />
+            <WorkingAgentsChip
+              runId="story-run"
+              api={{
+                listCallMessages: () =>
+                  Promise.resolve({ hasOlder: false, messages: [] }),
+              }}
+              client={{ onItem: () => () => {}, onReconnect: () => () => {} }}
+              onOpenConversation={() => {}}
+              rows={[
+                {
+                  conversationId: 'call-1',
+                  callId: 'call-1',
+                  callIds: ['call-1'],
+                  callee: 'Doctor Strange',
+                  calleeKey: 'researcher',
+                  caller: 'Manager',
+                  callerKey: 'manager',
+                  title: 'Write the spec and the plan page',
+                  state: 'working',
+                  departure: null,
+                  waitingFor: [],
+                  startedAt: Date.now() - 110_000,
+                  clocks: [],
+                },
+              ]}
+            />
+          </>
+        }>
+        <ThreadProjectChip
+          project={{ id: 'p-geniro', name: 'Geniro application and plugin' }}
+        />
+        <FolderChangesChip
+          summary={{ files: 34, added: 1260, removed: 310 }}
+          onOpen={() => {}}
+        />
+        <ThreadPullRequestChips results={[pullRequest]} />
       </ComposerShelf>
     </div>
   ),

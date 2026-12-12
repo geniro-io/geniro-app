@@ -4,7 +4,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { boardCard } from '../__fixtures__/board-cards';
-import { questionRequest } from '../__fixtures__/open-requests';
+import { openRequest, questionRequest } from '../__fixtures__/open-requests';
+import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
+import { ThreadContextReaderContext } from '../chats/thread-question-context';
 import { readReplyDraft, ThreadReplyContext } from '../chats/thread-reply';
 import {
   ThreadDestinationsContext,
@@ -83,6 +85,81 @@ describe('AttentionCardBody in the gallery', () => {
     expect(card!.textContent).toContain('Fix the login redirect');
     go!.click();
     expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("links the question's page on the card's status line, and draws it again in the question", async () => {
+    const plan = 'План — привязать карточку к идущему треду';
+    const questions = [
+      {
+        question: 'Approve the plan?',
+        header: 'Plan',
+        options: [{ label: 'Yes' }, { label: 'No' }],
+      },
+    ];
+    const reader = stubThreadContextReader(vi.fn().mockResolvedValue([]), {
+      artifacts: () =>
+        Promise.resolve([
+          {
+            artifactId: 'plan-page',
+            version: 1,
+            title: plan,
+            summary: null,
+            key: 'k',
+          },
+        ]),
+    });
+    const container = mountCard(
+      <CardLayoutProvider value="gallery">
+        <ThreadContextReaderContext.Provider value={reader}>
+          <ThreadDestinationsContext.Provider
+            value={{ openChat: null, popOut: null, goToPage: () => undefined }}>
+            <AttentionCardBody
+              card={{
+                key: 'request:q:q-1',
+                at: null,
+                kind: 'question',
+                request: openRequest('q', 'q-1', {
+                  toolName: 'ask_user_question',
+                  input: { questions },
+                  questions,
+                  attachments: [
+                    {
+                      kind: 'artifact',
+                      artifactId: 'plan-page',
+                      title: plan,
+                      version: 1,
+                    },
+                  ],
+                }),
+              }}
+              onAnswer={() => undefined}
+            />
+          </ThreadDestinationsContext.Provider>
+        </ThreadContextReaderContext.Provider>
+      </CardLayoutProvider>,
+    );
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+    const status = container.querySelector('[data-slot="inbox-card-status"]');
+    const links = container.querySelectorAll(
+      '[data-slot="question-pages-head-link"]',
+    );
+    expect(links).toHaveLength(1);
+    expect(status?.contains(links[0]!)).toBe(true);
+    expect(links[0]?.getAttribute('aria-label')).toBe(`${plan}, version 1`);
+    const pages = container.querySelectorAll(
+      '[data-slot="question-attachment"]',
+    );
+    expect(pages).toHaveLength(1);
+    expect(
+      container
+        .querySelector('[data-slot="question-card"]')
+        ?.contains(pages[0]!),
+    ).toBe(true);
   });
 
   it('draws no action slot when no New popup window can open', () => {

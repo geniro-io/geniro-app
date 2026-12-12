@@ -156,6 +156,27 @@ function CompactCardLine({
   );
 }
 
+/** A page shown full screen, with its Save button: what a compact card or a page link opens. */
+export function ArtifactFullScreenDialog({
+  artifact,
+  open,
+  onClose,
+}: {
+  artifact: PublishedArtifact;
+  open: boolean;
+  onClose: () => void;
+}): React.JSX.Element {
+  const saver = useArtifactSaver();
+  return (
+    <ArtifactDialog
+      artifact={artifact}
+      open={open}
+      onClose={onClose}
+      action={<ArtifactSaveButton artifact={artifact} saver={saver} />}
+    />
+  );
+}
+
 /** A page as a compact card: a press opens it full screen, where Save and Share live. */
 function CompactArtifactCard({
   artifact,
@@ -167,7 +188,6 @@ function CompactArtifactCard({
   main?: boolean;
 }): React.JSX.Element {
   const [full, setFull] = useState(false);
-  const saver = useArtifactSaver();
   const kind = pageKindLook(artifact.kind);
   const KindIcon = kind?.icon ?? PanelTop;
   return (
@@ -192,11 +212,10 @@ function CompactArtifactCard({
           end={<Maximize2 />}
         />
       </button>
-      <ArtifactDialog
+      <ArtifactFullScreenDialog
         artifact={artifact}
         open={full}
         onClose={() => setFull(false)}
-        action={<ArtifactSaveButton artifact={artifact} saver={saver} />}
       />
     </>
   );

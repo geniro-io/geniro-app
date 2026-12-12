@@ -60,6 +60,24 @@ describe('runStatusRowFields', () => {
     });
   });
 
+  it('moves only the activity clock to a written row’s time, and never back', () => {
+    const later = '2026-10-09T10:00:05.000Z';
+    const earlier = '2026-10-09T10:00:01.000Z';
+    expect(runStatusRowFields(announce({ activityAt: later }))).toEqual({
+      lastActivityAt: later,
+    });
+    expect(
+      runStatusRowFields(announce({ activityAt: later }), {
+        lastActivityAt: earlier,
+      }),
+    ).toEqual({ lastActivityAt: later });
+    expect(
+      runStatusRowFields(announce({ activityAt: earlier }), {
+        lastActivityAt: later,
+      }),
+    ).toEqual({});
+  });
+
   it('writes an empty task list, and leaves the list alone when absent', () => {
     expect(runStatusRowFields(announce({ taskList: [] }))).toEqual({
       taskList: [],

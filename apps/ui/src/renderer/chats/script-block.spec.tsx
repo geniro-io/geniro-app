@@ -90,7 +90,7 @@ afterEach(() => {
 
 function openFold(container: HTMLElement, slot: string): void {
   const toggle = container.querySelector<HTMLButtonElement>(
-    `[data-slot="${slot}"] > button`,
+    `[data-slot="${slot}-toggle"]`,
   );
   act(() => {
     toggle?.click();
@@ -397,5 +397,78 @@ describe('ScriptBlock — what a script read', () => {
       />,
     );
     expect(calls.querySelector('[data-slot="script-described"]')).toBeNull();
+  });
+});
+
+describe('ScriptBlock — its code and its logs behind two header presses', () => {
+  const ANSWER = JSON.stringify({
+    result: { ok: true },
+    logs: ['first'],
+    calls: 2,
+  });
+  const toggleOf = (container: HTMLElement, slot: string): HTMLButtonElement =>
+    container.querySelector<HTMLButtonElement>(`[data-slot="${slot}"]`)!;
+  const press = (button: HTMLButtonElement): void => {
+    act(() => {
+      button.click();
+    });
+  };
+
+  it('draws Code and Logs and result as icon presses in the header, beside the fold rather than inside it, and no rows for them under the card', () => {
+    const container = render(
+      <ScriptBlock pair={scriptPair(ANSWER, TWO_CALLS)} defaultOpen />,
+    );
+    const header = container.querySelector('[data-slot="block-header"]')!;
+    const disclosure = header.querySelector('button[aria-expanded]')!;
+    for (const [slot, label] of [
+      ['script-code-toggle', 'Code'],
+      ['script-output-toggle', 'Logs and result'],
+    ] as const) {
+      const toggle = toggleOf(container, slot);
+      expect(header.contains(toggle)).toBe(true);
+      expect(disclosure.contains(toggle)).toBe(false);
+      expect(toggle.getAttribute('aria-label')).toBe(label);
+      expect(toggle.getAttribute('aria-pressed')).toBe('false');
+      expect(toggle.getAttribute('title')).toBe(`Show ${label.toLowerCase()}`);
+      expect(toggle.textContent).toBe('');
+    }
+    const body = container.querySelector('[data-slot="block-body"]')!;
+    expect(body.textContent).not.toContain('Logs and result');
+    expect(
+      [...body.querySelectorAll('button')].map((b) => b.textContent?.trim()),
+    ).not.toContain('Code');
+    expect(container.querySelector('[data-slot="script-sections"]')).toBeNull();
+  });
+
+  it('shows the code on its press with the card still shut, and marks the press as pressed until pressed again', () => {
+    const container = render(
+      <ScriptBlock pair={scriptPair(ANSWER, TWO_CALLS)} />,
+    );
+    const code = toggleOf(container, 'script-code-toggle');
+    press(code);
+    expect(container.querySelector('[data-slot="block-body"]')).toBeNull();
+    expect(
+      container.querySelector('[data-slot="script-code"]')?.textContent,
+    ).toContain('const tasks = await geniro.list_tasks({});');
+    expect(code.getAttribute('aria-pressed')).toBe('true');
+    expect(code.getAttribute('title')).toBe('Hide code');
+    expect(container.querySelector('[data-slot="script-output"]')).toBeNull();
+
+    press(toggleOf(container, 'script-output-toggle'));
+    expect(
+      container.querySelector('[data-slot="script-logs"]')?.textContent,
+    ).toBe('first');
+
+    press(code);
+    expect(container.querySelector('[data-slot="script-code"]')).toBeNull();
+    expect(code.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('offers no Logs and result press while the script has no answer yet', () => {
+    const container = render(<ScriptBlock pair={scriptPair(null)} />);
+    expect(toggleOf(container, 'script-code-toggle')).not.toBeNull();
+    expect(
+      container.querySelector('[data-slot="script-output-toggle"]'),
+    ).toBeNull();
   });
 });

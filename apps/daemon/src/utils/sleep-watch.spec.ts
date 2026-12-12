@@ -14,6 +14,12 @@ const HOUR = 60 * MINUTE;
 let warn: ReturnType<typeof vi.fn<(message: string) => void>>;
 let watch: SleepWatch;
 
+/** Whether the watch's ticker is off: a running one reads a four-hour jump as a gap. */
+function tickerStopped(): boolean {
+  vi.setSystemTime(Date.now() + 4 * HOUR);
+  return !watch.check();
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   warn = vi.fn<(message: string) => void>();
@@ -114,7 +120,7 @@ describe('awakeTimeout', () => {
     const fired = vi.fn();
     const timer = awakeTimeout(fired, 30 * MINUTE, watch);
     timer.clear();
-    expect(vi.getTimerCount()).toBe(0);
+    expect(tickerStopped()).toBe(true);
 
     await simulateSleep(4 * HOUR);
     await vi.advanceTimersByTimeAsync(2 * HOUR);
@@ -129,7 +135,7 @@ describe('awakeTimeout', () => {
     expect(fired).toHaveBeenCalledTimes(1);
     // The ticker stops with the last listener. Left subscribed, the next gap
     // re-arms this deadline and it fires again a window later.
-    expect(vi.getTimerCount()).toBe(0);
+    expect(tickerStopped()).toBe(true);
 
     await simulateSleep(4 * HOUR);
     await vi.advanceTimersByTimeAsync(30 * MINUTE);

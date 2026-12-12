@@ -1,20 +1,22 @@
 import {
   BookOpen,
   Braces,
+  FileCode2,
   FilePlus2,
   GitPullRequest,
   KanbanSquare,
   type LucideIcon,
   MessageSquare,
   Pencil,
+  ScrollText,
   Send,
   Trash2,
 } from 'lucide-react';
 import { Fragment, useContext } from 'react';
 
 import { ShowAllButton } from '../components/show-all';
+import { Button } from '../components/ui/button';
 import { CodeBlock } from '../components/ui/code-block';
-import { FoldChevron } from '../components/ui/fold-chevron';
 import { ROW_TEXT_PRESS_CLASS } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
@@ -114,6 +116,19 @@ export function ScriptBlock({
   const outcome = hasOutcome ? (
     <ScriptOutcome summary={summary} issue={issue} view={view} />
   ) : undefined;
+  const codeFold = useWorkFold({
+    memoryKey: memoryKey === undefined ? undefined : `${memoryKey}:code`,
+    collapsible: true,
+    defaultOpen: false,
+  });
+  const outputFold = useWorkFold({
+    memoryKey: memoryKey === undefined ? undefined : `${memoryKey}:output`,
+    collapsible: true,
+    defaultOpen: false,
+  });
+  const output = hasOutput(view);
+  const codeShown = codeFold.open && view.code !== null;
+  const outputShown = outputFold.open && output;
   return (
     <div data-slot="script-card" data-kind={summary.kind} className="min-w-0">
       <BlockShell
@@ -127,7 +142,54 @@ export function ScriptBlock({
         memoryKey={memoryKey}
         collapsible
         toggleLabel="Script"
-        defaultOpen={defaultOpen || holdsElement}>
+        defaultOpen={defaultOpen || holdsElement}
+        headerAction={
+          <span className="flex items-center gap-[2px]">
+            {view.code === null ? null : (
+              <ScriptSectionToggle
+                slot="script-code-toggle"
+                label="Code"
+                icon={<FileCode2 aria-hidden="true" />}
+                pressed={codeFold.open}
+                onToggle={codeFold.toggle}
+              />
+            )}
+            {output ? (
+              <ScriptSectionToggle
+                slot="script-output-toggle"
+                label="Logs and result"
+                icon={<ScrollText aria-hidden="true" />}
+                pressed={outputFold.open}
+                onToggle={outputFold.toggle}
+              />
+            ) : null}
+          </span>
+        }
+        attached={
+          codeShown || outputShown ? (
+            <div
+              data-slot="script-sections"
+              className="flex flex-col gap-[8px] border-t border-border px-[12px] pt-[8px] pb-[10px]">
+              {codeShown ? (
+                <div data-slot="script-code">
+                  <CodeBlock
+                    code={view.code ?? ''}
+                    language="javascript"
+                    header
+                    languageLabel="javascript"
+                  />
+                </div>
+              ) : null}
+              {outputShown ? (
+                <div
+                  data-slot="script-output"
+                  className="flex flex-col gap-[8px]">
+                  <ScriptOutput view={view} />
+                </div>
+              ) : null}
+            </div>
+          ) : null
+        }>
         <div data-slot="script-body" className="flex flex-col">
           {outcome === undefined ? null : (
             <div className="flex px-[12px] pt-[8px] pb-[4px] text-[12px] text-muted-foreground">
@@ -172,35 +234,8 @@ export function ScriptBlock({
                 ? undefined
                 : `Show ${rows.length - SCRIPT_ROWS_SHOWN} more`
             }
-            className="mx-[12px] mt-[4px]"
+            className="mx-[12px] mt-[4px] mb-[8px]"
           />
-          <div className="flex flex-col gap-[8px] px-[12px] pt-[4px] pb-[10px]">
-            <ScriptFold
-              slot="script-code"
-              label="Code"
-              memoryKey={
-                memoryKey === undefined ? undefined : `${memoryKey}:code`
-              }>
-              {view.code === null ? null : (
-                <CodeBlock
-                  code={view.code}
-                  language="javascript"
-                  header
-                  languageLabel="javascript"
-                />
-              )}
-            </ScriptFold>
-            {hasOutput(view) ? (
-              <ScriptFold
-                slot="script-output"
-                label="Logs and result"
-                memoryKey={
-                  memoryKey === undefined ? undefined : `${memoryKey}:output`
-                }>
-                <ScriptOutput view={view} />
-              </ScriptFold>
-            ) : null}
-          </div>
         </div>
       </BlockShell>
     </div>
@@ -555,35 +590,35 @@ function editBodyOf(call: ScriptCallView): ToolBody | null {
   return body?.kind === 'diff' ? body : null;
 }
 
-/** A section of the card that stays folded until pressed, remembered per thread. */
-function ScriptFold({
+/** A header press that shows one of the script's own sections under the card, open or shut; pressed while shown. */
+function ScriptSectionToggle({
   slot,
   label,
-  memoryKey,
-  children,
+  icon,
+  pressed,
+  onToggle,
 }: {
   slot: string;
   label: string;
-  memoryKey?: string;
-  children: React.ReactNode;
+  icon: React.ReactNode;
+  pressed: boolean;
+  onToggle: () => void;
 }): React.JSX.Element {
-  const fold = useWorkFold({
-    memoryKey,
-    collapsible: true,
-    defaultOpen: false,
-  });
   return (
-    <div data-slot={slot} className="flex flex-col gap-[6px]">
-      <button
-        type="button"
-        aria-expanded={fold.open}
-        onClick={fold.toggle}
-        className="flex w-fit items-center gap-[4px] rounded-md text-[12px] text-muted-foreground transition-colors duration-fast hover:text-foreground focus-outline">
-        <FoldChevron open={fold.open} className="size-[14px]" />
-        {label}
-      </button>
-      {fold.open ? children : null}
-    </div>
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      data-slot={slot}
+      aria-label={label}
+      aria-pressed={pressed}
+      title={
+        pressed ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`
+      }
+      onClick={onToggle}
+      className="relative after:absolute after:-inset-x-[1px] after:-inset-y-[6px] aria-pressed:bg-accent aria-pressed:text-foreground">
+      {icon}
+    </Button>
   );
 }
 

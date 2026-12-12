@@ -10,6 +10,7 @@ import {
   renderArtifactPage,
   withInlineImages,
 } from './artifact-page';
+import { ARTIFACT_PALETTE_SCRIPT } from './artifact-palette';
 import { ARTIFACT_LAYER_ORDER, ARTIFACT_THEME_EVENT } from './artifact-runtime';
 
 describe('ARTIFACT_PAGE_CSP', () => {
@@ -362,10 +363,37 @@ describe('the house style', () => {
     }
   });
 
-  it('applies to a page that named no kind, and leaves a prototype its own type and ground', () => {
+  it('gives code the app’s look, over a highlight.js theme the page loads', () => {
+    expect(framed).toMatch(
+      /:where\(pre:not\(\.mermaid\)\) \{ [^}]*background: var\(--geniro-subtle, [^;]*!important;/,
+    );
+    expect(framed).toMatch(
+      /:where\(\.hljs-keyword, [^)]*\) \{ color: var\(--geniro-chart-4, [^;]*!important; \}/,
+    );
+    expect(framed).toContain(
+      ':where(code.hljs, pre code.hljs) { padding: 0 !important; background: transparent !important; color: inherit !important; }',
+    );
+  });
+
+  it('carries the palette script into the framed page and the saved one', () => {
+    for (const out of [
+      renderArtifactPage('<body><p>x</p></body>', 'report'),
+      renderArtifactDocument('<body><p>x</p></body>', 'report'),
+    ]) {
+      expect(out).toContain(
+        `<script data-geniro="palette">${ARTIFACT_PALETTE_SCRIPT}</script>`,
+      );
+      expect(out.indexOf('data-geniro="palette"')).toBeGreaterThan(
+        out.indexOf('data-geniro="house"'),
+      );
+    }
+  });
+
+  it('applies to a page that named no kind, and leaves a prototype its own type, ground and palette', () => {
     expect(houseOf(renderArtifactPage('<p>x</p>'))).toBe(framed);
     const mockup = renderArtifactPage('<body><p>x</p></body>', 'prototype');
     expect(mockup).not.toContain('data-geniro="house"');
+    expect(mockup).not.toContain('data-geniro="palette"');
     expect(mockup).toContain('html, body { background: transparent; }');
     expect(
       renderArtifactDocument('<body><p>x</p></body>', 'prototype'),

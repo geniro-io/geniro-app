@@ -6666,6 +6666,9 @@ describe('McpServerService — what the descriptions tell a model', () => {
       /A look the brief names \("editorial", "paper", "journal"\) shapes the composition only, never the house style\./,
     );
     expect(description).toContain('Pages differ by composition');
+    expect(description).toContain(
+      'It also maps every colour the page’s own CSS and style attributes write to the theme token for its role',
+    );
     for (const invitation of [
       'Choose a specific visual direction',
       'Preserve a requested aesthetic',

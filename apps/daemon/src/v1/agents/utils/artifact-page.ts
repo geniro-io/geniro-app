@@ -8,9 +8,11 @@ import {
   mapImageSources,
   mapMediaSources,
 } from './artifact-html-images';
+import { ARTIFACT_PALETTE_SCRIPT } from './artifact-palette';
 import {
   ARTIFACT_ANSWER_EVENT,
   ARTIFACT_ANSWERS_EVENT,
+  ARTIFACT_CODE_STYLE,
   ARTIFACT_THEME_EVENT,
   themeVar,
   withArtifactRuntime,
@@ -554,8 +556,8 @@ const HEADING_SIZE = { h1: '1.6em', h2: '1.3em', h3: '1.1em', h4: '1em' };
  * `body` itself still wins.
  *
  * How a bare element looks is {@link ELEMENT_STYLE}'s, one layer lower. The
- * type and the ground every page shares whatever its own CSS says are the house
- * style's ({@link houseStyleBlock}); everything else about how a page LOOKS is
+ * type, ground, palette, corners and code every page shares whatever its own
+ * CSS says are the house style's ({@link houseStyleBlock}); the composition is
  * the agent's, and is asked for where the agent can act on it — the
  * `show_artifact` tool's own description.
  *
@@ -710,8 +712,9 @@ const ICON_ELEMENTS =
 const MONO_ELEMENTS = 'code, kbd, samp, pre:not(.mermaid), .g-mono';
 
 /**
- * The house style: the face, the ground, the body text and the heading scale
- * every page shares, whichever agent wrote it and whatever its own CSS says.
+ * The house style: the face, the ground, the body text, the heading scale, the
+ * palette, the corner radius and the code look every page shares, whichever
+ * agent wrote it and whatever its own CSS says.
  *
  * It lives in `geniro-house`, the FIRST layer ({@link ARTIFACT_LAYER_ORDER}),
  * and is written only in `!important` declarations. An important declaration
@@ -722,11 +725,14 @@ const MONO_ELEMENTS = 'code, kbd, samp, pre:not(.mermaid), .g-mono';
  * on the app's ground, and the description no longer has to be obeyed for the
  * pages to agree.
  *
+ * Its palette half is a script ({@link ARTIFACT_PALETTE_SCRIPT}), since CSS
+ * cannot select an element by the colour the page gave it. Code takes the
+ * kit's look ({@link ARTIFACT_CODE_STYLE}) whatever highlight theme it loads.
+ *
  * Icon fonts keep their own face, or their glyphs turn into letters: an empty
  * element has no text of its own, only the glyph its `::before` draws, and the
- * ligature and class-named fonts are listed. Colours,
- * surfaces and layout inside the page stay the page's: the kit and the
- * description ask for them, and forcing them would flatten every component.
+ * ligature and class-named fonts are listed. Layout, spacing and sizes stay the
+ * page's: forcing them would flatten every component.
  */
 function houseStyleBlock(ground: string): string {
   const css = `
@@ -739,8 +745,23 @@ body { font-size: ${BODY_FONT_SIZE} !important; line-height: ${BODY_LINE_HEIGHT}
 :where(h2) { font-size: ${HEADING_SIZE.h2} !important; }
 :where(h3) { font-size: ${HEADING_SIZE.h3} !important; }
 :where(h4) { font-size: ${HEADING_SIZE.h4} !important; }
+${important(ARTIFACT_CODE_STYLE)}
 `.trim();
-  return `<style data-geniro="house">@layer geniro-house {\n${css}\n}</style>`;
+  return `<style data-geniro="house">@layer geniro-house {\n${css}\n}</style><script data-geniro="palette">${ARTIFACT_PALETTE_SCRIPT}</script>`;
+}
+
+/** `css` with every declaration made `!important`. */
+function important(css: string): string {
+  return css.replace(
+    /\{([^}]*)\}/g,
+    (_, body: string) =>
+      `{ ${body
+        .split(';')
+        .map((declaration) => declaration.trim())
+        .filter(Boolean)
+        .map((declaration) => `${declaration} !important;`)
+        .join(' ')} }`,
+  );
 }
 
 /** Geniro's styles for one reading of a page of this kind. */

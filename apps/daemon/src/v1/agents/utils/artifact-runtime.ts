@@ -789,6 +789,27 @@ export const ARTIFACT_RUNTIME_SCRIPT = `
 `.trim();
 
 /**
+ * How code looks: inline code, a block, and highlight.js's token colours. Part
+ * of the kit, and made binding on every page but a prototype by the house style
+ * (`artifact-page.ts`), since a highlight theme loaded from a CDN cannot be
+ * read or rewritten.
+ */
+export const ARTIFACT_CODE_STYLE = `
+:where(code, kbd, pre:not(.mermaid), .g-mono) { font-family: ${themeVar('font-mono')}; }
+:where(:not(pre) > code) { font-size: 0.92em; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, ${themeVar('fg')} 10%, transparent); }
+:where(pre:not(.mermaid)) { padding: 12px; overflow-x: auto; font-size: 12.5px; line-height: 1.5; background: ${themeVar('subtle')}; border-radius: ${themeVar('radius')}; }
+:where(pre.mermaid) { margin: 0; overflow-x: auto; background: transparent; }
+:where(.hljs-comment, .hljs-quote) { color: ${themeVar('muted')}; font-style: italic; }
+:where(.hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-type) { color: ${themeVar('chart-4')}; }
+:where(.hljs-string, .hljs-regexp, .hljs-addition) { color: ${themeVar('chart-2')}; }
+:where(.hljs-number, .hljs-literal, .hljs-symbol) { color: ${themeVar('chart-1')}; }
+:where(.hljs-title, .hljs-section, .hljs-function) { color: ${themeVar('chart-3')}; }
+:where(.hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable) { color: ${themeVar('chart-5')}; }
+:where(.hljs-deletion) { color: ${themeVar('danger')}; }
+:where(code.hljs, pre code.hljs) { padding: 0; background: transparent; color: inherit; }
+`.trim();
+
+/**
  * The component kit: a handful of classes that make a page look like part of
  * the app with no CSS of its own — cards, stat tiles, badges, tables, a kanban
  * board, buttons — plus a highlight.js palette taken from the chart tokens.
@@ -857,17 +878,7 @@ export const ARTIFACT_KIT_STYLE = `
 :where(.g-btn-secondary) { background: ${themeVar('surface')}; color: ${themeVar('fg')}; border-color: ${themeVar('border')}; }
 :where(.g-btn:focus-visible, .g-kanban-card:focus-visible) { outline: 2px solid ${themeVar('primary')}; outline-offset: 2px; }
 :where(svg.lucide) { width: 1em; height: 1em; flex: none; }
-:where(code, kbd, pre:not(.mermaid), .g-mono) { font-family: ${themeVar('font-mono')}; }
-:where(:not(pre) > code) { font-size: 0.92em; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, ${themeVar('fg')} 10%, transparent); }
-:where(pre:not(.mermaid)) { padding: 12px; overflow-x: auto; font-size: 12.5px; line-height: 1.5; background: ${themeVar('subtle')}; border-radius: ${themeVar('radius')}; }
-:where(pre.mermaid) { margin: 0; overflow-x: auto; background: transparent; }
-:where(.hljs-comment, .hljs-quote) { color: ${themeVar('muted')}; font-style: italic; }
-:where(.hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-type) { color: ${themeVar('chart-4')}; }
-:where(.hljs-string, .hljs-regexp, .hljs-addition) { color: ${themeVar('chart-2')}; }
-:where(.hljs-number, .hljs-literal, .hljs-symbol) { color: ${themeVar('chart-1')}; }
-:where(.hljs-title, .hljs-section, .hljs-function) { color: ${themeVar('chart-3')}; }
-:where(.hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable) { color: ${themeVar('chart-5')}; }
-:where(.hljs-deletion) { color: ${themeVar('danger')}; }
+${ARTIFACT_CODE_STYLE}
 `.trim();
 
 /**

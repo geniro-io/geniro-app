@@ -59,6 +59,7 @@ import {
   readTeamSnapshot,
   teamSnapshotOf,
 } from '../../v1/teams/utils/team-snapshot';
+import { ARTIFACT_LOOK_PAGES } from './artifact-looks-pages';
 import {
   finishReadme,
   README_RELEASE_RUN_ID,
@@ -126,6 +127,9 @@ export const INBOX_ONE_PAGE_RUN_ID = '5eed0000-0000-4000-8000-000000000006';
 export const INBOX_QUESTION_PAGES_RUN_ID =
   '5eed0000-0000-4000-8000-000000000007';
 
+/** The artifact-looks thread: a UUID too, since its pages are stored only under a UUID run. */
+export const ARTIFACT_LOOKS_RUN_ID = '5eed0000-0000-4000-8000-000000000008';
+
 /** The fixture runs whose ids are UUIDs, cleared and stamped by name beside the prefix. */
 export const UUID_FIXTURE_RUN_IDS: readonly string[] = [
   RICH_THREAD_RUN_ID,
@@ -135,19 +139,14 @@ export const UUID_FIXTURE_RUN_IDS: readonly string[] = [
   INBOX_QUESTION_PAGES_RUN_ID,
   ANSWERED_CARDS_RUN_ID,
   README_RELEASE_RUN_ID,
+  ARTIFACT_LOOKS_RUN_ID,
 ];
 
-/** Rows keyed by a run the stand scenarios write: the prefix's, and the rich thread's. */
+/** Rows keyed by a run the stand scenarios write: the prefix's, and every UUID fixture run's. */
 const STAND_RUN_ROWS = {
   $or: [
     { runId: { $like: `${STAND_PREFIX}%` } },
-    { runId: RICH_THREAD_RUN_ID },
-    { runId: INBOX_CARDS_RUN_ID },
-    { runId: INBOX_TWO_PAGES_RUN_ID },
-    { runId: INBOX_ONE_PAGE_RUN_ID },
-    { runId: INBOX_QUESTION_PAGES_RUN_ID },
-    { runId: ANSWERED_CARDS_RUN_ID },
-    { runId: README_RELEASE_RUN_ID },
+    ...UUID_FIXTURE_RUN_IDS.map((runId) => ({ runId })),
   ],
 };
 
@@ -167,6 +166,7 @@ export const STAND_SCENARIO_NAMES = [
   'relay-thread',
   'crowded-threads',
   'pinned-cards',
+  'artifact-looks',
   'readme',
 ] as const;
 
@@ -251,14 +251,7 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     const cwd = seedCwd();
     const userDataDir = context.userDataDir ?? environment.userDataDir;
     for (const store of ['attachments', 'artifacts']) {
-      for (const runId of [
-        RICH_THREAD_RUN_ID,
-        INBOX_CARDS_RUN_ID,
-        INBOX_TWO_PAGES_RUN_ID,
-        INBOX_ONE_PAGE_RUN_ID,
-        INBOX_QUESTION_PAGES_RUN_ID,
-        README_RELEASE_RUN_ID,
-      ]) {
+      for (const runId of UUID_FIXTURE_RUN_IDS) {
         rmSync(join(userDataDir, store, runId), {
           recursive: true,
           force: true,
@@ -416,6 +409,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'relay-thread': writeRelayThread,
   'crowded-threads': writeCrowdedThreads,
   'pinned-cards': writePinnedCards,
+  'artifact-looks': writeArtifactLooks,
   readme: writeReadme,
 };
 
@@ -2375,6 +2369,58 @@ function writeInboxCards(
   });
   patchSeededRun(em, 'stand-inbox-failed', { status: 'failed' });
   writeManagerChat(em, cwd);
+}
+
+/**
+ * One finished thread publishing the same kind of content in three looks, and
+ * the journal once more as a prototype, for judging the house style side by side.
+ */
+function writeArtifactLooks(
+  em: EntityManager,
+  cwd: string,
+  userDataDir: string,
+): void {
+  const pages: [string, string, string, ArtifactKind][] = [
+    ['looks-journal', 'Quarterly notes', ARTIFACT_LOOK_PAGES.journal, 'report'],
+    ['looks-neon', 'Deploy 142', ARTIFACT_LOOK_PAGES.neon, 'report'],
+    [
+      'looks-tailwind',
+      'Sprint 48 board',
+      ARTIFACT_LOOK_PAGES.tailwind,
+      'report',
+    ],
+    [
+      'looks-prototype',
+      'Quarterly notes — mockup',
+      ARTIFACT_LOOK_PAGES.journal,
+      'prototype',
+    ],
+  ];
+  writeFinishedThread(em, cwd, {
+    id: 'stand-artifact-looks',
+    runId: ARTIFACT_LOOKS_RUN_ID,
+    title: 'Pages in three looks',
+    minutesAgo: 12,
+    before: [
+      say(
+        'Publish the quarterly notes, the deploy status and the sprint board.',
+      ),
+      ...pages.map(([id, title, html, kind]) =>
+        pageRow(
+          id,
+          title,
+          kind === 'prototype'
+            ? 'The journal look, kept as a mockup.'
+            : 'Written in a look of its own.',
+          writeSeededPage(userDataDir, ARTIFACT_LOOKS_RUN_ID, id, html, kind),
+          kind,
+        ),
+      ),
+    ],
+    summary: 'Published three pages and one mockup.',
+    needsYou: '',
+    report: 'The three pages are up, with the journal once more as a mockup.',
+  });
 }
 
 /** A `show_artifact` row announcing a page of a solo thread, with the kind it was published as. */

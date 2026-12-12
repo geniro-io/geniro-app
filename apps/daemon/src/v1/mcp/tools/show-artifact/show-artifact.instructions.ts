@@ -129,7 +129,12 @@ export function showArtifactInstructions(
     '(transparent in the app, the theme background in a saved or shared copy) and its text colour, body ' +
     'text at 14px and one size, weight and line height for each heading h1–h4. So write no ' +
     'font-family, font import, html or body background, heading size, letter-spacing or capitals of ' +
-    'your own: the app overrides them. A look the brief names ("editorial", "paper", "journal") shapes ' +
+    'your own: the app overrides them. It also maps every colour the page’s own CSS and style ' +
+    'attributes write to the theme token for its role — a background to the ground, a surface or a ' +
+    'subtle panel, text to the body or muted colour, a border to the border, the page’s main accent to ' +
+    '--geniro-primary, a green, amber or red to success, warning or danger — gives corners the app’s ' +
+    'radius, and gives code the app’s look whatever highlight theme the page loads; SVG, canvas charts ' +
+    'and pictures keep their colours. A look the brief names ("editorial", "paper", "journal") shapes ' +
     'the composition only, never the house style. Colour every surface and text from the theme tokens: ' +
     '--geniro-fg, --geniro-muted, --geniro-bg, --geniro-surface, --geniro-subtle, ' +
     '--geniro-border, --geniro-primary, --geniro-primary-fg, --geniro-success, --geniro-warning, ' +

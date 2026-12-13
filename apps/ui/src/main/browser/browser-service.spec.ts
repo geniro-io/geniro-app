@@ -590,6 +590,60 @@ describe('BrowserService', () => {
     expect(service.getTab('run-1', 't2')?.openedBy).toBe('Dev');
   });
 
+  it.each(['', 'about:blank', 'about:blank#waiting'])(
+    'hosts the blank window a page opens (%j) as a tab keeping the contents Electron made, so the page can send it on',
+    async (url) => {
+      const { service } = makeService();
+      await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+      const guest = newContents();
+
+      const outcome = h.views[0]?.webContents.windowOpenHandler?.({ url });
+      const hosted = outcome?.createWindow?.({ webContents: guest });
+
+      expect(outcome?.action).toBe('allow');
+      expect(hosted).toBe(guest);
+      expect(h.views[1]?.webContents).toBe(guest);
+      expect(guest.loadURL).not.toHaveBeenCalled();
+      expect(service.state('run-1').activeTabId).toBe('t2');
+    },
+  );
+
+  it('loads nothing into a blank noopener popup and records no address for it', async () => {
+    const { service } = makeService();
+    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+
+    h.views[0]?.webContents
+      .windowOpenHandler?.({ url: 'about:blank' })
+      .createWindow?.({});
+
+    expect(h.views[1]?.webContents.loadURL).not.toHaveBeenCalled();
+    expect(service.state('run-1').recent).toEqual(['https://stand.test/']);
+  });
+
+  it('holds a blank popup to the hosts the running agent operation approves until its first page', async () => {
+    const { service } = makeService();
+    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+    const tab = service.getTab('run-1', 't1');
+    const op = new AgentOp({ memberName: 'Dev', allowedHosts: ['stand.test'] });
+    service.attachAgentOp(tab as NonNullable<typeof tab>, op);
+    const guest = newContents();
+    const handler = h.views[0]?.webContents.windowOpenHandler;
+    handler?.({ url: 'about:blank' }).createWindow?.({ webContents: guest });
+    const navigate = (url: string): boolean => {
+      const preventDefault = vi.fn();
+      guest.emit('will-navigate', { url, preventDefault });
+      return preventDefault.mock.calls.length > 0;
+    };
+
+    expect(navigate('https://evil.test/')).toBe(true);
+    expect(op.blockedHost).toBe('evil.test');
+    expect(navigate('https://stand.test/signin')).toBe(false);
+
+    guest.emit('did-navigate', {}, 'https://stand.test/signin', 200, 'OK');
+
+    expect(navigate('https://evil.test/')).toBe(false);
+  });
+
   it('moves the view into the pop-out over its own pane, without loadURL', async () => {
     const { service, main, createPopout } = makeService();
     await service.openTab('run-1', 'https://stand.test/', { openedBy: null });

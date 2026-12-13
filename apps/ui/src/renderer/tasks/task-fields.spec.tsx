@@ -393,6 +393,16 @@ describe('TaskRunConfigRows', () => {
       },
     });
 
+    it('gives a long team name’s row a second line on a phone, the name giving up width first', async () => {
+      renderRunConfig(onClaudeProject({ agentKind: 'codex' }));
+      await flush();
+
+      const row = button('Use project agent').parentElement!;
+      expect(row.className.split(' ')).toContain('max-sm:flex-wrap');
+      const picker = button('Agent or team for this task');
+      expect(picker.className.split(' ')).toContain('min-w-0');
+    });
+
     function taggedRows(): string[] {
       return [...el().querySelectorAll('[data-slot="inherited-tag"]')].map(
         (tag) => tag.parentElement?.previousElementSibling?.textContent ?? '',

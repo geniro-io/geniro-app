@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { McpServerRow, type McpServerRowProps } from './mcp-server-row';
+import { McpSignInOnMac } from './mcp-sign-in-panel';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -119,18 +120,21 @@ describe('McpServerRow', () => {
     ).not.toBeNull();
   });
 
-  it('says on a phone the state it shows in its own column on a desktop', () => {
-    const row = renderRow({ line: 'node stand-mcp-echo.mjs' });
+  it.each(['regular', 'compact'] as const)(
+    'says on a phone the state it shows in its own column on a desktop (%s)',
+    (density) => {
+      const row = renderRow({ density, line: 'node stand-mcp-echo.mjs' });
 
-    const phoneState = row.querySelector<HTMLElement>(
-      '[data-slot="mcp-row-phone-state"]',
-    );
-    expect(phoneState?.className.split(' ')).toContain('sm:hidden');
-    expect(phoneState?.textContent).toBe('Ready · 1 tool');
-    expect(
-      row.querySelector('[data-slot="mcp-row-state"]')?.className.split(' '),
-    ).toContain('max-sm:hidden');
-  });
+      const phoneState = row.querySelector<HTMLElement>(
+        '[data-slot="mcp-row-phone-state"]',
+      );
+      expect(phoneState?.className.split(' ')).toContain('sm:hidden');
+      expect(phoneState?.textContent).toBe('Ready · 1 tool');
+      expect(
+        row.querySelector('[data-slot="mcp-row-state"]')?.className.split(' '),
+      ).toContain('max-sm:hidden');
+    },
+  );
 
   it('moves the source tag onto the state line on a phone, shown whole or not at all', () => {
     const row = renderRow({ tag: 'Global' });
@@ -201,6 +205,30 @@ describe('McpServerRow', () => {
       row.querySelector('[data-slot="mcp-server-phone-line"]')?.textContent,
     ).toBe('Connection closed');
   });
+
+  it.each([
+    ['regular', 'pl-[40px]'],
+    ['compact', 'pl-[28px]'],
+  ] as const)(
+    'gives the sign-in note its own line on a phone, under the name (%s)',
+    (density, indent) => {
+      const row = renderRow({ density, fix: <McpSignInOnMac /> });
+      const note = row.querySelector('[data-slot="mcp-sign-in-on-mac"]')!;
+      const fix = note.closest<HTMLElement>('[data-slot="mcp-row-fix"]')!;
+      const only = 'max-sm:has-[[data-slot=mcp-sign-in-on-mac]]:';
+
+      expect(fix.parentElement!.className.split(' ')).toContain(
+        `${only}flex-wrap`,
+      );
+      expect(fix.className.split(' ')).toEqual(
+        expect.arrayContaining([
+          `${only}order-last`,
+          `${only}w-full`,
+          `${only}${indent}`,
+        ]),
+      );
+    },
+  );
 
   it('draws a compact row on one line, with no line under the name', () => {
     const row = renderRow({

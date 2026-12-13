@@ -413,7 +413,7 @@ function OwedTag({ state }: { state: WaitState }): React.JSX.Element | null {
 
 function RunnerLabel({ runner }: { runner: Runner }): React.JSX.Element {
   return (
-    <span className="flex min-w-0 items-center gap-[6px]">
+    <span className="flex min-w-min flex-1 items-center gap-[6px]">
       {runner.kind === 'agent' ? (
         <Bot className="size-[12px] shrink-0" aria-hidden />
       ) : runner.members.length === 0 ? (
@@ -425,7 +425,9 @@ function RunnerLabel({ runner }: { runner: Runner }): React.JSX.Element {
           ringClassName="ring-card"
         />
       )}
-      <span className="min-w-0 truncate">{runner.name}</span>
+      <span className="w-0 min-w-[48px] flex-1 truncate" title={runner.name}>
+        {runner.name}
+      </span>
     </span>
   );
 }

@@ -914,6 +914,15 @@ describe('GraphView', () => {
     expect(pane.closest('.flow-touch-scroll')).not.toBeNull();
   });
 
+  it('ends the phone column with room to scroll its last card above the page’s corner', async () => {
+    await draw({ threads: graphThreadsOf(4), narrow: true });
+
+    const column = container.querySelector('.flow-touch-scroll')!;
+    expect(column.nextElementSibling?.getAttribute('data-slot')).toBe(
+      'graph-corner-room',
+    );
+  });
+
   it('leaves the desktop canvas’s pane to React Flow, which pans it by drag', async () => {
     await draw({ threads: graphThreadsOf(4), narrow: false });
 

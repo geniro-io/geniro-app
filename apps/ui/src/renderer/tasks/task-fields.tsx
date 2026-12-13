@@ -89,7 +89,8 @@ export function PropertyRow({
   children,
 }: {
   name: string;
-  wrap?: boolean;
+  /** `phone`: only where the row is too narrow to share a line. */
+  wrap?: boolean | 'phone';
   align?: 'center' | 'top';
   /** The 32px row of a compact block (the project page's autopilot rows). */
   dense?: boolean;
@@ -115,7 +116,7 @@ export function PropertyRow({
         className={cn(
           'flex min-w-0 flex-1 gap-[6px] text-[12.5px]',
           stacked ? 'flex-col' : 'items-center',
-          wrap && 'flex-wrap',
+          wrap === 'phone' ? 'max-sm:flex-wrap' : wrap && 'flex-wrap',
         )}>
         {children}
       </div>
@@ -534,7 +535,7 @@ export function TaskRunConfigRows({
           than an empty control. That last case is why the row is drawn
           even when nothing is set: it is the ONLY thing on screen that can
           explain a board where every start is refused. */}
-      <PropertyRow name="Agent">
+      <PropertyRow name="Agent" wrap="phone">
         <TargetSelect
           value={effectiveTarget ?? ''}
           teams={teams}

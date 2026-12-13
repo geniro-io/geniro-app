@@ -1517,6 +1517,12 @@ function GraphCanvas({
                 preventScrolling={false}
               />
             </div>
+            {/* The page's corner (its chat toggle and working pill) floats over the column's last card. */}
+            <div
+              aria-hidden="true"
+              data-slot="graph-corner-room"
+              className="h-[72px]"
+            />
           </div>
           {phoneCard === undefined || phoneThread === undefined ? null : (
             <PhoneThreadCard

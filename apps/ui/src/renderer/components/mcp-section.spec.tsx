@@ -659,7 +659,10 @@ describe('McpSection — Geniro servers', () => {
     const row = el.querySelector<HTMLElement>(
       '[data-slot="mcp-geniro-row"][data-mcp-server="stand-echo"]',
     )!;
-    expect(row.textContent.match(/1 tool/g)).toHaveLength(1);
+    // Each width draws one of the two places the status word stands in.
+    const onDesktop = row.cloneNode(true) as HTMLElement;
+    onDesktop.querySelector('[data-slot="mcp-row-phone-state"]')!.remove();
+    expect(onDesktop.textContent.match(/1 tool/g)).toHaveLength(1);
     expect(row.textContent).toContain('Geniro');
   });
 

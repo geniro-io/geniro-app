@@ -96,6 +96,8 @@ export function TargetSelect({
   return (
     <Select
       variant="ghost"
+      // A team's name is the user's own text, so this chip gives up width first.
+      flexible
       value={value}
       {...(label === undefined ? {} : { triggerLabel: label })}
       aria-label={ariaLabel}

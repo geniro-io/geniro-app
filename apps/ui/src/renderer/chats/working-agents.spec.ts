@@ -509,6 +509,7 @@ describe('workingRowKeys', () => {
     membersInTurn: [],
     lead: null,
     callees: new Set(),
+    inCalls: new Set(),
     callsOut: false,
     awaitingAnswer: new Set(),
     ...over,
@@ -532,6 +533,20 @@ describe('workingRowKeys', () => {
         lead: 'manager',
         membersInTurn: ['engineer'],
         callees: new Set(['engineer']),
+      }),
+      CHAT,
+    );
+    expect([...keys].sort()).toEqual(['engineer', 'manager']);
+  });
+
+  it('shows the lead at the tail beside a member working only in calls the daemon no longer lists as running', () => {
+    const keys = workingRowKeys(
+      facts({
+        team: true,
+        running: true,
+        lead: 'manager',
+        membersInTurn: ['engineer'],
+        inCalls: new Set(['engineer']),
       }),
       CHAT,
     );
@@ -603,6 +618,19 @@ describe('workingRowKeys', () => {
         running: true,
         lead: 'manager',
         callsOut: true,
+      });
+      expect([...agentWaitKeys(f, workingRowKeys(f, CHAT))]).toEqual([
+        'manager',
+      ]);
+    });
+
+    it('names the lead as waiting for agents while a member works only in calls', () => {
+      const f = facts({
+        team: true,
+        running: true,
+        lead: 'manager',
+        membersInTurn: ['engineer'],
+        inCalls: new Set(['engineer']),
       });
       expect([...agentWaitKeys(f, workingRowKeys(f, CHAT))]).toEqual([
         'manager',

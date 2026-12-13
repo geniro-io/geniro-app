@@ -595,6 +595,29 @@ export function windowHoldsStatus(
 }
 
 /**
+ * The members whose every live turn is in a call, the lead excepted: its row is
+ * the transcript's tail, while theirs belongs in the call's card.
+ */
+export function membersWorkingOnlyInCalls(
+  activity: ReadonlyMap<string, AgentActivity>,
+  lead: string | null,
+): Set<string> {
+  return new Set(
+    [...activity]
+      .filter(
+        ([memberId, agent]) =>
+          memberId !== CHAT_AGENT_KEY &&
+          memberId !== lead &&
+          agent.activeTurns > 0 &&
+          (agent.mainTurnLive === undefined
+            ? agent.mainTurnStarts === 0
+            : !agent.mainTurnLive),
+      )
+      .map(([memberId]) => memberId),
+  );
+}
+
+/**
  * The agents' activity, completed from the DAEMON's node rows where the loaded
  * window holds none of a node's status history.
  *

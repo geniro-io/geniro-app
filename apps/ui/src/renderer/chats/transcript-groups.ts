@@ -5838,6 +5838,11 @@ export function withLiveText(
    * made runs: they read `Waiting for agents`, not a rotating word.
    */
   agentWaits: ReadonlySet<string> = new Set(),
+  /**
+   * Members whose live turns are all in calls: a working row of theirs is drawn
+   * inside a card, never as a block of its own.
+   */
+  inCalls: ReadonlySet<string> = new Set(),
 ): TranscriptEntry[] {
   if (liveText.size === 0 && workingAgents.size === 0) {
     return blocks as TranscriptEntry[];
@@ -5849,10 +5854,6 @@ export function withLiveText(
    * below and the working fallback cannot disagree about which nodes those are.
    */
   const openCallees = openCallCallees(blocks);
-  /**
-   * Open calls with no card in the window. The working-agents card narrates
-   * their callees, so a live row of theirs is dropped, never drawn at the end.
-   */
   const drawnCallIds = new Set(
     collectCallBlocks(blocks).flatMap((block) => block.callIds),
   );
@@ -5870,10 +5871,10 @@ export function withLiveText(
       )
       .flatMap((block) => block.callIds),
   );
-  const undrawnOpenCalls = new Set<string>();
+  // An open call with no card in the window is narrated by the working-agents
+  // card, so its callee gets no row of its own.
   for (const [callId, callee] of daemonOpenCalls) {
     if (!drawnCallIds.has(callId)) {
-      undrawnOpenCalls.add(callId);
       openCallees.add(callee);
     }
   }
@@ -5927,10 +5928,11 @@ export function withLiveText(
     if (keyCallId !== null && finishedLiveCalls.has(keyCallId)) {
       continue;
     }
-    spokenFor.add(spokenKey(key));
-    if (keyCallId !== null && undrawnOpenCalls.has(keyCallId)) {
+    // A call's row with no card to go into is drawn nowhere.
+    if (keyCallId !== null && !drawnCallIds.has(keyCallId)) {
       continue;
     }
+    spokenFor.add(spokenKey(key));
     // Words render as the assistant message they are about to become; a
     // reasoning stretch rides the `reasoning` kind, carrying whatever its CLI
     // gives — the thinking TEXT where it discloses it, a running token count,
@@ -5994,7 +5996,9 @@ export function withLiveText(
     // when the conversation has moved past the card.
     const workingNode = nodeIdOf(key);
     if (
-      (workingNode !== null && openCallees.has(workingNode)) ||
+      (workingNode !== null &&
+        (openCallees.has(workingNode) ||
+          (inCalls.has(workingNode) && !enclosingCallees.has(workingNode)))) ||
       spokenFor.has(spokenKey(key))
     ) {
       continue;

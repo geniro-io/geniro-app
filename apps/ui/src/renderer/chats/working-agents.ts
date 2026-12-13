@@ -326,6 +326,8 @@ export interface WorkingRowFacts {
   lead: string | null;
   /** Members answering a call that runs: their row is drawn inside the call. */
   callees: ReadonlySet<string>;
+  /** Members whose live turns are all in calls: their row is never the tail. */
+  inCalls: ReadonlySet<string>;
   /** A call the run has out: running, or queued behind the run's turn cap. */
   callsOut: boolean;
   /** Agents parked on a card the user has to answer, by live-text key. */
@@ -353,7 +355,9 @@ export function workingRowKeys(
     for (const member of facts.membersInTurn) {
       keys.add(member);
     }
-    const drawnAtTail = [...keys].some((member) => !facts.callees.has(member));
+    const drawnAtTail = [...keys].some(
+      (member) => !facts.callees.has(member) && !facts.inCalls.has(member),
+    );
     const allParked =
       keys.size > 0 &&
       [...keys].every((member) => facts.awaitingAnswer.has(member));
@@ -374,8 +378,8 @@ export function anyCallOut(calls: readonly RunCallState[]): boolean {
 
 /**
  * The working-row keys that wait on agents alone: a team's lead that has ended
- * its turn while a call it made is still out. A lead in a turn of its own is
- * drawn by that turn, so it waits on nothing.
+ * its turn while a call it made is still out or a member works only in calls. A
+ * lead in a turn of its own is drawn by that turn, so it waits on nothing.
  */
 export function agentWaitKeys(
   facts: WorkingRowFacts,
@@ -385,7 +389,7 @@ export function agentWaitKeys(
   const lead = facts.lead;
   if (
     facts.team &&
-    facts.callsOut &&
+    (facts.callsOut || facts.inCalls.size > 0) &&
     lead !== null &&
     keys.has(lead) &&
     !facts.membersInTurn.includes(lead)

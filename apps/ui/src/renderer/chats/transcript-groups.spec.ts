@@ -5813,21 +5813,22 @@ describe('withLiveText', () => {
 
   it('does NOT double up for a callee whose live key carries its call id', () => {
     // A callee's live plane is keyed `<node>::<callId>` while the working set
-    // names the NODE, so a callee with no open card on screen drew `Thinking…`
-    // AND `Working…` — the two keys could never match.
+    // names the NODE, so a callee with no OPEN card drew `Thinking…` AND
+    // `Working…` — the two keys could never match.
     const entries = withLiveText(
-      [],
-      new Map([['poet::call-9', live({ thinkingStretch: 1 })]]),
+      carriedOnCall(false),
+      new Map([['poet::call-1', live({ thinkingStretch: 1 })]]),
       new Set(['poet']),
     );
 
-    const rows = entries.flatMap((entry) =>
-      entry.type === 'turn-block' ? entry.entries : [],
+    const rows = calleeBlock(entries).entries.filter(
+      (entry) => entry.type === 'item' && liveRowKind(entry.item.payload),
     );
-    expect(rows).toHaveLength(1);
-    expect(liveRowKind((rows[0] as { item: ChatItem }).item.payload)).toBe(
-      'thinking',
-    );
+    expect(
+      rows.map((entry) =>
+        liveRowKind((entry as { item: ChatItem }).item.payload),
+      ),
+    ).toEqual(['thinking']);
   });
 
   it('writes a callee’s live words into ITS call when the node is serving two at once', () => {
@@ -6232,6 +6233,85 @@ describe('withLiveText', () => {
       ),
     ).toEqual(['message', 'approval_verdict', 'message']);
     expect(liveRowPayload(overlaid)).toMatchObject({ text: 'working on it' });
+  });
+
+  describe('a member working only in calls', () => {
+    const withWorking = (
+      blocks: readonly TranscriptEntry[],
+      working: readonly string[],
+      inCalls: readonly string[],
+      liveText: ReadonlyMap<string, LiveState> = new Map(),
+    ): TranscriptEntry[] =>
+      withLiveText(
+        blocks,
+        liveText,
+        new Set(working),
+        null,
+        new Map(),
+        new Map(),
+        null,
+        null,
+        new Set(),
+        new Set(inCalls),
+      );
+    const noCard = (): TranscriptEntry[] =>
+      buildTurnBlocks(
+        groupTranscript([
+          item('message', { text: 'Waiting on the Poet.' }, 'orch'),
+        ]),
+      );
+    const rowsOf = (
+      entries: readonly TranscriptEntry[],
+      memberId: string,
+    ): TranscriptEntry[] =>
+      entries.flatMap((entry) => {
+        if (entry.type === 'item') {
+          return entry.item.memberId === memberId ? [entry] : [];
+        }
+        return 'entries' in entry ? rowsOf(entry.entries, memberId) : [];
+      });
+
+    it('opens no block of its own when its call has no card in the window', () => {
+      const entries = withWorking(noCard(), ['orch', 'poet'], ['poet']);
+
+      expect(rowsOf(entries, 'poet')).toEqual([]);
+      expect(rowsOf(entries, 'orch')).toHaveLength(2);
+    });
+
+    it('is still drawn inside the settled card it carries on in', () => {
+      const entries = withWorking(carriedOnCall(false), ['poet'], ['poet']);
+
+      const tail = calleeBlock(entries).entries.at(-1);
+      expect(
+        tail?.type === 'item' ? liveRowKind(tail.item.payload) : null,
+      ).toBe('working');
+    });
+
+    it('draws no live words of a call whose card is not in the window', () => {
+      const entries = withWorking(
+        noCard(),
+        ['poet'],
+        ['poet'],
+        new Map([['poet::call-7', live({ text: 'Booting the stand' })]]),
+      );
+
+      expect(rowsOf(entries, 'poet')).toEqual([]);
+    });
+
+    it('keeps the row of its own conversation beside a call it has no card for', () => {
+      const entries = withWorking(
+        noCard(),
+        ['poet'],
+        [],
+        new Map([['poet::call-7', live({ thinkingStretch: 1 })]]),
+      );
+
+      expect(
+        rowsOf(entries, 'poet').map((row) =>
+          row.type === 'item' ? liveRowKind(row.item.payload) : null,
+        ),
+      ).toEqual(['working']);
+    });
   });
 });
 

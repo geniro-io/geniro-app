@@ -147,6 +147,7 @@ import {
   computeAgentActivity,
   displayStatus,
   MAIN_THREAD_ID,
+  membersWorkingOnlyInCalls,
   subagentThreadsByAgent,
   threadsOf,
   windowHoldsStatus,
@@ -384,6 +385,7 @@ import {
 } from './run-sign-ins';
 import {
   callEndedPerDaemon,
+  withDaemonCallEndings,
   withDurableDelegates,
   withDurableShells,
   withoutDaemonEndedShells,
@@ -7662,9 +7664,17 @@ export function Chats({
   // Live per-agent state for the agents panel, derived purely from the
   // transcript (status items count parallel turns; call items list threads;
   // turn_complete usage carries context/spend).
+  const stateCalls = useMemo(
+    () => new Map(runState.calls.map((call) => [call.callId, call] as const)),
+    [runState.calls],
+  );
   const windowActivity = useMemo(
-    () => computeAgentActivity(foldItems, callStarts),
-    [foldItems, callStarts],
+    () =>
+      computeAgentActivity(
+        withDaemonCallEndings(foldItems, stateCalls, runState),
+        callStarts,
+      ),
+    [foldItems, callStarts, stateCalls, runState.throughSeq],
   );
   // A node whose status rows are above the loaded page takes its status from
   // the daemon's own `node_state` — see `withDurableNodeStatus`. The run ROW
@@ -7787,13 +7797,21 @@ export function Chats({
    * when it has an unsettled turn. Both are read from state the transcript
    * already derives, so nothing new has to be tracked to answer it.
    */
-  const { keys: workingAgents, waiting: agentWaiting } = useMemo(() => {
+  const {
+    keys: workingAgents,
+    waiting: agentWaiting,
+    inCalls: agentsInCalls,
+  } = useMemo(() => {
     // A window from the MIDDLE of the conversation is history: whatever turn
     // it shows open ended somewhere below it, and what is working now belongs
     // under the tail, which is not on screen. Drawing the row here put a live
     // "Tuning… 224h 12m" under the first message of an archived thread.
     if (!activeRun || awayFromTail) {
-      return { keys: new Set<string>(), waiting: new Set<string>() };
+      return {
+        keys: new Set<string>(),
+        waiting: new Set<string>(),
+        inCalls: new Set<string>(),
+      };
     }
     const facts = {
       team: Boolean(activeRun.teamId),
@@ -7809,11 +7827,16 @@ export function Chats({
         .map(([memberId]) => memberId),
       lead: runLead,
       callees: new Set(runningCallCallees(runState.calls).values()),
+      inCalls: membersWorkingOnlyInCalls(activity, runLead),
       callsOut: anyCallOut(runState.calls),
       awaitingAnswer,
     };
     const keys = workingRowKeys(facts, CHAT_LIVE_KEY);
-    return { keys, waiting: agentWaitKeys(facts, keys) };
+    return {
+      keys,
+      waiting: agentWaitKeys(facts, keys),
+      inCalls: facts.inCalls,
+    };
   }, [
     activeRun,
     activity,
@@ -8011,6 +8034,7 @@ export function Chats({
             activeRun?.holdingFor ?? null,
             activeRun?.holdingUnit ?? null,
             agentWaiting,
+            agentsInCalls,
           ),
     [
       threadOpening,
@@ -8024,6 +8048,7 @@ export function Chats({
       activeRun?.holdingFor,
       activeRun?.holdingUnit,
       agentWaiting,
+      agentsInCalls,
     ],
   );
   useEffect(() => {
@@ -8473,11 +8498,11 @@ export function Chats({
     // and the run itself has no turn at all; a chat is the other way round.
     // The two transcripts are scanned as the different things they are.
     () =>
-      scanTurns(transcriptRows, {
+      scanTurns(withDaemonCallEndings(transcriptRows, stateCalls, runState), {
         nodeScoped:
           activeRun?.teamId !== null && activeRun?.teamId !== undefined,
       }),
-    [transcriptRows, activeRun?.teamId],
+    [transcriptRows, activeRun?.teamId, stateCalls, runState.throughSeq],
   );
   const turnDurations = turnScan.durations;
   /** What this whole thread has worked, for the header. */
@@ -9172,9 +9197,6 @@ export function Chats({
             : (totals.cacheReadTokens ?? 0) + (totals.cacheCreationTokens ?? 0),
       };
     };
-    const stateCalls = new Map(
-      runState.calls.map((call) => [call.callId, call] as const),
-    );
     /**
      * The pool member a conversation runs on: its newest call's card when the
      * window holds one (which sees a hand-off the moment it lands), else the
@@ -11447,15 +11469,12 @@ export function Chats({
     if (activeRun?.teamId === null || activeRun?.teamId === undefined) {
       return [];
     }
-    const callsById = new Map(
-      runState.calls.map((call) => [call.callId, call] as const),
-    );
     // A card open on a page that holds its start and not its end is over by
     // the daemon's word once every call it holds is (`callEndedPerDaemon`).
     const open = openCallBlocks(durableEntries).filter(
       (block) =>
         !block.callIds.every(
-          (callId) => callEndedPerDaemon(callsById, runState, callId) !== null,
+          (callId) => callEndedPerDaemon(stateCalls, runState, callId) !== null,
         ),
     );
     return workingAgentRows({

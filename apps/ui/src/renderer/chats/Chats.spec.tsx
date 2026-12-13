@@ -5632,6 +5632,248 @@ describe('Chats — a team run’s rows that live in a call', () => {
   });
 });
 
+describe('Chats — a team thread re-opened after more than a page of new rows', () => {
+  beforeEach(() => {
+    history.replaceState(null, '');
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const teamRun: ChatRun = {
+    ...run1,
+    id: 'w1',
+    title: 'Dev team',
+    teamId: 'dev-team',
+    agentKind: null,
+  };
+  const team = {
+    name: 'Dev team',
+    members: [
+      { id: 'lead', name: 'Lead', agent: 'claude', approval: 'auto' },
+      { id: 'builder', name: 'Builder', agent: 'claude', approval: 'auto' },
+    ],
+    triggers: [{ kind: 'first-message', member: 'lead' }],
+    instructionBlocks: [],
+  };
+  const at = (minute: number): string =>
+    `2026-11-15T12:${String(minute).padStart(2, '0')}:00.000Z`;
+  const row = (
+    seq: number,
+    kind: ChatItem['kind'],
+    memberId: string | null,
+    payload: Record<string, unknown>,
+    extra: Partial<ChatItem> = {},
+  ): ChatItem => ({
+    id: `w1-${seq}`,
+    runId: 'w1',
+    memberId,
+    seq,
+    kind,
+    role: null,
+    payload,
+    createdAt: at(0),
+    ...extra,
+  });
+  const callRow = (
+    seq: number,
+    status: string,
+    callId: string,
+    minute: number,
+  ): ChatItem =>
+    row(
+      seq,
+      'status',
+      'builder',
+      { nodeId: 'builder', status, callId },
+      { inCall: callId, createdAt: at(minute) },
+    );
+  const started = (seq: number, callId: string): ChatItem =>
+    row(seq, 'call_started', 'lead', {
+      callId,
+      callerNodeId: 'lead',
+      calleeNodeId: 'builder',
+      message: 'Build it.',
+      mode: 'async',
+    });
+  const answered = (seq: number, callId: string, minute: number): ChatItem =>
+    row(
+      seq,
+      'call_result',
+      'lead',
+      {
+        callId,
+        callerNodeId: 'lead',
+        calleeNodeId: 'builder',
+        status: 'ok',
+      },
+      { createdAt: at(minute) },
+    );
+  const openedPage = {
+    items: [
+      row(1, 'message', null, { text: 'Build it.' }, { role: 'user' }),
+      row(2, 'message', 'lead', { text: 'Handing it over.' }),
+      started(3, 'call-2'),
+    ],
+    anchors: [callRow(4, 'running', 'call-2', 1)],
+  };
+  const newestPage = {
+    items: [
+      row(500, 'status', 'lead', { nodeId: 'lead', status: 'running' }),
+      row(501, 'message', 'lead', { text: 'Another round.' }),
+      started(502, 'call-3'),
+      answered(505, 'call-3', 12),
+      row(506, 'message', 'lead', { text: 'Reading the answer.' }),
+    ],
+    anchors: [
+      callRow(503, 'running', 'call-3', 10),
+      callRow(504, 'completed', 'call-3', 12),
+    ],
+  };
+  const stateCall = (
+    callId: string,
+    startSeq: number,
+    endedAt: string | null,
+  ): RunStateDto['calls'][number] => ({
+    callId,
+    callerMemberId: 'lead',
+    calleeMemberId: 'builder',
+    title: null,
+    brief: null,
+    mode: 'async',
+    thread: null,
+    callerConversationId: null,
+    startSeq,
+    startedAt: at(0),
+    endedAt,
+    status: endedAt === null ? 'running' : 'completed',
+    queued: false,
+    member: null,
+  });
+
+  const liveRows = (container: HTMLElement): HTMLElement[] => [
+    ...container.querySelectorAll<HTMLElement>('.live-row-in'),
+  ];
+  const memberBlockHeads = (container: HTMLElement): string[] =>
+    [
+      ...container.querySelectorAll<HTMLElement>(
+        '[data-role="turn-block"] [data-slot="turn-block-header"]',
+      ),
+    ]
+      .map((header) => header.textContent ?? '')
+      .filter((text) => text.includes('Builder'));
+  const faceRinged = (container: HTMLElement): boolean =>
+    [
+      ...container.querySelectorAll<HTMLElement>(
+        '[data-slot="header-members"] > [data-working]',
+      ),
+    ].some((face) => face.querySelector('[title*="Builder"]') !== null);
+  const panelCard = (container: HTMLElement): HTMLElement | undefined =>
+    [
+      ...container.querySelectorAll<HTMLElement>(
+        '[data-slot="agent-cards"] > li',
+      ),
+    ].find((card) =>
+      card
+        .querySelector('[data-slot="agent-title"]')
+        ?.textContent?.includes('Builder'),
+    );
+
+  it.each([
+    ['desktop', false],
+    ['phone', true],
+  ])(
+    'draws only the lead’s live row and rings no member whose call ended in the gap (%s)',
+    async (_width, narrow) => {
+      vi.stubGlobal(
+        'matchMedia',
+        vi.fn((query: string) => ({
+          matches: narrow,
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        })),
+      );
+      openAtSmallestPage();
+      let reopened = false;
+      teamApi.listTeamRuns.mockResolvedValue([teamRun]);
+      teamApi.getTeamRunSnapshot.mockResolvedValue({ team });
+      api.readRunState.mockImplementation(async () => ({
+        ...emptyRunState(),
+        throughSeq: reopened ? 506 : 4,
+        calls: reopened
+          ? [stateCall('call-2', 3, at(5)), stateCall('call-3', 502, at(12))]
+          : [stateCall('call-2', 3, null)],
+      }));
+      api.listRunItems.mockImplementation(
+        (args: { runId: string; afterSeq?: number; beforeSeq?: number }) => {
+          if (args.runId !== 'w1') {
+            return [msg(1, 'user', 'hi')];
+          }
+          if (args.afterSeq === undefined) {
+            return reopened ? newestPage : openedPage;
+          }
+          return args.beforeSeq === undefined
+            ? Array.from({ length: SMALL_PAGE + 1 }, (_, index) =>
+                row(10 + index, 'message', 'lead', { text: 'step' }),
+              )
+            : [];
+        },
+      );
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      setInspectorOpen('w1', true);
+      await clickRun(container, 'Dev team');
+      await flushChats();
+      expect(faceRinged(container)).toBe(true);
+
+      await clickRun(container, 'My chat');
+      await flushChats();
+      reopened = true;
+      await clickRun(container, 'Dev team');
+      await flushChats();
+      await flushChats();
+
+      expect(container.textContent).toContain('Reading the answer.');
+      expect(liveRows(container)).toHaveLength(1);
+      expect(memberBlockHeads(container)).toEqual([]);
+      expect(faceRinged(container)).toBe(false);
+      if (!narrow) {
+        const card = panelCard(container);
+        expect(
+          card
+            ?.querySelector('[data-slot="agent-status"]')
+            ?.getAttribute('data-status'),
+        ).toBe('completed');
+        expect(card?.querySelector('[data-slot="agent-work"]')).toBeNull();
+      }
+
+      await act(async () => {
+        emitItem(
+          row(
+            600,
+            'status',
+            'builder',
+            {
+              nodeId: 'builder',
+              status: 'running',
+              callId: 'call-2',
+              offTurn: true,
+            },
+            { inCall: 'call-2', createdAt: at(20) },
+          ),
+        );
+      });
+      await flushChats();
+
+      expect(faceRinged(container)).toBe(true);
+      expect(liveRows(container)).toHaveLength(1);
+      expect(memberBlockHeads(container)).toEqual([]);
+    },
+  );
+});
+
 describe('Chats — what the transcript says the agent is doing', () => {
   it('draws no "Working…" row under a question waiting for an answer', async () => {
     // A parked question leaves the run running, so every signal said the agent

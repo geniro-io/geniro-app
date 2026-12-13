@@ -1,4 +1,5 @@
 import type {
+  ItemDto,
   OpenShell,
   RunCallState,
   RunDelegateState,
@@ -8,6 +9,7 @@ import type {
 import type { AgentThread } from './agent-activity';
 import type { ShellRun } from './shell-activity';
 import { subagentRef } from './subagent-payload';
+import { payloadString } from './transcript-payload';
 
 /**
  * The readouts' half of the run-state merge (`use-run-state.ts`): what the
@@ -181,4 +183,49 @@ export function callEndedPerDaemon(
   return call === undefined
     ? null
     : endedPerDaemon(state, call.startSeq, call.status);
+}
+
+/**
+ * The rows with the call turns' endings the window never got: a `running` row
+ * no later row closes, whose call the daemon says is over, reads as that call
+ * ended. One written after the call's end is the callee carrying on by itself.
+ */
+export function withDaemonCallEndings(
+  rows: readonly ItemDto[],
+  calls: ReadonlyMap<string, RunCallState>,
+  state: Pick<RunStateDto, 'throughSeq'>,
+): readonly ItemDto[] {
+  const closed = new Set<string>();
+  let changed = false;
+  const next = [...rows];
+  for (let index = next.length - 1; index >= 0; index -= 1) {
+    const row = next[index]!;
+    const callId =
+      row.kind === 'status' ? payloadString(row.payload, 'callId') : null;
+    if (callId === null) {
+      continue;
+    }
+    if (payloadString(row.payload, 'status') !== 'running') {
+      closed.add(callId);
+      continue;
+    }
+    const call = calls.get(callId);
+    if (
+      closed.has(callId) ||
+      call === undefined ||
+      call.endedAt === null ||
+      Date.parse(row.createdAt) > Date.parse(call.endedAt)
+    ) {
+      continue;
+    }
+    const status = endedPerDaemon(state, row.seq, call.status);
+    if (status !== null) {
+      next[index] = {
+        ...row,
+        payload: { ...(row.payload as object), status },
+      };
+      changed = true;
+    }
+  }
+  return changed ? next : rows;
 }

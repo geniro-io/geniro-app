@@ -230,9 +230,23 @@ describe('the page runtime', () => {
     EventListenerOrEventListenerObject,
     boolean,
   ][];
+  // A runtime watches the document for as long as it lives, so each one is
+  // disconnected with its test, or it acts on the next test's page.
+  let observers: MutationObserver[];
+  const RealMutationObserver = window.MutationObserver;
   beforeEach(() => {
     listeners = [];
     documentListeners = [];
+    observers = [];
+    vi.stubGlobal(
+      'MutationObserver',
+      class extends RealMutationObserver {
+        constructor(callback: MutationCallback) {
+          super(callback);
+          observers.push(this);
+        }
+      },
+    );
     const add = window.addEventListener.bind(window);
     vi.spyOn(window, 'addEventListener').mockImplementation(
       (type: string, handler: EventListenerOrEventListenerObject) => {
@@ -255,6 +269,11 @@ describe('the page runtime', () => {
     // The runtime's DOMContentLoaded work is queued on a timer; drained here so
     // it cannot fire inside the next test against that test's stubs.
     await flush();
+    for (const observer of observers) {
+      observer.disconnect();
+    }
+    await flush();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
     for (const [type, handler] of listeners) {
       window.removeEventListener(type, handler);
@@ -295,22 +314,11 @@ describe('the page runtime', () => {
   });
 
   describe('wide tables', () => {
-    let observed: MutationObserver[];
     let sized: ((entries: { target: Element }[]) => void)[];
-    const RealMutationObserver = window.MutationObserver;
 
     beforeEach(() => {
-      observed = [];
       sized = [];
-      vi.stubGlobal(
-        'MutationObserver',
-        class extends RealMutationObserver {
-          constructor(callback: MutationCallback) {
-            super(callback);
-            observed.push(this);
-          }
-        },
-      );
+      // A frame is a timer here, so `flush` runs what the runtime scheduled.
       vi.stubGlobal('requestAnimationFrame', (work: FrameRequestCallback) => {
         setTimeout(() => work(0), 0);
         return 0;
@@ -321,13 +329,6 @@ describe('the page runtime', () => {
         }
         observe(): void {}
       };
-    });
-
-    afterEach(() => {
-      for (const observer of observed) {
-        observer.disconnect();
-      }
-      vi.unstubAllGlobals();
     });
 
     // jsdom lays nothing out, so each box's width is the one given here.

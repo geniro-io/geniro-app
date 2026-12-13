@@ -55,8 +55,15 @@ export interface FakeGroupChild {
   readonly stdinChunks: string[];
 }
 
+/**
+ * Past every real pid (Linux stops at 4_194_304, macOS at 99_998). A
+ * `process.kill` spy sees the whole worker, so under a reachable number a real
+ * child's late SIGKILL is counted as the double's.
+ */
+export const UNREAL_PID = 9_400_000;
+
 /** Build a fake group-spawned child. `pid` doubles as the process-group id. */
-export function fakeGroupChild(pid = 4242): FakeGroupChild {
+export function fakeGroupChild(pid = UNREAL_PID): FakeGroupChild {
   const emitter = new EventEmitter();
   const stdout = new PassThrough();
   const stderr = new PassThrough();
@@ -108,7 +115,7 @@ export function fakeGroupChild(pid = 4242): FakeGroupChild {
  */
 export function spawnAnswering(
   stdout: string,
-  pid = 4242,
+  pid = UNREAL_PID,
   onSpawn?: (args: readonly string[], options: Record<string, unknown>) => void,
 ): typeof spawn {
   return ((

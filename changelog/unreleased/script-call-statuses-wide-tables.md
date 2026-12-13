@@ -5,4 +5,4 @@
 
 ### Internal
 
-- Two tests no longer depend on how fast the machine is, and the startup tests leave no background process or throwaway profile behind
+- Tests no longer depend on how fast or busy the machine is, and the startup tests leave no background process or throwaway profile behind

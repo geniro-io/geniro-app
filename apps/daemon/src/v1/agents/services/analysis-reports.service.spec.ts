@@ -2060,3 +2060,270 @@ describe('AnalysisReportsService — tool items', () => {
     ).toBe(true);
   });
 });
+
+describe('checkItems — the review of the team text', () => {
+  const free = { ...ITEM.impact, minutesSaved: 0, costSavedUsd: null };
+  const finding = (
+    extra: Partial<RecommendationItem> = {},
+  ): RecommendationItem => ({
+    ...ITEM,
+    evidence: [],
+    impact: free,
+    finding: 'duplicate',
+    sources: [
+      { path: 'members/a/role', quote: 'x' },
+      { path: 'members/b/role', quote: 'x' },
+    ],
+    ...extra,
+  });
+  const option = (id: 'a' | 'b') => ({
+    id,
+    label: id,
+    consequence: 'then',
+    edits: ITEM.edits!,
+  });
+  const contradiction = (
+    extra: Partial<RecommendationItem> = {},
+  ): RecommendationItem =>
+    finding({
+      finding: 'contradiction',
+      edits: undefined,
+      options: [option('a'), option('b')],
+      ...extra,
+    });
+  const check = (...items: RecommendationItem[]) =>
+    checkItems({ hotspots: [], items }, 'team', true, new Set());
+
+  it('takes a finding the team text alone shows, with no run cited and nothing saved', () => {
+    expect(check(finding())).toEqual([]);
+    expect(check(finding({ impact: { ...free, costSavedUsd: 0 } }))).toEqual(
+      [],
+    );
+    expect(check(contradiction())).toEqual([]);
+  });
+
+  it.each(['verbose', 'stale', 'audience', 'language'] as const)(
+    'takes a %s finding naming one place, and refuses it naming none',
+    (kind) => {
+      const one = [{ path: 'members/a/role', quote: 'x' }];
+
+      expect(check(finding({ finding: kind, sources: one }))).toEqual([]);
+      expect(check(finding({ finding: kind, sources: [] }))).toEqual([
+        expect.stringContaining('sources'),
+      ]);
+    },
+  );
+
+  it.each(['duplicate', 'contradiction'] as const)(
+    'refuses a %s naming fewer than two places',
+    (kind) => {
+      const item = kind === 'contradiction' ? contradiction : finding;
+
+      expect(
+        check(item({ sources: [{ path: 'members/a/role', quote: 'x' }] })),
+      ).toEqual([expect.stringContaining('at least 2')]);
+      expect(check(item({ sources: undefined }))).toEqual([
+        expect.stringContaining('at least 2'),
+      ]);
+    },
+  );
+
+  it.each([
+    ['minutes', { minutesSaved: 3, costSavedUsd: null }],
+    ['dollars', { minutesSaved: 0, costSavedUsd: 0.2 }],
+    ['added cost', { minutesSaved: -2, costSavedUsd: null }],
+  ])('refuses %s claimed with no run cited', (_case, impact) => {
+    expect(check(finding({ impact: { ...free, ...impact } }))).toEqual([
+      expect.stringContaining('no run is cited'),
+    ]);
+    expect(
+      check(
+        finding({
+          evidence: [{ seq: 4, quote: 'waiting' }],
+          impact: { ...free, ...impact },
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it('refuses a team item with neither a finding nor a cited run', () => {
+    expect(check(finding({ finding: undefined, sources: undefined }))).toEqual([
+      expect.stringContaining('cite at least one row'),
+    ]);
+  });
+
+  it('takes a team item with edits, and refuses one with neither edits nor options or both', () => {
+    expect(check(ITEM)).toEqual([]);
+    expect(check({ ...ITEM, edits: undefined })).toEqual([
+      expect.stringContaining('`edits`'),
+    ]);
+    expect(check(finding({ options: [option('a'), option('b')] }))).toEqual(
+      expect.arrayContaining([expect.stringContaining('one of the two')]),
+    );
+  });
+
+  it('keeps options for contradictions, and a contradiction for options', () => {
+    expect(
+      check(
+        finding({
+          edits: undefined,
+          options: [option('a'), option('b')],
+        }),
+      ),
+    ).toEqual([expect.stringContaining('only a contradiction')]);
+    expect(
+      check(contradiction({ options: undefined, edits: ITEM.edits })),
+    ).toEqual([expect.stringContaining('a contradiction carries `options`')]);
+    expect(
+      check(contradiction({ options: [option('a'), option('a')] })),
+    ).toEqual([expect.stringContaining('an id of its own')]);
+  });
+
+  it('asks every other target for its change in words, its evidence, and none of the team fields', () => {
+    const repo: RecommendationItem = {
+      ...PROSE,
+      id: 'R-1',
+      target: 'repo',
+      kind: 'check',
+      location: 'package.json:1',
+    };
+
+    expect(check(repo)).toEqual([]);
+    expect(check({ ...repo, change: undefined })).toEqual([
+      'R-1: `change` is missing — the exact change',
+    ]);
+    expect(check({ ...repo, evidence: [] })).toEqual([
+      'R-1: cite at least one row of the analysed runs',
+    ]);
+    expect(
+      check({
+        ...repo,
+        edits: ITEM.edits,
+        options: [option('a'), option('b')],
+        finding: 'duplicate',
+        sources: [{ path: 'members/a/role', quote: 'x' }],
+      }),
+    ).toEqual([
+      expect.stringContaining('`edits`'),
+      expect.stringContaining('`options`'),
+      expect.stringContaining('`finding`'),
+      expect.stringContaining('`sources`'),
+    ]);
+  });
+
+  it('names the problems of every item at once', () => {
+    const problems = check(
+      finding({ sources: [] }),
+      { ...ITEM, id: 'W-2', edits: undefined },
+      finding({ id: 'W-3', impact: { ...free, minutesSaved: 4 } }),
+    );
+
+    expect(problems).toHaveLength(3);
+    expect(problems.map((problem) => problem.split(':')[0])).toEqual([
+      'W-1',
+      'W-2',
+      'W-3',
+    ]);
+  });
+});
+
+describe('AnalysisReportsService — the instruction review', () => {
+  const SCOPE = { chars: 120, approxTokens: 30, fields: 4, members: 2 };
+
+  function reporter(extra: Partial<AnalysisTurn> = {}) {
+    const written: { kind: string; payload: Record<string, unknown> }[] = [];
+    const service = new AnalysisReportsService(
+      { fork: () => ({}) } as unknown as EntityManager,
+      {
+        getById: () => Promise.resolve({ teamId: 'dev-team' }),
+      } as unknown as RunDao,
+      {
+        existingSeqs: (_runId: string, seqs: number[]) =>
+          Promise.resolve(new Set(seqs)),
+      } as unknown as ItemDao,
+      {
+        read: () =>
+          Promise.resolve({
+            fold: { lanes: [] },
+            timeline: {
+              wallMs: 0,
+              activeMs: 0,
+              waitingOnUserMs: 0,
+              criticalPathMs: 0,
+              sinks: [],
+            },
+          }),
+      } as unknown as ThreadTimelineService,
+      { enabled: true } as MemoryService,
+      {
+        analysedTeamOf: () => Promise.resolve({ slug: 'dev-team' }),
+        foldRuns: () => Promise.resolve([]),
+        cardPullRequests: () => Promise.resolve(new Map()),
+      } as unknown as ThreadReaderService,
+      {} as ProjectScopeService,
+    );
+    const analysis = service.sinkFor(
+      {
+        analysisRunId: 'analysis',
+        sourceRunId: 'source',
+        snapshotSeq: 9,
+        sourceWorking: false,
+        ...extra,
+      },
+      (kind, payload) => {
+        written.push({ kind, payload: payload as Record<string, unknown> });
+        return Promise.resolve({ seq: 30 } as ItemWire);
+      },
+    );
+    const report = (whole: Record<string, unknown>) =>
+      analysis.report(
+        { whole: { hotspots: [], items: [], ...whole } },
+        {
+          versionIndex: null,
+          population: null,
+          reviewTeamText: () =>
+            Promise.resolve({
+              hash: 'h1',
+              scope: SCOPE,
+              problems: [],
+              measured: new Map(),
+            }),
+        },
+      );
+    return { report, written };
+  }
+
+  const team = {
+    slug: 'dev-team',
+    runs: [{ runId: 'source', snapshotSeq: 9, working: false }],
+  };
+
+  it('refuses a team analysis card without instructionReview, recording nothing', async () => {
+    const { report, written } = reporter({ team });
+
+    expect(await report({})).toMatchObject({
+      status: 'refused',
+      reason: expect.stringContaining('instructionReview is missing'),
+    });
+    expect(written).toEqual([]);
+  });
+
+  it("records a team analysis card with a review and no items, carrying the daemon's scope counts and the team hash", async () => {
+    const { report, written } = reporter({ team });
+
+    expect(
+      await report({ instructionReview: { checked: 'Nothing repeats.' } }),
+    ).toMatchObject({ status: 'recorded' });
+    expect(written[0]?.payload).toMatchObject({
+      instructionReview: { checked: 'Nothing repeats.', scope: SCOPE },
+      team: { slug: 'dev-team', hash: 'h1' },
+    });
+  });
+
+  it('asks no instructionReview of a thread analysis, even of a team run', async () => {
+    const { report, written } = reporter();
+
+    expect(await report({})).toMatchObject({ status: 'recorded' });
+    expect(written[0]?.payload).not.toHaveProperty('instructionReview');
+  });
+});

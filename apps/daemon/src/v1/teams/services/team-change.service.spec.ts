@@ -1,4 +1,5 @@
 import {
+  mkdir,
   mkdtemp,
   readdir,
   readFile,
@@ -7,7 +8,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -22,8 +23,10 @@ import type { ProjectDao } from '../../projects/dao/project.dao';
 import { member, teamOf } from '../__tests__/team-builders';
 import type { TeamChangeLogDao } from '../dao/team-change-log.dao';
 import type { Team, TeamChangeLogRecord } from '../teams.types';
+import { textEditsOf } from '../utils/card-edits';
 import { configDirToken } from '../utils/config-dir-redaction';
 import { TEAM_BACKUP_DIR } from '../utils/team-backup';
+import type { TeamEdit } from '../utils/team-edits';
 import { teamSnapshotOf } from '../utils/team-snapshot';
 import { teamVersionOf } from '../utils/team-version';
 import type { FreshSessionBaseService } from './fresh-session-base.service';
@@ -79,6 +82,7 @@ const FASTER: Team = {
 describe('TeamChangeService', () => {
   let dir: string;
   let store: TeamStoreService;
+  let card: unknown;
   let applies: unknown[];
   let logged: TeamChangeLogRecord[];
   let overlayStore: TeamOverlayStoreService;
@@ -90,6 +94,7 @@ describe('TeamChangeService', () => {
     dir = await mkdtemp(join(tmpdir(), 'geniro-change-'));
     store = new TeamStoreService({ teamsDir: dir });
     await store.create(WF, 'dev-team');
+    card = CARD;
     applies = [{ cardSeq: 3, ids: ['W-1', 'W-2'] }];
     logged = [];
     overlayStore = new TeamOverlayStoreService({ teamsDir: dir });
@@ -121,7 +126,7 @@ describe('TeamChangeService', () => {
             seq === 3
               ? {
                   kind: 'recommendations',
-                  payload: JSON.stringify(CARD),
+                  payload: JSON.stringify(card),
                 }
               : null,
           ),
@@ -1013,5 +1018,187 @@ describe('TeamChangeService', () => {
         settings: expect.objectContaining({ customInstructions: 'Be brief.' }),
       }),
     ]);
+  });
+  describe('a card whose items carry their edits', () => {
+    const BUILDER_TEXT = 'Run the tests. Keep commits small.';
+    const REVIEWER_TEXT = 'Read the whole diff.';
+    const FASTER_EDIT = {
+      find: 'Run the tests.',
+      replace: 'Run the affected tests.',
+    };
+    const BRIEF_EDIT = {
+      path: 'members/reviewer/instructions',
+      value: 'Read the diff.',
+    };
+
+    async function fileCard(): Promise<void> {
+      const stored = await store.get('dev-team');
+      const team: Team = {
+        ...stored.team,
+        members: [
+          { ...stored.team.members[0]!, instructions: BUILDER_TEXT },
+          { ...stored.team.members[1]!, instructions: REVIEWER_TEXT },
+        ],
+      };
+      await store.save('dev-team', team, stored.hash);
+      const item = (
+        id: string,
+        edits: TeamEdit[],
+      ): Record<string, unknown> => ({
+        ...CARD.items[0]!,
+        id,
+        title: `Title of ${id}`,
+        change: 'in words',
+        edits,
+        changes: textEditsOf(team, edits),
+      });
+      card = {
+        ...CARD,
+        team: { slug: 'dev-team', hash: await hash() },
+        items: [item('W-1', [FASTER_EDIT]), item('W-2', [BRIEF_EDIT])],
+      };
+    }
+
+    const onlyIds = (ids: string[]) =>
+      change({
+        edits: null,
+        authority: {
+          kind: 'apply',
+          analysisRunId: 'analysis',
+          ids,
+          baseHash: null,
+        },
+      });
+
+    const file = () => readFile(join(dir, 'dev-team.team.yaml'), 'utf8');
+
+    async function userSaves(
+      memberIndex: number,
+      instructions: string,
+    ): Promise<void> {
+      const stored = await store.get('dev-team');
+      const members = stored.team.members.map((each, index) =>
+        index === memberIndex ? { ...each, instructions } : each,
+      );
+      await store.save('dev-team', { ...stored.team, members }, stored.hash);
+    }
+
+    it("writes exactly the named items' card edits in one save with one backup", async () => {
+      await fileCard();
+
+      const result = await onlyIds(['W-1', 'W-2']);
+
+      expect(result).toMatchObject({ saved: true });
+      const team = (await store.get('dev-team')).team;
+      expect(team.members.map((each) => each.instructions)).toEqual([
+        'Run the affected tests. Keep commits small.',
+        'Read the diff.',
+      ]);
+      expect(await readdir(join(dir, TEAM_BACKUP_DIR))).toHaveLength(1);
+      expect(logged).toHaveLength(1);
+      expect(logged[0]).toMatchObject({ recommendationIds: ['W-1', 'W-2'] });
+    });
+
+    it('leaves an unselected item and the project overlay file untouched', async () => {
+      await fileCard();
+      const overlayFile = overlayStore.pathOf('dev-team', 'p1');
+      await mkdir(dirname(overlayFile), { recursive: true });
+      await writeFile(overlayFile, 'members: {}\n');
+
+      await onlyIds(['W-1']);
+
+      const team = (await store.get('dev-team')).team;
+      expect(team.members[1]!.instructions).toBe(REVIEWER_TEXT);
+      expect(await readFile(overlayFile, 'utf8')).toBe('members: {}\n');
+    });
+
+    it('refuses edits sent for items that carry their own, writing nothing', async () => {
+      await fileCard();
+      const before = await file();
+
+      const result = await change({ ids: ['W-1'] });
+
+      expect(result).toMatchObject({ saved: false, error: 'EDITS_ON_CARD' });
+      expect(await file()).toBe(before);
+      expect(logged).toEqual([]);
+    });
+
+    it('saves though the library changed elsewhere after the card was filed, keeping that change', async () => {
+      await fileCard();
+      await userSaves(0, `${BUILDER_TEXT} Ask before rebasing.`);
+
+      const result = await onlyIds(['W-1', 'W-2']);
+
+      expect(result).toMatchObject({ saved: true });
+      expect(
+        (await store.get('dev-team')).team.members.map(
+          (each) => each.instructions,
+        ),
+      ).toEqual([
+        'Run the affected tests. Keep commits small. Ask before rebasing.',
+        'Read the diff.',
+      ]);
+    });
+
+    it('writes nothing once the text an item changes was rewritten after the card', async () => {
+      await fileCard();
+      await userSaves(1, 'Read the whole diff twice.');
+      const before = await file();
+
+      const result = await onlyIds(['W-1', 'W-2']);
+
+      expect(result).toMatchObject({
+        saved: false,
+        error: 'CHANGED_UNDER_CARD',
+      });
+      expect(await file()).toBe(before);
+      expect(logged).toEqual([]);
+      await expect(readdir(join(dir, TEAM_BACKUP_DIR))).rejects.toThrow();
+    });
+
+    it('refuses a contradiction applied with no option picked, writing nothing', async () => {
+      await fileCard();
+      const items = (card as { items: Record<string, unknown>[] }).items;
+      const { edits, changes, ...rest } = items[0]!;
+      card = {
+        ...(card as object),
+        items: [
+          {
+            ...rest,
+            options: [
+              { id: 'a', label: 'A', consequence: 'c', edits, changes },
+              { id: 'b', label: 'B', consequence: 'c', edits, changes },
+            ],
+          },
+        ],
+      };
+      const before = await file();
+
+      expect(await onlyIds(['W-1'])).toMatchObject({
+        saved: false,
+        error: 'CHOICE_NEEDED',
+      });
+      expect(await file()).toBe(before);
+    });
+
+    it('still saves an older card through edits and the hash, held to English', async () => {
+      const written = [{ path: 'members/reviewer/model', value: 'sonnet' }];
+
+      const foreign = await change({
+        edits: [
+          {
+            path: 'members/reviewer/instructions',
+            value: 'Проверяй все тесты.',
+          },
+        ],
+      });
+      const english = await change({ edits: written });
+
+      expect(foreign).toMatchObject({ saved: false, error: 'NOT_ENGLISH' });
+      expect(english).toMatchObject({ saved: true });
+      expect((await store.get('dev-team')).team.members[1]).toMatchObject({
+        model: 'sonnet',
+      });
+    });
   });
 });

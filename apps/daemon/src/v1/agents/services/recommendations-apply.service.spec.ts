@@ -6,6 +6,8 @@ import type { Run } from '../../runs/entity/run.entity';
 import type {
   CardRecommendationItem,
   ItemWire,
+  RecommendationChoices,
+  RecommendationOption,
   RecommendationsPayload,
 } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
@@ -381,5 +383,105 @@ describe('RecommendationsApplyService.keep', () => {
     }
     expect(sendMessage).not.toHaveBeenCalled();
     expect(recordApply).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('RecommendationsApplyService.apply — a contradiction', () => {
+  const option = (id: RecommendationOption['id']) => ({
+    id,
+    label: `Keep rule ${id}`,
+    consequence: 'The team follows it.',
+    edits: [{ path: 'members/reviewer/role', value: `Role ${id}` }],
+    changes: [
+      {
+        path: 'members/reviewer/role',
+        before: 'Reviews.',
+        after: `Role ${id}`,
+      },
+    ],
+  });
+  const CONTRADICTION: CardRecommendationItem = {
+    ...item('W-2', 'Two rules disagree'),
+    change: 'in words',
+    finding: 'contradiction',
+    options: [option('a'), option('b')],
+  };
+  const PLAIN: CardRecommendationItem = {
+    ...item('W-1', 'Shorten the block'),
+    change: 'in words',
+    edits: [{ path: 'name', value: 'x' }],
+    changes: [{ path: 'name', before: 'y', after: 'x' }],
+  };
+  const card = {
+    payload: JSON.stringify({ ...CARD, items: [PLAIN, CONTRADICTION] }),
+  };
+  const press = (ids: string[], choices?: RecommendationChoices) => ({
+    cardSeq: 5,
+    ids,
+    ...(choices === undefined ? {} : { choices }),
+    clientMessageId: 'press-1',
+  });
+
+  it.each<[string, RecommendationChoices | undefined]>([
+    ['no pick', undefined],
+    ['a pick for another item only', { 'W-1': 'a' }],
+    ['an option the item does not have', { 'W-2': 'c' }],
+  ])('refuses %s with CHOICE_NEEDED and sends nothing', async (_c, choices) => {
+    const { service, sendMessage } = build({ card });
+
+    await expect(
+      service.apply('analysis', press(['W-1', 'W-2'], choices)),
+    ).rejects.toMatchObject({ errorCode: 'CHOICE_NEEDED' });
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('persists the pick and only picks of applied contradictions on the message', async () => {
+    const { service, sendMessage } = build({ card });
+
+    await service.apply(
+      'analysis',
+      press(['W-1', 'W-2'], { 'W-2': 'b', 'W-1': 'a' }),
+    );
+
+    const options = (
+      sendMessage.mock.calls[0] as unknown as [
+        string,
+        string,
+        unknown[],
+        { apply: unknown },
+      ]
+    )[3];
+    expect(options.apply).toEqual({
+      cardSeq: 5,
+      ids: ['W-1', 'W-2'],
+      choices: { 'W-2': 'b' },
+    });
+  });
+
+  it('tells the analysis which option was picked and that the card holds the edits', async () => {
+    const { service, sendMessage } = build({ card });
+
+    await service.apply('analysis', press(['W-2'], { 'W-2': 'b' }));
+
+    const text = (sendMessage.mock.calls[0] as unknown as [string, string])[1];
+    expect(text).toContain('The user picked option b: Keep rule b');
+    expect(text).toContain('save_team_change');
+    expect(text).toContain('members/reviewer/role');
+    expect(text).not.toContain('Keep rule a');
+    expect(text).not.toContain('Role b');
+  });
+
+  it('asks no pick for a contradiction left unticked, and sends no choices', async () => {
+    const { service, sendMessage } = build({ card });
+
+    await service.apply('analysis', press(['W-1']));
+
+    const call = sendMessage.mock.calls[0] as unknown as [
+      string,
+      string,
+      unknown[],
+      { apply: unknown },
+    ];
+    expect(call[3].apply).toEqual({ cardSeq: 5, ids: ['W-1'] });
   });
 });

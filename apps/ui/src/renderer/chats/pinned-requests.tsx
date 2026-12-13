@@ -14,6 +14,7 @@ import { cn } from '../components/ui/utils';
 import { DOCK_COLUMN_GUTTER } from './chat-column';
 import { threadQuestionRelayOfRow } from './thread-question-card';
 import { useThreadFlag } from './thread-ui-memory';
+import { useDraftRoom } from './use-draft-room';
 
 export const pinnedRequestsFoldedKey = (pinnedId: string): string =>
   `pinned-requests:folded:${pinnedId}`;
@@ -249,6 +250,8 @@ export function PinnedRequests<T extends DockCard>({
     wasFolded.current = folded;
   }, [newestId, folded, show, newestIsRequest, shownIsRequest]);
   const idPrefix = useId();
+  const dockRef = useRef<HTMLDivElement>(null);
+  useDraftRoom(dockRef);
   const tabbed = requests.length > 1;
   const action = folded
     ? questions
@@ -260,6 +263,7 @@ export function PinnedRequests<T extends DockCard>({
   const Glyph = signIns ? KeyRound : MessageCircleQuestion;
   return (
     <div
+      ref={dockRef}
       data-slot="pinned-request"
       // A role that can carry a name, so a screen-reader user typing into the
       // composer learns the turn has stopped on them. Not `aria-live`: the card

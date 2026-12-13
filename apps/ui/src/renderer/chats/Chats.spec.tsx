@@ -12130,7 +12130,9 @@ describe('Chats queued messages', () => {
     // two font sizes, where a pixel height would be six on one of them.
     for (const box of [start, followUp]) {
       const cap = classesOf(box).find((token) => token.startsWith('max-h-'));
-      expect(cap).toBe(`max-h-[calc(${COMPOSER_MAX_LINES}lh+1.375rem)]`);
+      expect(cap).toContain(
+        `max-h-[min(calc(${COMPOSER_MAX_LINES}lh+1.375rem),`,
+      );
     }
   });
 

@@ -272,11 +272,8 @@ export function PinnedRequests<T extends DockCard>({
             ? 'Sign-in waiting on you'
             : 'Request waiting on your answer'
       }
-      // Half of the chat column at most on a desktop; on a phone whatever the
-      // transcript's own minimum leaves, so a question with its options and its
-      // answer field stands whole. A taller card scrolls inside.
       style={DOCK_COLUMN_GUTTER}
-      className="flex max-h-[50%] min-h-0 shrink flex-col max-sm:max-h-none">
+      className="flex min-h-0 shrink flex-col">
       <div
         data-slot="pinned-request-panel"
         data-open={folded ? undefined : ''}

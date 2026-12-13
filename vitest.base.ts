@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 import swc from 'unplugin-swc';
 
 /**
@@ -14,9 +16,15 @@ import swc from 'unplugin-swc';
  */
 export const SUITE_TIMEZONE = 'America/Los_Angeles';
 
+/** See `vitest.tmpdir.ts`: no suite leaves anything in the system temp directory. */
+export const SUITE_GLOBAL_SETUP = [
+  resolve(import.meta.dirname, 'vitest.tmpdir.ts'),
+];
+
 export const defineBaseConfig = () => ({
   test: {
     env: { TZ: SUITE_TIMEZONE },
+    globalSetup: SUITE_GLOBAL_SETUP,
   },
   plugins: [
     swc.vite({

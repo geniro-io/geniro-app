@@ -17928,7 +17928,11 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     await act(async () => create.fail(lost()));
     expect(box(container).value).toBe('start here');
 
-    api.createChat.mockResolvedValue({ ...run1, id: 'r-new' });
+    api.createChat.mockResolvedValue({
+      ...run1,
+      id: 'r-new',
+      status: 'pending',
+    });
     api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'start here'));
     await act(async () => retry(container)!.click());
 
@@ -17962,6 +17966,84 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     expect(runIds[1]).not.toBe(runIds[0]);
   });
 
+  const startedUnder = (): string[] =>
+    api.createChat.mock.calls.map(
+      ([request]) =>
+        (request as { createChatDto: { runId: string } }).createChatDto.runId,
+    );
+
+  const sentInto = (): [string, string][] =>
+    api.sendChatMessage.mock.calls.map(([request]) => {
+      const { runId, sendMessageDto } = request as {
+        runId: string;
+        sendMessageDto: { text: string };
+      };
+      return [runId, sendMessageDto.text];
+    });
+
+  async function loseFirstPress(): Promise<HTMLElement> {
+    const { client } = makeClient();
+    const container = await mount(client);
+    await write(container, 'start here');
+    api.createChat.mockRejectedValueOnce(lost());
+    await press(container, 'Send');
+    api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'start over'));
+    await write(container, 'start over');
+    return container;
+  }
+
+  it('sends an edited first message into the chat the lost press asked for', async () => {
+    const container = await loseFirstPress();
+    api.createChat.mockResolvedValue({
+      ...run1,
+      id: 'r-new',
+      status: 'pending',
+    });
+    await press(container, 'Send');
+
+    expect(startedUnder()).toHaveLength(2);
+    expect(new Set(startedUnder()).size).toBe(1);
+    expect(sentInto()).toEqual([['r-new', 'start over']]);
+    expect(box(container).value).toBe('');
+  });
+
+  it.each([
+    ['written in', { status: 'completed' as const }],
+    [
+      'archived',
+      { status: 'pending' as const, archivedAt: '2026-01-01T00:00:00.000Z' },
+    ],
+  ])(
+    'starts another chat when the one a lost press made has been %s since',
+    async (_how, since) => {
+      const container = await loseFirstPress();
+      api.createChat
+        .mockResolvedValueOnce({ ...run1, id: 'r-used', ...since })
+        .mockResolvedValue({ ...run1, id: 'r-new', status: 'pending' });
+      await press(container, 'Send');
+
+      const [first, repeated, another] = startedUnder();
+      expect(startedUnder()).toHaveLength(3);
+      expect(repeated).toBe(first);
+      expect(another).not.toBe(first);
+      expect(sentInto()).toEqual([['r-new', 'start over']]);
+    },
+  );
+
+  it('asks under a new id once the new chat’s own settings change after a lost press', async () => {
+    const container = await loseFirstPress();
+    api.createChat.mockResolvedValue({
+      ...run1,
+      id: 'r-new',
+      status: 'pending',
+    });
+    await pickMenuRow(container, targetTrigger(container), 'cursor-agent');
+    await press(container, 'Send');
+
+    expect(startedUnder()).toHaveLength(2);
+    expect(startedUnder()[1]).not.toBe(startedUnder()[0]);
+  });
+
   const NOT_TAKEN = {
     'the phone is still offline': new TypeError('Failed to fetch'),
     'the gateway cannot reach the daemon': new Error(
@@ -17989,7 +18071,11 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
       await act(async () => retry(container)!.click());
       expect(box(container).value).toBe('start here');
 
-      api.createChat.mockResolvedValue({ ...run1, id: 'r-new' });
+      api.createChat.mockResolvedValue({
+        ...run1,
+        id: 'r-new',
+        status: 'pending',
+      });
       api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'start here'));
       await act(async () => retry(container)!.click());
 

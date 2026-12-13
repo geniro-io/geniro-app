@@ -413,6 +413,7 @@ import { SectionToggle } from './section-toggle';
 import {
   createSendAttempts,
   type SentDraft,
+  startChatFrom,
   transcriptHolds,
   unstampedCopyOf,
 } from './send-attempts';
@@ -4939,7 +4940,6 @@ export function Chats({
   const ensureRun = useLatestCallback(
     async (
       firstMessage: string,
-      draft: SentDraft,
       onCreated: (run: ChatRun) => void,
     ): Promise<{
       runId: string;
@@ -4954,13 +4954,12 @@ export function Chats({
         setError('Choose a folder for this chat first.');
         return null;
       }
-      const run = await createChatRun(
-        cwd,
-        composer,
-        firstMessage,
-        sendAttempts.next(NEW_CHAT_DRAFT, draft, ['chat', cwd, composer]).id,
+      const run = await startChatFrom(
+        sendAttempts,
+        NEW_CHAT_DRAFT,
+        ['chat', cwd, composer],
+        (runId) => createChatRun(cwd, composer, firstMessage, runId),
       );
-      sendAttempts.settle(NEW_CHAT_DRAFT);
       addRun(run);
       onCreated(run);
       await activateRun(run.id);
@@ -5468,7 +5467,7 @@ export function Chats({
       }
       // The message moves to the new thread's own box before that thread opens,
       // and waits there until the daemon confirms it.
-      const target = await ensureRun(text, draft, (run) => {
+      const target = await ensureRun(text, (run) => {
         handDraftTo(run.id);
         pendingSends.handOver(NEW_CHAT_DRAFT, run.id);
         box = run.id;

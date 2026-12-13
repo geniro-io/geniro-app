@@ -23,7 +23,6 @@ const COLUMN_GAP = 40;
 const LINE_GAP = 72;
 const BLOCK_GAP = 24;
 const FRAME_PAD = 12;
-const MARGIN = 24;
 
 function itemsOf(count: number): GraphBox[] {
   return Array.from({ length: count }, (_, index) => ({
@@ -919,7 +918,7 @@ describe('withBlockItems', () => {
 });
 
 describe('layoutColumn', () => {
-  it('stacks every box in one column, in order, indented under the root, none overlapping, phone-wide', () => {
+  it('stacks every box in one column, in order, none overlapping and no wire, the items inset from the root', () => {
     const geometry = layoutColumn(
       { id: 'root', width: 300, height: 112 },
       itemsOf(3),
@@ -928,27 +927,14 @@ describe('layoutColumn', () => {
     expect(
       [...geometry.boxes.values()].sort((a, b) => a.y - b.y).map((b) => b.id),
     ).toEqual(['root', 't0', 't1', 't2']);
-    expect(geometry.boxes.get('t0')!.x).toBeGreaterThan(
-      geometry.boxes.get('root')!.x,
+    expect(geometry.boxes.get('t0')!.x).toBe(
+      geometry.boxes.get('root')!.x + FRAME_PAD,
     );
     expect(overlapping(geometry, [])).toEqual([]);
-    expect(wiresThroughBoxes(geometry)).toEqual([]);
-    expect(geometry.width).toBeLessThanOrEqual(390);
+    expect(geometry.routes.size).toBe(0);
+    expect(geometry.width).toBeLessThanOrEqual(360);
   });
 
-  it('gives a heading no wire, and the cards under it a wire each', () => {
-    const geometry = layoutColumn(
-      { id: 'root', width: 300, height: 112 },
-      [{ id: 'heading:p', width: 296, height: 28 }, ...itemsOf(2)],
-      new Set(['heading:p']),
-    );
-
-    expect(geometry.routes.has('heading:p')).toBe(false);
-    expect(geometry.routes.has('t0')).toBe(true);
-    expect(geometry.boxes.get('heading:p')!.y).toBeLessThan(
-      geometry.boxes.get('t0')!.y,
-    );
-  });
   it('draws each frame round its members, 12px out on three sides and from the first member’s top, and no two frames touch', () => {
     const geometry = layoutColumn(
       { id: 'root', width: 300, height: 112 },
@@ -959,7 +945,6 @@ describe('layoutColumn', () => {
         { id: 'heading:B', width: 400, height: 28 },
         { id: 'B-1', width: 400, height: 150 },
       ],
-      new Set(['heading:A', 'heading:B']),
       [
         { id: 'frame:A', members: ['heading:A', 'A-1', 'A-2'] },
         { id: 'frame:B', members: ['heading:B', 'B-1'] },
@@ -984,7 +969,7 @@ describe('layoutColumn', () => {
     const frameB = geometry.boxes.get('frame:B')!;
     expect(frameA.y + frameA.height).toBeLessThan(frameB.y);
     expect(geometry.width).toBe(
-      Math.max(frameA.x + frameA.width, frameB.x + frameB.width) + MARGIN,
+      Math.max(frameA.x + frameA.width, frameB.x + frameB.width) + frameA.x,
     );
   });
 });

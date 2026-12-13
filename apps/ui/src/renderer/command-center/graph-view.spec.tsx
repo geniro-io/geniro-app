@@ -923,6 +923,26 @@ describe('GraphView', () => {
     );
   });
 
+  it('fits the phone column into a 360px screen, the manager and every project block sharing one left edge and width', async () => {
+    await draw({
+      threads: graphThreadsOf(4),
+      narrow: true,
+      projects: FIXTURE_PROJECTS,
+    });
+
+    const column = container.querySelector<HTMLElement>('.flow-touch-scroll')!;
+    const width = Number.parseFloat(column.style.width);
+    expect(width).toBeLessThanOrEqual(360);
+    const manager = nodesOfType('manager')[0]!;
+    for (const block of nodesOfType('block')) {
+      expect(block.position.x).toBe(manager.position.x);
+      expect(block.width).toBe(manager.width);
+    }
+    expect(manager.position.x).toBe(
+      width - manager.position.x - manager.width!,
+    );
+  });
+
   it('leaves the desktop canvas’s pane to React Flow, which pans it by drag', async () => {
     await draw({ threads: graphThreadsOf(4), narrow: false });
 

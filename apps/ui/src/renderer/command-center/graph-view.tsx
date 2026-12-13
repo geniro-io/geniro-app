@@ -60,6 +60,7 @@ import {
 import {
   BLOCK_HEAD,
   CENTRE_DEPTH,
+  FRAME_PAD,
   type GraphBox,
   type GraphGeometry,
   type LayoutBlock,
@@ -181,7 +182,7 @@ export interface GraphViewProps {
 
 const MANAGER_ID = 'manager';
 const MANAGER_WIDTH = 300;
-const MANAGER_WIDTH_NARROW = THREAD_CARD_WIDTH;
+const MANAGER_WIDTH_NARROW = THREAD_CARD_WIDTH + FRAME_PAD * 2;
 const MANAGER_HEIGHT = 58;
 const MANAGER_HEIGHT_NARROW = 62;
 const MORE_WIDTH = 160;
@@ -966,34 +967,25 @@ function GraphCanvas({
           graphBlocks(capped, projects, new Map(), heights, threads),
           perLine,
         );
+  const stacks = blocks.map((block) => ({
+    id: block.id,
+    items: [
+      {
+        id: headingIdOf(block.id),
+        width: THREAD_CARD_WIDTH,
+        height: BLOCK_HEAD,
+      },
+      ...block.items,
+      ...(block.footer === undefined ? [] : [block.footer]),
+    ],
+  }));
   const laidOut: GraphGeometry = narrow
     ? layoutColumn(
         root,
-        [
-          ...blocks.flatMap((block) => [
-            {
-              id: headingIdOf(block.id),
-              width: THREAD_CARD_WIDTH,
-              height: BLOCK_HEAD,
-            },
-            ...block.items,
-            ...(block.footer === undefined ? [] : [block.footer]),
-          ]),
-        ],
-        new Set(
-          blocks.flatMap((block) => [
-            headingIdOf(block.id),
-            ...block.items.map((item) => item.id),
-            ...(block.footer === undefined ? [] : [block.footer.id]),
-          ]),
-        ),
-        blocks.map((block) => ({
-          id: block.id,
-          members: [
-            headingIdOf(block.id),
-            ...block.items.map((item) => item.id),
-            ...(block.footer === undefined ? [] : [block.footer.id]),
-          ],
+        stacks.flatMap((stack) => stack.items),
+        stacks.map((stack) => ({
+          id: stack.id,
+          members: stack.items.map((item) => item.id),
         })),
       )
     : layoutBlocks(

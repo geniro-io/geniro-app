@@ -1893,6 +1893,16 @@ describe('RecommendationsCard: instruction findings', () => {
       expect(section(applied)).toBeNull();
     });
 
+    it('projects no time or cost on a card whose items all rest on the text', () => {
+      expect(projection(render(card()))).toBe('');
+    });
+
+    it('projects them once some item claims them', () => {
+      const el = render(card({ items: [...INSTRUCTION_ITEMS, ...ITEMS] }));
+
+      expect(projection(el)).toContain('Projected per run');
+    });
+
     it('draws no section with no way to measure', () => {
       const el = render(card());
 

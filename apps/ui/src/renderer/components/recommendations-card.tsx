@@ -637,6 +637,13 @@ function FiledBadges({ filed }: { filed: SystemOutcome }): React.JSX.Element {
   );
 }
 
+/** An item that rests on the team's text alone, so it claims no time and no money. */
+function isTextOnly(item: RecommendationView): boolean {
+  return (
+    item.evidence.length === 0 && item.minutesSaved === 0 && !item.costSavedUsd
+  );
+}
+
 function ItemRow({
   item,
   moveWith,
@@ -701,8 +708,7 @@ function ItemRow({
   const size =
     item.options === undefined ? item.textChange : chosen?.textChange;
   const sources = item.sources ?? [];
-  const textOnly =
-    item.evidence.length === 0 && item.minutesSaved === 0 && !item.costSavedUsd;
+  const textOnly = isTextOnly(item);
   return (
     <li
       data-slot="recommendation-row"
@@ -1464,7 +1470,7 @@ export function RecommendationsCard({
             measure={measure}
           />
         )}
-        {items.length === 0 ? null : (
+        {items.every(isTextOnly) ? null : (
           <RecommendationsProjection
             baseline={{
               wallMs: teamStats?.perRun.wallMs ?? timing?.wallMs ?? null,

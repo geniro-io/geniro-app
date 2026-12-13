@@ -417,7 +417,7 @@ describe('TeamInstructionReviewService', () => {
         {
           path: 'instructionBlocks/shared/audience',
           before: 'everyone',
-          after: JSON.stringify(['builder'], null, 2),
+          after: 'builder',
         },
       ]);
       expect(result.measured.get('W-1')?.textChange?.team).toMatchObject({

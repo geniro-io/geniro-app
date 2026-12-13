@@ -106,6 +106,11 @@ const MEMBER_FIELDS: Record<string, string> = {
   character: 'character',
 };
 
+const BLOCK_FIELDS: Record<string, string> = {
+  text: '',
+  audience: ' · who reads it',
+};
+
 const STAGE_FIELDS: Record<string, string> = {
   howToWork: 'how to work',
   goal: 'goal',
@@ -119,8 +124,8 @@ export function placeLabel(path: string): string {
   if (root === 'members' && MEMBER_FIELDS[field] !== undefined) {
     return `${id} · ${MEMBER_FIELDS[field]}`;
   }
-  if (root === 'instructionBlocks' && field === 'text') {
-    return `Shared block «${id}»`;
+  if (root === 'instructionBlocks' && BLOCK_FIELDS[field] !== undefined) {
+    return `Shared block «${id}»${BLOCK_FIELDS[field]}`;
   }
   if (root === 'stages' && STAGE_FIELDS[field] !== undefined) {
     return `Stage ${id} · ${STAGE_FIELDS[field]}`;
@@ -135,12 +140,32 @@ function signed(delta: number): string {
   return `${delta < 0 ? '−' : '+'}${formatCount(Math.abs(delta))}`;
 }
 
+/** Whether an edit changes how much text the team holds or any member reads; a model or a tool changes neither. */
+export function changesSize(
+  textChange: RecommendationTextChangeView | undefined,
+): boolean {
+  return (
+    textChange !== undefined &&
+    (textChange.team.before.chars !== textChange.team.after.chars ||
+      textChange.members.length > 0)
+  );
+}
+
+/** The change to the team's text, or, when only who reads it changed, to what those roles read. */
 function sizeDeltaLine({
-  before,
-  after,
-}: RecommendationTextChangeView['team']): string {
-  const chars = after.chars - before.chars;
-  return `${signed(chars)} ${Math.abs(chars) === 1 ? 'character' : 'characters'} · about ${signed(after.approxTokens - before.approxTokens)} tokens`;
+  team,
+  members,
+}: RecommendationTextChangeView): string {
+  const sameText = team.before.chars === team.after.chars;
+  const sizes = sameText ? members : [team];
+  const total = (key: 'chars' | 'approxTokens'): number =>
+    sizes.reduce((sum, { before, after }) => sum + after[key] - before[key], 0);
+  const chars = total('chars');
+  return `${signed(chars)} ${Math.abs(chars) === 1 ? 'character' : 'characters'}${
+    sameText
+      ? ` across ${members.length} ${members.length === 1 ? 'role' : 'roles'}`
+      : ''
+  } · about ${signed(total('approxTokens'))} tokens`;
 }
 
 export function SizeCaption({
@@ -148,7 +173,7 @@ export function SizeCaption({
 }: {
   textChange: RecommendationTextChangeView;
 }): React.JSX.Element {
-  const line = sizeDeltaLine(textChange.team);
+  const line = sizeDeltaLine(textChange);
   return (
     <p
       data-slot="recommendation-size"
@@ -334,9 +359,10 @@ export function ContradictionOptions({
               </span>
             </label>
             <div className="flex min-w-0 flex-col gap-0.5 pl-7">
-              {option.textChange === undefined ? null : (
+              {option.textChange !== undefined &&
+              changesSize(option.textChange) ? (
                 <SizeCaption textChange={option.textChange} />
-              )}
+              ) : null}
               {option.changes === undefined ? null : (
                 <Disclosure
                   label="Change"
@@ -363,7 +389,7 @@ type Measured =
   | { kind: 'failed' };
 
 function measuredOf(answer: RecommendationsTextChangeDto): Measured {
-  if (answer.textChange !== null) {
+  if (answer.textChange !== null && changesSize(answer.textChange)) {
     return { kind: 'figure', textChange: answer.textChange };
   }
   return answer.unavailable === null
@@ -447,7 +473,7 @@ export function CombinedTextChange({
       aria-busy={measuring}
       className="flex min-w-0 flex-col gap-2 rounded-lg bg-muted/50 p-2.5">
       <SectionTitle aside={`with the ${ids.length} selected`}>
-        Team instructions
+        Size of the team’s text
       </SectionTitle>
       {shown === null ? (
         <p className="m-0 text-xs text-muted-foreground">Measuring…</p>

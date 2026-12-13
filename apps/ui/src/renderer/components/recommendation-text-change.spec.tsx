@@ -9,6 +9,7 @@ import {
   ContradictionOptions,
   type MeasureTextChange,
   placeLabel,
+  SizeCaption,
   TextEdits,
 } from './recommendation-text-change';
 
@@ -45,6 +46,10 @@ describe('placeLabel', () => {
     ['members/reviewer/role', 'reviewer · role'],
     ['members/reviewer/character', 'reviewer · character'],
     ['instructionBlocks/settings/text', 'Shared block «settings»'],
+    [
+      'instructionBlocks/settings/audience',
+      'Shared block «settings» · who reads it',
+    ],
     ['stages/review/howToWork', 'Stage review · how to work'],
     ['stages/review/goal', 'Stage review · goal'],
     ['members/reviewer/model', 'members/reviewer/model'],
@@ -52,6 +57,28 @@ describe('placeLabel', () => {
     ['description', 'description'],
   ])('reads %s as %s', (path, label) => {
     expect(placeLabel(path)).toBe(label);
+  });
+});
+
+describe('SizeCaption', () => {
+  const size = (chars: number) => ({ chars, approxTokens: chars / 4 });
+
+  it('counts what the roles read when only the audience of a text changed', () => {
+    const el = render(
+      <SizeCaption
+        textChange={{
+          team: { before: size(800), after: size(800) },
+          members: [
+            { memberId: 'writer', before: size(400), after: size(300) },
+            { memberId: 'lead', before: size(400), after: size(300) },
+          ],
+        }}
+      />,
+    );
+
+    expect(el.textContent).toContain(
+      '−200 characters across 2 roles · about −50 tokens',
+    );
   });
 });
 
@@ -119,6 +146,23 @@ describe('CombinedTextChange', () => {
       await vi.advanceTimersByTimeAsync(200);
     });
   };
+
+  it('says the text stays as it is when the ticked items change no size', async () => {
+    vi.useFakeTimers();
+    const team = { chars: 800, approxTokens: 200 };
+    const measure = vi.fn<MeasureTextChange>().mockResolvedValue({
+      textChange: { team: { before: team, after: team }, members: [] },
+      unavailable: null,
+    });
+    const el = render(
+      <CombinedTextChange ids={['W-2']} choices={{}} measure={measure} />,
+    );
+    await wait();
+
+    expect(el.textContent).toContain(
+      'The ticked items leave the team’s text as it is.',
+    );
+  });
 
   it('asks once for a burst of ticks, with the ids in one order', async () => {
     vi.useFakeTimers();

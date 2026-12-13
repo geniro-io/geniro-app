@@ -22,7 +22,9 @@ function shownText(value: unknown): string | null {
     ? null
     : typeof value === 'string'
       ? value
-      : JSON.stringify(value, null, 2);
+      : Array.isArray(value) && value.every((each) => typeof each === 'string')
+        ? value.join(', ')
+        : JSON.stringify(value, null, 2);
 }
 
 /** The old text a card shows, with the hash of all of it where it is cut, so a change past the cut is still noticed. */

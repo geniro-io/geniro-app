@@ -2630,6 +2630,19 @@ export interface ApplyRecommendationsDto {
     clientMessageId: string;
 }
 
+
+/**
+ * @export
+ */
+export const ApplyRecommendationsDtoChoicesEnum = {
+    A: 'a',
+    B: 'b',
+    C: 'c',
+    D: 'd'
+} as const;
+export type ApplyRecommendationsDtoChoicesEnum = typeof ApplyRecommendationsDtoChoicesEnum[keyof typeof ApplyRecommendationsDtoChoicesEnum];
+
+
 /**
  * 
  * @export
@@ -12860,6 +12873,19 @@ export interface MeasureRecommendationsDto {
      */
     choices?: { [key: string]: string; };
 }
+
+
+/**
+ * @export
+ */
+export const MeasureRecommendationsDtoChoicesEnum = {
+    A: 'a',
+    B: 'b',
+    C: 'c',
+    D: 'd'
+} as const;
+export type MeasureRecommendationsDtoChoicesEnum = typeof MeasureRecommendationsDtoChoicesEnum[keyof typeof MeasureRecommendationsDtoChoicesEnum];
+
 /**
  * 
  * @export

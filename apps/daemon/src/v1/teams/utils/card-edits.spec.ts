@@ -118,6 +118,32 @@ describe('textEditsOf', () => {
     });
   });
 
+  it('draws the members a text is for as a plain list', () => {
+    const team: Team = {
+      ...TEAM,
+      instructionBlocks: [
+        {
+          id: 'merging',
+          title: 'Merging',
+          audience: ['builder', 'reviewer'],
+          text: 'Wait.',
+        },
+      ],
+    };
+
+    expect(
+      textEditsOf(team, [
+        { path: 'instructionBlocks/merging/audience', value: ['builder'] },
+      ]),
+    ).toEqual([
+      {
+        path: 'instructionBlocks/merging/audience',
+        before: 'builder, reviewer',
+        after: 'builder',
+      },
+    ]);
+  });
+
   it('answers null when an edit does not apply', () => {
     expect(
       textEditsOf(TEAM, [{ find: 'no such text', replace: 'x' }]),

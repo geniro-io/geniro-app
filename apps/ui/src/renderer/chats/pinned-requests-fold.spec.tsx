@@ -140,14 +140,16 @@ describe('PinnedRequests with a card that has its own buttons', () => {
         />,
       );
     });
-    const padding = /pb-\[(\d+px)\]/.exec(
-      container.querySelector('[data-slot="pinned-request-cards"]')!.className,
-    )?.[1];
+    const cards = container.querySelector(
+      '[data-slot="pinned-request-cards"]',
+    )!;
     const footer = container.querySelector(
       '[data-slot="transcript-card-footer"]',
     )!;
 
-    expect(padding).toBeDefined();
-    expect(footer.className.split(' ')).toContain(`-bottom-[${padding}]`);
+    expect(cards.contains(footer)).toBe(true);
+    expect(cards.className).toMatch(/\[--dock-foot:\d+px\]/);
+    expect(cards.className.split(' ')).toContain('pb-(--dock-foot)');
+    expect(footer.className.split(' ')).toContain('-bottom-(--dock-foot,0px)');
   });
 });

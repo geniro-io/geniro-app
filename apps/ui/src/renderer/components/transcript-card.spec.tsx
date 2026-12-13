@@ -81,7 +81,7 @@ describe('TranscriptCardFooter', () => {
     )!;
     expect(footer.dataset.layout).toBe('docked');
     expect(footer.className).toMatch(/(^|\s)sticky(\s|$)/);
-    expect(footer.className).toContain('-bottom-[10px]');
+    expect(footer.className).toContain('-bottom-(--dock-foot,0px)');
     expect(footer.className).toContain('bg-card');
     expect(card.className).toContain('overflow-clip');
     expect(card.className).not.toContain('overflow-hidden');

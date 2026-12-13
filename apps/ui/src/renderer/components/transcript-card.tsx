@@ -223,8 +223,7 @@ export function TranscriptCardFooter({
         layout === 'gallery' &&
           'mt-[4px] border-t border-border/60 pt-[12px] max-sm:gap-y-[10px]',
         layout === 'docked' &&
-          // The dock's scroller pads 10px under its cards, and a stuck footer covers it.
-          '-mt-[4px] sticky -bottom-[10px] z-[1] border-t border-border/60 bg-card pt-[10px]',
+          '-mt-[4px] sticky -bottom-(--dock-foot,0px) z-[1] border-t border-border/60 bg-card pt-[10px]',
         className,
         portalled && 'px-[12px] pb-[12px]',
       )}

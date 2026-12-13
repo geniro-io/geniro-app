@@ -14,6 +14,7 @@ import { ChatGrants } from '../../agents/services/chat-grants';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import {
   freePort,
+  type LoopbackMcpOffers,
   type LoopbackMcpServer,
   type LoopbackMcpTasks,
   startLoopbackMcpServer,
@@ -458,6 +459,61 @@ describe('execute — a script that fails after calling a registry server', () =
       'mcp.call("flaky","reject",failed',
       'mcp.call("gone","save",failed',
     ]);
+  });
+
+  it('lists a call the server refused to authorize as failed', async () => {
+    const refusals: [string, LoopbackMcpOffers['refusesCalls']][] = [
+      ['unauthorized', { status: 401 }],
+      ['forbidden', { status: 403 }],
+      [
+        'scoped',
+        {
+          status: 403,
+          wwwAuthenticate: 'Bearer error="insufficient_scope", scope="write"',
+        },
+      ],
+    ];
+    const servers: [string, RegistryServerDouble][] = [];
+    for (const [name, refusesCalls] of refusals) {
+      const loopback = await startLoopbackMcpServer({
+        tools: ['save'],
+        refusesCalls,
+      });
+      loopbacks.push(loopback);
+      servers.push([name, () => new URL(loopback.url)]);
+    }
+    const modes = new GeniroToolsModeService();
+    modes.set('code');
+    const { server, codeMode } = buildExecuteServer(sandbox, modes, [], {
+      service: new FakeMcpGateway(
+        new Map(servers),
+      ) as unknown as McpGatewayService,
+      grants: new ChatGrants(),
+    });
+    const { rows } = lendSink(codeMode, {
+      folder,
+      mode: 'auto',
+      decide: () => true,
+    });
+
+    const reply = await executeCall(
+      server,
+      `await Promise.allSettled(
+        ['unauthorized', 'forbidden', 'scoped'].map((name) => mcp[name].save({})),
+      );
+      throw new Error('x');`,
+    );
+
+    expect(
+      executeAnswerOf(reply).started?.calls.map(({ state }) => state),
+    ).toEqual(['failed', 'failed', 'failed']);
+    const results = rows.filter((row) => row.kind === 'tool_result');
+    expect(results.map((row) => row.payload.outcome)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(results.every((row) => row.payload.isError === true)).toBe(true);
   });
 
   it('lists a call refused a connection as it was sent as failed', async () => {

@@ -5,9 +5,7 @@ import {
   ProtocolError,
   SdkHttpError,
   SSEClientTransport,
-  SseError,
   StreamableHTTPClientTransport,
-  UnauthorizedError,
   type VersionNegotiationMode,
 } from '@modelcontextprotocol/client';
 import {
@@ -21,7 +19,11 @@ import { RUNTIME_TOKEN, type RuntimeInfo } from '../../../auth/runtime';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import type { McpTransport } from '../mcp-registry.types';
 import { ChildStdioTransport } from '../utils/child-stdio-transport';
-import { answeredError, connectionProblem } from '../utils/connection-problem';
+import {
+  answeredError,
+  authRefusal,
+  connectionProblem,
+} from '../utils/connection-problem';
 import { cancelOpenMcpTasks, mcpTasksExtension } from '../utils/mcp-task-call';
 import {
   type McpServerCommand,
@@ -395,9 +397,5 @@ function reachedServer(error: unknown): boolean {
 
 /** A 401 from the server: a sign-in is wanted, or the one sent was refused. */
 function unauthorized(error: unknown): boolean {
-  return (
-    error instanceof UnauthorizedError ||
-    (error instanceof SdkHttpError && error.status === 401) ||
-    (error instanceof SseError && error.code === 401)
-  );
+  return authRefusal(error) === 401;
 }

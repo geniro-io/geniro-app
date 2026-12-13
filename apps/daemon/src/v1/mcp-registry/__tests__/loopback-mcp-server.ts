@@ -33,6 +33,8 @@ export interface LoopbackMcpOffers {
   drops?: 'tools/list' | 'tools/call';
   /** Every answer closes its connection, so the next request opens one of its own. */
   noKeepAlive?: boolean;
+  /** A `tools/call` is refused with this HTTP status; everything else is answered. */
+  refusesCalls?: { status: 401 | 403; wwwAuthenticate?: string };
 }
 
 export interface LoopbackMcpTasks {
@@ -109,6 +111,20 @@ export async function startLoopbackMcpServer(
       .then(async (body) => {
         if (offers.drops !== undefined && methodOf(body) === offers.drops) {
           request.socket.destroy();
+          return;
+        }
+        if (
+          offers.refusesCalls !== undefined &&
+          methodOf(body) === 'tools/call'
+        ) {
+          const { status, wwwAuthenticate } = offers.refusesCalls;
+          response.writeHead(
+            status,
+            wwwAuthenticate === undefined
+              ? {}
+              : { 'www-authenticate': wwwAuthenticate },
+          );
+          response.end('{"error":"refused"}');
           return;
         }
         const answer = await serve(webRequest(request, body), {

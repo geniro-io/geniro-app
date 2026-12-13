@@ -12,7 +12,7 @@ import {
 import { CallToolResultSchema } from '@modelcontextprotocol/core';
 import * as z from 'zod';
 
-import { answeredError, neverSent } from './connection-problem';
+import { answeredError, authRefusal, neverSent } from './connection-problem';
 import { mcpParamHeaders } from './mcp-param-headers';
 
 /** The MCP Tasks extension (2026-07-28): a server may answer `tools/call` with a task to poll. */
@@ -111,6 +111,9 @@ const REJECTED_ANSWER =
   /has an output schema but did not return structured content|^Structured content does not match|^Failed to validate structured content/;
 
 function refusedByServer(error: unknown): boolean {
+  if (authRefusal(error) !== null) {
+    return true;
+  }
   const answer = answeredError(error) ?? error;
   return (
     answer instanceof ProtocolError && !REJECTED_ANSWER.test(answer.message)

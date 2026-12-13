@@ -26,6 +26,7 @@ import {
   tempListsStore,
 } from '../__tests__/mcp-registry-fixtures';
 import { discoveredKeyOf } from '../utils/mcp-cli-definition';
+import { callRegistryTool } from '../utils/mcp-task-call';
 import { McpClientPool } from './mcp-client-pool.service';
 import { type McpDiscoveryService, movedKey } from './mcp-discovery.service';
 import {
@@ -976,6 +977,38 @@ describe('McpGatewayService.tools', () => {
       `Connection refused — 127.0.0.1:${port}`,
     );
   });
+
+  it.each([
+    ['a 401', { status: 401 as const }, 'Not authorized (HTTP 401)'],
+    ['a 403', { status: 403 as const }, 'Access refused (HTTP 403)'],
+    [
+      'a 403 asking for a wider scope',
+      {
+        status: 403 as const,
+        wwwAuthenticate: 'Bearer error="insufficient_scope", scope="write"',
+      },
+      'Access refused (HTTP 403)',
+    ],
+  ])(
+    'says why a call refused with %s failed',
+    async (_case, refusal, reason) => {
+      const live = await serve({ tools: ['save'], refusesCalls: refusal });
+      const h = harness();
+      await putServer(h.store, null, 'linear', {
+        kind: 'remote',
+        url: live.url,
+        transport: 'streamable-http',
+      });
+      await h.gateway.forTurn(turnOf());
+
+      const call = h.gateway.use('run-1', 'member-1', 'linear', (client) =>
+        callRegistryTool(client, { name: 'save', arguments: {} }),
+      );
+
+      await expect(call).rejects.toBeInstanceOf(McpServerUnreachableError);
+      await expect(call).rejects.toThrow(reason);
+    },
+  );
 
   it('lists nothing for a server never reached that cannot be reached', async () => {
     const h = harness();

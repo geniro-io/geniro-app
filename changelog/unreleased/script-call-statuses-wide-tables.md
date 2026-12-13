@@ -2,6 +2,7 @@
 
 - When a script an agent runs fails, each of its calls now reads the same to the agent and in the thread: failed if it never went out, unknown if it was sent and nothing came back
 - A script an agent runs can no longer call a tool of an MCP server kept in Geniro that your Claude or Cursor permission rules deny, or call it without asking when they say to ask, whichever of the server's names the rule uses and also when it has a `*` in it
+- A call to a tool of an MCP server kept in Geniro that the server turns down for want of sign-in or permission now reads as failed with that reason, instead of unknown
 - A wide table on a page an agent published now scrolls inside its card on a phone instead of running past the edge and getting cut off
 
 ### Internal

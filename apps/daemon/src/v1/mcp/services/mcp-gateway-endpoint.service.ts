@@ -21,6 +21,7 @@ import {
   McpServerUnreachableError,
 } from '../../mcp-registry/services/mcp-gateway.service';
 import type { McpListKind } from '../../mcp-registry/services/mcp-server-lists.store';
+import { authRefusal } from '../../mcp-registry/utils/connection-problem';
 import { callRegistryTool } from '../../mcp-registry/utils/mcp-task-call';
 import { gatewayServerInstructions } from '../code-mode/mcp/mcp.capability';
 import {
@@ -242,11 +243,11 @@ async function unreachableAsResult<T>(
     if (!(err instanceof McpServerUnreachableError)) {
       throw err;
     }
+    const what =
+      authRefusal(err.cause) === null ? 'is not answering' : 'refused the call';
     return {
       isError: true,
-      content: [
-        { type: 'text', text: `${name} is not answering: ${err.message}` },
-      ],
+      content: [{ type: 'text', text: `${name} ${what}: ${err.message}` }],
     };
   }
 }

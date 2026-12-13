@@ -421,7 +421,11 @@ describe('persistItemAndEmit', () => {
       { kind: 'tool_call' as const, role: 'assistant', payload: { id: 't' } },
       { kind: 'turn_complete' as const, role: null, payload: {} },
       { kind: 'turn_complete' as const, role: null, payload: { callId: 'c' } },
-      { kind: 'approval_request' as const, role: null, payload: { id: 'card' } },
+      {
+        kind: 'approval_request' as const,
+        role: null,
+        payload: { id: 'card' },
+      },
     ];
     for (const [seq, row] of rows.entries()) {
       await persistItemAndEmit(deps, em, {
@@ -583,6 +587,7 @@ describe('persistItemAndEmit', () => {
           runId: 'run-1',
           at: new Date(0).toISOString(),
           preview: 'halfway there',
+          bumps: false,
         },
       ]);
       expect(published).toEqual(['create', 'item', 'announce']);
@@ -611,7 +616,12 @@ describe('persistItemAndEmit', () => {
       await persistItemAndEmit(deps, em, row);
 
       expect(announced).toEqual([
-        { runId: 'run-1', at: new Date(0).toISOString(), preview: null },
+        {
+          runId: 'run-1',
+          at: new Date(0).toISOString(),
+          preview: null,
+          bumps: false,
+        },
       ]);
     });
   });

@@ -4847,6 +4847,12 @@ export interface CommandCenterCardRun {
      */
     lastActivityAt: string | null;
     /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
+    bumpedAt: string | null;
+    /**
      * Pull requests this run opened, as captured from the agent output, and those its CLI recorded it touching; oldest first
      * @type {Array<DisplayedPullRequest>}
      * @memberof CommandCenterCardRun
@@ -18470,6 +18476,12 @@ export interface RunDto {
      */
     lastActivityAt: string | null;
     /**
+     * 
+     * @type {string}
+     * @memberof RunDto
+     */
+    bumpedAt: string | null;
+    /**
      * Pull requests this run opened, as captured from the agent output, and those its CLI recorded it touching; oldest first
      * @type {Array<DisplayedPullRequest>}
      * @memberof RunDto
@@ -26143,6 +26155,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     lastActivityAt: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    bumpedAt: string | null;
     /**
      * Pull requests this run opened, as captured from the agent output, and those its CLI recorded it touching; oldest first
      * @type {Array<DisplayedPullRequest>}

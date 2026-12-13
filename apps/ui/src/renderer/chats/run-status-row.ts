@@ -19,7 +19,7 @@ import { heldAfterAnnounce } from './run-status';
  */
 export function runStatusRowFields(
   event: RunStatusEvent,
-  row?: Pick<RunDto, 'lastActivityAt'>,
+  row?: Pick<RunDto, 'lastActivityAt'> & Partial<Pick<RunDto, 'bumpedAt'>>,
 ): Partial<RunDto> {
   const fields: Partial<RunDto> = {};
   if (event.status !== null) {
@@ -65,6 +65,13 @@ export function runStatusRowFields(
     (lastActivity === null || event.activityAt > lastActivity)
   ) {
     fields.lastActivityAt = event.activityAt;
+  }
+  const bumpedAt = row?.bumpedAt ?? null;
+  if (
+    event.bumpedAt !== undefined &&
+    (bumpedAt === null || event.bumpedAt > bumpedAt)
+  ) {
+    fields.bumpedAt = event.bumpedAt;
   }
   // Replaced wholesale, never merged: the daemon folds the whole transcript, so
   // the list it sends IS the current list. Merging it with what the row held

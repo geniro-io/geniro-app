@@ -8839,6 +8839,15 @@ export interface RunStatusEvent {
    */
   activityAt?: string;
   /**
+   * TWIN PARSER: `RunStatusEvent.bumpedAt` in
+   * `apps/ui/src/renderer/daemon-client.ts`.
+   *
+   * When a row that moves the thread up its list was written (`bumpsThread`):
+   * the time the listings serve as `RunWire.bumpedAt`. Announced at once,
+   * never gathered like {@link activityAt}, and absent otherwise.
+   */
+  bumpedAt?: string;
+  /**
    * What the run has to SAY about a status it just reached — the agent's
    * closing words, or a failure's own message.
    *
@@ -10025,6 +10034,12 @@ export const RunWireSchema = z.object({
     .describe(
       "When the run's newest transcript row was written — its last activity",
     ),
+  bumpedAt: z
+    .string()
+    .nullable()
+    .describe(
+      'When the run last moved up a list: the user wrote into it, a turn of its own ended, or it asked or was answered — never for output alone',
+    ),
   /**
    * The pull requests this run opened, and those its CLI recorded it touching
    * (shown beside them, deciding nothing), oldest first.
@@ -10308,6 +10323,7 @@ export interface RunListPage {
 export interface RunPreview {
   lastMessage: string | null;
   lastActivityAt: Date | null;
+  bumpedAt: Date | null;
 }
 
 /**

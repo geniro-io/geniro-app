@@ -392,11 +392,10 @@ export interface RunStatusEvent {
    * ISO moment the run ROW was written — present on exactly the announces that
    * wrote it, absent on every activity-only one.
    *
-   * It is what the sidebar orders on (`sortRunsForSidebar` reads `updatedAt`),
-   * and the only thing allowed to move it: the snapshot is loaded once, so
-   * without this a thread working in the background kept its load-time position
-   * until the user opened it — and then jumped, because opening it was the
-   * first moment anything here learned the truth.
+   * It dates the row for the reader (`lastActivityOf`): the snapshot is loaded
+   * once, so without this a thread working in the background kept its
+   * load-time time until the user opened it. The sidebar's ORDER moves on
+   * `bumpedAt`.
    *
    * Absent asserts nothing, like `awaiting`. A tool-call announce does not
    * touch the row, so reading one as activity would put this list ahead of the
@@ -413,6 +412,15 @@ export interface RunStatusEvent {
    * write to the run row. Absent asserts nothing.
    */
   activityAt?: string;
+  /**
+   * TWIN PARSER: `RunStatusEvent.bumpedAt` in
+   * `apps/daemon/src/v1/agents/chat.types.ts`.
+   *
+   * When a row that moves the thread up its list was written — the user's
+   * message, a turn ending, a question or its answer. What the listings serve
+   * as `RunWire.bumpedAt`; absent asserts nothing.
+   */
+  bumpedAt?: string;
   /**
    * Whether the run is parked on the user, on what — or `undefined` when this
    * event says nothing about it.
@@ -769,6 +777,7 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     activity,
     at,
     activityAt,
+    bumpedAt,
     awaiting,
     holdingFor,
     holdingUnit,
@@ -854,6 +863,7 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     ...(typeof at === 'string' && Number.isFinite(Date.parse(at))
       ? { at }
       : {}),
+    ...(isInstant(bumpedAt) ? { bumpedAt } : {}),
     ...(typeof activityAt === 'string' &&
     Number.isFinite(Date.parse(activityAt))
       ? { activityAt }

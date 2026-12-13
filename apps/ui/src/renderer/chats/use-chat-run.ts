@@ -2069,16 +2069,18 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
               return row;
             }
             const stages = laterStages(row.stages, run.stages);
+            const bumpedAt = run.bumpedAt ?? row.bumpedAt;
             return keepLiveCounts
               ? {
                   ...run,
                   rootsWorking: row.rootsWorking,
                   awaitingCalls: row.awaitingCalls,
                   stages,
+                  bumpedAt,
                 }
-              : stages === run.stages
+              : stages === run.stages && bumpedAt === run.bumpedAt
                 ? run
-                : { ...run, stages };
+                : { ...run, stages, bumpedAt };
           }),
         );
         return;
@@ -2816,6 +2818,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         toolCalls !== undefined ||
         previewLine !== undefined ||
         event.activityAt !== undefined ||
+        event.bumpedAt !== undefined ||
         event.holdingFor !== undefined ||
         event.sessionStarted !== undefined ||
         // The unread mark's two moments, announced on their own by the

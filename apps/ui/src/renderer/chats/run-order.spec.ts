@@ -55,11 +55,23 @@ describe('sortRunsForSidebar', () => {
 
   it('keeps a working thread where its last bump put it, however new its output', () => {
     const asked = {
-      ...run('asked', 'running', '', '2026-01-01T00:00:00.000Z', '2026-09-01T00:00:09.000Z'),
+      ...run(
+        'asked',
+        'running',
+        '',
+        '2026-01-01T00:00:00.000Z',
+        '2026-09-01T00:00:09.000Z',
+      ),
       bumpedAt: '2026-09-01T00:00:05.000Z',
     };
     const chattering = {
-      ...run('chattering', 'running', '', '2026-01-01T00:00:00.000Z', '2026-09-01T00:00:10.000Z'),
+      ...run(
+        'chattering',
+        'running',
+        '',
+        '2026-01-01T00:00:00.000Z',
+        '2026-09-01T00:00:10.000Z',
+      ),
       bumpedAt: '2026-09-01T00:00:01.000Z',
     };
 

@@ -111,6 +111,7 @@ const run1: ChatRun = {
   notes: null,
   lastMessage: null,
   lastActivityAt: null,
+  bumpedAt: null,
   pullRequests: [],
   workedMs: null,
   toolCalls: null,

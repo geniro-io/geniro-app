@@ -61,7 +61,7 @@ export interface BrowserTab {
   /** Element refs of the last snapshot, bound to backend DOM node ids. */
   readonly refs: Map<string, number>;
   op: AgentOp | null;
-  /** A popup's opener until the popup commits its first web page, whose agent operation guards it meanwhile. */
+  /** A blank popup's opener until it commits its first web page, whose agent operation guards it meanwhile. */
   openedFrom: BrowserTab | null;
   error: BrowserTabError | null;
   authRequest: BrowserAuthRequest | null;
@@ -406,7 +406,7 @@ export class BrowserService {
         openedBy: opener.op?.memberName ?? null,
         name: null,
         color: null,
-        openedFrom: opener,
+        ...(isBlankUrl(details.url) ? { openedFrom: opener } : {}),
       },
     );
     if (guest === undefined && !isBlankUrl(details.url)) {

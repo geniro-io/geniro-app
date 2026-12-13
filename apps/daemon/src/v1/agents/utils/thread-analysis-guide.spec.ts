@@ -426,6 +426,33 @@ describe('teamAnalysisGuide', () => {
     expect(threadAnalysisGuide('chat', null, true)).not.toContain(review);
   });
 
+  it('has the review compare the whole text and what each member receives, by priority', () => {
+    const guide = teamAnalysisGuide(null, true);
+
+    for (const rule of [
+      'once as a whole, rule against rule whoever it belongs to, and once as each member receives it',
+      'a later part outranks an earlier one',
+      'Every such text ends in an item that writes it in English',
+      'goes in whole in English, its meaning kept',
+    ]) {
+      expect(guide).toContain(rule);
+    }
+  });
+
+  it('has a tidied text keep every limit, stay in the team and stay in sight of who hands the work out', () => {
+    const guide = teamAnalysisGuide(null, true);
+
+    for (const rule of [
+      'Keep every limit, threshold, prohibition, approval condition, command, path and required report field',
+      'leave that member the line saying when to hand it out',
+      'the text added where it goes and every old copy removed',
+      "Never move its text into Knowledge, a project's instructions or a project's overlay to shorten it",
+      'never leave a line that needs a document outside the team',
+    ]) {
+      expect(guide).toContain(rule);
+    }
+  });
+
   it("has the analyst measure every agent's instructions and grade them on five marks", () => {
     const guide = teamAnalysisGuide(null, true);
 

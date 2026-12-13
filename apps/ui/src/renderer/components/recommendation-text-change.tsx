@@ -197,7 +197,7 @@ function RoleSizes({
       data-slot="recommendation-role-sizes"
       className="w-full border-collapse text-[11px] tabular-nums">
       <caption className="pb-0.5 text-left font-medium text-muted-foreground">
-        All each role reads, Geniro’s own part included
+        Everything each role reads, Geniro’s own text included
       </caption>
       <thead className="text-muted-foreground">
         <tr>

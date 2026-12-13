@@ -843,6 +843,108 @@ describe('team instruction review, end to end', () => {
     expect(await library()).toEqual(withApplied(lead(TEAM)));
   });
 
+  it('finds a rule in another language and writes its English version in its place', async () => {
+    const russian = 'Перед сдачей запусти тесты; без зелёных тестов не сдавай.';
+    const english =
+      'Run the tests before you hand over; never hand over without green tests.';
+    const withRule = (rule: string) => (team: Team) => ({
+      ...team,
+      members: team.members.map((each) =>
+        each.id === 'lead'
+          ? { ...each, instructions: `${BRIEF_LEAD}\n${rule}` }
+          : each,
+      ),
+    });
+    await userSaves(withRule(russian));
+    const path = 'members/lead/instructions';
+
+    expect((await view()).notEnglish).toEqual([{ path, line: russian }]);
+
+    const answer = await report({
+      items: [
+        item('W-1', {
+          finding: 'language',
+          title: 'Правило о тестах записано не по-английски',
+          sources: [{ path, quote: russian }],
+          edits: [{ find: russian, replace: english, path }],
+        }),
+      ],
+    });
+    expect(answer.isError, answer.text).toBe(false);
+    const { seq, payload } = await card();
+    expect(payload.items[0]).toMatchObject({
+      finding: 'language',
+      title: 'Правило о тестах записано не по-английски',
+      changes: [{ path, before: russian, after: english }],
+    });
+
+    await press(seq, { ids: ['W-1'] });
+    await save(['W-1']);
+
+    expect(await library()).toEqual(withRule(english)(TEAM));
+    expect((await view()).notEnglish).toEqual([]);
+  });
+
+  describe('a rule moved to the member that carries it out', () => {
+    const MOVED = 'Push only after the checks pass.';
+    const HAND_OUT = 'Hand pushing to the builder once the review is settled.';
+    const lead = (rule: string) => (team: Team) => ({
+      ...team,
+      members: team.members.map((each) =>
+        each.id === 'lead'
+          ? { ...each, instructions: `${BRIEF_LEAD}\n${rule}` }
+          : each,
+      ),
+    });
+    const move = item('W-1', {
+      finding: 'audience',
+      sources: [{ path: 'members/lead/instructions', quote: MOVED }],
+      edits: [
+        {
+          find: SKIP_QA,
+          replace: `${SKIP_QA}\n${MOVED}`,
+          path: 'members/builder/instructions',
+        },
+        {
+          find: MOVED,
+          replace: HAND_OUT,
+          path: 'members/lead/instructions',
+        },
+      ],
+    });
+
+    it('lands with its old copy gone, in one save', async () => {
+      await userSaves(lead(MOVED));
+      const answer = await report({ items: [move] });
+      expect(answer.isError, answer.text).toBe(false);
+      const { seq } = await card();
+      await press(seq, { ids: ['W-1'] });
+
+      expect(await save(['W-1'])).toMatchObject({ saved: true });
+
+      const [first, builder] = (await library()).members;
+      expect(first!.instructions).toBe(`${BRIEF_LEAD}\n${HAND_OUT}`);
+      expect(builder!.instructions).toContain(MOVED);
+      expect(logged).toHaveLength(1);
+    });
+
+    it('lands nowhere once its old copy can no longer be taken out', async () => {
+      await userSaves(lead(MOVED));
+      await report({ items: [move] });
+      const { seq } = await card();
+      await press(seq, { ids: ['W-1'] });
+      await userSaves(lead('Push whenever you like.'));
+      const before = await yaml();
+
+      expect(await save(['W-1'])).toMatchObject({
+        saved: false,
+        error: 'CHANGED_UNDER_CARD',
+      });
+
+      expect(await yaml()).toBe(before);
+    });
+  });
+
   it('no longer lists a fixed duplicate, and refuses its old quote as a source', async () => {
     const { seq } = await filed();
     await press(seq, { ids: ['W-1'] });

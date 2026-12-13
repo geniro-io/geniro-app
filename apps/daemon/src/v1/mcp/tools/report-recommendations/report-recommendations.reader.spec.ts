@@ -315,6 +315,27 @@ describe('ReportRecommendationsTool — knowledge items', () => {
     });
   });
 
+  it("refuses to move the team's own text into a document to tidy it", async () => {
+    const { report, written } = setup('dev-team', null, true, [], writable());
+
+    const result = await report({
+      items: [
+        {
+          ...item('W-1'),
+          finding: 'verbose',
+          sources: [{ path: 'members/builder/instructions', quote: 'q' }],
+        },
+        { ...adding, movesWith: 'W-1' },
+      ],
+    });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0]).toMatchObject({
+      text: expect.stringContaining('which stays in the team'),
+    });
+    expect(written).toEqual([]);
+  });
+
   it('refuses a document or a move named on any other item', async () => {
     await expect(
       refusalOf([{ ...item('R-1'), movesWith: 'K-1' }, adding]),

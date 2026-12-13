@@ -86,8 +86,7 @@ Both are shown to the user, and the run does not move to the next item without t
    a. Navigate the dev app to the screen the item is about and capture the CURRENT state FIRST:
       `agent-browser screenshot .geniro/state/ticktick/<taskId>/item-N-before.png`. Capture it
       before the first edit — after the fix it cannot be recovered.
-   b. Implement item N in this repo. Locate code with grep and Read.
-      Honour the renderer design system: colours come from tokens in
+   b. Implement item N in this repo. Honour the renderer design system: colours come from tokens in
       `apps/ui/src/renderer/styles/themes/<id>.css` (one file per theme — a new token goes
       into EVERY one of them), never hardcoded, and shared UI is reused from
       `components/ui/` rather than re-implemented.

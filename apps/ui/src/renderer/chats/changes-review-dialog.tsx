@@ -140,13 +140,21 @@ function hostNames(host: HostReading): string {
   );
 }
 
+function requestNoun(host: HostReading, count: number): string {
+  const merge = host.pullRequests.every(
+    ({ ref }) => hostNameOf(ref) === 'GitLab',
+  );
+  return `${merge ? 'merge' : 'pull'} request${count === 1 ? '' : 's'}`;
+}
+
 function hostLine(host: HostReading): string {
   const names = hostNames(host);
+  const noun = requestNoun(host, host.pullRequests.length + host.omitted);
   const left =
     host.omitted === 0
       ? ''
-      : ` The newest ${host.pullRequests.length} of ${host.pullRequests.length + host.omitted} pull requests are shown.`;
-  return `Read from ${names}, because this thread’s folder holds none of these changes. Read-only here: comment on them on ${names}.${left}`;
+      : ` The newest ${host.pullRequests.length} of ${host.pullRequests.length + host.omitted} ${noun} are shown.`;
+  return `This thread’s folder holds none of these changes, so they are read from ${names}. Read-only here: comment on them on ${names}.${left}`;
 }
 
 function baseLine({
@@ -408,9 +416,7 @@ export function ChangesReviewDialog({
       <span className="shrink-0 text-[12.5px] text-muted-foreground">
         {host === null
           ? 'since the thread started'
-          : host.pullRequests.length === 1
-            ? 'in 1 pull request'
-            : `in ${host.pullRequests.length} pull requests`}
+          : `in ${host.pullRequests.length} ${requestNoun(host, host.pullRequests.length)}`}
       </span>
       <span className="ml-auto flex shrink-0 items-center gap-2 max-sm:min-w-0 max-sm:shrink">
         <Button
@@ -728,7 +734,9 @@ function PullRequestHeading({
             : null
         : answer.unavailableReason;
   return (
-    <header data-slot="review-pull-request" className="flex flex-col gap-1">
+    <header
+      data-slot="review-pull-request"
+      className="flex flex-col gap-1 px-3 pt-2">
       <h3 className="type-group-title min-w-0 break-words">
         <a
           href={url}
@@ -842,6 +850,7 @@ function ChangedFilesNav({
       className="flex w-[248px] shrink-0 flex-col gap-2 overflow-y-auto border-r border-border p-3">
       <LiveInput
         text={filter}
+        className="shrink-0"
         placeholder="Filter files"
         aria-label="Filter files"
       />

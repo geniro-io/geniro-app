@@ -1772,6 +1772,7 @@ export function Chats({
     openedRunId,
     joinedRunId,
     arrivals,
+    arrivalsBase,
     loadOlder,
     loadAround,
     loadNewer,
@@ -1825,6 +1826,8 @@ export function Chats({
     pageCap:
       transcriptPageCap ??
       (isHosted && isRemoteRuntime() ? REMOTE_HISTORY_PAGE : undefined),
+    follows: () =>
+      followingRef.current && !touchGuardRef.current.active(Date.now()),
     swapDraft,
     resetSteerStatus,
     hasQueuedMessages,
@@ -6245,7 +6248,10 @@ export function Chats({
    * delta, which outranks it. See {@link useNodeDurableReadingsState}.
    */
   // A turn's end arriving is exactly when a node's SPEND totals change.
-  const arrived = useMemo(() => arrivalMarks(arrivals), [arrivals]);
+  const arrived = useMemo(
+    () => arrivalMarks(arrivals, arrivalsBase),
+    [arrivals, arrivalsBase],
+  );
   const [nodeReadingsNonce, setNodeReadingsNonce] = useState(0);
   const { readings: nodeReadings, loaded: nodeReadingsLoaded } =
     useNodeDurableReadingsState(

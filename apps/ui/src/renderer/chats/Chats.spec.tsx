@@ -2524,6 +2524,33 @@ describe('Chats transcript auto-scroll', () => {
     expect(container.textContent).toContain('a long reply');
   });
 
+  it('reads everything missed after a reconnect for a reader who scrolled up', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    setScrollPosition(container, {
+      scrollTop: 3600,
+      scrollHeight: 4000,
+      clientHeight: 400,
+    });
+    setScrollPosition(container, {
+      scrollTop: 0,
+      scrollHeight: 4000,
+      clientHeight: 400,
+    });
+
+    await act(async () => {
+      fireDisconnect();
+      fireReconnect();
+    });
+
+    expect(api.listRunItems).toHaveBeenLastCalledWith({
+      runId: 'r1',
+      afterSeq: 0,
+    });
+  });
+
   it('keeps following when the layout, not the reader, moves the viewport up', async () => {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     const { client, emitItem } = makeClient();
@@ -5110,8 +5137,15 @@ describe('Chats reconnect seam', () => {
       fireReconnect();
     });
 
-    // onReconnect asked for items strictly after the last rendered seq (1)…
-    expect(api.listRunItems).toHaveBeenCalledWith({ runId: 'r1', afterSeq: 1 });
+    // onReconnect asked for items strictly after the last rendered seq (1),
+    // no more than one past a page since the reader follows the tail…
+    expect(api.listRunItems).toHaveBeenCalledWith({
+      runId: 'r1',
+      afterSeq: 1,
+      limit: HISTORY_PAGE + 1,
+      take: 'oldest',
+      probe: 'true',
+    });
     // …and merged the delta in.
     expect(container.querySelectorAll('[data-role="assistant"]')).toHaveLength(
       2,

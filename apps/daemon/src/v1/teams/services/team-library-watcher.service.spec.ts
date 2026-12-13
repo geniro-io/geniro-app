@@ -1,7 +1,10 @@
+import { EventEmitter } from 'node:events';
+import type * as NodeFs from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TeamLibraryEventBus } from './team-library-events.bus';
@@ -10,6 +13,12 @@ import {
   TeamLibraryWatcher,
 } from './team-library-watcher.service';
 import { TeamStoreService } from './team-store.service';
+
+const fsWatch = vi.hoisted(() => ({ watch: vi.fn() }));
+vi.mock('node:fs', async (importOriginal) => ({
+  ...(await importOriginal<typeof NodeFs>()),
+  watch: fsWatch.watch,
+}));
 
 const YAML = (name: string): string =>
   `name: ${name}\nmembers:\n  - id: solo\n    name: solo\n    agent: claude\ntriggers:\n  - kind: first-message\n    member: solo\n`;
@@ -71,5 +80,23 @@ describe('TeamLibraryWatcher', () => {
     watcher.onModuleDestroy();
 
     expect(close).toHaveBeenCalled();
+  });
+
+  it('logs a watch failure and stops watching instead of letting it through', async () => {
+    const native = Object.assign(new EventEmitter(), { close: vi.fn() });
+    fsWatch.watch.mockReturnValue(native);
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const failing = new TeamLibraryWatcher(store);
+    await failing.onModuleInit();
+
+    expect(() => native.emit('error', new Error('EPERM'))).not.toThrow();
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('EPERM'));
+    expect(native.close).toHaveBeenCalledTimes(1);
+    failing.onModuleDestroy();
+    expect(native.close).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 });

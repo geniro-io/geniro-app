@@ -11,6 +11,7 @@ import type {
   DaemonClient,
   VerdictAck,
 } from '../daemon-client';
+import { rosterPullRequestGroupsOf } from './shelf-roster';
 import {
   ANSWERED_MARK_MS,
   BOARD_CHANGES_GATHER_MS,
@@ -435,6 +436,90 @@ describe('useCommandCenterBoard — answers that arrive out of order', () => {
     await answer(2, [card('run-1', 'completed')]);
 
     expect(statusOf('run-1')).toBe('completed');
+  });
+});
+
+describe('useCommandCenterBoard — the order its lists stand in', () => {
+  let seen: CommandCenterBoardState | null = null;
+
+  function Watch(props: ProbeProps): null {
+    seen = useCommandCenterBoard(props.apis, props.client, props.active);
+    return null;
+  }
+
+  function card(
+    id: string,
+    column: 'working' | 'waiting',
+    startedAt: string,
+    lastActivityAt: string,
+  ): CommandCenterCard {
+    return {
+      run: {
+        id,
+        title: id,
+        status: 'running',
+        createdAt: startedAt,
+        lastActivityAt,
+        awaiting: null,
+        shellsOpen: 0,
+        monitorsOpen: 0,
+        activity: null,
+        pullRequests: [
+          {
+            owner: 'acme',
+            repo: 'web',
+            number: 1,
+            url: `https://github.com/acme/web/pull/${id}`,
+            seq: 1,
+            opened: true,
+          },
+        ],
+      },
+      column,
+    } as unknown as CommandCenterCard;
+  }
+
+  const minute = (at: number) =>
+    `2026-11-18T10:${String(at).padStart(2, '0')}:00.000Z`;
+
+  function board(olderSpokeAt: string): CommandCenterCard[] {
+    return [
+      card('working-old', 'working', minute(1), olderSpokeAt),
+      card('working-new', 'working', minute(2), minute(20)),
+      card('waiting-old', 'waiting', minute(3), olderSpokeAt),
+      card('waiting-new', 'waiting', minute(4), minute(20)),
+    ];
+  }
+
+  it('does not move a thread when an agent writes, working or waiting, in the cards or the pull-request groups', async () => {
+    const { apis, client, readCommandCenterBoard, announce } = fakes();
+    readCommandCenterBoard.mockResolvedValueOnce({
+      ...BOARD,
+      cards: board(minute(10)),
+    });
+    container = document.createElement('div');
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(createElement(Watch, { apis, client, active: true }));
+    });
+    const order = () => seen!.cards!.map((held) => held.run.id);
+    const groups = () =>
+      rosterPullRequestGroupsOf(seen!.cards!, new Map(), new Map()).map(
+        (group) => group.id,
+      );
+    const before = ['waiting-new', 'waiting-old', 'working-new', 'working-old'];
+    expect(order()).toEqual(before);
+    expect(groups()).toEqual(before);
+
+    readCommandCenterBoard.mockResolvedValueOnce({
+      ...BOARD,
+      cards: board(minute(30)),
+    });
+    await announce(['working-old', 'waiting-old']);
+
+    expect(seen!.cards![3]!.run.lastActivityAt).toBe(minute(30));
+    expect(order()).toEqual(before);
+    expect(groups()).toEqual(before);
   });
 });
 

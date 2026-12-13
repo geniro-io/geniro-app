@@ -1118,6 +1118,77 @@ describe('useChatRun', () => {
     expect(harness.state().holding.has('r9')).toBe(true);
   });
 
+  describe('the place a bump gave a thread', () => {
+    const earlier = '2026-12-13T10:00:00.000Z';
+    const later = '2026-12-13T10:05:00.000Z';
+    const bumpOf = (harness: Harness) =>
+      harness.state().runs.find((run) => run.id === 'r1')?.bumpedAt;
+    const listed = (bumpedAt: string): ChatRun => ({
+      ...run1,
+      updatedAt: earlier,
+      bumpedAt,
+    });
+
+    async function withListingInFlight(held: ChatRun) {
+      chatApi.listChats.mockResolvedValue([held, run2]);
+      const { client, emitRunStatus } = makeClient();
+      const harness = await mount(client);
+      const pending: ((rows: ChatRun[]) => void)[] = [];
+      chatApi.listChats.mockImplementation(
+        () =>
+          new Promise<ChatRun[]>((resolve) => {
+            pending.push(resolve);
+          }),
+      );
+      act(() => {
+        harness.state().refreshRuns();
+      });
+      const answer = (row: ChatRun) =>
+        act(async () => {
+          pending[0]?.([row, run2]);
+        });
+      return { harness, emitRunStatus, answer };
+    }
+
+    it('survives a listing that left before the bump was announced', async () => {
+      const { harness, emitRunStatus, answer } = await withListingInFlight(
+        listed(earlier),
+      );
+      await act(async () => {
+        emitRunStatus({ runId: 'r1', status: null, bumpedAt: later });
+      });
+
+      await answer(listed(earlier));
+
+      expect(bumpOf(harness)).toBe(later);
+    });
+
+    it('takes a later bump from the listing over a held row dated newer', async () => {
+      const { harness, emitRunStatus, answer } = await withListingInFlight(
+        listed(earlier),
+      );
+      await act(async () => {
+        emitRunStatus({ runId: 'r1', status: 'running', at: later });
+      });
+
+      await answer(listed(later));
+
+      expect(bumpOf(harness)).toBe(later);
+    });
+
+    it('survives a refile carrying the older bump', async () => {
+      chatApi.listChats.mockResolvedValue([listed(later), run2]);
+      const { client } = makeClient();
+      const harness = await mount(client);
+
+      act(() => {
+        harness.state().refileChangedRuns([listed(earlier)], vi.fn());
+      });
+
+      expect(bumpOf(harness)).toBe(later);
+    });
+  });
+
   it('keeps a run this window created while an older listing was in flight', async () => {
     const { client } = makeClient();
     const harness = await mount(client);

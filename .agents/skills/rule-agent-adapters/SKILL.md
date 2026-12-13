@@ -28,7 +28,7 @@ Every fact about a specific CLI lives in its `adapters/<name>/` directory, as a 
 
 ## The base class
 
-- A subclass must supply `getConfig()`, `buildArgs`, `mapMessage` and `listModels`; everything else is concrete and config-driven. Read the base before writing an override.
+- A subclass must supply `getConfig()`, `buildArgs`, `mapMessage` and `listModels`; everything else is concrete and config-driven.
 - An adapter that probes its approval modes overrides `currentApprovalSupport` / `settledApprovalSupport` / `approvalProbe` together and owns the probe; no consumer keys a verdict by CLI name.
 - Optional hooks default to "this CLI has no such thing"; override one only when the CLI needs it. Their contracts are in their doc blocks. Three that bite:
   - `prepareTurn` returns a disposer; the base runs it exactly once on any settle path. Claude's per-turn `--mcp-config` file is written (0600) and removed here, so the call token never rides argv.

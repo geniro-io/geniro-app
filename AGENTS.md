@@ -8,7 +8,7 @@ Guidance for AI coding agents (Claude Code, Codex, Cursor) working in this repos
 - Codex cuts the chain at `project_doc_max_bytes`. `.codex/config.toml` raises it to 128 KiB, but Codex reads that file only in a project the user trusted (untrusted: 32 KiB), so keep the rules an agent must not miss near the top of this file.
 - Codex reaches the rules and the nested guides as skills: `.agents/skills/rule-<name>/` and `.agents/skills/guide-<dir>/`, generated (see below).
 
-**Contents**: [Issues and pull requests](#issues-and-pull-requests) · [Project Overview](#project-overview) · [Code search](#code-search) · [Commands](#commands) · [Coding conventions](#coding-conventions) · [Testing conventions](#testing-conventions) · [Constraints (local-first & security)](#constraints-local-first--security) · [Repository rules](#repository-rules) · [Architecture](#architecture) · [A note on vendored packages](#a-note-on-vendored-packages)
+**Contents**: [Issues and pull requests](#issues-and-pull-requests) · [Project Overview](#project-overview) · [Commands](#commands) · [Coding conventions](#coding-conventions) · [Testing conventions](#testing-conventions) · [Constraints (local-first & security)](#constraints-local-first--security) · [Repository rules](#repository-rules) · [Architecture](#architecture) · [A note on vendored packages](#a-note-on-vendored-packages)
 
 ---
 
@@ -59,12 +59,6 @@ geniro-app is a local-first macOS desktop app for composing and running teams of
 - Scope and milestones live in `.geniro/planning/geniro-app-v1/` (local, gitignored).
 
 Stack: TypeScript 6, Node 24.15+, NestJS 12 (Fastify), MikroORM + better-sqlite3, React 19 + Tailwind v4 (electron-vite), pnpm 11 + Turbo, swc, Vitest, ESLint + Prettier.
-
----
-
-## Code search
-
-Search with grep and Read. CodeGraph is off since 2026-12 (GEN-727) and is re-checked in January: no CodeGraph queries and no index builds.
 
 ---
 

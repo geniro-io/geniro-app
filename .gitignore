@@ -50,9 +50,6 @@ Thumbs.db
 .claude/scheduled_tasks.lock
 .claude/worktrees/
 
-# CodeGraph index (local-only, rebuilt per machine)
-.codegraph
-
 # geniro working state — planning (plans/specs/milestones/state.md) and other
 # generated files stay local; only workflow and instructions are committed.
 # Note: `.geniro/*` (not `.geniro/`) so the negations below can re-include subdirs.

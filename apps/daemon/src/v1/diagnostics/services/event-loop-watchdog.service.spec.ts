@@ -13,24 +13,21 @@ function blockFor(ms: number): void {
   }
 }
 
-function turn(ms = 60): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
 describe('EventLoopWatchdogService', () => {
   const watchdog = new EventLoopWatchdogService();
 
   afterEach(() => {
     watchdog.onModuleDestroy();
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
-  it('warns with how long the loop could not turn, even when its check is the first thing to run after the block', async () => {
+  it('warns with how long the loop could not turn, even when its check is the first thing to run after the block', () => {
+    // Only the service's timer is faked, so no check runs but the one below;
+    // the block itself is real time.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const warn = spyOnLogger(EventLoopWatchdogService.name);
     watchdog.onModuleInit();
-    await turn();
 
     blockFor(EVENT_LOOP_BLOCK_WARN_MS + 400);
     watchdog.check();
@@ -41,13 +38,17 @@ describe('EventLoopWatchdogService', () => {
     expect(blocked).toBeGreaterThanOrEqual(EVENT_LOOP_BLOCK_WARN_MS);
   });
 
-  it('stays quiet while the loop keeps turning', async () => {
+  it('stays quiet while the loop keeps turning', () => {
+    vi.useFakeTimers({
+      toFake: ['setInterval', 'clearInterval', 'performance'],
+    });
     const warn = spyOnLogger(EventLoopWatchdogService.name);
+    const check = vi.spyOn(watchdog, 'check');
     watchdog.onModuleInit();
-    await turn(200);
 
-    watchdog.check();
+    vi.advanceTimersByTime(EVENT_LOOP_BLOCK_WARN_MS * 3);
 
+    expect(check.mock.calls.length).toBeGreaterThan(1);
     expect(warn).not.toHaveBeenCalled();
   });
 });

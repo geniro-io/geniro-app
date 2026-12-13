@@ -14,6 +14,7 @@ import {
   failureSentence,
   FILES_PER_PAGE,
   parseJson,
+  readSideBySide,
 } from './pull-request-files';
 import type {
   ProviderAnswer,
@@ -438,20 +439,16 @@ export const GITLAB_PROVIDER: PullRequestProvider = {
   },
   async readChanges(refs, context) {
     const logins = await hostLogins(context);
-    const answers: ProviderChanges[] = [];
-    for (const ref of refs) {
+    return readSideBySide(refs, async (ref): Promise<ProviderChanges> => {
       const on = loginOn(logins, ref.host);
-      answers.push(
-        'access' in on
-          ? {
-              changes: [],
-              truncated: false,
-              unavailableReason: `${FILES_UNREAD}.`,
-              access: on.access,
-            }
-          : await readGitlabFiles(ref, on.login, context.run),
-      );
-    }
-    return answers;
+      return 'access' in on
+        ? {
+            changes: [],
+            truncated: false,
+            unavailableReason: `${FILES_UNREAD}.`,
+            access: on.access,
+          }
+        : readGitlabFiles(ref, on.login, context.run);
+    });
   },
 };

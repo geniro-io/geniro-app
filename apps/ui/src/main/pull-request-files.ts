@@ -8,6 +8,23 @@ export type FilePage =
   | { rows: readonly unknown[] }
   | { failure: Pick<ProviderChanges, 'unavailableReason' | 'access'> };
 
+/** Pull requests whose files are read at once, each its own CLI process and round trip. */
+const READS_AT_ONCE = 4;
+
+/** Runs `read` over every item, {@link READS_AT_ONCE} at a time, answers in the items' order. */
+export async function readSideBySide<Item, Answer>(
+  items: readonly Item[],
+  read: (item: Item) => Promise<Answer>,
+): Promise<Answer[]> {
+  const answers: Answer[] = [];
+  for (let at = 0; at < items.length; at += READS_AT_ONCE) {
+    answers.push(
+      ...(await Promise.all(items.slice(at, at + READS_AT_ONCE).map(read))),
+    );
+  }
+  return answers;
+}
+
 export function parseJson(stdout: string): unknown {
   try {
     return JSON.parse(stdout) as unknown;

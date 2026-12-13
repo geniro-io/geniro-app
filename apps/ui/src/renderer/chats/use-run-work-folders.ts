@@ -13,7 +13,8 @@ const CANDIDATES_PER_ASK = 64;
  *
  * Read when the thread opens and whenever a turn ends, which is when an agent
  * can have made one. Only ever ADDS: a folder this thread worked in stays its
- * folder, and a worktree removed later drops out of the changes read instead. */
+ * folder, and a worktree removed later drops out of the changes read instead.
+ */
 export function useRunWorkFolders(
   api: Pick<ChatsApi, 'readRunNamedPaths'> | null,
   runId: string | null,

@@ -14,6 +14,7 @@ import {
   failureSentence,
   FILES_PER_PAGE,
   parseJson,
+  readSideBySide,
 } from './pull-request-files';
 import type {
   ProviderAnswer,
@@ -461,19 +462,17 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
     });
   },
   async readChanges(refs, { run }) {
-    const answers: ProviderChanges[] = [];
-    let signedOut: ProviderChanges | null = null;
-    for (const ref of refs) {
-      const answer: ProviderChanges =
-        signedOut ?? (await readGithubFiles(ref, run));
-      if (answer.access?.reason === 'signed-out') {
-        signedOut = noFiles({
-          unavailableReason: answer.unavailableReason,
-          access: answer.access,
-        });
-      }
-      answers.push(answer);
+    const [first, ...rest] = refs;
+    if (first === undefined) {
+      return [];
     }
-    return answers;
+    // Alone, so a signed-out gh is asked once.
+    const answer = await readGithubFiles(first, run);
+    return [
+      answer,
+      ...(answer.access?.reason === 'signed-out'
+        ? rest.map(() => answer)
+        : await readSideBySide(rest, (ref) => readGithubFiles(ref, run))),
+    ];
   },
 };

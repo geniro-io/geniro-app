@@ -298,6 +298,24 @@ esac`,
     expect(results.every((r) => r.changes.length === 1)).toBe(true);
   });
 
+  it('keeps the answers in order when the first of several read at once comes back last', async () => {
+    installShim(
+      'gh',
+      `for last; do :; done
+number="\${last#*/pulls/}"; number="\${number%%/*}"
+if [ "$number" = "2" ]; then sleep 0.3; fi
+echo "[{\\"filename\\":\\"f$number.ts\\",\\"status\\":\\"added\\",\\"additions\\":1,\\"deletions\\":0}]"`,
+    );
+
+    const results = await readPullRequestChanges(
+      [1, 2, 3, 4, 5, 6, 7].map((number) => github(number)),
+    );
+
+    expect(results.map((result) => result.changes[0]?.path)).toEqual(
+      [1, 2, 3, 4, 5, 6, 7].map((number) => `f${number}.ts`),
+    );
+  });
+
   it('says how to install gh when it is not on the machine', async () => {
     binary.missing = ['gh'];
 

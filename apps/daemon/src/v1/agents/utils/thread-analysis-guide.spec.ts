@@ -11,6 +11,7 @@ import {
   HOST_RECOMMENDATION_MARKS_TOOL,
   HOST_RECOMMENDATIONS_TOOL,
   HOST_TEAM_CHANGE_TOOL,
+  INSTRUCTION_FINDINGS,
   MAX_RECOMMENDATIONS_PER_TARGET,
 } from '../chat.types';
 import {
@@ -406,6 +407,23 @@ describe('teamAnalysisGuide', () => {
       );
       expect(guide).not.toContain('One run is a thin sample');
     }
+  });
+
+  it('orders a review of the whole instruction text in every team analysis, and in no other', () => {
+    const review = "## The review of the team's instruction text";
+    const guide = teamAnalysisGuide(null, true);
+
+    expect(guide).toContain(review);
+    expect(guide).toContain('Read view=instructions, then every page');
+    for (const finding of INSTRUCTION_FINDINGS) {
+      expect(guide).toContain(`   - ${finding} — `);
+    }
+    expect(guide).toContain('A move is ONE item');
+    expect(guide).toContain("A team's instructions are always English.");
+    expect(guide).toContain('Never move its text into Knowledge');
+    expect(guide).toContain('Send `instructionReview.checked` with every card');
+    expect(systemAnalysisGuide(true)).not.toContain(review);
+    expect(threadAnalysisGuide('chat', null, true)).not.toContain(review);
   });
 
   it("has the analyst measure every agent's instructions and grade them on five marks", () => {

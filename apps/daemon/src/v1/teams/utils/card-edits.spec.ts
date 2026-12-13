@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import type {
-  CardRecommendationItem,
-  RecommendationChoices,
-  RecommendationOption,
-  TeamTextEdit,
+import {
+  type CardRecommendationItem,
+  type RecommendationChoices,
+  type RecommendationOption,
+  type TeamTextEdit,
+  TeamTextEditSchema,
 } from '../../agents/chat.types';
 import { member, teamOf } from '../__tests__/team-builders';
 import type { Team } from '../teams.types';
@@ -163,6 +164,23 @@ describe('cardEditsOf', () => {
       ok: true,
       edits: [BRIEF],
     });
+  });
+
+  it('takes an untouched text past the 12000 the card shows when the library changed elsewhere', () => {
+    const long = withInstructions(TEAM, 'reviewer', 'Read it. '.repeat(1500));
+    const item = itemOf('W-2', [BRIEF], long);
+    const stored = TeamTextEditSchema.array().parse(item.changes);
+    const elsewhere = withInstructions(long, 'builder', 'Run nothing.');
+
+    expect(stored[0]!.beforeHash).toBeDefined();
+    expect(
+      cardEditsOf(
+        card([{ ...item, changes: stored }]),
+        ['W-2'],
+        {},
+        at(elsewhere, 'h2'),
+      ),
+    ).toEqual({ ok: true, edits: [BRIEF] });
   });
 
   it('takes a library that changed elsewhere since the card', () => {

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 
 import type {
   CardRecommendationItem,
@@ -175,7 +176,7 @@ export function cardEditsOf(
       if (
         now === null ||
         (picked.changes !== undefined &&
-          JSON.stringify(now) !== JSON.stringify(picked.changes))
+          !isDeepStrictEqual(now, picked.changes))
       ) {
         return {
           ok: false,

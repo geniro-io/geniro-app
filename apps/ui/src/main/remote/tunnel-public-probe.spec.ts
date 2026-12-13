@@ -1,8 +1,15 @@
-import { createServer, request, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import {
+  createServer,
+  type IncomingMessage,
+  request,
+  type RequestOptions,
+  type ServerResponse,
+} from 'node:http';
+import type { AddressInfo, LookupFunction } from 'node:net';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { TUNNEL_PUBLIC_PROBE_TIMEOUT_MS } from './remote.types';
 import {
   createPublicProbe,
   isGatewaySessionAnswer,
@@ -236,6 +243,52 @@ describe('reachesGateway', () => {
         await reachesGateway(HOST, '127.0.0.1', { request, port: s.port }),
       ).toBe('not-yet');
     }
+  });
+
+  it('leaves no deadline behind when the request throws before it exists', async () => {
+    vi.useFakeTimers();
+    try {
+      const throwing = vi.fn(() => {
+        throw new TypeError(
+          "Cannot read properties of null (reading 'setServername')",
+        );
+      }) as unknown as typeof request;
+
+      await expect(
+        reachesGateway(HOST, '2606:4700::6810:e684', { request: throwing }),
+      ).rejects.toThrow('setServername');
+      expect(() =>
+        vi.advanceTimersByTime(TUNNEL_PUBLIC_PROBE_TIMEOUT_MS),
+      ).not.toThrow();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('answers its pinned address on a later tick, as dns.lookup does', async () => {
+    const s = await stand((res) => res.end());
+    let pinned: LookupFunction | undefined;
+    const spying = ((
+      options: RequestOptions,
+      callback: (res: IncomingMessage) => void,
+    ) => {
+      pinned = options.lookup;
+      return request(options, callback);
+    }) as typeof request;
+    await reachesGateway(HOST, '127.0.0.1', { request: spying, port: s.port });
+
+    const answered = vi.fn();
+    pinned?.(HOST, { all: true }, answered);
+
+    expect(pinned).toBeDefined();
+    expect(answered).not.toHaveBeenCalled();
+    await new Promise<void>((resolve) => {
+      process.nextTick(resolve);
+    });
+    expect(answered).toHaveBeenCalledWith(null, [
+      { address: '127.0.0.1', family: 4 },
+    ]);
   });
 
   it('says it cannot check when the connection fails below HTTP', async () => {

@@ -183,20 +183,18 @@ export function reachesGateway(
 ): Promise<PublicProbeOutcome> {
   const family = isIP(address);
   const pinned: LookupFunction = (_name, lookupOptions, callback) => {
-    if (lookupOptions.all) {
-      callback(null, [{ address, family }]);
-      return;
-    }
-    callback(null, address, family);
+    process.nextTick(() => {
+      if (lookupOptions.all) {
+        callback(null, [{ address, family }]);
+        return;
+      }
+      callback(null, address, family);
+    });
   };
   const send = options.request ?? httpsRequest;
   return new Promise<PublicProbeOutcome>((resolve) => {
     let answered = false;
-    const deadline = setTimeout(() => {
-      req.destroy();
-      resolve(answered ? 'not-yet' : 'cannot-check');
-    }, TUNNEL_PUBLIC_PROBE_TIMEOUT_MS);
-    deadline.unref?.();
+    let deadline: ReturnType<typeof setTimeout> | undefined = undefined;
     const done = (outcome: PublicProbeOutcome): void => {
       clearTimeout(deadline);
       resolve(outcome);
@@ -237,6 +235,11 @@ export function reachesGateway(
         res.on('close', () => done('not-yet'));
       },
     );
+    deadline = setTimeout(() => {
+      req.destroy();
+      done(answered ? 'not-yet' : 'cannot-check');
+    }, TUNNEL_PUBLIC_PROBE_TIMEOUT_MS);
+    deadline.unref?.();
     req.on('error', () => done(answered ? 'not-yet' : 'cannot-check'));
     req.end();
   });

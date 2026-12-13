@@ -7,6 +7,23 @@ import { formatMoment } from '../stats/stats-format';
 import { ErrorBanner } from './error-banner';
 import { MemberMarks, type MemberVerdict } from './member-marks';
 import {
+  CombinedTextChange,
+  ContradictionOptions,
+  FindingTag,
+  type InstructionFinding,
+  InstructionReview,
+  type InstructionReviewView,
+  type MeasureTextChange,
+  PICK_FIRST,
+  type RecommendationOptionView,
+  type RecommendationSourceView,
+  type RecommendationTextChangeView,
+  type RecommendationTextEditView,
+  SizeCaption,
+  SourceList,
+  TextEdits,
+} from './recommendation-text-change';
+import {
   Disclosure,
   type ProjectionUnit,
   type RecommendationsFolds,
@@ -31,6 +48,7 @@ import type { MenuGroup } from './ui/menu';
 import { OptionIndicator } from './ui/option-list';
 import { Select } from './ui/select';
 import { Tag, type TagTone } from './ui/tag';
+import { cn } from './ui/utils';
 
 export type {
   RecommendationsFolds,
@@ -69,6 +87,12 @@ export interface RecommendationView {
   location: string;
   title: string;
   change: string;
+  finding?: InstructionFinding;
+  sources?: RecommendationSourceView[];
+  changes?: RecommendationTextEditView[];
+  textChange?: RecommendationTextChangeView;
+  /** A contradiction: the ways out, one of which the user picks. */
+  options?: RecommendationOptionView[];
   evidence: {
     /** The run the quote is from — a team analysis reads several. */
     runId?: string | null;
@@ -398,6 +422,17 @@ function isRecommendationAction(value: string): value is RecommendationAction {
 export interface RecommendationsSelection {
   picked: readonly string[];
   setPicked: (ids: readonly string[]) => void;
+  /** The option picked for each contradiction, by item id. */
+  choices: Readonly<Record<string, string>>;
+  setChoice: (itemId: string, optionId: string) => void;
+}
+
+/** The option of a contradiction `choices` picks, or undefined while it has none. */
+function chosenOptionOf(
+  item: RecommendationView,
+  choices: Readonly<Record<string, string>>,
+): RecommendationOptionView | undefined {
+  return item.options?.find((option) => option.id === choices[item.id]);
 }
 
 function minutesDelta(
@@ -532,6 +567,7 @@ function ItemToggles({
   items,
   selected,
   locked,
+  blocked,
   slot,
   onToggle,
 }: {
@@ -540,6 +576,7 @@ function ItemToggles({
   items: readonly RecommendationView[];
   selected: readonly string[];
   locked: boolean;
+  blocked: ReadonlySet<string>;
   slot: string;
   onToggle: (id: string) => void;
 }): React.JSX.Element | null {
@@ -561,10 +598,13 @@ function ItemToggles({
             type="button"
             data-slot={slot}
             aria-pressed={on}
-            disabled={locked}
-            title={item.title}
+            disabled={locked || blocked.has(item.id)}
+            title={blocked.has(item.id) ? PICK_FIRST : item.title}
             onClick={() => onToggle(item.id)}
-            className={fixToggle({ on })}>
+            className={cn(
+              fixToggle({ on }),
+              !locked && blocked.has(item.id) && 'opacity-40',
+            )}>
             {on ? <Check aria-hidden="true" className="size-3" /> : null}
             {item.id}
           </button>
@@ -597,11 +637,21 @@ function FiledBadges({ filed }: { filed: SystemOutcome }): React.JSX.Element {
   );
 }
 
+/** An item that rests on the team's text alone, so it claims no time and no money. */
+function isTextOnly(item: RecommendationView): boolean {
+  return (
+    item.evidence.length === 0 && item.minutesSaved === 0 && !item.costSavedUsd
+  );
+}
+
 function ItemRow({
   item,
   moveWith,
   selected,
   locked,
+  blocked,
+  chosen,
+  onPick,
   outcome,
   queued,
   folds,
@@ -614,6 +664,11 @@ function ItemRow({
   moveWith: string | null;
   selected: boolean;
   locked: boolean;
+  /** It, or its move partner, is a contradiction with no option picked. */
+  blocked: boolean;
+  /** The option picked on a contradiction. */
+  chosen: RecommendationOptionView | undefined;
+  onPick: (optionId: string) => void;
   outcome: RecommendationOutcomeView | null;
   queued: boolean;
   folds: RecommendationsFolds;
@@ -650,6 +705,10 @@ function ItemRow({
   ]
     .filter((part): part is string => part !== null)
     .join(' · ');
+  const size =
+    item.options === undefined ? item.textChange : chosen?.textChange;
+  const sources = item.sources ?? [];
+  const textOnly = isTextOnly(item);
   return (
     <li
       data-slot="recommendation-row"
@@ -659,13 +718,27 @@ function ItemRow({
         <button
           type="button"
           aria-pressed={selected}
-          aria-label={`${item.id} ${item.title}`}
-          title={facts}
-          disabled={locked}
+          aria-label={`${item.id} ${item.title}${blocked && !locked ? ` — ${PICK_FIRST.toLowerCase()}` : ''}`}
+          title={blocked && !locked ? PICK_FIRST : facts}
+          disabled={locked || blocked}
           onClick={onToggle}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default">
+          className={cn(
+            'flex min-w-0 flex-1 cursor-pointer items-start gap-2 rounded-md text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default',
+            blocked && !locked && '[&_[data-slot=option-indicator]]:opacity-40',
+          )}>
           <OptionIndicator arity="many" chosen={selected} />
-          <span className="min-w-0 text-sm break-words">{item.title}</span>
+          <span className="min-w-0 text-sm break-words">
+            {item.title}
+            {item.finding === undefined ? null : (
+              <>
+                {' '}
+                <FindingTag
+                  finding={item.finding}
+                  className="relative bottom-[1.5px] align-middle"
+                />
+              </>
+            )}
+          </span>
         </button>
         {item.tool === null || item.tool === undefined ? null : (
           <Tag
@@ -685,6 +758,11 @@ function ItemRow({
           <Tag data-slot="recommendation-outcome">Queued</Tag>
         ) : null}
       </div>
+      {size === undefined ? null : (
+        <div className="pl-6">
+          <SizeCaption textChange={size} />
+        </div>
+      )}
       {outcome !== null && (note !== null || outcome.backup !== null) ? (
         <p className="m-0 pl-6 text-xs text-muted-foreground">
           {[note, outcome.backup === null ? null : `backup: ${outcome.backup}`]
@@ -692,6 +770,19 @@ function ItemRow({
             .join(' · ')}
         </p>
       ) : null}
+      {item.options === undefined ? null : (
+        <div className="flex min-w-0 flex-col gap-2 pl-5">
+          {sources.length === 0 ? null : <SourceList sources={sources} />}
+          <ContradictionOptions
+            itemId={item.id}
+            options={item.options}
+            chosen={chosen?.id ?? null}
+            locked={locked}
+            folds={folds}
+            onPick={onPick}
+          />
+        </div>
+      )}
       <div className="flex flex-col gap-0.5 pl-5">
         <Disclosure
           label="Why"
@@ -699,9 +790,17 @@ function ItemRow({
           onToggle={() => folds.toggle(`${item.id}:why`)}>
           <div className="flex flex-col gap-1.5 text-xs leading-relaxed">
             <p className="m-0">{item.rootCause}</p>
-            <EvidenceList evidence={item.evidence} />
+            {item.options !== undefined || sources.length === 0 ? null : (
+              <SourceList sources={sources} />
+            )}
+            {item.evidence.length === 0 ? null : (
+              <EvidenceList evidence={item.evidence} />
+            )}
             <p className="m-0 text-muted-foreground">
-              Estimate: {sentence(item.basis)} If wrong: {item.riskNote}
+              {textOnly
+                ? 'Seen in the team’s text; no run shows it cost time or money.'
+                : `Estimate: ${sentence(item.basis)}`}{' '}
+              If wrong: {item.riskNote}
             </p>
             {item.addressesFlags.length === 0 ? null : (
               <p
@@ -720,19 +819,27 @@ function ItemRow({
             <ToolData tool={item.tool} look={look} />
           </Disclosure>
         )}
-        <Disclosure
-          label="Change"
-          open={folds.isOpen(`${item.id}:change`)}
-          onToggle={() => folds.toggle(`${item.id}:change`)}>
-          <p className="m-0 mb-1 font-mono text-[11px] text-muted-foreground">
-            {item.document === undefined
-              ? item.location
-              : `${item.document.place} · ${item.document.handle ?? item.document.title ?? item.location}`}
-          </p>
-          <pre className="m-0 max-h-64 overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap">
-            {item.change}
-          </pre>
-        </Disclosure>
+        {item.options !== undefined ? null : (
+          <Disclosure
+            label="Change"
+            open={folds.isOpen(`${item.id}:change`)}
+            onToggle={() => folds.toggle(`${item.id}:change`)}>
+            {item.changes === undefined ? (
+              <>
+                <p className="m-0 mb-1 font-mono text-[11px] text-muted-foreground">
+                  {item.document === undefined
+                    ? item.location
+                    : `${item.document.place} · ${item.document.handle ?? item.document.title ?? item.location}`}
+                </p>
+                <pre className="m-0 max-h-64 overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap">
+                  {item.change}
+                </pre>
+              </>
+            ) : (
+              <TextEdits changes={item.changes} textChange={item.textChange} />
+            )}
+          </Disclosure>
+        )}
       </div>
     </li>
   );
@@ -782,6 +889,7 @@ function Hotspots({
   items,
   selected,
   locked,
+  blocked,
   look,
   onToggle,
 }: {
@@ -790,6 +898,7 @@ function Hotspots({
   items: readonly RecommendationView[];
   selected: readonly string[];
   locked: boolean;
+  blocked: ReadonlySet<string>;
   look: RecommendationsLook;
   onToggle: (id: string) => void;
 }): React.JSX.Element {
@@ -831,6 +940,7 @@ function Hotspots({
                   items={items}
                   selected={selected}
                   locked={locked}
+                  blocked={blocked}
                   slot="analysis-hotspot-fix"
                   onToggle={onToggle}
                 />
@@ -849,6 +959,7 @@ function MemberAssessments({
   items,
   selected,
   locked,
+  blocked,
   look,
   folds,
   onToggle,
@@ -858,6 +969,7 @@ function MemberAssessments({
   items: readonly RecommendationView[];
   selected: readonly string[];
   locked: boolean;
+  blocked: ReadonlySet<string>;
   look: RecommendationsLook;
   folds: RecommendationsFolds;
   onToggle: (id: string) => void;
@@ -909,6 +1021,7 @@ function MemberAssessments({
                 items={items}
                 selected={selected}
                 locked={locked}
+                blocked={blocked}
                 slot="analysis-member-fix"
                 onToggle={onToggle}
               />
@@ -1046,6 +1159,9 @@ export function RecommendationsCard({
   keptAsReport = false,
   actions,
   onDismissError,
+  instructionReview = null,
+  measure = null,
+  appliedChoices = null,
 }: {
   summary: string | null;
   timing: RecommendationsTimingView | null;
@@ -1066,7 +1182,7 @@ export function RecommendationsCard({
   folds?: RecommendationsFolds;
   selection?: RecommendationsSelection;
   /** Absent draws the card read-only (no Apply). */
-  onApply?: (ids: string[]) => void;
+  onApply?: (ids: string[], choices: Record<string, string>) => void;
   /** Settles the card as a report, applying nothing; drawn beside Apply. */
   onKeep?: () => void;
   /** The card was settled by Keep as report rather than applied. */
@@ -1084,10 +1200,20 @@ export function RecommendationsCard({
     ) => void;
   };
   onDismissError?: () => void;
+  instructionReview?: InstructionReviewView | null;
+  /** Absent draws no combined figure. */
+  measure?: MeasureTextChange | null;
+  appliedChoices?: Readonly<Record<string, string>> | null;
 }): React.JSX.Element {
   const [localPicked, setLocalPicked] = useState<readonly string[]>([]);
   const picked = selection?.picked ?? localPicked;
   const setPicked = selection?.setPicked ?? setLocalPicked;
+  const [localChoices, setLocalChoices] = useState<Record<string, string>>({});
+  const pickedChoices = selection?.choices ?? localChoices;
+  const setChoice =
+    selection?.setChoice ??
+    ((itemId: string, optionId: string): void =>
+      setLocalChoices((current) => ({ ...current, [itemId]: optionId })));
   const [localFolds, setLocalFolds] = useState<ReadonlySet<string>>(new Set());
   const [systemAction, setSystemAction] =
     useState<RecommendationAction>('cards');
@@ -1103,9 +1229,28 @@ export function RecommendationsCard({
         return next;
       }),
   };
+  const choices = applied === null ? pickedChoices : (appliedChoices ?? {});
+  const pairOf = (id: string): string[] => {
+    const partner = movePartnerOf(items, id);
+    return partner === null ? [id] : [id, partner];
+  };
+  const needsPick = (
+    id: string,
+    picks: Readonly<Record<string, string>>,
+  ): boolean => {
+    const item = items.find((each) => each.id === id);
+    return (
+      item?.options !== undefined && chosenOptionOf(item, picks) === undefined
+    );
+  };
+  const blocked = new Set(
+    items
+      .map((item) => item.id)
+      .filter((id) => pairOf(id).some((each) => needsPick(each, choices))),
+  );
   const selected =
     applied === null
-      ? picked
+      ? picked.filter((id) => !blocked.has(id))
       : applied.filter((id) => outcomes[id]?.status !== 'skipped');
   const canAct = actions !== undefined || onApply !== undefined;
   const locked = applied !== null || sending || !canAct;
@@ -1118,7 +1263,7 @@ export function RecommendationsCard({
           const status = outcomes[id]?.status;
           return status !== 'failed' && status !== 'skipped';
         });
-  const projectedIds = kept ?? (picked.length === 0 ? null : picked);
+  const projectedIds = kept ?? (selected.length === 0 ? null : selected);
   const projected =
     projectedIds === null
       ? items
@@ -1178,14 +1323,45 @@ export function RecommendationsCard({
   };
 
   const toggle = (id: string): void => {
-    const partner = movePartnerOf(items, id);
-    const both = partner === null ? [id] : [id, partner];
-    setPicked(
-      picked.includes(id)
-        ? picked.filter((value) => !both.includes(value))
-        : [...new Set([...picked, ...both])],
-    );
+    const both = pairOf(id);
+    if (selected.includes(id)) {
+      setPicked(picked.filter((value) => !both.includes(value)));
+    } else if (!blocked.has(id)) {
+      setPicked([...new Set([...picked, ...both])]);
+    }
   };
+
+  const pickOption = (id: string, optionId: string): void => {
+    setChoice(id, optionId);
+    const both = pairOf(id);
+    const next = { ...pickedChoices, [id]: optionId };
+    if (!both.some((each) => needsPick(each, next))) {
+      setPicked([...new Set([...picked, ...both])]);
+    }
+  };
+
+  const tickedChoices = Object.fromEntries(
+    items.flatMap((item) => {
+      const option = selected.includes(item.id)
+        ? chosenOptionOf(item, choices)
+        : undefined;
+      return option === undefined ? [] : [[item.id, option.id]];
+    }),
+  );
+  const carriesText = selected.some((id) => {
+    const item = items.find((each) => each.id === id);
+    return item?.changes !== undefined || item?.options !== undefined;
+  });
+
+  const hasFooter = items.length > 0 && applied === null && canAct;
+  const failure =
+    error === null ? null : (
+      <ErrorBanner
+        className="w-full"
+        message={error}
+        onDismiss={onDismissError ?? (() => undefined)}
+      />
+    );
 
   return (
     <TranscriptCard
@@ -1237,6 +1413,7 @@ export function RecommendationsCard({
             items={items}
             selected={selected}
             locked={locked}
+            blocked={blocked}
             look={look}
             onToggle={toggle}
           />
@@ -1248,10 +1425,14 @@ export function RecommendationsCard({
             items={items}
             selected={selected}
             locked={locked}
+            blocked={blocked}
             look={look}
             folds={foldsInUse}
             onToggle={toggle}
           />
+        )}
+        {instructionReview === null ? null : (
+          <InstructionReview review={instructionReview} />
         )}
         {items.length === 0 ? (
           <p className="m-0 text-xs text-muted-foreground">
@@ -1279,6 +1460,9 @@ export function RecommendationsCard({
                       moveWith={movePartnerOf(items, item.id)}
                       selected={selected.includes(item.id)}
                       locked={locked}
+                      blocked={blocked.has(item.id)}
+                      chosen={chosenOptionOf(item, choices)}
+                      onPick={(optionId) => pickOption(item.id, optionId)}
                       outcome={outcomes[item.id] ?? null}
                       queued={applied?.includes(item.id) === true}
                       folds={foldsInUse}
@@ -1292,7 +1476,14 @@ export function RecommendationsCard({
             ))}
           </div>
         )}
-        {items.length === 0 ? null : (
+        {applied !== null || measure === null || !carriesText ? null : (
+          <CombinedTextChange
+            ids={selected}
+            choices={tickedChoices}
+            measure={measure}
+          />
+        )}
+        {items.every(isTextOnly) ? null : (
           <RecommendationsProjection
             baseline={{
               wallMs: teamStats?.perRun.wallMs ?? timing?.wallMs ?? null,
@@ -1300,22 +1491,18 @@ export function RecommendationsCard({
             }}
             minutesSaved={minutesSaved}
             costSavedUsd={costSavedUsd}
-            scope={projectionScope(kept, picked, items.length)}
+            scope={projectionScope(kept, selected, items.length)}
             unit={unit}
             population={projectionPopulation}
             look={look}
           />
         )}
-        {error === null ? null : (
-          <ErrorBanner
-            message={error}
-            onDismiss={onDismissError ?? (() => undefined)}
-          />
-        )}
-        {items.length === 0 || applied !== null || !canAct ? null : (
+        {hasFooter ? null : failure}
+        {!hasFooter ? null : (
           <TranscriptCardFooter
             data-slot="recommendations-footer"
             className="px-0 pb-0">
+            {failure}
             {actions === undefined ? null : (
               <>
                 <span className="mr-auto text-xs text-muted-foreground">
@@ -1326,7 +1513,13 @@ export function RecommendationsCard({
                   variant="ghost"
                   size="sm"
                   disabled={sending}
-                  onClick={() => setPicked(items.map((item) => item.id))}>
+                  onClick={() =>
+                    setPicked(
+                      items
+                        .map((item) => item.id)
+                        .filter((id) => !blocked.has(id)),
+                    )
+                  }>
                   Select all
                 </Button>
                 <Button
@@ -1356,7 +1549,7 @@ export function RecommendationsCard({
                 size="sm"
                 className="max-[420px]:flex-1"
                 disabled={sending || selected.length === 0}
-                onClick={() => onApply?.([...selected])}>
+                onClick={() => onApply?.([...selected], tickedChoices)}>
                 {sending
                   ? 'Applying…'
                   : selected.length === 0

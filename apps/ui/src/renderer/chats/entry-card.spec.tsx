@@ -221,10 +221,12 @@ describe('EntryCard — a card that waits in the dock', () => {
       hotspots: [],
       members: [],
       sourceKind: 'team',
+      instructionReview: null,
       items: ITEMS,
     },
     applied: null,
     appliedAction: null,
+    appliedChoices: {},
     outcomes: {},
   };
 

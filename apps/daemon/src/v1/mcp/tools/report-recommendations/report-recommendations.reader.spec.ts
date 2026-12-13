@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type {
   AnalysedTeam,
   RecommendationItem,
+  TeamTextReview,
 } from '../../../agents/chat.types';
 import type { ItemDao } from '../../../agents/dao/item.dao';
 import type { RunDao } from '../../../agents/dao/run.dao';
@@ -54,7 +55,9 @@ function item(id: string, seq = 3): RecommendationItem {
         ? 'm12'
         : 'AGENTS.md:12',
     title: `Item ${id}`,
-    change: 'the exact change',
+    ...(id.startsWith('W')
+      ? { edits: [{ path: 'members/reviewer/model', value: 'opus' }] }
+      : { change: 'the exact change' }),
     evidence: [{ seq, quote: 'waited for the reviewer' }],
     rootCause: 'serial calls',
     impact: {
@@ -67,6 +70,15 @@ function item(id: string, seq = 3): RecommendationItem {
     risk: { level: 'low', note: 'nothing breaks' },
   };
 }
+
+const REVIEWED = { checked: 'Every field was compared; nothing repeats.' };
+
+const NOTHING_AGAINST: TeamTextReview = {
+  hash: 'h1',
+  scope: { chars: 0, approxTokens: 0, fields: 0, members: 0 },
+  problems: [],
+  measured: new Map(),
+};
 
 function setup(
   teamId: string | null,
@@ -116,6 +128,7 @@ function setup(
     {
       foldRuns: () => Promise.resolve([]),
       cardPullRequests: () => Promise.resolve(new Map()),
+      analysedTeamOf: () => Promise.resolve({ slug: 'dev-team' }),
     } as unknown as ThreadReaderService,
     {} as ProjectScopeService,
     knowledge as KnowledgeService,
@@ -157,6 +170,7 @@ function setup(
         }),
     },
     knowledge,
+    { review: () => Promise.resolve(NOTHING_AGAINST) },
   );
   const report = (
     args: Record<string, unknown>,
@@ -164,7 +178,13 @@ function setup(
   ) =>
     tool.call(
       'report_recommendations',
-      args.patch === undefined ? { hotspots: [], ...args } : args,
+      args.patch === undefined
+        ? {
+            hotspots: [],
+            ...(team === null ? {} : { instructionReview: REVIEWED }),
+            ...args,
+          }
+        : args,
       context,
     );
   const description = () => tool.list(CONTEXT)[0]?.description ?? '';
@@ -293,6 +313,27 @@ describe('ReportRecommendationsTool — knowledge items', () => {
     ).resolves.toMatchObject({
       text: expect.stringContaining('one document per item'),
     });
+  });
+
+  it("refuses to move the team's own text into a document to tidy it", async () => {
+    const { report, written } = setup('dev-team', null, true, [], writable());
+
+    const result = await report({
+      items: [
+        {
+          ...item('W-1'),
+          finding: 'verbose',
+          sources: [{ path: 'members/builder/instructions', quote: 'q' }],
+        },
+        { ...adding, movesWith: 'W-1' },
+      ],
+    });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0]).toMatchObject({
+      text: expect.stringContaining('which stays in the team'),
+    });
+    expect(written).toEqual([]);
   });
 
   it('refuses a document or a move named on any other item', async () => {

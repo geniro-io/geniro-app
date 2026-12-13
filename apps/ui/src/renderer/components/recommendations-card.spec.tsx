@@ -4,8 +4,12 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  CONTRADICTION_ITEM,
+  DUPLICATE_ITEM,
   EXTERNAL_ITEM,
   HOTSPOTS,
+  INSTRUCTION_ITEMS,
+  INSTRUCTION_REVIEW,
   ITEMS,
   LOOK,
   MEMBERS,
@@ -18,6 +22,7 @@ import {
   TIMING,
 } from '../__fixtures__/recommendations';
 import type { ProjectRef } from '../projects/use-projects';
+import type { MeasureTextChange } from './recommendation-text-change';
 import { RecommendationsCard, systemOutcomeOf } from './recommendations-card';
 import { CardLayoutProvider } from './transcript-card';
 
@@ -141,7 +146,7 @@ describe('RecommendationsCard', () => {
     expect(footer(el)).toContain('Apply 2 selected');
     expect(projection(el)).toContain('with the 2 selected');
     click(button(el, APPLY));
-    expect(onApply).toHaveBeenCalledWith(['W-1', 'R-1']);
+    expect(onApply).toHaveBeenCalledWith(['W-1', 'R-1'], {});
   });
 
   it('offers Keep as report beside Apply, which needs no selection', () => {
@@ -234,7 +239,7 @@ describe('RecommendationsCard', () => {
       act(() => tick(el, 'K-1').click());
       click(button(el, APPLY));
 
-      expect(onApply).toHaveBeenCalledWith(['K-1', 'P-1']);
+      expect(onApply).toHaveBeenCalledWith(['K-1', 'P-1'], {});
       expect(button(el, 'K-1').title).toContain('moves with P-1');
       expect(button(el, 'P-1').title).toContain('moves with K-1');
     });
@@ -1172,7 +1177,7 @@ describe('RecommendationsCard', () => {
     click(button(el, 'X-1'));
     expect(footer(el)).toContain('Apply 1 selected');
     click(button(el, APPLY));
-    expect(onApply).toHaveBeenCalledWith(['X-1']);
+    expect(onApply).toHaveBeenCalledWith(['X-1'], {});
   });
 });
 
@@ -1558,5 +1563,463 @@ describe('RecommendationsCard in a plain thread', () => {
       ...el.querySelectorAll('[data-slot="recommendations-footer"] button'),
     ].map((button) => button.textContent);
     expect(labels).toEqual(['Apply selected']);
+  });
+});
+
+describe('RecommendationsCard: instruction findings', () => {
+  const row = (el: HTMLElement, id: string): HTMLElement =>
+    el.querySelector<HTMLElement>(
+      `[data-slot="recommendation-row"][data-id="${id}"]`,
+    )!;
+  const tick = (el: HTMLElement, id: string): HTMLButtonElement =>
+    row(el, id).querySelector<HTMLButtonElement>('button[aria-pressed]')!;
+  const sizeOfRow = (el: HTMLElement, id: string): string[] =>
+    [
+      ...row(el, id).querySelectorAll(
+        ':scope > div > [data-slot="recommendation-size"]',
+      ),
+    ].map((line) => line.textContent ?? '');
+  const radio = (el: HTMLElement, option: string): HTMLInputElement =>
+    el.querySelector<HTMLInputElement>(
+      `[data-slot="recommendation-option"][data-option="${option}"] input`,
+    )!;
+  const openAll = { isOpen: () => true, toggle: () => undefined };
+  const card = (
+    over: Partial<React.ComponentProps<typeof RecommendationsCard>> = {},
+  ): React.JSX.Element => (
+    <RecommendationsCard
+      look={LOOK}
+      summary={null}
+      timing={null}
+      team
+      items={INSTRUCTION_ITEMS}
+      applied={null}
+      outcomes={{}}
+      onApply={vi.fn()}
+      {...over}
+    />
+  );
+
+  it.each([
+    ['duplicate', 'Duplicate'],
+    ['verbose', 'Wordy'],
+    ['stale', 'Outdated'],
+    ['contradiction', 'Contradiction'],
+    ['audience', 'Wrong audience'],
+    ['language', 'Not in English'],
+  ] as const)('tags a %s finding "%s"', (finding, label) => {
+    const el = render(card({ items: [{ ...DUPLICATE_ITEM, finding }] }));
+
+    expect(
+      row(el, 'W-10').querySelector('[data-slot="recommendation-finding"]')
+        ?.textContent,
+    ).toBe(label);
+  });
+
+  it('shows what an item does to the team text, with a plus sign when it grows', () => {
+    const el = render(
+      card({
+        items: [
+          DUPLICATE_ITEM,
+          {
+            ...DUPLICATE_ITEM,
+            id: 'W-20',
+            textChange: {
+              team: {
+                before: { chars: 100, approxTokens: 25 },
+                after: { chars: 101, approxTokens: 25 },
+              },
+              members: [],
+            },
+          },
+        ],
+      }),
+    );
+
+    expect(sizeOfRow(el, 'W-10')).toEqual([
+      '−1,240 characters · about −310 tokens',
+    ]);
+    expect(sizeOfRow(el, 'W-20')).toEqual(['+1 character · about ±0 tokens']);
+  });
+
+  it('says why from the team text alone, with no empty evidence and no claimed saving', () => {
+    const el = render(card({ folds: openAll }));
+    const why = row(el, 'W-10');
+
+    expect(why.textContent).toContain('Where it says so');
+    expect(why.textContent).toContain('Shared block «settings»');
+    expect(why.textContent).toContain('builder · instructions');
+    expect(
+      [...why.querySelectorAll('blockquote')].map((q) => q.textContent),
+    ).toEqual([
+      'Never push to main; open a draft pull request.',
+      'Do not push to main. Open a draft pull request.',
+    ]);
+    expect(why.textContent).toContain(
+      'Seen in the team’s text; no run shows it cost time or money. If wrong:',
+    );
+    expect(why.textContent).not.toContain('Estimate:');
+    expect(why.textContent).not.toContain('seq ');
+  });
+
+  it('keeps the estimate on an item a run shows the cost of', () => {
+    const el = render(card({ items: [ITEMS[0]!], folds: openAll }));
+
+    expect(row(el, 'W-1').textContent).toContain('Estimate:');
+    expect(row(el, 'W-1').textContent).not.toContain('Where it says so');
+  });
+
+  it('draws each change as old and new text under its place, with the size by role', () => {
+    const el = render(card({ items: [DUPLICATE_ITEM], folds: openAll }));
+    const change = row(el, 'W-10').querySelector(
+      '[data-slot="recommendation-text-edit"]',
+    )!;
+
+    expect(change.firstElementChild?.textContent).toBe(
+      'builder · instructions',
+    );
+    expect(change.querySelector('[data-slot="diff"]')?.textContent).toContain(
+      '-Do not push to main. Open a draft pull request.',
+    );
+    expect(
+      row(el, 'W-10').querySelector('[data-slot="recommendation-role-sizes"]')
+        ?.textContent,
+    ).toContain('builder5,200 → 3,960about −310');
+    expect(row(el, 'W-10').querySelector('pre')).toBeNull();
+  });
+
+  it('keeps the prose change of an item that carries no edits', () => {
+    const el = render(card({ items: [ITEMS[0]!], folds: openAll }));
+
+    expect(row(el, 'W-1').querySelector('pre')?.textContent).toBe(
+      ITEMS[0]!.change,
+    );
+    expect(
+      row(el, 'W-1').querySelector('[data-slot="recommendation-text-edit"]'),
+    ).toBeNull();
+  });
+
+  it('shows a contradiction with both wordings and its options in the open, and no tick before a pick', () => {
+    const el = render(card());
+    const item = row(el, 'W-11');
+
+    expect(item.textContent).toContain('The user merges every pull request.');
+    expect(item.textContent).toContain(
+      'Merge the pull request once it passes.',
+    );
+    expect(item.textContent).toContain('Only the user merges');
+    expect(item.textContent).toContain(
+      'Passing pull requests land without you.',
+    );
+    expect(sizeOfRow(el, 'W-11')).toEqual([]);
+    expect(tick(el, 'W-11').disabled).toBe(true);
+    expect(tick(el, 'W-11').title).toBe('Pick an option first');
+    expect(tick(el, 'W-11').getAttribute('aria-label')).toContain(
+      'pick an option first',
+    );
+    expect(button(el, APPLY).disabled).toBe(true);
+  });
+
+  it('ticks a contradiction on a pick, keeps the pick when unticked, and applies exactly the picked option', () => {
+    const onApply = vi.fn();
+    const el = render(card({ onApply }));
+
+    act(() => radio(el, 'b').click());
+
+    expect(tick(el, 'W-11').getAttribute('aria-pressed')).toBe('true');
+    expect(sizeOfRow(el, 'W-11')).toEqual(['−35 characters · about −9 tokens']);
+
+    act(() => tick(el, 'W-11').click());
+    expect(tick(el, 'W-11').getAttribute('aria-pressed')).toBe('false');
+    expect(radio(el, 'b').checked).toBe(true);
+    expect(tick(el, 'W-11').disabled).toBe(false);
+
+    act(() => tick(el, 'W-11').click());
+    act(() => tick(el, 'W-10').click());
+    click(button(el, APPLY));
+
+    expect(onApply).toHaveBeenCalledWith(['W-11', 'W-10'], { 'W-11': 'b' });
+  });
+
+  it('sends no choice for a contradiction that was picked and then unticked', () => {
+    const onApply = vi.fn();
+    const el = render(card({ onApply }));
+
+    act(() => radio(el, 'a').click());
+    act(() => tick(el, 'W-11').click());
+    act(() => tick(el, 'W-10').click());
+    click(button(el, APPLY));
+
+    expect(onApply).toHaveBeenCalledWith(['W-10'], {});
+  });
+
+  it('does not tick an unpicked contradiction from Fixed by or Select all', () => {
+    const onAction = vi.fn();
+    const el = render(
+      card({
+        onApply: undefined,
+        actions: { projects: [{ id: 'p', name: 'P' } as ProjectRef], onAction },
+        hotspots: [{ ...HOTSPOTS[0]!, items: ['W-11'] }],
+      }),
+    );
+    const fix = el.querySelector<HTMLButtonElement>(
+      '[data-slot="analysis-hotspot-fix"]',
+    )!;
+
+    expect(fix.disabled).toBe(true);
+    expect(fix.title).toBe('Pick an option first');
+
+    click(button(el, 'Select all'));
+
+    expect(tick(el, 'W-11').getAttribute('aria-pressed')).toBe('false');
+    expect(tick(el, 'W-10').getAttribute('aria-pressed')).toBe('true');
+    expect(footer(el)).toContain('2 of 3 selected');
+  });
+
+  it('does not tick the document a move pairs with an unpicked contradiction', () => {
+    const el = render(
+      card({
+        items: [
+          CONTRADICTION_ITEM,
+          {
+            ...ITEMS[0]!,
+            id: 'K-1',
+            target: 'knowledge',
+            movesWith: 'W-11',
+          },
+        ],
+      }),
+    );
+
+    expect(tick(el, 'K-1').disabled).toBe(true);
+
+    act(() => radio(el, 'a').click());
+
+    expect(tick(el, 'K-1').getAttribute('aria-pressed')).toBe('true');
+    expect(tick(el, 'W-11').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('keeps the picked option marked and locked once applied', () => {
+    const el = render(
+      card({
+        applied: ['W-11'],
+        appliedChoices: { 'W-11': 'b' },
+      }),
+    );
+
+    expect([radio(el, 'a').checked, radio(el, 'b').checked]).toEqual([
+      false,
+      true,
+    ]);
+    expect([radio(el, 'a').disabled, radio(el, 'b').disabled]).toEqual([
+      true,
+      true,
+    ]);
+  });
+
+  it('draws the review of the team text with its scope, also with nothing found', () => {
+    const el = render(
+      card({ items: [], instructionReview: INSTRUCTION_REVIEW }),
+    );
+    const review = el.querySelector(
+      '[data-slot="analysis-instruction-review"]',
+    )!;
+
+    expect(review.textContent).toContain('The team’s instructions');
+    expect(review.textContent).toContain(INSTRUCTION_REVIEW.checked);
+    expect(review.textContent).toContain(
+      '24 fields · 12,300 characters · 3 members',
+    );
+    expect(el.textContent).toContain('No recommendations');
+  });
+
+  it('draws no review section on an older card', () => {
+    const el = render(card());
+
+    expect(
+      el.querySelector('[data-slot="analysis-instruction-review"]'),
+    ).toBeNull();
+  });
+
+  describe('the combined figure', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const figure = (chars: number): Awaited<ReturnType<MeasureTextChange>> => ({
+      textChange: {
+        team: {
+          before: { chars: 12_300, approxTokens: 3075 },
+          after: { chars, approxTokens: Math.round(chars / 4) },
+        },
+        members: [],
+      },
+      unavailable: null,
+    });
+    const section = (el: HTMLElement): HTMLElement | null =>
+      el.querySelector('[data-slot="recommendations-text-change"]');
+    const wait = async (ms = 200): Promise<void> => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    };
+
+    it('measures the ticked items and their picks together, only while something ticked changes text', async () => {
+      vi.useFakeTimers();
+      const measure = vi
+        .fn<MeasureTextChange>()
+        .mockResolvedValue(figure(11_000));
+      const el = render(
+        card({ measure, items: [...INSTRUCTION_ITEMS, ...ITEMS] }),
+      );
+
+      act(() => tick(el, 'W-1').click());
+      await wait();
+      expect(section(el)).toBeNull();
+      expect(measure).not.toHaveBeenCalled();
+
+      act(() => radio(el, 'a').click());
+      await wait();
+
+      expect(measure).toHaveBeenLastCalledWith(['W-1', 'W-11'], {
+        'W-11': 'a',
+      });
+      expect(section(el)!.textContent).toContain('with the 2 selected');
+      expect(section(el)!.textContent).toContain('12,300 → 11,000 characters');
+    });
+
+    it('is not drawn once applied, nor without a way to measure', () => {
+      const applied = render(card({ measure: vi.fn(), applied: ['W-10'] }));
+      expect(section(applied)).toBeNull();
+    });
+
+    it('projects no time or cost on a card whose items all rest on the text', () => {
+      expect(projection(render(card()))).toBe('');
+    });
+
+    it('says beside the button that the Apply failed, where a scrolled card still shows it', () => {
+      const el = render(card({ error: 'Could not reach the daemon' }));
+
+      expect(footer(el)).toContain('Could not reach the daemon');
+      expect(el.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    });
+
+    it('colours no bar while the ticked items claim no change', () => {
+      const el = render(
+        card({ timing: TIMING, items: [...INSTRUCTION_ITEMS, ...ITEMS] }),
+      );
+
+      act(() => tick(el, 'W-10').click());
+
+      expect(projectionRows(el)[0]).not.toMatch(/[−+]\d/);
+      expect(
+        el.querySelector(
+          '[data-slot="analysis-projection"] .bg-destructive, [data-slot="analysis-projection"] .bg-success',
+        ),
+      ).toBeNull();
+    });
+
+    it('projects them once some item claims them', () => {
+      const el = render(card({ items: [...INSTRUCTION_ITEMS, ...ITEMS] }));
+
+      expect(projection(el)).toContain('Projected per run');
+    });
+
+    it('draws no section with no way to measure', () => {
+      const el = render(card());
+
+      act(() => tick(el, 'W-10').click());
+
+      expect(section(el)).toBeNull();
+    });
+
+    it('shows the figure of the newest ticks when an older answer lands after the newer', async () => {
+      vi.useFakeTimers();
+      const answers: ((value: ReturnType<typeof figure>) => void)[] = [];
+      const measure = vi.fn<MeasureTextChange>(
+        () =>
+          new Promise((resolve) => {
+            answers.push(resolve);
+          }),
+      );
+      const el = render(card({ measure }));
+
+      act(() => tick(el, 'W-10').click());
+      await wait();
+      act(() => tick(el, 'W-12').click());
+      await wait();
+      expect(answers).toHaveLength(2);
+
+      await act(async () => answers[1]!(figure(11_111)));
+      expect(section(el)!.textContent).toContain('→ 11,111');
+      await act(async () => answers[0]!(figure(9_999)));
+
+      expect(section(el)!.textContent).toContain('→ 11,111');
+      expect(section(el)!.textContent).not.toContain('9,999');
+      expect(section(el)!.getAttribute('data-state')).toBe('figure');
+    });
+
+    it('keeps the last figure dimmed while it measures again', async () => {
+      vi.useFakeTimers();
+      const answers: ((value: ReturnType<typeof figure>) => void)[] = [];
+      const measure = vi.fn<MeasureTextChange>(
+        () =>
+          new Promise((resolve) => {
+            answers.push(resolve);
+          }),
+      );
+      const el = render(card({ measure }));
+
+      act(() => tick(el, 'W-10').click());
+      await wait();
+      await act(async () => answers[0]!(figure(11_060)));
+      act(() => tick(el, 'W-12').click());
+
+      expect(section(el)!.getAttribute('data-state')).toBe('measuring');
+      expect(section(el)!.getAttribute('aria-busy')).toBe('true');
+      expect(section(el)!.textContent).toContain('→ 11,060');
+      expect(section(el)!.querySelector('.opacity-50')).not.toBeNull();
+    });
+
+    it('says it could not measure, and measures again on Try again', async () => {
+      vi.useFakeTimers();
+      const measure = vi
+        .fn<MeasureTextChange>()
+        .mockRejectedValueOnce(new Error('boom'))
+        .mockResolvedValue(figure(11_060));
+      const el = render(card({ measure }));
+
+      act(() => tick(el, 'W-10').click());
+      await wait();
+      expect(section(el)!.textContent).toContain(
+        'Could not measure the change.',
+      );
+
+      act(() => button(el, 'Try again').click());
+      await wait();
+
+      expect(section(el)!.textContent).toContain('→ 11,060');
+      expect(measure).toHaveBeenCalledTimes(2);
+    });
+
+    it('says why there is no figure, and still lets the items be applied', async () => {
+      vi.useFakeTimers();
+      const measure = vi.fn<MeasureTextChange>().mockResolvedValue({
+        textChange: null,
+        unavailable: 'the team is no longer in the library',
+      });
+      const onApply = vi.fn();
+      const el = render(card({ measure, onApply }));
+
+      act(() => tick(el, 'W-10').click());
+      await wait();
+
+      expect(section(el)!.textContent).toContain(
+        'No figure: the team is no longer in the library.',
+      );
+      expect(button(el, APPLY).disabled).toBe(false);
+      click(button(el, APPLY));
+      expect(onApply).toHaveBeenCalledWith(['W-10'], {});
+    });
   });
 });

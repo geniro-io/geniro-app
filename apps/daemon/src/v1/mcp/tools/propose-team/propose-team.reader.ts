@@ -112,6 +112,11 @@ export interface TeamChangeProposal {
 
 export type ChatTeamProposal = WholeTeamProposal | TeamChangeProposal;
 
+/** Whether a change names applied W- items, whose edits the card they were filed on holds. */
+function carriesTeamItems(ids: readonly string[] | undefined): boolean {
+  return ids?.some((id) => id.startsWith('W-')) ?? false;
+}
+
 /** The call's arguments, or what is wrong with them. Never throws. */
 export function readProposeTeamArgs(
   args: Record<string, unknown>,
@@ -147,7 +152,12 @@ export function readProposeTeamArgs(
       },
     };
   }
-  if (edits === undefined && overlay === undefined && project === undefined) {
+  if (
+    edits === undefined &&
+    overlay === undefined &&
+    project === undefined &&
+    !carriesTeamItems(recommendationIds)
+  ) {
     return {
       ok: false,
       error:
@@ -204,7 +214,10 @@ export function proposalTargetOf(
   if (change.overlay !== undefined && projectId === null) {
     return 'name the project this overlay belongs to in `overlayProjectId` — list_projects names them';
   }
-  const changesTeam = change.edits.length > 0 || change.project !== undefined;
+  const changesTeam =
+    change.edits.length > 0 ||
+    change.project !== undefined ||
+    carriesTeamItems(change.recommendationIds);
   const slug =
     change.replaces ??
     (changesTeam || change.overlayProjectId === undefined ? own.team : null);

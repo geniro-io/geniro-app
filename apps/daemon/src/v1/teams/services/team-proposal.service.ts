@@ -29,6 +29,7 @@ import {
   teamVerdictMessage,
 } from '../../agents/utils/host-teams';
 import {
+  appliedCardOf,
   appliesOf,
   moveOrderRefusal,
   newestWritableApply,
@@ -56,6 +57,7 @@ import {
   type TeamProposalProject,
   type TeamProposalRequest,
 } from '../teams.types';
+import { appliedEditsOf } from '../utils/card-edits';
 import {
   firstLineOf,
   redactConfigDirText,
@@ -201,7 +203,7 @@ export class TeamProposalService {
       runId,
       () =>
         this.carrying(runId, request.recommendationIds, () =>
-          this.prepareChange(request),
+          this.prepareChange(request, runId),
         ),
       origin,
     );
@@ -216,7 +218,7 @@ export class TeamProposalService {
       runId,
       () =>
         this.carrying(runId, request.recommendationIds, () =>
-          this.prepareEdits(request),
+          this.prepareEdits(request, runId),
         ),
       origin,
     );
@@ -694,6 +696,8 @@ export class TeamProposalService {
    */
   async prepareChange(
     request: TeamChangeProposalRequest,
+    /** The chat asking, whose applied W- items write the edits of their card. */
+    runId?: string,
   ): Promise<PreparedProposal> {
     const file = await readTeamSource(
       this.store.locate(request.slug).path,
@@ -717,10 +721,25 @@ export class TeamProposalService {
         message: `the file cannot be loaded (${firstLineOf(error instanceof Error ? error.message : String(error))}) — fix only what this names, in the file, with your own file tools, then propose the change again`,
       };
     }
+    const items = (request.recommendationIds ?? []).filter((id) =>
+      id.startsWith('W-'),
+    );
+    const asked =
+      runId === undefined || items.length === 0
+        ? ({ ok: true, edits: request.edits } as const)
+        : appliedEditsOf(
+            await appliedCardOf(this.itemDao, runId, this.em.fork()),
+            items,
+            request.edits.length === 0 ? null : request.edits,
+            { team: current, hash: file.hash },
+          );
+    if (!asked.ok) {
+      return { ok: false, code: asked.error, message: asked.message };
+    }
     const edited =
-      request.edits.length === 0
+      asked.edits.length === 0
         ? ({ ok: true, team: current } as const)
-        : editTeam(current, request.edits, TEAM_FILE_EDIT_COPY, true);
+        : editTeam(current, asked.edits, TEAM_FILE_EDIT_COPY, true);
     if (!edited.ok) {
       return { ok: false, code: edited.error, message: edited.message };
     }
@@ -759,13 +778,14 @@ export class TeamProposalService {
 
   async prepareEdits(
     request: TeamEditsProposalRequest,
+    runId?: string,
   ): Promise<PreparedProposal> {
     try {
       this.store.locate(request.slug);
     } catch (error) {
       return refusalOf(error, 'TEAM_NOT_FOUND', (message) => message);
     }
-    const prepared = await this.prepareChange(request);
+    const prepared = await this.prepareChange(request, runId);
     if (!prepared.ok) {
       return prepared.code === 'TEAM_GONE'
         ? {

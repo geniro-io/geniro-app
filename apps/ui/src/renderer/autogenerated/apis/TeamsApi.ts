@@ -33,6 +33,7 @@ import type {
   ItemDto,
   MeasureFreshSessionBasesDto,
   MeasureInstructionSizesDto,
+  MeasureRecommendationsDto,
   MemberHealth,
   MoveTeamRunStageDto,
   NodeStateDto,
@@ -40,6 +41,7 @@ import type {
   PressSurfaceDto,
   ProjectCliProfiles,
   ProjectTeamOverlaysDto,
+  RecommendationsTextChangeDto,
   ResetWakesCancelledDto,
   ReviewSendDto,
   RunDto,
@@ -204,6 +206,11 @@ export interface TeamsApiMeasureFreshSessionBasesRequest {
 
 export interface TeamsApiMeasureInstructionSizesRequest {
     measureInstructionSizesDto: MeasureInstructionSizesDto;
+}
+
+export interface TeamsApiMeasureRecommendationsTextChangeRequest {
+    runId: string;
+    measureRecommendationsDto: MeasureRecommendationsDto;
 }
 
 export interface TeamsApiMoveTeamRunStageRequest {
@@ -1798,6 +1805,61 @@ export class TeamsApi extends runtime.BaseAPI {
      */
     async measureInstructionSizes(requestParameters: TeamsApiMeasureInstructionSizesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<InstructionSizesDto> {
         const response = await this.measureInstructionSizesRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async measureRecommendationsTextChangeRaw(requestParameters: TeamsApiMeasureRecommendationsTextChangeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RecommendationsTextChangeDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling measureRecommendationsTextChange().'
+            );
+        }
+
+        if (requestParameters['measureRecommendationsDto'] == null) {
+            throw new runtime.RequiredError(
+                'measureRecommendationsDto',
+                'Required parameter "measureRecommendationsDto" was null or undefined when calling measureRecommendationsTextChange().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/recommendations/text-change`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['measureRecommendationsDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async measureRecommendationsTextChange(requestParameters: TeamsApiMeasureRecommendationsTextChangeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RecommendationsTextChangeDto> {
+        const response = await this.measureRecommendationsTextChangeRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

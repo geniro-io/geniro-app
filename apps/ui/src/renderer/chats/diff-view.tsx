@@ -111,12 +111,16 @@ function linesOf(text: string): string[] {
 /**
  * The rows of a line diff: each change with up to {@link DIFF_CONTEXT_LINES}
  * unchanged lines around it, and every longer unchanged stretch as one gap. A
- * file creation (no old text) is its new text as additions.
+ * file creation (no old text) is its new text as additions, and a removal (no
+ * new text) its old text as removals.
  */
 export function diffRows(
   oldText: string | null | undefined,
-  newText: string,
+  newText: string | null,
 ): DiffRow[] {
+  if (newText === null) {
+    return linesOf(oldText ?? '').map((text) => ({ kind: 'removed', text }));
+  }
   if (!oldText) {
     return linesOf(newText).map((text) => ({ kind: 'added', text }));
   }
@@ -324,12 +328,16 @@ export const DiffView = memo(function DiffView({
   oldText,
   newText,
   wordLevel = false,
+  prose = false,
   rowLimit = DIFF_ROW_LIMIT,
 }: {
   oldText?: string | null;
-  newText: string;
+  /** Null draws the old text as removed whole. */
+  newText: string | null;
   /** Mark the words that changed inside each removed/added line pair. */
   wordLevel?: boolean;
+  /** Wrap at word boundaries, for text that is read rather than code. */
+  prose?: boolean;
   /** Rows shown until the reader asks for all. */
   rowLimit?: number;
 }): React.JSX.Element {
@@ -337,7 +345,7 @@ export const DiffView = memo(function DiffView({
   // Keyed to the texts it was pressed for, so new texts start capped again.
   const [expanded, setExpanded] = useState<{
     oldText: string | null | undefined;
-    newText: string;
+    newText: string | null;
   } | null>(null);
   const showAll =
     expanded !== null &&
@@ -365,7 +373,11 @@ export const DiffView = memo(function DiffView({
               className="w-5 shrink-0 select-none pl-1.5">
               {ROW_SIGN[row.kind]}
             </span>
-            <span className="whitespace-pre-wrap break-all pr-2">
+            <span
+              className={cn(
+                'pr-2 whitespace-pre-wrap',
+                prose ? 'min-w-0 break-words' : 'break-all',
+              )}>
               <MarkedLine
                 text={row.text}
                 span={spans?.get(index)}

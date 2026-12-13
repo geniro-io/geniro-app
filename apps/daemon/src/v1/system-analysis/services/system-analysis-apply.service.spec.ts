@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
+  CardRecommendationItem,
   ItemWire,
-  RecommendationItem,
   RecommendationsPayload,
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
@@ -36,7 +36,7 @@ const ARMED = 'proj-armed';
 const BARE = 'proj-bare';
 const AT = new Date('2026-11-05T10:00:00.000Z');
 
-function geniroItem(id: string, title: string): RecommendationItem {
+function geniroItem(id: string, title: string): CardRecommendationItem {
   return {
     id,
     target: 'geniro',
@@ -58,7 +58,7 @@ function geniroItem(id: string, title: string): RecommendationItem {
   };
 }
 
-function userItem(id: string): RecommendationItem {
+function userItem(id: string): CardRecommendationItem {
   return {
     ...geniroItem(id, 'A rule for the user'),
     target: 'user',

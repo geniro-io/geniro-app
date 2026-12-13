@@ -181,10 +181,10 @@ export class SaveTeamChangeTool extends BaseMcpTool {
         kind: 'apply',
         analysisRunId: turn.analysisRunId,
         ids: query.ids,
-        baseHash: query.baseHash!,
+        baseHash: query.baseHash ?? null,
       },
       slug: team.slug,
-      edits: query.edits!,
+      edits: query.edits ?? null,
       dryRun: query.dryRun ?? false,
     });
   }

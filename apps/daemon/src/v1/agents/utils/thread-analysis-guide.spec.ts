@@ -11,6 +11,7 @@ import {
   HOST_RECOMMENDATION_MARKS_TOOL,
   HOST_RECOMMENDATIONS_TOOL,
   HOST_TEAM_CHANGE_TOOL,
+  INSTRUCTION_FINDINGS,
   MAX_RECOMMENDATIONS_PER_TARGET,
 } from '../chat.types';
 import {
@@ -408,6 +409,50 @@ describe('teamAnalysisGuide', () => {
     }
   });
 
+  it('orders a review of the whole instruction text in every team analysis, and in no other', () => {
+    const review = "## The review of the team's instruction text";
+    const guide = teamAnalysisGuide(null, true);
+
+    expect(guide).toContain(review);
+    expect(guide).toContain('Read view=instructions, then every page');
+    for (const finding of INSTRUCTION_FINDINGS) {
+      expect(guide).toContain(`   - ${finding} — `);
+    }
+    expect(guide).toContain('A move is ONE item');
+    expect(guide).toContain("A team's instructions are always English.");
+    expect(guide).toContain('Never move its text into Knowledge');
+    expect(guide).toContain('Send `instructionReview.checked` with every card');
+    expect(systemAnalysisGuide(true)).not.toContain(review);
+    expect(threadAnalysisGuide('chat', null, true)).not.toContain(review);
+  });
+
+  it('has the review compare the whole text and what each member receives, by priority', () => {
+    const guide = teamAnalysisGuide(null, true);
+
+    for (const rule of [
+      'once as a whole, rule against rule whoever it belongs to, and once as each member receives it',
+      'a later part outranks an earlier one',
+      'Every such text ends in an item that writes it in English',
+      'goes in whole in English, its meaning kept',
+    ]) {
+      expect(guide).toContain(rule);
+    }
+  });
+
+  it('has a tidied text keep every limit, stay in the team and stay in sight of who hands the work out', () => {
+    const guide = teamAnalysisGuide(null, true);
+
+    for (const rule of [
+      'Keep every limit, threshold, prohibition, approval condition, command, path and required report field',
+      'leave that member the line saying when to hand it out',
+      'the text added where it goes and every old copy removed',
+      "Never move its text into Knowledge, a project's instructions or a project's overlay to shorten it",
+      'never leave a line that needs a document outside the team',
+    ]) {
+      expect(guide).toContain(rule);
+    }
+  });
+
   it("has the analyst measure every agent's instructions and grade them on five marks", () => {
     const guide = teamAnalysisGuide(null, true);
 
@@ -528,7 +573,7 @@ describe('systemAnalysisGuide', () => {
 describe('teamAnalysisBrief', () => {
   it('names the team, how many runs, and where to start', () => {
     expect(teamAnalysisBrief({ name: 'Dev Team', runs: 5 })).toBe(
-      "Analyse the team \"Dev Team\" across its 5 latest runs: explain where its runs' time and money went and why, how useful each agent's work was and how well it held up, how large and how good each agent's instructions are, how its agents' models fit their work, and how the earlier changes to it worked out, and find what in the team or its environment would make the next runs faster, cheaper or less error-prone. Start with read_analyzed_thread view=history, then view=runs.",
+      "Analyse the team \"Dev Team\" across its 5 latest runs: explain where its runs' time and money went and why, how useful each agent's work was and how well it held up, how large and how good each agent's instructions are, how its agents' models fit their work, and how the earlier changes to it worked out, and find what in the team or its environment would make the next runs faster, cheaper or less error-prone. Review the team's instruction text as well, whatever the runs show: what it says twice, against itself, to the wrong members or not in English. Start with read_analyzed_thread view=history, then view=runs.",
     );
     expect(teamAnalysisBrief({ name: 'Dev Team', runs: 1 })).toContain(
       'across its latest run:',
@@ -646,7 +691,7 @@ describe('analysis guides, the apply and the outcome', () => {
       teamAnalysisGuide(null, false),
     ]) {
       expect(guide).toContain(
-        'save only your edits with `save_team_change` passing the hash you read',
+        'call `save_team_change` ONCE with `ids` naming every selected W- item and nothing else',
       );
       expect(guide).not.toMatch(/dry[ -]?run/i);
       expect(guide).not.toContain('dryRun');

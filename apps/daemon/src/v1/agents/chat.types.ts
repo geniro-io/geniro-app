@@ -514,6 +514,7 @@ export const ANALYSIS_VIEWS = [
   'items',
   'item',
   'team',
+  'instructions',
   'runs',
   'history',
   'spend',
@@ -541,6 +542,17 @@ export const ANALYSIS_SPEND_SECTIONS = [
 ] as const;
 /** What view=digest reads a page of, past the rows its own answer lists. */
 export const ANALYSIS_DIGEST_SECTIONS = ['toolUsage'] as const;
+/** What view=instructions reads a page of; `texts` is the text itself. */
+const INSTRUCTIONS_OWN_SECTIONS = [
+  'fields',
+  'repeats',
+  'notEnglish',
+  'texts',
+] as const;
+export const ANALYSIS_INSTRUCTIONS_SECTIONS = [
+  'members',
+  ...INSTRUCTIONS_OWN_SECTIONS,
+] as const;
 export const ANALYSIS_SPAN_KINDS = [
   'turn',
   'call',
@@ -557,7 +569,7 @@ export const ReadAnalyzedThreadArgsSchema = z.object({
   view: z
     .enum(ANALYSIS_VIEWS)
     .describe(
-      "overview: timing summary, per-member time, slowest tools, critical path. spans: every timed span, paged. items: the transcript rows, paged, each clipped. item: one row in full, in chunks. team: the team as it is in the library now, its hash and how it differs from the copy this run started with (team threads only). runs: every run a team analysis reads, with its totals, outcome and team version, the runs compared version by version, every member's totals and every member's turns per model across them, in chunks when long; section=otherRuns instead lists the team's runs outside that sample (team analyses only). history: every version of the team with what its runs did, every change made to it with who made it and why, and every recommendation filed about it with what became of it; a long history answers its summary and each section's size, then reads by `section` (team threads and analyses only). spend: where the team's money went over every run the ledgers hold, archived and deleted ones included, whatever this analysis samples: cost by token class per project, member and model, the last 30 days and the analysed runs beside the whole, and cache misses, each figure saying what it covers; a long answer reads its breakdowns by `section` (team threads and analyses only). project: the project each analysed run belongs to — its description and instructions as they stand now, the instructionsRevision a write quotes, each run's start copy where it differs, and the project's newest changes with who made them. pr: the pull requests the run recorded, each with its life on GitHub after the run said it was done (pushes, bot and human review threads, failed checks, changes requested); with `pullRequest`, that one's GitHub events in time order beside the run's done marks and the run's nearest message before each. failures: every failed tool call of every thread this analysis reads, in one answer, grouped by tool and error signature with counts and a few (runId, seq) examples per group, largest first — the way to cluster failures; runId narrows it to one thread. userMessages: everything the user said in every thread this analysis reads, each message clipped, oldest first per thread; runId narrows it to one thread",
+      "overview: timing summary, per-member time, slowest tools, critical path. spans: every timed span, paged. items: the transcript rows, paged, each clipped. item: one row in full, in chunks. team: the team as it is in the library now, its hash and how it differs from the copy this run started with (team threads only). instructions: the team's own instruction text field by field — every role, private instructions, character, instruction block and stage text with its path, the members it reaches and its size, the order each member receives its parts in, sentences repeated word for word and text not in English; section=texts pages the text itself (team threads and analyses only). runs: every run a team analysis reads, with its totals, outcome and team version, the runs compared version by version, every member's totals and every member's turns per model across them, in chunks when long; section=otherRuns instead lists the team's runs outside that sample (team analyses only). history: every version of the team with what its runs did, every change made to it with who made it and why, and every recommendation filed about it with what became of it; a long history answers its summary and each section's size, then reads by `section` (team threads and analyses only). spend: where the team's money went over every run the ledgers hold, archived and deleted ones included, whatever this analysis samples: cost by token class per project, member and model, the last 30 days and the analysed runs beside the whole, and cache misses, each figure saying what it covers; a long answer reads its breakdowns by `section` (team threads and analyses only). project: the project each analysed run belongs to — its description and instructions as they stand now, the instructionsRevision a write quotes, each run's start copy where it differs, and the project's newest changes with who made them. pr: the pull requests the run recorded, each with its life on GitHub after the run said it was done (pushes, bot and human review threads, failed checks, changes requested); with `pullRequest`, that one's GitHub events in time order beside the run's done marks and the run's nearest message before each. failures: every failed tool call of every thread this analysis reads, in one answer, grouped by tool and error signature with counts and a few (runId, seq) examples per group, largest first — the way to cluster failures; runId narrows it to one thread. userMessages: everything the user said in every thread this analysis reads, each message clipped, oldest first per thread; runId narrows it to one thread",
     ),
   runId: z
     .string()
@@ -617,10 +629,11 @@ export const ReadAnalyzedThreadArgsSchema = z.object({
       ...ANALYSIS_SPEND_SECTIONS,
       ...ANALYSIS_RUNS_SECTIONS,
       ...ANALYSIS_DIGEST_SECTIONS,
+      ...INSTRUCTIONS_OWN_SECTIONS,
     ])
     .optional()
     .describe(
-      "Which part of a long answer to read, following each page's `next`. history: versions, changeLog, recommendations and members page by record; diff is one version's diff (needs `version`). spend: byProject, byMember and byModel page by record. runs: otherRuns pages the team's runs outside this analysis's sample by record, newest first. digest: toolUsage pages the usage-counter rows past the ones view=digest lists, down to leftOut 0",
+      "Which part of a long answer to read, following each page's `next`. history: versions, changeLog, recommendations and members page by record; diff is one version's diff (needs `version`). spend: byProject, byMember and byModel page by record. runs: otherRuns pages the team's runs outside this analysis's sample by record, newest first. digest: toolUsage pages the usage-counter rows past the ones view=digest lists, down to leftOut 0. instructions: texts pages the text of every field, a long field in parts cut between lines; members, fields, repeats and notEnglish page the lists its first answer had no room for",
     ),
   version: z
     .union([z.number().int().min(1), z.string().max(200)])
@@ -993,6 +1006,110 @@ export const DigestToolUsageSchema = z
   .meta({ id: 'DigestToolUsage' });
 export type DigestToolUsage = z.infer<typeof DigestToolUsageSchema>;
 
+/**
+ * One change to a team, a patch and never the whole file: exact text replaced,
+ * a field set, or one removed. `TeamEdit` (`teams/utils/team-edits.ts`) says
+ * what each shape does.
+ */
+export const TeamEditSchema = z.union([
+  z
+    .object({
+      find: z
+        .string()
+        .min(1)
+        .describe(
+          'Exact text inside one string value of the team (a role, the instructions), occurring exactly once in the whole team — or under `path` when given',
+        ),
+      replace: z.string().describe('What replaces it'),
+      path: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+          'Where `find` is looked for: one field ("members/reviewer/instructions") or a part of the team ("members/reviewer"); `find` must occur exactly once there. Leave it out to look in the whole team',
+        ),
+    })
+    .strict(),
+  z
+    .object({
+      path: z
+        .string()
+        .min(1)
+        .describe('The field to delete, e.g. "members/reviewer/model"'),
+      remove: z.literal(true),
+    })
+    .strict(),
+  z
+    .object({
+      path: z
+        .string()
+        .min(1)
+        .describe(
+          'The field to set, "/"-separated; in a list a segment is an index, an element\'s id ("members/reviewer/model") or "-" to append ("instructionBlocks/-")',
+        ),
+      value: z.unknown().describe('The new value, any JSON'),
+    })
+    .strict(),
+]);
+
+/** Edits per save, proposal or recommendation — a change that needs more is a new team. */
+export const MAX_TEAM_EDITS = 50;
+
+/** What the review of a team's instruction text finds. */
+export const INSTRUCTION_FINDINGS = [
+  'duplicate',
+  'verbose',
+  'stale',
+  'contradiction',
+  'audience',
+  'language',
+] as const;
+export type InstructionFinding = (typeof INSTRUCTION_FINDINGS)[number];
+
+export const MAX_INSTRUCTION_SOURCES = 12;
+
+/** Where a finding is read in the team's own text: the field, and its words. */
+export const InstructionSourceSchema = z.object({
+  path: z
+    .string()
+    .min(1)
+    .max(200)
+    .describe(
+      'The field as view=instructions names it, e.g. "members/reviewer/instructions", "instructionBlocks/settings/text" or "stages/review/howToWork"',
+    ),
+  quote: z
+    .string()
+    .min(1)
+    .max(1200)
+    .describe('The words there, copied exactly from view=instructions'),
+});
+export type InstructionSource = z.infer<typeof InstructionSourceSchema>;
+
+export const RecommendationOptionIdSchema = z.enum(['a', 'b', 'c', 'd']);
+
+/** One way to settle a contradiction, written only when the user picks it. */
+export const RecommendationOptionSchema = z.object({
+  id: RecommendationOptionIdSchema,
+  label: z
+    .string()
+    .min(1)
+    .max(160)
+    .describe("The way out in one line, in the user's language"),
+  consequence: z
+    .string()
+    .min(1)
+    .max(600)
+    .describe(
+      "What the team does from then on, and what it stops doing, in the user's language",
+    ),
+  edits: z
+    .array(TeamEditSchema)
+    .min(1)
+    .max(MAX_TEAM_EDITS)
+    .describe('The exact edits this option makes, its new text in English'),
+});
+export type RecommendationOption = z.infer<typeof RecommendationOptionSchema>;
+
 /** A G- item's subject among the usage counters, and the verdict on it. */
 export const RecommendationToolSchema = z.object({
   subjectKind: z.enum(USAGE_SUBJECT_KINDS),
@@ -1038,8 +1155,38 @@ export const RecommendationItemSchema = z.object({
     .string()
     .min(1)
     .max(12_000)
+    .optional()
     .describe(
-      "The exact change: replacement text, a YAML diff, or a WHEN…→… rule. For knowledge add or update, the document's WHOLE text as it should read; for retire, why it goes",
+      "Every item but a team one: the exact change — replacement text, a YAML diff, or a WHEN…→… rule. For knowledge add or update, the document's WHOLE text as it should read; for retire, why it goes. A team item leaves it out and carries `edits`",
+    ),
+  edits: z
+    .array(TeamEditSchema)
+    .min(1)
+    .max(MAX_TEAM_EDITS)
+    .optional()
+    .describe(
+      'Team items: the exact edits, applied in order to the team as the library holds it. Apply writes these and nothing else, so one item carries a whole move: the text added where it goes and every old copy removed. New instruction text is English whatever language you reply in',
+    ),
+  options: z
+    .array(RecommendationOptionSchema)
+    .min(2)
+    .max(4)
+    .optional()
+    .describe(
+      'A contradiction, instead of `edits`: the ways out, the one you advise first. The user picks one on the card before it can be applied',
+    ),
+  finding: z
+    .enum(INSTRUCTION_FINDINGS)
+    .optional()
+    .describe(
+      "A team item from the review of the team's instruction text: duplicate (the same rule twice, reworded or in another language included), verbose (words that change nothing), stale (names what is gone), contradiction (two rules that cannot both be followed), audience (a rule reaching members it is not for) or language (text not in English)",
+    ),
+  sources: z
+    .array(InstructionSourceSchema)
+    .max(MAX_INSTRUCTION_SOURCES)
+    .optional()
+    .describe(
+      "An item with `finding`: every place it is read in the team's text, the copy that stays included — at least two for a duplicate or a contradiction",
     ),
   document: z
     .object({
@@ -1078,7 +1225,12 @@ export const RecommendationItemSchema = z.object({
   movesWith: RecommendationIdSchema.optional().describe(
     'Knowledge items only: the W-, R-, U-, P- or O- item on this card holding the other side of a move. The user selects the two together',
   ),
-  evidence: z.array(RecommendationEvidenceSchema).min(1).max(6),
+  evidence: z
+    .array(RecommendationEvidenceSchema)
+    .max(6)
+    .describe(
+      "Rows of the analysed runs. [] only for an item with `finding` that the team's text alone shows: its `sources` are the evidence, and it claims no minutes or dollars",
+    ),
   addressesFlags: z
     .array(z.string().regex(/^F-[0-9a-f]{6}$/, 'a flag handle is F-<6 hex>'))
     .max(20)
@@ -1187,6 +1339,18 @@ export const MemberAssessmentSchema = z.object({
 });
 export type MemberAssessment = z.infer<typeof MemberAssessmentSchema>;
 
+/** What the review of the team's instruction text looked at, so a card with no finding still says so. */
+export const InstructionReviewSchema = z.object({
+  checked: z
+    .string()
+    .min(1)
+    .max(1200)
+    .describe(
+      "Two or three sentences in the user's language: what you compared in the team's instruction text and what you found, or that nothing needs changing",
+    ),
+});
+export type InstructionReview = z.infer<typeof InstructionReviewSchema>;
+
 /** The `report_recommendations` arguments. */
 export const RecommendationsReportSchema = z.object({
   summary: z
@@ -1208,6 +1372,9 @@ export const RecommendationsReportSchema = z.object({
     .describe(
       'A team thread or team analysis: one assessment for each member of the team that took a turn in the analysed runs. Leave it out for a plain chat',
     ),
+  instructionReview: InstructionReviewSchema.optional().describe(
+    "A team analysis, always, whatever its runs show: the account of your review of the team's instruction text",
+  ),
 });
 export type RecommendationsReport = z.infer<typeof RecommendationsReportSchema>;
 
@@ -1239,6 +1406,7 @@ export const RecommendationsPatchSchema = z
       .max(MAX_MEMBER_ASSESSMENTS)
       .optional()
       .describe("Named by `member`: the fields sent replace that assessment's"),
+    instructionReview: RecommendationsReportSchema.shape.instructionReview,
     remove: z
       .object({
         hotspots: z
@@ -1265,7 +1433,55 @@ export type RecommendationsPatch = z.infer<typeof RecommendationsPatchSchema>;
 export type RecommendationsCall =
   { whole: Record<string, unknown> } | { patch: RecommendationsPatch };
 
+/** An amount of instruction text. */
+export const TextSizeSchema = z.object({
+  chars: z.number().int().min(0),
+  approxTokens: z.number().int().min(0),
+});
+export type TextSize = z.infer<typeof TextSizeSchema>;
+
+/**
+ * What a change does to the size of a team's instruction text: over the team's
+ * own text once, and over the always-on block of each member whose block it
+ * changes. Measured on the edited team, never summed from items.
+ */
+export const InstructionTextChangeSchema = z.object({
+  team: z.object({ before: TextSizeSchema, after: TextSizeSchema }),
+  members: z.array(
+    z.object({
+      memberId: z.string(),
+      before: TextSizeSchema,
+      after: TextSizeSchema,
+    }),
+  ),
+});
+export type InstructionTextChange = z.infer<typeof InstructionTextChangeSchema>;
+
+/** One edit as the card draws it: the field, its text before (null for text added) and after (null for text removed). */
+export const TeamTextEditSchema = z.object({
+  path: z.string(),
+  before: z.string().nullable(),
+  after: z.string().nullable(),
+  beforeHash: z
+    .string()
+    .optional()
+    .describe('The whole old text’s hash, where `before` is cut short'),
+});
+export type TeamTextEdit = z.infer<typeof TeamTextEditSchema>;
+
+/** What the daemon works out of an item's edits when it files the card. */
+const MeasuredEditsSchema = z.object({
+  changes: z.array(TeamTextEditSchema).optional().catch(undefined),
+  textChange: InstructionTextChangeSchema.optional().catch(undefined),
+});
+
 const CardRecommendationItemSchema = RecommendationItemSchema.extend({
+  change: z.string().min(1),
+  evidence: z.array(RecommendationEvidenceSchema).max(6),
+  ...MeasuredEditsSchema.shape,
+  options: z
+    .array(RecommendationOptionSchema.extend(MeasuredEditsSchema.shape))
+    .optional(),
   impact: RecommendationImpactSchema.partial({
     costSavedUsd: true,
     outcome: true,
@@ -1446,6 +1662,15 @@ export const RecommendationsTimingSchema = z.object({
 });
 export type RecommendationsTiming = z.infer<typeof RecommendationsTimingSchema>;
 
+/** How much instruction text the review had before it, counted by the daemon. */
+export const InstructionReviewScopeSchema = TextSizeSchema.extend({
+  fields: z.number().int().min(0),
+  members: z.number().int().min(0),
+});
+export type InstructionReviewScope = z.infer<
+  typeof InstructionReviewScopeSchema
+>;
+
 /**
  * TWIN PARSER: apps/ui/src/renderer/chats/recommendations-payload.ts — the
  * `recommendations` item payload.
@@ -1458,6 +1683,16 @@ export const RecommendationsPayloadSchema = RecommendationsReportSchema.extend({
   sourceKind: z.enum(['team', 'chat', 'system']),
   timing: RecommendationsTimingSchema.nullable(),
   teamStats: RecommendationsTeamStatsSchema.nullable().optional().catch(null),
+  instructionReview: InstructionReviewSchema.extend({
+    scope: InstructionReviewScopeSchema.optional().catch(undefined),
+  })
+    .optional()
+    .catch(undefined),
+  /** The library team the W- items' edits were checked against, at that version. */
+  team: z
+    .object({ slug: z.string(), hash: z.string() })
+    .optional()
+    .catch(undefined),
   scriptCallId: z.string().optional(),
 });
 export type RecommendationsPayload = z.infer<
@@ -1504,6 +1739,27 @@ export const RecommendationMarksSchema = z.object({
 });
 export type RecommendationMarks = z.infer<typeof RecommendationMarksSchema>;
 
+/** The option the user picked for each contradiction, by item id. */
+export const RecommendationChoicesSchema = z.record(
+  z.string(),
+  RecommendationOptionIdSchema,
+);
+export type RecommendationChoices = z.infer<typeof RecommendationChoicesSchema>;
+
+/**
+ * The size the ticked items' edits would bring the team's instruction text to,
+ * measured on one copy with every one of them made. `unavailable` says why
+ * there is no figure: the team changed under the card, or the edits no longer
+ * apply together.
+ */
+export const RecommendationsTextChangeSchema = z.object({
+  textChange: InstructionTextChangeSchema.nullable(),
+  unavailable: z.string().nullable(),
+});
+export type RecommendationsTextChange = z.infer<
+  typeof RecommendationsTextChangeSchema
+>;
+
 /**
  * The durable record of one Apply, carried on the user message it sent
  * (`payload.apply`) — what `save_team_change` checks a write against.
@@ -1514,6 +1770,7 @@ export const RecommendationApplySchema = z.object({
   cardSeq: z.number().int().min(0),
   ids: z.array(RecommendationIdSchema).min(1).max(MAX_RECOMMENDATIONS),
   action: z.enum(['cards', 'implement', 'report']).optional(),
+  choices: RecommendationChoicesSchema.optional(),
 });
 export type RecommendationApply = z.infer<typeof RecommendationApplySchema>;
 
@@ -2038,6 +2295,44 @@ export type AnalysisFiled =
     }
   | { status: 'refused'; reason: string };
 
+/** An item's edits as the daemon measured them, with each option's own. */
+export interface MeasuredTeamItem {
+  changes?: TeamTextEdit[];
+  textChange?: InstructionTextChange;
+  options?: Map<
+    string,
+    { changes: TeamTextEdit[]; textChange: InstructionTextChange }
+  >;
+}
+
+/** A card's team items held against the library's copy of the team. */
+export interface TeamTextReview {
+  hash: string;
+  scope: InstructionReviewScope;
+  /** Why the items cannot go on a card, every one at once. */
+  problems: string[];
+  measured: ReadonlyMap<string, MeasuredTeamItem>;
+}
+
+/** Checks and measures team items; null when the library no longer has the team. */
+export type TeamTextReviewer = (
+  slug: string,
+  items: readonly RecommendationItem[],
+) => Promise<TeamTextReview | null>;
+
+/** What filing a card reads outside `v1/agents`, handed in by the tool; null where it cannot be read. */
+export interface CardReaders {
+  versionIndex: TeamVersionIndexReader | null;
+  population: TeamPopulationReader | null;
+  reviewTeamText: TeamTextReviewer | null;
+}
+
+export const NO_CARD_READERS: CardReaders = {
+  versionIndex: null,
+  population: null,
+  reviewTeamText: null,
+};
+
 /**
  * One analysis turn's half of the analysis tools: which source it reads, and
  * how its card and outcome rows are written into its own transcript.
@@ -2046,8 +2341,7 @@ export interface AnalysisSink {
   turn: AnalysisTurn;
   report(
     call: RecommendationsCall,
-    versionIndex: TeamVersionIndexReader | null,
-    population: TeamPopulationReader | null,
+    readers: CardReaders,
     origin?: RowOrigin,
   ): Promise<AnalysisFiled>;
   mark(marks: RecommendationMarks): Promise<AnalysisFiled>;

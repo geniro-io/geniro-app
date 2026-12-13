@@ -1,5 +1,6 @@
 import {
   ANALYSIS_DIGEST_SECTIONS,
+  ANALYSIS_INSTRUCTIONS_SECTIONS,
   ANALYSIS_RUNS_SECTIONS,
   ANALYSIS_SPEND_SECTIONS,
   type DigestToolUsage,
@@ -15,6 +16,7 @@ import {
 import { shownToolUsage } from '../../../agents/utils/digest-tool-usage';
 import { asRecord } from '../../../agents/utils/json-util';
 import { redactSecrets } from '../../../diagnostics/utils/redact';
+import { textParts } from '../../../teams/utils/team-text-fields';
 import type { ToolArgs } from '../../mcp.types';
 import { historyResultText } from '../history-mcp-tool';
 import { readToolArgs } from '../tool-args';
@@ -46,9 +48,14 @@ const HISTORY_RECORD_SECTIONS = [
 type SpendSection = (typeof ANALYSIS_SPEND_SECTIONS)[number];
 type RunsSection = (typeof ANALYSIS_RUNS_SECTIONS)[number];
 type DigestSection = (typeof ANALYSIS_DIGEST_SECTIONS)[number];
+type InstructionsSection = (typeof ANALYSIS_INSTRUCTIONS_SECTIONS)[number];
 type HistorySection = (typeof HISTORY_RECORD_SECTIONS)[number];
 type RecordSection =
-  HistorySection | SpendSection | RunsSection | DigestSection;
+  | HistorySection
+  | SpendSection
+  | RunsSection
+  | DigestSection
+  | InstructionsSection;
 
 /** Room a page keeps for what surrounds its records. */
 const SECTION_ENVELOPE_BYTES = 200;
@@ -226,6 +233,14 @@ function isDigestSection(section: string): section is DigestSection {
   return (ANALYSIS_DIGEST_SECTIONS as readonly string[]).includes(section);
 }
 
+function isInstructionsSection(
+  section: string,
+): section is InstructionsSection {
+  return (ANALYSIS_INSTRUCTIONS_SECTIONS as readonly string[]).includes(
+    section,
+  );
+}
+
 function isHistorySection(section: string): section is HistorySection {
   return (HISTORY_RECORD_SECTIONS as readonly string[]).includes(section);
 }
@@ -262,6 +277,86 @@ export function spendAnswer(
     sections: sectionSizes(spend, ANALYSIS_SPEND_SECTIONS),
     note: "This answer is longer than one page, so its breakdowns are read by section: pass `section` and follow each page's `next`.",
     next: { section: 'byMember', offset: 0 },
+  };
+}
+
+const SHOWN_REPEAT_CHARS = 400;
+const SHOWN_LINE_CHARS = 120;
+
+function recordsOf(answer: Answer, key: InstructionsSection): Answer[] {
+  const list = answer[key];
+  return Array.isArray(list)
+    ? list.map((record) => asRecord(record)).filter((record) => record !== null)
+    : [];
+}
+
+function clipped(text: unknown, chars: number): unknown {
+  return typeof text === 'string' ? text.slice(0, chars) : text;
+}
+
+/** The answer cut to what a page shows, only after the caller masked it whole: a secret cut in two is masked in neither half. */
+function shownInstructions(answer: Answer): Answer {
+  return {
+    ...answer,
+    repeats: recordsOf(answer, 'repeats').map((repeat) => ({
+      ...repeat,
+      text: clipped(repeat.text, SHOWN_REPEAT_CHARS),
+    })),
+    notEnglish: recordsOf(answer, 'notEnglish').map((field) => ({
+      ...field,
+      line: clipped(field.line, SHOWN_LINE_CHARS),
+    })),
+    texts: recordsOf(answer, 'texts').flatMap((field) => {
+      const parts = textParts(typeof field.text === 'string' ? field.text : '');
+      return parts.map((text, index) => ({
+        path: field.path,
+        ...(parts.length === 1 ? {} : { part: index + 1, parts: parts.length }),
+        text,
+      }));
+    }),
+  };
+}
+
+/**
+ * A team's instruction text, masked whole by the caller: what surrounds the
+ * text first, with the lists that fit the page, then the text a section at a
+ * time. A long field comes as parts, each a record of its own.
+ */
+export function instructionsAnswer(
+  masked: Answer,
+  query: ReadAnalyzedThreadArgs,
+): Answer {
+  if ('error' in masked) {
+    return masked;
+  }
+  const answer = shownInstructions(masked);
+  if (query.section !== undefined) {
+    return isInstructionsSection(query.section)
+      ? sectionPage(answer, query.section, query.offset ?? 0, query.part ?? 0)
+      : wrongSection('instructions', query.section);
+  }
+  const { texts: _texts, ...lists } = answer;
+  const first: Answer = {
+    ...lists,
+    note: 'Read the text itself next, every page of it: section="texts", following each page\'s `next`. Copy a quote or a `find` from there, as the decoded string.',
+    next: { section: 'texts', offset: 0 },
+  };
+  const leftOut: InstructionsSection[] = [];
+  for (const section of [
+    'repeats',
+    'fields',
+    'members',
+    'notEnglish',
+  ] as const) {
+    if (bytes(first) > PAGE_BYTES - SECTION_ENVELOPE_BYTES) {
+      delete first[section];
+      leftOut.push(section);
+    }
+  }
+  return {
+    ...first,
+    ...(leftOut.length === 0 ? {} : { readBySection: leftOut }),
+    sections: sectionSizes(answer, ANALYSIS_INSTRUCTIONS_SECTIONS),
   };
 }
 

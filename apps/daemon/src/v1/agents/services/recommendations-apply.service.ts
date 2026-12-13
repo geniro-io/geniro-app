@@ -9,7 +9,9 @@ import {
 import {
   type CardRecommendationItem,
   HOST_RECOMMENDATION_MARKS_TOOL,
+  HOST_TEAM_CHANGE_TOOL,
   type ItemWire,
+  type RecommendationChoices,
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
@@ -22,6 +24,8 @@ import { ChatService } from './chat.service';
 export interface ApplyRecommendations {
   cardSeq: number;
   ids: string[];
+  /** The option picked for each applied contradiction, by item id. */
+  choices?: RecommendationChoices;
   note?: string;
   clientMessageId: string;
 }
@@ -129,18 +133,25 @@ export class RecommendationsApplyService {
         `${split.id} and ${split.movesWith} are one move: apply both or neither`,
       );
     }
+    const selected = ids.map((id) => byId.get(id)!);
+    const choices = choicesFor(selected, input.choices ?? {});
     return this.chats.sendMessage(
       runId,
       composeApplyMessage(
         input.cardSeq,
-        ids.map((id) => byId.get(id)!),
+        selected,
         card.items.filter((item) => !ids.includes(item.id)),
         input.note,
+        choices,
       ),
       [],
       {
         clientMessageId: input.clientMessageId,
-        apply: { cardSeq: input.cardSeq, ids },
+        apply: {
+          cardSeq: input.cardSeq,
+          ids,
+          ...(Object.keys(choices).length === 0 ? {} : { choices }),
+        },
       },
     );
   }
@@ -181,12 +192,57 @@ export class RecommendationsApplyService {
   }
 }
 
+/** The option picked for each selected contradiction, refused while one has none. */
+function choicesFor(
+  selected: readonly CardRecommendationItem[],
+  choices: RecommendationChoices,
+): RecommendationChoices {
+  const picked: RecommendationChoices = {};
+  for (const { id, options } of selected) {
+    if (options === undefined) {
+      continue;
+    }
+    const choice = choices[id];
+    if (!options.some((option) => option.id === choice)) {
+      throw new BadRequestException(
+        'CHOICE_NEEDED',
+        `${id} is a contradiction: pick one of its options before applying it`,
+      );
+    }
+    picked[id] = choice!;
+  }
+  return picked;
+}
+
+/** What an item changes as the Apply tells it: its text, or that the card holds its edits. */
+function changeLines(
+  item: CardRecommendationItem,
+  choice: string | undefined,
+): string[] {
+  const option = item.options?.find((each) => each.id === choice);
+  const changes = option?.changes ?? item.changes;
+  if (item.edits === undefined && item.options === undefined) {
+    return ['Change:', item.change];
+  }
+  return [
+    ...(option === undefined
+      ? []
+      : [`The user picked option ${option.id}: ${option.label}`]),
+    `Change: the edits on the card, written by ${HOST_TEAM_CHANGE_TOOL} from this id${
+      changes === undefined
+        ? ''
+        : ` (${[...new Set(changes.map((change) => change.path))].join(', ')})`
+    }`,
+  ];
+}
+
 /** The Apply message: every selected item in full, then what to leave alone. */
 export function composeApplyMessage(
   cardSeq: number,
   selected: readonly CardRecommendationItem[],
   unselected: readonly CardRecommendationItem[],
   note: string | undefined,
+  choices: RecommendationChoices = {},
 ): string {
   const blocks = selected.map((item) =>
     [
@@ -198,8 +254,7 @@ export function composeApplyMessage(
       ...(item.movesWith === undefined
         ? []
         : [`Moves with: ${item.movesWith}`]),
-      'Change:',
-      item.change,
+      ...changeLines(item, choices[item.id]),
     ].join('\n'),
   );
   const lines = [

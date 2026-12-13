@@ -13,11 +13,14 @@ import {
   type AnalysisFiled,
   type AnalysisSink,
   type AnalysisTurn,
+  type CardReaders,
   type DigestToolUsage,
+  type InstructionFinding,
   type ItemWire,
   KNOWLEDGE_ITEM_KINDS,
   KNOWLEDGE_MOVE_SOURCES,
   MAX_RECOMMENDATIONS_PER_TARGET,
+  type MeasuredTeamItem,
   MEMBER_VERDICT_TARGETS,
   RECOMMENDATION_ID_PREFIX,
   RECOMMENDATION_TARGETS,
@@ -31,8 +34,7 @@ import {
   type RowOrigin,
   SYSTEM_DIGEST_TOOL_USAGE_ROWS,
   SYSTEM_RECOMMENDATION_TARGETS,
-  type TeamPopulationReader,
-  type TeamVersionIndexReader,
+  type TeamTextReview,
   type ThreadTimeline,
   type ToolUsageFigures,
 } from '../chat.types';
@@ -145,7 +147,7 @@ export class AnalysisReportsService {
     let kept: Record<string, unknown> | null = null;
     return {
       turn,
-      report: async (call, versionIndex, population, origin) => {
+      report: async (call, readers, origin) => {
         if (turn.purpose === 'lessons' || turn.purpose === 'lessons_check') {
           return refused(LESSONS_REFLECTION_REFUSAL);
         }
@@ -161,8 +163,7 @@ export class AnalysisReportsService {
             turn,
             card,
             write,
-            versionIndex,
-            population,
+            readers,
             'patch',
             origin,
           );
@@ -177,8 +178,7 @@ export class AnalysisReportsService {
           turn,
           card,
           write,
-          versionIndex,
-          population,
+          readers,
           'whole',
           origin,
         );
@@ -198,8 +198,7 @@ export class AnalysisReportsService {
     turn: AnalysisTurn,
     card: Record<string, unknown>,
     write: AnalysisRowWriter,
-    versionIndex: TeamVersionIndexReader | null,
-    population: TeamPopulationReader | null,
+    readers: CardReaders,
     sent: 'whole' | 'patch',
     origin?: RowOrigin,
   ): Promise<AnalysisFiled> {
@@ -215,8 +214,7 @@ export class AnalysisReportsService {
         const checked = await this.checked(
           turn,
           readable.report,
-          versionIndex,
-          population,
+          readers,
           readable.whole,
         );
         if ('gone' in checked) {
@@ -227,23 +225,29 @@ export class AnalysisReportsService {
       return refusedFor(problems, sent);
     }
     const report = parsed.data;
-    const checked = await this.checked(
-      turn,
-      report,
-      versionIndex,
-      population,
-      true,
-    );
+    const checked = await this.checked(turn, report, readers, true);
     if ('gone' in checked) {
       return checked.gone;
     }
-    const { problems, sourceKind, toolUsage, teamStats, reading } = checked;
+    const { problems, sourceKind, toolUsage, teamStats, reading, text } =
+      checked;
     if (problems.length > 0) {
       return refusedFor(problems, sent);
     }
     const payload: RecommendationsPayload = {
       ...report,
-      items: withToolFigures(report.items, toolUsage),
+      items: withToolFigures(withMeasuredEdits(report.items, text), toolUsage),
+      ...(report.instructionReview === undefined
+        ? {}
+        : {
+            instructionReview: {
+              ...report.instructionReview,
+              ...(text === null ? {} : { scope: text.review.scope }),
+            },
+          }),
+      ...(text === null
+        ? {}
+        : { team: { slug: text.slug, hash: text.review.hash } }),
       sourceRunId: turn.sourceRunId,
       sourceKind,
       timing: reading === null ? null : timingOf(reading.timeline),
@@ -269,8 +273,7 @@ export class AnalysisReportsService {
   private async checked(
     turn: AnalysisTurn,
     report: RecommendationsReport,
-    versionIndex: TeamVersionIndexReader | null,
-    population: TeamPopulationReader | null,
+    readers: CardReaders,
     whole: boolean,
   ): Promise<
     | { gone: AnalysisFiled }
@@ -282,6 +285,7 @@ export class AnalysisReportsService {
         >;
         teamStats: Awaited<ReturnType<AnalysisReportsService['teamStats']>>;
         reading: Awaited<ReturnType<ThreadTimelineService['read']>> | null;
+        text: ReviewedText | null;
       }
   > {
     const em = this.em.fork();
@@ -295,7 +299,7 @@ export class AnalysisReportsService {
       }
       sourceKind = analysedThreadKindOf(source);
     }
-    const readers = { runDao: this.runDao, projectScope: this.projectScope };
+    const projects = { runDao: this.runDao, projectScope: this.projectScope };
     const problems = checkItems(
       report,
       sourceKind,
@@ -303,14 +307,25 @@ export class AnalysisReportsService {
       report.items.some(
         (item) => item.target === 'project' || item.target === 'overlay',
       )
-        ? await analysedProjectIdsOf(turn, readers, em)
+        ? await analysedProjectIdsOf(turn, projects, em)
         : new Set(),
       report.items.some((item) => item.target === 'overlay')
-        ? await overlayProjectIdsOf(turn, readers, em)
+        ? await overlayProjectIdsOf(turn, projects, em)
         : new Set(),
       this.knowledge?.agentsMayWrite ?? false,
       isRepositoryRoot,
     );
+    if (whole && turn.team && report.instructionReview === undefined) {
+      problems.push(
+        "instructionReview is missing: every team analysis reviews the team's own instruction text (view=instructions) and says in instructionReview.checked what it compared and found, or that nothing needs changing",
+      );
+    }
+    const text = await this.reviewedText(turn, report, readers);
+    if (text !== null && 'problem' in text) {
+      problems.push(text.problem);
+    } else {
+      problems.push(...(text?.review.problems ?? []));
+    }
     problems.push(...(await this.documentProblems(report)));
     problems.push(...(await this.flagProblems(report)));
     const toolUsage = report.items.some((item) => item.tool !== undefined)
@@ -359,7 +374,7 @@ export class AnalysisReportsService {
         );
       }
     }
-    const teamStats = await this.teamStats(turn, versionIndex, population);
+    const teamStats = await this.teamStats(turn, readers);
     if (whole) {
       problems.push(...checkHotspots(report, teamStats));
     }
@@ -372,8 +387,16 @@ export class AnalysisReportsService {
             turn.snapshotSeq,
             turn.sourceWorking,
           );
+    const measured = text === null || 'problem' in text ? null : text;
     if (!whole) {
-      return { problems, sourceKind, toolUsage, teamStats, reading };
+      return {
+        problems,
+        sourceKind,
+        toolUsage,
+        teamStats,
+        reading,
+        text: measured,
+      };
     }
     problems.push(
       ...checkMembers(
@@ -386,7 +409,43 @@ export class AnalysisReportsService {
             ),
       ),
     );
-    return { problems, sourceKind, toolUsage, teamStats, reading };
+    return {
+      problems,
+      sourceKind,
+      toolUsage,
+      teamStats,
+      reading,
+      text: measured,
+    };
+  }
+
+  /**
+   * The card's team items held against the library's copy of the team, read
+   * also for a team analysis with none, whose card says how much text was
+   * reviewed. Null where there is no team to hold them against.
+   */
+  private async reviewedText(
+    turn: AnalysisTurn,
+    report: RecommendationsReport,
+    { reviewTeamText }: CardReaders,
+  ): Promise<ReviewedText | { problem: string } | null> {
+    const items = report.items.filter((item) => item.target === 'team');
+    if (reviewTeamText === null || (!turn.team && items.length === 0)) {
+      return null;
+    }
+    const slug = (await this.threads.analysedTeamOf(turn))?.slug;
+    if (slug === undefined) {
+      return null;
+    }
+    const review = await reviewTeamText(slug, items);
+    if (review !== null) {
+      return { slug, review };
+    }
+    return items.length === 0
+      ? null
+      : {
+          problem: `${items.map((item) => item.id).join(', ')}: the team '${slug}' is no longer in the library, so a team item cannot be applied — leave it out`,
+        };
   }
 
   /** The usage counters the analysis was started on, as its run froze them; null when it carries none. */
@@ -484,8 +543,7 @@ export class AnalysisReportsService {
 
   private async teamStats(
     turn: AnalysisTurn,
-    versionIndex: TeamVersionIndexReader | null,
-    population: TeamPopulationReader | null,
+    { versionIndex, population }: Omit<CardReaders, 'reviewTeamText'>,
   ): Promise<RecommendationsTeamStats | null> {
     if (!turn.team) {
       return null;
@@ -522,6 +580,65 @@ export class AnalysisReportsService {
         : await population(turn.team.slug).catch(() => null),
     );
   }
+}
+
+interface ReviewedText {
+  slug: string;
+  review: TeamTextReview;
+}
+
+/** What an item changes in words — the ledger, the history and a card without drawn edits read it. */
+function changeTextOf(
+  item: RecommendationItem,
+  measured: MeasuredTeamItem | undefined,
+): string {
+  const worded = (changes: MeasuredTeamItem['changes']): string =>
+    (changes ?? [])
+      .map(({ path, before, after }) =>
+        [
+          `${path}:`,
+          ...(before === null ? [] : [`- ${before}`]),
+          ...(after === null ? [] : [`+ ${after}`]),
+        ].join('\n'),
+      )
+      .join('\n\n');
+  if (item.options !== undefined) {
+    return item.options
+      .map(
+        (option) =>
+          `Option ${option.id} — ${option.label}\n${worded(measured?.options?.get(option.id)?.changes)}`,
+      )
+      .join('\n\n');
+  }
+  return item.change !== undefined && item.edits === undefined
+    ? item.change
+    : worded(measured?.changes) || item.title;
+}
+
+/** Each item with its change in words and, for a team item, what the daemon measured of its edits. */
+function withMeasuredEdits(
+  items: RecommendationsReport['items'],
+  text: ReviewedText | null,
+): RecommendationsPayload['items'] {
+  return items.map((item) => {
+    const measured = text?.review.measured.get(item.id);
+    return {
+      ...item,
+      change: changeTextOf(item, measured),
+      ...(measured?.changes === undefined ? {} : { changes: measured.changes }),
+      ...(measured?.textChange === undefined
+        ? {}
+        : { textChange: measured.textChange }),
+      ...(item.options === undefined
+        ? {}
+        : {
+            options: item.options.map((option) => ({
+              ...option,
+              ...measured?.options?.get(option.id),
+            })),
+          }),
+    };
+  });
 }
 
 function timingOf(timeline: ThreadTimeline): RecommendationsTiming {
@@ -654,6 +771,77 @@ export function checkHotspots(
   return problems;
 }
 
+const FEWEST_SOURCES: Partial<Record<InstructionFinding, number>> = {
+  duplicate: 2,
+  contradiction: 2,
+};
+
+/**
+ * Why an item's change, edits or evidence are not the ones its kind takes: a
+ * team item carries edits the daemon writes, any other one its change in words,
+ * and only a finding in the team's own text may stand on that text alone,
+ * claiming no time or money no run shows.
+ */
+function teamItemProblems(item: RecommendationItem): string[] {
+  const { id, finding, options } = item;
+  const problems: string[] = [];
+  if (item.target !== 'team') {
+    if (item.change === undefined) {
+      problems.push(`${id}: \`change\` is missing — the exact change`);
+    }
+    for (const field of ['edits', 'options', 'finding', 'sources'] as const) {
+      if (item[field] !== undefined) {
+        problems.push(`${id}: only a team item (W-…) carries \`${field}\``);
+      }
+    }
+    if (item.evidence.length === 0) {
+      problems.push(`${id}: cite at least one row of the analysed runs`);
+    }
+    return problems;
+  }
+  const contradiction = finding === 'contradiction';
+  if (contradiction !== (options !== undefined)) {
+    problems.push(
+      contradiction
+        ? `${id}: a contradiction carries \`options\`, the ways out the user picks from, instead of \`edits\``
+        : `${id}: only a contradiction (\`finding\`) carries \`options\` — one decision is one item with \`edits\``,
+    );
+  }
+  if ((options === undefined) === (item.edits === undefined)) {
+    problems.push(
+      `${id}: a team item carries its exact \`edits\`, or a contradiction its \`options\`, one of the two`,
+    );
+  }
+  if (
+    options !== undefined &&
+    new Set(options.map((option) => option.id)).size < options.length
+  ) {
+    problems.push(`${id}: each option has an id of its own (a, b, c, d)`);
+  }
+  const sources = item.sources?.length ?? 0;
+  const fewest = finding === undefined ? 0 : (FEWEST_SOURCES[finding] ?? 1);
+  if (sources < fewest) {
+    problems.push(
+      `${id}: a ${finding} names ${fewest === 1 ? 'the place it is' : 'every place it is'} read in \`sources\`, at least ${fewest}`,
+    );
+  }
+  if (item.evidence.length === 0) {
+    if (finding === undefined) {
+      problems.push(
+        `${id}: cite at least one row of the analysed runs, or name the \`finding\` and \`sources\` the team's text alone shows`,
+      );
+    } else if (
+      item.impact.minutesSaved !== 0 ||
+      (item.impact.costSavedUsd ?? 0) !== 0
+    ) {
+      problems.push(
+        `${id}: no run is cited, so it claims no time or money — minutesSaved 0 and costSavedUsd null; the card shows the text it saves`,
+      );
+    }
+  }
+  return problems;
+}
+
 /** Why a knowledge item, or an item naming a document, cannot go on a card. */
 function knowledgeItemProblems(
   item: RecommendationItem,
@@ -708,6 +896,11 @@ function knowledgeItemProblems(
       `${item.id}: movesWith names ${movesWith}, which is not on this card`,
     );
     return problems;
+  }
+  if (source.finding !== undefined) {
+    problems.push(
+      `${item.id}: ${movesWith} tidies the team's own text, which stays in the team — a team must work without the user's Knowledge, so never move it there to make it shorter`,
+    );
   }
   if (!KNOWLEDGE_MOVE_SOURCES.includes(source.target)) {
     problems.push(
@@ -777,7 +970,7 @@ export function checkToolItems(
 
 /** Each tool item with the figures the daemon froze, never ones the model typed. */
 function withToolFigures(
-  items: RecommendationsReport['items'],
+  items: RecommendationsPayload['items'],
   usage: DigestToolUsage | null,
 ): RecommendationsPayload['items'] {
   return items.map((item) => {
@@ -826,6 +1019,7 @@ export function checkItems(
         `${item.id}: the shared memory is off, so memory recommendations cannot apply`,
       );
     }
+    problems.push(...teamItemProblems(item));
     problems.push(...knowledgeItemProblems(item, byId, knowledgeWritable));
     if (
       sourceKind === 'system' &&

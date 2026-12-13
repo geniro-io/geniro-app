@@ -4,12 +4,12 @@ import type {
   AnalysisFiled,
   AnalysisSink,
   AnalysisTurn,
+  CardReaders,
   RecommendationMarks,
   RecommendationsCall,
   RowOrigin,
-  TeamPopulationReader,
-  TeamVersionIndexReader,
 } from '../chat.types';
+import { NO_CARD_READERS } from '../chat.types';
 import { HostSinkBroker, type HostSinkUnavailable } from './host-sink.broker';
 
 /**
@@ -65,8 +65,7 @@ export class AnalysisBroker extends HostSinkBroker<AnalysisSink> {
     runId: string,
     memberId: string,
     call: RecommendationsCall,
-    versionIndex: TeamVersionIndexReader | null = null,
-    population: TeamPopulationReader | null = null,
+    readers: CardReaders = NO_CARD_READERS,
     origin?: RowOrigin,
   ): Promise<AnalysisFiled | HostSinkUnavailable> {
     return this.deliver(
@@ -74,7 +73,7 @@ export class AnalysisBroker extends HostSinkBroker<AnalysisSink> {
       memberId,
       'no analysis turn is running that could record them',
       'record recommendations',
-      (sink) => sink.report(call, versionIndex, population, origin),
+      (sink) => sink.report(call, readers, origin),
     );
   }
 

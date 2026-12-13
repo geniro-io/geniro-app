@@ -11,6 +11,7 @@ import { formatUsd } from './agent-activity';
 import {
   RecommendationsApplyContext,
   RecommendationsKeepContext,
+  RecommendationsMeasureContext,
   SystemRecommendationsApplyContext,
 } from './recommendations-apply-context';
 import { useThreadFlags } from './thread-ui-memory';
@@ -36,11 +37,13 @@ export function RecommendationsBlock({
   entry: RecommendationsEntry;
 }): React.JSX.Element {
   const apply = useContext(RecommendationsApplyContext);
+  const measure = useContext(RecommendationsMeasureContext);
   const keep = useContext(RecommendationsKeepContext);
   const systemApply = useContext(SystemRecommendationsApplyContext);
   const system = entry.card.sourceKind === 'system';
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState<string[] | null>(null);
+  const [sentChoices, setSentChoices] = useState<Record<string, string>>({});
   const [keptHere, setKeptHere] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const allIds = entry.card.items.map((item) => item.id);
@@ -48,12 +51,14 @@ export function RecommendationsBlock({
     press: Promise<unknown>,
     ids: string[],
     kept: boolean,
+    choices: Record<string, string> = {},
   ): void => {
     setSending(true);
     setError(null);
     press
       .then(() => {
         setSent(ids);
+        setSentChoices(choices);
         setKeptHere(kept);
       })
       .catch((err: unknown) => setError(describeDaemonError(err)))
@@ -61,6 +66,16 @@ export function RecommendationsBlock({
   };
   const flags = useThreadFlags();
   const foldKey = (key: string): string => `recommendations:${entry.id}:${key}`;
+  const choiceKey = (itemId: string, optionId: string): string =>
+    foldKey(`choice:${itemId}:${optionId}`);
+  const choices = Object.fromEntries(
+    entry.card.items.flatMap((item) => {
+      const option = item.options?.find(
+        ({ id }) => flags.get(choiceKey(item.id, id)) === true,
+      );
+      return option === undefined ? [] : [[item.id, option.id]];
+    }),
+  );
   return (
     <RecommendationsCard
       look={LOOK}
@@ -73,7 +88,23 @@ export function RecommendationsBlock({
             flags.set(foldKey(`pick:${item.id}`), ids.includes(item.id));
           }
         },
+        choices,
+        setChoice: (itemId, optionId) => {
+          const item = entry.card.items.find((each) => each.id === itemId);
+          for (const { id } of item?.options ?? []) {
+            flags.set(choiceKey(itemId, id), id === optionId);
+          }
+        },
       }}
+      instructionReview={entry.card.instructionReview}
+      measure={
+        measure === null
+          ? null
+          : (ids, picks) => measure(entry.runId, entry.seq, ids, picks)
+      }
+      appliedChoices={
+        entry.applied === null ? sentChoices : entry.appliedChoices
+      }
       folds={{
         isOpen: (key) => flags.get(foldKey(key)) ?? false,
         toggle: (key) =>
@@ -122,7 +153,8 @@ export function RecommendationsBlock({
       onApply={
         apply === null || system
           ? undefined
-          : (ids) => send(apply(entry.runId, entry.seq, ids), ids, false)
+          : (ids, picks) =>
+              send(apply(entry.runId, entry.seq, ids, picks), ids, false, picks)
       }
       onKeep={
         keep === null || system || allIds.length === 0

@@ -32,9 +32,10 @@ export function saveTeamChangeInstructions(forBuilder: boolean): string {
   }
   return (
     "Save a recommendation the user applied to the analysed thread's team; never write the team file yourself. " +
-    `Use it when the user has applied team recommendations: read ${HOST_ANALYZED_THREAD_TOOL} view="team", then pass only the EDITS with the \`hash\` you read and the ids of the recommendations they carry out — never the whole team. ` +
+    'Use it when the user has applied team recommendations: pass only `ids`, every applied W- item in ONE call. The edits each item carries on the card, and the option the user picked for a contradiction, are written together exactly as shown; you send no text. ' +
+    `Only a card whose items carry no edits of their own (refused NO_EDITS) takes them from you: read ${HOST_ANALYZED_THREAD_TOOL} view="team", then pass the EDITS, in English, with the \`hash\` you read — never the whole team. ` +
     EDIT_SHAPES +
-    'It refuses an id the user did not select in the latest Apply, a hash that changed since you read it (read again and re-apply), an edit that does not apply, a deleted team, and an invalid team. ' +
+    'It refuses an id the user did not select in the latest Apply, text the team changed after the card was filed (CHANGED_UNDER_CARD: mark the item failed and say so), a hash that changed since you read it (read again and re-apply), an edit that does not apply, a deleted team, and an invalid team. ' +
     SAVE_OUTCOME +
     `Do NOT use it for anything the user did not apply — a change they ask for in their own words goes on ${HOST_PROPOSE_TEAM_TOOL} — nor for a project's instructions (${HOST_PROJECT_INSTRUCTIONS_TOOL}); afterwards record the outcome with ${HOST_RECOMMENDATION_MARKS_TOOL}.`
   );

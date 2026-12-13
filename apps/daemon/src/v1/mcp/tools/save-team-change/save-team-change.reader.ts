@@ -16,13 +16,15 @@ import { readToolArgs } from '../tool-args';
 export const SaveTeamChangeArgsSchema = z.object({
   edits: editsField('the team as view="team" returned it')
     .optional()
-    .describe('W- items: the changes to the shared team'),
+    .describe(
+      'W- items of a card filed before items carried their own edits: the changes to the shared team. Leave it out otherwise — the edits on the card are written as the user read them',
+    ),
   baseHash: z
     .string()
     .min(1)
     .max(64)
     .optional()
-    .describe('W- items: the `hash` view="team" returned when you read it'),
+    .describe('With `edits`: the `hash` view="team" returned when you read it'),
   overlay: z
     .record(z.string(), z.unknown())
     .optional()
@@ -81,11 +83,17 @@ export function readSaveTeamChangeArgs(
   return readToolArgs(
     SaveTeamChangeArgsSchema.strict().superRefine((value, ctx) => {
       const overlay = value.overlay !== undefined;
-      if (overlay === (value.edits !== undefined)) {
+      const projects = value.ids.filter((id) => id.startsWith('O-'));
+      if (overlay && value.edits !== undefined) {
         ctx.addIssue({
           code: 'custom',
           message:
-            'send `edits` (W- items) or `overlay` (O- items), one per call',
+            'W- items and an `overlay` (O- items) are saved one per call',
+        });
+      } else if (!overlay && value.edits === undefined && projects.length > 0) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `${projects.join(', ')} need \`overlay\`: the project's whole overlay document as it should stand`,
         });
       } else if (
         overlay &&
@@ -97,7 +105,7 @@ export function readSaveTeamChangeArgs(
           message:
             '`overlay` needs `overlayProjectId` and `overlayHash` (null when the project has none)',
         });
-      } else if (!overlay && value.baseHash === undefined) {
+      } else if (value.edits !== undefined && value.baseHash === undefined) {
         ctx.addIssue({ code: 'custom', message: '`edits` need `baseHash`' });
       }
     }),

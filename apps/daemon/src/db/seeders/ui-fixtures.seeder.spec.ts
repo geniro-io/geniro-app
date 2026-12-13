@@ -10,7 +10,7 @@ import {
   MikroORM,
   UnderscoreNamingStrategy,
 } from '@mikro-orm/sqlite';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { readRunStageProgress } from '../../v1/agents/utils/stage-progress';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
@@ -119,6 +119,23 @@ describe('UiFixturesSeeder', () => {
   function git(folder: string, ...args: string[]): string {
     return execFileSync('git', args, { cwd: folder, encoding: 'utf8' }).trim();
   }
+
+  it('starts no process when asked to seed without one', async () => {
+    const running = (): boolean =>
+      execFileSync('ps', ['-axo', 'command='], { encoding: 'utf8' }).includes(
+        `live-log ${join(dir, 'geniro.db')}`,
+      );
+    vi.stubEnv('GENIRO_SEED_NO_PROCESSES', '1');
+    try {
+      await seed();
+      expect(running()).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+
+    await seed();
+    expect(running()).toBe(true);
+  });
 
   it('files two groups of chats and leaves the rest loose', async () => {
     const em = await seed();

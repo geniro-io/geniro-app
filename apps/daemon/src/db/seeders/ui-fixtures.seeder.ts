@@ -903,7 +903,10 @@ function writeShellLogs(profileDb: string): {
 
   const log = join(dir, 'watch-build.log');
   writeFileSync(log, '', { mode: 0o600 });
-  startLiveLog(log, profileDb).unref();
+  // A seed no one will watch starts no process to outlive it.
+  if (process.env.GENIRO_SEED_NO_PROCESSES !== '1') {
+    startLiveLog(log, profileDb).unref();
+  }
 
   return {
     dev,

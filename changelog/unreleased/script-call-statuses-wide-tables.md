@@ -5,6 +5,7 @@
 - A call to a tool of an MCP server kept in Geniro that the server turns down for want of sign-in or permission now reads as failed with that reason, instead of unknown
 - A wide table on a page an agent published now scrolls inside its card on a phone instead of running past the edge and getting cut off
 - A long path or link with no spaces on a page an agent published now wraps on a phone instead of making the whole page wider than the screen
+- A script card no longer keeps spinning after you press Stop or its turn ends; it reads as stopped
 
 ### Internal
 

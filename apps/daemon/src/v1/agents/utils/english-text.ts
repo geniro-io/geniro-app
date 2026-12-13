@@ -14,15 +14,20 @@ const FOREIGN_WORD =
 const SHOWN_CHARS = 120;
 
 /**
- * The first line of `text` written outside the Latin script, clipped, or null.
+ * The first line of `text` written outside the Latin script, whole, or null.
  * Quoted literals are left out. English cannot be told from another Latin-script
  * language here, so the analysis guide asks for English itself.
  */
-export function notEnglishIn(text: string): string | null {
+export function notEnglishLineIn(text: string): string | null {
   const line = text
     .split('\n')
     .find((each) => FOREIGN_WORD.test(each.replace(QUOTED, '')));
-  return line === undefined ? null : line.trim().slice(0, SHOWN_CHARS);
+  return line?.trim() ?? null;
+}
+
+/** {@link notEnglishLineIn}, clipped to what a refusal quotes. */
+export function notEnglishIn(text: string): string | null {
+  return notEnglishLineIn(text)?.slice(0, SHOWN_CHARS) ?? null;
 }
 
 /** What a member, block or stage is called or set to, rather than told. */

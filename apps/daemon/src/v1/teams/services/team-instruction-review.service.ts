@@ -26,12 +26,11 @@ import {
 import { editTeam } from '../utils/edit-team';
 import { readTeamSource } from '../utils/team-backup';
 import { diffTeams } from '../utils/team-diff';
-import { applyTeamEdits, type TeamEdit, valueAt } from '../utils/team-edits';
+import { applyTeamEdits, type TeamEdit } from '../utils/team-edits';
 import {
   notEnglishFields,
   repeatsIn,
   teamTextFields,
-  textParts,
 } from '../utils/team-text-fields';
 import { parseTeamYaml } from '../utils/team-yaml';
 import { InstructionSizesService } from './instruction-sizes.service';
@@ -134,16 +133,7 @@ export class TeamInstructionReviewService {
       })),
       repeats: repeatsIn(fields),
       notEnglish: notEnglishFields(fields),
-      texts: fields.flatMap(({ path, text }) => {
-        const parts = textParts(text);
-        return parts.map((part, index) => ({
-          path,
-          ...(parts.length === 1
-            ? {}
-            : { part: index + 1, parts: parts.length }),
-          text: part,
-        }));
-      }),
+      texts: fields.map(({ path, text }) => ({ path, text })),
     };
   }
 
@@ -321,9 +311,12 @@ function unavailable(why: string): RecommendationsTextChange {
 }
 
 function misquotesIn(team: Team, item: RecommendationItem): string[] {
+  const fields = new Map(
+    teamTextFields(team).map((field) => [field.path, field.text]),
+  );
   return (item.sources ?? []).flatMap(({ path, quote }) => {
-    const text = valueAt(team, path);
-    if (typeof text !== 'string') {
+    const text = fields.get(path);
+    if (text === undefined) {
       return [
         `${item.id}: sources names ${path}, which is no text of the team — view=instructions lists every field's path`,
       ];
@@ -336,32 +329,71 @@ function misquotesIn(team: Team, item: RecommendationItem): string[] {
   });
 }
 
+/** One way an item could be written, made alone on the library's copy. */
+interface TriedVariant {
+  item: string;
+  label: string;
+  edits: TeamEdit[];
+  /** Where each edit landed. */
+  landed: string[];
+}
+
 /**
- * The items whose edits cannot be made beside the others': two that change the
- * same words. Every option stands in for its item once, the others on their first.
+ * Every pair of items the user could tick together and get a broken team or
+ * lose one of the two edits: the second no longer applies after the first, sets
+ * or removes what the first wrote, or leaves a team that cannot load. Each
+ * option stands for its item in turn, since any of them may be picked.
  */
 function clashesIn(team: Team, items: readonly RecommendationItem[]): string[] {
-  const problems = new Set<string>();
-  const tryWith = (swapped: string | null, option: Variant | null): void => {
-    let doc: unknown = team;
-    for (const item of items) {
-      const variant =
-        item.id === swapped && option !== null ? option : variantsOf(item)[0]!;
-      const applied = applyTeamEdits(doc, variant.edits, ANALYSIS_EDIT_COPY);
-      if (!applied.ok) {
-        problems.add(
-          `${labelOf(item, variant)} changes text an item before it on the card already changes (${applied.message}) — the user may tick both, so merge them into one item or anchor each on words the other leaves alone`,
-        );
-        return;
-      }
-      doc = applied.team;
-    }
-  };
-  tryWith(null, null);
-  for (const item of items) {
-    for (const variant of variantsOf(item).slice(1)) {
-      tryWith(item.id, variant);
+  const tried = items.flatMap((item) =>
+    variantsOf(item).map((variant): TriedVariant => {
+      const alone = applyTeamEdits(team, variant.edits, ANALYSIS_EDIT_COPY);
+      return {
+        item: item.id,
+        label: labelOf(item, variant),
+        edits: variant.edits,
+        landed: alone.ok ? alone.landed : [],
+      };
+    }),
+  );
+  return tried.flatMap((first, index) =>
+    tried.slice(index + 1).flatMap((second) => {
+      const why =
+        first.item === second.item ? null : clashOf(team, first, second);
+      return why === null
+        ? []
+        : [
+            `${first.label} and ${second.label} cannot both be applied (${why}) — the user may tick both, so merge them into one item or anchor each on words the other leaves alone`,
+          ];
+    }),
+  );
+}
+
+function clashOf(
+  team: Team,
+  first: TriedVariant,
+  second: TriedVariant,
+): string | null {
+  for (const [index, edit] of second.edits.entries()) {
+    const at = second.landed[index];
+    const lost =
+      'find' in edit || at === undefined
+        ? undefined
+        : first.landed.find(
+            (path) =>
+              path === at ||
+              path.startsWith(`${at}/`) ||
+              at.startsWith(`${path}/`),
+          );
+    if (lost !== undefined) {
+      return `both write ${lost}`;
     }
   }
-  return [...problems];
+  const both = editTeam(
+    team,
+    [...first.edits, ...second.edits],
+    ANALYSIS_EDIT_COPY,
+    false,
+  );
+  return both.ok ? null : both.message;
 }

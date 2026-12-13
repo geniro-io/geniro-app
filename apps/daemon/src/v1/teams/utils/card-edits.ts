@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type {
   CardRecommendationItem,
   RecommendationChoices,
@@ -23,10 +25,19 @@ function shownText(value: unknown): string | null {
       : JSON.stringify(value, null, 2);
 }
 
-function clippedBefore(text: string | null): string | null {
+/** The old text a card shows, with the hash of all of it where it is cut, so a change past the cut is still noticed. */
+function shownBefore(
+  text: string | null,
+): Pick<TeamTextEdit, 'before' | 'beforeHash'> {
   return text === null || text.length <= SHOWN_BEFORE_CHARS
-    ? text
-    : `${text.slice(0, SHOWN_BEFORE_CHARS)}\n… (${text.length - SHOWN_BEFORE_CHARS} more characters)`;
+    ? { before: text }
+    : {
+        before: `${text.slice(0, SHOWN_BEFORE_CHARS)}\n… (${text.length - SHOWN_BEFORE_CHARS} more characters)`,
+        beforeHash: createHash('sha256')
+          .update(text)
+          .digest('hex')
+          .slice(0, 16),
+      };
 }
 
 /** What each edit takes out and puts in, made one after another on `team`; null when one does not apply. */
@@ -46,12 +57,12 @@ export function textEditsOf(
       'find' in edit
         ? {
             path,
-            before: clippedBefore(edit.find),
+            ...shownBefore(edit.find),
             after: edit.replace === '' ? null : edit.replace,
           }
         : {
             path,
-            before: clippedBefore(shownText(valueAt(doc, edit.path))),
+            ...shownBefore(shownText(valueAt(doc, edit.path))),
             after: 'remove' in edit ? null : shownText(edit.value),
           },
     );

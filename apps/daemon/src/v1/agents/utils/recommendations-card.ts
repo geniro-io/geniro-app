@@ -3,7 +3,6 @@ import { ConflictException, NotFoundException } from '@packages/common';
 
 import type { KnowledgeItemWrite } from '../../knowledge/knowledge.types';
 import {
-  type CardRecommendationItem,
   KNOWLEDGE_ITEM_KINDS,
   RECOMMENDATION_ID_PREFIX,
   type RecommendationApply,

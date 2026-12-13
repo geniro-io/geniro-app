@@ -1,4 +1,4 @@
-import { notEnglishIn } from '../../agents/utils/english-text';
+import { notEnglishLineIn } from '../../agents/utils/english-text';
 import { INSTRUCTION_BLOCK_EVERYONE, type Team } from '../teams.types';
 
 export type TeamTextKind =
@@ -78,7 +78,6 @@ export function teamTextFields(
 
 /** Shorter than this, a sentence said twice is a phrase rather than a rule. */
 const MIN_REPEAT_CHARS = 40;
-const SHOWN_REPEAT_CHARS = 400;
 
 /** A sentence said in several places, word for word but for case, spacing and list marks. */
 export interface TextRepeat {
@@ -105,7 +104,7 @@ export function repeatsIn(fields: readonly TeamTextField[]): TextRepeat[] {
       const known = seen.get(key);
       if (known === undefined) {
         seen.set(key, {
-          text: sentence.slice(0, SHOWN_REPEAT_CHARS),
+          text: sentence,
           chars: sentence.length,
           paths: [field.path],
         });
@@ -126,7 +125,7 @@ export function notEnglishFields(
   fields: readonly TeamTextField[],
 ): { path: string; line: string }[] {
   return fields.flatMap((field) => {
-    const line = notEnglishIn(field.text);
+    const line = notEnglishLineIn(field.text);
     return line === null ? [] : [{ path: field.path, line }];
   });
 }

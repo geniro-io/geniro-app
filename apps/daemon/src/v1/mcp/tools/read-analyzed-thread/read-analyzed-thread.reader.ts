@@ -16,6 +16,7 @@ import {
 import { shownToolUsage } from '../../../agents/utils/digest-tool-usage';
 import { asRecord } from '../../../agents/utils/json-util';
 import { redactSecrets } from '../../../diagnostics/utils/redact';
+import { textParts } from '../../../teams/utils/team-text-fields';
 import type { ToolArgs } from '../../mcp.types';
 import { historyResultText } from '../history-mcp-tool';
 import { readToolArgs } from '../tool-args';
@@ -279,18 +280,56 @@ export function spendAnswer(
   };
 }
 
+const SHOWN_REPEAT_CHARS = 400;
+const SHOWN_LINE_CHARS = 120;
+
+function recordsOf(answer: Answer, key: InstructionsSection): Answer[] {
+  const list = answer[key];
+  return Array.isArray(list)
+    ? list.map((record) => asRecord(record)).filter((record) => record !== null)
+    : [];
+}
+
+function clipped(text: unknown, chars: number): unknown {
+  return typeof text === 'string' ? text.slice(0, chars) : text;
+}
+
+/** The answer cut to what a page shows, only after the caller masked it whole: a secret cut in two is masked in neither half. */
+function shownInstructions(answer: Answer): Answer {
+  return {
+    ...answer,
+    repeats: recordsOf(answer, 'repeats').map((repeat) => ({
+      ...repeat,
+      text: clipped(repeat.text, SHOWN_REPEAT_CHARS),
+    })),
+    notEnglish: recordsOf(answer, 'notEnglish').map((field) => ({
+      ...field,
+      line: clipped(field.line, SHOWN_LINE_CHARS),
+    })),
+    texts: recordsOf(answer, 'texts').flatMap((field) => {
+      const parts = textParts(typeof field.text === 'string' ? field.text : '');
+      return parts.map((text, index) => ({
+        path: field.path,
+        ...(parts.length === 1 ? {} : { part: index + 1, parts: parts.length }),
+        text,
+      }));
+    }),
+  };
+}
+
 /**
  * A team's instruction text, masked whole by the caller: what surrounds the
  * text first, with the lists that fit the page, then the text a section at a
  * time. A long field comes as parts, each a record of its own.
  */
 export function instructionsAnswer(
-  answer: Answer,
+  masked: Answer,
   query: ReadAnalyzedThreadArgs,
 ): Answer {
-  if ('error' in answer) {
-    return answer;
+  if ('error' in masked) {
+    return masked;
   }
+  const answer = shownInstructions(masked);
   if (query.section !== undefined) {
     return isInstructionsSection(query.section)
       ? sectionPage(answer, query.section, query.offset ?? 0, query.part ?? 0)
@@ -303,7 +342,12 @@ export function instructionsAnswer(
     next: { section: 'texts', offset: 0 },
   };
   const leftOut: InstructionsSection[] = [];
-  for (const section of ['repeats', 'fields', 'notEnglish'] as const) {
+  for (const section of [
+    'repeats',
+    'fields',
+    'members',
+    'notEnglish',
+  ] as const) {
     if (bytes(first) > PAGE_BYTES - SECTION_ENVELOPE_BYTES) {
       delete first[section];
       leftOut.push(section);

@@ -543,11 +543,15 @@ export const ANALYSIS_SPEND_SECTIONS = [
 /** What view=digest reads a page of, past the rows its own answer lists. */
 export const ANALYSIS_DIGEST_SECTIONS = ['toolUsage'] as const;
 /** What view=instructions reads a page of; `texts` is the text itself. */
-export const ANALYSIS_INSTRUCTIONS_SECTIONS = [
+const INSTRUCTIONS_OWN_SECTIONS = [
   'fields',
   'repeats',
   'notEnglish',
   'texts',
+] as const;
+export const ANALYSIS_INSTRUCTIONS_SECTIONS = [
+  'members',
+  ...INSTRUCTIONS_OWN_SECTIONS,
 ] as const;
 export const ANALYSIS_SPAN_KINDS = [
   'turn',
@@ -625,11 +629,11 @@ export const ReadAnalyzedThreadArgsSchema = z.object({
       ...ANALYSIS_SPEND_SECTIONS,
       ...ANALYSIS_RUNS_SECTIONS,
       ...ANALYSIS_DIGEST_SECTIONS,
-      ...ANALYSIS_INSTRUCTIONS_SECTIONS,
+      ...INSTRUCTIONS_OWN_SECTIONS,
     ])
     .optional()
     .describe(
-      "Which part of a long answer to read, following each page's `next`. history: versions, changeLog, recommendations and members page by record; diff is one version's diff (needs `version`). spend: byProject, byMember and byModel page by record. runs: otherRuns pages the team's runs outside this analysis's sample by record, newest first. digest: toolUsage pages the usage-counter rows past the ones view=digest lists, down to leftOut 0. instructions: texts pages the text of every field, a long field in parts cut between lines; fields, repeats and notEnglish page the lists its first answer had no room for",
+      "Which part of a long answer to read, following each page's `next`. history: versions, changeLog, recommendations and members page by record; diff is one version's diff (needs `version`). spend: byProject, byMember and byModel page by record. runs: otherRuns pages the team's runs outside this analysis's sample by record, newest first. digest: toolUsage pages the usage-counter rows past the ones view=digest lists, down to leftOut 0. instructions: texts pages the text of every field, a long field in parts cut between lines; members, fields, repeats and notEnglish page the lists its first answer had no room for",
     ),
   version: z
     .union([z.number().int().min(1), z.string().max(200)])
@@ -1458,6 +1462,10 @@ export const TeamTextEditSchema = z.object({
   path: z.string(),
   before: z.string().nullable(),
   after: z.string().nullable(),
+  beforeHash: z
+    .string()
+    .optional()
+    .describe('The whole old text’s hash, where `before` is cut short'),
 });
 export type TeamTextEdit = z.infer<typeof TeamTextEditSchema>;
 

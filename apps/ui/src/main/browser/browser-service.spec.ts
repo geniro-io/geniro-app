@@ -243,6 +243,32 @@ function makeService(): {
   return { service, main, createPopout };
 }
 
+/** A window the page in `opener` opens, with the contents Electron made for it. */
+const openPopupFrom = (
+  opener: FakeContents | undefined,
+  url: string,
+): FakeContents => {
+  const guest = newContents();
+  opener?.windowOpenHandler?.({ url }).createWindow?.({ webContents: guest });
+  return guest;
+};
+
+const cancels = (
+  contents: FakeContents | undefined,
+  navigation: 'will-navigate' | 'will-redirect',
+  url: string,
+  initiator?: FakeContents,
+): boolean => {
+  const preventDefault = vi.fn();
+  contents?.emit(navigation, {
+    url,
+    isMainFrame: true,
+    preventDefault,
+    initiator,
+  });
+  return preventDefault.mock.calls.length > 0;
+};
+
 const DOCKED = { x: 10, y: 20, width: 300, height: 200 };
 const WINDOWED = { x: 0, y: 92, width: 1100, height: 640 };
 
@@ -626,14 +652,9 @@ describe('BrowserService', () => {
     const tab = service.getTab('run-1', 't1');
     const op = new AgentOp({ memberName: 'Dev', allowedHosts: ['stand.test'] });
     service.attachAgentOp(tab as NonNullable<typeof tab>, op);
-    const guest = newContents();
-    const handler = h.views[0]?.webContents.windowOpenHandler;
-    handler?.({ url: 'about:blank' }).createWindow?.({ webContents: guest });
-    const navigate = (url: string): boolean => {
-      const preventDefault = vi.fn();
-      guest.emit('will-navigate', { url, preventDefault });
-      return preventDefault.mock.calls.length > 0;
-    };
+    const guest = openPopupFrom(h.views[0]?.webContents, 'about:blank');
+    const navigate = (url: string): boolean =>
+      cancels(guest, 'will-navigate', url);
 
     expect(navigate('https://evil.test/')).toBe(true);
     expect(op.blockedHost).toBe('evil.test');
@@ -642,6 +663,26 @@ describe('BrowserService', () => {
     guest.emit('did-navigate', {}, 'https://stand.test/signin', 200, 'OK');
 
     expect(navigate('https://evil.test/')).toBe(false);
+  });
+
+  it('holds what a blank popup opens to the hosts the running agent operation approves', async () => {
+    const { service } = makeService();
+    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+    const tab = service.getTab('run-1', 't1');
+    const op = new AgentOp({ memberName: 'Dev', allowedHosts: ['stand.test'] });
+    service.attachAgentOp(tab as NonNullable<typeof tab>, op);
+    const popup = openPopupFrom(h.views[0]?.webContents, '');
+
+    expect(popup.windowOpenHandler?.({ url: 'https://evil.test/' })).toEqual({
+      action: 'deny',
+    });
+    expect(op.blockedHost).toBe('evil.test');
+
+    const nested = openPopupFrom(popup, 'about:blank');
+
+    expect(service.getTab('run-1', 't3')?.openedBy).toBe('Dev');
+    expect(cancels(nested, 'will-navigate', 'https://evil.test/')).toBe(true);
+    expect(cancels(nested, 'will-navigate', 'https://stand.test/')).toBe(false);
   });
 
   it('moves the view into the pop-out over its own pane, without loadURL', async () => {

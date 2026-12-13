@@ -403,7 +403,7 @@ export class BrowserService {
         session: opener.session,
         partition: opener.partition,
         ownCookiesLabel: opener.ownCookiesLabel,
-        openedBy: opener.op?.memberName ?? null,
+        openedBy: this.operationOf(opener)?.memberName ?? null,
         name: null,
         color: null,
         ...(isBlankUrl(details.url) ? { openedFrom: opener } : {}),
@@ -1001,6 +1001,14 @@ export class BrowserService {
     return choice === 0;
   }
 
+  /** The agent operation a tab's navigations answer to: its own, else the one of the tab it was opened from. */
+  private operationOf(tab: BrowserTab): AgentOp | null {
+    return (
+      tab.op ??
+      (tab.openedFrom === null ? null : this.operationOf(tab.openedFrom))
+    );
+  }
+
   private watch(tab: BrowserTab): void {
     const contents = tab.view.webContents;
     const refresh = (): void => this.emitRun(tab.runId);
@@ -1086,8 +1094,7 @@ export class BrowserService {
         event.preventDefault();
         return;
       }
-      const op = tab.op ?? tab.openedFrom?.op ?? null;
-      if (op !== null && !op.permitsNavigation(event.url)) {
+      if (this.operationOf(tab)?.permitsNavigation(event.url) === false) {
         event.preventDefault();
       }
     };
@@ -1125,7 +1132,7 @@ export class BrowserService {
         this.chats.get(tab.runId)?.tabs.get(tab.id) !== tab ||
         (!isBlankUrl(details.url) &&
           (!isWebUrl(details.url) ||
-            (tab.op !== null && !tab.op.permitsNavigation(details.url))))
+            this.operationOf(tab)?.permitsNavigation(details.url) === false))
       ) {
         return { action: 'deny' };
       }

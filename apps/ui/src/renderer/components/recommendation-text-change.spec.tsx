@@ -77,7 +77,7 @@ describe('SizeCaption', () => {
     );
 
     expect(el.textContent).toContain(
-      '−200 characters across 2 roles · about −50 tokens',
+      '−200 characters for 2 roles · about −50 tokens',
     );
   });
 });
@@ -88,7 +88,7 @@ describe('TextEdits', () => {
       <TextEdits
         changes={[
           { path: 'members/a/role', before: null, after: 'new line' },
-          { path: 'members/b/role', before: 'gone line', after: null },
+          { path: 'members/b/role', before: 'gone line\n', after: null },
         ]}
         textChange={undefined}
       />,

@@ -163,7 +163,7 @@ function sizeDeltaLine({
   const chars = total('chars');
   return `${signed(chars)} ${Math.abs(chars) === 1 ? 'character' : 'characters'}${
     sameText
-      ? ` across ${members.length} ${members.length === 1 ? 'role' : 'roles'}`
+      ? ` for ${members.length} ${members.length === 1 ? 'role' : 'roles'}`
       : ''
   } · about ${signed(total('approxTokens'))} tokens`;
 }
@@ -197,7 +197,7 @@ function RoleSizes({
       data-slot="recommendation-role-sizes"
       className="w-full border-collapse text-[11px] tabular-nums">
       <caption className="pb-0.5 text-left font-medium text-muted-foreground">
-        Size by role
+        All each role reads, Geniro’s own part included
       </caption>
       <thead className="text-muted-foreground">
         <tr>
@@ -257,6 +257,11 @@ export function SourceList({
   );
 }
 
+/** Text added or removed whole, without the line break that ends it, which would draw as an empty line. */
+function withoutLastBreak(text: string | null): string | null {
+  return text === null || text.trim() === '' ? text : text.replace(/\n$/, '');
+}
+
 export function TextEdits({
   changes,
   textChange,
@@ -284,8 +289,16 @@ export function TextEdits({
           </p>
           <div className="max-h-64 overflow-auto">
             <DiffView
-              oldText={change.before}
-              newText={change.after}
+              oldText={
+                change.after === null
+                  ? withoutLastBreak(change.before)
+                  : change.before
+              }
+              newText={
+                change.before === null
+                  ? withoutLastBreak(change.after)
+                  : change.after
+              }
               wordLevel
               prose
             />

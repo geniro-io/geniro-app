@@ -2524,6 +2524,33 @@ describe('Chats transcript auto-scroll', () => {
     expect(container.textContent).toContain('a long reply');
   });
 
+  it('reads everything missed after a reconnect for a reader who scrolled up', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    setScrollPosition(container, {
+      scrollTop: 3600,
+      scrollHeight: 4000,
+      clientHeight: 400,
+    });
+    setScrollPosition(container, {
+      scrollTop: 0,
+      scrollHeight: 4000,
+      clientHeight: 400,
+    });
+
+    await act(async () => {
+      fireDisconnect();
+      fireReconnect();
+    });
+
+    expect(api.listRunItems).toHaveBeenLastCalledWith({
+      runId: 'r1',
+      afterSeq: 0,
+    });
+  });
+
   it('keeps following when the layout, not the reader, moves the viewport up', async () => {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     const { client, emitItem } = makeClient();
@@ -5110,8 +5137,15 @@ describe('Chats reconnect seam', () => {
       fireReconnect();
     });
 
-    // onReconnect asked for items strictly after the last rendered seq (1)…
-    expect(api.listRunItems).toHaveBeenCalledWith({ runId: 'r1', afterSeq: 1 });
+    // onReconnect asked for items strictly after the last rendered seq (1),
+    // no more than one past a page since the reader follows the tail…
+    expect(api.listRunItems).toHaveBeenCalledWith({
+      runId: 'r1',
+      afterSeq: 1,
+      limit: HISTORY_PAGE + 1,
+      take: 'oldest',
+      probe: 'true',
+    });
     // …and merged the delta in.
     expect(container.querySelectorAll('[data-role="assistant"]')).toHaveLength(
       2,
@@ -7973,7 +8007,11 @@ describe('Chats team runs', () => {
 
     expect(teamApi.startTeamRun).toHaveBeenCalledWith({
       slug: 'review-team',
-      runTeamDto: { cwd: '/proj', prompt: 'build it' },
+      runTeamDto: {
+        runId: expect.any(String),
+        cwd: '/proj',
+        prompt: 'build it',
+      },
     });
     expect(api.sendChatMessage).not.toHaveBeenCalled();
   });
@@ -8088,6 +8126,7 @@ describe('Chats team runs', () => {
     expect(teamApi.startTeamRun).toHaveBeenCalledWith({
       slug: 'review-team',
       runTeamDto: {
+        runId: expect.any(String),
         cwd: '/proj',
         prompt: 'build it',
         customInstructions: 'Always answer in British English.',
@@ -8095,7 +8134,7 @@ describe('Chats team runs', () => {
     });
   });
 
-  it('a failed run start restores the typed task into the composer (no data loss)', async () => {
+  it('a failed run start keeps the typed task in the composer (no data loss)', async () => {
     teamApi.listTeams.mockResolvedValue([
       {
         slug: 'review-team',
@@ -10778,6 +10817,36 @@ describe('Chats queued messages', () => {
   const composer = (container: HTMLElement): string =>
     container.querySelector('textarea')!.value;
 
+  it('keeps a pasted image staged until its message is confirmed, and sends it again under the same id', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await pasteImages(container, [pngFile('shot.png')]);
+    const send = (): HTMLButtonElement =>
+      container.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!;
+    api.sendChatMessage.mockRejectedValueOnce(
+      new FetchError(new TypeError('Failed to fetch'), 'lost'),
+    );
+    await act(async () => send().click());
+    expect(staged(container)).toHaveLength(1);
+
+    api.sendChatMessage.mockResolvedValueOnce(msg(2, 'user', ''));
+    await act(async () => send().click());
+    const sent = api.sendChatMessage.mock.calls.map(
+      ([request]) =>
+        (
+          request as {
+            sendMessageDto: { clientMessageId: string; images: unknown[] };
+          }
+        ).sendMessageDto,
+    );
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.clientMessageId).toBe(sent[0]!.clientMessageId);
+    expect(sent[1]!.images).toHaveLength(1);
+    expect(staged(container)).toHaveLength(0);
+  });
+
   it('puts a message a Stop dropped back into an empty composer, and marks it not sent', async () => {
     const { client, emitItem } = makeClient();
     const container = await mount(client);
@@ -10895,6 +10964,7 @@ describe('Chats queued messages', () => {
     expect(teamApi.startTeamRun).toHaveBeenCalledWith({
       slug: 'review-team',
       runTeamDto: {
+        runId: expect.any(String),
         cwd: '/proj',
         prompt: 'what is wrong here',
         images: [{ mediaType: 'image/png', data: PNG_BASE64 }],
@@ -17555,6 +17625,580 @@ describe('Chats follow-up send failure', () => {
     const ids = sentIds();
     expect(ids).toHaveLength(2);
     expect(ids[1]).not.toBe(ids[0]);
+  });
+});
+
+describe('Chats — a send the daemon has not confirmed yet', () => {
+  interface Held<T> {
+    land: (value: T) => void;
+    fail: (err: unknown) => void;
+  }
+
+  /** The next call of `mock` waits until the case lands or fails it. */
+  function hold<T>(mock: {
+    mockImplementationOnce: (run: () => Promise<T>) => unknown;
+  }): Held<T> {
+    const held: Partial<Held<T>> = {};
+    mock.mockImplementationOnce(
+      () =>
+        new Promise<T>((resolve, reject) => {
+          held.land = resolve;
+          held.fail = reject;
+        }),
+    );
+    return {
+      land: (value) => held.land?.(value),
+      fail: (err) => held.fail?.(err),
+    };
+  }
+
+  const lost = (): FetchError =>
+    new FetchError(
+      new TypeError('Failed to fetch'),
+      'The request failed and the interceptors did not return an alternative response',
+    );
+
+  const box = (container: HTMLElement): HTMLTextAreaElement =>
+    container.querySelector('textarea')!;
+
+  async function write(container: HTMLElement, text: string): Promise<void> {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(box(container), text);
+      box(container).dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  async function press(container: HTMLElement, label: string): Promise<void> {
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+        .click();
+    });
+  }
+
+  async function enter(container: HTMLElement): Promise<void> {
+    await act(async () => {
+      box(container).dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  }
+
+  const button = (container: HTMLElement, label: string): Element | null =>
+    container.querySelector(`button[aria-label="${label}"]`);
+
+  const retry = (container: HTMLElement): HTMLButtonElement | null =>
+    container.querySelector('[data-slot="composer-retry"]');
+
+  const messageIds = (): string[] =>
+    api.sendChatMessage.mock.calls.map(
+      ([request]) =>
+        (request as { sendMessageDto: { clientMessageId: string } })
+          .sendMessageDto.clientMessageId,
+    );
+
+  async function openIdleThread(): Promise<HTMLElement> {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    return container;
+  }
+
+  it('keeps the text in the box behind a loader, takes no second press, and clears once confirmed', async () => {
+    const container = await openIdleThread();
+    const send = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'on a bad line');
+    await press(container, 'Send');
+
+    expect(box(container).value).toBe('on a bad line');
+    expect(button(container, 'Send')).toBeNull();
+    expect(button(container, 'Stop')).toBeNull();
+    expect(
+      button(container, 'Sending…')?.querySelector('svg.animate-spin'),
+    ).not.toBeNull();
+
+    await press(container, 'Sending…');
+    await enter(container);
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+
+    await act(async () => send.land(msg(2, 'user', 'on a bad line')));
+    expect(box(container).value).toBe('');
+    expect(button(container, 'Sending…')).toBeNull();
+  });
+
+  it('leaves what was typed after the press when the message is confirmed', async () => {
+    const container = await openIdleThread();
+    const send = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'first thing');
+    await press(container, 'Send');
+    await write(container, 'first thing and a second');
+
+    await act(async () => send.land(msg(2, 'user', 'first thing')));
+    expect(box(container).value).toBe('and a second');
+  });
+
+  it('keeps the text with a Retry when the answer is lost, and the Retry is the same message', async () => {
+    const container = await openIdleThread();
+    const send = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'on a bad line');
+    await press(container, 'Send');
+    await act(async () => send.fail(lost()));
+
+    expect(box(container).value).toBe('on a bad line');
+    expect(container.textContent).toContain('still in the box');
+    api.sendChatMessage.mockResolvedValueOnce(msg(2, 'user', 'on a bad line'));
+    await act(async () => retry(container)!.click());
+
+    const ids = messageIds();
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).toBe(ids[0]);
+    expect(box(container).value).toBe('');
+  });
+
+  it('clears the box once the message itself comes back in the transcript, before or after its answer is lost', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const comeBack = (seq: number, text: string): Promise<void> =>
+      act(async () =>
+        emitItem({
+          ...msg(seq, 'user', text),
+          payload: { text, clientMessageId: messageIds().at(-1) },
+        }),
+      );
+
+    const early = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'row first');
+    await press(container, 'Send');
+    await comeBack(2, 'row first');
+    expect(box(container).value).toBe('');
+    expect(button(container, 'Sending…')).toBeNull();
+    await act(async () => early.fail(lost()));
+    expect(container.textContent).not.toContain('still in the box');
+    await act(async () => emitItem(terminal(3)));
+
+    const late = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'answer first');
+    await press(container, 'Send');
+    await act(async () => late.fail(lost()));
+    expect(container.textContent).toContain('still in the box');
+    await comeBack(4, 'answer first');
+    expect(box(container).value).toBe('');
+    expect(container.textContent).not.toContain('still in the box');
+  });
+
+  it('reads a live copy of the message again once its answer is lost, and clears the box when the daemon says it is the same', async () => {
+    const row = msg(2, 'user', 'on a bad line');
+    let stamped: string | null = null;
+    api.listRunItems.mockImplementation(
+      async ({ afterSeq }: { afterSeq?: number }) =>
+        afterSeq === 1
+          ? [
+              {
+                ...row,
+                payload: { text: 'on a bad line', clientMessageId: stamped },
+              },
+            ]
+          : [msg(0, 'user', 'hi'), terminal(1)],
+    );
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const send = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'on a bad line');
+    await press(container, 'Send');
+    await act(async () => emitItem(row));
+    expect(box(container).value).toBe('on a bad line');
+
+    stamped = messageIds()[0]!;
+    await act(async () => send.fail(lost()));
+    expect(box(container).value).toBe('');
+    expect(container.textContent).not.toContain('still in the box');
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the text when the live copy turns out to be another device’s message', async () => {
+    api.listRunItems.mockImplementation(
+      async ({ afterSeq }: { afterSeq?: number }) =>
+        afterSeq === 1
+          ? [
+              {
+                ...msg(2, 'user', 'go on'),
+                payload: { text: 'go on', clientMessageId: 'from-the-desktop' },
+              },
+            ]
+          : [msg(0, 'user', 'hi'), terminal(1)],
+    );
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const send = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'go on');
+    await press(container, 'Send');
+    await act(async () => emitItem(msg(2, 'user', 'go on')));
+    await act(async () => send.fail(lost()));
+    expect(box(container).value).toBe('go on');
+    expect(retry(container)).not.toBeNull();
+  });
+
+  it('keeps the text when another message arrives in the transcript', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'mine');
+    await press(container, 'Send');
+    await act(async () =>
+      emitItem({
+        ...msg(2, 'user', 'mine'),
+        payload: { text: 'mine', clientMessageId: 'from-the-desktop' },
+      }),
+    );
+    expect(box(container).value).toBe('mine');
+    expect(button(container, 'Sending…')).not.toBeNull();
+  });
+
+  it('records the first press on a Retry, so the trace holds the whole wait', async () => {
+    const container = await openIdleThread();
+    const send = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'on a bad line');
+    await press(container, 'Send');
+    await act(async () => send.fail(lost()));
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 5);
+      });
+    });
+    api.sendChatMessage.mockResolvedValueOnce(msg(2, 'user', 'on a bad line'));
+    await act(async () => retry(container)!.click());
+
+    const pressed = api.sendChatMessage.mock.calls.map(
+      ([request]) =>
+        (request as { sendMessageDto: { pressTrace: { pressedAt: string } } })
+          .sendMessageDto.pressTrace.pressedAt,
+    );
+    expect(pressed[1]).toBe(pressed[0]);
+  });
+
+  it('clears a sent message out of its own thread’s draft when it is confirmed after a switch', async () => {
+    api.listChats.mockResolvedValue([
+      { ...run1, status: 'completed' },
+      { ...run1, id: 'r2', title: 'Second chat', status: 'completed' },
+    ]);
+    const container = await openIdleThread();
+    const send = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'on a bad line');
+    await press(container, 'Send');
+
+    await clickRun(container, 'Second chat');
+    expect(box(container).value).toBe('');
+    expect(button(container, 'Sending…')).toBeNull();
+    await clickRun(container, 'My chat');
+    expect(box(container).value).toBe('on a bad line');
+    expect(button(container, 'Sending…')).not.toBeNull();
+
+    await clickRun(container, 'Second chat');
+    await act(async () => send.land(msg(2, 'user', 'on a bad line')));
+    await clickRun(container, 'My chat');
+    expect(box(container).value).toBe('');
+  });
+
+  it('keeps a first message in the new-chat box until its chat exists, and a Retry makes no second chat', async () => {
+    const { client } = makeClient();
+    const container = await mount(client);
+    const create = hold<ChatRun>(api.createChat);
+    await write(container, 'start here');
+    await press(container, 'Send');
+
+    expect(box(container).value).toBe('start here');
+    expect(button(container, 'Sending…')).not.toBeNull();
+    await enter(container);
+    expect(api.createChat).toHaveBeenCalledTimes(1);
+
+    await act(async () => create.fail(lost()));
+    expect(box(container).value).toBe('start here');
+
+    api.createChat.mockResolvedValue({
+      ...run1,
+      id: 'r-new',
+      status: 'pending',
+    });
+    api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'start here'));
+    await act(async () => retry(container)!.click());
+
+    const runIds = api.createChat.mock.calls.map(
+      ([request]) =>
+        (request as { createChatDto: { runId: string } }).createChatDto.runId,
+    );
+    expect(runIds).toHaveLength(2);
+    expect(runIds[1]).toBe(runIds[0]);
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    expect(box(container).value).toBe('');
+  });
+
+  it('asks for a new chat under a new id once the daemon has refused the first', async () => {
+    const { client } = makeClient();
+    const container = await mount(client);
+    api.createChat.mockRejectedValue(
+      new Error(
+        'daemon POST /v1/chats failed (400): {"statusCode":400,"code":"INVALID_CWD","message":"no such folder"}',
+      ),
+    );
+    await write(container, 'start here');
+    await press(container, 'Send');
+    await act(async () => retry(container)!.click());
+
+    const runIds = api.createChat.mock.calls.map(
+      ([request]) =>
+        (request as { createChatDto: { runId: string } }).createChatDto.runId,
+    );
+    expect(runIds).toHaveLength(2);
+    expect(runIds[1]).not.toBe(runIds[0]);
+  });
+
+  const startedUnder = (): string[] =>
+    api.createChat.mock.calls.map(
+      ([request]) =>
+        (request as { createChatDto: { runId: string } }).createChatDto.runId,
+    );
+
+  const sentInto = (): [string, string][] =>
+    api.sendChatMessage.mock.calls.map(([request]) => {
+      const { runId, sendMessageDto } = request as {
+        runId: string;
+        sendMessageDto: { text: string };
+      };
+      return [runId, sendMessageDto.text];
+    });
+
+  async function loseFirstPress(): Promise<HTMLElement> {
+    const { client } = makeClient();
+    const container = await mount(client);
+    await write(container, 'start here');
+    api.createChat.mockRejectedValueOnce(lost());
+    await press(container, 'Send');
+    api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'start over'));
+    await write(container, 'start over');
+    return container;
+  }
+
+  it('sends an edited first message into the chat the lost press asked for', async () => {
+    const container = await loseFirstPress();
+    api.createChat.mockResolvedValue({
+      ...run1,
+      id: 'r-new',
+      status: 'pending',
+    });
+    await press(container, 'Send');
+
+    expect(startedUnder()).toHaveLength(2);
+    expect(new Set(startedUnder()).size).toBe(1);
+    expect(sentInto()).toEqual([['r-new', 'start over']]);
+    expect(box(container).value).toBe('');
+  });
+
+  it.each([
+    ['written in', { status: 'completed' as const }],
+    [
+      'archived',
+      { status: 'pending' as const, archivedAt: '2026-01-01T00:00:00.000Z' },
+    ],
+  ])(
+    'starts another chat when the one a lost press made has been %s since',
+    async (_how, since) => {
+      const container = await loseFirstPress();
+      api.createChat
+        .mockResolvedValueOnce({ ...run1, id: 'r-used', ...since })
+        .mockResolvedValue({ ...run1, id: 'r-new', status: 'pending' });
+      await press(container, 'Send');
+
+      const [first, repeated, another] = startedUnder();
+      expect(startedUnder()).toHaveLength(3);
+      expect(repeated).toBe(first);
+      expect(another).not.toBe(first);
+      expect(sentInto()).toEqual([['r-new', 'start over']]);
+    },
+  );
+
+  it('asks under a new id once the new chat’s own settings change after a lost press', async () => {
+    const container = await loseFirstPress();
+    api.createChat.mockResolvedValue({
+      ...run1,
+      id: 'r-new',
+      status: 'pending',
+    });
+    await pickMenuRow(container, targetTrigger(container), 'cursor-agent');
+    await press(container, 'Send');
+
+    expect(startedUnder()).toHaveLength(2);
+    expect(startedUnder()[1]).not.toBe(startedUnder()[0]);
+  });
+
+  const NOT_TAKEN = {
+    'the phone is still offline': new TypeError('Failed to fetch'),
+    'the gateway cannot reach the daemon': new Error(
+      'daemon POST /v1 failed (502): daemon unreachable',
+    ),
+    'the daemon turns the press away': new Error(
+      'daemon POST /v1 failed (401): {"statusCode":401,"code":"UNAUTHORIZED","message":"bad token"}',
+    ),
+  };
+
+  it.each(Object.entries(NOT_TAKEN))(
+    'keeps a lost new chat’s id through a Retry that fails because %s',
+    async (_why, failure) => {
+      const { client } = makeClient();
+      const container = await mount(client);
+      await write(container, 'start here');
+      api.createChat.mockRejectedValueOnce(lost());
+      await press(container, 'Send');
+
+      if (failure instanceof TypeError) {
+        vi.spyOn(window.geniro, 'getGitStamp').mockRejectedValueOnce(failure);
+      } else {
+        api.createChat.mockRejectedValueOnce(failure);
+      }
+      await act(async () => retry(container)!.click());
+      expect(box(container).value).toBe('start here');
+
+      api.createChat.mockResolvedValue({
+        ...run1,
+        id: 'r-new',
+        status: 'pending',
+      });
+      api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'start here'));
+      await act(async () => retry(container)!.click());
+
+      const runIds = api.createChat.mock.calls.map(
+        ([request]) =>
+          (request as { createChatDto: { runId: string } }).createChatDto.runId,
+      );
+      expect(runIds).toHaveLength(failure instanceof TypeError ? 2 : 3);
+      expect(new Set(runIds).size).toBe(1);
+      expect(box(container).value).toBe('');
+    },
+  );
+
+  it.each(Object.entries(NOT_TAKEN))(
+    'keeps a lost team start’s id through a Retry that fails because %s',
+    async (_why, failure) => {
+      teamApi.listTeams.mockResolvedValue([
+        {
+          slug: 'review-team',
+          name: 'Review team',
+          description: null,
+          memberCount: 2,
+          updatedAt: 'now',
+        },
+      ]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await pickMenuRow(container, targetTrigger(container), 'Review team');
+      await write(container, 'build it');
+      teamApi.startTeamRun.mockRejectedValueOnce(lost());
+      await press(container, 'Start run');
+
+      if (failure instanceof TypeError) {
+        vi.spyOn(window.geniro, 'getGitStamp').mockRejectedValueOnce(failure);
+      } else {
+        teamApi.startTeamRun.mockRejectedValueOnce(failure);
+      }
+      await act(async () => retry(container)!.click());
+      expect(box(container).value).toBe('build it');
+
+      teamApi.startTeamRun.mockResolvedValue({
+        ...run1,
+        id: 'w9',
+        agentKind: null,
+        teamId: 'review-team',
+      });
+      await act(async () => retry(container)!.click());
+
+      const runIds = teamApi.startTeamRun.mock.calls.map(
+        ([request]) =>
+          (request as { runTeamDto: { runId: string } }).runTeamDto.runId,
+      );
+      expect(runIds).toHaveLength(failure instanceof TypeError ? 2 : 3);
+      expect(new Set(runIds).size).toBe(1);
+      expect(box(container).value).toBe('');
+    },
+  );
+
+  it('carries a first message into its new thread’s box when only the message is lost', async () => {
+    const { client } = makeClient();
+    const container = await mount(client);
+    api.createChat.mockResolvedValue({
+      ...run1,
+      id: 'r-new',
+      title: 'Brand new',
+      status: 'pending',
+    });
+    const send = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'start here');
+    await press(container, 'Send');
+
+    expect(box(container).value).toBe('start here');
+    expect(button(container, 'Sending…')).not.toBeNull();
+    await act(async () => send.fail(lost()));
+    expect(box(container).value).toBe('start here');
+
+    api.sendChatMessage.mockResolvedValue({
+      ...msg(0, 'user', 'start here'),
+      runId: 'r-new',
+    });
+    await act(async () => retry(container)!.click());
+    const ids = messageIds();
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).toBe(ids[0]);
+    expect(api.createChat).toHaveBeenCalledTimes(1);
+    expect(box(container).value).toBe('');
+  });
+
+  it('starts a team once however often a lost start is retried', async () => {
+    teamApi.listTeams.mockResolvedValue([
+      {
+        slug: 'review-team',
+        name: 'Review team',
+        description: null,
+        memberCount: 2,
+        updatedAt: 'now',
+      },
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await pickMenuRow(container, targetTrigger(container), 'Review team');
+    const start = hold<ChatRun>(teamApi.startTeamRun);
+    await write(container, 'build it');
+    await press(container, 'Start run');
+
+    expect(box(container).value).toBe('build it');
+    expect(button(container, 'Sending…')).not.toBeNull();
+    await act(async () => start.fail(lost()));
+
+    teamApi.startTeamRun.mockResolvedValue({
+      ...run1,
+      id: 'w9',
+      agentKind: null,
+      teamId: 'review-team',
+    });
+    await act(async () => retry(container)!.click());
+    const runIds = teamApi.startTeamRun.mock.calls.map(
+      ([request]) =>
+        (request as { runTeamDto: { runId: string } }).runTeamDto.runId,
+    );
+    expect(runIds).toHaveLength(2);
+    expect(runIds[1]).toBe(runIds[0]);
+    expect(box(container).value).toBe('');
   });
 });
 
@@ -25942,10 +26586,7 @@ describe('Chats — a send and a paste that outlive a thread switch', () => {
     expect(staged(container)).toHaveLength(1);
   });
 
-  it('puts a follow-up that FAILS after a thread switch back in its own thread — nothing of it in the other', async () => {
-    // Images left staged through the send would be parked by the switch as
-    // that thread's draft, and the failure would then write the text and the
-    // error into the thread switched TO.
+  it('keeps a follow-up that FAILS after a thread switch in its own thread — nothing of it in the other', async () => {
     const reads = holdImageReads();
     let fail!: (err: unknown) => void;
     api.sendChatMessage.mockImplementationOnce(
@@ -25963,9 +26604,8 @@ describe('Chats — a send and a paste that outlive a thread switch', () => {
     await type(container, 'look at this');
     await clickButton(container, 'Send');
     expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
-    // Emptied at once — the images with the text.
-    expect(composerText(container)).toBe('');
-    expect(staged(container)).toHaveLength(0);
+    expect(composerText(container)).toBe('look at this');
+    expect(staged(container)).toHaveLength(1);
 
     await clickRun(container, 'Second chat');
     await act(async () => {
@@ -25982,9 +26622,7 @@ describe('Chats — a send and a paste that outlive a thread switch', () => {
     expect(staged(container)).toHaveLength(1);
   });
 
-  it('puts a follow-up that fails in the SAME thread back on screen, image included, with the error', async () => {
-    // The composer is emptied before the send now, so the images come back by
-    // being PUT back — before, they were simply never taken off.
+  it('keeps a follow-up that fails in the SAME thread on screen, image included, with the error', async () => {
     const reads = holdImageReads();
     api.sendChatMessage.mockRejectedValueOnce(new Error('daemon unreachable'));
     const { client } = makeClient();

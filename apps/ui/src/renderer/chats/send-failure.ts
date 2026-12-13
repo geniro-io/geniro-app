@@ -8,20 +8,35 @@ export interface SendFailure {
   detail: string | null;
 }
 
-export const SEND_UNREACHABLE =
-  "Couldn't reach Geniro to send this message. It's back in the box.";
+/** Where a message that did not go out is still held. */
+export type UnsentPlace = 'box' | 'queue';
 
-export const SEND_TIMED_OUT =
-  "Geniro didn't answer in time, so the message may have arrived. It's back in the box; Retry won't send it twice.";
+export const SEND_UNREACHABLE: Record<UnsentPlace, string> = {
+  box: "Couldn't reach Geniro to send this message. It's still in the box.",
+  queue:
+    "Couldn't reach Geniro to send a queued message. It's still in the queue.",
+};
+
+export const SEND_TIMED_OUT: Record<UnsentPlace, string> = {
+  box: "Geniro didn't answer in time, so the message may have arrived. It's still in the box; Retry won't send it twice.",
+  queue:
+    "Geniro didn't answer in time, so a queued message may have arrived. It's still in the queue; sending it again won't deliver it twice.",
+};
 
 /** A failed send in plain words: the daemon's own sentence, or what a lost connection means. */
-export function sendFailureOf(err: unknown): SendFailure {
+export function sendFailureOf(
+  err: unknown,
+  place: UnsentPlace = 'box',
+): SendFailure {
   const cause = failureCause(err);
   if (cause.kind === 'timeout') {
-    return { message: SEND_TIMED_OUT, detail: describeDaemonError(err) };
+    return { message: SEND_TIMED_OUT[place], detail: describeDaemonError(err) };
   }
   if (cause.kind === 'unreachable') {
-    return { message: SEND_UNREACHABLE, detail: describeDaemonError(err) };
+    return {
+      message: SEND_UNREACHABLE[place],
+      detail: describeDaemonError(err),
+    };
   }
   return { message: describeDaemonError(err), detail: null };
 }

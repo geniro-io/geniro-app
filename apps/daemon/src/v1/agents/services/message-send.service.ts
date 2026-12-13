@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConflictException } from '@packages/common';
 
-import type { ItemWire, PressTrace } from '../chat.types';
+import type { ItemWire, PressTrace, RunWire } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { itemToWire } from '../utils/item-wire';
 
@@ -9,6 +9,7 @@ import { itemToWire } from '../utils/item-wire';
 @Injectable()
 export class MessageSendService {
   private readonly pending = new Map<string, Promise<void>>();
+  private readonly starting = new Map<string, Promise<RunWire>>();
 
   constructor(private readonly items: ItemDao) {}
 
@@ -68,5 +69,28 @@ export class MessageSendService {
         this.pending.delete(runId);
       }
     }
+  }
+
+  /**
+   * Start the run a client named once: a repeat of the same press, its first
+   * answer lost, is answered with the run that press started.
+   */
+  startRun(
+    runId: string | undefined,
+    started: (runId: string) => Promise<RunWire | undefined>,
+    start: () => Promise<RunWire>,
+  ): Promise<RunWire> {
+    if (runId === undefined) {
+      return start();
+    }
+    const inFlight = this.starting.get(runId);
+    if (inFlight !== undefined) {
+      return inFlight;
+    }
+    const starting = (async () => (await started(runId)) ?? start())().finally(
+      () => this.starting.delete(runId),
+    );
+    this.starting.set(runId, starting);
+    return starting;
   }
 }

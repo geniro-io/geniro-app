@@ -85,7 +85,7 @@ export const WithDetail: Story = {
   args: {
     size: 'sm',
     message:
-      "Couldn't reach Geniro to send this message. It's back in the box.",
+      "Couldn't reach Geniro to send this message. It's still in the box.",
     detail:
       'FetchError: The request failed and the interceptors did not return an alternative response',
     action: RETRY,

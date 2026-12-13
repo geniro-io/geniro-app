@@ -126,6 +126,8 @@ export class ExportTeamDto extends createZodDto(exportTeamSchema) {}
 
 export const runTeamSchema = z
   .object({
+    /** The id the new run takes, as a chat's (`createChatSchema.runId`). */
+    runId: z.uuid().optional(),
     /** Shared working folder every member runs in (validated server-side). */
     cwd: z.string().min(1),
     /**

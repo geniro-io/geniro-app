@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DaemonHandle } from '../../shared/contracts';
 import { IPC } from '../../shared/contracts';
 import { REMOTE_ROUTE_BRIDGE } from '../../shared/remote';
+import { SEND_UNREACHABLE, sendFailureOf } from '../chats/send-failure';
 import { daemonBaseUrl } from '../daemon-api';
 import {
   gatewayHandle,
@@ -206,6 +207,17 @@ describe('installRemoteBridge', () => {
     await expect(window.geniro.detectClis()).rejects.not.toBeInstanceOf(
       RemoteChannelDeniedError,
     );
+  });
+
+  it('reports a call that reached no one as an unreachable Geniro, not as the browser’s own error', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockRejectedValue(new TypeError('Failed to fetch')),
+    );
+
+    installRemoteBridge();
+    const err = await window.geniro.getSettings().catch((e: unknown) => e);
+    expect(sendFailureOf(err).message).toBe(SEND_UNREACHABLE.box);
   });
 
   it('gives every push subscription a working no-op unsubscribe rather than throwing', () => {

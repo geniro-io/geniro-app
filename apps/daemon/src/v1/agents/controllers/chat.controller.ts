@@ -187,7 +187,7 @@ export class ChatController {
   @ApiOperation({ operationId: 'createChat' })
   @ZodResponse({ status: 201, type: RunDto })
   createChat(@Body() dto: CreateChatDto): Promise<RunWire> {
-    return this.chatService.createChat(dto);
+    return this.chatService.startChat(dto);
   }
 
   @Get()

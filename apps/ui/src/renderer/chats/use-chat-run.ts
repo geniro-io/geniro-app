@@ -40,6 +40,7 @@ import {
 export type ChatListScope = ListChatsScopeEnum;
 import type { AgentNotice } from '../notifications/run-notifications';
 import { type ActivityWindow, windowQuery } from './activity-window';
+import type { ArrivalMarks } from './arrival-marks';
 import type { CallConversationLoader } from './call-conversation';
 import {
   previewMessageOf,
@@ -50,6 +51,7 @@ import { discardsContextReading } from './compaction-payload';
 import { parkedReason, settleReleasesQueue } from './follow-up-delivery';
 import { isCallRow, mergeAnchorRows } from './history-anchors';
 import type { LiveState } from './live-text';
+import { readRowsAfter } from './read-rows-after';
 import { readRunById } from './read-run';
 import { createRunCache, type RunCache } from './run-cache';
 import {
@@ -91,7 +93,7 @@ import {
   type DelegateConversationLoader,
   useDelegatePages,
 } from './use-delegate-pages';
-import { EMPTY_LIVE_TEXT, useRunStream } from './use-run-stream';
+import { EMPTY_LIVE_TEXT, type Renewal, useRunStream } from './use-run-stream';
 
 /** Shared empty set, so "nothing is being named" is one stable identity. */
 const EMPTY_NAMING: ReadonlySet<string> = new Set();
@@ -165,6 +167,12 @@ export const HISTORY_PAGE = DEFAULT_HISTORY_PAGE_SIZE;
  * CPU of 250 rows to open and every re-render after.
  */
 export const REMOTE_HISTORY_PAGE = 250;
+
+/** Pages of the run's own rows a thread's kept window may hold: past these a fresh page draws sooner. */
+const KEPT_WINDOW_PAGES = 2;
+
+/** Pages of its calls' rows an open or kept window may hold: a folded card draws hundreds as one. */
+const CALL_ROW_PAGES = 8;
 
 /**
  * How many items after a jumped-to one the window keeps.
@@ -404,6 +412,11 @@ export interface ChatRunScope {
   /** The most one fetch may bring back whatever the setting says — see {@link REMOTE_HISTORY_PAGE}. */
   pageCap?: number;
   /**
+   * Whether the reader sits at the bottom of the transcript's tail; absent reads
+   * as true. Only then is a grown window swapped for the newest page.
+   */
+  follows?: () => boolean;
+  /**
    * The one run this screen shows in place of the sidebar's listing — a
    * hosted conversation (the command center's manager, a thread card's chat).
    * Every listing is answered by `open`, which is re-asked on a reconnect, and
@@ -471,6 +484,8 @@ export interface ChatRunState {
   joinedRunId: string | null;
   /** See `RunStream.arrivals`. */
   arrivals: ChatItem[];
+  /** See `RunStream.arrivalsBase`. */
+  arrivalsBase: ArrivalMarks;
   /**
    * Load the page before the oldest item on screen. Resolves true when rows
    * were prepended, so the caller can hold the reader's scroll position.
@@ -715,27 +730,6 @@ interface ThreadWindow {
 }
 
 /**
- * The rows of a run after `afterSeq`, oldest first, at most `limit`: the root
- * conversation when one is named, otherwise every row of the run, call rows too.
- */
-function readRowsAfter(
-  api: Pick<ChatsApi, 'listRunItems'>,
-  runId: string,
-  afterSeq: number,
-  limit: number,
-  conversation?: ListRunItemsConversationEnum,
-): Promise<ChatHistoryDto> {
-  return api.listRunItems({
-    runId,
-    afterSeq,
-    limit,
-    take: ListRunItemsTakeEnum.Oldest,
-    probe: ListRunItemsProbeEnum.True,
-    ...(conversation === undefined ? {} : { conversation }),
-  });
-}
-
-/**
  * One chat screen's RUN lifecycle: which thread is open, what the daemon has
  * said about every thread, and the websocket that keeps both current.
  *
@@ -756,8 +750,10 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     onLiveUnsentRef,
     historyPageSize = HISTORY_PAGE,
     pageCap,
+    follows,
     pinned = null,
   } = scope;
+  const followsTail = (): boolean => follows?.() ?? true;
   const pinnedRef = useRef(pinned);
   pinnedRef.current = pinned;
   const windowSize =
@@ -871,6 +867,15 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   /** {@link loadingOlderRef}'s forward twin, for {@link loadNewer}. */
   const loadingNewerRef = useRef(false);
   /**
+   * Bumped whenever the window is replaced, so a page asked for the window that
+   * was there — an older one, or a renewal's — is dropped.
+   */
+  const windowGenerationRef = useRef(0);
+  /** The renewal in flight; a later one supersedes it. */
+  const renewalRef = useRef<object | null>(null);
+  /** After a failed renewal, the arrivals the next one waits for. */
+  const renewAfterRef = useRef(0);
+  /**
    * Is the transcript showing a window from the middle of the conversation?
    *
    * A ref beside the state because `addItem` reads it from inside a stream
@@ -977,10 +982,17 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    */
   const liveTurnEndedRef = useRef(false);
   /**
-   * The thread opened while its row was not yet listed, so activation could
-   * not tell whether it is working — answered when the listing lands.
+   * The open thread whose turn may have started unheard — opened before its row
+   * was listed, or joined again after a drop — until an announce, a turn end or
+   * the reading below answers.
    */
   const workingUnknownRef = useRef<string | null>(null);
+  /** Moved by a listing or a replay: each brings half of that answer. */
+  const [workingAsks, setWorkingAsks] = useState(0);
+  const askWorking = useLatestCallback(
+    (): void => setWorkingAsks((asks) => asks + 1),
+    [],
+  );
 
   /**
    * What each running run is DOING right now, keyed by run id — "running
@@ -1123,7 +1135,10 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     commitAnchors,
     commitCallRows,
     arrivals,
-    commitArrivals,
+    arrivalsBase,
+    resetArrivals,
+    foldArrivals,
+    passOver,
     forgetAnchorAsks,
     replaceWindow,
     itemsRef,
@@ -1132,11 +1147,14 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     lastSeqRef,
     reconnectAfterSeqRef,
     ingest,
+    ingestAll,
   } = useRunStream({
     client,
     chatApi,
     runIdRef: activeRunIdRef,
     pageSizeRef,
+    follows,
+    renewWindow: (runId, skipped) => renewWindow(runId, skipped),
     holdAnchorAsks: loadingHistory,
     atTail: () => !awayFromTailRef.current,
     onRow: (item, live) => {
@@ -1195,6 +1213,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       if (live) {
         if (settledStatus !== null) {
           liveTurnEndedRef.current = true;
+          workingUnknownRef.current = null;
         } else if (!isAfterTurnBookkeeping(item, itemsRef.current)) {
           liveTurnEndedRef.current = false;
         }
@@ -1280,6 +1299,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       if (activeRunIdRef.current === null || joinError) {
         return;
       }
+      if (openedRunIdRef.current === activeRunIdRef.current) {
+        workingUnknownRef.current = activeRunIdRef.current;
+      }
       setReconnectNonce((n) => n + 1);
     },
     onMissed: (runId, rows) => {
@@ -1298,6 +1320,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       ) {
         setStreaming(false);
       }
+      askWorking();
       const run = runRowOf(runId);
       if (queueMayDrainAfterReplay(run, last) && hasQueuedMessages(runId)) {
         drainQueueRef.current(runId);
@@ -1589,26 +1612,30 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         );
         return next.size === prev.size ? prev : next;
       });
-      // A thread opened before its row was listed — a card run from the
-      // board, opened from the card — could not say at activation whether it
-      // was working, so it opened with no Stop. The row has arrived; answer
-      // it now, on the activation's own reading.
-      const opened = workingUnknownRef.current;
-      const row = opened === null ? undefined : listed.get(opened);
-      if (row !== undefined && opened === activeRunIdRef.current) {
-        workingUnknownRef.current = null;
-        const tail = replayTail(itemsRef.current);
-        if (
-          row.status === 'running' &&
-          !sawLiveTerminalRef.current &&
-          (tail === undefined || settledRunStatus(tail) === null)
-        ) {
-          setStreaming(true);
-        }
-      }
+      askWorking();
     },
-    [],
+    [askWorking],
   );
+
+  // The row and the tail that answer {@link workingUnknownRef} land apart, so
+  // they are read once committed.
+  useEffect(() => {
+    const runId = workingUnknownRef.current;
+    if (runId === null || runId !== activeRunIdRef.current) {
+      return;
+    }
+    const tail = awayFromTailRef.current
+      ? undefined
+      : replayTail(itemsRef.current);
+    if (
+      runRowOf(runId)?.status === 'running' &&
+      !liveTurnEndedRef.current &&
+      (tail === undefined || settledRunStatus(tail) === null)
+    ) {
+      workingUnknownRef.current = null;
+      setStreaming(true);
+    }
+  }, [workingAsks, runRowOf]);
 
   /** The listing in flight per scope, and whether it was asked for again meanwhile. */
   const listingRef = useRef<{
@@ -2219,8 +2246,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
 
   /**
    * The window of the thread being left, kept for its return. Only a window
-   * that finished opening, sits at the tail and holds rows is kept: anything
-   * else is read again on the way back.
+   * that finished opening, sits at the tail and holds rows — no more than
+   * {@link KEPT_WINDOW_PAGES} of its own and {@link CALL_ROW_PAGES} of its
+   * calls' — is kept: anything else is read again on the way back.
    */
   const keepWindow = (runId: string | null): void => {
     if (
@@ -2233,7 +2261,13 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     const items = itemsRef.current;
     const callRows = callRowsRef.current;
     const rows = [...items, ...callRows];
-    if (items.length === 0 || !rows.every((item) => item.runId === runId)) {
+    const pageSize = pageSizeRef.current;
+    if (
+      items.length === 0 ||
+      items.length > pageSize * KEPT_WINDOW_PAGES ||
+      callRows.length > pageSize * CALL_ROW_PAGES ||
+      !rows.every((item) => item.runId === runId)
+    ) {
       return;
     }
     threadWindows.save(runId, {
@@ -2311,6 +2345,117 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     }
   };
 
+  const readNewestPage = (
+    runId: string,
+    pageSize: number,
+  ): Promise<ChatHistoryDto> =>
+    chatApi.listRunItems({
+      runId,
+      limit: pageSize,
+      conversation: ListRunItemsConversationEnum.Root,
+    });
+
+  /** Stands the newest page in for the window on screen, in one commit. */
+  const swapInNewestPage = (
+    { items: history, anchors: historyAnchors }: ChatHistoryDto,
+    pageSize: number,
+    heldThrough: number,
+    skipped: boolean,
+  ): void => {
+    windowGenerationRef.current += 1;
+    renewAfterRef.current = 0;
+    lastOlderPageRef.current = null;
+    forgetCallPages();
+    forgetDelegatePages();
+    setHasOlder(history.length === pageSize);
+    replaceWindow(
+      {
+        items: history.filter((item) => !isCallRow(item)),
+        callRows: history.filter(isCallRow),
+        anchors: historyAnchors,
+      },
+      heldThrough,
+      skipped,
+    );
+  };
+
+  /**
+   * Reads the newest page in place of the open window. `skipped` says a
+   * reconnect left missed rows unread: they count as passed over even when the
+   * window is not swapped — a jumped-to one, or one replaced meanwhile.
+   */
+  const renewWindow = useLatestCallback(
+    async (runId: string, skipped: boolean): Promise<Renewal> => {
+      // A reconnect's renewal always goes: without it rows stay missing.
+      if (
+        !skipped &&
+        (renewalRef.current !== null || loadingOlderRef.current)
+      ) {
+        return null;
+      }
+      const renewal = {};
+      renewalRef.current = renewal;
+      const generation = windowGenerationRef.current;
+      const heldThrough = lastSeqRef.current;
+      const pageSize = pageSizeRef.current;
+      try {
+        const page = await readNewestPage(runId, pageSize);
+        if (
+          activeRunIdRef.current !== runId ||
+          renewalRef.current !== renewal
+        ) {
+          return null;
+        }
+        const away = awayFromTailRef.current;
+        // A reader who scrolled up keeps their place.
+        if (!away && !followsTail()) {
+          return skipped ? 'reader-left' : null;
+        }
+        if (!away && windowGenerationRef.current === generation) {
+          swapInNewestPage(page, pageSize, heldThrough, skipped);
+        } else if (skipped) {
+          passOver(page.items);
+        }
+        return page.items;
+      } finally {
+        if (renewalRef.current === renewal) {
+          renewalRef.current = null;
+        }
+      }
+    },
+    [chatApi],
+  );
+
+  /**
+   * A window left open takes in every row: past a page of its own since it was
+   * last read, or {@link CALL_ROW_PAGES} of its calls', the newest page takes
+   * its place under a reader who follows the tail.
+   */
+  const renewIfGrown = useLatestCallback((rows: readonly ChatItem[]): void => {
+    const runId = openedRunIdRef.current;
+    if (
+      runId === null ||
+      runId !== activeRunIdRef.current ||
+      awayFromTailRef.current ||
+      !followsTail() ||
+      rows.length < renewAfterRef.current
+    ) {
+      return;
+    }
+    const pageSize = pageSizeRef.current;
+    const calls = rows.filter(isCallRow).length;
+    if (rows.length - calls <= pageSize && calls <= pageSize * CALL_ROW_PAGES) {
+      return;
+    }
+    void renewWindow(runId, false).catch(() => {
+      // The window stays as it is, and is asked for again a page later.
+      renewAfterRef.current = rows.length + pageSize;
+    });
+  }, []);
+  useEffect(() => {
+    renewIfGrown(arrivals);
+  }, [arrivals, renewIfGrown]);
+
   /**
    * The newest page of a thread. Opening a thread stands the page in for an
    * empty transcript; a re-open with a window on screen (`replacing`) keeps the
@@ -2322,42 +2467,31 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   ): Promise<void> => {
     const pageSize = pageSizeRef.current;
     const heldThrough = lastSeqRef.current;
-    const { items: history, anchors: historyAnchors } =
-      await chatApi.listRunItems({
-        runId,
-        limit: pageSize,
-        conversation: ListRunItemsConversationEnum.Root,
-      });
+    const page = await readNewestPage(runId, pageSize);
+    const { items: history, anchors: historyAnchors } = page;
     // The user may have switched runs while this fetch was in flight —
     // a stale completion must not replay items or re-arm Stop/streaming
     // (and cross-contaminate errors) for the CURRENTLY active run.
     if (activeRunIdRef.current !== runId) {
       return;
     }
-    // A FULL page may have more behind it; a short one is the whole
-    // conversation. Asking for one more item than the page would be the
-    // other way to know, and this one costs no extra row — the worst case
-    // is one page-load that comes back empty on a thread of exactly one page.
-    // A jump that moved the reader off the tail meanwhile answered for its
-    // own window, which this page is not.
-    if (!awayFromTailRef.current) {
-      setHasOlder(history.length === pageSize);
-    }
     if (replacing) {
       // Skipped when a jump moved the reader off the tail while the page
       // loaded: the window on screen is that jump's, and this page is not.
       if (!awayFromTailRef.current) {
-        replaceWindow(
-          {
-            items: history.filter((item) => !isCallRow(item)),
-            callRows: history.filter(isCallRow),
-            anchors: historyAnchors,
-          },
-          heldThrough,
-        );
+        swapInNewestPage(page, pageSize, heldThrough, false);
       }
     } else {
-      history.forEach((item) => addItem(item, false));
+      // A FULL page may have more behind it; a short one is the whole
+      // conversation. Asking for one more item than the page would be the
+      // other way to know, and this one costs no extra row — the worst case
+      // is one page-load that comes back empty on a thread of exactly one page.
+      // A jump that moved the reader off the tail meanwhile answered for its
+      // own window, which this page is not.
+      if (!awayFromTailRef.current) {
+        setHasOlder(history.length === pageSize);
+      }
+      ingestAll(history);
       // Merged, never replaced: a live row that landed during the fetch may
       // already have asked for — and been answered — anchors this page does
       // not carry, and its keys stay asked. `prev` was emptied at the switch,
@@ -2416,7 +2550,11 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       commitItems([]);
       commitAnchors([]);
       commitCallRows([]);
-      commitArrivals([]);
+      resetArrivals();
+      windowGenerationRef.current += 1;
+      const generation = windowGenerationRef.current;
+      renewalRef.current = null;
+      renewAfterRef.current = 0;
       if (previous !== runId) {
         setJoinedRunId(null);
       }
@@ -2448,9 +2586,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       if (cached === undefined) {
         setLoadingHistory(true);
       } else {
-        mergeAnchorRows(cached.items, cached.callRows).forEach((item) =>
-          addItem(item, false),
-        );
+        ingestAll(mergeAnchorRows(cached.items, cached.callRows));
         commitAnchors(cached.anchors);
         setHasOlder(cached.hasOlder);
       }
@@ -2477,8 +2613,15 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         if (activeRunIdRef.current !== runId) {
           return;
         }
-        if (cached !== undefined && delta !== null) {
-          delta.items.forEach((item) => addItem(item, false));
+        // A window renewed meanwhile is newer than the delta's cursor, so the
+        // delta no longer carries on from it.
+        if (
+          cached !== undefined &&
+          delta !== null &&
+          (awayFromTailRef.current ||
+            windowGenerationRef.current === generation)
+        ) {
+          ingestAll(delta.items);
           if (!awayFromTailRef.current) {
             // The read is newer than the window's anchors, so its copy wins.
             commitAnchors((prev) => mergeAnchorRows(prev, delta.anchors));
@@ -2515,7 +2658,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         }
       }
     },
-    [client, chatApi, addItem],
+    [client, chatApi, ingestAll],
   );
 
   const handleActivateRun = useLatestCallback(
@@ -2541,7 +2684,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     commitItems([]);
     commitAnchors([]);
     commitCallRows([]);
-    commitArrivals([]);
+    resetArrivals();
+    windowGenerationRef.current += 1;
+    renewalRef.current = null;
     setJoinedRunId(null);
     forgetCallPages();
     forgetDelegatePages();
@@ -2907,8 +3052,11 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // the terminal item's to say — or a settle arriving after it, below —
       // since a settled announce can race ahead of it and the turn is not over
       // until its last row has landed.
-      if (event.runId === activeRunIdRef.current && status === 'running') {
-        setStreaming(true);
+      if (event.runId === activeRunIdRef.current && status !== null) {
+        workingUnknownRef.current = null;
+        if (status === 'running') {
+          setStreaming(true);
+        }
       }
       // A settle behind a turn whose terminal row already landed ends the
       // working state even without `noTerminalItem` — a stray `running` may
@@ -3291,6 +3439,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     loadingOlderRef.current = true;
     setLoadingOlder(true);
     const pageSize = pageSizeRef.current;
+    const generation = windowGenerationRef.current;
     try {
       const { items: page, anchors: pageAnchors } = await chatApi.listRunItems({
         runId,
@@ -3298,9 +3447,13 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         beforeSeq,
         conversation: ListRunItemsConversationEnum.Root,
       });
-      // The user may have switched threads while this was in flight; a stale
-      // page must not be spliced into somebody else's conversation.
-      if (activeRunIdRef.current !== runId) {
+      // The user may have switched threads, or the window been replaced, while
+      // this was in flight; a stale page must not be spliced into another
+      // conversation, or leave a gap under a newer one.
+      if (
+        activeRunIdRef.current !== runId ||
+        windowGenerationRef.current !== generation
+      ) {
         return false;
       }
       setHasOlder(page.length === pageSize);
@@ -3372,33 +3525,13 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           ) {
             return;
           }
+          ingestAll(missed);
           commitAnchors((prev) => mergeAnchorRows(prev, missedAnchors));
-          // The whole run's rows since the cursor: a call's go to its card.
-          const calls = missed.filter(isCallRow);
-          if (calls.length > 0) {
-            commitCallRows((prev) => mergeAnchorRows(prev, calls));
-          }
-          commitItems((prev) => {
-            const held = new Set(prev.map((item) => item.id));
-            const fresh = missed.filter(
-              (item) => !held.has(item.id) && !isCallRow(item),
-            );
-            return fresh.length === 0
-              ? prev
-              : [...prev, ...fresh].sort((a, b) => a.seq - b.seq);
-          });
         })
         // Best effort: the next live row, or reopening the thread, covers it.
         .catch(() => undefined);
     },
-    [
-      chatApi,
-      commitItems,
-      commitAnchors,
-      commitCallRows,
-      forgetCallPages,
-      forgetDelegatePages,
-    ],
+    [chatApi, ingestAll, commitAnchors, forgetCallPages, forgetDelegatePages],
   );
 
   /**
@@ -3469,7 +3602,12 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           return false;
         }
         const away = after.length > room;
-        commitItems([...page, ...after.slice(0, room)]);
+        const around = [...page, ...after.slice(0, room)];
+        commitItems(around);
+        windowGenerationRef.current += 1;
+        if (!away) {
+          foldArrivals(around);
+        }
         // A new window: see `activateRun` for what a stale last page does.
         lastOlderPageRef.current = null;
         // A new window, so its anchors replace the last one's.
@@ -3601,6 +3739,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         return false;
       }
       commitItems(history);
+      windowGenerationRef.current += 1;
+      foldArrivals(history);
       // A new window: see `activateRun` for what a stale last page does.
       lastOlderPageRef.current = null;
       forgetAnchorAsks();
@@ -3661,6 +3801,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     openedRunId,
     joinedRunId,
     arrivals,
+    arrivalsBase,
     loadOlder,
     awayFromTail,
     loadAround,

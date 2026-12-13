@@ -7,7 +7,7 @@ import { movesPausedSpans } from './turn-duration';
  * The refresh triggers of the open thread's whole-run reads, taken over the
  * rows that ARRIVED after it opened (live, or replayed after a reconnect) —
  * never over the window, whose first page would move every one of them and
- * re-read what the open just read.
+ * re-read what the open just read. No mark goes down while the thread is open.
  */
 export interface ArrivalMarks {
   ids: ReadonlySet<string>;
@@ -31,12 +31,16 @@ export const NO_ARRIVAL_MARKS: ArrivalMarks = {
   eventSeq: 0,
 };
 
-export function arrivalMarks(arrivals: readonly ChatItem[]): ArrivalMarks {
+/** `base` — what earlier arrivals left behind — with `arrivals` counted on it. */
+export function arrivalMarks(
+  arrivals: readonly ChatItem[],
+  base: ArrivalMarks = NO_ARRIVAL_MARKS,
+): ArrivalMarks {
   if (arrivals.length === 0) {
-    return NO_ARRIVAL_MARKS;
+    return base;
   }
-  const ids = new Set<string>();
-  const marks = { ...NO_ARRIVAL_MARKS, ids };
+  const ids = new Set(base.ids);
+  const marks = { ...base, ids };
   for (const row of arrivals) {
     ids.add(row.id);
     if (TERMINAL_KINDS.has(row.kind)) {
@@ -59,4 +63,25 @@ export function arrivalMarks(arrivals: readonly ChatItem[]): ArrivalMarks {
     }
   }
   return marks;
+}
+
+/**
+ * `base` once rows up to `throughSeq` were passed over unread: any kind may be
+ * among them, so every reading moves.
+ */
+export function skippedMarks(
+  base: ArrivalMarks,
+  throughSeq: number,
+): ArrivalMarks {
+  const raised = (seq: number): number => Math.max(seq, throughSeq);
+  return {
+    ids: base.ids,
+    turnEnds: base.turnEnds + 1,
+    pausedSpanRows: base.pausedSpanRows + 1,
+    userSeq: raised(base.userSeq),
+    agentSeq: raised(base.agentSeq),
+    artifactSeq: raised(base.artifactSeq),
+    teamNoteSeq: raised(base.teamNoteSeq),
+    eventSeq: raised(base.eventSeq),
+  };
 }

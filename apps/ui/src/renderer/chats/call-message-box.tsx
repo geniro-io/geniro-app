@@ -95,7 +95,13 @@ export function CallMessagePanel({
   const queue =
     channel !== null && target !== null ? channel.queues.queueOf(target) : null;
   const waiting = queue?.messages.length ?? 0;
-  const stopped = (queue?.error ?? null) !== null;
+  const inFlight = queue?.inFlight ?? null;
+  const postingIds = useMemo(
+    () => new Set(inFlight === null ? [] : [inFlight.id]),
+    [inFlight],
+  );
+  const failed = queue?.failed ?? null;
+  const stopped = failed !== null;
   const returned = queue?.returned ?? null;
 
   // A message the daemon refused for good comes back into the empty field,
@@ -107,8 +113,8 @@ export function CallMessagePanel({
   }, [returned]);
 
   // What is waiting goes out as soon as the call can take it and nothing is
-  // holding the queue. A queue a refusal STOPPED is left for the user — Send
-  // now, or remove — because re-driving it on every render would re-POST a
+  // holding the queue. A queue a failed send STOPPED is left for the user —
+  // Retry, or remove — because re-driving it on every render would re-POST a
   // message the daemon has already said it will not take.
   useEffect(() => {
     if (
@@ -131,7 +137,7 @@ export function CallMessagePanel({
     !hasDraft &&
     waiting === 0 &&
     queue.inFlight === null &&
-    queue.error === null &&
+    failed === null &&
     queue.returned === null
   ) {
     return <>{figures}</>;
@@ -139,10 +145,9 @@ export function CallMessagePanel({
 
   const followUp = channel.followUpOf(calleeAgent);
   const refusal = refusalOf(channel, callee, calleeAgent);
+  const takesMessages = running && refusal === null;
   const canSend =
-    running &&
-    refusal === null &&
-    (text.trim() !== '' || attachments.attachments.length > 0);
+    takesMessages && (text.trim() !== '' || attachments.attachments.length > 0);
   const hint = !running
     ? `${callee}’s call has ended — nothing more reaches it here`
     : `${
@@ -150,6 +155,8 @@ export function CallMessagePanel({
           ? `Interrupts ${callee}’s current step`
           : `Joins ${callee}’s current turn`
       }${caller === null ? '' : ` — its answer still goes to ${caller}`}`;
+
+  const advancing = running && !stopped;
 
   const discard = (): void => {
     setText('');
@@ -176,18 +183,19 @@ export function CallMessagePanel({
             paused={queue.paused}
             onTogglePause={() => channel.queues.togglePause(target)}
             flowingNote={`the next goes out as soon as ${callee} can take it`}
+            advancing={advancing}
+            waitingNote={
+              !stopped
+                ? `${callee}’s call has ended, so nothing more goes out`
+                : takesMessages
+                  ? 'sending failed; press Retry or send another message to try again'
+                  : 'sending failed, so nothing goes out until you press Retry'
+            }
           />
         </div>
       ) : null}
-      {queue.inFlight === null ? null : (
-        <span
-          data-slot="call-message-sending"
-          className="px-2 text-[12px] text-muted-foreground">
-          Sending to {callee}…
-        </span>
-      )}
-      {queue.error === null ? null : (
-        <ErrorText className="text-[12px]">{queue.error}</ErrorText>
+      {failed === null ? null : (
+        <ErrorText className="text-[12px]">{failed.reason}</ErrorText>
       )}
       {returned === null ? null : (
         <ErrorText className="text-[12px]">{`Not sent — ${returned.reason}`}</ErrorText>
@@ -202,11 +210,18 @@ export function CallMessagePanel({
         onAttachFiles={(files) => void attachments.addFiles(files)}
         onPasteImages={attachments.addFromClipboard}
         queued={
-          waiting > 0 ? (
+          waiting > 0 || inFlight !== null ? (
             <QueuedStrip
-              messages={queue.messages}
+              messages={
+                inFlight === null
+                  ? queue.messages
+                  : [inFlight, ...queue.messages]
+              }
+              postingIds={postingIds}
               paused={queue.paused}
               turnInFlight={running}
+              advancing={advancing}
+              failedId={failed?.id ?? null}
               steerUnavailableReason={
                 running
                   ? (followUp?.unavailableReason ?? null)

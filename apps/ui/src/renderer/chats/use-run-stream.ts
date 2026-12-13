@@ -10,6 +10,7 @@ import {
 } from 'react';
 
 import {
+  type ChatHistoryDto,
   type ChatsApi,
   type ItemDto as ChatItem,
   ListRunItemsConversationEnum,
@@ -18,14 +19,26 @@ import { type LiveValue, useOwnLiveValue } from '../components/live-value';
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonClient, VerdictAck } from '../daemon-client';
 import { reportRendererIssue } from '../debug/report-ui-errors';
+import {
+  type ArrivalMarks,
+  arrivalMarks,
+  NO_ARRIVAL_MARKS,
+  skippedMarks,
+} from './arrival-marks';
 import { discardsContextReading } from './compaction-payload';
-import { isCallRow, mergeAnchorRows } from './history-anchors';
+import {
+  isCallRow,
+  mergeAnchorRows,
+  structureIndexOf,
+  unplacedStructureOf,
+} from './history-anchors';
 import {
   applyLiveText,
   type LiveState,
   type LiveTextEvent,
   liveTextShapeOf,
 } from './live-text';
+import { readRowsAfter } from './read-rows-after';
 import { useLiveAnchorAsks } from './use-live-anchor-asks';
 
 /** How often the screen redraws for live figures alone (spend, tokens, context). */
@@ -49,6 +62,58 @@ function ownRunRows(
     : next.filter((item) => item.runId === runId);
 }
 
+/**
+ * Do `rows` carry on past the end of `held`, in seq order? Rows carry a
+ * monotonic seq and are emitted persist-first, so they then just append.
+ */
+function carriesOn(
+  held: readonly ChatItem[],
+  rows: readonly ChatItem[],
+): boolean {
+  let newest = held[held.length - 1]?.seq ?? -Infinity;
+  return rows.every((row) => {
+    const after = row.seq > newest;
+    newest = row.seq;
+    return after;
+  });
+}
+
+/** `held` with the rows it lacks, in seq order; `held` itself when it has them all. */
+function withNewRows(held: ChatItem[], rows: readonly ChatItem[]): ChatItem[] {
+  if (carriesOn(held, rows)) {
+    return [...held, ...rows];
+  }
+  // The replay/live seam can re-deliver a row. De-duplicate BY ID, never by
+  // seq, and a stable sort keeps two rows that share a seq in arrival order.
+  const ids = new Set(held.map((row) => row.id));
+  const fresh = rows.filter((row) => !ids.has(row.id));
+  return fresh.length === 0
+    ? held
+    : [...held, ...fresh].sort((a, b) => a.seq - b.seq);
+}
+
+/** {@link withNewRows} for rows whose newer copy replaces the held one. */
+function withReadRows(held: ChatItem[], rows: readonly ChatItem[]): ChatItem[] {
+  return carriesOn(held, rows)
+    ? [...held, ...rows]
+    : mergeAnchorRows(held, rows);
+}
+
+/**
+ * What renewing the window answered: the newest page's rows; `'reader-left'`
+ * when the reader scrolled up while rows were missed, which are then read in
+ * full; null when it stood down.
+ */
+export type Renewal = ChatItem[] | 'reader-left' | null;
+
+/** The rows that arrived since the window was last read, and what came before. */
+interface Arrived {
+  rows: ChatItem[];
+  base: ArrivalMarks;
+}
+
+const NOTHING_ARRIVED: Arrived = { rows: [], base: NO_ARRIVAL_MARKS };
+
 export interface RunStreamOptions {
   /** The daemon's socket; null while there is none. */
   client: DaemonClient | null;
@@ -64,6 +129,17 @@ export interface RunStreamOptions {
    * jump state; a dock that holds only its tail always answers true.
    */
   atTail: () => boolean;
+  /**
+   * Whether the reader sits at the bottom of the tail; absent reads as true.
+   * A reconnect skips rows past a page only for such a reader, or one away
+   * from the tail.
+   */
+  follows?: () => boolean;
+  /**
+   * Reads the newest page in place of the open window, `skipped` saying that
+   * missed rows are left unread.
+   */
+  renewWindow: (runId: string, skipped: boolean) => Promise<Renewal>;
   /**
    * The consumer's own effects for a row, after the window has taken it. `live`
    * is false for a row out of a history or reconnect read. Every row takes this
@@ -106,10 +182,12 @@ export interface RunStream {
    */
   callRows: ChatItem[];
   /**
-   * Every row of the run that arrived after it opened — live, or replayed
-   * after a reconnect — wherever the window is; never a page's rows.
+   * The rows of the run that arrived since its window was last read — live, or
+   * replayed after a reconnect — wherever the window is; never a page's rows.
    */
   arrivals: ChatItem[];
+  /** What the arrivals before those, and the rows never read, left behind. */
+  arrivalsBase: ArrivalMarks;
   /**
    * The agent's not-yet-durable words, folded by `withLiveText`: a copy that
    * moves at once when the stream's shape changes and at most every
@@ -127,14 +205,21 @@ export interface RunStream {
   commitAnchors: (update: RowsUpdate) => void;
   /** {@link commitItems} for {@link callRows}. */
   commitCallRows: (update: RowsUpdate) => void;
-  /** {@link commitItems} for {@link arrivals}. */
-  commitArrivals: (update: RowsUpdate) => void;
+  /** Forget every arrival — the thread changed. */
+  resetArrivals: () => void;
+  /**
+   * The window was read again and holds `held`: count the arrivals into
+   * {@link arrivalsBase} and let their rows go.
+   */
+  foldArrivals: (held: readonly ChatItem[]) => void;
+  /** Rows the window never took: move the cursor and every reading past them. */
+  passOver: (rows: readonly ChatItem[]) => void;
   /** Forget which anchors the live rows have asked for — the thread changed. */
   forgetAnchorAsks: () => void;
   /**
-   * Swaps a page read in for the rows, anchors and call rows at or below its
-   * newest seq, in one commit; rows held above it stay. The window keeps
-   * drawing until this call.
+   * Swaps a page read in for the rows, anchors and call rows at or below
+   * `heldThrough`, in one commit; rows held above it stay. The window keeps
+   * drawing until this call. `skipped` says rows were left unread.
    */
   replaceWindow: (
     page: {
@@ -143,15 +228,16 @@ export interface RunStream {
       anchors: readonly ChatItem[];
     },
     heldThrough: number,
+    skipped?: boolean,
   ) => void;
   /** Mirror of {@link items}, for readers that run outside a render. */
   itemsRef: RefObject<ChatItem[]>;
   /** The newest seq taken into the window — the replay cursor when a socket drops. */
   lastSeqRef: MutableRefObject<number>;
   /**
-   * The replay cursor itself, taken at the DROP: a live row can reach the
-   * re-joined room before the replay runs and push {@link lastSeqRef} past the
-   * rows that were missed.
+   * The replay cursor of a socket that dropped, taken at the DROP: a live row
+   * can reach the re-joined room before the replay runs and push
+   * {@link lastSeqRef} past the rows that were missed.
    */
   reconnectAfterSeqRef: MutableRefObject<number>;
   /**
@@ -162,6 +248,8 @@ export interface RunStream {
    * A row of any other run is refused here, before anything else.
    */
   ingest: (item: ChatItem, live: boolean) => void;
+  /** {@link ingest} for rows read back together: one write to each list. */
+  ingestAll: (rows: readonly ChatItem[]) => void;
 }
 
 /**
@@ -186,7 +274,7 @@ export function useRunStream(options: RunStreamOptions): RunStream {
   const [items, setItems] = useState<ChatItem[]>([]);
   const [anchors, setAnchors] = useState<ChatItem[]>([]);
   const [callRows, setCallRows] = useState<ChatItem[]>([]);
-  const [arrivals, setArrivals] = useState<ChatItem[]>([]);
+  const [arrived, setArrived] = useState(NOTHING_ARRIVED);
   const liveStore =
     useOwnLiveValue<ReadonlyMap<string, LiveState>>(EMPTY_LIVE_TEXT);
   const [liveText, setPublishedLiveText] =
@@ -241,6 +329,7 @@ export function useRunStream(options: RunStreamOptions): RunStream {
   }, [callRows]);
   const lastSeqRef = useRef(-1);
   const reconnectAfterSeqRef = useRef(-1);
+  const droppedRef = useRef(false);
 
   const commitItems = useLatestCallback(
     (update: RowsUpdate): void => {
@@ -283,28 +372,62 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     [runIdRef],
   );
 
+  // Written with the state, so a renewal reads the rows still waiting to draw.
+  const arrivedRef = useRef(NOTHING_ARRIVED);
   const arrivedIdsRef = useRef(new Set<string>());
-  const commitArrivals = useLatestCallback(
-    (update: RowsUpdate): void => {
-      if (typeof update !== 'function') {
-        arrivedIdsRef.current = new Set(update.map((row) => row.id));
+  const commitArrived = useLatestCallback((next: Arrived): void => {
+    arrivedRef.current = next;
+    setArrived(next);
+  }, []);
+  const resetArrivals = useLatestCallback((): void => {
+    arrivedIdsRef.current = new Set();
+    commitArrived(NOTHING_ARRIVED);
+  }, [commitArrived]);
+  const arriveAll = useLatestCallback(
+    (rows: readonly ChatItem[]): void => {
+      const fresh = rows.filter((row) => {
+        if (
+          row.runId !== runIdRef.current ||
+          arrivedIdsRef.current.has(row.id)
+        ) {
+          return false;
+        }
+        arrivedIdsRef.current.add(row.id);
+        return true;
+      });
+      if (fresh.length > 0) {
+        const { rows: held, base } = arrivedRef.current;
+        commitArrived({ rows: [...held, ...fresh], base });
       }
-      setArrivals((prev) => ownRunRows(prev, update, runIdRef.current));
     },
-    [runIdRef],
+    [runIdRef, commitArrived],
   );
-  const arrive = useLatestCallback(
-    (item: ChatItem): void => {
-      if (
-        item.runId !== runIdRef.current ||
-        arrivedIdsRef.current.has(item.id)
-      ) {
-        return;
+  /**
+   * Counts the arrivals into their base and lets their rows go: the window
+   * holds `held` now, or kept what it had when null, and `skipped` says rows
+   * up to the cursor were never read.
+   */
+  const settleArrivals = useLatestCallback(
+    (held: readonly ChatItem[] | null, skipped: boolean): void => {
+      const { rows, base } = arrivedRef.current;
+      let marks = arrivalMarks(rows, base);
+      if (held !== null) {
+        // An id is only ever looked up among rows the window holds.
+        const ids = held
+          .filter((row) => marks.ids.has(row.id))
+          .map((row) => row.id);
+        marks = { ...marks, ids: new Set(ids) };
       }
-      arrivedIdsRef.current.add(item.id);
-      commitArrivals((prev) => [...prev, item]);
+      commitArrived({
+        rows: [],
+        base: skipped ? skippedMarks(marks, lastSeqRef.current) : marks,
+      });
     },
-    [runIdRef, commitArrivals],
+    [commitArrived],
+  );
+  const foldArrivals = useLatestCallback(
+    (held: readonly ChatItem[]): void => settleArrivals(held, false),
+    [settleArrivals],
   );
 
   const structure = useMemo(
@@ -338,13 +461,59 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     });
   }, []);
 
+  /** Rows into the window, each list written once. */
+  const append = useLatestCallback(
+    (rows: readonly ChatItem[]): void => {
+      // A call's row: its card folds it in, and the window — a team run's own
+      // flow, paged as such — never holds it.
+      const calls = rows.filter(isCallRow);
+      const flow = rows.filter((row) => !isCallRow(row));
+      if (calls.length > 0) {
+        commitCallRows((prev) => withReadRows(prev, calls));
+      }
+      if (flow.length > 0) {
+        commitItems((prev) => withNewRows(prev, flow));
+      }
+    },
+    [commitItems, commitCallRows],
+  );
+
+  /** What a row taken in does besides joining the window. */
+  const takeIn = useLatestCallback(
+    (rows: readonly ChatItem[], live: boolean): void => {
+      for (const row of rows) {
+        lastSeqRef.current = Math.max(lastSeqRef.current, row.seq);
+      }
+      // A compaction the app performed ITSELF, or a CLI's own that did not say
+      // what it left behind, discards the conversation the live plane measured.
+      // The window's copy of that reading is cleared here; the daemon clears its
+      // own, and the transcript fold resets at the row. The window (the model's)
+      // is not cleared — a compaction does not change it.
+      if (rows.some(discardsContextReading)) {
+        clearContextReadings();
+      }
+      for (const row of rows) {
+        optionsRef.current.onRow?.(row, live);
+      }
+    },
+    [clearContextReadings],
+  );
+
+  const passOver = useLatestCallback(
+    (rows: readonly ChatItem[]): void => {
+      takeIn(rows, false);
+      settleArrivals(null, true);
+    },
+    [takeIn, settleArrivals],
+  );
+
   /**
    * Swaps a page read in for the window while the window stays on screen, in
    * one commit. The window's rows at or below `heldThrough` (its newest seq when
    * the page was asked for) are replaced by the page; a row above it arrived
-   * while the page was read, and stays. The anchors held stay too, the page's
-   * copy winning where both carry one: an answer to a live row's ask may have
-   * landed while the page was read, and its row is still on screen.
+   * while the page was read, and stays. The page's anchors stand in for the held
+   * ones, unless a row that stays names structure they cannot place: an answer
+   * to its ask may have landed while the page was read, so both are kept.
    */
   const replaceWindow = useLatestCallback(
     (
@@ -354,27 +523,37 @@ export function useRunStream(options: RunStreamOptions): RunStream {
         anchors: readonly ChatItem[];
       },
       heldThrough: number,
+      skipped = false,
     ): void => {
-      let newest = -1;
-      for (const row of [...page.items, ...page.callRows]) {
-        newest = Math.max(newest, row.seq);
-      }
+      const rows = [...page.items, ...page.callRows];
+      const newer = arrivedRef.current.rows.filter(
+        (row) => row.seq > heldThrough,
+      );
+      const index = structureIndexOf(rows, newer, page.anchors);
+      const placed = newer.every(
+        (row) => unplacedStructureOf(row, index).length === 0,
+      );
       const keepNewer = (prev: ChatItem[]): ChatItem[] =>
         prev.filter((row) => row.seq > heldThrough);
       commitItems((prev) => mergeAnchorRows(page.items, keepNewer(prev)));
       commitCallRows((prev) => mergeAnchorRows(page.callRows, keepNewer(prev)));
-      commitAnchors((prev) => mergeAnchorRows(prev, page.anchors));
-      if (newest > lastSeqRef.current) {
-        lastSeqRef.current = newest;
+      if (placed) {
+        forgetAnchorAsks();
+        commitAnchors([...page.anchors]);
+      } else {
+        commitAnchors((prev) => mergeAnchorRows(prev, page.anchors));
       }
-      if (page.items.some(discardsContextReading)) {
-        clearContextReadings();
-      }
-      for (const row of [...page.items, ...page.callRows]) {
-        optionsRef.current.onRow?.(row, false);
-      }
+      takeIn(rows, false);
+      settleArrivals([...rows, ...newer], skipped);
     },
-    [commitItems, commitCallRows, commitAnchors, clearContextReadings],
+    [
+      commitItems,
+      commitCallRows,
+      commitAnchors,
+      forgetAnchorAsks,
+      takeIn,
+      settleArrivals,
+    ],
   );
 
   const ingest = useLatestCallback(
@@ -388,52 +567,25 @@ export function useRunStream(options: RunStreamOptions): RunStream {
       // consumer's return-to-tail fetches it. The append is what is suppressed,
       // and nothing else — the cursor and the consumer's effects still run.
       if (optionsRef.current.atTail()) {
-        if (isCallRow(item)) {
-          // A call's row: its card folds it in, and the window — a team
-          // run's own flow, paged as such — never holds it.
-          commitCallRows((prev) => {
-            const last = prev[prev.length - 1];
-            return last === undefined || item.seq > last.seq
-              ? [...prev, item]
-              : mergeAnchorRows(prev, [item]);
-          });
-        } else {
-          commitItems((prev) => {
-            const last = prev[prev.length - 1];
-            // Fast path: items carry a monotonic seq and are emitted persist-first,
-            // so a strictly-newer item just appends. A full copy and resort per
-            // streamed item is only needed on the rare out-of-order case below.
-            if (last === undefined || item.seq > last.seq) {
-              return [...prev, item];
-            }
-            // The replay/live seam, or a reconnect delta, can re-deliver an item.
-            // De-duplicate BY ID, never by seq: identity is what `id` means, and
-            // `seq` is only the order. Then insert in seq order.
-            if (prev.some((existing) => existing.id === item.id)) {
-              return prev;
-            }
-            // A stable sort keeps two rows that share a seq in arrival order.
-            return [...prev, item].sort((a, b) => a.seq - b.seq);
-          });
-        }
+        append([item]);
         if (live) {
           askAnchorsRef.current(item);
         }
       }
-      if (item.seq > lastSeqRef.current) {
-        lastSeqRef.current = item.seq;
-      }
-      // A compaction the app performed ITSELF, or a CLI's own that did not say
-      // what it left behind, discards the conversation the live plane measured.
-      // The window's copy of that reading is cleared here; the daemon clears its
-      // own, and the transcript fold resets at the row. The window (the model's)
-      // is not cleared — a compaction does not change it.
-      if (discardsContextReading(item)) {
-        clearContextReadings();
-      }
-      optionsRef.current.onRow?.(item, live);
+      takeIn([item], live);
     },
-    [runIdRef, commitItems, commitCallRows, clearContextReadings],
+    [runIdRef, append, takeIn],
+  );
+
+  const ingestAll = useLatestCallback(
+    (rows: readonly ChatItem[]): void => {
+      const own = rows.filter((row) => row.runId === runIdRef.current);
+      if (optionsRef.current.atTail()) {
+        append(own);
+      }
+      takeIn(own, false);
+    },
+    [runIdRef, append, takeIn],
   );
 
   useEffect(() => {
@@ -442,7 +594,7 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     }
     const unsubscribeItem = client.onItem((item) => {
       ingest(item, true);
-      arrive(item);
+      arriveAll([item]);
     });
     const unsubscribeLiveText = client.onLiveText((event) => {
       // Throwaway by design: shown only for the run on screen, and dropped
@@ -460,6 +612,7 @@ export function useRunStream(options: RunStreamOptions): RunStream {
       optionsRef.current.onLiveEvent?.(event);
     });
     const unsubscribeDisconnect = client.onDisconnect(() => {
+      droppedRef.current = true;
       reconnectAfterSeqRef.current = lastSeqRef.current;
       // What we hold is arbitrarily stale the moment the socket drops; the
       // durable replay below is complete on its own.
@@ -470,42 +623,80 @@ export function useRunStream(options: RunStreamOptions): RunStream {
       optionsRef.current.onReconnect?.(joinError);
       const runId = runIdRef.current;
       const api = optionsRef.current.chatApi;
+      // A socket that never dropped delivered every row up to the last one, so
+      // a resync of it reads from there, not from an earlier drop's cursor.
+      const cursor = droppedRef.current
+        ? reconnectAfterSeqRef.current
+        : lastSeqRef.current;
       // A re-join nobody answered has already dropped the transport, so another
       // reconnect — and this replay with it — is on its way.
+      if (!joinError) {
+        droppedRef.current = false;
+      }
       if (runId === null || joinError || api === null) {
         return;
       }
-      // Never `-1` on a cursor that was never taken: the daemon reads that as
-      // the whole transcript, and a socket dropped while a thread was still
-      // opening would pull every row of a long run over a phone's connection.
-      const cursor = reconnectAfterSeqRef.current;
+      // A cursor under zero was never taken: the daemon reads `-1` as the whole
+      // transcript, and a socket dropped while a thread was still opening would
+      // pull every row of a long run over a phone's connection.
       const pageSize = optionsRef.current.pageSizeRef.current;
+      // Rows past a page may only be skipped under a reader who is not reading
+      // them.
+      const mayRenew =
+        cursor >= 0 &&
+        (!optionsRef.current.atTail() ||
+          (optionsRef.current.follows?.() ?? true));
       void (async () => {
-        let read: { items: ChatItem[]; anchors: ChatItem[] };
+        let read: ChatHistoryDto;
+        let renewed: Renewal = null;
         try {
-          read = await api.listRunItems(
-            cursor < 0
-              ? {
-                  runId,
-                  limit: pageSize,
-                  conversation: ListRunItemsConversationEnum.Root,
-                }
-              : { runId, afterSeq: cursor },
-          );
+          if (cursor < 0) {
+            read = await api.listRunItems({
+              runId,
+              limit: pageSize,
+              conversation: ListRunItemsConversationEnum.Root,
+            });
+          } else if (mayRenew) {
+            read = await readRowsAfter(api, runId, cursor, pageSize + 1);
+          } else {
+            read = await api.listRunItems({ runId, afterSeq: cursor });
+          }
+          if (mayRenew && read.items.length > pageSize) {
+            renewed = await optionsRef.current.renewWindow(runId, true);
+            if (renewed === null) {
+              return;
+            }
+            if (renewed === 'reader-left') {
+              read = await api.listRunItems({ runId, afterSeq: cursor });
+            }
+          }
         } catch (err) {
+          // The rows are still missing, so the next replay starts here again.
+          if (runIdRef.current === runId) {
+            reconnectAfterSeqRef.current = cursor;
+            droppedRef.current = true;
+          }
           optionsRef.current.onReplayFailed?.(runId, err);
+          return;
+        }
+        if (Array.isArray(renewed)) {
+          // The page can end below rows the read saw: calls' rows, which a root
+          // page leaves out.
+          lastSeqRef.current = Math.max(
+            lastSeqRef.current,
+            read.items[read.items.length - 1]?.seq ?? -1,
+          );
+          optionsRef.current.onMissed?.(runId, renewed);
           return;
         }
         const own = read.items.filter((row) => row.runId === runId);
         // Rows FIRST, anchors after: a row's anchors are only useful once the
         // row is on screen. The replay is not live, so no row may fire the
-        // consumer's live decisions — `ingest` passes `live: false` through.
-        for (const row of own) {
-          ingest(row, false);
-          arrive(row);
-        }
-        // Anchors follow the rows they belong to: away from the tail `ingest`
-        // refused every row, so their anchors would place cards for work the
+        // consumer's live decisions.
+        ingestAll(own);
+        arriveAll(own);
+        // Anchors follow the rows they belong to: away from the tail no row
+        // was appended, so their anchors would place cards for work the
         // window does not hold.
         if (optionsRef.current.atTail()) {
           const ownAnchors = read.anchors.filter((row) => row.runId === runId);
@@ -531,14 +722,15 @@ export function useRunStream(options: RunStreamOptions): RunStream {
       unsubscribeReconnect();
       unsubscribeVerdict();
     };
-  }, [client, ingest, arrive, commitAnchors, runIdRef]);
+  }, [client, ingest, ingestAll, arriveAll, commitAnchors, runIdRef]);
 
   return {
     items,
     anchors,
     structure,
     callRows,
-    arrivals,
+    arrivals: arrived.rows,
+    arrivalsBase: arrived.base,
     liveText,
     liveStore,
     setLiveText,
@@ -546,7 +738,9 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     commitItems,
     commitAnchors,
     commitCallRows,
-    commitArrivals,
+    resetArrivals,
+    foldArrivals,
+    passOver,
     forgetAnchorAsks,
     replaceWindow,
     itemsRef,
@@ -555,5 +749,6 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     lastSeqRef,
     reconnectAfterSeqRef,
     ingest,
+    ingestAll,
   };
 }

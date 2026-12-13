@@ -68,6 +68,7 @@ import type {
 } from '../../agents/chat.types';
 import {
   ChatApprovalModeSchema,
+  type ChatListScope,
   type HistoryWindow,
   HOST_ARTIFACT_ANSWERS_TOOL,
   HOST_BROWSER_OPEN_TOOL,
@@ -79,6 +80,7 @@ import {
   type OwnToolCallCount,
   type RunCreatedEvent,
   type RunDeltaEvent,
+  type RunListPage,
 } from '../../agents/chat.types';
 import {
   CALL_CONTEXT_SNAPSHOT_LIMIT,
@@ -279,6 +281,16 @@ class FakeRunDao {
       promptCacheExpiresAt: run.promptCacheExpiresAt ?? null,
     };
   }
+  /** Mirrors the real listing narrowed to the one run a page names. */
+  async listTeamRuns(
+    _scope: ChatListScope,
+    _em?: unknown,
+    page: RunListPage = {},
+  ): Promise<Run[]> {
+    return [...this.runs.values()].filter(
+      (run) => page.runId === undefined || run.id === page.runId,
+    );
+  }
   async hardDeleteIncludingSoftDeleted(where: { id: string }): Promise<number> {
     this.hardDeleted.push(where);
     if (this.purgeGate) {
@@ -381,6 +393,9 @@ class FakeRunDao {
 }
 
 class FakeItemDao {
+  async runPreviews(): Promise<Map<string, never>> {
+    return new Map<string, never>();
+  }
   async acknowledgeUserMessage(
     runId: string,
     itemId: string,
@@ -10896,6 +10911,31 @@ describe('TeamExecutorService — agent calls', () => {
     await drain();
     expect(claude.starts.length).toBeGreaterThan(0);
     expect(runDao.runs.get(run.id)?.teamId).toBe('lin');
+  });
+
+  it('startRunBySlug answers a repeat of one press with the run it already started', async () => {
+    const { service, claude, runDao, storeGet } = setup();
+    storeGet.mockResolvedValue({ slug: 'lin', team: LINEAR });
+    const runId = '5c1f0c38-3a53-4c1b-9d2e-6f3a1f7f0a11';
+
+    const first = await service.startRunBySlug('lin', {
+      runId,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const started = claude.starts.length;
+    const again = await service.startRunBySlug('lin', {
+      runId,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+
+    expect(first.id).toBe(runId);
+    expect(again.id).toBe(runId);
+    expect(runDao.runs.size).toBe(1);
+    expect(claude.starts).toHaveLength(started);
   });
 
   it('startRunBySlug carries the custom instructions through to the run row and every member', async () => {

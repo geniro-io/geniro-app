@@ -5,6 +5,7 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { daemonErrorCode, daemonErrorDetail } from '../daemon-api';
 import { randomId } from '../random-id';
 import type { QueuedStripMessage } from './queued-strip';
+import { sendFailureOf } from './send-failure';
 
 /** Which call a message is addressed to. */
 export interface CallTarget {
@@ -34,8 +35,8 @@ export interface CallQueueState {
   inFlight: QueuedCallMessage | null;
   /** Nothing leaves the queue until a message is sent by hand. */
   paused: boolean;
-  /** The daemon's refusal that stopped the queue, until the next attempt. */
-  error: string | null;
+  /** The message whose failed send stopped the queue, until the next attempt. */
+  failed: { id: string; reason: string } | null;
   /**
    * A text-only message the daemon refused for good, handed back to the field
    * with the refusal, until the user sends or drops it.
@@ -47,7 +48,7 @@ export const EMPTY_CALL_QUEUE: CallQueueState = {
   messages: [],
   inFlight: null,
   paused: false,
-  error: null,
+  failed: null,
   returned: null,
 };
 
@@ -145,7 +146,7 @@ export function useCallMessageQueues(send: CallMessageSend): CallMessageQueues {
             ...s,
             messages: s.messages.filter((m) => m.id !== head.id),
             inFlight: head,
-            error: null,
+            failed: null,
           }));
           try {
             await send(
@@ -164,8 +165,14 @@ export function useCallMessageQueues(send: CallMessageSend): CallMessageQueues {
               daemonErrorCode(err) === 'CALL_MESSAGE_REFUSED'
                 ? REFUSED_RETRY_MS[attempt]
                 : undefined;
-            const reason = daemonErrorDetail(err) ?? String(err);
-            const giveBack = wait === undefined && head.images.length === 0;
+            const reason = sendFailureOf(err, 'queue').message;
+            // One the daemon itself did not refuse keeps its place and its id:
+            // it may have arrived, and only the same id sent again is not a
+            // second message.
+            const giveBack =
+              wait === undefined &&
+              daemonErrorDetail(err) !== null &&
+              head.images.length === 0;
             // Undelivered either way: a text refused for good goes back to the
             // field; anything else back to the front, the user's to edit or
             // remove while it waits.
@@ -180,7 +187,7 @@ export function useCallMessageQueues(send: CallMessageSend): CallMessageQueues {
                     ...s,
                     inFlight: null,
                     messages: [head, ...s.messages],
-                    error: wait === undefined ? reason : null,
+                    failed: wait === undefined ? { id: head.id, reason } : null,
                   },
             );
             if (wait === undefined) {
@@ -210,7 +217,7 @@ export function useCallMessageQueues(send: CallMessageSend): CallMessageQueues {
     (target: CallTarget, text: string, images: SendMessageDtoImagesInner[]) => {
       update(target, (s) => ({
         ...s,
-        error: null,
+        failed: null,
         messages: [...s.messages, { id: randomId(), text, images }],
       }));
     },
@@ -252,14 +259,11 @@ export function useCallMessageQueues(send: CallMessageSend): CallMessageQueues {
 
   const remove = useLatestCallback(
     (target: CallTarget, id: string) => {
-      update(target, (s) => {
-        const messages = s.messages.filter((m) => m.id !== id);
-        return {
-          ...s,
-          messages,
-          error: messages.length === 0 ? null : s.error,
-        };
-      });
+      update(target, (s) => ({
+        ...s,
+        messages: s.messages.filter((m) => m.id !== id),
+        failed: s.failed?.id === id ? null : s.failed,
+      }));
     },
     [update],
   );

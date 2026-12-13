@@ -90,6 +90,11 @@ import {
  */
 
 export const createChatSchema = z.object({
+  /**
+   * The id the new run takes, generated once per press and reused when the
+   * press is repeated because its answer was lost: the run is started once.
+   */
+  runId: z.uuid().optional(),
   agentKind: AgentKindSchema,
   cwd: z.string().min(1),
   /**

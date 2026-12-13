@@ -3,7 +3,9 @@ import { homedir } from 'node:os';
 import { promisify } from 'node:util';
 
 import type {
+  GitChange,
   PullRequestAccess,
+  PullRequestChanges,
   PullRequestInfo,
   PullRequestRef,
   PullRequestRefResult,
@@ -22,6 +24,11 @@ const execFileAsync = promisify(execFile);
 
 /** A `gh` or `glab` call is a round trip to the host, not a local ref read. */
 const CLI_TIMEOUT_MS = 15_000;
+
+/** A page of a pull request's patches is far larger than any reading of its state. */
+const FILES_MAX_BUFFER = 16 * 1024 * 1024;
+
+const FILES_UNREAD = 'The files of this pull request could not be read.';
 
 /**
  * How many distinct REPOSITORIES one resolve may ask about.
@@ -51,6 +58,13 @@ export interface ProviderAnswer {
   access?: PullRequestAccess;
 }
 
+export interface ProviderChanges {
+  changes: GitChange[];
+  truncated: boolean;
+  unavailableReason: string | null;
+  access?: PullRequestAccess;
+}
+
 export interface PullRequestProvider {
   kind: PullRequestHostKind;
   /** What to say when this provider's CLI is not on the machine. */
@@ -60,6 +74,10 @@ export interface PullRequestProvider {
     refs: readonly ParsedPullRequestRef[],
     context: ProviderContext,
   ) => Promise<ProviderAnswer[]>;
+  readChanges: (
+    refs: readonly ParsedPullRequestRef[],
+    context: ProviderContext,
+  ) => Promise<ProviderChanges[]>;
 }
 
 const PROVIDERS: readonly { cli: string; provider: PullRequestProvider }[] = [
@@ -67,13 +85,16 @@ const PROVIDERS: readonly { cli: string; provider: PullRequestProvider }[] = [
   { cli: 'glab', provider: GITLAB_PROVIDER },
 ];
 
-function cliRunner(binary: string): ProviderContext['run'] {
+function cliRunner(
+  binary: string,
+  maxBuffer = 1024 * 1024,
+): ProviderContext['run'] {
   return async (args) => {
     try {
       const { stdout, stderr } = await execFileAsync(binary, [...args], {
         cwd: homedir(),
         timeout: CLI_TIMEOUT_MS,
-        maxBuffer: 1024 * 1024,
+        maxBuffer,
         env: neutralEnv(),
       });
       return { stdout, stderr };
@@ -103,6 +124,57 @@ function admittedRefs(parsed: readonly ParsedPullRequestRef[]): boolean[] {
     repositories.add(key);
     return true;
   });
+}
+
+type Outcome<Answer> =
+  { missing: PullRequestAccess } | { answer: Answer } | null;
+
+async function askProviders<Answer>(
+  refs: readonly PullRequestRef[],
+  maxBuffer: number | undefined,
+  ask: (
+    provider: PullRequestProvider,
+    refs: readonly ParsedPullRequestRef[],
+    context: ProviderContext,
+  ) => Promise<Answer[]>,
+): Promise<Outcome<Answer>[]> {
+  const outcomes: Outcome<Answer>[] = refs.map(() => null);
+  const parsed = refs.map((ref) => pullRequestRefOf(ref));
+  const admitted = admittedRefs(parsed);
+  // SEQUENTIAL across the two hosts, as across repositories within one.
+  for (const { cli, provider } of PROVIDERS) {
+    const indices = parsed.flatMap((ref, at) =>
+      ref.kind === provider.kind ? [at] : [],
+    );
+    if (indices.length === 0) {
+      continue;
+    }
+    const binary = resolveBinary(cli);
+    if (binary === null) {
+      for (const at of indices) {
+        outcomes[at] = {
+          missing: provider.missing(parsed[at] as ParsedPullRequestRef),
+        };
+      }
+      continue;
+    }
+    const live = indices.filter((at) => admitted[at]);
+    if (live.length === 0) {
+      continue;
+    }
+    const answers = await ask(
+      provider,
+      live.map((at) => parsed[at] as ParsedPullRequestRef),
+      { run: cliRunner(binary, maxBuffer) },
+    ).catch((): Answer[] => []);
+    live.forEach((at, index) => {
+      const answer = answers[index];
+      if (answer !== undefined) {
+        outcomes[at] = { answer };
+      }
+    });
+  }
+  return outcomes;
 }
 
 /**
@@ -135,54 +207,47 @@ function admittedRefs(parsed: readonly ParsedPullRequestRef[]): boolean[] {
 export async function readPullRequestsByRef(
   refs: readonly PullRequestRef[],
 ): Promise<PullRequestRefResult[]> {
-  const results: PullRequestRefResult[] = refs.map((ref) => ({
-    ref,
-    pullRequest: null,
-  }));
-  if (refs.length === 0) {
-    return results;
-  }
-  const parsed = refs.map((ref) => pullRequestRefOf(ref));
-  const admitted = admittedRefs(parsed);
-  // SEQUENTIAL across the two hosts, as across repositories within one.
-  for (const { cli, provider } of PROVIDERS) {
-    const indices = parsed.flatMap((ref, at) =>
-      ref.kind === provider.kind ? [at] : [],
-    );
-    if (indices.length === 0) {
-      continue;
+  const outcomes = await askProviders(
+    refs,
+    undefined,
+    (provider, live, context) => provider.read(live, context),
+  );
+  return refs.map((ref, at): PullRequestRefResult => {
+    const outcome = outcomes[at];
+    if (outcome === null || outcome === undefined) {
+      return { ref, pullRequest: null };
     }
-    const binary = resolveBinary(cli);
-    if (binary === null) {
-      for (const at of indices) {
-        results[at] = {
-          ref: refs[at] as PullRequestRef,
-          pullRequest: null,
-          access: provider.missing(parsed[at] as ParsedPullRequestRef),
-        };
-      }
-      continue;
+    if ('missing' in outcome) {
+      return { ref, pullRequest: null, access: outcome.missing };
     }
-    const live = indices.filter((at) => admitted[at]);
-    if (live.length === 0) {
-      continue;
+    const { pullRequest, access } = outcome.answer;
+    return {
+      ref,
+      pullRequest,
+      ...(access === undefined ? {} : { access }),
+    };
+  });
+}
+
+export async function readPullRequestChanges(
+  refs: readonly PullRequestRef[],
+): Promise<PullRequestChanges[]> {
+  const outcomes = await askProviders(
+    refs,
+    FILES_MAX_BUFFER,
+    (provider, live, context) => provider.readChanges(live, context),
+  );
+  return refs.map((ref, at): PullRequestChanges => {
+    const outcome = outcomes[at];
+    if (outcome !== null && outcome !== undefined && 'answer' in outcome) {
+      return { ref, ...outcome.answer };
     }
-    const answers = await provider
-      .read(
-        live.map((at) => parsed[at] as ParsedPullRequestRef),
-        { run: cliRunner(binary) },
-      )
-      .catch((): ProviderAnswer[] => []);
-    live.forEach((at, index) => {
-      const answer = answers[index];
-      if (answer !== undefined) {
-        results[at] = {
-          ref: refs[at] as PullRequestRef,
-          pullRequest: answer.pullRequest,
-          ...(answer.access === undefined ? {} : { access: answer.access }),
-        };
-      }
-    });
-  }
-  return results;
+    return {
+      ref,
+      changes: [],
+      truncated: false,
+      unavailableReason: FILES_UNREAD,
+      ...(outcome ? { access: outcome.missing } : {}),
+    };
+  });
 }

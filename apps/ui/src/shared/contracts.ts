@@ -2119,6 +2119,16 @@ export interface PullRequestRefResult {
   access?: PullRequestAccess;
 }
 
+export const MAX_PULL_REQUEST_CHANGES = 20;
+
+export interface PullRequestChanges {
+  ref: PullRequestRef;
+  changes: GitChange[];
+  truncated: boolean;
+  unavailableReason: string | null;
+  access?: PullRequestAccess;
+}
+
 /**
  * Where a saved file ended up — or that the user closed the dialog.
  *
@@ -2690,6 +2700,10 @@ export interface GeniroApi {
    * per distinct repository instead of one per thread.
    */
   getPullRequestsByRef(refs: PullRequestRef[]): Promise<PullRequestRefResult[]>;
+  /** One entry per ref, in order; never rejects. */
+  getPullRequestChanges(
+    refs: readonly PullRequestRef[],
+  ): Promise<PullRequestChanges[]>;
   /**
    * Show one of the daemon's own files in Finder — the debug log.
    *
@@ -3024,6 +3038,7 @@ export const IPC = {
   pullBranch: 'geniro:pullBranch',
   carryChangesToBranch: 'geniro:carryChangesToBranch',
   getPullRequestsByRef: 'geniro:getPullRequestsByRef',
+  getPullRequestChanges: 'geniro:getPullRequestChanges',
   revealPath: 'geniro:revealPath',
   showInFinder: 'geniro:showInFinder',
   getAppStorage: 'geniro:getAppStorage',

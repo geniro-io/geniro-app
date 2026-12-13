@@ -44,7 +44,7 @@ const DIFF_TIMEOUT_MS = 20_000;
 const DIFF_MAX_BYTES = 8 * 1024 * 1024;
 
 /** Beyond this the list stops being something a person reads. */
-const MAX_CHANGES = 500;
+export const MAX_CHANGES = 500;
 
 /**
  * How many NEW files get their contents shown. Each costs its own git call, and
@@ -76,7 +76,7 @@ const MAX_UNTRACKED_BODIES = 25;
 const MAX_DIFF_LINES = 2_000;
 
 /** One body, cut to {@link MAX_DIFF_LINES} and SAYING so where it was cut. */
-function boundedDiff(diff: string | null): string | null {
+export function boundedDiff(diff: string | null): string | null {
   if (diff === null) {
     return null;
   }

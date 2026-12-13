@@ -188,6 +188,50 @@ describe('useChatChanges', () => {
     expect(getChangesSince.mock.calls.length).toBe(reads);
   });
 
+  it('is settled only once a read of the folders it names has answered, a failure included', async () => {
+    const releases: (() => void)[] = [];
+    let fails = false;
+    vi.stubGlobal('geniro', {
+      getChangesSince: () =>
+        new Promise<GitChanges>((resolve, reject) => {
+          releases.push(() =>
+            fails ? reject(new Error('ipc')) : resolve(reading([])),
+          );
+        }),
+    });
+    let latest: ChatChanges | null = null;
+    function Probe({ folders }: { folders: string[] }): null {
+      latest = useChatChanges(RUN_FOLDER, START_SHA, folders);
+      return null;
+    }
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+    const settle = async (): Promise<void> => {
+      await act(async () => {
+        releases.splice(0).forEach((release) => release());
+        await Promise.resolve();
+      });
+    };
+    const show = async (folders: string[]): Promise<void> => {
+      await act(async () => {
+        root?.render(<Probe folders={folders} />);
+      });
+    };
+
+    await show([]);
+    expect(latest!.settled).toBe(false);
+    await settle();
+    expect(latest!.settled).toBe(true);
+
+    fails = true;
+    await show([AGENT_WORKTREE]);
+    expect(latest!.settled).toBe(false);
+    await settle();
+    expect(latest!.settled).toBe(true);
+    expect(latest!.error).toContain('ipc');
+  });
+
   it('keeps each work folder’s own base beside its changes', async () => {
     const base = { sha: 'b'.repeat(40), ref: 'origin/feature/stack' };
     vi.stubGlobal('geniro', {

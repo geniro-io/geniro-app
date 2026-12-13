@@ -57,6 +57,7 @@ export interface ChatChanges {
   /** An IPC failure, which is a different thing from git having no answer. */
   error: string | null;
   loading: boolean;
+  settled: boolean;
   /**
    * The totals over `changes` and `elsewhere` together, or null until the
    * FIRST read of this folder lands.
@@ -112,6 +113,8 @@ export function useChatChanges(
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [read, setRead] = useState(false);
+  const readKey = `${cwd}\0${startSha}\0${foldersKey}`;
+  const [settledKey, setSettledKey] = useState<string | null>(null);
 
   // Bumped on every request; a reply carrying an older one is dropped. Last to
   // RESOLVE is not last to be asked for — a slow read of the previous thread
@@ -186,6 +189,7 @@ export function useChatChanges(
         .finally(() => {
           if (generation.current === mine) {
             setLoading(false);
+            setSettledKey(readKey);
           }
         });
     },
@@ -206,6 +210,7 @@ export function useChatChanges(
     setBaseSha(null);
     setError(null);
     setRead(false);
+    setSettledKey(null);
     lastReadAt.current = 0;
   }, [cwd, startSha]);
 
@@ -247,6 +252,7 @@ export function useChatChanges(
     baseSha,
     error,
     loading,
+    settled: settledKey === readKey,
     summary,
     refresh,
   };

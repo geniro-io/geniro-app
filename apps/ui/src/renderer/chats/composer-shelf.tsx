@@ -86,6 +86,7 @@ import { TeamNoteKindBadge } from './team-note-kind';
 import { waitingMessageReasonWords } from './thread-message-payload';
 import { ThreadUiMemoryContext, useThreadFlag } from './thread-ui-memory';
 import type { WorkflowEntry } from './transcript-groups';
+import type { HostReading } from './use-changes-source';
 import { unsentCommentsPhrase } from './use-review-comments';
 import { useSteadyShells } from './use-steady-shells';
 import { shelfThreadPullRequests } from './use-thread-pull-requests';
@@ -400,6 +401,7 @@ export function FolderChangesChip({
   summary,
   truncated = false,
   unsentComments = 0,
+  host = null,
   onOpen,
 }: {
   summary: ChangesSummary | null;
@@ -407,17 +409,19 @@ export function FolderChangesChip({
   truncated?: boolean;
   /** Review comments written on these changes and not sent to the agent yet. */
   unsentComments?: number;
+  host?: HostReading | null;
   onOpen: () => void;
 }): React.JSX.Element | null {
-  if (summary === null || summary.files === 0) {
+  const figures = host === null ? summary : host.summary;
+  const note = host?.note ?? null;
+  const floor = host === null ? truncated : host.partial;
+  if (note === null && (figures === null || figures.files === 0)) {
     return null;
   }
-  const noun = summary.files === 1 ? 'file' : 'files';
-  const changed = truncated
-    ? `More than ${summary.files} files changed since this chat started, and the line counts cover only those`
-    : `${summary.files} ${noun} changed since this chat started`;
-  const lines = linesPhrase(summary.added, summary.removed);
-  const label = `${changed}${lines === null ? '' : `, ${lines}`}${unsentComments > 0 ? `, ${unsentCommentsPhrase(unsentComments)}` : ''} — open the list`;
+  const noun = figures?.files === 1 ? 'file' : 'files';
+  const lines =
+    figures === null ? null : linesPhrase(figures.added, figures.removed);
+  const label = `${changesSentence(figures, floor, host !== null)}${lines === null ? '' : `, ${lines}`}${unsentComments > 0 ? `, ${unsentCommentsPhrase(unsentComments)}` : ''} — open the list${note === null ? '' : `. ${note}`}`;
   return (
     <button
       type="button"
@@ -431,15 +435,21 @@ export function FolderChangesChip({
         className: 'shrink-0',
       })}>
       <GitCompare aria-hidden="true" className="size-3.5 shrink-0" />
-      <span className="shrink-0 whitespace-nowrap tabular-nums">
-        {summary.files}
-        {truncated ? '+' : ''} {noun}
-      </span>
-      <DiffFigures
-        added={summary.added}
-        removed={summary.removed}
-        className="text-[11px]"
-      />
+      {figures === null ? (
+        <span className="shrink-0 whitespace-nowrap">Changes</span>
+      ) : (
+        <>
+          <span className="shrink-0 whitespace-nowrap tabular-nums">
+            {figures.files}
+            {floor ? '+' : ''} {noun}
+          </span>
+          <DiffFigures
+            added={figures.added}
+            removed={figures.removed}
+            className="text-[11px]"
+          />
+        </>
+      )}
       {unsentComments > 0 ? (
         <span
           data-slot="folder-changes-unsent"
@@ -453,6 +463,23 @@ export function FolderChangesChip({
       ) : null}
     </button>
   );
+}
+
+function changesSentence(
+  figures: ChangesSummary | null,
+  floor: boolean,
+  fromPullRequests: boolean,
+): string {
+  if (figures === null) {
+    return 'The changes of this thread’s pull requests are not counted';
+  }
+  const count = `${figures.files} ${figures.files === 1 ? 'file' : 'files'}`;
+  if (fromPullRequests) {
+    return `${floor ? 'At least ' : ''}${count} changed in this thread’s pull requests`;
+  }
+  return floor
+    ? `More than ${figures.files} files changed since this chat started, and the line counts cover only those`
+    : `${count} changed since this chat started`;
 }
 
 function linesPhrase(

@@ -13,8 +13,7 @@ const CANDIDATES_PER_ASK = 64;
  *
  * Read when the thread opens and whenever a turn ends, which is when an agent
  * can have made one. Only ever ADDS: a folder this thread worked in stays its
- * folder, and a worktree removed later drops out of the changes read instead.
- */
+ * folder, and a worktree removed later drops out of the changes read instead. */
 export function useRunWorkFolders(
   api: Pick<ChatsApi, 'readRunNamedPaths'> | null,
   runId: string | null,
@@ -22,7 +21,7 @@ export function useRunWorkFolders(
   /** When the thread started (ISO) — a worktree made before it is not its own. */
   startedAt: string | null,
   streaming: boolean,
-): readonly string[] {
+): { folders: readonly string[]; settled: boolean } {
   const [found, setFound] = useState<{
     runId: string | null;
     folders: readonly string[];
@@ -38,9 +37,16 @@ export function useRunWorkFolders(
   // The run asked about last: a thread opened mid-turn is asked once on open,
   // then again only as each turn ends.
   const askedFor = useRef<string | null>(null);
+  const [answeredFor, setAnsweredFor] = useState<string | null>(null);
+
+  const startedAtMs = startedAt === null ? Number.NaN : Date.parse(startedAt);
+  const askable =
+    api !== null &&
+    runId !== null &&
+    cwd !== null &&
+    !Number.isNaN(startedAtMs);
 
   useEffect(() => {
-    const startedAtMs = startedAt === null ? Number.NaN : Date.parse(startedAt);
     if (
       api === null ||
       runId === null ||
@@ -78,11 +84,20 @@ export function useRunWorkFolders(
           ? prev
           : { runId, folders: [...held, ...added] };
       });
-    })().catch(() => {
-      // Fail toward the folder alone: the chip then states the run folder's
-      // own changes, which is what it showed before work folders existed.
-    });
-  }, [api, runId, cwd, startedAt, streaming]);
+    })()
+      .catch(() => {
+        // Fail toward the folder alone: the chip then states the run folder's
+        // own changes, which is what it showed before work folders existed.
+      })
+      .finally(() => {
+        if (generation.current === mine) {
+          setAnsweredFor(runId);
+        }
+      });
+  }, [api, runId, cwd, startedAtMs, streaming]);
 
-  return found.runId === runId ? found.folders : NONE;
+  return {
+    folders: found.runId === runId ? found.folders : NONE,
+    settled: !askable || answeredFor === runId,
+  };
 }

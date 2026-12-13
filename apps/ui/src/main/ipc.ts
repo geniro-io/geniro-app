@@ -89,6 +89,7 @@ import {
   onboardingInputSchema,
   openTerminalSchema,
   pickFolderStartSchema,
+  pullRequestChangesRefsSchema,
   pullRequestRefsSchema,
   retractNotificationSchema,
   revealPathSchema,
@@ -125,7 +126,7 @@ import {
   practiceFolderNames,
   removePracticeFolder,
 } from './practice-folder';
-import { readPullRequestsByRef } from './pull-requests';
+import { readPullRequestChanges, readPullRequestsByRef } from './pull-requests';
 import { readFileLines } from './read-file-lines';
 import type { RemoteAccess } from './remote/remote-access';
 import { revealPath } from './reveal-path';
@@ -844,6 +845,9 @@ export function registerIpc(
   // becomes argv for `gh`.
   handle(IPC.getPullRequestsByRef, ALLOW_REMOTELY, (_event, refs: unknown) =>
     readPullRequestsByRef(pullRequestRefsSchema.parse(refs)),
+  );
+  handle(IPC.getPullRequestChanges, ALLOW_REMOTELY, (_event, refs: unknown) =>
+    readPullRequestChanges(pullRequestChangesRefsSchema.parse(refs)),
   );
 
   // Shape-validated here rather than trusted: this ends in an executable

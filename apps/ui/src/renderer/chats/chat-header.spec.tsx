@@ -1323,6 +1323,29 @@ describe('ChatHeader — the phone sheet and the desktop header’s changes', ()
     );
   });
 
+  it('says a changes count that is a floor, with its plus', () => {
+    stubPhoneViewport();
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        agentKind="claude"
+        changesCount={12}
+        changesTruncated
+        onOpenChanges={vi.fn()}
+      />,
+    );
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        '[data-slot="chat-header-menu"]',
+      )!.click();
+    });
+
+    const rows = [
+      ...document.querySelectorAll<HTMLButtonElement>('li > button'),
+    ].map((row) => row.textContent ?? '');
+    expect(rows.find((row) => row.includes('Changes'))).toContain('12+ files');
+  });
+
   it('draws no Changes button in the desktop header, whatever the count', () => {
     const el = render(
       <ChatHeader

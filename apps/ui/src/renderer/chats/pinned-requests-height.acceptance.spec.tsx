@@ -68,42 +68,45 @@ describe('PinnedRequests height', () => {
 });
 
 interface ChatMeasures {
-  dock: number;
-  transcript: number;
+  chat: number;
   draft: number;
-  overflow: number;
   cards: Record<string, number>;
 }
 
-const HEADER_PX = 32;
+const HEADER_PX = 52;
+const COMPOSER_REST_PX = 115;
+const DOCK_HEADER_PX = 32;
 
 const tall: DockCard = { ...question, id: 'pinned-height-tall' };
 
 /** jsdom lays nothing out, so the column's boxes are stated by the spec. */
 function layOut(measures: ChatMeasures): void {
-  const rect = (height: number, bottom: number): DOMRect =>
-    ({ height, bottom }) as DOMRect;
-  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
-    function (this: Element) {
-      switch (this.getAttribute('data-slot')) {
-        case 'pinned-request':
-          return rect(measures.dock, 0);
-        case 'transcript':
-          return rect(measures.transcript, 0);
+  const slotOf = (element: Element): string | null =>
+    element.getAttribute('data-slot');
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(
+    function (this: HTMLElement) {
+      switch (slotOf(this)) {
+        case 'header':
+          return HEADER_PX;
         case 'composer-field':
-          return rect(measures.draft, 0);
+          return measures.draft;
         case 'composer-dock':
-          return rect(0, 400 + measures.overflow);
+          return COMPOSER_REST_PX + measures.draft;
         default:
-          return rect(0, 400);
+          return 0;
       }
+    },
+  );
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(
+    function (this: Element) {
+      return slotOf(this) === 'column' ? measures.chat : 0;
     },
   );
   vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(
     function (this: Element) {
-      switch (this.getAttribute('data-slot')) {
+      switch (slotOf(this)) {
         case 'pinned-request-panel':
-          return HEADER_PX;
+          return DOCK_HEADER_PX;
         case 'pinned-request-cards': {
           const shown = this.querySelector(
             '[data-card]:not([hidden] [data-card])',
@@ -131,6 +134,7 @@ function Chat({
   });
   return (
     <div data-slot="column">
+      <div data-slot="header" />
       <div data-slot="transcript" style={{ minHeight: '40px' }} />
       {requests.length === 0 ? null : (
         <PinnedRequests
@@ -215,10 +219,8 @@ describe('a long draft under a pinned card', () => {
   }
 
   const cramped = (): ChatMeasures => ({
-    dock: 0,
-    transcript: 40,
+    chat: 450,
     draft: 147,
-    overflow: 24,
     cards: { [question.id]: 300 },
   });
 
@@ -226,7 +228,7 @@ describe('a long draft under a pinned card', () => {
     layOut(cramped());
     show([question]);
 
-    expect(draftRoom()).toBe('-77px');
+    expect(draftRoom()).toBe('43px');
   });
 
   it('has given way before the card is first painted', () => {
@@ -234,74 +236,58 @@ describe('a long draft under a pinned card', () => {
     const committed: string[] = [];
     show([question], { onCommit: () => committed.push(draftRoom()) });
 
-    expect(committed[0]).toBe('-77px');
+    expect(committed[0]).toBe('43px');
   });
 
-  it('is left the height it has where the card already has its room', () => {
-    layOut({
-      ...cramped(),
-      dock: 250,
-      overflow: 0,
-      cards: { [question.id]: 700 },
-    });
+  it('gives way as much in a chat drawn scaled on the graph', () => {
+    layOut(cramped());
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      height: 20,
+      bottom: 225,
+    } as DOMRect);
     show([question]);
 
-    expect(draftRoom()).toBe('197px');
+    expect(draftRoom()).toBe('43px');
   });
 
   it('takes no more from the draft than a short card and its header need', () => {
-    layOut({
-      ...cramped(),
-      dock: HEADER_PX + 90,
-      overflow: 0,
-      cards: { [question.id]: 90 },
-    });
+    layOut({ ...cramped(), cards: { [question.id]: 90 } });
     show([question]);
 
-    expect(draftRoom()).toBe('147px');
+    expect(draftRoom()).toBe('121px');
   });
 
   it('gives way again when the folded card is opened', () => {
-    layOut({ ...cramped(), dock: HEADER_PX, overflow: 0 });
+    layOut(cramped());
     show([question]);
     press('[data-slot="pinned-request-toggle"]');
-    expect(draftRoom()).toBe('147px');
+    expect(draftRoom()).toBe('211px');
 
     press('[data-slot="pinned-request-toggle"]');
 
-    expect(draftRoom()).toBe('-21px');
+    expect(draftRoom()).toBe('43px');
   });
 
   it('gives way when a taller card is picked on its tab', () => {
-    layOut({
-      ...cramped(),
-      dock: HEADER_PX + 60,
-      overflow: 0,
-      cards: { [question.id]: 60, [tall.id]: 300 },
-    });
+    layOut({ ...cramped(), cards: { [question.id]: 60, [tall.id]: 300 } });
     show([tall, question]);
-    expect(draftRoom()).toBe('147px');
+    expect(draftRoom()).toBe('151px');
 
     press('[role="tab"][aria-selected="false"]');
 
-    expect(draftRoom()).toBe('39px');
+    expect(draftRoom()).toBe('43px');
   });
 
   it('gives way when the card on screen grows', () => {
-    const measures = {
-      ...cramped(),
-      dock: HEADER_PX + 60,
-      overflow: 0,
-      cards: { [question.id]: 60 },
-    };
+    const measures = { ...cramped(), cards: { [question.id]: 60 } };
     layOut(measures);
     show([question]);
-    expect(draftRoom()).toBe('147px');
+    expect(draftRoom()).toBe('151px');
 
     measures.cards[question.id] = 300;
     resize('pinned-request-content');
 
-    expect(draftRoom()).toBe('39px');
+    expect(draftRoom()).toBe('43px');
   });
 
   it('gets its lines back when the chat grows', () => {
@@ -309,10 +295,10 @@ describe('a long draft under a pinned card', () => {
     layOut(measures);
     show([question]);
 
-    Object.assign(measures, { dock: 250, overflow: 0 });
+    measures.chat = 844;
     resize('column');
 
-    expect(draftRoom()).toBe('197px');
+    expect(draftRoom()).toBe('437px');
   });
 
   it('gives way once an archived chat with a pinned card is unarchived', () => {
@@ -322,7 +308,7 @@ describe('a long draft under a pinned card', () => {
 
     resize('composer-dock');
 
-    expect(draftRoom()).toBe('-77px');
+    expect(draftRoom()).toBe('43px');
   });
 
   it('is not limited once nothing is pinned', () => {

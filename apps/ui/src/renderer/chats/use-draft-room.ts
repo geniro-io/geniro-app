@@ -13,9 +13,6 @@ interface ChatColumn {
   cards: HTMLElement;
 }
 
-const heightOf = (element: Element): number =>
-  element.getBoundingClientRect().height;
-
 const draftIn = (composer: HTMLElement): HTMLElement | null =>
   composer.querySelector<HTMLElement>('[data-slot="composer-field"]');
 
@@ -38,29 +35,28 @@ function chatColumnOf(dock: HTMLElement | null): ChatColumn | null {
     : null;
 }
 
+// Layout sizes, never rects: a chat on the command center's graph is drawn scaled.
 function fitDraft(dock: HTMLElement | null): void {
   const chat = chatColumnOf(dock);
   const draft = chat === null ? null : draftIn(chat.composer);
-  if (dock === null || chat === null || draft === null) {
+  if (chat === null || draft === null) {
     return;
   }
-  const { column, transcript, composer, panel, cards } = chat;
+  const { column, transcript, panel, cards } = chat;
   const uncut = panel.scrollHeight + cards.scrollHeight - cards.clientHeight;
-  const overflow = Math.max(
+  const others = [...column.children].reduce(
+    (total, child) =>
+      child instanceof HTMLElement && child !== transcript && child !== dock
+        ? total + child.offsetHeight
+        : total,
     0,
-    composer.getBoundingClientRect().bottom -
-      column.getBoundingClientRect().bottom,
   );
-  const spare =
-    heightOf(transcript) -
-    (Number.parseFloat(getComputedStyle(transcript).minHeight) || 0) +
-    heightOf(dock) -
+  const room =
+    column.clientHeight -
+    (Number.parseFloat(getComputedStyle(transcript).minHeight) || 0) -
     Math.min(PINNED_CARD_ROOM_PX, uncut) -
-    overflow;
-  draft.style.setProperty(
-    DRAFT_ROOM,
-    `${Math.floor(heightOf(draft) + spare)}px`,
-  );
+    (others - draft.offsetHeight);
+  draft.style.setProperty(DRAFT_ROOM, `${room}px`);
 }
 
 export function useDraftRoom(

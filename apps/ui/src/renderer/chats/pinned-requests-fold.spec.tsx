@@ -3,6 +3,10 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import {
+  TranscriptCard,
+  TranscriptCardFooter,
+} from '../components/transcript-card';
 import { type DockCard, PinnedRequests } from './pinned-requests';
 
 (
@@ -116,5 +120,34 @@ describe('PinnedRequests with an analysis card beside a question', () => {
 
     draw([recommendations, lessons, later]);
     expect(shown()).toBe('pinned-later-question');
+  });
+});
+
+describe('PinnedRequests with a card that has its own buttons', () => {
+  it('sticks that footer to the panel’s foot, past the space the dock keeps under its cards', () => {
+    act(() => {
+      root.render(
+        <PinnedRequests
+          requests={[question]}
+          renderCard={() => (
+            <TranscriptCard>
+              <TranscriptCardFooter>
+                <button type="button">Apply</button>
+              </TranscriptCardFooter>
+            </TranscriptCard>
+          )}
+          askerOf={() => null}
+        />,
+      );
+    });
+    const padding = /pb-\[(\d+px)\]/.exec(
+      container.querySelector('[data-slot="pinned-request-cards"]')!.className,
+    )?.[1];
+    const footer = container.querySelector(
+      '[data-slot="transcript-card-footer"]',
+    )!;
+
+    expect(padding).toBeDefined();
+    expect(footer.className.split(' ')).toContain(`-bottom-[${padding}]`);
   });
 });

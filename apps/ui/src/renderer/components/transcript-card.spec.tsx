@@ -81,7 +81,7 @@ describe('TranscriptCardFooter', () => {
     )!;
     expect(footer.dataset.layout).toBe('docked');
     expect(footer.className).toMatch(/(^|\s)sticky(\s|$)/);
-    expect(footer.className).toContain('bottom-0');
+    expect(footer.className).toContain('-bottom-[10px]');
     expect(footer.className).toContain('bg-card');
     expect(card.className).toContain('overflow-clip');
     expect(card.className).not.toContain('overflow-hidden');
@@ -135,7 +135,7 @@ describe('TranscriptCardFooter', () => {
     );
     const classes = footer.className.split(' ');
     expect(classes).toContain('px-[12px]');
-    expect(classes).toContain('pb-[24px]');
+    expect(classes).toContain('pb-[12px]');
     expect(classes).not.toContain('px-0');
     expect(classes).not.toContain('pb-0');
   });

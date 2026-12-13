@@ -205,6 +205,12 @@ async function pressEnter(box: HTMLTextAreaElement): Promise<void> {
   });
 }
 
+function retryButton(): HTMLButtonElement {
+  return container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Retry queued message 1"]',
+  )!;
+}
+
 async function flush(): Promise<void> {
   for (let tick = 0; tick < 8; tick += 1) {
     await act(async () => {
@@ -358,7 +364,7 @@ describe('messaging a call’s callee directly', () => {
     ).toBeNull();
   });
 
-  it('keeps a message whose answer was lost in the queue, and Send now sends the same one again', async () => {
+  it('keeps a message whose answer was lost in the queue, and Retry sends the same one again', async () => {
     const send = vi
       .fn<CallMessageSend>()
       .mockRejectedValueOnce(
@@ -377,17 +383,79 @@ describe('messaging a call’s callee directly', () => {
       'still in the queue',
     );
 
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>(
-          'button[aria-label="Send queued message 1 now"]',
-        )!
-        .click(),
-    );
+    act(() => retryButton().click());
     await flush();
     expect(send).toHaveBeenCalledTimes(2);
     expect(send.mock.calls[1]![3]).toBe(send.mock.calls[0]![3]);
     expect(container.querySelector('[data-slot="queued-message"]')).toBeNull();
+  });
+
+  it('says a message stopped by a failed send waits for a Retry, and promises no send of its own', async () => {
+    const send = vi
+      .fn<CallMessageSend>()
+      .mockRejectedValueOnce(
+        new FetchError(new TypeError('Failed to fetch'), 'no answer'),
+      )
+      .mockResolvedValue(undefined);
+    render(<Harness block={blockOf()} send={send} />);
+    openBox();
+    await pressEnter(type('hello'));
+    await flush();
+
+    const row = container.querySelector('[data-slot="queued-message"]')!;
+    expect(row.querySelector('[data-slot="queued-when"]')).toBeNull();
+    expect(row.textContent).toContain('sending failed');
+    const summary = container.querySelector('[data-slot="queue-summary"]')!;
+    expect(summary.textContent).toContain('1 waiting for you');
+    expect(summary.getAttribute('title')).toBe(
+      '1 message queued — sending failed, so nothing goes out until you press Retry',
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+
+    act(() => retryButton().click());
+    await flush();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('[data-slot="queued-message"]')).toBeNull();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('sends what waits behind a failed message once that one is removed', async () => {
+    let fail: (err: Error) => void = () => {};
+    const send = vi
+      .fn<CallMessageSend>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            fail = reject;
+          }),
+      )
+      .mockResolvedValue(undefined);
+    render(<Harness block={blockOf()} send={send} />);
+    openBox();
+    await pressEnter(type('first'));
+    await pressEnter(type('second'));
+    await act(async () => {
+      fail(new FetchError(new TypeError('Failed to fetch'), 'no answer'));
+    });
+    await flush();
+    const rows = [
+      ...container.querySelectorAll('[data-slot="queued-message"]'),
+    ].map((row) => row.textContent);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain('sending failed');
+    expect(rows[1]).not.toContain('sending failed');
+    expect(send).toHaveBeenCalledTimes(1);
+
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Remove queued message 1"]',
+        )!
+        .click(),
+    );
+    await flush();
+    expect(send.mock.calls.map((call) => call[1])).toEqual(['first', 'second']);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('keeps a message the gateway could not hand on in the queue, under the id it went out with', async () => {
@@ -402,13 +470,7 @@ describe('messaging a call’s callee directly', () => {
     await pressEnter(type('hello'));
     await flush();
 
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>(
-          'button[aria-label="Send queued message 1 now"]',
-        )!
-        .click(),
-    );
+    act(() => retryButton().click());
     await flush();
     expect(send).toHaveBeenCalledTimes(2);
     expect(send.mock.calls[1]![3]).toBe(send.mock.calls[0]![3]);

@@ -35,8 +35,8 @@ export interface CallQueueState {
   inFlight: QueuedCallMessage | null;
   /** Nothing leaves the queue until a message is sent by hand. */
   paused: boolean;
-  /** The daemon's refusal that stopped the queue, until the next attempt. */
-  error: string | null;
+  /** The message whose failed send stopped the queue, until the next attempt. */
+  failed: { id: string; reason: string } | null;
   /**
    * A text-only message the daemon refused for good, handed back to the field
    * with the refusal, until the user sends or drops it.
@@ -48,7 +48,7 @@ export const EMPTY_CALL_QUEUE: CallQueueState = {
   messages: [],
   inFlight: null,
   paused: false,
-  error: null,
+  failed: null,
   returned: null,
 };
 
@@ -146,7 +146,7 @@ export function useCallMessageQueues(send: CallMessageSend): CallMessageQueues {
             ...s,
             messages: s.messages.filter((m) => m.id !== head.id),
             inFlight: head,
-            error: null,
+            failed: null,
           }));
           try {
             await send(
@@ -187,7 +187,7 @@ export function useCallMessageQueues(send: CallMessageSend): CallMessageQueues {
                     ...s,
                     inFlight: null,
                     messages: [head, ...s.messages],
-                    error: wait === undefined ? reason : null,
+                    failed: wait === undefined ? { id: head.id, reason } : null,
                   },
             );
             if (wait === undefined) {
@@ -217,7 +217,7 @@ export function useCallMessageQueues(send: CallMessageSend): CallMessageQueues {
     (target: CallTarget, text: string, images: SendMessageDtoImagesInner[]) => {
       update(target, (s) => ({
         ...s,
-        error: null,
+        failed: null,
         messages: [...s.messages, { id: randomId(), text, images }],
       }));
     },
@@ -259,14 +259,11 @@ export function useCallMessageQueues(send: CallMessageSend): CallMessageQueues {
 
   const remove = useLatestCallback(
     (target: CallTarget, id: string) => {
-      update(target, (s) => {
-        const messages = s.messages.filter((m) => m.id !== id);
-        return {
-          ...s,
-          messages,
-          error: messages.length === 0 ? null : s.error,
-        };
-      });
+      update(target, (s) => ({
+        ...s,
+        messages: s.messages.filter((m) => m.id !== id),
+        failed: s.failed?.id === id ? null : s.failed,
+      }));
     },
     [update],
   );

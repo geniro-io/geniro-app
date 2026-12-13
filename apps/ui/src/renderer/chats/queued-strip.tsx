@@ -73,6 +73,7 @@ export function QueuedStrip({
   onSteer,
   advancing = true,
   postingIds = NONE_POSTING,
+  failedId = null,
 }: {
   messages: readonly QueuedStripMessage[];
   /**
@@ -154,6 +155,8 @@ export function QueuedStrip({
    * anyway — which is exactly what happened while the strip could not tell.
    */
   postingIds?: ReadonlySet<string>;
+  /** The row whose send failed and stopped the queue: it says so and offers Retry. */
+  failedId?: string | null;
 }): React.JSX.Element | null {
   const [editingId, setEditingId] = useState<string | null>(null);
   const draft = useOwnLiveValue('');
@@ -228,6 +231,8 @@ export function QueuedStrip({
         const posting = postingIds.has(message.id);
         const outcome = steerOutcomes.get(message.id);
         const steer = posting ? 'sending' : (outcome?.state ?? null);
+        const failed = !posting && message.id === failedId;
+        const sendWord = failed ? 'Retry' : 'Send now';
         const heldReason = steer === 'held' ? (outcome?.reason ?? null) : null;
         // Pressed while the agent has no mid-turn channel: the reason is
         // drawn on the row, since a phone shows no tooltip.
@@ -451,7 +456,7 @@ export function QueuedStrip({
                     line this one-line box clips, rather than shrinking to an
                     ellipsis that reads as a stray mark. The empty first item
                     is what lets it wrap at all. */}
-                  {steer !== null || !waitsForUser ? (
+                  {steer !== null || failed || !waitsForUser ? (
                     <span
                       data-slot="queued-note"
                       className="flex h-4 min-w-0 shrink-[1000] flex-wrap overflow-hidden text-[11.5px] leading-4 text-hint">
@@ -471,6 +476,10 @@ export function QueuedStrip({
                               : undefined
                           }>
                           {steer === 'sending' ? 'sending…' : 'still queued'}
+                        </span>
+                      ) : failed ? (
+                        <span className="whitespace-nowrap">
+                          sending failed
                         </span>
                       ) : !waitsForUser ? (
                         // The when-note is a PROMISE, and a queue that waits for the
@@ -502,7 +511,11 @@ export function QueuedStrip({
                       SHELF_ACTION_CLASS,
                       'shrink-0 cursor-pointer text-[12px]',
                     )}
-                    aria-label={`Send queued message ${position} now`}
+                    aria-label={
+                      failed
+                        ? `Retry queued message ${position}`
+                        : `Send queued message ${position} now`
+                    }
                     // `aria-disabled`, never `disabled`: the shared Button sets
                     // `disabled:pointer-events-none`, so a truly disabled control
                     // never fires the hover that would render `title` — the one
@@ -519,11 +532,11 @@ export function QueuedStrip({
                       refusal !== null
                         ? refusal
                         : !turnInFlight
-                          ? 'Send now — it starts the next turn'
+                          ? `${sendWord} — it starts the next turn`
                           : (steerUnavailableReason ??
                             (steerInterrupts
-                              ? 'Send now — this stops what the agent is doing and answers this instead'
-                              : 'Send now — into the turn already running'))
+                              ? `${sendWord} — this stops what the agent is doing and answers this instead`
+                              : `${sendWord} — into the turn already running`))
                     }
                     onClick={() => {
                       if (steerBlocked) {
@@ -535,7 +548,7 @@ export function QueuedStrip({
                       }
                       onSteer(message.id);
                     }}>
-                    Send now
+                    {sendWord}
                   </button>
                   {/* Both withheld while the row's POST is in the air, and by
                     `aria-disabled` for the Send control's reason: the sentence
@@ -613,6 +626,7 @@ export function QueueSummary({
   paused,
   onTogglePause,
   flowingNote = 'the next goes out when this turn ends',
+  waitingNote = 'nothing is running, so the next waits for you to send it',
   advancing = true,
 }: {
   count: number;
@@ -621,6 +635,8 @@ export function QueueSummary({
   onTogglePause: () => void;
   /** When the next message leaves an unpaused queue, after the count. */
   flowingNote?: string;
+  /** Why nothing leaves an unpaused queue by itself, after the count. */
+  waitingNote?: string;
   /** Whether a running turn's ending will release the head (`QueuedStrip`'s). */
   advancing?: boolean;
 }): React.JSX.Element | null {
@@ -634,7 +650,7 @@ export function QueueSummary({
     ? `Queue paused — ${waiting} held until you send them`
     : advancing
       ? `${waiting} queued — ${flowingNote}`
-      : `${waiting} queued — nothing is running, so the next waits for you to send it`;
+      : `${waiting} queued — ${waitingNote}`;
   const summary = paused
     ? `${count} held`
     : advancing

@@ -496,6 +496,123 @@ describe('the page runtime', () => {
     });
   });
 
+  describe('unbroken runs', () => {
+    const PAGE = 360;
+    const LONG = 'synthetic/path/with/no/space/in/it';
+
+    beforeEach(() => {
+      vi.stubGlobal('requestAnimationFrame', (work: FrameRequestCallback) => {
+        setTimeout(() => work(0), 0);
+        return 0;
+      });
+      Object.defineProperty(document.documentElement, 'clientWidth', {
+        configurable: true,
+        get: () => PAGE,
+      });
+    });
+
+    afterEach(() => {
+      Reflect.deleteProperty(document.documentElement, 'clientWidth');
+      Reflect.deleteProperty(document.documentElement, 'scrollWidth');
+    });
+
+    // jsdom lays nothing out: the page runs over by what `over` says.
+    const overrunsBy = (over: () => number): void => {
+      Object.defineProperty(document.documentElement, 'scrollWidth', {
+        configurable: true,
+        get: () => PAGE + over(),
+      });
+    };
+    const broken = (selector: string): boolean =>
+      document.querySelector(selector)!.hasAttribute('data-geniro-break');
+
+    it('breaks the text holding the longest run while the page runs over, and stops once it fits', async () => {
+      document.body.innerHTML = `<p id="short">${LONG.slice(0, 20)}</p><p id="long">${LONG}</p>`;
+      overrunsBy(() => (broken('#long') ? 0 : 200));
+      run();
+      await flush();
+
+      expect([broken('#long'), broken('#short')]).toEqual([true, false]);
+    });
+
+    it('leaves a page that fits as it is', async () => {
+      document.body.innerHTML = `<p id="long">${LONG}</p>`;
+      overrunsBy(() => 0);
+      run();
+      await flush();
+
+      expect(broken('#long')).toBe(false);
+    });
+
+    it.each([
+      [
+        'a line the page keeps whole',
+        `<p id="text" style="white-space: nowrap">${LONG}</p>`,
+      ],
+      [
+        'a box that scrolls',
+        `<div style="overflow-x: auto"><p id="text">${LONG}</p></div>`,
+      ],
+      [
+        'a table',
+        `<table><tbody><tr><td id="text">${LONG}</td></tr></tbody></table>`,
+      ],
+      [
+        'text with a space to wrap at',
+        '<p id="text">short words only here</p>',
+      ],
+    ])('leaves %s alone', async (_case, html) => {
+      document.body.innerHTML = html;
+      overrunsBy(() => 200);
+      run();
+      await flush();
+
+      expect(broken('#text')).toBe(false);
+    });
+
+    it('takes its marks back when breaking takes nothing off what runs over', async () => {
+      document.body.innerHTML = `<p id="long">${LONG}</p>`;
+      overrunsBy(() => 540);
+      run();
+      await flush();
+
+      expect(broken('#long')).toBe(false);
+    });
+
+    it('breaks a run that appears later, and measures afresh when the page changes width', async () => {
+      let width = PAGE;
+      Object.defineProperty(document.documentElement, 'clientWidth', {
+        configurable: true,
+        get: () => width,
+      });
+      let over = 200;
+      overrunsBy(() =>
+        document.querySelector('#late[data-geniro-break]') === null ? over : 0,
+      );
+      run();
+      await flush();
+      document.body.insertAdjacentHTML('beforeend', `<p id="late">${LONG}</p>`);
+      await flush();
+      await flush();
+      expect(broken('#late')).toBe(true);
+
+      width = 1000;
+      over = 0;
+      document.querySelector('#late')!.removeAttribute('id');
+      window.dispatchEvent(new Event('resize'));
+      expect(document.querySelector('[data-geniro-break]')).toBeNull();
+    });
+
+    it('leaves a prototype’s text as it is', async () => {
+      document.body.innerHTML = `<p id="long">${LONG}</p>`;
+      overrunsBy(() => 200);
+      run('prototype');
+      await flush();
+
+      expect(broken('#long')).toBe(false);
+    });
+  });
+
   describe('answers', () => {
     interface Answers {
       saveAnswer: (name: string, value: unknown) => boolean;

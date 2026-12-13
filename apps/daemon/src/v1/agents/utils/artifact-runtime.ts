@@ -96,6 +96,8 @@ const WIDE_TABLE_ATTRIBUTE = 'data-geniro-wide';
 const TABLE_ROOM_PROPERTY = '--geniro-table-room';
 /** A table giving way in a full row is never held narrower: it would read as a strip. */
 const MIN_TABLE_ROOM = 160;
+/** Set on text let break inside a run with no space in it, so the page fits its width. */
+const BREAK_ATTRIBUTE = 'data-geniro-break';
 
 /**
  * How a table too wide for its box is held inside it, on every page under the
@@ -115,6 +117,17 @@ table[${WIDE_TABLE_ATTRIBUTE}] { display: block; box-sizing: border-box !importa
 `.trim();
 
 /**
+ * How text the runtime marked wraps: `anywhere` rather than `break-word`, so a
+ * flex or grid box holding the run may shrink below it, though never to a
+ * column of single letters. Never on a whole page, which would let every short
+ * column break inside its words.
+ */
+export const ARTIFACT_BREAK_STYLE = `
+[${BREAK_ATTRIBUTE}] { overflow-wrap: anywhere !important; min-width: min(100%, 8em) !important; }
+[${BREAK_ATTRIBUTE}] table { overflow-wrap: normal; }
+`.trim();
+
+/**
  * geniro's own helpers inside an artifact page, run BEFORE the page's script.
  *
  * The page loads its libraries from the CDNs its CSP admits; this is what makes
@@ -131,7 +144,9 @@ table[${WIDE_TABLE_ATTRIBUTE}] { display: block; box-sizing: border-box !importa
  * page that uses none of them pays for a few kilobytes of dead code.
  *
  * Under the house style it also keeps a wide table inside its card
- * ({@link ARTIFACT_TABLE_STYLE}), on a page already published too.
+ * ({@link ARTIFACT_TABLE_STYLE}) and lets a long unbroken run wrap where it
+ * would stretch the page ({@link ARTIFACT_BREAK_STYLE}), on a page already
+ * published too.
  *
  * It also repoints what a page's click-to-enlarge reads. The store copies a
  * picture in through its `<img src>` alone, so the same path left in the `href`
@@ -650,7 +665,63 @@ export function artifactRuntimeScript(kind: ArtifactKind | null): string {
     if (width > room + 1) hold(table, Math.floor(room));
   }
 
-  function fitWideTables() {
+  // ---- Unbroken runs ----
+  // A path, a URL or a hash has nowhere to wrap, and a flex or grid box grows
+  // to hold it, so the page runs wider than a phone. Only while it does, the
+  // text holding such a run is let break anywhere, the longest run first.
+  var BREAK = ${JSON.stringify(BREAK_ATTRIBUTE)};
+  var LONG_RUN = /\\S{16,}/g;
+
+  function overrun() {
+    return root.scrollWidth - root.clientWidth;
+  }
+
+  // Text the page keeps on one line, draws in a picture, or that a table or a
+  // scrolling box already holds.
+  function keptWhole(element) {
+    if (element.ownerSVGElement || element.closest('table, svg, script, style')) return true;
+    var white = getComputedStyle(element).whiteSpace;
+    if (white === 'nowrap' || white === 'pre') return true;
+    for (var node = element; node && node !== document.body; node = node.parentElement) {
+      if (/auto|scroll|hidden|clip/.test(getComputedStyle(node).overflowX)) return true;
+    }
+    return false;
+  }
+
+  function longRuns() {
+    var longest = new Map();
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (var node = walker.nextNode(); node; node = walker.nextNode()) {
+      var element = node.parentElement;
+      var runs = node.data.match(LONG_RUN);
+      if (!element || !runs) continue;
+      for (var i = 0; i < runs.length; i++) {
+        if (runs[i].length > (longest.get(element) || 0)) longest.set(element, runs[i].length);
+      }
+    }
+    return Array.from(longest.keys())
+      .filter(function (found) { return !found.hasAttribute(BREAK) && !keptWhole(found); })
+      .sort(function (a, b) { return longest.get(b) - longest.get(a); });
+  }
+
+  // Whether any text was marked. When breaking it takes nothing off what runs
+  // over, the cause is something else and the marks are taken back.
+  function breakLongRuns() {
+    if (!document.body) return false;
+    var before = overrun();
+    if (before <= 1) return false;
+    var found = longRuns();
+    var added = [];
+    for (var i = 0; i < found.length && overrun() > 1; i++) {
+      found[i].setAttribute(BREAK, '');
+      added.push(found[i]);
+    }
+    if (overrun() < before) return true;
+    added.forEach(function (element) { element.removeAttribute(BREAK); });
+    return false;
+  }
+
+  function fitPage() {
     // A table changes size as it is shown (a disclosure, a tab) or filled.
     var sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(function (entries) {
       requestAnimationFrame(function () {
@@ -658,7 +729,7 @@ export function artifactRuntimeScript(kind: ArtifactKind | null): string {
       });
     }) : null;
     var watched = new WeakSet();
-    function fitAll() {
+    function fitTables() {
       var tables = document.querySelectorAll('table');
       for (var i = 0; i < tables.length; i++) {
         if (sizes && !watched.has(tables[i])) {
@@ -668,34 +739,52 @@ export function artifactRuntimeScript(kind: ArtifactKind | null): string {
         fitTable(tables[i]);
       }
     }
-
-    // The room changes with the page's width alone: every table is measured
-    // afresh then.
-    var width = root.clientWidth;
-    window.addEventListener('resize', function () {
-      if (root.clientWidth === width) return;
-      width = root.clientWidth;
+    function releaseTables() {
       var marked = document.querySelectorAll('table[' + WIDE + ']');
       for (var i = 0; i < marked.length; i++) release(marked[i]);
-      fitAll();
-    });
+    }
+
+    // Tables first, so text breaks only for what no table explains; a table is
+    // then measured afresh without the run that stretched the page.
+    function fitAll() {
+      fitTables();
+      if (!breakLongRuns()) return;
+      releaseTables();
+      fitTables();
+    }
 
     var scheduled = false;
-    new MutationObserver(function () {
+    function schedule() {
       if (scheduled) return;
       scheduled = true;
       requestAnimationFrame(function () {
         scheduled = false;
         fitAll();
       });
-    }).observe(root, { childList: true, subtree: true });
+    }
+
+    // The room changes with the page's width alone: everything is measured
+    // afresh then.
+    var width = root.clientWidth;
+    window.addEventListener('resize', function () {
+      if (root.clientWidth === width) return;
+      width = root.clientWidth;
+      releaseTables();
+      var broken = document.querySelectorAll('[' + BREAK + ']');
+      for (var i = 0; i < broken.length; i++) broken[i].removeAttribute(BREAK);
+      fitAll();
+    });
+
+    new MutationObserver(schedule).observe(root, { childList: true, subtree: true });
+    // A disclosure opened or a tab shown changes the page's height alone.
+    if (sizes && document.body) new ResizeObserver(schedule).observe(document.body);
     window.addEventListener('load', fitAll);
     fitAll();
   }
 
   if (HOUSE) {
     ready(function () {
-      attempt('wide tables', fitWideTables);
+      attempt('page fit', fitPage);
     });
   }
 

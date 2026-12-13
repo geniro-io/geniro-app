@@ -12,6 +12,7 @@ import {
 } from './artifact-page';
 import { ARTIFACT_PALETTE_SCRIPT } from './artifact-palette';
 import {
+  ARTIFACT_BREAK_STYLE,
   ARTIFACT_LAYER_ORDER,
   ARTIFACT_TABLE_STYLE,
   ARTIFACT_THEME_EVENT,
@@ -404,8 +405,8 @@ describe('the house style', () => {
     ).not.toContain('geniro-house {');
   });
 
-  it('holds a wide table inside its box on every page but a prototype, in the layer a page’s own rules beat', () => {
-    const block = `<style data-geniro="tables">@layer geniro-elements {\n${ARTIFACT_TABLE_STYLE}\n}</style>`;
+  it('holds a wide table inside its box and wraps an unbroken run on every page but a prototype, in the layer a page’s own rules beat', () => {
+    const block = `<style data-geniro="tables">@layer geniro-elements {\n${ARTIFACT_TABLE_STYLE}\n${ARTIFACT_BREAK_STYLE}\n}</style>`;
 
     expect(renderArtifactPage('<p>x</p>')).toContain(block);
     expect(renderArtifactDocument('<p>x</p>')).toContain(block);

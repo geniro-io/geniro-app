@@ -10,7 +10,9 @@ import {
   session as electronSession,
   shell,
   type WebContents,
+  webContents,
   WebContentsView,
+  type WebFrameMain,
 } from 'electron';
 
 import {
@@ -61,7 +63,11 @@ export interface BrowserTab {
   /** Element refs of the last snapshot, bound to backend DOM node ids. */
   readonly refs: Map<string, number>;
   op: AgentOp | null;
-  /** A blank popup's opener until it commits its first web page, whose agent operation guards it meanwhile. */
+  /**
+   * The tab whose page opened this one, whose agent operation guards it too:
+   * for good when an agent caused the popup, until the first web page when a
+   * blank one was the user's. Null once the user sends the tab somewhere.
+   */
   openedFrom: BrowserTab | null;
   error: BrowserTabError | null;
   authRequest: BrowserAuthRequest | null;
@@ -127,6 +133,7 @@ export interface OpenTabOptions {
 interface NavigationEvent {
   url: string;
   isMainFrame?: boolean;
+  initiator?: WebFrameMain | null;
   preventDefault(): void;
 }
 
@@ -390,6 +397,7 @@ export class BrowserService {
     guest: WebContents | undefined,
   ): WebContents {
     const chat = this.chatOf(opener.runId);
+    const op = this.operationOf(opener);
     chat.counter += 1;
     const tab = this.addTab(
       chat,
@@ -403,10 +411,12 @@ export class BrowserService {
         session: opener.session,
         partition: opener.partition,
         ownCookiesLabel: opener.ownCookiesLabel,
-        openedBy: this.operationOf(opener)?.memberName ?? null,
+        openedBy: op?.memberName ?? null,
         name: null,
         color: null,
-        ...(isBlankUrl(details.url) ? { openedFrom: opener } : {}),
+        ...(op !== null || isBlankUrl(details.url)
+          ? { openedFrom: opener }
+          : {}),
       },
     );
     if (guest === undefined && !isBlankUrl(details.url)) {
@@ -450,6 +460,7 @@ export class BrowserService {
     const url = resolveAddress(input);
     if (url !== null) {
       this.noteUserAddress(runId, url);
+      tab.openedFrom = null;
       this.loadUrl(tab, url);
     }
   }
@@ -1009,6 +1020,13 @@ export class BrowserService {
     );
   }
 
+  /** The agent operation on the tab whose page sent another tab somewhere through its window handle or name. */
+  private operationBehind({ initiator }: NavigationEvent): AgentOp | null {
+    const contents = initiator ? webContents.fromFrame(initiator) : undefined;
+    const tab = contents && this.byContents.get(contents);
+    return tab === undefined ? null : this.operationOf(tab);
+  }
+
   private watch(tab: BrowserTab): void {
     const contents = tab.view.webContents;
     const refresh = (): void => this.emitRun(tab.runId);
@@ -1031,7 +1049,7 @@ export class BrowserService {
         httpStatusText: string,
       ) => {
         tab.refs.clear();
-        if (isWebUrl(url)) {
+        if (isWebUrl(url) && tab.openedBy === null) {
           tab.openedFrom = null;
         }
         const cause = proxyConnectFailure(httpResponseCode, httpStatusText);
@@ -1094,7 +1112,8 @@ export class BrowserService {
         event.preventDefault();
         return;
       }
-      if (this.operationOf(tab)?.permitsNavigation(event.url) === false) {
+      const op = this.operationOf(tab) ?? this.operationBehind(event);
+      if (op?.permitsNavigation(event.url) === false) {
         event.preventDefault();
       }
     };

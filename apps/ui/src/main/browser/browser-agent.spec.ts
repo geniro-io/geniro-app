@@ -197,6 +197,71 @@ describe('runBrowserAgentRequest', () => {
     expect(text).not.toContain('SECRET-VALUE-123');
   });
 
+  describe('a window the page opened during the operation', () => {
+    const withPopup = (): Rig & { popup: Rig['contents'] } => {
+      const base = rig();
+      const { contents: popup, tab } = rig();
+      Object.assign(popup, { isLoading: () => true });
+      Object.assign(tab, { id: 't2', openedFrom: base.tab });
+      base.host.listTabs = () => [base.tab, tab];
+      base.host.openTab = vi.fn(async (_runId, _url, options) => {
+        base.host.attachAgentOp(base.tab, options!.agentOp as AgentOp);
+        return 't1';
+      });
+      base.debug.handlers['Runtime.evaluate'] = () => ({
+        result: { type: 'number', value: 1 },
+      });
+      base.loadUrl.mockImplementation(() => {
+        setTimeout(() => {
+          base.contents.emit('did-navigate', {}, 'https://good.test/', 200, '');
+          base.contents.emit('did-stop-loading');
+        }, 0);
+      });
+      return { ...base, popup };
+    };
+    const evaluate: BrowserOp = {
+      kind: 'evaluate',
+      tab: 't1',
+      expression: 'open("/signin")',
+    };
+
+    it.each<BrowserOp>([
+      evaluate,
+      { kind: 'navigate', tab: 't1', url: 'https://good.test/next' },
+      { kind: 'open', url: 'https://good.test/' },
+    ])(
+      'is waited for by $kind, so a redirect it was refused is the answer',
+      async (op) => {
+        const { host, tab, popup } = withPopup();
+        const reply = runBrowserAgentRequest(host, request(op, ['good.test']));
+        await vi.waitFor(() =>
+          expect(popup.listenerCount('did-stop-loading')).toBe(1),
+        );
+
+        tab.op?.permitsNavigation('https://evil.test/');
+        popup.emit('did-stop-loading');
+
+        expect(await reply).toMatchObject({
+          ok: false,
+          error: expect.stringContaining('Navigation to evil.test needs'),
+        });
+      },
+    );
+
+    it('is not waited for once it closed', async () => {
+      const { host, popup } = withPopup();
+      const reply = runBrowserAgentRequest(
+        host,
+        request(evaluate, ['good.test']),
+      );
+      await vi.waitFor(() => expect(popup.listenerCount('destroyed')).toBe(1));
+
+      popup.emit('destroyed');
+
+      expect(await reply).toMatchObject({ ok: true, text: '1' });
+    }, 2_000);
+  });
+
   it('cancels an agent navigation to an unapproved host', async () => {
     const { host, loadUrl, contents } = rig();
     loadUrl.mockImplementation((tab: BrowserTab) => {

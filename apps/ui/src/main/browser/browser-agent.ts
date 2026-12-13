@@ -250,10 +250,12 @@ function waitForLoad(tab: BrowserTab, ms: number): Promise<void> {
     const done = (): void => {
       clearTimeout(timer);
       contents.removeListener('did-stop-loading', done);
+      contents.removeListener('destroyed', done);
       resolve();
     };
     const timer = setTimeout(done, ms);
     contents.on('did-stop-loading', done);
+    contents.on('destroyed', done);
   });
 }
 
@@ -352,6 +354,7 @@ async function navigateTab(
     ) {
       await waitForLoad(ctx.tab, deadline - Date.now());
     }
+    await loadsEnd(popupsOf(ctx.host, ctx.tab), deadline - Date.now());
   } finally {
     commit.stop();
   }
@@ -397,12 +400,25 @@ function checkOp(op: AgentOp): void {
   }
 }
 
+const popupsOf = (host: BrowserAgentHost, tab: BrowserTab): BrowserTab[] =>
+  host.listTabs(tab.runId).filter((other) => other.openedFrom === tab);
+
+/** An operation waits for the windows its page opened too, so a redirect in one meets its guard. */
+async function loadsEnd(tabs: BrowserTab[], ms: number): Promise<void> {
+  await Promise.all(
+    tabs
+      .filter((tab) => tab.view.webContents.isLoading())
+      .map((tab) => waitForLoad(tab, Math.min(ms, SETTLE_LOAD_WAIT_MS))),
+  );
+}
+
 async function settle(ctx: Ctx): Promise<void> {
   ctx.op.step = 'waiting for the page to settle';
   await sleep(SETTLE_MS);
-  if (ctx.tab.view.webContents.isLoading()) {
-    await waitForLoad(ctx.tab, SETTLE_LOAD_WAIT_MS);
-  }
+  await loadsEnd(
+    [ctx.tab, ...popupsOf(ctx.host, ctx.tab)],
+    SETTLE_LOAD_WAIT_MS,
+  );
   checkOp(ctx.op);
 }
 
@@ -672,10 +688,12 @@ async function openOp(
           throw new AgentError(AGENT_STOP_SENTENCE);
         };
         await giveUpIfAborted();
+        const deadline = Date.now() + LOAD_WAIT_MS;
         const loaded = waitForLoad(tab, LOAD_WAIT_MS);
         agentOp.step = LOADING_STEP;
         host.loadUrl(tab, url);
         await loaded;
+        await loadsEnd(popupsOf(host, tab), deadline - Date.now());
         await giveUpIfAborted();
         checkOp(agentOp);
         const contents = tab.view.webContents;

@@ -677,7 +677,7 @@ describe('recommendations payload readers', () => {
     const apply = { cardSeq: 5, ids: ['W-1'] };
     expect(
       readApply(item(6, 'message', { text: 'apply', apply }, 'user')),
-    ).toEqual({ ...apply, action: null });
+    ).toEqual({ ...apply, action: null, choices: {} });
     expect(
       readApply(
         item(
@@ -820,5 +820,125 @@ describe('a tool item', () => {
     expect(
       withTool({ subjectKind: 'tool', subject: 'x', verdict: 'delete' }),
     ).toBeNull();
+  });
+});
+describe("a card's instruction findings", () => {
+  const size = (chars: number) => ({ chars, approxTokens: chars / 4 });
+  const change = {
+    team: { before: size(400), after: size(360) },
+    members: [{ memberId: 'builder', before: size(200), after: size(160) }],
+  };
+  const edit = { path: 'members/builder/role', before: 'Old', after: null };
+  const itemOf = (extra: Record<string, unknown>) =>
+    readRecommendations(
+      item(5, 'recommendations', {
+        ...CARD,
+        items: [{ ...CARD.items[0], ...extra }],
+      }),
+    )!.items[0]!;
+
+  it('reads the finding, its sources, its edits and their size', () => {
+    const read = itemOf({
+      finding: 'duplicate',
+      sources: [{ path: 'stages/review/goal', quote: 'the words' }],
+      changes: [edit, { path: 'name', before: null, after: 'New' }],
+      textChange: change,
+    });
+
+    expect(read).toMatchObject({
+      finding: 'duplicate',
+      sources: [{ path: 'stages/review/goal', quote: 'the words' }],
+      changes: [edit, { path: 'name', before: null, after: 'New' }],
+      textChange: change,
+    });
+  });
+
+  it("reads a contradiction's options, each with its own edits and size", () => {
+    const read = itemOf({
+      finding: 'contradiction',
+      options: [
+        {
+          id: 'a',
+          label: 'First',
+          consequence: 'Stops',
+          changes: [edit],
+          textChange: change,
+        },
+        { id: 'b', label: 'Second', consequence: 'Goes on' },
+        { id: 'z', label: 'No such option', consequence: 'x' },
+      ],
+    });
+
+    expect(read.options).toEqual([
+      {
+        id: 'a',
+        label: 'First',
+        consequence: 'Stops',
+        changes: [edit],
+        textChange: change,
+      },
+      { id: 'b', label: 'Second', consequence: 'Goes on' },
+    ]);
+  });
+
+  it('keeps the item and drops what does not read, never a part of its edits', () => {
+    const read = itemOf({
+      finding: 'typo',
+      sources: [{ path: 'a', quote: 'kept' }, { path: 'b' }],
+      changes: [edit, { path: 'name', before: null, after: null }],
+      textChange: { team: { before: size(1) }, members: [] },
+      options: 'none',
+    });
+
+    expect(read.id).toBe('W-1');
+    expect(read.sources).toEqual([{ path: 'a', quote: 'kept' }]);
+    for (const key of ['finding', 'changes', 'textChange', 'options']) {
+      expect(read).not.toHaveProperty(key);
+    }
+  });
+
+  it('reads an older card as having none of them', () => {
+    const card = readRecommendations(item(5, 'recommendations', CARD))!;
+
+    expect(card.instructionReview).toBeNull();
+    for (const key of [
+      'finding',
+      'sources',
+      'changes',
+      'textChange',
+      'options',
+    ]) {
+      expect(card.items[0]).not.toHaveProperty(key);
+    }
+  });
+
+  it('reads the review of the team text, its scope only when whole', () => {
+    const review = (instructionReview: unknown) =>
+      readRecommendations(
+        item(5, 'recommendations', { ...CARD, instructionReview }),
+      )!.instructionReview;
+    const scope = { fields: 24, members: 3, chars: 400, approxTokens: 100 };
+
+    expect(review({ checked: 'Compared.', scope })).toEqual({
+      checked: 'Compared.',
+      scope,
+    });
+    expect(review({ checked: 'Compared.', scope: { fields: 2 } })).toEqual({
+      checked: 'Compared.',
+      scope: null,
+    });
+    expect(review({ scope })).toBeNull();
+  });
+
+  it("reads an Apply's picked options, dropping one that is no option", () => {
+    const apply = {
+      cardSeq: 5,
+      ids: ['W-1'],
+      choices: { 'W-1': 'b', 'W-2': 'z', 'W-3': 4 },
+    };
+
+    expect(
+      readApply(item(6, 'message', { text: 'apply', apply }, 'user'))?.choices,
+    ).toEqual({ 'W-1': 'b' });
   });
 });

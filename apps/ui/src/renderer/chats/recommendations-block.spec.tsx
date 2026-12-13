@@ -3,10 +3,16 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ITEMS, SYSTEM_ITEMS } from '../__fixtures__/recommendations';
+import {
+  INSTRUCTION_ITEMS,
+  ITEMS,
+  SYSTEM_ITEMS,
+} from '../__fixtures__/recommendations';
 import {
   RecommendationsApplyContext,
   RecommendationsKeepContext,
+  RecommendationsMeasureContext,
+  type RecommendationsMeasurer,
   type SystemRecommendationsApplier,
   SystemRecommendationsApplyContext,
 } from './recommendations-apply-context';
@@ -45,10 +51,12 @@ const ENTRY: RecommendationsEntry = {
     hotspots: [],
     members: [],
     sourceKind: 'team',
+    instructionReview: null,
     items: ITEMS,
   },
   applied: null,
   appliedAction: null,
+  appliedChoices: {},
   outcomes: {},
 };
 
@@ -93,7 +101,7 @@ describe('RecommendationsBlock', () => {
     await click(button(el, 'W-1'));
     await click(button(el, APPLY));
 
-    expect(apply).toHaveBeenCalledWith('analysis', 5, ['W-1']);
+    expect(apply).toHaveBeenCalledWith('analysis', 5, ['W-1'], {});
     expect(
       el
         .querySelector('[data-slot="recommendations-card"]')!
@@ -272,5 +280,99 @@ describe('RecommendationsBlock — Keep as report', () => {
     });
 
     expect(container.textContent).toContain('You kept it as a report');
+  });
+});
+describe('RecommendationsBlock: a contradiction', () => {
+  const entry: RecommendationsEntry = {
+    ...ENTRY,
+    card: { ...ENTRY.card, items: INSTRUCTION_ITEMS },
+  };
+  const mount = async (
+    props: {
+      entry?: RecommendationsEntry;
+      apply?: (...args: unknown[]) => Promise<void>;
+      measure?: RecommendationsMeasurer;
+    } = {},
+  ): Promise<HTMLDivElement> => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <ThreadUiMemoryContext.Provider value="analysis-choice">
+          <RecommendationsApplyContext.Provider value={props.apply ?? vi.fn()}>
+            <RecommendationsMeasureContext.Provider
+              value={props.measure ?? null}>
+              <RecommendationsBlock entry={props.entry ?? entry} />
+            </RecommendationsMeasureContext.Provider>
+          </RecommendationsApplyContext.Provider>
+        </ThreadUiMemoryContext.Provider>,
+      );
+    });
+    return container;
+  };
+  const radio = (el: HTMLElement, option: string): HTMLInputElement =>
+    el.querySelector<HTMLInputElement>(
+      `[data-slot="recommendation-option"][data-option="${option}"] input`,
+    )!;
+
+  afterEach(() => {
+    localStorage.clear();
+    vi.useRealTimers();
+  });
+
+  it('keeps the pick through a redraw of the row, sends it with Apply, and keeps it marked', async () => {
+    const apply = vi.fn().mockResolvedValue(undefined);
+    const first = await mount({ apply });
+    await act(async () => radio(first, 'b').click());
+    act(() => root?.unmount());
+    first.remove();
+
+    const again = await mount({ apply });
+    expect(radio(again, 'b').checked).toBe(true);
+    await click(button(again, APPLY));
+
+    expect(apply).toHaveBeenCalledWith('analysis', 5, ['W-11'], {
+      'W-11': 'b',
+    });
+    expect(radio(again, 'b').checked).toBe(true);
+    expect(radio(again, 'b').disabled).toBe(true);
+  });
+
+  it('marks the option the stored Apply names, over what this window picked', async () => {
+    const first = await mount();
+    await act(async () => radio(first, 'b').click());
+    act(() => root?.unmount());
+    first.remove();
+
+    const applied = await mount({
+      entry: {
+        ...entry,
+        applied: ['W-11'],
+        appliedChoices: { 'W-11': 'a' },
+      },
+    });
+
+    expect([radio(applied, 'a').checked, radio(applied, 'b').checked]).toEqual([
+      true,
+      false,
+    ]);
+  });
+
+  it('measures the ticked items for this card of this run', async () => {
+    vi.useFakeTimers();
+    const measure = vi
+      .fn<RecommendationsMeasurer>()
+      .mockResolvedValue({ textChange: null, unavailable: null });
+    const el = await mount({ measure });
+
+    await act(async () => radio(el, 'a').click());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+
+    expect(measure).toHaveBeenCalledWith('analysis', 5, ['W-11'], {
+      'W-11': 'a',
+    });
   });
 });

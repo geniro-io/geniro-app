@@ -67,6 +67,8 @@ import {
   RecommendationsApplyContext,
   RecommendationsKeepContext,
   type RecommendationsKeeper,
+  RecommendationsMeasureContext,
+  type RecommendationsMeasurer,
   type SystemRecommendationsApplier,
   SystemRecommendationsApplyContext,
 } from './recommendations-apply-context';
@@ -201,6 +203,7 @@ export function ChatProviders({
   jumpMark = null,
   applyRecommendations = null,
   keepRecommendations = null,
+  measureRecommendations = null,
   applySystemRecommendations = null,
   notSent = null,
   chatActions = null,
@@ -295,6 +298,11 @@ export function ChatProviders({
    * Absent draws no Keep button.
    */
   keepRecommendations?: RecommendationsKeeper | null;
+  /**
+   * What a recommendations card's ticked items would bring the team's text to —
+   * see `RecommendationsMeasureContext`. Absent draws no combined figure.
+   */
+  measureRecommendations?: RecommendationsMeasurer | null;
   /**
    * A system analysis report's button — see `SystemRecommendationsApplyContext`.
    * Absent draws a system card read-only.
@@ -398,7 +406,12 @@ export function ChatProviders({
                                                                     value={
                                                                       keepRecommendations
                                                                     }>
-                                                                    {children}
+                                                                    <RecommendationsMeasureContext.Provider
+                                                                      value={
+                                                                        measureRecommendations
+                                                                      }>
+                                                                      {children}
+                                                                    </RecommendationsMeasureContext.Provider>
                                                                   </RecommendationsKeepContext.Provider>
                                                                 </QueuedMessagesContext.Provider>
                                                               </ThreadStartReaderContext.Provider>

@@ -768,6 +768,8 @@ export interface RecommendationsEntry {
   applied: string[] | null;
   /** Which button that Apply was: `report` keeps the card as a report and starts nothing. */
   appliedAction: RecommendationApplyAction | null;
+  /** The option that Apply picked for each contradiction, by item id. */
+  appliedChoices: Record<string, string>;
   outcomes: Record<string, RecommendationOutcomeView>;
 }
 
@@ -3307,6 +3309,7 @@ export function recommendationsEntryOf(
     card,
     applied: apply?.ids ?? null,
     appliedAction: apply?.action ?? null,
+    appliedChoices: apply?.choices ?? {},
     outcomes: settlement.outcomes.get(item.seq) ?? {},
   };
 }

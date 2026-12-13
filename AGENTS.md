@@ -64,7 +64,7 @@ Stack: TypeScript 6, Node 24.15+, NestJS 12 (Fastify), MikroORM + better-sqlite3
 
 ## Code search
 
-Search with grep and Read. CodeGraph is off in this repository: build no index for it, neither when you create or prepare a worktree nor later, and use none of its tools.
+Search with grep and Read. CodeGraph is off since 2026-12 (GEN-727) and is re-checked in January: no CodeGraph queries and no index builds.
 
 ---
 

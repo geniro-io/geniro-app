@@ -2,8 +2,12 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 
 import {
+  CONTRADICTION_ITEM,
+  DUPLICATE_ITEM,
   EXTERNAL_ITEM,
   HOTSPOTS,
+  INSTRUCTION_ITEMS,
+  INSTRUCTION_REVIEW,
   ITEMS,
   LOOK,
   MEMBERS,
@@ -15,7 +19,14 @@ import {
   TIMING,
 } from '../__fixtures__/recommendations';
 import type { ProjectRef } from '../projects/use-projects';
-import { RecommendationsCard } from './recommendations-card';
+import {
+  type MeasureTextChange,
+  type RecommendationTextChangeView,
+} from './recommendation-text-change';
+import {
+  RecommendationsCard,
+  type RecommendationView,
+} from './recommendations-card';
 
 /** Selecting, with a working Apply that moves the card to "applying". */
 function SelectingDemo(): React.JSX.Element {
@@ -374,5 +385,125 @@ export const SystemToolItem: Story = {
         actions={{ projects: SYSTEM_PROJECTS, onAction: () => undefined }}
       />
     </div>
+  ),
+};
+const size = (chars: number) => ({
+  chars,
+  approxTokens: Math.round(chars / 4),
+});
+
+const measureDuplicate: MeasureTextChange = () =>
+  Promise.resolve({
+    textChange: DUPLICATE_ITEM.textChange!,
+    unavailable: null,
+  });
+
+function InstructionDemo({
+  items = INSTRUCTION_ITEMS,
+  picked = false,
+  width = 600,
+  measure = measureDuplicate,
+}: {
+  items?: RecommendationView[];
+  picked?: boolean;
+  width?: number;
+  measure?: MeasureTextChange;
+}): React.JSX.Element {
+  const [applied, setApplied] = useState<string[] | null>(null);
+  const [ticked, setTicked] = useState<readonly string[]>(
+    picked ? ['W-11'] : [],
+  );
+  const [choices, setChoices] = useState<Record<string, string>>(
+    picked ? { 'W-11': 'a' } : {},
+  );
+  const [open, setOpen] = useState<ReadonlySet<string>>(
+    new Set(['W-10:change', 'W-10:why']),
+  );
+  return (
+    <div style={{ maxWidth: width }}>
+      <RecommendationsCard
+        look={LOOK}
+        summary={null}
+        timing={null}
+        team
+        items={items}
+        applied={applied}
+        outcomes={{}}
+        instructionReview={INSTRUCTION_REVIEW}
+        measure={measure}
+        selection={{
+          picked: ticked,
+          setPicked: setTicked,
+          choices,
+          setChoice: (id, option) =>
+            setChoices((current) => ({ ...current, [id]: option })),
+        }}
+        appliedChoices={choices}
+        folds={{
+          isOpen: (key) => open.has(key),
+          toggle: (key) =>
+            setOpen((current) => {
+              const next = new Set(current);
+              if (!next.delete(key)) {
+                next.add(key);
+              }
+              return next;
+            }),
+        }}
+        onApply={setApplied}
+      />
+    </div>
+  );
+}
+
+export const InstructionFindings: Story = { render: () => <InstructionDemo /> };
+
+export const ContradictionPicked: Story = {
+  render: () => <InstructionDemo items={[CONTRADICTION_ITEM]} picked />,
+};
+
+export const NoFindings: Story = {
+  render: () => <InstructionDemo items={[]} />,
+};
+
+const HUGE: RecommendationTextChangeView = {
+  team: { before: size(999_999), after: size(1) },
+  members: [
+    {
+      memberId: 'a-reviewer-with-a-forty-character-id-xyz',
+      before: size(999_999),
+      after: size(1),
+    },
+  ],
+};
+
+export const LongTextsAndIds: Story = {
+  render: () => (
+    <InstructionDemo
+      width={358}
+      measure={() => Promise.resolve({ textChange: HUGE, unavailable: null })}
+      items={[
+        {
+          ...DUPLICATE_ITEM,
+          title:
+            'The push rule is written twice, once in the shared block every member gets and once again in the builder’s own instructions, in slightly different words',
+          textChange: HUGE,
+          sources: [
+            {
+              path: 'members/a-reviewer-with-a-forty-character-id-xyz/instructions',
+              quote: 'Never push to main. '.repeat(30),
+            },
+          ],
+          changes: [
+            {
+              path: 'members/a-reviewer-with-a-forty-character-id-xyz/instructions',
+              before: 'Never push to main. '.repeat(40),
+              after: 'Never push to main.',
+            },
+          ],
+        },
+        CONTRADICTION_ITEM,
+      ]}
+    />
   ),
 };

@@ -1,4 +1,5 @@
 import { formatUsd } from '../chats/agent-activity';
+import type { InstructionReviewView } from '../components/recommendation-text-change';
 import type {
   MemberAssessmentView,
   RecommendationHotspotView,
@@ -544,4 +545,157 @@ export const MEMBERS: MemberAssessmentView[] = [
     ],
     items: [],
   },
+];
+export const INSTRUCTION_REVIEW: InstructionReviewView = {
+  checked:
+    'Compared every shared block and each member’s own instructions: one rule is written twice and two rules on who merges contradict each other.',
+  scope: { fields: 24, members: 3, chars: 12_300, approxTokens: 3075 },
+};
+
+const size = (chars: number) => ({
+  chars,
+  approxTokens: Math.round(chars / 4),
+});
+
+/** A duplicate the team's text alone shows: no run cost, one copy removed. */
+export const DUPLICATE_ITEM: RecommendationView = recommendation('W-10', {
+  finding: 'duplicate',
+  kind: 'instructions',
+  location: 'builder',
+  title: 'The push rule is written twice',
+  change: 'Remove the second copy of the push rule from the builder.',
+  rootCause:
+    'The same rule sits in a shared block and in the builder’s own instructions.',
+  evidence: [],
+  minutesSaved: 0,
+  costSavedUsd: null,
+  outcome: null,
+  basis: 'the team text alone',
+  risk: 'low',
+  riskNote: 'the builder keeps the rule only through the shared block',
+  sources: [
+    {
+      path: 'instructionBlocks/settings/text',
+      quote: 'Never push to main; open a draft pull request.',
+    },
+    {
+      path: 'members/builder/instructions',
+      quote: 'Do not push to main. Open a draft pull request.',
+    },
+  ],
+  changes: [
+    {
+      path: 'members/builder/instructions',
+      before:
+        'Build the change.\nDo not push to main. Open a draft pull request.\nReport what you did.',
+      after: 'Build the change.\nReport what you did.',
+    },
+  ],
+  textChange: {
+    team: { before: size(12_300), after: size(11_060) },
+    members: [{ memberId: 'builder', before: size(5200), after: size(3960) }],
+  },
+});
+
+export const WORDY_ITEM: RecommendationView = recommendation('W-12', {
+  finding: 'verbose',
+  kind: 'instructions',
+  location: 'reviewer',
+  title: 'The reviewer’s opening paragraph says nothing',
+  change: 'Cut the opening paragraph.',
+  evidence: [],
+  minutesSaved: 0,
+  costSavedUsd: null,
+  outcome: null,
+  basis: 'the team text alone',
+  sources: [
+    {
+      path: 'members/reviewer/instructions',
+      quote: 'You are a very careful reviewer who always does a great job.',
+    },
+  ],
+  changes: [
+    {
+      path: 'members/reviewer/instructions',
+      before:
+        'You are a very careful reviewer who always does a great job.\nRead the diff.',
+      after: 'Read the diff.',
+    },
+  ],
+  textChange: {
+    team: { before: size(12_300), after: size(12_238) },
+    members: [{ memberId: 'reviewer', before: size(3100), after: size(3038) }],
+  },
+});
+
+/** Two rules that cannot both be followed, with two ways out. */
+export const CONTRADICTION_ITEM: RecommendationView = recommendation('W-11', {
+  finding: 'contradiction',
+  kind: 'instructions',
+  location: 'reviewer',
+  title: 'Two rules on who merges',
+  change: 'Pick who merges.',
+  rootCause: 'The stage and the reviewer’s instructions name different people.',
+  evidence: [],
+  minutesSaved: 0,
+  costSavedUsd: null,
+  outcome: null,
+  basis: 'the team text alone',
+  riskNote: 'a pull request waits for someone who will not merge it',
+  sources: [
+    {
+      path: 'stages/review/howToWork',
+      quote: 'The user merges every pull request.',
+    },
+    {
+      path: 'members/reviewer/instructions',
+      quote: 'Merge the pull request once it passes.',
+    },
+  ],
+  options: [
+    {
+      id: 'a',
+      label: 'Only the user merges',
+      consequence:
+        'The reviewer stops after its verdict; pull requests wait for you.',
+      changes: [
+        {
+          path: 'members/reviewer/instructions',
+          before: 'Merge the pull request once it passes.',
+          after: 'Report your verdict and leave the merge to the user.',
+        },
+      ],
+      textChange: {
+        team: { before: size(12_300), after: size(12_312) },
+        members: [
+          { memberId: 'reviewer', before: size(3100), after: size(3112) },
+        ],
+      },
+    },
+    {
+      id: 'b',
+      label: 'The reviewer merges what passes',
+      consequence: 'Passing pull requests land without you.',
+      changes: [
+        {
+          path: 'stages/review/howToWork',
+          before: 'The user merges every pull request.',
+          after: null,
+        },
+      ],
+      textChange: {
+        team: { before: size(12_300), after: size(12_265) },
+        members: [
+          { memberId: 'reviewer', before: size(3100), after: size(3065) },
+          { memberId: 'builder', before: size(5200), after: size(5165) },
+        ],
+      },
+    },
+  ],
+});
+
+export const INSTRUCTION_ITEMS: RecommendationView[] = [
+  DUPLICATE_ITEM,
+  CONTRADICTION_ITEM,
+  WORDY_ITEM,
 ];

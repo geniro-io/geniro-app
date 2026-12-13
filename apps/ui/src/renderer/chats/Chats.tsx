@@ -346,6 +346,7 @@ import { holdReadingPlace } from './reading-anchor';
 import type {
   RecommendationsApplier,
   RecommendationsKeeper,
+  RecommendationsMeasurer,
   SystemRecommendationsApplier,
 } from './recommendations-apply-context';
 import { RecommendationsBlock } from './recommendations-block';
@@ -2831,13 +2832,18 @@ export function Chats({
 
   /** A recommendations card's Apply, for `RecommendationsApplyContext`. */
   const applyRecommendations = useLatestCallback<RecommendationsApplier>(
-    async (runId, cardSeq, ids) => {
+    async (runId, cardSeq, ids, choices) => {
       const raised = await startHostedTurn(runId);
       const clientMessageId = randomId();
       try {
         await chatApi.applyRecommendations({
           runId,
-          applyRecommendationsDto: { cardSeq, ids, clientMessageId },
+          applyRecommendationsDto: {
+            cardSeq,
+            ids,
+            ...(Object.keys(choices).length === 0 ? {} : { choices }),
+            clientMessageId,
+          },
         });
       } catch (err) {
         if (raised) {
@@ -2847,6 +2853,20 @@ export function Chats({
       }
     },
     [chatApi, startHostedTurn, refuseHostedTurn],
+  );
+
+  /** What the ticked items come to, for `RecommendationsMeasureContext`. */
+  const measureRecommendations = useLatestCallback<RecommendationsMeasurer>(
+    (runId, cardSeq, ids, choices) =>
+      teamApi.measureRecommendationsTextChange({
+        runId,
+        measureRecommendationsDto: {
+          cardSeq,
+          ids,
+          ...(Object.keys(choices).length === 0 ? {} : { choices }),
+        },
+      }),
+    [teamApi],
   );
 
   /** A recommendations card's Keep as report, for `RecommendationsKeepContext`. */
@@ -11815,6 +11835,7 @@ export function Chats({
           liveStore={liveStore}
           applyRecommendations={applyRecommendations}
           keepRecommendations={keepRecommendations}
+          measureRecommendations={measureRecommendations}
           applySystemRecommendations={applySystemRecommendations}
           notSent={notSent}
           chatActions={chatActions}

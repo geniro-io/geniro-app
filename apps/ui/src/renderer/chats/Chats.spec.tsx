@@ -23652,6 +23652,37 @@ describe('Chats — the sidebar reorders on activity, never on a click', () => {
     expect(titles(container)).toEqual(['My chat', 'Second chat']);
   });
 
+  it('keeps two working threads in place while their agents write, and raises the one that is written into, ends a turn or asks', async () => {
+    api.listChats.mockResolvedValue([
+      { ...older, bumpedAt: T1, lastActivityAt: T1 },
+      { ...newer, bumpedAt: T2, lastActivityAt: T2 },
+    ]);
+    const { client, emitRunStatus, emitRunsChanged } = makeClient();
+    const container = await mount(client);
+    expect(titles(container)).toEqual(['Second chat', 'My chat']);
+
+    for (const [runId, activityAt] of [
+      ['r1', T3],
+      ['r2', T3],
+      ['r1', T4],
+    ] as const) {
+      await act(async () => {
+        emitRunStatus({ runId, status: null, activityAt, preview: 'output' });
+      });
+      expect(titles(container)).toEqual(['Second chat', 'My chat']);
+    }
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: null, bumpedAt: T4 });
+    });
+    expect(titles(container)).toEqual(['My chat', 'Second chat']);
+
+    await act(async () => {
+      emitRunsChanged([{ ...older, lastActivityAt: null }]);
+    });
+    expect(titles(container)).toEqual(['My chat', 'Second chat']);
+  });
+
   it('leaves the order alone on an announce that did NOT write the row', async () => {
     // An activity announce fires on every tool call and touches no row, so
     // stamping one would put this list ahead of the database — and the next

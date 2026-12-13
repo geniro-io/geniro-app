@@ -189,6 +189,28 @@ describe('AgentEventBus', () => {
       expect(statuses).toEqual([]);
     });
 
+    it('announces a row that bumps the thread at once, inside an open window too', () => {
+      bus.announceRowWritten('r1', t(1), null);
+      bus.announceRowWritten('r1', t(2), null, true);
+      bus.announceRowWritten('r1', t(3), 'done', true);
+
+      expect(times.at(-1)).toEqual({
+        runId: 'r1',
+        status: null,
+        activityAt: t(2),
+        bumpedAt: t(2),
+      });
+      expect(statuses).toEqual([
+        {
+          runId: 'r1',
+          status: null,
+          preview: 'done',
+          activityAt: t(3),
+          bumpedAt: t(3),
+        },
+      ]);
+    });
+
     it('sends the rest of a window as one announce of its newest time, then opens a new window', async () => {
       bus.announceRowWritten('r1', t(1), null);
       bus.announceRowWritten('r1', t(3), null);

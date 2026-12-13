@@ -78,6 +78,29 @@ describe('runStatusRowFields', () => {
     ).toEqual({});
   });
 
+  it('moves the place in a list to a later bump only, and never for plain activity', () => {
+    const later = '2026-10-09T10:00:05.000Z';
+    const earlier = '2026-10-09T10:00:01.000Z';
+    expect(
+      runStatusRowFields(announce({ bumpedAt: later }), {
+        lastActivityAt: null,
+        bumpedAt: earlier,
+      }),
+    ).toEqual({ bumpedAt: later });
+    expect(
+      runStatusRowFields(announce({ bumpedAt: earlier }), {
+        lastActivityAt: null,
+        bumpedAt: later,
+      }),
+    ).toEqual({});
+    expect(
+      runStatusRowFields(announce({ activityAt: later }), {
+        lastActivityAt: null,
+        bumpedAt: earlier,
+      }),
+    ).not.toHaveProperty('bumpedAt');
+  });
+
   it('writes an empty task list, and leaves the list alone when absent', () => {
     expect(runStatusRowFields(announce({ taskList: [] }))).toEqual({
       taskList: [],

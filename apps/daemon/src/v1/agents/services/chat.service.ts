@@ -2717,7 +2717,19 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     return { status: 'posted' };
   }
 
+  /** {@link createChat} for a client's press, which may be repeated under the same `runId`. */
+  startChat(input: Parameters<ChatService['createChat']>[0]): Promise<RunWire> {
+    return this.messageSends.startRun(
+      input.runId,
+      async (runId) =>
+        (await this.listChats('all', { runId }, { includeSystem: true }))[0],
+      () => this.createChat(input),
+    );
+  }
+
   async createChat(input: {
+    /** The id the run takes; absent, one is generated. */
+    runId?: string;
     agentKind: AgentKind;
     cwd: string;
     /**
@@ -2889,6 +2901,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     const em = this.em.fork();
     const run = await this.runDao.create(
       {
+        ...(input.runId === undefined ? {} : { id: input.runId }),
         teamId: null,
         profileId: (await this.profiles?.ownId()) ?? null,
         status: 'pending',

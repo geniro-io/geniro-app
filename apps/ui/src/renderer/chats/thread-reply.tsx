@@ -22,13 +22,14 @@ import {
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
-import { describeDaemonError } from '../daemon-api';
-import { randomId } from '../random-id';
+import { readableDaemonError } from '../daemon-api';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { isComposerSendKey } from './composer-keys';
 import { createComposerText, useComposerTextFact } from './composer-text';
 import { MessageComposer } from './message-composer';
+import { createSendAttempts } from './send-attempts';
 import { SendButton, useComposerPressClass } from './send-button';
+import { sendFailureOf } from './send-failure';
 import { useAttachments } from './use-attachments';
 import { appendPaths, useFileAttach } from './use-file-attach';
 
@@ -97,6 +98,8 @@ function onReplyDraft(
 /** Threads whose Reply is on its way — held across a card closing and opening again, so the same text is not sent twice. */
 const pendingSends = new Set<string>();
 const pendingListeners = new Set<() => void>();
+/** Held with them, so a reopened card's retry is the same message. */
+const sendAttempts = createSendAttempts();
 
 function setPendingSend(runId: string, pending: boolean): void {
   if (pending) {
@@ -322,9 +325,14 @@ export function ThreadReplyComposer({
     try {
       await sender.send(runId, {
         text: sent,
-        clientMessageId: randomId(),
+        clientMessageId: sendAttempts.next(runId, {
+          typed: sent,
+          text: sent,
+          sentKeys: keys,
+        }).id,
         ...(images.length === 0 ? {} : { images }),
       });
+      sendAttempts.settle(runId);
       // The draft as stored, not this box's copy: a send waiting on a busy thread can outlive the card, and a reopened card holds the draft now.
       if (readReplyDraft(runId) === sent) {
         writeReplyDraft(runId, '');
@@ -335,7 +343,7 @@ export function ThreadReplyComposer({
       }
     } catch (err) {
       if (mounted.current) {
-        setError(describeDaemonError(err));
+        setError(sendFailureOf(err).message);
       }
     } finally {
       setPendingSend(runId, false);
@@ -396,7 +404,18 @@ export function ThreadReplyComposer({
       </MessageComposer>
       {shownError === null ? null : (
         <ErrorText data-slot={`${slot}-reply-error`} className="text-xs">
-          {shownError}
+          {readableDaemonError(shownError)}
+          {shownError === error && hasContent ? (
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              data-slot={`${slot}-reply-retry`}
+              className="ml-1 h-4 p-0 text-xs"
+              onClick={() => void submit()}>
+              Retry
+            </Button>
+          ) : null}
         </ErrorText>
       )}
     </div>

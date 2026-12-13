@@ -95,6 +95,11 @@ export function CallMessagePanel({
   const queue =
     channel !== null && target !== null ? channel.queues.queueOf(target) : null;
   const waiting = queue?.messages.length ?? 0;
+  const inFlight = queue?.inFlight ?? null;
+  const postingIds = useMemo(
+    () => new Set(inFlight === null ? [] : [inFlight.id]),
+    [inFlight],
+  );
   const stopped = (queue?.error ?? null) !== null;
   const returned = queue?.returned ?? null;
 
@@ -179,13 +184,6 @@ export function CallMessagePanel({
           />
         </div>
       ) : null}
-      {queue.inFlight === null ? null : (
-        <span
-          data-slot="call-message-sending"
-          className="px-2 text-[12px] text-muted-foreground">
-          Sending to {callee}…
-        </span>
-      )}
       {queue.error === null ? null : (
         <ErrorText className="text-[12px]">{queue.error}</ErrorText>
       )}
@@ -202,9 +200,14 @@ export function CallMessagePanel({
         onAttachFiles={(files) => void attachments.addFiles(files)}
         onPasteImages={attachments.addFromClipboard}
         queued={
-          waiting > 0 ? (
+          waiting > 0 || inFlight !== null ? (
             <QueuedStrip
-              messages={queue.messages}
+              messages={
+                inFlight === null
+                  ? queue.messages
+                  : [inFlight, ...queue.messages]
+              }
+              postingIds={postingIds}
               paused={queue.paused}
               turnInFlight={running}
               steerUnavailableReason={

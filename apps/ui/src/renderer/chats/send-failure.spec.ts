@@ -16,7 +16,7 @@ describe('sendFailureOf', () => {
 
     const failure = sendFailureOf(err);
 
-    expect(failure.message).toBe(SEND_UNREACHABLE);
+    expect(failure.message).toBe(SEND_UNREACHABLE.box);
     expect(failure.detail).toContain('Failed to fetch');
     expect(failure.message).not.toContain('interceptors');
   });
@@ -27,7 +27,8 @@ describe('sendFailureOf', () => {
       INTERCEPTORS,
     );
 
-    expect(sendFailureOf(err).message).toBe(SEND_TIMED_OUT);
+    expect(sendFailureOf(err).message).toBe(SEND_TIMED_OUT.box);
+    expect(sendFailureOf(err, 'queue').message).toBe(SEND_TIMED_OUT.queue);
   });
 
   it("shows the daemon's own sentence for a refusal, with no detail", () => {

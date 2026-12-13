@@ -100,6 +100,7 @@ import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import {
   createDaemonApis,
+  daemonAnswerLost,
   daemonErrorCode,
   daemonErrorDetail,
   daemonErrorStatus,
@@ -341,6 +342,7 @@ import {
 } from './published-artifact';
 import { questionAttachmentSetOf } from './question-attachments-payload';
 import { QueuedStrip, QueueSummary } from './queued-strip';
+import { readRowsAfter } from './read-rows-after';
 import { readRunById } from './read-run';
 import { holdReadingPlace } from './reading-anchor';
 import type {
@@ -408,6 +410,12 @@ import {
   TOUCH_SETTLE_MS,
 } from './scroll-follow';
 import { SectionToggle } from './section-toggle';
+import {
+  createSendAttempts,
+  type SentDraft,
+  transcriptHolds,
+  unstampedCopyOf,
+} from './send-attempts';
 import { SendButton } from './send-button';
 import { type SendFailure, sendFailureOf } from './send-failure';
 import {
@@ -583,6 +591,7 @@ import type { TaskReader } from './use-live-task';
 import { type QueueSendTerms, useMessageQueue } from './use-message-queue';
 import { useMinuteClock } from './use-minute-clock';
 import { ownPoolOf, useNodeDurableReadingsState } from './use-node-context';
+import { usePendingSends } from './use-pending-sends';
 import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
 import { unsentCommentCount, useReviewComments } from './use-review-comments';
 import { useRunArtifacts } from './use-run-artifacts';
@@ -1042,6 +1051,9 @@ async function chatGitStamp(cwd: string): Promise<{
 /** Draft key for the landing composer, which has no run id of its own. */
 const NEW_CHAT_DRAFT = '__new__';
 
+/** The send press while its message waits to be confirmed. */
+const SENDING_LABEL = 'Sending…';
+
 /** Why both composers' Send is held while a paste is still being read. */
 const READING_PASTE_TITLE =
   'Reading the pasted image — it can be sent once it is ready';
@@ -1476,19 +1488,10 @@ export function Chats({
   const [sessionsError, setSessionsError] = useState<string | null>(null);
   /** The strip's plain sentence for a send that failed, with its technical text and whether Retry can resend the composer. */
   const [sendFailure, setSendFailure] = useState<
-    (SendFailure & { runId: string; retry: boolean }) | null
+    (SendFailure & { box: string; retry: boolean }) | null
   >(null);
-  /**
-   * The follow-up whose send failed, by thread, text and pictures: sent again
-   * unchanged it reuses its `clientMessageId`, so a message the daemon took
-   * before the answer was lost is replayed, never run twice.
-   */
-  const failedSendRef = useRef<{
-    runId: string;
-    text: string;
-    keys: string;
-    clientMessageId: string;
-  } | null>(null);
+  const [sendAttempts] = useState(createSendAttempts);
+  const pendingSends = usePendingSends();
   const [resumingSessionId, setResumingSessionId] = useState<string | null>(
     null,
   );
@@ -1718,13 +1721,12 @@ export function Chats({
   );
 
   /**
-   * Put a message that did not go out back where the user wrote it: the
+   * Put a message the daemon took and dropped back where the user wrote it: the
    * composer if its thread is still the one on screen, else that thread's
-   * parked draft — which is where a switch made during the send put everything
-   * else the user left there.
+   * parked draft.
    *
-   * Never over what was written since, the rule every send path follows: text
-   * comes back only into an empty box, images only onto an empty stage.
+   * Never over what was written since: text comes back only into an empty box,
+   * images only onto an empty stage.
    */
   const restoreUnsent = useLatestCallback(
     (runId: string, text: string, staged: StagedAttachment[]): void => {
@@ -1752,6 +1754,58 @@ export function Chats({
     [attachments],
   );
 
+  /**
+   * Take a confirmed message out of its box, on screen or parked: what was
+   * typed or pasted after the press stays, and so does a text edited meanwhile.
+   */
+  const clearSent = useLatestCallback(
+    (box: string, { typed, sentKeys }: SentDraft): void => {
+      const left = (current: string): string =>
+        current.startsWith(typed)
+          ? current.slice(typed.length).trimStart()
+          : current;
+      if (composerOwnerRef.current === box) {
+        setInput(left);
+        attachments.clear(sentKeys);
+        return;
+      }
+      const draft = draftsRef.current.get(box);
+      if (draft === undefined) {
+        return;
+      }
+      const text = left(draft.text);
+      const images = draft.images.filter(
+        (image) => !sentKeys.includes(image.key),
+      );
+      if (text === '' && images.length === 0) {
+        draftsRef.current.delete(box);
+      } else {
+        draftsRef.current.set(box, { text, images });
+      }
+    },
+    [attachments],
+  );
+
+  /** Move the new-chat box's contents to the thread its message started, ahead of opening it. */
+  const handDraftTo = useLatestCallback(
+    (runId: string): void => {
+      const onScreen = composerOwnerRef.current === NEW_CHAT_DRAFT;
+      const draft = onScreen
+        ? { text: composerText.get(), images: attachmentsRef.current }
+        : draftsRef.current.get(NEW_CHAT_DRAFT);
+      if (draft !== undefined) {
+        draftsRef.current.set(runId, draft);
+      }
+      draftsRef.current.delete(NEW_CHAT_DRAFT);
+      if (onScreen) {
+        setInput('');
+        attachments.restore([]);
+        attachmentsRef.current = [];
+      }
+    },
+    [attachments],
+  );
+
   const {
     runs,
     setRuns,
@@ -1762,6 +1816,7 @@ export function Chats({
     activeRunId,
     activeRunIdRef,
     items,
+    itemsRef,
     anchors,
     callConversations,
     delegateConversations,
@@ -1783,7 +1838,7 @@ export function Chats({
     liveText,
     liveStore,
     reconnectNonce,
-    streaming,
+    streaming: turnRunning,
     setStreaming,
     error,
     setError,
@@ -1836,6 +1891,87 @@ export function Chats({
     onTurnEndRef,
     pinned: hosted === null ? null : { open: hosted.open },
   });
+
+  // A message still on its way has started nothing: until the daemon confirms
+  // it, or says itself that the run works, the thread reads as it stood.
+  const streaming =
+    turnRunning &&
+    (pendingSends.boxes.get(activeRunId ?? NEW_CHAT_DRAFT)?.startsTurn !==
+      true ||
+      findRunRow(runs, offScopeRuns, activeRunId)?.status === 'running');
+
+  /** The daemon has a box's message: free the box and take the message out of it. */
+  const confirmSend = useLatestCallback((box: string, id: string): void => {
+    const attempt = sendAttempts.of(box);
+    if (attempt?.id !== id) {
+      return;
+    }
+    sendAttempts.settle(box);
+    pendingSends.end(box);
+    clearSent(box, attempt);
+    if (sendFailure?.box === box) {
+      setSendFailure(null);
+      if (activeRunIdRef.current === box) {
+        setError(null);
+      }
+    }
+  }, []);
+
+  /** A lost answer is no failure once the message itself came back in the transcript. */
+  const confirmedByTranscript = useLatestCallback((box: string): boolean => {
+    const attempt = sendAttempts.of(box);
+    if (attempt === null || !transcriptHolds(itemsRef.current, attempt.id)) {
+      return false;
+    }
+    confirmSend(box, attempt.id);
+    return true;
+  }, []);
+
+  /**
+   * A row that arrived live was sent before the daemon stamped its message's id
+   * on it. Once the answer is lost, the row is read again to tell whether it is
+   * the message still in the box.
+   */
+  const reReadRowsRef = useRef(new Set<string>());
+  const readBackLostSend = useLatestCallback(
+    async (runId: string): Promise<void> => {
+      const attempt = sendAttempts.of(runId);
+      if (attempt === null || pendingSends.boxes.has(runId)) {
+        return;
+      }
+      const row = unstampedCopyOf(itemsRef.current, attempt);
+      const asked = `${attempt.id}:${row?.id}`;
+      if (row === null || reReadRowsRef.current.has(asked)) {
+        return;
+      }
+      reReadRowsRef.current.add(asked);
+      try {
+        const { items: read } = await readRowsAfter(
+          chatApi,
+          runId,
+          row.seq - 1,
+          1,
+        );
+        if (transcriptHolds(read, attempt.id)) {
+          confirmSend(runId, attempt.id);
+        }
+      } catch {
+        reReadRowsRef.current.delete(asked);
+      }
+    },
+    [chatApi],
+  );
+  useEffect(() => {
+    if (activeRunId !== null && !confirmedByTranscript(activeRunId)) {
+      void readBackLostSend(activeRunId);
+    }
+  }, [
+    activeRunId,
+    items,
+    pendingSends.boxes,
+    confirmedByTranscript,
+    readBackLostSend,
+  ]);
 
   const [activityPreset, setActivityPreset] = useState<ActivityPreset>('any');
 
@@ -4371,9 +4507,11 @@ export function Chats({
       cwd: string,
       composer: ReturnType<typeof composerChatFields>,
       firstMessage: string,
+      runId: string,
     ) =>
       chatApi.createChat({
         createChatDto: {
+          runId,
           ...composer,
           cwd,
           ...(firstMessage.trim()
@@ -4801,6 +4939,8 @@ export function Chats({
   const ensureRun = useLatestCallback(
     async (
       firstMessage: string,
+      draft: SentDraft,
+      onCreated: (run: ChatRun) => void,
     ): Promise<{
       runId: string;
       created: ChatRun | null;
@@ -4814,8 +4954,15 @@ export function Chats({
         setError('Choose a folder for this chat first.');
         return null;
       }
-      const run = await createChatRun(cwd, composer, firstMessage);
+      const run = await createChatRun(
+        cwd,
+        composer,
+        firstMessage,
+        sendAttempts.next(NEW_CHAT_DRAFT, draft, ['chat', cwd, composer]).id,
+      );
+      sendAttempts.settle(NEW_CHAT_DRAFT);
       addRun(run);
+      onCreated(run);
       await activateRun(run.id);
       return { runId: run.id, created: run };
     },
@@ -5166,11 +5313,14 @@ export function Chats({
         await returnToTail();
       }
       const before = runRowOf(runId)?.status ?? statusBefore ?? null;
-      setRuns((prev) =>
-        prev.map((run) =>
-          run.id === runId ? { ...run, status: 'running' } : run,
-        ),
-      );
+      const mirrored = !pendingSends.startsTurn(runId);
+      if (mirrored) {
+        setRuns((prev) =>
+          prev.map((run) =>
+            run.id === runId ? { ...run, status: 'running' } : run,
+          ),
+        );
+      }
       try {
         const sendMessageDto = {
           text,
@@ -5189,7 +5339,7 @@ export function Chats({
         sendTracer.delivered(clientMessageId, userItem.id);
         addItem(userItem, true);
       } catch (err) {
-        if (before !== null) {
+        if (mirrored && before !== null) {
           setRuns((prev) =>
             prev.map((run) =>
               run.id === runId && run.status === 'running'
@@ -5247,21 +5397,16 @@ export function Chats({
   /** The new-run composer's start: seed a fresh team run (fired from its
    *  trigger) or create a chat run and send its first message. */
   const send = useLatestCallback(async (): Promise<void> => {
-    const pressedAt = new Date().toISOString();
     // Spelled the way THIS agent spells it — see `withAgentSlashSpelling`. It
     // wraps the trim rather than sitting beside the refusal below, so every
     // use of `text` downstream (the send body, the optimistic row) is the one
     // string, and none of them can be the pre-rewrite one.
-    const text = withAgentSlashSpelling(
-      composerText.get().trim(),
-      skillsRef.current,
-    );
+    const typed = composerText.get();
+    const text = withAgentSlashSpelling(typed.trim(), skillsRef.current);
     const images = attachments.toWire();
-    // The staged form of those same images, kept so a refusal can put the
-    // composer back exactly as it was — `toWire` is the send body, which the
-    // thumbnails cannot be rebuilt from.
-    const staged = attachments.attachments;
-    const sentKeys = staged.map((attachment) => attachment.key);
+    const sentKeys = attachments.attachments.map(
+      (attachment) => attachment.key,
+    );
     // An image on its own is a complete message; only the fully empty composer
     // is a no-op. A paste still being read is refused rather than sent without
     // the image — see `useAttachments`' `reading`.
@@ -5272,6 +5417,12 @@ export function Chats({
     if (refuseUnknownCommand(text)) {
       return;
     }
+    const pending = pendingSends.begin(NEW_CHAT_DRAFT, true);
+    if (pending === null) {
+      return;
+    }
+    const draft = { typed, text, sentKeys };
+    let box = NEW_CHAT_DRAFT;
     try {
       // A team target ALWAYS seeds a fresh run — never routes the task
       // into whatever run happens to be open (activateRun leaves the old room).
@@ -5281,13 +5432,18 @@ export function Chats({
           setError('Choose a folder for this run first.');
           return;
         }
-        setInput('');
-        attachments.clear(sentKeys);
+        const project = projectFieldOf(composerProject);
         const run = await teamApi.startTeamRun({
           slug: teamSlug,
           // A team run snapshots the instructions exactly as a chat does;
           // every agent node then composes them behind its own role.
           runTeamDto: {
+            runId: sendAttempts.next(NEW_CHAT_DRAFT, draft, [
+              'team',
+              teamSlug,
+              cwd,
+              project,
+            ]).id,
             cwd,
             prompt: text,
             ...(images.length > 0 ? { images } : {}),
@@ -5295,9 +5451,11 @@ export function Chats({
             // The folder's commit, as a chat is stamped with it — what the team's
             // line totals are measured against.
             ...(await chatGitStamp(cwd)),
-            ...projectFieldOf(composerProject),
+            ...project,
           },
         });
+        sendAttempts.settle(NEW_CHAT_DRAFT);
+        clearSent(NEW_CHAT_DRAFT, draft);
         addRun(run);
         await activateRun(run.id);
         // A run can fail-fast within the activation window (missing CLI →
@@ -5308,58 +5466,46 @@ export function Chats({
         }
         return;
       }
-      // Emptied BEFORE the run is created, which is the whole fix: creating it
-      // ACTIVATES it, and an activation parks whatever the composer is holding
-      // as that thread's draft (`swapDraft`). With the message still on screen,
-      // the thing being parked was the message being sent — so it came back the
-      // next time the landing card was opened, and a switch landing inside the
-      // create/join/fetch window parked it on the new thread instead. The
-      // team branch above has always cleared first; this one did not.
-      setInput('');
-      attachments.clear(sentKeys);
-      const target = await ensureRun(text);
+      // The message moves to the new thread's own box before that thread opens,
+      // and waits there until the daemon confirms it.
+      const target = await ensureRun(text, draft, (run) => {
+        handDraftTo(run.id);
+        pendingSends.handOver(NEW_CHAT_DRAFT, run.id);
+        box = run.id;
+      });
       if (!target) {
-        // No folder chosen — the run was never made, so the message is still
-        // the user's to send. Putting it back is not optional: this path is
-        // reached by pressing Send.
-        setInput((current) => (current.length === 0 ? text : current));
-        attachments.restore(staged);
         return;
       }
+      const attempt = sendAttempts.next(target.runId, draft);
+      const pressTrace = pressTraceOf(attempt.pressedAt, { action: 'send' });
+      tracePress(target.runId, attempt.id, pressTrace);
       // Renders the user message even if join raced the publish; addItem
       // de-dupes when the WS copy arrives.
-      const clientMessageId = randomId();
-      const pressTrace = pressTraceOf(pressedAt, { action: 'send' });
-      tracePress(target.runId, clientMessageId, pressTrace);
       await startTurn(
         target.runId,
         text,
         images,
         target.created?.status,
-        clientMessageId,
+        attempt.id,
         undefined,
         pressTrace,
       );
+      confirmSend(target.runId, attempt.id);
     } catch (err) {
-      // The daemon's own sentence, exactly as `drainQueue` and `sendQueuedNow`
-      // already do it — this catch was the one send path left printing the raw
-      // envelope, and it is the path a FIRST message takes, so a refusal of the
-      // very thing it carried reached the user as
-      // `daemon POST /v1/chats/…/messages failed (413): {"statusCode":413,…}`.
-      setError(stripFailureOf(err, { action: 'start the chat' }));
-      setStreaming(false);
-      // A failed send must leave the typed task editable (mirror drainQueue's
-      // restoreHead) — but never clobber anything typed since. The staged
-      // images come back with it, so a retry does not require re-pasting the
-      // screenshot: they are PUT back now, rather than merely left alone, since
-      // the composer is emptied up front. Before, they were neither — the
-      // activation cleared them and this path never restored them, so the one
-      // send that could fail on its attachments was also the one that threw
-      // them away.
-      setInput((current) => (current.length === 0 ? text : current));
-      if (attachmentsRef.current.length === 0) {
-        attachments.restore(staged);
+      if (confirmedByTranscript(box)) {
+        return;
       }
+      if (box === NEW_CHAT_DRAFT && !daemonAnswerLost(err)) {
+        sendAttempts.settle(NEW_CHAT_DRAFT);
+      }
+      const lost = daemonAnswerLost(err) ? sendFailureOf(err) : null;
+      const refused = stripFailureOf(err, { action: 'start the chat' });
+      const { message, detail } = lost ?? refused;
+      setError(lost === null ? refused : message);
+      setSendFailure({ box, message, detail, retry: true });
+      setStreaming(false);
+    } finally {
+      pendingSends.end(box, pending);
     }
   }, [
     streaming,
@@ -5404,15 +5550,15 @@ export function Chats({
           if (!wasWorking) {
             setStreaming(false);
           }
-          const failure = sendFailureOf(err);
+          const failure = sendFailureOf(err, 'queue');
           setError(failure.message);
-          setSendFailure({ runId, ...failure, retry: false });
+          setSendFailure({ box: runId, ...failure, retry: false });
           return;
         }
         if (runId === activeRunIdRef.current) {
-          const failure = sendFailureOf(err);
+          const failure = sendFailureOf(err, 'queue');
           setError(failure.message);
-          setSendFailure({ runId, ...failure, retry: false });
+          setSendFailure({ box: runId, ...failure, retry: false });
           setStreaming(false);
         }
       },
@@ -5420,6 +5566,7 @@ export function Chats({
     drainQueueRef.current = (runId) => void messageQueue.drain(runId);
   });
 
+  /** Hand one message to the run, or to its queue. Answers false when it went to neither. */
   const deliverFollowUp = useLatestCallback(
     async (
       runId: string,
@@ -5428,18 +5575,8 @@ export function Chats({
         images: SendMessageDtoImagesInner[];
         clientMessageId: string;
       },
-      {
-        now = false,
-        release = () => undefined,
-        restore = () => undefined,
-        pressedAt,
-      }: {
-        now?: boolean;
-        release?: () => void;
-        restore?: () => void;
-        pressedAt?: string;
-      } = {},
-    ): Promise<void> => {
+      { now = false, pressedAt }: { now?: boolean; pressedAt?: string } = {},
+    ): Promise<boolean> => {
       const decision = followUpDelivery({
         streaming,
         queued: hasQueuedMessages(runId),
@@ -5455,11 +5592,10 @@ export function Chats({
         tracePress(runId, message.clientMessageId, pressTrace);
       }
       if (decision.action === 'queue') {
-        release();
         const queuedId = enqueueMessage(runId, { ...message, pressTrace });
         if (now) {
           void messageQueue.steer(queuedId);
-          return;
+          return true;
         }
         // A queue nothing is driving needs the kick — there is no turn in flight
         // whose terminal item would fire the drain, so without this the backlog
@@ -5469,16 +5605,8 @@ export function Chats({
         if (decision.kickDrain) {
           drainQueueRef.current(runId);
         }
-        return;
+        return true;
       }
-      // Emptied BEFORE the await, text AND images — the rule `send` already
-      // follows, and for its reason. `startTurn` awaits (the return to the tail,
-      // then the POST), and a thread switch landing in that window parks whatever
-      // the composer holds as THIS thread's draft: with the images still staged,
-      // the one just sent would come back staged here, and a clear after the
-      // await would wipe the images of the thread switched TO. Everything after
-      // the await is therefore addressed to `runId`, never to the screen.
-      release();
       try {
         await startTurn(
           runId,
@@ -5489,6 +5617,7 @@ export function Chats({
           undefined,
           pressTrace,
         );
+        return true;
       } catch (err) {
         if (isRunBusyError(err)) {
           // The CLI cannot be told anything mid-turn (or the turn settled as
@@ -5518,7 +5647,10 @@ export function Chats({
           // covers exactly that window; a genuinely busy run falls through it and
           // is still drained by its terminal item, unchanged.
           drainQueueRef.current(runId);
-          return;
+          return true;
+        }
+        if (transcriptHolds(itemsRef.current, message.clientMessageId)) {
+          return true;
         }
         // Same rule as the other three send paths: show what the daemon said —
         // in the thread it happened in and only there, the rule `drainQueue`
@@ -5527,14 +5659,12 @@ export function Chats({
         if (activeRunIdRef.current === runId) {
           const failure = sendFailureOf(err);
           setError(failure.message);
-          setSendFailure({ runId, ...failure, retry: true });
+          setSendFailure({ box: runId, ...failure, retry: true });
           if (!streaming) {
             setStreaming(false);
           }
         }
-        // Mirror drainQueue's restoreHead: a failed follow-up keeps its text and
-        // its images — in its own thread's composer, wherever the user now is.
-        restore();
+        return false;
       }
     },
     [streaming, startTurn, enqueueMessage, tracePress],
@@ -5566,29 +5696,18 @@ export function Chats({
    */
   const sendFollowUp = useLatestCallback(
     async (now = false): Promise<void> => {
-      const pressedAt = new Date().toISOString();
       // Rewritten before anything reads it, for the reason `send` states — and it
       // matters more here, where the text may sit in the queue for the length of
       // a turn before it is handed over.
-      const text = withAgentSlashSpelling(
-        composerText.get().trim(),
-        skillsRef.current,
-      );
+      const typed = composerText.get();
+      const text = withAgentSlashSpelling(typed.trim(), skillsRef.current);
       const images = attachments.toWire();
-      // The staged form of the same images: what a failure puts back, and the
-      // KEYS the stage gives up — never the whole stage, which may hold a read
+      // The KEYS of what is sent, never the whole stage, which may hold a read
       // that landed after this press and is not part of it.
-      const staged = attachments.attachments;
-      const sentKeys = staged.map((attachment) => attachment.key);
+      const sentKeys = attachments.attachments.map(
+        (attachment) => attachment.key,
+      );
       const runId = activeRunIdRef.current;
-      const failed = failedSendRef.current;
-      const clientMessageId =
-        failed !== null &&
-        failed.runId === runId &&
-        failed.text === text &&
-        failed.keys === sentKeys.join('\n')
-          ? failed.clientMessageId
-          : randomId();
       // A paste still being read is refused rather than sent without it — the
       // button says so while it lasts.
       if ((!text && images.length === 0) || !runId || attachBusy) {
@@ -5608,6 +5727,10 @@ export function Chats({
       // drain hands it over when the turn ends, which is also the moment it can
       // compact what that turn just said.
       if (refuseUnknownCommand(text)) {
+        return;
+      }
+      const pending = pendingSends.begin(runId, !streaming);
+      if (pending === null) {
         return;
       }
       // Sending RE-ARMS the follow, wherever the reader had scrolled to. The
@@ -5662,36 +5785,21 @@ export function Chats({
       // any of them handed the NEWEST message straight to the CLI past the older
       // ones, which is the reported "первым будет доставлено то, которое я написал
       // последним, но должно быть фифа".
-      failedSendRef.current = null;
-      await deliverFollowUp(
-        runId,
-        { text, images, clientMessageId },
-        {
-          now,
-          pressedAt,
-          release: () => {
-            setInput('');
-            attachments.clear(sentKeys);
-          },
-          restore: () => {
-            failedSendRef.current = {
-              runId,
-              text,
-              keys: sentKeys.join('\n'),
-              clientMessageId,
-            };
-            restoreUnsent(runId, text, staged);
-          },
-        },
-      );
+      const attempt = sendAttempts.next(runId, { typed, text, sentKeys });
+      try {
+        const taken = await deliverFollowUp(
+          runId,
+          { text, images, clientMessageId: attempt.id },
+          { now, pressedAt: attempt.pressedAt },
+        );
+        if (taken) {
+          confirmSend(runId, attempt.id);
+        }
+      } finally {
+        pendingSends.end(runId, pending);
+      }
     },
-    [
-      deliverFollowUp,
-      attachments,
-      attachBusy,
-      refuseUnknownCommand,
-      restoreUnsent,
-    ],
+    [deliverFollowUp, attachments, attachBusy, refuseUnknownCommand],
   );
 
   const cancel = useLatestCallback(async (): Promise<void> => {
@@ -11649,12 +11757,26 @@ export function Chats({
   );
   const shownError =
     transcriptError === null ? null : stripMessageOf(transcriptError);
+  const composerBox = activeRunId ?? NEW_CHAT_DRAFT;
+  const sendPending = pendingSends.boxes.has(composerBox);
   const shownSendFailure =
     sendFailure !== null &&
-    sendFailure.runId === activeRunId &&
+    sendFailure.box === composerBox &&
     sendFailure.message === shownError?.message
       ? sendFailure
       : null;
+  const retrySend =
+    shownSendFailure?.retry === true && hasContent ? (
+      <Button
+        type="button"
+        variant="link"
+        size="sm"
+        data-slot="composer-retry"
+        className="h-4 p-0 text-xs"
+        onClick={() => void (activeRunId === null ? send() : sendFollowUp())}>
+        Retry
+      </Button>
+    ) : null;
   const composerAlert =
     shownError === null ? null : (
       <ErrorBanner
@@ -11675,17 +11797,9 @@ export function Chats({
               <Trash2 className="size-3 shrink-0" />
               Delete this run
             </Button>
-          ) : shownSendFailure?.retry === true && hasContent ? (
-            <Button
-              type="button"
-              variant="link"
-              size="sm"
-              data-slot="composer-retry"
-              className="h-4 p-0 text-xs"
-              onClick={() => void sendFollowUp()}>
-              Retry
-            </Button>
-          ) : null
+          ) : (
+            retrySend
+          )
         }
         onDismiss={dismissError}
       />
@@ -12469,19 +12583,28 @@ export function Chats({
                                           (!hasContent && !attachBusy) ||
                                           streaming
                                         }
-                                        aria-disabled={attachBusy}
-                                        aria-label={
-                                          teamSlug ? 'Start run' : 'Send'
+                                        aria-disabled={
+                                          attachBusy || sendPending
                                         }
-                                        title={
-                                          attachBusy
-                                            ? attachBusyTitle
+                                        aria-busy={sendPending}
+                                        aria-label={
+                                          sendPending
+                                            ? SENDING_LABEL
                                             : teamSlug
                                               ? 'Start run'
                                               : 'Send'
                                         }
+                                        title={
+                                          sendPending
+                                            ? SENDING_LABEL
+                                            : attachBusy
+                                              ? attachBusyTitle
+                                              : teamSlug
+                                                ? 'Start run'
+                                                : 'Send'
+                                        }
                                         onClick={() => void send()}>
-                                        {attachBusy ? (
+                                        {attachBusy || sendPending ? (
                                           <Spinner className="size-4 text-primary-foreground" />
                                         ) : teamSlug ? (
                                           <Zap className="size-4 shrink-0" />
@@ -12630,9 +12753,10 @@ export function Chats({
                                   <ErrorBanner
                                     message={composerNotice.message}
                                     detail={
-                                      error === null
+                                      shownSendFailure?.detail ??
+                                      (error === null
                                         ? null
-                                        : stripMessageOf(error).detail
+                                        : stripMessageOf(error).detail)
                                     }
                                     tone={composerNotice.tone}
                                     action={
@@ -12660,6 +12784,8 @@ export function Chats({
                                           }}>
                                           Use that folder
                                         </Button>
+                                      ) : retrySend !== null ? (
+                                        retrySend
                                       ) : (
                                         <GitNoticeOffers
                                           notice={composerNotice}
@@ -13398,9 +13524,17 @@ export function Chats({
                                   }}
                                   actions={
                                     <>
-                                      {!streaming ||
-                                      hasContent ||
-                                      attachBusy ? (
+                                      {sendPending ? (
+                                        <SendButton
+                                          label={SENDING_LABEL}
+                                          title={SENDING_LABEL}
+                                          disabled={false}
+                                          busy
+                                          onClick={() => undefined}
+                                        />
+                                      ) : !streaming ||
+                                        hasContent ||
+                                        attachBusy ? (
                                         composerButton?.label === 'Queue' &&
                                         !attachBusy ? (
                                           <SplitButton

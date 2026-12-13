@@ -1888,6 +1888,66 @@ describe('ChatService', () => {
     expect(createdRuns.map(({ event }) => event.runId)).toEqual([run.id]);
   });
 
+  describe('startChat repeated for one press', () => {
+    const RUN_ID = '5c1f0c38-3a53-4c1b-9d2e-6f3a1f7f0a11';
+
+    it('answers a repeat of the press with the chat it already started', async () => {
+      const { service, runDao } = setup();
+      const first = await service.startChat({
+        agentKind: 'claude',
+        cwd: dir,
+        runId: RUN_ID,
+      });
+      const again = await service.startChat({
+        agentKind: 'claude',
+        cwd: dir,
+        runId: RUN_ID,
+      });
+
+      expect(first.id).toBe(RUN_ID);
+      expect(again.id).toBe(RUN_ID);
+      expect(runDao.runs.size).toBe(1);
+    });
+
+    it('starts one chat for two requests of one press at once', async () => {
+      const { service, runDao } = setup();
+      const input = { agentKind: 'claude' as const, cwd: dir, runId: RUN_ID };
+      const [first, second] = await Promise.all([
+        service.startChat(input),
+        service.startChat(input),
+      ]);
+
+      expect(second.id).toBe(first.id);
+      expect(runDao.runs.size).toBe(1);
+    });
+
+    it('starts a chat of its own for every request that names no press', async () => {
+      const { service, runDao } = setup();
+      const first = await service.startChat({ agentKind: 'claude', cwd: dir });
+      const second = await service.startChat({ agentKind: 'claude', cwd: dir });
+
+      expect(second.id).not.toBe(first.id);
+      expect(runDao.runs.size).toBe(2);
+    });
+
+    it('lets the press be repeated after a start that was refused', async () => {
+      const { service } = setup();
+      await expect(
+        service.startChat({
+          agentKind: 'claude',
+          cwd: '/no/such/folder',
+          runId: RUN_ID,
+        }),
+      ).rejects.toThrow();
+      const run = await service.startChat({
+        agentKind: 'claude',
+        cwd: dir,
+        runId: RUN_ID,
+      });
+      expect(run.id).toBe(RUN_ID);
+    });
+  });
+
   describe('createChat taking over a conversation the CLI already holds', () => {
     /** The three ordering invariants the adoption path states about itself. */
     it('leaves NO run behind when the CLI refuses the session', async () => {

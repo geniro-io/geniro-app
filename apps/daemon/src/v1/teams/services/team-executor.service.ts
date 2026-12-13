@@ -493,6 +493,8 @@ const OFF_TURN_BADGE_REASK_MS = 1_000;
 export type MonitorWake = 'woken' | 'busy' | 'refused';
 
 export interface StartTeamRunInput {
+  /** The id the run takes; absent, one is generated. */
+  runId?: string;
   /** Library slug — persisted as `Run.teamId`. */
   slug: string;
   team: Team;
@@ -2407,8 +2409,14 @@ export class TeamExecutorService
     slug: string,
     input: Omit<StartTeamRunInput, 'slug' | 'team'>,
   ): Promise<RunWire> {
-    const { team } = await this.store.get(slug);
-    return this.startRun({ ...input, slug, team });
+    return this.messageSends.startRun(
+      input.runId,
+      async (runId) => (await this.listRuns('all', { runId }))[0],
+      async () => {
+        const { team } = await this.store.get(slug);
+        return this.startRun({ ...input, slug, team });
+      },
+    );
   }
 
   /**
@@ -2473,6 +2481,7 @@ export class TeamExecutorService
     const em = this.em.fork();
     const run = await this.runDao.create(
       {
+        ...(input.runId === undefined ? {} : { id: input.runId }),
         teamId: input.slug,
         profileId: (await this.profiles?.ownId()) ?? null,
         // The team as it is NOW, kept with the run: a later edit of the

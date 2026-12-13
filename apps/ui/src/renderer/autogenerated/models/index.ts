@@ -5624,6 +5624,12 @@ export interface CopyPluginMcpServerDto {
 export interface CreateChatDto {
     /**
      * 
+     * @type {string}
+     * @memberof CreateChatDto
+     */
+    runId?: string;
+    /**
+     * 
      * @type {AgentKind}
      * @memberof CreateChatDto
      */
@@ -19469,6 +19475,12 @@ export type RunTaskRowStatusEnum = typeof RunTaskRowStatusEnum[keyof typeof RunT
  * @interface RunTeamDto
  */
 export interface RunTeamDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof RunTeamDto
+     */
+    runId?: string;
     /**
      * 
      * @type {string}

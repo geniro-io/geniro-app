@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type {
   CardRecommendationItem,
+  RecommendationChoices,
+  RecommendationOption,
   TeamTextEdit,
 } from '../../agents/chat.types';
 import { member, teamOf } from '../__tests__/team-builders';
@@ -205,7 +207,7 @@ describe('cardEditsOf', () => {
     expect(carriesEdits(W1)).toBe(true);
   });
 
-  const option = (id: string, replace: string) => {
+  const option = (id: RecommendationOption['id'], replace: string) => {
     const edits: TeamEdit[] = [{ find: 'Run the tests.', replace }];
     return {
       id,
@@ -234,7 +236,7 @@ describe('cardEditsOf', () => {
   });
 
   it('refuses CHOICE_NEEDED for a contradiction with no option picked, or an option it lacks', () => {
-    const unpicked: Record<string, string>[] = [{}, { 'W-3': 'c' }];
+    const unpicked: RecommendationChoices[] = [{}, { 'W-3': 'c' }];
     for (const choices of unpicked) {
       expect(
         cardEditsOf(card([PICK]), ['W-3'], choices, at(TEAM, 'h1')),

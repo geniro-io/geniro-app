@@ -6,6 +6,8 @@ import type { Run } from '../../runs/entity/run.entity';
 import type {
   CardRecommendationItem,
   ItemWire,
+  RecommendationChoices,
+  RecommendationOption,
   RecommendationsPayload,
 } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
@@ -385,7 +387,7 @@ describe('RecommendationsApplyService.keep', () => {
 });
 
 describe('RecommendationsApplyService.apply — a contradiction', () => {
-  const option = (id: string) => ({
+  const option = (id: RecommendationOption['id']) => ({
     id,
     label: `Keep rule ${id}`,
     consequence: 'The team follows it.',
@@ -413,14 +415,14 @@ describe('RecommendationsApplyService.apply — a contradiction', () => {
   const card = {
     payload: JSON.stringify({ ...CARD, items: [PLAIN, CONTRADICTION] }),
   };
-  const press = (ids: string[], choices?: Record<string, string>) => ({
+  const press = (ids: string[], choices?: RecommendationChoices) => ({
     cardSeq: 5,
     ids,
     ...(choices === undefined ? {} : { choices }),
     clientMessageId: 'press-1',
   });
 
-  it.each([
+  it.each<[string, RecommendationChoices | undefined]>([
     ['no pick', undefined],
     ['a pick for another item only', { 'W-1': 'a' }],
     ['an option the item does not have', { 'W-2': 'c' }],

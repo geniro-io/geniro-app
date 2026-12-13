@@ -10,6 +10,7 @@ import { CodexAdapter } from '../../agents/adapters/codex/codex.adapter';
 import { CursorAcpAdapter } from '../../agents/adapters/cursor-acp/cursor-acp.adapter';
 import type {
   CardRecommendationItem,
+  RecommendationChoices,
   RecommendationItem,
   RecommendationOption,
 } from '../../agents/chat.types';
@@ -595,7 +596,7 @@ describe('TeamInstructionReviewService', () => {
 
     const measure = (
       ids: string[],
-      choices?: Record<string, string>,
+      choices?: RecommendationChoices,
       cardSeq = 1,
     ) =>
       service.measureSelection('analysis', {

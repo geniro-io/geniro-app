@@ -26,6 +26,7 @@ import { CursorAcpAdapter } from '../../agents/adapters/cursor-acp/cursor-acp.ad
 import {
   type AnalysisTurn,
   HISTORY_RESULT_PREFACE,
+  type RecommendationChoices,
   type RecommendationItem,
   type RecommendationsPayload,
 } from '../../agents/chat.types';
@@ -235,7 +236,10 @@ const withApplied = (team: Team): Team => ({
   stages: team.stages!.map((stage) => ({ ...stage, howToWork: STAGE_NEW })),
 });
 
-const APPLIED = { ids: ['W-1', 'W-3', 'W-4'], choices: { 'W-4': 'b' } };
+const APPLIED: { ids: string[]; choices: RecommendationChoices } = {
+  ids: ['W-1', 'W-3', 'W-4'],
+  choices: { 'W-4': 'b' },
+};
 
 const textChars = (team: Team): number =>
   teamTextFields(team).reduce((sum, field) => sum + field.text.length, 0);
@@ -554,7 +558,7 @@ describe('team instruction review, end to end', () => {
 
   const press = (
     cardSeq: number,
-    selection: { ids: string[]; choices?: Record<string, string> } = APPLIED,
+    selection: { ids: string[]; choices?: RecommendationChoices } = APPLIED,
     runId = 'analysis',
   ) =>
     applies.apply(runId, {

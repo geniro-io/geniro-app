@@ -10,7 +10,7 @@ import {
   Paperclip,
   Users,
 } from 'lucide-react';
-import { memo, useContext } from 'react';
+import { memo, useContext, useRef } from 'react';
 
 import {
   pullRequestLabel,
@@ -46,6 +46,7 @@ import { TaskMetaItem, TaskMetaLabel } from './task-chip';
 import { taskIdentifier } from './task-identifier';
 import { priorityMeta } from './task-priority';
 import { taskStatusMeta } from './task-status';
+import { useFittingFaces } from './use-fitting-faces';
 
 /** How many label chips a card shows before folding the rest into a +N. */
 export const VISIBLE_LABELS = 3;
@@ -117,6 +118,12 @@ export const TaskCard = memo(function TaskCard({
     task.reportedAt !== null && task.status === TaskStatus.InReview;
   const identifier = taskIdentifier(taskKey, task.number);
   const age = ageWords(task.createdAt);
+  const footerRef = useRef<HTMLSpanElement | null>(null);
+  const faces = useFittingFaces(
+    footerRef,
+    runner?.kind === 'team' ? runner.members.length : 0,
+    `${runner?.name} ${age}`,
+  );
   // The NEWEST, because the list is the capture log in the order the run
   // opened them and the last one is the work as it now stands.
   const pullRequest = task.pullRequests.at(-1) ?? null;
@@ -226,7 +233,9 @@ export const TaskCard = memo(function TaskCard({
 
       {task.stage === null ? null : <TaskStageLineView stage={task.stage} />}
 
-      <span className="mt-[9px] flex min-h-[20px] min-w-0 flex-wrap items-center gap-x-[9px] gap-y-[5px] text-[11.5px] leading-none text-muted-foreground">
+      <span
+        ref={footerRef}
+        className="mt-[9px] flex min-h-[20px] min-w-0 flex-wrap items-center gap-x-[9px] gap-y-[5px] text-[11.5px] leading-none text-muted-foreground">
         {hasMeta ? (
           <span data-slot="task-card-meta" className="contents">
             {showPriority ? <PriorityGlyph priority={task.priority} /> : null}
@@ -281,7 +290,7 @@ export const TaskCard = memo(function TaskCard({
             )}
           </span>
         ) : null}
-        {runner === null ? null : <RunnerLabel runner={runner} />}
+        {runner === null ? null : <RunnerLabel runner={runner} faces={faces} />}
         {age === '' ? null : (
           <time
             dateTime={task.createdAt}
@@ -411,7 +420,13 @@ function OwedTag({ state }: { state: WaitState }): React.JSX.Element | null {
   }
 }
 
-function RunnerLabel({ runner }: { runner: Runner }): React.JSX.Element {
+function RunnerLabel({
+  runner,
+  faces,
+}: {
+  runner: Runner;
+  faces: number;
+}): React.JSX.Element {
   return (
     <span className="flex min-w-0 items-center gap-[6px]">
       {runner.kind === 'agent' ? (
@@ -421,6 +436,7 @@ function RunnerLabel({ runner }: { runner: Runner }): React.JSX.Element {
       ) : (
         <AvatarStack
           people={runner.members}
+          max={faces}
           size={20}
           ringClassName="ring-card"
         />

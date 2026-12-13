@@ -321,6 +321,68 @@ describe('the richer card', () => {
   });
 });
 
+describe('TaskCard — the faces of a team', () => {
+  const FIVE = {
+    name: 'Dev Team',
+    members: ['lead', 'builder', 'reviewer', 'tester', 'researcher'].map(
+      (id) => ({ key: id, name: id }),
+    ),
+  };
+  const rect = (width: number, left = 0): DOMRect =>
+    ({ width, left }) as DOMRect;
+
+  /** jsdom lays nothing out: the footer row is `rowWidth`, the age 89, the name 54. */
+  const layOut = (rowWidth: number): void => {
+    Range.prototype.getBoundingClientRect = () => rect(54);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element) {
+        if (this.tagName === 'TIME') {
+          return rect(89);
+        }
+        if (this.querySelector(':scope > time')) {
+          return rect(rowWidth);
+        }
+        const at = [...(this.parentElement?.children ?? [])].indexOf(this);
+        return rect(20, at * 14.375);
+      },
+    );
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete (Range.prototype as Partial<Range>).getBoundingClientRect;
+  });
+
+  const shown = (): { faces: number; rest: string | null | undefined } => {
+    const el = card(
+      { teamSlug: 'core', createdAt: new Date().toISOString() },
+      { team: FIVE },
+    );
+    return {
+      faces: el.querySelectorAll('[data-slot="avatar"]').length,
+      rest: el.querySelector('[data-slot="avatar-stack-rest"]')?.textContent,
+    };
+  };
+
+  it('shows three faces and +N for the rest where the footer has room', () => {
+    layOut(336);
+
+    expect(shown()).toEqual({ faces: 3, rest: '+2' });
+  });
+
+  it.each([
+    [200, 2, '+3'],
+    [190, 1, '+4'],
+  ])(
+    'shows fewer faces when three would push the age off a %ipx footer',
+    (width, faces, rest) => {
+      layOut(width);
+
+      expect(shown()).toEqual({ faces, rest });
+    },
+  );
+});
+
 describe('TaskCard — the state mark', () => {
   it('shows a question as an attention tag beside an attention bar', () => {
     const el = card({}, { wait: 'asking' });

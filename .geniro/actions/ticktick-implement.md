@@ -66,9 +66,7 @@ Both are shown to the user, and the run does not move to the next item without t
 3. Decompose the task into a numbered item list (one deliverable per item, in the order the task
    states them). Show the list and ask the user with `AskUserQuestion` to confirm the items and
    their order before ANY code changes. Abort if the task yields no actionable items.
-4. Prepare the repo once, before item 1: `pnpm install`, `pnpm rebuild:native`, `pnpm build`, then
-   `codegraph sync` (the index is not kept fresh on its own, and every code lookup in this action
-   goes through `codegraph explore "<symbols>"` before grep/Read).
+4. Prepare the repo once, before item 1: `pnpm install`, `pnpm rebuild:native`, `pnpm build`.
 5. Launch the dev Electron app on its OWN data directory, so it neither collides with nor adopts
    the installed Geniro:
    ```bash
@@ -88,8 +86,8 @@ Both are shown to the user, and the run does not move to the next item without t
    a. Navigate the dev app to the screen the item is about and capture the CURRENT state FIRST:
       `agent-browser screenshot .geniro/state/ticktick/<taskId>/item-N-before.png`. Capture it
       before the first edit — after the fix it cannot be recovered.
-   b. Implement item N in this repo. Use `codegraph explore "<symbols>"` to locate code before
-      grep/Read. Honour the renderer design system: colours come from tokens in
+   b. Implement item N in this repo. Locate code with grep and Read.
+      Honour the renderer design system: colours come from tokens in
       `apps/ui/src/renderer/styles/themes/<id>.css` (one file per theme — a new token goes
       into EVERY one of them), never hardcoded, and shared UI is reused from
       `components/ui/` rather than re-implemented.

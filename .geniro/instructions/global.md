@@ -10,9 +10,7 @@ file at the start of each run and at every phase-boundary refresh via
 - Run `pnpm full-check` before marking any task complete (see AGENTS.md →
   *Before finishing any work*). Never invoke `vitest` directly; use the
   package.json scripts (`pnpm test:unit`, or `pnpm --filter <pkg> test:unit`).
-- **Search code with grep and Read.** CodeGraph is off since 2026-12 (GEN-727) and is
-  re-checked in January: no CodeGraph queries and no index builds (AGENTS.md → *Code
-  search*). Say the same in each subagent spawn prompt.
+- **Search code with grep and Read.**
 - Renderer design system: `.claude/rules/renderer-design-system.md` and `.claude/rules/renderer-components.md`.
 - **Browser automation is `agent-browser` — the CLI, not a built-in tool.** Every
   browser-driven step of testing and development goes through it: driving the

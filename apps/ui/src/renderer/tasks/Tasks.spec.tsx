@@ -767,6 +767,23 @@ describe('Tasks board', () => {
     expect(cardNode(el).textContent).toContain('Release team');
   });
 
+  it('keeps naming a team when a later library read fails', async () => {
+    const teamCard = card({ teamSlug: 'release-team', agentKind: null });
+    mocks.reconcileTasks.mockResolvedValue([teamCard]);
+    mocks.listTeams.mockResolvedValue([
+      { slug: 'release-team', name: 'Release team', memberCount: 2 },
+    ] as never);
+    const el = await board();
+    expect(cardNode(el).textContent).toContain('Release team');
+
+    mocks.listTeams.mockRejectedValue(new Error('connection lost'));
+    await act(async () => {
+      announceTeamsChanged();
+    });
+
+    expect(cardNode(el).textContent).toContain('Release team');
+  });
+
   it('moves a focused card with alt and an arrow, and keeps focus on it', async () => {
     // The board must never be drag-only. The move re-parents the card into
     // another column's subtree, so without the refocus the node that had focus

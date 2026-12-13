@@ -44,6 +44,7 @@ import type {
 } from '../daemon-client';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import type { SettingsSection } from '../settings/Settings';
+import { announceTeamsChanged } from '../teams/team-write-signals';
 import {
   type BeforeSendGuards,
   BeforeSendGuardsContext,
@@ -9244,6 +9245,24 @@ describe('Chats composer memory & suggestions', () => {
     const container = await mount(client);
 
     expect(targetTrigger(container).textContent).toContain('Review team');
+  });
+
+  it('keeps the picked team, and its place in the menu, when a later library read fails', async () => {
+    stubSettings({ lastChatTarget: 'team:review-team' });
+    teamApi.listTeams.mockResolvedValue([reviewTeamSummary]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    expect(targetTrigger(container).textContent).toContain('Review team');
+
+    teamApi.listTeams.mockRejectedValue(new Error('connection lost'));
+    await act(async () => {
+      announceTeamsChanged();
+    });
+
+    expect(targetTrigger(container).textContent).toContain('Review team');
+    expect(await menuRows(container, targetTrigger(container))).toContain(
+      'Review team',
+    );
   });
 
   it('falls back to claude when the remembered team no longer exists', async () => {

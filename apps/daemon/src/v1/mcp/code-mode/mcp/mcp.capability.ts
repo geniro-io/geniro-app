@@ -4,7 +4,7 @@ import { Injectable } from '@nestjs/common';
 import { gatewayServerName } from '../../../agents/utils/mcp-gateway';
 import { McpGatewayService } from '../../../mcp-registry/services/mcp-gateway.service';
 import { callRegistryTool } from '../../../mcp-registry/utils/mcp-task-call';
-import { allTools } from '../../utils/gateway-tool-names';
+import { allTools, listedToolName } from '../../utils/gateway-tool-names';
 import { jsonSchemaToTypeScript } from '../json-schema-to-ts';
 import {
   type PreparedScriptCall,
@@ -263,10 +263,20 @@ export class McpCapability implements ScriptCapability {
     input: unknown,
   ): PreparedScriptCall {
     const args = recordArg('input', input);
-    const toolName = `mcp__${gatewayServerName(server)}__${tool}`;
+    const listedServer = gatewayServerName(server);
+    const toolName = `mcp__${listedServer}__${tool}`;
     return {
       row: { name: toolName, input: args },
-      action: { class: 'mcp', toolName, server, tool },
+      action: {
+        class: 'mcp',
+        toolName,
+        server,
+        tool,
+        listedAs: {
+          server: listedServer,
+          tool: listedToolName(listedServer, tool),
+        },
+      },
       ...(servers.includes(server)
         ? {}
         : { unavailable: notOffered(servers, server) }),

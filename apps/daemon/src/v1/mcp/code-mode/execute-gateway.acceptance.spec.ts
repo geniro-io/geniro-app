@@ -21,12 +21,14 @@ import {
 import type { McpGatewayService } from '../../mcp-registry/services/mcp-gateway.service';
 import {
   FakeMcpGateway,
+  LONG_TOOL,
   type ReceivedCall,
   type RegistryServerDouble,
   trackerServer,
 } from '../__tests__/fake-mcp-gateway';
 import type { McpToolResult } from '../mcp.types';
 import { BaseMcpTool } from '../tools/base-mcp-tool';
+import { listedToolName } from '../utils/gateway-tool-names';
 import {
   buildExecuteServer,
   cardOf,
@@ -144,6 +146,45 @@ describe('execute — a registry server in a script', () => {
     expect(rows.filter((row) => row.kind === 'approval_request')).toHaveLength(
       cardsBefore.length,
     );
+  });
+
+  it('never sends a call the CLI denies under the name it lists the server by, and asks first when the CLI asks', async () => {
+    const received: ReceivedCall[] = [];
+    const { server, codeMode, approvals } = linearBuild(received);
+    const { rows } = lendSink(codeMode, {
+      folder,
+      decide: () => true,
+      rules: {
+        deny: [
+          { kind: 'mcp', server: 'geniro_linear', tool: 'create_issue' },
+          {
+            kind: 'mcp',
+            server: 'geniro_linear',
+            tool: listedToolName('geniro_linear', LONG_TOOL),
+          },
+        ],
+        ask: [{ kind: 'mcp', server: 'geniro_linear', tool: 'tool-with-dash' }],
+        allow: [],
+      },
+    });
+
+    for (const script of [
+      "return await mcp.linear.create_issue({ title: 'x' });",
+      `return await mcp.linear.${LONG_TOOL}({});`,
+    ]) {
+      const denied = await executeCall(server, script);
+      expect(executeAnswerOf(denied).error).toMatchObject({ kind: 'denied' });
+    }
+    expect(received).toEqual([]);
+
+    const asked = executeCall(
+      server,
+      "return await mcp.call('linear', 'tool-with-dash', {});",
+    );
+    const card = await cardOf(rows);
+    expect(received).toEqual([]);
+    approvals.resolve(RUN_ID, String(card.payload.id), true);
+    expect(executeAnswerOf(await asked).result).toBe('dashed');
   });
 
   it('keeps asking for another tool of the same server after a grant for one tool', async () => {

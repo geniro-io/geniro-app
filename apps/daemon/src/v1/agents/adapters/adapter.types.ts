@@ -2085,7 +2085,10 @@ export type ScriptPermissionRule =
    * existing text or to whole-file writes; absent, it reaches both.
    */
   | { kind: 'edit'; base: string; pattern: string; only?: 'edit' | 'write' }
-  /** An MCP server's tool, or every tool of it when `tool` is null. */
+  /**
+   * An MCP server's tool, or every tool of it when `tool` is null, as the
+   * rule names them; `*` in either stands for any text in a deny or ask rule.
+   */
   | { kind: 'mcp'; server: string; tool: string | null };
 
 export interface ScriptPermissionRules {

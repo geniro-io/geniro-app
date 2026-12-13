@@ -242,7 +242,8 @@ describe('the richer card', () => {
       },
       { team: { name: 'Core', members: [] } },
     );
-    const footer = el.querySelector('time')?.parentElement ?? null;
+    const runner = el.querySelector('[data-slot="task-card-runner"]');
+    const footer = runner?.parentElement ?? null;
     const meta = el.querySelector('[data-slot="task-card-meta"]');
 
     expect(footer).not.toBeNull();
@@ -335,6 +336,92 @@ describe('the richer card', () => {
     expect(dots.length).toBe(2);
     // Different names, different swatches — the point of colouring them.
     expect(dots[0]?.className).not.toBe(dots[1]?.className);
+  });
+});
+
+describe('TaskCard — the faces of a team', () => {
+  const FIVE = {
+    name: 'Dev Team',
+    members: ['lead', 'builder', 'reviewer', 'tester', 'researcher'].map(
+      (id) => ({ key: id, name: id }),
+    ),
+  };
+  const rect = (width: number, left = 0): DOMRect =>
+    ({ width, left }) as DOMRect;
+
+  /** jsdom lays nothing out: the footer row is `rowWidth`, the age 89, the name 54. */
+  const layOut = (rowWidth: number): void => {
+    Range.prototype.getBoundingClientRect = () => rect(54);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element) {
+        if (this.tagName === 'TIME') {
+          return rect(89);
+        }
+        if (this.querySelector(':scope > [data-slot="task-card-runner"]')) {
+          return rect(rowWidth);
+        }
+        const at = [...(this.parentElement?.children ?? [])].indexOf(this);
+        return rect(20, at * 14.375);
+      },
+    );
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete (Range.prototype as Partial<Range>).getBoundingClientRect;
+  });
+
+  const shown = (): { faces: number; rest: string | null | undefined } => {
+    const el = card(
+      { teamSlug: 'core', createdAt: new Date().toISOString() },
+      { team: FIVE },
+    );
+    return {
+      faces: el.querySelectorAll('[data-slot="avatar"]').length,
+      rest: el.querySelector('[data-slot="avatar-stack-rest"]')?.textContent,
+    };
+  };
+
+  it('shows three faces and +N for the rest where the footer has room', () => {
+    layOut(336);
+
+    expect(shown()).toEqual({ faces: 3, rest: '+2' });
+  });
+
+  it.each([
+    [200, 2, '+3'],
+    [190, 1, '+4'],
+  ])(
+    'shows fewer faces when three would push the age off a %ipx footer',
+    (width, faces, rest) => {
+      layOut(width);
+
+      expect(shown()).toEqual({ faces, rest });
+    },
+  );
+});
+
+describe('TaskCard — the team and its age', () => {
+  it('wrap past the other facts together, the name giving up width before the age leaves its line', () => {
+    const el = card(
+      {
+        priority: TaskPriority.Low,
+        labels: ['Bug'],
+        teamSlug: 'core',
+        createdAt: new Date().toISOString(),
+      },
+      { team: { name: 'Core', members: [{ key: 'lead', name: 'Lead' }] } },
+    );
+    const runner = el.querySelector('[data-slot="task-card-runner"]');
+    const stack = el.querySelector('[data-slot="avatar-stack"]');
+
+    expect(stack).not.toBeNull();
+    expect(runner?.contains(stack)).toBe(true);
+    expect(runner?.contains(el.querySelector('time'))).toBe(true);
+    expect(runner?.querySelector('[data-slot="task-card-meta"]')).toBeNull();
+    expect(stack?.nextElementSibling?.className.split(' ')).toEqual(
+      expect.arrayContaining(['w-0', 'min-w-[48px]', 'flex-1', 'truncate']),
+    );
   });
 });
 

@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 
-import { SUITE_TIMEZONE } from '../../vitest.base';
+import { SUITE_GLOBAL_SETUP, SUITE_TIMEZONE } from '../../vitest.base';
 
 export default defineConfig({
   test: {
@@ -11,6 +11,7 @@ export default defineConfig({
     // the module-scope sleep watch between tests and fails a file that leaves
     // process state behind.
     setupFiles: ['src/__tests__/setup.ts'],
+    globalSetup: SUITE_GLOBAL_SETUP,
     isolate: false,
     // Pinned, and not UTC — see `SUITE_TIMEZONE`. The stats module derives a
     // calendar day from LOCAL date parts, and under UTC a UTC-derived

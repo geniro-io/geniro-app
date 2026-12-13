@@ -216,6 +216,7 @@ pnpm commit             # conventional commit via commitizen
 - Vitest, transformed by swc (`vitest.base.ts`); tests run from source.
 - `@geniro/daemon`, `@packages/mikroorm` and `@geniro/ui` run their suites under Electron's Node (`ELECTRON_RUN_AS_NODE`), the runtime the code ships on — the UI suite for its Node APIs; run `pnpm rebuild:native` first (_Daily development_).
 - Unit tests are co-located `*.spec.{ts,tsx}`. Run them through the package scripts, never `vitest` directly.
+- Every run has a temp directory of its own, removed when it ends (`vitest.tmpdir.ts`), so what a spec leaves in `tmpdir()` never reaches the system one.
 - Specs are type-checked: `check-types` uses `tsconfig.json`, which includes specs and `__tests__/`. Never narrow it to the spec-excluding `tsconfig.build.json`.
 - React component tests put `// @vitest-environment jsdom` on line 1. Wrap module-scope spies used in a `vi.mock` factory in `vi.hoisted(() => ({ … }))`.
 - Never skip on a missing env or service; a missing prerequisite fails loudly.

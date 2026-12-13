@@ -5354,7 +5354,8 @@ describe('CursorAcpAdapter misuse', () => {
       dirs.push(socketDir);
       const bound = join(socketDir, 's');
       const uncopyable = createServer();
-      await new Promise<void>((resolve) => {
+      await new Promise<void>((resolve, reject) => {
+        uncopyable.once('error', reject);
         uncopyable.listen(bound, resolve);
       });
       renameSync(bound, join(blobs, 'live.sock'));

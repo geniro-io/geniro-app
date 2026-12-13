@@ -10,7 +10,9 @@ import {
   session as electronSession,
   shell,
   type WebContents,
+  webContents,
   WebContentsView,
+  type WebFrameMain,
 } from 'electron';
 
 import {
@@ -61,6 +63,12 @@ export interface BrowserTab {
   /** Element refs of the last snapshot, bound to backend DOM node ids. */
   readonly refs: Map<string, number>;
   op: AgentOp | null;
+  /**
+   * The tab whose page opened this one, whose agent operation guards it too:
+   * for good when an agent caused the popup, until the first web page when a
+   * blank one was the user's. Null once the user sends the tab somewhere.
+   */
+  openedFrom: BrowserTab | null;
   error: BrowserTabError | null;
   authRequest: BrowserAuthRequest | null;
   authCallback: ((username?: string, password?: string) => void) | null;
@@ -125,6 +133,7 @@ export interface OpenTabOptions {
 interface NavigationEvent {
   url: string;
   isMainFrame?: boolean;
+  initiator?: WebFrameMain | null;
   preventDefault(): void;
 }
 
@@ -147,6 +156,11 @@ const tabWebPreferences = (partition: string) => ({
   nodeIntegration: false,
   partition,
 });
+
+/** What `window.open()` and `window.open('')` open before the page sends the window somewhere. */
+function isBlankUrl(url: string): boolean {
+  return url === '' || /^about:blank(?:[?#]|$)/.test(url);
+}
 
 export function isWebUrl(url: string): boolean {
   try {
@@ -334,7 +348,7 @@ export class BrowserService {
       | 'openedBy'
       | 'name'
       | 'color'
-    > & { agentOp?: AgentOp },
+    > & { agentOp?: AgentOp; openedFrom?: BrowserTab },
   ): BrowserTab {
     view.setBackgroundColor('#ffffff');
     const tab: BrowserTab = {
@@ -347,6 +361,7 @@ export class BrowserService {
       openedBy: init.openedBy,
       refs: new Map(),
       op: null,
+      openedFrom: init.openedFrom ?? null,
       error: null,
       authRequest: null,
       authCallback: null,
@@ -373,7 +388,8 @@ export class BrowserService {
   /**
    * Hosts a page's popup as a tab of the opener's chat and session. Electron
    * creates the popup's contents itself so the page keeps its window handle and
-   * `window.opener`; a noopener popup comes without contents and is loaded here.
+   * `window.opener`; a noopener popup comes without contents and is loaded here,
+   * unless it is blank, which new contents already are.
    */
   private openPopup(
     opener: BrowserTab,
@@ -381,6 +397,7 @@ export class BrowserService {
     guest: WebContents | undefined,
   ): WebContents {
     const chat = this.chatOf(opener.runId);
+    const op = this.operationOf(opener);
     chat.counter += 1;
     const tab = this.addTab(
       chat,
@@ -394,12 +411,15 @@ export class BrowserService {
         session: opener.session,
         partition: opener.partition,
         ownCookiesLabel: opener.ownCookiesLabel,
-        openedBy: opener.op?.memberName ?? null,
+        openedBy: op?.memberName ?? null,
         name: null,
         color: null,
+        ...(op !== null || isBlankUrl(details.url)
+          ? { openedFrom: opener }
+          : {}),
       },
     );
-    if (guest === undefined) {
+    if (guest === undefined && !isBlankUrl(details.url)) {
       this.loadUrl(tab, details.url, details.postBody);
     }
     return tab.view.webContents;
@@ -440,6 +460,7 @@ export class BrowserService {
     const url = resolveAddress(input);
     if (url !== null) {
       this.noteUserAddress(runId, url);
+      tab.openedFrom = null;
       this.loadUrl(tab, url);
     }
   }
@@ -991,6 +1012,21 @@ export class BrowserService {
     return choice === 0;
   }
 
+  /** The agent operation a tab's navigations answer to: its own, else the one of the tab it was opened from. */
+  private operationOf(tab: BrowserTab): AgentOp | null {
+    return (
+      tab.op ??
+      (tab.openedFrom === null ? null : this.operationOf(tab.openedFrom))
+    );
+  }
+
+  /** The agent operation on the tab whose page sent another tab somewhere through its window handle or name. */
+  private operationBehind({ initiator }: NavigationEvent): AgentOp | null {
+    const contents = initiator ? webContents.fromFrame(initiator) : undefined;
+    const tab = contents && this.byContents.get(contents);
+    return tab === undefined ? null : this.operationOf(tab);
+  }
+
   private watch(tab: BrowserTab): void {
     const contents = tab.view.webContents;
     const refresh = (): void => this.emitRun(tab.runId);
@@ -1013,6 +1049,9 @@ export class BrowserService {
         httpStatusText: string,
       ) => {
         tab.refs.clear();
+        if (isWebUrl(url) && tab.openedBy === null) {
+          tab.openedFrom = null;
+        }
         const cause = proxyConnectFailure(httpResponseCode, httpStatusText);
         tab.error =
           cause === null
@@ -1073,7 +1112,8 @@ export class BrowserService {
         event.preventDefault();
         return;
       }
-      if (tab.op !== null && !tab.op.permitsNavigation(event.url)) {
+      const op = this.operationOf(tab) ?? this.operationBehind(event);
+      if (op?.permitsNavigation(event.url) === false) {
         event.preventDefault();
       }
     };
@@ -1109,8 +1149,9 @@ export class BrowserService {
     contents.setWindowOpenHandler((details) => {
       if (
         this.chats.get(tab.runId)?.tabs.get(tab.id) !== tab ||
-        !isWebUrl(details.url) ||
-        (tab.op !== null && !tab.op.permitsNavigation(details.url))
+        (!isBlankUrl(details.url) &&
+          (!isWebUrl(details.url) ||
+            this.operationOf(tab)?.permitsNavigation(details.url) === false))
       ) {
         return { action: 'deny' };
       }

@@ -317,7 +317,7 @@ export function PinnedRequests<T extends DockCard>({
         <div
           data-slot="pinned-request-cards"
           hidden={folded}
-          className="min-h-0 overflow-y-auto pb-[10px]">
+          className="min-h-0 overflow-y-auto pb-(--dock-foot) [--dock-foot:10px]">
           <CardLayoutProvider value="docked">
             {requests.map((request) => (
               <div

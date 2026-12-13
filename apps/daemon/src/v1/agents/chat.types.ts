@@ -1081,9 +1081,7 @@ export const InstructionSourceSchema = z.object({
 });
 export type InstructionSource = z.infer<typeof InstructionSourceSchema>;
 
-export const RecommendationOptionIdSchema = z
-  .string()
-  .regex(/^[a-d]$/, 'an option is a, b, c or d');
+export const RecommendationOptionIdSchema = z.enum(['a', 'b', 'c', 'd']);
 
 /** One way to settle a contradiction, written only when the user picks it. */
 export const RecommendationOptionSchema = z.object({

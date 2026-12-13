@@ -15,7 +15,7 @@ import type { TargetTeam } from '../chats/target-select';
 import { keepIfSame } from '../components/same-read';
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonApis } from '../daemon-api';
-import { teamLibraryWrites } from '../teams/team-write-signals';
+import { useTeamLibrary } from '../teams/use-team-library';
 import { useSharedCapabilities } from '../use-capabilities';
 
 export interface RunConfigSources {
@@ -71,9 +71,6 @@ export function useRunConfigSources(apis: DaemonApis | null): RunConfigSources {
   const [configProfiles, setConfigProfiles] = useState<
     readonly ConfigProfile[]
   >([]);
-  const [teams, setTeams] = useState<
-    (TargetTeam & Partial<Pick<TeamSummaryDto, 'portrait'>>)[]
-  >([]);
   const [cliDetections, setCliDetections] = useState<CliDetection[] | null>(
     null,
   );
@@ -108,34 +105,7 @@ export function useRunConfigSources(apis: DaemonApis | null): RunConfigSources {
       .catch(() => setCliDetections(null));
   }, []);
 
-  useEffect(() => {
-    if (apis === null) {
-      return;
-    }
-    let stale = false;
-    const read = (): void => {
-      void apis.teams
-        .listTeams()
-        .then((listed) => {
-          if (!stale) {
-            setTeams(listed);
-          }
-        })
-        .catch(() => {
-          if (!stale) {
-            setTeams([]);
-          }
-        });
-    };
-    read();
-    const unsubscribe = teamLibraryWrites.subscribe(read);
-    window.addEventListener('focus', read);
-    return () => {
-      stale = true;
-      unsubscribe();
-      window.removeEventListener('focus', read);
-    };
-  }, [apis]);
+  const { teams } = useTeamLibrary(apis?.teams ?? null, { onFocus: true });
 
   const writeRunConfigs = useLatestCallback(
     async (

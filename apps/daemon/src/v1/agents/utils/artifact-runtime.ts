@@ -94,24 +94,24 @@ export function takesHouseStyle(kind: ArtifactKind | null): boolean {
 /** Set on a table that does not fit the box around it, with the width it may take. */
 const WIDE_TABLE_ATTRIBUTE = 'data-geniro-wide';
 const TABLE_ROOM_PROPERTY = '--geniro-table-room';
+/** A table giving way in a full row is never held narrower: it would read as a strip. */
+const MIN_TABLE_ROOM = 160;
 
 /**
  * How a table too wide for its box is held inside it, on every page under the
  * house style: the runtime marks the table, and the mark makes it scroll
- * sideways within the width it may take. Marked in place rather than wrapped,
+ * sideways at the width it may take. Marked in place rather than wrapped,
  * so the page's own selectors go on matching.
  *
  * It sits in `geniro-elements`, the lowest layer, so `display` yields to the
  * page (a table it hides stays hidden), while the widths are `!important`
  * and hold against a page that forced the table wider.
  *
- * A box that holds a table may also shrink below it (`min-width: 0`): a grid
- * or flex item otherwise grows to its table's width and takes the page past the
- * screen, leaving the table nothing narrower to scroll in.
+ * Only the marked table is styled: a rule letting the boxes around it shrink
+ * also squeezes a table its row had room for.
  */
 export const ARTIFACT_TABLE_STYLE = `
-:where(:has(table)) { min-width: 0; }
-table[${WIDE_TABLE_ATTRIBUTE}] { display: block; overflow-x: auto !important; min-width: 0 !important; max-width: var(${TABLE_ROOM_PROPERTY}) !important; }
+table[${WIDE_TABLE_ATTRIBUTE}] { display: block; box-sizing: border-box !important; overflow-x: auto !important; width: var(${TABLE_ROOM_PROPERTY}) !important; min-width: 0 !important; max-width: 100% !important; flex-shrink: 0 !important; }
 `.trim();
 
 /**
@@ -592,6 +592,7 @@ export function artifactRuntimeScript(kind: ArtifactKind | null): string {
   // phone. Only one that does not fit is marked, so a wide screen is untouched.
   var WIDE = ${JSON.stringify(WIDE_TABLE_ATTRIBUTE)};
   var ROOM = ${JSON.stringify(TABLE_ROOM_PROPERTY)};
+  var MIN_ROOM = ${MIN_TABLE_ROOM};
 
   // The narrowest box around the table, or no limit when one of them already
   // scrolls sideways.
@@ -605,13 +606,48 @@ export function artifactRuntimeScript(kind: ArtifactKind | null): string {
     return room;
   }
 
+  function hold(table, width) {
+    table.style.setProperty(ROOM, width + 'px');
+    table.setAttribute(WIDE, '');
+  }
+
+  function release(table) {
+    table.removeAttribute(WIDE);
+    table.style.removeProperty(ROOM);
+  }
+
+  // How far each box around the table, the page last, is run past its edge.
+  function overflows(table) {
+    var found = [];
+    for (var node = table.parentElement; node; node = node.parentElement) found.push(node.scrollWidth - node.clientWidth);
+    return found;
+  }
+
+  // A flex or grid item grows to hold its table, so the box itself looks wide
+  // enough and the row or page around it is what runs over. Only what goes away
+  // with the table taking no room is the table's: the rest is a neighbour's.
+  function excessOf(table) {
+    var before = overflows(table);
+    if (!before.some(function (over) { return over > 1; })) return 0;
+    hold(table, 0);
+    var after = overflows(table);
+    release(table);
+    var excess = 0;
+    for (var i = 0; i < before.length; i++) {
+      if (before[i] - after[i] > excess) excess = before[i] - after[i];
+    }
+    return excess;
+  }
+
   function fitTable(table) {
     var parent = table.parentElement;
     if (table.hasAttribute(WIDE) || table.offsetWidth === 0 || !parent || parent.closest('table')) return;
     var room = roomFor(table);
-    if (table.offsetWidth <= room + 1) return;
-    table.style.setProperty(ROOM, Math.floor(room) + 'px');
-    table.setAttribute(WIDE, '');
+    if (room === Infinity) return;
+    var width = table.offsetWidth;
+    var excess = excessOf(table);
+    if (excess > 1) room = Math.min(room, Math.max(width - excess, MIN_ROOM));
+    if (width > room + 1) hold(table, Math.floor(room));
   }
 
   function fitWideTables() {
@@ -640,7 +676,7 @@ export function artifactRuntimeScript(kind: ArtifactKind | null): string {
       if (root.clientWidth === width) return;
       width = root.clientWidth;
       var marked = document.querySelectorAll('table[' + WIDE + ']');
-      for (var i = 0; i < marked.length; i++) marked[i].removeAttribute(WIDE);
+      for (var i = 0; i < marked.length; i++) release(marked[i]);
       fitAll();
     });
 

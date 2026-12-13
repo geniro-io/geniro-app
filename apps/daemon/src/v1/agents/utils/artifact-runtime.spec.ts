@@ -14,6 +14,7 @@ import {
   ARTIFACT_ANSWERS_EVENT,
   ARTIFACT_KIT_STYLE,
   ARTIFACT_LAYER_ORDER,
+  ARTIFACT_TABLE_STYLE,
   ARTIFACT_TAILWIND_THEME,
   ARTIFACT_THEME_EVENT,
   ARTIFACT_TOKEN_NAMES,
@@ -363,6 +364,63 @@ describe('the page runtime', () => {
       expect(marked('#narrow')).toEqual([false, '']);
     });
 
+    // How much a table takes of a row: what it is held at, else its own width.
+    const taking = (selector: string): number => {
+      const table = document.querySelector<HTMLElement>(selector)!;
+      const room = table.style.getPropertyValue('--geniro-table-room');
+      return room === '' ? table.offsetWidth : parseFloat(room);
+    };
+    const runsOver = (selector: string, content: () => number): void => {
+      const element = document.querySelector(selector)!;
+      Object.defineProperty(element, 'scrollWidth', {
+        configurable: true,
+        get: () => Math.max(element.clientWidth, content()),
+      });
+    };
+    const BOX = 'style="padding-left: 0; padding-right: 0"';
+
+    it('takes off a table only what the row around its stretched box runs over by', async () => {
+      document.body.innerHTML = `<div id="row" ${BOX}><div id="card" ${BOX}><table id="wide"></table></div></div>`;
+      lay('#row', 358);
+      lay('#card', 616);
+      lay('#wide', 616);
+      runsOver('#row', () => 80 + taking('#wide'));
+      run();
+      await flush();
+
+      expect(marked('#wide')).toEqual([true, '278px']);
+    });
+
+    it('leaves a table alone when a neighbour runs the box over by itself', async () => {
+      document.body.innerHTML = `<div id="card" ${BOX}><pre></pre><table id="fits"></table></div>`;
+      lay('#card', 342);
+      lay('#fits', 300);
+      runsOver('#card', () => 500);
+      run();
+      await flush();
+
+      expect(marked('#fits')).toEqual([false, '']);
+    });
+
+    it('holds a table that shares a full row no narrower than a strip', async () => {
+      document.body.innerHTML = `<div id="row" ${BOX}><table id="first"></table><table id="second"></table></div>`;
+      lay('#row', 358);
+      lay('#first', 400);
+      lay('#second', 400);
+      runsOver('#row', () => taking('#first') + 16 + taking('#second'));
+      run();
+      await flush();
+
+      expect(marked('#first')).toEqual([true, '160px']);
+      expect(marked('#second')).toEqual([true, '182px']);
+    });
+
+    it('styles nothing but the table it marked, so the boxes around a table keep their widths', () => {
+      for (const rule of ARTIFACT_TABLE_STYLE.split('\n')) {
+        expect(rule).toMatch(/^table\[data-geniro-wide\] \{/);
+      }
+    });
+
     it('leaves a table that a box around it already scrolls, a hidden one and a nested one', async () => {
       document.body.innerHTML =
         '<div id="scroller" style="overflow-x: auto"><table id="wrapped"></table></div>' +
@@ -422,7 +480,7 @@ describe('the page runtime', () => {
 
       width = 1000;
       window.dispatchEvent(new Event('resize'));
-      expect(marked('#wide')[0]).toBe(false);
+      expect(marked('#wide')).toEqual([false, '']);
       Reflect.deleteProperty(document.documentElement, 'clientWidth');
     });
 

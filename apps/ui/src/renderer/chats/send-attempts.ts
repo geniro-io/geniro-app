@@ -24,12 +24,21 @@ export interface SendAttempts {
   next(box: string, draft: SentDraft, terms?: unknown): SendAttempt;
   /** The box's unconfirmed send, or null. */
   of(box: string): SendAttempt | null;
+  /**
+   * The box's send failed. Its id goes only when the daemon itself refused it
+   * and no earlier press under that id went unanswered: such a press may have
+   * been taken, whatever became of the ones after it.
+   */
+  failed(box: string, refused: boolean): void;
   /** The box's send was answered: what is written there next is a new one. */
   settle(box: string): void;
 }
 
 export function createSendAttempts(): SendAttempts {
-  const held = new Map<string, SendAttempt & { content: string }>();
+  const held = new Map<
+    string,
+    SendAttempt & { content: string; unanswered: boolean }
+  >();
   return {
     next(box, draft, terms = null) {
       const content = JSON.stringify([draft.text, draft.sentKeys, terms]);
@@ -40,6 +49,7 @@ export function createSendAttempts(): SendAttempts {
           : {
               ...draft,
               content,
+              unanswered: false,
               id: randomId(),
               pressedAt: new Date().toISOString(),
             };
@@ -48,6 +58,17 @@ export function createSendAttempts(): SendAttempts {
     },
     of(box) {
       return held.get(box) ?? null;
+    },
+    failed(box, refused) {
+      const attempt = held.get(box);
+      if (attempt === undefined) {
+        return;
+      }
+      if (!refused) {
+        held.set(box, { ...attempt, unanswered: true });
+      } else if (!attempt.unanswered) {
+        held.delete(box);
+      }
     },
     settle(box) {
       held.delete(box);

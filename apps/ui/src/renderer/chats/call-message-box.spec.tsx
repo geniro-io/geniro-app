@@ -390,6 +390,30 @@ describe('messaging a call’s callee directly', () => {
     expect(container.querySelector('[data-slot="queued-message"]')).toBeNull();
   });
 
+  it('keeps a message the gateway could not hand on in the queue, under the id it went out with', async () => {
+    const send = vi
+      .fn<CallMessageSend>()
+      .mockRejectedValueOnce(
+        new Error('daemon POST /v1/teams failed (502): daemon unreachable'),
+      )
+      .mockResolvedValue(undefined);
+    render(<Harness block={blockOf()} send={send} />);
+    openBox();
+    await pressEnter(type('hello'));
+    await flush();
+
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Send queued message 1 now"]',
+        )!
+        .click(),
+    );
+    await flush();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1]![3]).toBe(send.mock.calls[0]![3]);
+  });
+
   it('retries a refusal the callee may clear, and delivers', async () => {
     vi.useFakeTimers();
     const send = vi

@@ -5495,8 +5495,8 @@ export function Chats({
       if (confirmedByTranscript(box)) {
         return;
       }
-      if (box === NEW_CHAT_DRAFT && !daemonAnswerLost(err)) {
-        sendAttempts.settle(NEW_CHAT_DRAFT);
+      if (box === NEW_CHAT_DRAFT) {
+        sendAttempts.failed(box, daemonErrorDetail(err) !== null);
       }
       const lost = daemonAnswerLost(err) ? sendFailureOf(err) : null;
       const refused = stripFailureOf(err, { action: 'start the chat' });

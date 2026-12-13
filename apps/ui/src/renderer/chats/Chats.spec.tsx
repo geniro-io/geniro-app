@@ -17962,6 +17962,92 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     expect(runIds[1]).not.toBe(runIds[0]);
   });
 
+  const NOT_TAKEN = {
+    'the phone is still offline': new TypeError('Failed to fetch'),
+    'the gateway cannot reach the daemon': new Error(
+      'daemon POST /v1 failed (502): daemon unreachable',
+    ),
+    'the daemon turns the press away': new Error(
+      'daemon POST /v1 failed (401): {"statusCode":401,"code":"UNAUTHORIZED","message":"bad token"}',
+    ),
+  };
+
+  it.each(Object.entries(NOT_TAKEN))(
+    'keeps a lost new chat’s id through a Retry that fails because %s',
+    async (_why, failure) => {
+      const { client } = makeClient();
+      const container = await mount(client);
+      await write(container, 'start here');
+      api.createChat.mockRejectedValueOnce(lost());
+      await press(container, 'Send');
+
+      if (failure instanceof TypeError) {
+        vi.spyOn(window.geniro, 'getGitStamp').mockRejectedValueOnce(failure);
+      } else {
+        api.createChat.mockRejectedValueOnce(failure);
+      }
+      await act(async () => retry(container)!.click());
+      expect(box(container).value).toBe('start here');
+
+      api.createChat.mockResolvedValue({ ...run1, id: 'r-new' });
+      api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'start here'));
+      await act(async () => retry(container)!.click());
+
+      const runIds = api.createChat.mock.calls.map(
+        ([request]) =>
+          (request as { createChatDto: { runId: string } }).createChatDto.runId,
+      );
+      expect(runIds).toHaveLength(failure instanceof TypeError ? 2 : 3);
+      expect(new Set(runIds).size).toBe(1);
+      expect(box(container).value).toBe('');
+    },
+  );
+
+  it.each(Object.entries(NOT_TAKEN))(
+    'keeps a lost team start’s id through a Retry that fails because %s',
+    async (_why, failure) => {
+      teamApi.listTeams.mockResolvedValue([
+        {
+          slug: 'review-team',
+          name: 'Review team',
+          description: null,
+          memberCount: 2,
+          updatedAt: 'now',
+        },
+      ]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await pickMenuRow(container, targetTrigger(container), 'Review team');
+      await write(container, 'build it');
+      teamApi.startTeamRun.mockRejectedValueOnce(lost());
+      await press(container, 'Start run');
+
+      if (failure instanceof TypeError) {
+        vi.spyOn(window.geniro, 'getGitStamp').mockRejectedValueOnce(failure);
+      } else {
+        teamApi.startTeamRun.mockRejectedValueOnce(failure);
+      }
+      await act(async () => retry(container)!.click());
+      expect(box(container).value).toBe('build it');
+
+      teamApi.startTeamRun.mockResolvedValue({
+        ...run1,
+        id: 'w9',
+        agentKind: null,
+        teamId: 'review-team',
+      });
+      await act(async () => retry(container)!.click());
+
+      const runIds = teamApi.startTeamRun.mock.calls.map(
+        ([request]) =>
+          (request as { runTeamDto: { runId: string } }).runTeamDto.runId,
+      );
+      expect(runIds).toHaveLength(failure instanceof TypeError ? 2 : 3);
+      expect(new Set(runIds).size).toBe(1);
+      expect(box(container).value).toBe('');
+    },
+  );
+
   it('carries a first message into its new thread’s box when only the message is lost', async () => {
     const { client } = makeClient();
     const container = await mount(client);

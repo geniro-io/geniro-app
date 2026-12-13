@@ -335,6 +335,46 @@ export const ChangesCutShort: Story = {
   ),
 };
 
+export const ChangesFromPullRequests: Story = {
+  render: () => (
+    <div className="w-[760px] bg-background p-5">
+      <ComposerShelf>
+        <FolderChangesChip
+          summary={null}
+          host={{
+            pullRequests: [],
+            omitted: 0,
+            summary: { files: 12, added: 259, removed: 103 },
+            partial: false,
+            note: null,
+          }}
+          onOpen={() => {}}
+        />
+      </ComposerShelf>
+    </div>
+  ),
+};
+
+export const ChangesNotCounted: Story = {
+  render: () => (
+    <div className="w-[760px] bg-background p-5">
+      <ComposerShelf>
+        <FolderChangesChip
+          summary={null}
+          host={{
+            pullRequests: [],
+            omitted: 0,
+            summary: null,
+            partial: false,
+            note: 'Not signed in to GitHub in gh.',
+          }}
+          onOpen={() => {}}
+        />
+      </ComposerShelf>
+    </div>
+  ),
+};
+
 export const RelayLeadOnTheShelf: Story = {
   render: (args) => (
     <div className="w-[760px] bg-background p-5">

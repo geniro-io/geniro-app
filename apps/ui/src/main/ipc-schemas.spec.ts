@@ -8,6 +8,7 @@ import {
   gitDirSchema,
   memoryExportSaveSchema,
   notificationSchema,
+  pullRequestChangesRefsSchema,
   pullRequestRefsSchema,
   settingsDeepPatchSchema,
   settingsPatchSchema,
@@ -90,6 +91,23 @@ describe('pullRequestRefsSchema', () => {
       github,
       gitlab,
     ]);
+  });
+
+  it('holds a files read to the same rows and to its own smaller count', () => {
+    expect(pullRequestChangesRefsSchema.parse([github, gitlab])).toEqual([
+      github,
+      gitlab,
+    ]);
+    expect(
+      pullRequestChangesRefsSchema.safeParse([{ ...github, number: 8 }])
+        .success,
+    ).toBe(false);
+    expect(
+      pullRequestChangesRefsSchema.safeParse(Array(20).fill(github)).success,
+    ).toBe(true);
+    expect(
+      pullRequestChangesRefsSchema.safeParse(Array(21).fill(github)).success,
+    ).toBe(false);
   });
 
   it('refuses a ref whose URL is neither a pull request nor a merge request', () => {

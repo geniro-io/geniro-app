@@ -18,6 +18,7 @@ import {
   MAX_FAST_ACTIONS,
   MAX_KEPT_SESSION_IDLE_MINUTES,
   MAX_KEPT_SESSION_LIMIT,
+  MAX_PULL_REQUEST_CHANGES,
   MAX_RUN_CONFIG_NAME,
   MAX_RUN_CONFIGS,
   MIN_AUTO_COMPACT_PERCENT,
@@ -854,6 +855,10 @@ const pullRequestRefSchema = z
 export const pullRequestRefsSchema = z
   .array(pullRequestRefSchema)
   .max(MAX_PULL_REQUEST_REFS);
+
+export const pullRequestChangesRefsSchema = z
+  .array(pullRequestRefSchema)
+  .max(MAX_PULL_REQUEST_CHANGES);
 
 const changesPullRequestSegment = z.string().regex(/^[A-Za-z0-9_.][\w.-]*$/u);
 

@@ -263,6 +263,10 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.getPullRequestsByRef, refs) as ReturnType<
       GeniroApi['getPullRequestsByRef']
     >,
+  getPullRequestChanges: (refs) =>
+    ipcRenderer.invoke(IPC.getPullRequestChanges, refs) as ReturnType<
+      GeniroApi['getPullRequestChanges']
+    >,
   openInTerminal: (input) =>
     ipcRenderer.invoke(IPC.openInTerminal, input) as ReturnType<
       GeniroApi['openInTerminal']

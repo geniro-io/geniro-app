@@ -16,6 +16,7 @@ type Api = Pick<ChatsApi, 'readRunNamedPaths'>;
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 let latest: readonly string[] = [];
+let settled = false;
 
 afterEach(() => {
   act(() => root?.unmount());
@@ -26,13 +27,13 @@ afterEach(() => {
 });
 
 function Probe(props: { api: Api; runId: string; streaming: boolean }): null {
-  latest = useRunWorkFolders(
+  ({ folders: latest, settled } = useRunWorkFolders(
     props.api,
     props.runId,
     REPO,
     STARTED_AT,
     props.streaming,
-  );
+  ));
   return null;
 }
 
@@ -188,6 +189,31 @@ describe('useRunWorkFolders', () => {
     expect(latest).toEqual([SIBLING]);
   });
 
+  it('is settled only once the run’s folders have been asked about, whether or not any are named', async () => {
+    vi.stubGlobal('geniro', { listWorktrees: async () => [OWN] });
+    let release: () => void = () => {};
+    const readRunNamedPaths = vi.fn<Api['readRunNamedPaths']>(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ named: [] });
+        }),
+    );
+    const api = { readRunNamedPaths };
+
+    await show({ api, runId: 'run-a', streaming: false });
+    expect(settled).toBe(false);
+
+    await act(async () => {
+      release();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(settled).toBe(true);
+
+    await show({ api, runId: 'run-b', streaming: false });
+    expect(settled).toBe(false);
+  });
+
   it('answers none when the daemon cannot be asked', async () => {
     vi.stubGlobal('geniro', { listWorktrees: async () => [OWN] });
     const readRunNamedPaths = vi.fn<Api['readRunNamedPaths']>(async () => {
@@ -201,5 +227,6 @@ describe('useRunWorkFolders', () => {
     });
 
     expect(latest).toEqual([]);
+    expect(settled).toBe(true);
   });
 });

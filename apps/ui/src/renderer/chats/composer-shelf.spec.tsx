@@ -231,6 +231,52 @@ describe('FolderChangesChip', () => {
     );
   });
 
+  it('keeps the chip with no figures when the pull requests’ host gave none, and says why', () => {
+    const chip = chipOf(
+      mount(
+        <FolderChangesChip
+          summary={{ files: 0, added: 0, removed: 0 }}
+          host={{
+            pullRequests: [],
+            omitted: 0,
+            summary: null,
+            partial: false,
+            note: 'Not signed in to GitHub in gh.',
+          }}
+          onOpen={() => {}}
+        />,
+      ),
+    );
+
+    expect(chip.textContent).toBe('Changes');
+    expect(chip.getAttribute('title')).toBe(
+      'The changes of this thread’s pull requests are not counted — open the list. Not signed in to GitHub in gh.',
+    );
+  });
+
+  it('draws the pull requests’ figures as a floor when one of them went uncounted', () => {
+    const chip = chipOf(
+      mount(
+        <FolderChangesChip
+          summary={null}
+          host={{
+            pullRequests: [],
+            omitted: 0,
+            summary: { files: 12, added: 259, removed: 103 },
+            partial: true,
+            note: 'GitHub did not answer about acme/web#2.',
+          }}
+          onOpen={() => {}}
+        />,
+      ),
+    );
+
+    expect(chip.textContent).toContain('12+ files');
+    expect(chip.getAttribute('title')).toBe(
+      'At least 12 files changed in this thread’s pull requests, +259 / −103 lines — open the list. GitHub did not answer about acme/web#2.',
+    );
+  });
+
   it('says a cut read is a floor, in the figure and in its name', () => {
     const chip = chipOf(
       mount(

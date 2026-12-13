@@ -923,7 +923,9 @@ export class CodeModeService {
           name: prepared.row.name,
           result: capAnswer(text, script.rowLimit),
           isError: !answer.ok,
-          ...(acts ? rowOutcome(state) : {}),
+          // A call that answered says for itself how it ended (a command's
+          // exit, its time limit), so only an error row is marked.
+          ...(acts && !answer.ok ? rowOutcome(state) : {}),
           ...tag,
         })
         .catch((err: unknown) =>

@@ -140,6 +140,66 @@ describe('ScriptBlock', () => {
     ]);
   });
 
+  it('reads a call that ran with no answer as unknown, not as failed', () => {
+    const silent: ToolPair = {
+      call: callCall('x1#1', 'mcp__geniro_linear__create_issue'),
+      result: item('tool_result', {
+        id: 'x1#1',
+        name: 'mcp__geniro_linear__create_issue',
+        result: 'linear: create_issue was cancelled',
+        isError: true,
+        outcome: 'unknown',
+      }),
+    };
+    const container = render(
+      <ScriptBlock
+        pair={scriptPair(JSON.stringify({ result: 1, logs: [], calls: 1 }), [
+          silent,
+        ])}
+        defaultOpen
+      />,
+    );
+
+    const row = container.querySelector('[data-slot="script-call"]');
+    expect(row?.getAttribute('data-state')).toBe('unknown');
+    expect(row?.textContent).toContain('unknown');
+    expect(row?.textContent).toContain('linear: create_issue was cancelled');
+    expect(row?.textContent).not.toContain('failed');
+  });
+
+  it('keeps a plain row for an element’s call that ran with no answer', () => {
+    const clicked = (outcome?: 'unknown'): ToolPair => ({
+      call: callCall('x1#1', 'mcp__geniro-abc12345__browser_click'),
+      result: item('tool_result', {
+        id: 'x1#1',
+        name: 'mcp__geniro-abc12345__browser_click',
+        result: 'the window did not answer',
+        isError: true,
+        ...(outcome === undefined ? {} : { outcome }),
+      }),
+    });
+    const draw = (pair: ToolPair) =>
+      render(
+        <ScriptBlock
+          pair={scriptPair(JSON.stringify({ result: 1, logs: [], calls: 1 }), [
+            pair,
+          ])}
+          defaultOpen
+        />,
+      );
+
+    expect(
+      draw(clicked()).querySelector('[data-slot="script-element"]'),
+    ).not.toBeNull();
+    const unknown = draw(clicked('unknown'));
+    expect(unknown.querySelector('[data-slot="script-element"]')).toBeNull();
+    expect(
+      unknown
+        .querySelector('[data-slot="script-call"]')
+        ?.getAttribute('data-state'),
+    ).toBe('unknown');
+  });
+
   it('draws an Edit call as its diff under its fold, not its JSON arguments', () => {
     const edit: ToolPair = {
       call: item('tool_call', {

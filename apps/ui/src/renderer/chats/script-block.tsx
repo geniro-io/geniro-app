@@ -274,6 +274,10 @@ function scriptRowsOf(view: ScriptView): ScriptRow[] {
     if (inner.scriptLink !== undefined) {
       return { kind: 'link', call, link: inner.scriptLink };
     }
+    // An element says what the call did, which nothing says of this one.
+    if (call.state === 'unknown') {
+      return { kind: 'plain', call };
+    }
     const element = toolPairElementOf(inner);
     return element === null
       ? { kind: 'plain', call }
@@ -503,6 +507,7 @@ const CALL_STATE_WORD: Record<ScriptCallState, string> = {
   done: 'done',
   failed: 'failed',
   denied: 'denied',
+  unknown: 'unknown',
 };
 
 const CALL_STATE_TONE: Record<ScriptCallState, string> = {
@@ -510,6 +515,7 @@ const CALL_STATE_TONE: Record<ScriptCallState, string> = {
   done: 'text-success',
   failed: 'text-destructive',
   denied: 'text-warning',
+  unknown: 'text-warning',
 };
 
 function ScriptCallRow({
@@ -527,7 +533,9 @@ function ScriptCallRow({
     defaultOpen: false,
   });
   const reason =
-    call.state === 'failed' || call.state === 'denied'
+    call.state === 'failed' ||
+    call.state === 'denied' ||
+    call.state === 'unknown'
       ? firstLine(call.text)
       : null;
   const response = responsePreview(call.text);

@@ -31,6 +31,8 @@ export interface LoopbackMcpOffers {
   countOutput?: boolean;
   /** A request of this method has its connection closed unanswered. */
   drops?: 'tools/list' | 'tools/call';
+  /** Every answer closes its connection, so the next request opens one of its own. */
+  noKeepAlive?: boolean;
 }
 
 export interface LoopbackMcpTasks {
@@ -83,6 +85,9 @@ export async function startLoopbackMcpServer(
     ) {
       response.writeHead(401).end();
       return;
+    }
+    if (offers.noKeepAlive === true) {
+      response.setHeader('connection', 'close');
     }
     void bodyOf(request)
       .then((body) => {

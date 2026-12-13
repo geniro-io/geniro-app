@@ -10,6 +10,8 @@ import {
   answeredError,
   connectionProblem,
   isWordedProblem,
+  neverSent,
+  NotSentError,
   systemErrorOf,
 } from './connection-problem';
 
@@ -20,6 +22,57 @@ function systemError(message: string, fields: Record<string, unknown>): Error {
 function fetchFailed(cause: Error): TypeError {
   return new TypeError('fetch failed', { cause });
 }
+
+describe('neverSent', () => {
+  it.each([
+    [
+      'a refused connection',
+      fetchFailed(systemError('refused', { code: 'ECONNREFUSED' })),
+    ],
+    [
+      'every address of a name refused',
+      fetchFailed(
+        new AggregateError([
+          systemError('refused', { code: 'ETIMEDOUT', syscall: 'connect' }),
+          systemError('refused', { code: 'ECONNREFUSED' }),
+        ]),
+      ),
+    ],
+    [
+      'an untrusted certificate',
+      fetchFailed(
+        systemError('self-signed', { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' }),
+      ),
+    ],
+    ['a transport that would not write', new NotSentError('gone')],
+    [
+      'a client with no connection',
+      new SdkError(SdkErrorCode.NotConnected, 'Not connected'),
+    ],
+  ])('holds for %s', (_what, error) => {
+    expect(neverSent(error)).toBe(true);
+  });
+
+  it.each([
+    [
+      'a connection reset after it was made',
+      fetchFailed(
+        systemError('reset', { code: 'ECONNRESET', syscall: 'read' }),
+      ),
+    ],
+    [
+      'a socket closed by the other side',
+      fetchFailed(systemError('closed', { code: 'UND_ERR_SOCKET' })),
+    ],
+    [
+      'no answer in time',
+      new SdkError(SdkErrorCode.RequestTimeout, 'Request timed out'),
+    ],
+    ['anything else', new Error('boom')],
+  ])('does not hold for %s', (_what, error) => {
+    expect(neverSent(error)).toBe(false);
+  });
+});
 
 describe('connectionProblem', () => {
   it('names a refused connection and the address it was refused at, from the error under fetch', () => {

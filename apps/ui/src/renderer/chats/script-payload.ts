@@ -35,7 +35,8 @@ export interface ScriptAnswer {
   waiting: ScriptWaiting | null;
 }
 
-export type ScriptCallState = 'running' | 'done' | 'failed' | 'denied';
+export type ScriptCallState =
+  'running' | 'done' | 'failed' | 'denied' | 'unknown';
 
 export interface ScriptCallView {
   key: string;
@@ -241,6 +242,10 @@ function callStateOf(
 ): ScriptCallState {
   if (result === null) {
     return 'running';
+  }
+  // TWIN PARSER: `rowOutcome` in apps/daemon/src/v1/mcp/code-mode/code-mode.service.ts.
+  if (recordOf(result.payload)?.outcome === 'unknown') {
+    return 'unknown';
   }
   if (recordOf(result.payload)?.isError !== true) {
     return 'done';

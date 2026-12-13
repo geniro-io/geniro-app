@@ -169,7 +169,8 @@ export class McpCapability implements ScriptCapability {
           prepare: (args) =>
             this.toolCall(
               caller,
-              this.serverArg(servers, args[0]),
+              servers,
+              stringArg('server', args[0]),
               stringArg('tool', args[1]),
               args[2],
             ),
@@ -256,6 +257,7 @@ export class McpCapability implements ScriptCapability {
 
   private toolCall(
     caller: ScriptCapabilityCaller,
+    servers: readonly string[],
     server: string,
     tool: string,
     input: unknown,
@@ -265,7 +267,11 @@ export class McpCapability implements ScriptCapability {
     return {
       row: { name: toolName, input: args },
       action: { class: 'mcp', toolName, server, tool },
-      run: async (scope) => {
+      ...(servers.includes(server)
+        ? {}
+        : { unavailable: notOffered(servers, server) }),
+      sendsLater: true,
+      run: async (scope, sent) => {
         let mayHaveRun = false;
         try {
           return await this.on(caller, server, scope, async (client) => {
@@ -275,6 +281,7 @@ export class McpCapability implements ScriptCapability {
                 { name: tool, arguments: args },
                 {
                   signal: scope.signal,
+                  onSend: sent,
                   onUnsettled: () => {
                     mayHaveRun = true;
                   },
@@ -351,12 +358,14 @@ export class McpCapability implements ScriptCapability {
   private serverArg(servers: readonly string[], value: unknown): string {
     const name = stringArg('server', value);
     if (!servers.includes(name)) {
-      throw new ScriptCapabilityError(
-        `${name} is not one of this agent's Geniro MCP servers: ${servers.join(', ')}`,
-      );
+      throw new ScriptCapabilityError(notOffered(servers, name));
     }
     return name;
   }
+}
+
+function notOffered(servers: readonly string[], name: string): string {
+  return `${name} is not one of this agent's Geniro MCP servers: ${servers.join(', ')}`;
 }
 
 /** What a script gets back from a tool: its structured result, else its text; an error result throws. */

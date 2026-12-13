@@ -1,6 +1,9 @@
 import type { ScriptAction } from '../../agents/utils/script-action-policy';
 
-/** How a call that ran ended, as a failed script's `started` list says it. */
+/**
+ * How a call ended, as a failed script's `started` list and the call's own row
+ * say it. `unknown`: it went out and nothing says how it ended.
+ */
 export type ScriptCallOutcome = 'done' | 'failed' | 'unknown';
 
 /**
@@ -71,6 +74,11 @@ export interface PreparedScriptCall {
    */
   action?: ScriptAction;
   /**
+   * Why this call can never go out: it is listed as failed with this text, and
+   * neither the policy nor the user is asked.
+   */
+  unavailable?: string;
+  /**
    * The action where the call lands, resolved before the policy decides it —
    * a file change on its real path, links followed and letter case as on
    * disk — so the policy and the card judge what will be written. Throws a
@@ -78,8 +86,16 @@ export interface PreparedScriptCall {
    * policy decides {@link action} as written.
    */
   land?(scope: ScriptCallScope): Promise<ScriptAction>;
-  /** Resolves with what the script gets back, or throws a {@link ScriptCapabilityError}. */
-  run(scope: ScriptCallScope): Promise<unknown>;
+  /**
+   * Resolves with what the script gets back, or throws a {@link ScriptCapabilityError}.
+   * `sent` is for a call that {@link sendsLater}.
+   */
+  run(scope: ScriptCallScope, sent?: () => void): Promise<unknown>;
+  /**
+   * The call goes out partway through {@link run}, which says so through
+   * `sent`; absent: running it is sending it.
+   */
+  sendsLater?: true;
   /**
    * How a call {@link run} resolved ended, where what it resolved with can say
    * it did not do what was asked; absent: it is done.

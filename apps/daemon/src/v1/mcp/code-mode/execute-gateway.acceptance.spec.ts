@@ -25,6 +25,8 @@ import {
   type RegistryServerDouble,
   trackerServer,
 } from '../__tests__/fake-mcp-gateway';
+import type { McpToolResult } from '../mcp.types';
+import { BaseMcpTool } from '../tools/base-mcp-tool';
 import {
   buildExecuteServer,
   cardOf,
@@ -266,6 +268,32 @@ describe('execute — a registry server in a script', () => {
   });
 });
 
+/** `geniro.wait_arrived()` answers once `arrived` resolves, so a script can stand until another call of its own has got somewhere. */
+class WaitTool extends BaseMcpTool {
+  readonly name = 'wait_arrived';
+
+  constructor(private readonly arrived: () => Promise<void>) {
+    super();
+  }
+
+  protected isOffered(): boolean {
+    return true;
+  }
+
+  protected instructions(): string {
+    return 'Waits.';
+  }
+
+  protected inputSchema(): Record<string, unknown> {
+    return { type: 'object', properties: {} };
+  }
+
+  protected async run(): Promise<McpToolResult> {
+    await this.arrived();
+    return { content: [{ type: 'text', text: 'arrived' }], isError: false };
+  }
+}
+
 /** A server with one tool for each way a call can end without doing what was asked. */
 function flakyServer(): McpServer {
   const never = (): Promise<never> => new Promise<never>(() => {});
@@ -312,6 +340,9 @@ function flakyServer(): McpServer {
 
 /** The gateway with a client that waits 200 ms for a tool's answer and holds the tool list, as a pooled one does. */
 class ImpatientGateway extends FakeMcpGateway {
+  /** Runs once a server's client is connected and holds its list, before the script's call is made. */
+  connected: (name: string) => Promise<void> = () => Promise.resolve();
+
   override use<T>(
     runId: string,
     memberId: string,
@@ -320,6 +351,7 @@ class ImpatientGateway extends FakeMcpGateway {
   ): Promise<{ value: T } | null> {
     return super.use(runId, memberId, name, async (client) => {
       await client.listTools();
+      await this.connected(name);
       const callTool = client.callTool.bind(client);
       client.callTool = (params, options) =>
         callTool(params, {
@@ -385,6 +417,210 @@ describe('execute — a script that fails after calling a registry server', () =
       'mcp.call("flaky","reject",failed',
       'mcp.call("gone","save",failed',
     ]);
+  });
+
+  it('lists a call refused a connection as it was sent as failed', async () => {
+    const loopback = await startLoopbackMcpServer({
+      tools: ['save'],
+      noKeepAlive: true,
+    });
+    loopbacks.push(loopback);
+    const gateway = new ImpatientGateway(
+      new Map([['closing', () => new URL(loopback.url)]]),
+    );
+    gateway.connected = () => loopback.close();
+    const modes = new GeniroToolsModeService();
+    modes.set('code');
+    const { server, codeMode } = buildExecuteServer(sandbox, modes, [], {
+      service: gateway as unknown as McpGatewayService,
+      grants: new ChatGrants(),
+    });
+    lendSink(codeMode, { folder, mode: 'auto', decide: () => true });
+
+    const reply = await executeCall(server, 'await mcp.closing.save({});');
+
+    expect(executeAnswerOf(reply).started?.calls).toEqual([
+      {
+        call: 'mcp.call("closing","save",{})',
+        state: 'failed',
+        answer: expect.stringContaining('closing: fetch failed') as string,
+      },
+    ]);
+  });
+
+  it('lists a call to a server the turn was not given as failed, with a row of its own', async () => {
+    const { server, codeMode } = linearBuild();
+    const { rows } = lendSink(codeMode, { folder, decide: () => true });
+
+    const reply = await executeCall(
+      server,
+      "await mcp.call('crm', 'save', { title: 'x' });",
+    );
+
+    const refusal = "crm is not one of this agent's Geniro MCP servers: linear";
+    expect(executeAnswerOf(reply).calls).toBe(1);
+    expect(executeAnswerOf(reply).started?.calls).toEqual([
+      {
+        call: 'mcp.call("crm","save",{"title":"x"})',
+        state: 'failed',
+        answer: refusal,
+      },
+    ]);
+    expect(rows.map((row) => [row.kind, row.payload.name])).toEqual([
+      ['tool_call', 'mcp__geniro_crm__save'],
+      ['tool_result', 'mcp__geniro_crm__save'],
+    ]);
+    expect(rows[1]?.payload).toMatchObject({ isError: true, result: refusal });
+    expect(rows[1]?.payload.outcome).toBeUndefined();
+  });
+
+  const NOT_SENT = 'not sent: the script stopped before this call went out';
+
+  it('lists a call the script failed before sending as failed, and never sends it', async () => {
+    const received: ReceivedCall[] = [];
+    let connect!: () => void;
+    const held = new Promise<void>((resolve) => {
+      connect = resolve;
+    });
+    const gateway = new ImpatientGateway(
+      new Map([['linear', () => trackerServer(received)]]),
+    );
+    gateway.connected = () => held;
+    const modes = new GeniroToolsModeService();
+    modes.set('code');
+    const { server, codeMode } = buildExecuteServer(sandbox, modes, [], {
+      service: gateway as unknown as McpGatewayService,
+      grants: new ChatGrants(),
+    });
+    const { rows } = lendSink(codeMode, {
+      folder,
+      mode: 'auto',
+      decide: () => true,
+    });
+
+    const reply = await executeCall(
+      server,
+      "mcp.linear.create_issue({ title: 'x' }); throw new Error('boom');",
+    );
+    connect();
+
+    expect(executeAnswerOf(reply).started?.calls).toEqual([
+      {
+        call: 'mcp.call("linear","create_issue",{"title":"x"})',
+        state: 'failed',
+        answer: NOT_SENT,
+      },
+    ]);
+    const row = await waitFor(
+      () => rows.find((entry) => entry.kind === 'tool_result'),
+      'the result row',
+    );
+    expect(row.payload).toMatchObject({ isError: true, result: NOT_SENT });
+    expect(row.payload.outcome).toBeUndefined();
+    expect(received).toEqual([]);
+  });
+
+  it('closes a card the script stopped at as failed, not as denied', async () => {
+    const received: ReceivedCall[] = [];
+    let raised: Row[] = [];
+    const modes = new GeniroToolsModeService();
+    modes.set('code');
+    const gateway = new FakeMcpGateway(
+      new Map([['linear', () => trackerServer(received)]]),
+    );
+    const { server, codeMode } = buildExecuteServer(
+      sandbox,
+      modes,
+      [new WaitTool(async () => void (await cardOf(raised)))],
+      {
+        service: gateway as unknown as McpGatewayService,
+        grants: new ChatGrants(),
+      },
+    );
+    const { rows } = lendSink(codeMode, {
+      folder,
+      decide: (name) => (name.startsWith('mcp__geniro_linear__') ? null : true),
+    });
+    raised = rows;
+
+    const reply = await executeCall(
+      server,
+      `mcp.linear.create_issue({ title: 'x' });
+      await geniro.wait_arrived({});
+      throw new Error('boom');`,
+    );
+
+    expect(
+      executeAnswerOf(reply).started?.calls.map(({ state }) => state),
+    ).toEqual(['failed', 'done']);
+    const row = await waitFor(
+      () =>
+        rows.find(
+          (entry) =>
+            entry.kind === 'tool_result' &&
+            entry.payload.name === 'mcp__geniro_linear__create_issue',
+        ),
+      'the result row',
+    );
+    expect(row.payload.result).toBe(NOT_SENT);
+    expect(rows.map((entry) => entry.kind)).toContain('unanswerable');
+    expect(received).toEqual([]);
+  });
+
+  it('lists a call sent and left unanswered as unknown, on its row too', async () => {
+    let received!: () => void;
+    const arrived = new Promise<void>((resolve) => {
+      received = resolve;
+    });
+    const silent = (): McpServer => {
+      const mcp = new McpServer(
+        { name: 'silent', version: '1.0.0' },
+        { capabilities: { tools: {} } },
+      );
+      mcp.server.setRequestHandler('tools/list', () => ({
+        tools: [{ name: 'save', inputSchema: { type: 'object' as const } }],
+      }));
+      mcp.server.setRequestHandler('tools/call', () => {
+        received();
+        return new Promise<never>(() => {});
+      });
+      return mcp;
+    };
+    const modes = new GeniroToolsModeService();
+    modes.set('code');
+    const { server, codeMode } = buildExecuteServer(
+      sandbox,
+      modes,
+      [new WaitTool(() => arrived)],
+      {
+        service: new FakeMcpGateway(
+          new Map([['silent', silent]]),
+        ) as unknown as McpGatewayService,
+        grants: new ChatGrants(),
+      },
+    );
+    const { rows } = lendSink(codeMode, { folder, decide: () => true });
+
+    const reply = await executeCall(
+      server,
+      `mcp.silent.save({});
+      await geniro.wait_arrived({});
+      throw new Error('boom');`,
+    );
+
+    expect(
+      executeAnswerOf(reply).started?.calls.map(({ state }) => state),
+    ).toEqual(['unknown', 'done']);
+    const row = await waitFor(
+      () =>
+        rows.find(
+          (entry) =>
+            entry.kind === 'tool_result' &&
+            entry.payload.name === 'mcp__geniro_silent__save',
+        ),
+      'the result row',
+    );
+    expect(row.payload).toMatchObject({ isError: true, outcome: 'unknown' });
   });
 
   it("lists a task stopped before it ended as unknown, and a task's own failure as failed", async () => {

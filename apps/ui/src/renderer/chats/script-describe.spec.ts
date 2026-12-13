@@ -740,6 +740,23 @@ describe('summarizeCall — the file edits a code-mode script makes', () => {
     });
   });
 
+  it('words an Edit nothing says the end of as unconfirmed, never as a change', () => {
+    expect(
+      summarizeCall(
+        call(
+          'Edit',
+          { file_path: PATH, old_string: 'a', new_string: 'b' },
+          null,
+          'unknown',
+        ),
+      ),
+    ).toMatchObject({
+      kind: 'generic',
+      phrase: 'Edit unconfirmed: notes.ts',
+      note: null,
+    });
+  });
+
   it('words a Write that failed as failed, naming the file', () => {
     expect(
       summarizeCall(

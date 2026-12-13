@@ -69,6 +69,54 @@ export function systemErrorOf(error: unknown, depth = 0): SystemError | null {
   return systemErrorOf(record.cause, depth + 1);
 }
 
+/** A transport refused to write a message, so none of it went to the server. */
+export class NotSentError extends Error {
+  override readonly name = 'NotSentError';
+}
+
+/** The system errors that mean no connection was ever made for a request. */
+const NO_CONNECTION_CODES: ReadonlySet<string> = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+const NO_CONNECTION_SYSCALLS: ReadonlySet<string> = new Set([
+  'connect',
+  'getaddrinfo',
+]);
+/** A certificate is refused during the handshake, before the request is written. */
+const CERTIFICATE_CODE = /CERT|SIGNATURE|^ERR_TLS/;
+
+/**
+ * Whether a failed request certainly never reached the server: no connection
+ * was made for it, or the transport would not write it. A connection lost or
+ * left unanswered says nothing either way, and is false.
+ */
+export function neverSent(error: unknown, depth = 0): boolean {
+  if (depth > MAX_DEPTH || typeof error !== 'object' || error === null) {
+    return false;
+  }
+  if (
+    error instanceof NotSentError ||
+    (error instanceof SdkError && error.code === SdkErrorCode.NotConnected)
+  ) {
+    return true;
+  }
+  const record = error as Record<string, unknown>;
+  const { code, syscall, errors, cause } = record;
+  return (
+    (typeof syscall === 'string' && NO_CONNECTION_SYSCALLS.has(syscall)) ||
+    (typeof code === 'string' &&
+      !(error instanceof SdkError) &&
+      (NO_CONNECTION_CODES.has(code) || CERTIFICATE_CODE.test(code))) ||
+    (Array.isArray(errors) &&
+      errors.length > 0 &&
+      errors.every((inner) => neverSent(inner, depth + 1))) ||
+    neverSent(cause, depth + 1)
+  );
+}
+
 /**
  * Why a server could not be reached, in a person's words: `Connection refused —
  * 127.0.0.1:48939`, `Address not found — mcp.example.com`. An error the

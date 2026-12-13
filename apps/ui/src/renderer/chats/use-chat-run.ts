@@ -982,10 +982,17 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    */
   const liveTurnEndedRef = useRef(false);
   /**
-   * The thread opened while its row was not yet listed, so activation could
-   * not tell whether it is working — answered when the listing lands.
+   * The open thread whose turn may have started unheard — opened before its row
+   * was listed, or joined again after a drop — until an announce, a turn end or
+   * the reading below answers.
    */
   const workingUnknownRef = useRef<string | null>(null);
+  /** Moved by a listing or a replay: each brings half of that answer. */
+  const [workingAsks, setWorkingAsks] = useState(0);
+  const askWorking = useLatestCallback(
+    (): void => setWorkingAsks((asks) => asks + 1),
+    [],
+  );
 
   /**
    * What each running run is DOING right now, keyed by run id — "running
@@ -1206,6 +1213,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       if (live) {
         if (settledStatus !== null) {
           liveTurnEndedRef.current = true;
+          workingUnknownRef.current = null;
         } else if (!isAfterTurnBookkeeping(item, itemsRef.current)) {
           liveTurnEndedRef.current = false;
         }
@@ -1291,6 +1299,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       if (activeRunIdRef.current === null || joinError) {
         return;
       }
+      if (openedRunIdRef.current === activeRunIdRef.current) {
+        workingUnknownRef.current = activeRunIdRef.current;
+      }
       setReconnectNonce((n) => n + 1);
     },
     onMissed: (runId, rows) => {
@@ -1309,6 +1320,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       ) {
         setStreaming(false);
       }
+      askWorking();
       const run = runRowOf(runId);
       if (queueMayDrainAfterReplay(run, last) && hasQueuedMessages(runId)) {
         drainQueueRef.current(runId);
@@ -1600,26 +1612,30 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         );
         return next.size === prev.size ? prev : next;
       });
-      // A thread opened before its row was listed — a card run from the
-      // board, opened from the card — could not say at activation whether it
-      // was working, so it opened with no Stop. The row has arrived; answer
-      // it now, on the activation's own reading.
-      const opened = workingUnknownRef.current;
-      const row = opened === null ? undefined : listed.get(opened);
-      if (row !== undefined && opened === activeRunIdRef.current) {
-        workingUnknownRef.current = null;
-        const tail = replayTail(itemsRef.current);
-        if (
-          row.status === 'running' &&
-          !sawLiveTerminalRef.current &&
-          (tail === undefined || settledRunStatus(tail) === null)
-        ) {
-          setStreaming(true);
-        }
-      }
+      askWorking();
     },
-    [],
+    [askWorking],
   );
+
+  // The row and the tail that answer {@link workingUnknownRef} land apart, so
+  // they are read once committed.
+  useEffect(() => {
+    const runId = workingUnknownRef.current;
+    if (runId === null || runId !== activeRunIdRef.current) {
+      return;
+    }
+    const tail = awayFromTailRef.current
+      ? undefined
+      : replayTail(itemsRef.current);
+    if (
+      runRowOf(runId)?.status === 'running' &&
+      !liveTurnEndedRef.current &&
+      (tail === undefined || settledRunStatus(tail) === null)
+    ) {
+      workingUnknownRef.current = null;
+      setStreaming(true);
+    }
+  }, [workingAsks, runRowOf]);
 
   /** The listing in flight per scope, and whether it was asked for again meanwhile. */
   const listingRef = useRef<{
@@ -3036,8 +3052,11 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // the terminal item's to say — or a settle arriving after it, below —
       // since a settled announce can race ahead of it and the turn is not over
       // until its last row has landed.
-      if (event.runId === activeRunIdRef.current && status === 'running') {
-        setStreaming(true);
+      if (event.runId === activeRunIdRef.current && status !== null) {
+        workingUnknownRef.current = null;
+        if (status === 'running') {
+          setStreaming(true);
+        }
       }
       // A settle behind a turn whose terminal row already landed ends the
       // working state even without `noTerminalItem` — a stray `running` may

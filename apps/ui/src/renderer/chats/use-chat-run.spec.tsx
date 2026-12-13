@@ -2743,6 +2743,113 @@ describe('useChatRun', () => {
     expect(harness.state().streaming).toBe(false);
   });
 
+  describe('a turn that started while the socket was down', () => {
+    /** An idle thread whose next listing and replay each wait to be landed. */
+    async function dropped(missed: ChatItem[]) {
+      const socket = makeClient();
+      chatApi.listChats.mockResolvedValue([
+        { ...run1, status: 'completed' },
+        run2,
+      ]);
+      chatApi.listRunItems.mockResolvedValue([msg('r1', 0, 'user', 'go')]);
+      const harness = await mount(socket.client);
+      await open(harness, 'r1');
+      await act(async () => {
+        socket.emitItem(turnEnd('r1', 1));
+      });
+      expect(harness.state().streaming).toBe(false);
+
+      let list: (runs: ChatRun[]) => void = () => undefined;
+      let replay: (rows: ChatItem[]) => void = () => undefined;
+      chatApi.listChats.mockReturnValue(
+        new Promise<ChatRun[]>((resolve) => {
+          list = resolve;
+        }),
+      );
+      chatApi.listRunItems.mockReturnValue(
+        new Promise<ChatItem[]>((resolve) => {
+          replay = resolve;
+        }),
+      );
+      await act(async () => {
+        socket.fireDisconnect();
+        socket.fireReconnect();
+      });
+      const landListing = (status: ChatRun['status'] = 'running'): void =>
+        list([{ ...run1, status }, run2]);
+      return {
+        harness,
+        emitItem: socket.emitItem,
+        landListing,
+        landReplay: () => replay(missed),
+      };
+    }
+    const started = [
+      msg('r1', 2, 'user', 'next'),
+      msg('r1', 3, 'assistant', 'on it'),
+    ];
+
+    it('reads as working once the listing says so after the replay', async () => {
+      const { harness, landListing, landReplay } = await dropped(started);
+      await act(async () => landReplay());
+      expect(harness.state().streaming).toBe(false);
+      await act(async () => landListing());
+
+      expect(harness.state().streaming).toBe(true);
+    });
+
+    it('reads as working when the listing lands before the replay', async () => {
+      const { harness, landListing, landReplay } = await dropped(started);
+      await act(async () => landListing());
+      expect(harness.state().streaming).toBe(false);
+      await act(async () => landReplay());
+
+      expect(harness.state().streaming).toBe(true);
+    });
+
+    it('reads as working when both land together', async () => {
+      const { harness, landListing, landReplay } = await dropped(started);
+      await act(async () => {
+        landListing();
+        landReplay();
+      });
+
+      expect(harness.state().streaming).toBe(true);
+    });
+
+    it('stays idle when that turn ended before the connection came back', async () => {
+      const { harness, landListing, landReplay } = await dropped([
+        ...started,
+        turnEnd('r1', 4),
+      ]);
+      await act(async () => landReplay());
+      await act(async () => landListing());
+
+      expect(harness.state().streaming).toBe(false);
+    });
+
+    it('takes the live end of that turn over a listing read before it', async () => {
+      const { harness, emitItem, landListing, landReplay } =
+        await dropped(started);
+      await act(async () => landReplay());
+      await act(async () => {
+        emitItem(turnEnd('r1', 4));
+        emitItem({ ...msg('r1', 5, 'assistant', 'note'), kind: 'system' });
+      });
+      await act(async () => landListing());
+
+      expect(harness.state().streaming).toBe(false);
+    });
+
+    it('stays idle when nothing was missed and the thread is settled', async () => {
+      const { harness, landListing, landReplay } = await dropped([]);
+      await act(async () => landReplay());
+      await act(async () => landListing('completed'));
+
+      expect(harness.state().streaming).toBe(false);
+    });
+  });
+
   it('keeps working through a reconnect whose replay does NOT end the turn', async () => {
     const { client, fireDisconnect, fireReconnect } = makeClient();
     chatApi.listRunItems.mockResolvedValue([msg('r1', 0, 'user', 'go')]);

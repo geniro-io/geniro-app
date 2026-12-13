@@ -242,7 +242,8 @@ describe('the richer card', () => {
       },
       { team: { name: 'Core', members: [] } },
     );
-    const footer = el.querySelector('time')?.parentElement ?? null;
+    const runner = el.querySelector('[data-slot="task-card-runner"]');
+    const footer = runner?.parentElement ?? null;
     const meta = el.querySelector('[data-slot="task-card-meta"]');
 
     expect(footer).not.toBeNull();
@@ -339,7 +340,7 @@ describe('TaskCard — the faces of a team', () => {
         if (this.tagName === 'TIME') {
           return rect(89);
         }
-        if (this.querySelector(':scope > time')) {
+        if (this.querySelector(':scope > [data-slot="task-card-runner"]')) {
           return rect(rowWidth);
         }
         const at = [...(this.parentElement?.children ?? [])].indexOf(this);
@@ -381,6 +382,30 @@ describe('TaskCard — the faces of a team', () => {
       expect(shown()).toEqual({ faces, rest });
     },
   );
+});
+
+describe('TaskCard — the team and its age', () => {
+  it('wrap past the other facts together, the name giving up width before the age leaves its line', () => {
+    const el = card(
+      {
+        priority: TaskPriority.Low,
+        labels: ['Bug'],
+        teamSlug: 'core',
+        createdAt: new Date().toISOString(),
+      },
+      { team: { name: 'Core', members: [{ key: 'lead', name: 'Lead' }] } },
+    );
+    const runner = el.querySelector('[data-slot="task-card-runner"]');
+    const stack = el.querySelector('[data-slot="avatar-stack"]');
+
+    expect(stack).not.toBeNull();
+    expect(runner?.contains(stack)).toBe(true);
+    expect(runner?.contains(el.querySelector('time'))).toBe(true);
+    expect(runner?.querySelector('[data-slot="task-card-meta"]')).toBeNull();
+    expect(stack?.nextElementSibling?.className.split(' ')).toEqual(
+      expect.arrayContaining(['w-0', 'min-w-[48px]', 'flex-1', 'truncate']),
+    );
+  });
 });
 
 describe('TaskCard — the state mark', () => {

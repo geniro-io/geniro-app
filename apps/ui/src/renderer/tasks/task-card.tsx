@@ -290,15 +290,21 @@ export const TaskCard = memo(function TaskCard({
             )}
           </span>
         ) : null}
-        {runner === null ? null : <RunnerLabel runner={runner} faces={faces} />}
-        {age === '' ? null : (
-          <time
-            dateTime={task.createdAt}
-            title={formatDateTime(task.createdAt)}
-            className="ml-auto shrink-0 text-hint">
-            {`Created ${age}`}
-          </time>
-        )}
+        <span
+          data-slot="task-card-runner"
+          className="flex min-w-0 flex-auto flex-wrap items-center gap-x-[9px] gap-y-[5px]">
+          {runner === null ? null : (
+            <RunnerLabel runner={runner} faces={faces} />
+          )}
+          {age === '' ? null : (
+            <time
+              dateTime={task.createdAt}
+              title={formatDateTime(task.createdAt)}
+              className="ml-auto shrink-0 text-hint">
+              {`Created ${age}`}
+            </time>
+          )}
+        </span>
       </span>
     </button>
   );
@@ -428,7 +434,7 @@ function RunnerLabel({
   faces: number;
 }): React.JSX.Element {
   return (
-    <span className="flex min-w-0 items-center gap-[6px]">
+    <span className="flex min-w-min flex-1 items-center gap-[6px]">
       {runner.kind === 'agent' ? (
         <Bot className="size-[12px] shrink-0" aria-hidden />
       ) : runner.members.length === 0 ? (
@@ -441,7 +447,9 @@ function RunnerLabel({
           ringClassName="ring-card"
         />
       )}
-      <span className="min-w-0 truncate">{runner.name}</span>
+      <span className="w-0 min-w-[48px] flex-1 truncate" title={runner.name}>
+        {runner.name}
+      </span>
     </span>
   );
 }

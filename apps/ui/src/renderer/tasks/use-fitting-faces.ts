@@ -2,7 +2,7 @@ import { type RefObject, useLayoutEffect, useState } from 'react';
 
 const MOST_FACES = 3;
 
-/** The most faces, up to three, whose stack (with its +N) fits in `room`; at least one. */
+/** The most faces, up to three, whose stack (with its +N) fits in `room`; at least one, and both of two, since a +1 is as wide as a face. */
 export function facesThatFit(
   room: number,
   faceWidth: number,
@@ -15,7 +15,7 @@ export function facesThatFit(
       return faces;
     }
   }
-  return 1;
+  return total === 2 ? 2 : 1;
 }
 
 /** The words' own width, which a truncating or a growing box does not change. */
@@ -43,7 +43,7 @@ function facesForRow(row: HTMLElement, total: number): number | null {
   const age = row.querySelector('time');
   const room =
     width -
-    (age ? boxOf(age).width + gapOf(row) : 0) -
+    (age?.parentElement ? boxOf(age).width + gapOf(age.parentElement) : 0) -
     gapOf(stack.parentElement) -
     textWidthOf(name);
   return facesThatFit(
@@ -55,8 +55,8 @@ function facesForRow(row: HTMLElement, total: number): number | null {
 }
 
 /**
- * How many faces of a `total`-strong team the footer `row` has room for beside
- * the team's name and the age, so neither is pushed to a second line.
+ * How many faces of a `total`-strong team fit beside the team's name and the age
+ * on one line of the footer `row`.
  */
 export function useFittingFaces(
   row: RefObject<HTMLElement | null>,

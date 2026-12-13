@@ -23,6 +23,10 @@ describe('how many faces a card footer shows', () => {
     expect(facesThatFit(stack(2), FACE, STEP, 2)).toBe(2);
   });
 
+  it('keeps both faces of a pair that does not fit, since a +1 takes the same room', () => {
+    expect(facesThatFit(0, FACE, STEP, 2)).toBe(2);
+  });
+
   it('keeps one face when nothing fits', () => {
     expect(facesThatFit(0, FACE, STEP, 5)).toBe(1);
   });

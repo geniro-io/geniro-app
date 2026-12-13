@@ -11,7 +11,11 @@ import {
   withInlineImages,
 } from './artifact-page';
 import { ARTIFACT_PALETTE_SCRIPT } from './artifact-palette';
-import { ARTIFACT_LAYER_ORDER, ARTIFACT_THEME_EVENT } from './artifact-runtime';
+import {
+  ARTIFACT_LAYER_ORDER,
+  ARTIFACT_TABLE_STYLE,
+  ARTIFACT_THEME_EVENT,
+} from './artifact-runtime';
 
 describe('ARTIFACT_PAGE_CSP', () => {
   const directive = (name: string): string | undefined =>
@@ -398,6 +402,16 @@ describe('the house style', () => {
     expect(
       renderArtifactDocument('<body><p>x</p></body>', 'prototype'),
     ).not.toContain('geniro-house {');
+  });
+
+  it('holds a wide table inside its box on every page but a prototype, in the layer a page’s own rules beat', () => {
+    const block = `<style data-geniro="tables">@layer geniro-elements {\n${ARTIFACT_TABLE_STYLE}\n}</style>`;
+
+    expect(renderArtifactPage('<p>x</p>')).toContain(block);
+    expect(renderArtifactDocument('<p>x</p>')).toContain(block);
+    expect(renderArtifactPage('<p>x</p>', 'prototype')).not.toContain(
+      ARTIFACT_TABLE_STYLE,
+    );
   });
 
   it('lands before the document’s last `</body>`, with the base style', () => {

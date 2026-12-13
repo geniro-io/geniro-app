@@ -294,6 +294,149 @@ describe('the page runtime', () => {
     expect(win.geniro).toEqual({ mine: true });
   });
 
+  describe('wide tables', () => {
+    let observed: MutationObserver[];
+    let sized: ((entries: { target: Element }[]) => void)[];
+    const RealMutationObserver = window.MutationObserver;
+
+    beforeEach(() => {
+      observed = [];
+      sized = [];
+      vi.stubGlobal(
+        'MutationObserver',
+        class extends RealMutationObserver {
+          constructor(callback: MutationCallback) {
+            super(callback);
+            observed.push(this);
+          }
+        },
+      );
+      vi.stubGlobal('requestAnimationFrame', (work: FrameRequestCallback) => {
+        setTimeout(() => work(0), 0);
+        return 0;
+      });
+      win.ResizeObserver = class {
+        constructor(callback: (entries: { target: Element }[]) => void) {
+          sized.push(callback);
+        }
+        observe(): void {}
+      };
+    });
+
+    afterEach(() => {
+      for (const observer of observed) {
+        observer.disconnect();
+      }
+      vi.unstubAllGlobals();
+    });
+
+    // jsdom lays nothing out, so each box's width is the one given here.
+    const lay = (selector: string, width: number): void => {
+      const element = document.querySelector(selector)!;
+      for (const property of ['offsetWidth', 'clientWidth']) {
+        Object.defineProperty(element, property, {
+          configurable: true,
+          get: () => width,
+        });
+      }
+    };
+    const marked = (selector: string): [boolean, string] => {
+      const table = document.querySelector<HTMLElement>(selector)!;
+      return [
+        table.hasAttribute('data-geniro-wide'),
+        table.style.getPropertyValue('--geniro-table-room'),
+      ];
+    };
+    const CARD =
+      '<div id="card" style="padding-left: 24px; padding-right: 24px"><table id="wide"></table><table id="narrow"></table></div>';
+
+    it('marks only the table that does not fit the narrowest box around it, with the width it may take', async () => {
+      document.body.innerHTML = CARD;
+      lay('#card', 342);
+      lay('#wide', 420);
+      lay('#narrow', 140);
+      run();
+      await flush();
+
+      expect(marked('#wide')).toEqual([true, '294px']);
+      expect(marked('#narrow')).toEqual([false, '']);
+    });
+
+    it('leaves a table that a box around it already scrolls, a hidden one and a nested one', async () => {
+      document.body.innerHTML =
+        '<div id="scroller" style="overflow-x: auto"><table id="wrapped"></table></div>' +
+        '<div id="card"><table id="hidden"></table><table id="outer"><tbody><tr><td><table id="inner"></table></td></tr></tbody></table></div>';
+      lay('#scroller', 300);
+      lay('#wrapped', 420);
+      lay('#card', 300);
+      lay('#hidden', 0);
+      lay('#outer', 200);
+      lay('#inner', 420);
+      run();
+      await flush();
+
+      expect(marked('#wrapped')[0]).toBe(false);
+      expect(marked('#hidden')[0]).toBe(false);
+      expect(marked('#inner')[0]).toBe(false);
+    });
+
+    it('marks a table that is filled in later, and one that grows past its box as it is shown', async () => {
+      document.body.innerHTML =
+        '<div id="card"><table id="shown"></table></div>';
+      lay('#card', 300);
+      lay('#shown', 0);
+      run();
+      await flush();
+      expect(marked('#shown')[0]).toBe(false);
+
+      lay('#shown', 420);
+      sized[0]!([{ target: document.querySelector('#shown')! }]);
+      document
+        .querySelector('#card')!
+        .insertAdjacentHTML('beforeend', '<table id="late"></table>');
+      lay('#late', 500);
+      await flush();
+      await flush();
+
+      expect(marked('#shown')[0]).toBe(true);
+      expect(marked('#late')[0]).toBe(true);
+    });
+
+    it('measures every table afresh when the page changes width, and not when only its height does', async () => {
+      document.body.innerHTML = CARD;
+      lay('#card', 342);
+      lay('#wide', 420);
+      lay('#narrow', 140);
+      let width = 342;
+      Object.defineProperty(document.documentElement, 'clientWidth', {
+        configurable: true,
+        get: () => width,
+      });
+      run();
+      await flush();
+
+      lay('#card', 1000);
+      window.dispatchEvent(new Event('resize'));
+      expect(marked('#wide')[0]).toBe(true);
+
+      width = 1000;
+      window.dispatchEvent(new Event('resize'));
+      expect(marked('#wide')[0]).toBe(false);
+      Reflect.deleteProperty(document.documentElement, 'clientWidth');
+    });
+
+    it('leaves a prototype’s tables as they are', async () => {
+      document.body.innerHTML = CARD;
+      lay('#card', 342);
+      lay('#wide', 420);
+      lay('#narrow', 140);
+      run('prototype');
+      await flush();
+
+      expect(marked('#wide')).toEqual([false, '']);
+    });
+  });
+
   describe('answers', () => {
     interface Answers {
       saveAnswer: (name: string, value: unknown) => boolean;

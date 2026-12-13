@@ -91,6 +91,29 @@ export function takesHouseStyle(kind: ArtifactKind | null): boolean {
   return kind !== 'prototype';
 }
 
+/** Set on a table that does not fit the box around it, with the width it may take. */
+const WIDE_TABLE_ATTRIBUTE = 'data-geniro-wide';
+const TABLE_ROOM_PROPERTY = '--geniro-table-room';
+
+/**
+ * How a table too wide for its box is held inside it, on every page under the
+ * house style: the runtime marks the table, and the mark makes it scroll
+ * sideways within the width it may take. Marked in place rather than wrapped,
+ * so the page's own selectors go on matching.
+ *
+ * It sits in `geniro-elements`, the lowest layer, so `display` yields to the
+ * page (a table it hides stays hidden), while the widths are `!important`
+ * and hold against a page that forced the table wider.
+ *
+ * A box that holds a table may also shrink below it (`min-width: 0`): a grid
+ * or flex item otherwise grows to its table's width and takes the page past the
+ * screen, leaving the table nothing narrower to scroll in.
+ */
+export const ARTIFACT_TABLE_STYLE = `
+:where(:has(table)) { min-width: 0; }
+table[${WIDE_TABLE_ATTRIBUTE}] { display: block; overflow-x: auto !important; min-width: 0 !important; max-width: var(${TABLE_ROOM_PROPERTY}) !important; }
+`.trim();
+
 /**
  * geniro's own helpers inside an artifact page, run BEFORE the page's script.
  *
@@ -106,6 +129,9 @@ export function takesHouseStyle(kind: ArtifactKind | null): boolean {
  * diagrams, Lucide icons and highlight.js blocks are themed and drawn on
  * DOMContentLoaded. Every adapter is a no-op when its library is absent, so a
  * page that uses none of them pays for a few kilobytes of dead code.
+ *
+ * Under the house style it also keeps a wide table inside its card
+ * ({@link ARTIFACT_TABLE_STYLE}), on a page already published too.
  *
  * It also repoints what a page's click-to-enlarge reads. The store copies a
  * picture in through its `<img src>` alone, so the same path left in the `href`
@@ -560,6 +586,82 @@ export function artifactRuntimeScript(kind: ArtifactKind | null): string {
     attempt('code', highlight);
     attempt('picture paths', repointPicturePaths);
   });
+
+  // ---- Wide tables ----
+  // A table wider than the box around it runs past its card and is cut off on a
+  // phone. Only one that does not fit is marked, so a wide screen is untouched.
+  var WIDE = ${JSON.stringify(WIDE_TABLE_ATTRIBUTE)};
+  var ROOM = ${JSON.stringify(TABLE_ROOM_PROPERTY)};
+
+  // The narrowest box around the table, or no limit when one of them already
+  // scrolls sideways.
+  function roomFor(table) {
+    var room = Infinity;
+    for (var node = table.parentElement; node && node !== root; node = node.parentElement) {
+      var style = getComputedStyle(node);
+      if (node !== document.body && (style.overflowX === 'auto' || style.overflowX === 'scroll')) return Infinity;
+      if (node.clientWidth > 0) room = Math.min(room, node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
+    }
+    return room;
+  }
+
+  function fitTable(table) {
+    var parent = table.parentElement;
+    if (table.hasAttribute(WIDE) || table.offsetWidth === 0 || !parent || parent.closest('table')) return;
+    var room = roomFor(table);
+    if (table.offsetWidth <= room + 1) return;
+    table.style.setProperty(ROOM, Math.floor(room) + 'px');
+    table.setAttribute(WIDE, '');
+  }
+
+  function fitWideTables() {
+    // A table changes size as it is shown (a disclosure, a tab) or filled.
+    var sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(function (entries) {
+      requestAnimationFrame(function () {
+        for (var i = 0; i < entries.length; i++) fitTable(entries[i].target);
+      });
+    }) : null;
+    var watched = new WeakSet();
+    function fitAll() {
+      var tables = document.querySelectorAll('table');
+      for (var i = 0; i < tables.length; i++) {
+        if (sizes && !watched.has(tables[i])) {
+          watched.add(tables[i]);
+          sizes.observe(tables[i]);
+        }
+        fitTable(tables[i]);
+      }
+    }
+
+    // The room changes with the page's width alone: every table is measured
+    // afresh then.
+    var width = root.clientWidth;
+    window.addEventListener('resize', function () {
+      if (root.clientWidth === width) return;
+      width = root.clientWidth;
+      var marked = document.querySelectorAll('table[' + WIDE + ']');
+      for (var i = 0; i < marked.length; i++) marked[i].removeAttribute(WIDE);
+      fitAll();
+    });
+
+    var scheduled = false;
+    new MutationObserver(function () {
+      if (scheduled) return;
+      scheduled = true;
+      requestAnimationFrame(function () {
+        scheduled = false;
+        fitAll();
+      });
+    }).observe(root, { childList: true, subtree: true });
+    window.addEventListener('load', fitAll);
+    fitAll();
+  }
+
+  if (HOUSE) {
+    ready(function () {
+      attempt('wide tables', fitWideTables);
+    });
+  }
 
   // ---- Answers ----
   // What the user picks on the page, kept by the app for the agent to read. A

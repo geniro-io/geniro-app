@@ -44,6 +44,7 @@ const mcp: ScriptAction = {
   toolName: 'mcp__geniro_linear__list_issues',
   server: 'linear',
   tool: 'list_issues',
+  listedAs: { server: 'geniro_linear', tool: 'list_issues' },
 };
 
 describe('decideScriptAction — commands by approval mode', () => {
@@ -178,11 +179,103 @@ describe('decideScriptAction — reads and MCP tools', () => {
           toolName: 'mcp__geniro_notion__search',
           server: 'notion',
           tool: 'search',
+          listedAs: { server: 'geniro_notion', tool: 'search' },
         },
         { hostDecision: true, rules },
       ),
     ).toBe('deny');
   });
+
+  const billing = (
+    tool = 'lookup_invoice',
+    listedTool = tool,
+  ): ScriptAction => ({
+    class: 'mcp',
+    toolName: `mcp__geniro_billing__${tool}`,
+    server: 'billing',
+    tool,
+    listedAs: { server: 'geniro_billing', tool: listedTool },
+  });
+  const onServer = (
+    list: keyof ScriptPermissionRules,
+    server: string,
+    tool: string | null = null,
+  ): ScriptPermissionRules => ({
+    ...NO_RULES,
+    [list]: [{ kind: 'mcp', server, tool }],
+  });
+
+  it.each([
+    ['its registry name', 'billing', 'lookup_invoice'],
+    ['its registry name, every tool', 'billing', null],
+    ['the name the CLI lists it under', 'geniro_billing', 'lookup_invoice'],
+    ['the name the CLI lists it under, every tool', 'geniro_billing', null],
+    ['another letter case', 'Geniro_Billing', 'Lookup_Invoice'],
+    ['a glob over the tool', 'geniro_billing', 'lookup_*'],
+    ['a glob over the server', 'geniro_*', null],
+    ['a glob over the server and a tool', '*', 'lookup_invoice'],
+    ['a glob from the server into the tool', 'geniro_bil*_invoice', null],
+  ])(
+    'a deny or ask rule reaches a registry server by %s, past auto and a grant',
+    (_by, server, tool) => {
+      const over = { mode: 'auto', granted: true, hostDecision: true } as const;
+      expect(
+        decide(billing(), { ...over, rules: onServer('deny', server, tool) }),
+      ).toBe('deny');
+      expect(
+        decide(billing(), { ...over, rules: onServer('ask', server, tool) }),
+      ).toBe('card');
+    },
+  );
+
+  it('a deny rule reaches a tool by the name the CLI gives it, `_` for a dot', () => {
+    const rules = onServer('deny', 'geniro_billing', 'invoices_lookup');
+    expect(
+      decide(billing('invoices.lookup'), { hostDecision: true, rules }),
+    ).toBe('deny');
+  });
+
+  it.each(['lookup_every_invoice', 'lookup_ev_1a2b3c4d'])(
+    'a deny rule reaches a tool listed under a shortened name by %s',
+    (tool) => {
+      expect(
+        decide(billing('lookup_every_invoice', 'lookup_ev_1a2b3c4d'), {
+          hostDecision: true,
+          rules: onServer('deny', 'geniro_billing', tool),
+        }),
+      ).toBe('deny');
+    },
+  );
+
+  it.each([
+    ['another server', 'geniro_bill', null],
+    ['another tool', 'geniro_billing', 'lookup'],
+    ["Geniro's own server", 'geniro', null],
+    ['a glob over other tools', 'geniro_billing', 'delete_*'],
+  ])('a deny or ask rule for %s leaves the call alone', (_of, server, tool) => {
+    for (const list of ['deny', 'ask'] as const) {
+      expect(
+        decide(billing(), {
+          hostDecision: true,
+          rules: onServer(list, server, tool),
+        }),
+      ).toBe('allow');
+    }
+  });
+
+  it.each([
+    ["the user's own server named geniro_billing", 'geniro_billing', null],
+    ['the same server, one tool', 'geniro_billing', 'lookup_invoice'],
+    ['a glob over servers', '*', null],
+    ['another letter case', 'Billing', null],
+  ])(
+    "an allow rule for %s never lets the registry's billing run",
+    (_of, server, tool) => {
+      expect(
+        decide(billing(), { rules: onServer('allow', server, tool) }),
+      ).toBe('card');
+    },
+  );
 
   it('readDenied hides the files a deny rule covers', () => {
     expect(readDenied(rules, '/repo/.env')).toBe(true);

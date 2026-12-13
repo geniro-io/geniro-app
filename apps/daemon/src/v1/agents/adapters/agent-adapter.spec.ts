@@ -150,7 +150,8 @@ afterEach(() => {
  * The signals a `process.kill` spy saw for ONE process group. The spy is
  * process-wide, so it also catches a stray from another spec's real-time
  * escalation timer landing in this one's window (seen on a slow CI runner) —
- * counting only this group's pins what the test claims.
+ * counting only this group's pins what the test claims, for a group no real
+ * process can have.
  */
 function signalsTo(
   killSpy: { mock: { calls: unknown[][] } },
@@ -1864,7 +1865,7 @@ describe('AgentAdapter.listMcpServers', () => {
     // exists to prevent — and it would be cached for the whole TTL.
     const groupSpawnFn = spawnAnswering(
       'Checking MCP server health…\n\nsentry => node s.js [ok]\n',
-      4246,
+      9_300_246,
     );
 
     await expect(
@@ -1880,7 +1881,7 @@ describe('AgentAdapter.listMcpServers', () => {
     // the one thing that makes `[]` a fact about the user's configuration.
     const groupSpawnFn = spawnAnswering(
       'No MCP servers configured. Use `claude mcp add` to add a server.\n',
-      4247,
+      9_300_247,
     );
 
     await expect(
@@ -2156,7 +2157,7 @@ describe('AgentAdapter.runCommand captureDiagnosis', () => {
 
   it('group path: keeps stderr and the output of a non-zero exit', async () => {
     const groupSpawnFn = ((): ChildProcess => {
-      const fake = fakeGroupChild(4242);
+      const fake = fakeGroupChild(9_300_242);
       queueMicrotask(() => {
         fake.writeStderr("MCP 'figma' requires authentication.\n");
         fake.close(1);
@@ -2180,7 +2181,7 @@ describe('AgentAdapter.runCommand captureDiagnosis', () => {
     // non-zero exit meaning "no answer", and widening that silently would let a
     // failed `mcp list` be parsed as a listing.
     const groupSpawnFn = ((): ChildProcess => {
-      const fake = fakeGroupChild(4242);
+      const fake = fakeGroupChild(9_300_242);
       queueMicrotask(() => {
         fake.writeStderr('some failure\n');
         fake.close(1);
@@ -2218,7 +2219,7 @@ describe('AgentAdapter.runCommand captureDiagnosis', () => {
 describe('AgentAdapter.runCommand shutdown registration', () => {
   /** A group spawn that answers at once, so the command settles. */
   const answersAtOnce = ((): ChildProcess => {
-    const fake = fakeGroupChild(4242);
+    const fake = fakeGroupChild(9_300_242);
     queueMicrotask(() => {
       fake.writeStdout('ok\n');
       fake.close(0);
@@ -2535,7 +2536,7 @@ describe('AgentAdapter.runCommand spawn options', () => {
       payload.subarray(payload.length - 1),
     ];
     const groupSpawnFn = ((): unknown => {
-      const fake = fakeGroupChild(4251);
+      const fake = fakeGroupChild(9_300_251);
       queueMicrotask(() => {
         for (const chunk of chunks) {
           fake.writeStdout(chunk);
@@ -2565,7 +2566,7 @@ describe('AgentAdapter.runCommand spawn options', () => {
     try {
       // Never emits — the wedged-grandchild case.
       const groupSpawnFn = (() =>
-        fakeGroupChild(4252).child) as unknown as typeof spawn;
+        fakeGroupChild(9_300_252).child) as unknown as typeof spawn;
 
       const pending = new ClaudeAdapter({ groupSpawnFn }).listMcpServers(
         { cwd: '/tmp' },
@@ -2575,13 +2576,13 @@ describe('AgentAdapter.runCommand spawn options', () => {
 
       // The group is ASKED to stop first — it may hold the user's own MCP
       // servers, which a straight SIGKILL would give no chance to shut down.
-      expect(signalsTo(killSpy, 4252)).toEqual(['SIGTERM']);
+      expect(signalsTo(killSpy, 9_300_252)).toEqual(['SIGTERM']);
 
       // And this is the case the force-kill is FOR: no `exit` ever arrived, so
       // a grandchild is still holding the inherited stdout pipe open. Nothing
       // has waitpid'd the leader, so its pid cannot have been reissued.
       await vi.advanceTimersByTimeAsync(GROUP_KILL_GRACE_MS);
-      expect(signalsTo(killSpy, 4252)).toEqual(['SIGTERM', 'SIGKILL']);
+      expect(signalsTo(killSpy, 9_300_252)).toEqual(['SIGTERM', 'SIGKILL']);
 
       await expect(pending).resolves.toEqual({
         ok: false,
@@ -2602,12 +2603,12 @@ describe('AgentAdapter.runCommand spawn options', () => {
     // the read sits until the 45s deadline and is discarded, reporting a
     // failure for a folder whose servers were read successfully.
     vi.useFakeTimers();
-    const fake = fakeGroupChild(4260);
+    const fake = fakeGroupChild(9_300_260);
     const killSpy = vi
       .spyOn(process, 'kill')
       .mockImplementation((pid: number, signal?: string | number): true => {
         // Only a force-kill takes this grandchild down; the SIGTERM is ignored.
-        if (pid === -4260 && signal === 'SIGKILL') {
+        if (pid === -9_300_260 && signal === 'SIGKILL') {
           fake.child.emit('close', 0, null);
         }
         return true;
@@ -2658,12 +2659,12 @@ describe('AgentAdapter.runCommand spawn options', () => {
       .spyOn(process, 'kill')
       .mockImplementation((): true => true);
     try {
-      const groupSpawnFn = spawnAnswering('', 4243);
+      const groupSpawnFn = spawnAnswering('', 9_300_243);
 
       await new ClaudeAdapter({ groupSpawnFn }).listMcpServers({ cwd: '/tmp' });
 
       // ONE reap, which is ONE escalation: SIGTERM now…
-      expect(signalsTo(killSpy, 4243)).toEqual(['SIGTERM']);
+      expect(signalsTo(killSpy, 9_300_243)).toEqual(['SIGTERM']);
 
       await vi.advanceTimersByTimeAsync(60_000);
 
@@ -2671,7 +2672,7 @@ describe('AgentAdapter.runCommand spawn options', () => {
       // signals from one reap, not two reaps: the deadline was cleared rather
       // than merely outrun, and `exit`/`close` did not each arm their own
       // escalation.
-      expect(signalsTo(killSpy, 4243)).toEqual(['SIGTERM', 'SIGKILL']);
+      expect(signalsTo(killSpy, 9_300_243)).toEqual(['SIGTERM', 'SIGKILL']);
     } finally {
       killSpy.mockRestore();
       vi.useRealTimers();
@@ -2688,7 +2689,7 @@ describe('AgentAdapter.runCommand spawn options', () => {
       throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' });
     });
     try {
-      const fake = fakeGroupChild(4249);
+      const fake = fakeGroupChild(9_300_249);
       const groupSpawnFn = ((): unknown => {
         queueMicrotask(() => fake.close(0));
         return fake.child;
@@ -2696,7 +2697,7 @@ describe('AgentAdapter.runCommand spawn options', () => {
 
       await new ClaudeAdapter({ groupSpawnFn }).listMcpServers({ cwd: '/tmp' });
 
-      expect(killSpy).toHaveBeenCalledWith(-4249, 'SIGTERM');
+      expect(killSpy).toHaveBeenCalledWith(-9_300_249, 'SIGTERM');
       expect(fake.directKills).toEqual(['SIGTERM']);
     } finally {
       killSpy.mockRestore();
@@ -2711,7 +2712,7 @@ describe('AgentAdapter.runCommand spawn options', () => {
       .spyOn(process, 'kill')
       .mockImplementation((): true => true);
     try {
-      const fake = fakeGroupChild(4244);
+      const fake = fakeGroupChild(9_300_244);
       const groupSpawnFn = ((): unknown => {
         queueMicrotask(() => fake.fail());
         return fake.child;
@@ -2719,7 +2720,7 @@ describe('AgentAdapter.runCommand spawn options', () => {
 
       await new ClaudeAdapter({ groupSpawnFn }).listMcpServers({ cwd: '/tmp' });
 
-      expect(killSpy).toHaveBeenCalledWith(-4244, 'SIGTERM');
+      expect(killSpy).toHaveBeenCalledWith(-9_300_244, 'SIGTERM');
     } finally {
       killSpy.mockRestore();
     }
@@ -2733,7 +2734,7 @@ describe('AgentAdapter.runCommand spawn options', () => {
       .spyOn(process, 'kill')
       .mockImplementation((): true => true);
     try {
-      const fake = fakeGroupChild(4250);
+      const fake = fakeGroupChild(9_300_250);
       const groupSpawnFn = ((): unknown => {
         queueMicrotask(() => {
           // A PARSEABLE payload, then a non-zero exit. With empty stdout this
@@ -2764,7 +2765,7 @@ describe('AgentAdapter.runCommand spawn options', () => {
       .spyOn(process, 'kill')
       .mockImplementation((): true => true);
     try {
-      const fake = fakeGroupChild(4248);
+      const fake = fakeGroupChild(9_300_248);
       const groupSpawnFn = (() => fake.child) as unknown as typeof spawn;
 
       // An EXPLICIT deadline, not the shipped constant: a bare literal that
@@ -2779,7 +2780,7 @@ describe('AgentAdapter.runCommand spawn options', () => {
       fake.close(0); // the child's own exit lands afterwards
       await pending;
 
-      expect(signalsTo(killSpy, 4248)).toEqual(['SIGTERM']);
+      expect(signalsTo(killSpy, 9_300_248)).toEqual(['SIGTERM']);
     } finally {
       killSpy.mockRestore();
       vi.useRealTimers();
@@ -2798,11 +2799,11 @@ describe('AgentAdapter.runCommand spawn options', () => {
       cb: (err: Error | null, out: string) => void,
     ) => {
       cb(null, '');
-      return { pid: 4245, kill: () => true } as unknown as ChildProcess;
+      return { pid: 9_300_245, kill: () => true } as unknown as ChildProcess;
     }) as unknown as typeof execFile;
     const adapter = new ClaudeAdapter({
       execFileFn,
-      groupSpawnFn: spawnAnswering('', 4245),
+      groupSpawnFn: spawnAnswering('', 9_300_245),
     });
 
     await adapter.listMcpServers(
@@ -2860,7 +2861,7 @@ describe('AgentAdapter pty wrapper', () => {
     let spawnedCommand: string | undefined;
     const groupSpawnFn = ((command: string): ChildProcess => {
       spawnedCommand = command;
-      const fake = fakeGroupChild(4300);
+      const fake = fakeGroupChild(9_300_300);
       queueMicrotask(() => fake.close(0));
       return fake.child;
     }) as unknown as typeof spawn;

@@ -298,6 +298,42 @@ describe('callRegistryTool', () => {
     },
   );
 
+  it.each([
+    ['a plain', {}],
+    ['a task-running', { tasks: {} }],
+  ])(
+    'leaves a call %s server refused to authorize settled',
+    async (_label, offers) => {
+      const { client } = await reach({
+        ...offers,
+        refusesCalls: { status: 401 },
+      });
+      const onSend = vi.fn();
+      const onUnsettled = vi.fn();
+
+      await expect(
+        callRegistryTool(client, call, { onSend, onUnsettled }),
+      ).rejects.toThrow();
+
+      expect(onSend).toHaveBeenCalledTimes(1);
+      expect(onUnsettled).not.toHaveBeenCalled();
+    },
+  );
+
+  it('leaves a call refused a connection as it is sent settled', async () => {
+    const { client, server } = await reach({ noKeepAlive: true });
+    await server.close();
+    const onSend = vi.fn();
+    const onUnsettled = vi.fn();
+
+    await expect(
+      callRegistryTool(client, call, { onSend, onUnsettled }),
+    ).rejects.toThrow();
+
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onUnsettled).not.toHaveBeenCalled();
+  });
+
   it('reports a task answer it cannot read as an invalid result', async () => {
     const { client } = await reach({ tasks: { malformed: true } });
 

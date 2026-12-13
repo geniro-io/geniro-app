@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { ruleVerdict } from '../../../utils/script-action-policy';
 import type { ScriptPolicyPlace } from '../../adapter.types';
 import { ClaudeAdapter } from '../claude.adapter';
 
@@ -85,6 +86,37 @@ describe('ClaudeAdapter.readScriptPermissionRules', () => {
       },
     });
   });
+
+  it.each([
+    ['deny', 'mcp__geniro_billing__lookup_invoice'],
+    ['deny', 'mcp__geniro_billing'],
+    ['deny', 'mcp__geniro_billing__*'],
+    ['deny', 'mcp__geniro_billing__lookup_*'],
+    ['deny', 'mcp__geniro_*'],
+    ['deny', 'mcp__billing__lookup_invoice'],
+    ['ask', 'mcp__geniro_billing__lookup_invoice'],
+    ['ask', 'mcp__billing__lookup_invoice'],
+  ] as const)(
+    "holds a Geniro server's tool to the %s rule %s",
+    async (list, rule) => {
+      writeJson(join(cwd, '.claude/settings.json'), {
+        permissions: { [list]: [rule] },
+      });
+
+      const reading = await adapter().readScriptPermissionRules(placeIn());
+
+      expect(
+        'rules' in reading &&
+          ruleVerdict(reading.rules, {
+            class: 'mcp',
+            toolName: 'mcp__geniro_billing__lookup_invoice',
+            server: 'billing',
+            tool: 'lookup_invoice',
+            listedAs: { server: 'geniro_billing', tool: 'lookup_invoice' },
+          }),
+      ).toBe(list);
+    },
+  );
 
   it('reads Edit(…) as every change to its path, a bare Edit or Write as its own tool everywhere, and ignores Write(…)', async () => {
     writeJson(join(cwd, '.claude/settings.json'), {

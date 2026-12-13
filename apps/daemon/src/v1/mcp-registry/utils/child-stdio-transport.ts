@@ -7,6 +7,8 @@ import {
   type Transport,
 } from '@modelcontextprotocol/client';
 
+import { NotSentError } from './connection-problem';
+
 /**
  * An MCP client transport over the pipes of a child the daemon spawned itself.
  * The SDK's own stdio transport spawns its child out of reach of the child
@@ -51,7 +53,7 @@ export class ChildStdioTransport implements Transport {
   send(message: JSONRPCMessage): Promise<void> {
     const stdin = this.child.stdin;
     if (this.closed || stdin === null || !stdin.writable) {
-      return Promise.reject(new Error('the server process has gone'));
+      return Promise.reject(new NotSentError('the server process has gone'));
     }
     return new Promise((resolve) => {
       if (stdin.write(serializeMessage(message))) {

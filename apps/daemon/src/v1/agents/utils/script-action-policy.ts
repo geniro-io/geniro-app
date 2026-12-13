@@ -31,7 +31,17 @@ export type ScriptAction =
       folder: string;
     }
   | { class: 'command'; command: string; cwd: string }
-  | { class: 'mcp'; toolName: string; server: string; tool: string };
+  /**
+   * A registry server's tool, by the registry's and the server's own names;
+   * `listedAs` is the pair the CLI itself lists it under.
+   */
+  | {
+      class: 'mcp';
+      toolName: string;
+      server: string;
+      tool: string;
+      listedAs: { server: string; tool: string };
+    };
 
 /** What a script's call gets: run it, refuse it with a reason, or put it to the user. */
 export type ScriptVerdict =
@@ -238,13 +248,13 @@ export function ruleVerdict(
     return commandVerdict(rules, action.command);
   }
   if (
-    rules.deny.some((rule) => matches(rule, action)) ||
+    rules.deny.some((rule) => restricts(rule, action)) ||
     (action.class === 'edit' &&
       (readDenied(rules, action.path) || readDenied(rules, action.asked)))
   ) {
     return 'deny';
   }
-  if (rules.ask.some((rule) => matches(rule, action))) {
+  if (rules.ask.some((rule) => restricts(rule, action))) {
     return 'ask';
   }
   return rules.allow.some((rule) => matches(rule, action)) ? 'allow' : null;
@@ -311,6 +321,35 @@ export function readDenied(
   }
   const action: ScriptAction = { class: 'read', path };
   return rules.deny.some((rule) => matches(rule, action));
+}
+
+/**
+ * Whether a rule that refuses or asks reaches a call. An MCP rule reaches a
+ * registry server's tool by either of its names — the registry's and the one
+ * the CLI lists — as widely as any CLI reads such a rule: `*` stands for any
+ * text, letter case is ignored, and a character a tool name cannot hold is `_`.
+ * An allow rule goes by `matches` alone, since `geniro_x` may be a server of
+ * the user's own.
+ */
+function restricts(rule: ScriptPermissionRule, action: ScriptAction): boolean {
+  if (rule.kind !== 'mcp' || action.class !== 'mcp') {
+    return matches(rule, action);
+  }
+  const pattern = wildcardRegExp(
+    mcpName(rule.tool === null ? rule.server : `${rule.server}__${rule.tool}`),
+  );
+  const { listedAs } = action;
+  return [action.server, listedAs.server].some(
+    (server) =>
+      (rule.tool === null && pattern.test(mcpName(server))) ||
+      [action.tool, listedAs.tool].some((tool) =>
+        pattern.test(mcpName(`${server}__${tool}`)),
+      ),
+  );
+}
+
+function mcpName(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9_*-]/g, '_');
 }
 
 function matches(rule: ScriptPermissionRule, action: ScriptAction): boolean {

@@ -4411,6 +4411,24 @@ describe('groupTranscript — closing a group whose turn ended', () => {
   const toolsOf = (entries: TranscriptEntry[]): ToolGroupEntry[] =>
     entries.filter((entry): entry is ToolGroupEntry => entry.type === 'tools');
 
+  it('closes a script card too, only once a turn ended after its call', () => {
+    const script = (rows: ChatItem[]): boolean | undefined =>
+      (
+        groupTranscript(rows).find((entry) => entry.type === 'script') as
+          PairCardEntry | undefined
+      )?.closed;
+    const execute = (): ChatItem =>
+      item('tool_call', {
+        id: 'x1',
+        name: 'mcp__geniro-run-1__execute',
+        input: { code: 'return 1' },
+      });
+
+    expect(script([execute()])).toBe(false);
+    expect(script([item('turn_complete', {}), execute()])).toBe(false);
+    expect(script([execute(), item('turn_cancelled', {})])).toBe(true);
+  });
+
   it('leaves a group OPEN while its turn is still running', () => {
     const entries = groupTranscript([
       item('tool_call', { id: 't1', name: 'Bash', input: {} }),

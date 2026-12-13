@@ -352,10 +352,17 @@ function unmadeFile(
   state: ScriptCallState,
   path: string | null,
 ): Told | null {
-  if (state !== 'denied' && state !== 'failed') {
+  const verdict =
+    state === 'denied'
+      ? 'refused'
+      : state === 'failed'
+        ? 'failed'
+        : state === 'unknown'
+          ? 'unconfirmed'
+          : null;
+  if (verdict === null) {
     return null;
   }
-  const verdict = state === 'denied' ? 'refused' : 'failed';
   return {
     kind: 'generic',
     phrase: fileNamed(`${verb} ${verdict}`, path),

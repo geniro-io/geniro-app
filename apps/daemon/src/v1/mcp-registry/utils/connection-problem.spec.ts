@@ -1,15 +1,21 @@
 import {
+  InsufficientScopeError,
   ProtocolError,
   SdkError,
   SdkErrorCode,
   SdkHttpError,
+  SseError,
+  UnauthorizedError,
 } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
 
 import {
   answeredError,
+  authRefusal,
   connectionProblem,
   isWordedProblem,
+  neverSent,
+  NotSentError,
   systemErrorOf,
 } from './connection-problem';
 
@@ -20,6 +26,57 @@ function systemError(message: string, fields: Record<string, unknown>): Error {
 function fetchFailed(cause: Error): TypeError {
   return new TypeError('fetch failed', { cause });
 }
+
+describe('neverSent', () => {
+  it.each([
+    [
+      'a refused connection',
+      fetchFailed(systemError('refused', { code: 'ECONNREFUSED' })),
+    ],
+    [
+      'every address of a name refused',
+      fetchFailed(
+        new AggregateError([
+          systemError('refused', { code: 'ETIMEDOUT', syscall: 'connect' }),
+          systemError('refused', { code: 'ECONNREFUSED' }),
+        ]),
+      ),
+    ],
+    [
+      'an untrusted certificate',
+      fetchFailed(
+        systemError('self-signed', { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' }),
+      ),
+    ],
+    ['a transport that would not write', new NotSentError('gone')],
+    [
+      'a client with no connection',
+      new SdkError(SdkErrorCode.NotConnected, 'Not connected'),
+    ],
+  ])('holds for %s', (_what, error) => {
+    expect(neverSent(error)).toBe(true);
+  });
+
+  it.each([
+    [
+      'a connection reset after it was made',
+      fetchFailed(
+        systemError('reset', { code: 'ECONNRESET', syscall: 'read' }),
+      ),
+    ],
+    [
+      'a socket closed by the other side',
+      fetchFailed(systemError('closed', { code: 'UND_ERR_SOCKET' })),
+    ],
+    [
+      'no answer in time',
+      new SdkError(SdkErrorCode.RequestTimeout, 'Request timed out'),
+    ],
+    ['anything else', new Error('boom')],
+  ])('does not hold for %s', (_what, error) => {
+    expect(neverSent(error)).toBe(false);
+  });
+});
 
 describe('connectionProblem', () => {
   it('names a refused connection and the address it was refused at, from the error under fetch', () => {
@@ -111,6 +168,50 @@ describe('connectionProblem', () => {
       ),
     ).toBe('Streamable HTTP error: Error POSTing to endpoint: ');
     expect(connectionProblem(new Error('x'.repeat(400)))).toHaveLength(301);
+  });
+});
+
+describe('authRefusal', () => {
+  const posted = (status: number): SdkHttpError =>
+    new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, 'refused', {
+      status,
+    });
+
+  it.each([
+    ['a POST answered 401', posted(401), 401],
+    ['a POST answered 403', posted(403), 403],
+    ['a sign-in the SDK wants', new UnauthorizedError(), 401],
+    [
+      'a step-up it cannot make',
+      new InsufficientScopeError({ requiredScope: 'write' }),
+      403,
+    ],
+    [
+      'an SSE stream refused',
+      new SseError(403, 'forbidden', new Event('error') as never),
+      403,
+    ],
+    [
+      'a POST refused on the older SSE transport',
+      new Error('Error POSTing to endpoint (HTTP 401): nope'),
+      401,
+    ],
+  ])('reads %s', (_case, error, status) => {
+    expect(authRefusal(error)).toBe(status);
+    expect(isWordedProblem(connectionProblem(error))).toBe(true);
+  });
+
+  it.each([
+    ['a server error', posted(500)],
+    [
+      'a POST failed on the older transport',
+      new Error('Error POSTing to endpoint (HTTP 500): x'),
+    ],
+    ['a server error that quotes a 401', new Error('upstream said HTTP 401')],
+    ['a dropped connection', new Error('other side closed')],
+    ['nothing at all', undefined],
+  ])('reads no refusal in %s', (_case, error) => {
+    expect(authRefusal(error)).toBeNull();
   });
 });
 

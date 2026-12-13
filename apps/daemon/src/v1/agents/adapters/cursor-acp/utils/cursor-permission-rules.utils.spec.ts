@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it, onTestFinished } from 'vitest';
 
+import { ruleVerdict } from '../../../utils/script-action-policy';
 import {
   cursorScriptPermissionRulesOf,
   readCursorScriptPermissionRules,
@@ -73,6 +74,28 @@ function writeCliConfig(home: string, text: string): void {
 describe('cursorScriptPermissionRulesOf', () => {
   it('maps each Shell, Read, Write and Mcp rule to what cursor matches', () => {
     expect(cursorScriptPermissionRulesOf(FIXTURE, place)).toEqual(EXPECTED);
+  });
+
+  it.each([
+    'Mcp(geniro_billing:lookup_invoice)',
+    'Mcp(geniro_billing:*)',
+    'Mcp(Geniro_Billing:lookup_*)',
+    'Mcp(*:lookup_invoice)',
+    'Mcp(*:*)',
+    'Mcp(billing:lookup_invoice)',
+  ])("refuses a Geniro server's tool under the deny rule %s", (rule) => {
+    expect(
+      ruleVerdict(
+        cursorScriptPermissionRulesOf({ permissions: { deny: [rule] } }, place),
+        {
+          class: 'mcp',
+          toolName: 'mcp__geniro_billing__lookup_invoice',
+          server: 'billing',
+          tool: 'lookup_invoice',
+          listedAs: { server: 'geniro_billing', tool: 'lookup_invoice' },
+        },
+      ),
+    ).toBe('deny');
   });
 
   it('holds no rules when the file has no permissions key', () => {

@@ -894,6 +894,8 @@ export interface PairCardEntry {
    * the same seam under the same one-delegate condition. */
   parentToolUseId: string | null;
   pair: ToolPair;
+  /** A turn ended after the call was made, as {@link ToolGroupEntry.closed} says of a group. */
+  closed: boolean;
 }
 
 /**
@@ -3727,6 +3729,7 @@ export function groupTranscript(
           memberId: item.memberId,
           parentToolUseId: subagentIdOf(item),
           pair,
+          closed: false,
         });
         continue;
       }
@@ -4272,6 +4275,19 @@ function closeGroupsBeforeTurnEnds(
   if (turnEnds.length === 0) {
     return;
   }
+  // A turn of THIS node, in THIS conversation, ended after that row, so the
+  // turn the row belongs to is among the ones that finished.
+  const endedAfter = (
+    memberId: string | null,
+    callId: string | null,
+    seq: number,
+  ): boolean =>
+    turnEnds.some(
+      (item) =>
+        item.memberId === memberId &&
+        payloadString(item.payload, 'callId') === callId &&
+        item.seq > seq,
+    );
   const walk = (list: readonly TranscriptEntry[]): void => {
     for (const entry of list) {
       if (entry.type === 'tools') {
@@ -4279,14 +4295,14 @@ function closeGroupsBeforeTurnEnds(
           (max, pair) => Math.max(max, pair.result?.seq ?? pair.call.seq),
           0,
         );
-        const callId = entryCallId(entry);
-        // A turn of THIS node, in THIS conversation, ended after this group's
-        // last row, so this group's turn is among the ones that finished.
-        entry.closed = turnEnds.some(
-          (item) =>
-            item.memberId === entry.memberId &&
-            payloadString(item.payload, 'callId') === callId &&
-            item.seq > lastSeq,
+        entry.closed = endedAfter(entry.memberId, entryCallId(entry), lastSeq);
+        continue;
+      }
+      if (isPairCardEntry(entry)) {
+        entry.closed = endedAfter(
+          entry.memberId,
+          payloadString(entry.pair.call.payload, 'callId'),
+          entry.seq,
         );
         continue;
       }

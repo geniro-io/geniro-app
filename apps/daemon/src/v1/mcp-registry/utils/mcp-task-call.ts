@@ -12,7 +12,7 @@ import {
 import { CallToolResultSchema } from '@modelcontextprotocol/core';
 import * as z from 'zod';
 
-import { answeredError } from './connection-problem';
+import { answeredError, authRefusal, neverSent } from './connection-problem';
 import { mcpParamHeaders } from './mcp-param-headers';
 
 /** The MCP Tasks extension (2026-07-28): a server may answer `tools/call` with a task to poll. */
@@ -67,6 +67,8 @@ export interface RegistryToolCallOptions {
   signal?: AbortSignal;
   /** How long the whole call may take, a followed task included; a task is followed for at most `MCP_TASK_FOLLOW_LIMIT_MS` without one. */
   timeout?: number;
+  /** The request is about to be written to the server: until then the call has not gone out. */
+  onSend?: () => void;
   /** The call is ending without the server's word on it: what it asked for may still happen or have happened. */
   onUnsettled?: () => void;
 }
@@ -87,11 +89,12 @@ export async function callRegistryTool(
   const onSend = (): void => {
     options.signal?.throwIfAborted();
     sent = true;
+    options.onSend?.();
   };
   try {
     return await callFollowingTasks(client, call, options, onSend);
   } catch (err) {
-    if (sent && !refusedByServer(err)) {
+    if (sent && !refusedByServer(err) && !neverSent(err)) {
       options.onUnsettled?.();
     }
     // The SDK words a caller's abort as a timeout; a given-up call says
@@ -108,6 +111,9 @@ const REJECTED_ANSWER =
   /has an output schema but did not return structured content|^Structured content does not match|^Failed to validate structured content/;
 
 function refusedByServer(error: unknown): boolean {
+  if (authRefusal(error) !== null) {
+    return true;
+  }
   const answer = answeredError(error) ?? error;
   return (
     answer instanceof ProtocolError && !REJECTED_ANSWER.test(answer.message)

@@ -29,6 +29,7 @@ import {
   WorkRows,
 } from './block-shell';
 import { ChatLink } from './browser/chat-link';
+import { RunSettledContext } from './live-row';
 import {
   formatScriptDuration,
   maskSecrets,
@@ -80,17 +81,21 @@ export function ScriptBlock({
   pair,
   memoryKey,
   defaultOpen = false,
+  closed = false,
   nodes,
   renderCard,
 }: {
   pair: ToolPair;
   memoryKey?: string;
   defaultOpen?: boolean;
+  /** A turn ended after the call was made. */
+  closed?: boolean;
   nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
   /** Draws a card a call's elements hold — `EntryCard`, which draws this block, passes itself. */
   renderCard?: (entry: CardEntry) => React.ReactNode;
 }): React.JSX.Element {
-  const view = scriptViewOf(pair);
+  const runSettled = useContext(RunSettledContext) !== null;
+  const view = scriptViewOf(pair, closed || runSettled);
   const rows = scriptRowsOf(view);
   const holdsElement = rows.some(
     (row) => row.kind === 'entries' || row.kind === 'element',
@@ -273,6 +278,10 @@ function scriptRowsOf(view: ScriptView): ScriptRow[] {
     }
     if (inner.scriptLink !== undefined) {
       return { kind: 'link', call, link: inner.scriptLink };
+    }
+    // An element says what the call did, which nothing says of this one.
+    if (call.state === 'unknown') {
+      return { kind: 'plain', call };
     }
     const element = toolPairElementOf(inner);
     return element === null
@@ -503,6 +512,7 @@ const CALL_STATE_WORD: Record<ScriptCallState, string> = {
   done: 'done',
   failed: 'failed',
   denied: 'denied',
+  unknown: 'unknown',
 };
 
 const CALL_STATE_TONE: Record<ScriptCallState, string> = {
@@ -510,6 +520,7 @@ const CALL_STATE_TONE: Record<ScriptCallState, string> = {
   done: 'text-success',
   failed: 'text-destructive',
   denied: 'text-warning',
+  unknown: 'text-warning',
 };
 
 function ScriptCallRow({
@@ -527,7 +538,9 @@ function ScriptCallRow({
     defaultOpen: false,
   });
   const reason =
-    call.state === 'failed' || call.state === 'denied'
+    call.state === 'failed' ||
+    call.state === 'denied' ||
+    call.state === 'unknown'
       ? firstLine(call.text)
       : null;
   const response = responsePreview(call.text);

@@ -97,6 +97,7 @@ export const EntryCard = memo(function EntryCard({
       return (
         <ScriptBlock
           pair={entry.pair}
+          closed={entry.closed}
           memoryKey={`script:${entry.id}`}
           nodes={nodes}
           renderCard={(card) => <EntryCard entry={card} nodes={nodes} />}

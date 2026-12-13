@@ -1,4 +1,3 @@
-import type { ChildProcess } from 'node:child_process';
 import {
   chmodSync,
   copyFileSync,
@@ -20,7 +19,8 @@ import {
   BOOT_TIMEOUT_MS,
   bootDaemon,
   seedProfile,
-  stopDaemon,
+  STOP_TIMEOUT_MS,
+  stopDaemons,
 } from './__tests__/boot-daemon';
 import { GENIRO_ORM_RUNTIME } from './db/sqlite.driver';
 import { DAEMON_STOP_CAUSE_NAME, type DaemonInfo } from './utils/handshake';
@@ -139,6 +139,7 @@ interface Profile {
  */
 async function copiedRunProfile(): Promise<Profile> {
   const userData = mkdtempSync(join(tmpdir(), 'geniro-copied-run-'));
+  dirs.push(userData);
   const work = join(userData, 'work');
   const copiedFolder = join(userData, 'copied-run-folder');
   mkdirSync(work);
@@ -271,35 +272,27 @@ const continuedRows = async (userData: string) =>
     row.payload.includes(CONTINUING),
   );
 
-let child: ChildProcess | null = null;
-let profile: Profile | null = null;
+/** The folders a case made, removed once no daemon of its own runs on them. */
 const dirs: string[] = [];
 
 afterEach(async () => {
-  if (child !== null) {
-    await stopDaemon(child);
-    child = null;
-  }
-  if (profile !== null) {
-    rmSync(profile.userData, { recursive: true, force: true });
-    profile = null;
-  }
+  await stopDaemons();
   for (const dir of dirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
   }
-});
+}, STOP_TIMEOUT_MS + 10_000);
 
 describe('a run copied in from another profile', () => {
   it(
     'boots untouched and starts no CLI, while the profile’s own running chat is continued',
     async () => {
-      profile = await copiedRunProfile();
+      const profile = await copiedRunProfile();
       const before = await copiedRow(profile.userData);
       const itemsBefore = await itemsOf(profile.userData, COPIED_TEAM_RUN);
 
-      ({ child } = await bootDaemon(profile.userData, {
+      await bootDaemon(profile.userData, {
         GENIRO_CLI_PATHS: profile.cliPaths,
-      }));
+      });
       const { userData } = profile;
       await waitFor(
         'continuation of the own chat',
@@ -321,13 +314,13 @@ describe('a stand daemon (GENIRO_STAND=1)', () => {
   it(
     'continues nothing by itself after a self-update: its own running chat is closed as interrupted',
     async () => {
-      profile = await copiedRunProfile();
+      const profile = await copiedRunProfile();
       const before = await copiedRow(profile.userData);
 
-      ({ child } = await bootDaemon(profile.userData, {
+      await bootDaemon(profile.userData, {
         GENIRO_CLI_PATHS: profile.cliPaths,
         GENIRO_STAND: '1',
-      }));
+      });
       const { userData } = profile;
       await pause(DRAIN_SETTLE_MS);
 
@@ -376,8 +369,7 @@ describe('a stand daemon’s own runs', () => {
           .where('id', '=', COPIED_TEAM_RUN)
           .execute(),
       );
-      let info: DaemonInfo;
-      ({ child, info } = await bootDaemon(userData, { GENIRO_STAND: '1' }));
+      const { info } = await bootDaemon(userData, { GENIRO_STAND: '1' });
 
       expect(await cancelResetWakes(info, COPIED_TEAM_RUN)).toEqual({
         cancelledCallIds: [],
@@ -395,11 +387,10 @@ describe('a whole database taken into a profile', () => {
     'on a stand, %s: every run is foreign, a message is refused and no CLI starts',
     async (_what, how) => {
       const copy = await wholeDatabaseCopy(how);
-      let info: DaemonInfo;
-      ({ child, info } = await bootDaemon(copy.userData, {
+      const { info } = await bootDaemon(copy.userData, {
         GENIRO_CLI_PATHS: copy.cliPaths,
         GENIRO_STAND: '1',
-      }));
+      });
 
       expect(await sendTeamMessage(info, COPIED_TEAM_RUN)).toBe(409);
       await pause(DRAIN_SETTLE_MS);
@@ -415,10 +406,9 @@ describe('a whole database taken into a profile', () => {
     'on a real profile, %s: the runs stay its own and a message starts the team',
     async (_what, how) => {
       const copy = await wholeDatabaseCopy(how);
-      let info: DaemonInfo;
-      ({ child, info } = await bootDaemon(copy.userData, {
+      const { info } = await bootDaemon(copy.userData, {
         GENIRO_CLI_PATHS: copy.cliPaths,
-      }));
+      });
 
       expect(await sendTeamMessage(info, COPIED_TEAM_RUN)).toBe(201);
       await waitFor('the lead’s CLI starting', async () =>
@@ -490,7 +480,7 @@ describe('a command center manager chat copied from another profile', () => {
       const userData = await managerNewsProfile(true);
       const before = await managerRows(userData);
 
-      ({ child } = await bootDaemon(userData, env));
+      await bootDaemon(userData, env);
       await pause(DRAIN_SETTLE_MS);
 
       expect(await managerRows(userData)).toEqual(before);
@@ -504,7 +494,7 @@ describe('a command center manager chat copied from another profile', () => {
       const userData = await managerNewsProfile(false);
       const before = await managerRows(userData);
 
-      ({ child } = await bootDaemon(userData));
+      await bootDaemon(userData);
       await waitFor(
         'the relay and the waiting entry in the manager chat',
         async () => {

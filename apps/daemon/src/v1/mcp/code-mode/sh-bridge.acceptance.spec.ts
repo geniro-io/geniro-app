@@ -146,7 +146,7 @@ describe('sh bridge — running a command', () => {
 
 describe('sh bridge — a script that fails after running commands', () => {
   it('lists a command that exited non-zero as failed and one stopped or killed before it ended as unknown, so none of them reads as done', async () => {
-    const { server } = await script();
+    const { server, rows } = await script();
 
     const answer = executeAnswerOf(
       await executeCall(
@@ -168,6 +168,17 @@ describe('sh bridge — a script that fails after running commands', () => {
       ['sh.run("exit 3")', 'failed'],
       ['sh.run("sleep 5",{"timeoutMs":300})', 'unknown'],
       ['sh.run("kill -KILL $$")', 'unknown'],
+    ]);
+    // A command that answered says for itself how it ended, and the thread
+    // draws that; only a row with an error is marked.
+    const answered = rows.filter(
+      (row) => row.kind === 'tool_result' && row.payload.name === 'Bash',
+    );
+    expect(answered.map((row) => row.payload.outcome)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
     ]);
   });
 });

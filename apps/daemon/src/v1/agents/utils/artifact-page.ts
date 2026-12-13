@@ -12,7 +12,9 @@ import { ARTIFACT_PALETTE_SCRIPT } from './artifact-palette';
 import {
   ARTIFACT_ANSWER_EVENT,
   ARTIFACT_ANSWERS_EVENT,
+  ARTIFACT_BREAK_STYLE,
   ARTIFACT_CODE_STYLE,
+  ARTIFACT_TABLE_STYLE,
   ARTIFACT_THEME_EVENT,
   takesHouseStyle,
   themeVar,
@@ -748,7 +750,7 @@ body { font-size: ${BODY_FONT_SIZE} !important; line-height: ${BODY_LINE_HEIGHT}
 :where(h4) { font-size: ${HEADING_SIZE.h4} !important; }
 ${important(ARTIFACT_CODE_STYLE)}
 `.trim();
-  return `<style data-geniro="house">@layer geniro-house {\n${css}\n}</style><script data-geniro="palette">${ARTIFACT_PALETTE_SCRIPT}</script>`;
+  return `<style data-geniro="house">@layer geniro-house {\n${css}\n}</style><style data-geniro="tables">@layer geniro-elements {\n${ARTIFACT_TABLE_STYLE}\n${ARTIFACT_BREAK_STYLE}\n}</style><script data-geniro="palette">${ARTIFACT_PALETTE_SCRIPT}</script>`;
 }
 
 /** `css` with every declaration made `!important`. */

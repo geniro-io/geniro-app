@@ -14,6 +14,7 @@ import {
   ARTIFACT_ANSWERS_EVENT,
   ARTIFACT_KIT_STYLE,
   ARTIFACT_LAYER_ORDER,
+  ARTIFACT_TABLE_STYLE,
   ARTIFACT_TAILWIND_THEME,
   ARTIFACT_THEME_EVENT,
   ARTIFACT_TOKEN_NAMES,
@@ -230,9 +231,23 @@ describe('the page runtime', () => {
     EventListenerOrEventListenerObject,
     boolean,
   ][];
+  // A runtime watches the document for as long as it lives, so each one is
+  // disconnected with its test, or it acts on the next test's page.
+  let observers: MutationObserver[];
+  const RealMutationObserver = window.MutationObserver;
   beforeEach(() => {
     listeners = [];
     documentListeners = [];
+    observers = [];
+    vi.stubGlobal(
+      'MutationObserver',
+      class extends RealMutationObserver {
+        constructor(callback: MutationCallback) {
+          super(callback);
+          observers.push(this);
+        }
+      },
+    );
     const add = window.addEventListener.bind(window);
     vi.spyOn(window, 'addEventListener').mockImplementation(
       (type: string, handler: EventListenerOrEventListenerObject) => {
@@ -255,6 +270,11 @@ describe('the page runtime', () => {
     // The runtime's DOMContentLoaded work is queued on a timer; drained here so
     // it cannot fire inside the next test against that test's stubs.
     await flush();
+    for (const observer of observers) {
+      observer.disconnect();
+    }
+    await flush();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
     for (const [type, handler] of listeners) {
       window.removeEventListener(type, handler);
@@ -292,6 +312,305 @@ describe('the page runtime', () => {
     win.geniro = { mine: true };
     run();
     expect(win.geniro).toEqual({ mine: true });
+  });
+
+  describe('wide tables', () => {
+    let sized: ((entries: { target: Element }[]) => void)[];
+
+    beforeEach(() => {
+      sized = [];
+      // A frame is a timer here, so `flush` runs what the runtime scheduled.
+      vi.stubGlobal('requestAnimationFrame', (work: FrameRequestCallback) => {
+        setTimeout(() => work(0), 0);
+        return 0;
+      });
+      win.ResizeObserver = class {
+        constructor(callback: (entries: { target: Element }[]) => void) {
+          sized.push(callback);
+        }
+        observe(): void {}
+      };
+    });
+
+    // jsdom lays nothing out, so each box's width is the one given here.
+    const lay = (selector: string, width: number): void => {
+      const element = document.querySelector(selector)!;
+      for (const property of ['offsetWidth', 'clientWidth']) {
+        Object.defineProperty(element, property, {
+          configurable: true,
+          get: () => width,
+        });
+      }
+    };
+    const marked = (selector: string): [boolean, string] => {
+      const table = document.querySelector<HTMLElement>(selector)!;
+      return [
+        table.hasAttribute('data-geniro-wide'),
+        table.style.getPropertyValue('--geniro-table-room'),
+      ];
+    };
+    const CARD =
+      '<div id="card" style="padding-left: 24px; padding-right: 24px"><table id="wide"></table><table id="narrow"></table></div>';
+
+    it('marks only the table that does not fit the narrowest box around it, with the width it may take', async () => {
+      document.body.innerHTML = CARD;
+      lay('#card', 342);
+      lay('#wide', 420);
+      lay('#narrow', 140);
+      run();
+      await flush();
+
+      expect(marked('#wide')).toEqual([true, '294px']);
+      expect(marked('#narrow')).toEqual([false, '']);
+    });
+
+    // How much a table takes of a row: what it is held at, else its own width.
+    const taking = (selector: string): number => {
+      const table = document.querySelector<HTMLElement>(selector)!;
+      const room = table.style.getPropertyValue('--geniro-table-room');
+      return room === '' ? table.offsetWidth : parseFloat(room);
+    };
+    const runsOver = (selector: string, content: () => number): void => {
+      const element = document.querySelector(selector)!;
+      Object.defineProperty(element, 'scrollWidth', {
+        configurable: true,
+        get: () => Math.max(element.clientWidth, content()),
+      });
+    };
+    const BOX = 'style="padding-left: 0; padding-right: 0"';
+
+    it('takes off a table only what the row around its stretched box runs over by', async () => {
+      document.body.innerHTML = `<div id="row" ${BOX}><div id="card" ${BOX}><table id="wide"></table></div></div>`;
+      lay('#row', 358);
+      lay('#card', 616);
+      lay('#wide', 616);
+      runsOver('#row', () => 80 + taking('#wide'));
+      run();
+      await flush();
+
+      expect(marked('#wide')).toEqual([true, '278px']);
+    });
+
+    it('leaves a table alone when a neighbour runs the box over by itself', async () => {
+      document.body.innerHTML = `<div id="card" ${BOX}><pre></pre><table id="fits"></table></div>`;
+      lay('#card', 342);
+      lay('#fits', 300);
+      runsOver('#card', () => 500);
+      run();
+      await flush();
+
+      expect(marked('#fits')).toEqual([false, '']);
+    });
+
+    it('holds a table that shares a full row no narrower than a strip', async () => {
+      document.body.innerHTML = `<div id="row" ${BOX}><table id="first"></table><table id="second"></table></div>`;
+      lay('#row', 358);
+      lay('#first', 400);
+      lay('#second', 400);
+      runsOver('#row', () => taking('#first') + 16 + taking('#second'));
+      run();
+      await flush();
+
+      expect(marked('#first')).toEqual([true, '160px']);
+      expect(marked('#second')).toEqual([true, '182px']);
+    });
+
+    it('styles nothing but the table it marked, so the boxes around a table keep their widths', () => {
+      for (const rule of ARTIFACT_TABLE_STYLE.split('\n')) {
+        expect(rule).toMatch(/^table\[data-geniro-wide\] \{/);
+      }
+    });
+
+    it('leaves a table that a box around it already scrolls, a hidden one and a nested one', async () => {
+      document.body.innerHTML =
+        '<div id="scroller" style="overflow-x: auto"><table id="wrapped"></table></div>' +
+        '<div id="card"><table id="hidden"></table><table id="outer"><tbody><tr><td><table id="inner"></table></td></tr></tbody></table></div>';
+      lay('#scroller', 300);
+      lay('#wrapped', 420);
+      lay('#card', 300);
+      lay('#hidden', 0);
+      lay('#outer', 200);
+      lay('#inner', 420);
+      run();
+      await flush();
+
+      expect(marked('#wrapped')[0]).toBe(false);
+      expect(marked('#hidden')[0]).toBe(false);
+      expect(marked('#inner')[0]).toBe(false);
+    });
+
+    it('marks a table that is filled in later, and one that grows past its box as it is shown', async () => {
+      document.body.innerHTML =
+        '<div id="card"><table id="shown"></table></div>';
+      lay('#card', 300);
+      lay('#shown', 0);
+      run();
+      await flush();
+      expect(marked('#shown')[0]).toBe(false);
+
+      lay('#shown', 420);
+      sized[0]!([{ target: document.querySelector('#shown')! }]);
+      document
+        .querySelector('#card')!
+        .insertAdjacentHTML('beforeend', '<table id="late"></table>');
+      lay('#late', 500);
+      await flush();
+      await flush();
+
+      expect(marked('#shown')[0]).toBe(true);
+      expect(marked('#late')[0]).toBe(true);
+    });
+
+    it('measures every table afresh when the page changes width, and not when only its height does', async () => {
+      document.body.innerHTML = CARD;
+      lay('#card', 342);
+      lay('#wide', 420);
+      lay('#narrow', 140);
+      let width = 342;
+      Object.defineProperty(document.documentElement, 'clientWidth', {
+        configurable: true,
+        get: () => width,
+      });
+      run();
+      await flush();
+
+      lay('#card', 1000);
+      window.dispatchEvent(new Event('resize'));
+      expect(marked('#wide')[0]).toBe(true);
+
+      width = 1000;
+      window.dispatchEvent(new Event('resize'));
+      expect(marked('#wide')).toEqual([false, '']);
+      Reflect.deleteProperty(document.documentElement, 'clientWidth');
+    });
+
+    it('leaves a prototype’s tables as they are', async () => {
+      document.body.innerHTML = CARD;
+      lay('#card', 342);
+      lay('#wide', 420);
+      lay('#narrow', 140);
+      run('prototype');
+      await flush();
+
+      expect(marked('#wide')).toEqual([false, '']);
+    });
+  });
+
+  describe('unbroken runs', () => {
+    const PAGE = 360;
+    const LONG = 'synthetic/path/with/no/space/in/it';
+
+    beforeEach(() => {
+      vi.stubGlobal('requestAnimationFrame', (work: FrameRequestCallback) => {
+        setTimeout(() => work(0), 0);
+        return 0;
+      });
+      Object.defineProperty(document.documentElement, 'clientWidth', {
+        configurable: true,
+        get: () => PAGE,
+      });
+    });
+
+    afterEach(() => {
+      Reflect.deleteProperty(document.documentElement, 'clientWidth');
+      Reflect.deleteProperty(document.documentElement, 'scrollWidth');
+    });
+
+    // jsdom lays nothing out: the page runs over by what `over` says.
+    const overrunsBy = (over: () => number): void => {
+      Object.defineProperty(document.documentElement, 'scrollWidth', {
+        configurable: true,
+        get: () => PAGE + over(),
+      });
+    };
+    const broken = (selector: string): boolean =>
+      document.querySelector(selector)!.hasAttribute('data-geniro-break');
+
+    it('breaks the text holding the longest run while the page runs over, and stops once it fits', async () => {
+      document.body.innerHTML = `<p id="short">${LONG.slice(0, 20)}</p><p id="long">${LONG}</p>`;
+      overrunsBy(() => (broken('#long') ? 0 : 200));
+      run();
+      await flush();
+
+      expect([broken('#long'), broken('#short')]).toEqual([true, false]);
+    });
+
+    it('leaves a page that fits as it is', async () => {
+      document.body.innerHTML = `<p id="long">${LONG}</p>`;
+      overrunsBy(() => 0);
+      run();
+      await flush();
+
+      expect(broken('#long')).toBe(false);
+    });
+
+    it.each([
+      [
+        'a line the page keeps whole',
+        `<p id="text" style="white-space: nowrap">${LONG}</p>`,
+      ],
+      [
+        'a box that scrolls',
+        `<div style="overflow-x: auto"><p id="text">${LONG}</p></div>`,
+      ],
+      [
+        'a table',
+        `<table><tbody><tr><td id="text">${LONG}</td></tr></tbody></table>`,
+      ],
+      [
+        'text with a space to wrap at',
+        '<p id="text">short words only here</p>',
+      ],
+    ])('leaves %s alone', async (_case, html) => {
+      document.body.innerHTML = html;
+      overrunsBy(() => 200);
+      run();
+      await flush();
+
+      expect(broken('#text')).toBe(false);
+    });
+
+    it('takes its marks back when breaking takes nothing off what runs over', async () => {
+      document.body.innerHTML = `<p id="long">${LONG}</p>`;
+      overrunsBy(() => 540);
+      run();
+      await flush();
+
+      expect(broken('#long')).toBe(false);
+    });
+
+    it('breaks a run that appears later, and measures afresh when the page changes width', async () => {
+      let width = PAGE;
+      Object.defineProperty(document.documentElement, 'clientWidth', {
+        configurable: true,
+        get: () => width,
+      });
+      let over = 200;
+      overrunsBy(() =>
+        document.querySelector('#late[data-geniro-break]') === null ? over : 0,
+      );
+      run();
+      await flush();
+      document.body.insertAdjacentHTML('beforeend', `<p id="late">${LONG}</p>`);
+      await flush();
+      await flush();
+      expect(broken('#late')).toBe(true);
+
+      width = 1000;
+      over = 0;
+      document.querySelector('#late')!.removeAttribute('id');
+      window.dispatchEvent(new Event('resize'));
+      expect(document.querySelector('[data-geniro-break]')).toBeNull();
+    });
+
+    it('leaves a prototype’s text as it is', async () => {
+      document.body.innerHTML = `<p id="long">${LONG}</p>`;
+      overrunsBy(() => 200);
+      run('prototype');
+      await flush();
+
+      expect(broken('#long')).toBe(false);
+    });
   });
 
   describe('answers', () => {

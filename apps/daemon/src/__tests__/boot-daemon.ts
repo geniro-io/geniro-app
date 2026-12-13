@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { DaemonInfo } from '../utils/handshake';
@@ -7,6 +7,11 @@ import type { DaemonInfo } from '../utils/handshake';
 const DAEMON_DIR = join(__dirname, '..', '..');
 export const BOOT_TIMEOUT_MS = 90_000;
 const OUTPUT_TAIL = 3000;
+/** How long a daemon may take to leave on SIGTERM before it is killed. */
+export const STOP_TIMEOUT_MS = 20_000;
+
+/** Every daemon spawned and not yet gone, so a cleanup reaches one still booting. */
+const running = new Set<ChildProcess>();
 
 export interface BootedDaemon {
   child: ChildProcess;
@@ -48,6 +53,9 @@ export function seedProfile(
     GENIRO_USER_DATA: userData,
     GENIRO_SEED_SCENARIOS: scenarios.join(','),
     GENIRO_SEED_CWD: cwd,
+    // No one watches a test's profile, and a run cut short would leave the
+    // process writing into it.
+    GENIRO_SEED_NO_PROCESSES: '1',
   });
   const seeded = spawnSync(process.execPath, args, {
     ...options,
@@ -72,6 +80,11 @@ export async function bootDaemon(
   userData: string,
   env: Record<string, string> = {},
 ): Promise<BootedDaemon> {
+  // A test past its timeout runs on: it must not boot onto a profile its
+  // cleanup removed, which the daemon would only create again.
+  if (!existsSync(userData)) {
+    throw new Error(`no profile to boot at ${userData}`);
+  }
   let output = '';
   const { args, options } = sourceLaunch('./src/main.ts', {
     GENIRO_USER_DATA: userData,
@@ -84,6 +97,9 @@ export async function bootDaemon(
     ...options,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  running.add(child);
+  child.once('exit', () => running.delete(child));
+  child.once('error', () => running.delete(child));
   child.stdout?.on('data', (chunk: Buffer) => (output += String(chunk)));
   child.stderr?.on('data', (chunk: Buffer) => (output += String(chunk)));
 
@@ -95,7 +111,7 @@ export async function bootDaemon(
       child.off('exit', onExit);
       child.off('error', onError);
       if (error) {
-        reject(error);
+        void stopDaemon(child).then(() => reject(error));
       } else {
         resolve();
       }
@@ -134,14 +150,21 @@ export async function bootDaemon(
   };
 }
 
-/** SIGTERMs a booted daemon and waits for it to exit. */
+/** SIGTERMs a daemon and waits for it to exit, killing one that will not. */
 export async function stopDaemon(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) {
+  if (!running.has(child)) {
     return;
   }
   const exited = new Promise<void>((resolve) => {
     child.once('exit', () => resolve());
   });
   child.kill('SIGTERM');
+  const kill = setTimeout(() => child.kill('SIGKILL'), STOP_TIMEOUT_MS);
   await exited;
+  clearTimeout(kill);
+}
+
+/** Stops every daemon this worker spawned and that still runs, one still booting included. */
+export async function stopDaemons(): Promise<void> {
+  await Promise.all([...running].map(stopDaemon));
 }

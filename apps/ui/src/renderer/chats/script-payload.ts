@@ -35,7 +35,8 @@ export interface ScriptAnswer {
   waiting: ScriptWaiting | null;
 }
 
-export type ScriptCallState = 'running' | 'done' | 'failed' | 'denied';
+export type ScriptCallState =
+  'running' | 'done' | 'failed' | 'denied' | 'unknown';
 
 export interface ScriptCallView {
   key: string;
@@ -49,7 +50,7 @@ export interface ScriptCallView {
 }
 
 export interface ScriptView {
-  status: 'running' | 'waiting' | 'done' | 'error';
+  status: 'running' | 'waiting' | 'done' | 'error' | 'stopped';
   code: string | null;
   /** The agent's own line on what the script is for, when it wrote one. */
   description: string | null;
@@ -159,12 +160,24 @@ export function waitingLine(waiting: ScriptWaiting): string {
     : 'waiting for your decision';
 }
 
-export function scriptViewOf(pair: ToolPair): ScriptView {
+/**
+ * `turnOver`: the turn the script was called in has ended, so one that never
+ * answered was stopped, and a call of it with no result will say nothing more.
+ */
+export function scriptViewOf(pair: ToolPair, turnOver = false): ScriptView {
   const text = resultTextOf(recordOf(pair.result?.payload)?.result);
   const answer = text === null ? null : readScriptAnswer(text);
-  const calls = (pair.scriptCalls ?? []).map(callViewOf);
+  const stopped = turnOver && pair.result === null;
+  const made = (pair.scriptCalls ?? []).map(callViewOf);
+  const calls = stopped
+    ? made.map((call): ScriptCallView =>
+        call.state === 'running' ? { ...call, state: 'unknown' } : call,
+      )
+    : made;
   return {
-    status: statusOf(pair.result, answer, calls, pair.scriptCardOpen === true),
+    status: stopped
+      ? 'stopped'
+      : statusOf(pair.result, answer, calls, pair.scriptCardOpen === true),
     code: codeOf(pair.call),
     description: descriptionOf(pair.call),
     durationMs: durationOf(pair.call, pair.result),
@@ -241,6 +254,10 @@ function callStateOf(
 ): ScriptCallState {
   if (result === null) {
     return 'running';
+  }
+  // TWIN PARSER: `rowOutcome` in apps/daemon/src/v1/mcp/code-mode/code-mode.service.ts.
+  if (recordOf(result.payload)?.outcome === 'unknown') {
+    return 'unknown';
   }
   if (recordOf(result.payload)?.isError !== true) {
     return 'done';

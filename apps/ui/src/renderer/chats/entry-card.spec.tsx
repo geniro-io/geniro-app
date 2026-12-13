@@ -204,6 +204,7 @@ describe('EntryCard', () => {
           },
           result: null,
         },
+        closed: false,
       }),
     ).toContain('ScreenshotTaking a screenshot');
   });

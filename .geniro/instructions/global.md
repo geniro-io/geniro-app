@@ -10,28 +10,9 @@ file at the start of each run and at every phase-boundary refresh via
 - Run `pnpm full-check` before marking any task complete (see AGENTS.md →
   *Before finishing any work*). Never invoke `vitest` directly; use the
   package.json scripts (`pnpm test:unit`, or `pnpm --filter <pkg> test:unit`).
-- **Always use CodeGraph for code exploration before grep/find/Read — every code
-  lookup, not just the first.** Call `codegraph_explore` (MCP
-  `mcp__codegraph__codegraph_explore`, or `codegraph explore "<symbol names>"` in
-  the shell) FIRST and query by symbol names; treat returned source as
-  already-Read. Grep/find stay correct for exact-literal / non-symbol text (log
-  strings, config values, comments, copy) — codegraph is a CODE index only.
-  - **A deferred MCP tool looks exactly like a missing one.** If
-    `mcp__codegraph__codegraph_explore` is not in your tool surface, load its schema
-    by name before concluding codegraph is unavailable — or use the shell form,
-    which never needs loading. `geniro:*` agents have no MCP tools and no tool
-    search, so they go straight to the shell form.
-  - **In a worktree, pass `projectPath: <absolute worktree root>`.** The MCP server
-    keeps answering from the checkout the session was launched in, uncommitted work
-    included, and never says which tree it read. A user-level hook may fill
-    `projectPath` in; where it is absent, pass it yourself. The index must be the
-    worktree's own — the bootstrap is `## Additional Steps → After worktree-setup`.
-  - **Spawning subagents: run `codegraph sync` once yourself first, then pass this
-    rule into each spawn prompt next to the task, not as a closing note.** A subagent
-    inherits none of your context and its own workflow defaults to plain-text search,
-    so a policy that arrives as a trailing aside loses to it. The rule you pass names
-    the shell form, and a subagent never runs `sync` or `status`: parallel syncs fight
-    over the index lock.
+- **Search code with grep and Read.** CodeGraph is off since 2026-12 (GEN-727) and is
+  re-checked in January: no CodeGraph queries and no index builds (AGENTS.md → *Code
+  search*). Say the same in each subagent spawn prompt.
 - Renderer design system: `.claude/rules/renderer-design-system.md` and `.claude/rules/renderer-components.md`.
 - **Browser automation is `agent-browser` — the CLI, not a built-in tool.** Every
   browser-driven step of testing and development goes through it: driving the
@@ -75,34 +56,6 @@ file at the start of each run and at every phase-boundary refresh via
     another window's turn, and a killed in-flight turn is unrecoverable — which is
     why `DaemonSupervisor` refuses to replace a busy daemon. Say "waiting on <the
     busy run>" or ask the user.
-
-## Additional Steps
-
-### After worktree-setup
-
-- **Give the worktree its own CodeGraph index** before any code exploration,
-  and (if fanning out parallel subagents) in the orchestrator BEFORE spawning
-  them, never inside each subagent: N concurrent `codegraph init` runs race on
-  the index lock and serialize the fan-out behind one full build. codegraph
-  resolves an index by walking UP parent directories to the nearest
-  `.codegraph/`, so a worktree under `.claude/worktrees/` with no index of its
-  own borrows the MAIN checkout's index, which is on another branch and blind to
-  worktree-only changes. codegraph flags this with a banner on every result.
-
-    ```bash
-    WT=$(git rev-parse --show-toplevel)
-    MAIN=$(cd "$(dirname "$(git rev-parse --git-common-dir)")" && pwd)
-    if [ ! -d "$WT/.codegraph" ] && [ -d "$MAIN/.codegraph" ]; then
-      (cd "$WT" && codegraph init)   # no index yet — one full build
-    else
-      (cd "$WT" && codegraph sync)   # catches the shell form up; MCP does its own
-    fi
-    ```
-
-  MCP calls with `projectPath` catch the index up themselves; the shell form
-  `codegraph explore` does no catch-up, so the orchestrator runs `codegraph sync`
-  after a batch of edits and before spawning subagents. Never use `init`/`index` to
-  refresh: both are full rebuilds costing ~580 MB per checkout.
 
 ## Constraints
 

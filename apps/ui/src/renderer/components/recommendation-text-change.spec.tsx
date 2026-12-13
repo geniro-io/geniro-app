@@ -135,6 +135,10 @@ describe('ContradictionOptions', () => {
       document.getElementById(radios[0]!.getAttribute('aria-describedby')!)
         ?.textContent,
     ).toContain('pull requests wait for you');
+    for (const radio of radios) {
+      expect(radio.className).not.toContain('sr-only');
+      expect(radio.parentElement!.className).toContain('relative');
+    }
     act(() => radios[1]!.click());
     expect(onPick).toHaveBeenCalledWith('b');
   });

@@ -197,7 +197,7 @@ function RoleSizes({
       data-slot="recommendation-role-sizes"
       className="w-full border-collapse text-[11px] tabular-nums">
       <caption className="pb-0.5 text-left font-medium text-muted-foreground">
-        Everything each role reads, Geniro’s own text included
+        What each role reads, Geniro’s text included
       </caption>
       <thead className="text-muted-foreground">
         <tr>
@@ -347,7 +347,7 @@ export function ContradictionOptions({
             className="flex min-w-0 flex-col gap-0.5">
             <label
               className={cn(
-                'flex min-w-0 items-start gap-2 rounded-md px-1 py-0.5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
+                'relative flex min-w-0 items-start gap-2 rounded-md px-1 py-0.5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
                 !locked && 'cursor-pointer is-hover:bg-accent',
               )}>
               <input
@@ -359,7 +359,8 @@ export function ContradictionOptions({
                 onChange={() => onPick(option.id)}
                 aria-label={option.label}
                 aria-describedby={detailId}
-                className="sr-only"
+                // Over the option, not `sr-only` (fixed here), so keyboard focus scrolls to it.
+                className="absolute inset-0 m-0 size-full cursor-[inherit] scroll-my-20 opacity-0 outline-none"
               />
               <OptionIndicator arity="one" chosen={on} />
               <span className="flex min-w-0 flex-col gap-0.5">

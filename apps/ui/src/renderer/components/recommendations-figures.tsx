@@ -927,10 +927,12 @@ function ProjectionRow({
           className="absolute inset-y-0 left-0 rounded-full bg-muted-foreground/25"
           style={{ width: `${(before / longest) * 100}%` }}
         />
-        <span
-          className={deltaFill({ direction: better ? 'better' : 'worse' })}
-          style={{ width: `${(after / longest) * 100}%` }}
-        />
+        {change === 0 ? null : (
+          <span
+            className={deltaFill({ direction: better ? 'better' : 'worse' })}
+            style={{ width: `${(after / longest) * 100}%` }}
+          />
+        )}
       </div>
     </div>
   );

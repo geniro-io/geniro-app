@@ -324,7 +324,7 @@ function misquotesIn(team: Team, item: RecommendationItem): string[] {
     return text.includes(quote)
       ? []
       : [
-          `${item.id}: the quote from ${path} ("${quote.slice(0, 60)}…") is not in it word for word — copy it from view=instructions section="texts"`,
+          `${item.id}: the quote from ${path} ("${quote.length > 60 ? `${quote.slice(0, 60)}…` : quote}") is not in it word for word — copy it from view=instructions section="texts"`,
         ];
   });
 }

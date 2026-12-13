@@ -730,10 +730,13 @@ function ItemRow({
           <span className="min-w-0 text-sm break-words">
             {item.title}
             {item.finding === undefined ? null : (
-              <FindingTag
-                finding={item.finding}
-                className="relative bottom-[1.5px] ml-2 align-middle"
-              />
+              <>
+                {' '}
+                <FindingTag
+                  finding={item.finding}
+                  className="relative bottom-[1.5px] align-middle"
+                />
+              </>
             )}
           </span>
         </button>
@@ -1350,6 +1353,16 @@ export function RecommendationsCard({
     return item?.changes !== undefined || item?.options !== undefined;
   });
 
+  const hasFooter = items.length > 0 && applied === null && canAct;
+  const failure =
+    error === null ? null : (
+      <ErrorBanner
+        className="w-full"
+        message={error}
+        onDismiss={onDismissError ?? (() => undefined)}
+      />
+    );
+
   return (
     <TranscriptCard
       data-slot="recommendations-card"
@@ -1484,16 +1497,12 @@ export function RecommendationsCard({
             look={look}
           />
         )}
-        {error === null ? null : (
-          <ErrorBanner
-            message={error}
-            onDismiss={onDismissError ?? (() => undefined)}
-          />
-        )}
-        {items.length === 0 || applied !== null || !canAct ? null : (
+        {hasFooter ? null : failure}
+        {!hasFooter ? null : (
           <TranscriptCardFooter
             data-slot="recommendations-footer"
             className="px-0 pb-0">
+            {failure}
             {actions === undefined ? null : (
               <>
                 <span className="mr-auto text-xs text-muted-foreground">

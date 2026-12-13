@@ -1897,6 +1897,28 @@ describe('RecommendationsCard: instruction findings', () => {
       expect(projection(render(card()))).toBe('');
     });
 
+    it('says beside the button that the Apply failed, where a scrolled card still shows it', () => {
+      const el = render(card({ error: 'Could not reach the daemon' }));
+
+      expect(footer(el)).toContain('Could not reach the daemon');
+      expect(el.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    });
+
+    it('colours no bar while the ticked items claim no change', () => {
+      const el = render(
+        card({ timing: TIMING, items: [...INSTRUCTION_ITEMS, ...ITEMS] }),
+      );
+
+      act(() => tick(el, 'W-10').click());
+
+      expect(projectionRows(el)[0]).not.toMatch(/[−+]\d/);
+      expect(
+        el.querySelector(
+          '[data-slot="analysis-projection"] .bg-destructive, [data-slot="analysis-projection"] .bg-success',
+        ),
+      ).toBeNull();
+    });
+
     it('projects them once some item claims them', () => {
       const el = render(card({ items: [...INSTRUCTION_ITEMS, ...ITEMS] }));
 

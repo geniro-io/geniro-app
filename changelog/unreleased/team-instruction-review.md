@@ -7,3 +7,8 @@
 ### Improved
 
 - Applying a team recommendation writes exactly the text shown on the card, and says so when the team was edited in the meantime
+
+### Fixed
+
+- An analysis card says beside its button that the Apply did not go through, instead of below everything on the card
+- The projection on an analysis card no longer turns red when the ticked items change neither time nor cost

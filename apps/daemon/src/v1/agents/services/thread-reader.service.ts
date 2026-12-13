@@ -512,9 +512,10 @@ export class ThreadReaderService {
           args.offset ?? 0,
         );
       case 'team':
+      case 'instructions':
         return {
           error: 'UNSUPPORTED',
-          message: 'The team view is answered by the tool, not the reader.',
+          message: `The ${args.view} view is answered by the tool, not the reader.`,
         };
     }
   }

@@ -95,6 +95,7 @@ describe('a schema limit is shown before a call is sent', () => {
     { enabled: false },
     {} as never,
     { agentsMayWrite: false },
+    {} as never,
   );
 
   it('names confidence as an integer from 1 to 5 and the hotspot count', () => {
@@ -246,6 +247,7 @@ describe('read_analyzed_thread', () => {
     return new ReadAnalyzedThreadTool(
       analysis,
       reader,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,
@@ -450,6 +452,7 @@ describe('report_recommendations', () => {
       { enabled: true },
       {} as never,
       { agentsMayWrite: false },
+      {} as never,
     );
     const report = async (subject: string) => {
       const result = await tool.call(

@@ -72,7 +72,7 @@ export function proposeTeamSchema(
       recommendation_ids: {
         type: 'array',
         items: { type: 'string' },
-        description: `After an Apply: the W-, O- and P- ids from the card that this change carries out, each selected there. The logs keep them, so a later analysis can tell what each item changed. Leave it out for a change the user asked for in words.`,
+        description: `After an Apply: the W-, O- and P- ids from the card that this change carries out, each selected there. A W- item's edits are taken from that card, so leave \`edits\` out with them. The logs keep the ids, so a later analysis can tell what each item changed. Leave it out for a change the user asked for in words.`,
       },
       summary: {
         type: 'string',

@@ -194,6 +194,7 @@ import type { ChatTeamService } from '../../teams/services/chat-team.service';
 import type { StageService } from '../../teams/services/stage.service';
 import { TaskBoardBroker } from '../../teams/services/task-board.broker';
 import type { TeamChangeService } from '../../teams/services/team-change.service';
+import type { TeamInstructionReviewService } from '../../teams/services/team-instruction-review.service';
 import type { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import type { TeamProposalService } from '../../teams/services/team-proposal.service';
 import type { TeamStoreService } from '../../teams/services/team-store.service';
@@ -441,6 +442,7 @@ function service(
       analysis,
       threads,
       teamChanges,
+      teamText: {} as TeamInstructionReviewService,
       projectInstructions: {} as ProjectInstructionsChangeService,
       projectInstructionCards,
       pluginCards,
@@ -5687,6 +5689,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       analysis: new AnalysisBroker(),
       threads: {} as ThreadReaderService,
       teamChanges: {} as TeamChangeService,
+      teamText: {} as TeamInstructionReviewService,
       projectInstructions: {} as ProjectInstructionsChangeService,
       projectInstructionCards: new ProjectInstructionsBroker(),
       pluginCards: new PluginProposalBroker(),
@@ -5802,6 +5805,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       analysis,
       threads: {} as ThreadReaderService,
       teamChanges: {} as TeamChangeService,
+      teamText: {} as TeamInstructionReviewService,
       projectInstructions: {} as ProjectInstructionsChangeService,
       projectInstructionCards: cards,
       pluginCards: new PluginProposalBroker(),
@@ -6136,6 +6140,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       analysis: new AnalysisBroker(),
       threads: {} as ThreadReaderService,
       teamChanges: {} as TeamChangeService,
+      teamText: {} as TeamInstructionReviewService,
       projectInstructions: {} as ProjectInstructionsChangeService,
       projectInstructionCards: new ProjectInstructionsBroker(),
       pluginCards: new PluginProposalBroker(),
@@ -6291,6 +6296,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
         analysis: new AnalysisBroker(),
         threads: {} as ThreadReaderService,
         teamChanges: {} as TeamChangeService,
+        teamText: {} as TeamInstructionReviewService,
         projectInstructions: {} as ProjectInstructionsChangeService,
         projectInstructionCards: new ProjectInstructionsBroker(),
         pluginCards: new PluginProposalBroker(),
@@ -6455,6 +6461,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       analysis: new AnalysisBroker(),
       threads: {} as ThreadReaderService,
       teamChanges: {} as TeamChangeService,
+      teamText: {} as TeamInstructionReviewService,
       projectInstructions: {} as ProjectInstructionsChangeService,
       projectInstructionCards: new ProjectInstructionsBroker(),
       pluginCards: new PluginProposalBroker(),
@@ -6534,6 +6541,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
         analysis: new AnalysisBroker(),
         threads: {} as ThreadReaderService,
         teamChanges: {} as TeamChangeService,
+        teamText: {} as TeamInstructionReviewService,
         projectInstructions: {} as ProjectInstructionsChangeService,
         projectInstructionCards: new ProjectInstructionsBroker(),
         pluginCards: new PluginProposalBroker(),

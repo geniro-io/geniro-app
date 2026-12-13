@@ -7,6 +7,7 @@ import type { Item } from '../../runs/entity/item.entity';
 import type { Run } from '../../runs/entity/run.entity';
 import {
   type AnalysedRun,
+  type AnalysisSink,
   type AnalysisTurn,
   type DigestToolUsage,
   type FoldedRun,
@@ -14,13 +15,17 @@ import {
   MAX_RECOMMENDATION_HOTSPOTS,
   MAX_RECOMMENDATIONS_PER_TARGET,
   type MemberAssessment,
+  NO_CARD_READERS,
   type PullRequestLifecycle,
   type RecommendationItem,
+  type RecommendationsCall,
   type RecommendationsPayload,
   RecommendationsPayloadSchema,
   type RecommendationsReport,
   type RecommendationsTeamPopulation,
   type RunFold,
+  type TeamPopulationReader,
+  type TeamVersionIndexReader,
   type ToolUsageFigures,
 } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
@@ -61,8 +66,12 @@ const CARD: RecommendationsPayload = {
   ],
 };
 
+const { change: _prose, ...FILED } = CARD.items[0]!;
+
 const ITEM: RecommendationItem = {
-  ...CARD.items[0]!,
+  ...FILED,
+  options: undefined,
+  edits: [{ path: 'members/reviewer/model', value: 'opus' }],
   impact: {
     minutesSaved: 12,
     costSavedUsd: 0.4,
@@ -71,6 +80,33 @@ const ITEM: RecommendationItem = {
     outcome: 'reviewer 30m → 18m per run',
   },
 };
+
+/** `ITEM` as any other target carries it: its change in words, no edits. */
+const PROSE: RecommendationItem = {
+  ...ITEM,
+  edits: undefined,
+  change: 'edges: …',
+};
+
+/** A sink's report as these cases call it, a whole team card carrying its text review unless the case leaves it out on purpose. */
+function reportOf(sink: AnalysisSink) {
+  return (
+    call: RecommendationsCall,
+    versionIndex: TeamVersionIndexReader | null,
+    population: TeamPopulationReader | null,
+  ) =>
+    sink.report(
+      'whole' in call && sink.turn.team
+        ? {
+            whole: {
+              instructionReview: { checked: 'Every field was compared.' },
+              ...call.whole,
+            },
+          }
+        : call,
+      { versionIndex, population, reviewTeamText: null },
+    );
+}
 
 function sink(
   cardAt: number | null,
@@ -130,7 +166,7 @@ function sink(
       return Promise.resolve({ seq: 20 } as ItemWire);
     },
   );
-  return { written, report: analysis.report, mark: analysis.mark };
+  return { written, report: reportOf(analysis), mark: analysis.mark };
 }
 
 describe('AnalysisReportsService — outcomes', () => {
@@ -229,7 +265,7 @@ describe('AnalysisReportsService — a lessons reflection', () => {
 
 describe('checkItems', () => {
   const memoryItem: RecommendationItem = {
-    ...ITEM,
+    ...PROSE,
     id: 'M-1',
     target: 'memory' as const,
     kind: 'forget',
@@ -263,7 +299,7 @@ describe('checkItems', () => {
   });
 
   const projectItem: RecommendationItem = {
-    ...ITEM,
+    ...PROSE,
     id: 'P-1',
     target: 'project' as const,
     kind: 'update',
@@ -411,7 +447,7 @@ describe('checkItems', () => {
 
 describe('checkItems — external items', () => {
   const EXTERNAL: RecommendationItem = {
-    ...ITEM,
+    ...PROSE,
     id: 'X-1',
     target: 'external' as const,
     kind: 'check',
@@ -557,7 +593,7 @@ describe('AnalysisReportsService — project items', () => {
           Promise.resolve(run.projectId ? { id: run.projectId } : null),
       } as unknown as ProjectScopeService,
     );
-    const { report } = service.sinkFor(
+    const analysis = service.sinkFor(
       {
         analysisRunId: 'analysis',
         sourceRunId: 'source',
@@ -571,13 +607,13 @@ describe('AnalysisReportsService — project items', () => {
     );
 
     expect(
-      await report(
+      await reportOf(analysis)(
         {
           whole: {
             hotspots: [],
             items: [
               {
-                ...ITEM,
+                ...PROSE,
                 id: 'P-1',
                 target: 'project',
                 kind: 'update',
@@ -733,8 +769,13 @@ function teamReporter(
         written.push({ kind, payload });
         return Promise.resolve({ seq: 40 } as ItemWire);
       },
-    ).report;
-  return { written, report: open(), open, asked };
+    );
+  return {
+    written,
+    report: reportOf(open()),
+    open: () => reportOf(open()),
+    asked,
+  };
 }
 
 const index = () =>
@@ -1189,8 +1230,7 @@ describe('AnalysisReportsService — member assessments', () => {
             ],
           },
         },
-        null,
-        null,
+        NO_CARD_READERS,
       ),
     ).toEqual({ status: 'recorded', seq: 12, count: 1, members: 2 });
     expect(
@@ -1202,8 +1242,7 @@ describe('AnalysisReportsService — member assessments', () => {
             members: [{ ...coder, member: 'qa' }],
           },
         },
-        null,
-        null,
+        NO_CARD_READERS,
       ),
     ).toMatchObject({
       status: 'refused',
@@ -1671,7 +1710,7 @@ describe('checkMembers', () => {
 });
 
 const GENIRO_ITEM: RecommendationItem = {
-  ...ITEM,
+  ...PROSE,
   id: 'G-1',
   target: 'geniro',
   kind: 'ADD',
@@ -1718,7 +1757,7 @@ function systemSink(toolUsage: DigestToolUsage | null = null) {
       return Promise.resolve({ seq: 40 } as ItemWire);
     },
   );
-  return { written, report: analysis.report };
+  return { written, report: reportOf(analysis) };
 }
 
 describe('AnalysisReportsService — a system card', () => {
@@ -1793,7 +1832,7 @@ describe('AnalysisReportsService — a system card', () => {
 describe('checkItems — a system card', () => {
   it('refuses a team or a repo item on a system card, and takes a geniro one', () => {
     const repo: RecommendationItem = {
-      ...ITEM,
+      ...PROSE,
       id: 'R-1',
       target: 'repo',
       kind: 'check',

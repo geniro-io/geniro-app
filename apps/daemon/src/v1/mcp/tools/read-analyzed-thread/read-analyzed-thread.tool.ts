@@ -11,6 +11,7 @@ import { analysedRunIdsOf } from '../../../agents/utils/analysed-runs';
 import type { TeamHistoryService } from '../../../stats/services/team-history.service';
 import type { SystemAnalysisHistoryService } from '../../../system-analysis/services/system-analysis-history.service';
 import type { TeamChangeService } from '../../../teams/services/team-change.service';
+import type { TeamInstructionReviewService } from '../../../teams/services/team-instruction-review.service';
 import type {
   McpCallContext,
   McpListContext,
@@ -21,6 +22,7 @@ import { readAnalyzedThreadInstructions } from './read-analyzed-thread.instructi
 import {
   analyzedThreadResultText,
   historyAnswer,
+  instructionsAnswer,
   otherRunsAnswer,
   readAnalyzedThreadArgs,
   spendAnswer,
@@ -50,6 +52,7 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
     private readonly teams: TeamChangeService,
     private readonly history: TeamHistoryService,
     private readonly systemHistory: SystemAnalysisHistoryService,
+    private readonly teamText: Pick<TeamInstructionReviewService, 'read'>,
   ) {
     super();
   }
@@ -153,7 +156,7 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
           ),
         );
       }
-      if (read.query.view !== 'team') {
+      if (read.query.view !== 'team' && read.query.view !== 'instructions') {
         return this.text(
           analyzedThreadResultText(
             await this.threads.read(
@@ -172,6 +175,18 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
       const team = await this.threads.analysedTeamOf(turn, named);
       if (team === null) {
         return this.text(analyzedThreadResultText(NOT_A_TEAM));
+      }
+      if (read.query.view === 'instructions') {
+        return this.text(
+          analyzedThreadResultText(
+            instructionsAnswer(
+              maskedAnswer(
+                await this.teamText.read(team.slug, team.instructions),
+              ),
+              read.query,
+            ),
+          ),
+        );
       }
       return this.text(
         analyzedThreadResultText(

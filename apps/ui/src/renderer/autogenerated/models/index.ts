@@ -2611,6 +2611,12 @@ export interface ApplyRecommendationsDto {
      */
     ids: Array<string>;
     /**
+     * The option picked for each applied contradiction, by item id
+     * @type {{ [key: string]: string; }}
+     * @memberof ApplyRecommendationsDto
+     */
+    choices?: { [key: string]: string; };
+    /**
      * 
      * @type {string}
      * @memberof ApplyRecommendationsDto
@@ -12832,6 +12838,31 @@ export interface MeasureProjectInstructionSizesDto {
 /**
  * 
  * @export
+ * @interface MeasureRecommendationsDto
+ */
+export interface MeasureRecommendationsDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof MeasureRecommendationsDto
+     */
+    cardSeq: number;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof MeasureRecommendationsDto
+     */
+    ids: Array<string>;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof MeasureRecommendationsDto
+     */
+    choices?: { [key: string]: string; };
+}
+/**
+ * 
+ * @export
  * @interface MemberAssessmentEntry
  */
 export interface MemberAssessmentEntry {
@@ -17155,6 +17186,107 @@ export interface RecheckMcpServerDto {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface RecommendationsTextChangeDto
+ */
+export interface RecommendationsTextChangeDto {
+    /**
+     * 
+     * @type {RecommendationsTextChangeDtoTextChange}
+     * @memberof RecommendationsTextChangeDto
+     */
+    textChange: RecommendationsTextChangeDtoTextChange | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RecommendationsTextChangeDto
+     */
+    unavailable: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface RecommendationsTextChangeDtoTextChange
+ */
+export interface RecommendationsTextChangeDtoTextChange {
+    /**
+     * 
+     * @type {RecommendationsTextChangeDtoTextChangeTeam}
+     * @memberof RecommendationsTextChangeDtoTextChange
+     */
+    team: RecommendationsTextChangeDtoTextChangeTeam;
+    /**
+     * 
+     * @type {Array<RecommendationsTextChangeDtoTextChangeMembersInner>}
+     * @memberof RecommendationsTextChangeDtoTextChange
+     */
+    members: Array<RecommendationsTextChangeDtoTextChangeMembersInner>;
+}
+/**
+ * 
+ * @export
+ * @interface RecommendationsTextChangeDtoTextChangeMembersInner
+ */
+export interface RecommendationsTextChangeDtoTextChangeMembersInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof RecommendationsTextChangeDtoTextChangeMembersInner
+     */
+    memberId: string;
+    /**
+     * 
+     * @type {RecommendationsTextChangeDtoTextChangeTeamBefore}
+     * @memberof RecommendationsTextChangeDtoTextChangeMembersInner
+     */
+    before: RecommendationsTextChangeDtoTextChangeTeamBefore;
+    /**
+     * 
+     * @type {RecommendationsTextChangeDtoTextChangeTeamBefore}
+     * @memberof RecommendationsTextChangeDtoTextChangeMembersInner
+     */
+    after: RecommendationsTextChangeDtoTextChangeTeamBefore;
+}
+/**
+ * 
+ * @export
+ * @interface RecommendationsTextChangeDtoTextChangeTeam
+ */
+export interface RecommendationsTextChangeDtoTextChangeTeam {
+    /**
+     * 
+     * @type {RecommendationsTextChangeDtoTextChangeTeamBefore}
+     * @memberof RecommendationsTextChangeDtoTextChangeTeam
+     */
+    before: RecommendationsTextChangeDtoTextChangeTeamBefore;
+    /**
+     * 
+     * @type {RecommendationsTextChangeDtoTextChangeTeamBefore}
+     * @memberof RecommendationsTextChangeDtoTextChangeTeam
+     */
+    after: RecommendationsTextChangeDtoTextChangeTeamBefore;
+}
+/**
+ * 
+ * @export
+ * @interface RecommendationsTextChangeDtoTextChangeTeamBefore
+ */
+export interface RecommendationsTextChangeDtoTextChangeTeamBefore {
+    /**
+     * 
+     * @type {number}
+     * @memberof RecommendationsTextChangeDtoTextChangeTeamBefore
+     */
+    chars: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof RecommendationsTextChangeDtoTextChangeTeamBefore
+     */
+    approxTokens: number;
+}
 /**
  * 
  * @export

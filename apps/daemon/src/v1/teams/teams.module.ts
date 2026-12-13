@@ -12,6 +12,7 @@ import { CapabilitiesController } from './controllers/capabilities.controller';
 import { HeldRunsController } from './controllers/held-runs.controller';
 import { ProjectChatController } from './controllers/project-chat.controller';
 import { ProjectInstructionSizesController } from './controllers/project-instruction-sizes.controller';
+import { RecommendationsTextController } from './controllers/recommendations-text.controller';
 import { TeamsController } from './controllers/teams.controller';
 import { ThreadMessageDeliveryController } from './controllers/thread-message-delivery.controller';
 import { TeamChangeLogDao } from './dao/team-change-log.dao';
@@ -43,6 +44,7 @@ import { TeamChangeLogService } from './services/team-change-log.service';
 import { TeamChatService } from './services/team-chat.service';
 import { TeamExecutorService } from './services/team-executor.service';
 import { TeamHealthService } from './services/team-health.service';
+import { TeamInstructionReviewService } from './services/team-instruction-review.service';
 import { TeamLibraryEventBus } from './services/team-library-events.bus';
 import { TeamLiveWorkSources } from './services/team-live-work.service';
 import { TeamOverlayService } from './services/team-overlay.service';
@@ -77,6 +79,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     ProjectChatController,
     ThreadMessageDeliveryController,
     HeldRunsController,
+    RecommendationsTextController,
   ],
   providers: [
     DeleteTeamCard,
@@ -126,6 +129,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     TeamAnalysisService,
     AnalysisJudgeService,
     TeamChangeService,
+    TeamInstructionReviewService,
     TeamChangeLogDao,
     TeamChangeLogService,
     TeamActionsService,
@@ -164,6 +168,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     RunTeamService,
     StageService,
     TeamChangeService,
+    TeamInstructionReviewService,
     TeamChangeLogService,
     TeamProposalService,
     TeamCardsService,

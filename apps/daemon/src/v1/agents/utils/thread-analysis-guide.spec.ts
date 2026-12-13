@@ -528,7 +528,7 @@ describe('systemAnalysisGuide', () => {
 describe('teamAnalysisBrief', () => {
   it('names the team, how many runs, and where to start', () => {
     expect(teamAnalysisBrief({ name: 'Dev Team', runs: 5 })).toBe(
-      "Analyse the team \"Dev Team\" across its 5 latest runs: explain where its runs' time and money went and why, how useful each agent's work was and how well it held up, how large and how good each agent's instructions are, how its agents' models fit their work, and how the earlier changes to it worked out, and find what in the team or its environment would make the next runs faster, cheaper or less error-prone. Start with read_analyzed_thread view=history, then view=runs.",
+      "Analyse the team \"Dev Team\" across its 5 latest runs: explain where its runs' time and money went and why, how useful each agent's work was and how well it held up, how large and how good each agent's instructions are, how its agents' models fit their work, and how the earlier changes to it worked out, and find what in the team or its environment would make the next runs faster, cheaper or less error-prone. Review the team's instruction text as well, whatever the runs show: what it says twice, against itself, to the wrong members or not in English. Start with read_analyzed_thread view=history, then view=runs.",
     );
     expect(teamAnalysisBrief({ name: 'Dev Team', runs: 1 })).toContain(
       'across its latest run:',
@@ -646,7 +646,7 @@ describe('analysis guides, the apply and the outcome', () => {
       teamAnalysisGuide(null, false),
     ]) {
       expect(guide).toContain(
-        'save only your edits with `save_team_change` passing the hash you read',
+        'call `save_team_change` ONCE with `ids` naming every selected W- item and nothing else',
       );
       expect(guide).not.toMatch(/dry[ -]?run/i);
       expect(guide).not.toContain('dryRun');

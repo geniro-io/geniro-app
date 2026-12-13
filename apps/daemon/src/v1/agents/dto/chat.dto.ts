@@ -34,6 +34,7 @@ import {
   MAX_RUN_NOTES_LENGTH,
   PressTraceSchema,
   RecommendationApplySchema,
+  RecommendationsTextChangeSchema,
   ReplyLanguageSchema,
   ReviewCommentCreateSchema,
   ReviewCommentEditSchema,
@@ -304,6 +305,9 @@ export class AnalyzeTeamDto extends createZodDto(analyzeTeamSchema) {}
 export const applyRecommendationsSchema = z.object({
   cardSeq: z.number().int().min(0),
   ids: RecommendationApplySchema.shape.ids,
+  choices: RecommendationApplySchema.shape.choices.describe(
+    'The option picked for each applied contradiction, by item id',
+  ),
   note: z.string().max(2000).optional(),
   clientMessageId: z
     .string()
@@ -313,6 +317,19 @@ export const applyRecommendationsSchema = z.object({
 });
 export class ApplyRecommendationsDto extends createZodDto(
   applyRecommendationsSchema,
+) {}
+
+/** `POST /v1/chats/:runId/recommendations/text-change` — the size the ticked items would bring the team's text to. */
+export const measureRecommendationsSchema = z.object({
+  cardSeq: z.number().int().min(0),
+  ids: RecommendationApplySchema.shape.ids,
+  choices: RecommendationApplySchema.shape.choices,
+});
+export class MeasureRecommendationsDto extends createZodDto(
+  measureRecommendationsSchema,
+) {}
+export class RecommendationsTextChangeDto extends createZodDto(
+  RecommendationsTextChangeSchema,
 ) {}
 
 /** `POST /v1/chats/:runId/recommendations/keep` — the card kept as a report. */

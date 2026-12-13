@@ -14,6 +14,7 @@ import {
 import type { TeamHistoryService } from '../../../stats/services/team-history.service';
 import type { SystemAnalysisHistoryService } from '../../../system-analysis/services/system-analysis-history.service';
 import type { TeamChangeService } from '../../../teams/services/team-change.service';
+import type { TeamInstructionReviewService } from '../../../teams/services/team-instruction-review.service';
 import type { McpCallContext } from '../../mcp.types';
 import {
   analyzedThreadResultText,
@@ -95,6 +96,7 @@ function tool(
     teams as TeamChangeService,
     history as TeamHistoryService,
     systemHistory as SystemAnalysisHistoryService,
+    {} as TeamInstructionReviewService,
   );
 }
 

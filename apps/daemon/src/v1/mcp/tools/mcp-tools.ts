@@ -53,6 +53,7 @@ import type { ChatTeamService } from '../../teams/services/chat-team.service';
 import type { StageService } from '../../teams/services/stage.service';
 import type { TaskBoardBroker } from '../../teams/services/task-board.broker';
 import type { TeamChangeService } from '../../teams/services/team-change.service';
+import type { TeamInstructionReviewService } from '../../teams/services/team-instruction-review.service';
 import type { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import type { TeamProposalService } from '../../teams/services/team-proposal.service';
 import type { TeamStoreService } from '../../teams/services/team-store.service';
@@ -185,6 +186,7 @@ export interface McpToolDeps {
   lessonChecks: LessonCheckService;
   threads: ThreadReaderService;
   teamChanges: TeamChangeService;
+  teamText: TeamInstructionReviewService;
   projectInstructions: ProjectInstructionsChangeService;
   projectInstructionCards: ProjectInstructionsBroker;
   pluginCards: PluginProposalBroker;
@@ -317,12 +319,14 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
       deps.teamChanges,
       deps.teamHistory,
       deps.systemHistory,
+      deps.teamText,
     ),
     new ReportRecommendationsTool(
       deps.analysis,
       deps.memory,
       deps.teamHistory,
       deps.knowledge,
+      deps.teamText,
     ),
     new MarkRecommendationsTool(deps.analysis),
     new ProposeLessonsTool(deps.analysis, deps.lessons),

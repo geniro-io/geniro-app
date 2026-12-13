@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Item } from '../../runs/entity/item.entity';
 import type { Run } from '../../runs/entity/run.entity';
 import type {
+  CardRecommendationItem,
   ItemWire,
-  RecommendationItem,
   RecommendationsPayload,
 } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
@@ -13,7 +13,7 @@ import type { RunDao } from '../dao/run.dao';
 import type { ChatService } from './chat.service';
 import { RecommendationsApplyService } from './recommendations-apply.service';
 
-function item(id: string, title: string): RecommendationItem {
+function item(id: string, title: string): CardRecommendationItem {
   return {
     id,
     target: id.startsWith('W')

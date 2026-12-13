@@ -217,6 +217,21 @@ function replaceText(
   return { doc, at: field.path.join('/') };
 }
 
+/** The value at `path`, addressed as an edit addresses it; undefined where there is none. */
+export function valueAt(doc: unknown, path: string): unknown {
+  let value: unknown = doc;
+  for (const segment of segmentsOf(path)) {
+    if (Array.isArray(value)) {
+      value = value[indexIn(value, segment)] as unknown;
+    } else if (isRecord(value) && Object.hasOwn(value, segment)) {
+      value = value[segment];
+    } else {
+      return undefined;
+    }
+  }
+  return value;
+}
+
 function segmentsOf(path: string): string[] {
   return path.split('/').filter((segment) => segment !== '');
 }

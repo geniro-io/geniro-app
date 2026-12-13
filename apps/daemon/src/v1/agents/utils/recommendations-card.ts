@@ -8,6 +8,8 @@ import {
   RECOMMENDATION_ID_PREFIX,
   type RecommendationApply,
   RecommendationApplySchema,
+  type RecommendationChoices,
+  type RecommendationItem,
   RecommendationMarksSchema,
   type RecommendationsPayload,
   RecommendationsPayloadSchema,
@@ -112,6 +114,25 @@ export function newestWritableApply(
   return applies.findLast((apply) => apply.action !== 'report');
 }
 
+/** The card the newest writing Apply selected from, with the options picked on it; null for none, or one that cannot be read. */
+export async function appliedCardOf(
+  itemDao: ItemDao,
+  runId: string,
+  em?: EntityManager,
+): Promise<{
+  card: RecommendationsPayload;
+  choices: RecommendationChoices;
+} | null> {
+  const apply = newestWritableApply(await appliesOf(itemDao, runId, em));
+  if (apply === undefined) {
+    return null;
+  }
+  const card = await readCard(itemDao, runId, apply.cardSeq, em).catch(
+    () => null,
+  );
+  return card === null ? null : { card, choices: apply.choices ?? {} };
+}
+
 const WRITTEN_ITEMS = {
   team: {
     code: 'NOT_A_TEAM_ITEM',
@@ -174,12 +195,16 @@ export function unappliedRefusal(
 
 /** A knowledge item as the store writes it, or null for any other item. */
 export function knowledgeWriteOf(
-  item: CardRecommendationItem,
+  item: Pick<
+    RecommendationItem,
+    'kind' | 'target' | 'document' | 'change' | 'title'
+  >,
 ): KnowledgeItemWrite | null {
   const kind = KNOWLEDGE_ITEM_KINDS.find((entry) => entry === item.kind);
   if (
     item.target !== 'knowledge' ||
     item.document === undefined ||
+    item.change === undefined ||
     kind === undefined
   ) {
     return null;

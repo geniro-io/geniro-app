@@ -11,6 +11,7 @@ import type {
 import { ItemDao } from '../../agents/dao/item.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import {
+  appliedCardOf,
   appliesOf,
   moveOrderRefusal,
   newestWritableApply,
@@ -24,6 +25,11 @@ import {
   type TeamOverlaySnapshot,
   TeamOverlaySnapshotSchema,
 } from '../teams.types';
+import {
+  ANALYSIS_EDIT_COPY,
+  appliedEditsOf,
+  type CardEdits,
+} from '../utils/card-edits';
 import { firstLineOf } from '../utils/config-dir-redaction';
 import { editTeam, TEAM_FILE_EDIT_COPY } from '../utils/edit-team';
 import { backUpTeam, readTeamSource } from '../utils/team-backup';
@@ -53,8 +59,12 @@ export type TeamChangeAuthority =
       analysisRunId: string;
       /** The recommendation ids this save carries out. */
       ids: string[];
-      /** The hash `read_analyzed_thread` view=team answered. */
-      baseHash: string;
+      /**
+       * The hash `read_analyzed_thread` view=team answered; null when the
+       * card's own edits are written, which name the version they were checked
+       * against.
+       */
+      baseHash: string | null;
     }
   | {
       kind: 'builder';
@@ -105,8 +115,8 @@ export interface TeamOverlayChange {
 export interface TeamChange {
   authority: TeamChangeAuthority;
   slug: string;
-  /** What to change, applied in order to the file as it stands. */
-  edits: TeamEdit[];
+  /** What to change, applied in order to the file as it stands; null writes the edits the applied items carry on their card. */
+  edits: TeamEdit[] | null;
   dryRun: boolean;
 }
 
@@ -125,7 +135,7 @@ function readOverlaySnapshot(raw: string | null): TeamOverlaySnapshot | null {
 }
 
 /** What a run's turns were composed with beside the team, as the instruction measure takes it. */
-function instructionSettingsOf(
+export function instructionSettingsOf(
   instructions: AnalysedTeamRef['instructions'],
 ): Omit<InstructionSizesInput, 'team'> {
   return {
@@ -505,12 +515,14 @@ export class TeamChangeService {
     // A builder chat may have read the team through `read_teams`, which
     // shows every `configDir` as a token: one it wrote back is put back as its
     // path.
+    const asked = await this.editsToMake(change, current);
+    if (!asked.ok) {
+      return { ...refuse(asked.error, asked.message), ...version };
+    }
     const edited = editTeam(
       current.team,
-      change.edits,
-      authority.kind === 'apply'
-        ? 'view="team", as the decoded string rather than its JSON escapes'
-        : TEAM_FILE_EDIT_COPY,
+      asked.edits,
+      authority.kind === 'apply' ? ANALYSIS_EDIT_COPY : TEAM_FILE_EDIT_COPY,
       authority.kind === 'builder',
     );
     if (!edited.ok) {
@@ -588,6 +600,25 @@ export class TeamChangeService {
       hash: saved.hash,
       diff,
     };
+  }
+
+  private async editsToMake(
+    change: TeamChange,
+    current: CurrentTeam,
+  ): Promise<CardEdits> {
+    const { authority, edits } = change;
+    return authority.kind === 'apply'
+      ? appliedEditsOf(
+          await appliedCardOf(
+            this.itemDao,
+            authority.analysisRunId,
+            this.em.fork(),
+          ),
+          authority.ids,
+          edits,
+          current,
+        )
+      : { ok: true, edits: edits ?? [] };
   }
 
   /**
@@ -770,7 +801,7 @@ function changedSinceRead(
   current: CurrentTeam,
 ): boolean {
   if (authority.kind === 'apply' || authority.kind === 'lesson') {
-    return current.hash !== authority.baseHash;
+    return authority.baseHash !== null && current.hash !== authority.baseHash;
   }
   if (authority.acceptsAnyVersion) {
     return false;

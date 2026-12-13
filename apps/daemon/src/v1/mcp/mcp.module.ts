@@ -66,6 +66,7 @@ import { ChatTeamService } from '../teams/services/chat-team.service';
 import { StageService } from '../teams/services/stage.service';
 import { TaskBoardBroker } from '../teams/services/task-board.broker';
 import { TeamChangeService } from '../teams/services/team-change.service';
+import { TeamInstructionReviewService } from '../teams/services/team-instruction-review.service';
 import { TeamOverlayService } from '../teams/services/team-overlay.service';
 import { TeamProposalService } from '../teams/services/team-proposal.service';
 import { TeamStoreService } from '../teams/services/team-store.service';
@@ -144,6 +145,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         analysis: AnalysisBroker,
         threads: ThreadReaderService,
         teamChanges: TeamChangeService,
+        teamText: TeamInstructionReviewService,
         projectInstructions: ProjectInstructionsChangeService,
         projectInstructionCards: ProjectInstructionsBroker,
         teamHistory: TeamHistoryService,
@@ -207,6 +209,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
           analysis,
           threads,
           teamChanges,
+          teamText,
           projectInstructions,
           projectInstructionCards,
           teamHistory,
@@ -267,6 +270,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         AnalysisBroker,
         ThreadReaderService,
         TeamChangeService,
+        TeamInstructionReviewService,
         ProjectInstructionsChangeService,
         ProjectInstructionsBroker,
         TeamHistoryService,

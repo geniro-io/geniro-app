@@ -60,8 +60,10 @@ export function patchedCard(
   const notes: string[] = [];
   // Only what the schema names: a patch cannot name a stray key to remove it.
   const summary = patch.summary ?? held.summary;
+  const instructionReview = patch.instructionReview ?? held.instructionReview;
   const card: Entry = {
     ...(summary === undefined ? {} : { summary }),
+    ...(instructionReview === undefined ? {} : { instructionReview }),
     hotspots: patchedList(
       held.hotspots,
       'title',
@@ -125,6 +127,9 @@ export function readableEntriesOf(
   const summary = RecommendationsReportSchema.shape.summary.safeParse(
     card.summary,
   );
+  const review = RecommendationsReportSchema.shape.instructionReview.safeParse(
+    card.instructionReview,
+  );
   const hotspots = readableList(card.hotspots, RecommendationHotspotSchema);
   const items = readableList(card.items, RecommendationItemSchema);
   const members = readableList(card.members, MemberAssessmentSchema);
@@ -140,10 +145,13 @@ export function readableEntriesOf(
       ...(summary.success && summary.data !== undefined
         ? { summary: summary.data }
         : {}),
+      ...(review.success && review.data !== undefined
+        ? { instructionReview: review.data }
+        : {}),
       hotspots: hotspots.entries,
       items: items.entries,
       ...(card.members === undefined ? {} : { members: members.entries }),
     },
-    whole: hotspots.whole && items.whole && members.whole,
+    whole: review.success && hotspots.whole && items.whole && members.whole,
   };
 }

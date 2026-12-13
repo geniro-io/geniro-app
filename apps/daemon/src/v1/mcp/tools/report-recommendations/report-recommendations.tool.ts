@@ -4,6 +4,7 @@ import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type { KnowledgeService } from '../../../knowledge/services/knowledge.service';
 import type { MemoryService } from '../../../memory/services/memory.service';
 import type { TeamHistoryService } from '../../../stats/services/team-history.service';
+import type { TeamInstructionReviewService } from '../../../teams/services/team-instruction-review.service';
 import type {
   McpCallContext,
   McpListContext,
@@ -29,6 +30,7 @@ export class ReportRecommendationsTool extends BaseMcpTool {
       'versionIndex' | 'population'
     >,
     private readonly knowledge: Pick<KnowledgeService, 'agentsMayWrite'>,
+    private readonly teamText: Pick<TeamInstructionReviewService, 'review'>,
   ) {
     super();
   }
@@ -61,8 +63,11 @@ export class ReportRecommendationsTool extends BaseMcpTool {
       runId,
       memberId,
       read.query,
-      (slug) => this.history.versionIndex(slug),
-      (slug) => this.history.population(slug),
+      {
+        versionIndex: (slug) => this.history.versionIndex(slug),
+        population: (slug) => this.history.population(slug),
+        reviewTeamText: (slug, items) => this.teamText.review(slug, items),
+      },
       rowOriginOf(context),
     );
     const result = recommendationsResultText(outcome);

@@ -85,7 +85,7 @@ The page is a live graph of every active thread, sorted by what needs you, with 
 ### Cost and run analysis
 
 Stats show spend, tokens, cache hits, agent time, lines changed and pull requests, broken down by agent, model, project and thread.
-The thread analyzer studies a finished run, or a team's runs over a period you pick, shows where the time and money went and proposes fixes. [Stats](docs/features/stats-cost-and-cpu-ram.md) · [Thread analyzer](docs/features/thread-analyzer.md).
+The thread analyzer studies a finished run, or a team's runs over a period you pick, shows where the time and money went and proposes fixes. A team analysis also reads the team's own instructions and offers to merge repeats, settle contradictions and shorten them, with the size of each change per role. [Stats](docs/features/stats-cost-and-cpu-ram.md) · [Thread analyzer](docs/features/thread-analyzer.md).
 
 <img src="docs/screenshots/stats.png" alt="The Stats page: spend, agent time, threads and pull requests, cost per turn and turns, a per-day chart, where it went by agent, model, project, team and thread, and tokens and cache" width="100%">
 

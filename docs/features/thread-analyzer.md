@@ -15,6 +15,8 @@ On a team, **Analyze & improve** reads the runs of the period you pick together,
 
 ![A team analysis over two runs: 45 seconds and $0.62 per run, the drafter agent taking 73% of the agents' time at $0.39 per run, and two numbered causes — a pointless search and rewrite pass, and a leak the checker catches but nobody fixes — each with the fixes that address it](../screenshots/workflow-analysis.png)
 
+**It also reviews what the team tells its members.** Every team analysis reads the whole instruction text — roles, private and shared instructions, characters and stages — whatever the runs showed, and you need not ask for it. It looks for rules said twice (in other words or another language too), rules that contradict each other, shared instructions sent to members who do not need them, and text that is wordy, out of date or not in English. Each finding names the places it was read in, shows the old and the new text, and says how many characters and roughly how many tokens it takes off or adds for each role. Tick several, and the card measures them together. Where two rules contradict each other you see both, with the ways out and what each leads to, and nothing changes until you pick one. The new text for the team is always written in English; the explanations stay in your language. When there is nothing to tidy, the card says what was checked.
+
 Each fix shows the time and money it should save per run, or add, and what the next runs look like with it. Ticking fixes projects the time and cost per run with exactly those.
 
 ![The same analysis's fixes: W-1, which drops the pointless pass, is ticked and W-2 is not; with the one selected the projection reads 45s to 27s and $0.62 to $0.47 per run](../screenshots/workflow-analysis-fixes.png)

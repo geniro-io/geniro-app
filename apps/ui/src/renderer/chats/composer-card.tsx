@@ -31,9 +31,6 @@ export const COMPOSER_MAX_LINES = 7;
  * (`pt-3.5` over `py-2`'s bottom half), which `max-height` includes under
  * border-box sizing; without it the cap lands a line and a bit early.
  *
- * `--draft-room` is set only while a card is pinned above the composer
- * (`use-draft-room.ts`): a short chat then gives the draft fewer lines.
- *
  * The `rows` attribute stays on both call sites as the fallback: a runtime
  * without `field-sizing` ignores this and gets exactly the fixed box that
  * shipped before, never a one-line field.

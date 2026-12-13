@@ -251,7 +251,7 @@ export function PinnedRequests<T extends DockCard>({
   }, [newestId, folded, show, newestIsRequest, shownIsRequest]);
   const idPrefix = useId();
   const dockRef = useRef<HTMLDivElement>(null);
-  useDraftRoom(dockRef);
+  useDraftRoom(dockRef, `${folded}:${shownId}:${requests.length}`);
   const tabbed = requests.length > 1;
   const action = folded
     ? questions
@@ -319,21 +319,23 @@ export function PinnedRequests<T extends DockCard>({
           data-slot="pinned-request-cards"
           hidden={folded}
           className="min-h-0 overflow-y-auto pb-(--dock-foot) [--dock-foot:10px]">
-          <CardLayoutProvider value="docked">
-            {requests.map((request) => (
-              <div
-                key={request.id}
-                hidden={request.id !== shownId}
-                role={tabbed ? 'tabpanel' : undefined}
-                id={tabbed ? tabPanelId(idPrefix, request.id) : undefined}
-                aria-labelledby={
-                  tabbed ? tabId(idPrefix, request.id) : undefined
-                }
-                className="rounded-card shadow-[0_0_0_1px_var(--border)]">
-                {renderCard(request)}
-              </div>
-            ))}
-          </CardLayoutProvider>
+          <div data-slot="pinned-request-content">
+            <CardLayoutProvider value="docked">
+              {requests.map((request) => (
+                <div
+                  key={request.id}
+                  hidden={request.id !== shownId}
+                  role={tabbed ? 'tabpanel' : undefined}
+                  id={tabbed ? tabPanelId(idPrefix, request.id) : undefined}
+                  aria-labelledby={
+                    tabbed ? tabId(idPrefix, request.id) : undefined
+                  }
+                  className="rounded-card shadow-[0_0_0_1px_var(--border)]">
+                  {renderCard(request)}
+                </div>
+              ))}
+            </CardLayoutProvider>
+          </div>
         </div>
       </div>
     </div>

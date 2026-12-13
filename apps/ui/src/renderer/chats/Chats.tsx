@@ -13421,6 +13421,7 @@ export function Chats({
                         boundary of anything. The transcript's own scroll and
                         the card's elevation are what separate the two. */}
                           <div
+                            data-slot="composer-dock"
                             style={DOCK_COLUMN_GUTTER}
                             className="flex flex-col gap-2 py-3">
                             {activeRun !== null && decisionShown ? (

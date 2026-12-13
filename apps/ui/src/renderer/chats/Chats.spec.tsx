@@ -20227,7 +20227,7 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
 
   const pinnedCards = (container: HTMLElement): HTMLElement[] => [
     ...container.querySelectorAll<HTMLElement>(
-      '[data-slot="pinned-request-cards"] > div',
+      '[data-slot="pinned-request-content"] > div',
     ),
   ];
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useLayoutEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -68,17 +68,16 @@ describe('PinnedRequests height', () => {
 });
 
 interface ChatMeasures {
-  /** The dock's height on screen. */
   dock: number;
-  /** The transcript's height on screen; its own minimum is 40px. */
   transcript: number;
-  /** The draft field's height on screen. */
   draft: number;
-  /** How far the composer's foot lands past the chat column's. */
   overflow: number;
-  /** The height of everything the card holds, scrolled or not. */
-  card: number;
+  cards: Record<string, number>;
 }
+
+const HEADER_PX = 32;
+
+const tall: DockCard = { ...question, id: 'pinned-height-tall' };
 
 /** jsdom lays nothing out, so the column's boxes are stated by the spec. */
 function layOut(measures: ChatMeasures): void {
@@ -86,118 +85,252 @@ function layOut(measures: ChatMeasures): void {
     ({ height, bottom }) as DOMRect;
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
     function (this: Element) {
-      const slot = this.getAttribute('data-slot');
-      if (slot === 'pinned-request') {
-        return rect(measures.dock, 0);
+      switch (this.getAttribute('data-slot')) {
+        case 'pinned-request':
+          return rect(measures.dock, 0);
+        case 'transcript':
+          return rect(measures.transcript, 0);
+        case 'composer-field':
+          return rect(measures.draft, 0);
+        case 'composer-dock':
+          return rect(0, 400 + measures.overflow);
+        default:
+          return rect(0, 400);
       }
-      if (slot === 'transcript') {
-        return rect(measures.transcript, 0);
-      }
-      if (slot === 'composer-field') {
-        return rect(measures.draft, 0);
-      }
-      if (slot === 'composer-wrap') {
-        return rect(0, 400 + measures.overflow);
-      }
-      return rect(0, 400);
     },
   );
   vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(
     function (this: Element) {
-      return this.getAttribute('data-slot') === 'pinned-request-cards'
-        ? measures.card
-        : 0;
+      switch (this.getAttribute('data-slot')) {
+        case 'pinned-request-panel':
+          return HEADER_PX;
+        case 'pinned-request-cards': {
+          const shown = this.querySelector(
+            '[data-card]:not([hidden] [data-card])',
+          );
+          return measures.cards[shown?.getAttribute('data-card') ?? ''] ?? 0;
+        }
+        default:
+          return 0;
+      }
     },
   );
 }
 
-function draftRoomIn(measures: ChatMeasures, pinned = true): string {
-  layOut(measures);
-  act(() => {
-    root.render(
-      <div>
-        <div data-slot="transcript" style={{ minHeight: '40px' }} />
-        {pinned ? (
-          <PinnedRequests
-            requests={[question]}
-            renderCard={() => <div>card</div>}
-            askerOf={() => null}
-          />
-        ) : null}
-        <div data-slot="composer-wrap">
-          <textarea data-slot="composer-field" />
-        </div>
-      </div>,
-    );
+function Chat({
+  requests,
+  archived = false,
+  onCommit,
+}: {
+  requests: DockCard[];
+  archived?: boolean;
+  onCommit?: () => void;
+}): React.JSX.Element {
+  useLayoutEffect(() => {
+    onCommit?.();
   });
-  return container
-    .querySelector('textarea')!
-    .style.getPropertyValue('--draft-room');
+  return (
+    <div data-slot="column">
+      <div data-slot="transcript" style={{ minHeight: '40px' }} />
+      {requests.length === 0 ? null : (
+        <PinnedRequests
+          requests={requests}
+          renderCard={({ id }) => <div data-card={id}>card</div>}
+          askerOf={() => null}
+        />
+      )}
+      <div data-slot="composer-dock">
+        {archived ? (
+          <div>Archived</div>
+        ) : (
+          <textarea data-slot="composer-field" />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function show(
+  requests: DockCard[],
+  options: { archived?: boolean; onCommit?: () => void } = {},
+): void {
+  act(() => root.render(<Chat requests={requests} {...options} />));
+}
+
+const draftRoom = (): string =>
+  container.querySelector('textarea')!.style.getPropertyValue('--draft-room');
+
+function press(selector: string): void {
+  act(() => container.querySelector<HTMLElement>(selector)!.click());
 }
 
 describe('a long draft under a pinned card', () => {
-  afterEach(() => vi.restoreAllMocks());
+  let observers: {
+    targets: Set<Element>;
+    callback: ResizeObserverCallback;
+  }[];
 
-  const cramped: ChatMeasures = {
-    dock: 0,
-    transcript: 40,
-    draft: 147,
-    overflow: 24,
-    card: 300,
-  };
-
-  it('gives way in a short chat, so the card keeps room for its answer buttons', () => {
-    expect(draftRoomIn(cramped)).toBe('-77px');
-  });
-
-  it('is left the height it has where the card already has its room', () => {
-    expect(
-      Number.parseFloat(
-        draftRoomIn({ ...cramped, dock: 250, overflow: 0, card: 700 }),
-      ),
-    ).toBeGreaterThanOrEqual(147);
-  });
-
-  it('takes no more from the draft than a short card holds', () => {
-    expect(draftRoomIn({ ...cramped, dock: 90, overflow: 0, card: 90 })).toBe(
-      '147px',
-    );
-  });
-
-  it('gets its lines back when the chat grows', () => {
-    let resized = (): void => undefined;
+  beforeEach(() => {
+    observers = [];
     vi.stubGlobal(
       'ResizeObserver',
       class {
-        constructor(callback: () => void) {
-          resized = callback;
+        private readonly entry: (typeof observers)[number];
+        constructor(callback: ResizeObserverCallback) {
+          this.entry = { targets: new Set(), callback };
+          observers.push(this.entry);
         }
-        observe(): void {}
-        disconnect(): void {}
+        observe(element: Element): void {
+          this.entry.targets.add(element);
+        }
+        disconnect(): void {
+          this.entry.targets.clear();
+        }
       },
     );
     vi.stubGlobal('requestAnimationFrame', (frame: () => void) => {
       frame();
       return 0;
     });
-    const measures = { ...cramped };
-    draftRoomIn(measures);
+  });
 
-    Object.assign(measures, { dock: 250, overflow: 0, card: 700 });
-    act(() => resized());
-
-    expect(
-      container
-        .querySelector('textarea')!
-        .style.getPropertyValue('--draft-room'),
-    ).toBe('197px');
+  afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
-  it('is not limited once nothing is pinned', () => {
-    draftRoomIn(cramped);
+  /** As the browser does: only an element something observes reports its new size. */
+  function resize(slot: string): void {
+    const target = container.querySelector(`[data-slot="${slot}"]`)!;
+    act(() => {
+      for (const { targets, callback } of observers) {
+        if (targets.has(target)) {
+          callback(
+            [{ target } as unknown as ResizeObserverEntry],
+            {} as ResizeObserver,
+          );
+        }
+      }
+    });
+  }
 
-    expect(draftRoomIn(cramped, false)).toBe('');
+  const cramped = (): ChatMeasures => ({
+    dock: 0,
+    transcript: 40,
+    draft: 147,
+    overflow: 24,
+    cards: { [question.id]: 300 },
+  });
+
+  it('gives way in a short chat, so the card keeps room for its answer buttons', () => {
+    layOut(cramped());
+    show([question]);
+
+    expect(draftRoom()).toBe('-77px');
+  });
+
+  it('has given way before the card is first painted', () => {
+    layOut(cramped());
+    const committed: string[] = [];
+    show([question], { onCommit: () => committed.push(draftRoom()) });
+
+    expect(committed[0]).toBe('-77px');
+  });
+
+  it('is left the height it has where the card already has its room', () => {
+    layOut({
+      ...cramped(),
+      dock: 250,
+      overflow: 0,
+      cards: { [question.id]: 700 },
+    });
+    show([question]);
+
+    expect(draftRoom()).toBe('197px');
+  });
+
+  it('takes no more from the draft than a short card and its header need', () => {
+    layOut({
+      ...cramped(),
+      dock: HEADER_PX + 90,
+      overflow: 0,
+      cards: { [question.id]: 90 },
+    });
+    show([question]);
+
+    expect(draftRoom()).toBe('147px');
+  });
+
+  it('gives way again when the folded card is opened', () => {
+    layOut({ ...cramped(), dock: HEADER_PX, overflow: 0 });
+    show([question]);
+    press('[data-slot="pinned-request-toggle"]');
+    expect(draftRoom()).toBe('147px');
+
+    press('[data-slot="pinned-request-toggle"]');
+
+    expect(draftRoom()).toBe('-21px');
+  });
+
+  it('gives way when a taller card is picked on its tab', () => {
+    layOut({
+      ...cramped(),
+      dock: HEADER_PX + 60,
+      overflow: 0,
+      cards: { [question.id]: 60, [tall.id]: 300 },
+    });
+    show([tall, question]);
+    expect(draftRoom()).toBe('147px');
+
+    press('[role="tab"][aria-selected="false"]');
+
+    expect(draftRoom()).toBe('39px');
+  });
+
+  it('gives way when the card on screen grows', () => {
+    const measures = {
+      ...cramped(),
+      dock: HEADER_PX + 60,
+      overflow: 0,
+      cards: { [question.id]: 60 },
+    };
+    layOut(measures);
+    show([question]);
+    expect(draftRoom()).toBe('147px');
+
+    measures.cards[question.id] = 300;
+    resize('pinned-request-content');
+
+    expect(draftRoom()).toBe('39px');
+  });
+
+  it('gets its lines back when the chat grows', () => {
+    const measures = cramped();
+    layOut(measures);
+    show([question]);
+
+    Object.assign(measures, { dock: 250, overflow: 0 });
+    resize('column');
+
+    expect(draftRoom()).toBe('197px');
+  });
+
+  it('gives way once an archived chat with a pinned card is unarchived', () => {
+    layOut(cramped());
+    show([question], { archived: true });
+    show([question]);
+
+    resize('composer-dock');
+
+    expect(draftRoom()).toBe('-77px');
+  });
+
+  it('is not limited once nothing is pinned', () => {
+    layOut(cramped());
+    show([question]);
+    show([]);
+
+    expect(draftRoom()).toBe('');
   });
 
   it("is capped by the limit through the composer field's own growth rule, never under two lines", () => {

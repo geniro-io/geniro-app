@@ -408,7 +408,7 @@ describe('messaging a call’s callee directly', () => {
     const summary = container.querySelector('[data-slot="queue-summary"]')!;
     expect(summary.textContent).toContain('1 waiting for you');
     expect(summary.getAttribute('title')).toBe(
-      '1 message queued — sending failed, so nothing goes out until you press Retry',
+      '1 message queued — sending failed; press Retry or send another message to try again',
     );
     expect(send).toHaveBeenCalledTimes(1);
 
@@ -417,6 +417,52 @@ describe('messaging a call’s callee directly', () => {
     expect(send).toHaveBeenCalledTimes(2);
     expect(container.querySelector('[data-slot="queued-message"]')).toBeNull();
     expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('sends a failed message again, once and ahead of it, when another is sent', async () => {
+    const send = vi
+      .fn<CallMessageSend>()
+      .mockRejectedValueOnce(
+        new FetchError(new TypeError('Failed to fetch'), 'no answer'),
+      )
+      .mockResolvedValue(undefined);
+    render(<Harness block={blockOf()} send={send} />);
+    openBox();
+    await pressEnter(type('first'));
+    await flush();
+    await pressEnter(type('second'));
+    await flush();
+
+    expect(send.mock.calls.map((call) => call[1])).toEqual([
+      'first',
+      'first',
+      'second',
+    ]);
+    expect(send.mock.calls[1]![3]).toBe(send.mock.calls[0]![3]);
+    expect(container.querySelector('[data-slot="queued-message"]')).toBeNull();
+  });
+
+  it('offers only Retry once the call a failed message was for has ended', async () => {
+    const send = vi
+      .fn<CallMessageSend>()
+      .mockRejectedValueOnce(
+        new FetchError(new TypeError('Failed to fetch'), 'no answer'),
+      );
+    const running = blockOf();
+    render(<Harness block={running} send={send} />);
+    openBox();
+    await pressEnter(type('hello'));
+    await flush();
+
+    render(<Harness block={{ ...running, status: 'completed' }} send={send} />);
+
+    expect(
+      container
+        .querySelector('[data-slot="queue-summary"]')!
+        .getAttribute('title'),
+    ).toBe(
+      '1 message queued — sending failed, so nothing goes out until you press Retry',
+    );
   });
 
   it('sends what waits behind a failed message once that one is removed', async () => {

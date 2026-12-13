@@ -145,10 +145,9 @@ export function CallMessagePanel({
 
   const followUp = channel.followUpOf(calleeAgent);
   const refusal = refusalOf(channel, callee, calleeAgent);
+  const takesMessages = running && refusal === null;
   const canSend =
-    running &&
-    refusal === null &&
-    (text.trim() !== '' || attachments.attachments.length > 0);
+    takesMessages && (text.trim() !== '' || attachments.attachments.length > 0);
   const hint = !running
     ? `${callee}’s call has ended — nothing more reaches it here`
     : `${
@@ -186,9 +185,11 @@ export function CallMessagePanel({
             flowingNote={`the next goes out as soon as ${callee} can take it`}
             advancing={advancing}
             waitingNote={
-              stopped
-                ? 'sending failed, so nothing goes out until you press Retry'
-                : `${callee}’s call has ended, so nothing more goes out`
+              !stopped
+                ? `${callee}’s call has ended, so nothing more goes out`
+                : takesMessages
+                  ? 'sending failed; press Retry or send another message to try again'
+                  : 'sending failed, so nothing goes out until you press Retry'
             }
           />
         </div>

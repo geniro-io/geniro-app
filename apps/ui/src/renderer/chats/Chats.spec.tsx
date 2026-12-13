@@ -44,6 +44,7 @@ import type {
 } from '../daemon-client';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import type { SettingsSection } from '../settings/Settings';
+import { announceTeamsChanged } from '../teams/team-write-signals';
 import {
   type BeforeSendGuards,
   BeforeSendGuardsContext,
@@ -541,6 +542,7 @@ const run1: ChatRun = {
   notes: null,
   lastMessage: null,
   lastActivityAt: null,
+  bumpedAt: null,
   pullRequests: [],
   workedMs: null,
   toolCalls: null,
@@ -6406,6 +6408,7 @@ describe('Chats team runs', () => {
     notes: null,
     lastMessage: null,
     lastActivityAt: null,
+    bumpedAt: null,
     pullRequests: [],
     workedMs: null,
     toolCalls: null,
@@ -9339,6 +9342,7 @@ describe('Chats — handing a conversation to the user', () => {
       notes: null,
       lastMessage: null,
       lastActivityAt: null,
+      bumpedAt: null,
       pullRequests: [],
       workedMs: null,
       toolCalls: null,
@@ -9496,6 +9500,24 @@ describe('Chats composer memory & suggestions', () => {
     const container = await mount(client);
 
     expect(targetTrigger(container).textContent).toContain('Review team');
+  });
+
+  it('keeps the picked team, and its place in the menu, when a later library read fails', async () => {
+    stubSettings({ lastChatTarget: 'team:review-team' });
+    teamApi.listTeams.mockResolvedValue([reviewTeamSummary]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    expect(targetTrigger(container).textContent).toContain('Review team');
+
+    teamApi.listTeams.mockRejectedValue(new Error('connection lost'));
+    await act(async () => {
+      announceTeamsChanged();
+    });
+
+    expect(targetTrigger(container).textContent).toContain('Review team');
+    expect(await menuRows(container, targetTrigger(container))).toContain(
+      'Review team',
+    );
   });
 
   it('falls back to claude when the remembered team no longer exists', async () => {
@@ -24486,6 +24508,37 @@ describe('Chats — the sidebar reorders on activity, never on a click', () => {
         activity: null,
         at: T3,
       });
+    });
+    expect(titles(container)).toEqual(['My chat', 'Second chat']);
+  });
+
+  it('keeps two working threads in place while their agents write, and raises the one that is written into, ends a turn or asks', async () => {
+    api.listChats.mockResolvedValue([
+      { ...older, bumpedAt: T1, lastActivityAt: T1 },
+      { ...newer, bumpedAt: T2, lastActivityAt: T2 },
+    ]);
+    const { client, emitRunStatus, emitRunsChanged } = makeClient();
+    const container = await mount(client);
+    expect(titles(container)).toEqual(['Second chat', 'My chat']);
+
+    for (const [runId, activityAt] of [
+      ['r1', T3],
+      ['r2', T3],
+      ['r1', T4],
+    ] as const) {
+      await act(async () => {
+        emitRunStatus({ runId, status: null, activityAt, preview: 'output' });
+      });
+      expect(titles(container)).toEqual(['Second chat', 'My chat']);
+    }
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: null, bumpedAt: T4 });
+    });
+    expect(titles(container)).toEqual(['My chat', 'Second chat']);
+
+    await act(async () => {
+      emitRunsChanged([{ ...older, lastActivityAt: null }]);
     });
     expect(titles(container)).toEqual(['My chat', 'Second chat']);
   });

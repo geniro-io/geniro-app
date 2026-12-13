@@ -23,6 +23,7 @@ import { inCallWire } from './item-wire';
 import { threadPreviewOf } from './message-preview';
 import { readModelParameters } from './model-parameters';
 import { readDisplayedPullRequests } from './pull-request-capture';
+import { bumpsThread } from './run-bump';
 import { readRunGoals, readThreadOutcome, threadOutcomeOf } from './run-goals';
 import { readRunOutcomes } from './run-outcomes';
 import { runProjectRefOf } from './run-project-ref';
@@ -110,7 +111,12 @@ export async function persistItemAndEmit(
   // (chat, team, any added later) pushes them, after the row is durable. `status: null` asserts no status;
   // `activity` is left absent, since a null one would blank the phrase of a
   // turn still working.
-  deps.bus.announceRowWritten(row.runId, wire.createdAt, threadPreviewOf(wire));
+  deps.bus.announceRowWritten(
+    row.runId,
+    wire.createdAt,
+    threadPreviewOf(wire),
+    bumpsThread(row),
+  );
   em.clear();
   return wire;
 }
@@ -298,6 +304,7 @@ export function runToWire(
     notes: run.notes,
     lastMessage: preview?.lastMessage ?? null,
     lastActivityAt: preview?.lastActivityAt?.toISOString() ?? null,
+    bumpedAt: preview?.bumpedAt?.toISOString() ?? null,
     // Read off the row rather than passed in like the four live readings above:
     // these ARE columns (opened + touched, written by the capture pass, and
     // each one's newest recorded outcome), so a caller that cannot know about

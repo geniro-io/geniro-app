@@ -795,6 +795,61 @@ describe('TeamStoreService', () => {
   });
 });
 
+describe('TeamStoreService — files changed outside the app', () => {
+  let dir: string;
+  let store: TeamStoreService;
+  let announced: string[];
+
+  const file = (slug: string): string => join(dir, `${slug}.team.yaml`);
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'geniro-teams-'));
+    const events = new TeamLibraryEventBus();
+    announced = [];
+    events.allChanges().subscribe(({ slug }) => announced.push(slug));
+    store = new TeamStoreService({ teamsDir: dir }, undefined, events);
+    await writeFile(file('here-before'), SOLO_YAML('Here before'));
+    await store.noteLibraryFiles();
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('announces a file added, one edited and one removed, each once', async () => {
+    await writeFile(file('added'), SOLO_YAML('Added'));
+    await store.announceOutsideChanges();
+    expect(announced).toEqual(['added']);
+
+    await writeFile(file('added'), SOLO_YAML('Added, renamed'));
+    await store.announceOutsideChanges();
+    await rm(file('here-before'));
+    await store.announceOutsideChanges();
+
+    expect(announced).toEqual(['added', 'added', 'here-before']);
+  });
+
+  it('says nothing for files it already knows, its own writes among them', async () => {
+    const { slug } = await store.create(WF);
+    await store.save(slug, { ...WF, name: 'Renamed' });
+    await store.delete(slug);
+    const writes = announced.length;
+
+    await store.announceOutsideChanges();
+
+    expect(announced).toHaveLength(writes);
+  });
+
+  it('ignores what is not a team file', async () => {
+    await writeFile(join(dir, 'notes.txt'), 'not a team');
+    await writeFile(join(dir, 'half.team.yaml.tmp'), SOLO_YAML('Half'));
+
+    await store.announceOutsideChanges();
+
+    expect(announced).toEqual([]);
+  });
+});
+
 describe('TeamStoreService — locate', () => {
   let dir: string;
   let store: TeamStoreService;

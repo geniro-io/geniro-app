@@ -329,8 +329,13 @@ describe('persistItemAndEmit', () => {
     created: Record<string, unknown>[];
     published: string[];
     statuses: RunStatusEvent[];
-    /** What each written row told the bus: its time and its preview line. */
-    announced: { runId: string; at: string; preview: string | null }[];
+    /** What each written row told the bus: its time, its preview line and whether it bumps. */
+    announced: {
+      runId: string;
+      at: string;
+      preview: string | null;
+      bumps: boolean;
+    }[];
     wires: ItemWire[];
     /** The seqs the seam said were no longer in flight. */
     settled: number[];
@@ -340,8 +345,12 @@ describe('persistItemAndEmit', () => {
     // published" is an assertion rather than an assumption.
     const published: string[] = [];
     const statuses: RunStatusEvent[] = [];
-    const announced: { runId: string; at: string; preview: string | null }[] =
-      [];
+    const announced: {
+      runId: string;
+      at: string;
+      preview: string | null;
+      bumps: boolean;
+    }[] = [];
     const wires: ItemWire[] = [];
     const settled: number[] = [];
     const deps = {
@@ -365,9 +374,10 @@ describe('persistItemAndEmit', () => {
           runId: string,
           at: string,
           preview: string | null,
+          bumps: boolean,
         ) => {
           published.push('announce');
-          announced.push({ runId, at, preview });
+          announced.push({ runId, at, preview, bumps });
         },
       },
       calls: { inCallOf: () => Promise.resolve(inCall) },
@@ -401,6 +411,39 @@ describe('persistItemAndEmit', () => {
       persistItemAndEmit(deps, em, { ...row, seq: 8 }),
     ).rejects.toThrow('disk full');
     expect(settled).toEqual([7, 8]);
+  });
+
+  it('tells the bus a row bumps the thread only when the user wrote, a turn ended or a question stood', async () => {
+    const { deps, announced } = fakeDeps();
+    const rows = [
+      { kind: 'message' as const, role: 'user', payload: { text: 'go' } },
+      { kind: 'message' as const, role: 'assistant', payload: { text: 'on' } },
+      { kind: 'tool_call' as const, role: 'assistant', payload: { id: 't' } },
+      { kind: 'turn_complete' as const, role: null, payload: {} },
+      { kind: 'turn_complete' as const, role: null, payload: { callId: 'c' } },
+      {
+        kind: 'approval_request' as const,
+        role: null,
+        payload: { id: 'card' },
+      },
+    ];
+    for (const [seq, row] of rows.entries()) {
+      await persistItemAndEmit(deps, em, {
+        runId: 'run-1',
+        memberId: null,
+        seq,
+        ...row,
+      });
+    }
+
+    expect(announced.map((entry) => entry.bumps)).toEqual([
+      true,
+      false,
+      false,
+      true,
+      false,
+      true,
+    ]);
   });
 
   it("flattens a tool call's name and command into searchText", async () => {
@@ -544,6 +587,7 @@ describe('persistItemAndEmit', () => {
           runId: 'run-1',
           at: new Date(0).toISOString(),
           preview: 'halfway there',
+          bumps: false,
         },
       ]);
       expect(published).toEqual(['create', 'item', 'announce']);
@@ -572,7 +616,12 @@ describe('persistItemAndEmit', () => {
       await persistItemAndEmit(deps, em, row);
 
       expect(announced).toEqual([
-        { runId: 'run-1', at: new Date(0).toISOString(), preview: null },
+        {
+          runId: 'run-1',
+          at: new Date(0).toISOString(),
+          preview: null,
+          bumps: false,
+        },
       ]);
     });
   });

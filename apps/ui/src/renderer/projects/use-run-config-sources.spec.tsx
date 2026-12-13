@@ -72,6 +72,16 @@ describe('useRunConfigSources teams', () => {
     expect(sources.teams).toEqual([team]);
   });
 
+  it('keeps the library it read when a later read fails', async () => {
+    listTeams.mockResolvedValue([team]);
+    await act(async () => announceTeamsChanged());
+
+    listTeams.mockRejectedValue(new Error('connection lost'));
+    await act(async () => announceTeamsChanged());
+
+    expect(sources.teams).toEqual([team]);
+  });
+
   it('stops reading once unmounted', async () => {
     await act(async () => root?.unmount());
     root = null;

@@ -90,6 +90,9 @@ export class TeamStoreService {
   private readonly logger = new Logger(TeamStoreService.name);
   private readonly dir: string;
 
+  /** Each library file as last seen here, by slug: what tells an outside edit from our own write. */
+  private seen = new Map<string, string>();
+
   /** The save in flight per slug — see {@link save}. */
   private readonly saving = new Map<
     string,
@@ -103,6 +106,68 @@ export class TeamStoreService {
   ) {
     this.dir =
       options.teamsDir ?? join(environment.userDataDir, TEAMS_DIR_NAME);
+  }
+
+  private async fileSignature(slug: string): Promise<string | null> {
+    try {
+      const { ino, size, mtimeMs } = await stat(this.fileFor(slug));
+      return `${ino}:${size}:${mtimeMs}`;
+    } catch {
+      return null;
+    }
+  }
+
+  private async fileSignatures(): Promise<Map<string, string>> {
+    const signatures = new Map<string, string>();
+    for (const entry of await readdir(this.dir)) {
+      if (!entry.endsWith(TEAM_SUFFIX)) {
+        continue;
+      }
+      const slug = entry.slice(0, -TEAM_SUFFIX.length);
+      const signature = SLUG_RE.test(slug)
+        ? await this.fileSignature(slug)
+        : null;
+      if (signature !== null) {
+        signatures.set(slug, signature);
+      }
+    }
+    return signatures;
+  }
+
+  /** Announce a write of our own, noting the file first so no watcher reports it again. */
+  private async announce(slug: string): Promise<void> {
+    const signature = await this.fileSignature(slug);
+    if (signature === null) {
+      this.seen.delete(slug);
+    } else {
+      this.seen.set(slug, signature);
+    }
+    this.events?.publish({ slug });
+  }
+
+  /** Note the library as it stands, so only later changes are announced. */
+  async noteLibraryFiles(): Promise<void> {
+    await mkdir(this.dir, { recursive: true });
+    this.seen = await this.fileSignatures();
+  }
+
+  /** Announce each file added, changed or removed since the library was last seen. */
+  async announceOutsideChanges(): Promise<void> {
+    const found = await this.fileSignatures();
+    const changed = new Set(
+      [...this.seen.keys(), ...found.keys()].filter(
+        (slug) => this.seen.get(slug) !== found.get(slug),
+      ),
+    );
+    this.seen = found;
+    for (const slug of changed) {
+      this.events?.publish({ slug });
+    }
+  }
+
+  /** Where the library's files live. */
+  get directory(): string {
+    return this.dir;
   }
 
   private fileFor(slug: string): string {
@@ -249,14 +314,14 @@ export class TeamStoreService {
         }
         throw err;
       }
-      this.events?.publish({ slug });
+      await this.announce(slug);
       return { slug, team, hash: teamFileHash(content) };
     }
     const landed = await this.createDerivedSlug(
       slugifyTeamName(team.name),
       content,
     );
-    this.events?.publish({ slug: landed });
+    await this.announce(landed);
     return { slug: landed, team, hash: teamFileHash(content) };
   }
 
@@ -279,7 +344,7 @@ export class TeamStoreService {
     this.saving.set(slug, next);
     try {
       const { wire, dropped } = await next;
-      this.events?.publish({ slug });
+      await this.announce(slug);
       void this.avatars?.sweep(dropped);
       return wire;
     } finally {
@@ -334,7 +399,7 @@ export class TeamStoreService {
     }
     const named = avatarIdsIn(await readFile(path, 'utf8').catch(() => null));
     await rm(path);
-    this.events?.publish({ slug });
+    await this.announce(slug);
     void this.avatars?.sweep(named);
   }
 
@@ -358,7 +423,7 @@ export class TeamStoreService {
       slugifyTeamName(importedName),
       content,
     );
-    this.events?.publish({ slug });
+    await this.announce(slug);
     return { slug, team, hash: teamFileHash(content) };
   }
 

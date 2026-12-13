@@ -640,6 +640,19 @@ describe('parseRunStatus — the run_status twin', () => {
     ).not.toHaveProperty('activityAt');
   });
 
+  it('parses the bump that moves a thread up its list, and drops a junk one', () => {
+    expect(
+      parseRunStatus({
+        runId: 'r1',
+        status: null,
+        bumpedAt: '2026-12-13T10:00:00.000Z',
+      }),
+    ).toMatchObject({ bumpedAt: '2026-12-13T10:00:00.000Z' });
+    expect(
+      parseRunStatus({ runId: 'r1', status: null, bumpedAt: 'soon' }),
+    ).not.toHaveProperty('bumpedAt');
+  });
+
   it('parses a run_status carrying a stray currentLead without it', () => {
     expect(
       parseRunStatus({ runId: 'r1', status: null, currentLead: 'bob' }),

@@ -110,16 +110,33 @@ export class AgentEventBus {
    * run's newest activity time (`RunStatusEvent.activityAt`).
    *
    * A row with a preview line rides the preview's own announce, which goes out
-   * at once as before. Any other row is announced at most once per
+   * at once as before; so does a row that bumps the thread (`bumps`), on the
+   * activity stream. Any other row is announced at most once per
    * {@link ACTIVITY_AT_EVERY_MS}: the first at once, the rest of the window as
    * one trailing announce of its newest time. Those go on a stream of their
    * own ({@link allActivityTimes}), so the daemon's status subscribers — the
    * board's re-read among them — never see them.
    */
-  announceRowWritten(runId: string, at: string, preview: string | null): void {
+  announceRowWritten(
+    runId: string,
+    at: string,
+    preview: string | null,
+    bumps = false,
+  ): void {
     const window = this.activityAtWindows.get(runId);
-    if (preview !== null) {
-      this.publishRunStatus({ runId, status: null, preview, activityAt: at });
+    const event: RunStatusEvent = {
+      runId,
+      status: null,
+      ...(preview === null ? {} : { preview }),
+      activityAt: at,
+      ...(bumps ? { bumpedAt: at } : {}),
+    };
+    if (preview !== null || bumps) {
+      if (preview === null) {
+        this.activityTimes.next(event);
+      } else {
+        this.publishRunStatus(event);
+      }
       if (
         window !== undefined &&
         window.pending !== null &&

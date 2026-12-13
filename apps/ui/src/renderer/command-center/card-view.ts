@@ -464,6 +464,14 @@ export function isWorkingThread(view: Pick<ThreadCardView, 'status'>): boolean {
   return view.status === 'working';
 }
 
+/** Newest started first, ties by id: a place no output can move. */
+export function compareByStart(
+  a: { id: string; createdAt: string },
+  b: { id: string; createdAt: string },
+): number {
+  return b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id);
+}
+
 /**
  * The cards in the order they stand: by {@link ATTENTION_ORDER}, newest
  * activity first within each band, except working threads, which stand newest
@@ -481,7 +489,7 @@ export function orderByAttention<
       ATTENTION_ORDER.indexOf(a.view.attention) -
         ATTENTION_ORDER.indexOf(b.view.attention) ||
       (a.view.attention === 'working' || a.view.attention === 'monitoring'
-        ? b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)
+        ? compareByStart(a, b)
         : b.view.lastAt.localeCompare(a.view.lastAt)),
   );
 }

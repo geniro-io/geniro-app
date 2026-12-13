@@ -881,6 +881,7 @@ class FakeItemDao {
           {
             lastMessage: texts.get(runId) ?? null,
             lastActivityAt: newest?.createdAt ?? null,
+            bumpedAt: null,
           },
         ];
       }),

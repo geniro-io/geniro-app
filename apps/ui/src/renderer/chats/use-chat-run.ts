@@ -238,6 +238,7 @@ function keepFresherRows(
       return row;
     }
     const stages = laterStages(mine.stages, row.stages);
+    const bumpedAt = laterBump(mine.bumpedAt, row.bumpedAt);
     if (Date.parse(mine.updatedAt) > Date.parse(row.updatedAt)) {
       return {
         ...mine,
@@ -247,9 +248,12 @@ function keepFresherRows(
         archivedAt: row.archivedAt,
         color: row.color,
         stages,
+        bumpedAt,
       };
     }
-    return stages === row.stages ? row : { ...row, stages };
+    return stages === row.stages && bumpedAt === row.bumpedAt
+      ? row
+      : { ...row, stages, bumpedAt };
   });
 }
 
@@ -259,6 +263,14 @@ function laterStages(
   listed: ChatRun['stages'],
 ): ChatRun['stages'] {
   return (held?.rev ?? -1) > (listed?.rev ?? -1) ? held : listed;
+}
+
+/** A bump announce moves no `updatedAt`; the later of the two copies stands. */
+function laterBump(
+  held: ChatRun['bumpedAt'],
+  listed: ChatRun['bumpedAt'],
+): ChatRun['bumpedAt'] {
+  return listed === null ? held : laterInstant(held, listed);
 }
 
 /**
@@ -2096,16 +2108,18 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
               return row;
             }
             const stages = laterStages(row.stages, run.stages);
+            const bumpedAt = laterBump(row.bumpedAt, run.bumpedAt);
             return keepLiveCounts
               ? {
                   ...run,
                   rootsWorking: row.rootsWorking,
                   awaitingCalls: row.awaitingCalls,
                   stages,
+                  bumpedAt,
                 }
-              : stages === run.stages
+              : stages === run.stages && bumpedAt === run.bumpedAt
                 ? run
-                : { ...run, stages };
+                : { ...run, stages, bumpedAt };
           }),
         );
         return;
@@ -2961,6 +2975,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         toolCalls !== undefined ||
         previewLine !== undefined ||
         event.activityAt !== undefined ||
+        event.bumpedAt !== undefined ||
         event.holdingFor !== undefined ||
         event.sessionStarted !== undefined ||
         // The unread mark's two moments, announced on their own by the

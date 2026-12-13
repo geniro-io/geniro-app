@@ -63,8 +63,9 @@ export interface McpServerRowProps {
 /**
  * One MCP server, the same on every surface that lists them: its mark, name
  * and where it comes from, a line under the name on a regular row, its one
- * fix while it waits on the user, its state in a column of its own, Edit and
- * Delete, and its switch last. A press on the name opens its details.
+ * fix while it waits on the user, its state in a column of its own (under the
+ * name on a phone), Edit and Delete, and its switch last. A press on the name
+ * opens its details.
  */
 export function McpServerRow({
   slot,
@@ -145,14 +146,16 @@ export function McpServerRow({
             {lineText(shownLine)}
           </span>
         )}
-        {compact ? null : (
-          <span
-            data-slot="mcp-row-phone-state"
-            className="flex h-[18px] min-w-0 flex-wrap items-center gap-x-[8px] gap-y-[4px] overflow-hidden sm:hidden">
-            <McpStatusWord tone={tone} word={word} className="min-w-0" />
-            {source('shrink-0', tag ?? undefined)}
-          </span>
-        )}
+        <span
+          data-slot="mcp-row-phone-state"
+          className="flex h-[18px] min-w-0 flex-wrap items-center gap-x-[8px] gap-y-[4px] overflow-hidden sm:hidden">
+          <McpStatusWord
+            tone={tone}
+            word={word}
+            className={cn('min-w-0', compact && 'text-[11.5px]')}
+          />
+          {source('shrink-0', tag ?? undefined)}
+        </span>
       </span>
     </>
   );
@@ -172,9 +175,10 @@ export function McpServerRow({
         compact &&
           'rounded-md transition-colors duration-fast ease-standard is-hover:bg-accent/40',
       )}>
+      {/* A phone has no room beside the name for the sign-in note, so it takes a line of its own. */}
       <div
         className={cn(
-          'flex min-w-0 items-center',
+          'flex min-w-0 items-center max-sm:has-[[data-slot=mcp-sign-in-on-mac]]:flex-wrap max-sm:has-[[data-slot=mcp-sign-in-on-mac]]:gap-y-[2px]',
           compact
             ? 'min-h-[36px] gap-[8px] px-[6px]'
             : 'min-h-row gap-[12px] px-[14px] py-[8px] max-sm:min-h-[56px]',
@@ -194,7 +198,12 @@ export function McpServerRow({
         {fix === undefined || fix === null ? null : (
           <span
             data-slot="mcp-row-fix"
-            className="flex shrink-0 items-center gap-[6px]">
+            className={cn(
+              'flex shrink-0 items-center gap-[6px] max-sm:has-[[data-slot=mcp-sign-in-on-mac]]:order-last max-sm:has-[[data-slot=mcp-sign-in-on-mac]]:w-full',
+              compact
+                ? 'max-sm:has-[[data-slot=mcp-sign-in-on-mac]]:pl-[28px]'
+                : 'max-sm:has-[[data-slot=mcp-sign-in-on-mac]]:pl-[40px]',
+            )}>
             {fix}
           </span>
         )}
@@ -202,10 +211,8 @@ export function McpServerRow({
           data-slot="mcp-row-state"
           title={stateTitle ?? word}
           className={cn(
-            'flex shrink-0 overflow-hidden',
-            compact
-              ? 'w-[104px] max-sm:w-auto max-sm:max-w-[96px]'
-              : 'w-[124px] max-sm:hidden',
+            'flex shrink-0 overflow-hidden max-sm:hidden',
+            compact ? 'w-[104px]' : 'w-[124px]',
           )}>
           <McpStatusWord
             tone={tone}

@@ -46,6 +46,7 @@ import { TeamExecutorService } from './services/team-executor.service';
 import { TeamHealthService } from './services/team-health.service';
 import { TeamInstructionReviewService } from './services/team-instruction-review.service';
 import { TeamLibraryEventBus } from './services/team-library-events.bus';
+import { TeamLibraryWatcher } from './services/team-library-watcher.service';
 import { TeamLiveWorkSources } from './services/team-live-work.service';
 import { TeamOverlayService } from './services/team-overlay.service';
 import { TeamOverlayStoreService } from './services/team-overlay-store.service';
@@ -96,6 +97,11 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
       useFactory: (avatars: AvatarStoreService, events: TeamLibraryEventBus) =>
         new TeamStoreService({}, avatars, events),
       inject: [AvatarStoreService, TeamLibraryEventBus],
+    },
+    {
+      provide: TeamLibraryWatcher,
+      useFactory: (store: TeamStoreService) => new TeamLibraryWatcher(store),
+      inject: [TeamStoreService],
     },
     {
       provide: TeamOverlayStoreService,

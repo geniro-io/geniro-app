@@ -9,6 +9,7 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { CommandCenterContactEvent, DaemonClient } from '../daemon-client';
 import { sameJson } from '../same-json';
+import { compareByStart } from './card-view';
 
 /** How long a contact pulse is kept for the graph — a lit edge's own lifetime. */
 const PULSE_KEEP_MS = 5 * 60_000;
@@ -59,10 +60,8 @@ export interface CommandCenterBoardState {
   markAnswered: (runId: string) => void;
 }
 
-function byActivity(a: CommandCenterCard, b: CommandCenterCard): number {
-  return (b.run.lastActivityAt ?? b.run.createdAt).localeCompare(
-    a.run.lastActivityAt ?? a.run.createdAt,
-  );
+function byStart(a: CommandCenterCard, b: CommandCenterCard): number {
+  return compareByStart(a.run, b.run);
 }
 
 /**
@@ -86,7 +85,7 @@ function laidOver(
       const before = heldById.get(card.run.id);
       return before !== undefined && sameJson(card, before) ? before : card;
     });
-  const next = [...kept, ...fresh].sort(byActivity);
+  const next = [...kept, ...fresh].sort(byStart);
   return next.length === held.length &&
     next.every((card, at) => card === held[at])
     ? (held as CommandCenterCard[])

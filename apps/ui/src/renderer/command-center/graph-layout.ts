@@ -23,9 +23,8 @@ const MARGIN = 24;
 const COLUMN_GAP = 40;
 const LINE_GAP = 72;
 
-const INDENT = 28;
+const PHONE_GUTTER = 12;
 const STACK_GAP = 16;
-const STUB = 14;
 
 /** The zoom a card stays readable at, which caps how many stand in a line of a narrow canvas. */
 const READABLE_ZOOM = 0.8;
@@ -604,32 +603,25 @@ function retargeted(
 }
 
 /**
- * The same tree as one column, for a narrow screen: the root on top, every
- * item below it in order, indented, and a wire running down the root's left
- * edge and turning into each box. A box in `unwired` (a project's name over
- * its threads, its Show N more) stands in the column with no wire. Each of
- * `frames` is drawn as a box around its members, from the top of its first,
- * with a gap before it so no two frames touch.
+ * The graph as one column, for a narrow screen: the root on top and every item
+ * below it in order, with no wires. Each of `frames` is drawn as a box around
+ * its members, from the top of its first, with a gap before it so no two frames
+ * touch; the items stand inside them, and the root shares their left edge.
  */
 export function layoutColumn(
   root: GraphBox,
   items: readonly GraphBox[],
-  unwired: ReadonlySet<string> = new Set(),
   frames: readonly ColumnFrame[] = [],
 ): GraphGeometry {
   const boxes = new Map<string, PlacedBox>();
-  const routes = new Map<string, Point[]>();
   let y = MARGIN;
   let width = 0;
-  const place = (box: GraphBox, x: number): PlacedBox => {
-    const placed = { ...box, x, y };
-    boxes.set(box.id, placed);
+  const place = (box: GraphBox, x: number): void => {
+    boxes.set(box.id, { ...box, x, y });
     y += box.height + STACK_GAP;
-    width = Math.max(width, x + box.width + MARGIN);
-    return placed;
+    width = Math.max(width, x + box.width + PHONE_GUTTER);
   };
-  const top = place(root, MARGIN);
-  const spine = top.x + STUB;
+  place(root, PHONE_GUTTER);
   const opening = new Set(
     frames.flatMap((frame, index) =>
       index === 0 || frame.members[0] === undefined ? [] : [frame.members[0]],
@@ -639,16 +631,7 @@ export function layoutColumn(
     if (opening.has(item.id)) {
       y += FRAME_GAP;
     }
-    const placed = place(item, MARGIN + INDENT);
-    if (unwired.has(item.id)) {
-      continue;
-    }
-    const middle = placed.y + Math.min(placed.height / 2, 28);
-    routes.set(item.id, [
-      { x: spine, y: top.y + top.height },
-      { x: spine, y: middle },
-      { x: placed.x, y: middle },
-    ]);
+    place(item, PHONE_GUTTER + FRAME_PAD);
   }
   let bottom = y - STACK_GAP;
   for (const frame of frames) {
@@ -671,10 +654,10 @@ export function layoutColumn(
       width: right - left,
       height: lowest - members[0]!.y,
     });
-    width = Math.max(width, right + MARGIN);
+    width = Math.max(width, right + PHONE_GUTTER);
     bottom = Math.max(bottom, lowest);
   }
-  return { width, height: bottom + MARGIN, boxes, routes };
+  return { width, height: bottom + MARGIN, boxes, routes: new Map() };
 }
 
 /** A box the column draws around a run of its items: one project's heading and threads. */
@@ -683,5 +666,5 @@ export interface ColumnFrame {
   members: readonly string[];
 }
 
-const FRAME_PAD = 12;
+export const FRAME_PAD = 12;
 const FRAME_GAP = 16;

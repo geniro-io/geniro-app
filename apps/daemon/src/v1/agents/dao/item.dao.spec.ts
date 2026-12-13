@@ -1403,10 +1403,12 @@ describe('ItemDao (in-memory sqlite)', () => {
       expect(previews.get('run-a')).toEqual({
         lastMessage: 'hello',
         lastActivityAt: new Date(5_000),
+        bumpedAt: null,
       });
       expect(previews.get('run-empty')).toEqual({
         lastMessage: null,
         lastActivityAt: null,
+        bumpedAt: null,
       });
     });
 
@@ -1446,6 +1448,56 @@ describe('ItemDao (in-memory sqlite)', () => {
 
       expect(latest.get('run-a')).toEqual(new Date(2_000));
       expect(latest.get('run-b')).toEqual(new Date(3_000));
+    });
+
+    it('bumps a run for what the user writes, a turn ending or a question, and never for agent output', async () => {
+      await runs('run-a', 'run-output');
+      let seq = 0;
+      const write = async (
+        runId: string,
+        kind: ItemKind,
+        payload: Record<string, unknown>,
+        at: number,
+        role: string | null = null,
+      ): Promise<void> => {
+        await dao.create({
+          runId,
+          seq: (seq += 1),
+          kind,
+          role,
+          payload: JSON.stringify(payload),
+          createdAt: new Date(at),
+        });
+      };
+      const bumpOf = async (runId: string): Promise<Date | null | undefined> =>
+        (await dao.runPreviews(['run-a', 'run-output'])).get(runId)?.bumpedAt;
+
+      await write('run-output', 'message', { text: 'hm' }, 1_000, 'assistant');
+      await write('run-output', 'tool_call', { id: 't', name: 'Bash' }, 2_000);
+      await write('run-a', 'message', { text: 'go' }, 1_000, 'user');
+      await write('run-a', 'message', { text: 'on it' }, 2_000, 'assistant');
+      expect(await bumpOf('run-a')).toEqual(new Date(1_000));
+      expect(await bumpOf('run-output')).toBeNull();
+
+      await write('run-a', 'turn_complete', { usage: null }, 3_000);
+      await write('run-a', 'tool_call', { id: 'u', name: 'Read' }, 4_000);
+      expect(await bumpOf('run-a')).toEqual(new Date(3_000));
+
+      await write('run-a', 'turn_complete', { callId: 'call-1' }, 5_000);
+      await write('run-a', 'error', { message: 'x', callId: 'call-1' }, 5_500);
+      await write('run-a', 'turn_cancelled', { continues: true }, 5_700);
+      expect(await bumpOf('run-a')).toEqual(new Date(3_000));
+
+      await write('run-a', 'approval_request', { id: 'card' }, 6_000);
+      expect(await bumpOf('run-a')).toEqual(new Date(6_000));
+      await write('run-a', 'approval_verdict', { id: 'card' }, 7_000);
+      expect(await bumpOf('run-a')).toEqual(new Date(7_000));
+      await write('run-a', 'turn_cancelled', {}, 8_000);
+      expect(await bumpOf('run-a')).toEqual(new Date(8_000));
+      await write('run-a', 'error', { message: 'boom' }, 9_000);
+      expect(await bumpOf('run-a')).toEqual(new Date(9_000));
+      await write('run-a', 'message', { text: 'again' }, 10_000, 'user');
+      expect(await bumpOf('run-a')).toEqual(new Date(10_000));
     });
   });
 

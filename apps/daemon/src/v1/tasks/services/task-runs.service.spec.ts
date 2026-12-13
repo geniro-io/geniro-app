@@ -211,6 +211,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     notes: null,
     lastMessage: null,
     lastActivityAt: null,
+    bumpedAt: null,
     pullRequests: [],
     taskList: [],
     resetWakes: [],

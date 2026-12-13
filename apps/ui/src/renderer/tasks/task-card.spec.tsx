@@ -253,6 +253,23 @@ describe('the richer card', () => {
     expect(el.querySelector('time')?.className).toContain('ml-auto');
   });
 
+  it('lets a long runner name give up width before the age beside it', () => {
+    const name =
+      'Payments platform documentation and release engineering squad';
+    const el = card(
+      { teamSlug: 'core', createdAt: new Date().toISOString() },
+      { team: { name, members: [] } },
+    );
+
+    const label = el.querySelector<HTMLElement>(`[title="${name}"]`)!;
+    expect(label.textContent).toBe(name);
+    // Its own width counts for nothing, so only the age decides a wrap.
+    expect(label.className.split(' ')).toEqual(
+      expect.arrayContaining(['w-0', 'flex-1', 'min-w-[48px]', 'truncate']),
+    );
+    expect(label.parentElement!.className.split(' ')).toContain('min-w-min');
+  });
+
   it('says in words which time its footer shows, the exact moment in the tooltip', () => {
     const createdAt = new Date(Date.now() - 7_200_000).toISOString();
     const el = card({ createdAt });

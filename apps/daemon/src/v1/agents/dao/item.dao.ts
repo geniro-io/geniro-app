@@ -42,6 +42,7 @@ import {
 } from '../utils/pull-request-capture';
 import type { PullRequestIdentity } from '../utils/pull-request-ref';
 import { newestItemAt } from '../utils/run-activity';
+import { BUMP_QUESTION_KINDS, BUMP_TURN_END_KINDS } from '../utils/run-bump';
 import type { ToolUsageGroup } from '../utils/tool-usage';
 import { USAGE_ITEM_KINDS } from '../utils/usage-figures';
 import {
@@ -1006,18 +1007,94 @@ export class ItemDao extends BaseDao<Item> {
   }
 
   /**
+   * When each run's thread was last moved up its list (`bumpsThread`): one
+   * `LIMIT 1` arm per run and kind up its `(run_id, kind, seq)` index, as
+   * {@link newestMessagePerRun} reads. A run nothing bumped is absent.
+   */
+  private async newestBumpAtPerRun(
+    runIds: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<Map<string, Date>> {
+    const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
+      convertValues: false,
+    });
+    const rowsOf = (runId: string, kind: ItemKind) =>
+      db
+        .selectFrom('items')
+        .select('id')
+        .where('run_id', '=', runId)
+        .where('kind', '=', kind)
+        .where('deleted_at', 'is', null);
+    const newest = (rows: ReturnType<typeof rowsOf>) =>
+      db
+        .selectFrom(
+          rows
+            .orderBy('seq', 'desc')
+            .orderBy('created_at', 'desc')
+            .orderBy('id', 'desc')
+            .limit(1)
+            .as('arm'),
+        )
+        .select('arm.id');
+    const armsOf = (runId: string) => [
+      newest(
+        rowsOf(runId, 'message')
+          .where('role', '=', 'user')
+          .where('payload', 'not like', '%"parentToolUseId":%'),
+      ),
+      ...BUMP_TURN_END_KINDS.map((kind) =>
+        newest(
+          rowsOf(runId, kind)
+            .where('payload', 'not like', '%"parentToolUseId":%')
+            .where('payload', 'not like', '%"callId":%')
+            .where('payload', 'not like', '%"continues":true%'),
+        ),
+      ),
+      ...BUMP_QUESTION_KINDS.map((kind) => newest(rowsOf(runId, kind))),
+    ];
+    const runs = [...new Set(runIds)];
+    const perRead = Math.floor(
+      ARMS_PER_READ /
+        (1 + BUMP_TURN_END_KINDS.length + BUMP_QUESTION_KINDS.length),
+    );
+    const bumps = new Map<string, number>();
+    for (let at = 0; at < runs.length; at += perRead) {
+      if (at > 0) {
+        await yieldToEventLoop();
+      }
+      const [first, ...rest] = runs.slice(at, at + perRead).flatMap(armsOf);
+      const ids = rest.reduce((union, arm) => union.unionAll(arm), first!);
+      const rows = await db
+        .selectFrom('items')
+        .select(['run_id', 'created_at'])
+        .where('id', 'in', ids)
+        .execute();
+      for (const row of rows) {
+        bumps.set(
+          row.run_id,
+          Math.max(bumps.get(row.run_id) ?? 0, Number(row.created_at)),
+        );
+      }
+    }
+    return new Map(
+      [...bumps].map(([runId, at]) => [runId, new Date(at)] as const),
+    );
+  }
+
+  /**
    * Everything the list projection reads off a run's transcript: its preview
-   * line ({@link latestMessageTextPerRun}) and its last activity
-   * ({@link latestItemAtPerRun}), keyed by run. Every run asked about gets an
+   * line ({@link latestMessageTextPerRun}), its last activity
+   * ({@link latestItemAtPerRun}) and its last bump, keyed by run. Every run asked about gets an
    * entry, so a caller's `get(id) ?? null` means only "never asked".
    */
   async runPreviews(
     runIds: string[],
     txEm?: EntityManager,
   ): Promise<Map<string, RunPreview>> {
-    const [texts, times] = [
+    const [texts, times, bumps] = [
       await this.latestMessageTextPerRun(runIds, txEm),
       await this.latestItemAtPerRun(runIds, txEm),
+      await this.newestBumpAtPerRun(runIds, txEm),
     ];
     return new Map(
       runIds.map((runId) => [
@@ -1025,6 +1102,7 @@ export class ItemDao extends BaseDao<Item> {
         {
           lastMessage: texts.get(runId) ?? null,
           lastActivityAt: times.get(runId) ?? null,
+          bumpedAt: bumps.get(runId) ?? null,
         },
       ]),
     );

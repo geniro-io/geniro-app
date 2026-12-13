@@ -241,7 +241,8 @@ export class SystemDigestService {
    * Corrections and refused approvals, read off the transcripts of the
    * candidates the ledgers rank highest — at most
    * {@link SYSTEM_DIGEST_PAYLOAD_CANDIDATES} of geniro's own threads and as many
-   * of the user's, one run per turn of the loop.
+   * of the user's, one run per turn of the loop. The command center dispatches,
+   * so its user messages are new requests and count as no correction.
    */
   private async readTranscripts(
     candidates: DigestCandidate[],
@@ -292,9 +293,11 @@ export class SystemDigestService {
         maxSeq,
         em,
       );
-      candidate.corrections = signals.filter(
-        (signal) => signal.kind === 'user_correction',
-      ).length;
+      candidate.corrections =
+        candidate.kind === 'command_center'
+          ? 0
+          : signals.filter((signal) => signal.kind === 'user_correction')
+              .length;
       candidate.refusedApprovals = signals.filter(
         (signal) => signal.kind === 'approval_refused',
       ).length;

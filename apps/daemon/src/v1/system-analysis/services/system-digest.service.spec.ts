@@ -417,6 +417,44 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
     ).toBe(1);
   });
 
+  it('counts no correction in a command center thread, whose user messages are new requests, and still counts its refused approvals', async () => {
+    const request = 'Создай карточку, но не запускай её';
+    for (const [runId, commandCenter] of [
+      ['command-center', true],
+      ['plain-chat', null],
+    ] as const) {
+      await db.seedRun(runId, { commandCenter, updatedAt: AT });
+      await db.seedItem(runId, 0, AT, {
+        kind: 'turn_complete',
+        role: null,
+        payload: '{}',
+      });
+      await db.seedItem(runId, 1, AT, {
+        kind: 'message',
+        role: 'user',
+        payload: JSON.stringify({ text: request }),
+      });
+      await db.seedItem(runId, 2, AT, {
+        kind: 'approval_verdict',
+        role: null,
+        payload: JSON.stringify({ allow: false }),
+      });
+    }
+
+    const { digest } = await digests.build(PERIOD, USER_THREADS);
+
+    const signalsOf = (runId: string) =>
+      digest.threads.find((thread) => thread.runId === runId)?.signals;
+    expect(signalsOf('plain-chat')).toMatchObject({
+      corrections: 1,
+      refusedApprovals: 1,
+    });
+    expect(signalsOf('command-center')).toMatchObject({
+      corrections: 0,
+      refusedApprovals: 1,
+    });
+  });
+
   it('yields the event loop while it reads the transcripts of several candidates', async () => {
     for (const runId of ['r1', 'r2', 'r3']) {
       await db.seedRun(runId, { updatedAt: AT });

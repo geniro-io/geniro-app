@@ -851,15 +851,57 @@ describe('usage counters — what the observers count', () => {
     warn.mockRestore();
   });
 
-  it('counts an analysis run by its purpose and a capability a service signalled', async () => {
-    await db.seedRun('run-analysis', {
-      analysisPurpose: 'review',
-      analysisTeamSlug: 'dev-team',
-    });
+  it.each<[string, Partial<Run>]>([
+    ['thread_analysis', { analysisSourceRunId: 'run-read' }],
+    ['team_analysis', { analysisTeamSlug: 'dev-team' }],
+    ['system_analysis', { analysisPurpose: 'system' }],
+    [
+      'lessons_reflection',
+      { analysisPurpose: 'lessons', analysisSourceRunId: 'run-read' },
+    ],
+    [
+      'lessons_check',
+      { analysisPurpose: 'lessons_check', analysisSourceRunId: 'run-read' },
+    ],
+  ])(
+    'counts a started run as %s by the columns its start writes',
+    async (capability, columns) => {
+      await db.seedRun('run-analysis', columns);
+      await db.observer.observeRunCreated({
+        runId: 'run-analysis',
+        createdAt: '2026-11-01T10:00:00.000Z',
+      });
+
+      expect(await find('capability', capability)).toMatchObject([
+        { calls: 1 },
+      ]);
+    },
+  );
+
+  it.each<[string, Partial<Run>]>([
+    ['an ordinary chat', {}],
+    ['a team builder chat', { editsTeamSlug: 'dev-team' }],
+    ['a project chat', { editsProjectId: 'project-1' }],
+    ['the command center', { commandCenter: true }],
+  ])('counts no analysis for %s', async (_name, columns) => {
+    await db.seedRun('run-plain', columns);
     await db.observer.observeRunCreated({
-      runId: 'run-analysis',
+      runId: 'run-plain',
       createdAt: '2026-11-01T10:00:00.000Z',
     });
+
+    for (const capability of [
+      'thread_analysis',
+      'team_analysis',
+      'system_analysis',
+      'lessons_reflection',
+      'lessons_check',
+    ]) {
+      expect(await find('capability', capability)).toEqual([]);
+    }
+  });
+
+  it('counts a capability a service signalled', async () => {
     await db.observer.observeSignal({
       kind: 'capability',
       runId: null,
@@ -867,9 +909,6 @@ describe('usage counters — what the observers count', () => {
       ok: true,
     });
 
-    expect((await find('capability', 'team_analysis'))[0]).toMatchObject({
-      calls: 1,
-    });
     expect((await find('capability', 'autopilot_card_start'))[0]).toMatchObject(
       {
         calls: 1,

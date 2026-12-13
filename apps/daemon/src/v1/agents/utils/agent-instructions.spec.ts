@@ -448,7 +448,7 @@ describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
 
   it('shows flag_issue its exact call, with the cost and category values it takes', () => {
     expect(lineStartingWith(`- \`${HOST_FLAG_ISSUE_TOOL}\``)).toBe(
-      '- `flag_issue`: something went wrong that cost real work — a tool of this app that failed or misbehaved, an instruction that misled you, a wrong memory entry — or the user disagreed with what you did or proposed. Record it then: `flag_issue({cost: "work" | "disagreement", category: "geniro_tool" | "geniro_instructions" | "user_instructions" | "memory" | "other", summary: "<one sentence>", minutesLost: <number, required when cost is "work">})`; analyses read these flags instead of the whole dialogue. Never for an ordinary error you fixed in one step.',
+      '- `flag_issue`: something went wrong that cost real work — a tool of this app that failed or misbehaved, an instruction that misled you, a wrong memory entry, or work that stood still (a call that came back without its report, a wait nothing was going to end, a thread quiet for minutes with nobody working) — or the user disagreed with what you did or proposed, or corrected a fact you told them, one you passed on from another agent included. Record it then, in the same turn, without waiting to be asked: `flag_issue({cost: "work" | "disagreement", category: "geniro_tool" | "geniro_instructions" | "user_instructions" | "memory" | "agent" | "other", summary: "<one sentence>", minutesLost: <number, required when cost is "work">})`; analyses read these flags instead of the whole dialogue. Never for an ordinary error you fixed in one step.',
     );
   });
 

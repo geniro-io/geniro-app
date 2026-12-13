@@ -15,6 +15,8 @@ import {
   FlagBroker,
   type FlagRaiser,
 } from '../../../agents/services/flag.broker';
+import { GENIRO_UI_PREAMBLE } from '../../../agents/utils/agent-instructions';
+import { FLAG_ISSUE_MOMENTS } from '../../../agents/utils/host-flag-issue';
 import {
   clearSecrets,
   registerSecret,
@@ -131,6 +133,46 @@ describe('flag_issue', () => {
     category: 'geniro_tool',
     summary,
     minutesLost: 15,
+  });
+
+  it('says the moments the preamble names, in the same words, and what a corrected fact and a stall ask for', async () => {
+    const run = { runId: 'run-1', memberId: 'agent', conversationId: null };
+    install('run-1', 'agent');
+    const description = tool.list(run)[0]?.description ?? '';
+
+    expect(description).toContain(FLAG_ISSUE_MOMENTS);
+    expect(GENIRO_UI_PREAMBLE).toContain(FLAG_ISSUE_MOMENTS);
+    expect(FLAG_ISSUE_MOMENTS).toContain('corrected a fact you told them');
+    expect(FLAG_ISSUE_MOMENTS).toContain('work that stood still');
+    expect(description).toMatch(/what was said, what is true/);
+    expect(description).toMatch(/continue that conversation or ask for/);
+  });
+
+  it('records a fact the user corrected and a stalled call as an agent’s own, where every analysis reads them', async () => {
+    await seedRun('run-1');
+    install('run-1', 'agent');
+    await call('run-1', 'agent', {
+      cost: 'disagreement',
+      category: 'agent',
+      summary: 'Told the user the button is on the phone; it is not',
+    });
+    await call('run-1', 'agent', {
+      cost: 'work',
+      category: 'agent',
+      summary: 'A call came back without its report',
+      minutesLost: 30,
+    });
+
+    expect(
+      (await flags.forRun('run-1', 100)).map((row) => [
+        row.cost,
+        row.category,
+        row.minutesLost,
+      ]),
+    ).toEqual([
+      ['disagreement', 'agent', null],
+      ['work', 'agent', 30],
+    ]);
   });
 
   it('is listed only to a member whose pass installed a sink', async () => {

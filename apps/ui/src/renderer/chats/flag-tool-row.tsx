@@ -28,6 +28,7 @@ const FLAG_CATEGORIES = [
   'geniro_instructions',
   'user_instructions',
   'memory',
+  'agent',
   'other',
 ] as const;
 export type FlagCategory = (typeof FLAG_CATEGORIES)[number];
@@ -42,6 +43,7 @@ const CATEGORY_WORDS: Record<FlagCategory, string> = {
   geniro_instructions: 'Geniro instructions',
   user_instructions: 'Your agent instructions',
   memory: 'Memory',
+  agent: 'Agent mistake',
   other: 'Other',
 };
 

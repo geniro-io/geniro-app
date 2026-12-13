@@ -1,24 +1,24 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 
+import type { AgentFlagRunKind } from '../../agents/chat.types';
 import { NodeStateDao } from '../../agents/dao/node-state.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { librarySlugOf } from '../../agents/utils/run-kind';
-import type { AgentKind, AnalysisPurpose } from '../../runs/runs.types';
+import type { AgentKind } from '../../runs/runs.types';
 
 export interface UsageRunFacts {
   teamSlug: string | null;
   agentKind: AgentKind | null;
   createdAt: Date;
   projectId: string | null;
-  analysisPurpose: AnalysisPurpose | null;
-  analysisTeamSlug: string | null;
+  kind: AgentFlagRunKind;
 }
 
 /**
  * What the stats observers key a run's rows by — its team, agent, project and
- * analysis purpose, and each member's agent — read once per run and forgotten
+ * kind of thread, and each member's agent — read once per run and forgotten
  * when the run is deleted.
  */
 @Injectable()
@@ -54,8 +54,7 @@ export class UsageRunFactsService implements OnModuleInit {
       agentKind: run.agentKind,
       createdAt: run.createdAt,
       projectId: run.projectId,
-      analysisPurpose: run.analysisPurpose,
-      analysisTeamSlug: run.analysisTeamSlug,
+      kind: run.kind,
     };
     this.runs.set(runId, facts);
     return facts;

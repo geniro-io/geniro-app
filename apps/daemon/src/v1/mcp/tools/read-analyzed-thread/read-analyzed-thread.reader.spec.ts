@@ -1,6 +1,17 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
+import type { EntityManager } from '@mikro-orm/sqlite';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { freshVocabularyStore } from '../../../agents/adapters/__tests__/fresh-vocabulary-store';
+import { ClaudeAdapter } from '../../../agents/adapters/claude/claude.adapter';
+import { CodexAdapter } from '../../../agents/adapters/codex/codex.adapter';
+import { CursorAcpAdapter } from '../../../agents/adapters/cursor-acp/cursor-acp.adapter';
 import { HISTORY_RESULT_PREFACE } from '../../../agents/chat.types';
+import type { ItemDao } from '../../../agents/dao/item.dao';
+import { AgentAdapterRegistry } from '../../../agents/services/agent-adapter.registry';
 import { AnalysisBroker } from '../../../agents/services/analysis.broker';
 import {
   PAGE_BYTES,
@@ -13,8 +24,13 @@ import {
 } from '../../../diagnostics/utils/redact';
 import type { TeamHistoryService } from '../../../stats/services/team-history.service';
 import type { SystemAnalysisHistoryService } from '../../../system-analysis/services/system-analysis-history.service';
+import { member, teamOf } from '../../../teams/__tests__/team-builders';
+import { InstructionSizesService } from '../../../teams/services/instruction-sizes.service';
 import type { TeamChangeService } from '../../../teams/services/team-change.service';
-import type { TeamInstructionReviewService } from '../../../teams/services/team-instruction-review.service';
+import { TeamInstructionReviewService } from '../../../teams/services/team-instruction-review.service';
+import { TeamStoreService } from '../../../teams/services/team-store.service';
+import type { Team } from '../../../teams/teams.types';
+import { teamTextFields } from '../../../teams/utils/team-text-fields';
 import type { McpCallContext } from '../../mcp.types';
 import {
   analyzedThreadResultText,
@@ -48,6 +64,7 @@ function tool(
   teamRuns: string[] | null = null,
   systemHistory: Partial<SystemAnalysisHistoryService> = {},
   systemRuns: string[] | null = null,
+  teamText: Partial<TeamInstructionReviewService> = {},
 ) {
   const analysis = new AnalysisBroker();
   if (installed) {
@@ -96,7 +113,7 @@ function tool(
     teams as TeamChangeService,
     history as TeamHistoryService,
     systemHistory as SystemAnalysisHistoryService,
-    {} as TeamInstructionReviewService,
+    teamText as TeamInstructionReviewService,
   );
 }
 
@@ -1109,5 +1126,268 @@ describe('ReadAnalyzedThreadTool', () => {
     expect(analyzedThreadResultText({ a: 1 })).toBe(
       `${HISTORY_RESULT_PREFACE}\n{"a":1}`,
     );
+  });
+});
+
+describe('read_analyzed_thread view=instructions', () => {
+  let dir: string;
+  let store: TeamStoreService;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'geniro-instructions-'));
+    store = new TeamStoreService({ teamsDir: dir });
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  function reading(
+    analysedTeamOf = () => Promise.resolve<typeof TEAM | null>(TEAM),
+  ) {
+    const service = new TeamInstructionReviewService(
+      { fork: () => ({}) } as unknown as EntityManager,
+      store,
+      {} as ItemDao,
+      new InstructionSizesService(
+        new AgentAdapterRegistry([
+          new ClaudeAdapter(),
+          new CursorAcpAdapter({ vocabularyStore: freshVocabularyStore() }),
+          new CodexAdapter({ clientVersion: '1.0.0' }),
+        ]),
+      ),
+    );
+    return tool({ analysedTeamOf }, {}, true, {}, null, {}, null, service);
+  }
+
+  async function call(
+    reader: ReadAnalyzedThreadTool,
+    args: Record<string, unknown>,
+  ) {
+    const result = await reader.call(
+      'read_analyzed_thread',
+      { view: 'instructions', ...args },
+      CONTEXT,
+    );
+    const text = textOf(result);
+    const body = text.slice(text.indexOf('\n') + 1);
+    return {
+      page: JSON.parse(body) as Record<string, any>,
+      bytes: Buffer.byteLength(body, 'utf8'),
+    };
+  }
+
+  async function sectionRecords(
+    reader: ReadAnalyzedThreadTool,
+    section: string,
+  ): Promise<{ records: any[]; largestPage: number }> {
+    const records: any[] = [];
+    let largestPage = 0;
+    let chunked = '';
+    let next: { offset: number; part?: number } | null = { offset: 0 };
+    for (let pages = 0; next !== null && pages < 500; pages += 1) {
+      const { page, bytes } = await call(reader, {
+        section,
+        offset: next.offset,
+        ...(next.part === undefined ? {} : { part: next.part }),
+      });
+      largestPage = Math.max(largestPage, bytes);
+      if (Array.isArray(page.records)) {
+        records.push(...(page.records as unknown[]));
+      } else {
+        chunked += page.text as string;
+        const goesOn =
+          (page.next as { offset: number; part?: number } | null)?.part !==
+          undefined;
+        if (!goesOn) {
+          records.push(JSON.parse(chunked));
+          chunked = '';
+        }
+      }
+      next = page.next as { offset: number; part?: number } | null;
+    }
+    expect(next).toBeNull();
+    return { records, largestPage };
+  }
+
+  const joined = (records: { path: string; text: string }[]) => {
+    const texts = new Map<string, string>();
+    for (const { path, text } of records) {
+      texts.set(path, (texts.get(path) ?? '') + text);
+    }
+    return texts;
+  };
+
+  const paragraph = (seed: number, chars: number) =>
+    Array.from(
+      { length: Math.ceil(chars / 70) },
+      (_, line) =>
+        `${seed}-${line}: keep "quoted" words, a\\backslash and a tab\there.`,
+    )
+      .join('\n')
+      .slice(0, chars);
+
+  const bigTeam = (): Team =>
+    teamOf(
+      Array.from({ length: 10 }, (_, index) =>
+        member(`m${index}`, {
+          role: `Role of member ${index}.`,
+          instructions:
+            index === 0
+              ? '漢'.repeat(12_000)
+              : index === 1
+                ? '😀'.repeat(8_000)
+                : paragraph(index, 24_000),
+        }),
+      ),
+      {
+        instructionBlocks: [
+          {
+            id: 'long',
+            title: 'Long',
+            text: 'no line end here '.repeat(1_800),
+            audience: 'everyone',
+          },
+        ],
+      },
+    );
+
+  it('answers the lists first, without the text, and names where to read it', async () => {
+    await store.create(
+      teamOf([member('builder', { instructions: 'Build the thing.' })]),
+      'dev-team',
+    );
+
+    const { page } = await call(reading(), {});
+
+    expect(page.texts).toBeUndefined();
+    expect(page.fields).toHaveLength(1);
+    expect(page.next).toEqual({ section: 'texts', offset: 0 });
+    expect(page.sections.texts.records).toBe(1);
+  });
+
+  it('pages a 250 KB team, every record whole and the parts joining back to each field', async () => {
+    const team = bigTeam();
+    await store.create(team, 'dev-team');
+    const stored = (await store.get('dev-team')).team;
+    const expected = new Map(
+      teamTextFields(stored).map((field) => [field.path, field.text]),
+    );
+    expect(
+      [...expected.values()].reduce((sum, text) => sum + text.length, 0),
+    ).toBeGreaterThan(200_000);
+
+    const { records, largestPage } = await sectionRecords(reading(), 'texts');
+
+    expect(largestPage).toBeLessThanOrEqual(PAGE_BYTES);
+    const texts = joined(records);
+    expect([...texts.keys()]).toEqual([...expected.keys()]);
+    for (const [path, text] of expected) {
+      expect(texts.get(path) === text, path).toBe(true);
+    }
+    expect(
+      records.filter(
+        (record: any) =>
+          record.parts !== undefined && record.part > record.parts,
+      ),
+    ).toEqual([]);
+  });
+
+  it('keeps the first page of a 250 KB team within one page', async () => {
+    await store.create(bigTeam(), 'dev-team');
+
+    const { bytes } = await call(reading(), {});
+
+    expect(bytes).toBeLessThanOrEqual(PAGE_BYTES);
+  });
+
+  it('keeps the first page of a team with many members and blocks within one page', async () => {
+    await store.create(
+      teamOf(
+        Array.from({ length: 24 }, (_, index) =>
+          member(`member-${index}`, {
+            role: `Role of member ${index}.`,
+            instructions: paragraph(index, 9_000),
+          }),
+        ),
+        {
+          instructionBlocks: Array.from({ length: 16 }, (_, index) => ({
+            id: `block-${index}`,
+            title: `Block ${index}`,
+            text: paragraph(100 + index, 1_000),
+            audience: 'everyone' as const,
+          })),
+        },
+      ),
+      'dev-team',
+    );
+
+    const { page, bytes } = await call(reading(), {});
+
+    expect(page.next).toEqual({ section: 'texts', offset: 0 });
+    expect(bytes).toBeLessThanOrEqual(PAGE_BYTES);
+  });
+
+  it('reads repeats by section when they do not fit the first page, missing none', async () => {
+    const rules = Array.from(
+      { length: 300 },
+      (_, index) =>
+        `Rule number ${index} is repeated in two places of this team.`,
+    ).join('\n');
+    await store.create(
+      teamOf([
+        member('a', { instructions: rules }),
+        member('b', { instructions: rules }),
+      ]),
+      'dev-team',
+    );
+    const reader = reading();
+
+    const { page, bytes } = await call(reader, {});
+
+    expect(bytes).toBeLessThanOrEqual(PAGE_BYTES);
+    expect(page.readBySection).toContain('repeats');
+    expect(page.repeats).toBeUndefined();
+    const { records, largestPage } = await sectionRecords(reader, 'repeats');
+    expect(largestPage).toBeLessThanOrEqual(PAGE_BYTES);
+    expect(records).toHaveLength(300);
+    expect(records[0].paths).toEqual([
+      'members/a/instructions',
+      'members/b/instructions',
+    ]);
+  });
+
+  it('masks a registered secret that the text parts would cut in two', async () => {
+    registerSecret(SECRET, 'token');
+    await store.create(
+      teamOf([
+        member('a', {
+          instructions: `${'x'.repeat(4_990)}${SECRET}${'y'.repeat(200)}`,
+        }),
+      ]),
+      'dev-team',
+    );
+
+    const { records } = await sectionRecords(reading(), 'texts');
+    const text = joined(records).get('members/a/instructions')!;
+
+    expect(text.includes(SECRET)).toBe(false);
+    expect(text.includes('redacted')).toBe(true);
+  });
+
+  it('refuses a section the view does not have, and a plain chat has no team', async () => {
+    await store.create(teamOf([member('a')]), 'dev-team');
+
+    expect((await call(reading(), { section: 'byMember' })).page).toMatchObject(
+      { error: 'INVALID_ARGS' },
+    );
+    expect(
+      (
+        await call(
+          reading(() => Promise.resolve(null)),
+          {},
+        )
+      ).page,
+    ).toMatchObject({ error: 'NOT_A_TEAM' });
   });
 });

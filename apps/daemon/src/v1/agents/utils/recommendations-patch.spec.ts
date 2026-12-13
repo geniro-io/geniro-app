@@ -162,3 +162,66 @@ describe('readableEntriesOf', () => {
     expect(readableEntriesOf({ hotspots: 'x', items: [{}] })).toBeNull();
   });
 });
+
+describe('patchedCard and the text review', () => {
+  const reviewed = { ...HELD, instructionReview: { checked: 'Compared.' } };
+
+  it('keeps the review the kept card held through a patch that sends none', () => {
+    expect(
+      patchedCard(reviewed, { summary: 'new' }).card.instructionReview,
+    ).toEqual({ checked: 'Compared.' });
+  });
+
+  it('adds or replaces the review a patch sends, so a card refused without one can be fixed', () => {
+    const fixed = { checked: 'Fixed.' };
+
+    expect(
+      patchedCard(HELD, { instructionReview: fixed }).card.instructionReview,
+    ).toEqual(fixed);
+    expect(
+      patchedCard(reviewed, { instructionReview: fixed }).card
+        .instructionReview,
+    ).toEqual(fixed);
+  });
+
+  it('holds a card whose review does not read as not whole, keeping what reads', () => {
+    const items = [
+      {
+        id: 'R-1',
+        target: 'repo',
+        territory: 'process',
+        kind: 'ADD',
+        location: 'x',
+        title: 'Check',
+        change: 'do',
+        evidence: [{ seq: 1, quote: 'q' }],
+        rootCause: 'r',
+        impact: {
+          minutesSaved: 1,
+          costSavedUsd: null,
+          basis: 'b',
+          confidence: 1,
+          outcome: 'o',
+        },
+        risk: { level: 'low', note: 'n' },
+      },
+    ];
+
+    const broken = readableEntriesOf({
+      hotspots: [],
+      items,
+      instructionReview: { checked: '' },
+    });
+    const good = readableEntriesOf({
+      hotspots: [],
+      items,
+      instructionReview: { checked: 'Compared.' },
+    });
+
+    expect(broken?.whole).toBe(false);
+    expect(broken?.report.instructionReview).toBeUndefined();
+    expect(broken?.report.items).toHaveLength(1);
+    expect(good?.whole).toBe(true);
+    expect(good?.report.instructionReview).toEqual({ checked: 'Compared.' });
+  });
+});

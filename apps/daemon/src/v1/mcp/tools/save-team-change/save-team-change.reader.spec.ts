@@ -375,3 +375,55 @@ describe('teamChangeResultText', () => {
     expect(teamChangeResultText({ saved: true }).isError).toBe(false);
   });
 });
+
+describe('readSaveTeamChangeArgs for a card that carries its own edits', () => {
+  const ok = (args: Record<string, unknown>) => readSaveTeamChangeArgs(args).ok;
+
+  it('takes W- ids alone, with no edits and no hash', () => {
+    expect(readSaveTeamChangeArgs({ ids: ['W-1', 'W-2'] })).toEqual({
+      ok: true,
+      query: { ids: ['W-1', 'W-2'] },
+    });
+  });
+
+  it('still asks for the hash when edits are sent', () => {
+    expect(ok({ ids: ['W-1'], edits: [{ path: 'name', value: 'x' }] })).toBe(
+      false,
+    );
+  });
+
+  it('refuses an O- id with no overlay, and an overlay sent beside edits', () => {
+    expect(ok({ ids: ['O-1'] })).toBe(false);
+    expect(ok({ ids: ['W-1', 'O-1'] })).toBe(false);
+    expect(
+      ok({
+        ids: ['O-1'],
+        overlay: {},
+        overlayProjectId: 'p1',
+        overlayHash: null,
+        edits: [{ path: 'name', value: 'x' }],
+        baseHash: 'a',
+      }),
+    ).toBe(false);
+  });
+
+  it('hands the save null for both when only ids are named', async () => {
+    const { save, saved } = tool('dev-team');
+
+    await save.call('save_team_change', { ids: ['W-1'] }, CONTEXT);
+
+    expect(saved).toEqual([
+      {
+        authority: {
+          kind: 'apply',
+          analysisRunId: 'analysis',
+          ids: ['W-1'],
+          baseHash: null,
+        },
+        slug: 'dev-team',
+        edits: null,
+        dryRun: false,
+      },
+    ]);
+  });
+});

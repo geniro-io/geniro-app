@@ -2202,6 +2202,167 @@ describe('TeamProposalService', () => {
       expect((await store.get('review-team')).team).toEqual(TEAM);
     });
   });
+
+  describe('a builder chat carrying out W- items that hold their own edits', () => {
+    const CARD_SEQ = 7;
+    const EDIT: TeamEdit = {
+      path: 'members/reviewer/model',
+      value: 'sonnet',
+    };
+    const OPTION_EDIT = (value: string): TeamEdit => ({
+      path: 'members/reviewer/model',
+      value,
+    });
+
+    const cardItem = (id: string, extra: Record<string, unknown>) => ({
+      id,
+      target: 'team',
+      territory: 'process',
+      kind: 'update',
+      location: 'reviewer',
+      title: `Item ${id}`,
+      change: 'in words',
+      evidence: [],
+      rootCause: 'the text repeats',
+      impact: { minutesSaved: 0, basis: 'the text', confidence: 3 },
+      risk: { level: 'low', note: 'none' },
+      ...extra,
+    });
+
+    async function filed(
+      items: Record<string, unknown>[],
+      choices: Record<string, string> = {},
+    ): Promise<void> {
+      const stored = await store.create(TEAM, 'team');
+      runs.edits.set('run-1', 'team');
+      cardRows.set(
+        'run-1',
+        new Map([
+          [
+            CARD_SEQ,
+            {
+              kind: 'recommendations',
+              payload: JSON.stringify({
+                sourceRunId: 'source',
+                sourceKind: 'team',
+                timing: null,
+                hotspots: [],
+                items,
+                team: { slug: 'team', hash: stored.hash },
+              }),
+            },
+          ],
+        ]),
+      );
+      applyRows.set('run-1', [
+        JSON.stringify({
+          apply: {
+            cardSeq: CARD_SEQ,
+            ids: items.map((item) => item.id),
+            ...(Object.keys(choices).length === 0 ? {} : { choices }),
+          },
+        }),
+      ]);
+    }
+
+    const propose = (ids: string[], edits: TeamEdit[] = []) =>
+      service.proposeChange('run-1', {
+        slug: 'team',
+        edits,
+        summary: 'Reviewer on sonnet',
+        reason: 'applied from the card',
+        recommendationIds: ids,
+      });
+
+    const changes = (value: string) => [
+      { path: 'members/reviewer/model', before: null, after: value },
+    ];
+
+    it("cards the team with the items' own edits made, saving it on Approve", async () => {
+      await filed([
+        cardItem('W-1', { edits: [EDIT], changes: changes('sonnet') }),
+      ]);
+
+      const outcome = await propose(['W-1']);
+
+      expect(outcome.status).toBe('shown');
+      approvals.resolve('run-1', standingCard('run-1'), true);
+      await verdictAfterPress();
+      expect((await store.get('team')).team).toEqual(FASTER);
+      expect(logged[0]).toMatchObject({ recommendationIds: ['W-1'] });
+    });
+
+    it('writes only the option picked for a contradiction', async () => {
+      await filed(
+        [
+          cardItem('W-1', {
+            finding: 'contradiction',
+            options: ['a', 'b'].map((id) => ({
+              id,
+              label: id,
+              consequence: 'c',
+              edits: [OPTION_EDIT(`model-${id}`)],
+              changes: changes(`model-${id}`),
+            })),
+          }),
+        ],
+        { 'W-1': 'b' },
+      );
+
+      await propose(['W-1']);
+      approvals.resolve('run-1', standingCard('run-1'), true);
+      await verdictAfterPress();
+
+      expect((await store.get('team')).team.members[1]).toMatchObject({
+        model: 'model-b',
+      });
+    });
+
+    it('refuses edits sent for items that carry their own', async () => {
+      await filed([
+        cardItem('W-1', { edits: [EDIT], changes: changes('sonnet') }),
+      ]);
+
+      const outcome = await propose(['W-1'], [EDIT]);
+
+      expect(outcome).toMatchObject({
+        status: 'refused',
+        code: 'EDITS_ON_CARD',
+      });
+      expect(approvals.listByRun('run-1')).toEqual([]);
+    });
+
+    it('refuses an item whose text changed after the card was filed', async () => {
+      await filed([
+        cardItem('W-1', { edits: [EDIT], changes: changes('sonnet') }),
+      ]);
+      await store.save('team', withMember(TEAM, 'reviewer', { model: 'opus' }));
+
+      const outcome = await propose(['W-1']);
+
+      expect(outcome).toMatchObject({
+        status: 'refused',
+        code: 'CHANGED_UNDER_CARD',
+      });
+      expect(approvals.listByRun('run-1')).toEqual([]);
+    });
+
+    it('cards the change over a library that moved elsewhere', async () => {
+      await filed([
+        cardItem('W-1', { edits: [EDIT], changes: changes('sonnet') }),
+      ]);
+      await store.save('team', { ...TEAM, description: 'edited meanwhile' });
+
+      expect((await propose(['W-1'])).status).toBe('shown');
+      approvals.resolve('run-1', standingCard('run-1'), true);
+      await verdictAfterPress();
+
+      expect((await store.get('team')).team).toEqual({
+        ...FASTER,
+        description: 'edited meanwhile',
+      });
+    });
+  });
 });
 
 function readFileSyncOrNull(path: string): string | null {

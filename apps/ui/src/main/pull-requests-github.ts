@@ -1,12 +1,27 @@
 import type {
+  GitChange,
+  GitChangeStatus,
   PullRequestAccess,
   PullRequestChecks,
   PullRequestInfo,
   PullRequestState,
 } from '../shared/contracts';
-import { GITHUB_HOST } from '../shared/pull-request-ref';
+import { GITHUB_HOST, type PullRequestRef } from '../shared/pull-request-ref';
+import { boundedDiff } from './git-changes';
 import { numberOrNull, timeOrUndefined } from './pull-request-fields';
-import type { ProviderAnswer, PullRequestProvider } from './pull-requests';
+import {
+  collectFiles,
+  failureSentence,
+  FILES_PER_PAGE,
+  parseJson,
+  readSideBySide,
+} from './pull-request-files';
+import type {
+  ProviderAnswer,
+  ProviderChanges,
+  ProviderContext,
+  PullRequestProvider,
+} from './pull-requests';
 
 /**
  * The GraphQL selection {@link readPullRequestRow} reads. A row missing any of
@@ -282,6 +297,104 @@ const signedOutAccess: PullRequestAccess = {
   command: ['gh', 'auth', 'login'],
 };
 
+const FILE_STATUSES: Record<string, GitChangeStatus> = {
+  added: 'added',
+  removed: 'deleted',
+  modified: 'modified',
+  renamed: 'renamed',
+  copied: 'copied',
+  changed: 'modified',
+  unchanged: 'modified',
+};
+
+const FILES_UNREAD = 'GitHub did not list the files of this pull request';
+
+// GitHub sends no patch for a binary or a huge file.
+function githubFile(row: unknown): GitChange | null {
+  if (typeof row !== 'object' || row === null) {
+    return null;
+  }
+  const file = row as Record<string, unknown>;
+  if (typeof file.filename !== 'string') {
+    return null;
+  }
+  const status =
+    typeof file.status === 'string' && Object.hasOwn(FILE_STATUSES, file.status)
+      ? (FILE_STATUSES[file.status] as GitChangeStatus)
+      : 'modified';
+  const moved = status === 'renamed' || status === 'copied';
+  const added = numberOrNull(file.additions);
+  const removed = numberOrNull(file.deletions);
+  const untouched = moved && added === 0 && removed === 0;
+  return {
+    path: file.filename,
+    status,
+    oldPath:
+      moved && typeof file.previous_filename === 'string'
+        ? file.previous_filename
+        : null,
+    diff:
+      typeof file.patch === 'string'
+        ? boundedDiff(file.patch)
+        : untouched
+          ? ''
+          : null,
+    added,
+    removed,
+  };
+}
+
+// `encodeURIComponent` leaves dots, and a URL path reads `..` as a step.
+const climbs = (segment: string): boolean =>
+  segment === '' || segment === '.' || segment === '..';
+
+const noFiles = (
+  failure: Pick<ProviderChanges, 'unavailableReason' | 'access'>,
+): ProviderChanges => ({ ...failure, changes: [], truncated: false });
+
+async function readGithubFiles(
+  ref: PullRequestRef,
+  run: ProviderContext['run'],
+): Promise<ProviderChanges> {
+  if (climbs(ref.owner) || climbs(ref.repo)) {
+    return noFiles({ unavailableReason: `${FILES_UNREAD}.` });
+  }
+  const endpoint = `repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}/pulls/${ref.number}/files?per_page=${FILES_PER_PAGE}`;
+  return collectFiles(async (page) => {
+    const result = await run(['api', `${endpoint}&page=${page}`]);
+    if (result.stdout.length === 0 && SIGNED_OUT.test(result.stderr)) {
+      return {
+        failure: {
+          unavailableReason: `${FILES_UNREAD}.`,
+          access: signedOutAccess,
+        },
+      };
+    }
+    const body = parseJson(result.stdout);
+    if (Array.isArray(body)) {
+      return { rows: body };
+    }
+    const message = (body as { message?: unknown } | null | undefined)?.message;
+    if (message === 'Not Found') {
+      return {
+        failure: {
+          unavailableReason: `${FILES_UNREAD}.`,
+          access: {
+            reason: 'no-access',
+            cli: 'gh',
+            host: GITHUB_HOST,
+            path: `${ref.owner}/${ref.repo}`,
+            command: null,
+          },
+        },
+      };
+    }
+    return {
+      failure: { unavailableReason: failureSentence(FILES_UNREAD, message) },
+    };
+  }, githubFile);
+}
+
 export const GITHUB_PROVIDER: PullRequestProvider = {
   kind: 'github',
   missing: () => ({
@@ -347,5 +460,19 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
         ? { pullRequest, access: signedOutAccess }
         : { pullRequest };
     });
+  },
+  async readChanges(refs, { run }) {
+    const [first, ...rest] = refs;
+    if (first === undefined) {
+      return [];
+    }
+    // Alone, so a signed-out gh is asked once.
+    const answer = await readGithubFiles(first, run);
+    return [
+      answer,
+      ...(answer.access?.reason === 'signed-out'
+        ? rest.map(() => answer)
+        : await readSideBySide(rest, (ref) => readGithubFiles(ref, run))),
+    ];
   },
 };

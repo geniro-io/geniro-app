@@ -266,6 +266,13 @@ export function changesPullRequestsOf(
   );
 }
 
+export function ownPullRequestRows(
+  rows: readonly DisplayedPullRequest[],
+): DisplayedPullRequest[] {
+  const opened = rows.filter((row) => row.opened);
+  return opened.length > 0 ? opened : [...rows];
+}
+
 /**
  * The ONE pull request a sidebar row names: the thread's newest RESOLVED one
  * among those it opened, and only for a thread that opened none, among those
@@ -282,11 +289,9 @@ export function rowPullRequestOf(
   run: { pullRequests?: DisplayedPullRequest[] } | null | undefined,
   store: ReadonlyMap<string, PullRequestRefResult>,
 ): PullRequestInfo | null {
-  const rows = run?.pullRequests ?? [];
-  const opened = rows.filter((row) => row.opened);
   return (
     threadPullRequestsOf(
-      { pullRequests: opened.length > 0 ? opened : rows },
+      { pullRequests: ownPullRequestRows(run?.pullRequests ?? []) },
       store,
     ).find((row) => row.pullRequest !== null)?.pullRequest ?? null
   );

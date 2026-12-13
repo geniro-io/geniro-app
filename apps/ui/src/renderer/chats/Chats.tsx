@@ -568,6 +568,7 @@ import {
   type CallTarget,
   useCallMessageQueues,
 } from './use-call-message-queues';
+import { changesSourceOf } from './use-changes-source';
 import {
   type PressHooks,
   pressStartsTurn,
@@ -6821,10 +6822,29 @@ export function Chats({
   const chatChanges = useChatChanges(
     activeRun?.cwd ?? null,
     activeRun?.startSha ?? null,
-    workFolders,
+    workFolders.folders,
     changesPullRequestsOf(openedByActiveThread),
   );
   const refreshChatChanges = chatChanges.refresh;
+  const changesHost = useMemo(
+    () =>
+      changesSourceOf({
+        localFiles: chatChanges.summary?.files ?? 0,
+        hasFolder: Boolean(activeRun?.cwd && activeRun.startSha),
+        folderSettled: chatChanges.settled && workFolders.settled,
+        pullRequests: activeRun?.pullRequests,
+        byKey: resolvedThreadPullRequests,
+      }),
+    [
+      chatChanges.summary,
+      chatChanges.settled,
+      workFolders.settled,
+      activeRun?.cwd,
+      activeRun?.startSha,
+      activeRun?.pullRequests,
+      resolvedThreadPullRequests,
+    ],
+  );
   // What the DIALOG asks for when it opens: past the freshness floor, because
   // the reader is looking at it now — which is exactly the distinction the floor
   // exists to draw against the ambient turn-settle refresh below.
@@ -11734,11 +11754,13 @@ export function Chats({
             without a folder, and one this app never stamped a
             commit for (a plain folder, a checkout with no
             commits, a chat that predates the stamp), have no
-            "since" to answer about. */}
-      {activeRun?.cwd !== null && activeRun?.startSha !== null ? (
+            "since" to answer about, so only their pull requests can. */}
+      {changesHost !== null ||
+      (activeRun?.cwd !== null && activeRun?.startSha !== null) ? (
         <FolderChangesChip
           summary={chatChanges.summary}
           truncated={chatChanges.truncated}
+          host={changesHost}
           unsentComments={unsentComments}
           onOpen={openChatChanges}
         />
@@ -12940,7 +12962,13 @@ export function Chats({
                                   runLead !== null && agent.id !== runLead,
                               }))}
                               onOpenAgents={() => openInspector('agents')}
-                              changesCount={chatChanges.summary?.files ?? null}
+                              changesCount={
+                                (changesHost === null
+                                  ? chatChanges.summary
+                                  : changesHost.summary
+                                )?.files ?? null
+                              }
+                              changesTruncated={changesHost?.partial === true}
                               unsentComments={unsentComments}
                               onOpenChanges={openChatChanges}
                               inspectorOpen={inspectorOpen}
@@ -14188,6 +14216,7 @@ export function Chats({
                           upstreamBase={chatChanges.upstreamBase}
                           error={chatChanges.error}
                           loading={chatChanges.loading}
+                          host={changesHost}
                           onRefresh={readChangesNow}
                           onClose={closeChatChanges}
                         />

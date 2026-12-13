@@ -19,6 +19,7 @@ import type {
   ThreadListFilter,
   ThreadListPage,
 } from '../chat.types';
+import { agentFlagRunKindOf } from '../utils/agent-flags';
 import { idBatches } from '../utils/id-batches';
 import { positive } from '../utils/positive-figure';
 import { readRunPullRequests } from '../utils/pull-request-capture';
@@ -701,7 +702,7 @@ export class RunDao extends BaseDao<Run> {
     return facts;
   }
 
-  /** {@link runFacts} plus the project and analysis columns, for the usage counters. A run that no longer exists is absent. */
+  /** {@link runFacts} plus the project and the kind of thread, for the usage counters. A run that no longer exists is absent. */
   async usageFacts(
     runIds: readonly string[],
     txEm?: EntityManager,
@@ -718,7 +719,11 @@ export class RunDao extends BaseDao<Run> {
             'createdAt',
             'projectId',
             'analysisPurpose',
+            'analysisSourceRunId',
             'analysisTeamSlug',
+            'editsTeamSlug',
+            'editsProjectId',
+            'commandCenter',
           ],
           disableIdentityMap: true,
         },
@@ -730,8 +735,7 @@ export class RunDao extends BaseDao<Run> {
           agentKind: run.agentKind,
           createdAt: run.createdAt,
           projectId: run.projectId,
-          analysisPurpose: run.analysisPurpose,
-          analysisTeamSlug: run.analysisTeamSlug,
+          kind: agentFlagRunKindOf(run),
         })),
       );
     }

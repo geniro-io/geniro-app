@@ -2,6 +2,7 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 
 import {
+  type AgentFlagRunKind,
   HOST_BROWSER_HOST_CARD,
   HOST_QUESTION_TOOL,
   HOST_THREAD_QUESTION_CARD,
@@ -47,6 +48,14 @@ const QUESTION_CARD_NAMES = new Set<string>([
   HOST_QUESTION_TOOL,
   HOST_THREAD_QUESTION_CARD,
 ]);
+
+const ANALYSIS_CAPABILITIES: Partial<Record<AgentFlagRunKind, CapabilityId>> = {
+  lessons: 'lessons_reflection',
+  lessons_check: 'lessons_check',
+  thread_analysis: 'thread_analysis',
+  team_analysis: 'team_analysis',
+  system_analysis: 'system_analysis',
+};
 
 interface OpenCard {
   question: boolean;
@@ -132,8 +141,9 @@ export class UsageObserverService implements OnModuleInit {
   observeRunCreated({ runId }: RunCreatedEvent): Promise<void> {
     return this.queue(runId, async () => {
       const run = await this.facts.run(runId, this.em.fork());
-      const capability = run === null ? null : analysisCapabilityOf(run);
-      if (run === null || capability === null) {
+      const capability =
+        run === null ? undefined : ANALYSIS_CAPABILITIES[run.kind];
+      if (run === null || capability === undefined) {
         return;
       }
       this.count(
@@ -468,21 +478,4 @@ function geniroToolKey(
     'direct',
     projectId,
   );
-}
-
-function analysisCapabilityOf(run: UsageRunFacts): CapabilityId | null {
-  switch (run.analysisPurpose) {
-    case 'lessons':
-      return 'lessons_reflection';
-    case 'lessons_check':
-      return 'lessons_check';
-    case 'review':
-      return run.analysisTeamSlug === null
-        ? 'thread_analysis'
-        : 'team_analysis';
-    case 'system':
-      return 'system_analysis';
-    default:
-      return null;
-  }
 }

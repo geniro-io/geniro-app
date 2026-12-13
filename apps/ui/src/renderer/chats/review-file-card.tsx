@@ -167,6 +167,7 @@ export function ReviewFileCard({
   comments,
   review,
   readFileLines,
+  host = null,
   open,
   onToggleOpen,
   viewed,
@@ -180,6 +181,7 @@ export function ReviewFileCard({
   comments: readonly ReviewComment[];
   review: ReviewController;
   readFileLines?: (request: ReadFileLinesRequest) => Promise<FileLines>;
+  host?: 'GitHub' | 'GitLab' | null;
   open: boolean;
   onToggleOpen: (open: boolean) => void;
   viewed: boolean;
@@ -237,19 +239,21 @@ export function ReviewFileCard({
           </span>
         ) : null}
         <span className="ml-auto flex items-center gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="text-muted-foreground"
-            aria-label={`Comment on ${change.path}`}
-            title="Comment on the whole file"
-            onClick={() => {
-              onToggleOpen(true);
-              setTarget({ kind: 'file' });
-            }}>
-            <MessageSquarePlus className="size-4" aria-hidden />
-          </Button>
+          {host !== null ? null : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="text-muted-foreground"
+              aria-label={`Comment on ${change.path}`}
+              title="Comment on the whole file"
+              onClick={() => {
+                onToggleOpen(true);
+                setTarget({ kind: 'file' });
+              }}>
+              <MessageSquarePlus className="size-4" aria-hidden />
+            </Button>
+          )}
           <Checkbox
             checked={viewed}
             onCheckedChange={onViewedChange}
@@ -265,6 +269,7 @@ export function ReviewFileCard({
           comments={comments}
           review={review}
           readFileLines={readFileLines}
+          host={host}
           target={target}
           setTarget={setTarget}
           anchor={anchor}
@@ -282,6 +287,7 @@ function FileBody({
   comments,
   review,
   readFileLines,
+  host,
   target,
   setTarget,
   anchor,
@@ -293,6 +299,7 @@ function FileBody({
   comments: readonly ReviewComment[];
   review: ReviewController;
   readFileLines?: (request: ReadFileLinesRequest) => Promise<FileLines>;
+  host: 'GitHub' | 'GitLab' | null;
   target: Target | null;
   setTarget: (target: Target | null) => void;
   anchor: { side: Side; line: number } | null;
@@ -655,7 +662,7 @@ function FileBody({
     if (line === null) {
       return <span />;
     }
-    if (!commentable) {
+    if (!commentable || host !== null) {
       return (
         <span className="pr-2 text-right text-muted-foreground select-none">
           {line}
@@ -742,7 +749,7 @@ function FileBody({
 
   const fileComments = loose.filter((entry) => entry.comment.side === 'file');
   const otherLoose = loose.filter((entry) => entry.comment.side !== 'file');
-  const message = bodyMessage(change, parsed);
+  const message = bodyMessage(change, parsed, host);
 
   return (
     <div data-slot="review-diff" className="flex flex-col">
@@ -854,7 +861,7 @@ function FileBody({
       )}
       {parsed.truncatedLines === null ? null : (
         <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
-          {`${parsed.truncatedLines} more lines are not shown — open the file to read the rest.`}
+          {`${parsed.truncatedLines} more lines are not shown — ${host === null ? 'open the file' : `open it on ${host}`} to read the rest.`}
         </p>
       )}
     </div>
@@ -864,8 +871,12 @@ function FileBody({
 function bodyMessage(
   change: GitChange,
   parsed: ReturnType<typeof parseFileDiff>,
+  host: 'GitHub' | 'GitLab' | null,
 ): string | null {
   if (change.diff === null) {
+    if (host !== null) {
+      return `${host} sends no diff for this file — it is binary or too large.`;
+    }
     return change.status === 'untracked'
       ? 'Its contents are not shown — only the first new files of a change are read.'
       : 'No diff for this file — it is either too large for one read or git could not produce one.';

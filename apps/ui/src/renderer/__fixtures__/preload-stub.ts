@@ -13,6 +13,7 @@ import {
   type FileSaveResult,
   type GeniroApi,
   type GitInfo,
+  type PullRequestChanges,
   type PullRequestRefResult,
   type Settings,
   type TaskRunStartResult,
@@ -428,6 +429,17 @@ export function createPreloadStub(
       // The ref always comes back with a null state — the same shape a
       // logged-out `gh` produces, rather than dropping the row.
       return Promise.resolve(refs.map((ref) => ({ ref, pullRequest: null })));
+    },
+    getPullRequestChanges: (refs): Promise<PullRequestChanges[]> => {
+      note('getPullRequestChanges');
+      return Promise.resolve(
+        refs.map((ref) => ({
+          ref,
+          changes: [],
+          truncated: false,
+          unavailableReason: 'The fixture has no host to read.',
+        })),
+      );
     },
 
     openInTerminal: () => {

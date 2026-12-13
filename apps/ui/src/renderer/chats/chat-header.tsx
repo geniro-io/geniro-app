@@ -851,12 +851,13 @@ function SheetRow({
 /** The phone sheet's Changes value: the changed files, then the comments not sent. */
 function changesValue(
   changesCount: number | null,
+  floor: boolean,
   unsentComments: number,
 ): string | null {
   const parts = [
     changesCount === null
       ? null
-      : `${changesCount} ${changesCount === 1 ? 'file' : 'files'}`,
+      : `${changesCount}${floor ? '+' : ''} ${changesCount === 1 ? 'file' : 'files'}`,
     unsentComments > 0 ? unsentCommentsPhrase(unsentComments) : null,
   ].filter((part): part is string => part !== null);
   return parts.length === 0 ? null : parts.join(' · ');
@@ -901,6 +902,7 @@ export function ChatHeader({
   members = EMPTY_MEMBERS,
   onOpenAgents,
   changesCount = null,
+  changesTruncated = false,
   unsentComments = 0,
   onOpenChanges,
   browserOpen = false,
@@ -988,6 +990,7 @@ export function ChatHeader({
   onOpenAgents?: () => void;
   /** The phone sheet's Changes value: the changed files; null shows none. */
   changesCount?: number | null;
+  changesTruncated?: boolean;
   /** Review comments not sent to the agent yet, added to the Changes value. */
   unsentComments?: number;
   /** The phone sheet's Changes row: the review screen. */
@@ -1232,7 +1235,7 @@ export function ChatHeader({
     {
       icon: FileDiff,
       label: 'Changes',
-      value: changesValue(changesCount, unsentComments),
+      value: changesValue(changesCount, changesTruncated, unsentComments),
       run: onOpenChanges,
     },
     {

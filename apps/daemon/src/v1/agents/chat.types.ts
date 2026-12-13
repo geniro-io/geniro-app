@@ -6044,6 +6044,7 @@ export const AgentFlagCategorySchema = z
     'geniro_instructions',
     'user_instructions',
     'memory',
+    'agent',
     'other',
   ])
   .meta({ id: 'AgentFlagCategory' });
@@ -8841,8 +8842,7 @@ export interface RunFacts {
 /** {@link RunFacts} plus what the usage counters key a run by. */
 export interface RunUsageFacts extends RunFacts {
   projectId: string | null;
-  analysisPurpose: AnalysisPurpose | null;
-  analysisTeamSlug: string | null;
+  kind: AgentFlagRunKind;
 }
 
 /** Capabilities a module outside the item stream reports as used. */

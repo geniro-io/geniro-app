@@ -4,14 +4,17 @@ import {
   MessageSquare,
   RefreshCw,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
   FileLines,
   GitChange,
   GitChanges,
+  PullRequestChanges,
+  PullRequestRef,
   ReadFileLinesRequest,
 } from '../../shared/contracts';
+import { pullRequestKey } from '../../shared/pull-request-ref';
 import { DiffFigures } from '../components/diff-figures';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
@@ -30,6 +33,7 @@ import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { buildChangesTree, type ChangeTreeNode } from './changes-tree';
 import { folderName } from './directory-select';
+import { PullRequestAccessNote } from './pull-request-access';
 import {
   ReviewCommentThread,
   reviewFieldKeys,
@@ -37,10 +41,19 @@ import {
 } from './review-comment-thread';
 import { ReviewFileCard, STATUS_META } from './review-file-card';
 import { useThreadFlags } from './thread-ui-memory';
+import {
+  hostNameOf,
+  type HostReading,
+  pullRequestHeading,
+} from './use-changes-source';
 import type { WorkFolderChanges } from './use-chat-changes';
+import { usePullRequestChanges } from './use-pull-request-changes';
 import type { ReviewComment, ReviewController } from './use-review-comments';
 
 const NO_WORK_FOLDERS: readonly WorkFolderChanges[] = [];
+const NO_REFS: readonly PullRequestRef[] = [];
+
+type HostName = ReturnType<typeof hostNameOf>;
 
 /** Diff lines the cards open with, before the rest start folded behind their headers. */
 const OPEN_ROW_BUDGET = 2_000;
@@ -51,12 +64,21 @@ interface ReviewFile {
   change: GitChange;
   bodyKey: string;
   anyKey: string;
+  host: HostName | null;
+}
+
+interface SectionPullRequest {
+  heading: string;
+  url: string;
+  title: string | null;
+  answer: PullRequestChanges | undefined;
 }
 
 interface FolderSection {
   folder: string;
   primary: boolean;
   upstreamBase: GitChanges['upstreamBase'];
+  pullRequest: SectionPullRequest | null;
   files: ReviewFile[];
 }
 
@@ -70,7 +92,11 @@ function bodyHash(text: string): string {
   return (hash >>> 0).toString(36);
 }
 
-function reviewFile(folder: string, change: GitChange): ReviewFile {
+function reviewFile(
+  folder: string,
+  change: GitChange,
+  host: HostName | null = null,
+): ReviewFile {
   const id = `${folder}\0${change.path}`;
   return {
     key: `${id}\0${change.status}`,
@@ -78,7 +104,57 @@ function reviewFile(folder: string, change: GitChange): ReviewFile {
     change,
     bodyKey: `review-viewed:${id}\0${bodyHash(change.diff ?? '')}`,
     anyKey: `review-viewed-any:${id}`,
+    host,
   };
+}
+
+function hostSections(
+  host: HostReading,
+  answers: ReadonlyMap<string, PullRequestChanges>,
+): FolderSection[] {
+  return host.pullRequests.map(({ ref, title }) => {
+    const key = pullRequestKey(ref);
+    const folder = `pull-request:${key}`;
+    const answer = answers.get(key);
+    const hostName = hostNameOf(ref);
+    return {
+      folder,
+      primary: false,
+      upstreamBase: null,
+      pullRequest: {
+        heading: pullRequestHeading(ref),
+        url: ref.url,
+        title,
+        answer,
+      },
+      files: (answer?.changes ?? []).map((change) =>
+        reviewFile(folder, change, hostName),
+      ),
+    };
+  });
+}
+
+function hostNames(host: HostReading): string {
+  return [...new Set(host.pullRequests.map(({ ref }) => hostNameOf(ref)))].join(
+    ' and ',
+  );
+}
+
+function requestNoun(host: HostReading, count: number): string {
+  const merge = host.pullRequests.every(
+    ({ ref }) => hostNameOf(ref) === 'GitLab',
+  );
+  return `${merge ? 'merge' : 'pull'} request${count === 1 ? '' : 's'}`;
+}
+
+function hostLine(host: HostReading): string {
+  const names = hostNames(host);
+  const noun = requestNoun(host, host.pullRequests.length + host.omitted);
+  const left =
+    host.omitted === 0
+      ? ''
+      : ` The newest ${host.pullRequests.length} of ${host.pullRequests.length + host.omitted} ${noun} are shown.`;
+  return `This thread’s folder holds none of these changes, so they are read from ${names}. Read-only here: comment on them on ${names}.${left}`;
 }
 
 function baseLine({
@@ -123,6 +199,7 @@ export function ChangesReviewDialog({
   review,
   readFileLines,
   focusComment = null,
+  host = null,
   onRefresh,
   onClose,
 }: {
@@ -145,6 +222,7 @@ export function ChangesReviewDialog({
   readFileLines?: (request: ReadFileLinesRequest) => Promise<FileLines>;
   /** A comment to bring into view as the screen opens. */
   focusComment?: number | null;
+  host?: HostReading | null;
   onRefresh: () => void;
   onClose: () => void;
 }): React.JSX.Element {
@@ -157,6 +235,12 @@ export function ChangesReviewDialog({
     return () => window.removeEventListener('focus', onRefresh);
   }, [open, onRefresh]);
 
+  const hostRefs = useMemo(
+    () => host?.pullRequests.map(({ ref }) => ref) ?? NO_REFS,
+    [host],
+  );
+  const fromHost = usePullRequestChanges(hostRefs);
+
   const narrow = useNarrowViewport();
   const flags = useThreadFlags();
   const filter = useOwnLiveValue('');
@@ -167,21 +251,28 @@ export function ChangesReviewDialog({
   const scroller = useRef<HTMLDivElement | null>(null);
 
   const sections = useMemo<FolderSection[]>(
-    () => [
-      {
-        folder,
-        primary: true,
-        upstreamBase,
-        files: changes.map((change) => reviewFile(folder, change)),
-      },
-      ...elsewhere.map((held) => ({
-        folder: held.folder,
-        primary: false,
-        upstreamBase: held.upstreamBase,
-        files: held.changes.map((change) => reviewFile(held.folder, change)),
-      })),
-    ],
-    [folder, changes, elsewhere, upstreamBase],
+    () =>
+      host !== null
+        ? hostSections(host, fromHost.byKey)
+        : [
+            {
+              folder,
+              primary: true,
+              upstreamBase,
+              pullRequest: null,
+              files: changes.map((change) => reviewFile(folder, change)),
+            },
+            ...elsewhere.map((held) => ({
+              folder: held.folder,
+              primary: false,
+              upstreamBase: held.upstreamBase,
+              pullRequest: null,
+              files: held.changes.map((change) =>
+                reviewFile(held.folder, change),
+              ),
+            })),
+          ],
+    [host, fromHost.byKey, folder, changes, elsewhere, upstreamBase],
   );
   const files = useMemo(
     () => sections.flatMap((section) => section.files),
@@ -256,13 +347,18 @@ export function ChangesReviewDialog({
       <ReviewFileCard
         key={file.key}
         folder={file.folder}
-        place={file.folder === folder ? null : folderName(file.folder)}
+        place={
+          file.host !== null || file.folder === folder
+            ? null
+            : folderName(file.folder)
+        }
         change={file.change}
         comments={
           commentsByFile.get(`${file.folder}\0${file.change.path}`) ?? []
         }
         review={review}
-        readFileLines={readFileLines}
+        readFileLines={file.host === null ? readFileLines : undefined}
+        host={file.host}
         open={
           folds.get(file.key) ??
           (!viewed && (narrow || startsOpen.has(file.key)))
@@ -295,21 +391,32 @@ export function ChangesReviewDialog({
     0,
   );
   const sendLabel = `Send review · ${drafts.length} ${drafts.length === 1 ? 'comment' : 'comments'}`;
+  const hostPending = fromHost.loading && fromHost.byKey.size === 0;
+  const refresh = (): void => {
+    onRefresh();
+    fromHost.refresh();
+  };
   const title = (
     <div className="flex min-w-0 flex-1 items-center gap-3 max-sm:flex-wrap max-sm:gap-y-1">
       <span className="shrink-0 text-[14px] font-semibold">Review changes</span>
       <span className="shrink-0 text-[12.5px] tabular-nums text-muted-foreground max-sm:min-w-0 max-sm:shrink max-sm:truncate">
-        {files.length === 1 ? '1 file' : `${files.length} files`}
-        {measured ? (
+        {host !== null && files.length === 0 ? null : (
           <>
-            {' · '}
-            <span className="text-success">{`+${added}`}</span>{' '}
-            <span className="text-destructive">{`−${removed}`}</span>
+            {files.length === 1 ? '1 file' : `${files.length} files`}
+            {measured ? (
+              <>
+                {' · '}
+                <span className="text-success">{`+${added}`}</span>{' '}
+                <span className="text-destructive">{`−${removed}`}</span>
+              </>
+            ) : null}
           </>
-        ) : null}
+        )}
       </span>
       <span className="shrink-0 text-[12.5px] text-muted-foreground">
-        since the thread started
+        {host === null
+          ? 'since the thread started'
+          : `in ${host.pullRequests.length} ${requestNoun(host, host.pullRequests.length)}`}
       </span>
       <span className="ml-auto flex shrink-0 items-center gap-2 max-sm:min-w-0 max-sm:shrink">
         <Button
@@ -318,8 +425,8 @@ export function ChangesReviewDialog({
           size="icon"
           className="text-muted-foreground"
           aria-label="Refresh"
-          title="Read the folder again"
-          onClick={onRefresh}>
+          title={host === null ? 'Read the folder again' : 'Read again'}
+          onClick={refresh}>
           <RefreshCw className="size-4" aria-hidden />
         </Button>
         {review.sending === 'waiting' ? (
@@ -335,7 +442,7 @@ export function ChangesReviewDialog({
               Cancel
             </Button>
           </>
-        ) : (
+        ) : host !== null && drafts.length === 0 ? null : (
           <Button
             type="button"
             size="sm"
@@ -354,10 +461,15 @@ export function ChangesReviewDialog({
     <Dialog open={open} onClose={onClose} fullScreen title={title}>
       <div className="flex h-full min-h-0 flex-col">
         <p className="shrink-0 border-b border-border px-5 py-2 text-[12px] text-muted-foreground">
-          {baseLine({ startSha, movedOffStart, upstreamBase })}
+          {host === null
+            ? baseLine({ startSha, movedOffStart, upstreamBase })
+            : hostLine(host)}
         </p>
-        {error ? (
+        {host === null && error ? (
           <ErrorText className="shrink-0 px-5 py-2">{error}</ErrorText>
+        ) : null}
+        {host !== null && fromHost.error ? (
+          <ErrorText className="shrink-0 px-5 py-2">{fromHost.error}</ErrorText>
         ) : null}
         {review.error ? (
           <ErrorText className="shrink-0 px-5 py-2">{review.error}</ErrorText>
@@ -411,14 +523,21 @@ export function ChangesReviewDialog({
                 </Button>
                 <Select
                   aria-label="File"
-                  groups={[
-                    {
-                      items: files.map((file) => ({
-                        value: file.key,
-                        label: file.change.path,
-                      })),
-                    },
-                  ]}
+                  groups={sections.flatMap((section) =>
+                    section.files.length === 0
+                      ? []
+                      : [
+                          {
+                            ...(section.pullRequest === null
+                              ? {}
+                              : { label: section.pullRequest.heading }),
+                            items: section.files.map((file) => ({
+                              value: file.key,
+                              label: file.change.path,
+                            })),
+                          },
+                        ],
+                  )}
                   value={selected.key}
                   onValueChange={setCurrent}
                   flexible
@@ -435,31 +554,51 @@ export function ChangesReviewDialog({
               </div>
             ) : null}
             <SearchResultList
-              loading={loading}
-              loadingLabel="Reading the folder…"
-              unavailableReason={elsewhere.length > 0 ? null : reason}
+              loading={host === null ? loading : hostPending}
+              loadingLabel={
+                host === null
+                  ? 'Reading the folder…'
+                  : `Reading from ${hostNames(host)}…`
+              }
+              unavailableReason={
+                host !== null || elsewhere.length > 0 ? null : reason
+              }
               partialReason={
-                truncated
+                host === null && truncated
                   ? 'More files changed than this view lists — showing the first of them by path.'
                   : null
               }
-              isEmpty={files.length === 0 && gone.length === 0}
+              isEmpty={host === null && files.length === 0 && gone.length === 0}
               empty={
                 <EmptyState>
                   Nothing has changed in this folder since the chat started.
                 </EmptyState>
               }>
               <div className="flex flex-col gap-3">
-                {reason && elsewhere.length > 0 ? (
+                {host === null && reason && elsewhere.length > 0 ? (
                   <EmptyState>{reason}</EmptyState>
                 ) : null}
-                {(narrow ? (selected === null ? [] : [selected]) : files).map(
-                  (file) => (
-                    <div key={file.key} data-review-key={file.key}>
-                      {card(file)}
-                    </div>
-                  ),
-                )}
+                {sections.map((section) => {
+                  const shown = narrow
+                    ? section.files.filter((file) => file === selected)
+                    : section.files;
+                  return (
+                    <Fragment key={section.folder}>
+                      {section.pullRequest !== null &&
+                      (shown.length > 0 || section.files.length === 0) ? (
+                        <PullRequestHeading
+                          pullRequest={section.pullRequest}
+                          reading={fromHost.loading}
+                        />
+                      ) : null}
+                      {shown.map((file) => (
+                        <div key={file.key} data-review-key={file.key}>
+                          {card(file)}
+                        </div>
+                      ))}
+                    </Fragment>
+                  );
+                })}
                 {gone.length > 0 ? (
                   <section className="flex flex-col gap-2 rounded-lg border border-border p-3">
                     <h3 className="text-sm font-medium">No longer changed</h3>
@@ -574,6 +713,51 @@ function FileTree({
   );
 }
 
+function PullRequestHeading({
+  pullRequest,
+  reading,
+}: {
+  pullRequest: SectionPullRequest;
+  reading: boolean;
+}): React.JSX.Element {
+  const { heading, url, title, answer } = pullRequest;
+  const note =
+    answer === undefined
+      ? reading
+        ? 'Reading…'
+        : null
+      : answer.unavailableReason === null
+        ? answer.truncated
+          ? 'More files changed than one read lists — showing the first of them by path.'
+          : answer.changes.length === 0
+            ? 'No files changed.'
+            : null
+        : answer.unavailableReason;
+  return (
+    <header
+      data-slot="review-pull-request"
+      className="flex flex-col gap-1 px-3 pt-2">
+      <h3 className="type-group-title min-w-0 break-words">
+        <a
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          className="rounded-sm underline decoration-border underline-offset-2 focus-outline is-hover:decoration-foreground">
+          {heading}
+        </a>
+        {title === null ? null : (
+          <span className="font-normal text-muted-foreground"> {title}</span>
+        )}
+      </h3>
+      {answer?.access !== undefined ? (
+        <PullRequestAccessNote access={answer.access} />
+      ) : note === null ? null : (
+        <p className="type-meta text-muted-foreground">{note}</p>
+      )}
+    </header>
+  );
+}
+
 /** GitHub's "Finish your review", in the screen under its header rather than over it. */
 function FinishReview({
   drafts,
@@ -666,6 +850,7 @@ function ChangedFilesNav({
       className="flex w-[248px] shrink-0 flex-col gap-2 overflow-y-auto border-r border-border p-3">
       <LiveInput
         text={filter}
+        className="shrink-0"
         placeholder="Filter files"
         aria-label="Filter files"
       />
@@ -677,7 +862,13 @@ function ChangedFilesNav({
       </p>
       {sections.map((section) => (
         <div key={section.folder} className="flex flex-col">
-          {section.primary ? null : (
+          {section.pullRequest !== null ? (
+            <p
+              className="px-1 pt-2 pb-1 font-mono text-xs break-all text-foreground"
+              title={section.pullRequest.title ?? undefined}>
+              {section.pullRequest.heading}
+            </p>
+          ) : section.primary ? null : (
             <p
               className="px-1 pt-2 pb-1 text-xs text-muted-foreground"
               title={section.folder}>

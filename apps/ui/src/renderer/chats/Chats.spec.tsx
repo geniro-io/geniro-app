@@ -4527,6 +4527,219 @@ describe('Chats — the changes chip', () => {
       container.querySelector('[data-slot="folder-changes-chip"]')?.textContent,
     ).toContain('1+ file');
   });
+
+  const mergedUrl = 'https://github.com/acme/platform/pull/87';
+  const mergedRow = {
+    owner: 'acme',
+    repo: 'platform',
+    number: 87,
+    url: mergedUrl,
+    seq: 3,
+    opened: true,
+  };
+  const goneFolder = {
+    changes: [],
+    truncated: false,
+    unavailableReason: 'git could not read this folder’s changes.',
+    movedOffStart: false,
+    upstreamBase: null,
+    baseSha: null,
+  };
+  const mergedInfo = {
+    number: 87,
+    title: 'Gone worktree',
+    state: 'merged' as const,
+    isDraft: false,
+    headRefName: 'feature/gone',
+    isCrossRepository: false,
+    headRepositoryOwner: 'acme',
+    author: 'someone',
+    url: mergedUrl,
+    updatedAt: '2026-11-06T00:00:00Z',
+    added: 10,
+    removed: 2,
+    changedFiles: 3,
+  };
+  const chipOf = (container: HTMLElement): HTMLButtonElement | null =>
+    container.querySelector<HTMLButtonElement>(
+      '[data-slot="folder-changes-chip"]',
+    );
+
+  async function openMergedThread(
+    run: Record<string, unknown> = {},
+  ): Promise<HTMLElement> {
+    api.listChats.mockResolvedValue([
+      {
+        ...run1,
+        status: 'completed',
+        cwd: '/gone',
+        startSha: 'e'.repeat(40),
+        pullRequests: [mergedRow],
+        ...run,
+      },
+    ]);
+    window.geniro.getChangesSince = vi.fn(async () => goneFolder);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      await Promise.resolve();
+    });
+    return container;
+  }
+
+  it.each([
+    ['its folder is gone', {}],
+    ['it has no start commit', { startSha: null }],
+    ['it has no folder', { cwd: null }],
+  ])(
+    'draws the chip from the pull request’s own figures when %s, and opens its files read-only',
+    async (_when, run) => {
+      window.geniro.getPullRequestsByRef = vi.fn(
+        async (refs: PullRequestRef[]) =>
+          refs.map((ref) => ({ ref, pullRequest: mergedInfo })),
+      );
+      const getPullRequestChanges = vi.fn(
+        async (refs: readonly PullRequestRef[]) =>
+          refs.map((ref) => ({
+            ref,
+            changes: [
+              {
+                path: 'src/from-the-host.ts',
+                status: 'modified' as const,
+                oldPath: null,
+                diff: '@@ -1 +1 @@\n-const a = 1;\n+const a = 2;',
+                added: 1,
+                removed: 1,
+              },
+            ],
+            truncated: false,
+            unavailableReason: null,
+          })),
+      );
+      window.geniro.getPullRequestChanges = getPullRequestChanges;
+
+      const container = await openMergedThread(run);
+
+      expect(chipOf(container)?.textContent).toContain('3 files');
+      expect(chipOf(container)?.textContent).toContain('+10');
+      expect(chipOf(container)?.title).toContain('pull request');
+      expect(getPullRequestChanges).not.toHaveBeenCalled();
+
+      await act(async () => {
+        chipOf(container)?.click();
+      });
+
+      expect(getPullRequestChanges).toHaveBeenCalledWith([
+        { owner: 'acme', repo: 'platform', number: 87, url: mergedUrl },
+      ]);
+      const screen = document.querySelector('[role="dialog"]');
+      expect(screen?.textContent).toContain('acme/platform#87');
+      expect(screen?.textContent).toContain('Gone worktree');
+      expect(screen?.textContent).toContain('src/from-the-host.ts');
+      expect(screen?.textContent).toContain('const a = 2;');
+      expect(screen?.textContent).toContain('GitHub');
+      expect(screen?.querySelector(`a[href="${mergedUrl}"]`)).not.toBeNull();
+      expect(screen?.querySelector('[aria-label^="Comment on"]')).toBeNull();
+    },
+  );
+
+  it('keeps the chip without figures when the host cannot answer, and says why on it and on the screen', async () => {
+    const access = {
+      reason: 'signed-out' as const,
+      cli: 'gh' as const,
+      host: 'github.com',
+      command: ['gh', 'auth', 'login'],
+    };
+    window.geniro.getPullRequestsByRef = vi.fn(async (refs: PullRequestRef[]) =>
+      refs.map((ref) => ({ ref, pullRequest: null, access })),
+    );
+    window.geniro.getPullRequestChanges = vi.fn(
+      async (refs: readonly PullRequestRef[]) =>
+        refs.map((ref) => ({
+          ref,
+          changes: [],
+          truncated: false,
+          unavailableReason:
+            'GitHub did not list the files of this pull request.',
+          access,
+        })),
+    );
+
+    const container = await openMergedThread();
+
+    expect(chipOf(container)?.textContent).toBe('Changes');
+    expect(chipOf(container)?.title).toContain(
+      'Not signed in to GitHub in gh.',
+    );
+
+    await act(async () => {
+      chipOf(container)?.click();
+    });
+
+    const screen = document.querySelector('[role="dialog"]');
+    expect(screen?.textContent).toContain('Not signed in to GitHub in gh.');
+    expect(screen?.textContent).toContain('acme/platform#87');
+  });
+
+  it('draws no chip while the host has not answered, nor for a thread with no pull request', async () => {
+    window.geniro.getPullRequestsByRef = vi.fn(
+      () => new Promise<PullRequestRefResult[]>(() => {}),
+    );
+    const pending = await openMergedThread();
+    expect(chipOf(pending)).toBeNull();
+
+    const none = await openMergedThread({ pullRequests: [] });
+    expect(chipOf(none)).toBeNull();
+  });
+
+  it('reads nothing from the host while the folder lists the changes', async () => {
+    window.geniro.getPullRequestsByRef = vi.fn(async (refs: PullRequestRef[]) =>
+      refs.map((ref) => ({ ref, pullRequest: mergedInfo })),
+    );
+    const getPullRequestChanges = vi.fn(async () => []);
+    window.geniro.getPullRequestChanges = getPullRequestChanges;
+    const local = {
+      ...goneFolder,
+      unavailableReason: null,
+      changes: [
+        {
+          path: 'mine.ts',
+          status: 'modified' as const,
+          oldPath: null,
+          diff: null,
+          added: 1,
+          removed: 0,
+        },
+      ],
+    };
+    api.listChats.mockResolvedValue([
+      {
+        ...run1,
+        status: 'completed',
+        startSha: 'e'.repeat(40),
+        pullRequests: [mergedRow],
+      },
+    ]);
+    window.geniro.getChangesSince = vi.fn(async () => local);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(chipOf(container)?.textContent).toContain('1 file');
+    expect(chipOf(container)?.title).toContain('since this chat started');
+
+    await act(async () => {
+      chipOf(container)?.click();
+    });
+    expect(getPullRequestChanges).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      'mine.ts',
+    );
+  });
 });
 
 describe('Chats reconnect seam', () => {

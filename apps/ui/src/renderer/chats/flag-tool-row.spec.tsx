@@ -119,6 +119,20 @@ describe('a recorded flag', () => {
     );
   });
 
+  it('names a flag on an agent’s own mistake', () => {
+    draw(
+      pair({
+        cost: 'disagreement',
+        category: 'agent',
+        summary: 'Told the user the button is on the phone',
+      }),
+    );
+
+    expect(line()).toContain(
+      'user disagreed · Agent mistake · Told the user the button is on the phone',
+    );
+  });
+
   it('shows the pending state while the call still runs, with no handle yet', () => {
     draw(pair(WORK_INPUT), 'running');
     expect(line()).toBe(

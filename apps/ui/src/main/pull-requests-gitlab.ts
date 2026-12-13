@@ -1,13 +1,24 @@
 import type {
+  GitChange,
+  GitChangeStatus,
   PullRequestAccess,
   PullRequestChecks,
   PullRequestInfo,
   PullRequestState,
 } from '../shared/contracts';
 import type { PullRequestRef } from '../shared/pull-request-ref';
+import { boundedDiff, countDiffLines } from './git-changes';
 import { numberOrNull, timeOrUndefined } from './pull-request-fields';
+import {
+  collectFiles,
+  failureSentence,
+  FILES_PER_PAGE,
+  parseJson,
+  readSideBySide,
+} from './pull-request-files';
 import type {
   ProviderAnswer,
+  ProviderChanges,
   ProviderContext,
   PullRequestProvider,
 } from './pull-requests';
@@ -273,6 +284,41 @@ async function readHost(
   return answers;
 }
 
+const FILES_UNREAD = 'GitLab did not list the files of this merge request';
+
+// GitLab sends an empty `diff` for what it withholds.
+function gitlabFile(row: unknown): GitChange | null {
+  const file = objectOf(row);
+  if (file === null || typeof file.new_path !== 'string') {
+    return null;
+  }
+  const status: GitChangeStatus =
+    file.new_file === true
+      ? 'added'
+      : file.deleted_file === true
+        ? 'deleted'
+        : file.renamed_file === true
+          ? 'renamed'
+          : 'modified';
+  const withheld = file.too_large === true || file.collapsed === true;
+  const body =
+    typeof file.diff === 'string' && file.diff !== ''
+      ? file.diff
+      : status === 'renamed' && !withheld
+        ? ''
+        : null;
+  return {
+    path: file.new_path,
+    status,
+    oldPath:
+      status === 'renamed' && typeof file.old_path === 'string'
+        ? file.old_path
+        : null,
+    diff: boundedDiff(body),
+    ...countDiffLines(body),
+  };
+}
+
 function noAccess(host: string, target: QueryTarget): PullRequestAccess {
   return {
     reason: 'no-access',
@@ -281,6 +327,77 @@ function noAccess(host: string, target: QueryTarget): PullRequestAccess {
     path: target.path,
     command: null,
   };
+}
+
+function loginOn(
+  logins: Map<string, HostLogin> | null,
+  host: string,
+): { login: HostLogin } | { access: PullRequestAccess } {
+  const login = logins?.get(host);
+  if (logins !== null && login?.state === 'success') {
+    return { login };
+  }
+  return {
+    access:
+      logins === null
+        ? {
+            reason: 'outdated-cli',
+            cli: 'glab',
+            host,
+            command: ['brew', 'upgrade', 'glab'],
+          }
+        : {
+            reason: 'signed-out',
+            cli: 'glab',
+            host,
+            command: ['glab', 'auth', 'login', '--hostname', host],
+          },
+  };
+}
+
+async function hostLogins({
+  run,
+}: ProviderContext): Promise<Map<string, HostLogin> | null> {
+  const status = await run(['auth', 'status', '--all', '--output', 'json']);
+  return (
+    parseAuthStatus(status.stdout) ??
+    (NO_LOGIN.test(`${status.stderr}\n${status.stdout}`)
+      ? new Map<string, HostLogin>()
+      : null)
+  );
+}
+
+async function readGitlabFiles(
+  ref: PullRequestRef,
+  login: HostLogin,
+  run: ProviderContext['run'],
+): Promise<ProviderChanges> {
+  const path = apiPath(ref.path, login.subfolder);
+  const endpoint = `projects/${encodeURIComponent(path)}/merge_requests/${ref.number}/diffs?per_page=${FILES_PER_PAGE}`;
+  return collectFiles(async (page) => {
+    const { stdout } = await run([
+      'api',
+      '--hostname',
+      ref.host,
+      `${endpoint}&page=${page}`,
+    ]);
+    const body = parseJson(stdout);
+    if (Array.isArray(body)) {
+      return { rows: body };
+    }
+    const said = objectOf(body)?.message ?? objectOf(body)?.error;
+    if (typeof said === 'string' && said.startsWith('404')) {
+      return {
+        failure: {
+          unavailableReason: `${FILES_UNREAD}.`,
+          access: noAccess(ref.host, { path, number: ref.number }),
+        },
+      };
+    }
+    return {
+      failure: { unavailableReason: failureSentence(FILES_UNREAD, said) },
+    };
+  }, gitlabFile);
 }
 
 export const GITLAB_PROVIDER: PullRequestProvider = {
@@ -292,48 +409,26 @@ export const GITLAB_PROVIDER: PullRequestProvider = {
     command: ['brew', 'install', 'glab'],
   }),
   async read(refs, context) {
-    const status = await context.run([
-      'auth',
-      'status',
-      '--all',
-      '--output',
-      'json',
-    ]);
-    const logins =
-      parseAuthStatus(status.stdout) ??
-      (NO_LOGIN.test(`${status.stderr}\n${status.stdout}`)
-        ? new Map<string, HostLogin>()
-        : null);
+    const logins = await hostLogins(context);
     const answers: ProviderAnswer[] = refs.map(() => ({ pullRequest: null }));
     const byHost = new Map<string, number[]>();
     refs.forEach((ref, at) => {
       byHost.set(ref.host, [...(byHost.get(ref.host) ?? []), at]);
     });
     for (const [host, indices] of byHost) {
-      const login = logins?.get(host);
-      if (logins === null || login?.state !== 'success') {
-        const access: PullRequestAccess =
-          logins === null
-            ? {
-                reason: 'outdated-cli',
-                cli: 'glab',
-                host,
-                command: ['brew', 'upgrade', 'glab'],
-              }
-            : {
-                reason: 'signed-out',
-                cli: 'glab',
-                host,
-                command: ['glab', 'auth', 'login', '--hostname', host],
-              };
+      const on = loginOn(logins, host);
+      if ('access' in on) {
         for (const at of indices) {
-          answers[at] = { pullRequest: null, access };
+          answers[at] = { pullRequest: null, access: on.access };
         }
         continue;
       }
       const targets = indices.map((at): QueryTarget => {
         const ref = refs[at] as PullRequestRef;
-        return { path: apiPath(ref.path, login.subfolder), number: ref.number };
+        return {
+          path: apiPath(ref.path, on.login.subfolder),
+          number: ref.number,
+        };
       });
       const read = await readHost(host, targets, context);
       indices.forEach((at, index) => {
@@ -341,5 +436,19 @@ export const GITLAB_PROVIDER: PullRequestProvider = {
       });
     }
     return answers;
+  },
+  async readChanges(refs, context) {
+    const logins = await hostLogins(context);
+    return readSideBySide(refs, async (ref): Promise<ProviderChanges> => {
+      const on = loginOn(logins, ref.host);
+      return 'access' in on
+        ? {
+            changes: [],
+            truncated: false,
+            unavailableReason: `${FILES_UNREAD}.`,
+            access: on.access,
+          }
+        : readGitlabFiles(ref, on.login, context.run);
+    });
   },
 };

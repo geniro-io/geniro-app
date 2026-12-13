@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   FileLines,
   GitChange,
+  PullRequestRef,
   ReadFileLinesRequest,
 } from '../../shared/contracts';
 import { afterPopstate } from '../__tests__/after-popstate';
@@ -440,6 +441,144 @@ describe('ChangesReviewDialog — the screen', () => {
     await afterPopstate(() => void press(must('Close')), 'the ✕');
 
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('ChangesReviewDialog — pull requests read from their host', () => {
+  const HOST = {
+    pullRequests: [
+      {
+        ref: {
+          owner: 'acme',
+          repo: 'web',
+          number: 2,
+          url: 'https://github.com/acme/web/pull/2',
+        },
+        title: 'Newer',
+      },
+      {
+        ref: {
+          owner: 'group',
+          repo: 'api',
+          number: 9,
+          url: 'https://gitlab.example.com/group/api/-/merge_requests/9',
+          kind: 'gitlab' as const,
+          host: 'gitlab.example.com',
+          path: 'group/api',
+        },
+        title: 'Older',
+      },
+    ],
+    omitted: 3,
+    summary: { files: 2, added: 2, removed: 2 },
+    partial: false,
+    note: null,
+  };
+
+  const hostRead = vi.fn(async (refs: readonly PullRequestRef[]) =>
+    refs.map((ref) =>
+      ref.kind === 'gitlab'
+        ? {
+            ref,
+            changes: [],
+            truncated: false,
+            unavailableReason: 'GitLab did not list the files.',
+          }
+        : {
+            ref,
+            changes: [
+              change({
+                path: 'img/pic.png',
+                diff: null,
+                added: 0,
+                removed: 0,
+              }),
+              change({
+                path: 'src/host.ts',
+                diff: '@@ -20,1 +20,1 @@\n-const a = 1;\n+const a = 2;',
+                added: 1,
+                removed: 1,
+              }),
+            ],
+            truncated: true,
+            unavailableReason: null,
+          },
+    ),
+  );
+
+  beforeEach(() => {
+    hostRead.mockClear();
+    vi.stubGlobal('geniro', { getPullRequestChanges: hostRead });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const hostScreen = (over: Partial<DialogProps> = {}): DialogProps =>
+    screen({
+      changes: [],
+      unavailableReason: 'git could not read this folder’s changes.',
+      host: HOST,
+      ...over,
+    });
+
+  it('heads each pull request with its number and a link, lists its files, and says why they are read from the host', async () => {
+    await mount(hostScreen());
+
+    const dialog = document.body.textContent ?? '';
+    expect(dialog).toContain('acme/web#2');
+    expect(dialog).toContain('group/api!9');
+    expect(dialog).toContain('GitLab did not list the files.');
+    expect(dialog).toContain('src/host.ts');
+    expect(dialog).toContain('img/pic.png');
+    expect(dialog).toContain('GitHub sends no diff for this file');
+    expect(dialog).toContain('More files changed than one read lists');
+    expect(dialog).toContain('so they are read from GitHub and GitLab');
+    expect(dialog).toContain('The newest 2 of 5 pull requests are shown.');
+    expect(dialog).not.toContain('git could not read');
+    expect(
+      document.querySelector('a[href="https://github.com/acme/web/pull/2"]'),
+    ).not.toBeNull();
+    expect(hostRead).toHaveBeenCalledTimes(1);
+    expect(hostRead).toHaveBeenCalledWith(
+      HOST.pullRequests.map(({ ref }) => ref),
+    );
+  });
+
+  it('takes no comments and no more lines, and keeps Viewed', async () => {
+    const readFileLines = vi.fn(async () => ({
+      lines: [],
+      total: 99,
+      unavailableReason: null,
+    }));
+    await mount(hostScreen({ readFileLines }));
+
+    expect(document.querySelector('[aria-label^="Comment on"]')).toBeNull();
+    expect(readFileLines).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain('more lines above');
+    expect(document.body.textContent).not.toContain('Send review');
+
+    const viewed = document.querySelector<HTMLElement>(
+      '[aria-label="Viewed src/host.ts"]',
+    )!;
+    await act(async () => {
+      viewed.click();
+    });
+    expect(document.body.textContent).toContain('1 of 2 viewed');
+  });
+
+  it('reads the host again on the Refresh press', async () => {
+    const onRefresh = vi.fn();
+    await mount(hostScreen({ onRefresh }));
+
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[aria-label="Refresh"]')!
+        .click();
+    });
+
+    expect(hostRead).toHaveBeenCalledTimes(2);
+    expect(onRefresh).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -103,13 +103,21 @@ function lineStartingWith(prefix: string): string {
   return line;
 }
 
-/** The preamble's opening section: everything before its display heading. */
+/** The preamble's opening section: everything before the one on marking the answer. */
 function questionsSectionOf(preamble: string): string {
-  const end = preamble.indexOf('## How your response is displayed');
+  const end = preamble.indexOf('## Marking your answer');
   if (end < 0) {
-    throw new Error('the preamble has no display section');
+    throw new Error('the preamble has no section after the questions');
   }
   return preamble.slice(0, end);
+}
+
+/** The section on marking the answer, right after the questions one. */
+function answerSectionOf(preamble: string): string {
+  return preamble.slice(
+    preamble.indexOf('## Marking your answer'),
+    preamble.indexOf('## How your response is displayed'),
+  );
 }
 
 /** The preamble from its tools heading on. */
@@ -450,6 +458,24 @@ describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
     expect(lineStartingWith(`- \`${HOST_FLAG_ISSUE_TOOL}\``)).toBe(
       '- `flag_issue`: something went wrong that cost real work — a tool of this app that failed or misbehaved, an instruction that misled you, a wrong memory entry, or work that stood still (a call that came back without its report, a wait nothing was going to end, a thread quiet for minutes with nobody working) — or the user disagreed with what you did or proposed, or corrected a fact you told them, one you passed on from another agent included. Record it then, in the same turn, without waiting to be asked: `flag_issue({cost: "work" | "disagreement", category: "geniro_tool" | "geniro_instructions" | "user_instructions" | "memory" | "agent" | "other", summary: "<one sentence>", minutesLost: <number, required when cost is "work">})`; analyses read these flags instead of the whole dialogue. Never for an ordinary error you fixed in one step.',
     );
+  });
+
+  it('tells the agent to mark its answer with record_outcome and to write nothing that points back to it', () => {
+    const classic = answerSectionOf(GENIRO_UI_PREAMBLE);
+    const code = answerSectionOf(GENIRO_UI_PREAMBLE_CODE_MODE);
+
+    expect(classic).toContain(
+      `Make this your last tool call: \`${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\``,
+    );
+    expect(code).toContain(
+      `\`return await geniro.${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\``,
+    );
+    for (const section of [classic, code]) {
+      expect(section).toContain('on EVERY turn that gives the user');
+      expect(section).toContain('Nothing comes after it.');
+      expect(section).toContain('Never write "see above"');
+      expect(section).toContain('mark again only when the news changes');
+    }
   });
 
   it('sends a wait on slow output to monitor rather than a sleep loop', () => {

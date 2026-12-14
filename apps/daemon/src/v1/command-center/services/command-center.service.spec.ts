@@ -7,7 +7,9 @@ import { RunDao } from '../../agents/dao/run.dao';
 import { ThreadMessageDao } from '../../agents/dao/thread-message.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ChatService } from '../../agents/services/chat.service';
+import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
+import { STAGE_REMINDER_ROW } from '../../agents/utils/thread-answer';
 import type { Run } from '../../runs/entity/run.entity';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
@@ -86,6 +88,7 @@ describe('CommandCenterService.board', () => {
       db.em,
       runDao,
       new ItemDao(db.em),
+      new ThreadAnswerService(db.em, new ItemDao(db.em)),
       chats as unknown as ChatService,
       executor as unknown as TeamExecutorService,
       inbox,
@@ -307,7 +310,7 @@ describe('CommandCenterService.board', () => {
           .map((card) => [card.run.id, [card.report, card.agentReport]]),
       ),
     ).toEqual({
-      'no-outcome': ['Cache cleared, PR is up', 'Cache cleared, PR is up'],
+      'no-outcome': ['Cache cleared, PR is up', null],
       'with-outcome': ['Shipped PR #12', 'Cache cleared, PR is up'],
       'working-card': [null, null],
       'user-only': [null, null],
@@ -554,6 +557,7 @@ describe('CommandCenterService.board', () => {
     });
 
     it("marks the outcome outdated once a later turn of the thread's own ended, never for a callee's turn or the outcome's own turn, and names a new finish by it", async () => {
+      await db.seedRun('finished');
       await db.seedTask('finished', 'done');
       const run = finishedRun('finished', MOVED_AT, {
         ...(outcomeOf(3, 'Waiting on review') as object),
@@ -600,6 +604,238 @@ describe('CommandCenterService.board', () => {
     });
   });
 
+  describe('the answer a finished card shows', () => {
+    const ANSWER = 'The cache is cleared: 4 keys were stale.';
+
+    function done(outcome: Record<string, unknown> | null = null): RunWire {
+      return {
+        id: 'finished',
+        status: 'completed',
+        title: 'finished',
+        awaiting: null,
+        outcome,
+        goals: [],
+        pullRequests: [],
+        lastMessage: null,
+        lastActivityAt: new Date(now - MINUTE).toISOString(),
+        createdAt: new Date(now - HOUR).toISOString(),
+        taskIdentifier: null,
+      } as unknown as RunWire;
+    }
+
+    const at = new Date('2026-11-27T10:00:00.000Z');
+    const say = (seq: number, text: string) =>
+      db.seedItem(
+        'finished',
+        seq,
+        at,
+        'message',
+        { text },
+        { role: 'assistant' },
+      );
+    const row = (
+      seq: number,
+      kind: 'turn_complete' | 'system' | 'tool_call' | 'answer_mark',
+      payload: unknown = {},
+    ) => db.seedItem('finished', seq, at, kind, payload);
+    const mark = (seq: number) =>
+      row(seq, 'answer_mark', { message: 'previous', nodeId: 'agent' });
+    const card = async (run: RunWire) =>
+      (await service.cardsOf(null, [run], now))[0]!;
+
+    beforeEach(async () => {
+      await db.seedRun('finished');
+      await db.seedTask('finished', 'done');
+    });
+
+    it('is the marked message, whole, over the recorded outcome', async () => {
+      const long = `${ANSWER}\n${'| [a](https://example.test) | ok |\n'.repeat(200)}`;
+      await say(1, long);
+      await mark(2);
+
+      expect(
+        await card(done({ source: 'outcome', seq: 3, summary: 'Done.' })),
+      ).toMatchObject({
+        report: long.trim(),
+        answered: true,
+        agentReport: null,
+        later: null,
+      });
+    });
+
+    it('cuts the user’s reply under the card at 2000 characters', async () => {
+      await say(1, 'a'.repeat(25_000));
+      await mark(2);
+      await row(3, 'tool_call', { name: 'Bash' });
+      await say(4, 'b'.repeat(5_000));
+      await db.seedItem(
+        'finished',
+        6,
+        new Date('2026-11-27T11:00:00.000Z'),
+        'message',
+        { text: 'c'.repeat(5_000) },
+        { role: 'user' },
+      );
+      const [answered] = await service.cardsOf(
+        null,
+        [done({ source: 'outcome', seq: 5, summary: 'Done.' })],
+        now,
+      );
+
+      expect(answered!.reply?.text).toHaveLength(2_000);
+    });
+
+    it('cuts a long answer at 20000 characters and the line under it at 2000', async () => {
+      await say(1, 'a'.repeat(25_000));
+      await mark(2);
+      await row(3, 'tool_call', { name: 'Bash' });
+      await say(4, 'b'.repeat(5_000));
+
+      const shown = await card(done());
+
+      expect(shown.report).toHaveLength(20_000);
+      expect(shown.later).toHaveLength(2_000);
+    });
+
+    it('keeps the answer and names real work done after it on a second line', async () => {
+      await say(1, ANSWER);
+      await mark(2);
+      await row(3, 'tool_call', { name: 'Bash' });
+      await say(4, 'Pushed the branch too.');
+
+      expect(await card(done())).toMatchObject({
+        report: ANSWER,
+        answered: true,
+        later: 'Pushed the branch too.',
+      });
+    });
+
+    describe('on the tile of a thread with no recorded outcome', () => {
+      const LINE = 'The background ping finished with exit code 0.';
+      const idle = (over: Partial<RunWire> = {}) => ({
+        ...done(),
+        id: 'idle',
+        lastMessage: LINE,
+        ...over,
+      });
+      const tile = (
+        seq: number,
+        kind: Parameters<Db['seedItem']>[3],
+        payload: unknown,
+        role?: 'user' | 'assistant',
+      ) =>
+        db.seedItem(
+          'idle',
+          seq,
+          at,
+          kind,
+          payload,
+          role === undefined ? {} : { role },
+        );
+
+      beforeEach(async () => {
+        await db.seedRun('idle');
+        await tile(1, 'message', { text: 'which port?' }, 'user');
+        await tile(2, 'answer_mark', { message: 'final', nodeId: 'agent' });
+        await tile(3, 'message', { text: ANSWER }, 'assistant');
+        await tile(4, 'turn_complete', {});
+        await tile(5, 'shell_info', { id: 't1', workId: 'b1' });
+        await tile(6, 'message', { text: LINE }, 'assistant');
+        await tile(7, 'turn_complete', {});
+      });
+
+      it.each([
+        ['idle', {}],
+        ['in_review', { pullRequests: [{ opened: true }] }],
+      ] as const)(
+        'keeps the marked answer past a background command’s end, in %s, and names no finish',
+        async (column, over) => {
+          expect(await card(idle(over as never))).toMatchObject({
+            column,
+            activity: ANSWER,
+            report: null,
+            finishKey: null,
+          });
+        },
+      );
+
+      it('is the newest message while the thread works', async () => {
+        expect((await card(idle({ status: 'running' }))).activity).toBe(LINE);
+      });
+
+      it('is the news that came after the answer', async () => {
+        await tile(8, 'system', { wake: [{ member: 'builder' }] });
+        await tile(
+          9,
+          'message',
+          { text: 'The port moved to 9411.' },
+          'assistant',
+        );
+        await tile(10, 'turn_complete', {});
+
+        expect((await card(idle())).activity).toBe('The port moved to 9411.');
+      });
+
+      it('is the newest message again once the user wrote', async () => {
+        await tile(8, 'message', { text: 'and the api?' }, 'user');
+
+        expect(
+          (await card(idle({ lastMessage: 'and the api?' }))).activity,
+        ).toBe('and the api?');
+      });
+    });
+
+    it('is the recorded outcome, with the agent’s own message beside it, while nothing is marked', async () => {
+      await say(1, ANSWER);
+
+      expect(
+        await card(
+          done({ source: 'outcome', seq: 2, summary: 'Cache cleared.' }),
+        ),
+      ).toMatchObject({
+        report: 'Cache cleared.',
+        agentReport: ANSWER,
+        answered: false,
+        later: null,
+      });
+    });
+
+    it('keeps the outcome current, its decision and its finish key through a turn that only closed a stage', async () => {
+      const run = done({
+        source: 'outcome',
+        seq: 3,
+        summary: 'Waiting on review.',
+        needsYou: 'Add the ship label.',
+      });
+      await say(1, ANSWER);
+      await row(4, 'turn_complete');
+      const before = await card(run);
+      await row(5, 'system', { message: STAGE_REMINDER_ROW });
+      await row(6, 'tool_call', { name: 'mcp__geniro__move_stage' });
+      await say(7, 'Stage closed.');
+      await row(8, 'turn_complete');
+
+      const after = await card(run);
+
+      expect(after.outcomeOutdated).toBe(false);
+      expect(after.report).toBe(before.report);
+      expect(after.agentReport).toBe(ANSWER);
+      expect(after.finishKey).toBe(before.finishKey);
+      expect((after.run.outcome as { needsYou: string }).needsYou).toBe(
+        'Add the ship label.',
+      );
+    });
+
+    it('is not outdated by the second turn end a team run writes for the same turn', async () => {
+      const run = done({ source: 'outcome', seq: 2, summary: 'Shipped.' });
+      await say(1, ANSWER);
+      await row(3, 'turn_complete');
+      await row(4, 'turn_complete', { stopReason: 'team_completed' });
+
+      expect((await card(run)).outcomeOutdated).toBe(false);
+    });
+  });
+
   it('answers no manager and no pending starts while there is no manager chat', async () => {
     await seedChatAged('thread', HOUR);
 
@@ -627,6 +863,7 @@ describe('CommandCenterService.ownedManagerRunId', () => {
       db.em,
       runDao,
       new ItemDao(db.em),
+      new ThreadAnswerService(db.em, new ItemDao(db.em)),
       {} as ChatService,
       {} as TeamExecutorService,
       {} as ThreadInboxService,

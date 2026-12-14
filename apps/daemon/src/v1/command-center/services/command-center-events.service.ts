@@ -23,6 +23,7 @@ const CARD_KINDS = new Set<ItemKind>([
   'message',
   'stage_change',
   'thread_outcome',
+  'answer_mark',
 ]);
 
 function messageOf(error: unknown): string {

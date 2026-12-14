@@ -3698,6 +3698,7 @@ export function groupTranscript(
       item.kind === 'workflow_info' ||
       item.kind === 'subagent_info' ||
       item.kind === 'report_findings' ||
+      item.kind === 'answer_mark' ||
       isHeldCountUpdate(item) ||
       isStallUpdate(item) ||
       isUndrawnMonitorNotice(item) ||

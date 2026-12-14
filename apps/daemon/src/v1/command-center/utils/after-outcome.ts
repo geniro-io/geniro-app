@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/sqlite';
 
 import type { RunWire } from '../../agents/chat.types';
 import type { ItemDao } from '../../agents/dao/item.dao';
+import type { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import {
   type AfterOutcome,
   laterTurnAfterOutcome,
@@ -11,11 +12,12 @@ import {
 /**
  * For each run with an outcome, what came after it and closed what it asked:
  * the user's newest message to it when that came after the outcome, and the
- * end of a later turn of its own flow. A run nothing followed is absent. Two
- * reads for every run.
+ * end of a later turn of its own flow that brought news
+ * (`ThreadAnswerService.newsTurnAfter`). A run nothing followed is absent.
  */
 export async function readAfterOutcome(
   itemDao: ItemDao,
+  answers: ThreadAnswerService,
   runs: readonly RunWire[],
   em?: EntityManager,
 ): Promise<Map<string, AfterOutcome>> {
@@ -30,19 +32,19 @@ export async function readAfterOutcome(
       recordedAt.set(run.id, seq);
     }
   }
-  const [newest, turnEnds] = await Promise.all([
+  const [newest, newsTurns] = await Promise.all([
     itemDao.newestUserMessagePerRun(
       finished.map((run) => run.id),
       em,
     ),
     recordedAt.size === 0
       ? Promise.resolve(new Map<string, { seq: number; at: string }>())
-      : itemDao.secondTurnEndAfterPerRun(recordedAt, em),
+      : answers.newsTurnAfter(recordedAt, em),
   ]);
   const after = new Map<string, AfterOutcome>();
   for (const run of finished) {
     const reply = replyAfterOutcome(run, newest.get(run.id));
-    const laterTurn = laterTurnAfterOutcome(run, turnEnds.get(run.id));
+    const laterTurn = laterTurnAfterOutcome(run, newsTurns.get(run.id));
     if (reply !== null || laterTurn !== null) {
       after.set(run.id, { reply, laterTurn });
     }

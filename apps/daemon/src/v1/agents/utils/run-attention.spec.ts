@@ -98,6 +98,16 @@ describe('readAttention', () => {
     ).toEqual([false, true, false, false, true]);
   });
 
+  it('does not mark leads going idle after a turn that brought nothing new', () => {
+    expect(
+      marks([
+        event({ status: 'running' }),
+        event({ status: null, rootsWorking: 1 }),
+        event({ status: null, rootsWorking: 0, housekeeping: true }),
+      ]),
+    ).toEqual([false, false, false]);
+  });
+
   it('does not mark leads going idle over a settled run or with no reading before', () => {
     expect(
       marks([

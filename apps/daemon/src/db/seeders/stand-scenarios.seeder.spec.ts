@@ -30,6 +30,7 @@ import { ChatWaterfallService } from '../../v1/agents/services/chat-waterfall.se
 import { HeldWorkService } from '../../v1/agents/services/held-work.service';
 import type { PolledSpendService } from '../../v1/agents/services/polled-spend.service';
 import type { RunKindRowsCache } from '../../v1/agents/services/run-kind-rows.cache';
+import { ThreadAnswerService } from '../../v1/agents/services/thread-answer.service';
 import { foldActions } from '../../v1/agents/utils/action-fold';
 import { readPendingQuestion } from '../../v1/agents/utils/pending-question';
 import { parseRecommendationsPayload } from '../../v1/agents/utils/recommendations-card';
@@ -1586,6 +1587,44 @@ describe('StandScenariosSeeder', () => {
       });
       const failed = await runs.findOneOrFail(Run, `${PREFIX}inbox-failed`);
       expect(failed.status).toBe('failed');
+    });
+
+    it('writes a team thread whose marked answer stands after a stage turn, and a chat whose answer stands before a monitor line', async () => {
+      await seed(['inbox-cards']);
+      const marked = `${PREFIX}inbox-marked`;
+      const unmarked = `${PREFIX}inbox-unmarked`;
+      const em = db.em.fork();
+      const answers = await new ThreadAnswerService(
+        em,
+        new ItemDao(em),
+      ).answersOf([marked, unmarked]);
+
+      const long = answers.get(marked)!;
+      expect(long).toMatchObject({ marked: true, later: null });
+      expect(long.text.length).toBeGreaterThan(3_000);
+      expect(long.text).toContain('| March | 1,297 |');
+      expect(long.text).toContain('](https://example.com/');
+      expect(answers.get(unmarked)).toMatchObject({
+        marked: false,
+        later: null,
+      });
+      expect(answers.get(unmarked)?.text).toContain('ran overnight');
+      const watched = await em.findOneOrFail(Run, unmarked);
+      expect(
+        await new ThreadAnswerService(em, new ItemDao(em)).newsTurnAfter(
+          new Map([[unmarked, JSON.parse(watched.threadOutcome!).seq]]),
+        ),
+      ).toEqual(new Map());
+      const run = await em.findOneOrFail(Run, marked);
+      expect(run.teamId).not.toBeNull();
+      expect(JSON.parse(run.threadOutcome ?? 'null')).toMatchObject({
+        needsYou: 'Decide whether to backfill the March export.',
+      });
+      expect(
+        await new ThreadAnswerService(em, new ItemDao(em)).newsTurnAfter(
+          new Map([[marked, JSON.parse(run.threadOutcome!).seq]]),
+        ),
+      ).toEqual(new Map());
     });
 
     it('publishes the plan and acceptance pages under the decision run, each with its kind on disk', async () => {

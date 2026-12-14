@@ -1,4 +1,7 @@
-import { HOST_RECORD_OUTCOME_TOOL } from '../../../agents/chat.types';
+import {
+  type AnswerMessage,
+  HOST_RECORD_OUTCOME_TOOL,
+} from '../../../agents/chat.types';
 import type { RunOutcomeBroker } from '../../../agents/services/run-outcome.broker';
 import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type {
@@ -9,10 +12,12 @@ import type {
 import { BaseMcpTool } from '../base-mcp-tool';
 import { recordOutcomeInstructions } from './record-outcome.instructions';
 import {
+  answerMarkResultText,
   isThreadOutcomeCall,
   readRecordOutcome,
   readThreadOutcomeCall,
   recordOutcomeResultText,
+  takeAnswer,
   threadOutcomeResultText,
 } from './record-outcome.reader';
 import { recordOutcomeSchema } from './record-outcome.schema';
@@ -38,6 +43,48 @@ export class RecordOutcomeTool extends BaseMcpTool {
   }
 
   protected async run(
+    args: Record<string, unknown>,
+    context: McpCallContext,
+  ): Promise<McpToolResult> {
+    const taken = takeAnswer(args);
+    if ('error' in taken) {
+      return this.invalidArgs(taken.error);
+    }
+    const { answer, rest } = taken;
+    if (answer === null) {
+      return this.record(rest, context);
+    }
+    if (Object.keys(rest).length === 0) {
+      return this.markAnswer(answer, context);
+    }
+    const recorded = await this.record(rest, context);
+    if (recorded.isError) {
+      return recorded;
+    }
+    const marked = await this.markAnswer(answer, context);
+    const text = [...recorded.content, ...marked.content]
+      .map((part) => part.text)
+      .join('\n');
+    return { ...marked, ...recorded, content: [{ type: 'text', text }] };
+  }
+
+  private async markAnswer(
+    answer: AnswerMessage,
+    context: McpCallContext,
+  ): Promise<McpToolResult> {
+    const marked = await this.outcomes.markAnswer(
+      context.runId,
+      context.memberId,
+      context.caller,
+      answer,
+      rowOriginOf(context),
+    );
+    return marked.status === 'refused'
+      ? this.invalidArgs(marked.reason)
+      : this.answerTo(marked, answerMarkResultText(answer, marked));
+  }
+
+  private async record(
     args: Record<string, unknown>,
     context: McpCallContext,
   ): Promise<McpToolResult> {

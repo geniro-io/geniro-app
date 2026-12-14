@@ -9,6 +9,7 @@ import {
   questionOutcomeOf,
   unansweredWords,
 } from './agent-event-rows';
+import { AnswerLabel } from './answer-label';
 import { messageAttachments } from './attachment-payload';
 import { CallAnswerPairsContext } from './call-answers';
 import { CliLoginContext, type RowAccount } from './cli-login-context';
@@ -250,6 +251,7 @@ export const TranscriptItem = memo(function TranscriptItem({
           role={
             subagentIdOf(item) === null || nested ? undefined : tag('sub-agent')
           }>
+          <AnswerLabel itemId={item.id} />
           <MessageAttachments runId={item.runId} attachments={attachments} />
           {/* An image alone is a complete message — don't render an empty
               markdown block under it. */}

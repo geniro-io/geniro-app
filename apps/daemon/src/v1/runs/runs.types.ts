@@ -240,6 +240,7 @@ export const ItemKindSchema = z
     'lessons',
     'lesson_outcome',
     'milestone',
+    'answer_mark',
     'user_flag',
   ])
   .meta({ id: 'ItemKind' });

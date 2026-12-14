@@ -13,6 +13,7 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ChatService } from '../../agents/services/chat.service';
 import type { HostWakeBus } from '../../agents/services/host-wake.bus';
 import type { ProfileIdentityService } from '../../agents/services/profile-identity.service';
+import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
@@ -255,6 +256,7 @@ describe('CommandCenterStartsService', () => {
         db.em,
         new RunDao(db.em),
         new ItemDao(db.em),
+        new ThreadAnswerService(db.em, new ItemDao(db.em)),
         {} as ChatService,
         {} as TeamExecutorService,
         {} as ThreadInboxService,

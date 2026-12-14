@@ -21,6 +21,8 @@ import type {
   HistoryWindow,
   MemberTurnReading,
   NewestKindPick,
+  OwnFlowRow,
+  OwnFlowWindow,
   OwnToolCallCount,
   PressTrace,
   RunPreview,
@@ -750,27 +752,6 @@ export class ItemDao extends BaseDao<Item> {
   }
 
   /**
-   * Each run's newest message its own agent wrote in the run's own flow — a
-   * team run's lead, never a callee, a delegate or the user — whole. A run
-   * whose agent has said nothing is absent from the map.
-   */
-  async latestAgentMessageTextPerRun(
-    runIds: readonly string[],
-    txEm?: EntityManager,
-  ): Promise<Map<string, string>> {
-    const heads = await this.newestMessagePerRun(runIds, 'assistant', txEm);
-    const texts = new Map<string, string>();
-    for (const runId of new Set(runIds)) {
-      const head = heads.get(runId);
-      const text = head === undefined ? null : messageText(head.payload);
-      if (text !== null && text.trim() !== '') {
-        texts.set(runId, text);
-      }
-    }
-    return texts;
-  }
-
-  /**
    * Each run's newest message the user sent it — its seq, when, and its text
    * (empty for a picture sent alone). A run the user never wrote to is absent.
    */
@@ -798,143 +779,115 @@ export class ItemDao extends BaseDao<Item> {
    * role — as its seq and payload, by seq, then createdAt, then id. A message a
    * delegate or a call wrote, and a soft-deleted one, never counts. A run with
    * no such message is absent from the map.
-   *
-   * One statement per {@link ARMS_PER_READ} runs. Each run is its own arm: a
-   * `LIMIT 1` walk of its `(run_id, kind, seq)` index from the newest message
-   * down to the first one that is the run's own, and the heads' payloads are
-   * read by id in the same statement. The arms are not one `OR` over the run
-   * ids: a `kind` beside an OR of `(run_id, seq)` pairs sends SQLite to the
-   * `kind` index, and that shape took 7 s on a cold cache of a 5.9 GB profile.
-   * The exclusions are text matches, so each arm opens the payloads of its
-   * run's newest messages only, where a window over every listed run's
-   * messages would open the payload of EVERY one of them.
    */
   private async newestMessagePerRun(
     runIds: readonly string[],
     role: 'assistant' | 'user' | null,
     txEm?: EntityManager,
   ): Promise<Map<string, { seq: number; payload: string; createdAt: number }>> {
+    const rows = await this.ownFlowRows(
+      [...new Set(runIds)].map((runId) => ({
+        runId,
+        kind: 'message',
+        newest: 1,
+        ...(role === null ? {} : { role }),
+      })),
+      txEm,
+    );
+    return new Map(rows.map((row) => [row.runId, row]));
+  }
+
+  /**
+   * Rows of each run's own flow — never a callee's, a delegate's or a deleted
+   * one — one kind per window: the `newest` or the `oldest` few of it, between
+   * two seqs where they are given, in seq order. A tool call comes by its name
+   * alone, without its payload.
+   *
+   * One statement per {@link ARMS_PER_READ} windows. Each window is its own arm:
+   * a `LIMIT` walk of its `(run_id, kind, seq)` index, and the payloads are
+   * read by id in the same statement. The arms are not one `OR` over the run
+   * ids: a `kind` beside an OR of `(run_id, seq)` pairs sends SQLite to the
+   * `kind` index, and that shape took 7 s on a cold cache of a 5.9 GB profile.
+   * The exclusions are text matches, so each arm opens the payloads of its
+   * window's rows only, where a window over every listed run's rows would open
+   * the payload of EVERY one of them.
+   */
+  async ownFlowRows(
+    windows: readonly OwnFlowWindow[],
+    txEm?: EntityManager,
+  ): Promise<OwnFlowRow[]> {
     const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
       convertValues: false,
     });
-    const newestMessageOf = (runId: string) => {
-      let messages = db
+    const armOf = (window: OwnFlowWindow) => {
+      let rows = db
         .selectFrom('items')
         .select('id')
-        .where('run_id', '=', runId)
-        .where('kind', '=', 'message')
+        .where('run_id', '=', window.runId)
+        .where('kind', '=', window.kind)
         .where('deleted_at', 'is', null)
-        .where('payload', 'not like', '%parentToolUseId%')
+        .where('payload', 'not like', '%"parentToolUseId":%')
         .where('payload', 'not like', '%"callId":%');
-      if (role !== null) {
-        messages = messages.where('role', '=', role);
+      if (window.role !== undefined) {
+        rows = rows.where('role', '=', window.role);
       }
+      if (window.after !== undefined) {
+        rows = rows.where('seq', '>', window.after);
+      }
+      if (window.before !== undefined) {
+        rows = rows.where('seq', '<', window.before);
+      }
+      const order = window.newest === undefined ? 'asc' : 'desc';
       return db
         .selectFrom(
-          messages
-            .orderBy('seq', 'desc')
-            .orderBy('created_at', 'desc')
-            .orderBy('id', 'desc')
-            .limit(1)
+          rows
+            .orderBy('seq', order)
+            .orderBy('created_at', order)
+            .orderBy('id', order)
+            .limit(window.newest ?? window.oldest ?? 1)
             .as('arm'),
         )
         .select('arm.id');
     };
-    const runs = [...new Set(runIds)];
-    const heads = new Map<
-      string,
-      { seq: number; payload: string; createdAt: number }
-    >();
-    for (let at = 0; at < runs.length; at += ARMS_PER_READ) {
+    const found: OwnFlowRow[] = [];
+    for (let at = 0; at < windows.length; at += ARMS_PER_READ) {
       if (at > 0) {
         await yieldToEventLoop();
       }
-      const [first, ...rest] = runs
-        .slice(at, at + ARMS_PER_READ)
-        .map(newestMessageOf);
-      const newest = rest.reduce((union, arm) => union.unionAll(arm), first!);
+      const [first, ...rest] = windows.slice(at, at + ARMS_PER_READ).map(armOf);
+      const ids = rest.reduce((union, arm) => union.unionAll(arm), first!);
       const rows = await db
         .selectFrom('items')
-        .select(['run_id', 'seq', 'payload', 'created_at'])
-        .where('id', 'in', newest)
+        .select((eb) => [
+          'run_id',
+          'seq',
+          'kind',
+          'role',
+          'created_at',
+          'tool_name_lower',
+          eb
+            .case()
+            .when('kind', '=', 'tool_call')
+            .then('')
+            .else(eb.ref('payload'))
+            .end()
+            .as('payload'),
+        ])
+        .where('id', 'in', ids)
         .execute();
       for (const row of rows) {
-        heads.set(row.run_id, {
+        found.push({
+          runId: row.run_id,
           seq: row.seq,
+          kind: row.kind,
+          role: row.role,
+          toolName: row.tool_name_lower,
           payload: row.payload,
           createdAt: Number(row.created_at),
         });
       }
     }
-    return heads;
-  }
-
-  /**
-   * For each run named with a seq, the end of the second turn of its own flow
-   * that ended after that seq — the first turn begun after the one the seq was
-   * written in — as its seq and when; a run with fewer such turn ends is
-   * absent. A turn end a call's callee or a delegate wrote never counts.
-   *
-   * One statement per {@link ARMS_PER_READ} runs, each run its own `LIMIT 2`
-   * arm up its `(run_id, kind, seq)` index from the seq, as
-   * {@link newestMessagePerRun} reads.
-   */
-  async secondTurnEndAfterPerRun(
-    after: ReadonlyMap<string, number>,
-    txEm?: EntityManager,
-  ): Promise<Map<string, { seq: number; at: string }>> {
-    const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
-      convertValues: false,
-    });
-    const turnEndsOf = ([runId, seq]: [string, number]) =>
-      db
-        .selectFrom(
-          db
-            .selectFrom('items')
-            .select('id')
-            .where('run_id', '=', runId)
-            .where('kind', '=', 'turn_complete')
-            .where('seq', '>', seq)
-            .where('deleted_at', 'is', null)
-            .where('payload', 'not like', '%parentToolUseId%')
-            .where('payload', 'not like', '%"callId":%')
-            .orderBy('seq', 'asc')
-            .limit(2)
-            .as('arm'),
-        )
-        .select('arm.id');
-    const runs = [...after];
-    const ends = new Map<string, { seq: number; createdAt: number }[]>();
-    for (let at = 0; at < runs.length; at += ARMS_PER_READ) {
-      if (at > 0) {
-        await yieldToEventLoop();
-      }
-      const [first, ...rest] = runs
-        .slice(at, at + ARMS_PER_READ)
-        .map(turnEndsOf);
-      const ids = rest.reduce((union, arm) => union.unionAll(arm), first!);
-      const rows = await db
-        .selectFrom('items')
-        .select(['run_id', 'seq', 'created_at'])
-        .where('id', 'in', ids)
-        .execute();
-      for (const row of rows) {
-        const list = ends.get(row.run_id) ?? [];
-        list.push({ seq: row.seq, createdAt: Number(row.created_at) });
-        ends.set(row.run_id, list);
-      }
-    }
-    const second = new Map<string, { seq: number; at: string }>();
-    for (const [runId, list] of ends) {
-      const end = list.sort((a, b) => a.seq - b.seq)[1];
-      if (end !== undefined) {
-        second.set(runId, {
-          seq: end.seq,
-          at: new Date(end.createdAt).toISOString(),
-        });
-      }
-    }
-    return second;
+    return found.sort((a, b) => a.seq - b.seq);
   }
 
   /**
@@ -975,6 +928,39 @@ export class ItemDao extends BaseDao<Item> {
       }
     }
     return messages;
+  }
+
+  /** Each run's newest row's seq, whatever wrote it. A run with no rows is absent. */
+  async newestSeqPerRun(
+    runIds: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<Map<string, number>> {
+    const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
+      convertValues: false,
+    });
+    const seqs = new Map<string, number>();
+    for (const batch of idBatches([...new Set(runIds)])) {
+      const rows = await db
+        .selectFrom('runs as r')
+        .select((eb) => [
+          'r.id',
+          eb
+            .selectFrom('items as i')
+            .select('i.seq')
+            .whereRef('i.run_id', '=', 'r.id')
+            .orderBy('i.seq', 'desc')
+            .limit(1)
+            .as('seq'),
+        ])
+        .where('r.id', 'in', batch)
+        .execute();
+      for (const row of rows) {
+        if (row.seq !== null) {
+          seqs.set(row.id, row.seq);
+        }
+      }
+    }
+    return seqs;
   }
 
   /**

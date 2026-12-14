@@ -4656,11 +4656,23 @@ export interface CommandCenterCard {
      */
     report: string | null;
     /**
+     * report is the message its agent marked as the answer
+     * @type {boolean}
+     * @memberof CommandCenterCard
+     */
+    answered: boolean;
+    /**
      * 
      * @type {string}
      * @memberof CommandCenterCard
      */
     agentReport: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCard
+     */
+    later: string | null;
     /**
      * 
      * @type {string}
@@ -9094,6 +9106,7 @@ export const ItemKind = {
     Lessons: 'lessons',
     LessonOutcome: 'lesson_outcome',
     Milestone: 'milestone',
+    AnswerMark: 'answer_mark',
     UserFlag: 'user_flag'
 } as const;
 export type ItemKind = typeof ItemKind[keyof typeof ItemKind];

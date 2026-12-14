@@ -163,6 +163,7 @@ import { SurfaceBroker } from '../../agents/services/surface.broker';
 import { SurfaceService } from '../../agents/services/surface.service';
 import { TeamNoteBroker } from '../../agents/services/team-note.broker';
 import { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
+import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { TurnFolderService } from '../../agents/services/turn-folder.service';
 import { UserQuestionBroker } from '../../agents/services/user-question.broker';
@@ -459,6 +460,16 @@ import { TeamStoreService } from './team-store.service';
 type NodeOutcome = 'completed' | 'failed' | 'cancelled' | 'skipped';
 
 const STOPPED_BEFORE_LAUNCH = 'Team stopped before the agent could launch.';
+
+/** What the end of the lead's turn tells whoever is not looking at the run. */
+type LeadEnding = Pick<
+  RunStatusAnnounce,
+  'summary' | 'housekeeping' | 'answered'
+>;
+
+function quietly(quiet: boolean): LeadEnding {
+  return quiet ? { housekeeping: true } : {};
+}
 
 /**
  * The statuses a member's turn ENDS on — the ones an off-turn stretch may take
@@ -1197,6 +1208,8 @@ export class TeamExecutorService
     @Optional() private readonly notices?: NotifyBroker,
     /** Which accounts are known signed out. Optional for the positional specs. */
     @Optional() private readonly signIns?: AccountSignIns,
+    /** What the run answered, for its ending's words and whether it was news. */
+    @Optional() private readonly threadAnswers?: ThreadAnswerService,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -1528,7 +1541,7 @@ export class TeamExecutorService
       /** Null for a stretch inside a call still open: the member stays running. */
       restoreTo: NodeOutcome | null;
       /** Lets go of the run this stretch holds open; null when it holds none. */
-      release: (() => void) | null;
+      release: ((quiet?: boolean) => void) | null;
     }
   >();
 
@@ -1557,6 +1570,7 @@ export class TeamExecutorService
     on: boolean,
     announce = true,
     monitorProgress = false,
+    ending: LeadEnding = {},
   ): void {
     const roots = this.workingRoots.get(runId) ?? new Set<string>();
     if (roots.has(memberId) === on) {
@@ -1579,6 +1593,7 @@ export class TeamExecutorService
         ...(monitorProgress && roots.size === 0 && this.stillMonitoring(runId)
           ? { hostTurn: true }
           : {}),
+        ...(roots.size === 0 ? ending : {}),
       });
     }
     this.callBroker.reviewCallsWaiting(runId);
@@ -2409,6 +2424,26 @@ export class TeamExecutorService
       status,
       announce,
     );
+  }
+
+  /**
+   * What a run's ending says to whoever is not looking at it: the answer its
+   * card shows, and whether the turn that ended it brought nothing new.
+   */
+  private async endingWords(
+    runId: string,
+    status: RunStatus | NodeOutcome,
+    quiet: boolean,
+  ): Promise<LeadEnding> {
+    if (status !== 'completed') {
+      return {};
+    }
+    const ending = await this.threadAnswers?.endingOf(runId);
+    return {
+      summary: ending?.text ?? null,
+      ...quietly(quiet),
+      ...(ending?.answered === true ? { answered: true } : {}),
+    };
   }
 
   /**
@@ -5943,6 +5978,7 @@ export class TeamExecutorService
       memberId: string,
       on: boolean,
       monitorProgress = false,
+      ending: LeadEnding = {},
     ): void => {
       this.setRootWorking(
         runId,
@@ -5950,6 +5986,7 @@ export class TeamExecutorService
         on,
         on || !cancelRequested,
         !on && monitorProgress,
+        ending,
       );
     };
     /**
@@ -6626,7 +6663,7 @@ export class TeamExecutorService
      * calls after decrementing `liveSubTurns`; a second settle point of its own
      * would be one more place for a path to forget.
      */
-    const settleReopenedIfIdle = async (): Promise<void> => {
+    const settleReopenedIfIdle = async (quiet: boolean): Promise<void> => {
       if (!reopened || liveSubTurns > 0) {
         return;
       }
@@ -6661,6 +6698,7 @@ export class TeamExecutorService
             ...(wokenOnlyByMonitors && this.stillMonitoring(runId)
               ? { hostTurn: true }
               : {}),
+            ...(await this.endingWords(runId, status, quiet)),
           });
           if (closes) {
             await persistItem(null, 'turn_complete', null, {
@@ -6685,6 +6723,7 @@ export class TeamExecutorService
 
     const finishRunIfSettled = async (
       monitorProgress = false,
+      quiet = false,
     ): Promise<void> => {
       // Sub-turns stay OUT of the denominator, but a live one (a
       // fire-and-forget still streaming) holds the run open until it settles.
@@ -6692,7 +6731,7 @@ export class TeamExecutorService
         // The PASS is over, so there is nothing here left to roll up — but the
         // run may have woken since for work its own agents started, and this is
         // the one point every path reaches after decrementing `liveSubTurns`.
-        await settleReopenedIfIdle();
+        await settleReopenedIfIdle(quiet);
         return;
       }
       if (settled.size !== passMembers.length || liveSubTurns > 0) {
@@ -6772,16 +6811,14 @@ export class TeamExecutorService
             `team run ${runId}: pass ended by the daemon shutting down — left running for the next boot to close as interrupted`,
           );
         } else {
-          await this.setRunStatus(
-            em,
-            runId,
-            status,
-            monitorProgress &&
-              status === 'completed' &&
-              this.stillMonitoring(runId)
+          await this.setRunStatus(em, runId, status, {
+            ...(monitorProgress &&
+            status === 'completed' &&
+            this.stillMonitoring(runId)
               ? { hostTurn: true }
-              : {},
-          );
+              : {}),
+            ...(await this.endingWords(runId, status, quiet)),
+          });
           await persistItem(null, 'turn_complete', null, {
             usage: null,
             stopReason: `team_${status}`,
@@ -6823,7 +6860,7 @@ export class TeamExecutorService
         // After the status: leads going idle under a run still `running` is
         // the Manager replying with calls out, which marks the thread unread.
         for (const memberId of leadIds) {
-          markRootWorking(memberId, false, monitorProgress);
+          markRootWorking(memberId, false, monitorProgress, quietly(quiet));
         }
         // The aggregate handle MUST settle even if the final writes fail, or
         // the ProcessRegistry entry leaks and the run can never be re-driven.
@@ -6954,7 +6991,9 @@ export class TeamExecutorService
      * Null when the run must not wake (stopped, archived, or claimed by the
      * next pass); otherwise what lets go, once.
      */
-    const holdRunForStretch = async (): Promise<(() => void) | null> => {
+    const holdRunForStretch = async (): Promise<
+      ((quiet?: boolean) => void) | null
+    > => {
       if (cancelRequested) {
         return null;
       }
@@ -6974,14 +7013,14 @@ export class TeamExecutorService
         }
       }
       let held = true;
-      const release = (): void => {
+      const release = (quiet = false): void => {
         if (!held) {
           return;
         }
         held = false;
         stretchHolds.delete(release);
         liveSubTurns -= 1;
-        enqueue(() => finishRunIfSettled());
+        enqueue(() => finishRunIfSettled(false, quiet));
       };
       stretchHolds.add(release);
       return release;
@@ -7098,7 +7137,12 @@ export class TeamExecutorService
       try {
         await writeStretchEnding(held, endedByRow);
       } finally {
-        held.release?.();
+        held.release?.(
+          endedByRow &&
+            held.callId === null &&
+            leadIds.has(held.memberId) &&
+            (await this.threadAnswers?.endingOf(runId))?.quiet === true,
+        );
       }
     };
 
@@ -10278,7 +10322,17 @@ export class TeamExecutorService
             // after `settled`, so a message arriving on a real idle announce
             // finds the root settled, not "still starting".
             schedule();
-            enqueue(() => markRootWorking(node.id, false));
+            enqueue(async () => {
+              // Already idle once the pass rolled up, whose settle said the words.
+              if (this.workingRoots.get(runId)?.has(node.id) === true) {
+                markRootWorking(
+                  node.id,
+                  false,
+                  false,
+                  await this.endingWords(runId, outcome, false),
+                );
+              }
+            });
           }
         });
       });
@@ -11308,11 +11362,25 @@ export class TeamExecutorService
             );
           } finally {
             compactingNodes.delete(node.id);
+            const quiet =
+              outcome === 'completed' &&
+              leadIds.has(node.id) &&
+              (await this.threadAnswers?.endingOf(runId))?.quiet === true;
+            const ending = leadIds.has(node.id)
+              ? await this.endingWords(runId, outcome, quiet)
+              : {};
             liveSubTurns -= 1;
             try {
-              await finishRunIfSettled(monitorProgress);
+              await finishRunIfSettled(monitorProgress, quiet);
             } finally {
-              markRootWorking(node.id, false, monitorProgress);
+              // A settled run's ending has said the words already.
+              const saidBySettle = runFinished && liveSubTurns === 0;
+              markRootWorking(
+                node.id,
+                false,
+                monitorProgress,
+                saidBySettle ? quietly(quiet) : ending,
+              );
             }
           }
         });

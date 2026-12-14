@@ -9,6 +9,7 @@ import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
+import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { itemToWire } from '../../agents/utils/item-wire';
 import type { MemoryEventBus } from '../../memory/services/memory-events.bus';
 import type { MemoryFindingsService } from '../../memory/services/memory-findings.service';
@@ -110,6 +111,7 @@ describe('CommandCenterNoticesService', () => {
         new CommandCenterNoticeDao(db.em),
         new CommandCenterDoneDismissalDao(db.em),
         itemDao,
+        new ThreadAnswerService(db.em, itemDao),
         {
           list: vi.fn(() => Promise.resolve(shares)),
         } as unknown as ShareService,

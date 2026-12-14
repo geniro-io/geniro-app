@@ -15,12 +15,16 @@ import {
 
 describe('endingIsProvisional', () => {
   it('calls an ending with nothing left running final', () => {
-    expect(endingIsProvisional(0)).toBe(false);
+    expect(endingIsProvisional(0, false)).toBe(false);
   });
 
   it('calls one provisional while any background command runs — the agent may be waiting on it', () => {
-    expect(endingIsProvisional(1)).toBe(true);
-    expect(endingIsProvisional(3)).toBe(true);
+    expect(endingIsProvisional(1, false)).toBe(true);
+    expect(endingIsProvisional(3, false)).toBe(true);
+  });
+
+  it('calls one final whatever runs once the agent said its work is done', () => {
+    expect(endingIsProvisional(1, true)).toBe(false);
   });
 });
 

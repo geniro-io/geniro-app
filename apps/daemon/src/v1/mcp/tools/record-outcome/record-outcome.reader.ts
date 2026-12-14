@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
 import {
+  type AnswerMarkOutcome,
+  type AnswerMessage,
+  AnswerMessageSchema,
   RunOutcomeAcceptanceSchema,
   type RunOutcomeInput,
   type RunOutcomeWriteOutcome,
@@ -114,6 +117,42 @@ const ThreadOutcomeArgsSchema = z
       .optional(),
   })
   .strict();
+
+/**
+ * Take `answer` out of a call: it marks a message whatever else the call
+ * records, so the two other readers never see it.
+ */
+export function takeAnswer(
+  args: Record<string, unknown>,
+):
+  | { answer: AnswerMessage | null; rest: Record<string, unknown> }
+  | { error: string } {
+  const { answer, ...rest } = args;
+  if (answer === undefined || answer === null) {
+    return { answer: null, rest };
+  }
+  const read = AnswerMessageSchema.safeParse(answer);
+  return read.success
+    ? { answer: read.data, rest }
+    : {
+        error:
+          'answer is "final" (the message you end this turn with) or "previous" (the last message you wrote before this call)',
+      };
+}
+
+/** The receipt for a marked answer that was not refused. */
+export function answerMarkResultText(
+  message: AnswerMessage,
+  outcome:
+    Exclude<AnswerMarkOutcome, { status: 'refused' }> | HostSinkUnavailable,
+): string {
+  if (outcome.status === 'unavailable') {
+    return `Answer not marked: ${outcome.reason}.`;
+  }
+  return message === 'final'
+    ? 'The message you end this turn with is marked as the answer: write the whole answer in it, and nothing after it.'
+    : "Your last message before this call is marked as the answer: the user reads it on the thread's card, so do not repeat it or point back to it.";
+}
 
 /** Whether a call records how the thread ended rather than a pull request. */
 export function isThreadOutcomeCall(args: Record<string, unknown>): boolean {

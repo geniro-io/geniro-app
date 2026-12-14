@@ -113,6 +113,20 @@ export function InboxCardTop({
 const SECTION_LABEL_CLASS =
   'flex items-center gap-[5px] text-[11.5px] font-semibold tracking-[.02em] text-muted-foreground';
 
+/** How much of a marked answer a card shows before Show full answer. */
+const ANSWER_LINES = 6;
+
+export interface InboxCardSummary {
+  text: string;
+  folded: boolean;
+  /** The agent marked `text` as the answer. */
+  answered?: boolean;
+  /** What the agent wrote after the answer without marking it. */
+  later?: string | null;
+  /** Set when `text` was read from the thread's newest reply rather than its recorded outcome. */
+  updatedAt?: string | null;
+}
+
 /**
  * What happened and what is needed from the user: the agent's own summary,
  * then what it said the user must decide or do, or that nothing is needed.
@@ -125,8 +139,8 @@ export function InboxCardOutcome({
   reply = null,
   memoryKey,
 }: {
-  /** Markdown; a recorded summary is short, a fallback report is folded. `updatedAt` marks one read from the thread's newest reply rather than its recorded outcome. */
-  summary: { text: string; folded: boolean; updatedAt?: string | null } | null;
+  /** Markdown; a recorded summary is short, a message of the agent's is folded. */
+  summary: InboxCardSummary | null;
   needsYou: string | null;
   /** The user's message to the thread written after its outcome. */
   reply?: { text: string; at: string } | null;
@@ -138,6 +152,7 @@ export function InboxCardOutcome({
     return null;
   }
   const updatedAt = summary?.updatedAt ?? null;
+  const later = plainFirstLine(summary?.later ?? null);
   return (
     <div
       data-slot="inbox-card-outcome"
@@ -147,7 +162,17 @@ export function InboxCardOutcome({
           data-slot="inbox-card-what-happened"
           className="flex min-w-0 flex-col gap-1">
           <h4 className={SECTION_LABEL_CLASS}>
-            What happened
+            {summary.answered === true ? (
+              <>
+                <Check
+                  aria-hidden="true"
+                  className="size-[13px] text-success"
+                />
+                Answer
+              </>
+            ) : (
+              'What happened'
+            )}
             {updatedAt === null ? null : (
               <time
                 dateTime={updatedAt}
@@ -160,8 +185,9 @@ export function InboxCardOutcome({
           {summary.folded ? (
             <ClampedMarkdown
               text={summary.text}
-              lines={3}
+              lines={summary.answered === true ? ANSWER_LINES : 3}
               slot="inbox-card-summary"
+              more={summary.answered === true ? 'Show full answer' : undefined}
               className="text-[15.5px] leading-[1.45] text-foreground"
               toggleClassName="text-[12px]"
               memoryKey={memoryKey}
@@ -169,6 +195,15 @@ export function InboxCardOutcome({
           ) : (
             <p className="text-[15.5px] leading-[1.45] wrap-anywhere text-foreground">
               {summary.text}
+            </p>
+          )}
+          {later === null ? null : (
+            <p
+              data-slot="inbox-card-later"
+              title={summary.later ?? undefined}
+              className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+              <span className="shrink-0">Since then:</span>
+              <span className="min-w-0 truncate">{later}</span>
             </p>
           )}
         </section>
@@ -256,6 +291,13 @@ export function InboxCardPages({
       />
     </section>
   );
+}
+
+function plainFirstLine(text: string | null): string | null {
+  const line = firstLine(text ?? '')
+    .replace(/^#+\s*|[*_`]+/g, '')
+    .trim();
+  return line === '' ? null : line;
 }
 
 function firstLine(text: string): string {

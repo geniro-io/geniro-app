@@ -52,6 +52,7 @@ export function useRunNotifications<TRun extends { id: string }>({
   quiet,
   settling,
   shellsOpenOf,
+  answered,
   notices,
   activeRunId,
 }: {
@@ -96,6 +97,11 @@ export function useRunNotifications<TRun extends { id: string }>({
    * know announces every ending as final.
    */
   shellsOpenOf?: (run: TRun) => number;
+  /**
+   * Runs whose agent had said its work is done by their last settle: such an
+   * ending is final, whatever commands still run.
+   */
+  answered?: ReadonlySet<string>;
   /**
    * Notifications the AGENT asked for (`notify_user`), oldest first. Each is
    * posted once, and the ending of the turn that sent one is not announced a
@@ -200,7 +206,10 @@ export function useRunNotifications<TRun extends { id: string }>({
       if (watching(trigger.runId)) {
         return;
       }
-      const provisional = endingIsProvisional(stillRunning);
+      const provisional = endingIsProvisional(
+        stillRunning,
+        answered?.has(trigger.runId) === true,
+      );
       post({
         kind: trigger.kind,
         runId: trigger.runId,
@@ -260,6 +269,7 @@ export function useRunNotifications<TRun extends { id: string }>({
     quiet,
     settling,
     shellsOpenOf,
+    answered,
   ]);
 }
 

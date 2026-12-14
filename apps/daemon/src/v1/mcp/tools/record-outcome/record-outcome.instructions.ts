@@ -3,7 +3,17 @@ export function recordOutcomeInstructions(): string {
   return (
     'Record how this thread ended, or where one pull request of it stands — a structured record ' +
     'geniro keeps with the run, shows on it, and counts in its statistics. Use it when a task ' +
-    'ends, and when a pull request you opened moves. Two kinds of call. ' +
+    'ends, when a pull request you opened moves, and whenever you answer the user. Three things it ' +
+    'records, in one call or apart. ' +
+    'The answer: `answer` marks the one message that says what the user asked to know or have done — ' +
+    "findings, an explanation, a report, or a short yes. The thread shows it as the answer, and the thread's " +
+    'card in the command center and the Inbox, its notification and whoever follows the thread show ' +
+    'exactly that message, whole, so the user need not open the thread. Send `answer: "final"` as your last ' +
+    'tool call, then write the whole answer in one message and end your turn. When the answer is already ' +
+    'written, send `answer: "previous"`. Never mark a line about stages, goals or monitors, or one that ' +
+    'points elsewhere ("see above"), and never write one after the answer. The mark stands until the user ' +
+    'writes again or you mark another message, so mark again only when a later turn brings news that ' +
+    'changes the answer. An agent answering a call marks nothing: its reply goes to its caller. ' +
     'A thread outcome: `outcome` (`success`, `partial`, `failed` or `abandoned`) and a `summary` ' +
     'of what was done and what is left, once at the very end of a task, or when the user calls it ' +
     'off; a later call replaces it. When the user writes to the thread after you recorded it and a later ' +

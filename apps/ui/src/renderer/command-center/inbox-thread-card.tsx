@@ -135,7 +135,10 @@ export function InboxThreadCard({
   const outcome = kind === 'failed' ? null : (card.run.outcome ?? null);
   const reply = kind === 'failed' ? null : (card.reply ?? null);
   const outdated = kind !== 'failed' && outcomeOutdatedOf(card);
-  const recorded = outdated ? null : nonEmpty(outcome?.summary);
+  const answer =
+    kind !== 'failed' && card.answered ? nonEmpty(card.report) : null;
+  const recorded =
+    outdated || answer !== null ? null : nonEmpty(outcome?.summary);
   const fallback =
     kind === 'failed'
       ? nonEmpty(card.failure)
@@ -235,15 +238,22 @@ export function InboxThreadCard({
         />
         <InboxCardOutcome
           summary={
-            recorded !== null
-              ? { text: recorded, folded: false }
-              : fallback === null
-                ? null
-                : {
-                    text: fallback,
-                    folded: true,
-                    updatedAt: outdated ? at : null,
-                  }
+            answer !== null
+              ? {
+                  text: answer,
+                  folded: true,
+                  answered: true,
+                  later: card.later,
+                }
+              : recorded !== null
+                ? { text: recorded, folded: false }
+                : fallback === null
+                  ? null
+                  : {
+                      text: fallback,
+                      folded: true,
+                      updatedAt: outdated ? at : null,
+                    }
           }
           needsYou={
             kind === 'failed'

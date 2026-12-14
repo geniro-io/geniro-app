@@ -30,6 +30,7 @@ import {
 } from '../../v1/agents/utils/host-question';
 import { KEPT_AS_REPORT } from '../../v1/agents/utils/keep-as-report';
 import { pullRequestOutcomeKey } from '../../v1/agents/utils/pull-request-capture';
+import { STAGE_REMINDER_ROW } from '../../v1/agents/utils/thread-answer';
 import {
   carriesUsage,
   usageFiguresFrom,
@@ -2321,6 +2322,44 @@ const INBOX_DECISION_REPORT = [
   'Labels on the pull request: `ready-for-review` and `billing`. The ship label `needs-ship-label` is the one still missing.',
 ].join('\n');
 
+const INBOX_MARKED_NEEDS = 'Decide whether to backfill the March export.';
+
+const INBOX_MARKED_REPORT = [
+  'The billing export was reconciled with the ledger. Eleven months match to the cent; March is short by two invoices, both refunded the day they were issued, so the export left them out while the ledger still counts them.',
+  '',
+  'The full run and its checksum are in [the export notes](https://example.com/acme/billing-export/notes).',
+  '',
+  '| Month | Invoices | Export total | Ledger total | Difference |',
+  '| --- | --- | --- | --- | --- |',
+  '| January | 1,204 | 48,310.00 | 48,310.00 | 0.00 |',
+  '| February | 1,118 | 45,902.50 | 45,902.50 | 0.00 |',
+  '| March | 1,297 | 51,884.00 | 51,983.00 | -99.00 |',
+  '| April | 1,233 | 49,120.00 | 49,120.00 | 0.00 |',
+  '| May | 1,281 | 50,744.50 | 50,744.50 | 0.00 |',
+  '| June | 1,190 | 47,615.00 | 47,615.00 | 0.00 |',
+  '| July | 1,246 | 49,873.00 | 49,873.00 | 0.00 |',
+  '| August | 1,302 | 52,090.50 | 52,090.50 | 0.00 |',
+  '| September | 1,257 | 50,318.00 | 50,318.00 | 0.00 |',
+  '| October | 1,344 | 53,702.00 | 53,702.00 | 0.00 |',
+  '| November | 1,276 | 50,960.50 | 50,960.50 | 0.00 |',
+  '| December | 1,389 | 55,441.00 | 55,441.00 | 0.00 |',
+  '',
+  '### Why March differs',
+  '',
+  ...[
+    'Both missing invoices were voided and reissued within a minute of each other. The export reads the invoice table after the void, so the original row is gone by the time it looks, while the ledger keeps the original entry and books the reversal separately.',
+    'The reversal entries are booked against April, which is why April still matches: the export never counted the original invoices, and the ledger counts their reversal in the next month. Fixing March alone would therefore move the difference into April unless the reversal is exported too.',
+    'No other month has a void inside it. The check ran over every invoice of the year, not a sample, and it compares the two sides row by row rather than by total, so two errors that cancel each other would still show.',
+    'Backfilling writes two rows into the March file and two reversal rows into April, then rebuilds the manifest and its checksum. The files already sent to the accountant would no longer match the manifest, so they would need to be sent again.',
+    'Leaving it as it is keeps the files as sent. The difference is then documented in the export notes, and the next export run reports voids in their own column so the same gap cannot open again.',
+    'Either way the fix for new months is in place: a void and its reissue are both exported, and the manifest names how many rows each kind added. The test for it uses the two March invoices as its fixture.',
+    'The reconciliation itself is repeatable. It reads the export files and a copy of the ledger, writes nothing, and takes about four minutes for a year of invoices on the staging copy.',
+    'Three things were checked besides the totals. Every exported row has a ledger entry, every ledger entry dated inside the year has a row or a documented reason, and the manifest counts agree with both sides. Refunds are exported as negative rows, so a refunded invoice nets to zero in its month instead of disappearing from the file.',
+    'The one place the two sides can still drift is the currency rounding on reissued invoices: the ledger rounds each line and the export rounds the invoice total. No invoice this year was affected, and the export now rounds per line as well, so the two methods agree by construction from the next run onward.',
+  ].flatMap((paragraph) => [paragraph, '']),
+  'What is left for you: decide whether the two March invoices are backfilled.',
+].join('\n');
+
 /** Writes one page of a seeded thread's run and returns the key that opens it. */
 function writeSeededPage(
   userDataDir: string,
@@ -2492,6 +2531,96 @@ function writeInboxCards(
     before: [say('Update the vendor contact list from the March sheet.')],
     summary: 'Vendor contacts updated from the March sheet.',
     report: 'The vendor contact list now matches the March sheet.',
+  });
+  writeFinishedThread(em, cwd, {
+    id: 'stand-inbox-marked',
+    title: 'Reconcile the billing export',
+    minutesAgo: 38,
+    team: RICH_TEAM_RUN,
+    memberId: 'lead',
+    before: [
+      say('Reconcile the billing export with the ledger.'),
+      leadOf({
+        kind: 'answer_mark',
+        payload: { message: 'final', nodeId: 'lead' },
+      }),
+    ],
+    summary: 'The export matches the ledger except for two March invoices.',
+    needsYou: INBOX_MARKED_NEEDS,
+    report: INBOX_MARKED_REPORT,
+    after: (
+      [
+        {
+          kind: 'system',
+          payload: {
+            severity: 'info',
+            message: STAGE_REMINDER_ROW,
+            woke: true,
+          },
+        },
+        {
+          kind: 'tool_call',
+          payload: {
+            id: 'inbox-move-stage',
+            name: 'mcp__geniro__move_stage',
+            input: { stage: 'review', action: 'complete' },
+          },
+        },
+        {
+          kind: 'stage_change',
+          payload: {
+            action: 'complete',
+            stageId: 'review',
+            stageTitle: 'Review',
+            text: 'The reconciliation is checked.',
+            rev: 1,
+            by: { kind: 'agent', nodeId: 'lead' },
+          },
+        },
+        {
+          kind: 'tool_result',
+          payload: {
+            id: 'inbox-move-stage',
+            name: 'mcp__geniro__move_stage',
+            result: 'Review is complete.',
+            isError: false,
+          },
+        },
+        reply('Stage closed.'),
+        turnComplete(),
+      ] satisfies SeedItem[]
+    ).map(leadOf),
+  });
+  writeFinishedThread(em, cwd, {
+    id: 'stand-inbox-unmarked',
+    title: 'Watch the export job',
+    minutesAgo: 58,
+    before: [say('Run the export job and watch its first night.')],
+    summary: 'The export job ran overnight and its manifest matches.',
+    report:
+      'The export job ran overnight: 1,297 invoices written for March, the manifest matches, and no row was skipped. The next run starts at 02:00.',
+    recordedAfter: true,
+    after: [
+      {
+        kind: 'system',
+        payload: {
+          severity: 'info',
+          message: 'Export job · monitor m1: 1 line.',
+          monitors: [
+            {
+              id: 'm1',
+              description: 'Export job',
+              event: 'batch',
+              lines: ['export 2026-03: done'],
+              omitted: 0,
+            },
+          ],
+          woke: true,
+        },
+      },
+      reply('Still green.'),
+      turnComplete(),
+    ],
   });
   const samplesKey = writeSeededPage(
     userDataDir,
@@ -4502,6 +4631,16 @@ const RICH_TEAM = TeamSchema.parse({
   ],
 });
 
+const RICH_TEAM_RUN: TeamRunSpec = {
+  teamId: RICH_TEAM_ID,
+  snapshot: teamSnapshotOf(RICH_TEAM),
+  members: [
+    { id: 'lead', agentKind: AgentKind.Claude },
+    { id: 'builder', agentKind: AgentKind.Claude },
+    { id: 'reviewer', agentKind: AgentKind.Codex },
+  ],
+};
+
 const RICH_PULL_REQUEST = commandCenterPullRequest(14292);
 
 const RICH_QUESTIONS: HostQuestion[] = [
@@ -4708,15 +4847,7 @@ function writeRichThread(
     minutesAgo: 2,
     cwd: REPO_ROOT,
     pullRequests: [RICH_PULL_REQUEST],
-    team: {
-      teamId: RICH_TEAM_ID,
-      snapshot: teamSnapshotOf(RICH_TEAM),
-      members: [
-        { id: 'lead', agentKind: AgentKind.Claude },
-        { id: 'builder', agentKind: AgentKind.Claude },
-        { id: 'reviewer', agentKind: AgentKind.Codex },
-      ],
-    },
+    team: RICH_TEAM_RUN,
     items,
   });
   writeReleaseSurface(em, runId, 'lead', items);
@@ -5306,6 +5437,7 @@ function richThreadItems(
       teamSlug: RICH_TEAM_ID,
       ...own,
     }),
+    lead('answer_mark', { message: 'final', nodeId: 'lead' }),
     lead('message', { text: RICH_REPORT }, 'assistant'),
     lead('turn_complete', usage(1.84, 26)),
     leadTurn('completed'),

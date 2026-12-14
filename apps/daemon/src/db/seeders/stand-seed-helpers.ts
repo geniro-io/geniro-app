@@ -27,6 +27,7 @@ import {
   fixtureId,
   reply,
   type SeedItem,
+  type TeamRunSpec,
   turnComplete,
   writeChat,
 } from './ui-fixtures.seeder';
@@ -283,25 +284,35 @@ export function writeFinishedThread(
     report: string;
     extra?: Parameters<typeof writeChat>[1]['extra'];
     closingTurn?: SeedItem;
+    /** A team run, and the member that answers it. */
+    team?: TeamRunSpec;
+    memberId?: string;
+    /** Rows of the turns that followed the answer. */
+    after?: SeedItem[];
+    /** The outcome was recorded after the report rather than before it. */
+    recordedAfter?: true;
   },
 ): SeedItem[] {
-  const outcomeItem: SeedItem = {
+  const own = (item: SeedItem): SeedItem =>
+    spec.memberId === undefined ? item : { ...item, memberId: spec.memberId };
+  const outcomeItem = own({
     kind: 'thread_outcome',
     payload: {
       kind: 'success',
       summary: spec.summary,
-      teamSlug: null,
-      nodeId: SINGLE_AGENT_NODE,
+      teamSlug: spec.team?.teamId ?? null,
+      nodeId: spec.memberId ?? SINGLE_AGENT_NODE,
       conversationId: null,
       ...(spec.needsYou === undefined ? {} : { needsYou: spec.needsYou }),
       ...(spec.mainPage === undefined ? {} : { mainPage: spec.mainPage }),
     },
-  };
+  });
+  const report = own(reply(spec.report));
   const items = [
     ...spec.before,
-    outcomeItem,
-    reply(spec.report),
-    spec.closingTurn ?? turnComplete(),
+    ...(spec.recordedAfter ? [report, outcomeItem] : [outcomeItem, report]),
+    own(spec.closingTurn ?? turnComplete()),
+    ...(spec.after ?? []),
   ];
   writeChat(em, {
     id: spec.id,
@@ -310,6 +321,7 @@ export function writeFinishedThread(
     minutesAgo: spec.minutesAgo,
     cwd,
     items,
+    team: spec.team,
     extra: spec.extra,
   });
   const runId = spec.runId ?? fixtureId(spec.id);

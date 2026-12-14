@@ -6932,6 +6932,67 @@ export const ThreadOutcomePayloadSchema = z.object({
 export type ThreadOutcomePayload = z.infer<typeof ThreadOutcomePayloadSchema>;
 
 /**
+ * Which message of its own an agent marks as the answer the user asked for:
+ * `final`, the one it ends this turn with, or `previous`, the last one it
+ * wrote before the call.
+ */
+export const AnswerMessageSchema = z.enum(['final', 'previous']);
+export type AnswerMessage = z.infer<typeof AnswerMessageSchema>;
+
+/**
+ * An `answer_mark` row: the agent marked one message of its thread as the
+ * answer with `record_outcome`. It names the message by its place, since the
+ * `final` one is not written yet.
+ *
+ * TWIN PARSER: apps/ui/src/renderer/chats/answer-mark.ts (`markedAnswerSeqs`),
+ * which marks the same message in the transcript.
+ */
+export const AnswerMarkPayloadSchema = z.object({
+  message: AnswerMessageSchema,
+  nodeId: z.string(),
+  scriptCallId: z.string().optional(),
+});
+export type AnswerMarkPayload = z.infer<typeof AnswerMarkPayloadSchema>;
+
+export type AnswerMarkOutcome =
+  { status: 'recorded'; seq: number } | { status: 'refused'; reason: string };
+
+/** What a thread's agent told the user last that still matters. */
+export interface ThreadAnswer {
+  /** The message's seq. */
+  seq: number;
+  text: string;
+  /** The agent marked it as the answer; false when geniro picked it. */
+  marked: boolean;
+  /** News the agent wrote after the answer it marked and did not mark. */
+  later: string | null;
+}
+
+/** Rows of one kind of a run's own flow, `ItemDao.ownFlowRows`. */
+export interface OwnFlowWindow {
+  runId: string;
+  kind: ItemKind;
+  role?: 'assistant' | 'user';
+  after?: number;
+  before?: number;
+  /** The newest this many, or (without it) the `oldest` this many. */
+  newest?: number;
+  oldest?: number;
+}
+
+export interface OwnFlowRow {
+  runId: string;
+  seq: number;
+  kind: ItemKind;
+  role: string | null;
+  /** A tool call's name, lower-cased; null for any other row, or one not stamped yet. */
+  toolName: string | null;
+  /** Empty for a tool call. */
+  payload: string;
+  createdAt: number;
+}
+
+/**
  * The code-mode script call a row of Geniro's own was written for: the `id` of
  * that call's own `tool_call` row (`<execute call id>#<n>`). Carried on the row
  * as `payload.scriptCallId`, top level, so the transcript draws the row inside
@@ -7106,6 +7167,8 @@ export interface HostRowWire {
    * `apps/ui/src/renderer/chats/system-payload.ts`.
    */
   lateResult?: true;
+  /** The turn only tells the agent that a background command of its own ended. */
+  commandEnd?: true;
   callId?: string;
   /** The callee conversation the monitor belongs to — what a restart's note is owed to. */
   conversationId?: string;
@@ -9230,7 +9293,9 @@ export interface RunStatusEvent {
    * the last sentence it was given, so a `/compact` turn, which produces no
    * assistant message at all, notified with the answer from before the
    * compaction. Every terminal write therefore carries the field; every
-   * non-terminal one omits it (`writeRunStatus` is the one place that decides).
+   * non-terminal one omits it (`writeRunStatus` is the one place that decides),
+   * except a team's leads-idle announce (`rootsWorking: 0` with its calls still
+   * out), which says what the lead's turn ended with.
    *
    * Untrimmed and unbounded here on purpose: what fits in a banner is the
    * presenting side's decision, and truncating twice would leave the transcript
@@ -9274,8 +9339,11 @@ export interface RunStatusEvent {
    */
   preview?: string;
   /**
-   * True when the turn that reached this status produced NOTHING but the CLI's
-   * own context compaction — absent on every other announce, settle or not.
+   * True when the turn that reached this status brought the user nothing: the
+   * CLI's own context compaction alone, or a turn geniro opened that only closed
+   * a stage or repeated what was said (`ThreadAnswerService.endingOf`).
+   * Absent on every other announce, settle or not; also said on a team's
+   * leads-idle announce (`rootsWorking: 0`).
    *
    * Housekeeping is the word the compaction event already uses for itself, and
    * it is the whole point: `/compact` is an ordinary turn on the wire (the
@@ -9295,6 +9363,13 @@ export interface RunStatusEvent {
    * doing real work, which must still announce itself.
    */
   housekeeping?: boolean;
+  /**
+   * True when the agent had said its work is done by the end of this turn: it
+   * marked its answer or recorded the thread's outcome since the user last
+   * wrote. A command it left running is then not what it waits for, so the
+   * client posts this ending as final rather than provisionally.
+   */
+  answered?: boolean;
   /**
    * True when this status is being HANDED BACK rather than newly reached —
    * absent on every other announce.

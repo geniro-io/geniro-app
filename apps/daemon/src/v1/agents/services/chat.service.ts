@@ -390,6 +390,7 @@ import { SurfaceBroker, type SurfaceDrawer } from './surface.broker';
 import { SurfaceService } from './surface.service';
 import { TeamBuilderBroker } from './team-builder.broker';
 import { TeamProposalBroker } from './team-proposal.broker';
+import { ThreadAnswerService } from './thread-answer.service';
 import { ThreadInboxService } from './thread-inbox.service';
 import { TurnFolderService } from './turn-folder.service';
 import { UserQuestionBroker } from './user-question.broker';
@@ -1089,6 +1090,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly profiles?: ProfileIdentityService,
     /** Which accounts are known signed out. Optional for the positional specs. */
     @Optional() private readonly signIns?: AccountSignIns,
+    /** What the chat answered, for its settle's words and whether it was news. */
+    @Optional() private readonly threadAnswers?: ThreadAnswerService,
   ) {}
 
   /**
@@ -5533,7 +5536,16 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // terminal event it existed for want of.
       this.clearDelegateLease(runId);
       if (this.offTurnRuns.delete(runId)) {
-        await this.setRunStatus(em, runId, settled);
+        const ending =
+          settled === 'completed'
+            ? await this.threadAnswers?.endingOf(runId)
+            : undefined;
+        await this.setRunStatus(em, runId, settled, {
+          summary:
+            event.type === 'error' ? event.message : (ending?.text ?? null),
+          housekeeping: ending?.quiet === true,
+          answered: ending?.answered === true,
+        });
         // A continuation the CLI opened by itself grows the context as much as
         // a turn the user sent, so it is checked on the same terms.
         if (settled === 'completed') {
@@ -9300,11 +9312,20 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             if (status) {
               // What the settle SAYS, for whoever is not looking at this chat.
               // A failure speaks for itself; a completion is summarised by the
-              // agent's own closing words, which is the only text that answers
-              // "what happened" without opening the thread.
+              // thread's answer, as its card shows it, which is the only text
+              // that says "what happened" without opening the thread.
+              const ending =
+                status === 'completed'
+                  ? await this.threadAnswers?.endingOf(runId)
+                  : undefined;
+              const said =
+                lastAgentText === null ? null : (ending?.text ?? lastAgentText);
               await this.setRunStatus(em, runId, status, {
-                summary: event.type === 'error' ? event.message : lastAgentText,
-                housekeeping: compactionRows > 0 && workRows === 0,
+                summary: event.type === 'error' ? event.message : said,
+                housekeeping:
+                  ending?.quiet === true ||
+                  (compactionRows > 0 && workRows === 0),
+                answered: ending?.answered === true,
                 hostTurn:
                   options.hostRow !== undefined &&
                   wakesOnMonitorProgress(options.hostRow) &&

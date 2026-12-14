@@ -171,6 +171,7 @@ export class CommandEndWakeService {
       row: {
         severity: 'info',
         message: commandEndWakeMessage(carried.size),
+        commandEnd: true,
         woke: true,
       },
       note: null,

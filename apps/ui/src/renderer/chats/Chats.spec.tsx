@@ -15666,6 +15666,63 @@ describe('Chats queued messages — a team run', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
+  it('never tells a team’s last answer as the words of its next turn', async () => {
+    teamApi.listTeamRuns.mockResolvedValue([
+      {
+        id: 'w1',
+        status: 'completed',
+        rootsWorking: 0,
+        awaitingCalls: 0,
+        shellsOpen: 0,
+        awaiting: null,
+        attentionAt: null,
+        seenAt: null,
+        title: null,
+        agentKind: null,
+        teamId: 'review-team',
+        cwd: '/proj',
+        model: null,
+        createdAt: 'later',
+        updatedAt: 'later',
+        lastMessage: null,
+      },
+    ]);
+    const { client, emitRunStatus } = makeClient();
+    await mount(client);
+    const emit = async (event: Partial<RunStatusEvent>): Promise<void> => {
+      await act(async () => {
+        emitRunStatus({ runId: 'w1', status: null, ...event });
+      });
+    };
+    const bodies = () =>
+      notify.mock.calls.map((call: unknown[]) => {
+        const sent = call[0] as { body: string; retractable?: boolean };
+        return [sent.body, sent.retractable === true];
+      });
+
+    await emit({ status: 'running' });
+    notify.mockClear();
+    await emit({ status: 'completed', summary: 'Answer A', answered: true });
+    expect(bodies()).toEqual([['Answer A', false]]);
+
+    await emit({ status: 'running', rootsWorking: 1 });
+    await emit({ shellsOpen: 1 });
+    await emit({ rootsWorking: 0 });
+    expect(bodies().at(-1)).toEqual([
+      'The turn finished — 1 command still running.',
+      true,
+    ]);
+
+    await emit({ rootsWorking: 1 });
+    await emit({ shellsOpen: 0 });
+    await emit({ rootsWorking: 0, summary: 'The builder is on it.' });
+    expect(bodies().at(-1)).toEqual(['The builder is on it.', false]);
+
+    await emit({ rootsWorking: 1 });
+    await emit({ rootsWorking: 0 });
+    expect(bodies().at(-1)).toEqual(['The turn finished.', false]);
+  });
+
   it('posts no banner when its leads go idle after a turn only a running monitor woke, and one again after a turn that is news', async () => {
     teamApi.listTeamRuns.mockResolvedValue([
       {

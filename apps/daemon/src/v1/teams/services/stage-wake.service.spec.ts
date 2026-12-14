@@ -7,6 +7,10 @@ import type {
 } from '../../agents/chat.types';
 import type { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { HostWakeBus } from '../../agents/services/host-wake.bus';
+import {
+  STAGE_REMINDER_ROW,
+  wakeKindOf,
+} from '../../agents/utils/thread-answer';
 import { member, teamOf } from '../__tests__/team-builders';
 import type { StageMoveResult, Team } from '../teams.types';
 import type { StageMoved } from '../teams.types';
@@ -283,6 +287,20 @@ describe('StageWakeService.nudgeIfStalled', () => {
     expect(h.published[0]!.prompt).toContain(
       'Stage Build is still open: finish it with move_stage, skip it with a reason, or say what blocks it.',
     );
+    expect(h.published[0]!.prompt).toContain(
+      "What you already told the user stands on this thread's card: do not repeat it or point back to it.",
+    );
+    expect(h.published[0]!.prompt).toContain(
+      'when it cannot move, say what blocks it or what you need from the user.',
+    );
+    expect(h.published[0]!.row.message).toBe(STAGE_REMINDER_ROW);
+    expect(h.published[0]!.prompt).toContain(
+      'one short line, which you do not mark as the answer',
+    );
+    expect(h.published[0]!.prompt).toContain(
+      'an answer they have not had yet, mark it: record_outcome({answer: "final"})',
+    );
+    expect(wakeKindOf('system', h.published[0]!.row)).toBe('reminder');
     expect(h.notified).toEqual([]);
 
     await h.service.nudgeIfStalled('run-1');

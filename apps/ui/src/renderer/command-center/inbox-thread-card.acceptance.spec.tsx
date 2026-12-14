@@ -332,6 +332,60 @@ describe('the Inbox thread card, as the user meets it', () => {
     expect(el.querySelector('[data-slot="inbox-card-your-reply"]')).toBeNull();
   });
 
+  it('a finished card whose agent marked an answer shows that answer whole on the card, and keeps the decision', async () => {
+    const answer = Array.from(
+      { length: 60 },
+      (_, n) => `Line ${n}: what the change does.`,
+    ).join('\n\n');
+    const el = await draw(
+      finishedCard('r-answer', {
+        outcome: {
+          summary: 'The recorded summary.',
+          needsYou: 'Decide whether to merge PR #412.',
+        },
+        report: answer,
+        answered: true,
+      }),
+      'r-answer',
+    );
+
+    const section = slot(el, 'inbox-card-what-happened');
+    expect(section.querySelector('h4')?.textContent).toBe('Answer');
+    expect(section.textContent).not.toContain('The recorded summary.');
+    expect(el.querySelector('[data-slot="inbox-card-report"]')).toBeNull();
+    const summary = slot(section, 'inbox-card-summary');
+    expect(summary.dataset.clamped).toBe('true');
+    const toggle = slot(section, 'inbox-card-summary-toggle');
+    expect(toggle.textContent).toContain('Show full answer');
+    act(() => toggle.click());
+    expect(summary.dataset.clamped).toBeUndefined();
+    expect(summary.textContent).toContain('Line 59: what the change does.');
+    expect(slot(el, 'inbox-card-needs-you').textContent).toContain(
+      'Decide whether to merge PR #412.',
+    );
+    expect(el.querySelector('[data-slot="inbox-card-later"]')).toBeNull();
+  });
+
+  it('a short marked answer needs no toggle, and unmarked news after it stands under it in one line', async () => {
+    const el = await draw(
+      finishedCard('r-short', {
+        report: 'Yes, done.',
+        answered: true,
+        later: '**The deploy failed** on the last step.\n\nMore below.',
+      }),
+      'r-short',
+    );
+
+    const section = slot(el, 'inbox-card-what-happened');
+    expect(section.textContent).toContain('Yes, done.');
+    expect(
+      section.querySelector('[data-slot="inbox-card-summary-toggle"]'),
+    ).toBeNull();
+    expect(slot(el, 'inbox-card-later').textContent).toBe(
+      'Since then:The deploy failed on the last step.',
+    );
+  });
+
   it('the main page comes first and is tagged Main; each page names its kind; one page carries no Main tag', async () => {
     const el = await draw(
       finishedCard('r-pages', {

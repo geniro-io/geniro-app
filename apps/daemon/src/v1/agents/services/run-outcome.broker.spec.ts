@@ -835,3 +835,63 @@ describe('RunOutcomeBroker — how the thread ended', () => {
     );
   });
 });
+
+describe('RunOutcomeBroker — the answer mark', () => {
+  it('writes an answer_mark row in the marking member’s transcript, naming the message and the member', async () => {
+    const harness = setUp();
+    harness.broker.register('run-1', 'manager', sinkFor(harness));
+
+    const marked = await harness.broker.markAnswer(
+      'run-1',
+      'manager',
+      'manager',
+      'previous',
+    );
+
+    expect(marked).toEqual({ status: 'recorded', seq: 101 });
+    expect(harness.rows).toEqual([
+      {
+        memberId: 'manager',
+        kind: 'answer_mark',
+        payload: { message: 'previous', nodeId: 'manager' },
+      },
+    ]);
+  });
+
+  it('stamps the script call that marked it', async () => {
+    const harness = setUp();
+    harness.broker.register('run-1', 'manager', sinkFor(harness));
+
+    await harness.broker.markAnswer('run-1', 'manager', 'manager', 'final', {
+      scriptCallId: 'x1#6',
+    });
+
+    expect(harness.rows[0]?.payload).toMatchObject({
+      message: 'final',
+      scriptCallId: 'x1#6',
+    });
+  });
+
+  it('refuses a conversation that answers a call, writing nothing', async () => {
+    const harness = setUp();
+    harness.broker.register('run-1', 'reviewer', sinkFor(harness));
+
+    const marked = await harness.broker.markAnswer(
+      'run-1',
+      'reviewer',
+      'reviewer/call-2',
+      'final',
+    );
+
+    expect(marked).toMatchObject({ status: 'refused' });
+    expect(harness.rows).toHaveLength(0);
+  });
+
+  it('is unavailable to a member no pass registered', async () => {
+    const harness = setUp();
+
+    expect(
+      await harness.broker.markAnswer('run-1', 'agent', 'agent', 'final'),
+    ).toMatchObject({ status: 'unavailable' });
+  });
+});

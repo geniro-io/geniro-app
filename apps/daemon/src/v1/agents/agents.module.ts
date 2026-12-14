@@ -218,6 +218,7 @@ import { TeamBuilderBroker } from './services/team-builder.broker';
 import { TeamNoteBroker } from './services/team-note.broker';
 import { TeamProposalBroker } from './services/team-proposal.broker';
 import { ThreadAnalysisService } from './services/thread-analysis.service';
+import { ThreadAnswerService } from './services/thread-answer.service';
 import { ThreadInboxService } from './services/thread-inbox.service';
 import { ThreadOverviewService } from './services/thread-overview.service';
 import { ThreadReaderService } from './services/thread-reader.service';
@@ -328,6 +329,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     },
     PullRequestCaptureService,
     RunAttentionService,
+    ThreadAnswerService,
     TaskListCaptureService,
     PolledSpendService,
     UserQuestionBroker,
@@ -846,6 +848,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     // each member's sink and reads the unread figure into call replies and wakes.
     TeamNoteBroker,
     RunOutcomeBroker,
+    // For the command center's cards and the team executor's endings.
+    ThreadAnswerService,
     FlagBroker,
     AgentFlagDao,
     MilestoneBroker,

@@ -15,6 +15,7 @@ import type { ChatService } from '../../agents/services/chat.service';
 import type { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
+import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { itemToWire } from '../../agents/utils/item-wire';
 import { clearSecrets, registerSecret } from '../../diagnostics/utils/redact';
 import { TaskDao } from '../../tasks/dao/task.dao';
@@ -134,6 +135,7 @@ describe('CommandCenterNotifyService', () => {
     boardThreads = new Set();
     db = await commandCenterDb();
     await db.seedRun(MANAGER);
+    await db.seedRun(THREAD);
     runs = new Map();
     approvals = new ApprovalRegistry();
     roster = new CommandCenterRosterDao(db.em);
@@ -181,6 +183,7 @@ describe('CommandCenterNotifyService', () => {
       } as unknown as TeamExecutorService,
       approvals,
       itemDao,
+      new ThreadAnswerService(db.em, itemDao),
       new TaskDao(db.em),
       { publish } as unknown as HostWakeBus,
       notices ??
@@ -403,15 +406,12 @@ describe('CommandCenterNotifyService', () => {
     expect(await doneSummary()).toBe('Cache cleared');
   });
 
-  it('caps the Done summary at 2000 characters', async () => {
+  it('cuts the Done summary at 2000 characters', async () => {
     await roster.join(MANAGER, [THREAD], 'auto', new Date());
     setThread({ id: THREAD, outcome: { summary: 'x'.repeat(5000) } });
     await service.review(THREAD);
 
-    const [row] = (await managerRows()) as {
-      threadDone: { summary: string }[];
-    }[];
-    expect(row?.threadDone[0]?.summary).toHaveLength(2000);
+    expect(await doneSummary()).toHaveLength(2000);
   });
 
   it('writes one Done row and wakes nobody when an unwatched thread reaches done', async () => {
@@ -851,6 +851,72 @@ describe('CommandCenterNotifyService', () => {
         ],
       },
     ]);
+  });
+
+  it.each([
+    ['dismissed after it last finished', 1, '2026-12-04T11:00:00.000Z'],
+    ['dismissed before it last finished', 2, '2026-12-04T09:00:00.000Z'],
+    ['never dismissed', 2, null],
+  ])(
+    'leaves a thread %s with %i Done card(s) when a restart names its finish by another key',
+    async (_case, rows, dismissedAt) => {
+      await roster.join(MANAGER, [THREAD], 'auto', new Date());
+      const done = {
+        id: THREAD,
+        attentionAt: '2026-12-04T10:00:00.000Z',
+      };
+      setThread({ ...done, outcome: { summary: 'Cache cleared', seq: 3 } });
+      await service.review(THREAD);
+      if (dismissedAt !== null) {
+        await dismissalDao.dismiss(
+          MANAGER,
+          THREAD,
+          1,
+          'old-key',
+          new Date(dismissedAt),
+        );
+      }
+      service.onModuleDestroy();
+      service = makeService();
+
+      setThread({ ...done, outcome: { summary: 'Cache cleared', seq: 5 } });
+      await service.review(THREAD);
+
+      expect(await managerRows()).toHaveLength(rows);
+    },
+  );
+
+  it('carries the marked answer on the Done row, cut to a line of a card, and more of it in the watched wake', async () => {
+    const answer = `Cache cleared. ${'x'.repeat(5000)}`;
+    await watched(THREAD);
+    setThread({ id: THREAD, status: 'running' });
+    await service.review(THREAD);
+    const at = new Date(1000);
+    await db.seedItem(
+      THREAD,
+      1,
+      at,
+      'message',
+      { text: answer },
+      { role: 'assistant' },
+    );
+    await db.seedItem(THREAD, 2, at, 'answer_mark', {
+      message: 'previous',
+      nodeId: 'agent',
+    });
+
+    setThread({
+      id: THREAD,
+      status: 'completed',
+      outcome: { summary: 'Short summary', seq: 3 },
+    });
+    await service.review(THREAD);
+
+    expect(await doneSummary()).toBe(`${answer.slice(0, 1999)}…`);
+    expect(firstWake().prompt).toContain(
+      JSON.stringify(`${answer.slice(0, 3999)}…`),
+    );
+    expect(firstWake().prompt).not.toContain('Short summary');
   });
 
   it('wakes the manager once per finish, not again when a finished thread settles a later turn that changed nothing', async () => {

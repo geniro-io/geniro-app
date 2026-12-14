@@ -66,6 +66,7 @@ import type {
   HostUiCall,
   HostWake,
   MemberTurnReading,
+  RunStatusEvent,
   SurfacePublisher,
 } from '../../agents/chat.types';
 import {
@@ -152,6 +153,7 @@ import type {
 } from '../../agents/services/surface.service';
 import { TeamNoteBroker } from '../../agents/services/team-note.broker';
 import { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
+import type { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import type { TurnFolderService } from '../../agents/services/turn-folder.service';
 import { UserQuestionBroker } from '../../agents/services/user-question.broker';
@@ -1454,6 +1456,8 @@ function setup(
     pluginCards?: PluginProposalBroker;
     /** The lead's `notify_user` gate, when a test reads it. */
     notices?: NotifyBroker;
+    /** What the run answered and whether its turn was news, when a test drives it. */
+    threadAnswers?: Pick<ThreadAnswerService, 'endingOf'>;
     /** How long cards held a member's CLI-timed turns, when a test drives it. */
     heldWork?: Pick<HeldWorkService, 'catchUpRun'>;
     /** Wakes for members' commands that end after their turn, when a test drives them. */
@@ -2053,6 +2057,7 @@ function setup(
     opts.profiles,
     opts.notices,
     opts.signIns,
+    opts.threadAnswers as ThreadAnswerService | undefined,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -6883,6 +6888,161 @@ describe('TeamExecutorService — follow-up messages', () => {
     expect(hostTurnSettles).toEqual([run.id]);
   });
 
+  describe('the ending of a run and the thread’s answer', () => {
+    const ANSWER = 'The cache is cleared: 4 keys were stale.';
+
+    async function wokenEnding(quiet: boolean) {
+      const threadAnswers = {
+        endingOf: vi.fn(async () => ({
+          text: ANSWER,
+          quiet,
+          answered: true,
+        })),
+      };
+      const { service, claude, bus } = setup(4870, { threadAnswers });
+      const events: RunStatusEvent[] = [];
+      bus.allStatuses().subscribe((event) => events.push(event));
+      const run = await service.startRun({
+        slug: 'two',
+        team: LEAD_AND_PEER,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const a = turnsOf(claude, 'role-a')[0]!;
+      a.emit({ type: 'session', sessionId: 'sess-a' });
+      completeTurn(a, 'A1');
+      await drain();
+      const first = events
+        .filter(
+          (event) => event.runId === run.id && event.status === 'completed',
+        )
+        .at(-1)!;
+      events.length = 0;
+
+      service.wakeConversation(run.id, 'a', 'done', MONITOR_END_ROW);
+      await drain();
+      completeTurn(turnsOf(claude, 'role-a')[1]!, 'all green');
+      await drain();
+
+      const settle = events
+        .filter(
+          (event) => event.runId === run.id && event.status === 'completed',
+        )
+        .at(-1)!;
+      const idle = events
+        .filter((event) => event.runId === run.id && event.rootsWorking === 0)
+        .at(-1)!;
+      return { first, settle, idle };
+    }
+
+    it('carries the answer as the summary of a completed run, and calls its first pass news', async () => {
+      const { first } = await wokenEnding(true);
+
+      expect(first.summary).toBe(ANSWER);
+      expect(first.housekeeping).toBeUndefined();
+      expect(first.answered).toBe(true);
+    });
+
+    it('settles a wake that brought nothing new as housekeeping, the lead going idle included', async () => {
+      const { settle, idle } = await wokenEnding(true);
+
+      expect(settle).toMatchObject({ summary: ANSWER, housekeeping: true });
+      expect(idle.housekeeping).toBe(true);
+    });
+
+    it.each([true, false])(
+      'settles a stretch the lead’s own CLI opened under the answer, as housekeeping only when it brought nothing (%s)',
+      async (quiet) => {
+        const threadAnswers = {
+          endingOf: vi.fn(async () => ({
+            text: ANSWER,
+            quiet,
+            answered: true,
+          })),
+        };
+        const { service, claude, bus } = setup(4870, { threadAnswers });
+        const events: RunStatusEvent[] = [];
+        bus.allStatuses().subscribe((event) => events.push(event));
+        const run = await service.startRun({
+          slug: 'two',
+          team: LEAD_AND_PEER,
+          cwd: dir,
+          prompt: 'go',
+        });
+        await drain();
+        const lead = turnsOf(claude, 'role-a')[0]!;
+        lead.emit({ type: 'session', sessionId: 'sess-a' });
+        completeTurn(lead, 'A1');
+        await drain();
+        events.length = 0;
+
+        lead.emitOffTurn({ type: 'text', text: 'The command ended.' });
+        await drain();
+        lead.emitOffTurn({
+          type: 'turn_complete',
+          usage: null,
+          stopReason: null,
+          finalText: 'The command ended.',
+        });
+        await drain();
+
+        const settle = events.find(
+          (event) => event.runId === run.id && event.status === 'completed',
+        )!;
+        expect(settle).toMatchObject({ summary: ANSWER, answered: true });
+        expect(settle.housekeeping === true).toBe(quiet);
+      },
+    );
+
+    it('says on the pass roll-up’s leads-idle announce that the turn brought nothing new', async () => {
+      const threadAnswers = {
+        endingOf: vi.fn(async () => ({
+          text: ANSWER,
+          quiet: true,
+          answered: true,
+        })),
+      };
+      const { service, claude, bus } = setup(4870, { threadAnswers });
+      const events: RunStatusEvent[] = [];
+      bus.allStatuses().subscribe((event) => events.push(event));
+      const run = await service.startRun({
+        slug: 'two',
+        team: LEAD_AND_PEER,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const a = turnsOf(claude, 'role-a')[0]!;
+      a.emit({ type: 'session', sessionId: 'sess-a' });
+      service.onConversationTurnEnded((runId, caller) => {
+        if (caller === 'a' && turnsOf(claude, 'role-a').length === 1) {
+          service.wakeConversation(runId, caller, 'step', MONITOR_BATCH_ROW);
+        }
+      });
+      completeTurn(a, 'watching CI');
+      await drain();
+      completeTurn(turnsOf(claude, 'role-a')[1]!, 'still running');
+      await drain();
+
+      const idles = events.filter(
+        (event) => event.runId === run.id && event.rootsWorking === 0,
+      );
+      expect(idles.map((event) => event.housekeeping)).toEqual([
+        undefined,
+        true,
+      ]);
+    });
+
+    it('keeps a wake that brought news as news, under the same answer', async () => {
+      const { settle, idle } = await wokenEnding(false);
+
+      expect(settle.summary).toBe(ANSWER);
+      expect(settle.housekeeping).toBeUndefined();
+      expect(idle.housekeeping).toBeUndefined();
+    });
+  });
+
   it('announces a finished run reopened by a monitor that ended as an ordinary settle, banner and all', async () => {
     const { service, claude, runDao, hostTurnSettles } = setup();
     const run = await service.startRun({
@@ -10542,6 +10702,70 @@ describe('TeamExecutorService — agent calls', () => {
     completeTurn(claude.starts[2]!, 'noted');
     await drain();
     expect(ofRun()).toEqual([1, 0, 1, 0]);
+    completeTurn(claude.starts[1]!, 'the work, done');
+    await drain();
+  });
+
+  it('says the words each of the lead’s turns ended with while its call still runs, and no words for one held for sub-agents', async () => {
+    const said = [
+      { text: 'The helper is on it.', quiet: false, answered: false },
+      { text: 'The tests are green.', quiet: false, answered: true },
+    ];
+    const ending = { current: said[0]! };
+    const { service, claude, callBroker, bus } = setup(4870, {
+      threadAnswers: { endingOf: vi.fn(async () => ending.current) },
+    });
+    const idles: RunStatusEvent[] = [];
+    bus.allStatuses().subscribe((event) => {
+      if (event.rootsWorking === 0) {
+        idles.push(event);
+      }
+    });
+    const run = await service.startRun({
+      slug: 'c',
+      team: CALL_WF,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    await callBroker.callAgent(run.id, 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'do the work',
+      mode: 'async',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'The helper is on it.');
+    await drain();
+    expect(idles).toEqual([
+      {
+        runId: run.id,
+        status: null,
+        rootsWorking: 0,
+        summary: 'The helper is on it.',
+      },
+    ]);
+
+    await service.sendMessage(run.id, 'are the tests green?');
+    await drain();
+    claude.starts[2]!.emit({ type: 'turn_held', open: 1 });
+    await drain();
+    expect(idles.at(-1)).toEqual({
+      runId: run.id,
+      status: null,
+      rootsWorking: 0,
+    });
+    ending.current = said[1]!;
+    completeTurn(claude.starts[2]!, 'The tests are green.');
+    await drain();
+
+    expect(idles.at(-1)).toEqual({
+      runId: run.id,
+      status: null,
+      rootsWorking: 0,
+      summary: 'The tests are green.',
+      answered: true,
+    });
     completeTurn(claude.starts[1]!, 'the work, done');
     await drain();
   });

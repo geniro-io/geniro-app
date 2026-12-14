@@ -4,6 +4,9 @@ import { NotFoundException } from '@packages/common';
 
 import type { ItemKind } from '../../runs/runs.types';
 import {
+  type AnswerMarkOutcome,
+  type AnswerMarkPayload,
+  type AnswerMessage,
   type ItemWire,
   type PullRequestOutcome,
   type RowOrigin,
@@ -133,6 +136,48 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
         this.writes.run(runId, () =>
           this.recordThreadNow(runId, memberId, caller, input, sink, origin),
         ),
+    );
+  }
+
+  /**
+   * Mark one message of the thread as the answer the user asked for. Only the
+   * thread's own flow has one: an agent answering a call replies to its caller.
+   */
+  async markAnswer(
+    runId: string,
+    memberId: string,
+    caller: string,
+    message: AnswerMessage,
+    origin?: RowOrigin,
+  ): Promise<AnswerMarkOutcome | HostSinkUnavailable> {
+    return this.deliver(
+      runId,
+      memberId,
+      'no pass is running that could record it',
+      'mark the answer',
+      (sink) =>
+        this.writes.run(runId, async () => {
+          const recorder = sink.recorder(caller);
+          if (recorder.callId !== null || recorder.conversationId !== null) {
+            return {
+              status: 'refused',
+              reason:
+                'answer marks what the user reads in this thread, and you are answering a call: your reply goes to your caller, so leave answer out',
+            };
+          }
+          const payload: AnswerMarkPayload = {
+            message,
+            nodeId: recorder.memberId,
+            ...originFields(origin),
+          };
+          const item = await sink.persistItem(
+            memberId,
+            'answer_mark',
+            null,
+            payload,
+          );
+          return { status: 'recorded', seq: item.seq };
+        }),
     );
   }
 

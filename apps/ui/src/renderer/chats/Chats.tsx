@@ -177,6 +177,7 @@ import {
   type AnalysisSubject,
   AnalyzeThreadDialog,
 } from './analyze-thread-dialog';
+import { useMarkedAnswers } from './answer-mark';
 import { appendDraft } from './append-draft';
 import { ApprovalCard, imagesAttachedNote } from './approval-card';
 import { ArchivedBar } from './archived-bar';
@@ -1890,6 +1891,7 @@ export function Chats({
     shellsOut,
     delegatesOut,
     settleSummaries,
+    answeredSettles,
     quietSettles,
     settleOwed,
     offScopeRuns,
@@ -6958,6 +6960,7 @@ export function Chats({
       ),
     [activeRunPullRequests, resolvedThreadPullRequests],
   );
+  const markedAnswers = useMarkedAnswers(transcriptRows);
   /** The ONE pull request each sidebar row names ({@link rowPullRequestOf}). */
   const rowPullRequestByRun = useMemo(() => {
     const byRun = new Map<string, PullRequestInfo>();
@@ -11241,6 +11244,7 @@ export function Chats({
     // Its ending is announced provisionally and withdrawn if the run resumes.
     // The same reading the badge uses for its own shells word — see the hook.
     shellsOpenOf: runShellsOpen,
+    answered: answeredSettles,
     // What the agent said itself, with `notify_user` — posted in its words, in
     // place of the plain ending.
     notices: agentNotices,
@@ -13388,6 +13392,7 @@ export function Chats({
                             dockedCards={dockedIds}
                             callAnswerPairs={callAnswerPairs}
                             runOutcomes={activeRunOutcomes}
+                            markedAnswers={markedAnswers}
                             standingFlag={standingFlag}
                             runStages={activeRun?.stages ?? null}
                             openTeamNote={

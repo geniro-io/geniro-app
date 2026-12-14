@@ -2,6 +2,7 @@ import { Fragment, useMemo } from 'react';
 
 import { questionAttachmentSetOf } from '../chats/question-attachments-payload';
 import { QuestionContextMessages } from '../chats/question-context-messages';
+import { useKeepFieldInView } from '../chats/use-keep-field-in-view';
 import { ErrorText } from '../components/error-text';
 import { CARD_SCROLLER_CLASS } from '../components/transcript-card';
 import { Popover } from '../components/ui/popover';
@@ -35,6 +36,7 @@ export function AnswerPopover({
   onClose,
 }: AnswerPopoverProps): React.JSX.Element | null {
   const triggerRef = useMemo(() => ({ current: anchor }), [anchor]);
+  const keepFieldInView = useKeepFieldInView();
   if (requests.length === 0) {
     return null;
   }
@@ -49,6 +51,7 @@ export function AnswerPopover({
       label={`Answer ${title}`}
       className="flex w-[400px] max-w-[calc(100vw-16px)] flex-col">
       <div
+        ref={keepFieldInView}
         data-slot="answer-popover"
         className={cn(
           CARD_SCROLLER_CLASS,

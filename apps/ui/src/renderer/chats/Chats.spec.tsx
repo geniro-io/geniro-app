@@ -20879,10 +20879,11 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
     const container = await mount(client);
     await clickRun(container, 'My chat');
 
-    const field = pinned(container)!.querySelector<HTMLInputElement>('input')!;
+    const field =
+      pinned(container)!.querySelector<HTMLTextAreaElement>('textarea')!;
     await act(async () => {
       const setValue = Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
+        HTMLTextAreaElement.prototype,
         'value',
       )!.set!;
       setValue.call(field, 'half an answer');
@@ -20903,7 +20904,7 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
 
     const [first, second] = pinnedCards(container);
     expect(first!.hasAttribute('hidden')).toBe(false);
-    expect(first!.querySelector<HTMLInputElement>('input')!.value).toBe(
+    expect(first!.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe(
       'half an answer',
     );
     expect(second!.hasAttribute('hidden')).toBe(true);
@@ -20954,10 +20955,10 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
       },
     });
 
-    const typeInto = async (field: HTMLInputElement, text: string) => {
+    const typeInto = async (field: HTMLTextAreaElement, text: string) => {
       await act(async () => {
         Object.getOwnPropertyDescriptor(
-          HTMLInputElement.prototype,
+          HTMLTextAreaElement.prototype,
           'value',
         )!.set!.call(field, text);
         field.dispatchEvent(new Event('input', { bubbles: true }));
@@ -21071,7 +21072,7 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
       const container = await mount(client);
       await clickRun(container, 'My chat');
       await typeInto(
-        shownCard(container).querySelector<HTMLInputElement>('input')!,
+        shownCard(container).querySelector<HTMLTextAreaElement>('textarea')!,
         'half an answer',
       );
 
@@ -21085,7 +21086,8 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
 
       expect(shownCard(container).textContent).toContain('Which fix?');
       expect(
-        shownCard(container).querySelector<HTMLInputElement>('input')!.value,
+        shownCard(container).querySelector<HTMLTextAreaElement>('textarea')!
+          .value,
       ).toBe('half an answer');
       expect(dockTabs(container).map((tab) => tab.textContent)).toEqual([
         'Fix',
@@ -21112,7 +21114,7 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
       await clickRun(container, 'My chat');
       expect(shownCard(container).textContent).toContain('Which devices?');
       await typeInto(
-        shownCard(container).querySelector<HTMLInputElement>('input')!,
+        shownCard(container).querySelector<HTMLTextAreaElement>('textarea')!,
         'desktop only',
       );
 
@@ -21131,7 +21133,8 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
 
       expect(shownCard(container).textContent).toContain('Which devices?');
       expect(
-        shownCard(container).querySelector<HTMLInputElement>('input')!.value,
+        shownCard(container).querySelector<HTMLTextAreaElement>('textarea')!
+          .value,
       ).toBe('desktop only');
     });
 
@@ -21220,7 +21223,7 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
           '[data-slot="pinned-request-cards"]',
         )!;
       await typeInto(
-        cards().querySelector<HTMLInputElement>('input')!,
+        cards().querySelector<HTMLTextAreaElement>('textarea')!,
         'half an answer',
       );
 
@@ -21241,9 +21244,9 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
       });
 
       expect(cards().hasAttribute('hidden')).toBe(false);
-      expect(cards().querySelector<HTMLInputElement>('input')!.value).toBe(
-        'half an answer',
-      );
+      expect(
+        cards().querySelector<HTMLTextAreaElement>('textarea')!.value,
+      ).toBe('half an answer');
     });
 
     it('shows a newer question unfolded even after the pinned one was folded', async () => {
@@ -21255,7 +21258,9 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
       const container = await mount(client);
       await clickRun(container, 'My chat');
       await typeInto(
-        pinnedCards(container)[0]!.querySelector<HTMLInputElement>('input')!,
+        pinnedCards(container)[0]!.querySelector<HTMLTextAreaElement>(
+          'textarea',
+        )!,
         'half an answer',
       );
       await act(async () => {
@@ -21287,9 +21292,9 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
       expect(
         cards.filter((card) => !card.hasAttribute('hidden'))[0]!.textContent,
       ).toContain('ls /newest');
-      expect(cards[0]!.querySelector<HTMLInputElement>('input')!.value).toBe(
-        'half an answer',
-      );
+      expect(
+        cards[0]!.querySelector<HTMLTextAreaElement>('textarea')!.value,
+      ).toBe('half an answer');
     });
 
     it('remembers the fold per thread', async () => {
@@ -21780,10 +21785,10 @@ describe('Chats — every card that waits on the user is pinned', () => {
     const container = await mount(client);
     await clickRun(container, 'My chat');
 
-    expect(container.querySelector('textarea')).not.toBeNull();
-    expect(container.querySelector('textarea')!.placeholder).toBe(
-      QUESTION_PLACEHOLDER,
-    );
+    const composerField = container.querySelector<HTMLTextAreaElement>(
+      '[data-slot="composer-field"]',
+    )!;
+    expect(composerField.placeholder).toBe(QUESTION_PLACEHOLDER);
     expect(headerOf(container)).toContain('Needs your');
   });
 
@@ -21838,8 +21843,8 @@ describe('Chats — a screenshot pasted into a question answer', () => {
     const container = await mount(client);
     await clickRun(container, 'My chat');
 
-    const field = container.querySelector<HTMLInputElement>(
-      '[data-slot="pinned-request"] input',
+    const field = container.querySelector<HTMLTextAreaElement>(
+      '[data-slot="pinned-request"] textarea',
     )!;
     const paste = new Event('paste', { bubbles: true });
     Object.defineProperty(paste, 'clipboardData', {
@@ -21890,12 +21895,12 @@ describe('Chats — a screenshot pasted into a question answer', () => {
     const container = await mount(client);
     await clickRun(container, 'My chat');
 
-    const field = container.querySelector<HTMLInputElement>(
-      '[data-slot="pinned-request"] input',
+    const field = container.querySelector<HTMLTextAreaElement>(
+      '[data-slot="pinned-request"] textarea',
     )!;
     await act(async () => {
       const setValue = Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
+        HTMLTextAreaElement.prototype,
         'value',
       )!.set!;
       setValue.call(field, 'the left one');
@@ -22008,8 +22013,8 @@ describe('Chats — a screenshot pasted into a question answer', () => {
     const container = await mount(client);
     await clickRun(container, 'My chat');
 
-    const field = container.querySelector<HTMLInputElement>(
-      '[data-slot="pinned-request"] input',
+    const field = container.querySelector<HTMLTextAreaElement>(
+      '[data-slot="pinned-request"] textarea',
     )!;
     const paste = new Event('paste', { bubbles: true });
     Object.defineProperty(paste, 'clipboardData', {

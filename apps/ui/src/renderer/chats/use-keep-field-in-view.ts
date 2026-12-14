@@ -1,10 +1,19 @@
-import { type RefObject, useLayoutEffect } from 'react';
+import { useLayoutEffect, useState } from 'react';
 
 import { cssZoomOf } from '../components/ui/css-zoom';
 import { takesTyping } from '../components/use-soft-keyboard-open';
 import { watchPress } from '../components/watch-press';
 
 const FOOTER = '[data-slot="transcript-card-footer"]';
+
+/** The boxes a card is answered in: each scrolls it under its pinned buttons. */
+export const CARD_SCROLLERS = [
+  'pinned-request-cards',
+  'attention-card-body',
+  'answer-popover',
+]
+  .map((slot) => `[data-slot="${slot}"]`)
+  .join(', ');
 
 /** The air a field brought into view keeps above the card's pinned buttons. */
 const FIELD_GAP = 8;
@@ -85,34 +94,35 @@ function bringIntoView(field: HTMLElement, scroller: HTMLElement): void {
   }
 }
 
-// The on-screen keyboard shrinks a docked card from below, and the browser
-// leaves the field being typed in under the card's pinned buttons.
-export function useKeepFieldInView(
-  dockRef: RefObject<HTMLElement | null>,
-): void {
+// The on-screen keyboard shrinks a card's box from below and a growing field
+// reaches down, and the browser leaves what is typed under the pinned buttons.
+export function useKeepFieldInView(): (root: HTMLElement | null) => void {
+  const [root, setRoot] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    const dock = dockRef.current;
-    const scroller = dock?.querySelector<HTMLElement>(
-      '[data-slot="pinned-request-cards"]',
-    );
-    if (!dock || !scroller) {
+    if (root === null) {
       return;
     }
-    let height = scroller.clientHeight;
+    let scroller: HTMLElement | null = null;
+    let height = 0;
     let owed = false;
+    const typed = (): HTMLElement | null =>
+      scroller === null ? null : typedIn(scroller);
     // Scrolling under a finger or a held button would move what it is pressing.
     const press = watchPress(() => {
-      const field = owed ? typedIn(scroller) : null;
+      const field = owed ? typed() : null;
       owed = false;
-      if (field !== null) {
+      if (field !== null && scroller !== null) {
         bringIntoView(field, scroller);
       }
     });
 
     const follow = (): void => {
+      if (scroller === null) {
+        return;
+      }
       const before = height;
       height = scroller.clientHeight;
-      const field = typedIn(scroller);
+      const field = typed();
       if (field === null) {
         return;
       }
@@ -130,32 +140,40 @@ export function useKeepFieldInView(
     };
     const observer =
       typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(follow);
-    observer?.observe(scroller);
 
-    const focused = (): void => {
-      const field = typedIn(scroller);
-      if (field === null) {
+    const focused = (event: FocusEvent): void => {
+      const target = event.target;
+      const box =
+        target instanceof Element
+          ? target.closest<HTMLElement>(CARD_SCROLLERS)
+          : null;
+      const field = box === null ? null : typedIn(box);
+      if (box === null || field === null) {
         return;
       }
+      scroller = box;
+      height = box.clientHeight;
+      observer?.observe(box);
       observer?.observe(field);
       if (press.held()) {
         owed = true;
         return;
       }
-      bringIntoView(field, scroller);
+      bringIntoView(field, box);
     };
     const blurred = (event: FocusEvent): void => {
       if (event.target instanceof HTMLElement && event.target !== scroller) {
         observer?.unobserve(event.target);
       }
     };
-    dock.addEventListener('focusin', focused);
-    dock.addEventListener('focusout', blurred);
+    root.addEventListener('focusin', focused);
+    root.addEventListener('focusout', blurred);
     return () => {
       press.stop();
       observer?.disconnect();
-      dock.removeEventListener('focusin', focused);
-      dock.removeEventListener('focusout', blurred);
+      root.removeEventListener('focusin', focused);
+      root.removeEventListener('focusout', blurred);
     };
-  }, [dockRef]);
+  }, [root]);
+  return setRoot;
 }

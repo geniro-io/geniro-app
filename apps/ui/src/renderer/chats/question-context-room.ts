@@ -1,7 +1,7 @@
 import { useLayoutEffect } from 'react';
 
 import { cssZoomOf } from '../components/ui/css-zoom';
-import { footerOver } from './use-keep-field-in-view';
+import { CARD_SCROLLERS, footerOver } from './use-keep-field-in-view';
 
 export const CONTEXT_REGION_SLOT = 'question-context-region';
 const REGION = `[data-slot="${CONTEXT_REGION_SLOT}"]`;
@@ -12,15 +12,6 @@ const PANEL = '[data-slot="question-card-panel"]';
 const OPTION = '[data-slot="option-list"] > button';
 const FIELD = 'input:not([type="file"]), textarea';
 const PAGES = '[data-slot="question-context-pages"]';
-
-/** The boxes a card is answered in: each scrolls it, so each can hold its question on screen. */
-const CARD_SCROLLERS = [
-  'pinned-request-cards',
-  'attention-card-body',
-  'answer-popover',
-]
-  .map((slot) => `[data-slot="${slot}"]`)
-  .join(', ');
 
 /** The most of a long block the draft gives way for; the rest of it scrolls. */
 const CONTEXT_KEPT_PX = 160;

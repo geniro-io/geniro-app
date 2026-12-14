@@ -253,7 +253,7 @@ export function PinnedRequests<T extends DockCard>({
   const idPrefix = useId();
   const dockRef = useRef<HTMLDivElement>(null);
   useDraftRoom(dockRef, `${folded}:${shownId}:${requests.length}`);
-  useKeepFieldInView(dockRef);
+  const keepFieldInView = useKeepFieldInView();
   const tabbed = requests.length > 1;
   const action = folded
     ? questions
@@ -281,6 +281,7 @@ export function PinnedRequests<T extends DockCard>({
       style={DOCK_COLUMN_GUTTER}
       className="flex min-h-0 shrink flex-col">
       <div
+        ref={keepFieldInView}
         data-slot="pinned-request-panel"
         data-open={folded ? undefined : ''}
         className={cn(

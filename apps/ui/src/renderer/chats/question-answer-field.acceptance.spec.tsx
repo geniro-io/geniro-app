@@ -103,13 +103,15 @@ describe('the question card’s own-answer field', () => {
   it('sends a typed or pasted answer with its line breaks', () => {
     const onRespond = vi.fn();
     const el = renderCard(LONE, onRespond);
-    const pasted = Array.from({ length: 200 }, (_, i) => `line ${i}`).join('\n');
+    const pasted = Array.from({ length: 200 }, (_, i) => `line ${i}`).join(
+      '\n',
+    );
 
     type(el, pasted);
     expect(fieldOf(el).value).toBe(pasted);
     act(() => buttonNamed(el, 'Send answer').click());
 
-    expect(onRespond).toHaveBeenCalledExactlyOnceWith(true, pasted, expect.anything());
+    expect(onRespond).toHaveBeenCalledExactlyOnceWith(true, pasted);
   });
 
   it('rides beside a pick with its line breaks', () => {
@@ -122,7 +124,6 @@ describe('the question card’s own-answer field', () => {
     expect(onRespond).toHaveBeenCalledExactlyOnceWith(
       true,
       'Red, a lighter shade,\nlike the logo',
-      expect.anything(),
     );
   });
 
@@ -137,7 +138,7 @@ describe('the question card’s own-answer field', () => {
 
     const send = press(el, { key: 'Enter' });
     expect(send.defaultPrevented).toBe(true);
-    expect(onRespond).toHaveBeenCalledExactlyOnceWith(true, 'first', expect.anything());
+    expect(onRespond).toHaveBeenCalledExactlyOnceWith(true, 'first');
   });
 
   it.each([
@@ -180,7 +181,6 @@ describe('the question card’s own-answer field', () => {
     expect(onRespond).toHaveBeenCalledExactlyOnceWith(
       true,
       'Which folder?: /tmp/a\n/tmp/b\nWhich branch?: main',
-      expect.anything(),
     );
   });
 

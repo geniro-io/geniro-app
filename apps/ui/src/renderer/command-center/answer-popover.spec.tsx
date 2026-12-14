@@ -115,6 +115,83 @@ const buttonNamed = (text: string): HTMLButtonElement =>
     (button) => button.textContent === text,
   )!;
 
+describe('AnswerPopover — a typed answer that grows', () => {
+  it('keeps the line being typed above the card’s pinned buttons', () => {
+    const scrollerTop = 100;
+    const room = 300;
+    const footer = 40;
+    let fieldHeight = 30;
+    let observed: ResizeObserverCallback[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly callback: ResizeObserverCallback) {}
+        observe(): void {
+          observed.push(this.callback);
+        }
+        unobserve(): void {}
+        disconnect(): void {
+          observed = observed.filter((each) => each !== this.callback);
+        }
+      },
+    );
+    const rect = (top: number, height: number): DOMRect =>
+      ({ top, height, bottom: top + height }) as DOMRect;
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(
+      function (this: Element) {
+        return this.getAttribute('data-slot') === 'answer-popover' ? room : 0;
+      },
+    );
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element): DOMRect {
+        const slot = this.getAttribute('data-slot');
+        if (slot === 'answer-popover') {
+          return rect(scrollerTop, room);
+        }
+        if (slot === 'transcript-card-footer') {
+          return rect(scrollerTop + room - footer, footer);
+        }
+        if (this instanceof HTMLTextAreaElement) {
+          return rect(
+            scrollerTop +
+              200 -
+              this.closest<HTMLElement>('[data-slot="answer-popover"]')!
+                .scrollTop,
+            fieldHeight,
+          );
+        }
+        return rect(0, 0);
+      },
+    );
+    draw();
+    const scroller = panel()!.querySelector<HTMLElement>(
+      '[data-slot="answer-popover"]',
+    )!;
+    let scrollTop = 0;
+    Object.defineProperty(scroller, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+    act(() => panel()!.querySelector('textarea')!.focus());
+    expect(scrollTop).toBe(0);
+
+    fieldHeight = 120;
+    act(() =>
+      observed.forEach((callback) => callback([], {} as ResizeObserver)),
+    );
+
+    // The field's foot lands above the buttons, with the 8px the dock keeps.
+    expect(scrollerTop + 200 - scrollTop + fieldHeight).toBe(
+      scrollerTop + room - footer - 8,
+    );
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+});
+
 describe('AnswerPopover', () => {
   it('hangs the thread’s own question from the pressed Answer button, named for the thread and with no header of its own', () => {
     draw();

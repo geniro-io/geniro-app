@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
+import type { QuestionAttachmentSet } from './question-attachments-payload';
 import { QuestionContextMessages } from './question-context-messages';
 import { ThreadContextReaderContext } from './thread-question-context';
 
@@ -33,13 +34,28 @@ afterEach(() => {
 const slotOf = (element: Element): string | null =>
   element.getAttribute('data-slot');
 
-/** jsdom lays nothing out: the scroller, the question's place and its buttons are stated. */
+const PAGE: QuestionAttachmentSet = {
+  attachments: [
+    { kind: 'artifact', artifactId: 'plan', title: 'Plan', version: 1 },
+  ],
+};
+
+/** The block at its smallest in each of its layouts. */
+interface Least {
+  column: number;
+  row: number;
+  pages: number;
+}
+
+/** jsdom lays nothing out: the scroller, the question's place, its buttons and the block at its smallest are stated. */
 function layOut({
   scroller,
   question = 20,
+  least = { column: 0, row: 0, pages: 0 },
 }: {
   scroller: number;
   question?: number;
+  least?: Least;
 }): void {
   vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(
     function (this: Element) {
@@ -51,10 +67,26 @@ function layOut({
       return slotOf(this) === 'question-context-region' ? 200 : 0;
     },
   );
+  vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(
+    function (this: Element) {
+      if (slotOf(this) !== 'question-context-region') {
+        return 0;
+      }
+      const { dataset } = this as HTMLElement;
+      if (dataset.pagesOnly !== undefined) {
+        return least.pages;
+      }
+      return dataset.tight === undefined ? least.column : least.row;
+    },
+  );
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
     function (this: Element) {
       const box = (top: number, height: number): DOMRect =>
         ({ top, height, bottom: top + height }) as DOMRect;
+      const bottom = this.getAttribute('data-bottom');
+      if (bottom !== null) {
+        return box(Number(bottom) - 20, 20);
+      }
       switch (slotOf(this)) {
         case 'question-card-question':
           return box(250, question);
@@ -67,13 +99,44 @@ function layOut({
   );
 }
 
-async function draw(scroller: string | null): Promise<HTMLElement> {
+/** The ends of a question's options and of its own-answer field, down the page. */
+interface Answers {
+  options?: number[];
+  field?: number;
+}
+
+async function draw(
+  scroller: string | null,
+  { options = [], field }: Answers = {},
+  card?: React.ReactNode,
+  folded = false,
+): Promise<HTMLElement> {
+  const asked = card ?? (
+    <div data-slot="question-card-panel">
+      <div data-slot="question-card-question">Which cache?</div>
+      {options.length > 0 ? (
+        <div data-slot="option-list">
+          {options.map((end) => (
+            <button key={end} type="button" data-bottom={end}>
+              Option
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {field === undefined ? null : <input data-bottom={field} />}
+    </div>
+  );
   const body = (
     <ThreadContextReaderContext.Provider
       value={stubThreadContextReader(() => Promise.resolve([]))}>
-      <QuestionContextMessages threadRunId="thread-1" threadRequestId="r" />
+      <QuestionContextMessages
+        threadRunId="thread-1"
+        threadRequestId="r"
+        attachments={PAGE}
+        folded={folded}
+      />
       <div>
-        <div data-slot="question-card-question">Which cache?</div>
+        {asked}
         <div data-slot="transcript-card-footer" />
       </div>
     </ThreadContextReaderContext.Provider>
@@ -109,24 +172,156 @@ describe('the block above a question in a card that scrolls', () => {
     },
   );
 
-  it('is put away whole in a card with less than a page card to spare', async () => {
-    // 120px are spoken for, so 30 would be a sliver of the block.
-    layOut({ scroller: 150 });
+  // The question ends 270px down the scroller; 50px of buttons follow it.
+  it('leaves every option and the field in view while they are short', async () => {
+    layOut({ scroller: 500 });
 
-    const region = await draw('pinned-request-cards');
+    const region = await draw('pinned-request-cards', {
+      options: [316, 362],
+      field: 408,
+    });
 
-    expect(region.dataset.away).toBe('');
-    expect(region.style.maxHeight).toBe('');
-    expect(region.className).toContain('data-[away]:hidden');
+    // 50 above the block's end, the question, 138px of answers and the buttons.
+    expect(region.style.maxHeight).toBe('242px');
   });
 
-  it('holds a question of several lines whole, up to three of them', async () => {
+  it('leaves the first two options in view when the answers are long', async () => {
+    layOut({ scroller: 500 });
+
+    const region = await draw('pinned-request-cards', {
+      options: [350, 420, 490, 560],
+      field: 620,
+    });
+
+    // The second option ends 150px under the question.
+    expect(region.style.maxHeight).toBe('230px');
+  });
+
+  it('leaves no more than a usual pair of options when two are very long', async () => {
+    layOut({ scroller: 500 });
+
+    const region = await draw('pinned-request-cards', {
+      options: [500, 730],
+      field: 800,
+    });
+
+    expect(region.style.maxHeight).toBe('180px');
+  });
+
+  it('leaves the field in view for a question answered only by typing', async () => {
+    layOut({ scroller: 400 });
+
+    const region = await draw('pinned-request-cards', { field: 310 });
+
+    expect(region.style.maxHeight).toBe('240px');
+  });
+
+  it('holds a long question whole, giving way for it', async () => {
     layOut({ scroller: 400, question: 90 });
 
     const region = await draw('pinned-request-cards');
 
-    // 50 above the block's end, three 20px lines of a 90px question, 50px of buttons.
-    expect(region.style.maxHeight).toBe('240px');
+    expect(region.style.maxHeight).toBe('210px');
+  });
+
+  it('leaves the start of a card that asks no question in view', async () => {
+    layOut({ scroller: 500 });
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element) {
+        const top = slotOf(this) === 'transcript-card-body' ? 250 : 0;
+        const height =
+          slotOf(this) === 'transcript-card-body'
+            ? 600
+            : slotOf(this) === 'transcript-card-footer'
+              ? 50
+              : 0;
+        return { top, height, bottom: top + height } as DOMRect;
+      },
+    );
+
+    const region = await draw(
+      'pinned-request-cards',
+      {},
+      <div data-slot="transcript-card-body">rm -rf build</div>,
+    );
+
+    // 50 above the block's end, 200px of the body and the buttons.
+    expect(region.style.maxHeight).toBe('200px');
+  });
+
+  // With two options and a field the block gets the scroller less 258px, and
+  // 46px more once the field gives way.
+  const ANSWERS = { options: [316, 362], field: 408 };
+  const LEAST = { column: 134, row: 94, pages: 46 };
+
+  it.each([
+    {
+      name: 'puts its pages and toggle on one row',
+      scroller: 358,
+      px: '100px',
+    },
+    {
+      name: 'lets the field leave the view before its messages go',
+      scroller: 338,
+      px: '126px',
+    },
+  ])('$name in a card short of room', async ({ scroller, px }) => {
+    layOut({ scroller, least: LEAST });
+
+    const region = await draw('pinned-request-cards', ANSWERS);
+
+    expect(region.dataset.tight).toBe('');
+    expect(region.dataset.pagesOnly).toBeUndefined();
+    expect(region.style.maxHeight).toBe(px);
+  });
+
+  it('keeps its column when giving up the field is enough for it', async () => {
+    // 42px with the field kept, 88px without it.
+    layOut({ scroller: 300, least: { column: 80, row: 60, pages: 46 } });
+
+    const region = await draw('pinned-request-cards', ANSWERS);
+
+    expect(region.dataset.tight).toBeUndefined();
+    expect(region.style.maxHeight).toBe('88px');
+  });
+
+  it('stands as its pages alone when its messages have no room to show', async () => {
+    layOut({ scroller: 300, least: LEAST });
+
+    const region = await draw('pinned-request-cards', ANSWERS);
+
+    expect(region.dataset.pagesOnly).toBe('');
+    expect(region.dataset.away).toBeUndefined();
+    expect(region.style.maxHeight).toBe('88px');
+    expect(
+      region.querySelector('[data-slot="thread-question-context"]')!.className,
+    ).toContain('group-data-[pages-only]/region:hidden');
+  });
+
+  it('offers no toggle where the messages it would open have no room', async () => {
+    // Room for the row of pages and toggle, none for a message under it.
+    layOut({ scroller: 300, least: { column: 86, row: 46, pages: 46 } });
+
+    const region = await draw('pinned-request-cards', ANSWERS, undefined, true);
+
+    expect(
+      region.querySelector('[data-slot="thread-question-context"]'),
+    ).toBeNull();
+    expect(region.dataset.pagesOnly).toBe('');
+    expect(
+      region.querySelector('[data-slot="thread-question-show-context"]')!
+        .parentElement!.className,
+    ).toContain('group-data-[pages-only]/region:hidden');
+  });
+
+  it('is put away whole when not even its pages fit, never cut to a sliver', async () => {
+    layOut({ scroller: 240, least: LEAST });
+
+    const region = await draw('pinned-request-cards', ANSWERS);
+
+    expect(region.dataset.away).toBe('');
+    expect(region.style.maxHeight).toBe('');
+    expect(region.className).toContain('data-[away]:hidden');
   });
 
   it('is not capped in the transcript, where nothing holds the question on screen', async () => {

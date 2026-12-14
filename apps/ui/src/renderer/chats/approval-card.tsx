@@ -1039,6 +1039,7 @@ function QuestionCard({
                   aria-labelledby={
                     showTabs ? `${cardId}-tab-${activeIndex}` : undefined
                   }
+                  data-slot="question-card-panel"
                   className="flex flex-col gap-1.5">
                   <div data-slot="question-card-question">
                     <MarkdownContent content={active.question} />

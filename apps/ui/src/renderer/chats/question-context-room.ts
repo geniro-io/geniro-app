@@ -8,6 +8,10 @@ const REGION = `[data-slot="${CONTEXT_REGION_SLOT}"]`;
 const MESSAGES = '[data-slot="thread-question-context"]';
 const QUESTION = '[data-slot="question-card-question"]';
 const CARD_BODY = '[data-slot="transcript-card-body"]';
+const PANEL = '[data-slot="question-card-panel"]';
+const OPTION = '[data-slot="option-list"] > button';
+const FIELD = 'input:not([type="file"]), textarea';
+const PAGES = '[data-slot="question-context-pages"]';
 
 /** The boxes a card is answered in: each scrolls it, so each can hold its question on screen. */
 const CARD_SCROLLERS = [
@@ -21,11 +25,17 @@ const CARD_SCROLLERS = [
 /** The most of a long block the draft gives way for; the rest of it scrolls. */
 const CONTEXT_KEPT_PX = 160;
 
-/** Under a page card's height the block is put away whole, not cut to a sliver. */
-const CONTEXT_LEAST_PX = 40;
+/**
+ * The most of a card's answers the block above leaves in view: two options of
+ * a usual length. Longer ones scroll with their card.
+ */
+const ANSWERS_KEPT_PX = 200;
 
-/** A question up to this many lines is held whole; a longer one scrolls with its card. */
-const QUESTION_LINES = 3;
+/** The messages' own least height, and the gap above it. */
+const MESSAGES_LEAST_PX = 48 + 6;
+
+/** What of its card a question keeps in view: all its answers, or two options. */
+type Kept = 'answers' | 'options';
 
 function shownIn(
   scroller: HTMLElement,
@@ -46,35 +56,104 @@ const follows = (region: HTMLElement, element: HTMLElement): boolean =>
     0;
 
 /**
- * The height the scroller must show, the block above left out, for the question
- * `asked` (a line of it for a card that asks no question) and that card's
- * buttons. Layout sizes, never screen pixels: a chat on the command center's
- * graph is drawn scaled.
+ * How far below the top of `asked` its card stays in view: the whole question
+ * and its answers — every option and the field while they are short and `kept`
+ * asks for them, else the first two options — or, for a card that asks no
+ * question, the start of its body.
+ */
+function shownFrom(asked: HTMLElement, zoom: number, kept: Kept): number {
+  const box = asked.getBoundingClientRect();
+  if (!asked.matches(QUESTION)) {
+    return Math.min(box.height / zoom, ANSWERS_KEPT_PX);
+  }
+  const panel = asked.closest<HTMLElement>(PANEL);
+  const field = panel?.querySelector<HTMLElement>(FIELD) ?? null;
+  const options = [...(panel?.querySelectorAll<HTMLElement>(OPTION) ?? [])];
+  const under = (element: HTMLElement | null): number =>
+    element === null
+      ? 0
+      : (element.getBoundingClientRect().bottom - box.bottom) / zoom;
+  const all = under(field ?? options.at(-1) ?? null);
+  const answers =
+    kept === 'answers' && all <= ANSWERS_KEPT_PX
+      ? all
+      : Math.min(under(options[1] ?? options[0] ?? field), ANSWERS_KEPT_PX);
+  return box.height / zoom + answers;
+}
+
+/**
+ * The height the scroller must show, the block above left out, for what `asked`
+ * keeps in view and that card's buttons. Layout sizes, never screen pixels: a
+ * chat on the command center's graph is drawn scaled.
  */
 function heightTo(
   asked: HTMLElement,
   region: HTMLElement | null,
   scroller: HTMLElement,
+  kept: Kept,
 ): number {
   const zoom = cssZoomOf(scroller);
   const top =
     (asked.getBoundingClientRect().top - scroller.getBoundingClientRect().top) /
       zoom +
     scroller.scrollTop;
-  const line = Number.parseFloat(getComputedStyle(asked).lineHeight) || 20;
-  const question = asked.matches(QUESTION)
-    ? Math.min(
-        Math.max(asked.getBoundingClientRect().height / zoom, line),
-        line * QUESTION_LINES,
-      )
-    : line;
   const buttons =
     (footerOver(asked, scroller)?.getBoundingClientRect().height ?? 0) / zoom;
-  const foot = Number.parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
-  return top - (region?.offsetHeight ?? 0) + question + buttons + foot;
+  const answered = shownFrom(asked, zoom, kept);
+  // The box's bottom padding takes no room: the buttons stick over it.
+  return top - (region?.offsetHeight ?? 0) + answered + buttons;
 }
 
-/** Caps the block above a question so the question and its buttons stay in the box that scrolls the card. */
+/** The block's height with every part at its smallest. */
+function leastHeight(region: HTMLElement): number {
+  region.style.maxHeight = '0px';
+  return region.scrollHeight;
+}
+
+/**
+ * Lays the block out in `room` pixels, or `spare` when the card gives up
+ * everything but two options. It gives way in turn: its pages and toggle share
+ * a row, then the answer field leaves the view, then the pages stand alone,
+ * then nothing — never a cut-off sliver, never a toggle with no room to open.
+ */
+function fit(region: HTMLElement, room: number, spare: number): void {
+  const unread =
+    region.querySelector(MESSAGES) === null ? MESSAGES_LEAST_PX : 0;
+  region.dataset.tight = '';
+  const row = leastHeight(region);
+  delete region.dataset.tight;
+  const column = leastHeight(region);
+  if (spare >= row + unread) {
+    const height = room >= Math.min(row, column) ? room : spare;
+    if (height < column) {
+      region.dataset.tight = '';
+    }
+    region.style.maxHeight = `${height}px`;
+    return;
+  }
+  region.dataset.pagesOnly = '';
+  const pages =
+    region.querySelector(PAGES) === null ? null : leastHeight(region);
+  if (pages !== null && spare >= pages) {
+    region.style.maxHeight = `${room >= pages ? room : spare}px`;
+    return;
+  }
+  delete region.dataset.pagesOnly;
+  region.style.maxHeight = '';
+  region.dataset.away = '';
+}
+
+function reset(region: HTMLElement): void {
+  delete region.dataset.away;
+  delete region.dataset.tight;
+  delete region.dataset.pagesOnly;
+  region.style.maxHeight = '';
+}
+
+/**
+ * Caps the block above a question so the question, its answers and its buttons
+ * stay in the box that scrolls the card: the block gives way first.
+ */
 export function capRegion(region: HTMLElement): void {
   const scroller = region.closest<HTMLElement>(CARD_SCROLLERS);
   if (scroller === null || region.closest('[hidden]') !== null) {
@@ -82,18 +161,14 @@ export function capRegion(region: HTMLElement): void {
   }
   const messages = region.querySelector<HTMLElement>(MESSAGES);
   const read = [region.scrollTop, messages?.scrollTop ?? 0] as const;
-  delete region.dataset.away;
-  region.style.maxHeight = '';
+  reset(region);
   const asked =
     shownIn(scroller, QUESTION, (element) => follows(region, element)) ??
     shownIn(scroller, CARD_BODY, (element) => follows(region, element));
   if (asked !== null) {
-    const room = scroller.clientHeight - heightTo(asked, region, scroller);
-    if (room < CONTEXT_LEAST_PX) {
-      region.dataset.away = '';
-    } else {
-      region.style.maxHeight = `${room}px`;
-    }
+    const room = (kept: Kept): number =>
+      scroller.clientHeight - heightTo(asked, region, scroller, kept);
+    fit(region, room('answers'), room('options'));
   }
   region.scrollTop = read[0];
   if (messages) {
@@ -117,7 +192,7 @@ export function dockedQuestionRoom(
     follows(element, question),
   );
   if (region !== null) {
-    delete region.dataset.away;
+    reset(region);
   }
   const messages = region?.querySelector<HTMLElement>(MESSAGES);
   const whole =
@@ -127,7 +202,8 @@ export function dockedQuestionRoom(
         (messages ? messages.scrollHeight - messages.clientHeight : 0);
   return {
     height:
-      heightTo(question, region, scroller) + Math.min(whole, CONTEXT_KEPT_PX),
+      heightTo(question, region, scroller, 'answers') +
+      Math.min(whole, CONTEXT_KEPT_PX),
     region,
   };
 }
@@ -158,6 +234,10 @@ export function useContextRoom(
     });
     observer.observe(scroller);
     observer.observe(region);
+    // A tab of another question changes what the block must leave room for.
+    scroller
+      .querySelectorAll(CARD_BODY)
+      .forEach((body) => observer.observe(body));
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);

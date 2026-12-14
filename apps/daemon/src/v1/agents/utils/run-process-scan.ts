@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { basename, resolve } from 'node:path';
 
+import { MACOS_CORE_ROOTS } from './macos-system-roots';
 import { runPs } from './run-ps';
 
 /**
@@ -90,9 +91,8 @@ export interface RunProcessSelection {
 /** How many of an over-cap match the warning names. */
 const OVER_CAP_SAMPLE = 10;
 
-/** The operating system's and the installed apps' executables are never a run's. */
-const SYSTEM_EXECUTABLE =
-  /^(?:\/Users\/[^/]+)?\/Applications\/|^\/System\/|^\/usr\/libexec\//;
+/** An installed app's executables are never a run's. */
+const INSTALLED_APP = /^(?:\/Users\/[^/]+)?\/Applications\//;
 
 /**
  * The container VM. One VM serves every project on the machine, so stopping
@@ -252,7 +252,8 @@ export function runTagOf(env: string, owner: string): string | null {
 export function isOutsideAnyRun(args: string): boolean {
   const executable = args.split(/\s+/)[0] ?? '';
   return (
-    SYSTEM_EXECUTABLE.test(executable) ||
+    INSTALLED_APP.test(executable) ||
+    MACOS_CORE_ROOTS.some((root) => executable.startsWith(root)) ||
     CONTAINER_VM.test(basename(executable)) ||
     CONTAINER_VM_DIRS.some((dir) => args.includes(dir))
   );

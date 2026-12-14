@@ -9,11 +9,24 @@ import { join } from 'node:path';
 
 import { Logger } from '@nestjs/common';
 
+import { MACOS_CORE_ROOTS } from './macos-system-roots';
+
 /** The kill guard's folder's name under the userData dir. */
 export const KILL_GUARD_DIR_NAME = 'kill-guard';
 
 /** More targets than this in one `kill` is refused. */
 export const KILL_GUARD_TARGET_LIMIT = 60;
+
+/** A process run from under one of these is macOS's own and is never signalled. */
+const SYSTEM_PROCESS_ROOTS = [
+  ...MACOS_CORE_ROOTS,
+  '/usr/sbin/',
+  '/sbin/',
+  '/Library/Apple/',
+] as const;
+
+/** Longer than any PID, and one such number fails the whole `ps -p` lookup. */
+const PID_DIGITS_LIMIT = 5;
 
 /** Present in every folder this module writes; how one guard recognises another. */
 export const KILL_GUARD_MARKER_FILE = '.geniro-kill-guard';
@@ -47,11 +60,14 @@ export interface KillGuardKills {
   builtin: readonly string[];
   /** The program the PATH shim hands a passing kill to. */
   external: string;
+  /** The program that names what a PID runs. */
+  ps: string;
 }
 
 export const REAL_KILLS: KillGuardKills = {
   builtin: ['builtin', 'kill'],
   external: '/bin/kill',
+  ps: '/bin/ps',
 };
 
 export interface KillGuardFile {
@@ -81,7 +97,21 @@ function byNameRefusal(program: string): string {
   ].join('\n');
 }
 
-function checkScript(): string {
+/** A group is judged by its leader; a table no sandbox lets `ps` read passes. */
+function systemProcessCheck(ps: string): string[] {
+  const patterns = SYSTEM_PROCESS_ROOTS.map((root) => `${root}*`).join('|');
+  return [
+    'if [ -n "$pids" ]; then',
+    `  ${shellWord(ps)} -ww -o pid=,comm= -p "${'${'}pids#,}" 2>/dev/null | while read -r pid program; do`,
+    '    case "$program" in',
+    `      ${patterns}) ${refusal('PID $pid is $program, a macOS system process; ending it can lock the Keychain or the login session until a restart. Leave it running and tell the user.')} ;;`,
+    '    esac',
+    '  done || exit 1',
+    'fi',
+  ];
+}
+
+function checkScript(ps: string): string {
   return [
     '#!/bin/sh',
     'refuse() {',
@@ -90,6 +120,7 @@ function checkScript(): string {
     '}',
     `limit=${KILL_GUARD_TARGET_LIMIT}`,
     'count=0',
+    'pids=',
     'state=start',
     'set -f',
     'for arg in "$@"; do',
@@ -127,11 +158,13 @@ function checkScript(): string {
     `      -1) ${refusal('target $target signals every process you own, every app included.')} ;;`,
     `      0|-0) ${refusal("target $target signals this shell's whole process group.")} ;;`,
     '    esac',
+    `    if [ "${'${'}#digits}" -le ${PID_DIGITS_LIMIT} ]; then pids="$pids,$digits"; fi`,
     '  done',
     'done',
     'if [ "$count" -gt "$limit" ]; then',
     `  ${refusal('$count targets in one kill (limit $limit); ps -p with -a, -x, -A or -e lists every process.')}`,
     'fi',
+    ...systemProcessCheck(ps),
     'exit 0',
     '',
   ].join('\n');
@@ -198,7 +231,7 @@ export function killGuardFiles(
 ): Record<string, KillGuardFile> {
   const files: Record<string, KillGuardFile> = {
     [KILL_GUARD_MARKER_FILE]: { content: '1\n', executable: false },
-    [CHECK_FILE]: { content: checkScript(), executable: true },
+    [CHECK_FILE]: { content: checkScript(kills.ps), executable: true },
     [`${BIN_DIR}/kill`]: {
       content: [
         '#!/bin/sh',

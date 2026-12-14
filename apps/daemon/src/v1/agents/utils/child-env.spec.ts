@@ -181,6 +181,7 @@ describe('buildChildEnv with the kill guard installed', () => {
     uninstall = installChildKillGuard(dir, {
       builtin: ['true'],
       external: '/usr/bin/true',
+      ps: '/usr/bin/true',
     });
     return dir;
   }

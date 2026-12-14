@@ -89,7 +89,7 @@ const general = () => ({
     updRow('<span class="s11-err">Could not check: no connection to GitHub Releases.</span>', btn('Check now', 's')),
   ]),
   diag: grp('Diagnostics', '', [
-    row('Attach a debugger to the daemon', 'Runs the daemon with a Node inspector on 127.0.0.1:9229. Restarts the daemon.', sw(false)),
+    row('Attach a debugger to the daemon', 'Runs the daemon with a Node inspector on 127.0.0.1:47619; add that under chrome://inspect → Configure. Restarts the daemon.', sw(false)),
     row('Debug log', 'The daemon, agent and UI lines you can copy into a bug report.', '<span class="s11-kbd">⌥⌘L</span>', {noq: true}),
   ]),
 });

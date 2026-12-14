@@ -2488,6 +2488,9 @@ describe('Settings diagnostics section', () => {
 
     const section = inspectToggle().closest('section')!;
     expect(section.textContent).toContain(`127.0.0.1:${DAEMON_INSPECT_PORT}`);
+    // The port is not node's default, so Chrome has to be told about it.
+    expect(section.textContent).toContain('127.0.0.1:47619');
+    expect(section.textContent).toContain('chrome://inspect → Configure');
   });
 });
 

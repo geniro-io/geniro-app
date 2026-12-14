@@ -485,6 +485,15 @@ describe('DaemonSupervisor.start', () => {
     ]);
   });
 
+  it("takes its own inspector port, never node's default 9229 that every dev server wants", async () => {
+    const h = harness({ pidfile: null });
+
+    await h.supervisor.start();
+
+    expect(h.spawned[0]?.args).toContain('--inspect=127.0.0.1:47619');
+    expect(h.spawned[0]?.args.join(' ')).not.toContain(':9229');
+  });
+
   it('opens no inspector in a packaged build, from the same unchosen setting', async () => {
     mocks.app.isPackaged = true;
     const h = harness({ pidfile: null });

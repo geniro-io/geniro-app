@@ -2265,7 +2265,7 @@ export function Settings({
                       <SettingsPanelRow
                         {...settingRow(GENERAL_SETTINGS.daemonInspect)}
                         htmlFor="settings-daemon-inspect"
-                        description={`Runs the daemon with a Node inspector on 127.0.0.1:${DAEMON_INSPECT_PORT}. Restarts the daemon.`}>
+                        description={`Runs the daemon with a Node inspector on 127.0.0.1:${DAEMON_INSPECT_PORT}; add that under chrome://inspect → Configure. Restarts the daemon.`}>
                         {storedInspect === null ? (
                           // Named so the state is legible: the switch is showing a default
                           // this build chose, not something the user set. Without it, a

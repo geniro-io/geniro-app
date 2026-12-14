@@ -1228,17 +1228,16 @@ export function resolveDaemonInspect(
 /**
  * Loopback port the daemon's inspector listens on when `daemonInspect` is on.
  *
- * 9229 deliberately — it is node's own default, and the one address
- * `chrome://inspect` discovers with no configuration. A tidier private port
- * would mean every user's first step is "add 127.0.0.1:<x> under Configure",
- * which is the step people give up at.
+ * Never node's default 9229: any other node process on the Mac wants it, so a
+ * dev server then cannot open its own inspector. `chrome://inspect` therefore
+ * does not find this one by itself; the address goes under its Configure.
  *
  * The Electron MAIN process is never launched with `--inspect` here, so
  * nothing else in this app claims it. If something outside does, node reports
  * the address as in use and the daemon still starts — the inspector is the
  * only thing lost.
  */
-export const DAEMON_INSPECT_PORT = 9229;
+export const DAEMON_INSPECT_PORT = 47619;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // App updates (GitHub Releases → download → checksum → swap the bundle in

@@ -242,8 +242,8 @@ function tabLabel(question: ParsedQuestion, index: number): string {
  * was typed. It only shortens the LABEL; the question renders in full above.
  *
  * TWIN PARSER: `apps/daemon/src/v1/agents/utils/card-questions.ts`
- * (`answersByQuestion`, read by the cursor and codex adapters) splits the
- * combined answer this card sends back into one answer per question by these
+ * (`answersByQuestion`, read by the claude, codex and cursor adapters) splits
+ * the combined answer this card sends back into one answer per question by these
  * labels, mirroring this 80-character truncation — change the label shape or
  * the limit on both sides.
  */
@@ -293,8 +293,8 @@ function firstLineOf(text: string): string {
  *
  * TWIN PARSER: apps/daemon/src/v1/agents/utils/card-questions.ts
  * `answersByQuestion` reads each question's value back off its entry — to mask
- * a secret one in the debug log, and to answer each of codex's and cursor's
- * questions on its own — so a drift fixed here (the `: ` join, the `\n`
+ * a secret one in the debug log, and to answer each of claude's, codex's and
+ * cursor's questions on its own — so a drift fixed here (the `: ` join, the `\n`
  * between entries, question order, `answerLabel`'s cut at
  * MAX_ANSWER_LABEL_LENGTH) must be mirrored there, and vice versa.
  */

@@ -12,7 +12,10 @@
  * offered a label or a header the card would not show.
  */
 
-import { cardQuestions } from '../../../utils/card-questions';
+import {
+  cardQuestions,
+  repliesByQuestion,
+} from '../../../utils/card-questions';
 import { asArray, asRecord, asString } from '../../../utils/json-util';
 import type { CardQuestion } from '../../adapter.types';
 
@@ -42,23 +45,30 @@ export function claudeCardQuestions(input: unknown): CardQuestion[] {
 }
 
 /**
- * Fold an answer into the tool input claude hands back to AskUserQuestion.
+ * Fold an answer into the tool input claude hands back to AskUserQuestion: the
+ * whole of it on `response`, and each question's own part on `answers`, keyed
+ * by the question's text, which claude keeps unique on a card.
  *
- * Every answer rides on `response`, the field the model reads. A lone question
- * also carries `answers`, keyed by the question's own text. What a Code Mode
- * script receives, measured on claude 2.1.341 (the model reads `response` when
- * both are set):
+ * What a Code Mode script receives, measured on claude 2.1.341 (the model reads
+ * `response` when both are set) — a script gets only the fields written here,
+ * so without `answers` its map is empty:
  *
  *   answers only  → { questions, answers: { "Pick a colour?": "Red" } }
  *   response only → { questions, answers: {}, response: "Red" }
  *   both          → { questions, answers: { "Pick a colour?": "Red" }, response: "Red" }
- *   two questions → { questions, answers: {}, response: "Pick a colour?: Red\nPick a size?: Small" }
  */
 export function withResponse(input: unknown, answer: string): unknown {
-  const questions = claudeCardQuestions(input);
-  const keyed =
-    questions.length === 1
-      ? { answers: { [questions[0]!.question]: answer } }
-      : {};
-  return { ...asRecord(input), ...keyed, response: answer };
+  const cards = claudeCardQuestions(input);
+  const replies = repliesByQuestion(answer, cards);
+  const answers = Object.fromEntries(
+    cards.flatMap((card, index) => {
+      const reply = replies[index] ?? null;
+      return reply === null ? [] : [[card.question, reply]];
+    }),
+  );
+  return {
+    ...asRecord(input),
+    ...(cards.length > 0 ? { answers } : {}),
+    response: answer,
+  };
 }

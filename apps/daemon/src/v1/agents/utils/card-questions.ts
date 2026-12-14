@@ -87,8 +87,9 @@ export const MAX_ANSWER_LABEL_LENGTH = 80;
  * the question's own text, which may hold a line break of its own.
  *
  * TWIN PARSER: apps/ui/src/renderer/chats/approval-card.tsx `combinedAnswer`
- * (with `answerLabel`) writes that submission — a drift fixed there must be
- * mirrored here, and vice versa. Mirrored rules: several questions only; one
+ * (with `answerLabel`) writes that submission, which the claude, codex and
+ * cursor adapters read back here — a drift fixed there must be mirrored here,
+ * and vice versa. Mirrored rules: several questions only; one
  * `<label>: <value>` entry per question, in card order; a label is the
  * question's text, cut to MAX_ANSWER_LABEL_LENGTH with a trailing `…`; entries
  * joined by `\n`.
@@ -130,6 +131,21 @@ export function answersByQuestion(
     values[current] = answer.slice(valueStart);
   }
   return values;
+}
+
+/**
+ * {@link answersByQuestion} for a CLI that is sent one value per question: the
+ * WHOLE reply stands in where a question's entry cannot be found (a calling
+ * agent's free-text answer names no question), but never on a card that asks
+ * for a secret, which answers null there so the secret reaches its own slot and
+ * no other.
+ */
+export function repliesByQuestion(
+  answer: string,
+  cards: readonly CardQuestion[],
+): (string | null)[] {
+  const fallback = asksForSecret(cards) ? null : answer;
+  return answersByQuestion(answer, cards).map((own) => own ?? fallback);
 }
 
 /**

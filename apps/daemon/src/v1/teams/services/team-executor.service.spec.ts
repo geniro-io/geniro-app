@@ -66,6 +66,7 @@ import type {
   HostUiCall,
   HostWake,
   MemberTurnReading,
+  RunStatusEvent,
   SurfacePublisher,
 } from '../../agents/chat.types';
 import {
@@ -152,6 +153,7 @@ import type {
 } from '../../agents/services/surface.service';
 import { TeamNoteBroker } from '../../agents/services/team-note.broker';
 import { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
+import type { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import type { TurnFolderService } from '../../agents/services/turn-folder.service';
 import { UserQuestionBroker } from '../../agents/services/user-question.broker';
@@ -1454,6 +1456,8 @@ function setup(
     pluginCards?: PluginProposalBroker;
     /** The lead's `notify_user` gate, when a test reads it. */
     notices?: NotifyBroker;
+    /** What the run answered and whether its turn was news, when a test drives it. */
+    threadAnswers?: Pick<ThreadAnswerService, 'textOf' | 'endedQuietly'>;
     /** How long cards held a member's CLI-timed turns, when a test drives it. */
     heldWork?: Pick<HeldWorkService, 'catchUpRun'>;
     /** Wakes for members' commands that end after their turn, when a test drives them. */
@@ -2053,6 +2057,7 @@ function setup(
     opts.profiles,
     opts.notices,
     opts.signIns,
+    opts.threadAnswers as ThreadAnswerService | undefined,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -6881,6 +6886,78 @@ describe('TeamExecutorService — follow-up messages', () => {
       { runId: run.id, rootsWorking: 0, hostTurn: true },
     ]);
     expect(hostTurnSettles).toEqual([run.id]);
+  });
+
+  describe('the ending of a run and the thread’s answer', () => {
+    const ANSWER = 'The cache is cleared: 4 keys were stale.';
+
+    async function wokenEnding(quiet: boolean) {
+      const threadAnswers = {
+        textOf: vi.fn(async () => ANSWER),
+        endedQuietly: vi.fn(async () => quiet),
+      };
+      const { service, claude, bus } = setup(4870, { threadAnswers });
+      const events: RunStatusEvent[] = [];
+      bus.allStatuses().subscribe((event) => events.push(event));
+      const run = await service.startRun({
+        slug: 'two',
+        team: LEAD_AND_PEER,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const a = turnsOf(claude, 'role-a')[0]!;
+      a.emit({ type: 'session', sessionId: 'sess-a' });
+      completeTurn(a, 'A1');
+      await drain();
+      const first = events
+        .filter(
+          (event) => event.runId === run.id && event.status === 'completed',
+        )
+        .at(-1)!;
+      const askedOnFirstPass = threadAnswers.endedQuietly.mock.calls.length;
+      events.length = 0;
+
+      service.wakeConversation(run.id, 'a', 'done', MONITOR_END_ROW);
+      await drain();
+      completeTurn(turnsOf(claude, 'role-a')[1]!, 'all green');
+      await drain();
+
+      const settle = events
+        .filter(
+          (event) => event.runId === run.id && event.status === 'completed',
+        )
+        .at(-1)!;
+      const idle = events
+        .filter(
+          (event) => event.runId === run.id && event.rootsWorking === 0,
+        )
+        .at(-1)!;
+      return { first, askedOnFirstPass, settle, idle };
+    }
+
+    it('carries the answer as the summary of a completed run, and calls its first pass news without asking', async () => {
+      const { first, askedOnFirstPass } = await wokenEnding(true);
+
+      expect(first.summary).toBe(ANSWER);
+      expect(first.housekeeping).toBeUndefined();
+      expect(askedOnFirstPass).toBe(0);
+    });
+
+    it('settles a wake that brought nothing new as housekeeping, the lead going idle included', async () => {
+      const { settle, idle } = await wokenEnding(true);
+
+      expect(settle).toMatchObject({ summary: ANSWER, housekeeping: true });
+      expect(idle.housekeeping).toBe(true);
+    });
+
+    it('keeps a wake that brought news as news, under the same answer', async () => {
+      const { settle, idle } = await wokenEnding(false);
+
+      expect(settle.summary).toBe(ANSWER);
+      expect(settle.housekeeping).toBeUndefined();
+      expect(idle.housekeeping).toBeUndefined();
+    });
   });
 
   it('announces a finished run reopened by a monitor that ended as an ordinary settle, banner and all', async () => {

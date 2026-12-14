@@ -204,6 +204,7 @@ import type { SessionTranscriptsService } from './session-transcripts.service';
 import type { SkillHarvestStore } from './skill-harvest.store';
 import { TeamBuilderBroker } from './team-builder.broker';
 import { TeamProposalBroker } from './team-proposal.broker';
+import type { ThreadAnswerService } from './thread-answer.service';
 import type { ThreadInboxService } from './thread-inbox.service';
 import type { TurnFolderService } from './turn-folder.service';
 import { UserQuestionBroker } from './user-question.broker';
@@ -1372,6 +1373,8 @@ function setup(
     mcpGrants?: ChatGrants;
     /** How long cards held a chat's CLI-timed turns, when a case drives it. */
     heldWork?: Pick<HeldWorkService, 'catchUpRun'>;
+    /** What the chat answered and whether its turn was news, when a case drives it. */
+    threadAnswers?: Pick<ThreadAnswerService, 'textOf' | 'endedQuietly'>;
   } = {},
 ) {
   const runDao = new FakeRunDao();
@@ -1699,6 +1702,7 @@ function setup(
     opts.hostWakes,
     opts.profiles,
     opts.signIns,
+    opts.threadAnswers as ThreadAnswerService | undefined,
   );
   // Nest calls this for us in production; a hand-built service gets it here so
   // every spec runs against the same wiring rather than a subset of it.
@@ -21647,5 +21651,69 @@ describe('ChatService — a chat on its way to becoming a team', () => {
 
     expect(close).toHaveBeenCalledWith(run.id, 'the chat became a team');
     expect(charts.canDraw(run.id, SINGLE_AGENT_NODE)).toBe(false);
+  });
+});
+
+describe('ChatService — the settle of a turn and the thread’s answer', () => {
+  const ANSWER = 'The cache is cleared: 4 keys were stale.';
+
+  async function settleOf(
+    quiet: boolean,
+    hostRow: HostRowWire | undefined,
+  ) {
+    const threadAnswers = {
+      textOf: vi.fn(async () => ANSWER),
+      endedQuietly: vi.fn(async () => quiet),
+    };
+    const { service, claude, statuses } = setup({ threadAnswers });
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: process.cwd(),
+    });
+    await service.sendMessage(
+      run.id,
+      'go',
+      [],
+      hostRow === undefined ? {} : { ownTurn: true, hostRow },
+    );
+    await drain();
+    claude.emit({ type: 'text', text: 'Stage closed.' });
+    claude.emit({
+      type: 'turn_complete',
+      usage: null,
+      stopReason: null,
+      finalText: null,
+    });
+    claude.finish();
+    await drain();
+    const settle = statuses
+      .filter((event) => event.runId === run.id && event.status === 'completed')
+      .at(-1)!;
+    return { settle, threadAnswers, runId: run.id };
+  }
+
+  const WOKEN: HostRowWire = { severity: 'info', message: 'Woken', woke: true };
+
+  it('settles a wake that only closed a stage as housekeeping, under the thread’s answer, so it marks nothing unread', async () => {
+    const { settle } = await settleOf(true, WOKEN);
+
+    expect(settle).toMatchObject({ summary: ANSWER, housekeeping: true });
+    expect(readAttention(settle, NO_ATTENTION_MEMORY).earns).toBe(false);
+  });
+
+  it('keeps a wake that brought news as news, under the thread’s answer', async () => {
+    const { settle } = await settleOf(false, WOKEN);
+
+    expect(settle.summary).toBe(ANSWER);
+    expect(settle.housekeeping).not.toBe(true);
+    expect(readAttention(settle, NO_ATTENTION_MEMORY).earns).toBe(true);
+  });
+
+  it('never asks whether the user’s own turn was quiet', async () => {
+    const { settle, threadAnswers } = await settleOf(true, undefined);
+
+    expect(threadAnswers.endedQuietly).not.toHaveBeenCalled();
+    expect(settle.housekeeping).not.toBe(true);
+    expect(settle.summary).toBe(ANSWER);
   });
 });

@@ -9,6 +9,7 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ChatService } from '../../agents/services/chat.service';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
+import { STAGE_REMINDER_ROW } from '../../agents/utils/thread-answer';
 import type { Run } from '../../runs/entity/run.entity';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
@@ -600,6 +601,114 @@ describe('CommandCenterService.board', () => {
       expect(later?.reply).toBeNull();
       expect(later?.report).toBe('Merged and cleaned up.');
       expect(later?.finishKey).not.toBe(ownTurn?.finishKey);
+    });
+  });
+
+  describe('the answer a finished card shows', () => {
+    const ANSWER = 'The cache is cleared: 4 keys were stale.';
+
+    function done(outcome: Record<string, unknown> | null = null): RunWire {
+      return {
+        id: 'finished',
+        status: 'completed',
+        title: 'finished',
+        awaiting: null,
+        outcome,
+        goals: [],
+        pullRequests: [],
+        lastMessage: null,
+        lastActivityAt: new Date(now - MINUTE).toISOString(),
+        createdAt: new Date(now - HOUR).toISOString(),
+        taskIdentifier: null,
+      } as unknown as RunWire;
+    }
+
+    const at = new Date('2026-11-27T10:00:00.000Z');
+    const say = (seq: number, text: string) =>
+      db.seedItem('finished', seq, at, 'message', { text }, { role: 'assistant' });
+    const row = (
+      seq: number,
+      kind: 'turn_complete' | 'system' | 'tool_call' | 'answer_mark',
+      payload: unknown = {},
+    ) => db.seedItem('finished', seq, at, kind, payload);
+    const mark = (seq: number) =>
+      row(seq, 'answer_mark', { message: 'previous', nodeId: 'agent' });
+    const card = async (run: RunWire) =>
+      (await service.cardsOf(null, [run], now))[0]!;
+
+    beforeEach(async () => {
+      await db.seedRun('finished');
+      await db.seedTask('finished', 'done');
+    });
+
+    it('is the marked message, whole, over the recorded outcome', async () => {
+      const long = `${ANSWER}\n${'| [a](https://example.test) | ok |\n'.repeat(200)}`;
+      await say(1, long);
+      await mark(2);
+
+      expect(await card(done({ source: 'outcome', seq: 3, summary: 'Done.' }))).toMatchObject({
+        report: long.trim(),
+        answered: true,
+        agentReport: null,
+        later: null,
+      });
+    });
+
+    it('keeps the answer and names real work done after it on a second line', async () => {
+      await say(1, ANSWER);
+      await mark(2);
+      await row(3, 'tool_call', { name: 'Bash' });
+      await say(4, 'Pushed the branch too.');
+
+      expect(await card(done())).toMatchObject({
+        report: ANSWER,
+        answered: true,
+        later: 'Pushed the branch too.',
+      });
+    });
+
+    it('is the recorded outcome, with the agent’s own message beside it, while nothing is marked', async () => {
+      await say(1, ANSWER);
+
+      expect(await card(done({ source: 'outcome', seq: 2, summary: 'Cache cleared.' }))).toMatchObject({
+        report: 'Cache cleared.',
+        agentReport: ANSWER,
+        answered: false,
+        later: null,
+      });
+    });
+
+    it('keeps the outcome current, its decision and its finish key through a turn that only closed a stage', async () => {
+      const run = done({
+        source: 'outcome',
+        seq: 3,
+        summary: 'Waiting on review.',
+        needsYou: 'Add the ship label.',
+      });
+      await say(1, ANSWER);
+      await row(4, 'turn_complete');
+      const before = await card(run);
+      await row(5, 'system', { message: STAGE_REMINDER_ROW });
+      await row(6, 'tool_call', { name: 'mcp__geniro__move_stage' });
+      await say(7, 'Stage closed.');
+      await row(8, 'turn_complete');
+
+      const after = await card(run);
+
+      expect(after.outcomeOutdated).toBe(false);
+      expect(after.report).toBe(before.report);
+      expect(after.agentReport).toBe(ANSWER);
+      expect(after.finishKey).toBe(before.finishKey);
+      expect((after.run.outcome as { needsYou: string }).needsYou).toBe('Add the ship label.');
+    });
+
+    it('is not outdated by the second turn end a team run writes for the same turn', async () => {
+      const run = done({ source: 'outcome', seq: 2, summary: 'Shipped.' });
+      await say(1, ANSWER);
+      await row(3, 'turn_complete');
+      await row(4, 'turn_complete', { stopReason: 'team_completed' });
+
+      expect((await card(run)).outcomeOutdated).toBe(false);
     });
   });
 

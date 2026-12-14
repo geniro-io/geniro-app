@@ -853,6 +853,25 @@ describe('CommandCenterNotifyService', () => {
     ]);
   });
 
+  it('carries the marked answer on the Done row, whole, and in the watched wake, capped for the prompt', async () => {
+    const answer = `Cache cleared. ${'x'.repeat(5000)}`;
+    await watched(THREAD);
+    setThread({ id: THREAD, status: 'running' });
+    await service.review(THREAD);
+    const at = new Date(1000);
+    await db.seedItem(THREAD, 1, at, 'message', { text: answer }, { role: 'assistant' });
+    await db.seedItem(THREAD, 2, at, 'answer_mark', { message: 'previous', nodeId: 'agent' });
+
+    setThread({ id: THREAD, status: 'completed', outcome: { summary: 'Short summary', seq: 3 } });
+    await service.review(THREAD);
+
+    expect(await doneSummary()).toBe(answer);
+    expect(firstWake().prompt).toContain(
+      JSON.stringify(`${answer.slice(0, 3999)}…`),
+    );
+    expect(firstWake().prompt).not.toContain('Short summary');
+  });
+
   it('wakes the manager once per finish, not again when a finished thread settles a later turn that changed nothing', async () => {
     await watched(THREAD);
     setThread({ id: THREAD, status: 'running' });

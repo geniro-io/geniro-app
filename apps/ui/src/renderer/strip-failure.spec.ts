@@ -50,6 +50,40 @@ describe('stripFailureOf', () => {
     expect(failure.source).toBe('runs');
   });
 
+  it('keeps a refusal that sends its technical text apart to that one sentence, the text behind Details', async () => {
+    const refusal = {
+      statusCode: 400,
+      code: 'TEAM_OVERLAY_UNREADABLE',
+      message: 'Project “Web”: team “Dev” settings can’t be read.',
+      fields: [
+        {
+          name: 'detail',
+          path: 'detail',
+          message: '~/x.overlay.yaml\nYAML parse error: bad',
+        },
+      ],
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify(refusal), {
+          status: 400,
+          headers: { 'content-type': 'application/json' },
+        }),
+      ),
+    );
+    const err = await createDaemonApis(handle)
+      .chats.listChats({})
+      .catch((caught: unknown) => caught);
+
+    const failure = stripFailureOf(err, { action: 'start the chat' });
+
+    expect(failure.message).toBe(
+      'Project “Web”: team “Dev” settings can’t be read.',
+    );
+    expect(failure.detail).toBe('~/x.overlay.yaml\nYAML parse error: bad');
+  });
+
   it('says the request may still have happened when it timed out', async () => {
     const err = await failedListing(
       new DOMException('signal timed out', 'TimeoutError'),

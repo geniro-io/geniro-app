@@ -697,7 +697,7 @@ function messageOf(error: unknown): string {
 }
 
 /** How much of each name the broken-settings sentence keeps, so it stays two lines on a phone. */
-const SENTENCE_NAME_MAX = 16;
+const SENTENCE_NAME_MAX = 12;
 
 const BROKEN_OVERLAY_CODES = new Set([
   'TEAM_OVERLAY_UNREADABLE',

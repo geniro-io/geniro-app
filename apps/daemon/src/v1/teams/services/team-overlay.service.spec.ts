@@ -195,7 +195,7 @@ describe('TeamOverlayService', () => {
     const refusal = await service.refusalOf('dev', 'p1');
 
     expect(refusal?.reason).toBe(
-      'Project “Payments platfo…”: team “Dev” settings can’t be read.',
+      'Project “Payments pl…”: team “Dev” settings can’t be read.',
     );
   });
 

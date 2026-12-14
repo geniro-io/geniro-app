@@ -2096,6 +2096,19 @@ export const CLAUDE_PERMISSION_CHANNEL_FAILURE_MARKERS: readonly string[] = [
 export const CLAUDE_PERMISSION_CHANNEL_FAILURE_NOTICE =
   'claude could not reach its permission channel for that tool call, so the CLI refused it — this was not your decision, and the turn continues.';
 
+/**
+ * How the CLI (2.1.346) opens its note to the model on a call its Stop cut off:
+ * the first for one that had started, the second for one that had not. A refusal
+ * carrying the user's own words continues differently.
+ */
+export const CLAUDE_STOPPED_CALL_NOTE_PREFIXES: readonly string[] = [
+  "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing",
+  "The user doesn't want to take this action right now. STOP what you are doing",
+];
+
+/** What the transcript shows in place of that note. */
+export const CLAUDE_STOPPED_CALL_RESULT = 'Stopped before it finished.';
+
 // ── The agent's OWN task list (the todo tools) ─────────────────────────────
 //
 // NOT the background-task subtypes above: those name units of WORK the CLI runs

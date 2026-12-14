@@ -107,15 +107,16 @@ describe('WherePill on a narrow screen', () => {
     expect(classes(button.parentElement!)).toEqual(
       expect.arrayContaining(['min-w-0', 'max-w-full']),
     );
-    for (const name of [
-      'acme-platform-web-frontend-monorepo',
-      'feature/sign-in-redirect-loop-on-mobile',
-    ]) {
-      const span = [...button.querySelectorAll('span')].find(
+    const span = (name: string): Element =>
+      [...button.querySelectorAll('span')].find(
         (node) => node.textContent === name,
-      );
-      expect(classes(span!)).toContain('truncate');
-    }
+      )!;
+    expect(classes(span('acme-platform-web-frontend-monorepo'))).toEqual(
+      expect.arrayContaining(['truncate', 'max-sm:shrink-0']),
+    );
+    expect(classes(span('feature/sign-in-redirect-loop-on-mobile'))).toEqual(
+      expect.arrayContaining(['truncate', 'min-w-0']),
+    );
   });
 });
 

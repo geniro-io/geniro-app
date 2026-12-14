@@ -256,6 +256,7 @@ function mapEventBody(event: AgentEvent): MappedItem | null {
             ? maskBrowserResult(event.result)
             : event.result,
           isError: event.isError,
+          ...(event.outcome === undefined ? {} : { outcome: event.outcome }),
         },
       };
     case 'subagent_info':

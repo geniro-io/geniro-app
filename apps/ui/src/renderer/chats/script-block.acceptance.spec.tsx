@@ -620,7 +620,7 @@ describe('ScriptBlock of a call the user’s Stop cut off', () => {
       headerOf(container).querySelector('[data-status]')?.getAttribute(
         'data-status',
       ),
-    ).toBe('stopped');
+    ).toBe('cancelled');
   });
 
   it('keeps an ordinary failed answer in red', () => {

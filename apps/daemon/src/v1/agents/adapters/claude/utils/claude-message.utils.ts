@@ -31,6 +31,8 @@ import {
   CLAUDE_SESSION_IDLE_STATE,
   CLAUDE_SESSION_STATE_SUBTYPE,
   CLAUDE_STATUS_SUBTYPE,
+  CLAUDE_STOPPED_CALL_NOTE_PREFIXES,
+  CLAUDE_STOPPED_CALL_RESULT,
   CLAUDE_SURFACED_NOTIFICATION_KEYS,
   CLAUDE_TASK_NOTIFICATION_SUBTYPE,
   CLAUDE_TASK_PROGRESS_SUBTYPE,
@@ -101,6 +103,16 @@ import {
 export function isClaudeApiErrorLine(obj: unknown): boolean {
   const root = asRecord(obj);
   return root !== null && root.is_api_error_message === true;
+}
+
+function isStoppedCallNote(content: unknown): boolean {
+  const text = Array.isArray(content)
+    ? asString(asRecord(content[0])?.text)
+    : asString(content);
+  return (
+    text !== null &&
+    CLAUDE_STOPPED_CALL_NOTE_PREFIXES.some((prefix) => text.startsWith(prefix))
+  );
 }
 
 export function isPermissionChannelFailure(content: unknown): boolean {
@@ -1175,12 +1187,14 @@ function mapClaudeLine(
           continue;
         }
         const toolCallId = asString(b.tool_use_id) ?? '';
+        const stopped = asBoolean(b.is_error) && isStoppedCallNote(b.content);
         events.push({
           type: 'tool_result',
           id: toolCallId,
           name: null,
-          result: b.content ?? null,
+          result: stopped ? CLAUDE_STOPPED_CALL_RESULT : (b.content ?? null),
           isError: asBoolean(b.is_error),
+          ...(stopped ? { outcome: 'stopped' as const } : {}),
         });
         if (soleToolResult) {
           events.push(

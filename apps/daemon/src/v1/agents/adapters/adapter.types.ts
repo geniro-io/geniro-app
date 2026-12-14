@@ -1153,6 +1153,11 @@ type AgentEventBody =
        * restates a settled run (`restatesRunAsWorking`). Absent otherwise.
        */
       endsBackgroundWork?: true;
+      /**
+       * The call was stopped before it answered, and `result` says only that.
+       * TWIN PARSER: `toolPairStatus` and `scriptViewOf` in the renderer.
+       */
+      outcome?: 'stopped';
     }
   | {
       /**

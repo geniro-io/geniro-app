@@ -28,7 +28,7 @@ const question: DockCard = {
 /** jsdom lays nothing out, so the card's boxes are stated by the spec. */
 const box = {
   room: 460,
-  fieldAt: 370,
+  fieldAt: 360,
   fieldPx: 34,
   zoom: 1,
 };
@@ -146,7 +146,7 @@ const freeBottom = (): number =>
   SCROLLER_TOP + (box.room - FOOTER_PX - FIELD_GAP_PX) * box.zoom;
 
 beforeEach(() => {
-  Object.assign(box, { room: 460, fieldAt: 370, fieldPx: 34, zoom: 1 });
+  Object.assign(box, { room: 460, fieldAt: 360, fieldPx: 34, zoom: 1 });
   observers = [];
   vi.stubGlobal(
     'ResizeObserver',

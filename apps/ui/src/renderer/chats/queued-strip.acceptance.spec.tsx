@@ -85,6 +85,33 @@ describe('a queued row’s own state at phone width', () => {
     },
   );
 
+  const imageWordOf = (props: Partial<ComponentProps<typeof QueuedStrip>>) => {
+    const el = render({
+      messages: [{ id: 'a', text: 'Screens', images: [1, 2] }],
+      ...props,
+    });
+    return [...el.querySelectorAll('span')].find(
+      (span) => span.textContent === ' images',
+    )!;
+  };
+
+  it.each([
+    ['is being sent', { postingIds: new Set(['a']) }],
+    ['failed to send', { failedId: 'a' }],
+  ])(
+    'keeps only the number of its images on a phone, when it %s',
+    (_name, props) => {
+      const word = imageWordOf(props);
+
+      expect(word.parentElement!.textContent).toBe('+2 images');
+      expect(word.className.split(' ')).toContain('max-sm:hidden');
+    },
+  );
+
+  it('keeps the image count whole on a row only waiting its turn', () => {
+    expect(imageWordOf({}).className.split(' ')).not.toContain('max-sm:hidden');
+  });
+
   it('still lets the standing "sends when the turn ends" give way first', () => {
     const el = render();
 

@@ -163,11 +163,15 @@ export function waitingLine(waiting: ScriptWaiting): string {
 /**
  * `turnOver`: the turn the script was called in has ended, so one that never
  * answered was stopped, and a call of it with no result will say nothing more.
+ * One the daemon marks stopped (TWIN PARSER: `outcome` of its `tool_result`
+ * event) is stopped too, and its text is no answer.
  */
 export function scriptViewOf(pair: ToolPair, turnOver = false): ScriptView {
   const text = resultTextOf(recordOf(pair.result?.payload)?.result);
   const answer = text === null ? null : readScriptAnswer(text);
-  const stopped = turnOver && pair.result === null;
+  const stopped =
+    (turnOver && pair.result === null) ||
+    recordOf(pair.result?.payload)?.outcome === 'stopped';
   const made = (pair.scriptCalls ?? []).map(callViewOf);
   const calls = stopped
     ? made.map((call): ScriptCallView =>
@@ -183,7 +187,7 @@ export function scriptViewOf(pair: ToolPair, turnOver = false): ScriptView {
     durationMs: durationOf(pair.call, pair.result),
     calls,
     answer,
-    text: answer === null ? text : null,
+    text: stopped || answer !== null ? null : text,
   };
 }
 

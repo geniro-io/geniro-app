@@ -25,6 +25,7 @@ import { finishKeyHash, outcomeClosedBy } from '../utils/finish-key';
 import { cardsByRun, taskRefOf } from '../utils/task-ref';
 import {
   cardText,
+  markedLineOf,
   NO_THREAD_REPORT,
   THREAD_LINE_MAX_CHARS,
   threadReportOf,
@@ -36,6 +37,16 @@ const ACTIVITY_MAX = 140;
 export interface ActiveThreads {
   managerRunId: string | null;
   runs: RunWire[];
+}
+
+/** Whether a thread finished its last turn and nothing of it works or waits on the user. */
+function isAtRest(
+  run: Pick<RunWire, 'status'>,
+  column: CommandCenterColumn,
+): boolean {
+  return (
+    run.status === 'completed' && column !== 'working' && column !== 'waiting'
+  );
 }
 
 function activityOf(text: string | null): string | null {
@@ -188,7 +199,10 @@ export class CommandCenterService {
     const [answers, failures, afterOutcome] = await Promise.all([
       this.answers.answersOf(
         runs
-          .filter((run) => finishStands(run, columnOf(run)))
+          .filter((run) => {
+            const column = columnOf(run);
+            return finishStands(run, column) || isAtRest(run, column);
+          })
           .map((run) => run.id),
         em,
       ),
@@ -218,11 +232,9 @@ export class CommandCenterService {
       const after = afterOutcome.get(run.id) ?? null;
       const reply = after?.reply ?? null;
       const finished = finishStands(run, column);
+      const answer = answers.get(run.id) ?? null;
       const reported = finished
-        ? threadReportOf(
-            after === null ? run.outcome?.summary : null,
-            answers.get(run.id) ?? null,
-          )
+        ? threadReportOf(after === null ? run.outcome?.summary : null, answer)
         : NO_THREAD_REPORT;
       return {
         run,
@@ -231,7 +243,8 @@ export class CommandCenterService {
         note: entry?.note ?? null,
         column,
         activity: activityOf(
-          column === 'done' ? reported.report : run.lastMessage,
+          (isAtRest(run, column) ? markedLineOf(answer) : null) ??
+            (column === 'done' ? reported.report : run.lastMessage),
         ),
         ...reported,
         failure:

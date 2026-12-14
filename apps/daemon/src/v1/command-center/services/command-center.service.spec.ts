@@ -710,6 +710,81 @@ describe('CommandCenterService.board', () => {
       });
     });
 
+    describe('on the tile of a thread with no recorded outcome', () => {
+      const LINE = 'The background ping finished with exit code 0.';
+      const idle = (over: Partial<RunWire> = {}) => ({
+        ...done(),
+        id: 'idle',
+        lastMessage: LINE,
+        ...over,
+      });
+      const tile = (
+        seq: number,
+        kind: Parameters<Db['seedItem']>[3],
+        payload: unknown,
+        role?: 'user' | 'assistant',
+      ) =>
+        db.seedItem(
+          'idle',
+          seq,
+          at,
+          kind,
+          payload,
+          role === undefined ? {} : { role },
+        );
+
+      beforeEach(async () => {
+        await db.seedRun('idle');
+        await tile(1, 'message', { text: 'which port?' }, 'user');
+        await tile(2, 'answer_mark', { message: 'final', nodeId: 'agent' });
+        await tile(3, 'message', { text: ANSWER }, 'assistant');
+        await tile(4, 'turn_complete', {});
+        await tile(5, 'shell_info', { id: 't1', workId: 'b1' });
+        await tile(6, 'message', { text: LINE }, 'assistant');
+        await tile(7, 'turn_complete', {});
+      });
+
+      it.each([
+        ['idle', {}],
+        ['in_review', { pullRequests: [{ opened: true }] }],
+      ] as const)(
+        'keeps the marked answer past a background command’s end, in %s, and names no finish',
+        async (column, over) => {
+          expect(await card(idle(over as never))).toMatchObject({
+            column,
+            activity: ANSWER,
+            report: null,
+            finishKey: null,
+          });
+        },
+      );
+
+      it('is the newest message while the thread works', async () => {
+        expect((await card(idle({ status: 'running' }))).activity).toBe(LINE);
+      });
+
+      it('is the news that came after the answer', async () => {
+        await tile(8, 'system', { wake: [{ member: 'builder' }] });
+        await tile(
+          9,
+          'message',
+          { text: 'The port moved to 9411.' },
+          'assistant',
+        );
+        await tile(10, 'turn_complete', {});
+
+        expect((await card(idle())).activity).toBe('The port moved to 9411.');
+      });
+
+      it('is the newest message again once the user wrote', async () => {
+        await tile(8, 'message', { text: 'and the api?' }, 'user');
+
+        expect(
+          (await card(idle({ lastMessage: 'and the api?' }))).activity,
+        ).toBe('and the api?');
+      });
+    });
+
     it('is the recorded outcome, with the agent’s own message beside it, while nothing is marked', async () => {
       await say(1, ANSWER);
 

@@ -54,6 +54,12 @@ interface ThreadReading extends ThreadTailReading {
   answer: ThreadAnswer | null;
   /** The agent said its work is done since the user last wrote. */
   declared: boolean;
+  /** The user's newest message. */
+  userSeq: number | null;
+  /** The agent's newest word: a message, or a mark that names one. */
+  spokeAt: number;
+  /** The standing mark; null when nothing is marked. */
+  markedAt: number | null;
 }
 
 interface Mark {
@@ -76,7 +82,7 @@ interface NamedMark {
 
 /** What a thread's newest turn ended with, for whoever is not looking at it. */
 export interface ThreadEnding {
-  /** The thread's answer; null when there is none or it could not be read. */
+  /** What that turn said; null when it said nothing or could not be read. */
   text: string | null;
   /** The turn brought the user nothing new, so its end is no news either. */
   quiet: boolean;
@@ -122,6 +128,25 @@ function tailStart({ userSeq, messages }: Head): number {
   return userSeq !== null && userSeq < (messages.at(-1)?.seq ?? -1)
     ? userSeq
     : -1;
+}
+
+/**
+ * What a turn that began after `from` ended with: the thread's answer, or the
+ * news it brought under an answer given before it. Null when it said nothing,
+ * so an earlier turn's words are never told as its own.
+ */
+function wordsSince(reading: ThreadReading, from: number): string | null {
+  const { answer, fresh, markedAt } = reading;
+  if (answer === null || reading.spokeAt <= from) {
+    return null;
+  }
+  return answer.later !== null &&
+    fresh !== null &&
+    fresh.seq > from &&
+    markedAt !== null &&
+    markedAt <= from
+    ? answer.later
+    : answer.text;
 }
 
 function byRun(rows: readonly OwnFlowRow[]): Map<string, OwnFlowRow[]> {
@@ -236,15 +261,23 @@ export class ThreadAnswerService {
       )
         .filter(isOwnTurnEnd)
         .slice(-2);
+      const quiet =
+        before !== undefined &&
+        last !== undefined &&
+        reading.quiet(before.seq, last.seq);
+      const from = Math.max(
+        last === undefined ? -1 : (before?.seq ?? -1),
+        reading.userSeq !== null && reading.userSeq < (last?.seq ?? Infinity)
+          ? reading.userSeq
+          : -1,
+      );
+      const text = quiet
+        ? (reading.answer?.text ?? null)
+        : wordsSince(reading, from);
       return {
         text:
-          reading.answer === null
-            ? null
-            : redactSecrets(reading.answer.text).slice(0, NOTICE_MAX_CHARS),
-        quiet:
-          before !== undefined &&
-          last !== undefined &&
-          reading.quiet(before.seq, last.seq),
+          text === null ? null : redactSecrets(text).slice(0, NOTICE_MAX_CHARS),
+        quiet,
         answered: reading.declared,
       };
     } catch (error) {
@@ -291,9 +324,14 @@ export class ThreadAnswerService {
     for (const runId of stale.keys()) {
       const tail = deeper.get(runId) ?? tails.get(runId)!;
       const { fresh } = tail;
-      const answer = named.get(runId)?.at(-1)?.message ?? null;
+      const mark = named.get(runId)?.at(-1) ?? null;
+      const answer = mark?.message ?? null;
+      const { userSeq, messages } = stale.get(runId)!;
       const reading: ThreadReading = {
         ...tail,
+        userSeq,
+        spokeAt: Math.max(messages.at(-1)?.seq ?? -1, mark?.seq ?? -1),
+        markedAt: mark?.seq ?? null,
         answer:
           answer !== null
             ? {
@@ -368,7 +406,7 @@ export class ThreadAnswerService {
     named: ReadonlyMap<string, readonly NamedMark[]>,
     depth: ReadDepth,
     txEm?: EntityManager,
-  ): Promise<Map<string, Omit<ThreadReading, 'answer'>>> {
+  ): Promise<Map<string, ThreadTailReading & { declared: boolean }>> {
     const rows = byRun(
       await this.itemDao.ownFlowRows(
         [...stale].flatMap(([runId, head]): OwnFlowWindow[] =>

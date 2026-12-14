@@ -165,6 +165,49 @@ describe('ThreadAnswerService (in-memory sqlite)', () => {
     expect((await service.endingOf(RUN)).quiet).toBe(false);
   });
 
+  describe('endingOf, text', () => {
+    it('is null for a turn that said nothing, never what an earlier turn answered', async () => {
+      await ask(1, 'check the cache');
+      await mark(2, 'final');
+      await say(3, ANSWER);
+      await end(4);
+      await ask(5, 'now the logs');
+      await tool(6, 'Bash');
+      await end(7);
+
+      expect(await service.endingOf(RUN)).toEqual({
+        text: null,
+        quiet: false,
+        answered: false,
+      });
+    });
+
+    it('is what a later turn brought, not the answer marked before it', async () => {
+      await ask(1, 'check the cache');
+      await mark(2, 'final');
+      await say(3, ANSWER);
+      await end(4);
+      await woke(5, { wake: [{ member: 'builder' }] });
+      await say(6, 'The builder pushed the branch.');
+      await end(7);
+
+      expect((await service.endingOf(RUN)).text).toBe(
+        'The builder pushed the branch.',
+      );
+    });
+
+    it('is the answer a later turn named with "previous"', async () => {
+      await ask(1, 'check the cache');
+      await say(2, ANSWER);
+      await end(3);
+      await woke(4, { message: STAGE_REMINDER_ROW });
+      await mark(5, 'previous');
+      await end(6);
+
+      expect((await service.endingOf(RUN)).text).toBe(ANSWER);
+    });
+  });
+
   it('masks secrets in the text a notification says and cuts it at 2000 characters', async () => {
     registerSecret('sk-live-4242-secret', 'test-key');
     try {

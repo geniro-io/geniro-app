@@ -57,6 +57,16 @@ export function threadReportOf(
   };
 }
 
+/**
+ * The line of a settled thread: the answer its agent marked, or the news that
+ * came after it. Null when nothing is marked.
+ */
+export function markedLineOf(answer: ThreadAnswer | null): string | null {
+  return answer?.marked === true
+    ? cardText(answer.later ?? answer.text, THREAD_LINE_MAX_CHARS)
+    : null;
+}
+
 export const NO_THREAD_REPORT: ThreadReport = {
   report: null,
   agentReport: null,

@@ -2872,6 +2872,22 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // is left exactly as it was, which is what lets a tool-call announce
       // fire during a parked turn without unparking it.
       const parked = event.awaiting;
+      // What the last turn said is no word of the one now starting.
+      const backToWork =
+        event.status === null
+          ? event.rootsWorking !== undefined && event.rootsWorking > 0
+          : !isSettledRunStatus(event.status);
+      if (backToWork && event.summary === undefined) {
+        setSettleSummaries((prev) => {
+          if (!prev.has(event.runId)) {
+            return prev;
+          }
+          const next = new Map(prev);
+          next.delete(event.runId);
+          return next;
+        });
+        setAnsweredSettles((prev) => withMember(prev, event.runId, false));
+      }
       // Recorded BEFORE the row update below, so the notification rules — which
       // run off that row changing — already have the sentence when they fire.
       if (event.summary !== undefined) {

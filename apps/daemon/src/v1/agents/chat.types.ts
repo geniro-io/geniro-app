@@ -9293,7 +9293,9 @@ export interface RunStatusEvent {
    * the last sentence it was given, so a `/compact` turn, which produces no
    * assistant message at all, notified with the answer from before the
    * compaction. Every terminal write therefore carries the field; every
-   * non-terminal one omits it (`writeRunStatus` is the one place that decides).
+   * non-terminal one omits it (`writeRunStatus` is the one place that decides),
+   * except a team's leads-idle announce (`rootsWorking: 0` with its calls still
+   * out), which says what the lead's turn ended with.
    *
    * Untrimmed and unbounded here on purpose: what fits in a banner is the
    * presenting side's decision, and truncating twice would leave the transcript

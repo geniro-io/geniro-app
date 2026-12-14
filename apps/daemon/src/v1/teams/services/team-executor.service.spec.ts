@@ -10706,6 +10706,70 @@ describe('TeamExecutorService — agent calls', () => {
     await drain();
   });
 
+  it('says the words each of the lead’s turns ended with while its call still runs, and no words for one held for sub-agents', async () => {
+    const said = [
+      { text: 'The helper is on it.', quiet: false, answered: false },
+      { text: 'The tests are green.', quiet: false, answered: true },
+    ];
+    const ending = { current: said[0]! };
+    const { service, claude, callBroker, bus } = setup(4870, {
+      threadAnswers: { endingOf: vi.fn(async () => ending.current) },
+    });
+    const idles: RunStatusEvent[] = [];
+    bus.allStatuses().subscribe((event) => {
+      if (event.rootsWorking === 0) {
+        idles.push(event);
+      }
+    });
+    const run = await service.startRun({
+      slug: 'c',
+      team: CALL_WF,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    await callBroker.callAgent(run.id, 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'do the work',
+      mode: 'async',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'The helper is on it.');
+    await drain();
+    expect(idles).toEqual([
+      {
+        runId: run.id,
+        status: null,
+        rootsWorking: 0,
+        summary: 'The helper is on it.',
+      },
+    ]);
+
+    await service.sendMessage(run.id, 'are the tests green?');
+    await drain();
+    claude.starts[2]!.emit({ type: 'turn_held', open: 1 });
+    await drain();
+    expect(idles.at(-1)).toEqual({
+      runId: run.id,
+      status: null,
+      rootsWorking: 0,
+    });
+    ending.current = said[1]!;
+    completeTurn(claude.starts[2]!, 'The tests are green.');
+    await drain();
+
+    expect(idles.at(-1)).toEqual({
+      runId: run.id,
+      status: null,
+      rootsWorking: 0,
+      summary: 'The tests are green.',
+      answered: true,
+    });
+    completeTurn(claude.starts[1]!, 'the work, done');
+    await drain();
+  });
+
   it('marks a thread unread once when its pass ends, and when the Manager replies with a call still out', async () => {
     const { service, claude, callBroker, bus } = setup();
     const marked: string[] = [];

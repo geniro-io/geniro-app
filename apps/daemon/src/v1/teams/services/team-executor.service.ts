@@ -461,6 +461,16 @@ type NodeOutcome = 'completed' | 'failed' | 'cancelled' | 'skipped';
 
 const STOPPED_BEFORE_LAUNCH = 'Team stopped before the agent could launch.';
 
+/** What the end of the lead's turn tells whoever is not looking at the run. */
+type LeadEnding = Pick<
+  RunStatusAnnounce,
+  'summary' | 'housekeeping' | 'answered'
+>;
+
+function quietly(quiet: boolean): LeadEnding {
+  return quiet ? { housekeeping: true } : {};
+}
+
 /**
  * The statuses a member's turn ENDS on — the ones an off-turn stretch may take
  * the badge from, and hand it back to.
@@ -1560,7 +1570,7 @@ export class TeamExecutorService
     on: boolean,
     announce = true,
     monitorProgress = false,
-    quiet = false,
+    ending: LeadEnding = {},
   ): void {
     const roots = this.workingRoots.get(runId) ?? new Set<string>();
     if (roots.has(memberId) === on) {
@@ -1583,7 +1593,7 @@ export class TeamExecutorService
         ...(monitorProgress && roots.size === 0 && this.stillMonitoring(runId)
           ? { hostTurn: true }
           : {}),
-        ...(quiet && roots.size === 0 ? { housekeeping: true } : {}),
+        ...(roots.size === 0 ? ending : {}),
       });
     }
     this.callBroker.reviewCallsWaiting(runId);
@@ -2422,16 +2432,16 @@ export class TeamExecutorService
    */
   private async endingWords(
     runId: string,
-    status: RunStatus,
+    status: RunStatus | NodeOutcome,
     quiet: boolean,
-  ): Promise<Pick<RunStatusAnnounce, 'summary' | 'housekeeping' | 'answered'>> {
+  ): Promise<LeadEnding> {
     if (status !== 'completed') {
       return {};
     }
     const ending = await this.threadAnswers?.endingOf(runId);
     return {
       summary: ending?.text ?? null,
-      ...(quiet ? { housekeeping: true } : {}),
+      ...quietly(quiet),
       ...(ending?.answered === true ? { answered: true } : {}),
     };
   }
@@ -5968,7 +5978,7 @@ export class TeamExecutorService
       memberId: string,
       on: boolean,
       monitorProgress = false,
-      quiet = false,
+      ending: LeadEnding = {},
     ): void => {
       this.setRootWorking(
         runId,
@@ -5976,7 +5986,7 @@ export class TeamExecutorService
         on,
         on || !cancelRequested,
         !on && monitorProgress,
-        !on && quiet,
+        ending,
       );
     };
     /**
@@ -6850,7 +6860,7 @@ export class TeamExecutorService
         // After the status: leads going idle under a run still `running` is
         // the Manager replying with calls out, which marks the thread unread.
         for (const memberId of leadIds) {
-          markRootWorking(memberId, false, monitorProgress, quiet);
+          markRootWorking(memberId, false, monitorProgress, quietly(quiet));
         }
         // The aggregate handle MUST settle even if the final writes fail, or
         // the ProcessRegistry entry leaks and the run can never be re-driven.
@@ -10312,7 +10322,17 @@ export class TeamExecutorService
             // after `settled`, so a message arriving on a real idle announce
             // finds the root settled, not "still starting".
             schedule();
-            enqueue(() => markRootWorking(node.id, false));
+            enqueue(async () => {
+              // Already idle once the pass rolled up, whose settle said the words.
+              if (this.workingRoots.get(runId)?.has(node.id) === true) {
+                markRootWorking(
+                  node.id,
+                  false,
+                  false,
+                  await this.endingWords(runId, outcome, false),
+                );
+              }
+            });
           }
         });
       });
@@ -11346,11 +11366,21 @@ export class TeamExecutorService
               outcome === 'completed' &&
               leadIds.has(node.id) &&
               (await this.threadAnswers?.endingOf(runId))?.quiet === true;
+            const ending = leadIds.has(node.id)
+              ? await this.endingWords(runId, outcome, quiet)
+              : {};
             liveSubTurns -= 1;
             try {
               await finishRunIfSettled(monitorProgress, quiet);
             } finally {
-              markRootWorking(node.id, false, monitorProgress, quiet);
+              // A settled run's ending has said the words already.
+              const saidBySettle = runFinished && liveSubTurns === 0;
+              markRootWorking(
+                node.id,
+                false,
+                monitorProgress,
+                saidBySettle ? quietly(quiet) : ending,
+              );
             }
           }
         });

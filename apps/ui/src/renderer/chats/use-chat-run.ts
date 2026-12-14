@@ -332,21 +332,26 @@ function announcesLiveReading(event: RunStatusEvent): boolean {
  * demonstrably lags, so on reopen the transcript's tail is the fresher witness.
  * That is why a terminal tail authorizes even while the row still says running.
  *
- * A CANCELLED turn authorizes nothing, from either witness. Stop is the user
- * asking the thread to stop, and a queue released by it starts a fresh turn in
- * answer — which is the same defect the live path has, just deferred to the
- * next time the chat is opened.
+ * A CANCELLED turn authorizes nothing, from either witness, unless the user
+ * wrote after pressing Stop (`owedAfterStop`). Stop is the user asking the
+ * thread to stop, and a queue released by it starts a fresh turn in answer —
+ * which is the same defect the live path has, just deferred to the next time
+ * the chat is opened.
  */
 function queueMayDrainAfterReplay(
   run: ChatRun | undefined,
   lastItem: ChatItem | undefined,
+  owedAfterStop: boolean,
 ): boolean {
   if (run === undefined) {
     return false;
   }
   const tailSettledAs =
     lastItem === undefined ? null : settledRunStatus(lastItem);
-  if (!settleReleasesQueue(tailSettledAs) || !settleReleasesQueue(run.status)) {
+  if (
+    !owedAfterStop &&
+    (!settleReleasesQueue(tailSettledAs) || !settleReleasesQueue(run.status))
+  ) {
     return false;
   }
   const endedOnTerminal = tailSettledAs !== null;
@@ -396,6 +401,13 @@ export interface ChatRunScope {
   resetSteerStatus: () => void;
   /** Does this run hold follow-ups the drain still owes it? */
   hasQueuedMessages: (runId: string) => boolean;
+  /** Does a turn that ended as `status` let the run's queue out (`useMessageQueue`)? */
+  queueReleasedBy: (
+    runId: string,
+    status: ChatRun['status'] | null,
+  ) => boolean;
+  /** Was the run sent a message after its Stop was pressed, not yet let out? */
+  queueOwedAfterStop: (runId: string) => boolean;
   /**
    * Ref indirection: the stable `addItem` fires the drain on a turn's terminal
    * item, but the drain itself needs the current chatApi closure.
@@ -757,6 +769,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     swapDraft,
     resetSteerStatus,
     hasQueuedMessages,
+    queueReleasedBy,
+    queueOwedAfterStop,
     drainQueueRef,
     onTurnEndRef,
     onLiveUnsentRef,
@@ -1280,10 +1294,11 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         // `cancelled` row and the new turn's `Working…` one under it in the same
         // transcript. The message stays at the head of the queue, where Send-now,
         // Edit and Remove all still reach it; what it no longer does is let itself
-        // out through the door the user just closed.
+        // out through the door the user just closed. A message written after that
+        // press is the exception `queueReleasedBy` makes.
         if (
           live &&
-          settleReleasesQueue(settledStatus) &&
+          queueReleasedBy(item.runId, settledStatus) &&
           hasQueuedMessages(item.runId)
         ) {
           drainQueueRef.current(item.runId);
@@ -1334,7 +1349,10 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       }
       askWorking();
       const run = runRowOf(runId);
-      if (queueMayDrainAfterReplay(run, last) && hasQueuedMessages(runId)) {
+      if (
+        queueMayDrainAfterReplay(run, last, queueOwedAfterStop(runId)) &&
+        hasQueuedMessages(runId)
+      ) {
         drainQueueRef.current(runId);
       }
       if (activeRunIdRef.current === runId) {
@@ -2348,7 +2366,10 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     // drain. Every other run answers only one of them — a settled run
     // cannot enter the first, and a genuinely working one is refused by
     // `queueMayDrainAfterReplay`.
-    if (queueMayDrainAfterReplay(run, last) && hasQueuedMessages(runId)) {
+    if (
+      queueMayDrainAfterReplay(run, last, queueOwedAfterStop(runId)) &&
+      hasQueuedMessages(runId)
+    ) {
       // The ONE drain decision a replay is allowed to make, and it is taken
       // from the daemon's own run status rather than from any transcript
       // row: the turn this chat was on finished while the user was looking
@@ -3098,7 +3119,10 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       ) {
         setStreaming(false);
         onTurnEndRef?.current(event.runId);
-        if (settleReleasesQueue(status) && hasQueuedMessages(event.runId)) {
+        if (
+          queueReleasedBy(event.runId, status) &&
+          hasQueuedMessages(event.runId)
+        ) {
           drainQueueRef.current(event.runId);
         }
       }
@@ -3123,9 +3147,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // the user closing the door, not a cue to open a fresh turn behind it.
       if (
         status !== null &&
-        settleReleasesQueue(status) &&
         isSettledRunStatus(status) &&
         event.runId !== activeRunIdRef.current &&
+        queueReleasedBy(event.runId, status) &&
         hasQueuedMessages(event.runId)
       ) {
         drainQueueRef.current(event.runId);
@@ -3392,8 +3416,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       if (
         event.status !== null &&
         event.status !== 'running' &&
-        settleReleasesQueue(event.status) &&
         runRowOf(event.runId)?.teamId &&
+        queueReleasedBy(event.runId, event.status) &&
         hasQueuedMessages(event.runId)
       ) {
         drainQueueRef.current(event.runId);

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type {
+  RunDto,
   SendMessageDtoFollowUpBackgroundWork as FollowUpBackgroundWork,
   SendMessageDtoImagesInner,
   SendMessageDtoPressTrace,
@@ -13,6 +14,7 @@ import {
   isRunBusyError,
 } from '../daemon-api';
 import { randomId } from '../random-id';
+import { settleReleasesQueue } from './follow-up-delivery';
 import {
   type QueuedMessage,
   readStoredQueueState,
@@ -108,7 +110,7 @@ export interface MessageQueueHandlers {
   whenShown: (runId: string) => Promise<void>;
   /** Whether a turn is running right now — read before a Send-now's POST. */
   isWorking: () => boolean;
-  /** The drain's send was held back for a card, so no turn started. */
+  /** The drain's send was held back for a card or a sign-in, so no turn started. */
   onHeldForAnswer: (runId: string) => void;
   /**
    * A send that failed for a reason other than RUN_BUSY. `steer` is a
@@ -339,10 +341,39 @@ export function useMessageQueue({
         ...prev,
         [runId]: [...(prev[runId] ?? []), entry],
       }));
+      if (stoppingRef.current.has(runId)) {
+        owedAfterStopRef.current.add(runId);
+      }
       return entry.id;
     },
     [],
   );
+  /** Runs whose Stop was pressed here and whose turn has not ended since. */
+  const stoppingRef = useRef<Set<string>>(new Set());
+  /**
+   * Runs sent a message AFTER their Stop was pressed, while the turn was still
+   * ending. The stop it waits for lets it out; one queued before the Stop
+   * still waits for the user.
+   */
+  const owedAfterStopRef = useRef<Set<string>>(new Set());
+  const stopPressed = useLatestCallback((runId: string): void => {
+    stoppingRef.current.add(runId);
+    owedAfterStopRef.current.delete(runId);
+  }, []);
+  const owedAfterStop = useLatestCallback(
+    (runId: string): boolean => owedAfterStopRef.current.has(runId),
+    [],
+  );
+  /** Whether a turn that just ended as `status` lets this run's queue out. */
+  const releasedBy = useLatestCallback(
+    (runId: string, status: RunDto['status'] | null): boolean => {
+      stoppingRef.current.delete(runId);
+      return settleReleasesQueue(status) || owedAfterStop(runId);
+    },
+    [owedAfterStop],
+  );
+  /** Runs whose head the daemon holds back until their agent can sign in. */
+  const awaitingSignInRef = useRef<Set<string>>(new Set());
   // One drain at a time PER RUN. A history REPLAY of a multi-turn transcript
   // fires the terminal-item trigger once per past turn in one synchronous sweep;
   // without this gate those calls all read the same stale head and double-send
@@ -389,6 +420,9 @@ export function useMessageQueue({
         return;
       }
       drainingRef.current.add(runId);
+      owedAfterStopRef.current.delete(runId);
+      awaitingSignInRef.current.delete(runId);
+      let signInReason: string | null = null;
       // The head STAYS in the queue until the send resolves, so it stays visible
       // and removable while in flight. Handed over on success only.
       let busySince: number | null = null;
@@ -432,6 +466,12 @@ export function useMessageQueue({
             // Sent now it would retire the card the user has yet to answer. The
             // answer's own turn fires this drain again when it ends.
             if (daemonErrorCode(err) === 'RUN_AWAITS_ANSWER') {
+              handlersRef.current.onHeldForAnswer(runId);
+              return;
+            }
+            if (daemonErrorCode(err) === 'RUN_AWAITS_SIGN_IN') {
+              awaitingSignInRef.current.add(runId);
+              signInReason = daemonErrorDetail(err);
               handlersRef.current.onHeldForAnswer(runId);
               return;
             }
@@ -488,10 +528,27 @@ export function useMessageQueue({
         // `sending` with no POST of its own; this drain is the only thing that
         // knows how it ended.
         clearSteerOutcome(next.id);
+        if (signInReason !== null) {
+          setSteerOutcome(next.id, { state: 'held', reason: signInReason });
+        }
       }
     },
-    [clearSteerOutcome, retireRefusals, store, markPosting, handOver],
+    [
+      clearSteerOutcome,
+      setSteerOutcome,
+      retireRefusals,
+      store,
+      markPosting,
+      handOver,
+    ],
   );
+
+  /** A sign-in changed: try again what was held for one. */
+  const drainAwaitingSignIn = useLatestCallback((): void => {
+    for (const runId of [...awaitingSignInRef.current]) {
+      void drain(runId);
+    }
+  }, [drain]);
 
   /** Rewrite a queued message before it goes out. Text only — an attachment
    *  cannot be re-pasted into a one-line field. */
@@ -651,6 +708,21 @@ export function useMessageQueue({
         if (wouldCancel) {
           setCancelAsk({ runId, id, detail: daemonErrorDetail(err) });
         }
+        if (isRunBusyError(err) && stoppingRef.current.has(runId)) {
+          // Pressed while the turn was still stopping: it goes out first once
+          // the stop is over, as the daemon's sentence on its row says.
+          owedAfterStopRef.current.add(runId);
+          setQueues((prev) => {
+            const held = prev[runId] ?? [];
+            const pressed = held.find((queued) => queued.id === id);
+            return pressed === undefined
+              ? prev
+              : {
+                  ...prev,
+                  [runId]: [pressed, ...held.filter((q) => q !== pressed)],
+                };
+          });
+        }
         if (wouldCancel || isRunBusyError(err)) {
           setSteerOutcome(id, {
             state: 'held',
@@ -709,6 +781,10 @@ export function useMessageQueue({
     togglePause,
     steer,
     hasQueued,
+    stopPressed,
+    owedAfterStop,
+    releasedBy,
+    drainAwaitingSignIn,
     resetSteerStatus,
   };
 }

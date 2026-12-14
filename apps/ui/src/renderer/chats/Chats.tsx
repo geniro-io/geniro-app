@@ -1689,6 +1689,10 @@ export function Chats({
     answerCancelAsk,
     enqueue: enqueueMessage,
     hasQueued: hasQueuedMessages,
+    stopPressed,
+    owedAfterStop: queueOwedAfterStop,
+    releasedBy: queueReleasedBy,
+    drainAwaitingSignIn,
     resetSteerStatus,
   } = messageQueue;
   // Ref indirection: the stable addItem callback fires the drain on a turn's
@@ -1900,6 +1904,8 @@ export function Chats({
     swapDraft,
     resetSteerStatus,
     hasQueuedMessages,
+    queueReleasedBy,
+    queueOwedAfterStop,
     drainQueueRef,
     onLiveUnsentRef,
     onTurnEndRef,
@@ -5583,6 +5589,18 @@ export function Chats({
     drainQueueRef.current = (runId) => void messageQueue.drain(runId);
   });
 
+  useEffect(() => {
+    if (client === null) {
+      return;
+    }
+    const offChanged = client.onSignInsChanged(drainAwaitingSignIn);
+    const offConnected = client.onReconnect(drainAwaitingSignIn);
+    return () => {
+      offChanged();
+      offConnected();
+    };
+  }, [client, drainAwaitingSignIn]);
+
   /** Hand one message to the run, or to its queue. Answers false when it went to neither. */
   const deliverFollowUp = useLatestCallback(
     async (
@@ -5826,6 +5844,7 @@ export function Chats({
     if (!runId) {
       return;
     }
+    stopPressed(runId);
     try {
       const activeTeamId = runRowOf(runId)?.teamId;
       const activeIsTeam = activeTeamId !== undefined && activeTeamId !== null;
@@ -5839,11 +5858,14 @@ export function Chats({
       // (the turn already finished), so clear it here rather than stay on Stop.
       if (!cancelled) {
         setStreaming(false);
+        if (queueReleasedBy(runId, 'cancelled') && hasQueuedMessages(runId)) {
+          drainQueueRef.current(runId);
+        }
       }
     } catch (err) {
       setError(stripFailureOf(err, { action: 'stop the turn' }));
     }
-  }, [chatApi, teamApi]);
+  }, [chatApi, teamApi, stopPressed, queueReleasedBy, hasQueuedMessages]);
 
   /**
    * Call off the continue geniro promised this run at a usage-limit reset. The

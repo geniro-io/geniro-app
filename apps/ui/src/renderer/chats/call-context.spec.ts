@@ -12,6 +12,7 @@ import {
   resolveCalleeContext,
   resolveConversationCacheExpiry,
   resolveConversationContext,
+  resolveConversationModel,
   resolveConversationSpend,
   resolveConversationToolCalls,
   spendOfTotals,
@@ -75,6 +76,8 @@ function reading(
             toolCallsThroughSeq: _through,
             promptCacheExpiresAt: _expiry,
             clock: _clock,
+            model: _model,
+            modelPoolMember: _modelPoolMember,
             ...heavy
           }) => heavy,
         ),
@@ -85,6 +88,8 @@ function reading(
           toolCallsThroughSeq: entry.toolCallsThroughSeq ?? null,
           promptCacheExpiresAt: entry.promptCacheExpiresAt ?? null,
           clock: entry.clock ?? null,
+          model: entry.model ?? null,
+          modelPoolMember: entry.modelPoolMember ?? null,
         })),
         totals: NO_TOTALS,
         mainTotals: NO_TOTALS,
@@ -733,5 +738,47 @@ describe('resolveConversationCacheExpiry', () => {
     expect(resolveConversationCacheExpiry(rows, 'other', ['call-1'])).toBe(
       null,
     );
+  });
+});
+
+describe('resolveConversationModel', () => {
+  const call = (
+    callId: string,
+    model: string | null,
+    modelPoolMember: number | null,
+  ): CallEntry => ({
+    callId,
+    contextTokens: null,
+    contextEstimated: false,
+    contextWindowTokens: null,
+    start: null,
+    model,
+    modelPoolMember,
+  });
+
+  it('takes the newest call of the conversation that stated a model, with the pool member that ran it', () => {
+    const rows = reading([
+      call('call-22', 'claude-opus-5-5', 1),
+      call('call-23', 'composer-2.5', 2),
+      call('call-24', null, null),
+    ]);
+
+    expect(
+      resolveConversationModel(rows, 'callee', [
+        'call-22',
+        'call-23',
+        'call-24',
+      ]),
+    ).toEqual({ model: 'composer-2.5', poolMember: 2 });
+  });
+
+  it('answers null for a conversation no call of which stated one, and for another conversation’s calls', () => {
+    const rows = reading([
+      call('call-1', 'claude-opus-5-5', 1),
+      call('call-2', null, null),
+    ]);
+
+    expect(resolveConversationModel(rows, 'callee', ['call-2'])).toBeNull();
+    expect(resolveConversationModel(rows, 'other', ['call-1'])).toBeNull();
   });
 });

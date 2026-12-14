@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
   existsSync,
   mkdirSync,
@@ -11,7 +12,15 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import { spyOnLogger } from '../../../__tests__/spy-on-logger';
 import {
@@ -60,17 +69,33 @@ const PROCESS_TABLE: Record<number, string> = {
     '/System/Library/CoreServices/Keychain Circle Notification.app/Contents/MacOS/Keychain Circle Notification',
   30010: 'node',
   30011: '/usr/sbin/system_profiler',
+  8001: '/System/Applications/TextEdit.app/Contents/MacOS/TextEdit',
+  31001: '/usr/sbin/lsof',
+  31002: '/usr/sbin/lsof',
+  31003: '/usr/sbin/netstat',
+};
+
+/** Parent and process group; every other PID is launchd's child leading its own group. */
+const STARTED_BY: Record<number, [parent: number, group: number]> = {
+  31001: [900, 900],
+  31002: [1, 900],
+  31003: [900, 31003],
 };
 
 /** Answers for the PIDs asked, and fails whole on one too large, as ps does. */
 function processTableScript(): string {
-  const rows = Object.entries(PROCESS_TABLE).map(
-    ([pid, path]) => `    ${pid}) printf '%5s %s\\n' ${pid} '${path}' ;;`,
-  );
+  const rows = Object.entries(PROCESS_TABLE).map(([pid, path]) => {
+    const [parent, group] = STARTED_BY[Number(pid)] ?? [1, Number(pid)];
+    return `    ${pid}) row ${pid} ${parent} ${group} '${path}' ;;`;
+  });
   return [
     '#!/bin/sh',
     `printf '%s\\n' "$*" >> '${psCalls}'`,
     'for arg in "$@"; do list=$arg; done',
+    'row() {',
+    `  case "$columns" in *ppid=*) printf '%5s %5s %5s %s\\n' "$@" ;; *) printf '%5s %s\\n' "$1" "$4" ;; esac`,
+    '}',
+    'columns=$*',
     'case ",$list," in',
     '  *[0-9][0-9][0-9][0-9][0-9][0-9]*) echo "ps: process id too large" >&2; exit 1 ;;',
     'esac',
@@ -293,6 +318,9 @@ describe.each(['zsh', 'bash'] as const)(
       ['kill 1200', 1200],
       ['kill -HUP 1300', 1300],
       ['kill 30004', 30004],
+      ['kill 8001', 8001],
+      ['kill 31001 394', 394],
+      ['kill -9 394 31001', 394],
       ['kill -- -394', 394],
       ['kill -9 -7001', 7001],
       ['kill -9 30001 7001', 7001],
@@ -316,6 +344,10 @@ describe.each(['zsh', 'bash'] as const)(
       ['kill -9 30003', '-9 30003'],
       ['kill -- -30010', '-- -30010'],
       ['kill 4242', '4242'],
+      ['kill -TERM 31001', '-TERM 31001'],
+      ['kill -9 31002', '-9 31002'],
+      ['kill 31003', '31003'],
+      ['kill -- -31003', '-- -31003'],
     ])('passes %s through unchanged', (line, args) => {
       const result = run(shell, line);
 
@@ -340,7 +372,9 @@ describe.each(['zsh', 'bash'] as const)(
     it('reads the table once, for the targets named', () => {
       run(shell, 'kill -TERM 30001 -30010');
 
-      expect(lookups()).toEqual(['-ww -o pid=,comm= -p 30001,30010']);
+      expect(lookups()).toEqual([
+        '-ww -o pid=,ppid=,pgid=,comm= -p 30001,30010',
+      ]);
     });
 
     it.each([
@@ -373,33 +407,59 @@ describe.each(['zsh', 'bash'] as const)(
 describe.runIf(process.platform === 'darwin')(
   'kill guard with the real process table',
   () => {
+    const parentAndName = (pid: number): string[] =>
+      spawnSync('/bin/ps', ['-o', 'ppid=,comm=', '-p', String(pid)], {
+        encoding: 'utf8',
+      })
+        .stdout.trim()
+        .split(/\s+/);
+
+    // An orphan is outside this suite's tree, so it is never signalled and ends by itself.
+    async function startStandin(
+      argv0: string,
+      as: 'job' | 'child' | 'orphan',
+    ): Promise<{ pid: number; end: () => void }> {
+      if (as === 'child') {
+        const child = spawn('/bin/sleep', ['20'], { argv0, stdio: 'ignore' });
+        await once(child, 'spawn');
+        return { pid: child.pid ?? 0, end: () => child.kill('SIGKILL') };
+      }
+      const jobControl = as === 'job' ? 'set -m; ' : '';
+      const launched = spawnSync(
+        BASH,
+        [
+          '-c',
+          `${jobControl}(exec -a ${argv0} /bin/sleep 20) >/dev/null 2>&1 & echo $!`,
+        ],
+        { encoding: 'utf8', env: {} },
+      );
+      const pid = Number(launched.stdout.trim());
+      await vi.waitFor(() => expect(parentAndName(pid)).toEqual(['1', argv0]));
+      return { pid, end: () => undefined };
+    }
+
     it.each([
-      ['/usr/libexec/geniro-standin', false],
-      ['geniro-standin', true],
-    ])('judges a process whose argv0 is %s', async (argv0, passes) => {
-      const standin = spawn('/bin/sleep', ['30'], {
-        argv0,
-        stdio: 'ignore',
-      });
+      ['/usr/libexec/geniro-standin', 'job', false],
+      ['geniro-standin', 'job', true],
+      ['/usr/sbin/geniro-standin', 'child', true],
+      ['/usr/sbin/geniro-standin', 'orphan', true],
+    ] as const)('judges %s started as: %s', async (argv0, as, passes) => {
+      const { pid, end } = await startStandin(argv0, as);
       try {
-        await new Promise((resolve, reject) => {
-          standin.once('spawn', resolve);
-          standin.once('error', reject);
-        });
         uninstall();
         uninstall = installChildKillGuard(guardDir, {
           ...kills,
           ps: REAL_KILLS.ps,
         });
 
-        const result = run('zsh', `kill -TERM ${standin.pid}`, {
+        const result = run('zsh', `kill -TERM ${pid}`, {
           env: withChildKillGuard({ HOME: home, PATH: tools }),
         });
 
-        expect(recordedCalls()).toEqual(passes ? [`-TERM ${standin.pid}`] : []);
+        expect(recordedCalls()).toEqual(passes ? [`-TERM ${pid}`] : []);
         expect(result.stderr.includes('a macOS system process')).toBe(!passes);
       } finally {
-        standin.kill('SIGKILL');
+        end();
       }
     });
   },
@@ -634,7 +694,7 @@ describe('the installed guard', () => {
       );
     }
     expect(files['kill-check']?.content).toContain(
-      `'/bin/ps' -ww -o pid=,comm= -p`,
+      `'/bin/ps' -ww -o pid=,ppid=,pgid=,comm= -p`,
     );
   });
 });

@@ -9,10 +9,14 @@ import {
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { asRecord, asString, parseJsonColumn } from '../utils/json-util';
+import { isOwnTurnEnd } from '../utils/own-turn-end';
 import { pullRequestOutcomeKey } from '../utils/pull-request-ref';
 import { parseRunOutcomePayload } from '../utils/run-outcome-payload';
 import { outcomeHistoryFigures } from '../utils/run-outcomes';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
+
+/** The newest turn ends past a record read for one of the run's own. */
+const TURN_ENDS_LOOKED = 8;
 
 /**
  * How many questions one question card put to the user: its normalized
@@ -156,10 +160,14 @@ export class RunOutcomeHistoryService {
   ): Promise<boolean> {
     const em = txEm ?? this.em.fork();
     const newest = await this.itemDao.newestUserMessagePerRun([runId], em);
-    return (
-      (newest.get(runId)?.seq ?? 0) > seq ||
-      (await this.itemDao.ownTurnEndedAfter(runId, seq, em))
+    if ((newest.get(runId)?.seq ?? 0) > seq) {
+      return true;
+    }
+    const ends = await this.itemDao.ownFlowRows(
+      [{ runId, kind: 'turn_complete', after: seq, newest: TURN_ENDS_LOOKED }],
+      em,
     );
+    return ends.some(isOwnTurnEnd);
   }
 
   private async questionCards(

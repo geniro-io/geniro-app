@@ -82,8 +82,10 @@ function setUp(): Harness {
           ? []
           : [[runId, { seq: harness.userMessageSeq, at: '', text: '' }]],
       ),
-    ownTurnEndedAfter: async (_runId: string, seq: number) =>
-      harness.turnEndSeq !== null && harness.turnEndSeq > seq,
+    ownFlowRows: async ([window]: { after: number }[]) =>
+      harness.turnEndSeq !== null && harness.turnEndSeq > window!.after
+        ? [{ seq: harness.turnEndSeq, kind: 'turn_complete', payload: '{}' }]
+        : [],
     rowsOfKinds: async (
       _runId: string,
       kinds: readonly string[],

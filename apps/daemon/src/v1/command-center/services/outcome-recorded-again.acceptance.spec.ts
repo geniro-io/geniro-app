@@ -11,6 +11,7 @@ import type { ChatArtifactsService } from '../../agents/services/chat-artifacts.
 import type { PullRequestCaptureService } from '../../agents/services/pull-request-capture.service';
 import { RunOutcomeBroker } from '../../agents/services/run-outcome.broker';
 import { RunOutcomeHistoryService } from '../../agents/services/run-outcome-history.service';
+import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import {
   readThreadOutcome,
@@ -86,6 +87,7 @@ describe('an outcome recorded again after the user answered', () => {
       db.em,
       runDao,
       itemDao,
+      new ThreadAnswerService(db.em, itemDao),
       {
         listChats,
         findCommandCenterChat: async () => null,

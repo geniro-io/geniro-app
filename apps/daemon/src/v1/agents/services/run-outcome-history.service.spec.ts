@@ -201,4 +201,41 @@ describe('RunOutcomeHistoryService', () => {
       ),
     ).toEqual({ pullRequests: [], questionsAsked: 6 });
   });
+
+  it.each([
+    ['nothing came after it', null, [], false],
+    ['the user wrote after it', 11, [], true],
+    ['the user wrote before it', 9, [], false],
+    ['a turn of the run’s own ended after it', null, ['{}'], true],
+    [
+      'only a continuation inside a turn and a team pass closing followed it',
+      null,
+      ['{"insideTurn":true}', '{"stopReason":"team_completed"}'],
+      false,
+    ],
+  ])(
+    'says whether the run moved past a record when %s',
+    async (_what, userSeq, turnEnds, moved) => {
+      const em = { fork: () => em } as unknown as EntityManager;
+      const itemDao = {
+        newestUserMessagePerRun: async () =>
+          new Map(
+            userSeq === null
+              ? []
+              : [['run-1', { seq: userSeq, at: '', text: '' }]],
+          ),
+        ownFlowRows: async ([window]: { after: number }[]) =>
+          window!.after === 10
+            ? turnEnds.map((payload) => ({ payload }))
+            : [],
+      } as unknown as ItemDao;
+      const history = new RunOutcomeHistoryService(
+        em,
+        itemDao,
+        {} as unknown as AgentAdapterRegistry,
+      );
+
+      expect(await history.movedPast('run-1', 10)).toBe(moved);
+    },
+  );
 });

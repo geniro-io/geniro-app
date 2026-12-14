@@ -892,35 +892,6 @@ export class ItemDao extends BaseDao<Item> {
   }
 
   /**
-   * Whether a turn of the run's own flow ended after `seq`. A call's callee, a
-   * delegate, a deleted row, a continuation inside a turn and the row a team run
-   * closes a pass with never count.
-   */
-  async ownTurnEndedAfter(
-    runId: string,
-    seq: number,
-    txEm?: EntityManager,
-  ): Promise<boolean> {
-    const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
-      convertValues: false,
-    });
-    const row = await db
-      .selectFrom('items')
-      .select('id')
-      .where('run_id', '=', runId)
-      .where('kind', '=', 'turn_complete')
-      .where('seq', '>', seq)
-      .where('deleted_at', 'is', null)
-      .where('payload', 'not like', '%parentToolUseId%')
-      .where('payload', 'not like', '%"callId":%')
-      .where('payload', 'not like', '%"insideTurn":true%')
-      .where('payload', 'not like', '%"stopReason":"team_%')
-      .limit(1)
-      .executeTakeFirst();
-    return row !== undefined;
-  }
-
-  /**
    * Each run's newest `error` row's message — why a failed thread stopped. A
    * run with no error row, or whose newest one carries no message, is absent.
    */

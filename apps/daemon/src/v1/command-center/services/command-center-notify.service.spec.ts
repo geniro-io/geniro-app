@@ -15,6 +15,7 @@ import type { ChatService } from '../../agents/services/chat.service';
 import type { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
+import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { itemToWire } from '../../agents/utils/item-wire';
 import { clearSecrets, registerSecret } from '../../diagnostics/utils/redact';
 import { TaskDao } from '../../tasks/dao/task.dao';
@@ -181,6 +182,7 @@ describe('CommandCenterNotifyService', () => {
       } as unknown as TeamExecutorService,
       approvals,
       itemDao,
+      new ThreadAnswerService(db.em, itemDao),
       new TaskDao(db.em),
       { publish } as unknown as HostWakeBus,
       notices ??

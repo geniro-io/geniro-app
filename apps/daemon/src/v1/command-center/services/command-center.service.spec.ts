@@ -7,6 +7,7 @@ import { RunDao } from '../../agents/dao/run.dao';
 import { ThreadMessageDao } from '../../agents/dao/thread-message.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ChatService } from '../../agents/services/chat.service';
+import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import type { Run } from '../../runs/entity/run.entity';
 import { TaskDao } from '../../tasks/dao/task.dao';
@@ -86,6 +87,7 @@ describe('CommandCenterService.board', () => {
       db.em,
       runDao,
       new ItemDao(db.em),
+      new ThreadAnswerService(db.em, new ItemDao(db.em)),
       chats as unknown as ChatService,
       executor as unknown as TeamExecutorService,
       inbox,
@@ -627,6 +629,7 @@ describe('CommandCenterService.ownedManagerRunId', () => {
       db.em,
       runDao,
       new ItemDao(db.em),
+      new ThreadAnswerService(db.em, new ItemDao(db.em)),
       {} as ChatService,
       {} as TeamExecutorService,
       {} as ThreadInboxService,

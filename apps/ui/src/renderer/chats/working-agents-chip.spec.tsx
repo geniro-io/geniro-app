@@ -203,18 +203,21 @@ describe('WorkingAgentsChip', () => {
           (slot(run, 'working-agent-waiting-for') ??
             slot(run, 'working-agent-stalled'))!.textContent,
           ' ',
-          slot(run, 'working-agent-stopped-for')?.textContent ?? '',
+          slot(run, 'working-agent-stopped-for')!.textContent,
         ),
       );
       expect(states.sort()).toEqual([
         'Engineer: waiting for “Close-out checks” 39m 0s',
-        'QA: stalled for 32m 0s while running pnpm test ',
+        'QA: stalled no output, while running pnpm test 32m 0s',
       ]);
-      expect(
-        currentRuns()
-          .map((run) => slot(run, 'working-agent-stalled')?.title)
-          .filter(Boolean),
-      ).toEqual(['No output for 32m 0s while running pnpm test']);
+      for (const run of currentRuns()) {
+        const caller = [...run.querySelectorAll('span')].find((el) =>
+          /^from /.test(el.textContent),
+        );
+        expect(
+          caller?.parentElement?.contains(slot(run, 'working-agent-standing')),
+        ).toBe(false);
+      }
       expect(
         slot(panelOf()!, 'working-agents-panel-summary')?.textContent,
       ).toBe('1 stalled · 1 waiting');

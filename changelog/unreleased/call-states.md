@@ -11,3 +11,4 @@
 ### Fixed
 
 - **Calls:** the time of a team's calls could stand still for minutes after a thread was opened again; it now keeps moving.
+- **Teams:** the thread's time no longer drops when a teammate's call is stopped or fails; the time it had worked stays counted.

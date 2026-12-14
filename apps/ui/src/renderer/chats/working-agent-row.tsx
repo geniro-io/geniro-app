@@ -119,8 +119,8 @@ function WorkingAgentElapsed({
   );
 }
 
-/** What a waiting agent waits for, or a stalled one went silent in, and for how long. */
-function StandingWords({
+/** On a line of its own: what a waiting agent waits for, or a stalled one went silent in, and for how long. */
+function StandingLine({
   row,
 }: {
   row: WorkingAgentRow;
@@ -128,29 +128,28 @@ function StandingWords({
   useSecondTick(row.stoppedAt !== null);
   const spent = waitedFor(row.stoppedAt, Date.now());
   const stalled = row.state === 'stalled';
-  if (stalled) {
-    const inWhat = row.stalledIn === null ? '' : ` while ${row.stalledIn}`;
-    const words = `${spent === null ? '' : `for ${spent}`}${inWhat}`.trim();
-    return words === '' ? null : (
-      <span
-        data-slot="working-agent-stalled"
-        title={`No output ${words}`}
-        className="truncate tabular-nums">
-        {words}
-      </span>
-    );
+  if (!stalled && row.state !== 'waiting') {
+    return null;
   }
-  const what =
-    row.waitingFor.length > 0 ? `for ${row.waitingFor.join(', ')}` : '';
-  if (row.state !== 'waiting' || (what === '' && spent === null)) {
+  const inWhat = row.stalledIn === null ? '' : `, while ${row.stalledIn}`;
+  const what = stalled
+    ? `no output${inWhat}`
+    : row.waitingFor.length > 0
+      ? `for ${row.waitingFor.join(', ')}`
+      : '';
+  if (what === '' && spent === null) {
     return null;
   }
   return (
-    <>
+    <span
+      data-slot="working-agent-standing"
+      title={capitalised(stalled ? what : `waiting ${what}`.trim())}
+      className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
       {what === '' ? null : (
         <span
-          data-slot="working-agent-waiting-for"
-          title={capitalised(`waiting ${what}`)}
+          data-slot={
+            stalled ? 'working-agent-stalled' : 'working-agent-waiting-for'
+          }
           className="truncate">
           {what}
         </span>
@@ -162,7 +161,7 @@ function StandingWords({
           {spent}
         </span>
       )}
-    </>
+    </span>
   );
 }
 
@@ -185,7 +184,6 @@ function WorkingAgentStateLine({
         <WorkingAgentStateDot state={row.state} />
         <span data-slot="working-agent-state">{look.word}</span>
       </span>
-      <StandingWords row={row} />
       {row.caller === null ? null : (
         <span className="truncate">from {row.caller}</span>
       )}
@@ -207,6 +205,7 @@ export function WorkingAgentRunFacts({
         <WorkingAgentStateLine row={row} />
         <WorkingAgentElapsed row={row} />
       </span>
+      <StandingLine row={row} />
       {row.title === null ? null : (
         <span
           data-slot="working-agent-run-title"
@@ -264,6 +263,7 @@ export function WorkingAgentHead({
           <WorkingAgentElapsed row={row} />
         </span>
         <WorkingAgentStateLine row={row} />
+        <StandingLine row={row} />
       </span>
     </span>
   );

@@ -21,7 +21,6 @@ import { CommandCenterEventBus } from './command-center-events.bus';
 const CARD_KINDS = new Set<ItemKind>([
   ...SPAN_ROW_KINDS,
   'message',
-  'error',
   'stage_change',
   'thread_outcome',
 ]);

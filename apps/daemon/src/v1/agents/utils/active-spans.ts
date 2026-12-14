@@ -28,6 +28,8 @@ export interface SpanRow {
 export const SPAN_ROW_KINDS = [
   'status',
   'turn_complete',
+  'turn_cancelled',
+  'error',
   'approval_request',
   'approval_verdict',
   'unanswerable',
@@ -35,6 +37,12 @@ export const SPAN_ROW_KINDS = [
   'shell_info',
   'subagent_info',
 ] as const satisfies readonly ItemKind[];
+
+const TURN_ENDING_KINDS: ReadonlySet<string> = new Set<ItemKind>([
+  'turn_complete',
+  'turn_cancelled',
+  'error',
+]);
 
 /**
  * The wall-clock stretches in which SOME agent of a run was working, merged —
@@ -48,8 +56,10 @@ export const SPAN_ROW_KINDS = [
  * is read as a clock, so its settled half is the UNION of these spans.
  *
  * A turn's span runs from its conversation's `running` status row (member and
- * `callId`) to its `turn_complete` — the same instant the renderer's live clock counts an open
- * turn from, so a turn landing does not move the total. A turn with no
+ * `callId`) — the same instant the renderer's live clock counts an open turn
+ * from — to the row that ends it, finished, stopped or failed alike, so a turn
+ * ending does not move the total. A turn a boot closed has only a `failed`
+ * status row, dated by that boot, and is left out. A turn with no
  * `running` row reaches back from its end by the CLI's own `durationMs`; a turn
  * with neither is left out: a stretch nothing measured is not invented.
  *
@@ -69,7 +79,7 @@ export function activeSpansFrom(
     const at = row.createdAt.getTime();
     if (
       !Number.isFinite(at) ||
-      (row.kind !== 'status' && row.kind !== 'turn_complete')
+      (row.kind !== 'status' && !TURN_ENDING_KINDS.has(row.kind))
     ) {
       continue;
     }
@@ -78,13 +88,7 @@ export function activeSpansFrom(
     const key = `${row.memberId ?? ''}\u0000${payloadString(body, 'callId') ?? ''}`;
     if (row.kind === 'status') {
       const status = asRecord(body)?.status;
-      if (status === 'running') {
-        // A turn going on in another one, its process replaced: what it worked
-        // so far counts now, not only once the later turn ends.
-        const since = runningSince.get(key);
-        if (since !== undefined && since < at) {
-          spans.push({ startMs: since, endMs: at });
-        }
+      if (status === 'running' && !runningSince.has(key)) {
         runningSince.set(key, at);
       } else if (
         status === 'completed' ||
@@ -92,10 +96,10 @@ export function activeSpansFrom(
         status === 'cancelled' ||
         status === 'skipped'
       ) {
-        // A stretch that ended without a `turn_complete` — an off-turn badge
-        // restored, a failed turn — must not lend its start to the member's NEXT
-        // turn, or that one would be measured from here. A normal turn writes
-        // its `turn_complete` before its `completed` row.
+        // A stretch that ended with no row of its own ending — an off-turn
+        // badge restored — must not lend its start to the member's NEXT turn,
+        // or that one would be measured from here. A turn writes the row that
+        // ends it before this one.
         runningSince.delete(key);
       }
       continue;
@@ -144,7 +148,7 @@ export function pausedSpansFrom(rows: readonly SpanRow[]): ActiveSpan[] {
   const background: ActiveSpan[] = [];
   for (const row of rows) {
     const at = row.createdAt.getTime();
-    if (!Number.isFinite(at) || row.kind === 'turn_complete') {
+    if (!Number.isFinite(at) || TURN_ENDING_KINDS.has(row.kind)) {
       continue;
     }
     const body = parseJsonColumn(row.payload);

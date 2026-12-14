@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
 import type { ItemWire, RunWire } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
@@ -103,7 +102,6 @@ describe('an outcome recorded again after the user answered', () => {
       new TaskDao(db.em),
       new CommandCenterRosterDao(db.em),
       new CommandCenterThreadStartDao(db.em),
-      profileOwning(['thread']),
     );
   });
 

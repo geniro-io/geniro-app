@@ -225,9 +225,7 @@ describe('RunOutcomeHistoryService', () => {
               : [['run-1', { seq: userSeq, at: '', text: '' }]],
           ),
         ownFlowRows: async ([window]: { after: number }[]) =>
-          window!.after === 10
-            ? turnEnds.map((payload) => ({ payload }))
-            : [],
+          window!.after === 10 ? turnEnds.map((payload) => ({ payload })) : [],
       } as unknown as ItemDao;
       const history = new RunOutcomeHistoryService(
         em,

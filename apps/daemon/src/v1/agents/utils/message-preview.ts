@@ -32,7 +32,7 @@ function messageTextOf(payload: unknown): string | null {
 export const PREVIEW_MAX_CHARS = 400;
 
 /** `text` cut to {@link PREVIEW_MAX_CHARS} code points, never inside a surrogate pair. */
-function previewCut(text: string): string {
+export function previewCut(text: string): string {
   if (text.length <= PREVIEW_MAX_CHARS) {
     return text;
   }

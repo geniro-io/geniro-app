@@ -8,6 +8,7 @@ import {
   type ThreadTail,
   type WakeKind,
   wakeKindOf,
+  wakesIn,
 } from './thread-answer';
 
 const MOVE_STAGE = 'mcp__geniro__move_stage';
@@ -320,6 +321,29 @@ describe('wakeKindOf', () => {
     ['subagent_info', { id: 't1', backgroundOpen: null }, null],
   ] as const)('reads a %s of %j as %s', (rowKind, payload, kind) => {
     expect(wakeKindOf(rowKind, payload)).toBe(kind);
+  });
+});
+
+describe('wakesIn', () => {
+  const monitor = (seq: number, part: object) => ({
+    seq,
+    kind: 'system' as const,
+    payload: { monitors: [{ id: 'm1', lines: [], omitted: 0, ...part }] },
+  });
+  const batch = monitor(1, { event: 'batch', lines: ['passed'] });
+  const end = (code: number, part = {}) =>
+    monitor(3, { event: 'end', end: { kind: 'exit', code }, ...part });
+  const kinds = (...rows: Parameters<typeof wakesIn>[0]) =>
+    wakesIn(rows).map(({ kind }) => kind);
+
+  it('calls a monitor’s bare end spent only after output it already brought', () => {
+    expect(kinds(batch, end(0))).toEqual(['signal', 'spent']);
+    expect(kinds(end(0))).toEqual(['signal']);
+    expect(kinds(batch, end(1))).toEqual(['signal', 'signal']);
+    expect(kinds(batch, end(0, { lines: ['last'] }))).toEqual([
+      'signal',
+      'signal',
+    ]);
   });
 });
 

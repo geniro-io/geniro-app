@@ -26,10 +26,11 @@ export interface AgentMessage {
 /**
  * What opened or joined a turn, as its row says: a `signal` of work left
  * running (a monitor's output, a background command or sub-agent that ended),
+ * the `spent` end of a monitor whose output an earlier wake already brought,
  * geniro's reminder of an open stage, or anything else that brings the agent
  * something new.
  */
-export type WakeKind = 'signal' | 'reminder' | 'news';
+export type WakeKind = 'signal' | 'spent' | 'reminder' | 'news';
 
 /**
  * The newest stretch of a thread's own flow, everything
@@ -144,6 +145,43 @@ export function wakeKindOf(kind: ItemKind, payload: unknown): WakeKind | null {
     : null;
 }
 
+/** A monitor's end that printed nothing and failed at nothing. */
+function isBareEnd(monitor: Record<string, unknown>): boolean {
+  return (
+    monitor.event === 'end' &&
+    asRecord(monitor.end)?.code === 0 &&
+    Array.isArray(monitor.lines) &&
+    monitor.lines.length === 0 &&
+    monitor.omitted === 0
+  );
+}
+
+/** The wakes among a thread's rows, read in seq order. */
+export function wakesIn(
+  rows: readonly { seq: number; kind: ItemKind; payload: unknown }[],
+): { seq: number; kind: WakeKind }[] {
+  const told = new Set<unknown>();
+  return rows.flatMap(({ seq, kind, payload }) => {
+    const wake = wakeKindOf(kind, payload);
+    if (wake === null) {
+      return [];
+    }
+    const row = asRecord(payload);
+    const monitors = (Array.isArray(row?.monitors) ? row.monitors : [])
+      .map(asRecord)
+      .filter((monitor) => monitor !== null);
+    const spent =
+      monitors.length > 0 &&
+      monitors.every((monitor) => isBareEnd(monitor) && told.has(monitor.id));
+    for (const monitor of monitors) {
+      if (Array.isArray(monitor.lines) && monitor.lines.length > 0) {
+        told.add(monitor.id);
+      }
+    }
+    return [{ seq, kind: spent ? 'spent' : wake }];
+  });
+}
+
 function between<T extends { seq: number }>(
   rows: readonly T[],
   from: number,
@@ -167,9 +205,12 @@ function wakesOf(tail: Stretch, from: number, to: number): ThreadTail['wakes'] {
     return wakes;
   }
   const lastWords = tail.spokenAt.filter((seq) => seq < from).at(-1) ?? from;
-  return between(tail.wakes, lastWords, from).filter(
-    (wake) => wake.kind === 'signal',
-  );
+  return between(tail.wakes, lastWords, from).filter(isOfLeftWork);
+}
+
+/** Whether a wake tells only of work the agent left running. */
+function isOfLeftWork(wake: { kind: WakeKind }): boolean {
+  return wake.kind === 'signal' || wake.kind === 'spent';
 }
 
 /**
@@ -209,6 +250,7 @@ function isQuiet(tail: Stretch, from: number, to: number): boolean {
     calls.every((kind) => kind === 'bookkeeping') &&
     wakes.every(
       (wake) =>
+        wake.kind === 'spent' ||
         (wake.kind === 'signal' && wasDoneAt(tail, wake.seq)) ||
         (wake.kind === 'reminder' && stageMovedAfter(tail, wake.seq)),
     )
@@ -242,7 +284,7 @@ function answersSignal(tail: Stretch, message: AgentMessage): boolean {
   const wakes = wakesOf(tail, start, message.seq);
   return (
     wakes.length > 0 &&
-    wakes.every((wake) => wake.kind === 'signal') &&
+    wakes.every((wake) => isOfLeftWork(wake) && wasDoneAt(tail, wake.seq)) &&
     !tail.declared.some((at) => at > start && at < end)
   );
 }
@@ -304,6 +346,9 @@ function quietTurnsOf(
   return (from, to) =>
     isQuiet(stretch, from, to) &&
     wakesOf(stretch, from, to).length > 0 &&
+    wakesOf(stretch, from, to).every(
+      (wake) => wake.kind !== 'spent' || wasDoneAt(stretch, wake.seq),
+    ) &&
     !stretch.declared.some((at) => at > from && at < to) &&
     (freshSeq === null || freshSeq < from || freshSeq > to);
 }
@@ -313,7 +358,9 @@ function quietTurnsOf(
  * answer — a stage left open — and so does work it left running once the answer
  * was declared done: a late line of a monitor, a background command that ended.
  * The agent then writes a line of its own ("stage closed, see above"), which
- * never takes the place of the answer.
+ * never takes the place of the answer. A monitor's bare end after output it
+ * already brought lets no shorter line take the place of what was said of that
+ * output, though the turn itself is still the thread's ending.
  */
 export function foldThreadTail(tail: ThreadTail): ThreadTailReading {
   const { messages, ...rest } = tail;

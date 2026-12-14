@@ -589,6 +589,31 @@ describe('ThreadAnswerService (in-memory sqlite)', () => {
       });
     });
 
+    it('keeps what was said of a monitor’s output over "Noted." at its bare end, whose turn is still the ending', async () => {
+      await ask(1, 'watch the checks');
+      await say(2, 'Waiting for the checks.');
+      await end(3);
+      const monitor = { id: 'm1', lines: [], omitted: 0 };
+      await woke(4, {
+        monitors: [{ ...monitor, event: 'batch', lines: ['40 passed'] }],
+      });
+      await say(5, 'All 40 checks passed.');
+      await end(6);
+      await woke(7, {
+        monitors: [
+          { ...monitor, event: 'end', end: { kind: 'exit', code: 0 } },
+        ],
+      });
+      await say(8, 'Noted.');
+      await end(9);
+
+      expect(await service.endingOf(RUN)).toEqual({
+        text: 'All 40 checks passed.',
+        quiet: false,
+        answered: false,
+      });
+    });
+
     it('is news when it marks a new answer', async () => {
       await ask(1, 'count the rows');
       await mark(2, 'final');

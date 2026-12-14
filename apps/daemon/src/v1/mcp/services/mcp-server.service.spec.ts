@@ -9500,7 +9500,7 @@ describe("execute's function index", () => {
         team: caller.length > 0,
       });
       expect(index, combo).toContain(
-        `the last call is \`geniro.${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\``,
+        `Last call before answering the user: \`geniro.${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\``,
       );
       expect(index.length, combo).toBeLessThanOrEqual(
         EXECUTE_INDEX_BUDGET_CHARS,

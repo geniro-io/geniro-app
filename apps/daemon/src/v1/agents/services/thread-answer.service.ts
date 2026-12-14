@@ -19,6 +19,7 @@ import {
   type ThreadTailReading,
   WAKE_ROW_KINDS,
   wakeKindOf,
+  wakesIn,
 } from '../utils/thread-answer';
 
 /** How far back a thread is read for its answer. */
@@ -408,12 +409,13 @@ export class ThreadAnswerService {
             ...foldThreadTail({
               userSeq: head.userSeq,
               messages: head.messages,
-              wakes: own.flatMap((row) => {
-                const kind = isWakeRow(row)
-                  ? wakeKindOf(row.kind, parseJsonColumn(row.payload))
-                  : null;
-                return kind === null ? [] : [{ seq: row.seq, kind }];
-              }),
+              wakes: wakesIn(
+                own.filter(isWakeRow).map((row) => ({
+                  seq: row.seq,
+                  kind: row.kind,
+                  payload: parseJsonColumn(row.payload),
+                })),
+              ),
               calls: own.flatMap((row) =>
                 row.kind === 'tool_call'
                   ? [{ seq: row.seq, name: row.toolName }]

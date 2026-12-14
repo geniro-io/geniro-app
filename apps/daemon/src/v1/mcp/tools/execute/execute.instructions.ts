@@ -37,16 +37,16 @@ export function executeInstructions(
   ];
   const describe =
     describers.length === 1
-      ? "`geniro.describe(name)` returns one's full input type and rules"
-      : `\`<namespace>.describe(name)\` returns one's full input type and rules, for ${quotedList(describers)}`;
+      ? '`geniro.describe(name)` gives full input and rules'
+      : `\`describe(name)\` on ${quotedList(describers)} gives full input and rules`;
   const marking = index.includes(HOST_RECORD_OUTCOME_TOOL)
-    ? ` Before a message that answers the user, the last call is \`geniro.${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\`, which marks it as their answer.`
+    ? ` Last call before answering the user: \`geniro.${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\`.`
     : '';
   return [
-    `Run a script against Geniro's own API.${marking} Its functions, with the keys their input needs (${describe}; read it when unsure of a call):`,
+    `Run a script against Geniro's API.${marking} Functions and the keys they need (${describe}):`,
     index,
     '',
-    `Every Geniro tool is a function of the \`geniro\` object, called as \`await geniro.<name>(input)\` with the same input the tool takes. ${SCRIPT_RESULT_FORMAT} It throws a \`GeniroToolError\` (\`kind\`: \`tool\` or \`denied\`) when the tool refuses or the user denies it. Use one script for several calls — read, filter, act and summarise in code. Put every Geniro call of one step into ONE script, with \`Promise.all\` for calls that do not wait on each other, rather than several \`execute\` calls at once; and find a thing with a tool's search rather than reading a whole list page by page. A Geniro tool your list shows beside \`execute\` is also called directly for a single call.`,
+    `Every Geniro tool is a function of the \`geniro\` object, called as \`await geniro.<name>(input)\` with the same input the tool takes. ${SCRIPT_RESULT_FORMAT} It throws a \`GeniroToolError\` (\`kind\`: \`tool\` or \`denied\`) when the tool refuses or the user denies it. Use one script for several calls — read, filter, act and summarise in code. Put every Geniro call of one step into ONE script, with \`Promise.all\` for calls that do not wait on each other, rather than several \`execute\` calls at once; and find a thing with a tool's search rather than reading a whole list page by page. A Geniro tool your list shows beside \`execute\` is also called directly for a single call. Unsure of a call's input? Read its \`describe\` first.`,
     '',
     'Always pass `description`: one line, in plain words, saying what the script does and why. The user sees it as the title of the script on screen; without it they see only your code.',
     '',

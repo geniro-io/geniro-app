@@ -164,17 +164,17 @@ export function useDurableTranscript({
     [delegateState, foldItems],
   );
   const readings = useMemo(() => readingsOfKey(readingsKey), [readingsKey]);
-  const waitsKey = callWaitsKeyOf(
+  const activityKey = callActivityKeyOf(
     delegateState?.calls ?? [],
     delegateState?.shells ?? [],
   );
   const read = useMemo(
     () =>
-      withDaemonCallWaits(
+      withDaemonCallActivity(
         applyDaemonReadings(base, readings),
-        callWaitsOfKey(waitsKey),
+        callActivityOfKey(activityKey),
       ),
-    [base, readings, waitsKey],
+    [base, readings, activityKey],
   );
   // Keyed like the readings: which calls the daemon says have started, and
   // through which row it read.
@@ -277,61 +277,56 @@ export function anySubagentRunning(
   );
 }
 
-type DaemonCallWait = NonNullable<CallBlockEntry['daemonWait']>;
-type DaemonCallWaits = ReadonlyMap<string, DaemonCallWait>;
+type DaemonCallActivity = Pick<CallBlockEntry, 'daemonWait' | 'lastOutputAt'>;
+type DaemonCallActivities = ReadonlyMap<string, DaemonCallActivity>;
 
 /**
- * What each call waits for by the daemon's word — an open one what its callee
- * stands on, a finished one the commands it left running — as a string equal
- * exactly when it says the same.
+ * What the daemon reads of each call — what an open one waits on and when it
+ * last produced anything, and the commands a finished one left running — as a
+ * string equal exactly when it says the same.
  */
-function callWaitsKeyOf(
+function callActivityKeyOf(
   calls: RunStateDto['calls'],
   shells: RunStateDto['shells'],
 ): string {
-  const waits: [string, DaemonCallWait][] = [
-    ...calls.flatMap(({ callId, activity }): [string, DaemonCallWait][] =>
+  const readings = new Map<string, DaemonCallActivity>();
+  for (const { callId, activity } of calls) {
+    const daemonWait =
       activity?.state === 'waiting'
-        ? [[callId, { since: activity.since, waitsFor: activity.waitsFor }]]
-        : [],
-    ),
-    ...commandsLeftByCall(calls, shells),
-  ];
-  return waits.length === 0 ? '' : JSON.stringify(waits);
+        ? { since: activity.since, waitsFor: activity.waitsFor }
+        : undefined;
+    const lastOutputAt = activity?.lastOutputAt ?? undefined;
+    if (daemonWait !== undefined || lastOutputAt !== undefined) {
+      readings.set(callId, { daemonWait, lastOutputAt });
+    }
+  }
+  for (const [callId, daemonWait] of commandsLeftByCall(calls, shells)) {
+    readings.set(callId, { ...readings.get(callId), daemonWait });
+  }
+  return readings.size === 0 ? '' : JSON.stringify([...readings]);
 }
 
-function callWaitsOfKey(key: string): DaemonCallWaits {
+function callActivityOfKey(key: string): DaemonCallActivities {
   return new Map(
-    key === '' ? [] : (JSON.parse(key) as [string, DaemonCallWait][]),
+    key === '' ? [] : (JSON.parse(key) as [string, DaemonCallActivity][]),
   );
 }
 
 /**
- * Lay what the daemon says each call waits for on its card; see
+ * Lay the daemon's reading of each call on its card; see
  * {@link CallBlockEntry.daemonWait}. A subtree nothing changes in is returned
  * as the same object.
  */
-export function withDaemonCallWaits(
+export function withDaemonCallActivity(
   entries: TranscriptEntry[],
-  waits: DaemonCallWaits,
+  activities: DaemonCallActivities,
 ): TranscriptEntry[] {
-  if (waits.size === 0) {
+  if (activities.size === 0) {
     return entries;
   }
   const applyAll = (list: TranscriptEntry[]): TranscriptEntry[] => {
     const next = list.map(apply);
     return next.some((entry, index) => entry !== list[index]) ? next : list;
-  };
-  // A card that settled since the daemon was read keeps none of what its call
-  // waited for while open, only the commands it left running.
-  const waitOfCard = (card: CallBlockEntry): DaemonCallWait | undefined => {
-    const wait = card.callIds.map((id) => waits.get(id)).find(Boolean);
-    return card.status === 'running' ||
-      card.status === 'pending' ||
-      (card.status === 'completed' &&
-        wait?.waitsFor.every(({ kind }) => kind === 'commands') === true)
-      ? wait
-      : undefined;
   };
   const apply = (entry: TranscriptEntry): TranscriptEntry => {
     if (
@@ -342,16 +337,44 @@ export function withDaemonCallWaits(
       return entry;
     }
     const inner = applyAll(entry.entries);
-    const daemonWait =
-      entry.type === 'call-block' ? waitOfCard(entry) : undefined;
-    if (inner === entry.entries && daemonWait === undefined) {
+    const reading =
+      entry.type === 'call-block' ? readingOfCard(entry, activities) : null;
+    if (inner === entry.entries && reading === null) {
       return entry;
     }
-    return entry.type === 'call-block' && daemonWait !== undefined
-      ? { ...entry, entries: inner, daemonWait }
-      : { ...entry, entries: inner };
+    return { ...entry, ...reading, entries: inner };
   };
   return applyAll(entries);
+}
+
+function readingOfCard(
+  card: CallBlockEntry,
+  activities: DaemonCallActivities,
+): DaemonCallActivity | null {
+  const read = card.callIds.flatMap((id) => activities.get(id) ?? []);
+  const wait = read.find((each) => each.daemonWait)?.daemonWait;
+  // A card that settled since the daemon was read keeps none of what its call
+  // waited for while open, only the commands it left running.
+  const daemonWait =
+    card.status === 'running' ||
+    card.status === 'pending' ||
+    (card.status === 'completed' &&
+      wait?.waitsFor.every(({ kind }) => kind === 'commands') === true)
+      ? wait
+      : undefined;
+  const lastOutputAt =
+    card.status === 'running'
+      ? read
+          .flatMap((each) => each.lastOutputAt ?? [])
+          .sort()
+          .at(-1)
+      : undefined;
+  return daemonWait === undefined && lastOutputAt === undefined
+    ? null
+    : {
+        ...(daemonWait === undefined ? {} : { daemonWait }),
+        ...(lastOutputAt === undefined ? {} : { lastOutputAt }),
+      };
 }
 
 /** What the daemon says of one delegate. */

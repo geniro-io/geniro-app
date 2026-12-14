@@ -1327,13 +1327,9 @@ const CallRow = memo(function CallRow({
       }}>
       <div data-slot="call-expanded" className="flex flex-col gap-[8px]">
         <CallRecentMessages
-          blockId={block.id}
-          callId={block.callId}
-          callIds={block.conversationCallIds}
-          entries={block.entries}
+          block={block}
           callee={callee}
           brief={latestAskOf(block)}
-          result={block.result}
         />
         {nestedEntries.map((entry) =>
           entry.type === 'call-block' ? (

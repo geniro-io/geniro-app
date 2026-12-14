@@ -4,7 +4,7 @@ process.env.TZ = 'UTC';
 
 import { describe, expect, it } from 'vitest';
 
-import { formatRelativeTime, runDatesTitle } from './relative-time';
+import { formatAgo, formatRelativeTime, runDatesTitle } from './relative-time';
 
 const NOW = Date.parse('2026-07-18T12:00:00Z');
 
@@ -36,6 +36,17 @@ describe('formatRelativeTime', () => {
 
   it('returns an empty label for an unparseable timestamp', () => {
     expect(formatRelativeTime('not-a-date', NOW)).toBe('');
+  });
+});
+
+describe('formatAgo', () => {
+  it('reads a recent moment as ago, and keeps "just now" and dates as they are', () => {
+    expect(formatAgo(ago(5 * 60_000), NOW)).toBe('5m ago');
+    expect(formatAgo(ago(3 * 3_600_000), NOW)).toBe('3h ago');
+    expect(formatAgo(ago(2 * 86_400_000), NOW)).toBe('2d ago');
+    expect(formatAgo(ago(10_000), NOW)).toBe('just now');
+    expect(formatAgo('2026-07-01T12:00:00Z', NOW)).toBe('Jul 1');
+    expect(formatAgo('not-a-date', NOW)).toBe('');
   });
 });
 

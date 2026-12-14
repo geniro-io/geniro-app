@@ -35,7 +35,11 @@ import {
   planReadingIsStale,
 } from './chat-metrics';
 import { shortenPath } from './directory-select';
-import { formatClockTime, formatRelativeTime } from './relative-time';
+import {
+  formatAgo,
+  formatClockTime,
+  formatRelativeTime,
+} from './relative-time';
 import { formatDuration } from './turn-duration';
 
 /**
@@ -546,12 +550,6 @@ function ContextDetail({
  */
 const PLAN_STAMP_AFTER_MS = 60_000;
 
-/** `5m ago`, `3h ago` — or the bare date once it is older than a week. */
-function readingAge(iso: string, now: number): string {
-  const age = formatRelativeTime(iso, now);
-  return /^\d+[mhd]$/.test(age) ? `${age} ago` : age;
-}
-
 /**
  * Retake the plan limits by hand. ASKED FOR as "there is no way to update it
  * manually" against a panel reading `Updated 17m ago`: an allowance is a
@@ -812,7 +810,7 @@ function Plan({
           stamp — every open takes one. */}
       {dated && takenAt !== null ? (
         <span className="text-[11px] text-muted-foreground">
-          Updated {readingAge(takenAt, now)}
+          Updated {formatAgo(takenAt, now)}
           {unanswered ? ' · the agent gave no newer reading' : null}
         </span>
       ) : null}

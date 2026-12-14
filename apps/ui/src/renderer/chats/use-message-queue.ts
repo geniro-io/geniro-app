@@ -104,6 +104,8 @@ export interface MessageQueueHandlers {
     terms: QueueSendTerms,
     pressTrace: SendMessageDtoPressTrace | undefined,
   ) => Promise<unknown>;
+  /** Answers once the thread shows a message the daemon took. */
+  whenShown: (runId: string) => Promise<void>;
   /** Whether a turn is running right now — read before a Send-now's POST. */
   isWorking: () => boolean;
   /** The drain's send was held back for a card, so no turn started. */
@@ -122,6 +124,7 @@ export interface MessageQueueHandlers {
 const NO_HANDLERS: MessageQueueHandlers = {
   activeRunId: () => null,
   send: () => Promise.reject(new Error('no queue handlers yet')),
+  whenShown: () => Promise.resolve(),
   isWorking: () => false,
   onHeldForAnswer: () => {},
   onFailed: () => {},
@@ -297,6 +300,29 @@ export function useMessageQueue({
     },
     [],
   );
+  const [arriving, setArriving] = useState<Record<string, QueuedMessage[]>>({});
+  /**
+   * The daemon has this message: it leaves the queue, so the next one is free
+   * to go, and its row stays in `arriving` until the thread shows it.
+   */
+  const handOver = useLatestCallback(
+    async (runId: string, sent: QueuedMessage): Promise<void> => {
+      const without = (
+        prev: Record<string, QueuedMessage[]>,
+      ): Record<string, QueuedMessage[]> => ({
+        ...prev,
+        [runId]: (prev[runId] ?? []).filter((queued) => queued.id !== sent.id),
+      });
+      setArriving((prev) => ({
+        ...prev,
+        [runId]: [...(prev[runId] ?? []), sent],
+      }));
+      setQueues(without);
+      await handlersRef.current.whenShown(runId);
+      setArriving(without);
+    },
+    [],
+  );
   // Minted HERE so no caller can enqueue a message without an id.
   const enqueue = useLatestCallback(
     (runId: string, message: Omit<QueuedMessage, 'id'>): string => {
@@ -364,14 +390,7 @@ export function useMessageQueue({
       }
       drainingRef.current.add(runId);
       // The head STAYS in the queue until the send resolves, so it stays visible
-      // and removable while in flight. Dropped on success only.
-      const dropHead = (): void =>
-        setQueues((prev) => ({
-          ...prev,
-          [runId]: (prev[runId] ?? []).filter(
-            (queued) => queued.id !== next.id,
-          ),
-        }));
+      // and removable while in flight. Handed over on success only.
       let busySince: number | null = null;
       try {
         for (let attempt = 0; ; attempt += 1) {
@@ -407,7 +426,7 @@ export function useMessageQueue({
             } finally {
               markPosting(current.id, false);
             }
-            dropHead();
+            void handOver(runId, current);
             return;
           } catch (err) {
             // Sent now it would retire the card the user has yet to answer. The
@@ -471,7 +490,7 @@ export function useMessageQueue({
         clearSteerOutcome(next.id);
       }
     },
-    [clearSteerOutcome, retireRefusals, store, markPosting],
+    [clearSteerOutcome, retireRefusals, store, markPosting, handOver],
   );
 
   /** Rewrite a queued message before it goes out. Text only — an attachment
@@ -623,12 +642,7 @@ export function useMessageQueue({
         } finally {
           markPosting(id, false);
         }
-        // Dropped by ID: the drain can shift the queue and an edit replaces the
-        // object while this POST is in flight.
-        setQueues((prev) => ({
-          ...prev,
-          [runId]: (prev[runId] ?? []).filter((queued) => queued.id !== id),
-        }));
+        void handOver(runId, message);
         clearSteerOutcome(id);
         end = 'sent';
       } catch (err) {
@@ -651,7 +665,7 @@ export function useMessageQueue({
         handover.end?.(end);
       }
     },
-    [clearSteerOutcome, setSteerOutcome, markPosting],
+    [clearSteerOutcome, setSteerOutcome, markPosting, handOver],
   );
 
   /** The user's answer to {@link cancelAsk}; declined, the message stays queued. */
@@ -675,6 +689,7 @@ export function useMessageQueue({
   return {
     handlersRef,
     queues,
+    arriving,
     pausedQueues,
     postingIds,
     steerOutcomes,

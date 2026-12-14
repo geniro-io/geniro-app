@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
+import { afterPopstate } from '../__tests__/after-popstate';
 import type {
   ActivityTotals,
   ChatTotals,
@@ -1014,14 +1015,7 @@ describe('Stats', () => {
       'button[aria-label="Back"]',
     )!;
     expect(back).not.toBeNull();
-    await act(async () => {
-      back.click();
-    });
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 50);
-      });
-    });
+    await afterPopstate(() => back.click(), 'Back');
     expect(onBack).toHaveBeenCalled();
   });
 

@@ -87,7 +87,11 @@ import {
   isStandingLive,
   standingsSummary,
 } from './agent-standing';
-import { StandingFacts } from './agent-standing-mark';
+import {
+  LAST_WORDS,
+  StandingFacts,
+  WAIT_THEN_WORDS,
+} from './agent-standing-mark';
 import { AgentsApiContext } from './agents-api-context';
 import { ArtifactDialog } from './artifact-dialog';
 import type { RunArtifact } from './artifact-payload';
@@ -1266,16 +1270,20 @@ function InstanceSummary({
     <p
       data-slot="agent-instance-latest"
       className="m-0 flex items-center gap-2 pb-1 pl-7 text-[11px] text-muted-foreground">
-      {soleInstance ? null : (
-        <span
-          data-slot="agent-instance-standing"
-          className="shrink-0 text-foreground/80">
-          {standing.words}
+      <span className={cn(WAIT_THEN_WORDS, 'min-w-0 flex-1 gap-x-2')}>
+        <span className="flex max-w-full min-w-0 items-center gap-2 empty:hidden">
+          {soleInstance ? null : (
+            <span
+              data-slot="agent-instance-standing"
+              className="shrink-0 text-foreground/80">
+              {standing.words}
+            </span>
+          )}
+          <StandingFacts standing={standing} className="shrink" />
         </span>
-      )}
-      <StandingFacts standing={standing} className="max-w-[60%] shrink-0" />
-      <span className="min-w-0 flex-1 truncate" title={latest ?? undefined}>
-        {latest ?? (soleInstance ? standing.words : null)}
+        <span className={LAST_WORDS} title={latest ?? undefined}>
+          {latest ?? (soleInstance ? standing.words : null)}
+        </span>
       </span>
       {open ? null : <InstanceCounts instance={instance} />}
       {soleInstance || clockMs === null || clockMs <= 0 ? null : (

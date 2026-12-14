@@ -3,6 +3,14 @@ import { useSecondTick } from '../components/use-second-tick';
 import { type AgentStanding, waitedFor } from './agent-standing';
 import { RunStatusIcon, STATUS_GROUND } from './run-status';
 
+/**
+ * One line that says what an agent waits for, then its last words: the words
+ * ({@link LAST_WORDS}) take what is left and drop whole where that is too little.
+ */
+export const WAIT_THEN_WORDS =
+  'flex h-[1lh] flex-wrap items-center overflow-hidden';
+export const LAST_WORDS = 'min-w-[48px] flex-[1_1_0%] truncate';
+
 /** An agent's state as its glyph and words on the ground a thread's own pill stands on. */
 export function StandingPill({
   standing,

@@ -3356,13 +3356,13 @@ describe('CallBroker — what a call is really doing', () => {
       expect(broker.callsWaiting('run-1')).toBe('agents');
     });
 
-    it('says commands for a call whose CLI holds its turn for one, and nothing for sub-agents, which work', async () => {
+    it('says commands or sub-agents for a call whose CLI holds its turn for them', async () => {
       const { broker } = harness({ launch: 'defer' });
       await asyncCall(broker);
       broker.noteCalleeTurnHeld('run-1', 'call-1', 1, 'command');
       expect(broker.callsWaiting('run-1')).toBe('commands');
       broker.noteCalleeTurnHeld('run-1', 'call-1', 2, 'agent');
-      expect(broker.callsWaiting('run-1')).toBeNull();
+      expect(broker.callsWaiting('run-1')).toBe('sub-agents');
     });
 
     it('counts a lead in a turn as working, except inside a wait on its calls', async () => {

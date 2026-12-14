@@ -2056,6 +2056,33 @@ describe('CallBlock', () => {
     expect(container.textContent).toContain('1 waiting');
   });
 
+  it('keeps whom a waiting callee waits for before its last words, which drop whole where they do not fit', () => {
+    const block = groupTranscript([
+      item('call_started', { callId: 'call-1', calleeNodeId: 'poet' }, 'orch'),
+      item(
+        'status',
+        { status: 'running', nodeId: 'poet', callId: 'call-1' },
+        'poet',
+      ),
+      item(
+        'message',
+        { text: 'Asked for a review.', callId: 'call-1' },
+        'poet',
+      ),
+      item('system', { callId: 'call-1', heldCall: { waitingOn: 1 } }, 'poet'),
+    ])[0] as CallBlockEntry;
+    act(() => root.render(<CallBlock block={block} nodes={NODES} />));
+
+    const line = container.querySelector('[data-slot="call-line-rest"]')!;
+    for (const token of ['flex-wrap', 'h-[1lh]', 'overflow-hidden']) {
+      expect(line.classList).toContain(token);
+    }
+    const [wait, words] = [...line.children];
+    expect(wait?.textContent).toContain('an agent it called');
+    expect(words?.textContent).toContain('Asked for a review.');
+    expect(words?.classList).toContain('min-w-[48px]');
+  });
+
   it('draws NO summary band at all when there is nothing to put in it', () => {
     // The band used to be unconditional, because `BlockShell` renders it on
     // `summary ?` and an element is always truthy — so a card with nothing to

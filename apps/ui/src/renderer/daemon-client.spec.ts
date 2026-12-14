@@ -681,7 +681,13 @@ describe('parseRunStatus — the run_status twin', () => {
   });
 
   it('carries what a team waits on, nothing included, and drops a kind it does not know', () => {
-    for (const callsWaiting of ['monitor', 'commands', 'agents', null]) {
+    for (const callsWaiting of [
+      'sub-agents',
+      'monitor',
+      'commands',
+      'agents',
+      null,
+    ]) {
       expect(
         parseRunStatus({ runId: 'r1', status: null, callsWaiting }),
       ).toMatchObject({ callsWaiting });

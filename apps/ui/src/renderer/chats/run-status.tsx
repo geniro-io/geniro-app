@@ -271,8 +271,8 @@ export function displayRunStatus({
   monitorsRunning?: boolean;
   /**
    * What a TEAM run waits on while nobody in it works (`RunDto.callsWaiting`):
-   * on a monitor it reads as a chat waiting on one does, on anything else it is
-   * `held`. Read only over a `running` row, and withheld from the notification
+   * on a monitor or on sub-agents it reads as a chat doing the same does, on
+   * anything else it is `held`. Read only over a `running` row, and withheld from the notification
    * readings like {@link monitorsRunning}.
    */
   callsWaiting?: RunCallsWait | null;
@@ -309,7 +309,11 @@ export function displayRunStatus({
   }
   // Above `streaming`: a team's live plane stays up while its calls are open.
   if (callsWaiting !== null && status === 'running') {
-    return callsWaiting === 'monitor' ? 'monitoring' : 'held';
+    return callsWaiting === 'monitor'
+      ? 'monitoring'
+      : callsWaiting === 'sub-agents'
+        ? 'running'
+        : 'held';
   }
   if (streaming) {
     return 'running';
@@ -531,7 +535,10 @@ export function threadWaitsOf(
   return {
     commands: run.shellsOpen,
     monitors: run.monitorsOpen,
-    subagents: run.status === 'completed' ? run.subagentsOut : 0,
+    subagents:
+      run.status === 'completed' || run.callsWaiting === 'sub-agents'
+        ? run.subagentsOut
+        : 0,
     waitsFor: run.callsWaiting,
     unit: run.holdingUnit,
   };
@@ -580,7 +587,9 @@ export function threadStatusPhrase({
     case 'running':
       return (subagents ?? 0) > 0
         ? subagentsPhrase(subagents ?? 0)
-        : (waitingStatusOf(activity) ?? 'Working');
+        : waitsFor === 'sub-agents'
+          ? capitalised(heldActivityOf('subagent'))
+          : (waitingStatusOf(activity) ?? 'Working');
     case 'completed':
       return 'Done';
     case 'failed':
@@ -617,7 +626,7 @@ export function threadRowPhrase(reading: ThreadStatusReading): string | null {
     case 'running':
       return (
         reading.activity ??
-        ((reading.subagents ?? 0) > 0
+        ((reading.subagents ?? 0) > 0 || reading.waitsFor === 'sub-agents'
           ? uncapitalised(threadStatusPhrase(reading))
           : STANDING_ACTIVITY)
       );

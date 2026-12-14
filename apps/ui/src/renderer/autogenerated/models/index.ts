@@ -18324,6 +18324,7 @@ export interface RunCallState {
  * @export
  */
 export const RunCallsWait = {
+    SubAgents: 'sub-agents',
     Monitor: 'monitor',
     Commands: 'commands',
     Agents: 'agents'

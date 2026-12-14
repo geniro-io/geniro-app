@@ -164,6 +164,7 @@ import {
   askingStanding,
   callStanding,
   commandsLeftByCall,
+  commandsWait,
   leadingStanding,
   ownStanding,
 } from './agent-standing';
@@ -9144,7 +9145,9 @@ export function Chats({
                 ? runState.monitors
                     .map(({ description }) => `“${description}”`)
                     .join(', ')
-                : null,
+                : activeRunStatus === 'held' && runState.shells.length > 0
+                  ? (commandsWait(runState.shells).names?.join(', ') ?? null)
+                  : null,
             since: null,
           },
           activeTurns: running ? 1 : 0,

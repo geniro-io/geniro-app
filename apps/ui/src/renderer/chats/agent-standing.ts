@@ -1,6 +1,5 @@
 import type {
   CallActivity,
-  CallWait,
   OpenMonitor,
   OpenShell,
   RunAwaiting,
@@ -19,12 +18,13 @@ import {
   type CallBlockEntry,
   callBlockSubagentsRunning,
   conversationHead,
+  type NamedWait,
   resolveCallChains,
 } from './transcript-groups';
 import { parsedAt } from './turn-duration';
 
 /** One thing an agent waits for, as the daemon names it for an open call. */
-export type AgentWait = Pick<CallWait, 'kind' | 'what' | 'count'>;
+export type AgentWait = Pick<NamedWait, 'kind' | 'what' | 'count' | 'names'>;
 
 /** What one agent is doing now, in the words a thread says the same of itself in. */
 export interface AgentStanding {
@@ -48,7 +48,8 @@ const WAIT_NAME: Record<AgentWait['kind'], (wait: AgentWait) => string> = {
   'user-question': () => 'your answer',
   approval: () => 'your approval',
   'sub-agents': ({ count }) => counted(count, 'sub-agent'),
-  commands: ({ count }) => counted(count, 'command'),
+  commands: ({ count, names }) =>
+    names === undefined ? counted(count, 'command') : names.join(', '),
   'usage-limit': () => 'its usage limit to reset',
 };
 
@@ -133,7 +134,10 @@ export function agentStanding({
           ? 'monitoring'
           : 'held';
   const named = waits
-    .filter(({ kind }) => kind !== first || !SAID_IN_WORDS.has(kind))
+    .filter(
+      ({ kind, names }) =>
+        kind !== first || names !== undefined || !SAID_IN_WORDS.has(kind),
+    )
     .map((wait) => WAIT_NAME[wait.kind](wait));
   return {
     status: shown,
@@ -148,6 +152,16 @@ export function agentStanding({
     waiting: true,
     what: named.length === 0 ? null : [...new Set(named)].join(', '),
     since,
+  };
+}
+
+/** The commands an agent left running, each by its first line. */
+export function commandsWait(shells: readonly OpenShell[]): AgentWait {
+  return {
+    kind: 'commands',
+    what: counted(shells.length, 'command'),
+    count: shells.length,
+    names: shells.map(({ command }) => command.trim().split('\n')[0]!),
   };
 }
 
@@ -350,9 +364,7 @@ export function ownStanding({
       ...(subagents === 0
         ? []
         : [{ kind: 'sub-agents' as const, what: '', count: subagents }]),
-      ...(commands.length === 0
-        ? []
-        : [{ kind: 'commands' as const, what: '', count: commands.length }]),
+      ...(commands.length === 0 ? [] : [commandsWait(commands)]),
       ...monitors
         .filter(
           (monitor) => monitor.memberId === memberId && monitor.callId === null,
@@ -432,15 +444,7 @@ export function commandsLeftByCall(
         since: new Date(
           Math.min(...out.map(({ startedAt }) => startedAt)),
         ).toISOString(),
-        waitsFor: [
-          {
-            kind: 'commands',
-            what: `${out.length} commands`,
-            count: out.length,
-            since: null,
-            callId: null,
-          },
-        ],
+        waitsFor: [{ ...commandsWait(out), since: null, callId: null }],
       });
     }
   }

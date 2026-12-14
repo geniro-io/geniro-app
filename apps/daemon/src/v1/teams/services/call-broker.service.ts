@@ -5357,9 +5357,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * What the run waits on while nobody in it works, or null while anybody does:
-   * a lead in a turn it is not blocked in, or a call whose callee works, is
-   * queued, or has sub-agents out — what `RunWire.callsWaiting` carries.
+   * What the run waits on while no member of it works, or null while one does:
+   * a lead in a turn it is not blocked in, or a call whose callee works or is
+   * queued — what `RunWire.callsWaiting` carries.
    */
   callsWaiting(runId: string): RunCallsWait | null {
     const state = this.runs.get(runId);
@@ -5381,8 +5381,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       }
       if (
         at !== 'waiting' ||
-        waitsFor.some(({ kind }) => kind === 'sub-agents') ||
-        capability.conversationWorksOffTurn?.(call.conversationId) === true
+        (!waitsFor.some(({ kind }) => kind === 'sub-agents') &&
+          capability.conversationWorksOffTurn?.(call.conversationId) === true)
       ) {
         return null;
       }
@@ -5392,6 +5392,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     }
     if (kinds.size === 0) {
       return null;
+    }
+    if (kinds.has('sub-agents')) {
+      return 'sub-agents';
     }
     if (kinds.has('stalled')) {
       return 'agents';

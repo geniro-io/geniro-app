@@ -5770,11 +5770,12 @@ export const CallActivitySchema = z
 export type CallActivity = z.infer<typeof CallActivitySchema>;
 
 /**
- * What a team run waits on while nobody in it works: every call still out only
- * waits or has stalled, and its lead is idle or waits for them.
+ * What a team run waits on while no member of it works: every call still out
+ * only waits or has stalled, and its lead is idle or waits for them. Sub-agents
+ * they launched are work, named so the run says whose.
  */
 export const RunCallsWaitSchema = z
-  .enum(['monitor', 'commands', 'agents'])
+  .enum(['sub-agents', 'monitor', 'commands', 'agents'])
   .meta({ id: 'RunCallsWait' });
 export type RunCallsWait = z.infer<typeof RunCallsWaitSchema>;
 
@@ -10170,7 +10171,7 @@ export const RunWireSchema = z.object({
     .min(0)
     .describe('Monitors this run has running; 0 when none are'),
   callsWaiting: RunCallsWaitSchema.nullable().describe(
-    'What this team run waits on while nobody in it works: a monitor, a background command, or agents that stalled or wait on something else; null while anybody works, and for a chat',
+    'What this team run waits on while no member of it works: sub-agents, a monitor, a background command, or agents that stalled or wait on something else; null while a member works, and for a chat',
   ),
   newestShellOpenedAt: z
     .string()

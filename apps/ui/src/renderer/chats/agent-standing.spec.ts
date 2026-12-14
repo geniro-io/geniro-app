@@ -79,6 +79,7 @@ const shell = (over: Partial<OpenShell>): OpenShell =>
   ({
     memberId: 'tony',
     callId: null,
+    command: 'pnpm dev\n# keep it up',
     startedAt: Date.parse(SINCE),
     ...over,
   }) as OpenShell;
@@ -143,6 +144,11 @@ describe('a thread and an agent in the same state say the same words', () => {
     [
       'Waiting on 2 sub-agents',
       { subagentsOut: 2 },
+      agentStanding({ status: 'held', waits: [wait('sub-agents', '', 2)] }),
+    ],
+    [
+      'Waiting on 2 sub-agents',
+      { status: 'running', callsWaiting: 'sub-agents', subagentsOut: 2 },
       agentStanding({ status: 'held', waits: [wait('sub-agents', '', 2)] }),
     ],
     [
@@ -303,7 +309,7 @@ describe('ownStanding', () => {
 describe('commandsLeftByCall', () => {
   const shells = [shell({ callId: 'call-1' }), shell({ callId: 'call-1' })];
 
-  it('files a finished conversation’s commands under its newest call', () => {
+  it('files a finished conversation’s commands under its newest call, named by what runs', () => {
     const calls = [
       call({ status: 'completed' }),
       call({ callId: 'call-3', thread: 'call-1', status: 'completed' }),
@@ -313,6 +319,15 @@ describe('commandsLeftByCall', () => {
     expect(left.get('call-3')?.waitsFor).toMatchObject([
       { kind: 'commands', count: 2 },
     ]);
+    expect(
+      agentStanding({
+        status: 'completed',
+        waits: left.get('call-3')?.waitsFor,
+      }),
+    ).toMatchObject({
+      words: 'Waiting on 2 commands',
+      what: 'pnpm dev, pnpm dev',
+    });
   });
 
   it('says nothing of a conversation that works on, or failed', () => {

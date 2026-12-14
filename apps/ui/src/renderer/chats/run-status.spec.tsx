@@ -541,6 +541,13 @@ describe('a monitor still running after its turn', () => {
       ).toBe('held');
     }
     expect(
+      displayRunStatus({
+        ...team,
+        status: 'running',
+        callsWaiting: 'sub-agents',
+      }),
+    ).toBe('running');
+    expect(
       displayRunStatus({ ...team, status: 'running', subagentRunning: true }),
     ).toBe('running');
     expect(displayRunStatus({ ...team, status: 'cancelled' })).toBe(

@@ -1,5 +1,6 @@
 import type {
   CallActivity,
+  CallWait,
   ItemDto as ChatItem,
   RunCallState,
   RunTaskGroup,
@@ -285,6 +286,9 @@ export interface CallTurnWait {
  * header facts below are the LATEST call's, and `entries` holds every call's
  * sub-turn in order.
  */
+/** A wait the daemon names, with the commands it counts where they are known. */
+export type NamedWait = CallWait & { names?: readonly string[] };
+
 export interface CallBlockEntry {
   type: 'call-block';
   /**
@@ -428,7 +432,10 @@ export interface CallBlockEntry {
    * off the page, a question or a card — and, once the call has returned, the
    * commands it left running. Laid on by `withDaemonCallWaits`.
    */
-  daemonWait?: Pick<CallActivity, 'since' | 'waitsFor'>;
+  daemonWait?: {
+    since: CallActivity['since'];
+    waitsFor: readonly NamedWait[];
+  };
   /**
    * The callee was woken inside this open call — by its monitors or the calls
    * it waited for — and has said nothing since, so its words from before the

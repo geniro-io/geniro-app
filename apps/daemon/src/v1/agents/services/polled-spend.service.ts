@@ -21,6 +21,8 @@ import type { AgentAdapter } from '../adapters/agent-adapter';
 import { ItemDao } from '../dao/item.dao';
 import { NodeStateDao } from '../dao/node-state.dao';
 import { RunDao } from '../dao/run.dao';
+import { eventLoopSlicer } from '../utils/event-loop-slices';
+import { idBatches } from '../utils/id-batches';
 import { readNodeSessions } from '../utils/node-sessions';
 import { effectiveAccountDir } from '../utils/plan-limits-ledger';
 import { pollsSpendFor } from '../utils/polled-spend';
@@ -145,6 +147,9 @@ const RUN_READ = {
  * {@link RUN_READ} leaves out is a compile error rather than an `undefined`.
  */
 type PolledRun = Pick<Run, (typeof RUN_READ)['fields'][number]>;
+
+/** Team copies per {@link PolledSpendService.profilesOf} statement. */
+const TEAM_COPIES_PER_READ = 20;
 
 /** What a run's team copy says about the profiles its members ran under. */
 interface RunProfiles {
@@ -591,18 +596,12 @@ export class PolledSpendService implements OnModuleInit {
     em: EntityManager,
   ): Promise<ReadonlySet<string>> {
     const needle = `"agent":"${kind}"`;
-    const match = { teamSnapshot: { $like: `%${needle}%` } };
     const readAt = Date.now();
     const known = this.pooledRuns.get(kind);
     if (known === undefined) {
-      const ids = new Set<string>();
-      for (const row of await this.runDao.getAll(
-        match,
-        { fields: ['id'], disableIdentityMap: true },
-        em,
-      )) {
-        ids.add(row.id);
-      }
+      const ids = new Set(
+        await this.runDao.idsWithTeamSnapshotMentioning(needle, null, em),
+      );
       const uncopied = new Set<string>();
       for (const row of await this.runDao.getAll(
         { teamId: { $ne: null }, teamSnapshot: null },
@@ -614,15 +613,12 @@ export class PolledSpendService implements OnModuleInit {
       this.pooledRuns.set(kind, { ids, readAt, uncopied });
       return ids;
     }
-    for (const row of await this.runDao.getAll(
-      {
-        ...match,
-        createdAt: { $gte: new Date(known.readAt - POOLED_RESCAN_MARGIN_MS) },
-      },
-      { fields: ['id'], disableIdentityMap: true },
+    for (const id of await this.runDao.idsWithTeamSnapshotMentioning(
+      needle,
+      new Date(known.readAt - POOLED_RESCAN_MARGIN_MS),
       em,
     )) {
-      known.ids.add(row.id);
+      known.ids.add(id);
     }
     if (known.uncopied.size > 0) {
       for (const row of await this.runDao.getAll(
@@ -647,9 +643,10 @@ export class PolledSpendService implements OnModuleInit {
   ): Promise<Map<string, RunProfiles>> {
     const missing = runIds.filter((id) => !this.profilesByRun.has(id));
     const parsed = new Map<string, RunProfiles>();
-    if (missing.length > 0) {
+    const slice = eventLoopSlicer();
+    for (const batch of idBatches(missing, TEAM_COPIES_PER_READ)) {
       for (const row of await this.runDao.getAll(
-        { id: { $in: missing } },
+        { id: { $in: batch } },
         { fields: ['id', 'teamSnapshot'], disableIdentityMap: true },
         em,
       )) {
@@ -662,6 +659,7 @@ export class PolledSpendService implements OnModuleInit {
           this.profilesByRun.set(row.id, profiles);
         }
       }
+      await slice();
     }
     return new Map(
       runIds.map((id) => [

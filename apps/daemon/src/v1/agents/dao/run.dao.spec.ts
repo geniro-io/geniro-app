@@ -1957,4 +1957,43 @@ describe('RunDao (in-memory sqlite)', () => {
       expect(row.heldMs).toBeNull();
     });
   });
+
+  it('reads whole runs in the order asked, however many, leaving out one that is gone', async () => {
+    const ids = Array.from({ length: 45 }, (_, i) => `whole-${i}`);
+    for (const id of ids) {
+      await dao.create({ id, title: `Title of ${id}`, teamSnapshot: '{}' });
+    }
+    const asked = [...ids].reverse();
+
+    const rows = await dao.rowsInOrder([...asked, 'gone']);
+
+    expect(rows.map((run) => run.id)).toEqual(asked);
+    expect(rows[0]).toMatchObject({
+      title: 'Title of whole-44',
+      teamSnapshot: '{}',
+    });
+  });
+
+  it('finds the live runs whose team copy holds a text, only the ones created since a moment when given one', async () => {
+    const at = (day: number) => new Date(Date.UTC(2026, 10, day));
+    const copy = '{"agent":"cursor-agent"}';
+    await dao.create({ id: 'old', teamSnapshot: copy, createdAt: at(1) });
+    await dao.create({ id: 'new', teamSnapshot: copy, createdAt: at(5) });
+    await dao.create({ id: 'other', teamSnapshot: '{}', createdAt: at(5) });
+    await dao.create({
+      id: 'deleted',
+      teamSnapshot: copy,
+      createdAt: at(5),
+      deletedAt: at(6),
+    });
+    const needle = '"agent":"cursor-agent"';
+
+    expect(
+      (await dao.idsWithTeamSnapshotMentioning(needle, null)).sort(),
+    ).toEqual(['new', 'old']);
+    expect(await dao.idsWithTeamSnapshotMentioning(needle, at(3))).toEqual([
+      'new',
+    ]);
+    expect(await dao.idsWithTeamSnapshotMentioning(needle, at(9))).toEqual([]);
+  });
 });

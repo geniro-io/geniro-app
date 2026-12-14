@@ -571,4 +571,46 @@ describe('UsageEventDao (in-memory sqlite)', () => {
       expect(held.get('run-b:0')).toBeNull();
     });
   });
+
+  it('reads every row of many runs as plain rows, dated and figured as recorded, and never one that was deleted', async () => {
+    const occurredAt = new Date('2026-11-02T10:00:00.000Z');
+    const em = orm.em.fork();
+    await em.insertMany(
+      UsageEvent,
+      Array.from({ length: 60 }, (_, run) =>
+        [1, 2].map((seq) =>
+          Object.assign(new UsageEvent(), {
+            runId: `many-${run}`,
+            seq,
+            occurredAt,
+            memberId: 'dev',
+            agentKind: 'claude' as const,
+            costUsd: 0.25,
+            heldMs: 5,
+          }),
+        ),
+      ).flat(),
+    );
+    await em.nativeUpdate(
+      UsageEvent,
+      { runId: 'many-3', seq: 2 },
+      { deletedAt: new Date() },
+    );
+
+    const rows = await dao.rowsByRuns([
+      ...Array.from({ length: 60 }, (_, run) => `many-${run}`),
+      'gone',
+    ]);
+
+    expect(rows).toHaveLength(119);
+    expect(rows[0]).toMatchObject({
+      runId: 'many-0',
+      memberId: 'dev',
+      agentKind: 'claude',
+      occurredAt,
+      costUsd: 0.25,
+      heldMs: 5,
+      durationMs: null,
+    });
+  });
 });

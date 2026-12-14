@@ -82,6 +82,19 @@ export interface ToolCallLedgerRow {
   origin?: ScriptOrigin | null;
 }
 
+/** One member's finished calls of one tool in one run, counted. */
+export interface ToolCallTally {
+  runId: string;
+  memberId: string | null;
+  tool: string;
+  mcpServer: string | null;
+  calls: number;
+  errors: number;
+  /** How many of the calls were timed, and what those took together. */
+  timedCalls: number;
+  timedMs: number;
+}
+
 export { USAGE_SUBJECT_KINDS, type UsageSubjectKind };
 
 /**

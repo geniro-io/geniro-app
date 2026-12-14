@@ -8,7 +8,7 @@ import type {
   StageLedgerRow,
   ThreadMetricsWire,
   ThreadOutcomeLedgerRow,
-  ToolCallLedgerRow,
+  ToolCallTally,
   ToolUseWire,
 } from '../stats.types';
 
@@ -17,7 +17,7 @@ export interface ThreadMetricsInput {
   runs: readonly { runId: string; metrics?: boolean }[];
   goals: readonly GoalLedgerRow[];
   threadOutcomes: readonly ThreadOutcomeLedgerRow[];
-  toolCalls: readonly ToolCallLedgerRow[];
+  toolCalls: readonly ToolCallTally[];
   stages: readonly StageLedgerRow[];
   calls: readonly CallLedgerRow[];
 }
@@ -100,7 +100,7 @@ export function foldThreadMetrics(
 }
 
 /** Per tool and per MCP server, most called first. */
-export function toolFigures(rows: readonly ToolCallLedgerRow[]): {
+export function toolFigures(rows: readonly ToolCallTally[]): {
   tools: ToolUseWire[];
   mcpServers: McpServerUseWire[];
 } {
@@ -124,12 +124,10 @@ export function toolFigures(rows: readonly ToolCallLedgerRow[]): {
       timed: 0,
       timedMs: 0,
     };
-    tool.calls += 1;
-    tool.errors += row.ok ? 0 : 1;
-    if (row.durationMs !== null) {
-      tool.timed += 1;
-      tool.timedMs += row.durationMs;
-    }
+    tool.calls += row.calls;
+    tool.errors += row.errors;
+    tool.timed += row.timedCalls;
+    tool.timedMs += row.timedMs;
     tools.set(key, tool);
     if (row.mcpServer !== null) {
       const server = servers.get(row.mcpServer) ?? {
@@ -142,13 +140,11 @@ export function toolFigures(rows: readonly ToolCallLedgerRow[]): {
         timed: 0,
         timedMs: 0,
       };
-      server.calls += 1;
-      server.errors += row.ok ? 0 : 1;
+      server.calls += row.calls;
+      server.errors += row.errors;
       server.names.add(row.tool);
-      if (row.durationMs !== null) {
-        server.timed += 1;
-        server.timedMs += row.durationMs;
-      }
+      server.timed += row.timedCalls;
+      server.timedMs += row.timedMs;
       servers.set(row.mcpServer, server);
     }
   }

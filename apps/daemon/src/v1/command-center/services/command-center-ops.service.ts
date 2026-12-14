@@ -504,7 +504,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         id: { $in: former.map((row) => row.threadRunId) },
         archivedAt: { $ne: null },
       },
-      undefined,
+      { fields: ['id', 'title'], disableIdentityMap: true },
       this.em.fork(),
     );
     const titles = new Map(archived.map((run) => [run.id, run.title]));

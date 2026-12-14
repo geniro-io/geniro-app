@@ -10,16 +10,18 @@ node scripts/perf/measure.mjs <scratch userData> [name filter]
 
 `first block ms` is the longest a `/health/check` ping waited while the request was out: how long the daemon answered nothing else.
 
-## Before (2026-12-14, warm page cache, Apple silicon)
+## Before and after the GEN-794 read fixes (2026-12-14)
 
-| request                    | first ms | first block ms | again ms | again block ms |
-| -------------------------- | -------- | -------------- | -------- | -------------- |
-| team page: header figures  | 2822     | 2832           | 1754     | 1739           |
-| team page: full statistics | 5155     | 2707           | 4615     | 2907           |
-| chat list: chats           | 547      | 164            | 512      | 149            |
-| chat list: team runs       | 1123     | 687            | 1119     | 705            |
-| thread open: first page    | 155      | 25             | 42       | 28             |
-| thread open: state         | 9        | 3              | 4        | 1              |
-| search: chats              | 31       | 19             | 31       | 19             |
+Both builds over one database, one after the other, warm page cache, Apple silicon under heavy other load (load average 40–55), so only the two columns compare. The second request of each pair.
 
-Every other request on the list answered under 70 ms. The numbers are far below a 22 GB profile read from a cold cache, where the team statistics held the daemon for about 30 s. The synthetic thread has no shells, cards or delegates, so its `state` read is cheaper than a real one.
+| request                    | before ms | before block ms | after ms | after block ms |
+| -------------------------- | --------- | --------------- | -------- | -------------- |
+| team page: header figures  | 1878      | 1862            | 391      | 122            |
+| team page: full statistics | 6851      | 4114            | 5916     | 150            |
+| chat list: chats           | 2045      | 538             | 1408     | 142            |
+| chat list: team runs       | 2268      | 1572            | 1949     | 169            |
+| thread open: first page    | 71        | 58              | 122      | 109            |
+| thread open: state         | 6         | 2               | 5        | 1              |
+| search: chats              | 48        | 35              | 62       | 2              |
+
+On the first request after a start the full statistics blocked 5536 ms before and 269 ms after. Every other request on the list answered under 130 ms in both. The absolute numbers are far below a 22 GB profile read from a cold cache, where the team statistics held the daemon for about 30 s. The synthetic thread has no shells, cards or delegates, so its `state` read is cheaper than a real one.

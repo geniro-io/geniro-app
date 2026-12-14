@@ -605,7 +605,7 @@ import { defaultSpawn } from './utils/spawn-cli';
           stillGone: async (runIds) => {
             const live = await runDao.getAll(
               { id: { $in: runIds }, archivedAt: null },
-              undefined,
+              { fields: ['id'], disableIdentityMap: true },
               em.fork(),
             );
             const liveIds = new Set(live.map((run) => run.id));

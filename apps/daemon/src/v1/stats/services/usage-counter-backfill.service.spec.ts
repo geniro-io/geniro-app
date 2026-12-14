@@ -194,7 +194,7 @@ describe('ToolCallLogRetentionService', () => {
     const retention = await retentionAfterBackfill();
 
     expect(await retention.sweep(now)).toBe(0);
-    expect(await db.ledger.toolCalls({})).toHaveLength(1);
+    expect(await db.ledger.getAll({})).toHaveLength(1);
   });
 
   it('deletes nothing while the backfill has not finished', async () => {
@@ -240,7 +240,7 @@ describe('ToolCallLogRetentionService', () => {
     retention.configure(90);
 
     expect(await retention.sweep(now)).toBe(0);
-    expect(await db.ledger.toolCalls({})).toHaveLength(1);
+    expect(await db.ledger.getAll({})).toHaveLength(1);
   });
 
   it('deletes only rows older than the window, in windows of at most 1,000, and never the counters', async () => {
@@ -253,7 +253,7 @@ describe('ToolCallLogRetentionService', () => {
     retention.configure(90);
 
     expect(await retention.sweep(now)).toBe(1_005);
-    expect(await db.ledger.toolCalls({})).toHaveLength(1);
+    expect(await db.ledger.getAll({})).toHaveLength(1);
     expect(await db.counterDao.rows()).toEqual(countersBefore);
   });
 

@@ -14,6 +14,7 @@ import type {
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
+import { eventLoopSlicer } from '../utils/event-loop-slices';
 import { asRecord, asString } from '../utils/json-util';
 import {
   mergePullRequests,
@@ -261,7 +262,9 @@ export class PullRequestCaptureService implements OnModuleInit {
    * previous pass's answer.
    */
   async sync(runs: readonly Run[], em: EntityManager): Promise<void> {
+    const slice = eventLoopSlicer();
     for (const run of runs) {
+      await slice();
       try {
         await this.syncSerialized(run, em, false);
       } catch (error) {

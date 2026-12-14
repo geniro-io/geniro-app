@@ -10,6 +10,7 @@ import {
   DROP_CHAT_TEXT_TABLE,
   DROP_RETIRED_CHAT_TEXT_TRIGGERS,
 } from '../../../db/chat-text-index.ddl';
+import { readOffThread } from '../../../db/off-thread-read';
 import { EMBEDDING_CHAT_MIN_CHARS } from '../../embeddings/embeddings.types';
 import { Item } from '../../runs/entity/item.entity';
 import type {
@@ -74,14 +75,16 @@ export class ChatSearchIndexDao extends BaseDao<Item> {
     matchQuery: string,
     limit: number,
   ): Promise<ChatTextMatch[]> {
-    return this.reachable(options)
-      .select(HIT_COLUMNS)
-      .select('chat_text.rank')
-      .where('chat_text', 'match', matchQuery)
-      .orderBy('chat_text.rank')
-      .orderBy('i.created_at', 'desc')
-      .limit(limit)
-      .execute();
+    return readOffThread(
+      this.em,
+      this.reachable(options)
+        .select(HIT_COLUMNS)
+        .select('chat_text.rank')
+        .where('chat_text', 'match', matchQuery)
+        .orderBy('chat_text.rank')
+        .orderBy('i.created_at', 'desc')
+        .limit(limit),
+    );
   }
 
   /**
@@ -268,7 +271,7 @@ export class ChatSearchIndexDao extends BaseDao<Item> {
     maxSeq: number,
     limit: number,
   ): Promise<ChatRunTextMatch[]> {
-    return this.database()
+    const query = this.database()
       .selectFrom('items as i')
       .innerJoin('chat_text', 'chat_text.rowid', 'i.rowid')
       .select(['i.seq', 'i.member_id', 'i.created_at', 'chat_text.text'])
@@ -283,8 +286,8 @@ export class ChatSearchIndexDao extends BaseDao<Item> {
       .where('i.deleted_at', 'is', null)
       .where('i.seq', '<=', maxSeq)
       .orderBy('i.seq')
-      .limit(limit)
-      .execute();
+      .limit(limit);
+    return readOffThread(this.em, query);
   }
 
   /** Which of the index's triggers exist. */

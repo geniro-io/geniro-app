@@ -6403,15 +6403,23 @@ export function Chats({
   // The run whose newest pictures have been read (or given up on), so the
   // first frame draws them at their own size instead of growing into it.
   const [imagesReadRunId, setImagesReadRunId] = useState<string | null>(null);
+  // Asked for once per opening, off the page's first rows: rows landing while
+  // they load never start the wait over.
+  const imagesAskedRunIdRef = useRef<string | null>(null);
   useEffect(() => {
+    if (activeRunId !== imagesAskedRunIdRef.current) {
+      imagesAskedRunIdRef.current = null;
+    }
     if (
       activeRunId === null ||
       loadingHistory ||
-      imagesReadRunId === activeRunId
+      imagesReadRunId === activeRunId ||
+      imagesAskedRunIdRef.current === activeRunId
     ) {
       return;
     }
     const runId = activeRunId;
+    imagesAskedRunIdRef.current = runId;
     const newest = items.slice(-OPENING_IMAGE_ROWS);
     const surfaces = newest.flatMap((row) => {
       const surface = row.kind === 'show_ui' ? readSurfaceRow(row) : null;
@@ -6444,7 +6452,6 @@ export function Chats({
       setImagesReadRunId(runId);
       return;
     }
-    let live = true;
     void Promise.race([
       Promise.allSettled([
         ...[...refs].map((path) => loadMarkdownImage(path)),
@@ -6454,13 +6461,10 @@ export function Chats({
         setTimeout(resolve, OPENING_IMAGES_WAIT_MS);
       }),
     ]).then(() => {
-      if (live) {
+      if (imagesAskedRunIdRef.current === runId) {
         setImagesReadRunId(runId);
       }
     });
-    return () => {
-      live = false;
-    };
   }, [
     activeRunId,
     loadingHistory,

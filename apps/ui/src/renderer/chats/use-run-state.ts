@@ -152,7 +152,9 @@ function movesRunState(event: RunStatusEvent): boolean {
  * Kept current by what can move it, and nothing else: the run opening, a
  * reconnect, a structural row arriving on the socket, a status announce that
  * is about the run's standing rather than its activity phrase, and a read that
- * lands listing a call whose reply arrived while that read was out. Both
+ * lands listing a call whose reply arrived while that read was out. One read is
+ * out at a time and always lands; what moves meanwhile is read once after it, so
+ * a busy run on a slow daemon still opens. Both
  * socket triggers are read straight off the client, so the readouts stay live
  * while the reader has jumped to the middle of the conversation and the window
  * is not receiving live rows at all.
@@ -173,13 +175,13 @@ export function useRunState(
     state: EMPTY,
     answered: false,
   }));
-  const [nonce, setNonce] = useState(0);
   // The last answer of each run this hook read, kept so a run opened again answers
   // from it in the render of the switch, before its own read lands.
   const [answers] = useState<RunCache<RunStateDto>>(() =>
     createRunCache<RunStateDto>(),
   );
-  const refresh = useLatestCallback(() => setNonce((n) => n + 1), []);
+  const askRef = useRef<(() => void) | null>(null);
+  const refresh = useLatestCallback(() => askRef.current?.(), []);
   const listedRef = useRef<ReadonlySet<string>>(new Set());
   // Replies that arrived after the read in flight was asked for. One to a call
   // that read lists for the FIRST time came before anything could recognise
@@ -203,31 +205,50 @@ export function useRunState(
       setRead({ runId, state: EMPTY, answered: api === null });
       return;
     }
-    repliesSinceAskRef.current = new Set();
     let cancelled = false;
-    void api
-      .readRunState({ runId })
-      .then((state) => {
-        if (!cancelled) {
-          answers.save(runId, state);
-          setRead({ runId, state, answered: true });
-        }
-      })
-      // A state that could not be read leaves what the window holds standing,
-      // never an error over a working conversation.
-      .catch(() => {
-        if (!cancelled) {
-          setRead((prev) =>
-            prev.runId === runId
-              ? { ...prev, answered: true }
-              : { runId, state: EMPTY, answered: true },
-          );
-        }
-      });
+    let asking = false;
+    let askAgain = false;
+    const ask = (): void => {
+      if (asking) {
+        askAgain = true;
+        return;
+      }
+      asking = true;
+      repliesSinceAskRef.current = new Set();
+      void api
+        .readRunState({ runId })
+        .then((state) => {
+          if (!cancelled) {
+            answers.save(runId, state);
+            setRead({ runId, state, answered: true });
+          }
+        })
+        // A state that could not be read leaves what the window holds standing,
+        // never an error over a working conversation.
+        .catch(() => {
+          if (!cancelled) {
+            setRead((prev) =>
+              prev.runId === runId
+                ? { ...prev, answered: true }
+                : { runId, state: EMPTY, answered: true },
+            );
+          }
+        })
+        .finally(() => {
+          asking = false;
+          if (askAgain && !cancelled) {
+            askAgain = false;
+            ask();
+          }
+        });
+    };
+    askRef.current = ask;
+    ask();
     return () => {
       cancelled = true;
+      askRef.current = null;
     };
-  }, [api, runId, reconnectNonce, nonce]);
+  }, [api, runId, reconnectNonce, answers]);
 
   useEffect(() => {
     if (client === null || runId === null) {

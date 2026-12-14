@@ -92,7 +92,7 @@ describe('ThreadMetricsLedgerService — tool calls', () => {
       );
       await db.service.observe({ runId: RUN, item: failed });
 
-      const rows = await db.ledger.toolCalls({ teamSlug: 'dev-team' });
+      const rows = await db.ledger.getAll({ teamSlug: 'dev-team' });
       expect(
         rows.map((row) => [row.tool, row.mcpServer, row.ok, row.durationMs]),
       ).toEqual([
@@ -131,7 +131,7 @@ describe('ThreadMetricsLedgerService — tool calls', () => {
     await call('c3', 'src/app.ts');
 
     expect(
-      (await db.ledger.toolCalls({})).map((row) => [row.tool, row.mcpServer]),
+      (await db.ledger.getAll({})).map((row) => [row.tool, row.mcpServer]),
     ).toEqual([
       ['codegraph_explore', 'codegraph'],
       ['execute', null],
@@ -174,7 +174,7 @@ describe('ThreadMetricsLedgerService — tool calls', () => {
     );
 
     expect(
-      (await db.ledger.toolCalls({})).map((row) => [row.tool, row.durationMs]),
+      (await db.ledger.getAll({})).map((row) => [row.tool, row.durationMs]),
     ).toEqual([
       ['Read', 6_000],
       ['Bash', 2_000],
@@ -196,7 +196,7 @@ describe('ThreadMetricsLedgerService — tool calls', () => {
       '2026-11-01T10:00:00.400Z',
     );
 
-    expect(await db.ledger.toolCalls({})).toMatchObject([
+    expect(await db.ledger.getAll({})).toMatchObject([
       {
         tool: 'show_chart',
         mcpServer: 'geniro',
@@ -221,7 +221,7 @@ describe('ThreadMetricsLedgerService — tool calls', () => {
       '2026-11-01T10:00:00.400Z',
     );
 
-    expect(await db.ledger.toolCalls({})).toMatchObject([
+    expect(await db.ledger.getAll({})).toMatchObject([
       { tool: 'show_chart', mcpServer: 'geniro' },
     ]);
   });
@@ -255,7 +255,7 @@ describe('ThreadMetricsLedgerService — tool calls', () => {
       '2026-11-01T10:00:03.000Z',
     );
 
-    expect(await db.ledger.toolCalls({})).toEqual([]);
+    expect(await db.ledger.getAll({})).toEqual([]);
   });
 });
 
@@ -480,7 +480,7 @@ describe('usage counters — what the observers count', () => {
       '2026-11-01T10:00:04.000Z',
     );
 
-    expect(await db.ledger.toolCalls({})).toHaveLength(1);
+    expect(await db.ledger.getAll({})).toHaveLength(1);
     const rows = await find('tool', 'Read');
     expect(rows).toEqual(
       expect.arrayContaining([
@@ -522,7 +522,7 @@ describe('usage counters — what the observers count', () => {
       '2020-01-01T00:00:01.000Z',
     );
 
-    expect(await db.ledger.toolCalls({})).toHaveLength(1);
+    expect(await db.ledger.getAll({})).toHaveLength(1);
     expect(await find('tool', 'Read')).toEqual([]);
   });
 

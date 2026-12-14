@@ -748,7 +748,7 @@ describe('RunTeardownService (in-memory sqlite)', () => {
     expect(
       await new GoalDao(orm.em).listByRun('run-a', orm.em.fork()),
     ).toHaveLength(1);
-    expect(await ledger.toolCalls({})).toHaveLength(1);
+    expect(await ledger.getAll({})).toHaveLength(1);
     expect(await ledger.calls({})).toHaveLength(1);
     expect(await ledger.stages({})).toHaveLength(1);
   });

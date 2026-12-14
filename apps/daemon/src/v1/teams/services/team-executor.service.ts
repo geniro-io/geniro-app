@@ -201,6 +201,7 @@ import { readTeamDepartures } from '../../agents/utils/chat-team';
 import { CompactionRows } from '../../agents/utils/compaction-rows';
 import { foldConversationTotals } from '../../agents/utils/conversation-totals';
 import { effortListed } from '../../agents/utils/effort-listed';
+import { mapInSlices } from '../../agents/utils/event-loop-slices';
 import {
   COMPACTING_ACTIVITY,
   endsOffTurnStretch,
@@ -4514,7 +4515,7 @@ export class TeamExecutorService
     // Same registry the chat list reads: a team member parked on an `ask`
     // card blocks its run exactly as a chat's question blocks that chat, and
     // both lists feed the same sidebar.
-    return runs.map((run) =>
+    return mapInSlices(runs, (run) =>
       runToWire(
         run,
         previews.get(run.id) ?? null,

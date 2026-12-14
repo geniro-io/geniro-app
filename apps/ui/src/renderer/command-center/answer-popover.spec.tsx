@@ -135,6 +135,10 @@ describe('AnswerPopover — a typed answer that grows', () => {
         }
       },
     );
+    vi.stubGlobal('requestAnimationFrame', (frame: () => void) => {
+      frame();
+      return 0;
+    });
     const rect = (top: number, height: number): DOMRect =>
       ({ top, height, bottom: top + height }) as DOMRect;
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(

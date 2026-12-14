@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApprovalCard, pickedLabelsOf } from './approval-card';
+import { type DockCard, PinnedRequests } from './pinned-requests';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -245,5 +246,112 @@ describe('the question card’s own-answer field', () => {
 
     expect(el.querySelector('textarea')).toBeNull();
     expect(el.querySelector('input')!.type).toBe('password');
+  });
+});
+
+describe('a tall answer in a short pinned card', () => {
+  const ROOM = 400;
+  const card: DockCard = {
+    id: 'short-card',
+    kind: 'request',
+    payload: { questions: LONE },
+  };
+  let observers: ResizeObserverCallback[] = [];
+
+  beforeEach(() => {
+    observers = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          observers.push(callback);
+        }
+        observe(): void {}
+        unobserve(): void {}
+        disconnect(): void {}
+      },
+    );
+    vi.stubGlobal('requestAnimationFrame', (frame: () => void) => {
+      frame();
+      return 0;
+    });
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(
+      function (this: Element) {
+        return this.getAttribute('data-slot') === 'pinned-request-cards'
+          ? ROOM
+          : 0;
+      },
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  // `above` is what the card holds between the question's top and its own
+  // bottom, the field left out.
+  function type5Lines(above: number): HTMLTextAreaElement {
+    const rect = (top: number, height: number): DOMRect =>
+      ({ top, height, bottom: top + height }) as DOMRect;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element): DOMRect {
+        const slot = this.getAttribute('data-slot');
+        const field = container!.querySelector('textarea')!;
+        const room = Number.parseFloat(
+          field.style.getPropertyValue('--field-room'),
+        );
+        const fieldHeight = Math.min(
+          field.value.split('\n').length * 20,
+          100,
+          Number.isNaN(room) ? Infinity : room,
+        );
+        if (slot === 'question-card-question') {
+          return rect(0, 20);
+        }
+        if (slot === 'question-card') {
+          return rect(0, above + fieldHeight);
+        }
+        return rect(0, this === field ? fieldHeight : 0);
+      },
+    );
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root!.render(
+        <PinnedRequests
+          requests={[card]}
+          renderCard={() => (
+            <ApprovalCard
+              toolName="AskUserQuestion"
+              input={{ questions: LONE }}
+              questions={LONE}
+              verdict={null}
+              onRespond={vi.fn()}
+            />
+          )}
+          askerOf={() => null}
+        />,
+      );
+    });
+    const field = fieldOf(container);
+    type(container, 'one\ntwo\nthree\nfour\nfive');
+    act(() => field.focus());
+    act(() => observers.forEach((each) => each([], {} as ResizeObserver)));
+    return field;
+  }
+
+  it('gives up lines while that keeps the question above the buttons', () => {
+    // 340 of question, options and buttons leave three of the five lines.
+    const field = type5Lines(340);
+
+    expect(field.style.getPropertyValue('--field-room')).toBe('60px');
+  });
+
+  it('keeps its lines when even two would not keep the question in view', () => {
+    const field = type5Lines(390);
+
+    expect(field.style.getPropertyValue('--field-room')).toBe('');
   });
 });

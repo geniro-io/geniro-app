@@ -69,7 +69,45 @@ function caretAtEnd(field: HTMLElement): boolean {
   );
 }
 
+// A field's ceiling below its own, which `ExpandableTextarea` honours.
+const FIELD_ROOM = '--field-room';
+
+// A tall answer gives up lines, down to two, while that keeps the question and
+// its options above the card's buttons.
+function fitField(field: HTMLElement, scroller: HTMLElement): void {
+  const card = field.closest<HTMLElement>('[data-slot="question-card"]');
+  const question = card?.querySelector<HTMLElement>(
+    '[data-slot="question-card-question"]',
+  );
+  if (!(field instanceof HTMLTextAreaElement) || !card || !question) {
+    return;
+  }
+  const typed = field.scrollTop;
+  field.style.removeProperty(FIELD_ROOM);
+  const zoom = cssZoomOf(scroller);
+  const over =
+    (card.getBoundingClientRect().bottom -
+      question.getBoundingClientRect().top) /
+      zoom -
+    scroller.clientHeight;
+  if (over > 0) {
+    const style = getComputedStyle(field);
+    const px = (value: string): number => Number.parseFloat(value) || 0;
+    const line = px(style.lineHeight) || 20;
+    const chrome = px(style.paddingTop) + px(style.paddingBottom);
+    const lines = Math.floor(
+      (field.getBoundingClientRect().height / zoom - over - chrome) / line,
+    );
+    if (lines >= 2) {
+      field.style.setProperty(FIELD_ROOM, `${lines * line + chrome}px`);
+    }
+  }
+  // Freeing the ceiling for the measurement reset the field's own scroll.
+  field.scrollTop = caretAtEnd(field) ? field.scrollHeight : typed;
+}
+
 function bringIntoView(field: HTMLElement, scroller: HTMLElement): void {
+  fitField(field, scroller);
   const room = freeRoom(field, scroller, scroller.clientHeight, FIELD_GAP);
   if (room.bottom <= room.top) {
     return;
@@ -105,6 +143,7 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
     let scroller: HTMLElement | null = null;
     let height = 0;
     let owed = false;
+    let frame = 0;
     const typed = (): HTMLElement | null =>
       scroller === null ? null : typedIn(scroller);
     // Scrolling under a finger or a held button would move what it is pressing.
@@ -136,7 +175,10 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
         owed = true;
         return;
       }
-      bringIntoView(field, scroller);
+      // Out of the observer's callback, since fitting resizes the watched field.
+      const target = scroller;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => bringIntoView(field, target));
     };
     const observer =
       typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(follow);
@@ -170,6 +212,7 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
     root.addEventListener('focusout', blurred);
     return () => {
       press.stop();
+      cancelAnimationFrame(frame);
       observer?.disconnect();
       root.removeEventListener('focusin', focused);
       root.removeEventListener('focusout', blurred);

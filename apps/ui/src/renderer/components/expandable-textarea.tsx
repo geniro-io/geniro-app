@@ -197,9 +197,10 @@ export function ExpandableTextarea({
     const { lineHeight, chrome, borders } = fieldBox(el);
     const floor = rows * lineHeight + chrome;
     const ceiling = Math.max(maxRows, rows) * lineHeight + chrome;
+    // A surrounding box may lower the ceiling for a moment through this property.
+    el.style.maxHeight = `min(${ceiling}px, var(--field-room, ${ceiling}px))`;
     if (SIZES_ITSELF) {
       el.style.minHeight = `${floor}px`;
-      el.style.maxHeight = `${ceiling}px`;
       return;
     }
     const height = `${Math.min(Math.max(contentHeight(el) + borders, floor), ceiling)}px`;

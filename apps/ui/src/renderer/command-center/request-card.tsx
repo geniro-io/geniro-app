@@ -1,7 +1,6 @@
 import { useContext } from 'react';
 
 import { ApprovalCard } from '../chats/approval-card';
-import { questionAttachmentSetOf } from '../chats/question-attachments-payload';
 import { ThreadContextReaderContext } from '../chats/thread-question-context';
 import { ThreadRunBindings } from '../chats/thread-run-bindings';
 import { payloadString } from '../chats/transcript-payload';
@@ -11,9 +10,9 @@ export type AnswerRequest = OpenRequestsState['answer'];
 
 /**
  * One waiting card, the very one its thread pins above its composer, answered
- * the way the thread answers it, with a chip for each page the question
- * attached; its pictures and pages are read from the thread's run, as they are
- * in the thread.
+ * the way the thread answers it; its pictures are read from the thread's run,
+ * as they are in the thread. The pages the question attached are drawn by the
+ * surface around it, above the thread's messages.
  */
 export function RequestCard({
   request,
@@ -43,7 +42,6 @@ export function RequestCard({
       threadText={payloadString(request.item.payload, 'threadText')}
       scriptPurpose={payloadString(request.item.payload, 'scriptPurpose')}
       verdict={null}
-      attached={questionAttachmentSetOf(request.item.payload) ?? undefined}
       runId={request.runId}
       onRespond={(allow, answer, images, optionId) =>
         onAnswer(request, allow, answer, images, optionId)

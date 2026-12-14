@@ -143,7 +143,7 @@ function ContextMessages({
  * card, the canvas popover and the Needs you gallery. Nothing is drawn where no
  * reader is provided.
  *
- * The pages the question was asked about are drawn beneath, never folded with
+ * The pages the question was asked about are drawn above them, never folded with
  * the messages: exactly the `attachments` of its row, and none for a question
  * written before attachments existed. The pages are bound to the thread's run:
  * what the user picks on a page is kept for the thread, and no page is shared
@@ -226,6 +226,15 @@ export function QuestionContextMessages({
     (context.messages[0]?.text.length ?? 0) > 240;
   return (
     <div className="flex min-w-0 flex-col items-start gap-1.5">
+      {attachments === undefined ? null : (
+        <div className="w-full min-w-0">
+          <QuestionAttachments
+            threadRunId={threadRunId}
+            set={attachments}
+            variant={attachmentsVariant}
+          />
+        </div>
+      )}
       {hidden ? null : (
         <ThreadRunBindings reader={readContext} threadRunId={threadRunId}>
           <ContextMessages state={context} expanded={open} />
@@ -249,15 +258,6 @@ export function QuestionContextMessages({
           {open ? 'Hide messages' : 'Show messages'}
         </ThreadActionButton>
       ) : null}
-      {attachments === undefined ? null : (
-        <div className="w-full min-w-0">
-          <QuestionAttachments
-            threadRunId={threadRunId}
-            set={attachments}
-            variant={attachmentsVariant}
-          />
-        </div>
-      )}
     </div>
   );
 }

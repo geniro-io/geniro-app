@@ -111,7 +111,6 @@ const meta = {
         input={args.relay.input}
         questions={args.relay.questions}
         verdict={args.verdict}
-        headerPages={args.relay.attached}
         runId={args.relay.threadRunId}
         onRespond={fn()}
       />

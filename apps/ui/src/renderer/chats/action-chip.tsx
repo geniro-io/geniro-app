@@ -147,7 +147,7 @@ export function ActionChip({
       <Button
         {...press}
         variant={variant}
-        className={cn(TOUCH_REACH_CLASS, 'min-w-0 shrink')}>
+        className={cn(TOUCH_REACH_CLASS, 'max-w-max min-w-0 flex-1')}>
         <span className="min-w-0 truncate leading-[17px]">
           {label ?? action.label}
         </span>

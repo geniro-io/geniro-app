@@ -511,6 +511,8 @@ describe('ActionCard', () => {
     )!.classList;
     expect(classes).toContain('pointer-coarse:after:-inset-y-[10px]');
     expect(classes).toContain('min-w-0');
+    expect(classes).toContain('flex-1');
+    expect(classes).toContain('max-w-max');
     expect(classes).not.toContain('shrink-0');
     expect(
       container.querySelector('[data-slot="action-chip"] span')!.classList,

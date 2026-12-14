@@ -1445,6 +1445,8 @@ export class TeamExecutorService
    * user's message delivered in the pass that continues it — the restart
    * continuation's, installed by it. Null when the run is no longer held.
    */
+  /** Whether a board card started the run, so every pass of it runs in `auto`. */
+  private startedByCard: (run: TeamRun) => Promise<boolean> = async () => false;
   private heldContinuation: (
     runId: string,
     message: HeldRunMessage,
@@ -2917,6 +2919,11 @@ export class TeamExecutorService
     this.heldDecline = declineHeld;
   }
 
+  /** Installed by the board — see {@link startedByCard}. */
+  setStartedByCard(check: (run: TeamRun) => Promise<boolean>): void {
+    this.startedByCard = check;
+  }
+
   /** Installed by the monitor delivery — see {@link monitorOutputHeld}. */
   setMonitorOutputHeld(
     check: (runId: string, caller: string) => boolean,
@@ -3288,23 +3295,31 @@ export class TeamExecutorService
    */
   async putMembersInAuto(runId: string): Promise<void> {
     const em = this.em.fork();
-    const run = assertTeamRun(await this.runDao.getById(runId, em), runId);
+    await this.putInAuto(
+      assertTeamRun(await this.runDao.getById(runId, em), runId),
+      em,
+    );
+  }
+
+  private async putInAuto(run: TeamRun, em: EntityManager): Promise<void> {
     const team = await this.runTeams.teamOf(run, em);
     if (membersThatAsk(team).length === 0) {
       return;
     }
+    const inAuto = everyMemberInAuto(team);
     const changed = await this.changeRunTeam(
-      runId,
-      everyMemberInAuto(team),
+      run.id,
+      inAuto,
       runTeamHashOf(run.teamSnapshot),
       [],
     );
     if (changed.status === 'refused') {
       throw new ConflictException(
         'TEAM_RUN_NOT_IN_AUTO',
-        `run ${runId} cannot go on with every member in auto: ${changed.reason}`,
+        `run ${run.id} cannot go on with every member in auto: ${changed.reason}`,
       );
     }
+    run.teamSnapshot = teamSnapshotOf(inAuto);
   }
 
   /** A user retry can replay its row after the addressed call has settled. */
@@ -3384,6 +3399,9 @@ export class TeamExecutorService
     }
     let pass: Awaited<ReturnType<TeamExecutorService['prepareNextPass']>>;
     try {
+      if (await this.startedByCard(run)) {
+        await this.putInAuto(run, em);
+      }
       pass = await this.prepareNextPass(
         em,
         run,

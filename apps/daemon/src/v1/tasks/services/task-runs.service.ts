@@ -1,7 +1,12 @@
 import { existsSync } from 'node:fs';
 
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 import {
   BadRequestException,
   ConflictException,
@@ -20,7 +25,7 @@ import {
   callsClosedBy,
   interruptionOf,
 } from '../../agents/utils/run-interruption';
-import { assertTeamRun } from '../../agents/utils/run-kind';
+import { assertTeamRun, isChatTeamRun } from '../../agents/utils/run-kind';
 import { restartContinuationPrompt } from '../../agents/utils/run-restart-continuation';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
@@ -30,8 +35,6 @@ import { Run } from '../../runs/entity/run.entity';
 import { isTerminalRunStatus } from '../../runs/runs.types';
 import { RunTeamService } from '../../teams/services/run-team.service';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
-import type { Team } from '../../teams/teams.types';
-import { membersThatAsk } from '../../teams/utils/unattended';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import {
@@ -60,6 +63,7 @@ import { parseTaskFiles } from '../utils/task-files';
 import {
   composeTaskInstructions,
   composeTaskPrompt,
+  tellsOfAttachedCard,
 } from '../utils/task-prompt';
 import {
   scheduleFireFolder,
@@ -103,7 +107,7 @@ interface NewRunSpec {
  * Electron main process, because every git call in this app belongs there.
  */
 @Injectable()
-export class TaskRunsService {
+export class TaskRunsService implements OnModuleInit {
   private readonly logger = new Logger(TaskRunsService.name);
 
   /**
@@ -143,6 +147,10 @@ export class TaskRunsService {
     @Optional() worktreesRoot?: string,
   ) {
     this.worktreesRoot = worktreesRoot ?? taskWorktreesRoot();
+  }
+
+  onModuleInit(): void {
+    this.executor.setStartedByCard((run) => this.startedByCard(run));
   }
 
   async start(taskId: string, input: StartTaskRun): Promise<TaskWire> {
@@ -623,8 +631,7 @@ export class TaskRunsService {
     const run = await this.resumableRun(task, target, em);
     if (
       run === null ||
-      (input.startedBy === 'autopilot' &&
-        (await this.ownTeam(run, em)) === null)
+      (input.startedBy === 'autopilot' && !(await this.teamIsReadable(run, em)))
     ) {
       return null;
     }
@@ -684,7 +691,10 @@ export class TaskRunsService {
     await this.assertNotAlreadyRunning(task, em, { pendingIsIdle: true });
     await this.assertAutopilotMayStart(project, task, input, em);
     const kind = run.teamId === null ? 'agent' : 'team';
-    if (!(await this.attachedRunsUnattended(run, input, em))) {
+    if (
+      input.startedBy === 'autopilot' &&
+      (await this.runTeams.mayAsk(run, em))
+    ) {
       throw new ConflictException(
         'TASK_ATTACHED_RUN_ASKS',
         `task ${task.id}: its attached thread ${run.id} may ask for approval — the autopilot leaves it alone until Run is pressed`,
@@ -721,30 +731,29 @@ export class TaskRunsService {
     }
   }
 
-  /**
-   * Whether the autopilot may continue an attached thread: a chat only in
-   * `auto`, a team only when its snapshot has no member that asks.
-   */
-  private async attachedRunsUnattended(
-    run: Run,
-    input: StartTaskRun,
-    em: EntityManager,
-  ): Promise<boolean> {
-    if ((input.startedBy ?? 'user') !== 'autopilot') {
+  private async teamIsReadable(run: Run, em: EntityManager): Promise<boolean> {
+    try {
+      await this.runTeams.teamOf(assertTeamRun(run, run.id), em);
       return true;
+    } catch {
+      return false;
     }
-    if (run.teamId === null) {
-      return run.approval === 'auto';
-    }
-    const team = await this.ownTeam(run, em);
-    return team !== null && membersThatAsk(team).length === 0;
   }
 
-  /** The team a team run runs, or null when its copy cannot be read. */
-  private ownTeam(run: Run, em: EntityManager): Promise<Team | null> {
-    return this.runTeams
-      .teamOf(assertTeamRun(run, run.id), em)
-      .catch(() => null);
+  /**
+   * Whether a board card started this team run. Not a thread a card was
+   * attached to, though both name their card: that one keeps its own modes.
+   */
+  private async startedByCard(run: Run): Promise<boolean> {
+    if (
+      run.taskId === null ||
+      isChatTeamRun(run) ||
+      tellsOfAttachedCard(run.taskInstructions)
+    ) {
+      return false;
+    }
+    const card = await this.taskDao.getById(run.taskId, this.em.fork());
+    return card?.runId !== run.id || card.runAttachedAt === null;
   }
 
   /**

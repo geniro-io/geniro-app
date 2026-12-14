@@ -8,6 +8,7 @@ import type {
 } from '../../projects/projects.types';
 import { ProjectQueueService } from '../../projects/services/project-queue.service';
 import { taskIdentifier } from '../../projects/utils/project-key';
+import { RunTeamService } from '../../teams/services/run-team.service';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import { TeamStoreService } from '../../teams/services/team-store.service';
 import { leavesFinishedCardsAlone } from '../utils/armed-intake';
@@ -45,6 +46,12 @@ export function missingTeamReason(slug: string): string {
 export const STOPPED_BY_USER_REASON =
   'you stopped its last run — the autopilot leaves a stopped task alone; press Run to start it again';
 
+/** Why the armed autopilot leaves alone a card attached to a thread that may ask. */
+export function attachedThreadAsksReason(title: string | null): string {
+  const thread = title === null ? '' : ` "${title}"`;
+  return `its attached thread${thread} may ask for approval — the autopilot leaves it alone; press Run to continue it there`;
+}
+
 /**
  * How long a card whose worktree could not be prepared is held in `blocked`
  * before the autopilot tries it again (`Task.prepareFailedAt`). Long enough
@@ -81,6 +88,7 @@ export class TaskQueueService {
     private readonly projectQueue: ProjectQueueService,
     private readonly teams: TeamStoreService,
     private readonly overlays: TeamOverlayService,
+    private readonly runTeams: RunTeamService,
   ) {}
 
   async read(projectId: string): Promise<ProjectQueue> {
@@ -115,7 +123,6 @@ export class TaskQueueService {
     const stopped = new Set(raw.stoppedTaskIds);
     const working = new Set(raw.active.map((active) => active.id));
     const finished = new Set(raw.finishedTaskIds);
-    const attached = new Set(raw.attachedTaskIds);
     const now = Date.now();
     for (const task of raw.waitingTasks) {
       // A card sitting in the intake column whose run is still LIVE is not
@@ -157,6 +164,22 @@ export class TaskQueueService {
       // Its run completed and the agent has the card. An intake the autopilot
       // starts from would send its brief into that finished thread every tick.
       if (leavesFinishedCardsAlone(raw.intakeStatus) && finished.has(task.id)) {
+        continue;
+      }
+      const attachedRun = raw.attachedRuns.get(task.id);
+      if (
+        raw.enabled &&
+        attachedRun !== undefined &&
+        (await this.runTeams.mayAsk(attachedRun))
+      ) {
+        blocked.push({
+          id: task.id,
+          title: task.title,
+          identifier: taskIdentifier(raw.taskKey, task.number),
+          reason: attachedThreadAsksReason(attachedRun.title),
+          kind: 'attached',
+          retryInMs: null,
+        });
         continue;
       }
       // The same resolution the start route performs, asked here so the
@@ -267,7 +290,7 @@ export class TaskQueueService {
       .slice()
       .sort((a, b) => a.position - b.position)
       .map((task) =>
-        toQueued(task, raw.folder, raw.taskKey, attached.has(task.id)),
+        toQueued(task, raw.folder, raw.taskKey, raw.attachedRuns.has(task.id)),
       );
     return {
       projectId: raw.projectId,

@@ -2993,7 +2993,7 @@ export interface BlockedTask {
      */
     reason: string;
     /**
-     * Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, worktree), the project's overrides on the team's page (overlay), or the cards it is blocked by reaching done (dependency)
+     * Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overrides on the team's page (overlay), or the cards it is blocked by reaching done (dependency)
      * @type {BlockedTaskKind}
      * @memberof BlockedTask
      */
@@ -3016,6 +3016,7 @@ export const BlockedTaskKind = {
     RunTarget: 'run-target',
     MissingTeam: 'missing-team',
     Stopped: 'stopped',
+    Attached: 'attached',
     Worktree: 'worktree',
     Overlay: 'overlay',
     Dependency: 'dependency'

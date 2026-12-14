@@ -27768,6 +27768,86 @@ describe('TeamExecutorService — chat teams', () => {
     await drain();
   });
 
+  describe.each([
+    [
+      'a message typed into it',
+      (service: TeamExecutorService, runId: string) =>
+        service.sendMessage(runId, 'go on'),
+    ],
+    [
+      'the app continuing it after an update',
+      (service: TeamExecutorService, runId: string) =>
+        service.continueAfterRestart(runId, {
+          cause: 'self-update',
+          held: false,
+          turns: [{ memberId: 'a' }],
+          calls: [],
+          failedCalls: [],
+          monitors: [],
+          commands: [],
+        }),
+    ],
+  ])('a settled run whose members ask, continued by %s', (_how, goOn) => {
+    async function continued(startedByCard: boolean) {
+      const { service, claude, runDao, approvals } = setup();
+      service.setStartedByCard(async () => startedByCard);
+      const run = await service.startRun({
+        slug: 'one',
+        team: teamOf(
+          [member('a', { approval: 'ask' }), member('b', { approval: 'ask' })],
+          { name: 'one' },
+        ),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      claude.starts[0]!.emit({ type: 'session', sessionId: 'sess-a' });
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+
+      await goOn(service, run.id);
+      await drain();
+      const resumed = claude.starts.at(-1)!;
+      resumed.emit({
+        type: 'approval_request',
+        id: 'p-2',
+        toolName: 'Bash',
+        input: { command: 'ls' },
+      });
+      await drain();
+      return {
+        resumed,
+        cards: approvals.listByRun(run.id).length,
+        asking: membersThatAsk(
+          JSON.parse(runDao.runs.get(run.id)!.teamSnapshot!) as Team,
+        ),
+      };
+    }
+
+    it('answers its own permission requests when a card started it, in the same session', async () => {
+      const { resumed, cards, asking } = await continued(true);
+
+      expect(resumed.input.resumeSessionId).toBe('sess-a');
+      expect(resumed.respondApproval).toHaveBeenCalledWith('p-2', true, {
+        command: 'ls',
+      });
+      expect(cards).toBe(0);
+      expect(asking).toEqual([]);
+      completeTurn(resumed, 'done');
+      await drain();
+    });
+
+    it('still asks the person when no card started it', async () => {
+      const { resumed, cards, asking } = await continued(false);
+
+      expect(resumed.respondApproval).not.toHaveBeenCalled();
+      expect(cards).toBe(1);
+      expect(asking).toEqual(['a', 'b']);
+      completeTurn(resumed, 'done');
+      await drain();
+    });
+  });
+
   it('leaves a run whose members are all in auto exactly as it is', async () => {
     const { service, runDao } = setup();
     const run = await service.startRun({

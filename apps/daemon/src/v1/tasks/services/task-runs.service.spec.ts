@@ -46,8 +46,9 @@ import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { RunGroup } from '../../runs/entity/run-group.entity';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
-import type { RunTeamService } from '../../teams/services/run-team.service';
+import { RunTeamService } from '../../teams/services/run-team.service';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
+import type { TeamStoreService } from '../../teams/services/team-store.service';
 import type { TeamMember } from '../../teams/teams.types';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { aLabelInstruction } from '../__tests__/fixtures';
@@ -61,6 +62,7 @@ import type {
 } from '../tasks.types';
 import { AUTOPILOT_APPROVAL } from '../utils/run-target';
 import {
+  composeTaskInstructions,
   TASK_REPORT_INSTRUCTIONS,
   TASK_REPORT_INSTRUCTIONS_TEAM,
 } from '../utils/task-prompt';
@@ -132,6 +134,8 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   let deleteTeamRun: ReturnType<typeof vi.fn>;
   let sendTeamMessage: ReturnType<typeof vi.fn>;
   let putMembersInAuto: ReturnType<typeof vi.fn>;
+  /** What the board told the executor it would answer about a run. */
+  let startedByCard: (run: Run) => Promise<boolean>;
   /** What each team run's own SNAPSHOT says its members approve with. */
   let snapshotApprovals: Record<string, string>;
   let deleteChat: ReturnType<typeof vi.fn>;
@@ -353,26 +357,32 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       deleteRun: deleteTeamRun,
       sendMessage: sendTeamMessage,
       putMembersInAuto,
+      setStartedByCard: (check: typeof startedByCard) => {
+        startedByCard = check;
+      },
     } as unknown as TeamExecutorService;
     // The team each existing team run was STARTED with, which a continued
     // run uses — told apart from the library's copy above by its own field.
     snapshotApprovals = {};
-    const runTeams = {
-      teamOf: vi.fn(async (run: { teamId: string }) => {
-        const approval = snapshotApprovals[run.teamId];
-        if (approval === undefined) {
-          throw new Error(`no snapshot for ${run.teamId}`);
-        }
-        return teamOf(
-          [
-            member('coder', {
-              approval: approval as TeamMember['approval'],
-            }),
-          ],
-          { name: run.teamId },
-        );
-      }),
-    } as unknown as RunTeamService;
+    const runTeams = Object.assign(
+      new RunTeamService(em, runDao, {} as TeamStoreService),
+      {
+        teamOf: vi.fn(async (run: { teamId: string }) => {
+          const approval = snapshotApprovals[run.teamId];
+          if (approval === undefined) {
+            throw new Error(`no snapshot for ${run.teamId}`);
+          }
+          return teamOf(
+            [
+              member('coder', {
+                approval: approval as TeamMember['approval'],
+              }),
+            ],
+            { name: run.teamId },
+          );
+        }),
+      },
+    );
     // No sidebar rule claims anything by default; a test that needs one says so.
     resolveAutoGroupId = vi.fn(async () => null);
     // Only the project's own group exists in the sidebar by default.
@@ -1866,6 +1876,37 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         );
       },
     );
+
+    it('tells the executor which team runs a card started: its own and an earlier one, never an attached thread, a promoted chat or a run of no card', async () => {
+      service.onModuleInit();
+      const task = await seed();
+      await runTeamAndReturn(task.id);
+      const answer = async (patch: Partial<Run> = {}) =>
+        startedByCard({
+          ...(await runDao.getById('wf-run-1', orm.em.fork()))!,
+          ...patch,
+        });
+
+      expect(await answer()).toBe(true);
+      expect(await answer({ id: 'an-earlier-run' })).toBe(true);
+      expect(await answer({ taskId: null })).toBe(false);
+      expect(await answer({ teamOrigin: 'chat' })).toBe(false);
+
+      const row = await taskDao.getById(task.id);
+      (row as Task).runAttachedAt = new Date();
+      await em.flush();
+      expect(await answer()).toBe(false);
+      (row as Task).runAttachedAt = null;
+      await em.flush();
+      expect(
+        await answer({
+          taskInstructions: composeTaskInstructions(null, 'team', {
+            identifier: null,
+            title: 'ship it',
+          }),
+        }),
+      ).toBe(false);
+    });
 
     it('sends nothing and puts the card back when its run’s members cannot be put in auto', async () => {
       const task = await seed();

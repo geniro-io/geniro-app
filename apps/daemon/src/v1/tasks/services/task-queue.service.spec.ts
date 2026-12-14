@@ -28,14 +28,17 @@ import { ProjectQueueService } from '../../projects/services/project-queue.servi
 import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
+import { RunTeamService } from '../../teams/services/run-team.service';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import { TeamOverlayStoreService } from '../../teams/services/team-overlay-store.service';
 import { TeamStoreService } from '../../teams/services/team-store.service';
 import type { Team } from '../../teams/teams.types';
+import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import { RUN_TARGET_PROBLEM_REASON } from '../utils/run-target';
 import {
+  attachedThreadAsksReason,
   missingTeamReason,
   PREPARE_FAILURE_RETRY_MS,
   STOPPED_BY_USER_REASON,
@@ -118,6 +121,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
         projectDao,
         em,
       ),
+      new RunTeamService(em, runDao, teams),
     );
 
     const project = await projectDao.create({
@@ -437,6 +441,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
         status: 'completed',
         agentKind: 'claude',
         teamId: null,
+        approval: 'auto',
       });
       const startedRun = await runDao.create({
         status: 'completed',
@@ -482,6 +487,100 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       expect(queue.eligible.find((task) => task.id === card.id)).toMatchObject({
         runAttached: false,
       });
+    });
+  });
+
+  describe('a card attached to a thread that may ask', () => {
+    const attach = async (run: Partial<Run>, position = 0): Promise<Task> => {
+      const thread = await runDao.create({
+        status: 'completed',
+        agentKind: 'claude',
+        title: 'Fix login',
+        ...run,
+      });
+      await em.flush();
+      const card = await addTask('attached', 'todo', position, thread.id);
+      (await taskDao.getById(card.id, em))!.runAttachedAt = new Date();
+      await em.flush();
+      return card;
+    };
+    const askingTeam = teamSnapshotOf(
+      teamOf([member('lead'), member('coder', { approval: 'ask' })], {
+        name: 'Dev Team',
+      }),
+    );
+
+    it.each([
+      ['team', { teamId: 'dev-team', teamSnapshot: askingTeam }],
+      [
+        'team no copy of which can be read',
+        { teamId: 'dev-team', teamSnapshot: '{' },
+      ],
+      ['chat', { teamId: null, approval: 'ask' as const }],
+      ['chat with no mode of its own', { teamId: null, approval: null }],
+    ])(
+      'holds a card of an attached %s in blocked, and gives the one free slot to the card behind it',
+      async (_kind, run) => {
+        await arm({ autopilotMaxConcurrent: 1 });
+        const card = await attach(run);
+        const plain = await addTask('plain', 'todo', 1);
+
+        const queue = await service.read(projectId);
+
+        expect(queue.eligible.map((task) => task.id)).toEqual([plain.id]);
+        expect(queue.waiting).toBe(1);
+        expect(queue.blocked).toEqual([
+          expect.objectContaining({
+            id: card.id,
+            kind: 'attached',
+            reason: attachedThreadAsksReason('Fix login'),
+            retryInMs: null,
+          }),
+        ]);
+      },
+    );
+
+    it('names the thread and the Run press in its reason', () => {
+      expect(attachedThreadAsksReason('Fix login')).toBe(
+        'its attached thread "Fix login" may ask for approval — the autopilot leaves it alone; press Run to continue it there',
+      );
+      expect(attachedThreadAsksReason(null)).toContain(
+        'its attached thread may ask',
+      );
+    });
+
+    it('hands out a card whose attached team thread has every member in auto', async () => {
+      const card = await attach({
+        teamId: 'dev-team',
+        teamSnapshot: teamSnapshotOf(DEV_TEAM_TEAM),
+      });
+
+      const queue = await service.read(projectId);
+
+      expect(queue.eligible).toMatchObject([
+        { id: card.id, runAttached: true },
+      ]);
+      expect(queue.blocked).toEqual([]);
+    });
+
+    it('hands out a card whose OWN earlier thread still asks, since starting it puts that thread in auto', async () => {
+      const card = await attach({
+        teamId: 'dev-team',
+        teamSnapshot: askingTeam,
+      });
+      (await taskDao.getById(card.id, em))!.runAttachedAt = null;
+      await em.flush();
+
+      const queue = await service.read(projectId);
+
+      expect(queue.eligible.map((task) => task.id)).toEqual([card.id]);
+    });
+
+    it('is not held on a DISARMED board — only the autopilot leaves it alone', async () => {
+      await arm({ autopilotEnabled: false });
+      await attach({ teamId: 'dev-team', teamSnapshot: askingTeam });
+
+      expect((await service.read(projectId)).blocked).toEqual([]);
     });
   });
 

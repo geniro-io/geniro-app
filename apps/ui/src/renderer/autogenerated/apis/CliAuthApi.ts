@@ -21,10 +21,16 @@ import type {
   LogoutResultDto,
   NeededSignInsDto,
   NeededSignInsQueryDto,
+  SavedLoginCheckBodyDto,
+  SavedLoginCheckDto,
 } from '../models/index';
 
 export interface CliAuthApiCancelCliLoginRequest {
     id: string;
+}
+
+export interface CliAuthApiCheckSavedLoginRequest {
+    savedLoginCheckBodyDto: SavedLoginCheckBodyDto;
 }
 
 export interface CliAuthApiCliLogoutRequest {
@@ -104,6 +110,53 @@ export class CliAuthApi extends runtime.BaseAPI {
      */
     async cancelCliLogin(requestParameters: CliAuthApiCancelCliLoginRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<LoginSessionDto> {
         const response = await this.cancelCliLoginRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async checkSavedLoginRaw(requestParameters: CliAuthApiCheckSavedLoginRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SavedLoginCheckDto>> {
+        if (requestParameters['savedLoginCheckBodyDto'] == null) {
+            throw new runtime.RequiredError(
+                'savedLoginCheckBodyDto',
+                'Required parameter "savedLoginCheckBodyDto" was null or undefined when calling checkSavedLogin().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/auth/saved-login/check`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['savedLoginCheckBodyDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async checkSavedLogin(requestParameters: CliAuthApiCheckSavedLoginRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SavedLoginCheckDto> {
+        const response = await this.checkSavedLoginRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

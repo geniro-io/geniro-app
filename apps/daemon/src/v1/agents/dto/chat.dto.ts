@@ -440,7 +440,7 @@ export const sendMessageSchema = z
       .boolean()
       .optional()
       .describe(
-        'Sent by the queue, not by a press: refused RUN_AWAITS_ANSWER while a card waits for the user, whom a new turn would cut off from it',
+        'Sent by the queue, not by a press: refused RUN_AWAITS_ANSWER while a card waits for the user, whom a new turn would cut off from it, and RUN_AWAITS_SIGN_IN while a new turn would only fail, every account it could run on being known signed out',
       ),
     pressTrace: PressTraceSchema.optional().describe(
       'When the composer pressed Send and what it decided then; stored on the user row for diagnostics only',

@@ -19,6 +19,7 @@ import type { EffortsService } from '../../agents/services/efforts.service';
 import type { ModelParametersService } from '../../agents/services/model-parameters.service';
 import { ModelVocabularyStore } from '../../agents/services/model-vocabulary.store';
 import type { ModelsService } from '../../agents/services/models.service';
+import type { SavedLoginService } from '../../agents/services/saved-login.service';
 import type { SkillsService } from '../../agents/services/skills.service';
 import { ensureFolderlessDir } from '../../agents/utils/folderless-dir';
 import { AgentKind } from '../../runs/runs.types';
@@ -76,6 +77,8 @@ function build(
     logoutOk?: boolean;
     /** What each re-check of a signed-in server reads, in order; the last repeats. */
     recheckStatuses?: readonly (AgentMcpServerStatus | 'throws')[];
+    /** macOS refuses the account's saved login. */
+    loginUnreadable?: boolean;
   } = {},
 ) {
   const fake = fakeChild();
@@ -110,6 +113,7 @@ function build(
   const adapter = {
     getConfig: () => ({
       auth,
+      identity: { displayName: 'Claude Code' },
       // The SERVER half of the same block. Present so `startMcpLogin` is
       // reachable from these specs at all — the double stands in for the whole
       // adapter, and the service reads both halves.
@@ -202,6 +206,9 @@ function build(
     retireSessionsReachedBy: vi.fn(() => Promise.resolve(1)),
   };
   const signIns = new AccountSignIns();
+  const savedLogins = {
+    recheck: vi.fn(() => Promise.resolve(overrides.loginUnreadable === true)),
+  };
   const service = new CliAuthService(
     registry,
     processes as never,
@@ -209,10 +216,12 @@ function build(
     caches,
     mcp as unknown as AgentMcpService,
     signIns,
+    savedLogins as unknown as SavedLoginService,
   );
   return {
     service,
     signIns,
+    savedLogins,
     sessions,
     vocabularies,
     mirrors,
@@ -486,6 +495,71 @@ describe('CliAuthService — sign-in', () => {
     const settled = service.status(session.id);
     expect(settled.status).toBe('failed');
     expect(settled.message).toBe('OAuth failed');
+  });
+
+  it('says why claude could not sign in, though it left its code prompt open before saying so', async () => {
+    const { service, fake, exit } = build();
+    const started = service.startLogin({ agent: AgentKind.Claude });
+    fake.stdout.emit(
+      'data',
+      "If the browser didn't open, visit: https://x.test/a\nPaste code here if prompted > ",
+    );
+    const session = await started;
+    fake.stderr.emit(
+      'data',
+      "Couldn't log in: connect ECONNREFUSED 160.79.104.10:443\n",
+    );
+
+    exit(null);
+    await tick();
+
+    expect(service.status(session.id)).toMatchObject({
+      status: 'failed',
+      message: "Couldn't log in: connect ECONNREFUSED 160.79.104.10:443",
+    });
+  });
+
+  it('says macOS refused the saved sign-in when that is what a failed sign-in met', async () => {
+    const { service, fake, exit, savedLogins } = build({
+      loginUnreadable: true,
+    });
+    const started = service.startLogin({ agent: AgentKind.Claude });
+    fake.stdout.emit('data', 'visit https://x.test/a\nOAuth failed\n');
+    const session = await started;
+
+    exit(null);
+    await tick();
+
+    expect(savedLogins.recheck).toHaveBeenCalledWith(AgentKind.Claude, null);
+    expect(service.status(session.id)).toMatchObject({
+      status: 'failed',
+      message:
+        'macOS didn’t give Claude Code access to its saved sign-in (Keychain), so signing in can’t finish. You are probably still signed in: restart your Mac, then check again.',
+    });
+  });
+
+  it('says the browser part was never finished once the time for it ran out', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { service, fake, exit } = build();
+      const started = service.startLogin({ agent: AgentKind.Claude });
+      fake.stdout.emit(
+        'data',
+        "If the browser didn't open, visit: https://x.test/a\nPaste code here if prompted > ",
+      );
+      const session = await started;
+
+      await vi.advanceTimersByTimeAsync(LOGIN_TIMEOUT_MS);
+      exit(null);
+      await vi.advanceTimersByTimeAsync(20);
+
+      expect(service.status(session.id)).toMatchObject({
+        status: 'failed',
+        message: expect.stringContaining('not finished in the browser'),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('cancel reaps the group and sticks, even if the child exits afterwards', async () => {

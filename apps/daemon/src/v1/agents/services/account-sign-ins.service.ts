@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { ConflictException } from '@packages/common';
 
 import type { AgentKind } from '../../runs/runs.types';
 import { effectiveAccountKey } from '../utils/plan-limits-ledger';
@@ -28,6 +29,8 @@ export class AccountSignIns {
   private readonly changeListeners = new Set<() => void>();
   private readonly lapsed = new Map<string, CliAccount>();
   private probed = new Map<string, CliAccount>();
+  /** Known signed out only because macOS would not hand over the saved login. */
+  private readonly unreadable = new Set<string>();
 
   onSignedIn(listener: AccountSignInListener): () => void {
     this.listeners.add(listener);
@@ -36,7 +39,7 @@ export class AccountSignIns {
     };
   }
 
-  /** Told whenever the set {@link signedOut} answers changes. */
+  /** Told whenever what {@link signedOut} or {@link isUnreadable} answers changes. */
   onChanged(listener: () => void): () => void {
     this.changeListeners.add(listener);
     return () => {
@@ -66,6 +69,7 @@ export class AccountSignIns {
     const key = accountKey(agent, configDir);
     const lapsed = this.lapsed.delete(key);
     const probed = this.probed.delete(key);
+    this.unreadable.delete(key);
     if (lapsed || probed) {
       this.announce();
     }
@@ -95,9 +99,40 @@ export class AccountSignIns {
       next.size !== this.probed.size ||
       [...next.keys()].some((key) => !this.probed.has(key));
     this.probed = next;
+    for (const key of this.unreadable) {
+      if (!this.lapsed.has(key) && !next.has(key)) {
+        this.unreadable.delete(key);
+      }
+    }
     if (changed) {
       this.announce();
     }
+  }
+
+  /**
+   * Whether macOS refuses this account's saved login. A login it hands over
+   * again works as a sign-in does: the CLI lacked nothing else.
+   */
+  noteUnreadable(
+    agent: AgentKind,
+    configDir: string | null,
+    unreadable: boolean,
+  ): void {
+    const key = accountKey(agent, configDir);
+    if (this.unreadable.has(key) === unreadable) {
+      return;
+    }
+    if (!unreadable) {
+      this.signedIn(agent, configDir);
+    } else if (this.isSignedOut(agent, configDir)) {
+      this.unreadable.add(key);
+      this.announce();
+    }
+  }
+
+  /** Whether this account reads as signed out only because macOS refuses its saved login. */
+  isUnreadable(agent: AgentKind, configDir: string | null): boolean {
+    return this.unreadable.has(accountKey(agent, configDir));
   }
 
   /** Every account known signed out now. */
@@ -117,6 +152,14 @@ export class AccountSignIns {
       listener();
     }
   }
+}
+
+/** The refusal of a queued message whose turn would only meet "not logged in". */
+export function awaitsSignIn(): ConflictException {
+  return new ConflictException(
+    'RUN_AWAITS_SIGN_IN',
+    'the agent needs a working sign-in — your message goes out once it has one',
+  );
 }
 
 function accountKey(agent: AgentKind, configDir: string | null): string {

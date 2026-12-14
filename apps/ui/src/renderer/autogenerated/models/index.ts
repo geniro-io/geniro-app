@@ -4327,27 +4327,6 @@ export type CheckShareDestinationDtoShareDestination = ShareConfigDtoShareDestin
 /**
  * 
  * @export
- * @interface CliAccount
- */
-export interface CliAccount {
-    /**
-     * 
-     * @type {AgentKind}
-     * @memberof CliAccount
-     */
-    agent: AgentKind;
-    /**
-     * 
-     * @type {string}
-     * @memberof CliAccount
-     */
-    configDir: string | null;
-}
-
-
-/**
- * 
- * @export
  * @interface CloseRunGoalDto
  */
 export interface CloseRunGoalDto {
@@ -15517,6 +15496,33 @@ export interface NamedPathsResultDto {
 /**
  * 
  * @export
+ * @interface NeededAccount
+ */
+export interface NeededAccount {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof NeededAccount
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof NeededAccount
+     */
+    configDir: string | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof NeededAccount
+     */
+    loginUnreadable: boolean;
+}
+
+
+/**
+ * 
+ * @export
  * @interface NeededMcpSignIn
  */
 export interface NeededMcpSignIn {
@@ -15549,10 +15555,10 @@ export interface NeededMcpSignIn {
 export interface NeededSignInsDto {
     /**
      * 
-     * @type {Array<CliAccount>}
+     * @type {Array<NeededAccount>}
      * @memberof NeededSignInsDto
      */
-    accounts: Array<CliAccount>;
+    accounts: Array<NeededAccount>;
     /**
      * 
      * @type {Array<NeededMcpSignIn>}
@@ -15568,11 +15574,32 @@ export interface NeededSignInsDto {
 export interface NeededSignInsQueryDto {
     /**
      * 
-     * @type {Array<CliAccount>}
+     * @type {Array<NeededSignInsQueryDtoCliAccount>}
      * @memberof NeededSignInsQueryDto
      */
-    accounts: Array<CliAccount>;
+    accounts: Array<NeededSignInsQueryDtoCliAccount>;
 }
+/**
+ * 
+ * @export
+ * @interface NeededSignInsQueryDtoCliAccount
+ */
+export interface NeededSignInsQueryDtoCliAccount {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof NeededSignInsQueryDtoCliAccount
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof NeededSignInsQueryDtoCliAccount
+     */
+    configDir: string | null;
+}
+
+
 /**
  * 
  * @export
@@ -20468,6 +20495,40 @@ export interface SaveTeamOverlayDto {
 /**
  * 
  * @export
+ * @interface SavedLoginCheckBodyDto
+ */
+export interface SavedLoginCheckBodyDto {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof SavedLoginCheckBodyDto
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof SavedLoginCheckBodyDto
+     */
+    configDir: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface SavedLoginCheckDto
+ */
+export interface SavedLoginCheckDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SavedLoginCheckDto
+     */
+    loginUnreadable: boolean;
+}
+/**
+ * 
+ * @export
  * @interface Schedule
  */
 export interface Schedule {
@@ -21061,7 +21122,7 @@ export interface SendMessageDto {
      */
     backgroundWork?: SendMessageDtoFollowUpBackgroundWork;
     /**
-     * Sent by the queue, not by a press: refused RUN_AWAITS_ANSWER while a card waits for the user, whom a new turn would cut off from it
+     * Sent by the queue, not by a press: refused RUN_AWAITS_ANSWER while a card waits for the user, whom a new turn would cut off from it, and RUN_AWAITS_SIGN_IN while a new turn would only fail, every account it could run on being known signed out
      * @type {boolean}
      * @memberof SendMessageDto
      */

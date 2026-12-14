@@ -125,6 +125,15 @@ export const CliAccountSchema = z
   })
   .meta({ id: 'CliAccount' });
 
+/** An account known signed out now. */
+export const NeededAccountSchema = CliAccountSchema.extend({
+  /**
+   * macOS refuses to hand the CLI its saved login (Keychain), so signing in
+   * again cannot help and the account is probably still signed in.
+   */
+  loginUnreadable: z.boolean(),
+}).meta({ id: 'NeededAccount' });
+
 /** A CLI's own MCP server whose last listing under an account said it needs a sign-in. */
 export const NeededMcpSignInSchema = z
   .object({
@@ -147,7 +156,11 @@ export type NeededSignInsQuery = z.infer<typeof NeededSignInsQuerySchema>;
  * known: nothing is probed and no server is started.
  */
 export const NeededSignInsSchema = z.object({
-  accounts: z.array(CliAccountSchema),
+  accounts: z.array(NeededAccountSchema),
   mcpServers: z.array(NeededMcpSignInSchema),
 });
 export type NeededSignIns = z.infer<typeof NeededSignInsSchema>;
+
+/** One account's saved login asked for again, on the user's Check again. */
+export const SavedLoginCheckSchema = z.object({ loginUnreadable: z.boolean() });
+export type SavedLoginCheck = z.infer<typeof SavedLoginCheckSchema>;

@@ -181,7 +181,7 @@ describe('GET /v1/teams/project-cli-profiles/:projectId', () => {
 });
 
 describe('POST /v1/teams/runs/:runId/messages', () => {
-  it('hands the press trace to the executor as the message it stores, behind no stored text or review', async () => {
+  it('hands the press trace and the queue’s wait for a sign-in to the executor, behind no stored text or review', async () => {
     const executor = { sendMessage: vi.fn(async () => ({ id: 'item-1' })) };
     const controller = Object.create(
       TeamsController.prototype,
@@ -198,6 +198,7 @@ describe('POST /v1/teams/runs/:runId/messages', () => {
       text: 'hello',
       clientMessageId: 'cm-1',
       pressTrace,
+      waitForAnswer: true,
     });
 
     expect(executor.sendMessage).toHaveBeenCalledWith(
@@ -209,6 +210,7 @@ describe('POST /v1/teams/runs/:runId/messages', () => {
       undefined,
       undefined,
       pressTrace,
+      true,
     );
   });
 });

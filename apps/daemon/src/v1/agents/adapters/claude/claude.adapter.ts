@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { homedir, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -127,6 +127,7 @@ import {
   CLAUDE_INSTALLED_PLUGINS_FILE,
   CLAUDE_INSTALLED_PLUGINS_KEY,
   CLAUDE_INTERRUPT_SUBTYPE,
+  CLAUDE_KEYCHAIN_SERVICE,
   CLAUDE_LOGIN_CODE_PROMPT_MARKERS,
   CLAUDE_MANAGED_SETTINGS_FILE,
   CLAUDE_MCP_ADD_ARGS,
@@ -1128,6 +1129,21 @@ export class ClaudeAdapter extends AgentAdapter {
       version: verdict.version,
       probedAt: verdict.probedAt,
       reason: verdict.reason,
+    };
+  }
+
+  override savedLoginItem(configDir: string | null): {
+    service: string;
+    account: string;
+  } {
+    const dir = configDir?.trim() ?? '';
+    const profile =
+      dir === ''
+        ? ''
+        : `-${createHash('sha256').update(dir).digest('hex').slice(0, 8)}`;
+    return {
+      service: `${CLAUDE_KEYCHAIN_SERVICE}${profile}`,
+      account: userInfo().username,
     };
   }
 

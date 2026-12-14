@@ -634,6 +634,17 @@ export abstract class AgentAdapter {
   }
 
   /**
+   * The macOS Keychain item this CLI keeps a profile's login in, or null for a
+   * CLI or a profile that keeps it elsewhere. Only its existence and whether
+   * macOS hands it over are ever asked, never its value.
+   */
+  savedLoginItem(
+    _configDir: string | null,
+  ): { service: string; account: string } | null {
+    return null;
+  }
+
+  /**
    * Make one conversation readable from ANOTHER of this CLI's profiles, so a
    * chat repointed at a second account carries on where it left off instead of
    * starting over.

@@ -9,6 +9,8 @@ export interface FakeKeychain {
   /** The values kept, by `service|account`. */
   items: Map<string, string>;
   calls: KeychainCall[];
+  /** False while macOS leaves every request unanswered until it times out. */
+  answering: boolean;
 }
 
 export function keychainResult(
@@ -39,6 +41,9 @@ export function fakeKeychain(): FakeKeychain {
   const calls: KeychainCall[] = [];
   const run: KeychainCommandRunner = (call) => {
     calls.push(call);
+    if (!keychain.answering) {
+      return Promise.resolve(keychainResult({ code: null, timedOut: true }));
+    }
     const [verb] = call.args;
     if (verb === '-i') {
       const unknown: string[] = [];
@@ -73,5 +78,6 @@ export function fakeKeychain(): FakeKeychain {
     }
     return Promise.resolve(keychainResult({ code: 1 }));
   };
-  return { run, items, calls };
+  const keychain: FakeKeychain = { run, items, calls, answering: true };
+  return keychain;
 }

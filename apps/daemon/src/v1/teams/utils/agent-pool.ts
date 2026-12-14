@@ -313,7 +313,7 @@ export function poolHandOffNotice(
     outcome.failureClass === 'rate_limited'
       ? `hit a usage limit${outcome.resetsAt !== null ? ` (resets ${outcome.resetsAt})` : ''}`
       : outcome.failureClass === 'auth_expired'
-        ? 'is signed out'
+        ? 'has no working sign-in'
         : 'failed before doing any work';
   const back =
     from === preferred

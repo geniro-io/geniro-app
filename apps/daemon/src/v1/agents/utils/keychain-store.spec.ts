@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearSecrets, redactSecrets } from '../../diagnostics/utils/redact';
 import { fakeKeychain, keychainResult } from '../__tests__/fake-keychain';
@@ -251,6 +251,40 @@ describe('KeychainStore', () => {
 
     keychain.items.set(`geniro.test|${ACCOUNT}`, 'not a secret');
     await expect(store.read(ACCOUNT)).rejects.toThrow(/could not be read/);
+  });
+
+  it('asks an unanswering Keychain once a minute, however many values are read', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const keychain = fakeKeychain();
+      const store = new KeychainStore(keychain.run, OPTIONS);
+      await store.write(ACCOUNT, VALUE);
+      keychain.answering = false;
+      keychain.calls.length = 0;
+
+      await expect(store.read(ACCOUNT)).rejects.toThrow('timed out');
+      await expect(store.read('acct-2')).rejects.toThrow('timed out');
+      await expect(store.read('acct-3')).rejects.toThrow('timed out');
+      expect(keychain.calls).toHaveLength(1);
+
+      keychain.answering = true;
+      vi.advanceTimersByTime(60_000);
+      expect(await store.read(ACCOUNT)).toBe(VALUE);
+      expect(await store.read('acct-2')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('still writes while reads are refused, and reads again once a write was answered', async () => {
+    const keychain = fakeKeychain();
+    const store = new KeychainStore(keychain.run, OPTIONS);
+    keychain.answering = false;
+    await expect(store.read(ACCOUNT)).rejects.toThrow('timed out');
+    keychain.answering = true;
+
+    await store.write(ACCOUNT, VALUE);
+    expect(await store.read(ACCOUNT)).toBe(VALUE);
   });
 
   it('deletes idempotently: an item already gone is a success', async () => {

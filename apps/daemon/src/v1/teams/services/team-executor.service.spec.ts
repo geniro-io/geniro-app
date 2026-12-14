@@ -93,6 +93,7 @@ import type { WallTurnDao } from '../../agents/dao/wall-turn.dao';
 import { FakeContextWindowStore } from '../../agents/services/__tests__/fake-context-window-store';
 import { FakeDelegateSpendStore } from '../../agents/services/__tests__/fake-delegate-spend-store';
 import { FakeUnrecordedSpendStore } from '../../agents/services/__tests__/fake-unrecorded-spend-store';
+import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { ActionBroker } from '../../agents/services/action.broker';
 import { ActionCommandRegistry } from '../../agents/services/action-command.registry';
 import { ActionPublishService } from '../../agents/services/action-publish.service';
@@ -1434,6 +1435,7 @@ function setup(
     browser?: BrowserBroker;
     /** Which runs are this profile's, when a test copies one in. */
     profiles?: ProfileIdentityService;
+    signIns?: AccountSignIns;
     /** `flag_issue` and the daemon's own flags, when a test reads them. */
     flags?: Pick<FlagBroker, 'raiseAutomatic'>;
     /** The lead's `read_teams` / `propose_team` gate, when a test reads it. */
@@ -2044,6 +2046,7 @@ function setup(
     opts.hostWakes,
     opts.profiles,
     opts.notices,
+    opts.signIns,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -15123,6 +15126,161 @@ describe('TeamExecutorService — agent calls', () => {
         'linear',
       ]);
       completeTurn(harness.claude.starts[0]!, 'done');
+    });
+
+    it('holds the queue’s own send back only while every account the lead could run on is signed out', async () => {
+      const signIns = new AccountSignIns();
+      const { service, claude, cursor } = setup(4870, { signIns });
+      const run = await service.startRun({
+        slug: 'queued-sign-in',
+        team: ROOT_POOL_WF,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      signIns.lapsedOn('claude', null);
+      signIns.lapsedOn('cursor-agent', null);
+      const queued = () =>
+        service.sendMessage(
+          run.id,
+          'queued earlier',
+          [],
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          true,
+        );
+
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+      await expect(queued()).rejects.toMatchObject({
+        errorCode: 'RUN_AWAITS_SIGN_IN',
+        statusCode: 409,
+      });
+      expect([...claude.starts, ...cursor.starts]).toHaveLength(1);
+
+      signIns.signedIn('cursor-agent', null);
+      await queued();
+      await drain();
+      expect([...claude.starts, ...cursor.starts]).toHaveLength(2);
+    });
+
+    describe('a stop while a turn is still being prepared', () => {
+      const READY = { servers: [], cliOff: [] };
+
+      /** A gateway whose `blocked`-th ask (1-based) answers only on `release`. */
+      const gatewayBlockedAt = (
+        blocked: number,
+      ): { gateway: McpGatewayDirectory; release: () => void } => {
+        let release!: () => void;
+        const held = new Promise<typeof READY>((resolve) => {
+          release = () => resolve(READY);
+        });
+        let asks = 0;
+        const gateway = new McpGatewayDirectory();
+        gateway.use({
+          forTurn: () => {
+            asks += 1;
+            return asks === blocked ? held : Promise.resolve(READY);
+          },
+          forPlace: () => Promise.resolve(READY),
+        });
+        return { gateway, release };
+      };
+
+      it('ends the run at once and launches no process when the lead was still being prepared', async () => {
+        const { gateway, release } = gatewayBlockedAt(1);
+        const { service, claude, runDao, nodeDao } = setup(4870, {
+          mcpGateway: gateway,
+        });
+        const run = await service.startRun({
+          slug: 'stop-early',
+          team: CALL_WF,
+          cwd: dir,
+          prompt: 'go',
+        });
+        await drain();
+        expect(claude.starts).toHaveLength(0);
+
+        expect(await service.cancel(run.id)).toEqual({ cancelled: true });
+        await drain();
+
+        expect(runDao.runs.get(run.id)?.status).toBe('cancelled');
+        expect(nodeDao.rows.get(`${run.id}:orch`)?.status).toBe('cancelled');
+
+        release();
+        await drain();
+        expect(claude.starts).toHaveLength(0);
+      });
+
+      it('ends the run at once and hands the turn to nobody when pressed during a pool hand-on', async () => {
+        const { gateway, release } = gatewayBlockedAt(2);
+        const { service, claude, cursor, runDao } = setup(4870, {
+          mcpGateway: gateway,
+        });
+        const run = await service.startRun({
+          slug: 'stop-hand-on',
+          team: ROOT_POOL_WF,
+          cwd: dir,
+          prompt: 'go',
+        });
+        await drain();
+        claude.starts[0]!.emit({
+          type: 'error',
+          message:
+            "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+        });
+        claude.starts[0]!.finish();
+        await drain();
+        expect(runDao.runs.get(run.id)?.status).toBe('running');
+
+        await service.cancel(run.id);
+        await drain();
+
+        expect(runDao.runs.get(run.id)?.status).toBe('cancelled');
+        release();
+        await drain();
+        expect(cursor.starts).toHaveLength(0);
+      });
+
+      it('cancels a call its caller stopped before the callee could launch', async () => {
+        const { gateway, release } = gatewayBlockedAt(2);
+        const { service, claude, callBroker, itemDao } = setup(4870, {
+          mcpGateway: gateway,
+        });
+        const run = await service.startRun({
+          slug: 'stop-call',
+          team: CALL_WF,
+          cwd: dir,
+          prompt: 'go',
+        });
+        await drain();
+        await callBroker.callAgent(run.id, 'orch', {
+          title: 'review',
+          agent: 'helper',
+          message: 'review it',
+          mode: 'async',
+        });
+        await drain();
+
+        await callBroker.cancelAgent(run.id, 'orch', {
+          call_id: 'call-1',
+          reason: 'not needed',
+        });
+        await drain();
+
+        const helperStatuses = itemDao.items
+          .filter((row) => row.memberId === 'helper' && row.kind === 'status')
+          .map((row) => (JSON.parse(row.payload) as { status: string }).status);
+        expect(helperStatuses).toEqual(['running', 'cancelled']);
+        release();
+        await drain();
+        expect(claude.starts).toHaveLength(1);
+        completeTurn(claude.starts[0]!, 'done');
+        await drain();
+      });
     });
 
     it('hands each turn the switched-off MCP servers of the member or the pool member it runs as', async () => {

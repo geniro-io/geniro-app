@@ -25,6 +25,7 @@ import {
   peekStopCause,
   resumesUnattended,
 } from '../../../utils/stop-cause';
+import { untilAborted } from '../../../utils/until-aborted';
 import {
   type AgentEvent,
   type AgentMcpAllowedServer,
@@ -85,6 +86,10 @@ import { ItemDao } from '../../agents/dao/item.dao';
 import { NodeStateDao } from '../../agents/dao/node-state.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { WallTurnDao } from '../../agents/dao/wall-turn.dao';
+import {
+  AccountSignIns,
+  awaitsSignIn,
+} from '../../agents/services/account-sign-ins.service';
 import { ActionBroker } from '../../agents/services/action.broker';
 import {
   type ActionPublishContext,
@@ -451,6 +456,8 @@ import { TeamStoreService } from './team-store.service';
 
 /** How one member's turn ended (the run-level rollup derives from these). */
 type NodeOutcome = 'completed' | 'failed' | 'cancelled' | 'skipped';
+
+const STOPPED_BEFORE_LAUNCH = 'Team stopped before the agent could launch.';
 
 /**
  * The statuses a member's turn ENDS on — the ones an off-turn stretch may take
@@ -1182,6 +1189,8 @@ export class TeamExecutorService
     @Optional() private readonly profiles?: ProfileIdentityService,
     /** The lead's `notify_user`, optional on `artifacts`' terms. */
     @Optional() private readonly notices?: NotifyBroker,
+    /** Which accounts are known signed out. Optional for the positional specs. */
+    @Optional() private readonly signIns?: AccountSignIns,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -2935,10 +2944,15 @@ export class TeamExecutorService
     /** The review this message sends, which waits for the lead's turn to end. */
     review?: ReviewDelivery,
     pressTrace?: PressTrace,
+    /** The queue's own send, not a press: refused while the lead could not sign in. */
+    waitForSignIn = false,
   ): Promise<ItemWire> {
     const em = this.em.fork();
     const run = await this.assertRunTakesMessage(em, runId, text, images);
     this.profiles?.assertOwns(run);
+    if (waitForSignIn && (await this.leadIsSignedOut(run, em))) {
+      throw awaitsSignIn();
+    }
     this.commandEndWakes?.userSpoke(runId);
     const held =
       readRestartContinuation(run.restartContinuation ?? null)?.held === true;
@@ -2986,6 +3000,28 @@ export class TeamExecutorService
         );
       },
       pressTrace,
+    );
+  }
+
+  /** Whether a message would start a lead turn on accounts all known signed out. */
+  private async leadIsSignedOut(
+    run: TeamRun,
+    em: EntityManager,
+  ): Promise<boolean> {
+    const { signIns } = this;
+    if (signIns === undefined) {
+      return false;
+    }
+    const team = await this.runTeams.teamOf(run, em);
+    const lead = team.members.find(({ id }) => id === triggerMemberId(team));
+    if (
+      lead === undefined ||
+      this.sessions.peek(nodeSessionKey(run.id, lead.id))?.idle === false
+    ) {
+      return false;
+    }
+    return poolMembersOf(lead).every(({ agent, configDir }) =>
+      signIns.isSignedOut(agent, configDir ?? null),
     );
   }
 
@@ -5974,6 +6010,8 @@ export class TeamExecutorService
     const blockedConversations = new Set<string>();
     /** The way out of the queue for each call waiting to start, by call id. */
     const queuedStarts = new Map<string, AbortController>();
+    /** The way out of its preparation for each callee turn being started, by call id. */
+    const startingCalls = new Map<string, AbortController>();
     const holdTurnSlot = (caller: string, slot: TurnSlot): void => {
       turnSlots.set(caller, slot);
       if (blockedConversations.has(caller)) {
@@ -6088,6 +6126,8 @@ export class TeamExecutorService
       }
     };
     let cancelRequested = false;
+    /** Fires with {@link cancelRequested}, so a turn still being prepared stops waiting. */
+    const stopSignal = new AbortController();
     /**
      * Whether the run's cancel came from somebody ASKING — a Stop, an archive,
      * a delete — rather than from the shutdown reap. Decided by the FIRST
@@ -6340,6 +6380,7 @@ export class TeamExecutorService
           }
           cancelRequested = true;
           stoppedByUser = !this.shuttingDown;
+          stopSignal.abort();
           for (const handle of runningHandles.values()) {
             handle.cancel();
           }
@@ -7153,7 +7194,26 @@ export class TeamExecutorService
       retireCards: () => () => Promise<void>;
     }> => {
       const adapter = this.adapterFor(node.agent);
-      await adapter.validateModel(node.model);
+      const callStart =
+        callContext === undefined
+          ? undefined
+          : startingCalls.get(callContext.callId);
+      const startSignal =
+        callStart === undefined
+          ? stopSignal.signal
+          : AbortSignal.any([stopSignal.signal, callStart.signal]);
+      const untilStopped = <T>(work: Promise<T>): Promise<T> =>
+        untilAborted(work, startSignal, STOPPED_BEFORE_LAUNCH);
+      const assertNotStopped = (): void => {
+        if (
+          cancelRequested ||
+          !this.registry.canStart(runId) ||
+          (callContext !== undefined && cancelledCalls.has(callContext.callId))
+        ) {
+          throw new Error(STOPPED_BEFORE_LAUNCH);
+        }
+      };
+      await untilStopped(adapter.validateModel(node.model));
       cwd = await this.turnFolderOf(runId, cwd);
       const turnCwd =
         callContext?.folder === undefined
@@ -7165,21 +7225,17 @@ export class TeamExecutorService
       // of the stop check below so a Stop during the probe is still honoured.
       const firstWindow =
         node.autoCompactPercent && !nodeWindows.has(node.id)
-          ? await firstTurnWindow(
-              adapter,
-              this.partials,
-              node.model ?? null,
-              node.configDir ?? null,
-              node.contextWindow ?? null,
+          ? await untilStopped(
+              firstTurnWindow(
+                adapter,
+                this.partials,
+                node.model ?? null,
+                node.configDir ?? null,
+                node.contextWindow ?? null,
+              ),
             )
           : null;
-      if (
-        cancelRequested ||
-        !this.registry.canStart(runId) ||
-        (callContext !== undefined && cancelledCalls.has(callContext.callId))
-      ) {
-        throw new Error('Team stopped before the agent could launch.');
-      }
+      assertNotStopped();
       // One registry key per CONVERSATION — see the note at `startTurn` below.
       const sessionKey = callContext
         ? callSessionKey(runId, callContext.conversationId)
@@ -7252,6 +7308,14 @@ export class TeamExecutorService
       const restoreCarried = (): void => {
         if (carried !== null && !this.carriedSummaries.has(sessionKey)) {
           this.carriedSummaries.set(sessionKey, carried);
+        }
+      };
+      const preparing = async <T>(work: Promise<T>): Promise<T> => {
+        try {
+          return await untilStopped(work);
+        } catch (err) {
+          restoreCarried();
+          throw err;
         }
       };
       // The newest context reading this turn reported, for auto-compaction.
@@ -7606,7 +7670,9 @@ export class TeamExecutorService
         (await this.runDao.getById(runId, this.em.fork()))
           ?.conversationInstructions ?? null,
       )[sessionKey];
-      const allowList = await this.mcpAllowedFor(node, adapter, turnCwd);
+      const allowList = await preparing(
+        this.mcpAllowedFor(node, adapter, turnCwd),
+      );
       const mcpAllowed = allowList?.servers;
       if (allowList !== undefined && allowList.unreachable.length > 0) {
         await this.warnUnreachableConnectors(
@@ -7626,18 +7692,20 @@ export class TeamExecutorService
       const gateway =
         mcpEndpoint === null || port === null || this.mcpGateway === undefined
           ? null
-          : await this.mcpGateway.forTurn({
-              runId,
-              memberId: node.id,
-              projectId:
-                (await this.runDao.getById(runId, this.em.fork()))?.projectId ??
-                null,
-              agent: node.agent,
-              configDir: node.configDir ?? null,
-              cwd: turnCwd,
-              memberDisabled: node.mcpRegistryDisabled ?? [],
-              readOnly: false,
-            });
+          : await preparing(
+              this.mcpGateway.forTurn({
+                runId,
+                memberId: node.id,
+                projectId:
+                  (await this.runDao.getById(runId, this.em.fork()))
+                    ?.projectId ?? null,
+                agent: node.agent,
+                configDir: node.configDir ?? null,
+                cwd: turnCwd,
+                memberDisabled: node.mcpRegistryDisabled ?? [],
+                readOnly: false,
+              }),
+            );
       const gatewayNotes = gatewayNotesRow(gateway?.notes ?? []);
       if (gatewayNotes !== null) {
         await this.noteOnRun(runId, node.id, gatewayNotes);
@@ -9107,6 +9175,7 @@ export class TeamExecutorService
       }
       let handle: AgentTurnHandle;
       try {
+        assertNotStopped();
         handle = this.sessions.startTurn(
           sessionKey,
           adapter,
@@ -9823,7 +9892,7 @@ export class TeamExecutorService
       > => {
         for (;;) {
           if (stopped || cancelRequested) {
-            throw new Error('Team stopped before the agent could launch.');
+            throw new Error(STOPPED_BEFORE_LAUNCH);
           }
           const attempt = attempts[index]!;
           conversationNodes.set(node.id, attempt.node);
@@ -10301,6 +10370,7 @@ export class TeamExecutorService
                 }
               : undefined,
           );
+          startingCalls.set(callId, new AbortController());
           ({ handle, finish, endedAs, retireCards } = await beginAgentTurn(
             callee,
             prompt,
@@ -10318,19 +10388,23 @@ export class TeamExecutorService
             ? sweepApprovals(callee.id)
             : null;
           endConversationTurn(calleeCaller);
-          const outcome: CalleeTurnOutcome = {
-            status: 'failed',
-            finalText: null,
-            // geniro's own side: nothing about the work was wrong, so the
-            // caller's right move is one retry.
-            ...geniroSideFailure(
-              `turn start failed: ${err instanceof Error ? err.message : String(err)}`,
-            ),
-            sessionId: null,
-          };
-          const handedOn = leftForBoot()
-            ? false
-            : (handsOn?.(outcome, false) ?? false);
+          const stopped = callStopped();
+          const outcome: CalleeTurnOutcome = stopped
+            ? stoppedOutcome(null)
+            : {
+                status: 'failed',
+                finalText: null,
+                // geniro's own side: nothing about the work was wrong, so the
+                // caller's right move is one retry.
+                ...geniroSideFailure(
+                  `turn start failed: ${err instanceof Error ? err.message : String(err)}`,
+                ),
+                sessionId: null,
+              };
+          const handedOn =
+            stopped || leftForBoot()
+              ? false
+              : (handsOn?.(outcome, false) ?? false);
           enqueue(async () => {
             await recordSwept?.();
             // An attempt the pool hands on writes no ending: the call has
@@ -10344,9 +10418,9 @@ export class TeamExecutorService
                 runId,
                 callee.id,
                 {
-                  status: 'failed',
+                  status: outcome.status,
                   endedAt: Date.now(),
-                  error: 'turn start failed',
+                  error: stopped ? null : 'turn start failed',
                 },
                 em,
               )
@@ -10358,11 +10432,13 @@ export class TeamExecutorService
             await endStretchInCall(callee.id, callId).catch(() => {});
             await persistItem(callee.id, 'status', null, {
               nodeId: callee.id,
-              status: 'failed',
+              status: outcome.status,
               ...(callId ? { callId } : {}),
             }).catch(() => {});
           });
           return { outcome, handedOn, hold: null };
+        } finally {
+          startingCalls.delete(callId);
         }
         subTurns.set(callId, { handle, callee, conversationId });
         conversationNodes.set(calleeCaller, callee);
@@ -11795,6 +11871,7 @@ export class TeamExecutorService
           cancelCalleeTurn: (callId) => {
             cancelledCalls.add(callId);
             queuedStarts.get(callId)?.abort();
+            startingCalls.get(callId)?.abort();
             const subTurn = subTurns.get(callId);
             subTurn?.handle.cancel();
             return subTurn !== undefined;

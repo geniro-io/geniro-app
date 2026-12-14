@@ -202,6 +202,37 @@ describe('McpServerRuntime.stateOf', () => {
     });
   });
 
+  it('never calls a server signed out because the Keychain did not answer, and waits on it once for all of them', async () => {
+    const h = harness();
+    for (const name of ['first', 'second']) {
+      await putServer(h.store, null, name, {
+        kind: 'remote',
+        url: URL_A,
+        auth: 'oauth',
+      });
+    }
+    h.keychain.answering = false;
+    h.keychain.calls.length = 0;
+
+    for (const name of ['first', 'second']) {
+      expect(await stateOf(h, null, name)).toMatchObject({
+        status: 'failed',
+        detail: expect.stringContaining('macOS isn’t giving Geniro the keys'),
+        signInProblem: null,
+      });
+      expect(
+        await h.runtime.signedIn(
+          null,
+          await h.store.files(null).getOrThrow(name),
+        ),
+      ).toBe(true);
+      await expect(h.runtime.launch(null, name, '/work')).rejects.toThrow(
+        'macOS isn’t giving Geniro the keys',
+      );
+    }
+    expect(h.keychain.calls).toHaveLength(1);
+  });
+
   it('reports keys_missing, with how many keys the Keychain lacks and which', async () => {
     const h = harness();
     await putServer(h.store, null, 'one', {

@@ -2,7 +2,13 @@ import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
-import type { LoginSession, LogoutResult, NeededSignIns } from '../auth.types';
+import { SavedLoginService } from '../../agents/services/saved-login.service';
+import type {
+  LoginSession,
+  LogoutResult,
+  NeededSignIns,
+  SavedLoginCheck,
+} from '../auth.types';
 import {
   CliAuthQueryDto,
   LoginCodeBodyDto,
@@ -11,6 +17,8 @@ import {
   McpLoginQueryDto,
   NeededSignInsDto,
   NeededSignInsQueryDto,
+  SavedLoginCheckBodyDto,
+  SavedLoginCheckDto,
 } from '../dto/cli-auth.dto';
 import { CliAuthService } from '../services/cli-auth.service';
 import { NeededSignInsService } from '../services/needed-sign-ins.service';
@@ -33,6 +41,7 @@ export class CliAuthController {
   constructor(
     private readonly auth: CliAuthService,
     private readonly needed: NeededSignInsService,
+    private readonly savedLogins: SavedLoginService,
   ) {}
 
   /**
@@ -45,6 +54,24 @@ export class CliAuthController {
   @ZodResponse({ status: 200, type: NeededSignInsDto })
   readNeeded(@Body() body: NeededSignInsQueryDto): NeededSignIns {
     return this.needed.read(body);
+  }
+
+  /**
+   * Ask macOS once more for an account's saved login. Handed over again, the
+   * account stops reading as signed out on every client.
+   */
+  @Post('saved-login/check')
+  @ApiOperation({ operationId: 'checkSavedLogin' })
+  @ZodResponse({ status: 200, type: SavedLoginCheckDto })
+  async checkSavedLogin(
+    @Body() body: SavedLoginCheckBodyDto,
+  ): Promise<SavedLoginCheck> {
+    return {
+      loginUnreadable: await this.savedLogins.recheck(
+        body.agent,
+        body.configDir,
+      ),
+    };
   }
 
   @Post('logout')

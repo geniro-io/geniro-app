@@ -14,7 +14,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import {
@@ -6162,6 +6162,22 @@ describe('ClaudeAdapter — a prompt-cache warm-up turn', () => {
       .find((event) => event.type === 'turn_complete');
 
     expect(done?.type === 'turn_complete' ? done.usage?.costUsd : null).toBe(3);
+  });
+});
+
+describe('ClaudeAdapter.savedLoginItem', () => {
+  it('names the Keychain item claude keeps each profile’s login in', () => {
+    const adapter = new ClaudeAdapter();
+    const account = userInfo().username;
+
+    expect(adapter.savedLoginItem(null)).toEqual({
+      service: 'Claude Code-credentials',
+      account,
+    });
+    expect(adapter.savedLoginItem('/cfg/work')).toEqual({
+      service: 'Claude Code-credentials-7e4f61cd',
+      account,
+    });
   });
 });
 

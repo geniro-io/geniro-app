@@ -50,7 +50,9 @@ afterEach(() => {
   container = null;
 });
 
-function render(options: { busy?: boolean; remote?: boolean } = {}): {
+function render(
+  options: { busy?: boolean; remote?: boolean; failure?: UpdateFailure } = {},
+): {
   el: HTMLDivElement;
   onRetry: ReturnType<typeof vi.fn>;
   onOpenLog: ReturnType<typeof vi.fn>;
@@ -94,9 +96,31 @@ describe('UpdateFailureRow', () => {
     ).toBe('Check your internet connection, proxy or VPN, then press Retry.');
     expect(
       el.querySelector('[data-slot="update-failure-error"]')?.textContent,
-    ).toBe(
-      'fetch failed: getaddrinfo ENOTFOUND objects.githubusercontent.com (ENOTFOUND)',
-    );
+    ).toBe('fetch failed: getaddrinfo ENOTFOUND objects.githubusercontent.com');
+  });
+
+  it('adds a code the error does not name', () => {
+    const { el } = render({
+      failure: { ...FAILURE, error: 'socket hang up', code: 'ECONNRESET' },
+    });
+
+    expect(
+      el.querySelector('[data-slot="update-failure-error"]')?.textContent,
+    ).toBe('socket hang up (ECONNRESET)');
+  });
+
+  it('does not repeat a code the error already names', () => {
+    const { el } = render({
+      failure: {
+        ...FAILURE,
+        error: 'release feed returned HTTP 403 (x-ratelimit-remaining 0)',
+        code: 'HTTP 403',
+      },
+    });
+
+    expect(
+      el.querySelector('[data-slot="update-failure-error"]')?.textContent,
+    ).toBe('release feed returned HTTP 403 (x-ratelimit-remaining 0)');
   });
 
   it('retries on a press', () => {

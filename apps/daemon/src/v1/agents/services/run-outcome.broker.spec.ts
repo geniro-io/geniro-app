@@ -45,6 +45,9 @@ interface Harness {
   /** What reading the listing throws, if anything. */
   listingError: Error | null;
   listingReads: number;
+  /** The seq of the user's newest message, and of the run's newest own turn end. */
+  userMessageSeq: number | null;
+  turnEndSeq: number | null;
 }
 
 function setUp(): Harness {
@@ -68,9 +71,21 @@ function setUp(): Harness {
     pages: [],
     listingError: null,
     listingReads: 0,
+    userMessageSeq: null,
+    turnEndSeq: null,
   };
   const em = { fork: () => em } as unknown as EntityManager;
   const itemDao = {
+    newestUserMessagePerRun: async ([runId]: string[]) =>
+      new Map(
+        harness.userMessageSeq === null
+          ? []
+          : [[runId, { seq: harness.userMessageSeq, at: '', text: '' }]],
+      ),
+    ownFlowRows: async ([window]: { after: number }[]) =>
+      harness.turnEndSeq !== null && harness.turnEndSeq > window!.after
+        ? [{ seq: harness.turnEndSeq, kind: 'turn_complete', payload: '{}' }]
+        : [],
     rowsOfKinds: async (
       _runId: string,
       kinds: readonly string[],
@@ -668,6 +683,87 @@ describe('RunOutcomeBroker — how the thread ended', () => {
       kind: 'success' as const,
       summary: 'Done.',
       needsYou: 'Merge PR #87.',
+      mainPage: null,
+    };
+    await harness.broker.recordThread('run-1', 'agent', 'agent', input);
+
+    expect(
+      await harness.broker.recordThread('run-1', 'agent', 'agent', input),
+    ).toEqual({ status: 'unchanged', seq: 101 });
+    expect(harness.rows).toHaveLength(1);
+  });
+
+  it.each([
+    ['the user wrote to the thread', { userMessageSeq: 110 }],
+    ['a turn of its own ended', { turnEndSeq: 110 }],
+  ])(
+    'records the same outcome again once %s after it, so what it asks stands again',
+    async (_what, moved) => {
+      const harness = setUp();
+      harness.broker.register('run-1', 'agent', sinkFor(harness));
+      const input = {
+        kind: 'partial' as const,
+        summary: 'Waiting on the merge.',
+        needsYou: 'Merge PR #87.',
+        mainPage: null,
+      };
+      await harness.broker.recordThread('run-1', 'agent', 'agent', input);
+      Object.assign(harness, moved);
+
+      expect(
+        await harness.broker.recordThread('run-1', 'agent', 'agent', input),
+      ).toEqual({ status: 'recorded', seq: 102 });
+      expect(JSON.parse(harness.run!.threadOutcome!)).toMatchObject({
+        seq: 102,
+        needsYou: 'Merge PR #87.',
+      });
+    },
+  );
+
+  it('writes nothing for a plain outcome repeated after a turn of its own ended', async () => {
+    const harness = setUp();
+    harness.broker.register('run-1', 'agent', sinkFor(harness));
+    const input = {
+      kind: 'success' as const,
+      summary: 'Done.',
+      needsYou: null,
+      mainPage: null,
+    };
+    await harness.broker.recordThread('run-1', 'agent', 'agent', input);
+    harness.turnEndSeq = 110;
+
+    expect(
+      await harness.broker.recordThread('run-1', 'agent', 'agent', input),
+    ).toEqual({ status: 'unchanged', seq: 101 });
+    expect(harness.rows).toHaveLength(1);
+  });
+
+  it('records a plain outcome again once the user wrote after it', async () => {
+    const harness = setUp();
+    harness.broker.register('run-1', 'agent', sinkFor(harness));
+    const input = {
+      kind: 'success' as const,
+      summary: 'Done.',
+      needsYou: null,
+      mainPage: null,
+    };
+    await harness.broker.recordThread('run-1', 'agent', 'agent', input);
+    harness.userMessageSeq = 110;
+
+    expect(
+      await harness.broker.recordThread('run-1', 'agent', 'agent', input),
+    ).toEqual({ status: 'recorded', seq: 102 });
+  });
+
+  it('writes nothing for a repeat when only what came before the record moved', async () => {
+    const harness = setUp();
+    harness.broker.register('run-1', 'agent', sinkFor(harness));
+    harness.userMessageSeq = 90;
+    harness.turnEndSeq = 95;
+    const input = {
+      kind: 'success' as const,
+      summary: 'Done.',
+      needsYou: null,
       mainPage: null,
     };
     await harness.broker.recordThread('run-1', 'agent', 'agent', input);

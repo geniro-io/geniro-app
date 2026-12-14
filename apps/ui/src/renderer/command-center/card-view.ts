@@ -36,6 +36,8 @@ export type ThreadCardView = Omit<
 
 const DAY_MS = 24 * 60 * 60_000;
 
+const NO_DECISIONS: ReadonlySet<string> = new Set();
+
 /** A thread nobody touched for this many whole days wears an idle mark. */
 export const IDLE_AFTER_DAYS = 3;
 
@@ -153,25 +155,26 @@ export function statusTextOf(
 }
 
 /**
- * How the flag its agent raised is drawn while it stands: beside the live
- * state of a thread that works or waits on a monitor, alone on one that
- * settled with nothing out; none on a thread asking the user (its question
- * is what it waits on) or one that failed. The user's next message and
- * Dismiss lower it on every surface, so the graph needs no dismissal reading
- * of its own.
+ * How a thread that waits on the user's decision is drawn: a flag its agent
+ * raised stands beside the live state of a thread that works or waits on a
+ * monitor, and alone on one that settled with nothing out, as does a
+ * recorded outcome's `needsYou` while its Inbox card waits (`decides`,
+ * `boardWaitsOf`, the Chats header's own reading); none on a thread asking
+ * the user (its question is what it waits on) or one that failed.
  */
 function flagMarkOf(
   card: CommandCenterCard,
   status: ThreadCardStatus,
+  decides: boolean,
 ): ThreadFlagMark | null {
-  if (
-    (card.run.flag ?? null) === null ||
-    status === 'waiting' ||
-    status === 'failed'
-  ) {
+  if (status === 'waiting' || status === 'failed') {
     return null;
   }
-  return status === 'working' || status === 'monitoring' ? 'beside' : 'alone';
+  const flagged = (card.run.flag ?? null) !== null;
+  if (status === 'working' || status === 'monitoring') {
+    return flagged ? 'beside' : null;
+  }
+  return flagged || decides ? 'alone' : null;
 }
 
 function statusOf(card: CommandCenterCard): ThreadCardStatus {
@@ -325,6 +328,7 @@ export function threadIdentitiesOf(
   teams: ReadonlyMap<string, TeamFace>,
   now: number,
   projectColors: ReadonlyMap<string, ProfileColor>,
+  decisions: ReadonlySet<string> = NO_DECISIONS,
 ): ReadonlyMap<string, ThreadIdentity> {
   const threads = cards.map((card): [string, ThreadIdentity] => [
     card.run.id,
@@ -336,6 +340,7 @@ export function threadIdentitiesOf(
         teams,
         now,
         projectColors,
+        decisions,
       ),
     ),
   ]);
@@ -427,11 +432,12 @@ export function threadCardViewOf(
   teams: ReadonlyMap<string, TeamFace>,
   now: number,
   projectColors: ReadonlyMap<string, ProfileColor> = new Map(),
+  decisions: ReadonlySet<string> = NO_DECISIONS,
 ): ThreadCardView {
   const lastAt = card.run.lastActivityAt ?? card.run.createdAt;
   const status = statusOf(card);
   const attention = attentionOf(card, now);
-  const flag = flagMarkOf(card, status);
+  const flag = flagMarkOf(card, status, decisions.has(card.run.id));
   return {
     ...threadNameOf(card, identities, teams, projectColors),
     runId: card.run.id,

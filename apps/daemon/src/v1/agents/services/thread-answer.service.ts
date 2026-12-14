@@ -12,6 +12,7 @@ import { AnswerMessageSchema } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { asRecord, parseJsonColumn } from '../utils/json-util';
 import { messageText } from '../utils/message-preview';
+import { isOwnTurnEnd } from '../utils/own-turn-end';
 import {
   type AgentMessage,
   finalMessageOf,
@@ -88,16 +89,6 @@ export interface ThreadEnding {
   quiet: boolean;
   /** The agent had said its work is done, so a command still running is not what it waits for. */
   answered: boolean;
-}
-
-/** The end of one of the thread's own turns, never the row a team run closes its pass with. */
-function isOwnTurnEnd(row: OwnFlowRow): boolean {
-  const payload = asRecord(parseJsonColumn(row.payload));
-  const reason = payload?.stopReason;
-  return (
-    payload?.insideTurn !== true &&
-    !(typeof reason === 'string' && reason.startsWith('team_'))
-  );
 }
 
 function endsTurn(row: OwnFlowRow): boolean {

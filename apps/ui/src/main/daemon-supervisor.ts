@@ -1035,7 +1035,7 @@ export class DaemonSupervisor {
     // is why flipping the setting respawns.
     //
     // The host is spelled out rather than left to node's default: a bare
-    // `--inspect=9229` binds 127.0.0.1 today, but the debugger port is the one
+    // `--inspect=<port>` binds 127.0.0.1 today, but the debugger port is the one
     // place in this app where "probably loopback" is not good enough, since
     // anything that reaches it runs arbitrary code inside the daemon.
     const inspectArgs = resolveDaemonInspect(

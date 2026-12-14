@@ -292,3 +292,86 @@ describe('fetchLatestRelease', () => {
     });
   });
 });
+
+describe('fetchLatestRelease once the API refuses for its request limit', () => {
+  const REPO = 'https://github.com/geniro-io/geniro-app/releases';
+  const SUMS = `${REPO}/download/v1.4.0/SHA256SUMS.txt`;
+  const DIGEST = 'a'.repeat(64);
+
+  /** The API refused, then the checksum file's redirect and body. */
+  function limited({
+    status = 403,
+    location = SUMS,
+    sums = [`${DIGEST}  Geniro-1.4.0-arm64-mac.zip`],
+  }: { status?: number; location?: string; sums?: string[] } = {}) {
+    const asked: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        asked.push(url);
+        if (url.startsWith('https://api.github.com/')) {
+          return Promise.resolve(
+            new Response('rate limit', {
+              status,
+              headers: {
+                'x-ratelimit-remaining': '0',
+                'x-ratelimit-reset': '1797265019',
+              },
+            }),
+          );
+        }
+        return Promise.resolve(
+          url.endsWith('/latest/download/SHA256SUMS.txt')
+            ? new Response(null, { status: 302, headers: { location } })
+            : new Response(`${sums.join('\n')}\n`),
+        );
+      }),
+    );
+    return asked;
+  }
+
+  it.each([403, 429])(
+    'reads the latest release off its checksum file instead (HTTP %i)',
+    async (status) => {
+      limited({ status });
+
+      expect(await fetchLatestRelease()).toEqual({
+        ok: true,
+        published: '1.4.0',
+        release: {
+          version: '1.4.0',
+          zip: {
+            name: 'Geniro-1.4.0-arm64-mac.zip',
+            url: `${REPO}/download/v1.4.0/Geniro-1.4.0-arm64-mac.zip`,
+            size: null,
+          },
+          checksums: { name: 'SHA256SUMS.txt', url: SUMS, size: null },
+        },
+      });
+    },
+  );
+
+  it.each([
+    [
+      'a redirect to another place',
+      { location: 'https://example.test/v1.4.0/SHA256SUMS.txt' },
+    ],
+    ['no archive in the file', { sums: [`${DIGEST}  Geniro-1.4.0-arm64.dmg`] }],
+    [
+      'an archive of another version',
+      { sums: [`${DIGEST}  Geniro-1.3.0-arm64-mac.zip`] },
+    ],
+  ])('keeps the refusal on %s', async (_what, given) => {
+    const asked = limited(given);
+
+    expect(await fetchLatestRelease()).toMatchObject({
+      ok: false,
+      error:
+        'release feed returned HTTP 403 (x-ratelimit-remaining 0, reset 2026-12-14T16:16:59Z)',
+      cause: expect.objectContaining({ status: 403 }),
+    });
+    expect(asked.some((url) => url.startsWith('https://example.test'))).toBe(
+      false,
+    );
+  });
+});

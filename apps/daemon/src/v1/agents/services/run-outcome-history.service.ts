@@ -9,10 +9,14 @@ import {
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { asRecord, asString, parseJsonColumn } from '../utils/json-util';
+import { isOwnTurnEnd } from '../utils/own-turn-end';
 import { pullRequestOutcomeKey } from '../utils/pull-request-ref';
 import { parseRunOutcomePayload } from '../utils/run-outcome-payload';
 import { outcomeHistoryFigures } from '../utils/run-outcomes';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
+
+/** The newest turn ends past a record read for one of the run's own. */
+const TURN_ENDS_LOOKED = 8;
 
 /**
  * How many questions one question card put to the user: its normalized
@@ -142,6 +146,32 @@ export class RunOutcomeHistoryService {
       }))
       .sort((a, b) => (b.outcomes[0]?.seq ?? 0) - (a.outcomes[0]?.seq ?? 0));
     return { pullRequests, questionsAsked: askedBefore(cards, undefined) };
+  }
+
+  /**
+   * Whether repeating the record at `seq` is news. A turn that ended since counts
+   * only for a record that `asks`: the turn writing now is then a later one,
+   * which sets the standing question aside when it ends.
+   */
+  async repeatIsNews(
+    runId: string,
+    seq: number,
+    asks: boolean,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const em = txEm ?? this.em.fork();
+    const newest = await this.itemDao.newestUserMessagePerRun([runId], em);
+    if ((newest.get(runId)?.seq ?? 0) > seq) {
+      return true;
+    }
+    if (!asks) {
+      return false;
+    }
+    const ends = await this.itemDao.ownFlowRows(
+      [{ runId, kind: 'turn_complete', after: seq, newest: TURN_ENDS_LOOKED }],
+      em,
+    );
+    return ends.some(isOwnTurnEnd);
   }
 
   private async questionCards(

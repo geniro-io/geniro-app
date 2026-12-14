@@ -57,7 +57,9 @@ export function UpdateFailureRow({
         <p
           data-slot="update-failure-error"
           className="m-0 font-mono text-[11.5px] leading-[1.45] break-words text-muted-foreground">
-          {failure.code ? `${failure.error} (${failure.code})` : failure.error}
+          {failure.code && !failure.error.includes(failure.code)
+            ? `${failure.error} (${failure.code})`
+            : failure.error}
         </p>
         <p className="m-0 text-[12px] leading-[1.45] break-words text-muted-foreground">
           {localTime(failure.at)} · Geniro {version} · Log:{' '}

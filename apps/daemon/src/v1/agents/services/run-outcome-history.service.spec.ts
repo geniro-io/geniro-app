@@ -201,4 +201,58 @@ describe('RunOutcomeHistoryService', () => {
       ),
     ).toEqual({ pullRequests: [], questionsAsked: 6 });
   });
+
+  const INSIDE_AND_PASS = [
+    '{"insideTurn":true}',
+    '{"stopReason":"team_completed"}',
+  ];
+
+  it.each([
+    ['nothing came after it', true, null, [], false],
+    ['the user wrote after it', false, 11, [], true],
+    ['the user wrote before it', true, 9, [], false],
+    [
+      'a turn of the run’s own ended after one that asks',
+      true,
+      null,
+      ['{}'],
+      true,
+    ],
+    [
+      'a turn of the run’s own ended after one that asks nothing',
+      false,
+      null,
+      ['{}'],
+      false,
+    ],
+    [
+      'only a continuation inside a turn and a team pass closing followed one that asks',
+      true,
+      null,
+      INSIDE_AND_PASS,
+      false,
+    ],
+  ])(
+    'says whether repeating a record is news when %s',
+    async (_what, asks, userSeq, turnEnds, news) => {
+      const em = { fork: () => em } as unknown as EntityManager;
+      const itemDao = {
+        newestUserMessagePerRun: async () =>
+          new Map(
+            userSeq === null
+              ? []
+              : [['run-1', { seq: userSeq, at: '', text: '' }]],
+          ),
+        ownFlowRows: async ([window]: { after: number }[]) =>
+          window!.after === 10 ? turnEnds.map((payload) => ({ payload })) : [],
+      } as unknown as ItemDao;
+      const history = new RunOutcomeHistoryService(
+        em,
+        itemDao,
+        {} as unknown as AgentAdapterRegistry,
+      );
+
+      expect(await history.repeatIsNews('run-1', 10, asks)).toBe(news);
+    },
+  );
 });

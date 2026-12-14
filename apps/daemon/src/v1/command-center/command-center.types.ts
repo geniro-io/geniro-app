@@ -55,7 +55,9 @@ export const CommandCenterCardSchema = z
     activity: z
       .string()
       .nullable()
-      .describe('What the thread is doing now, one line'),
+      .describe(
+        "The thread's newest words, or a finished one's report, cut short; markdown and line breaks as written, which the card draws as plain text",
+      ),
     report: z
       .string()
       .nullable()

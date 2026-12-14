@@ -7,7 +7,7 @@ import { ThreadHead, type ThreadIdentity } from '../components/thread-head';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import { plainMarkdownText } from './brief-text';
+import { plainPreview } from './brief-text';
 import { formatDateTime, formatRelativeTime } from './relative-time';
 import { threadStatusPhrase } from './run-status';
 import {
@@ -215,9 +215,7 @@ function ThreadMessage({
   rail: string;
 }): React.JSX.Element | null {
   const message =
-    thread.lastMessage === null
-      ? ''
-      : plainMarkdownText(thread.lastMessage).trim();
+    thread.lastMessage === null ? '' : plainPreview(thread.lastMessage);
   if (message === '') {
     return null;
   }

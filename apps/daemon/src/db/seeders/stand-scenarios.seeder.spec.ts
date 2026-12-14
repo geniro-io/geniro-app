@@ -2592,6 +2592,55 @@ describe('StandScenariosSeeder', () => {
       }
     }, 20_000);
 
+    it.each([
+      [
+        '',
+        expect.objectContaining({ needs_you: expect.stringContaining('#88') }),
+      ],
+      [
+        ' --plain',
+        expect.not.objectContaining({ needs_you: expect.anything() }),
+      ],
+    ])(
+      'records the same outcome again on every later message%s',
+      async (flag, recorded) => {
+        await seed(['command-center']);
+        const geniro = await openGeniroStandIn();
+        const stream = openStub(join(userDataRoot, 'stand-cli', 'claude'), [
+          ...STUB_ARGV,
+          '--mcp-config',
+          geniro.config,
+        ]);
+        try {
+          stream.child.stdin.write(
+            userText(`${STAND_STUB_PROMPTS.outcomeAgain}${flag}`),
+          );
+          await until(
+            () => resultsOf(stream.lines).length === 1,
+            'the turn that records and watches',
+          );
+          stream.child.stdin.write(userText('Any news?'));
+          await until(
+            () => resultsOf(stream.lines).length === 2,
+            'the turn that records again',
+          );
+          stream.child.stdin.end();
+          expect(await stream.exit).toBe(0);
+          const calls = geniro.toolCalls();
+          expect(calls.map((call) => call.name)).toEqual([
+            'record_outcome',
+            'monitor',
+            'record_outcome',
+          ]);
+          expect(calls[0]?.arguments).toEqual(recorded);
+          expect(calls[2]?.arguments).toEqual(calls[0]?.arguments);
+        } finally {
+          await geniro.close();
+        }
+      },
+      20_000,
+    );
+
     it('works a team call until the release file exists, then ends its turn', async () => {
       await seed(['command-center']);
       const stub = join(userDataRoot, 'stand-cli', 'claude');

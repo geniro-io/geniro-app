@@ -8,6 +8,7 @@ import { ChatService } from '../../agents/services/chat.service';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
+import { previewCut } from '../../agents/utils/message-preview';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import {
@@ -31,8 +32,6 @@ import {
   threadReportOf,
 } from '../utils/thread-report';
 
-const ACTIVITY_MAX = 140;
-
 /** The threads a board shows, read once, before anything is folded. */
 export interface ActiveThreads {
   managerRunId: string | null;
@@ -49,14 +48,17 @@ function isAtRest(
   );
 }
 
+/**
+ * The card's line of a thread's newest words, markdown and line breaks as
+ * written: the renderer strips the markdown line by line.
+ */
 function activityOf(text: string | null): string | null {
-  const line = text?.replace(/\s+/g, ' ').trim() ?? '';
-  if (line === '') {
+  const words = text?.trim() ?? '';
+  if (words === '') {
     return null;
   }
-  return line.length > ACTIVITY_MAX
-    ? `${line.slice(0, ACTIVITY_MAX - 1)}…`
-    : line;
+  const cut = previewCut(words);
+  return cut.length < words.length ? `${cut}…` : cut;
 }
 
 /**

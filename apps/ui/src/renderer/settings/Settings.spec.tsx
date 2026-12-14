@@ -1109,6 +1109,36 @@ describe('Settings updates section', () => {
     );
   });
 
+  it('only checks again on Retry of a scheduled check that failed, never installing', async () => {
+    const offer = updateState({ phase: 'available', version: '0.2.0' });
+    geniro.getUpdateState.mockResolvedValue({
+      ...offer,
+      lastFailure: {
+        step: 'check',
+        reason: 'http',
+        error: 'release feed returned HTTP 504',
+        code: 'HTTP 504',
+        path: null,
+        at: '2026-12-04T10:15:00.000Z',
+        fromVersion: '0.1.0',
+        toVersion: null,
+        neededBytes: null,
+        freeBytes: null,
+      },
+    });
+    geniro.checkForUpdates.mockResolvedValueOnce(offer);
+    await mount('general');
+
+    await act(async () => {
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent?.trim() === 'Retry')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(geniro.checkForUpdates).toHaveBeenCalled();
+    expect(geniro.installUpdate).not.toHaveBeenCalled();
+  });
+
   it('shows no last update attempt when no update has failed', async () => {
     await mount('general');
 
@@ -2458,6 +2488,9 @@ describe('Settings diagnostics section', () => {
 
     const section = inspectToggle().closest('section')!;
     expect(section.textContent).toContain(`127.0.0.1:${DAEMON_INSPECT_PORT}`);
+    // The port is not node's default, so Chrome has to be told about it.
+    expect(section.textContent).toContain('127.0.0.1:47619');
+    expect(section.textContent).toContain('chrome://inspect → Configure');
   });
 });
 

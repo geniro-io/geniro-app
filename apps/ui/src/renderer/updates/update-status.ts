@@ -124,7 +124,10 @@ export function updateStatusLine(state: UpdateState): string {
     case 'checking':
       return 'Checking for updates…';
     case 'up-to-date':
-      return `Up to date (v${state.currentVersion}).`;
+      // A scheduled check that fails leaves the phase where it was.
+      return state.lastFailure?.step === 'check'
+        ? `Last check failed (v${state.currentVersion}).`
+        : `Up to date (v${state.currentVersion}).`;
     case 'available':
       return `Geniro ${state.version} is available.`;
     case 'downloading':

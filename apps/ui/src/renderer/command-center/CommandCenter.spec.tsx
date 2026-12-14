@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
+import { boardCard } from '../__fixtures__/board-cards';
 import { rowMenuLabels } from '../__tests__/row-menu';
 import type * as chatsUseThreadPullRequestsModule from '../chats/use-thread-pull-requests';
 import type { WorkingThread } from '../chats/working-threads-card';
@@ -2883,5 +2884,33 @@ describe('CommandCenter — the board error strip', () => {
         .click();
     });
     expect(board.retry).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('CommandCenter — a finish that asks for a decision', () => {
+  const tileOf = () => probes.graph!.threads[0]!.view;
+
+  it('says so on its tile until the user dismisses that finish', async () => {
+    fakes.board = boardOf([
+      boardCard('run-a', {
+        column: 'done',
+        outcome: { summary: 'Ready.', needsYou: 'Decide whether to merge.' },
+      }),
+    ]);
+    await renderPage();
+
+    expect(tileOf()).toMatchObject({
+      statusText: 'Needs your decision',
+      flag: 'alone',
+    });
+
+    fakes.managerNotices = {
+      ...managerNoticesOf(0),
+      doneDismissedFinish: new Map([['run-a', 'fk-run-a']]),
+    };
+    await renderPage();
+
+    expect(tileOf()).toMatchObject({ flag: null });
+    expect(tileOf().statusText).not.toBe('Needs your decision');
   });
 });

@@ -273,7 +273,7 @@ describe('CommandCenterService.board', () => {
     await db.seedTask('with-outcome', 'done');
     await seedChatAged('user-only', HOUR);
     await db.seedTask('user-only', 'done');
-    const longReport = `Rebased on main\n\n${'All checks pass. '.repeat(12)}`;
+    const longReport = `# Rebased on main\n\n- ${'All checks pass. '.repeat(30)}`;
     await seedChatAged('long-report', HOUR);
     await db.seedItem(
       'long-report',
@@ -289,8 +289,8 @@ describe('CommandCenterService.board', () => {
     const long = board.cards.find((card) => card.run.id === 'long-report');
 
     expect(long?.report).toBe(longReport.trim());
-    expect(long?.activity).toHaveLength(140);
-    expect(long?.activity).toMatch(/^Rebased on main All checks pass\. .*…$/);
+    // Line breaks stand, so the card can strip the markdown line by line.
+    expect(long?.activity).toBe(`${longReport.slice(0, 400)}…`);
     expect(
       Object.fromEntries(
         board.cards

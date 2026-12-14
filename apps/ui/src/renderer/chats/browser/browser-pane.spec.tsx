@@ -251,6 +251,38 @@ describe('BrowserPane', () => {
     );
   });
 
+  it('measures the page from a box with no border of its own, so its still moves nothing', async () => {
+    await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
+
+    expect(container.querySelector('[role="tabpanel"]')?.className).not.toMatch(
+      /(^|\s)border(-|\s|$)/,
+    );
+  });
+
+  it('stands the still in the whole-pixel box main gives the view', async () => {
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(
+      () => new DOMRect(10.625, 20.25, 300.5, 200.5),
+    );
+    await render(
+      <>
+        <BrowserPane runId={RUN} visible onClose={() => undefined} />
+        <Dialog open onClose={() => undefined} title="Sure?">
+          Confirm
+        </Dialog>
+      </>,
+    );
+
+    const box = container.querySelector<HTMLElement>(
+      '[data-slot="browser-still"]',
+    )!.parentElement!.style;
+    expect([box.left, box.top, box.right, box.bottom]).toEqual([
+      '0.375px',
+      '-0.25px',
+      '-0.875px',
+      '-0.25px',
+    ]);
+  });
+
   it('asks for the page to take the keyboard when the user presses on its still', async () => {
     const focus = vi.fn(() => Promise.resolve());
     overrides.browserFocus = focus;

@@ -555,17 +555,22 @@ export function BrowserPane({
             ? undefined
             : tabPanelId(`browser-${runId}`, active.id)
         }
-        className="relative min-h-0 flex-1 overflow-y-auto border-t border-border">
+        className={cn(
+          'relative min-h-0 flex-1',
+          still === null ? 'overflow-y-auto' : 'overflow-hidden',
+        )}>
         {still === null ? null : (
-          <img
-            src={still}
-            alt=""
-            data-slot="browser-still"
-            className="size-full object-cover object-left-top"
-            onMouseDown={() => {
-              window.geniro.browserFocus(runId).catch(() => undefined);
-            }}
-          />
+          <div className="absolute" style={still.box}>
+            <img
+              src={still.src}
+              alt=""
+              data-slot="browser-still"
+              className="size-full object-cover object-left-top"
+              onMouseDown={() => {
+                window.geniro.browserFocus(runId).catch(() => undefined);
+              }}
+            />
+          </div>
         )}
         {active?.authRequest ? (
           <BrowserAuthPrompt

@@ -8,6 +8,28 @@ import {
   useAnyOverlayOpen,
 } from '../../components/browser-occlusion';
 
+export interface BrowserStill {
+  src: string;
+  /** Insets from the placeholder to the whole-pixel box main gave the view. */
+  box: { left: number; top: number; right: number; bottom: number };
+}
+
+/** Main rounds the view's bounds, so the still takes the same box or the page moves as they swap. */
+function viewBox(element: HTMLElement | null): BrowserStill['box'] {
+  if (element === null) {
+    return { left: 0, top: 0, right: 0, bottom: 0 };
+  }
+  const rect = element.getBoundingClientRect();
+  const x = Math.round(rect.left);
+  const y = Math.round(rect.top);
+  return {
+    left: x - rect.left,
+    top: y - rect.top,
+    right: rect.left + rect.width - (x + Math.round(rect.width)),
+    bottom: rect.top + rect.height - (y + Math.round(rect.height)),
+  };
+}
+
 function sameBounds(a: BrowserBounds | null, b: BrowserBounds | null): boolean {
   return (
     a === b ||
@@ -31,10 +53,10 @@ export function useBrowserView(
   runId: string,
   placeholder: RefObject<HTMLElement | null>,
   wanted: boolean,
-): { still: string | null } {
+): { still: BrowserStill | null } {
   const overlayOpen = useAnyOverlayOpen();
   const [covered, setCovered] = useState(false);
-  const [still, setStill] = useState<string | null>(null);
+  const [still, setStill] = useState<BrowserStill | null>(null);
 
   useEffect(() => {
     if (!wanted || !overlayOpen) {
@@ -50,14 +72,18 @@ export function useBrowserView(
       .catch(() => null)
       .then((capture) => {
         if (!cancelled) {
-          setStill(capture);
+          setStill(
+            capture === null
+              ? null
+              : { src: capture, box: viewBox(placeholder.current) },
+          );
           setCovered(true);
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [runId, wanted, overlayOpen]);
+  }, [runId, wanted, overlayOpen, placeholder]);
 
   const showing = wanted && !covered;
 

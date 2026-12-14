@@ -2056,6 +2056,29 @@ describe('CallBlock', () => {
     expect(container.textContent).toContain('1 waiting');
   });
 
+  it('says what the callee does on a line of its own on a phone, working as well as waiting', () => {
+    // jsdom computes no layout, so the classes that break the line are the observable.
+    const block = groupTranscript([
+      item('call_started', { callId: 'call-1', calleeNodeId: 'poet' }, 'orch'),
+      item(
+        'status',
+        { status: 'running', nodeId: 'poet', callId: 'call-1' },
+        'poet',
+      ),
+      item('tool_call', { id: 't1', name: 'Bash', callId: 'call-1' }, 'poet'),
+    ])[0] as CallBlockEntry;
+    act(() => root.render(<CallBlock block={block} nodes={NODES} />));
+
+    const detail = container.querySelector('[data-slot="call-detail"]')!;
+    expect(detail.classList).toContain('max-sm:flex-col');
+    const line = detail.querySelector('[data-slot="call-line-rest"]')!;
+    expect(line.classList).toContain('max-sm:w-full');
+    expect(
+      line.querySelector('[data-slot="call-phone-words"]')?.textContent,
+    ).toBe('Working · ');
+    expect(line.textContent).toContain('Poet is running Bash');
+  });
+
   it('keeps whom a waiting callee waits for before its last words, which drop whole where they do not fit', () => {
     const block = groupTranscript([
       item('call_started', { callId: 'call-1', calleeNodeId: 'poet' }, 'orch'),

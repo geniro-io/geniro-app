@@ -1061,8 +1061,8 @@ const ROLE_YIELDS_FIRST = 'flex min-w-0 shrink-[100] overflow-hidden';
  */
 const CALL_LINE_REST = 'flex min-w-[40%] flex-[1_1_0%] items-center';
 
-/** On a phone a wait takes a line of its own, whole, under who was called. */
-const WAIT_BELOW_ON_PHONE = {
+/** On a phone what the callee is doing takes a line of its own under who was called, so neither costs the other its room. */
+const STANDING_BELOW_ON_PHONE = {
   detail: 'max-sm:flex-col max-sm:items-start max-sm:gap-[2px]',
   identity: 'contents max-sm:flex max-sm:max-w-full max-sm:min-w-0',
   rest: 'max-sm:w-full max-sm:flex-none',
@@ -1143,7 +1143,7 @@ const CallRow = memo(function CallRow({
   const calleeWord = useLiveWord(THINKING_WORDS);
   const standing = callStanding(block);
   const stall = standing.status === 'stalled' ? block.stalled : null;
-  const ownLine =
+  const waits =
     standing.waiting && (standing.what !== null || standing.since !== null);
   const stateTitle =
     stall !== null
@@ -1175,15 +1175,15 @@ const CallRow = memo(function CallRow({
     ) : (
       <span
         data-slot="block-summary"
-        className={ownLine ? LAST_WORDS : 'min-w-0 truncate'}>
-        {ownLine ? '\u00a0· ' : null}
+        className={waits ? LAST_WORDS : 'min-w-0 truncate'}>
+        {waits ? '\u00a0· ' : null}
         {lineWords ?? ''}
       </span>
     );
   const identity = (
     <span
       data-slot="call-identity"
-      className={ownLine ? WAIT_BELOW_ON_PHONE.identity : 'contents'}>
+      className={STANDING_BELOW_ON_PHONE.identity}>
       <span
         data-slot="call-identity-name"
         className="max-w-[45%] shrink-0 truncate">
@@ -1205,8 +1205,8 @@ const CallRow = memo(function CallRow({
         key="handoff"
         data-slot="call-pool-handoff"
         title={block.poolHandOff.message}
-        className={ownLine ? LAST_WORDS : 'min-w-0 truncate'}>
-        {ownLine ? '\u00a0· ' : null}
+        className={waits ? LAST_WORDS : 'min-w-0 truncate'}>
+        {waits ? '\u00a0· ' : null}
         {block.poolHandOff.message}
       </span>
     ) : null,
@@ -1215,18 +1215,15 @@ const CallRow = memo(function CallRow({
   const lead = (
     <>
       <span
-        className={cn(
-          'shrink-0 whitespace-pre',
-          ownLine && WAIT_BELOW_ON_PHONE.lead,
-        )}>
-        {hasWords || ownLine || rest.length === 0 ? ' — ' : ' · '}
+        className={cn('shrink-0 whitespace-pre', STANDING_BELOW_ON_PHONE.lead)}>
+        {hasWords || waits || rest.length === 0 ? ' — ' : ' · '}
       </span>
       <span
         data-slot="call-phone-words"
         aria-hidden="true"
         className="shrink-0 whitespace-pre text-foreground/80 sm:hidden">
         {standing.words}
-        {rest.length === 0 && !ownLine ? null : ' · '}
+        {rest.length === 0 && !waits ? null : ' · '}
       </span>
     </>
   );
@@ -1235,17 +1232,18 @@ const CallRow = memo(function CallRow({
       data-slot="call-detail"
       className={cn(
         'flex min-w-0 items-center',
-        ownLine && WAIT_BELOW_ON_PHONE.detail,
+        STANDING_BELOW_ON_PHONE.detail,
       )}>
       {identity}
       <span
         data-slot="call-line-rest"
         className={cn(
           CALL_LINE_REST,
-          ownLine && cn(WAIT_THEN_WORDS, WAIT_BELOW_ON_PHONE.rest),
-          rest.length === 0 && !ownLine && 'sm:hidden',
+          waits && WAIT_THEN_WORDS,
+          STANDING_BELOW_ON_PHONE.rest,
+          rest.length === 0 && !waits && 'sm:hidden',
         )}>
-        {ownLine ? (
+        {waits ? (
           <span className="flex max-w-full min-w-0 items-center">
             {lead}
             <StandingFacts
@@ -1258,7 +1256,7 @@ const CallRow = memo(function CallRow({
         )}
         {rest.map((part, index) => (
           <Fragment key={index}>
-            {index === 0 || ownLine ? null : (
+            {index === 0 || waits ? null : (
               <span className="shrink-0 whitespace-pre"> · </span>
             )}
             {part}

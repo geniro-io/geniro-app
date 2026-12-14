@@ -1572,6 +1572,7 @@ export class TeamExecutorService
           : {}),
       });
     }
+    this.callBroker.reviewCallsWaiting(runId);
   }
 
   /**
@@ -6966,7 +6967,7 @@ export class TeamExecutorService
           callId,
           offTurn: true,
         });
-        this.callBroker.noteOffTurnWork(runId);
+        this.callBroker.reviewCallsWaiting(runId);
         return;
       }
       const status = (await this.nodeStateDao.getByRunNode(runId, memberId, em))
@@ -7018,7 +7019,7 @@ export class TeamExecutorService
         return;
       }
       this.offTurnNodes.delete(sessionKey);
-      this.callBroker.noteOffTurnWork(runId);
+      this.callBroker.reviewCallsWaiting(runId);
       try {
         await writeStretchEnding(held, endedByRow);
       } finally {
@@ -8664,7 +8665,11 @@ export class TeamExecutorService
             // rather than two.
             const blockerId = `${sessionKey}#${event.id}`;
             if (callContext) {
-              this.callBroker.noteCalleeBlocked(runId, callContext.callId);
+              this.callBroker.noteCalleeBlocked(
+                runId,
+                callContext.callId,
+                isQuestion ? 'question' : 'approval',
+              );
             }
             this.callBroker.noteCallerBlocked(runId, caller, blockerId);
             openCards.set(cardId, blockerId);
@@ -11886,6 +11891,7 @@ export class TeamExecutorService
             subTurn?.handle.cancel();
             return subTurn !== undefined;
           },
+          leadsInTurn: () => this.workingRoots.get(runId) ?? [],
           monitorsOf: (caller) =>
             this.monitors?.stillRunning(runId, caller) ?? [],
           resumeCallee: (callId, release) => {

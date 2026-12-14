@@ -1983,7 +1983,9 @@ export interface CalleeActivityWire {
   state: CallActivity['state'];
   since: string;
   doing?: string;
-  waits_for?: CallWait[];
+  waits_for?: (Pick<CallWait, 'kind' | 'what' | 'since'> & {
+    call_id?: string;
+  })[];
   last_output_at: string | null;
 }
 
@@ -3097,6 +3099,8 @@ export interface RunCallCapability {
   turnBlocked?(caller: string, blocked: boolean): void;
   /** Stop a conversation's monitors — its call is being cancelled. */
   stopMonitors?(caller: string): void;
+  /** The leads inside a turn of their own now. Absent: none is. */
+  leadsInTurn?(): Iterable<string>;
   /** The monitors a conversation has running, for what its call waits on. */
   monitorsOf?(caller: string): { description: string; startedAt: string }[];
   /**

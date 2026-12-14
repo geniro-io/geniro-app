@@ -509,7 +509,7 @@ const run1: ChatRun = {
   shellsOpen: 0,
   subagentsOut: 0,
   monitorsOpen: 0,
-  callsWaiting: false,
+  callsWaiting: null,
   newestShellOpenedAt: null,
   title: 'My chat',
   agentKind: 'claude',
@@ -6697,7 +6697,7 @@ describe('Chats team runs', () => {
     shellsOpen: 0,
     subagentsOut: 0,
     monitorsOpen: 0,
-    callsWaiting: false,
+    callsWaiting: null,
     newestShellOpenedAt: null,
     title: 'Review team',
     agentKind: null,
@@ -6787,14 +6787,19 @@ describe('Chats team runs', () => {
     expect(rowStatus(row())).toContain('running');
 
     await act(async () => {
-      emitRunStatus({ runId: 'w1', status: null, callsWaiting: true });
+      emitRunStatus({ runId: 'w1', status: null, callsWaiting: 'monitor' });
     });
     expect(rowStatus(row())).toContain('monitoring');
     expect(row()?.textContent).toContain('on a monitor');
     expect(pill()).toContain('On a monitor');
 
     await act(async () => {
-      emitRunStatus({ runId: 'w1', status: null, rootsWorking: 1 });
+      emitRunStatus({
+        runId: 'w1',
+        status: null,
+        rootsWorking: 1,
+        callsWaiting: null,
+      });
     });
     expect(rowStatus(row())).toContain('running');
     expect(pill()).not.toContain('On a monitor');
@@ -7271,7 +7276,7 @@ describe('Chats team runs', () => {
     expect(row).not.toBeNull();
     expect(
       row!
-        .querySelector('[data-slot="block-state"]')
+        .querySelector('[data-slot="call-state"]')
         ?.getAttribute('data-state'),
     ).toBe('running');
     expect(
@@ -7292,6 +7297,87 @@ describe('Chats team runs', () => {
       steps: 'true',
     });
   });
+
+  it.each([
+    {
+      state: 'stalled',
+      status: 'running' as const,
+      row: { callsWaiting: 'agents', rootsWorking: 0 },
+      activity: {
+        state: 'stalled',
+        since: new Date(Date.now() - 2_000_000).toISOString(),
+        doing: 'running pnpm test',
+        waitsFor: [],
+        lastOutputAt: null,
+      },
+      shells: [],
+      thread: 'Waiting for agents',
+      lead: 'Waiting for agents',
+      agent: 'Stalled',
+    },
+    {
+      state: 'returned with a command left running',
+      status: 'completed' as const,
+      row: { status: 'completed' as const, shellsOpen: 1, rootsWorking: 0 },
+      activity: null,
+      shells: [
+        {
+          id: 's1',
+          command: 'pnpm dev',
+          memberId: 'helper',
+          callId: 'call-5',
+          startedAt: Date.now() - 60_000,
+        },
+      ],
+      thread: 'Waiting on a command',
+      lead: 'Done',
+      agent: 'Waiting on a command',
+    },
+  ])(
+    'states a call that $state by the same words in the thread, its lead’s card and the agent’s row',
+    async ({ status, row, activity, shells, thread, lead, agent }) => {
+      api.readRunState.mockResolvedValue({
+        ...emptyRunState(),
+        calls: [
+          {
+            ...heldCall('call-5', status, 5),
+            callerConversationId: null,
+            activity,
+          },
+        ],
+        shells,
+      });
+      api.listRunItems.mockResolvedValue([wfItem(4, 'status', 'orch')]);
+      teamApi.listTeamRuns.mockResolvedValue([{ ...wfRun, ...row }]);
+      teamApi.getTeam.mockResolvedValue({
+        slug: 'review-team',
+        team: {
+          name: 'Review team',
+          members: [
+            { id: 'orch', name: 'Orch', agent: 'claude', approval: 'auto' },
+            { id: 'helper', name: 'Helper', agent: 'claude', approval: 'auto' },
+          ],
+          triggers: [{ kind: 'first-message', member: 'orch' }],
+          instructionBlocks: [],
+        },
+      });
+      const { client } = makeClient();
+      const container = await mount(client);
+      setInspectorOpen('w1', true);
+      await clickRun(container, 'Review team');
+
+      const card = (name: string): string | null | undefined =>
+        [...container.querySelectorAll('[data-slot="agent-cards"] > li')]
+          .map((each) => each.querySelector('[data-slot="agent-title"]'))
+          .find((title) => title?.textContent?.includes(name))
+          ?.querySelector('[data-slot="agent-status"]')?.textContent;
+      expect(
+        container.querySelector('[data-slot="thread-status"]')?.textContent,
+      ).toContain(thread);
+      expect(card('Orch')).toBe(lead);
+      expect(card('Helper')).toBe(agent);
+    },
+  );
 
   it('puts the working-agents chip last on the shelf, after the chips that render', async () => {
     api.readRunState.mockResolvedValue({
@@ -7441,9 +7527,9 @@ describe('Chats team runs', () => {
     });
     const state = (): string | null | undefined =>
       document.querySelector(
-        '[data-slot="call-conversation-dialog"] [data-slot="working-agent-state"]',
+        '[data-slot="call-conversation-dialog"] [data-slot="agent-standing"]',
       )?.textContent;
-    expect(state()).toBe('working');
+    expect(state()).toBe('Working');
 
     await act(async () => {
       emitItem({
@@ -7453,7 +7539,7 @@ describe('Chats team runs', () => {
       });
     });
 
-    expect(state()).toBe('finished');
+    expect(state()).toBe('Done');
   });
 
   it('reads a call the window has seen settle as a finished row, while the daemon’s list still says running', async () => {
@@ -7489,9 +7575,9 @@ describe('Chats team runs', () => {
 
     expect(
       container
-        .querySelector('[data-role="call-block"] [data-slot="block-state"]')
+        .querySelector('[data-role="call-block"] [data-slot="call-state"]')
         ?.getAttribute('data-state'),
-    ).toBe('done');
+    ).toBe('completed');
   });
 
   it('lists a call the daemon holds open whose rows are all ABOVE the window as a live instance on the Agents tab', async () => {
@@ -9724,7 +9810,7 @@ describe('Chats — handing a conversation to the user', () => {
       shellsOpen: 0,
       subagentsOut: 0,
       monitorsOpen: 0,
-      callsWaiting: false,
+      callsWaiting: null,
       newestShellOpenedAt: null,
       title: 'Review team',
       agentKind: null,
@@ -17461,7 +17547,7 @@ describe('Chats sidebar list', () => {
     // live is pinned on the derivation itself (`agent-activity.spec.ts`), and the
     // header's rendering of it in `agents-panel.spec.tsx`.
     expect(workerRowEl.textContent).not.toContain('2 active');
-    expect(workerRowEl.textContent).toContain('running');
+    expect(workerRowEl.textContent).toContain('Working');
     expect(workerRowEl.querySelector('.spinner-frames')).not.toBeNull();
 
     await act(async () => {
@@ -17499,7 +17585,7 @@ describe('Chats sidebar list', () => {
     expect(rows).toHaveLength(4);
     const workerRow = rows.find((text) => text?.includes('Worker A'));
     // One of its two turns settled — one still live, usage + ring recorded.
-    expect(workerRow).toContain('running');
+    expect(workerRow).toContain('Working');
     // The window the CLI reported on that item rides all the way to the card.
     // Read off the meter's accessible name, not the card's text: the figures
     // are hover-only now, and 45.2k of the reported 1M window is 5% — 23% is

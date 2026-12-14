@@ -149,7 +149,7 @@ describe('useRunState', () => {
     h.emitItem({ kind: 'turn_complete', payload: {} });
     await settle();
     expect(h.api.readRunState).toHaveBeenCalledTimes(1);
-    h.emitStatus({ callsWaiting: false });
+    h.emitStatus({ callsWaiting: null });
     await settle();
     expect(h.api.readRunState).toHaveBeenCalledTimes(2);
   });

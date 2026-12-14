@@ -115,6 +115,8 @@ function harness(options?: {
   currentStage?: RunCallCapability['currentStage'];
   /** Each conversation's running monitors; default: none. */
   monitorsOf?: RunCallCapability['monitorsOf'];
+  /** The leads in a turn of their own; default: none. */
+  leadsInTurn?: RunCallCapability['leadsInTurn'];
   /** Whether a hung callee turn can be stopped and continued; default: no. */
   resumeCallee?: RunCallCapability['resumeCallee'];
   /** Where the broker publishes run status; default: nowhere. */
@@ -258,6 +260,9 @@ function harness(options?: {
     ...(options?.currentStage === undefined
       ? {}
       : { currentStage: options.currentStage }),
+    ...(options?.leadsInTurn === undefined
+      ? {}
+      : { leadsInTurn: options.leadsInTurn }),
     ...(options?.monitorsOf === undefined
       ? {}
       : {
@@ -2687,7 +2692,7 @@ describe('CallBroker — a call whose callee goes quiet', () => {
         message: 'ask me something',
       });
 
-      broker.noteCalleeBlocked('run-1', 'call-1');
+      broker.noteCalleeBlocked('run-1', 'call-1', 'approval');
       // An hour on a card is a long think, not a stall.
       await vi.advanceTimersByTimeAsync(60 * 60_000);
       expect(items.some((i) => i.payload.stalledCall === true)).toBe(false);
@@ -2804,7 +2809,7 @@ describe('CallBroker — a call whose callee goes quiet', () => {
         message: 'ask me something',
       });
 
-      broker.noteCalleeBlocked('run-1', 'call-1');
+      broker.noteCalleeBlocked('run-1', 'call-1', 'approval');
       broker.noteCalleeActivity('run-1', 'call-1');
       await vi.advanceTimersByTimeAsync(30 * 60_000);
 
@@ -3159,18 +3164,37 @@ describe('CallBroker — what a call is really doing', () => {
       waitsFor: [{ kind: 'question', what: 'Which port?', since: null }],
     },
     {
-      stands: 'on a card of the user',
+      stands: 'on an approval of the user',
       stand: (broker: CallBroker) => {
-        broker.noteCalleeBlocked('run-1', 'call-1');
+        broker.noteCalleeBlocked('run-1', 'call-1', 'approval');
       },
-      waitsFor: [{ kind: 'approval', what: 'a card', since: null }],
+      waitsFor: [{ kind: 'approval', since: null }],
+    },
+    {
+      stands: 'on a question it asks the user',
+      stand: (broker: CallBroker) => {
+        broker.noteCalleeBlocked('run-1', 'call-1', 'question');
+      },
+      waitsFor: [{ kind: 'user-question', since: null }],
     },
     {
       stands: 'on commands its CLI holds the turn for',
       stand: (broker: CallBroker) => {
         broker.noteCalleeTurnHeld('run-1', 'call-1', 1, 'command');
       },
-      waitsFor: [{ kind: 'commands', what: '1 background command' }],
+      waitsFor: [{ kind: 'commands', what: '1 background command', count: 1 }],
+    },
+    {
+      stands: 'on sub-agents alone, inside its turn',
+      stand: (broker: CallBroker) => {
+        for (const toolId of ['a', 'b']) {
+          broker.noteCalleeToolStarted('run-1', 'call-1', toolId, {
+            label: 'running Agent',
+            delegate: true,
+          });
+        }
+      },
+      waitsFor: [{ kind: 'sub-agents', what: '2 sub-agents', count: 2 }],
     },
   ])('waits, and never stalls, $stands', async ({ stand, waitsFor }) => {
     const { broker, items } = harness({ launch: 'defer' });
@@ -3200,7 +3224,7 @@ describe('CallBroker — what a call is really doing', () => {
     void broker.holdCall('run-1', 'call-1');
     expect(activity(broker)).toMatchObject({
       state: 'waiting',
-      waitsFor: [{ kind: 'call', what: 'writer (call-2)' }],
+      waitsFor: [{ kind: 'call', what: 'writer', callId: 'call-2' }],
     });
     expect(broker.listThreads('run-1', 'orch')).toMatchObject({
       result: { threads: [{ callee: { state: 'waiting' } }] },
@@ -3277,43 +3301,103 @@ describe('CallBroker — what a call is really doing', () => {
     });
   });
 
-  it('announces once that a run’s calls only wait on a monitor, and once that one works again', async () => {
-    const bus = new AgentEventBus();
-    const said: (boolean | undefined)[] = [];
-    bus.allStatuses().subscribe((event) => {
-      if (event.callsWaiting !== undefined) {
-        said.push(event.callsWaiting);
-      }
-    });
-    const { broker } = harness({
-      launch: 'defer',
-      bus,
-      monitorsOf: onDeploy,
-    });
-    await asyncCall(broker);
-    expect(broker.callsWaiting('run-1')).toBe(false);
-    broker.noteCalleeTurnEnded('run-1', 'call-1');
-    void broker.holdCall('run-1', 'call-1');
-    expect(broker.callsWaiting('run-1')).toBe(true);
+  describe('what the run waits on while nobody in it works', () => {
+    const hold = (broker: CallBroker, callId = 'call-1'): void => {
+      broker.noteCalleeTurnEnded('run-1', callId);
+      void broker.holdCall('run-1', callId);
+    };
 
-    await asyncCall(broker, 'writer');
-    expect(broker.callsWaiting('run-1')).toBe(false);
-    expect(said).toEqual([true, false]);
-  });
+    it('says a monitor once its calls only wait on one, and nothing again once one works', async () => {
+      const bus = new AgentEventBus();
+      const said: unknown[] = [];
+      bus.allStatuses().subscribe((event) => {
+        if (event.callsWaiting !== undefined) {
+          said.push(event.callsWaiting);
+        }
+      });
+      const { broker } = harness({
+        launch: 'defer',
+        bus,
+        monitorsOf: onDeploy,
+      });
+      await asyncCall(broker);
+      expect(broker.callsWaiting('run-1')).toBeNull();
+      hold(broker);
+      expect(broker.callsWaiting('run-1')).toBe('monitor');
 
-  it('is not only waiting while a held call’s process works by itself', async () => {
-    let working = false;
-    const { broker } = harness({
-      launch: 'defer',
-      monitorsOf: onDeploy,
-      conversationWorksOffTurn: () => working,
+      await asyncCall(broker, 'writer');
+      expect(broker.callsWaiting('run-1')).toBeNull();
+      expect(said).toEqual(['monitor', null]);
     });
-    await asyncCall(broker);
-    broker.noteCalleeTurnEnded('run-1', 'call-1');
-    void broker.holdCall('run-1', 'call-1');
-    expect(broker.callsWaiting('run-1')).toBe(true);
-    working = true;
-    expect(broker.callsWaiting('run-1')).toBe(false);
+
+    it('says agents once its only call has stalled, until that one speaks', async () => {
+      const bus = new AgentEventBus();
+      const said: unknown[] = [];
+      bus.allStatuses().subscribe((event) => {
+        if (event.callsWaiting !== undefined) {
+          said.push(event.callsWaiting);
+        }
+      });
+      const { broker } = harness({ launch: 'defer', bus });
+      await asyncCall(broker);
+      await vi.advanceTimersByTimeAsync(10 * MINUTE);
+      expect(broker.callsWaiting('run-1')).toBe('agents');
+      broker.noteCalleeActivity('run-1', 'call-1');
+      expect(broker.callsWaiting('run-1')).toBeNull();
+      expect(said).toEqual(['agents', null]);
+    });
+
+    it('says the stall of one call over the monitor another waits on', async () => {
+      const { broker } = harness({ launch: 'defer', monitorsOf: onDeploy });
+      await asyncCall(broker);
+      hold(broker);
+      await asyncCall(broker, 'writer');
+      await vi.advanceTimersByTimeAsync(10 * MINUTE);
+      expect(broker.callsWaiting('run-1')).toBe('agents');
+    });
+
+    it('says commands for a call whose CLI holds its turn for one, and nothing for sub-agents, which work', async () => {
+      const { broker } = harness({ launch: 'defer' });
+      await asyncCall(broker);
+      broker.noteCalleeTurnHeld('run-1', 'call-1', 1, 'command');
+      expect(broker.callsWaiting('run-1')).toBe('commands');
+      broker.noteCalleeTurnHeld('run-1', 'call-1', 2, 'agent');
+      expect(broker.callsWaiting('run-1')).toBeNull();
+    });
+
+    it('counts a lead in a turn as working, except inside a wait on its calls', async () => {
+      const { broker } = harness({
+        launch: 'defer',
+        monitorsOf: onDeploy,
+        leadsInTurn: () => ['orch'],
+      });
+      await asyncCall(broker);
+      hold(broker);
+      expect(broker.callsWaiting('run-1')).toBeNull();
+      const waiting = broker.awaitAgent('run-1', 'orch', {
+        call_id: 'call-1',
+        timeout_ms: 5,
+      });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(broker.callsWaiting('run-1')).toBe('monitor');
+      await vi.advanceTimersByTimeAsync(10);
+      await waiting;
+      expect(broker.callsWaiting('run-1')).toBeNull();
+    });
+
+    it('says nothing while a held call’s process works by itself', async () => {
+      let working = false;
+      const { broker } = harness({
+        launch: 'defer',
+        monitorsOf: onDeploy,
+        conversationWorksOffTurn: () => working,
+      });
+      await asyncCall(broker);
+      hold(broker);
+      expect(broker.callsWaiting('run-1')).toBe('monitor');
+      working = true;
+      expect(broker.callsWaiting('run-1')).toBeNull();
+    });
   });
 
   it('settles a stall on the user’s press only while the call is stalled, and only as that callee’s', async () => {

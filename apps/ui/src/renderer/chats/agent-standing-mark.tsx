@@ -1,0 +1,70 @@
+import { cn } from '../components/ui/utils';
+import { useSecondTick } from '../components/use-second-tick';
+import { type AgentStanding, waitedFor } from './agent-standing';
+import { RunStatusIcon, STATUS_GROUND } from './run-status';
+
+/** An agent's state as its glyph and words on the ground a thread's own pill stands on. */
+export function StandingPill({
+  standing,
+  className,
+}: {
+  standing: AgentStanding;
+  className?: string;
+}): React.JSX.Element {
+  return (
+    <span
+      data-slot="agent-standing"
+      data-state={standing.status}
+      className={cn(
+        'inline-flex shrink-0 items-center gap-[4px] rounded-full px-[7px] py-px font-medium whitespace-nowrap text-foreground',
+        STATUS_GROUND[standing.status],
+        className,
+      )}>
+      <RunStatusIcon status={standing.status} />
+      <span data-slot="agent-standing-words">{standing.words}</span>
+    </span>
+  );
+}
+
+/**
+ * Whom or what a waiting agent waits for, or what a stalled one fell silent in,
+ * and for how long: the name gives way, the time does not. Nothing for an agent
+ * that works or has finished.
+ */
+export function StandingFacts({
+  standing,
+  className,
+}: {
+  standing: AgentStanding;
+  className?: string;
+}): React.JSX.Element | null {
+  useSecondTick(standing.since !== null);
+  const spent = waitedFor(standing.since, Date.now());
+  if (standing.what === null && spent === null) {
+    return null;
+  }
+  return (
+    <span
+      data-slot="agent-standing-facts"
+      title={[standing.words, standing.what]
+        .filter((part) => part !== null)
+        .join(': ')}
+      className={cn('flex min-w-0 items-center', className)}>
+      {standing.what === null ? (
+        <span className="shrink-0 tabular-nums">for {spent}</span>
+      ) : (
+        <>
+          <span data-slot="agent-standing-what" className="min-w-0 truncate">
+            {standing.what}
+          </span>
+          {spent === null ? null : (
+            <span className="shrink-0 whitespace-pre tabular-nums">
+              {' · '}
+              {spent}
+            </span>
+          )}
+        </>
+      )}
+    </span>
+  );
+}

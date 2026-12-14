@@ -425,7 +425,8 @@ export interface CallBlockEntry {
   /**
    * What the daemon says the callee waits for, for a wait no row of the call
    * tells: a turn its CLI holds for background work, a monitor whose start is
-   * off the page, a question or a card. Laid on by `withDaemonCallWaits`.
+   * off the page, a question or a card — and, once the call has returned, the
+   * commands it left running. Laid on by `withDaemonCallWaits`.
    */
   daemonWait?: Pick<CallActivity, 'since' | 'waitsFor'>;
   /**

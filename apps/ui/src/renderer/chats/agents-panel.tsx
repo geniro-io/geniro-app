@@ -81,6 +81,13 @@ import {
   isInstanceLive,
   visibleInstances,
 } from './agent-instances';
+import {
+  type AgentStanding,
+  agentStanding,
+  isStandingLive,
+  standingsSummary,
+} from './agent-standing';
+import { StandingFacts } from './agent-standing-mark';
 import { AgentsApiContext } from './agents-api-context';
 import { ArtifactDialog } from './artifact-dialog';
 import type { RunArtifact } from './artifact-payload';
@@ -108,9 +115,7 @@ import { pullRequestOutcomeKey } from './run-outcome';
 import { ProcessesSection, RunProcesses } from './run-processes';
 import {
   isSettledRunStatus,
-  RUN_STATUS_META,
   RunStatusIcon,
-  RunStatusLabel,
   untrackedExplanation,
 } from './run-status';
 import { RunWaterfallPopup } from './run-waterfall';
@@ -690,6 +695,13 @@ function mcpStatusWord(server: AgentMcpListing['servers'][number]): string {
       : server.status;
 }
 
+function standingOf({
+  status,
+  standing,
+}: Pick<AgentDisplay, 'status' | 'standing'>): AgentStanding {
+  return standing ?? agentStanding({ status });
+}
+
 function departureWord(
   departed: boolean,
   status: AgentDisplay['status'],
@@ -702,9 +714,10 @@ function departureWord(
  * so `unseen` and a seen-versus-unseen `failed` are the thread's to say.
  */
 function nodeWaitState(agent: AgentDisplay): WaitState | null {
-  return agent.status === 'failed'
+  const { status } = standingOf(agent);
+  return status === 'failed'
     ? 'failed'
-    : waitStateOf({ status: agent.status, unseen: false });
+    : waitStateOf({ status, unseen: false });
 }
 
 /** Cards the user owes an answer to first, then the lead's, then the rest by urgency. */
@@ -812,7 +825,7 @@ function ThreadRow({
           <RunStatusIcon status={thread.status} />
         </span>
       ) : (
-        <RunStatusIcon status={thread.status} />
+        <RunStatusIcon status={standingOf(thread).status} />
       )}
       <span
         className="min-w-0 flex-1 truncate"
@@ -1239,6 +1252,7 @@ function InstanceSummary({
   // carried the same figure and drew the same report. With one instance the
   // card's own figures line states both, so they are not drawn twice.
   const usd = soleInstance ? null : measured(thread.spentUsd);
+  const standing = standingOf(thread);
   const running = thread.status === 'running';
   const clockMs = useCallClockMs(thread.clocks, running);
   const rawLatest = thread.latest ?? null;
@@ -1252,8 +1266,16 @@ function InstanceSummary({
     <p
       data-slot="agent-instance-latest"
       className="m-0 flex items-center gap-2 pb-1 pl-7 text-[11px] text-muted-foreground">
+      {soleInstance ? null : (
+        <span
+          data-slot="agent-instance-standing"
+          className="shrink-0 text-foreground/80">
+          {standing.words}
+        </span>
+      )}
+      <StandingFacts standing={standing} className="max-w-[60%] shrink-0" />
       <span className="min-w-0 flex-1 truncate" title={latest ?? undefined}>
-        {latest ?? RUN_STATUS_META[thread.status].label}
+        {latest ?? (soleInstance ? standing.words : null)}
       </span>
       {open ? null : <InstanceCounts instance={instance} />}
       {soleInstance || clockMs === null || clockMs <= 0 ? null : (
@@ -1678,20 +1700,22 @@ function AgentCost({
  * Its clock is the figures row's worked total: one clock while a turn runs.
  */
 function AgentStatus({ agent }: { agent: AgentDisplay }): React.JSX.Element {
+  const standing = standingOf(agent);
   return (
     <span
       data-slot="agent-status"
-      data-status={agent.status}
+      data-status={standing.status}
       className="ml-auto flex shrink-0 items-center gap-[5px] pl-[4px] text-[12px] whitespace-nowrap">
-      <RunStatusIcon status={agent.status} />
-      <RunStatusLabel status={agent.status} className="text-muted-foreground" />
+      <RunStatusIcon status={standing.status} />
+      <span className="text-muted-foreground">{standing.words}</span>
     </span>
   );
 }
 
 /**
- * What a working agent is on, under its model line — drawn only when it says
- * more than the status word on the first line.
+ * What a working agent is on, or whom a waiting one waits for and how long,
+ * under its model line — drawn only when it says more than the status words on
+ * the first line.
  */
 function AgentActivityLine({
   agent,
@@ -1702,11 +1726,19 @@ function AgentActivityLine({
   activity: string | null;
   task: AgentTaskRow | null;
 }): React.JSX.Element | null {
-  const label = RUN_STATUS_META[agent.status].label;
+  const standing = standingOf(agent);
   const taskWords = task === null ? null : (task.activeForm ?? task.title);
   const text =
     activity ?? (agent.status === 'running' ? (taskWords ?? null) : null);
-  if (text === null || text === label) {
+  if (standing.what !== null || standing.since !== null) {
+    return (
+      <StandingFacts
+        standing={standing}
+        className="text-[12px] text-muted-foreground"
+      />
+    );
+  }
+  if (text === null || text.toLowerCase() === standing.words.toLowerCase()) {
     return null;
   }
   return (
@@ -2405,7 +2437,9 @@ export function AgentsTab({
   const toggleInstance = (key: string, wasOpen: boolean): void => {
     folds.set(`instance:${key}`, !wasOpen);
   };
-  const working = agents.filter((agent) => agent.status === 'running').length;
+  const working = agents.filter(
+    (agent) => standingOf(agent).status === 'running',
+  ).length;
   const subagentRows = orderSubagents(
     agents.flatMap((agent) => {
       const instances = agentInstances(
@@ -2586,8 +2620,11 @@ export function AgentsTab({
                         (instance.thread.contextTokens ?? null) !== null,
                     )
                   : [];
-                const activeInstances =
-                  shownInstances.filter(isInstanceLive).length;
+                const liveInstances = standingsSummary(
+                  shownInstances
+                    .map(({ thread }) => standingOf(thread))
+                    .filter(isStandingLive),
+                );
                 const allInstancesShown = areAllInstancesShown(agent.id);
                 const visible = visibleInstances(
                   shownInstances,
@@ -2906,9 +2943,9 @@ export function AgentsTab({
                             <span className="font-normal tabular-nums">
                               {shownInstances.length}
                             </span>
-                            {activeInstances > 0 ? (
+                            {liveInstances !== '' ? (
                               <span className="font-normal normal-case">
-                                · {activeInstances} running
+                                · {liveInstances}
                               </span>
                             ) : null}
                           </p>

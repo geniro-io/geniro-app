@@ -21,14 +21,7 @@ import { useThreadOverride } from './thread-ui-memory';
  * translates it before anything is drawn.
  */
 export type BlockStatus =
-  | 'queued'
-  | 'running'
-  | 'waiting'
-  | 'stalled'
-  | 'done'
-  | 'error'
-  | 'stopped'
-  | 'untracked';
+  'queued' | 'running' | 'waiting' | 'done' | 'error' | 'stopped' | 'untracked';
 
 /**
  * How the body of an OPEN collapsible {@link BlockShell} folds its block back —
@@ -48,7 +41,6 @@ export const RUN_STATUS_OF: Record<BlockStatus, RunStatusKind> = {
   queued: 'queued',
   running: 'running',
   waiting: 'monitoring',
-  stalled: 'stalled',
   done: 'completed',
   error: 'failed',
   stopped: 'cancelled',

@@ -4,8 +4,8 @@ import { ErrorText } from '../components/error-text';
 import { Button } from '../components/ui/button';
 import { RowText } from '../components/ui/row';
 import { useSecondTick } from '../components/use-second-tick';
+import { waitedFor } from './agent-standing';
 import { CallMessageChannelContext } from './call-message-box';
-import { waitedFor } from './call-wait-words';
 import type { CallStall } from './transcript-groups';
 import { parsedAt } from './turn-duration';
 

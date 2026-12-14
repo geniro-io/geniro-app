@@ -1,9 +1,10 @@
 import { cn } from './ui/utils';
 
-export type StatusTone = 'ok' | 'warn' | 'bad' | 'unknown';
+export type StatusTone = 'ok' | 'info' | 'warn' | 'bad' | 'unknown';
 
 const DOT = {
   ok: 'bg-success',
+  info: 'bg-info',
   warn: 'bg-attention',
   bad: 'bg-destructive',
   unknown: 'bg-hint',
@@ -11,6 +12,7 @@ const DOT = {
 
 const WORD = {
   ok: 'text-muted-foreground',
+  info: 'text-muted-foreground',
   warn: 'text-attention',
   bad: 'text-muted-foreground',
   unknown: 'text-muted-foreground',
@@ -18,7 +20,7 @@ const WORD = {
 
 /**
  * A 6px status circle — the one implementation of the coloured-dot pattern
- * (CLI detection, daemon connection, run state), so ok/warn/bad/unknown read the
+ * (CLI detection, daemon connection, run state), so ok/info/warn/bad/unknown read the
  * same across the app. With `word`, the dot stands beside its state in words on
  * one line, and the word takes the tone's text colour.
  */

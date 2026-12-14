@@ -61,16 +61,18 @@ import {
   formatExactUsd,
   markEstimate,
 } from './agent-activity';
+import type { AgentStanding } from './agent-standing';
 import { folderName } from './directory-select';
 import { formatRelativeTime } from './relative-time';
 import { accountConfigDir } from './run-profile';
 import {
   isWorkingFilterStatus,
-  monitoringShortPhrase,
   type RowAwaiting,
   RUN_STATUS_META,
   type RunStatusKind,
+  STATUS_GROUND,
   threadStatusPhrase,
+  type ThreadWaits,
 } from './run-status';
 import type { SystemChatSource } from './system-chat';
 import type { SystemChatAction } from './system-chat-actions';
@@ -99,6 +101,7 @@ const COMPACT_HEADER_PX = 480;
 const EMPTY_OPEN_TURNS: readonly OpenTurn[] = [];
 const EMPTY_SPANS: readonly Span[] = [];
 const EMPTY_MEMBERS: readonly HeaderMember[] = [];
+const NO_WAITS: ThreadWaits = {};
 const EMPTY_SYSTEM_ACTIONS: readonly SystemChatAction[] = [];
 
 /** A member as the header's avatar stack shows it. */
@@ -109,8 +112,8 @@ export interface HeaderMember {
   colorIndex: number;
   /** Their picture or emoji; without one the face is initials on the tone. */
   avatar?: AvatarLook;
-  /** Working now: the avatar wears a sky ring. */
-  working: boolean;
+  /** What they are doing now, said in the face's title; a working one wears a sky ring. */
+  standing: AgentStanding | null;
   /** The run's lead: drawn first, badged, titled "— lead". */
   lead: boolean;
   /** A team member that is not the lead: titled "— called member". */
@@ -122,10 +125,16 @@ const FACES_PHONE = 3;
 
 /** A face's hover text: its name, and the role a team run gives it. */
 function faceTitle(member: HeaderMember): string {
-  if (member.lead) {
-    return leadFaceTitle(member.name);
-  }
-  return member.called ? `${member.name} — called member` : member.name;
+  const name = member.lead
+    ? leadFaceTitle(member.name)
+    : member.called
+      ? `${member.name} — called member`
+      : member.name;
+  return member.standing === null ? name : `${name} · ${member.standing.words}`;
+}
+
+function isWorkingMember(member: HeaderMember): boolean {
+  return member.standing?.status === 'running';
 }
 
 /** What the Done state's figures cover: the whole thread, not its last turn. */
@@ -280,7 +289,7 @@ interface PillReading {
   glyphClass: string;
   spin: boolean;
   /** The ground the pill sits on; quiet states draw none. */
-  ground: 'accent' | 'attention' | 'destructive' | 'none';
+  ground: string | null;
   /** A settled state states when it last spoke. */
   settled: boolean;
 }
@@ -292,7 +301,7 @@ const DECIDING_PILL: PillReading = {
   icon: Flag,
   glyphClass: 'text-attention',
   spin: false,
-  ground: 'attention',
+  ground: STATUS_GROUND['needs-input'] ?? null,
   settled: true,
 };
 
@@ -313,19 +322,15 @@ function pillReadingOf({
   awaiting,
   archived,
   deciding,
-  commands,
-  monitors,
+  waits,
   activity,
-  phone,
 }: {
   status: RunStatusKind;
   awaiting: RowAwaiting | null;
   archived: boolean;
   deciding: boolean;
-  commands: number;
-  monitors: number;
+  waits: ThreadWaits;
   activity: string | null;
-  phone: boolean;
 }): PillReading {
   if (archived) {
     return {
@@ -333,49 +338,24 @@ function pillReadingOf({
       icon: Archive,
       glyphClass: 'text-hint',
       spin: false,
-      ground: 'none',
+      ground: null,
       settled: false,
     };
   }
   if (deciding && status !== 'needs-input' && !isWorkingFilterStatus(status)) {
     return DECIDING_PILL;
   }
-  const label = threadStatusPhrase({
-    status,
-    awaiting,
-    commands,
-    monitors,
-    activity,
-  });
+  const label = threadStatusPhrase({ ...waits, status, awaiting, activity });
   const meta = RUN_STATUS_META[status];
   return {
     label,
-    ...(phone && status === 'monitoring'
-      ? { shortLabel: monitoringShortPhrase(monitors) }
-      : {}),
     icon: meta.icon,
     glyphClass: meta.className,
     spin: meta.spin,
-    ground: PILL_GROUND[status],
+    ground: STATUS_GROUND[status] ?? null,
     settled: status === 'completed' || status === 'cancelled',
   };
 }
-
-/** The soft fill under each state's pill; a quiet state draws none. */
-const PILL_GROUND: Record<RunStatusKind, PillReading['ground']> = {
-  'needs-input': 'attention',
-  failed: 'destructive',
-  running: 'accent',
-  held: 'accent',
-  monitoring: 'accent',
-  stalled: 'attention',
-  completed: 'none',
-  cancelled: 'none',
-  pending: 'none',
-  queued: 'none',
-  untracked: 'none',
-  skipped: 'none',
-};
 
 function PillWord({ reading }: { reading: PillReading }): React.ReactNode {
   if (reading.shortLabel === undefined) {
@@ -434,13 +414,9 @@ function ThreadStatusPill({
       }
       className={cn(
         'inline-flex h-[22px] shrink-0 items-center gap-[6px] whitespace-nowrap text-[12px] font-medium',
-        reading.ground === 'none'
+        reading.ground === null
           ? 'font-normal text-muted-foreground'
-          : 'px-[9px] text-foreground',
-        reading.ground === 'accent' && 'rounded-[11px] bg-accent',
-        reading.ground === 'attention' && 'rounded-[11px] bg-attention-soft',
-        reading.ground === 'destructive' &&
-          'rounded-[11px] bg-destructive-soft',
+          : cn('rounded-[11px] px-[9px] text-foreground', reading.ground),
       )}>
       <Icon
         aria-hidden="true"
@@ -485,7 +461,7 @@ function MetricsReadout({
   );
 }
 
-/** The phone header's status line readout, after the status. */
+/** The phone header's status line readout, after the status: each figure drops whole where the line has no room for it. */
 function PhoneMetrics({
   inputs,
 }: {
@@ -496,19 +472,18 @@ function PhoneMetrics({
     return null;
   }
   return (
-    <>
-      <span aria-hidden="true" className="shrink-0">
-        ·
-      </span>
-      <span
-        data-slot="thread-metrics"
-        title={reading.title ?? undefined}
-        className="shrink-0 whitespace-nowrap tabular-nums">
-        {reading.worked === null ? null : <span>{reading.worked}</span>}
-        {reading.worked !== null && reading.spend !== null ? ' · ' : null}
-        {reading.spend === null ? null : <span>{reading.spend}</span>}
-      </span>
-    </>
+    <span data-slot="thread-metrics" className="contents">
+      {[reading.worked, reading.spend].map((figure, index) =>
+        figure === null ? null : (
+          <span
+            key={index}
+            title={reading.title ?? undefined}
+            className="shrink-0 whitespace-nowrap tabular-nums">
+            · {figure}
+          </span>
+        ),
+      )}
+    </span>
   );
 }
 
@@ -720,12 +695,12 @@ function HeaderMembers({
       {shown.map((member, index) => (
         <span
           key={member.id}
-          data-working={member.working ? 'true' : undefined}
+          data-working={isWorkingMember(member) ? 'true' : undefined}
           className={cn(
             'relative flex shrink-0 rounded-full',
             index > 0 && '-ml-[6px]',
             member.lead && 'z-[1]',
-            member.working
+            isWorkingMember(member)
               ? 'ring-[1.5px] ring-info ring-offset-2 ring-offset-background'
               : 'ring-2 ring-background',
           )}>
@@ -918,8 +893,7 @@ export function ChatHeader({
   onToggleTerminal,
   inspectorOpen = false,
   onTogglePanel,
-  commandsRunning = 0,
-  monitorsOpen = 0,
+  waits = NO_WAITS,
   activity = null,
   archived = false,
   deciding = false,
@@ -1009,10 +983,8 @@ export function ChatHeader({
   /** Whether the inspector is open; its button shows the pressed state. */
   inspectorOpen?: boolean;
   onTogglePanel?: () => void;
-  /** Background commands this run waits on. */
-  commandsRunning?: number;
-  /** Monitors this run waits on. */
-  monitorsOpen?: number;
+  /** What this run waits on, off its row (`threadWaitsOf`). */
+  waits?: ThreadWaits;
   /** The daemon's activity phrase for the run, which names a wait on sub-agents. */
   activity?: string | null;
   /** An archived thread: no where, faces or panel buttons; an Unarchive button instead. */
@@ -1067,10 +1039,8 @@ export function ChatHeader({
     awaiting,
     archived,
     deciding,
-    commands: commandsRunning,
-    monitors: monitorsOpen,
+    waits,
     activity,
-    phone,
   });
   const doneFigures = pill.label === 'Done' ? wholeThreadTitle(reading) : null;
   const flagBeside = flagBesideOf(status, deciding, archived);
@@ -1100,7 +1070,7 @@ export function ChatHeader({
   ]
     .filter((part): part is string => part !== null && part !== undefined)
     .join(' · ');
-  const workingCount = members.filter((member) => member.working).length;
+  const workingCount = members.filter(isWorkingMember).length;
 
   const headerActions: HeaderAction[] = [
     {
@@ -1346,10 +1316,11 @@ export function ChatHeader({
           </h2>
           <div
             data-slot="chat-header-status-line"
-            className="flex min-w-0 items-center gap-[6px] text-[12px] text-muted-foreground">
+            className="flex h-[1lh] min-w-0 flex-wrap items-center gap-x-[6px] overflow-hidden text-[12px] text-muted-foreground">
             {statusGlyph}
             <span
-              className="min-w-0 shrink truncate"
+              data-slot="chat-header-status-word"
+              className="max-w-[calc(100%-18px)] shrink-0 truncate"
               title={doneFigures ?? undefined}>
               <PillWord reading={pill} />
               {pill.settled ? ` · ${formatRelativeTime(lastActivityAt)}` : null}

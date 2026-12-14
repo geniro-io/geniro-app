@@ -6,7 +6,9 @@
 
 ### Improved
 
-- **Calls:** a call whose agent waits says what it waits for and for how long, such as a monitor by its name, instead of reading as working. The Agents list and the thread itself say the same.
+- **Agents:** every agent's row and card, the lead's too, says what that agent is doing right now in the same words the thread uses: Working only while it works, else Waiting for agents, On a monitor, Waiting on a command or sub-agents, Needs your answer or Stalled, with whom or what it waits for and for how long.
+- **Threads:** a team's thread no longer reads as working when the only call left is stalled; it says it waits for agents.
+- **Chats on the phone:** the thread's state is always written whole in the header; the time and the cost give way when there is no room.
 
 ### Fixed
 

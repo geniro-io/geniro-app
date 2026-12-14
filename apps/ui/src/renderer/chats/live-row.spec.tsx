@@ -286,7 +286,9 @@ describe('WorkingRow', () => {
       />,
     );
 
-    expect(container.textContent).toContain('Waiting for Tony Stark · call-3');
+    expect(container.textContent).toContain(
+      'Waiting for agents: Tony Stark · call-3',
+    );
     expect(container.textContent).toContain('0s');
     expect(container.textContent).not.toContain('Working…');
   });
@@ -297,8 +299,8 @@ describe('WorkingRow', () => {
       <WorkingRow waiting={{ callee: null, callId: 'call-3', more: 0 }} />,
     );
 
-    expect(container.textContent).toContain('Waiting for call-3');
-    expect(container.textContent).not.toContain('Waiting for call-3 +');
+    expect(container.textContent).toContain('Waiting for agents: call-3');
+    expect(container.textContent).not.toContain('Waiting for agents: call-3 +');
   });
 
   it('counts the other calls the wait is still out for', () => {
@@ -310,7 +312,7 @@ describe('WorkingRow', () => {
     );
 
     expect(container.textContent).toContain(
-      'Waiting for Tony Stark · call-3 +1',
+      'Waiting for agents: Tony Stark · call-3 +1',
     );
   });
 
@@ -324,7 +326,7 @@ describe('WorkingRow', () => {
     );
 
     expect(container.textContent).toContain('Writing Geniro: Save team change');
-    expect(container.textContent).not.toContain('Waiting for');
+    expect(container.textContent).not.toContain('Waiting ');
   });
 
   it('names the wait over the daemon’s activity', () => {
@@ -337,7 +339,9 @@ describe('WorkingRow', () => {
       </RunActivityContext.Provider>,
     );
 
-    expect(container.textContent).toContain('Waiting for Tony Stark · call-3');
+    expect(container.textContent).toContain(
+      'Waiting for agents: Tony Stark · call-3',
+    );
     expect(container.textContent).not.toContain('running Bash');
   });
 
@@ -350,27 +354,29 @@ describe('WorkingRow', () => {
     );
 
     advance(2_800 * 3);
-    expect(container.textContent).toContain('Waiting for Tony Stark · call-3');
+    expect(container.textContent).toContain(
+      'Waiting for agents: Tony Stark · call-3',
+    );
     expect(container.querySelector('.live-word')).toBeNull();
   });
 
   it('says a held turn waits on its sub-agents, counted', () => {
     const container = render(<WorkingRow held={2} heldUnit="subagent" />);
 
-    expect(container.textContent).toContain('Waiting for 2 sub-agents');
+    expect(container.textContent).toContain('Waiting on 2 sub-agents');
   });
 
   it('says a held turn waits on its background commands, counted', () => {
     const container = render(<WorkingRow held={1} heldUnit="command" />);
 
-    expect(container.textContent).toContain('Waiting for 1 background command');
+    expect(container.textContent).toContain('Waiting on a command');
     expect(container.textContent).not.toContain('sub-agent');
   });
 
   it('says a held turn waits on background tasks when the daemon names no unit', () => {
     const container = render(<WorkingRow held={1} heldUnit={null} />);
 
-    expect(container.textContent).toContain('Waiting for 1 background task');
+    expect(container.textContent).toContain('Waiting on 1 background task');
   });
 
   it('names the agents a team lead waits for instead of a rotating word', () => {
@@ -390,13 +396,15 @@ describe('WorkingRow', () => {
         waiting={{ callee: 'Tony Stark', callId: 'call-3', more: 0 }}
       />,
     );
-    expect(awaited.textContent).toContain('Waiting for Tony Stark · call-3');
-    expect(awaited.textContent).not.toContain('Waiting for agents');
+    expect(awaited.textContent).toContain(
+      'Waiting for agents: Tony Stark · call-3',
+    );
+    expect(awaited.textContent?.match(/Waiting for agents/g)).toHaveLength(1);
 
     const held = render(
       <WorkingRow waitingForAgents held={2} heldUnit="subagent" />,
     );
-    expect(held.textContent).toContain('Waiting for 2 sub-agents');
+    expect(held.textContent).toContain('Waiting on 2 sub-agents');
     expect(held.textContent).not.toContain('Waiting for agents');
   });
 

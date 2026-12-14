@@ -103,7 +103,7 @@ export function ConversationWorkChips({
       className={SHELF_STATUS_GROUP_CLASS}
       onClick={(event) => event.stopPropagation()}>
       <StatusCounters
-        live={row.state === 'working'}
+        live={row.standing.status === 'running'}
         work={work}
         source={source}
         withNotes={false}
@@ -137,7 +137,7 @@ export function ConversationWorkBar({
       />
       <span className={SHELF_STATUS_GROUP_CLASS}>
         <StatusCounters
-          live={row.state === 'working'}
+          live={row.standing.status === 'running'}
           work={work}
           source={source}
           withNotes

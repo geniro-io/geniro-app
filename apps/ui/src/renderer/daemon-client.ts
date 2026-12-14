@@ -7,6 +7,7 @@ import {
   PromptCacheTtlReason,
   type PullRequestOutcome,
   RunAwaiting,
+  RunCallsWait,
   type RunDto,
   type RunGoal,
   type RunResetWake,
@@ -528,10 +529,10 @@ export interface RunStatusEvent {
    */
   monitorsOpen?: number;
   /**
-   * Whether this team run's open calls only wait now, at least one on a
-   * monitor, or absent when the event says nothing about it.
+   * What this team run waits on while nobody in it works, null once somebody
+   * does, or absent when the event says nothing about it.
    */
-  callsWaiting?: boolean;
+  callsWaiting?: RunCallsWait | null;
   /**
    * The pull requests this run shows (opened, and touched by its CLI's own
    * record), when a capture pass has just changed them.
@@ -922,7 +923,9 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     ...(typeof monitorsOpen === 'number' && Number.isFinite(monitorsOpen)
       ? { monitorsOpen: Math.max(0, Math.trunc(monitorsOpen)) }
       : {}),
-    ...(typeof callsWaiting === 'boolean' ? { callsWaiting } : {}),
+    ...(callsWaiting === null || isCallsWait(callsWaiting)
+      ? { callsWaiting }
+      : {}),
     // Every entry checked, not merely the array: this arrives as a socket
     // payload rather than through the generated client, and a half-shaped ref
     // reaches `gh pr view` as a URL. An EMPTY array is the daemon's reading
@@ -1017,6 +1020,10 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
       ? { promptCacheTtlReason }
       : {}),
   };
+}
+
+function isCallsWait(value: unknown): value is RunCallsWait {
+  return (Object.values(RunCallsWait) as unknown[]).includes(value);
 }
 
 function isPromptCacheTtlReason(value: unknown): value is PromptCacheTtlReason {

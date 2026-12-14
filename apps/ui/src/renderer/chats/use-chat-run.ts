@@ -2182,7 +2182,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         if (runsRef.current.some((row) => row.id === run.id)) {
           // A refile is projected by the CHAT service, which has no call
           // runtime, so its `rootsWorking` / `awaitingCalls` are always 0 and
-          // its `callsWaiting` always false.
+          // its `callsWaiting` always null.
           // Taken as given they would read a working team as idle and
           // drain its queue into the running Manager's turn.
           placeRun(run, closeOpen, true);

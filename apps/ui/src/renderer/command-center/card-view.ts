@@ -10,6 +10,7 @@ import {
   runRowStatus,
   type RunStatusKind,
   threadStatusPhrase,
+  threadWaitsOf,
 } from '../chats/run-status';
 import type { AvatarLook, AvatarPerson } from '../components/member-avatar';
 import type { ThreadFaceLook } from '../components/thread-face';
@@ -140,10 +141,9 @@ export function statusTextOf(
   const kind = cardRunStatusOf(card, status, attention);
   if (kind !== null) {
     return threadStatusPhrase({
+      ...threadWaitsOf(card.run),
       status: kind,
       awaiting: card.run.awaiting,
-      commands: card.run.shellsOpen,
-      monitors: card.run.monitorsOpen,
       activity: card.run.activity,
     });
   }

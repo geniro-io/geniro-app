@@ -404,7 +404,7 @@ function awaitingPhrase(waiting: AwaitedCall): string {
       ? waiting.callId
       : `${waiting.callee} · ${waiting.callId}`;
   const more = waiting.more > 0 ? ` +${waiting.more}` : '';
-  return `Waiting for ${target}${more}`;
+  return `${WAITING_FOR_AGENTS}: ${target}${more}`;
 }
 
 /**

@@ -19,7 +19,9 @@ import type {
   MessageDeliveryFailure,
   PersistedResetWake,
   RowOrigin,
+  RunAwaiting,
   RunCallSeed,
+  RunCallsWait,
   WakeRowEntry,
 } from '../../agents/chat.types';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
@@ -387,6 +389,8 @@ interface ActiveCall {
    * and the wait is over only when the last of them is answered.
    */
   blockedOnVerdicts: number;
+  /** What the user owes it while {@link blockedOnVerdicts}: an answer over an approval. */
+  asksUser: RunAwaiting | null;
   /**
    * Waiting for room under the run's active-turn cap: no turn has started, so
    * there is nothing whose silence to time. The watchdog is suspended until
@@ -631,7 +635,7 @@ interface RunCallState {
    */
   unreadUserMessages: Set<string>;
   /** What {@link CallBroker.callsWaiting} last announced. */
-  saidCallsWaiting: boolean;
+  saidCallsWaiting: RunCallsWait | null;
   /**
    * Callee conversations whose drain is waiting for the call they answer to
    * settle (`CallBroker.drainCaller`) — so one is waited for once.
@@ -1100,7 +1104,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       waitReleases: new Map(),
       waitGaps: new Map(),
       unreadUserMessages: new Set(),
-      saidCallsWaiting: previous?.saidCallsWaiting ?? false,
+      saidCallsWaiting: previous?.saidCallsWaiting ?? null,
       deferredDrains: new Set(),
       resetWakes,
       // Carried like `resetWakes`: a delivery waiting on a call of the
@@ -1225,6 +1229,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (waitingTargets(state) !== before) {
       this.announceWaiting(state);
     }
+    this.announceCallsWaiting(state);
   }
 
   /**
@@ -1258,6 +1263,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (waitingTargets(state) !== before) {
       this.announceWaiting(state);
     }
+    this.announceCallsWaiting(state);
   }
 
   /** End `owner`'s gap, announcing if that changes the count. */
@@ -1840,6 +1846,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       wakingMessages: [],
       messageRetry: null,
       blockedOnVerdicts: 0,
+      asksUser: null,
       queued: false,
       openToolCalls: new Map(),
       // A fresh call opens a conversation of its own, named after itself.
@@ -5331,6 +5338,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         callId,
         stalledCall: false,
       });
+      this.announceCallsWaiting(state);
     }
     this.armSilenceWatch(runId, callId, call);
   }
@@ -5349,17 +5357,54 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * Whether the run is open only because its calls wait: every one of them is
-   * held, at least one by a monitor, and none of their processes works by
-   * itself — what `RunWire.callsWaiting` carries.
+   * What the run waits on while nobody in it works, or null while anybody does:
+   * a lead in a turn it is not blocked in, or a call whose callee works, is
+   * queued, or has sub-agents out — what `RunWire.callsWaiting` carries.
    */
-  callsWaiting(runId: string): boolean {
+  callsWaiting(runId: string): RunCallsWait | null {
     const state = this.runs.get(runId);
-    return state !== undefined && onlyWaits(state);
+    return state === undefined ? null : this.runWaitsOn(state);
   }
 
-  /** A stretch of a held call's own process began or ended: say it if that changes {@link callsWaiting}. */
-  noteOffTurnWork(runId: string): void {
+  private runWaitsOn(state: RunCallState): RunCallsWait | null {
+    const { capability } = state;
+    const leads = [...(capability.leadsInTurn?.() ?? [])];
+    if (leads.some((lead) => !state.waitingOwners.has(lead))) {
+      return null;
+    }
+    const kinds = new Set<CallWait['kind'] | 'stalled'>();
+    for (const call of state.activeCalls.values()) {
+      const { state: at, waitsFor } = this.activityOf(state, call);
+      if (at === 'stalled') {
+        kinds.add('stalled');
+        continue;
+      }
+      if (
+        at !== 'waiting' ||
+        waitsFor.some(({ kind }) => kind === 'sub-agents') ||
+        capability.conversationWorksOffTurn?.(call.conversationId) === true
+      ) {
+        return null;
+      }
+      for (const { kind } of waitsFor) {
+        kinds.add(kind);
+      }
+    }
+    if (kinds.size === 0) {
+      return null;
+    }
+    if (kinds.has('stalled')) {
+      return 'agents';
+    }
+    return kinds.has('monitor')
+      ? 'monitor'
+      : kinds.has('commands')
+        ? 'commands'
+        : 'agents';
+  }
+
+  /** Something outside the broker began or stopped working: say it if that changes {@link callsWaiting}. */
+  reviewCallsWaiting(runId: string): void {
     const state = this.runs.get(runId);
     if (state !== undefined) {
       this.announceCallsWaiting(state);
@@ -5367,7 +5412,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   private announceCallsWaiting(state: RunCallState): void {
-    const waiting = onlyWaits(state);
+    const waiting = this.runWaitsOn(state);
     if (waiting === state.saidCallsWaiting) {
       return;
     }
@@ -5421,16 +5466,20 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     const key = calleeKeyOf(call);
     const waits: CallWait[] = [];
     if (call.parked !== null && (!call.parked.deferred || call.hold !== null)) {
-      waits.push({ kind: 'question', what: call.parked.question, since: null });
+      waits.push(waitFor('question', call.parked.question));
     }
     if (call.blockedOnVerdicts > 0) {
-      waits.push({ kind: 'approval', what: 'a card', since: null });
+      waits.push(
+        call.asksUser === 'question'
+          ? waitFor('user-question', 'a question')
+          : waitFor('approval', 'an approval'),
+      );
     }
     if (call.hold !== null || (state.waitingOwners.get(key) ?? 0) > 0) {
       for (const [subId, sub] of openSubCalls(state, key)) {
         waits.push({
-          kind: 'call',
-          what: `${this.calleeName(state, sub.owner, sub.calleeId)} (${subId})`,
+          ...waitFor('call', this.calleeName(state, sub.owner, sub.calleeId)),
+          callId: subId,
           since: new Date(sub.turnSince).toISOString(),
         });
       }
@@ -5438,25 +5487,34 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (call.hold !== null) {
       for (const monitor of state.capability.monitorsOf?.(key) ?? []) {
         waits.push({
-          kind: 'monitor',
-          what: monitor.description,
+          ...waitFor('monitor', monitor.description),
           since: monitor.startedAt,
         });
       }
       if (hasPendingResetWake(state, key)) {
-        waits.push({
-          kind: 'usage-limit',
-          what: 'its usage limit',
-          since: null,
-        });
+        waits.push(waitFor('usage-limit', 'its usage limit'));
       }
+    }
+    const tools = [...call.openToolCalls.values()];
+    if (
+      call.turnWait === null &&
+      tools.length > 0 &&
+      tools.every((tool) => tool.delegate)
+    ) {
+      waits.push({
+        ...waitFor('sub-agents', countOf(tools.length, 'sub-agent')),
+        count: tools.length,
+      });
     }
     if (call.turnWait !== null) {
       const { unit, open, since } = call.turnWait;
       const noun = unit === 'agent' ? 'sub-agent' : 'background command';
       waits.push({
-        kind: unit === 'agent' ? 'sub-agents' : 'commands',
-        what: `${open} ${noun}${open === 1 ? '' : 's'}`,
+        ...waitFor(
+          unit === 'agent' ? 'sub-agents' : 'commands',
+          countOf(open, noun),
+        ),
+        count: open,
         since: new Date(since).toISOString(),
       });
     }
@@ -5773,13 +5831,15 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
    * Called by the executor, which is where a callee's card is raised and where
    * its verdict lands — so no cross-module read is needed to know either.
    */
-  noteCalleeBlocked(runId: string, callId: string): void {
+  noteCalleeBlocked(runId: string, callId: string, asks: RunAwaiting): void {
     const call = this.runs.get(runId)?.activeCalls.get(callId);
     if (!call) {
       return;
     }
     call.blockedOnVerdicts += 1;
+    call.asksUser = call.asksUser === 'question' ? 'question' : asks;
     stopSilenceWatch(call);
+    this.reviewCallsWaiting(runId);
   }
 
   /**
@@ -5798,8 +5858,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     }
     call.blockedOnVerdicts = Math.max(0, call.blockedOnVerdicts - 1);
     if (call.blockedOnVerdicts === 0) {
+      call.asksUser = null;
       this.armSilenceWatch(runId, callId, call);
     }
+    this.reviewCallsWaiting(runId);
   }
 
   /**
@@ -5868,7 +5930,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     this.bus?.publishRunStatus({
       runId,
       status: null,
-      callsWaiting: onlyWaits(state),
+      callsWaiting: (state.saidCallsWaiting = this.runWaitsOn(state)),
     });
   }
 
@@ -5931,6 +5993,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     blockers.add(blocker);
     state.blockedOwners.set(owner, blockers);
     this.reportBlocked(state, owner);
+    this.announceCallsWaiting(state);
     if (wasBlocked) {
       return;
     }
@@ -5953,6 +6016,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     }
     state.blockedOwners.delete(owner);
     this.reportBlocked(state, owner);
+    this.announceCallsWaiting(state);
     for (const [callId, call] of state.activeCalls) {
       if (call.owner === owner && call.parked) {
         this.rearmQuestionTtl(state.runId, callId);
@@ -6073,6 +6137,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
           }),
     });
     call.saidStalled = true;
+    this.announceCallsWaiting(state);
     this.tellStall(runId, state, callId, call);
   }
 
@@ -6185,6 +6250,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       stalledCall: false,
       message: `You resumed ${callee}: its silent process was stopped after ${silentFor}, and the call goes on in the same conversation.`,
     });
+    this.announceCallsWaiting(state);
     return 'done';
   }
 
@@ -6586,21 +6652,12 @@ function stopSilenceWatch(call: ActiveCall): void {
   }
 }
 
-/** Whether every open call of the run is held, at least one of them by a monitor. */
-function onlyWaits(state: RunCallState): boolean {
-  const { capability } = state;
-  const calls = [...state.activeCalls.values()];
-  return (
-    calls.length > 0 &&
-    calls.every(
-      (call) =>
-        call.hold !== null &&
-        capability.conversationWorksOffTurn?.(call.conversationId) !== true,
-    ) &&
-    calls.some(
-      (call) => (capability.monitorsOf?.(calleeKeyOf(call)) ?? []).length > 0,
-    )
-  );
+function countOf(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+function waitFor(kind: CallWait['kind'], what: string): CallWait {
+  return { kind, what, since: null, callId: null, count: null };
 }
 
 /** Whether a usage-limit continue is promised to `owner`. */

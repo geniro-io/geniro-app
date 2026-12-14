@@ -894,7 +894,7 @@ describe('AgentsTab', () => {
     expect(
       worker.querySelector('[data-slot="agent-instances-caption"]')
         ?.textContent,
-    ).toBe('Instances2· 1 running');
+    ).toBe('Instances2· 1 working');
     expect(worker.querySelector('.spinner-frames')).not.toBeNull();
     // Two instances, each with its own window — so the CARD draws no ring of
     // its own; a card holding one conversation still does, and its figures are
@@ -936,7 +936,7 @@ describe('AgentsTab', () => {
     expect(orchestrator.textContent).not.toContain('/ 200k');
 
     const reviewer = rows.find((row) => row.textContent?.includes('Reviewer'))!;
-    expect(reviewer.textContent).toContain('pending');
+    expect(reviewer.textContent).toContain('Pending');
     expect(reviewer.textContent).toContain('cursor-agent');
     expect(reviewer.textContent).not.toContain('ctx');
   });
@@ -981,7 +981,7 @@ describe('AgentsTab', () => {
     ).toMatch(/^claude/);
   });
 
-  it('shows a parked agent as “needs more info”, not the raw status key', () => {
+  it('says what a parked agent needs in the thread’s own words, not the raw status key', () => {
     // Two halves of the same defect. The panel printed `{agent.status}`
     // verbatim, so this row read `needs-input` — a slug, which is exactly why
     // `label` was added to RUN_STATUS_META. And the panel was fed by a SECOND
@@ -997,7 +997,7 @@ describe('AgentsTab', () => {
       />,
     );
 
-    expect(el.textContent).toContain('needs more info');
+    expect(el.textContent).toContain('Needs your answer');
     expect(el.textContent).not.toContain('needs-input');
     // And it must not read as another shade of busy — the one state that will
     // not advance without the user carries no spinner. Scoped to the STATUS
@@ -1005,7 +1005,7 @@ describe('AgentsTab', () => {
     // them is genuinely running, so a card-wide assertion would be about a
     // spinner that is telling the truth.
     const statusRow = el.querySelector('[data-slot="agent-status"]')!;
-    expect(statusRow.textContent).toBe('needs more info');
+    expect(statusRow.textContent).toBe('Needs your answer');
     expect(
       statusRow.querySelector('.animate-spin, .spinner-frames'),
     ).toBeNull();
@@ -1258,7 +1258,7 @@ describe('AgentsTab', () => {
 
     const title = el.querySelector('[data-slot="agent-title"]')!;
     const status = title.querySelector('[data-slot="agent-status"]')!;
-    expect(status.textContent).toBe('needs more info');
+    expect(status.textContent).toBe('Needs your answer');
     expect(status.className).toContain('shrink-0');
     expect(status.className).toContain('whitespace-nowrap');
     const name = [...title.querySelectorAll('span')].find(
@@ -3328,7 +3328,7 @@ describe('AgentsTab — the instances of a called agent', () => {
     expect(ids()).toEqual(['done-3', 'done-4', 'done-5', 'now']);
     expect(
       el.querySelector('[data-slot="agent-instances-caption"]')?.textContent,
-    ).toBe('Instances6· 1 running');
+    ).toBe('Instances6· 1 working');
     expect(more()?.textContent).toBe('Show 2 earlier finished');
 
     act(() => more()!.click());
@@ -3361,7 +3361,7 @@ describe('AgentsTab — the instances of a called agent', () => {
     // those two are tinted as the live ones.
     expect(
       el.querySelector('[data-slot="agent-instances-caption"]')?.textContent,
-    ).toBe('Instances3· 2 running');
+    ).toBe('Instances3· 2 working');
     expect(
       [...el.querySelectorAll('[data-slot="agent-instance"][data-live]')].map(
         (each) => each.getAttribute('data-instance-id'),
@@ -3414,7 +3414,7 @@ describe('AgentsTab — the instances of a called agent', () => {
     const quiet = block(el, 'call-2')!.querySelector(
       '[data-slot="agent-instance-latest"]',
     )!;
-    expect(quiet.firstElementChild?.textContent).toBe('running');
+    expect(quiet.firstElementChild?.textContent).toBe('Working');
   });
 
   it('states how long each instance has been on its conversation, counting the running one as it goes', () => {
@@ -3567,7 +3567,7 @@ describe('AgentsTab — the instances of a called agent', () => {
     expect(
       bare.querySelector('[data-slot="agent-instance-latest"]')
         ?.firstElementChild?.textContent,
-    ).toBe('completed');
+    ).toBe('Done');
   });
 
   it('draws the ONE instance without a caption, and without worked time or cost on its summary the card figures already state', () => {
@@ -4567,7 +4567,7 @@ describe('AgentsTab — the inspector blocks', () => {
     const line = el.querySelector('[data-slot="agent-activity"]')!;
     expect(line.textContent).toBe('editing src/auth.ts');
     expect(el.querySelector('[data-slot="agent-status"]')?.textContent).toBe(
-      'running',
+      'Working',
     );
   });
 
@@ -4581,7 +4581,7 @@ describe('AgentsTab — the inspector blocks', () => {
     );
     expect(el.querySelector('[data-slot="agent-activity"]')).toBeNull();
     expect(el.querySelector('[data-slot="agent-status"]')?.textContent).toBe(
-      'completed',
+      'Done',
     );
   });
 
@@ -4605,7 +4605,7 @@ describe('AgentsTab — the inspector blocks', () => {
       /worked 4[89]s/,
     );
     expect(el.querySelector('[data-slot="agent-status"]')?.textContent).toBe(
-      'running',
+      'Working',
     );
   });
 

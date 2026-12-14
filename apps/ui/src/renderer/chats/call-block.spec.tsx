@@ -150,6 +150,17 @@ function clock(fields: Partial<CallClock> = {}): CallClock {
 let container: HTMLDivElement;
 let root: Root;
 
+const stateMark = (): Element | null =>
+  container.querySelector('[data-slot="call-state"]');
+
+/** What the row says its callee is doing. */
+const stateWords = (): string | undefined =>
+  stateMark()?.querySelector('[data-slot="call-state-words"]')?.textContent;
+
+/** Whom or what it waits for, and how long. */
+const standingFacts = (): string | undefined =>
+  container.querySelector('[data-slot="agent-standing-facts"]')?.textContent;
+
 beforeEach(() => {
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -483,7 +494,7 @@ describe('CallBlock', () => {
     expect(quiet).toEqual(['Waves rise and retreat']);
     // Live sub-turn: spinner + running chip + thinking line, no status rows.
     expect(container.querySelector('svg.animate-spin')).not.toBeNull();
-    expect(container.textContent).toContain('running');
+    expect(stateWords()).toBe('Working');
     expect(container.textContent).toContain('Poet is thinking...');
     expect(container.textContent).not.toContain('Poet started');
   });
@@ -511,11 +522,7 @@ describe('CallBlock', () => {
         ),
       );
 
-      expect(
-        container.querySelector(
-          '[data-slot="block-state"][data-state="stopped"]',
-        )?.textContent,
-      ).toBe('stopped');
+      expect(stateWords()).toBe('Stopped');
     }
   });
 
@@ -935,9 +942,9 @@ describe('CallBlock', () => {
           expand();
         }
         lines.push(
-          container.querySelector(
-            '[data-slot="call-wait"], [data-slot="block-pending"]',
-          )?.textContent ?? '',
+          container.querySelector('[data-slot="block-pending"]')?.textContent ??
+            stateWords() ??
+            '',
         );
       }
       return lines;
@@ -956,7 +963,7 @@ describe('CallBlock', () => {
 
       const lines = pendingLines(rows, opening().length);
 
-      expect(new Set(lines)).toEqual(new Set(['waiting for 10 sub-agents']));
+      expect(new Set(lines)).toEqual(new Set(['Waiting on 10 sub-agents']));
     });
 
     it('counts down as they finish, in the singular at one, and goes back to its word after the last', () => {
@@ -967,9 +974,9 @@ describe('CallBlock', () => {
       const lines = pendingLines(rows, opening().length);
 
       expect(lines).toEqual([
-        'waiting for 10 sub-agents',
-        ...[9, 8, 7, 6, 5, 4, 3, 2].map((n) => `waiting for ${n} sub-agents`),
-        'waiting for 1 sub-agent',
+        'Waiting on 10 sub-agents',
+        ...[9, 8, 7, 6, 5, 4, 3, 2].map((n) => `Waiting on ${n} sub-agents`),
+        'Waiting on 1 sub-agent',
         'Poet is thinking...',
       ]);
     });
@@ -1016,31 +1023,19 @@ describe('CallBlock', () => {
     it('says what it waits for once its own turn has ended with them out, and agrees with its mark', () => {
       shutCard(saying(backgrounded()));
 
-      const badge = container.querySelector(
-        '[data-slot="block-state"][data-state="waiting"]',
+      expect(stateMark()?.getAttribute('title')).toBe(
+        'Poet: Waiting on 10 sub-agents. The call stays open until then.',
       );
-      expect(badge?.getAttribute('title')).toBe(
-        'Poet is waiting for 10 sub-agents. Nothing of it runs until then, and the call stays open.',
-      );
-      expect(
-        container.querySelector('[data-slot="call-wait"]')?.textContent,
-      ).toBe('waiting for 10 sub-agents');
+      expect(stateWords()).toBe('Waiting on 10 sub-agents');
       expand();
-      expect(
-        container.querySelector('[data-slot="call-wait"]')?.textContent,
-      ).toBe('waiting for 10 sub-agents');
+      expect(stateWords()).toBe('Waiting on 10 sub-agents');
     });
 
     it('puts the wait beside its words on the shut band while its turn stays open', () => {
       shutCard(saying(opening()));
 
-      expect(
-        container.querySelector('[data-slot="block-status-badge"]'),
-      ).toBeNull();
       expect(container.textContent).toContain('Started them.');
-      expect(
-        container.querySelector('[data-slot="call-wait"]')?.textContent,
-      ).toBe('waiting for 10 sub-agents');
+      expect(stateWords()).toBe('Waiting on 10 sub-agents');
     });
 
     it('takes the wait off the shut band while a tool of its own runs', () => {
@@ -1053,15 +1048,13 @@ describe('CallBlock', () => {
         ),
       ]);
 
-      expect(container.querySelector('[data-slot="call-wait"]')).toBeNull();
+      expect(stateWords()).toBe('Working');
     });
 
     it('states the wait once on a shut band with no words', () => {
       shutCard(opening());
 
-      expect(
-        container.querySelector('[data-slot="call-wait"]')?.textContent,
-      ).toBe('waiting for 10 sub-agents');
+      expect(stateWords()).toBe('Waiting on 10 sub-agents');
       expect(container.querySelector('[data-slot="block-pending"]')).toBeNull();
     });
 
@@ -1077,11 +1070,9 @@ describe('CallBlock', () => {
         ),
       ]);
 
-      expect(container.querySelector('[data-slot="call-wait"]')).toBeNull();
+      expect(stateWords()).toBe('Waiting on background work');
       expand();
-      expect(
-        container.querySelector('[data-slot="block-pending"]')?.textContent,
-      ).toBe('Poet ended its turn — the call stays open until it is continued');
+      expect(container.querySelector('[data-slot="block-pending"]')).toBeNull();
     });
 
     it('counts the sub-agents the daemon holds and the window does not', () => {
@@ -1101,9 +1092,7 @@ describe('CallBlock', () => {
       );
       expand();
 
-      expect(
-        container.querySelector('[data-slot="call-wait"]')?.textContent,
-      ).toBe('waiting for 3 sub-agents');
+      expect(stateWords()).toBe('Waiting on 3 sub-agents');
     });
 
     it('still names a tool the callee itself is running', () => {
@@ -1184,7 +1173,7 @@ describe('CallBlock', () => {
 
       expect(lines).toEqual([
         'Poet is running Bash',
-        'waiting for 10 sub-agents',
+        'Waiting on 10 sub-agents',
       ]);
     });
   });
@@ -1274,10 +1263,10 @@ describe('CallBlock', () => {
       ),
     ];
     act(() => root.render(<CallBlock block={blockOf(held)} nodes={NODES} />));
-    const marker = container.querySelector('[data-slot="call-wait"]');
-    expect(marker?.textContent).toBe('waiting for 2 calls it started');
-    expect(marker?.getAttribute('title')).toMatch(
-      /^Poet is waiting for 2 calls it started\./,
+    expect(stateWords()).toBe('Waiting for agents');
+    expect(standingFacts()).toBe('2 agents it called');
+    expect(stateMark()?.getAttribute('title')).toBe(
+      'Poet: Waiting for agents — 2 agents it called. The call stays open until then.',
     );
 
     // The callee being continued is the call's next row — the wait is over.
@@ -1295,7 +1284,7 @@ describe('CallBlock', () => {
       ),
     ];
     act(() => root.render(<CallBlock block={blockOf(woken)} nodes={NODES} />));
-    expect(container.querySelector('[data-slot="call-wait"]')).toBeNull();
+    expect(stateWords()).toBe('Working');
   });
 
   it('reads a call waiting under the run’s active-turn cap as QUEUED, until its turn starts', () => {
@@ -1321,10 +1310,7 @@ describe('CallBlock', () => {
     ];
     expect(blockOf(queued)).toMatchObject({ status: 'pending', queued: true });
     act(() => root.render(<CallBlock block={blockOf(queued)} nodes={NODES} />));
-    expect(
-      container.querySelector('[data-slot="block-state"][data-state="queued"]')
-        ?.textContent,
-    ).toBe('queued');
+    expect(stateWords()).toBe('Queued');
 
     const started = [
       ...queued,
@@ -1338,9 +1324,7 @@ describe('CallBlock', () => {
     act(() =>
       root.render(<CallBlock block={blockOf(started)} nodes={NODES} />),
     );
-    expect(
-      container.querySelector('[data-slot="block-status-badge"]'),
-    ).toBeNull();
+    expect(stateWords()).toBe('Working');
   });
 
   it('reads a continued conversation as queued while its newest call waits, the earlier one settled', () => {
@@ -1385,9 +1369,7 @@ describe('CallBlock', () => {
     ]);
     expect(block.queued).toBeUndefined();
     act(() => root.render(<CallBlock block={block} nodes={NODES} />));
-    expect(
-      container.querySelector('[data-slot="block-status-badge"]'),
-    ).toBeNull();
+    expect(stateWords()).toBe('Working');
   });
 
   it('counts DOWN as the calls a held call waits for finish, drawing nothing for the update', () => {
@@ -1422,9 +1404,7 @@ describe('CallBlock', () => {
     act(() =>
       root.render(<CallBlock block={blockOf(updated)} nodes={NODES} />),
     );
-    expect(
-      container.querySelector('[data-slot="call-wait"]')?.textContent,
-    ).toBe('waiting for 1 call it started');
+    expect(standingFacts()).toBe('an agent it called');
     // Bookkeeping, not a row: the block holds exactly what it held before,
     // at every depth (the callee's turn block included).
     const kinds = (entries: readonly TranscriptEntry[]): unknown[] =>
@@ -1564,7 +1544,7 @@ describe('CallBlock', () => {
 
       expect(block.heldOn).toBeUndefined();
       act(() => root.render(<CallBlock block={block} nodes={NODES} />));
-      expect(container.querySelector('[data-slot="call-wait"]')).toBeNull();
+      expect(stateWords()).toBe('Working');
     });
 
     it('keeps waiting through a caller’s message that was never delivered', () => {
@@ -1710,9 +1690,7 @@ describe('CallBlock', () => {
     act(() =>
       root.render(<CallBlock block={blockOf(started)} nodes={NODES} />),
     );
-    expect(
-      container.querySelector('[data-slot="block-status-badge"]'),
-    ).toBeNull();
+    expect(stateWords()).toBe('Working');
 
     const ended = [
       ...started,
@@ -1730,17 +1708,13 @@ describe('CallBlock', () => {
       since: ended.at(-1)!.createdAt,
     });
     act(() => root.render(<CallBlock block={blockOf(ended)} nodes={NODES} />));
-    const badge = container.querySelector(
-      '[data-slot="block-state"][data-state="waiting"]',
+    expect(stateWords()).toBe('On a monitor');
+    expect(stateMark()?.getAttribute('title')).toBe(
+      'Poet: On a monitor — “pnpm test”. The call stays open until then.',
     );
-    expect(badge?.getAttribute('title')).toBe(
-      'Poet is waiting for “pnpm test”. Nothing of it runs until then, and the call stays open.',
-    );
-    const waitMark = (): string | undefined =>
-      container.querySelector('[data-slot="call-wait"]')?.textContent;
-    expect(waitMark()).toMatch(/^waiting for “pnpm test” · 39m \d+s$/);
+    expect(standingFacts()).toMatch(/^“pnpm test” · 39m \d+s$/);
     expand();
-    expect(waitMark()).toMatch(/^waiting for “pnpm test” · 39m \d+s$/);
+    expect(standingFacts()).toMatch(/^“pnpm test” · 39m \d+s$/);
     expect(container.querySelector('[data-slot="block-pending"]')).toBeNull();
 
     const woken = [
@@ -1768,9 +1742,7 @@ describe('CallBlock', () => {
     ];
     expect(blockOf(woken).waiting).toBeUndefined();
     act(() => root.render(<CallBlock block={blockOf(woken)} nodes={NODES} />));
-    expect(
-      container.querySelector('[data-slot="block-status-badge"]'),
-    ).toBeNull();
+    expect(stateWords()).toBe('Working');
   });
 
   it('says what a woken callee is doing, not what it said before the wake, until it speaks again', () => {
@@ -1981,16 +1953,12 @@ describe('CallBlock', () => {
       expect(
         strip()?.querySelector('[data-slot="stalled-call-words"]')?.textContent,
       ).toBe('No output for 32m 10s, while running pnpm test');
-      expect(
-        container
-          .querySelector('[data-slot="block-state"]')
-          ?.getAttribute('data-state'),
-      ).toBe('stalled');
+      expect(stateWords()).toBe('Stalled');
       expect(
         container.querySelector('[data-slot="block-summary"]')?.textContent,
       ).toBe('Counting now.');
       expect(container.textContent).toContain('1 stalled');
-      expect(container.textContent).not.toContain('1 running');
+      expect(container.textContent).not.toContain('1 working');
       // Nowhere to send a press: nothing to press.
       expect(strip()?.querySelectorAll('button')).toHaveLength(0);
     });
@@ -2001,11 +1969,7 @@ describe('CallBlock', () => {
         item('system', { callId: 'call-1', stalledCall: false }, 'poet'),
       ]);
       expect(strip()).toBeNull();
-      expect(
-        container
-          .querySelector('[data-slot="block-state"]')
-          ?.getAttribute('data-state'),
-      ).toBe('running');
+      expect(stateWords()).toBe('Working');
 
       draw([
         ...stalledRows(),
@@ -2074,7 +2038,13 @@ describe('CallBlock', () => {
             daemonWait: {
               since: '',
               waitsFor: [
-                { kind: 'commands', what: '1 background command', since: null },
+                {
+                  kind: 'commands',
+                  what: '1 background command',
+                  since: null,
+                  callId: null,
+                  count: 1,
+                },
               ],
             },
           }}
@@ -2082,14 +2052,7 @@ describe('CallBlock', () => {
         />,
       ),
     );
-    expect(
-      container.querySelector('[data-slot="call-wait"]')?.textContent,
-    ).toBe('waiting for 1 background command');
-    expect(
-      container
-        .querySelector('[data-slot="block-state"]')
-        ?.getAttribute('data-state'),
-    ).toBe('waiting');
+    expect(stateWords()).toBe('Waiting on a command');
     expect(container.textContent).toContain('1 waiting');
   });
 
@@ -2241,7 +2204,7 @@ describe('CallBlock', () => {
     const detail = container.querySelector('[data-slot="call-detail"]');
     expect(detail?.className).toContain('flex');
     expect(detail?.textContent).toBe(
-      'Poet · Writes the verses — Poet is running Bash',
+      'Poet · Writes the verses — Working · Poet is running Bash',
     );
     const name = detail?.querySelector('[data-slot="call-identity-name"]');
     expect(name?.className).toContain('shrink-0');
@@ -2878,7 +2841,7 @@ describe('CallBlock', () => {
       container.querySelector('[data-slot="block-result"]')?.textContent,
     ).toContain('Waves rise and retreat');
     expect(container.querySelector('[data-slot="call-steps"]')).toBeNull();
-    expect(container.textContent).toContain('completed');
+    expect(stateWords()).toBe('Done');
     expect(container.textContent).not.toContain('is thinking');
 
     act(() =>

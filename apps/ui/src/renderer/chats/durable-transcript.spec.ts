@@ -548,15 +548,33 @@ describe('withDaemonCallWaits', () => {
   const wait = {
     since: '2026-12-14T09:00:00.000Z',
     waitsFor: [
-      { kind: 'commands' as const, what: '1 background command', since: null },
+      {
+        kind: 'commands' as const,
+        what: '1 background command',
+        since: null,
+        callId: null,
+        count: 1,
+      },
     ],
   };
   const waitOf = (entries: readonly TranscriptEntry[]) =>
     flattenEntries(entries).find((entry) => entry.type === 'call-block')
       ?.daemonWait;
 
-  it('lays the daemon’s wait on the open call it names, and on no settled one', () => {
+  it('lays the daemon’s wait on the open call it names, and on a settled one only the commands it left running', () => {
     const waits = new Map([['call-1', wait]]);
+    const onMonitor = {
+      since: '2026-12-14T09:00:00.000Z',
+      waitsFor: [
+        {
+          kind: 'monitor' as const,
+          what: 'The deploy',
+          since: null,
+          callId: null,
+          count: null,
+        },
+      ],
+    };
     expect(waitOf(withDaemonCallWaits(foldOf(call, true), waits))).toEqual(
       wait,
     );
@@ -572,8 +590,16 @@ describe('withDaemonCallWaits', () => {
         memberId: 'builder',
       },
     ];
+    expect(waitOf(withDaemonCallWaits(foldOf(settled, true), waits))).toEqual(
+      wait,
+    );
     expect(
-      waitOf(withDaemonCallWaits(foldOf(settled, true), waits)),
+      waitOf(
+        withDaemonCallWaits(
+          foldOf(settled, true),
+          new Map([['call-1', onMonitor]]),
+        ),
+      ),
     ).toBeUndefined();
   });
 

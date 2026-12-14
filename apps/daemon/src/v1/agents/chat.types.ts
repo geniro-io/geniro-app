@@ -5713,17 +5713,26 @@ export const CallWaitSchema = z
         'monitor',
         'call',
         'question',
+        'user-question',
         'approval',
         'sub-agents',
         'commands',
         'usage-limit',
       ])
-      .describe('what kind of thing it is'),
+      .describe(
+        'what kind of thing it is; question: an answer of its caller, user-question and approval: a card of the user',
+      ),
     what: z
       .string()
       .describe(
-        "it in words: a monitor's description, the callee and id of a call",
+        "it in words: a monitor's description, the name of the member called",
       ),
+    callId: z.string().nullable().describe('the call waited for, or null'),
+    count: z
+      .number()
+      .int()
+      .nullable()
+      .describe('how many sub-agents or commands are out; null for the rest'),
     since: z
       .string()
       .nullable()
@@ -5759,6 +5768,15 @@ export const CallActivitySchema = z
   })
   .meta({ id: 'CallActivity' });
 export type CallActivity = z.infer<typeof CallActivitySchema>;
+
+/**
+ * What a team run waits on while nobody in it works: every call still out only
+ * waits or has stalled, and its lead is idle or waits for them.
+ */
+export const RunCallsWaitSchema = z
+  .enum(['monitor', 'commands', 'agents'])
+  .meta({ id: 'RunCallsWait' });
+export type RunCallsWait = z.infer<typeof RunCallsWaitSchema>;
 
 /** One agent-to-agent call of a run, over the whole conversation. */
 export const RunCallStateSchema = z
@@ -9129,10 +9147,10 @@ export interface RunStatusEvent {
    */
   monitorsOpen?: number;
   /**
-   * Whether this team run's calls only wait now (`RunWire.callsWaiting`), or
-   * `undefined` when this event says nothing about it.
+   * What this team run waits on now (`RunWire.callsWaiting`), or `undefined`
+   * when this event says nothing about it.
    */
-  callsWaiting?: boolean;
+  callsWaiting?: RunCallsWait | null;
   /**
    * The run's new status, or null when this event only says what the run is
    * DOING and asserts nothing about whether it is still going.
@@ -10151,11 +10169,9 @@ export const RunWireSchema = z.object({
     .int()
     .min(0)
     .describe('Monitors this run has running; 0 when none are'),
-  callsWaiting: z
-    .boolean()
-    .describe(
-      'This team run is open only because its calls wait: every one is held, at least one by a monitor; false for a chat',
-    ),
+  callsWaiting: RunCallsWaitSchema.nullable().describe(
+    'What this team run waits on while nobody in it works: a monitor, a background command, or agents that stalled or wait on something else; null while anybody works, and for a chat',
+  ),
   newestShellOpenedAt: z
     .string()
     .nullable()

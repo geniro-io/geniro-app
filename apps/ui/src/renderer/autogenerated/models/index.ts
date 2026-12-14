@@ -3231,17 +3231,29 @@ export interface CallStartReading {
  */
 export interface CallWait {
     /**
-     * what kind of thing it is
+     * what kind of thing it is; question: an answer of its caller, user-question and approval: a card of the user
      * @type {string}
      * @memberof CallWait
      */
     kind: CallWaitKindEnum;
     /**
-     * it in words: a monitor's description, the callee and id of a call
+     * it in words: a monitor's description, the name of the member called
      * @type {string}
      * @memberof CallWait
      */
     what: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CallWait
+     */
+    callId: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof CallWait
+     */
+    count: number | null;
     /**
      * 
      * @type {string}
@@ -3258,6 +3270,7 @@ export const CallWaitKindEnum = {
     Monitor: 'monitor',
     Call: 'call',
     Question: 'question',
+    UserQuestion: 'user-question',
     Approval: 'approval',
     SubAgents: 'sub-agents',
     Commands: 'commands',
@@ -4054,11 +4067,11 @@ export interface ChatSearchThread {
      */
     monitorsOpen: number;
     /**
-     * This team run is open only because its calls wait: every one is held, at least one by a monitor; false for a chat
-     * @type {boolean}
+     * 
+     * @type {RunCallsWait}
      * @memberof ChatSearchThread
      */
-    callsWaiting: boolean;
+    callsWaiting: RunCallsWait | null;
     /**
      * Trigger members of this team run inside a turn (calls excluded); 0 when a message would be taken now
      * @type {number}
@@ -4735,11 +4748,11 @@ export interface CommandCenterCardRun {
      */
     monitorsOpen: number;
     /**
-     * This team run is open only because its calls wait: every one is held, at least one by a monitor; false for a chat
-     * @type {boolean}
+     * 
+     * @type {RunCallsWait}
      * @memberof CommandCenterCardRun
      */
-    callsWaiting: boolean;
+    callsWaiting: RunCallsWait | null;
     /**
      * 
      * @type {string}
@@ -18305,6 +18318,18 @@ export interface RunCallState {
 }
 
 
+
+/**
+ * 
+ * @export
+ */
+export const RunCallsWait = {
+    Monitor: 'monitor',
+    Commands: 'commands',
+    Agents: 'agents'
+} as const;
+export type RunCallsWait = typeof RunCallsWait[keyof typeof RunCallsWait];
+
 /**
  * 
  * @export
@@ -18521,11 +18546,11 @@ export interface RunDto {
      */
     monitorsOpen: number;
     /**
-     * This team run is open only because its calls wait: every one is held, at least one by a monitor; false for a chat
-     * @type {boolean}
+     * 
+     * @type {RunCallsWait}
      * @memberof RunDto
      */
-    callsWaiting: boolean;
+    callsWaiting: RunCallsWait | null;
     /**
      * 
      * @type {string}
@@ -26226,11 +26251,11 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      */
     monitorsOpen: number;
     /**
-     * This team run is open only because its calls wait: every one is held, at least one by a monitor; false for a chat
-     * @type {boolean}
+     * 
+     * @type {RunCallsWait}
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
-    callsWaiting: boolean;
+    callsWaiting: RunCallsWait | null;
     /**
      * 
      * @type {string}

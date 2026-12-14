@@ -44,18 +44,28 @@ export function calleeActivityWire(activity: CallActivity): CalleeActivityWire {
     state: activity.state,
     since: activity.since,
     ...(activity.doing === null ? {} : { doing: activity.doing }),
-    ...(activity.waitsFor.length === 0 ? {} : { waits_for: activity.waitsFor }),
+    ...(activity.waitsFor.length === 0
+      ? {}
+      : {
+          waits_for: activity.waitsFor.map(({ kind, what, since, callId }) => ({
+            kind,
+            what,
+            since,
+            ...(callId === null ? {} : { call_id: callId }),
+          })),
+        }),
     last_output_at: activity.lastOutputAt,
   };
 }
 
-const WAIT_WORDS: Record<CallWait['kind'], (what: string) => string> = {
-  monitor: (what) => `its monitor "${what}"`,
-  call: (what) => what,
+const WAIT_WORDS: Record<CallWait['kind'], (wait: CallWait) => string> = {
+  monitor: ({ what }) => `its monitor "${what}"`,
+  call: ({ what, callId }) => `${what} (${callId})`,
   question: () => 'an answer to its question',
-  approval: () => "the user's answer to a card",
-  'sub-agents': (what) => what,
-  commands: (what) => what,
+  'user-question': () => "the user's answer to its question",
+  approval: () => "the user's approval",
+  'sub-agents': ({ what }) => what,
+  commands: ({ what }) => what,
   'usage-limit': () => 'its usage limit to reset',
 };
 
@@ -75,7 +85,7 @@ export function calleeActivityText(
         : `${callee} is working, ${activity.doing}.`;
     case 'waiting': {
       const waits = activity.waitsFor
-        .map(({ kind, what }) => WAIT_WORDS[kind](what))
+        .map((wait) => WAIT_WORDS[wait.kind](wait))
         .join(', ');
       return `${callee} is waiting for ${waits} (${spent} so far). It is not stuck: the call stays open and it goes on by itself when that arrives.`;
     }

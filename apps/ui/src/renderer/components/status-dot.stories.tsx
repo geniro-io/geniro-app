@@ -8,7 +8,7 @@ const meta = {
   component: StatusDot,
   args: { tone: 'ok' },
   argTypes: {
-    tone: { control: 'select', options: ['ok', 'warn', 'bad', 'unknown'] },
+    tone: { control: 'select', options: ['ok', 'info', 'warn', 'bad', 'unknown'] },
   },
 } satisfies Meta<typeof StatusDot>;
 
@@ -19,9 +19,10 @@ export const Playground: Story = {};
 
 export const Labelled: Story = { args: { tone: 'warn', label: 'needs setup' } };
 
-const TONES = ['ok', 'warn', 'bad', 'unknown'] as const;
+const TONES = ['ok', 'info', 'warn', 'bad', 'unknown'] as const;
 const WORDS = {
   ok: 'Ready',
+  info: 'Working',
   warn: 'Not signed in',
   bad: 'Not installed',
   unknown: 'Update available',

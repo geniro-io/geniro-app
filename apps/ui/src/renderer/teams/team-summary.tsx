@@ -41,23 +41,33 @@ export function teamFiguresOf(stats: TeamFiguresDto | null): TeamFigures {
 function SummaryFigure({
   value,
   label,
+  bare = false,
   className,
 }: {
   value: string | number | null;
   label: string;
+  /** Draws the value alone, its word in the tooltip; a dash keeps the word. */
+  bare?: boolean;
   className?: string;
 }): React.JSX.Element {
+  const alone = bare && value !== null;
   return (
     <span
       data-slot="team-figure"
+      title={alone ? label : undefined}
       className={cn(
         'flex items-baseline gap-[5px] text-[12.5px] whitespace-nowrap text-muted-foreground tabular-nums',
         className,
       )}>
       <span className="font-medium text-foreground">
         {value === null ? '—' : value}
-      </span>{' '}
-      <span>{label}</span>
+      </span>
+      {alone ? null : (
+        <>
+          {' '}
+          <span>{label}</span>
+        </>
+      )}
     </span>
   );
 }
@@ -92,7 +102,7 @@ export function TeamSummary({
   className?: string;
 }): React.JSX.Element {
   const [first = null, ...others] = defaultFor ?? [];
-  // A phone keeps the figures on one line, so big ones are written short.
+  // A phone keeps the figures on one line: fewer faces, short figures.
   const phone = useNarrowViewport();
   const runsText = phone ? formatTokens : formatCount;
   const usdText = phone ? formatShortUsd : formatUsd;
@@ -101,7 +111,12 @@ export function TeamSummary({
       data-slot="team-summary"
       className={cn('flex min-h-[28px] flex-col gap-[8px]', className)}>
       <Row className="min-h-[28px] flex-nowrap gap-x-[12px] gap-y-[8px] sm:flex-wrap sm:gap-x-[18px]">
-        <AvatarStack people={people} total={memberCount} max={6} size={28} />
+        <AvatarStack
+          people={people}
+          total={memberCount}
+          max={phone ? 3 : 6}
+          size={28}
+        />
         <SummaryFigure
           value={memberCount}
           label={memberCount === 1 ? 'member' : 'members'}
@@ -119,12 +134,14 @@ export function TeamSummary({
         <SummaryFigure
           value={figures.costUsd === null ? null : usdText(figures.costUsd)}
           label="spent"
+          bare={phone}
         />
         <SummaryFigure
           value={
             figures.workedMs === null ? null : formatDuration(figures.workedMs)
           }
           label="worked"
+          bare={phone}
         />
         {defaultFor === null || first !== null ? (
           <span

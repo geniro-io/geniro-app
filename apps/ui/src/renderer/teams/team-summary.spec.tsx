@@ -82,26 +82,48 @@ describe('TeamSummary', () => {
     ]);
   });
 
-  it('writes them short on a phone, so the line is not cut off', () => {
+  it('writes them short and without the words on a phone, so the line is not cut off', () => {
     stubPhoneViewport();
     draw({ figures: BUSY });
-    expect(figures().slice(2)).toEqual([
-      '1.3k runs',
-      '$12.3k spent',
-      '21d 9h worked',
-    ]);
+    expect(figures().slice(2)).toEqual(['1.3k runs', '$12.3k', '21d 9h']);
   });
+
+  it('keeps the word beside a dash on a phone, where nothing says what it stands for', () => {
+    stubPhoneViewport();
+    draw();
+    expect(figures().slice(2)).toEqual(['— runs', '— spent', '— worked']);
+  });
+
+  it.each([
+    ['a desktop', false, 6, '+3'],
+    ['a phone', true, 3, '+6'],
+  ])(
+    'shows the team’s faces on %s and counts the rest',
+    (_at, phone, faces, rest) => {
+      if (phone) {
+        stubPhoneViewport();
+      }
+      draw({
+        memberCount: 9,
+        people: Array.from({ length: 9 }, (_, at) => ({
+          key: `m${at}`,
+          name: `Member ${at}`,
+        })),
+      });
+      const stack = container.querySelector('[data-slot="avatar-stack"]')!;
+      expect(stack.children).toHaveLength(faces + 1);
+      expect(
+        stack.querySelector('[data-slot="avatar-stack-rest"]')?.textContent,
+      ).toBe(rest);
+    },
+  );
 
   it('leaves figures under a thousand as they are on a phone', () => {
     stubPhoneViewport();
     draw({
       figures: { runs: 312, costUsd: 42.1, workedMs: 90_000 },
     });
-    expect(figures().slice(2)).toEqual([
-      '312 runs',
-      '$42.10 spent',
-      '2m worked',
-    ]);
+    expect(figures().slice(2)).toEqual(['312 runs', '$42.10', '2m']);
   });
 
   it('names the project the team is the default for, and counts the rest', () => {

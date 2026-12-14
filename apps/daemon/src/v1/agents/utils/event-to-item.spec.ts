@@ -439,6 +439,25 @@ describe('mapEventToItem', () => {
     });
   });
 
+  it('keeps a stopped call’s outcome on its row', () => {
+    expect(
+      mapEventToItem({
+        type: 'tool_result',
+        id: 't1',
+        name: null,
+        result: 'Stopped before it finished.',
+        isError: true,
+        outcome: 'stopped',
+      })?.payload,
+    ).toEqual({
+      id: 't1',
+      name: null,
+      result: 'Stopped before it finished.',
+      isError: true,
+      outcome: 'stopped',
+    });
+  });
+
   it('maps approval_request with no flag key when requiresUserInteraction is unset', () => {
     const mapped = mapEventToItem({
       type: 'approval_request',

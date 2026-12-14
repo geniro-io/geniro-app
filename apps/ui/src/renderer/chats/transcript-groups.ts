@@ -1794,7 +1794,10 @@ export type RunSettleAt = number | 'unknown' | null;
 /** The newest `createdAt` (ms) any row inside these entries carries. */
 function lastRowAtOf(
   list: readonly TranscriptEntry[],
-  counts: (item: ChatItem) => boolean = () => true,
+  {
+    counts = () => true,
+    intoCalls = true,
+  }: { counts?: (item: ChatItem) => boolean; intoCalls?: boolean } = {},
 ): number | null {
   let latest: number | null = null;
   const consider = (createdAt: string): void => {
@@ -1824,7 +1827,10 @@ function lastRowAtOf(
       consider(entry.createdAt);
       continue;
     }
-    const nested = lastRowAtOf(entry.entries, counts);
+    if (entry.type === 'call-block' && !intoCalls) {
+      continue;
+    }
+    const nested = lastRowAtOf(entry.entries, { counts, intoCalls });
     if (nested !== null && (latest === null || nested > latest)) {
       latest = nested;
     }
@@ -2194,10 +2200,11 @@ const CALLEE_OUTPUT_KINDS: ReadonlySet<ChatItem['kind']> = new Set([
 export function callBlockLastOutputAt(block: CallBlockEntry): number | null {
   const read =
     block.lastOutputAt === undefined ? null : Date.parse(block.lastOutputAt);
-  const rows = lastRowAtOf(
-    block.entries,
-    (item) => CALLEE_OUTPUT_KINDS.has(item.kind) && item.role !== 'user',
-  );
+  const rows = lastRowAtOf(block.entries, {
+    counts: (item) =>
+      CALLEE_OUTPUT_KINDS.has(item.kind) && item.role !== 'user',
+    intoCalls: false,
+  });
   return read === null ? rows : rows === null ? read : Math.max(read, rows);
 }
 
@@ -4309,7 +4316,11 @@ function withTaskTitles(
 }
 
 /** Item kinds that end a turn — after one, nothing more is coming for it. */
-const TURN_END_KINDS = new Set(['turn_complete', 'turn_cancelled', 'error']);
+export const TURN_END_KINDS = new Set([
+  'turn_complete',
+  'turn_cancelled',
+  'error',
+]);
 
 /**
  * Mark every tool group that a turn ended after.

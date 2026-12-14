@@ -41,6 +41,7 @@ import { TurnDurationContext } from './turn-duration';
 import { TURN_DONE_LABEL, TurnEndFigures, TurnEndLine } from './turn-end-line';
 import {
   RECENT_CALL_MESSAGES,
+  type SocketToolCalls,
   useRecentCallMessages,
 } from './use-recent-call-messages';
 import type { WorkingAgentRow } from './working-agents';
@@ -436,11 +437,34 @@ function newestOutputAt(
   return times.length === 0 ? null : Math.max(...times);
 }
 
+/**
+ * The shown steps still running: those the window or the socket holds open,
+ * less what the socket has since answered or closed with a turn's end.
+ */
+function runningStepIds(
+  steps: readonly CallStep[],
+  windowRunning: ReadonlySet<string>,
+  socket: SocketToolCalls,
+): ReadonlySet<string> {
+  return new Set(
+    steps
+      .filter(
+        (step) =>
+          step.kind === 'tool' &&
+          step.seq > socket.endedSeq &&
+          (windowRunning.has(step.id) || socket.started.has(step.id)) &&
+          !socket.answered.has(payloadString(step.payload, 'id') ?? ''),
+      )
+      .map((step) => step.id),
+  );
+}
+
 function DaemonSteps({
   host,
   blockId,
   callId,
   callIds,
+  open,
   result,
   runningCalls,
   lastOutputAt,
@@ -449,6 +473,8 @@ function DaemonSteps({
   blockId: string;
   callId: string;
   callIds: readonly string[];
+  /** Whether the call is still out. */
+  open: boolean;
   result: string;
   runningCalls: ReadonlySet<string>;
   lastOutputAt: number | null;
@@ -464,13 +490,18 @@ function DaemonSteps({
     count: RECENT_CALL_MESSAGES + 1,
   });
   const steps = stepsOf(recent.messages);
+  const shown = latestSteps(steps, result);
   return (
     <>
       <CallSteps
-        steps={latestSteps(steps, result)}
+        steps={shown}
         folded={result !== ''}
         memoryKey={`call:${blockId}:steps`}
-        runningCalls={runningCalls}
+        runningCalls={
+          open
+            ? runningStepIds(shown, runningCalls, recent.toolCalls)
+            : runningCalls
+        }
         lastOutputAt={newestOutputAt(lastOutputAt, steps)}
       />
       {recent.failed ? (
@@ -524,6 +555,7 @@ export function CallRecentMessages({
           blockId={block.id}
           callId={block.callId}
           callIds={block.conversationCallIds}
+          open={block.status === 'running'}
           result={final}
           runningCalls={runningCalls}
           lastOutputAt={lastOutputAt}

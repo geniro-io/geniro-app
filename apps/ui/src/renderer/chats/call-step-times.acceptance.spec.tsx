@@ -90,32 +90,46 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+let deliver: (item: ChatItem) => void = () => undefined;
+let reconnect: () => void = () => undefined;
+
 /** The card opened as the app draws it, its steps answered by the daemon. */
-async function openCard(rows: ChatItem[]): Promise<void> {
+async function openCard(
+  rows: ChatItem[],
+  read: Partial<CallBlockEntry> = {},
+): Promise<void> {
   const block = buildSubagentBlocks(groupTranscript(rows), rows).find(
     (entry): entry is CallBlockEntry => entry.type === 'call-block',
   )!;
   const host: CallDetailHost = {
     runId: 'run-1',
     api: {
-      listCallMessages: () =>
+      listCallMessages: ({ callId }) =>
         Promise.resolve({
-          messages: rows.filter((item) =>
-            ['message', 'tool_call', 'turn_complete'].includes(item.kind),
+          messages: rows.filter(
+            (item) =>
+              item.inCall === callId &&
+              ['message', 'tool_call', 'turn_complete'].includes(item.kind),
           ),
           hasOlder: false,
         }),
     },
     client: {
-      onItem: () => () => undefined,
-      onReconnect: () => () => undefined,
+      onItem: (listener) => {
+        deliver = listener;
+        return () => undefined;
+      },
+      onReconnect: (listener) => {
+        reconnect = listener;
+        return () => undefined;
+      },
     },
     openConversation: () => undefined,
   };
   await act(async () => {
     root.render(
       <CallDetailHostContext.Provider value={host}>
-        <CallActivityBlock blocks={[block]} />
+        <CallActivityBlock blocks={[{ ...block, ...read }]} />
       </CallDetailHostContext.Provider>,
     );
   });
@@ -124,6 +138,13 @@ async function openCard(rows: ChatItem[]): Promise<void> {
       .querySelector<HTMLButtonElement>('button[aria-expanded]')!
       .click();
     await Promise.resolve();
+  });
+}
+
+/** Rows the socket brings while the window behind the card takes none. */
+async function arrive(...rows: ChatItem[]): Promise<void> {
+  await act(async () => {
+    rows.forEach((item) => deliver(item));
   });
 }
 
@@ -187,6 +208,103 @@ describe('the times on an opened team call', () => {
 
     expect(container.querySelector('[data-slot="call-steps-list"]')).toBeNull();
     expect(lastActivity()).toBe('Last activity 1h ago');
+  });
+
+  it('leaves the work of an agent it called out of its own last activity', async () => {
+    await openCard([
+      started(),
+      running(),
+      said('Asking Bob.', 30),
+      row(
+        'call_started',
+        { callId: 'c2', calleeNodeId: 'bob', message: 'Check the ledger.' },
+        29,
+      ),
+      row('status', { status: 'running', nodeId: 'bob', callId: 'c2' }, 29, {
+        memberId: 'bob',
+        inCall: 'c2',
+      }),
+      row('message', { text: 'Ledger read.', callId: 'c2' }, 1, {
+        memberId: 'bob',
+        inCall: 'c2',
+      }),
+    ]);
+
+    expect(container.querySelectorAll('[data-role="call-block"]')).toHaveLength(
+      2,
+    );
+    expect(lastActivity()).toBe('Last activity 30m ago');
+  });
+
+  it('takes a command’s end and the next one’s start from the socket', async () => {
+    await openCard(workingRows());
+
+    await arrive(
+      reply('open', 3),
+      said('Tests pass.', 2),
+      bash('next', 'git push', 1),
+    );
+
+    expect(stepTimes()).toEqual(['4m ago', '2m ago', 'running 1m 0s']);
+  });
+
+  it('leaves nothing running once the socket says the turn ended', async () => {
+    await openCard(workingRows());
+
+    await arrive(row('turn_cancelled', { callId: 'c1' }, 1));
+
+    expect(stepTimes()).toEqual(['8m ago', '6m ago', '4m ago']);
+  });
+
+  it('keeps a command running past a turn end that sits inside the turn', async () => {
+    await openCard(workingRows());
+
+    await arrive(row('turn_complete', { callId: 'c1', insideTurn: true }, 1));
+
+    expect(stepTimes()).toEqual(['8m ago', '6m ago', 'running 4m 0s']);
+  });
+
+  it('stops trusting a start it heard before the socket dropped', async () => {
+    await openCard(workingRows());
+    await arrive(bash('next', 'git push', 1));
+    expect(stepTimes()).toEqual(['6m ago', 'running 4m 0s', 'running 1m 0s']);
+
+    await act(async () => {
+      reconnect();
+    });
+
+    expect(stepTimes()).toEqual(['6m ago', 'running 4m 0s', '1m ago']);
+  });
+
+  it('calls no command of a finished call running, whatever the socket started', async () => {
+    await openCard(workingRows(), { status: 'completed' });
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="call-steps-toggle"]')
+        ?.click();
+    });
+
+    await arrive(bash('late', 'git push', 1));
+
+    expect(stepTimes()).toEqual(['6m ago', '4m ago', '1m ago']);
+  });
+
+  it('reads the newer of what the daemon said and what the rows show', async () => {
+    await openCard(workingRows(), { lastOutputAt: minutesAgo(1) });
+
+    expect(lastActivity()).toBe('Last activity 1m ago');
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openCard(
+      [
+        ...workingRows(),
+        row('error', { message: 'Retrying.', callId: 'c1' }, 2),
+      ],
+      { lastOutputAt: minutesAgo(10) },
+    );
+
+    expect(lastActivity()).toBe('Last activity 2m ago');
   });
 
   it('cuts the command, never the time', async () => {

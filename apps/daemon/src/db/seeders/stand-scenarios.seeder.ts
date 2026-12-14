@@ -4764,6 +4764,7 @@ function richThreadItems(
     ),
     ...richToolRows(),
     ...richDelegateRows(),
+    ...richScriptRows(),
     ...richWorkflowRows(),
     ...detached('rich-shell-dev', 'pnpm dev', 900).map(leadOf),
     ...detached(
@@ -5173,6 +5174,53 @@ function richDelegateRows(): SeedItem[] {
   return rows.map(leadOf);
 }
 
+/** A geniro script with one call, so the thread has a Script card. */
+function richScriptRows(): SeedItem[] {
+  const id = 'rich-script';
+  const rows: SeedItem[] = [
+    {
+      kind: 'tool_call',
+      payload: {
+        id,
+        name: 'mcp__geniro__execute',
+        input: {
+          description: 'Count the open tasks',
+          code: 'const tasks = await geniro.list_tasks({});\nreturn tasks.length;',
+        },
+      },
+    },
+    {
+      kind: 'tool_call',
+      payload: {
+        id: `${id}#1`,
+        name: 'mcp__geniro__list_tasks',
+        input: {},
+        parentCallId: id,
+      },
+    },
+    {
+      kind: 'tool_result',
+      payload: {
+        id: `${id}#1`,
+        name: null,
+        result: '[]',
+        isError: false,
+        parentCallId: id,
+      },
+    },
+    {
+      kind: 'tool_result',
+      payload: {
+        id,
+        name: 'mcp__geniro__execute',
+        result: JSON.stringify({ result: 0, logs: [], calls: 1 }),
+        isError: false,
+      },
+    },
+  ];
+  return rows.map(leadOf);
+}
+
 /** A dynamic workflow with three agents, one of them failed. */
 function richWorkflowRows(): SeedItem[] {
   const id = 'rich-workflow';
@@ -5502,6 +5550,19 @@ function richBuilderSubagentRows(
       result:
         'Two callers: the webhook and the retry loop. Both pass an order.',
       isError: false,
+    }),
+    builder('subagent_info', {
+      id,
+      model: 'claude-haiku-4-5',
+      cumulative: true,
+      requests: 4,
+      inputTokens: 38_000,
+      outputTokens: 2_900,
+      cacheReadTokens: 210_000,
+      cacheCreationTokens: 5_400,
+      costUsd: 0.0123,
+      estimatedCostUsd: 0.0123,
+      durationMs: 765_000,
     }),
   ];
 }

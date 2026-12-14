@@ -352,6 +352,29 @@ describe('a question row that carries its attachments', () => {
     expect(container.textContent).not.toContain('Other page');
   });
 
+  it('draws the pages above the thread’s messages and their toggle', async () => {
+    drawAttached(vi.fn().mockResolvedValue(MESSAGES), {
+      attachments: [
+        { kind: 'artifact', artifactId: 'plan', title: 'Plan', version: 1 },
+      ],
+    });
+    await settle();
+
+    const page = container.querySelector('[data-slot="question-attachments"]')!;
+    const context = container.querySelector(
+      '[data-slot="thread-question-context"]',
+    )!;
+    const toggle = container.querySelector(
+      '[data-slot="thread-question-show-context"]',
+    )!;
+    expect(
+      page.compareDocumentPosition(context) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      page.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('draws no page for a question written before attachments, though its thread holds one', async () => {
     drawAttached(vi.fn().mockResolvedValue(MESSAGES), undefined);
     await settle();

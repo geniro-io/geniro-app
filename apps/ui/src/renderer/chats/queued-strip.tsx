@@ -232,6 +232,8 @@ export function QueuedStrip({
         const outcome = steerOutcomes.get(message.id);
         const steer = posting ? 'sending' : (outcome?.state ?? null);
         const failed = !posting && message.id === failedId;
+        // What is happening to THIS row outranks the text and the image count.
+        const stated = steer !== null || failed;
         const sendWord = failed ? 'Retry' : 'Send now';
         const heldReason = steer === 'held' ? (outcome?.reason ?? null) : null;
         // Pressed while the agent has no mid-turn channel: the reason is
@@ -448,18 +450,26 @@ export function QueuedStrip({
                   </span>
                   {message.text && imageCount > 0 ? (
                     <span className="shrink-0 whitespace-nowrap">
-                      {imageCount === 1 ? '+1 image' : `+${imageCount} images`}
+                      +{imageCount}
+                      {/* The word goes on a phone while the row says what is
+                        happening to it, so its buttons stay inside. */}
+                      <span className={cn(stated && 'max-sm:hidden')}>
+                        {imageCount === 1 ? ' image' : ' images'}
+                      </span>
                     </span>
                   ) : null}
-                  {/* The note gives way first and whole: it shrinks before the
-                    text does, and once it no longer fits it wraps onto a second
-                    line this one-line box clips, rather than shrinking to an
-                    ellipsis that reads as a stray mark. The empty first item
-                    is what lets it wrap at all. */}
-                  {steer !== null || failed || !waitsForUser ? (
+                  {/* The standing "sends when…" note gives way first and whole:
+                    once it no longer fits it wraps onto a second line this
+                    one-line box clips, rather than shrinking to an ellipsis
+                    that reads as a stray mark (the empty first item is what
+                    lets it wrap at all). A stated note stays whole. */}
+                  {stated || !waitsForUser ? (
                     <span
                       data-slot="queued-note"
-                      className="flex h-4 min-w-0 shrink-[1000] flex-wrap overflow-hidden text-[11.5px] leading-4 text-hint">
+                      className={cn(
+                        'flex h-4 min-w-0 flex-wrap overflow-hidden text-[11.5px] leading-4 text-hint',
+                        stated ? 'shrink-0' : 'shrink-[1000]',
+                      )}>
                       <span aria-hidden="true" className="h-full w-0" />
                       {/* The outcome of a Send-now outranks the standing "sends
                     next": the user just acted on THIS row and is owed the
@@ -558,7 +568,7 @@ export function QueuedStrip({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="size-[24px] shrink-0 text-muted-foreground"
+                    className="size-[24px] shrink-0 text-muted-foreground aria-disabled:text-hint"
                     aria-label={`Edit queued message ${position}`}
                     aria-disabled={posting}
                     title={
@@ -579,7 +589,7 @@ export function QueuedStrip({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="size-[24px] shrink-0 text-muted-foreground"
+                    className="size-[24px] shrink-0 text-muted-foreground aria-disabled:text-hint"
                     aria-label={`Remove queued message ${position}`}
                     aria-disabled={posting}
                     title={

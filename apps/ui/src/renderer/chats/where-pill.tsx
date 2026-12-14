@@ -163,7 +163,7 @@ export function WherePill({
   ];
 
   return (
-    <span className={cn('relative inline-flex', className)}>
+    <span className={cn('relative inline-flex max-w-full min-w-0', className)}>
       <button
         ref={triggerRef}
         type="button"
@@ -175,11 +175,16 @@ export function WherePill({
         title={`Where new chats run — ${placeName}${branch === null ? '' : ` · ${branch}`}`}
         className={cn(
           chipVariants({ interactive: true, look: 'pill', tone: 'active' }),
+          'max-w-full shrink',
         )}
         onClick={() => setOpen((current) => !current)}>
         <span className="text-hint">in</span>
         {projectColour === undefined ? null : dot(projectColour)}
-        <span className="min-w-0 truncate">{placeName}</span>
+        {/* On a phone the place keeps its width, so a short name is never cut
+          to make room for a long branch. */}
+        <span className="min-w-0 truncate max-sm:max-w-[160px] max-sm:shrink-0">
+          {placeName}
+        </span>
         {branch === null ? null : (
           <>
             <span className="text-hint">·</span>

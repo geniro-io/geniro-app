@@ -199,15 +199,26 @@ describe('AnswerPopover', () => {
       await Promise.resolve();
     });
 
-    const page = panel()!.querySelector<HTMLIFrameElement>(
+    const pages = panel()!.querySelectorAll<HTMLIFrameElement>(
       '[data-slot="question-attachments"] iframe',
     );
-    expect(page?.getAttribute('src')).toContain(
+    expect(pages).toHaveLength(1);
+    expect(pages[0]!.getAttribute('src')).toContain(
       '/v1/artifacts/run-a/retry-plan',
     );
+    expect(
+      panel()!.querySelector('[data-slot="question-attachment"]'),
+    ).toBeNull();
+    const context = panel()!.querySelector(
+      '[data-slot="thread-question-context"]',
+    )!;
+    expect(
+      pages[0]!.compareDocumentPosition(context) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
-  it('draws a chip for each page its question passed, in the order it passed them', async () => {
+  it('draws each page its question passed once, in the order it passed them', async () => {
     const asked = question(
       'run-a',
       'q-1',
@@ -246,15 +257,15 @@ describe('AnswerPopover', () => {
       await Promise.resolve();
     });
 
-    const chips = [
-      ...panel()!.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="question-attachment"] button',
+    expect(
+      [...panel()!.querySelectorAll<HTMLIFrameElement>('iframe')].map(
+        (frame) =>
+          /run-a\/([a-z-]+)/.exec(frame.getAttribute('src') ?? '')?.[1],
       ),
-    ];
-    expect(chips.map((chip) => chip.textContent)).toEqual([
-      'Notes planv1',
-      'Retry planv1',
-    ]);
+    ).toEqual(['notes-plan', 'retry-plan']);
+    expect(
+      panel()!.querySelector('[data-slot="question-attachment"]'),
+    ).toBeNull();
   });
 
   it('shows no page for a question that passed none, even one stored by an earlier build', async () => {
@@ -286,6 +297,26 @@ describe('AnswerPopover', () => {
 
     expect(panel()!.querySelector('iframe')).toBeNull();
     expect(panel()!.textContent).not.toContain('Retry plan');
+  });
+
+  it('keeps a tall card whole inside its capped column, its actions at the foot, as the gallery does', () => {
+    draw();
+
+    const column = panel()!.querySelector<HTMLElement>(
+      '[data-slot="answer-popover"]',
+    )!;
+    for (const needed of [
+      '[&>*]:shrink-0',
+      '[&>:not([data-slot=question-context-region])]:overflow-clip',
+      '[&_[data-slot=transcript-card-footer]]:sticky',
+      '[&_[data-slot=transcript-card-footer]]:-bottom-[12px]',
+    ]) {
+      expect(column.classList.contains(needed)).toBe(true);
+    }
+    expect(panel()!.classList.contains('flex-col')).toBe(true);
+    expect(
+      column.querySelector('[data-slot="transcript-card-footer"]'),
+    ).not.toBeNull();
   });
 
   it('draws nothing once the thread holds nothing to answer', () => {

@@ -3472,7 +3472,7 @@ describe("a question the thread asked, on the thread's own card", () => {
     expect(el.querySelector('iframe')).toBeNull();
   });
 
-  it("links the thread's own question's page in its header line, beside the fold control rather than inside it, and keeps the header a fold", async () => {
+  it("draws the thread's own question's page once, between its header and the question, with no link in the header", async () => {
     const reader = stubThreadContextReader(() => Promise.resolve([]), {
       artifacts: () => Promise.resolve([PLAN]),
     });
@@ -3500,29 +3500,29 @@ describe("a question the thread asked, on the thread's own card", () => {
     );
     await flush();
 
-    const headLine = el.querySelector('[data-slot="question-card-head"]')!;
-    const toggle = headLine.querySelector<HTMLElement>(
-      '[data-slot="question-card-toggle"]',
-    )!;
-    const link = headLine.querySelector<HTMLElement>(
-      '[data-slot="question-pages-head-link"]',
-    )!;
-    expect(link.getAttribute('aria-label')).toBe('Plan, version 1');
-    expect(toggle.contains(link)).toBe(false);
+    const header = el.querySelector('[data-slot="question-card-title"]')!;
+    const pages = el.querySelectorAll('[data-slot="question-attachment"]');
+    const field = el.querySelector('textarea, input')!;
     expect(
-      link.compareDocumentPosition(
-        headLine.querySelector('[data-slot="question-card-chevron"]')!,
-      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+      el.querySelector('[data-slot="question-pages-head-link"]'),
+    ).toBeNull();
+    expect(pages).toHaveLength(1);
+    expect(
+      header.compareDocumentPosition(pages[0]!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-
-    act(() => link.click());
     expect(
+      pages[0]!.compareDocumentPosition(field) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    act(() =>
       el
-        .querySelector('[data-slot="question-card"]')
-        ?.getAttribute('data-collapsed'),
-    ).toBe('false');
-
-    act(() => toggle.click());
+        .querySelector<HTMLButtonElement>('[data-slot="question-card-toggle"]')!
+        .click(),
+    );
+    expect(
+      el.querySelectorAll('[data-slot="question-attachment"]'),
+    ).toHaveLength(1);
     expect(
       el
         .querySelector('[data-slot="question-card"]')

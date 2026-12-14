@@ -212,6 +212,37 @@ it('draws a knowledge call as its own row beside the group of ordinary tools', (
   ).toBe(false);
 });
 
+it.each([
+  ['a call the user’s Stop cut off', 'stopped', ['cancelled'], null],
+  ['a call whose end is unknown', 'unknown', ['failed'], 'failed'],
+  ['an ordinary failure', undefined, ['failed'], 'failed'],
+])(
+  'draws %s with its own status glyph and word',
+  (_name, outcome, glyphs, word) => {
+    const group = makeGroup([
+      toolItem('tool_call', {
+        id: 'b1',
+        name: 'Bash',
+        input: { command: 'until [ -f go ]; do sleep 2; done' },
+      }),
+      toolItem('tool_result', {
+        id: 'b1',
+        result: 'Stopped before it finished.',
+        isError: true,
+        ...(outcome === undefined ? {} : { outcome }),
+      }),
+    ]);
+    render(group, true);
+    click(container.querySelector('button[aria-expanded]'));
+
+    expect(rowStatuses()).toEqual(glyphs);
+    expect(
+      container.querySelector('[data-slot="tool-row-result"]')?.textContent ??
+        null,
+    ).toBe(word);
+  },
+);
+
 it('leaves a knowledge call it cannot read in the ordinary group', () => {
   const group = makeGroup([
     toolItem('tool_call', {

@@ -88,6 +88,38 @@ const rowNamed = (el: HTMLElement, label: string): HTMLElement =>
     ...el.querySelectorAll<HTMLElement>('[data-slot="composer-panel-row"]'),
   ].find((row) => row.textContent?.includes(label))!;
 
+describe('WherePill on a narrow screen', () => {
+  const classes = (el: Element): string[] => el.className.split(' ');
+
+  it('can shrink with its container, so long folder and branch names truncate instead of spilling off', () => {
+    const el = render({
+      projects: [],
+      projectId: null,
+      folder: '/Users/me/code/acme-platform-web-frontend-monorepo',
+      git: { ...GIT, branch: 'feature/sign-in-redirect-loop-on-mobile' },
+    });
+    const button = pill(el);
+
+    expect(classes(button)).toEqual(
+      expect.arrayContaining(['max-w-full', 'shrink']),
+    );
+    expect(classes(button)).not.toContain('shrink-0');
+    expect(classes(button.parentElement!)).toEqual(
+      expect.arrayContaining(['min-w-0', 'max-w-full']),
+    );
+    const span = (name: string): Element =>
+      [...button.querySelectorAll('span')].find(
+        (node) => node.textContent === name,
+      )!;
+    expect(classes(span('acme-platform-web-frontend-monorepo'))).toEqual(
+      expect.arrayContaining(['truncate', 'max-sm:shrink-0']),
+    );
+    expect(classes(span('feature/sign-in-redirect-loop-on-mobile'))).toEqual(
+      expect.arrayContaining(['truncate', 'min-w-0']),
+    );
+  });
+});
+
 describe('WherePill', () => {
   it('names the project and the branch the run starts in', () => {
     const el = render();

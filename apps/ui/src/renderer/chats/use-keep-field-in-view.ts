@@ -6,7 +6,10 @@ import { watchPress } from '../components/watch-press';
 
 const FOOTER = '[data-slot="transcript-card-footer"]';
 
-function footerOver(
+/** The air a field brought into view keeps above the card's pinned buttons. */
+const FIELD_GAP = 8;
+
+export function footerOver(
   field: HTMLElement,
   scroller: HTMLElement,
 ): HTMLElement | null {
@@ -39,11 +42,14 @@ function freeRoom(
   field: HTMLElement,
   scroller: HTMLElement,
   scrollerHeight: number,
+  gap = 0,
 ): { top: number; bottom: number } {
   const { top } = scroller.getBoundingClientRect();
+  const zoom = cssZoomOf(scroller);
   const footer =
     footerOver(field, scroller)?.getBoundingClientRect().height ?? 0;
-  return { top, bottom: top + scrollerHeight * cssZoomOf(scroller) - footer };
+  const covered = footer === 0 ? 0 : footer + gap * zoom;
+  return { top, bottom: top + scrollerHeight * zoom - covered };
 }
 
 function caretAtEnd(field: HTMLElement): boolean {
@@ -55,7 +61,7 @@ function caretAtEnd(field: HTMLElement): boolean {
 }
 
 function bringIntoView(field: HTMLElement, scroller: HTMLElement): void {
-  const room = freeRoom(field, scroller, scroller.clientHeight);
+  const room = freeRoom(field, scroller, scroller.clientHeight, FIELD_GAP);
   if (room.bottom <= room.top) {
     return;
   }

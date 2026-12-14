@@ -124,10 +124,12 @@ function Chat({
   requests,
   archived = false,
   onCommit,
+  card,
 }: {
   requests: DockCard[];
   archived?: boolean;
   onCommit?: () => void;
+  card?: React.ReactNode;
 }): React.JSX.Element {
   useLayoutEffect(() => {
     onCommit?.();
@@ -139,7 +141,7 @@ function Chat({
       {requests.length === 0 ? null : (
         <PinnedRequests
           requests={requests}
-          renderCard={({ id }) => <div data-card={id}>card</div>}
+          renderCard={({ id }) => <div data-card={id}>{card ?? 'card'}</div>}
           askerOf={() => null}
         />
       )}
@@ -156,7 +158,11 @@ function Chat({
 
 function show(
   requests: DockCard[],
-  options: { archived?: boolean; onCommit?: () => void } = {},
+  options: {
+    archived?: boolean;
+    onCommit?: () => void;
+    card?: React.ReactNode;
+  } = {},
 ): void {
   act(() => root.render(<Chat requests={requests} {...options} />));
 }
@@ -248,6 +254,93 @@ describe('a long draft under a pinned card', () => {
     show([question]);
 
     expect(draftRoom()).toBe('43px');
+  });
+
+  /** A question standing `questionTop` down the cards, under a block of `region` px. */
+  function layOutAsked({
+    measures,
+    region,
+    questionTop,
+  }: {
+    measures: ChatMeasures;
+    region: number;
+    questionTop: number;
+  }): void {
+    layOut(measures);
+    const rect = (top: number, height: number): DOMRect =>
+      ({ top, height, bottom: top + height }) as DOMRect;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element) {
+        switch (this.getAttribute('data-slot')) {
+          case 'question-card-question':
+            return rect(questionTop, 20);
+          case 'transcript-card-footer':
+            return rect(0, 56);
+          default:
+            return rect(0, 0);
+        }
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(
+      function (this: HTMLElement) {
+        switch (this.getAttribute('data-slot')) {
+          case 'header':
+            return HEADER_PX;
+          case 'composer-field':
+            return measures.draft;
+          case 'composer-dock':
+            return COMPOSER_REST_PX + measures.draft;
+          case 'question-context-region':
+            return region;
+          case 'pinned-request-panel':
+            return DOCK_HEADER_PX;
+          default:
+            return 0;
+        }
+      },
+    );
+    const shown = vi.spyOn(Element.prototype, 'scrollHeight', 'get');
+    const before = shown.getMockImplementation()!;
+    shown.mockImplementation(function (this: Element) {
+      return this.getAttribute('data-slot') === 'question-context-region'
+        ? region
+        : before.call(this);
+    });
+  }
+
+  const askedCard = (
+    <>
+      <div data-slot="question-context-region" />
+      <div>
+        <div data-slot="question-card-question">Which colour?</div>
+        <div data-slot="transcript-card-footer" />
+      </div>
+    </>
+  );
+
+  it('gives way further for pages and messages standing above a question', () => {
+    layOutAsked({
+      measures: { ...cramped(), chat: 600 },
+      region: 120,
+      questionTop: 150,
+    });
+    show([question], { card: askedCard });
+
+    // Header rows 32, then 150 down to the question less the block's own 120,
+    // a 20px line and 56px of buttons, then the block itself: 32 + 106 + 120.
+    expect(draftRoom()).toBe('135px');
+  });
+
+  it('keeps only a glance of a long block, leaving the draft its lines', () => {
+    layOutAsked({
+      measures: { ...cramped(), chat: 700, cards: { [question.id]: 900 } },
+      region: 590,
+      questionTop: 620,
+    });
+    show([question], { card: askedCard });
+
+    // 32 + (620 - 590 + 20 + 56) + 160 of the 590px block.
+    expect(draftRoom()).toBe('195px');
   });
 
   it('takes no more from the draft than a short card and its header need', () => {

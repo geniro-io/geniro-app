@@ -576,6 +576,65 @@ describe('ScriptBlock call rows', () => {
   });
 });
 
+describe('ScriptBlock of a call the user’s Stop cut off', () => {
+  /** What the daemon writes for the CLI's stop note, and the Bash call the script left mid-run. */
+  const stoppedScript = (outcome?: 'stopped'): ToolPair => {
+    const pair = scriptPair(null, [
+      {
+        call: item('tool_call', {
+          id: 'x1#1',
+          name: 'mcp__geniro-abc12345__Bash',
+          input: { command: 'until [ -f go ]; do sleep 2; done' },
+        }),
+        result: item('tool_result', {
+          id: 'x1#1',
+          name: 'Bash',
+          result: JSON.stringify({ exitCode: null, stdout: '' }),
+          isError: false,
+          outcome: 'unknown',
+        }),
+      },
+    ]);
+    pair.result = item('tool_result', {
+      id: 'x1',
+      name: null,
+      result: 'Stopped before it finished.',
+      isError: true,
+      ...(outcome === undefined ? {} : { outcome }),
+    });
+    return pair;
+  };
+
+  it('reads as stopped, with no red line under it', () => {
+    const container = render(
+      <ScriptBlock pair={stoppedScript('stopped')} closed defaultOpen />,
+    );
+
+    expect(container.querySelector('[data-slot="script-issue"]')).toBeNull();
+    expect(container.textContent).toContain('stopped before it ended');
+    expect(container.textContent).not.toContain('Stopped before it finished.');
+    expect(
+      container.querySelector('[data-slot="script-output-toggle"]'),
+    ).toBeNull();
+    expect(
+      headerOf(container)
+        .querySelector('[data-status]')
+        ?.getAttribute('data-status'),
+    ).toBe('cancelled');
+  });
+
+  it('keeps an ordinary failed answer in red', () => {
+    const container = render(
+      <ScriptBlock pair={stoppedScript()} closed defaultOpen />,
+    );
+
+    expect(slotOf(container, 'script-issue').dataset.state).toBe('error');
+    expect(slotOf(container, 'script-issue').textContent).toBe(
+      'Stopped before it finished.',
+    );
+  });
+});
+
 describe('ScriptBlock code', () => {
   it('keeps the Code section shut until its Code button opens it', () => {
     const container = render(

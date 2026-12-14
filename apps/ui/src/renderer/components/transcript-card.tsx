@@ -199,6 +199,14 @@ export function useCardLayout(): CardLayout {
 /** A plain action button in a gallery card's row: the sheet's button on a desk, 44px tall on a phone. */
 export const GALLERY_ACTION_CLASS = 'max-sm:h-[44px]';
 
+/** A column of cards capped in height, scrolling inside: no card shrinks to fit, and each keeps its action row at the column's foot. */
+export const CARD_SCROLLER_CLASS = cn(
+  'flex min-h-0 flex-col overflow-y-auto [&>*]:shrink-0',
+  // A thread's messages above a card scroll in their own box, so only the cards are clipped.
+  '[&>:not([data-slot=question-context-region])]:overflow-clip',
+  '[&_[data-slot=transcript-card-footer]]:sticky [&_[data-slot=transcript-card-footer]]:bottom-0 [&_[data-slot=transcript-card-footer]]:z-10 [&_[data-slot=transcript-card-footer]]:bg-card',
+);
+
 /**
  * A card's action row: buttons 8px apart, the primary first and a refusal
  * pushed to the right. In the gallery it is a bar under a hairline across the

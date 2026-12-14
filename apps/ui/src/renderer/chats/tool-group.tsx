@@ -58,7 +58,14 @@ export function toolPairStatus(pair: ToolPair, settled: boolean): BlockStatus {
   if (pair.result === null) {
     return settled ? 'stopped' : 'running';
   }
-  const payload = pair.result.payload as { isError?: unknown } | null;
+  const payload = pair.result.payload as {
+    isError?: unknown;
+    outcome?: unknown;
+  } | null;
+  // TWIN PARSER: `outcome` of the daemon's `tool_result` event.
+  if (payload?.outcome === 'stopped') {
+    return 'stopped';
+  }
   return payload?.isError === true ? 'error' : 'done';
 }
 

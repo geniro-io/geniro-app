@@ -105,6 +105,7 @@ export function OptionList({
   const groupId = useId();
   return (
     <div
+      data-slot="option-list"
       role="group"
       aria-label={`${label} — ${ARITY_LABEL[arity]}`}
       className={cn(

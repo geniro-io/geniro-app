@@ -1,6 +1,9 @@
 import { type RefObject, useLayoutEffect } from 'react';
 
-// Room for the header rows, a line of the question and its answer buttons.
+import { capRegion, dockedQuestionRoom } from './question-context-room';
+
+// The least room for the header rows, a line of the question and its answer
+// buttons; a question standing lower in its card takes more, as measured.
 const PINNED_CARD_ROOM_PX = 200;
 
 const DRAFT_ROOM = '--draft-room';
@@ -51,12 +54,20 @@ function fitDraft(dock: HTMLElement | null): void {
         : total,
     0,
   );
+  const asked = dockedQuestionRoom(cards);
+  const kept = Math.max(
+    PINNED_CARD_ROOM_PX,
+    asked === null ? 0 : panel.offsetHeight - cards.offsetHeight + asked.height,
+  );
   const room =
     column.clientHeight -
     (Number.parseFloat(getComputedStyle(transcript).minHeight) || 0) -
-    Math.min(PINNED_CARD_ROOM_PX, uncut) -
+    Math.min(kept, uncut) -
     (others - draft.offsetHeight);
   draft.style.setProperty(DRAFT_ROOM, `${room}px`);
+  if (asked?.region) {
+    capRegion(asked.region);
+  }
 }
 
 export function useDraftRoom(

@@ -25,7 +25,6 @@ import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { EventLine, type EventTone } from './agent-event-card';
 import { THREAD_QUESTION_CARD } from './geniro-tool';
-import { QuestionPagesHeadLink } from './question-attachments';
 import {
   type QuestionAttachmentSet,
   readQuestionAttachmentSet,
@@ -238,14 +237,11 @@ export function ThreadRequestThread({
   threadRunId,
   title,
   slot = 'thread-question',
-  titleSuffix,
 }: {
   threadRunId: string;
   /** The thread's title, until its identity is known. */
   title: string;
   slot?: string;
-  /** Drawn on the title's line, after it. */
-  titleSuffix?: React.ReactNode;
 }): React.JSX.Element {
   const known = useThreadIdentity(threadRunId);
   const open = useContext(ThreadOpenContext);
@@ -255,7 +251,6 @@ export function ThreadRequestThread({
       identity={identity}
       slot={slot}
       onOpen={open === null ? undefined : () => open(threadRunId)}
-      titleSuffix={titleSuffix}
     />
   );
 }
@@ -270,7 +265,6 @@ export function ThreadRequestHead({
   title,
   slot = 'thread-question',
   head,
-  titleSuffix,
 }: {
   threadRunId: string;
   /** The thread's title, until its identity is known. */
@@ -278,8 +272,6 @@ export function ThreadRequestHead({
   slot?: string;
   /** Drawn first, in place of the thread's own head, by a card that heads the thread itself. */
   head?: React.ReactNode;
-  /** Drawn on the thread's title line, after the title. */
-  titleSuffix?: React.ReactNode;
 }): React.JSX.Element {
   return (
     <>
@@ -295,7 +287,6 @@ export function ThreadRequestHead({
           threadRunId={threadRunId}
           title={title}
           slot={slot}
-          titleSuffix={titleSuffix}
         />
       ) : null}
     </>
@@ -314,7 +305,6 @@ function ThreadRequestDockHead({
   title,
   state,
   meta,
-  attached,
 }: {
   threadRunId: string;
   /** The thread's title, until its identity is known. */
@@ -322,8 +312,6 @@ function ThreadRequestDockHead({
   state: MarkState;
   /** The card's count of questions, after the title; null for one question. */
   meta: string | null;
-  /** The pages the request attached, linked after its state. */
-  attached?: QuestionAttachmentSet;
 }): React.JSX.Element {
   const known = useThreadIdentity(threadRunId);
   const open = useContext(ThreadOpenContext);
@@ -338,24 +326,21 @@ function ThreadRequestDockHead({
         showChips={false}
         onOpen={open === null ? undefined : () => open(threadRunId)}
         titleSuffix={
-          <>
-            <span className="flex shrink-0 items-center gap-1.5">
-              {meta === null ? null : (
-                <span className="text-[12px] whitespace-nowrap text-hint max-sm:hidden">
-                  {meta}
-                </span>
-              )}
-              <span
-                role="img"
-                aria-label={word}
-                title={word}
-                data-slot="thread-question-state"
-                className="inline-flex">
-                <StateGlyph state={state} />
+          <span className="flex shrink-0 items-center gap-1.5">
+            {meta === null ? null : (
+              <span className="text-[12px] whitespace-nowrap text-hint max-sm:hidden">
+                {meta}
               </span>
+            )}
+            <span
+              role="img"
+              aria-label={word}
+              title={word}
+              data-slot="thread-question-state"
+              className="inline-flex">
+              <StateGlyph state={state} />
             </span>
-            <QuestionPagesHeadLink threadRunId={threadRunId} set={attached} />
-          </>
+          </span>
         }
         aside={
           <ThreadRequestActions
@@ -396,19 +381,12 @@ export function ThreadRequestMessages({
   );
 }
 
-/**
- * What a thread's waiting request is about: its head, what is drawn between
- * them (a closed question's own line), then its messages. The Needs you gallery
- * draws it whole; the manager chat's docked card draws its one-line head and its
- * messages apart, with its question between them.
- */
+/** What a thread's waiting request is about, as the Needs you gallery heads it: the thread, then its pages and messages. */
 export function ThreadRequestContext({
   threadRunId,
   threadRequestId,
   title,
   attached,
-  messagesFolded = false,
-  asked = null,
   slot = 'thread-question',
   head,
 }: {
@@ -417,10 +395,6 @@ export function ThreadRequestContext({
   /** The thread's title, until its identity is known. */
   title: string;
   attached?: QuestionAttachmentSet;
-  /** Its messages are read only when asked for: a question no longer open, or one docked, where the question comes first. */
-  messagesFolded?: boolean;
-  /** Drawn between the thread and its messages: a closed question's own line. */
-  asked?: React.ReactNode;
   slot?: string;
   /** Drawn first, in place of the thread's own head, by a card that heads the thread itself. */
   head?: React.ReactNode;
@@ -433,12 +407,10 @@ export function ThreadRequestContext({
         slot={slot}
         head={head}
       />
-      {asked}
       <ThreadRequestMessages
         threadRunId={threadRunId}
         threadRequestId={threadRequestId}
         attached={attached}
-        folded={messagesFolded}
       />
     </>
   );
@@ -448,11 +420,11 @@ export function ThreadRequestContext({
  * A managed thread's question or approval, drawn in the command center
  * manager's chat: headed by the thread as its node on the graph shows it,
  * with the thread's own card under it — answering that answers the thread.
- * Closed with no answer, it says so in place of the card, names its own
- * question on one line and keeps the thread's messages folded. Folded, it is
+ * Closed with no answer, it keeps the thread's messages folded and, under them,
+ * names its own question on one line and says so in place of the card. Folded, it is
  * the thread's card alone, which names the thread itself. Docked above the
  * composer, its top is one line naming the thread with its state and its ways
- * in, then the request, and the thread's messages stand folded below it.
+ * in, then the thread's pages and folded messages, then the request.
  */
 export function ThreadQuestionCard({
   relay,
@@ -481,7 +453,7 @@ export function ThreadQuestionCard({
   const state = stateOf(verdict, expired);
   const meta = STATE_META[state];
   const docked = useCardLayout() === 'docked';
-  const questionFirst = docked && state !== 'closed';
+  const dockedOpen = docked && state !== 'closed';
   const note = verdict === null ? null : deliveryNote(outcome);
   const noteLine =
     note === null ? null : <p className="text-xs text-destructive">{note}</p>;
@@ -512,14 +484,6 @@ export function ThreadQuestionCard({
     <ThreadRequestHead
       threadRunId={relay.threadRunId}
       title={relay.threadTitle}
-      titleSuffix={
-        state === 'closed' ? (
-          <QuestionPagesHeadLink
-            threadRunId={relay.threadRunId}
-            set={relay.attached}
-          />
-        ) : undefined
-      }
     />
   );
   const dockHead = (
@@ -528,7 +492,6 @@ export function ThreadQuestionCard({
       title={relay.threadTitle}
       state={meta.mark}
       meta={questionCount > 1 ? `· ${questionCount} questions` : null}
-      attached={relay.attached}
     />
   );
   const messages = (
@@ -536,7 +499,7 @@ export function ThreadQuestionCard({
       threadRunId={relay.threadRunId}
       threadRequestId={relay.threadRequestId ?? null}
       attached={relay.attached}
-      folded={state === 'closed' || questionFirst}
+      folded={state === 'closed' || dockedOpen}
     />
   );
   const askedLine =
@@ -567,27 +530,29 @@ export function ThreadQuestionCard({
       needsYou={state === 'waiting'}
       className={cn(
         'flex w-full min-w-0 flex-col gap-[10px] pb-[12px]',
-        !questionFirst && 'px-[12px] pt-[10px]',
+        !dockedOpen && 'px-[12px] pt-[10px]',
       )}>
-      {questionFirst ? (
+      {dockedOpen ? (
         <>
           <div className="flex min-w-0 flex-col">
             {dockHead}
+            <div className="min-w-0 px-[12px] pb-[8px] empty:hidden has-[[data-away]]:hidden">
+              {messages}
+            </div>
             <DockedRelayContext.Provider value={true}>
               {children}
             </DockedRelayContext.Provider>
           </div>
-          <div className="flex min-w-0 flex-col gap-[10px] px-[12px] empty:hidden">
-            {messages}
-            {noteLine}
-          </div>
+          {noteLine === null ? null : (
+            <div className="px-[12px]">{noteLine}</div>
+          )}
         </>
       ) : (
         <>
           {status}
           {head}
-          {askedLine}
           {messages}
+          {askedLine}
           {state === 'closed' ? (
             <p className="text-xs text-muted-foreground">
               No longer open — answered in the thread, or its turn ended.
@@ -597,7 +562,7 @@ export function ThreadQuestionCard({
           )}
         </>
       )}
-      {questionFirst ? null : noteLine}
+      {dockedOpen ? null : noteLine}
     </TranscriptCard>
   );
 }

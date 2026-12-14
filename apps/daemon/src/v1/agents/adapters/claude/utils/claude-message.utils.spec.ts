@@ -1090,6 +1090,92 @@ describe('mapClaudeMessage', () => {
   });
 });
 
+describe('mapClaudeMessage — a call the user’s Stop cut off', () => {
+  /** The CLI's own text for a call it was told to stop, as its binary spells it. */
+  const REJECTED =
+    "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).";
+  const STOP =
+    'STOP what you are doing and wait for the user to tell you how to proceed.';
+
+  const resultOf = (content: unknown, isError = true): AgentEvent[] =>
+    mapClaudeMessage(
+      {
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 't7',
+              content,
+              is_error: isError,
+            },
+          ],
+        },
+      },
+      new ClaudeSessionCostLedger(),
+    );
+
+  const stopped = {
+    type: 'tool_result',
+    id: 't7',
+    name: null,
+    result: 'Stopped before it finished.',
+    isError: true,
+    outcome: 'stopped',
+  };
+
+  it.each([
+    ['the stop note', `${REJECTED} ${STOP}`],
+    [
+      'the stop note with its correction',
+      `${REJECTED} ${STOP} Correction to the text above: this call was stopped while running, not refused before it ran. It may have run in part or in full.`,
+    ],
+    [
+      'the note of a call cancelled before it ran',
+      `The user doesn't want to take this action right now. ${STOP}`,
+    ],
+  ])('tells the person only that the call stopped, for %s', (_name, note) => {
+    expect(resultOf(note)).toEqual([stopped]);
+    expect(resultOf([{ type: 'text', text: note }])).toEqual([stopped]);
+  });
+
+  it.each([
+    [
+      'a refusal that carries the user’s own words',
+      `${REJECTED} To tell you how to proceed, the user said:\nuse the other branch`,
+    ],
+    ['an ordinary failure', 'Error: ENOENT: no such file or directory'],
+    [
+      'the note quoted inside another output',
+      `grep found: ${REJECTED} ${STOP}`,
+    ],
+  ])('leaves %s as the CLI wrote it', (_name, content) => {
+    expect(resultOf(content)).toEqual([
+      {
+        type: 'tool_result',
+        id: 't7',
+        name: null,
+        result: content,
+        isError: true,
+      },
+    ]);
+  });
+
+  it('leaves the same words alone when the call did not fail', () => {
+    const content = `${REJECTED} ${STOP}`;
+    expect(resultOf(content, false)).toEqual([
+      {
+        type: 'tool_result',
+        id: 't7',
+        name: null,
+        result: content,
+        isError: false,
+      },
+    ]);
+  });
+});
+
 describe('mapClaudeMessage — the control dialogue (ask mode)', () => {
   it('maps a can_use_tool control_request to an approval_request event', () => {
     expect(

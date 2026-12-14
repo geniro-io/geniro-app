@@ -87,7 +87,7 @@ describe('AttentionCardBody in the gallery', () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
-  it("links the question's page on the card's status line, and draws it again in the question", async () => {
+  it('draws the question’s pages once, under the Inbox status line and above the thread’s messages, each opening its page', async () => {
     const plan = 'План — привязать карточку к идущему треду';
     const questions = [
       {
@@ -105,6 +105,13 @@ describe('AttentionCardBody in the gallery', () => {
             title: plan,
             summary: null,
             key: 'k',
+          },
+          {
+            artifactId: 'notes-page',
+            version: 1,
+            title: 'Notes',
+            summary: null,
+            key: 'k2',
           },
         ]),
     });
@@ -129,6 +136,12 @@ describe('AttentionCardBody in the gallery', () => {
                       title: plan,
                       version: 1,
                     },
+                    {
+                      kind: 'artifact',
+                      artifactId: 'notes-page',
+                      title: 'Notes',
+                      version: 1,
+                    },
                   ],
                 }),
               }}
@@ -144,22 +157,32 @@ describe('AttentionCardBody in the gallery', () => {
       });
     });
 
-    const status = container.querySelector('[data-slot="inbox-card-status"]');
-    const links = container.querySelectorAll(
-      '[data-slot="question-pages-head-link"]',
-    );
-    expect(links).toHaveLength(1);
-    expect(status?.contains(links[0]!)).toBe(true);
-    expect(links[0]?.getAttribute('aria-label')).toBe(`${plan}, version 1`);
-    const pages = container.querySelectorAll(
-      '[data-slot="question-attachment"]',
-    );
-    expect(pages).toHaveLength(1);
     expect(
-      container
-        .querySelector('[data-slot="question-card"]')
-        ?.contains(pages[0]!),
-    ).toBe(true);
+      container.querySelector('[data-slot="question-pages-head-link"]'),
+    ).toBeNull();
+    const status = container.querySelector('[data-slot="inbox-card-status"]')!;
+    const context = container.querySelector(
+      '[data-slot="thread-question-context"]',
+    )!;
+    const pages = [
+      ...container.querySelectorAll<HTMLElement>(
+        '[data-slot="question-attachment"]',
+      ),
+    ];
+    expect(
+      pages.map((page) => page.querySelector('button')?.textContent),
+    ).toEqual([`${plan}v1`, 'Notesv1']);
+    expect(
+      status.compareDocumentPosition(pages[0]!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      pages[1]!.compareDocumentPosition(context) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(document.querySelector('iframe')).toBeNull();
+    act(() => pages[0]!.querySelector('button')!.click());
+    expect(document.querySelector('iframe')).not.toBeNull();
   });
 
   it('draws no action slot when no New popup window can open', () => {

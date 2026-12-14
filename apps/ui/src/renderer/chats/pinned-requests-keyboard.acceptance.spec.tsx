@@ -16,6 +16,8 @@ import { type DockCard, PinnedRequests } from './pinned-requests';
 
 const SCROLLER_TOP = 196;
 const FOOTER_PX = 51;
+/** The air a field keeps above the pinned buttons. */
+const FIELD_GAP_PX = 8;
 
 const question: DockCard = {
   id: 'keyboard-question',
@@ -26,7 +28,7 @@ const question: DockCard = {
 /** jsdom lays nothing out, so the card's boxes are stated by the spec. */
 const box = {
   room: 460,
-  fieldAt: 370,
+  fieldAt: 360,
   fieldPx: 34,
   zoom: 1,
 };
@@ -139,12 +141,12 @@ function focus(element: HTMLElement): void {
   act(() => element.focus());
 }
 
-/** How much of the card is left above the pinned buttons. */
+/** Where a field's foot lands: above the pinned buttons, with its air. */
 const freeBottom = (): number =>
-  SCROLLER_TOP + (box.room - FOOTER_PX) * box.zoom;
+  SCROLLER_TOP + (box.room - FOOTER_PX - FIELD_GAP_PX) * box.zoom;
 
 beforeEach(() => {
-  Object.assign(box, { room: 460, fieldAt: 370, fieldPx: 34, zoom: 1 });
+  Object.assign(box, { room: 460, fieldAt: 360, fieldPx: 34, zoom: 1 });
   observers = [];
   vi.stubGlobal(
     'ResizeObserver',
@@ -301,6 +303,30 @@ describe('a pinned question with the on-screen keyboard up', () => {
     expect(scroller().scrollTop).toBe(0);
 
     press('mouseup');
+
+    expect(field().getBoundingClientRect().bottom).toBe(freeBottom());
+  });
+
+  it('brings a field flush against the buttons up by its air', () => {
+    box.fieldAt = 114 - FOOTER_PX - box.fieldPx;
+    show();
+    focus(field());
+
+    keyboardUp();
+
+    expect(field().getBoundingClientRect().bottom).toBe(freeBottom());
+    expect(scroller().scrollTop).toBe(FIELD_GAP_PX);
+  });
+
+  it('keeps the air above the buttons for a field taller than what is left, at its caret', () => {
+    box.fieldPx = 80;
+    box.fieldAt = 20;
+    show();
+    focus(field());
+    field().value = 'a long answer';
+    field().setSelectionRange(13, 13);
+
+    keyboardUp();
 
     expect(field().getBoundingClientRect().bottom).toBe(freeBottom());
   });

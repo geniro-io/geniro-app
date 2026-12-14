@@ -3,6 +3,7 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import { LoadFailed } from '../components/load-state';
 import { ThreadActionButton } from '../components/thread-head';
 import { FoldChevron } from '../components/ui/fold-chevron';
+import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { MarkdownContent } from './markdown-content';
 import { MarkdownImage } from './markdown-image';
@@ -11,6 +12,7 @@ import {
   QuestionAttachments,
 } from './question-attachments';
 import type { QuestionAttachmentSet } from './question-attachments-payload';
+import { CONTEXT_REGION_SLOT, useContextRoom } from './question-context-room';
 import {
   type ThreadContextMessage,
   ThreadContextReaderContext,
@@ -98,9 +100,11 @@ function ContextMessage({
 function ContextMessages({
   state,
   expanded,
+  className,
 }: {
   state: Exclude<ContextState, { kind: 'hidden' }>;
   expanded: boolean;
+  className?: string;
 }): React.JSX.Element {
   const messages = state.kind === 'shown' ? state.messages : [];
   const last = messages.at(-1);
@@ -109,7 +113,10 @@ function ContextMessages({
       data-slot="thread-question-context"
       data-state={state.kind}
       data-expanded={expanded}
-      className="flex w-full min-w-0 flex-col gap-[6px] border-l-2 border-border py-[1px] pl-[10px] text-[12.5px] text-muted-foreground">
+      className={cn(
+        'flex min-h-[48px] w-full min-w-0 flex-col gap-[6px] overflow-y-auto border-l-2 border-border py-[1px] pl-[10px] text-[12.5px] text-muted-foreground',
+        className,
+      )}>
       {state.kind === 'loading' ? (
         <p role="status" className="text-xs text-muted-foreground">
           Reading the thread…
@@ -143,7 +150,7 @@ function ContextMessages({
  * card, the canvas popover and the Needs you gallery. Nothing is drawn where no
  * reader is provided.
  *
- * The pages the question was asked about are drawn beneath, never folded with
+ * The pages the question was asked about are drawn above them, never folded with
  * the messages: exactly the `attachments` of its row, and none for a question
  * written before attachments existed. The pages are bound to the thread's run:
  * what the user picks on a page is kept for the thread, and no page is shared
@@ -196,6 +203,8 @@ export function QuestionContextMessages({
       },
     );
   }, [readContext, threadRunId, threadRequestId]);
+  const [region, setRegion] = useState<HTMLDivElement | null>(null);
+  useContextRoom(region, context, expanded, attachments);
   useEffect(() => {
     if (!hiddenRef.current) {
       load();
@@ -225,38 +234,62 @@ export function QuestionContextMessages({
     (context.messages[0]?.text.split('\n').length ?? 0) > 3 ||
     (context.messages[0]?.text.length ?? 0) > 240;
   return (
-    <div className="flex min-w-0 flex-col items-start gap-1.5">
+    <div
+      ref={setRegion}
+      data-slot={CONTEXT_REGION_SLOT}
+      className="group/region -m-[3px] flex min-h-0 min-w-0 flex-col items-start gap-1.5 overflow-y-auto p-[3px] data-[away]:hidden">
+      {/* In a card short of room its page cards and toggle share one row; a framed page shrinks and scrolls instead. */}
+      <div
+        className={cn(
+          'contents',
+          attachmentsVariant === 'compact' &&
+            'group-data-[tight]/region:flex group-data-[tight]/region:w-full group-data-[tight]/region:shrink-0 group-data-[tight]/region:items-center group-data-[tight]/region:gap-1.5',
+        )}>
+        {attachments === undefined ? null : (
+          <div
+            data-slot="question-context-pages"
+            className={cn(
+              'w-full min-w-0',
+              attachmentsVariant === 'compact'
+                ? 'shrink-0 group-data-[tight]/region:w-auto group-data-[tight]/region:flex-1'
+                : 'min-h-[80px] overflow-y-auto',
+            )}>
+            <QuestionAttachments
+              threadRunId={threadRunId}
+              set={attachments}
+              variant={attachmentsVariant}
+            />
+          </div>
+        )}
+        {more ? (
+          <div className="order-2 shrink-0 group-data-[pages-only]/region:hidden group-data-[tight]/region:order-none group-data-[tight]/region:ml-auto">
+            <ThreadActionButton
+              slot="thread-question-show-context"
+              label={
+                open
+                  ? 'Hide the messages before the question'
+                  : 'Show the messages before the question'
+              }
+              title={
+                open
+                  ? 'Show only the last message'
+                  : 'Show the last few messages of the thread before it asked'
+              }
+              icon={<FoldChevron open={open} />}
+              onClick={toggle}>
+              {open ? 'Hide messages' : 'Show messages'}
+            </ThreadActionButton>
+          </div>
+        ) : null}
+      </div>
       {hidden ? null : (
         <ThreadRunBindings reader={readContext} threadRunId={threadRunId}>
-          <ContextMessages state={context} expanded={open} />
-        </ThreadRunBindings>
-      )}
-      {more ? (
-        <ThreadActionButton
-          slot="thread-question-show-context"
-          label={
-            open
-              ? 'Hide the messages before the question'
-              : 'Show the messages before the question'
-          }
-          title={
-            open
-              ? 'Show only the last message'
-              : 'Show the last few messages of the thread before it asked'
-          }
-          icon={<FoldChevron open={open} />}
-          onClick={toggle}>
-          {open ? 'Hide messages' : 'Show messages'}
-        </ThreadActionButton>
-      ) : null}
-      {attachments === undefined ? null : (
-        <div className="w-full min-w-0">
-          <QuestionAttachments
-            threadRunId={threadRunId}
-            set={attachments}
-            variant={attachmentsVariant}
+          <ContextMessages
+            state={context}
+            expanded={open}
+            className="order-1 group-data-[pages-only]/region:hidden"
           />
-        </div>
+        </ThreadRunBindings>
       )}
     </div>
   );

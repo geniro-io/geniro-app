@@ -7,7 +7,6 @@ import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import type { QuestionAttachmentSet } from './question-attachments-payload';
 import { QuestionContextMessages } from './question-context-messages';
-import { capRegion } from './question-context-room';
 import { ThreadContextReaderContext } from './thread-question-context';
 
 (
@@ -34,6 +33,11 @@ afterEach(() => {
 
 const slotOf = (element: Element): string | null =>
   element.getAttribute('data-slot');
+
+const nextFrame = (): Promise<void> =>
+  new Promise((resolve) => {
+    requestAnimationFrame(() => resolve());
+  });
 
 const PAGE: QuestionAttachmentSet = {
   attachments: [
@@ -219,11 +223,33 @@ describe('the block above a question in a card that scrolls', () => {
     expect(region.style.maxHeight).toBe('288px');
 
     const field = container.querySelector('input')!;
-    act(() => field.focus());
-    act(() => capRegion(region));
+    await act(async () => {
+      field.focus();
+      await nextFrame();
+    });
 
     // 500 less the field's end under the question and the buttons.
     expect(region.style.maxHeight).toBe('150px');
+
+    // Leaving the field gives the block its room back, but not under a press.
+    const scroller = container.querySelector<HTMLElement>(
+      '[data-slot="pinned-request-cards"]',
+    )!;
+    await act(async () => {
+      scroller.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      field.blur();
+      await nextFrame();
+    });
+    expect(region.style.maxHeight).toBe('150px');
+
+    await act(async () => {
+      scroller.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+      await nextFrame();
+    });
+    expect(region.style.maxHeight).toBe('288px');
   });
 
   it('leaves the field in view for a question answered only by typing', async () => {

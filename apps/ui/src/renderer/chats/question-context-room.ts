@@ -1,6 +1,7 @@
 import { useLayoutEffect } from 'react';
 
 import { cssZoomOf } from '../components/ui/css-zoom';
+import { watchPress } from '../components/watch-press';
 import { CARD_SCROLLERS, footerOver } from './use-keep-field-in-view';
 
 export const CONTEXT_REGION_SLOT = 'question-context-region';
@@ -210,8 +211,8 @@ export function dockedQuestionRoom(
 }
 
 /**
- * Keeps `region` capped as what it holds changes (`content`) and as the box
- * around it is resized or the card is brought on screen.
+ * Keeps `region` capped as what it holds changes (`content`), as the box around
+ * it is resized or the card is brought on screen, and as focus moves in it.
  */
 export function useContextRoom(
   region: HTMLElement | null,
@@ -229,10 +230,28 @@ export function useContextRoom(
       return;
     }
     let frame = 0;
-    const observer = new ResizeObserver(() => {
+    const recap = (): void => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => capRegion(region));
+    };
+    // Focus moves as a press lands, so what it presses must not move under it.
+    let owed = false;
+    const press = watchPress(() => {
+      if (owed) {
+        owed = false;
+        recap();
+      }
     });
+    const focusMoved = (): void => {
+      if (press.held()) {
+        owed = true;
+      } else {
+        recap();
+      }
+    };
+    scroller.addEventListener('focusin', focusMoved);
+    scroller.addEventListener('focusout', focusMoved);
+    const observer = new ResizeObserver(recap);
     observer.observe(scroller);
     observer.observe(region);
     // A tab of another question changes what the block must leave room for.
@@ -240,6 +259,9 @@ export function useContextRoom(
       .querySelectorAll(CARD_BODY)
       .forEach((body) => observer.observe(body));
     return () => {
+      press.stop();
+      scroller.removeEventListener('focusin', focusMoved);
+      scroller.removeEventListener('focusout', focusMoved);
       observer.disconnect();
       cancelAnimationFrame(frame);
     };

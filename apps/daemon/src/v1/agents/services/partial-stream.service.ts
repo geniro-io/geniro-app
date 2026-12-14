@@ -842,6 +842,16 @@ export class PartialStreamService {
     }
   }
 
+  /** The model this owner's turn last announced, while it still runs on `agent`. */
+  announcedModel(
+    runId: string,
+    ownerKey: string,
+    agent: AgentKind,
+  ): string | null {
+    const announced = this.runModels.get(this.ownerId(runId, ownerKey));
+    return announced?.agent === agent ? announced.model : null;
+  }
+
   /**
    * The window resolved for this owner — the denominator a DURABLE write needs.
    *

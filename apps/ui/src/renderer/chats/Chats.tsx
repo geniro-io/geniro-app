@@ -191,6 +191,7 @@ import {
   ownToolCallSeqsByCall,
   resolveConversationCacheExpiry,
   resolveConversationContext,
+  resolveConversationModel,
   resolveConversationSpend,
   resolveConversationToolCalls,
   spendOfTotals,
@@ -6559,6 +6560,7 @@ export function Chats({
         callIds,
       ),
       spend: resolveConversationSpend(nodeReadings, calleeMemberId, callIds),
+      model: resolveConversationModel(nodeReadings, calleeMemberId, callIds),
       liveCost: liveConversationCost(liveText, calleeMemberId, callIds),
       toolCalls: resolveConversationToolCalls(
         nodeReadings,
@@ -7653,9 +7655,11 @@ export function Chats({
         kind: 'agent',
         role: node.role,
         agent: node.agent,
-        ...(node.pool?.length
-          ? { pool: [node.agent, ...node.pool.map((member) => member.agent)] }
-          : {}),
+        seats: [node, ...(node.pool ?? [])].map((seat) => ({
+          agent: seat.agent,
+          model: seat.model ?? null,
+          configDir: seat.configDir ?? null,
+        })),
         ...(node.avatar ? { avatar: node.avatar } : {}),
       });
     }

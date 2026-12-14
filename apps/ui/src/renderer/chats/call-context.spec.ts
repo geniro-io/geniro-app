@@ -405,6 +405,8 @@ describe('a call past the listing cap', () => {
               toolCallsThroughSeq: 900,
               promptCacheExpiresAt: '2026-10-25T12:00:00.000Z',
               clock: CLOCK_OF_CALL_1,
+              model: null,
+              modelPoolMember: null,
             },
           ],
         },

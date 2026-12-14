@@ -22191,6 +22191,8 @@ describe('TeamExecutorService — a member’s context reading', () => {
         clock: expect.objectContaining({ closedMs: 0 }),
         // No turn has ended yet, so there is no cache to lapse.
         promptCacheExpiresAt: null,
+        model: null,
+        modelPoolMember: null,
       },
     ]);
     // The CALLER ran no call of its own, so its row carries empty lists
@@ -22412,6 +22414,8 @@ describe('TeamExecutorService — a member’s context reading', () => {
       clock: null,
       // The fake stamps every row at the epoch, so the lapse is an hour past it.
       promptCacheExpiresAt: '1970-01-01T01:00:00.000Z',
+      model: null,
+      modelPoolMember: null,
     });
   });
 
@@ -27606,8 +27610,7 @@ describe('TeamExecutorService — the model each call ran on', () => {
     ],
     { name: 'models-pool' },
   );
-  const LIMIT =
-    "You've hit your session limit · resets 7:30pm (Asia/Almaty)";
+  const LIMIT = "You've hit your session limit · resets 7:30pm (Asia/Almaty)";
 
   async function callOnce(team: Team) {
     const harness = setup();

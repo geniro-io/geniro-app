@@ -3099,6 +3099,18 @@ export interface CallFigures {
      * @memberof CallFigures
      */
     promptCacheExpiresAt: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CallFigures
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof CallFigures
+     */
+    modelPoolMember: number | null;
 }
 /**
  * 

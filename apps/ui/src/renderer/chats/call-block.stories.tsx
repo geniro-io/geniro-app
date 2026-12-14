@@ -26,7 +26,10 @@ const nodes: ReadonlyMap<string, TranscriptNodeMeta> = new Map([
       name: 'Engineer',
       kind: 'agent',
       agent: 'claude',
-      pool: ['claude', 'claude'],
+      seats: [
+        { agent: 'claude', model: 'opus', configDir: null },
+        { agent: 'claude', model: 'sonnet', configDir: null },
+      ],
     },
   ],
 ]);
@@ -358,7 +361,11 @@ const squadNodes: ReadonlyMap<string, TranscriptNodeMeta> = new Map([
       kind: 'agent',
       agent: 'cursor',
       role: 'QA',
-      pool: ['cursor', 'cursor', 'cursor'],
+      seats: [
+        { agent: 'cursor-agent', model: 'composer-2.5', configDir: null },
+        { agent: 'cursor-agent', model: 'composer-2.5', configDir: null },
+        { agent: 'cursor-agent', model: 'gpt-5-mini', configDir: null },
+      ],
     },
   ],
 ]);

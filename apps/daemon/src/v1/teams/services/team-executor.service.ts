@@ -221,7 +221,11 @@ import {
 import { standingProposalCardId } from '../../agents/utils/host-teams';
 import { threadCardFields } from '../../agents/utils/host-thread-message';
 import { isHostToolCall } from '../../agents/utils/host-tool';
-import { asRecord, parseJsonColumn } from '../../agents/utils/json-util';
+import {
+  asRecord,
+  asString,
+  parseJsonColumn,
+} from '../../agents/utils/json-util';
 import {
   endsReasoningStretch,
   isLiveWordsEvent,
@@ -329,6 +333,7 @@ import {
   addUsage,
   carriesUsage,
   emptyTotals,
+  reportedModelOf,
   turnMemberOf,
   USAGE_ITEM_KINDS,
   type UsageFigures,
@@ -4639,6 +4644,10 @@ export class TeamExecutorService
     // The newest model each member's turns named, on the transcript fold's rule:
     // a turn that named none says nothing about a switch.
     const models = new Map<string, string>();
+    const callModels = new Map<
+      string,
+      Pick<NodeStateWire['callFigures'][number], 'model' | 'modelPoolMember'>
+    >();
     for (const turn of usageRows) {
       if (turn.memberId === null) {
         continue;
@@ -4665,6 +4674,19 @@ export class TeamExecutorService
       }
       const callId =
         typeof payload?.callId === 'string' ? payload.callId : null;
+      const named = asString(payload?.turnModel) ?? reportedModelOf(payload);
+      if (
+        callId !== null &&
+        named !== null &&
+        (payload?.parentToolUseId === null ||
+          payload?.parentToolUseId === undefined)
+      ) {
+        const poolMember = payload?.turnPoolMember ?? payload?.nodePoolMember;
+        callModels.set(callId, {
+          model: named,
+          modelPoolMember: typeof poolMember === 'number' ? poolMember : null,
+        });
+      }
       const clocks = callId === null ? mainCache : callCache;
       const clockKey = callId ?? turn.memberId;
       // Every ending moves the clock, priced or not: a turn served wholly
@@ -4834,6 +4856,8 @@ export class TeamExecutorService
         clock: callClocks.get(callId) ?? null,
         ...toolsOf(memberId, callId),
         promptCacheExpiresAt: cacheExpiryOf(callCache.get(callId)),
+        model: callModels.get(callId)?.model ?? null,
+        modelPoolMember: callModels.get(callId)?.modelPoolMember ?? null,
       });
       figuresByNode.set(memberId, forNode);
     }
@@ -7489,6 +7513,24 @@ export class TeamExecutorService
               ...(node.model !== undefined ? { agentModel: node.model } : {}),
             }
           : {};
+      // A sub-agent can outweigh the turn in `usage.contextModel`, so the announced model is stamped.
+      const turnStamp = (
+        kind: string,
+        callId: string | null,
+      ): Record<string, string | number> => {
+        if (callId === null || !carriesUsage(kind)) {
+          return {};
+        }
+        const model = this.partials.announcedModel(
+          runId,
+          ownerKey,
+          adapter.getConfig().kind,
+        );
+        return {
+          ...(model !== null ? { turnModel: model } : {}),
+          ...(turnPoolMember !== undefined ? { turnPoolMember } : {}),
+        };
+      };
       const saveSessionId = createSessionIdSaver(
         this.nodeStateDao,
         runId,
@@ -8462,6 +8504,7 @@ export class TeamExecutorService
                 nodeId: node.id,
                 ...(callContext ? { callId: callContext.callId } : {}),
                 ...usageOwner(mapped.kind),
+                ...turnStamp(mapped.kind, callContext?.callId ?? null),
                 ...(mapped.kind === 'turn_complete'
                   ? {
                       sessionId: capturedSessionId,
@@ -8894,6 +8937,7 @@ export class TeamExecutorService
             nodeId: node.id,
             ...(callId ? { callId } : {}),
             ...usageOwner(mapped.kind),
+            ...turnStamp(mapped.kind, callId),
           });
           if (
             mayRetire &&

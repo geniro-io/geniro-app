@@ -2634,7 +2634,10 @@ describe('CallBlock', () => {
           name: 'Poet',
           kind: 'agent',
           agent: 'claude',
-          pool: ['claude', 'cursor-agent'],
+          seats: [
+            { agent: 'claude', model: null, configDir: null },
+            { agent: 'cursor-agent', model: null, configDir: null },
+          ],
         },
       ],
     ]);
@@ -2662,7 +2665,11 @@ describe('CallBlock', () => {
           name: 'Poet',
           kind: 'agent',
           agent: 'claude',
-          pool: ['claude', 'claude', 'cursor-agent'],
+          seats: [
+            { agent: 'claude', model: null, configDir: null },
+            { agent: 'claude', model: null, configDir: null },
+            { agent: 'cursor-agent', model: null, configDir: null },
+          ],
         },
       ],
     ]);
@@ -4201,7 +4208,10 @@ describe('a call’s figures in the team activity header', () => {
 });
 
 describe('the model a call’s callee runs on', () => {
-  const PICKER: Record<string, { id: string; label: string; resolvedModel?: string }[]> = {
+  const PICKER: Record<
+    string,
+    { id: string; label: string; resolvedModel?: string }[]
+  > = {
     claude: [
       { id: 'opus', label: 'Opus 5.5', resolvedModel: 'claude-opus-5-5' },
       { id: 'sonnet', label: 'Sonnet 5.5', resolvedModel: 'claude-sonnet-5-5' },
@@ -4241,10 +4251,7 @@ describe('the model a call’s callee runs on', () => {
     ],
   ]);
 
-  const stated = (
-    model: string,
-    poolMember: number | null,
-  ): CalleeReading => ({
+  const stated = (model: string, poolMember: number | null): CalleeReading => ({
     contextTokens: null,
     contextWindowTokens: null,
     model: { model, poolMember },
@@ -4297,7 +4304,11 @@ describe('the model a call’s callee runs on', () => {
     await render(api, { ...makeBlock(), member: 1 }, POOLED);
     expect(modelShown()).toContain('Opus 5.5');
 
-    await render(api, { ...makeBlock(), member: 1, status: 'completed' }, POOLED);
+    await render(
+      api,
+      { ...makeBlock(), member: 1, status: 'completed' },
+      POOLED,
+    );
     expect(modelShown()).toContain('Opus 5.5');
   });
 
@@ -4386,8 +4397,8 @@ describe('the model a call’s callee runs on', () => {
     await draw(6);
 
     expect(listAgentVocabulary).toHaveBeenCalledTimes(1);
-    expect(
-      container.querySelectorAll('[data-slot="call-model"]'),
-    ).toHaveLength(6);
+    expect(container.querySelectorAll('[data-slot="call-model"]')).toHaveLength(
+      6,
+    );
   });
 });

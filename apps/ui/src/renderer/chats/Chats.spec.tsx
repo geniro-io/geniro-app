@@ -19955,7 +19955,13 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
       { ...run1, configDir: '/profiles/work', status: 'completed' as const },
     ]);
     cliAuthApi.readNeededSignIns.mockResolvedValue({
-      accounts: [{ agent: 'claude', configDir: '/profiles/work' }],
+      accounts: [
+        {
+          agent: 'claude',
+          configDir: '/profiles/work',
+          loginUnreadable: false,
+        },
+      ],
       mcpServers: [],
     });
   };

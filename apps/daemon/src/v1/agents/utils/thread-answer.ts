@@ -50,6 +50,8 @@ export interface ThreadTail {
 export interface ThreadTailReading {
   /** The newest message of the agent's that carries news; null when it wrote none. */
   fresh: AgentMessage | null;
+  /** Whether everything read is one quiet stretch, so what came before it may matter too. */
+  unbroken: boolean;
   /** Whether the turn between two seqs brought the user nothing new. */
   quiet: (from: number, to: number) => boolean;
 }
@@ -75,15 +77,14 @@ const BOOKKEEPING_TOOLS: ReadonlySet<string> = new Set([
 
 /** Calls that say nothing by themselves: the ones made inside them have rows of their own. */
 const WRAPPER_TOOLS: ReadonlySet<string> = new Set([
-  'mcp__geniro__execute',
-  'geniro-execute: execute',
+  'execute',
   'repl',
   'toolsearch',
   'todowrite',
 ]);
 
 const HOST_TOOL_NAME =
-  /^(?:mcp__geniro(?:-[0-9a-f]+)?__|geniro(?:-[0-9a-f]+)?-[a-z_]+: )([a-z_]+)$/;
+  /^(?:mcp__geniro(?:-[0-9a-f]+)?__|geniro(?:-[0-9a-f]+)?(?:-[a-z_]+)?: )([a-z_]+)$/;
 
 function hostToolOf(name: string | null): string | null {
   return name === null ? null : (HOST_TOOL_NAME.exec(name)?.[1] ?? null);
@@ -92,10 +93,10 @@ function hostToolOf(name: string | null): string | null {
 type CallKind = 'wrapper' | 'bookkeeping' | 'work';
 
 function callKindOf(name: string | null): CallKind {
-  if (name !== null && WRAPPER_TOOLS.has(name)) {
+  const tool = hostToolOf(name);
+  if (WRAPPER_TOOLS.has(tool ?? name ?? '')) {
     return 'wrapper';
   }
-  const tool = hostToolOf(name);
   return tool !== null && BOOKKEEPING_TOOLS.has(tool) ? 'bookkeeping' : 'work';
 }
 
@@ -172,6 +173,19 @@ function isQuiet(tail: Stretch, from: number, to: number): boolean {
   );
 }
 
+/** Whether a message was written to close a stage geniro reminded the agent of, with no work in between. */
+function answersReminder(tail: Stretch, message: AgentMessage): boolean {
+  const wake = tail.wakes.filter(({ seq }) => seq < message.seq).at(-1);
+  return (
+    wake?.kind === 'reminder' &&
+    (tail.userSeq ?? -1) < wake.seq &&
+    stageMovedAfter(tail, wake.seq) &&
+    between(tail.calls, wake.seq, message.seq).every(
+      (call) => callKindOf(call.name) !== 'work',
+    )
+  );
+}
+
 /**
  * The messages the agent wrote since its last real work, oldest first: its
  * newest, and each one before it that only a quiet stretch parts from the next.
@@ -211,13 +225,16 @@ function quietTurnsOf(
 export function foldThreadTail(tail: ThreadTail): ThreadTailReading {
   const { messages: _messages, ...stretch } = tail;
   const group = messagesSinceWork(tail);
-  const answersReminder = (message: AgentMessage): boolean =>
-    between(tail.wakes, group[0]!.seq, message.seq).at(-1)?.kind === 'reminder';
-  const own = group.filter((message) => !answersReminder(message));
-  const fresh = (own.length > 0 ? own : group).reduce<AgentMessage | null>(
-    (best, message) =>
-      best === null || message.text.length >= best.text.length ? message : best,
-    null,
-  );
-  return { fresh, quiet: quietTurnsOf(stretch, fresh?.seq ?? null) };
+  const own = group.filter((message) => !answersReminder(stretch, message));
+  const fresh =
+    own.length === 0
+      ? (group.at(-1) ?? null)
+      : own.reduce((best, message) =>
+          message.text.length >= best.text.length ? message : best,
+        );
+  return {
+    fresh,
+    unbroken: group.length === tail.messages.length,
+    quiet: quietTurnsOf(stretch, fresh?.seq ?? null),
+  };
 }

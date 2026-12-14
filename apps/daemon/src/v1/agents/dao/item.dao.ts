@@ -826,7 +826,7 @@ export class ItemDao extends BaseDao<Item> {
         .where('run_id', '=', window.runId)
         .where('kind', '=', window.kind)
         .where('deleted_at', 'is', null)
-        .where('payload', 'not like', '%parentToolUseId%')
+        .where('payload', 'not like', '%"parentToolUseId":%')
         .where('payload', 'not like', '%"callId":%');
       if (window.role !== undefined) {
         rows = rows.where('role', '=', window.role);

@@ -430,4 +430,84 @@ describe('ThreadAnswerService (in-memory sqlite)', () => {
     expect((await answer())?.text).toBe('Attached.');
     expect(read.mock.calls.flatMap(([windows]) => windows)).not.toEqual([]);
   });
+
+  it('keeps the answer when the outcome and the mark were recorded before it was written', async () => {
+    await ask(1, 'check the cache');
+    await row(2, 'thread_outcome');
+    await mark(3, 'final');
+    await say(4, ANSWER);
+    await end(5);
+    await woke(6);
+    await say(7, 'Still green.');
+    await end(8);
+    expect((await answer())?.later).toBeNull();
+    expect(await service.endedQuietly(RUN)).toBe(true);
+  });
+
+  it("keeps an outcome recorded before its answer current through a monitor's line", async () => {
+    await ask(1, 'check the cache');
+    await row(2, 'thread_outcome');
+    await say(3, ANSWER);
+    await end(4);
+    await woke(5);
+    await say(6, 'Still green.');
+    await end(7);
+    expect(await service.newsTurnAfter(new Map([[RUN, 2]]))).toEqual(new Map());
+  });
+
+  async function thirtyQuietTurns(from: number) {
+    let seq = from;
+    for (let i = 0; i < 30; i += 1) {
+      await woke(seq++);
+      await say(seq++, 'Green.');
+      await end(seq++);
+    }
+  }
+
+  it('finds the answer behind more monitor turns than the first read holds', async () => {
+    await say(1, ANSWER);
+    await row(2, 'thread_outcome');
+    await end(3);
+    await thirtyQuietTurns(4);
+    expect((await answer())?.text).toBe(ANSWER);
+  });
+
+  it('counts a command that only names parentToolUseId as work', async () => {
+    await say(1, ANSWER);
+    await row(2, 'thread_outcome');
+    await end(3);
+    await woke(4);
+    await row(5, 'tool_call', {
+      name: 'Bash',
+      input: { command: 'rg parentToolUseId' },
+    });
+    await say(6, 'Found it.');
+    await end(7);
+    expect((await answer())?.text).toBe('Found it.');
+  });
+
+  it.each(['geniro: move_stage', 'geniro-83139c58: move_stage'])(
+    'reads a stage move stored as %s as record keeping',
+    async (name) => {
+      await say(1, ANSWER);
+      await end(2);
+      await woke(3, { message: STAGE_REMINDER_ROW });
+      await tool(4, name);
+      await say(5, 'Stage closed.');
+      await end(6);
+      expect((await answer())?.text).toBe(ANSWER);
+    },
+  );
+
+  it('shows the newer of two messages that only closed a stage', async () => {
+    await woke(1, { message: STAGE_REMINDER_ROW });
+    await tool(2, 'mcp__geniro__move_stage');
+    await say(3, 'Stage build closed.');
+    await end(4);
+    await woke(5, { message: STAGE_REMINDER_ROW });
+    await tool(6, 'mcp__geniro__move_stage');
+    await say(7, 'Stage review closed.');
+    await end(8);
+    expect((await answer())?.text).toBe('Stage review closed.');
+  });
 });

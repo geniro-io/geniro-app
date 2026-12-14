@@ -19,10 +19,15 @@ import {
   wakeKindOf,
 } from '../utils/thread-answer';
 
-/** How many of the agent's newest messages are read back for the answer. */
-const MESSAGES_READ = 24;
-/** How many tool calls and wakes beside them; a stretch holding more is work. */
-const CALLS_READ = 60;
+/** How far back a thread is read for its answer. */
+interface ReadDepth {
+  messages: number;
+  /** Tool calls and wakes beside them; a stretch holding more is work. */
+  calls: number;
+}
+const FIRST_READ: ReadDepth = { messages: 24, calls: 120 };
+/** For a thread whose whole first read is geniro's wakes, such as a monitor printing for hours. */
+const DEEP_READ: ReadDepth = { messages: 300, calls: 1200 };
 /** How many turn ends after an outcome are looked at for one that brought news. */
 const TURN_ENDS_READ = 24;
 /** A notification shows a line of it; the rest would only weigh on every announce. */
@@ -71,9 +76,9 @@ function spoken(row: OwnFlowRow): AgentMessage[] {
 
 /** Where the stretch worth reading begins: the user's newest message, when the agent answered it. */
 function tailStart({ userSeq, messages }: Head): number {
-  const newest = messages.at(-1)?.seq ?? -1;
-  const answered = userSeq !== null && userSeq < newest ? userSeq : -1;
-  return Math.max(answered, messages[0]?.seq ?? -1);
+  return userSeq !== null && userSeq < (messages.at(-1)?.seq ?? -1)
+    ? userSeq
+    : -1;
 }
 
 function byRun(rows: readonly OwnFlowRow[]): Map<string, OwnFlowRow[]> {
@@ -228,11 +233,23 @@ export class ThreadAnswerService {
         changed.set(runId, seq);
       }
     }
-    const stale = await this.heads([...changed.keys()], txEm);
-    const tails = await this.foldTails(stale, txEm);
+    const stale = await this.heads([...changed.keys()], FIRST_READ, txEm);
+    const tails = await this.foldTails(stale, FIRST_READ, txEm);
+    const longWatched = [...tails]
+      .filter(
+        ([runId, tail]) =>
+          tail.unbroken &&
+          stale.get(runId)!.messages.length >= FIRST_READ.messages,
+      )
+      .map(([runId]) => runId);
+    const deeper = await this.foldTails(
+      await this.heads(longWatched, DEEP_READ, txEm),
+      DEEP_READ,
+      txEm,
+    );
     const marked = await this.markedMessages(stale, txEm);
     for (const runId of stale.keys()) {
-      const tail = tails.get(runId)!;
+      const tail = deeper.get(runId) ?? tails.get(runId)!;
       const { fresh } = tail;
       const mark = marked.get(runId) ?? null;
       const reading: ThreadReading = {
@@ -270,13 +287,14 @@ export class ThreadAnswerService {
 
   private async heads(
     runIds: readonly string[],
+    depth: ReadDepth,
     txEm?: EntityManager,
   ): Promise<Map<string, Head>> {
     const rows = byRun(
       await this.itemDao.ownFlowRows(
         runIds.flatMap((runId): OwnFlowWindow[] => [
           { runId, kind: 'message', role: 'user', newest: 1 },
-          { runId, kind: 'message', role: 'assistant', newest: MESSAGES_READ },
+          { runId, kind: 'message', role: 'assistant', newest: depth.messages },
           { runId, kind: 'answer_mark', newest: 1 },
         ]),
         txEm,
@@ -304,6 +322,7 @@ export class ThreadAnswerService {
 
   private async foldTails(
     stale: ReadonlyMap<string, Head>,
+    depth: ReadDepth,
     txEm?: EntityManager,
   ): Promise<Map<string, ThreadTailReading>> {
     const rows = byRun(
@@ -315,7 +334,7 @@ export class ThreadAnswerService {
             runId,
             kind,
             after: tailStart(head),
-            newest: CALLS_READ,
+            newest: depth.calls,
           })),
         ),
         txEm,
@@ -326,7 +345,7 @@ export class ThreadAnswerService {
         const own = rows.get(runId) ?? [];
         const cutAt = (['system', 'tool_call'] as const).map((kind) => {
           const ofKind = own.filter((row) => row.kind === kind);
-          return ofKind.length < CALLS_READ ? -1 : ofKind[0]!.seq;
+          return ofKind.length < depth.calls ? -1 : ofKind[0]!.seq;
         });
         return [
           runId,

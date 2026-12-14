@@ -157,6 +157,8 @@ export interface RunStreamOptions {
   onMissed?: (runId: string, rows: readonly ChatItem[]) => void;
   /** A reconnect read failed. The stream has nothing merged for it. */
   onReplayFailed?: (runId: string, err: unknown) => void;
+  /** The socket dropped, after the replay cursor was taken. */
+  onDisconnect?: () => void;
   /** The window's first page is in flight — see `useLiveAnchorAsks`' `hold`. */
   holdAnchorAsks?: boolean;
 }
@@ -617,6 +619,7 @@ export function useRunStream(options: RunStreamOptions): RunStream {
       // What we hold is arbitrarily stale the moment the socket drops; the
       // durable replay below is complete on its own.
       setLiveText(EMPTY_LIVE_TEXT);
+      optionsRef.current.onDisconnect?.();
     });
     const unsubscribeReconnect = client.onReconnect((error) => {
       const joinError = error !== undefined;

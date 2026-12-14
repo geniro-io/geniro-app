@@ -468,6 +468,7 @@ import {
   systemKindLabelOf,
 } from './system-chat';
 import { systemChatActions } from './system-chat-actions';
+import { TailCatchUpStatus } from './tail-catch-up-status';
 import type { AgentTaskGroup } from './task-list';
 import {
   type AgentTaskRow,
@@ -1837,6 +1838,8 @@ export function Chats({
     hasOlder,
     loadingOlder,
     loadingHistory,
+    catchUp,
+    retryCatchUp,
     restoredRunId,
     openedRunId,
     joinedRunId,
@@ -6489,6 +6492,7 @@ export function Chats({
       setDrawnRunId(activeRunId);
     }
   }, [activeRunId, loadingHistory, threadOpening]);
+  const shownCatchUp = threadOpening || awayFromTail ? null : catchUp;
   const whenDrawn = useWhenDrawn(
     threadOpening ? null : activeRunId,
     activeRunId,
@@ -13433,9 +13437,15 @@ export function Chats({
                               <JumpToLatest
                                 visible={aboveTail || awayFromTail}
                                 count={arrivedBelowCount}
+                                corner={shownCatchUp !== null}
                                 onJump={
                                   awayFromTail ? backToTail : jumpToLatest
                                 }
+                              />
+                              <TailCatchUpStatus
+                                catchUp={shownCatchUp}
+                                aside={aboveTail}
+                                onRetry={() => void retryCatchUp()}
                               />
 
                               {/* OUTSIDE the scroller, not `sticky` inside it: a sticky row

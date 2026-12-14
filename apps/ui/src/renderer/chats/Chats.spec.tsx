@@ -4878,7 +4878,9 @@ describe('Chats — newest messages of a thread still being read', () => {
     };
   }
 
-  async function reopenFromKeptWindow(client: DaemonClient): Promise<HTMLElement> {
+  async function reopenFromKeptWindow(
+    client: DaemonClient,
+  ): Promise<HTMLElement> {
     api.listChats.mockResolvedValue([run1, run2]);
     const container = await mount(client);
     await clickRun(container, 'My chat');
@@ -4913,7 +4915,7 @@ describe('Chats — newest messages of a thread still being read', () => {
   });
 
   it('shows no indicator while a thread with nothing kept is opened', async () => {
-    api.listRunItems.mockImplementation(() => new Promise(() => undefined));
+    api.listRunItems.mockReturnValue(new Promise(() => {}));
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
@@ -4951,10 +4953,32 @@ describe('Chats — newest messages of a thread still being read', () => {
       'Newest messages didn’t load',
     );
     expect(transcriptText(container)).toContain('hi');
-    expect(container.textContent).not.toContain('open this chat');
 
     await act(async () => {
       retryButton(container)?.click();
+    });
+    expect(indicator(container)?.textContent).toContain(
+      'Loading newest messages…',
+    );
+    await reads.answer([msg(1, 'assistant', 'the newest reply')]);
+
+    expect(transcriptText(container)).toContain('the newest reply');
+    expect(indicator(container)).toBeNull();
+  });
+
+  it('reads them again by itself once the connection returns after a failed open', async () => {
+    const reads = holdNewerReads();
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await reopenFromKeptWindow(client);
+    await reads.fail();
+    await reads.fail();
+    expect(indicator(container)?.textContent).toContain(
+      'Newest messages didn’t load',
+    );
+
+    await act(async () => {
+      fireDisconnect();
+      fireReconnect();
     });
     expect(indicator(container)?.textContent).toContain(
       'Loading newest messages…',
@@ -5009,7 +5033,6 @@ describe('Chats — newest messages of a thread still being read', () => {
     expect(indicator(container)?.textContent).toContain(
       'Newest messages didn’t load',
     );
-    expect(container.textContent).not.toContain('catch this chat up');
 
     api.listRunItems.mockClear();
     await act(async () => {

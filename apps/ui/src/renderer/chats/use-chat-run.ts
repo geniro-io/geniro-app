@@ -87,6 +87,7 @@ import {
   settledRunStatus,
 } from './settled-status';
 import { unsentMessageIds } from './system-payload';
+import type { TailCatchUp } from './tail-catch-up-status';
 import { laterInstant } from './unread';
 import { useCallPages } from './use-call-pages';
 import {
@@ -488,6 +489,10 @@ export interface ChatRunState {
    * because it has not arrived, not because the thread has nothing in it.
    */
   loadingHistory: boolean;
+  /** The open thread's rows may lag the daemon's: being read, or not read. Null when current. */
+  catchUp: TailCatchUp | null;
+  /** Read the newer rows again after `catchUp` failed. */
+  retryCatchUp: () => Promise<void>;
   /** The run opened from its kept window, which draws before the daemon answers; null for a full open. */
   restoredRunId: string | null;
   /** The run whose open has landed its own rows in this window; null until then. */
@@ -854,6 +859,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    * up, and read as flicker rather than as loading.
    */
   const [loadingHistory, setLoadingHistory] = useState(false);
+  /** Set while the rows on screen may not be the thread's newest ones. */
+  const [catchUp, setCatchUp] = useState<TailCatchUp | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   /**
    * The open run once its room's join has settled, answered or not — what the
@@ -1313,6 +1320,14 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       }
       if (openedRunIdRef.current === activeRunIdRef.current) {
         workingUnknownRef.current = activeRunIdRef.current;
+        setCatchUp({
+          runId: activeRunIdRef.current,
+          phase: 'loading',
+          after: reconnectAfterSeqRef.current,
+        });
+      } else if (catchUp?.phase === 'failed') {
+        // The open failed before the connection came back, so the stream's replay has no cursor to carry on from.
+        void retryCatchUp();
       }
       setReconnectNonce((n) => n + 1);
     },
@@ -1337,17 +1352,38 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       if (queueMayDrainAfterReplay(run, last) && hasQueuedMessages(runId)) {
         drainQueueRef.current(runId);
       }
+      if (openedRunIdRef.current === runId) {
+        setCatchUp(null);
+      }
       if (activeRunIdRef.current === runId) {
         setError(clearFailureFrom('history'));
       }
     },
     onReplayFailed: (runId, err) => {
-      if (activeRunIdRef.current === runId) {
-        setError(
-          stripFailureOf(err, {
-            action: 'catch this chat up after the connection came back',
-            source: 'history',
-          }),
+      if (activeRunIdRef.current !== runId) {
+        return;
+      }
+      if (openedRunIdRef.current === runId) {
+        setCatchUp({
+          runId,
+          phase: 'failed',
+          after: reconnectAfterSeqRef.current,
+        });
+      }
+      setError(
+        stripFailureOf(err, {
+          action: 'catch this chat up after the connection came back',
+          source: 'history',
+        }),
+      );
+    },
+    onDisconnect: () => {
+      const runId = openedRunIdRef.current;
+      if (runId !== null) {
+        setCatchUp((behind) =>
+          behind?.runId === runId
+            ? behind
+            : { runId, phase: 'offline', after: lastSeqRef.current },
         );
       }
     },
@@ -2519,6 +2555,43 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     settleOpen(runId, history);
   };
 
+  /**
+   * Brings the window on screen up to the newest row: the rows past `after` when
+   * they fit in one page, else the newest page in its place.
+   */
+  const readNewer = async (
+    runId: string,
+    after: number,
+    held: readonly ChatItem[],
+    generation: number,
+  ): Promise<void> => {
+    const delta = await readDelta(runId, after);
+    if (activeRunIdRef.current !== runId) {
+      return;
+    }
+    // A window renewed meanwhile is newer than the cursor, so the delta no
+    // longer carries on from it.
+    if (
+      delta !== null &&
+      (awayFromTailRef.current || windowGenerationRef.current === generation)
+    ) {
+      ingestAll(delta.items);
+      if (!awayFromTailRef.current) {
+        // The read is newer than the window's anchors, so its copy wins.
+        commitAnchors((prev) => mergeAnchorRows(prev, delta.anchors));
+      }
+      settleOpen(
+        runId,
+        mergeAnchorRows(
+          held,
+          delta.items.filter((item) => !isCallRow(item)),
+        ),
+      );
+    } else {
+      await openFromNewestPage(runId, true);
+    }
+  };
+
   const activateRun = useLatestCallback(
     async (runId: string): Promise<void> => {
       // Before anything else: the board hands this a run whose row the sidebar
@@ -2599,10 +2672,12 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       setError(null);
       if (cached === undefined) {
         setLoadingHistory(true);
+        setCatchUp(null);
       } else {
         ingestAll(mergeAnchorRows(cached.items, cached.callRows));
         commitAnchors(cached.anchors);
         setHasOlder(cached.hasOlder);
+        setCatchUp({ runId, phase: 'loading', after: cached.cursor });
       }
       // Join FIRST so any live item published during the history fetch is
       // buffered through addItem; the seq de-dupe reconciles the overlap.
@@ -2622,41 +2697,22 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           return;
         }
         setJoinedRunId(runId);
-        const delta =
-          cached === undefined ? null : await readDelta(runId, cached.cursor);
-        if (activeRunIdRef.current !== runId) {
-          return;
-        }
-        // A window renewed meanwhile is newer than the delta's cursor, so the
-        // delta no longer carries on from it.
-        if (
-          cached !== undefined &&
-          delta !== null &&
-          (awayFromTailRef.current ||
-            windowGenerationRef.current === generation)
-        ) {
-          ingestAll(delta.items);
-          if (!awayFromTailRef.current) {
-            // The read is newer than the window's anchors, so its copy wins.
-            commitAnchors((prev) => mergeAnchorRows(prev, delta.anchors));
-          }
-          settleOpen(
-            runId,
-            mergeAnchorRows(
-              cached.items,
-              delta.items.filter((item) => !isCallRow(item)),
-            ),
-          );
+        if (cached === undefined) {
+          await openFromNewestPage(runId, false);
         } else {
-          await openFromNewestPage(runId, cached !== undefined);
+          await readNewer(runId, cached.cursor, cached.items, generation);
         }
         if (activeRunIdRef.current === runId) {
           openedRunIdRef.current = runId;
           setOpenedRunId(runId);
+          setCatchUp(null);
           setError(clearFailureFrom('history'));
         }
       } catch (err) {
         if (activeRunIdRef.current === runId) {
+          if (cached !== undefined) {
+            setCatchUp({ runId, phase: 'failed', after: cached.cursor });
+          }
           setError(
             stripFailureOf(err, {
               action: 'open this chat',
@@ -2674,6 +2730,42 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     },
     [client, chatApi, ingestAll],
   );
+
+  const retryCatchUp = useLatestCallback(async (): Promise<void> => {
+    const runId = activeRunIdRef.current;
+    if (
+      runId === null ||
+      catchUp?.runId !== runId ||
+      catchUp.phase === 'loading'
+    ) {
+      return;
+    }
+    setCatchUp({ ...catchUp, phase: 'loading' });
+    try {
+      await readNewer(
+        runId,
+        catchUp.after,
+        itemsRef.current,
+        windowGenerationRef.current,
+      );
+      if (activeRunIdRef.current === runId) {
+        openedRunIdRef.current = runId;
+        setOpenedRunId(runId);
+        setCatchUp(null);
+        setError(clearFailureFrom('history'));
+      }
+    } catch (err) {
+      if (activeRunIdRef.current === runId) {
+        setCatchUp({ ...catchUp, phase: 'failed' });
+        setError(
+          stripFailureOf(err, {
+            action: 'load the newest messages',
+            source: 'history',
+          }),
+        );
+      }
+    }
+  }, []);
 
   const handleActivateRun = useLatestCallback(
     (runId: string): void => void activateRun(runId),
@@ -3763,6 +3855,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       setHasOlder(history.length === pageSize);
       awayFromTailRef.current = false;
       setAwayFromTail(false);
+      setCatchUp(null);
       catchUpTail(runId, history.at(-1)?.seq ?? -1);
       return true;
     } catch {
@@ -3812,6 +3905,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     hasOlder,
     loadingOlder,
     loadingHistory,
+    catchUp: catchUp?.runId === activeRunId ? catchUp : null,
+    retryCatchUp,
     restoredRunId,
     openedRunId,
     joinedRunId,

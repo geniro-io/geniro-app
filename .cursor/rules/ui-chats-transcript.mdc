@@ -29,6 +29,8 @@ Opening a thread draws it in ONE frame:
 - A re-open from a kept window whose delta is past a page, or whose window was renewed while the delta was read, keeps the window on screen until the newest page lands, then swaps it in one commit (`replaceWindow`); the placeholder is for a first open only.
 - The whole-run reads (nodes, totals, timeline, artifacts, team notes, shares) start once the room join has settled (`joinedRunId`) and re-read on rows that ARRIVE after it — live or replayed (`arrivals` counted on `arrivalsBase`, which holds what a swapped window let go of, `chats/arrival-marks.ts`) — never on a fold of the window, whose first page would re-read everything the open just read.
 
+A window that may lack the newest rows — drawn from the kept window while the newer ones are read, held through a dropped socket, or re-read after a reconnect — says so in a pill over the transcript's bottom edge (`chats/tail-catch-up-status.tsx`, `catchUp` in `use-chat-run.ts`), outside the scroller so nothing moves; it fades in late so a read that lands at once never shows it, and a failed or dropped read offers Retry. A first open has the "Loading conversation…" placeholder and no pill.
+
 A team run's window is its OWN flow only:
 
 - Every window PAGE read passes `conversation=root` (the daemon answers a chat, whose agent calls no one, with the whole run). A root page anchors what each call's FOLDED card is drawn from. The tail catch-up and the reconnect replay read the whole run since a cursor (the replay no further than one row past a page where it may renew).

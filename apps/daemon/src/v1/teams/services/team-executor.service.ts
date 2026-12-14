@@ -7525,6 +7525,7 @@ export class TeamExecutorService
           runId,
           ownerKey,
           adapter.getConfig().kind,
+          turnPoolMember ?? null,
         );
         return {
           ...(model !== null ? { turnModel: model } : {}),
@@ -8215,6 +8216,7 @@ export class TeamExecutorService
               adapter.getConfig().kind,
               event.model,
               node.contextWindow ?? null,
+              turnPoolMember ?? null,
             );
             return;
           }

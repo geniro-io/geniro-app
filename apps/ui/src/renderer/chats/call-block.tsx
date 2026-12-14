@@ -914,11 +914,14 @@ function CallStatsCluster({
       : `Pool member ${poolMember} of ${poolTotal}`;
   const seat = seats?.[(block.member ?? 1) - 1];
   // After a hand-on the newest reading still names the previous member.
-  const reported = readings.reportedModel;
-  const model =
-    reported !== null && (reported.poolMember ?? 1) === (block.member ?? 1)
-      ? reported.model
-      : (seat?.model ?? null);
+  const reported =
+    (readings.reportedModel?.poolMember ?? 1) === (block.member ?? 1)
+      ? readings.reportedModel
+      : null;
+  // A team change can move the member to another model between two calls.
+  const model = reported?.fromLatestCall
+    ? reported.model
+    : (seat?.model ?? reported?.model ?? null);
   const modelName = useModelDisplayName(
     agentsApi,
     seat?.agent ?? null,

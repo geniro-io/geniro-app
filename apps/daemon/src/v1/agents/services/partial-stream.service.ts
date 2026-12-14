@@ -188,7 +188,12 @@ export class PartialStreamService {
    */
   private readonly runModels = new Map<
     string,
-    { key: string; agent: AgentKind; model: string }
+    {
+      key: string;
+      agent: AgentKind;
+      model: string;
+      poolMember: number | null;
+    }
   >();
 
   constructor(
@@ -825,12 +830,14 @@ export class PartialStreamService {
     agent: AgentKind,
     model: string,
     contextWindow: string | null = null,
+    poolMember: number | null = null,
   ): void {
     try {
       const owner = this.ownerId(runId, ownerKey);
       const key = this.modelKey(agent, model, contextWindow);
-      if (this.runModels.get(owner)?.key !== key) {
-        this.runModels.set(owner, { key, agent, model });
+      const previous = this.runModels.get(owner);
+      this.runModels.set(owner, { key, agent, model, poolMember });
+      if (previous?.key !== key) {
         this.windows.delete(owner);
       }
       const known = this.modelWindow(agent, model, contextWindow);
@@ -842,14 +849,17 @@ export class PartialStreamService {
     }
   }
 
-  /** The model this owner's turn last announced, while it still runs on `agent`. */
+  /** The model this owner's turn last announced, while it still runs on `agent` as `poolMember`. */
   announcedModel(
     runId: string,
     ownerKey: string,
     agent: AgentKind,
+    poolMember: number | null,
   ): string | null {
     const announced = this.runModels.get(this.ownerId(runId, ownerKey));
-    return announced?.agent === agent ? announced.model : null;
+    return announced?.agent === agent && announced.poolMember === poolMember
+      ? announced.model
+      : null;
   }
 
   /**

@@ -27717,6 +27717,52 @@ describe('TeamExecutorService — the model each call ran on', () => {
     ]);
   });
 
+  const sameCliPool = (secondModel: string) =>
+    teamOf(
+      [
+        member('a'),
+        member('callee', {
+          model: 'opus',
+          pool: [{ agent: 'claude', model: secondModel }],
+        }),
+      ],
+      { name: 'models-same-cli' },
+    );
+
+  async function handOn(secondModel: string) {
+    const harness = await callOnce(sameCliPool(secondModel));
+    const { claude } = harness;
+    claude.starts[1]!.emit({ type: 'turn_model', model: 'claude-opus-5-5' });
+    claude.starts[1]!.emit({ type: 'error', message: LIMIT });
+    claude.starts[1]!.finish();
+    await drain();
+    return harness;
+  }
+
+  it('does not give a pool member on the same CLI the previous member’s model when it names none', async () => {
+    const { claude, figures } = await handOn('sonnet');
+
+    claude.starts[2]!.emit({ type: 'error', message: 'segfault' });
+    claude.starts[2]!.finish();
+    await drain();
+
+    expect(await figures()).toMatchObject([
+      { model: 'claude-opus-5-5', modelPoolMember: 1 },
+    ]);
+  });
+
+  it('states a same-CLI pool member’s model when it names the one the previous member named', async () => {
+    const { claude, figures } = await handOn('opus');
+
+    claude.starts[2]!.emit({ type: 'turn_model', model: 'claude-opus-5-5' });
+    endOn(claude.starts[2]!, null);
+    await drain();
+
+    expect(await figures()).toMatchObject([
+      { model: 'claude-opus-5-5', modelPoolMember: 2 },
+    ]);
+  });
+
   it('states the model of a call older than the listing cap, on rows written before the model was stamped', async () => {
     const { service, itemDao, run } = await callOnce(TEAM);
     let seq = 10_000;

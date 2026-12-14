@@ -4251,10 +4251,14 @@ describe('the model a call’s callee runs on', () => {
     ],
   ]);
 
-  const stated = (model: string, poolMember: number | null): CalleeReading => ({
+  const stated = (
+    model: string,
+    poolMember: number | null,
+    fromLatestCall = true,
+  ): CalleeReading => ({
     contextTokens: null,
     contextWindowTokens: null,
-    model: { model, poolMember },
+    model: { model, poolMember, fromLatestCall },
   });
 
   async function render(
@@ -4323,6 +4327,34 @@ describe('the model a call’s callee runs on', () => {
 
     expect(chip()?.textContent).toContain('cursor · 2/2');
     expect(modelShown()).toContain('Composer 2.5');
+  });
+
+  it('after a team change shows the member’s new model on a continued conversation until the new call reports one', async () => {
+    const { api } = agentsApiStub();
+    const carried = stated('claude-sonnet-5-5', 1, false);
+    const block = { ...makeBlock(), member: 1 };
+
+    await render(api, block, POOLED, carried);
+    expect(modelShown()).toContain('Opus 5.5');
+
+    await render(
+      api,
+      block,
+      new Map([
+        ['orch', { name: 'Orchestrator', kind: 'agent', agent: 'claude' }],
+        [
+          'poet',
+          {
+            name: 'Poet',
+            kind: 'agent',
+            agent: 'claude',
+            seats: [{ agent: 'claude', model: null, configDir: null }],
+          },
+        ],
+      ]),
+      carried,
+    );
+    expect(modelShown()).toContain('Sonnet 5.5');
   });
 
   it('names the model of a callee with no pool, even where the CLI adds nothing to its name', async () => {

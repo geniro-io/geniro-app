@@ -771,7 +771,14 @@ describe('resolveConversationModel', () => {
         'call-23',
         'call-24',
       ]),
-    ).toEqual({ model: 'composer-2.5', poolMember: 2 });
+    ).toEqual({
+      model: 'composer-2.5',
+      poolMember: 2,
+      fromLatestCall: false,
+    });
+    expect(
+      resolveConversationModel(rows, 'callee', ['call-22', 'call-23']),
+    ).toEqual({ model: 'composer-2.5', poolMember: 2, fromLatestCall: true });
   });
 
   it('answers null for a conversation no call of which stated one, and for another conversation’s calls', () => {

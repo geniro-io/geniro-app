@@ -48,6 +48,7 @@ export interface LiveCost {
 export interface CallModel {
   model: string;
   poolMember: number | null;
+  fromLatestCall: boolean;
 }
 
 /** A call conversation's reading: its window, plus its whole-run spend. */
@@ -488,7 +489,11 @@ export function resolveConversationModel(
   for (let i = callIds.length - 1; i >= 0; i -= 1) {
     const call = figures.get(callIds[i]!);
     if (call !== undefined && call.model !== null) {
-      return { model: call.model, poolMember: call.modelPoolMember };
+      return {
+        model: call.model,
+        poolMember: call.modelPoolMember,
+        fromLatestCall: i === callIds.length - 1,
+      };
     }
   }
   return null;

@@ -45,10 +45,10 @@ function mount(node: React.ReactElement): HTMLDivElement {
   return container;
 }
 
-function typeInto(field: HTMLInputElement, value: string): void {
+function typeInto(field: HTMLTextAreaElement, value: string): void {
   act(() => {
     Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
+      HTMLTextAreaElement.prototype,
       'value',
     )!.set!.call(field, value);
     field.dispatchEvent(new Event('input', { bubbles: true }));
@@ -66,9 +66,9 @@ const QUESTION = {
   ],
 };
 
-const answerField = (el: HTMLElement): HTMLInputElement =>
-  el.querySelector<HTMLInputElement>(
-    'input[aria-label="Answer the agent\'s question"]',
+const answerField = (el: HTMLElement): HTMLTextAreaElement =>
+  el.querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label="Answer the agent\'s question"]',
   )!;
 
 const buttonNamed = (el: HTMLElement, label: string): HTMLButtonElement =>

@@ -34,6 +34,11 @@ afterEach(() => {
 const slotOf = (element: Element): string | null =>
   element.getAttribute('data-slot');
 
+const nextFrame = (): Promise<void> =>
+  new Promise((resolve) => {
+    requestAnimationFrame(() => resolve());
+  });
+
 const PAGE: QuestionAttachmentSet = {
   attachments: [
     { kind: 'artifact', artifactId: 'plan', title: 'Plan', version: 1 },
@@ -206,6 +211,45 @@ describe('the block above a question in a card that scrolls', () => {
     });
 
     expect(region.style.maxHeight).toBe('180px');
+  });
+
+  it('gives way for the whole of a field being typed in, however tall', async () => {
+    layOut({ scroller: 500 });
+    const region = await draw('pinned-request-cards', {
+      options: [316, 362],
+      field: 500,
+    });
+    // Too tall to be among the short answers, so only two options are kept.
+    expect(region.style.maxHeight).toBe('288px');
+
+    const field = container.querySelector('input')!;
+    await act(async () => {
+      field.focus();
+      await nextFrame();
+    });
+
+    // 500 less the field's end under the question and the buttons.
+    expect(region.style.maxHeight).toBe('150px');
+
+    // Leaving the field gives the block its room back, but not under a press.
+    const scroller = container.querySelector<HTMLElement>(
+      '[data-slot="pinned-request-cards"]',
+    )!;
+    await act(async () => {
+      scroller.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      field.blur();
+      await nextFrame();
+    });
+    expect(region.style.maxHeight).toBe('150px');
+
+    await act(async () => {
+      scroller.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+      await nextFrame();
+    });
+    expect(region.style.maxHeight).toBe('288px');
   });
 
   it('leaves the field in view for a question answered only by typing', async () => {

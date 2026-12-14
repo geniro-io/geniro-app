@@ -67,11 +67,18 @@ afterEach(() => {
 /** TWIN LIMIT: mirrors approval-card.tsx / the daemon's chat.types.ts. */
 const MAX_ANSWER_LENGTH = 32_768;
 
-/** Type into a controlled input the way React's own value tracker sees it. */
-function typeInto(input: HTMLInputElement, value: string): void {
+/** The own-answer field of a question card that is not a secret one. */
+const answerFieldOf = (el: HTMLElement): HTMLTextAreaElement =>
+  el.querySelector<HTMLTextAreaElement>('textarea')!;
+
+/** Type into a controlled field the way React's own value tracker sees it. */
+function typeInto(
+  input: HTMLInputElement | HTMLTextAreaElement,
+  value: string,
+): void {
   act(() => {
     const setter = Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
+      Object.getPrototypeOf(input) as object,
       'value',
     )!.set!;
     setter.call(input, value);
@@ -405,7 +412,8 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    expect(el.querySelector('input')?.type).toBe('text');
+    expect(el.querySelector('input')).toBeNull();
+    expect(answerFieldOf(el)).not.toBeNull();
   });
 
   /** A free-text question that is NOT secret — the ordinary half of a mixed card. */
@@ -527,7 +535,7 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    const field = el.querySelector('input')!;
+    const field = answerFieldOf(el);
 
     expect(el.textContent).not.toContain(SECRET_HINT);
     expect(field.hasAttribute('aria-describedby')).toBe(false);
@@ -553,7 +561,7 @@ describe('ApprovalCard', () => {
       />,
     );
 
-    expect(el.querySelector('input')?.placeholder).toBe('Type your answer…');
+    expect(el.querySelector('input')!.placeholder).toBe('Type your answer…');
   });
 
   it('puts the notice on the secret question’s own tab and no other', () => {
@@ -944,21 +952,12 @@ describe('ApprovalCard', () => {
     // Empty free text must not be sendable.
     expect(answerButton.hasAttribute('disabled')).toBe(true);
 
-    const input = el.querySelector('input')!;
+    const input = answerFieldOf(el);
     // Nearly the whole wire limit, minus room for the widest option label a
     // click could append: on this card a click IS the submit, so there is no
     // Submit button to disable if the two together overflow.
     expect(input.maxLength).toBe(MAX_ANSWER_LENGTH - 'Blue'.length - 2);
-    act(() => {
-      // React reads the value through its own tracker — set via the native
-      // setter so the change event carries it.
-      const setter = Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        'value',
-      )!.set!;
-      setter.call(input, 'Teal, to match the logo');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    typeInto(input, 'Teal, to match the logo');
     act(() => {
       [...el.querySelectorAll('button')]
         .find((b) => b.textContent === 'Send answer')!
@@ -1224,9 +1223,9 @@ describe('ApprovalCard', () => {
     );
     expect(buttonNamed(el, 'Next question')).toBeDefined();
     expect(buttonTexts(el)).not.toContain('Submit answers');
-    typeInto(el.querySelector('input')!, 'Teal');
+    typeInto(answerFieldOf(el), 'Teal');
     click(tabsOf(el)[1]!);
-    typeInto(el.querySelector('input')!, 'It matches the logo');
+    typeInto(answerFieldOf(el), 'It matches the logo');
 
     const submit = buttonNamed(el, 'Submit answers');
     expect(submit.hasAttribute('disabled')).toBe(false);
@@ -1252,17 +1251,17 @@ describe('ApprovalCard', () => {
         onRespond={onRespond}
       />,
     );
-    typeInto(el.querySelector('input')!, 'The login page');
+    typeInto(answerFieldOf(el), 'The login page');
 
     click(tabsOf(el)[1]!);
-    const second = el.querySelector('input')!;
+    const second = answerFieldOf(el);
     expect(second.value).toBe('');
 
     // What a person typing appends lands in the field the DOM holds; a field
     // left showing the first tab's words would carry them into this answer.
     typeInto(second, `${second.value}It loops`);
     click(tabsOf(el)[0]!);
-    expect(el.querySelector('input')!.value).toBe('The login page');
+    expect(answerFieldOf(el).value).toBe('The login page');
 
     click(buttonNamed(el, 'Submit answers'));
     expect(onRespond).toHaveBeenCalledWith(
@@ -1290,7 +1289,7 @@ describe('ApprovalCard', () => {
     // the next unanswered tab: clicking first would carry the caret to the
     // OTHER question, and the qualifier would qualify the wrong answer. The
     // join under test is unchanged — only the order that reaches it.
-    typeInto(el.querySelector('input')!, 'but a lighter shade');
+    typeInto(answerFieldOf(el), 'but a lighter shade');
     click(buttonNamed(el, 'Blue'));
     click(buttonNamed(el, 'Large'));
     click(buttonNamed(el, 'Submit answers'));
@@ -1310,7 +1309,7 @@ describe('ApprovalCard', () => {
         onRespond={immediate}
       />,
     );
-    typeInto(single.querySelector('input')!, 'but a lighter shade');
+    typeInto(answerFieldOf(single), 'but a lighter shade');
     click(buttonNamed(single, 'Red'));
     expect(immediate).toHaveBeenCalledWith(true, 'Red, but a lighter shade');
   });
@@ -1329,7 +1328,7 @@ describe('ApprovalCard', () => {
         onRespond={onRespond}
       />,
     );
-    typeInto(el.querySelector('input')!, 'but a lighter shade');
+    typeInto(answerFieldOf(el), 'but a lighter shade');
     click(buttonNamed(el, 'Red'));
     // The pick may answer outright or stage for the action row — either way the
     // answer that leaves the card carries both halves.
@@ -1405,7 +1404,7 @@ describe('ApprovalCard', () => {
         onRespond={onRespond}
       />,
     );
-    expect(el.querySelector('input')!.maxLength).toBe(0);
+    expect(answerFieldOf(el).maxLength).toBe(0);
     click(buttonNamed(el, huge));
     const [, answer] = onRespond.mock.calls[0]! as [boolean, string];
     expect(answer.length).toBeLessThanOrEqual(MAX_ANSWER_LENGTH);
@@ -1595,7 +1594,7 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    typeInto(el.querySelector('input')!, 'something teal');
+    typeInto(answerFieldOf(el), 'something teal');
     click(buttonNamed(el, 'Next question'));
 
     expect(el.textContent).toContain('Which font size?');
@@ -1650,7 +1649,7 @@ describe('ApprovalCard', () => {
     // Each tab's budget is its OWN: tab 1 already carries a picked "Blue",
     // which rides in the same answer and so is charged against the same share.
     const fillToBudget = (fill: string): number => {
-      const input = el.querySelector('input')!;
+      const input = answerFieldOf(el);
       expect(input.maxLength).toBeGreaterThan(0);
       typeInto(input, fill.repeat(input.maxLength));
       return input.maxLength;
@@ -1679,9 +1678,9 @@ describe('ApprovalCard', () => {
     );
     // maxLength bounds TYPING, not a programmatic set — and the daemon drops an
     // oversized verdict on the floor, so the card must refuse it out loud.
-    typeInto(el.querySelector('input')!, 'x'.repeat(MAX_ANSWER_LENGTH));
+    typeInto(answerFieldOf(el), 'x'.repeat(MAX_ANSWER_LENGTH));
     click(tabsOf(el)[1]!);
-    typeInto(el.querySelector('input')!, 'y'.repeat(MAX_ANSWER_LENGTH));
+    typeInto(answerFieldOf(el), 'y'.repeat(MAX_ANSWER_LENGTH));
     expect(el.textContent).toContain('is the most the agent can receive');
     expect(buttonNamed(el, 'Submit answers').hasAttribute('disabled')).toBe(
       true,
@@ -1707,10 +1706,10 @@ describe('ApprovalCard', () => {
       />,
     );
     expect(el.textContent).not.toContain('is the most the agent can receive');
-    const budget = el.querySelector('input')!.maxLength;
-    typeInto(el.querySelector('input')!, 'x'.repeat(budget));
+    const budget = answerFieldOf(el).maxLength;
+    typeInto(answerFieldOf(el), 'x'.repeat(budget));
     click(tabsOf(el)[1]!);
-    typeInto(el.querySelector('input')!, 'y'.repeat(budget));
+    typeInto(answerFieldOf(el), 'y'.repeat(budget));
     expect(buttonNamed(el, 'Submit answers').hasAttribute('disabled')).toBe(
       false,
     );
@@ -1733,9 +1732,9 @@ describe('ApprovalCard', () => {
         onRespond={onRespond}
       />,
     );
-    typeInto(el.querySelector('input')!, 'first');
+    typeInto(answerFieldOf(el), 'first');
     click(tabsOf(el)[1]!);
-    typeInto(el.querySelector('input')!, 'second');
+    typeInto(answerFieldOf(el), 'second');
     click(buttonNamed(el, 'Submit answers'));
     expect(onRespond).toHaveBeenCalledWith(
       true,
@@ -1779,7 +1778,7 @@ describe('ApprovalCard', () => {
     expect(
       answerButtonsOf(el).filter((button) => !button.disabled),
     ).toHaveLength(0);
-    expect(el.querySelector('input')).toBeNull();
+    expect(el.querySelector('textarea')).toBeNull();
     expect(el.textContent).toContain('Which color should the header be?');
     expect(el.textContent).toContain('Which font size?');
     expect(verdictOf(el).dataset.outcome).toBe('yes');
@@ -1832,7 +1831,7 @@ describe('ApprovalCard — a screenshot pasted into the answer', () => {
 
   /** Paste an image onto the answer field and wait until it is staged. */
   async function pasteImage(el: HTMLElement): Promise<void> {
-    const field = el.querySelector('input')!;
+    const field = answerFieldOf(el);
     const event = new Event('paste', { bubbles: true });
     Object.defineProperty(event, 'clipboardData', {
       value: {
@@ -1877,7 +1876,7 @@ describe('ApprovalCard — a screenshot pasted into the answer', () => {
     );
 
     await pasteImage(el);
-    typeInto(el.querySelector('input')!, 'this one');
+    typeInto(answerFieldOf(el), 'this one');
     act(() => {
       buttonNamed(el, 'Send answer').click();
     });
@@ -1933,11 +1932,11 @@ describe('ApprovalCard — a screenshot pasted into the answer', () => {
         onRespond={vi.fn()}
       />,
     );
-    const before = el.querySelector<HTMLInputElement>('input')!.maxLength;
+    const before = answerFieldOf(el).maxLength;
 
     await pasteImage(el);
 
-    const after = el.querySelector<HTMLInputElement>('input')!.maxLength;
+    const after = answerFieldOf(el).maxLength;
     expect(after).toBeLessThan(before);
     // Exactly the note's length, not merely "smaller" — a vaguer assertion
     // would pass on any unrelated shrinkage.
@@ -2009,7 +2008,7 @@ describe('ApprovalCard — a screenshot pasted into the answer', () => {
       />,
     );
 
-    typeInto(el.querySelector('input')!, 'no picture here');
+    typeInto(answerFieldOf(el), 'no picture here');
     act(() => {
       buttonNamed(el, 'Send answer').click();
     });
@@ -2031,7 +2030,7 @@ describe('ApprovalCard — a screenshot belongs to the TAB it was pasted into', 
 
   /** Paste an image onto whichever answer field is on screen. */
   async function pasteImage(el: HTMLElement): Promise<void> {
-    const field = el.querySelector('input')!;
+    const field = answerFieldOf(el);
     const event = new Event('paste', { bubbles: true });
     Object.defineProperty(event, 'clipboardData', {
       value: {
@@ -2100,11 +2099,11 @@ describe('ApprovalCard — a screenshot belongs to the TAB it was pasted into', 
       />,
     );
 
-    typeInto(el.querySelector('input')!, 'from the Dock');
+    typeInto(answerFieldOf(el), 'from the Dock');
     click(tabsOf(el)[1]!);
     await pasteImage(el);
     click(tabsOf(el)[2]!);
-    typeInto(el.querySelector('input')!, 'once');
+    typeInto(answerFieldOf(el), 'once');
 
     click(buttonNamed(el, 'Submit answers'));
 
@@ -2130,9 +2129,9 @@ describe('ApprovalCard — a screenshot belongs to the TAB it was pasted into', 
       />,
     );
 
-    typeInto(el.querySelector('input')!, 'from the Dock');
+    typeInto(answerFieldOf(el), 'from the Dock');
     click(tabsOf(el)[2]!);
-    typeInto(el.querySelector('input')!, 'once');
+    typeInto(answerFieldOf(el), 'once');
     click(tabsOf(el)[1]!);
     expect(buttonNamed(el, 'Submit answers').disabled).toBe(true);
     expect(el.textContent).toContain('2 of 3 answered');
@@ -2152,7 +2151,7 @@ describe('ApprovalCard — Enter moves to the next question', () => {
     ],
   };
 
-  const pressEnter = (input: HTMLInputElement): void => {
+  const pressEnter = (input: HTMLTextAreaElement): void => {
     act(() => {
       input.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
@@ -2176,8 +2175,8 @@ describe('ApprovalCard — Enter moves to the next question', () => {
       />,
     );
 
-    typeInto(el.querySelector('input')!, '/tmp/a');
-    pressEnter(el.querySelector('input')!);
+    typeInto(answerFieldOf(el), '/tmp/a');
+    pressEnter(answerFieldOf(el));
 
     expect(tabsOf(el)[1]!.getAttribute('aria-selected')).toBe('true');
     // …and it has not spent the one-shot verdict on a half-filled card.
@@ -2195,10 +2194,10 @@ describe('ApprovalCard — Enter moves to the next question', () => {
       />,
     );
 
-    typeInto(el.querySelector('input')!, '/tmp/a');
-    pressEnter(el.querySelector('input')!);
-    typeInto(el.querySelector('input')!, 'main');
-    pressEnter(el.querySelector('input')!);
+    typeInto(answerFieldOf(el), '/tmp/a');
+    pressEnter(answerFieldOf(el));
+    typeInto(answerFieldOf(el), 'main');
+    pressEnter(answerFieldOf(el));
 
     expect(onRespond).toHaveBeenCalledTimes(1);
     expect(String(onRespond.mock.calls[0]![1])).toBe(
@@ -2221,7 +2220,7 @@ describe('ApprovalCard — Enter moves to the next question', () => {
       />,
     );
 
-    pressEnter(el.querySelector('input')!);
+    pressEnter(answerFieldOf(el));
 
     expect(onRespond).not.toHaveBeenCalled();
     expect(tabsOf(el)[1]!.getAttribute('aria-selected')).toBe('true');
@@ -2646,18 +2645,18 @@ describe('ApprovalCard — hazardous-character warning', () => {
       );
       const toggle = toggleOf(el);
       expect(toggle.getAttribute('aria-expanded')).toBe('true');
-      expect(el.querySelector('input')).not.toBeNull();
+      expect(el.querySelector('textarea')).not.toBeNull();
 
       click(toggle);
       expect(toggleOf(el).getAttribute('aria-expanded')).toBe('false');
       // The body is gone: no options, no field, no Answer/Decline.
-      expect(el.querySelector('input')).toBeNull();
+      expect(el.querySelector('textarea')).toBeNull();
       expect(answerControlsOf(el)).toHaveLength(0);
       const summary = el.querySelector('[data-slot="question-card-summary"]');
       expect(summary?.textContent).toBe('Which color should the header be?');
 
       click(toggleOf(el));
-      expect(el.querySelector('input')).not.toBeNull();
+      expect(el.querySelector('textarea')).not.toBeNull();
       expect(buttonNamed(el, 'Decline')).toBeDefined();
     });
 
@@ -2689,10 +2688,10 @@ describe('ApprovalCard — hazardous-character warning', () => {
           onRespond={vi.fn()}
         />,
       );
-      typeInto(el.querySelector('input')!, 'Teal, to match the logo');
+      typeInto(answerFieldOf(el), 'Teal, to match the logo');
       click(toggleOf(el));
       click(toggleOf(el));
-      expect(el.querySelector('input')!.value).toBe('Teal, to match the logo');
+      expect(answerFieldOf(el).value).toBe('Teal, to match the logo');
     });
 
     it('a folded multi-question card says how far the answers have got', () => {
@@ -3806,7 +3805,7 @@ describe('ApprovalCard answer row and receipt', () => {
     expect(buttonNamed(el, 'Next question').disabled).toBe(true);
     expect(el.textContent).toContain('Pick an option or type an answer');
 
-    typeInto(el.querySelector('input')!, 'something teal');
+    typeInto(answerFieldOf(el), 'something teal');
 
     expect(buttonNamed(el, 'Next question').disabled).toBe(false);
     expect(el.textContent).toContain('1 of 2 answered');

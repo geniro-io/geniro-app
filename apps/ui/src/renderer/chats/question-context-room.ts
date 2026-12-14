@@ -1,7 +1,8 @@
 import { useLayoutEffect } from 'react';
 
 import { cssZoomOf } from '../components/ui/css-zoom';
-import { footerOver } from './use-keep-field-in-view';
+import { watchPress } from '../components/watch-press';
+import { CARD_SCROLLERS, footerOver } from './use-keep-field-in-view';
 
 export const CONTEXT_REGION_SLOT = 'question-context-region';
 const REGION = `[data-slot="${CONTEXT_REGION_SLOT}"]`;
@@ -12,15 +13,6 @@ const PANEL = '[data-slot="question-card-panel"]';
 const OPTION = '[data-slot="option-list"] > button';
 const FIELD = 'input:not([type="file"]), textarea';
 const PAGES = '[data-slot="question-context-pages"]';
-
-/** The boxes a card is answered in: each scrolls it, so each can hold its question on screen. */
-const CARD_SCROLLERS = [
-  'pinned-request-cards',
-  'attention-card-body',
-  'answer-popover',
-]
-  .map((slot) => `[data-slot="${slot}"]`)
-  .join(', ');
 
 /** The most of a long block the draft gives way for; the rest of it scrolls. */
 const CONTEXT_KEPT_PX = 160;
@@ -34,8 +26,11 @@ const ANSWERS_KEPT_PX = 200;
 /** The messages' own least height, and the gap above it. */
 const MESSAGES_LEAST_PX = 48 + 6;
 
-/** What of its card a question keeps in view: all its answers, or two options. */
-type Kept = 'answers' | 'options';
+/**
+ * What of its card a question keeps in view: its answers while they are short,
+ * two options, or all of them down to a field being typed in.
+ */
+type Kept = 'answers' | 'options' | 'field';
 
 function shownIn(
   scroller: HTMLElement,
@@ -75,7 +70,7 @@ function shownFrom(asked: HTMLElement, zoom: number, kept: Kept): number {
       : (element.getBoundingClientRect().bottom - box.bottom) / zoom;
   const all = under(field ?? options.at(-1) ?? null);
   const answers =
-    kept === 'answers' && all <= ANSWERS_KEPT_PX
+    kept === 'field' || (kept === 'answers' && all <= ANSWERS_KEPT_PX)
       ? all
       : Math.min(under(options[1] ?? options[0] ?? field), ANSWERS_KEPT_PX);
   return box.height / zoom + answers;
@@ -168,7 +163,14 @@ export function capRegion(region: HTMLElement): void {
   if (asked !== null) {
     const room = (kept: Kept): number =>
       scroller.clientHeight - heightTo(asked, region, scroller, kept);
-    fit(region, room('answers'), room('options'));
+    // A field being typed in is kept whole: the block gives way for it.
+    const field = asked.closest(PANEL)?.querySelector(FIELD);
+    const typing = field !== null && field === document.activeElement;
+    fit(
+      region,
+      room(typing ? 'field' : 'answers'),
+      room(typing ? 'field' : 'options'),
+    );
   }
   region.scrollTop = read[0];
   if (messages) {
@@ -209,8 +211,8 @@ export function dockedQuestionRoom(
 }
 
 /**
- * Keeps `region` capped as what it holds changes (`content`) and as the box
- * around it is resized or the card is brought on screen.
+ * Keeps `region` capped as what it holds changes (`content`), as the box around
+ * it is resized or the card is brought on screen, and as focus moves in it.
  */
 export function useContextRoom(
   region: HTMLElement | null,
@@ -228,10 +230,28 @@ export function useContextRoom(
       return;
     }
     let frame = 0;
-    const observer = new ResizeObserver(() => {
+    const recap = (): void => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => capRegion(region));
+    };
+    // Focus moves as a press lands, so what it presses must not move under it.
+    let owed = false;
+    const press = watchPress(() => {
+      if (owed) {
+        owed = false;
+        recap();
+      }
     });
+    const focusMoved = (): void => {
+      if (press.held()) {
+        owed = true;
+      } else {
+        recap();
+      }
+    };
+    scroller.addEventListener('focusin', focusMoved);
+    scroller.addEventListener('focusout', focusMoved);
+    const observer = new ResizeObserver(recap);
     observer.observe(scroller);
     observer.observe(region);
     // A tab of another question changes what the block must leave room for.
@@ -239,6 +259,9 @@ export function useContextRoom(
       .querySelectorAll(CARD_BODY)
       .forEach((body) => observer.observe(body));
     return () => {
+      press.stop();
+      scroller.removeEventListener('focusin', focusMoved);
+      scroller.removeEventListener('focusout', focusMoved);
       observer.disconnect();
       cancelAnimationFrame(frame);
     };

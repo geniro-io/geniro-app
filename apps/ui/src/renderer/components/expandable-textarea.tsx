@@ -123,6 +123,7 @@ export type ExpandableTextareaProps = {
   onFocus?: () => void;
   onBlur?: () => void;
   onKeyDown?: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void;
+  disabled?: boolean;
   /** The field's element, for a caller that places the caret or focus. */
   fieldRef?: React.RefObject<HTMLTextAreaElement | null>;
   value: string;
@@ -179,6 +180,7 @@ export function ExpandableTextarea({
   onFocus,
   onBlur,
   onKeyDown,
+  disabled,
   fieldRef,
   invalid,
   expandable = true,
@@ -195,9 +197,10 @@ export function ExpandableTextarea({
     const { lineHeight, chrome, borders } = fieldBox(el);
     const floor = rows * lineHeight + chrome;
     const ceiling = Math.max(maxRows, rows) * lineHeight + chrome;
+    // A surrounding box may lower the ceiling for a moment through this property.
+    el.style.maxHeight = `min(${ceiling}px, var(--field-room, ${ceiling}px))`;
     if (SIZES_ITSELF) {
       el.style.minHeight = `${floor}px`;
-      el.style.maxHeight = `${ceiling}px`;
       return;
     }
     const height = `${Math.min(Math.max(contentHeight(el) + borders, floor), ceiling)}px`;
@@ -239,6 +242,7 @@ export function ExpandableTextarea({
         placeholder={placeholder}
         aria-label={ariaLabel}
         aria-invalid={invalid}
+        disabled={disabled}
         maxLength={maxLength}
         autoFocus={autoFocus}
         onFocus={onFocus}
@@ -295,7 +299,8 @@ export function LiveExpandableTextarea({
   text: LiveValue<string>;
   onChange?: (next: string) => void;
 }): React.JSX.Element {
-  const value = useLiveValue(text);
+  // A store holding nothing yet draws as empty, so the field stays controlled.
+  const value = useLiveValue(text) ?? '';
   return (
     <ExpandableTextarea
       {...props}

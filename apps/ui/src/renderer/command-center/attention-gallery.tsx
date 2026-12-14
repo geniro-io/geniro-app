@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, CircleCheck } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { useKeepFieldInView } from '../chats/use-keep-field-in-view';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
 import { LoadFailed, LoadingState } from '../components/load-state';
@@ -173,6 +174,7 @@ export function AttentionGallery({
   renderCard,
 }: AttentionGalleryProps): React.JSX.Element | null {
   const regionRef = useRef<HTMLDivElement | null>(null);
+  const keepFieldInView = useKeepFieldInView();
   const trackRef = useRef<HTMLDivElement | null>(null);
   const [currentKey, setCurrentKey] = useState<string | null>(null);
   const [openedAs, setOpenedAs] = useState(open);
@@ -504,6 +506,7 @@ export function AttentionGallery({
         ) : (
           <>
             <div
+              ref={keepFieldInView}
               data-slot="attention-gallery-column"
               className={cn(
                 '@container relative min-h-0',

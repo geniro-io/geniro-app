@@ -274,6 +274,15 @@ describe('answersByQuestion', () => {
     ).toEqual(['prod', 'small']);
   });
 
+  it('keeps a line the card led with a space in the value it was typed into', () => {
+    expect(
+      answersByQuestion(
+        'Which folder?: notes\n Which branch?: dev\nWhich colour?: Red\nWhich branch?: main',
+        [card('Which folder?'), card('Which colour?'), card('Which branch?')],
+      ),
+    ).toEqual(['notes\n Which branch?: dev', 'Red', 'main']);
+  });
+
   it('opens only a LATER question, so a value quoting an earlier label stays its continuation', () => {
     expect(
       answersByQuestion('A?: x\nB?: y\nA?: z', [card('A?'), card('B?')]),

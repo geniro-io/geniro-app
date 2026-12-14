@@ -1,10 +1,19 @@
-import { type RefObject, useLayoutEffect } from 'react';
+import { useLayoutEffect, useState } from 'react';
 
 import { cssZoomOf } from '../components/ui/css-zoom';
 import { takesTyping } from '../components/use-soft-keyboard-open';
 import { watchPress } from '../components/watch-press';
 
 const FOOTER = '[data-slot="transcript-card-footer"]';
+
+/** The boxes a card is answered in: each scrolls it under its pinned buttons. */
+export const CARD_SCROLLERS = [
+  'pinned-request-cards',
+  'attention-card-body',
+  'answer-popover',
+]
+  .map((slot) => `[data-slot="${slot}"]`)
+  .join(', ');
 
 /** The air a field brought into view keeps above the card's pinned buttons. */
 const FIELD_GAP = 8;
@@ -60,7 +69,48 @@ function caretAtEnd(field: HTMLElement): boolean {
   );
 }
 
+// A field's ceiling below its own, which `ExpandableTextarea` honours.
+const FIELD_ROOM = '--field-room';
+
+// A tall answer gives up lines, down to two, while that keeps the question and
+// its options above the card's buttons.
+function fitField(field: HTMLElement, scroller: HTMLElement): void {
+  const card = field.closest<HTMLElement>('[data-slot="question-card"]');
+  const question = card?.querySelector<HTMLElement>(
+    '[data-slot="question-card-question"]',
+  );
+  if (!(field instanceof HTMLTextAreaElement) || !card || !question) {
+    return;
+  }
+  const typed = field.scrollTop;
+  field.style.removeProperty(FIELD_ROOM);
+  const zoom = cssZoomOf(scroller);
+  const over =
+    (card.getBoundingClientRect().bottom -
+      question.getBoundingClientRect().top) /
+      zoom -
+    scroller.clientHeight;
+  if (over > 0) {
+    const style = getComputedStyle(field);
+    const px = (value: string): number => Number.parseFloat(value) || 0;
+    const line = px(style.lineHeight) || 20;
+    const chrome = px(style.paddingTop) + px(style.paddingBottom);
+    const lines = Math.floor(
+      (field.getBoundingClientRect().height / zoom - over - chrome) / line,
+    );
+    if (lines >= 2) {
+      field.style.setProperty(FIELD_ROOM, `${lines * line + chrome}px`);
+    }
+  }
+  // Freeing the ceiling for the measurement reset the field's own scroll.
+  field.scrollTop =
+    field === document.activeElement && caretAtEnd(field)
+      ? field.scrollHeight
+      : typed;
+}
+
 function bringIntoView(field: HTMLElement, scroller: HTMLElement): void {
+  fitField(field, scroller);
   const room = freeRoom(field, scroller, scroller.clientHeight, FIELD_GAP);
   if (room.bottom <= room.top) {
     return;
@@ -85,35 +135,61 @@ function bringIntoView(field: HTMLElement, scroller: HTMLElement): void {
   }
 }
 
-// The on-screen keyboard shrinks a docked card from below, and the browser
-// leaves the field being typed in under the card's pinned buttons.
-export function useKeepFieldInView(
-  dockRef: RefObject<HTMLElement | null>,
-): void {
+// The on-screen keyboard shrinks a card's box from below and a growing field
+// reaches down, and the browser leaves what is typed under the pinned buttons.
+export function useKeepFieldInView(): (root: HTMLElement | null) => void {
+  const [root, setRoot] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    const dock = dockRef.current;
-    const scroller = dock?.querySelector<HTMLElement>(
-      '[data-slot="pinned-request-cards"]',
-    );
-    if (!dock || !scroller) {
+    if (root === null) {
       return;
     }
-    let height = scroller.clientHeight;
+    let scroller: HTMLElement | null = null;
+    let height = 0;
     let owed = false;
+    let frame = 0;
+    const typed = (): HTMLElement | null =>
+      scroller === null ? null : typedIn(scroller);
+    // A field squeezed while typed in gets its lines back once its box has room.
+    const giveBackLines = (): void => {
+      root.querySelectorAll('textarea').forEach((left) => {
+        const box = left.closest<HTMLElement>(CARD_SCROLLERS);
+        if (
+          box !== null &&
+          left !== document.activeElement &&
+          left.style.getPropertyValue(FIELD_ROOM) !== ''
+        ) {
+          fitField(left, box);
+        }
+      });
+    };
     // Scrolling under a finger or a held button would move what it is pressing.
     const press = watchPress(() => {
-      const field = owed ? typedIn(scroller) : null;
+      if (!owed) {
+        return;
+      }
       owed = false;
-      if (field !== null) {
+      const field = typed();
+      if (field === null) {
+        giveBackLines();
+      } else if (scroller !== null) {
         bringIntoView(field, scroller);
       }
     });
 
     const follow = (): void => {
+      if (scroller === null) {
+        return;
+      }
       const before = height;
       height = scroller.clientHeight;
-      const field = typedIn(scroller);
+      const field = typed();
       if (field === null) {
+        if (press.held()) {
+          owed = true;
+          return;
+        }
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(giveBackLines);
         return;
       }
       // Only a field still in sight before the change: one scrolled away from stays away.
@@ -126,36 +202,48 @@ export function useKeepFieldInView(
         owed = true;
         return;
       }
-      bringIntoView(field, scroller);
+      // Out of the observer's callback, since fitting resizes the watched field.
+      const target = scroller;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => bringIntoView(field, target));
     };
     const observer =
       typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(follow);
-    observer?.observe(scroller);
 
-    const focused = (): void => {
-      const field = typedIn(scroller);
-      if (field === null) {
+    const focused = (event: FocusEvent): void => {
+      const target = event.target;
+      const box =
+        target instanceof Element
+          ? target.closest<HTMLElement>(CARD_SCROLLERS)
+          : null;
+      const field = box === null ? null : typedIn(box);
+      if (box === null || field === null) {
         return;
       }
+      scroller = box;
+      height = box.clientHeight;
+      observer?.observe(box);
       observer?.observe(field);
       if (press.held()) {
         owed = true;
         return;
       }
-      bringIntoView(field, scroller);
+      bringIntoView(field, box);
     };
     const blurred = (event: FocusEvent): void => {
       if (event.target instanceof HTMLElement && event.target !== scroller) {
         observer?.unobserve(event.target);
       }
     };
-    dock.addEventListener('focusin', focused);
-    dock.addEventListener('focusout', blurred);
+    root.addEventListener('focusin', focused);
+    root.addEventListener('focusout', blurred);
     return () => {
       press.stop();
+      cancelAnimationFrame(frame);
       observer?.disconnect();
-      dock.removeEventListener('focusin', focused);
-      dock.removeEventListener('focusout', blurred);
+      root.removeEventListener('focusin', focused);
+      root.removeEventListener('focusout', blurred);
     };
-  }, [dockRef]);
+  }, [root]);
+  return setRoot;
 }

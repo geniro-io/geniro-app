@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { useMediaQuery } from './use-media-query';
+import { watchPress } from './watch-press';
 
 const TEXT_INPUT_TYPES: ReadonlySet<string> = new Set([
   'email',
@@ -48,12 +49,15 @@ export function useSoftKeyboardOpen(): boolean {
     // A tap blurs the field on its mousedown; its mouseup and click land
     // after, where the finger was. Drawing the tab bar back in between moves
     // the button the tap was for, so a close met mid-tap waits for it to end.
-    let pressing = false;
     let closeOwed = false;
-    let release: ReturnType<typeof setTimeout> | undefined;
+    const press = watchPress(() => {
+      if (closeOwed) {
+        read();
+      }
+    });
     const watch = new MutationObserver(() => read());
     const settle = (next: boolean): void => {
-      if (!next && pressing) {
+      if (!next && press.held()) {
         closeOwed = true;
         return;
       }
@@ -75,32 +79,14 @@ export function useSoftKeyboardOpen(): boolean {
           event.relatedTarget instanceof Element ? event.relatedTarget : null,
         ),
       );
-    const press = (): void => {
-      pressing = true;
-    };
-    // The click follows its mouseup in the same task, so a zero timeout runs
-    // once the tap has landed.
-    const lift = (): void => {
-      clearTimeout(release);
-      release = setTimeout(() => {
-        pressing = false;
-        if (closeOwed) {
-          read();
-        }
-      }, 0);
-    };
     read();
     document.addEventListener('focusin', read);
     document.addEventListener('focusout', leave);
-    document.addEventListener('mousedown', press, true);
-    document.addEventListener('mouseup', lift, true);
     return () => {
-      clearTimeout(release);
+      press.stop();
       watch.disconnect();
       document.removeEventListener('focusin', read);
       document.removeEventListener('focusout', leave);
-      document.removeEventListener('mousedown', press, true);
-      document.removeEventListener('mouseup', lift, true);
     };
   }, [touch]);
 

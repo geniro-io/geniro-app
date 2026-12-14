@@ -2,10 +2,10 @@ import { type RefObject, useLayoutEffect } from 'react';
 
 import { cssZoomOf } from '../components/ui/css-zoom';
 import { takesTyping } from '../components/use-soft-keyboard-open';
+import { watchPress } from '../components/watch-press';
 
 const FOOTER = '[data-slot="transcript-card-footer"]';
 
-/** The pinned buttons of the card holding `field`; they lie over the foot of the scroller. */
 function footerOver(
   field: HTMLElement,
   scroller: HTMLElement,
@@ -35,16 +35,15 @@ function typedIn(scroller: HTMLElement): HTMLElement | null {
     : null;
 }
 
-/** The part of the scroller the field can be read in, in viewport pixels, were it `height` tall. */
 function freeRoom(
   field: HTMLElement,
   scroller: HTMLElement,
-  height: number,
+  scrollerHeight: number,
 ): { top: number; bottom: number } {
   const { top } = scroller.getBoundingClientRect();
   const footer =
     footerOver(field, scroller)?.getBoundingClientRect().height ?? 0;
-  return { top, bottom: top + height * cssZoomOf(scroller) - footer };
+  return { top, bottom: top + scrollerHeight * cssZoomOf(scroller) - footer };
 }
 
 function caretAtEnd(field: HTMLElement): boolean {
@@ -80,11 +79,8 @@ function bringIntoView(field: HTMLElement, scroller: HTMLElement): void {
   }
 }
 
-/**
- * Keeps a field typed in inside a docked card clear of that card's pinned
- * buttons: the on-screen keyboard shrinks the card from below, and the browser
- * leaves the field where it was.
- */
+// The on-screen keyboard shrinks a docked card from below, and the browser
+// leaves the field being typed in under the card's pinned buttons.
 export function useKeepFieldInView(
   dockRef: RefObject<HTMLElement | null>,
 ): void {
@@ -97,23 +93,34 @@ export function useKeepFieldInView(
       return;
     }
     let height = scroller.clientHeight;
-    let pressing = false;
     let owed = false;
-    let release: ReturnType<typeof setTimeout> | undefined;
+    // Scrolling under a finger or a held button would move what it is pressing.
+    const press = watchPress(() => {
+      const field = owed ? typedIn(scroller) : null;
+      owed = false;
+      if (field !== null) {
+        bringIntoView(field, scroller);
+      }
+    });
 
     const follow = (): void => {
       const before = height;
       height = scroller.clientHeight;
       const field = typedIn(scroller);
-      if (field === null || pressing) {
+      if (field === null) {
         return;
       }
       // Only a field still in sight before the change: one scrolled away from stays away.
       const room = freeRoom(field, scroller, before);
       const box = field.getBoundingClientRect();
-      if (box.top < room.bottom && box.bottom > room.top) {
-        bringIntoView(field, scroller);
+      if (box.top >= room.bottom || box.bottom <= room.top) {
+        return;
       }
+      if (press.held()) {
+        owed = true;
+        return;
+      }
+      bringIntoView(field, scroller);
     };
     const observer =
       typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(follow);
@@ -125,7 +132,7 @@ export function useKeepFieldInView(
         return;
       }
       observer?.observe(field);
-      if (pressing) {
+      if (press.held()) {
         owed = true;
         return;
       }
@@ -136,32 +143,13 @@ export function useKeepFieldInView(
         observer?.unobserve(event.target);
       }
     };
-    // Scrolling under a finger or a held button would move what it is pressing.
-    const press = (): void => {
-      pressing = true;
-    };
-    const lift = (): void => {
-      clearTimeout(release);
-      release = setTimeout(() => {
-        pressing = false;
-        const field = owed ? typedIn(scroller) : null;
-        owed = false;
-        if (field !== null) {
-          bringIntoView(field, scroller);
-        }
-      }, 0);
-    };
     dock.addEventListener('focusin', focused);
     dock.addEventListener('focusout', blurred);
-    document.addEventListener('mousedown', press, true);
-    document.addEventListener('mouseup', lift, true);
     return () => {
-      clearTimeout(release);
+      press.stop();
       observer?.disconnect();
       dock.removeEventListener('focusin', focused);
       dock.removeEventListener('focusout', blurred);
-      document.removeEventListener('mousedown', press, true);
-      document.removeEventListener('mouseup', lift, true);
     };
   }, [dockRef]);
 }

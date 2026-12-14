@@ -245,7 +245,7 @@ describe('a pinned question with the on-screen keyboard up', () => {
     expect(scroller().scrollTop).toBe(420);
   });
 
-  it('does not move under a press on an option', () => {
+  it('leaves the card where it is while a button in it holds the focus', () => {
     show();
     const option = [...container.querySelectorAll('button')].find(
       (button) => button.textContent === 'Option eight',
@@ -257,20 +257,50 @@ describe('a pinned question with the on-screen keyboard up', () => {
     expect(scroller().scrollTop).toBe(0);
   });
 
+  const press = (type: 'mousedown' | 'mouseup'): void => {
+    act(() => {
+      document.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+      vi.runAllTimers();
+    });
+  };
+
+  it('brings a field the card shrank over up once the held button is released', () => {
+    show();
+    focus(field());
+
+    press('mousedown');
+    // A drag shrinks the card a step at a time, and the first step covers the field.
+    box.room = 300;
+    resize(scroller());
+    keyboardUp();
+    expect(scroller().scrollTop).toBe(0);
+
+    press('mouseup');
+
+    expect(field().getBoundingClientRect().bottom).toBe(freeBottom());
+  });
+
+  it('leaves a field scrolled away from where it is after a held button is released', () => {
+    show();
+    focus(field());
+    scroller().scrollTop = 420;
+
+    press('mousedown');
+    keyboardUp();
+    press('mouseup');
+
+    expect(scroller().scrollTop).toBe(420);
+  });
+
   it('shows a half-covered field once the press that focused it is released', () => {
     box.fieldAt = 390;
     show();
 
-    act(() => {
-      document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-    });
+    press('mousedown');
     focus(field());
     expect(scroller().scrollTop).toBe(0);
 
-    act(() => {
-      document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-      vi.runAllTimers();
-    });
+    press('mouseup');
 
     expect(field().getBoundingClientRect().bottom).toBe(freeBottom());
   });

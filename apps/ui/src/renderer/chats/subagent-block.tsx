@@ -22,7 +22,12 @@ import {
   subagentFiguresView,
   useSubagentLiveFigures,
 } from './subagent-figures';
-import { plural, shownMessages, SubagentMetaChips } from './subagent-meta';
+import {
+  leadFigureOf,
+  plural,
+  shownMessages,
+  SubagentMetaChips,
+} from './subagent-meta';
 import { taskProgress } from './task-payload';
 import { TranscriptEntryView } from './transcript-entry';
 import {
@@ -661,6 +666,14 @@ export const SubagentBlock = memo(function SubagentBlock({
   const status = shellStatusOf(block);
   const untracked = status === 'untracked';
   const running = status === 'running';
+  const hasFigures =
+    leadFigureOf({
+      view,
+      durationMs: block.durationMs,
+      running,
+      tasks,
+    }) !== null;
+  const kindLabel = block.kind ?? block.model;
   return (
     <div data-role="subagent-block" data-subagent={block.id} className="w-full">
       <BlockShell
@@ -686,13 +699,27 @@ export const SubagentBlock = memo(function SubagentBlock({
         }
         toggleLabel={`Show ${title}'s conversation`}
         title={title}
-        meta={block.kind ?? block.model ?? undefined}
+        meta={
+          kindLabel === null ? undefined : (
+            <span
+              title={kindLabel}
+              className={
+                hasFigures
+                  ? 'max-sm:hidden'
+                  : 'max-sm:inline-block max-sm:max-w-[72px] max-sm:truncate max-sm:align-bottom'
+              }>
+              {kindLabel}
+            </span>
+          )
+        }
         statusTime={clockOf(block)}
+        figuresInline
         // Both sit BESIDE the disclosure: a control nested in its <button> is
         // invalid HTML and swallows presses meant for the toggle.
         figures={
           <SubagentMetaChips
             title={title}
+            kind={block.kind}
             model={block.model}
             view={view}
             durationMs={block.durationMs}

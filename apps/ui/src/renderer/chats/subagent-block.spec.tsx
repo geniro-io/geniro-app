@@ -1520,6 +1520,18 @@ describe('SubagentBlock figures', () => {
     });
 
     it.each([
+      ['with figures', claude()],
+      ['with no figures', makeBlock()],
+    ])('keeps the state mark last on a phone, %s', (_name, entry) => {
+      act(() => root.render(<TranscriptEntryView entry={entry} soloAgent />));
+
+      expect(
+        header().querySelector('[data-slot="block-state"]')!.parentElement!
+          .classList,
+      ).toContain('max-sm:order-5');
+    });
+
+    it.each([
       ['cost, when the CLI states one', claude(), 'subagent-meta-cost'],
       [
         'tokens, when there is no price',
@@ -1540,7 +1552,9 @@ describe('SubagentBlock figures', () => {
     });
 
     it('gives the kind to the popover while figures stand on the header', () => {
-      act(() => root.render(<TranscriptEntryView entry={claude()} soloAgent />));
+      act(() =>
+        root.render(<TranscriptEntryView entry={claude()} soloAgent />),
+      );
 
       expect(kind().classList).toContain('max-sm:hidden');
       openPlate();

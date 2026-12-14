@@ -1505,14 +1505,28 @@ describe('SubagentBlock figures', () => {
         .classList.contains('max-sm:hidden');
 
     it.each([
-      ['finished, with figures', claude()],
-      ['failed, with figures', { ...claude(), ...makeBlock({ failed: true }) }],
-      ['running, with figures', { ...claude(), returned: false, result: null }],
-      ['finished, with no figures', makeBlock()],
-      ['running, with no figures', makeBlock({ withResult: false })],
-    ])('stays one line: %s', (_name, entry) => {
+      ['finished, with figures', claude(), 'done', true],
+      ['failed, with figures', { ...claude(), failed: true }, 'error', true],
+      [
+        'running, with figures',
+        { ...claude(), returned: false, result: null },
+        'running',
+        true,
+      ],
+      ['finished, with no figures', makeBlock(), 'done', false],
+      [
+        'running, with no figures',
+        makeBlock({ withResult: false }),
+        'running',
+        false,
+      ],
+    ])('stays one line: %s', (_name, entry, state, figured) => {
       act(() => root.render(<TranscriptEntryView entry={entry} soloAgent />));
 
+      expect(badge()?.getAttribute('data-state')).toBe(state);
+      expect(
+        container.querySelector('[data-slot="subagent-meta"]') !== null,
+      ).toBe(figured);
       expect(header().className).not.toContain('max-sm:flex-wrap');
       expect(
         header().querySelector('[data-slot="phone-line-break"]'),
@@ -1563,6 +1577,25 @@ describe('SubagentBlock figures', () => {
       ).find((row) => row.firstElementChild?.textContent === 'Type');
       expect(type?.textContent).toBe('Typecode-reviewer');
       expect(type?.classList).toContain('sm:hidden');
+    });
+
+    it('leaves the run time to the state mark when it is the only figure', () => {
+      act(() =>
+        root.render(
+          <TranscriptEntryView
+            entry={{ ...makeBlock(), durationMs: 2029 }}
+            soloAgent
+          />,
+        ),
+      );
+
+      expect(
+        container.querySelector('[data-slot="subagent-meta"] button')!
+          .classList,
+      ).toContain('max-sm:hidden');
+      expect(badge()?.textContent).toContain('2s');
+      expect(kind().classList).not.toContain('max-sm:hidden');
+      expect(kind().classList).toContain('max-sm:truncate');
     });
 
     it('keeps the kind on the header when no figure stands beside it', () => {

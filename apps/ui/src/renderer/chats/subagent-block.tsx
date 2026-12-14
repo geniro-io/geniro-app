@@ -4,6 +4,7 @@ import { memo, useContext, useEffect } from 'react';
 import { LoadFailed } from '../components/load-state';
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
+import { cn } from '../components/ui/utils';
 import { formatExactUsd, formatTokens } from './agent-activity';
 import {
   BlockRequest,
@@ -23,7 +24,7 @@ import {
   useSubagentLiveFigures,
 } from './subagent-figures';
 import {
-  leadFigureOf,
+  phoneFigureOf,
   plural,
   shownMessages,
   SubagentMetaChips,
@@ -666,13 +667,7 @@ export const SubagentBlock = memo(function SubagentBlock({
   const status = shellStatusOf(block);
   const untracked = status === 'untracked';
   const running = status === 'running';
-  const hasFigures =
-    leadFigureOf({
-      view,
-      durationMs: block.durationMs,
-      running,
-      tasks,
-    }) !== null;
+  const hasPhoneFigure = phoneFigureOf({ view, tasks }) !== null;
   const kindLabel = block.kind ?? block.model;
   return (
     <div data-role="subagent-block" data-subagent={block.id} className="w-full">
@@ -703,11 +698,11 @@ export const SubagentBlock = memo(function SubagentBlock({
           kindLabel === null ? undefined : (
             <span
               title={kindLabel}
-              className={
-                hasFigures
-                  ? 'max-sm:hidden'
-                  : 'max-sm:inline-block max-sm:max-w-[72px] max-sm:truncate max-sm:align-bottom'
-              }>
+              className={cn(
+                hasPhoneFigure && 'max-sm:hidden',
+                !hasPhoneFigure &&
+                  'max-sm:inline-block max-sm:max-w-[72px] max-sm:truncate max-sm:align-bottom',
+              )}>
               {kindLabel}
             </span>
           )

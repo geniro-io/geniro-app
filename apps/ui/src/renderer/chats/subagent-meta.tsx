@@ -96,27 +96,22 @@ function figureHint({
 }
 
 /**
- * The figure a phone's header keeps, its popover holding the rest; null when
- * nothing was measured, so there is no plate at all.
+ * The figure a phone's header keeps, its popover holding the rest. The run time
+ * is not one: the state mark's clock already states it.
  */
-export function leadFigureOf({
+export function phoneFigureOf({
   view,
-  durationMs,
-  running,
   tasks,
 }: {
   view: SubagentFiguresView;
-  durationMs: number | null;
-  running: boolean;
   tasks: { done: number; total: number } | null;
-}): 'cost' | 'tokens' | 'requests' | 'messages' | 'tasks' | 'duration' | null {
+}): 'cost' | 'tokens' | 'requests' | 'messages' | 'tasks' | null {
   const figures = [
     ['cost', view.costUsd],
     ['tokens', view.tokensProcessed],
     ['requests', view.requests],
     ['messages', shownMessages(view.messages)],
     ['tasks', tasks],
-    ['duration', running ? null : durationMs],
   ] as const;
   return figures.find(([, value]) => value !== null)?.[0] ?? null;
 }
@@ -155,8 +150,8 @@ export function SubagentMetaChips({
   // An old row's one token figure is the last request's, never a total.
   const legacy = view.contextAtEnd !== null;
   const took = running ? null : durationMs;
-  const lead = leadFigureOf({ view, durationMs, running, tasks });
-  if (lead === null) {
+  const lead = phoneFigureOf({ view, tasks });
+  if (lead === null && took === null) {
     return null;
   }
   const hint = figureHint({ legacy, running, costUsd, tokensProcessed });
@@ -183,7 +178,7 @@ export function SubagentMetaChips({
       panelLabel={`What ${title} spent`}
       side="bottom"
       align="end"
-      triggerClassName="rounded-md"
+      triggerClassName={cn('rounded-md', lead === null && 'max-sm:hidden')}
       panelClassName="min-w-56"
       trigger={
         <span
@@ -226,7 +221,7 @@ export function SubagentMetaChips({
           )}
           {took === null ? null : (
             <MetaChip
-              onPhone={lead === 'duration'}
+              onPhone={false}
               slot="subagent-meta-duration"
               icon={<Timer aria-hidden="true" className="size-3" />}>
               {formatElapsed(took)}

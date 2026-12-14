@@ -6,7 +6,7 @@
 
 Geniro drives **Claude Code**, **Codex**, **Grok Build** and **Cursor (legacy)** through their own CLIs and your own logins. Local-first: no cloud, no account, no telemetry.
 
-**[Install](#install)** · **[Features](#features)** · **[Docs](docs/features/README.md)**
+**[geniro.io](https://geniro.io)** · **[Install](#install)** · **[Features](#features)** · **[Docs](docs/features/README.md)**
 
 <p>
   <a href="https://github.com/geniro-io/geniro-app/releases/latest"><img src="https://img.shields.io/github/v/release/geniro-io/geniro-app?style=for-the-badge&label=release&color=c17c3a" alt="Latest release"></a>

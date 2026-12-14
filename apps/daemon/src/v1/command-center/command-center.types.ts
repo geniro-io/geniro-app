@@ -60,13 +60,22 @@ export const CommandCenterCardSchema = z
       .string()
       .nullable()
       .describe(
-        "What a finished thread reported: its recorded outcome, else its agent's newest message; null while it is not finished",
+        'What a finished thread reported, whole: the message its agent marked as the answer, else its recorded outcome, else the newest message of its agent that carries news; null while it is not finished',
       ),
+    answered: z
+      .boolean()
+      .describe('report is the message its agent marked as the answer'),
     agentReport: z
       .string()
       .nullable()
       .describe(
-        "A finished thread's agent's newest message, whether or not it recorded an outcome; null while it is not finished or said nothing",
+        "The agent's own message behind a recorded outcome that stands in report; null when report is that message, or it said nothing else",
+      ),
+    later: z
+      .string()
+      .nullable()
+      .describe(
+        'News its agent wrote after the answer it marked and did not mark; null when there is none',
       ),
     failure: z
       .string()

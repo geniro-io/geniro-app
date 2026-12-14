@@ -6,6 +6,7 @@ import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { ChatService } from '../../agents/services/chat.service';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
+import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
@@ -22,7 +23,11 @@ import { readAfterOutcome } from '../utils/after-outcome';
 import { boardColumnOf, finishStands } from '../utils/board-column';
 import { finishKeyHash, outcomeClosedBy } from '../utils/finish-key';
 import { cardsByRun, taskRefOf } from '../utils/task-ref';
-import { threadReportOf } from '../utils/thread-report';
+import {
+  cardText,
+  NO_THREAD_REPORT,
+  threadReportOf,
+} from '../utils/thread-report';
 
 const ACTIVITY_MAX = 140;
 
@@ -54,6 +59,7 @@ export class CommandCenterService {
     private readonly em: EntityManager,
     private readonly runDao: RunDao,
     private readonly itemDao: ItemDao,
+    private readonly answers: ThreadAnswerService,
     private readonly chats: ChatService,
     private readonly executor: TeamExecutorService,
     private readonly inbox: ThreadInboxService,
@@ -178,8 +184,8 @@ export class CommandCenterService {
     const taskOf = cardsByRun(tasks);
     const columnOf = (run: RunWire): CommandCenterColumn =>
       boardColumnOf(run, taskOf.get(run.id)?.status ?? null);
-    const [agentMessages, failures, afterOutcome] = await Promise.all([
-      this.itemDao.latestAgentMessageTextPerRun(
+    const [answers, failures, afterOutcome] = await Promise.all([
+      this.answers.answersOf(
         runs
           .filter((run) => finishStands(run, columnOf(run)))
           .map((run) => run.id),
@@ -189,7 +195,7 @@ export class CommandCenterService {
         runs.filter((run) => run.status === 'failed').map((run) => run.id),
         em,
       ),
-      readAfterOutcome(this.itemDao, runs, em),
+      readAfterOutcome(this.itemDao, this.answers, runs, em),
     ]);
     const onRoster = new Map(
       rosterRows
@@ -211,24 +217,22 @@ export class CommandCenterService {
       const after = afterOutcome.get(run.id) ?? null;
       const reply = after?.reply ?? null;
       const finished = finishStands(run, column);
-      const report = finished
+      const reported = finished
         ? threadReportOf(
             after === null ? run.outcome?.summary : null,
-            agentMessages.get(run.id) ?? null,
+            answers.get(run.id) ?? null,
           )
-        : null;
-      const agentReport = finished
-        ? threadReportOf(null, agentMessages.get(run.id) ?? null)
-        : null;
+        : NO_THREAD_REPORT;
       return {
         run,
         task: taskRefOf(run, task),
         handle: entry?.handle ?? null,
         note: entry?.note ?? null,
         column,
-        activity: activityOf(column === 'done' ? report : run.lastMessage),
-        report,
-        agentReport,
+        activity: activityOf(
+          column === 'done' ? reported.report : run.lastMessage,
+        ),
+        ...reported,
         failure:
           run.status === 'failed' ? (failures.get(run.id) ?? null) : null,
         contact: {
@@ -238,7 +242,7 @@ export class CommandCenterService {
         reply:
           reply === null
             ? null
-            : { at: reply.at, text: threadReportOf(null, reply.text) ?? '' },
+            : { at: reply.at, text: cardText(reply.text) ?? '' },
         outcomeOutdated: after !== null,
         finishKey: finished ? finishKeyHash(run, outcomeClosedBy(after)) : null,
       };

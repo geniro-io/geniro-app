@@ -6932,6 +6932,67 @@ export const ThreadOutcomePayloadSchema = z.object({
 export type ThreadOutcomePayload = z.infer<typeof ThreadOutcomePayloadSchema>;
 
 /**
+ * Which message of its own an agent marks as the answer the user asked for:
+ * `final`, the one it ends this turn with, or `previous`, the last one it
+ * wrote before the call.
+ */
+export const AnswerMessageSchema = z.enum(['final', 'previous']);
+export type AnswerMessage = z.infer<typeof AnswerMessageSchema>;
+
+/**
+ * An `answer_mark` row: the agent marked one message of its thread as the
+ * answer with `record_outcome`. It names the message by its place, since the
+ * `final` one is not written yet.
+ *
+ * TWIN PARSER: apps/ui/src/renderer/chats/answer-mark.ts (`markedAnswerSeqs`),
+ * which marks the same message in the transcript.
+ */
+export const AnswerMarkPayloadSchema = z.object({
+  message: AnswerMessageSchema,
+  nodeId: z.string(),
+  scriptCallId: z.string().optional(),
+});
+export type AnswerMarkPayload = z.infer<typeof AnswerMarkPayloadSchema>;
+
+export type AnswerMarkOutcome =
+  { status: 'recorded'; seq: number } | { status: 'refused'; reason: string };
+
+/** What a thread's agent told the user last that still matters. */
+export interface ThreadAnswer {
+  /** The message's seq. */
+  seq: number;
+  text: string;
+  /** The agent marked it as the answer; false when geniro picked it. */
+  marked: boolean;
+  /** News the agent wrote after the answer it marked and did not mark. */
+  later: string | null;
+}
+
+/** Rows of one kind of a run's own flow, `ItemDao.ownFlowRows`. */
+export interface OwnFlowWindow {
+  runId: string;
+  kind: ItemKind;
+  role?: 'assistant' | 'user';
+  after?: number;
+  before?: number;
+  /** The newest this many, or (without it) the `oldest` this many. */
+  newest?: number;
+  oldest?: number;
+}
+
+export interface OwnFlowRow {
+  runId: string;
+  seq: number;
+  kind: ItemKind;
+  role: string | null;
+  /** A tool call's name, lower-cased; null for any other row, or one not stamped yet. */
+  toolName: string | null;
+  /** Empty for a tool call. */
+  payload: string;
+  createdAt: number;
+}
+
+/**
  * The code-mode script call a row of Geniro's own was written for: the `id` of
  * that call's own `tool_call` row (`<execute call id>#<n>`). Carried on the row
  * as `payload.scriptCallId`, top level, so the transcript draws the row inside
@@ -9274,8 +9335,11 @@ export interface RunStatusEvent {
    */
   preview?: string;
   /**
-   * True when the turn that reached this status produced NOTHING but the CLI's
-   * own context compaction — absent on every other announce, settle or not.
+   * True when the turn that reached this status brought the user nothing: the
+   * CLI's own context compaction alone, or a turn geniro opened that only closed
+   * a stage or repeated what was said (`ThreadAnswerService.endedQuietly`).
+   * Absent on every other announce, settle or not; also said on a team's
+   * leads-idle announce (`rootsWorking: 0`).
    *
    * Housekeeping is the word the compaction event already uses for itself, and
    * it is the whole point: `/compact` is an ordinary turn on the wire (the

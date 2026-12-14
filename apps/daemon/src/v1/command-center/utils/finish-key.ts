@@ -98,26 +98,25 @@ export interface AfterOutcome {
 
 /**
  * The end of a later turn of the thread's own flow than the one that recorded
- * its outcome — `secondTurnEnd`, the second own turn end after the outcome's
- * seq — so the thread worked and finished again without recording a new
+ * its outcome which brought news — `newsTurnEnd` — so the thread worked and finished again without recording a new
  * outcome; null while no such turn ended, while a flag stands (newer than the
  * outcome, and lowered only by the user), or for an outcome with no seq.
  */
 export function laterTurnAfterOutcome(
   run: Pick<RunWire, 'outcome' | 'flag'>,
-  secondTurnEnd: TurnEnd | null | undefined,
+  newsTurnEnd: TurnEnd | null | undefined,
 ): TurnEnd | null {
   const outcome = run.outcome ?? null;
   if (
     outcome === null ||
     outcome.seq === null ||
     (run.flag ?? null) !== null ||
-    secondTurnEnd === null ||
-    secondTurnEnd === undefined
+    newsTurnEnd === null ||
+    newsTurnEnd === undefined
   ) {
     return null;
   }
-  return secondTurnEnd.seq > outcome.seq ? secondTurnEnd : null;
+  return newsTurnEnd.seq > outcome.seq ? newsTurnEnd : null;
 }
 
 /** The row that closed a thread's outcome — the user's reply first — or null. */

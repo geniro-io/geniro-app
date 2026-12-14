@@ -1,4 +1,5 @@
 import {
+  AnswerMessageSchema,
   RunOutcomeAcceptanceSchema,
   THREAD_NEEDS_YOU_MAX,
   THREAD_OUTCOME_SUMMARY_MAX,
@@ -11,6 +12,12 @@ export function recordOutcomeSchema(): Record<string, unknown> {
   return {
     type: 'object',
     properties: {
+      answer: {
+        type: 'string',
+        enum: [...AnswerMessageSchema.options],
+        description:
+          'Which message of yours is the answer the user asked for: "final", the one you end this turn with, or "previous", the last one you wrote before this call. Send it alone, or with any other fields.',
+      },
       outcome: {
         type: 'string',
         enum: [...ThreadOutcomeKindSchema.options],

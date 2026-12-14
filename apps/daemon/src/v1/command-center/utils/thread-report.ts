@@ -1,23 +1,61 @@
+import type { ThreadAnswer } from '../../agents/chat.types';
 import { redactSecrets } from '../../diagnostics/utils/redact';
 
-export const THREAD_REPORT_MAX_CHARS = 2000;
+/** Far past any answer an agent writes; a card folds it, so it is cut only as a last resort. */
+export const THREAD_REPORT_MAX_CHARS = 20_000;
+
+/** What a finished thread's card, its Done row and its notices say it reported. */
+export interface ThreadReport {
+  /** The one text: the answer its agent marked, else the outcome it recorded, else its newest news. */
+  report: string | null;
+  /** The agent's own message behind a recorded outcome that stands in `report`; null when `report` is it. */
+  agentReport: string | null;
+  /** `report` is a message the agent marked as the answer. */
+  answered: boolean;
+  /** News the agent wrote after the answer it marked. */
+  later: string | null;
+}
+
+/** A thread's text as a card may hold it: secrets masked, capped, null for none. */
+export function cardText(text: string | null | undefined): string | null {
+  const clean = redactSecrets(text?.trim() ?? '');
+  if (clean === '') {
+    return null;
+  }
+  return clean.length > THREAD_REPORT_MAX_CHARS
+    ? `${clean.slice(0, THREAD_REPORT_MAX_CHARS - 1)}…`
+    : clean;
+}
 
 /**
- * What a finished thread reported: the outcome its agent recorded, else the
- * newest message its agent wrote — never the user's own words.
+ * What a finished thread reported. `outcomeSummary` is null once something
+ * came after the recorded outcome.
  */
 export function threadReportOf(
   outcomeSummary: string | null | undefined,
-  agentMessage: string | null,
-): string | null {
-  const recorded = outcomeSummary?.trim() ?? '';
-  const text = redactSecrets(
-    recorded === '' ? (agentMessage?.trim() ?? '') : recorded,
-  );
-  if (text === '') {
-    return null;
+  answer: ThreadAnswer | null,
+): ThreadReport {
+  const said = cardText(answer?.text);
+  if (answer?.marked === true && said !== null) {
+    return {
+      report: said,
+      agentReport: null,
+      answered: true,
+      later: cardText(answer.later),
+    };
   }
-  return text.length > THREAD_REPORT_MAX_CHARS
-    ? `${text.slice(0, THREAD_REPORT_MAX_CHARS - 1)}…`
-    : text;
+  const recorded = cardText(outcomeSummary);
+  return {
+    report: recorded ?? said,
+    agentReport: recorded !== null && said !== recorded ? said : null,
+    answered: false,
+    later: null,
+  };
 }
+
+export const NO_THREAD_REPORT: ThreadReport = {
+  report: null,
+  agentReport: null,
+  answered: false,
+  later: null,
+};

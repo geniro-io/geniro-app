@@ -35,7 +35,8 @@ const NEWSWORTHY_SETTLES: ReadonlySet<RunStatus> = new Set<RunStatus>([
  *   they pressed Stop and know;
  * - a card going up (`awaiting` null → a kind) is news, and stays one piece of
  *   news however many later announces restate it;
- * - a compaction-only turn (`housekeeping`) and a status merely HANDED BACK
+ * - a turn that brought the user nothing (`housekeeping`: a compaction, or a
+ *   turn geniro opened that only closed a stage) and a status merely HANDED BACK
  *   (`restored`, the delegate lease expiring) are not news — both are the
  *   reasons those flags exist;
  * - a TEAM run's leads all ending their turns while the run stays `running`
@@ -63,7 +64,8 @@ export function readAttention(
     event.rootsWorking === 0 &&
     before.rootsWorking !== undefined &&
     before.rootsWorking > 0 &&
-    after.status === 'running';
+    after.status === 'running' &&
+    event.housekeeping !== true;
   const settled =
     event.status !== null &&
     NEWSWORTHY_SETTLES.has(event.status) &&

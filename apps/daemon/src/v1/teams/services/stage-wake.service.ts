@@ -4,11 +4,15 @@ import { BadRequestException, ConflictException } from '@packages/common';
 import type { HostRowWire, StageProgress } from '../../agents/chat.types';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
+import { STAGE_REMINDER_ROW } from '../../agents/utils/thread-answer';
 import type { StageMoveRequest } from '../teams.types';
 import { callerKey } from '../utils/caller-key';
 import { userMoveWake } from '../utils/stage-text';
 import { StageService } from './stage.service';
 import { TeamExecutorService } from './team-executor.service';
+
+const ANSWER_STANDS =
+  "What you already told the user stands on this thread's card: do not repeat it or point back to it. When the stage is done, move it and end with one short line.";
 
 export interface UserStageMove {
   progress: StageProgress;
@@ -82,8 +86,8 @@ export class StageWakeService implements OnModuleInit {
         runId,
         leadId,
         `stage:${runId}:nudge:${progress.rev}`,
-        `[geniro] ${text}\n${stageBriefLine(stage)}`,
-        'Woke the lead to finish the open stage',
+        `[geniro] ${text}\n${stageBriefLine(stage)}\n${ANSWER_STANDS}`,
+        STAGE_REMINDER_ROW,
         () =>
           this.stages.generation(runId) !== generation ||
           this.stages.cached(runId)?.progress.rev !== progress.rev,

@@ -16,6 +16,7 @@ import { ItemDao } from '../../agents/dao/item.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { NotifyBroker } from '../../agents/services/notify.broker';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
+import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { itemToWire } from '../../agents/utils/item-wire';
 import { asRecord } from '../../agents/utils/json-util';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
@@ -112,6 +113,7 @@ export class CommandCenterNoticesService
     private readonly dao: CommandCenterNoticeDao,
     private readonly doneDismissals: CommandCenterDoneDismissalDao,
     private readonly items: ItemDao,
+    private readonly answers: ThreadAnswerService,
     private readonly shares: ShareService,
     private readonly findings: MemoryFindingsService,
     private readonly shareEvents: ShareEventBus,
@@ -279,7 +281,7 @@ export class CommandCenterNoticesService
     if (column === undefined || !finishStands(run, column)) {
       return null;
     }
-    const after = await readAfterOutcome(this.items, [run]);
+    const after = await readAfterOutcome(this.items, this.answers, [run]);
     return finishKeyHash(run, outcomeClosedBy(after.get(run.id)));
   }
 

@@ -159,7 +159,7 @@ const docked: Story['decorators'] = [
   (story) => <CardLayoutProvider value="docked">{story()}</CardLayoutProvider>,
 ];
 
-/** Pinned above the manager's composer: one line naming the thread, then the question, then its messages folded. */
+/** Pinned above the manager's composer: one line naming the thread, then its messages folded, then the question. */
 export const DockedQuestion: Story = { decorators: docked };
 
 /** A relayed permission pinned above the composer: the thread line, then the command and its Approve and Deny. */
@@ -201,18 +201,18 @@ export const DockedPlan: Story = {
   },
 };
 
-/** Pages the question attached: the first linked in the card's header line by its title and version, the rest behind +N, and the page chips under the thread's messages. */
+/** Pages the question attached: a compact card per page under the thread's head, above its messages. */
 export const WithPages: Story = {
   args: { relay: { ...RELAY, attached: ATTACHED } },
 };
 
-/** Pinned above the composer with its pages: the link stands in the one-line thread head. */
+/** Pinned above the composer with its pages: the page cards stand under the one-line thread head. */
 export const DockedWithPages: Story = {
   decorators: docked,
   args: { relay: { ...RELAY, attached: ATTACHED } },
 };
 
-/** Closed with no answer: the link stands on the thread head's title line. */
+/** Closed with no answer: the page cards stand under the thread's head, above its messages and the question's line. */
 export const ClosedWithPages: Story = {
   args: {
     expired: true,

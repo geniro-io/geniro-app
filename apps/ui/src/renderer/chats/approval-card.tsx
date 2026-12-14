@@ -1040,7 +1040,9 @@ function QuestionCard({
                     showTabs ? `${cardId}-tab-${activeIndex}` : undefined
                   }
                   className="flex flex-col gap-1.5">
-                  <MarkdownContent content={active.question} />
+                  <div data-slot="question-card-question">
+                    <MarkdownContent content={active.question} />
+                  </div>
                   {/* Under the question and ABOVE the options, where a settled card
               already draws them: a preview is the explanation the choice rests
               on — an agent routinely puts its whole plan there — so options

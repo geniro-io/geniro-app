@@ -11,6 +11,7 @@ import {
   QuestionAttachments,
 } from './question-attachments';
 import type { QuestionAttachmentSet } from './question-attachments-payload';
+import { CONTEXT_REGION_SLOT, useContextRoom } from './question-context-room';
 import {
   type ThreadContextMessage,
   ThreadContextReaderContext,
@@ -109,7 +110,7 @@ function ContextMessages({
       data-slot="thread-question-context"
       data-state={state.kind}
       data-expanded={expanded}
-      className="flex w-full min-w-0 flex-col gap-[6px] border-l-2 border-border py-[1px] pl-[10px] text-[12.5px] text-muted-foreground">
+      className="flex min-h-[48px] w-full min-w-0 flex-col gap-[6px] overflow-y-auto border-l-2 border-border py-[1px] pl-[10px] text-[12.5px] text-muted-foreground">
       {state.kind === 'loading' ? (
         <p role="status" className="text-xs text-muted-foreground">
           Reading the thread…
@@ -196,6 +197,8 @@ export function QuestionContextMessages({
       },
     );
   }, [readContext, threadRunId, threadRequestId]);
+  const [region, setRegion] = useState<HTMLDivElement | null>(null);
+  useContextRoom(region, context, expanded, attachments);
   useEffect(() => {
     if (!hiddenRef.current) {
       load();
@@ -225,9 +228,12 @@ export function QuestionContextMessages({
     (context.messages[0]?.text.split('\n').length ?? 0) > 3 ||
     (context.messages[0]?.text.length ?? 0) > 240;
   return (
-    <div className="flex min-w-0 flex-col items-start gap-1.5">
+    <div
+      ref={setRegion}
+      data-slot={CONTEXT_REGION_SLOT}
+      className="-m-[3px] flex min-h-0 min-w-0 flex-col items-start gap-1.5 overflow-y-auto p-[3px] data-[away]:hidden">
       {attachments === undefined ? null : (
-        <div className="w-full min-w-0">
+        <div className="w-full min-w-0 shrink-0">
           <QuestionAttachments
             threadRunId={threadRunId}
             set={attachments}

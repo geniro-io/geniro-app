@@ -1483,6 +1483,17 @@ describe('a relayed question once settled', () => {
     const chips = card().querySelectorAll('[data-slot="question-attachment"]');
     expect(chips).toHaveLength(1);
     expect(chips[0]?.getAttribute('data-state')).toBe('available');
+    const asked = card().querySelector('[data-slot="thread-question-asked"]')!;
+    const toggle = card().querySelector(
+      '[data-slot="thread-question-show-context"]',
+    )!;
+    expect(
+      chips[0]!.compareDocumentPosition(toggle) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      toggle.compareDocumentPosition(asked) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(card().querySelector('iframe')).toBeNull();
   });
 

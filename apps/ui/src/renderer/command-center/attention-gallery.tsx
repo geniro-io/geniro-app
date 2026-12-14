@@ -4,7 +4,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
 import { LoadFailed, LoadingState } from '../components/load-state';
-import { CardLayoutProvider } from '../components/transcript-card';
+import {
+  CARD_SCROLLER_CLASS,
+  CardLayoutProvider,
+} from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Tag } from '../components/ui/tag';
@@ -102,9 +105,8 @@ export interface AttentionGalleryProps {
  * than the slide scrolls inside, its actions held at the slide's bottom edge.
  */
 const CARD_BODY = cn(
-  'flex max-h-full min-h-0 flex-col overflow-y-auto rounded-card shadow-[0_0_0_1px_var(--border)]',
-  '[&>*]:shrink-0 [&>*]:overflow-clip',
-  '[&_[data-slot=transcript-card-footer]]:sticky [&_[data-slot=transcript-card-footer]]:bottom-0 [&_[data-slot=transcript-card-footer]]:z-10 [&_[data-slot=transcript-card-footer]]:bg-card',
+  CARD_SCROLLER_CLASS,
+  'max-h-full rounded-card shadow-[0_0_0_1px_var(--border)]',
 );
 
 /**

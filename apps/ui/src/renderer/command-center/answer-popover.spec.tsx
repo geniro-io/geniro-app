@@ -299,6 +299,26 @@ describe('AnswerPopover', () => {
     expect(panel()!.textContent).not.toContain('Retry plan');
   });
 
+  it('keeps a tall card whole inside its capped column, its actions at the foot, as the gallery does', () => {
+    draw();
+
+    const column = panel()!.querySelector<HTMLElement>(
+      '[data-slot="answer-popover"]',
+    )!;
+    for (const needed of [
+      '[&>*]:shrink-0',
+      '[&>:not([data-slot=question-context-region])]:overflow-clip',
+      '[&_[data-slot=transcript-card-footer]]:sticky',
+      '[&_[data-slot=transcript-card-footer]]:-bottom-[12px]',
+    ]) {
+      expect(column.classList.contains(needed)).toBe(true);
+    }
+    expect(panel()!.classList.contains('flex-col')).toBe(true);
+    expect(
+      column.querySelector('[data-slot="transcript-card-footer"]'),
+    ).not.toBeNull();
+  });
+
   it('draws nothing once the thread holds nothing to answer', () => {
     draw({ requests: [] });
 

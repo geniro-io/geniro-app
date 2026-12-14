@@ -9,7 +9,7 @@ const FOOTER = '[data-slot="transcript-card-footer"]';
 /** The air a field brought into view keeps above the card's pinned buttons. */
 const FIELD_GAP = 8;
 
-function footerOver(
+export function footerOver(
   field: HTMLElement,
   scroller: HTMLElement,
 ): HTMLElement | null {

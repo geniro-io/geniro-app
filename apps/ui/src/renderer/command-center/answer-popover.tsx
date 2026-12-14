@@ -3,7 +3,9 @@ import { Fragment, useMemo } from 'react';
 import { questionAttachmentSetOf } from '../chats/question-attachments-payload';
 import { QuestionContextMessages } from '../chats/question-context-messages';
 import { ErrorText } from '../components/error-text';
+import { CARD_SCROLLER_CLASS } from '../components/transcript-card';
 import { Popover } from '../components/ui/popover';
+import { cn } from '../components/ui/utils';
 import { type AnswerRequest, RequestCard } from './request-card';
 import type { OpenRequest } from './use-open-requests';
 
@@ -45,10 +47,15 @@ export function AnswerPopover({
       side="bottom"
       align="start"
       label={`Answer ${title}`}
-      className="w-[400px] max-w-[calc(100vw-16px)]">
+      className="flex w-[400px] max-w-[calc(100vw-16px)] flex-col">
       <div
         data-slot="answer-popover"
-        className="flex max-h-[min(560px,calc(100vh-32px))] flex-col gap-[10px] overflow-y-auto p-[12px]">
+        className={cn(
+          CARD_SCROLLER_CLASS,
+          'max-h-[min(560px,calc(100vh-32px))] gap-[10px] p-[12px]',
+          // Down to the panel's edge, so nothing scrolls past under the actions.
+          '[&_[data-slot=transcript-card-footer]]:-bottom-[12px]',
+        )}>
         {error === null ? null : (
           <ErrorText className="rounded-md bg-destructive-soft px-[10px] py-[6px] text-[12px]">
             {error}

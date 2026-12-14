@@ -24,6 +24,7 @@ const SIZES = {
   teamRuns: Math.round(750 * scale),
   chats: Math.round(750 * scale),
   snapshotBytes: 220_000,
+  teamBytes: 200_000,
   toolCalls: Math.round(1_200_000 * scale),
   turnsPerTeamRun: 130,
   items: Math.round(400_000 * scale),
@@ -192,7 +193,7 @@ async function createSchemaAndTeam() {
   const answer = await fetch(`${daemon.base}/v1/teams`, {
     method: 'POST',
     headers: { ...daemon.headers, 'content-type': 'application/json' },
-    body: JSON.stringify({ team: teamDocument(30_000) }),
+    body: JSON.stringify({ team: teamDocument(SIZES.teamBytes) }),
   });
   if (!answer.ok) {
     throw new Error(
@@ -234,13 +235,16 @@ function fill(db) {
         number: i + 1,
       });
     }
-    for (const version of versions) {
+    const edited = teamDocument(SIZES.teamBytes);
+    for (const [index, version] of versions.entries()) {
+      const member = edited.members[index % edited.members.length];
+      member.instructions = `${member.instructions}\n${words(60)}`;
       insert('team_versions', {
         id: `perf-version-${version}`,
         ...stamp(NOW - (40 - Number(version.slice(1))) * DAY),
         slug: TEAM_SLUG,
         version,
-        graph: JSON.stringify(teamDocument(30_000)),
+        graph: JSON.stringify(edited),
         first_seen_at: NOW - (40 - Number(version.slice(1))) * DAY,
       });
     }

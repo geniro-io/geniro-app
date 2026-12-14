@@ -1,5 +1,6 @@
 import { useId } from 'react';
 
+import { LoadFailed, LoadingState } from '../components/load-state';
 import {
   PAGE_BODY_SCROLL,
   PageHeader,
@@ -110,6 +111,38 @@ export function TeamPage({
         {dock}
       </div>
       {sheet}
+    </section>
+  );
+}
+
+/** A team's page while its team is read: its header at once, then the loader, or why it did not open. */
+export function TeamOpening({
+  title,
+  error,
+  onRetry,
+  onBack,
+}: {
+  title: string;
+  error: string | null;
+  onRetry: () => void;
+  onBack: () => void;
+}): React.JSX.Element {
+  return (
+    <section data-slot="team-opening" className="flex h-full min-h-0 flex-col">
+      <PageHeader
+        parents={['Teams']}
+        title={title}
+        column={WIDE_PAGE_COLUMN}
+        onBack={onBack}
+        phoneSub=""
+      />
+      <div className="min-h-0 flex-1">
+        {error === null ? (
+          <LoadingState>Opening the team…</LoadingState>
+        ) : (
+          <LoadFailed what="the team" message={error} onRetry={onRetry} />
+        )}
+      </div>
     </section>
   );
 }

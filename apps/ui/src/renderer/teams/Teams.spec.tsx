@@ -4514,6 +4514,65 @@ describe('Teams — the team page', () => {
   });
 });
 
+describe('Teams — a team opening on a slow daemon', () => {
+  const opening = (): HTMLElement | null =>
+    container.querySelector('[data-slot="team-opening"]');
+
+  it('shows the team’s page as soon as its card is pressed, then the team once read', async () => {
+    const { team } = (await getTeam({ slug: 'dev-team' })) as { team: Team };
+    const late = deferred<{ slug: string; team: Team; hash: string }>();
+    getTeam.mockImplementationOnce(() => late.promise);
+    await openBuilder();
+
+    expect(opening()!.querySelector('h2')!.textContent).toBe('Dev Team');
+    expect(opening()!.textContent).toContain('Opening the team…');
+
+    await act(async () => {
+      late.resolve({ slug: 'dev-team', team, hash: 'h1' });
+    });
+
+    expect(opening()).toBeNull();
+    expect(container.querySelector('[data-slot="team-page"]')).not.toBeNull();
+  });
+
+  it('says why a team did not open, and opens it on Retry', async () => {
+    getTeam.mockRejectedValueOnce(
+      new Error('The daemon did not answer in time'),
+    );
+    await openBuilder();
+
+    expect(opening()!.textContent).toContain('Couldn’t load the team.');
+    expect(opening()!.textContent).toContain('did not answer in time');
+
+    await press('Retry');
+
+    expect(opening()).toBeNull();
+    expect(container.querySelector('[data-slot="team-page"]')).not.toBeNull();
+  });
+
+  it('stays in the library when the team answers after Back', async () => {
+    const { team } = (await getTeam({ slug: 'dev-team' })) as { team: Team };
+    const late = deferred<{ slug: string; team: Team; hash: string }>();
+    getTeam.mockImplementationOnce(() => late.promise);
+    await openBuilder();
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="page-header-parent"]')!
+        .click();
+    });
+    await act(async () => {
+      late.resolve({ slug: 'dev-team', team, hash: 'h1' });
+    });
+
+    expect(opening()).toBeNull();
+    expect(container.querySelector('[data-slot="team-page"]')).toBeNull();
+    expect(
+      document.querySelector('[aria-label="Open Dev Team"]'),
+    ).not.toBeNull();
+  });
+});
+
 describe('Teams — the phone’s Teams tab pressed again', () => {
   function stubPhone(matches: boolean): void {
     vi.stubGlobal('matchMedia', (query: string) => ({

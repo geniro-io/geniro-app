@@ -138,7 +138,7 @@ import { TeamStatsTab } from './team-insights';
 import { type TeamMemoryFate, TeamMemoryFatePick } from './team-memory-fate';
 import { TeamMemoryPanel } from './team-memory-panel';
 import { TeamMetaDialog } from './team-meta-dialog';
-import { TeamPage, type TeamTab } from './team-page';
+import { TeamOpening, TeamPage, type TeamTab } from './team-page';
 import { groupMemberFindings } from './team-problems';
 import { teamFiguresOf, TeamSummary as TeamSummaryStrip } from './team-summary';
 import { TeamDeleteProjects, TeamUsedBy } from './team-used-by';
@@ -347,6 +347,12 @@ export function Teams({
     teamStore.set(next);
     setLoads((count) => count + 1);
   };
+  /** The team a press asked for, drawn as its page at once while the daemon reads it. */
+  const [opening, setOpening] = useState<{
+    slug: string;
+    error: string | null;
+  } | null>(null);
+  const openAsk = useRef(0);
   const [selection, setSelection] = useState<Selection>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -545,15 +551,30 @@ export function Teams({
     return () => window.clearTimeout(timer);
   }, [notice]);
 
+  /** Draws `slug`'s page unless a team is open; `current` turns false once another open or Back replaced this one. */
+  const startOpening = useLatestCallback((slug: string): (() => boolean) => {
+    openAsk.current += 1;
+    const asked = openAsk.current;
+    if (teamStore.get() === null) {
+      setOpening({ slug, error: null });
+    }
+    return () => openAsk.current === asked;
+  }, []);
+
   const openTeam = useLatestCallback(
     async (slug: string): Promise<void> => {
       if (!api) {
         return;
       }
+      const current = startOpening(slug);
       setError(null);
       setNotice(null);
       try {
         const { team: loaded, hash } = await api.getTeam({ slug });
+        if (!current()) {
+          return;
+        }
+        setOpening(null);
         pendingTexts.commitAll();
         openGeneration.current += 1;
         loadedHashRef.current = hash;
@@ -563,10 +584,17 @@ export function Teams({
         setSelection(null);
         markSaved(slug, snapshotOf(loaded));
       } catch (err) {
-        setError(describeDaemonError(err));
+        if (!current()) {
+          return;
+        }
+        if (teamStore.get() === null) {
+          setOpening({ slug, error: describeDaemonError(err) });
+        } else {
+          setError(describeDaemonError(err));
+        }
       }
     },
-    [api],
+    [api, startOpening],
   );
 
   const newTeam = useLatestCallback((): void => {
@@ -609,6 +637,8 @@ export function Teams({
   /** Clear the builder and return to the library. Callers flush first. */
   const backToLibrary = useLatestCallback((): void => {
     openGeneration.current += 1;
+    openAsk.current += 1;
+    setOpening(null);
     setActiveSlug(null);
     loadTeam(null);
     setSelection(null);
@@ -922,19 +952,28 @@ export function Teams({
       if (!api) {
         return;
       }
+      const current = startOpening(slug);
+      setError(null);
       try {
         const library = await api.listTeams();
+        summaries.set(library);
+        if (!current()) {
+          return;
+        }
         if (library.some((summary) => summary.slug === slug)) {
           await openTeam(slug);
         } else {
+          setOpening(null);
           setError(`“${slug}” is no longer in the team library.`);
         }
-        summaries.set(library);
       } catch (err) {
-        setError(describeDaemonError(err));
+        if (current()) {
+          setOpening(null);
+          setError(describeDaemonError(err));
+        }
       }
     },
-    [api, openTeam],
+    [api, openTeam, startOpening],
   );
 
   /** Change-popup submit: persist the new meta; the popup closes once it lands. */
@@ -1544,7 +1583,7 @@ export function Teams({
 
   const leaveForPhone = usePhoneBackEntry(
     'team',
-    narrow && active && team !== null && !leavePrompt,
+    narrow && active && (team !== null || opening !== null) && !leavePrompt,
     () => void leaveToLibrary(),
     { stackedOwners: ['team-member'] },
   );
@@ -1559,10 +1598,10 @@ export function Teams({
       return;
     }
     homeSignalSeen.current = phoneHomeSignal;
-    if (narrow && team !== null) {
+    if (narrow && (team !== null || opening !== null)) {
       leaveForPhone();
     }
-  }, [phoneHomeSignal, narrow, team, leaveForPhone]);
+  }, [phoneHomeSignal, narrow, team, opening, leaveForPhone]);
 
   const uploadAvatar = useLatestCallback(
     async (data: string): Promise<string> => {
@@ -1583,6 +1622,20 @@ export function Teams({
 
   if (!handle) {
     return <LoadingState>Connecting to the daemon…</LoadingState>;
+  }
+
+  if (team === null && opening !== null) {
+    return (
+      <TeamOpening
+        title={
+          summaries.get()?.find((summary) => summary.slug === opening.slug)
+            ?.name ?? opening.slug
+        }
+        error={opening.error}
+        onRetry={() => void openTeam(opening.slug)}
+        onBack={narrow ? leaveForPhone : backToLibrary}
+      />
+    );
   }
 
   if (team === null) {

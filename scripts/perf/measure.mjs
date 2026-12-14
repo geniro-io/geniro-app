@@ -18,6 +18,7 @@ const REQUESTS = [
   ['team page: team', `/v1/teams/${TEAM_SLUG}`],
   ['team page: header figures', `/v1/stats/teams/${TEAM_SLUG}/figures`],
   ['team page: full statistics', `/v1/stats/teams/${TEAM_SLUG}`],
+  ['team page: versions', `/v1/stats/team-versions?slug=${TEAM_SLUG}`],
   ['team page: change-with-chat list', `/v1/teams/${TEAM_SLUG}/chats`],
   ['team page: health', `/v1/teams/${TEAM_SLUG}/health?probe=false`],
   ['chat list: chats', '/v1/chats?includeSystem=true'],

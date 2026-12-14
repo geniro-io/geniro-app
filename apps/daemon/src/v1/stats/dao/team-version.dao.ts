@@ -2,6 +2,7 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
 
+import { readOffThread } from '../../../db/off-thread-read';
 import { TeamVersion } from '../entity/team-version.entity';
 import type { TeamVersionGraph } from '../stats.types';
 
@@ -62,21 +63,21 @@ export class TeamVersionDao extends BaseDao<TeamVersion> {
       .execute();
   }
 
-  /** Every version recorded for a team, oldest first. */
+  /** Every version recorded for a team, oldest first: a hundred copies of a team of hundreds of KB, so read off the event loop. */
   async graphsOf(
     slug: string,
     txEm?: EntityManager,
   ): Promise<TeamVersionGraph[]> {
-    const rows = await (txEm ?? this.em.fork())
+    const em = txEm ?? this.em.fork();
+    const query = em
       .getKysely<TeamVersionDatabase>({ convertValues: false })
       .selectFrom('team_versions')
       .select(['version', 'graph', 'first_seen_at'])
       .where('slug', '=', slug)
       .where('deleted_at', 'is', null)
       .orderBy('first_seen_at', 'asc')
-      .orderBy('version', 'asc')
-      .execute();
-    return rows.map((row) => ({
+      .orderBy('version', 'asc');
+    return (await readOffThread(em, query)).map((row) => ({
       version: row.version,
       graph: row.graph,
       firstSeenAt: new Date(Number(row.first_seen_at)),

@@ -2372,6 +2372,83 @@ describe('Chats — searching one conversation', () => {
     // drawing alone, so it gets the budget the long-chat tests have.
   }, 20_000);
 
+  it('sends from an older window at once, keeps the text until the newest page shows it, and says when that page fails', async () => {
+    (
+      window as unknown as { geniro: { getSettings: ReturnType<typeof vi.fn> } }
+    ).geniro.getSettings = vi.fn().mockResolvedValue({
+      onboardingComplete: true,
+      projectFolder: '/proj',
+      recentFolders: [],
+      lastChatTarget: null,
+      cliPaths: {},
+      checkForUpdates: true,
+      historyPageSize: 250,
+    });
+    let newest = (): Promise<unknown[]> =>
+      Promise.resolve([msg(900, 'user', 'newest'), terminal(901)]);
+    api.listRunItems.mockImplementation(
+      (args: { take?: string; limit?: number }) =>
+        args.take === 'oldest'
+          ? Promise.resolve(
+              Array.from({ length: args.limit ?? 1 }, (_, index) =>
+                msg(100 + index, 'assistant', `row ${index}`),
+              ),
+            )
+          : newest(),
+    );
+    api.searchChat.mockResolvedValue({
+      hits: [hit(12, 'sizing the bloom filter')],
+      partialReason: null,
+    });
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const rows = await search(container, 'bloom');
+    await act(async () => {
+      rows[0]!.click();
+    });
+    const box = (): HTMLTextAreaElement => container.querySelector('textarea')!;
+    const transcript = (): string =>
+      container.querySelector('[data-slot="transcript"]')?.textContent ?? '';
+    const sendText = async (text: string): Promise<void> => {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )!.set!.call(box(), text);
+        box().dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        composerButton(container, 'Send')!.click();
+      });
+    };
+
+    newest = () => Promise.reject(new Error('offline'));
+    api.sendChatMessage.mockResolvedValueOnce(msg(902, 'user', 'first one'));
+    await sendText('first one');
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    expect(transcript()).not.toContain('first one');
+    expect(container.textContent).toContain('Your message was sent, but');
+
+    let land: (page: unknown[]) => void = () => undefined;
+    newest = () =>
+      new Promise((resolve) => {
+        land = resolve;
+      });
+    api.sendChatMessage.mockResolvedValueOnce(msg(904, 'user', 'second one'));
+    await act(async () => emitItem(terminal(903)));
+    await sendText('second one');
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(2);
+    expect(box().value).toBe('second one');
+
+    await act(async () =>
+      land([msg(902, 'user', 'first one'), msg(904, 'user', 'second one')]),
+    );
+    expect(box().value).toBe('');
+    expect(transcript()).toContain('first one');
+    expect(transcript()).toContain('second one');
+  }, 20_000);
+
   it('anchors each rendered entry by the seq it starts at', async () => {
     // What makes a hit REACHABLE once its window is loaded. Without an anchor
     // the fetch lands the right rows and the reader is left looking at whatever
@@ -18678,6 +18755,128 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     expect(runIds).toHaveLength(2);
     expect(runIds[1]).toBe(runIds[0]);
     expect(box(container).value).toBe('');
+  });
+
+  describe('while the thread cannot draw it yet', () => {
+    /** Where the message is on screen: its box, its queue row or the thread. */
+    const shownIn = (container: HTMLElement, text: string): string[] => [
+      ...(box(container).value.includes(text) ? ['box'] : []),
+      ...(queueText(container).includes(text) ? ['queue'] : []),
+      ...(container
+        .querySelector('[data-slot="transcript"]')
+        ?.textContent?.includes(text)
+        ? ['thread']
+        : []),
+    ];
+
+    it('keeps a sent message in the box until the thread that is still opening draws it', async () => {
+      const page = hold<ChatItem[]>(api.listRunItems);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      expect(
+        container.querySelector('[data-slot="thread-loading"]'),
+      ).not.toBeNull();
+
+      api.sendChatMessage.mockResolvedValueOnce(
+        msg(2, 'user', 'are you there'),
+      );
+      await write(container, 'are you there');
+      await press(container, 'Send');
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+      expect(shownIn(container, 'are you there')).toEqual(['box']);
+      expect(button(container, 'Sending…')).not.toBeNull();
+
+      await act(async () => page.land([msg(0, 'user', 'hi'), terminal(1)]));
+      expect(shownIn(container, 'are you there')).toEqual(['thread']);
+      expect(button(container, 'Sending…')).toBeNull();
+    });
+
+    it('keeps a queued message in its row until the thread that is still opening draws it', async () => {
+      localStorage.setItem(
+        'geniro.queuedMessages',
+        JSON.stringify({
+          queues: { r1: [{ id: 'q1', text: 'for later', images: [] }] },
+          paused: [],
+          sending: {},
+        }),
+      );
+      const { client } = makeClient();
+      const container = await mount(client);
+      api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+      const state = hold<RunStateDto>(api.readRunState);
+      api.sendChatMessage.mockResolvedValue(msg(2, 'user', 'for later'));
+      await clickRun(container, 'My chat');
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+      expect(
+        container.querySelector('[data-slot="thread-loading"]'),
+      ).not.toBeNull();
+      expect(shownIn(container, 'for later')).toEqual(['queue']);
+
+      await act(async () => state.land(emptyRunState()));
+      expect(shownIn(container, 'for later')).toEqual(['thread']);
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets go of a sent message once the reader leaves the thread that is still opening', async () => {
+      hold<ChatItem[]>(api.listRunItems);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      api.sendChatMessage.mockResolvedValueOnce(
+        msg(2, 'user', 'are you there'),
+      );
+      await write(container, 'are you there');
+      await press(container, 'Send');
+      expect(shownIn(container, 'are you there')).toEqual(['box']);
+
+      await act(async () => {
+        container
+          .querySelector('[aria-label="New chat"]')!
+          .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      api.listRunItems.mockResolvedValue([
+        msg(0, 'user', 'hi'),
+        terminal(1),
+        msg(2, 'user', 'are you there'),
+      ]);
+      await clickRun(container, 'My chat');
+      expect(shownIn(container, 'are you there')).toEqual(['thread']);
+      expect(button(container, 'Sending…')).toBeNull();
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a team’s first message in the box until the thread it started draws it', async () => {
+      teamApi.listTeams.mockResolvedValue([
+        {
+          slug: 'review-team',
+          name: 'Review team',
+          description: null,
+          memberCount: 2,
+          updatedAt: 'now',
+        },
+      ]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await pickMenuRow(container, targetTrigger(container), 'Review team');
+      const page = hold<ChatItem[]>(api.listRunItems);
+      teamApi.startTeamRun.mockResolvedValue({
+        ...run1,
+        id: 'w9',
+        agentKind: null,
+        teamId: 'review-team',
+      });
+      await write(container, 'build the thing');
+      await press(container, 'Start run');
+      expect(teamApi.startTeamRun).toHaveBeenCalledTimes(1);
+      expect(shownIn(container, 'build the thing')).toEqual(['box']);
+
+      await act(async () =>
+        page.land([{ ...msg(0, 'user', 'build the thing'), runId: 'w9' }]),
+      );
+      await flushChats();
+      expect(shownIn(container, 'build the thing')).toEqual(['thread']);
+    });
   });
 });
 

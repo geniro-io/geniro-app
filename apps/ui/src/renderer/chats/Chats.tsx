@@ -628,6 +628,7 @@ import {
 import { useUnseenRuns, useWindowWatched } from './use-unseen-runs';
 import { useWaitingItems } from './use-waiting-items';
 import { useWaitingMessages } from './use-waiting-messages';
+import { useWhenDrawn } from './use-when-drawn';
 import { useWorktreeOrigin } from './use-worktree-origin';
 import {
   owedRunIds,
@@ -1054,6 +1055,9 @@ async function chatGitStamp(cwd: string): Promise<{
 
 /** Draft key for the landing composer, which has no run id of its own. */
 const NEW_CHAT_DRAFT = '__new__';
+
+const SENT_NOT_SHOWN =
+  "Your message was sent, but the newest messages didn't load. Jump to the latest message to see it.";
 
 /** The send press while its message waits to be confirmed. */
 const SENDING_LABEL = 'Sending…';
@@ -1676,6 +1680,7 @@ export function Chats({
   });
   const {
     queues,
+    arriving,
     pausedQueues,
     postingIds,
     steerOutcomes,
@@ -1926,14 +1931,18 @@ export function Chats({
   }, []);
 
   /** A lost answer is no failure once the message itself came back in the transcript. */
-  const confirmedByTranscript = useLatestCallback((box: string): boolean => {
-    const attempt = sendAttempts.of(box);
-    if (attempt === null || !transcriptHolds(itemsRef.current, attempt.id)) {
-      return false;
-    }
-    confirmSend(box, attempt.id);
-    return true;
-  }, []);
+  const confirmedByTranscript = useLatestCallback(
+    async (box: string): Promise<boolean> => {
+      const attempt = sendAttempts.of(box);
+      if (attempt === null || !transcriptHolds(itemsRef.current, attempt.id)) {
+        return false;
+      }
+      await whenDrawn(box);
+      confirmSend(box, attempt.id);
+      return true;
+    },
+    [],
+  );
 
   /**
    * A row that arrived live was sent before the daemon stamped its message's id
@@ -1961,6 +1970,7 @@ export function Chats({
           1,
         );
         if (transcriptHolds(read, attempt.id)) {
+          await whenDrawn(runId);
           confirmSend(runId, attempt.id);
         }
       } catch {
@@ -1970,8 +1980,10 @@ export function Chats({
     [chatApi],
   );
   useEffect(() => {
-    if (activeRunId !== null && !confirmedByTranscript(activeRunId)) {
-      void readBackLostSend(activeRunId);
+    if (activeRunId !== null) {
+      void confirmedByTranscript(activeRunId).then((confirmed) =>
+        confirmed ? undefined : readBackLostSend(activeRunId),
+      );
     }
   }, [
     activeRunId,
@@ -5293,16 +5305,6 @@ export function Chats({
         setError(null);
         setStreaming(true);
         turnEndReportedRef.current = false;
-        // A message goes to the END of the conversation, so the reader has to be
-        // AT the end to see it. Parked on a window fetched around a search hit,
-        // the append is suppressed (`useChatRun`'s `awayFromTail`, which exists
-        // so a live row is never drawn under one from hours earlier) — and that
-        // is right for a row the daemon pushes and wrong for the row the user
-        // just wrote: they would get a Stop button over an old transcript with
-        // nothing saying where their message went. Awaited BEFORE the send, so
-        // the row lands in a window that can hold it. `returnToTail` is
-        // idempotent, so this costs nothing when the reader is already there.
-        await returnToTail();
       }
       const before = runRowOf(runId)?.status ?? statusBefore ?? null;
       const mirrored = !pendingSends.startsTurn(runId);
@@ -5345,6 +5347,22 @@ export function Chats({
     },
     [chatApi, teamApi, addItem, sendTracer],
   );
+
+  /**
+   * Answers once a message the daemon took can be seen in its thread. A window
+   * parked around an older row refuses the new one, so the newest page is read
+   * for it — after the send, which never waits for that read.
+   */
+  const whenShown = useLatestCallback(async (runId: string): Promise<void> => {
+    if (
+      runId === activeRunIdRef.current &&
+      !(await returnToTail()) &&
+      runId === activeRunIdRef.current
+    ) {
+      setError(SENT_NOT_SHOWN);
+    }
+    await whenDrawn(runId);
+  }, []);
 
   const tracePress = useLatestCallback(
     (runId: string, clientMessageId: string, trace: PressTrace): void => {
@@ -5447,7 +5465,9 @@ export function Chats({
           },
         });
         sendAttempts.settle(NEW_CHAT_DRAFT);
-        clearSent(NEW_CHAT_DRAFT, draft);
+        handDraftTo(run.id);
+        pendingSends.handOver(NEW_CHAT_DRAFT, run.id);
+        box = run.id;
         addRun(run);
         await activateRun(run.id);
         // A run can fail-fast within the activation window (missing CLI →
@@ -5456,6 +5476,8 @@ export function Chats({
         if (!sawTerminalRef.current) {
           setStreaming(true);
         }
+        await whenDrawn(run.id);
+        clearSent(run.id, draft);
         return;
       }
       // The message moves to the new thread's own box before that thread opens,
@@ -5482,9 +5504,10 @@ export function Chats({
         undefined,
         pressTrace,
       );
+      await whenShown(target.runId);
       confirmSend(target.runId, attempt.id);
     } catch (err) {
-      if (confirmedByTranscript(box)) {
+      if (await confirmedByTranscript(box)) {
         return;
       }
       if (box === NEW_CHAT_DRAFT) {
@@ -5531,6 +5554,7 @@ export function Chats({
           terms,
           pressTrace,
         ),
+      whenShown,
       isWorking: () => streamingRef.current,
       onHeldForAnswer: (runId) => {
         if (runId === activeRunIdRef.current) {
@@ -5609,6 +5633,7 @@ export function Chats({
           undefined,
           pressTrace,
         );
+        await whenShown(runId);
         return true;
       } catch (err) {
         if (isRunBusyError(err)) {
@@ -5642,6 +5667,7 @@ export function Chats({
           return true;
         }
         if (transcriptHolds(itemsRef.current, message.clientMessageId)) {
+          await whenDrawn(runId);
           return true;
         }
         // Same rule as the other three send paths: show what the daemon said —
@@ -6460,6 +6486,11 @@ export function Chats({
       setDrawnRunId(activeRunId);
     }
   }, [activeRunId, loadingHistory, threadOpening]);
+  const whenDrawn = useWhenDrawn(
+    threadOpening ? null : activeRunId,
+    activeRunId,
+    activeRunIdRef,
+  );
   useEffect(() => {
     if (!globalSearchTarget) {
       return;
@@ -6884,6 +6915,9 @@ export function Chats({
 
   /** The open transcript's pending queue (queues persist per run). */
   const queued = activeRunId ? (queues[activeRunId] ?? []) : [];
+  const landing = activeRunId ? (arriving[activeRunId] ?? []) : [];
+  /** What the strip draws: the queue, behind what left it and the thread has yet to show. */
+  const queueRows = landing.length === 0 ? queued : [...landing, ...queued];
   // The active team's node inventory: its agent nodes (the agents panel),
   // its triggers (the run composer's recipient chip), and every node id
   // it knows (so trigger status items are never mistaken for an unknown
@@ -11587,13 +11621,17 @@ export function Chats({
           ...shelfRoster.pullRequests,
         ];
   const queuedRows =
-    queued.length === 0 ? undefined : (
+    queueRows.length === 0 ? undefined : (
       <QueuedStrip
-        messages={queued}
+        messages={queueRows}
         paused={activeRun ? pausedQueues.has(activeRun.id) : false}
         turnInFlight={streaming}
         advancing={streaming}
-        postingIds={postingIds}
+        postingIds={
+          landing.length === 0
+            ? postingIds
+            : new Set([...postingIds, ...landing.map(({ id }) => id)])
+        }
         steerUnavailableReason={steerUnavailableReason}
         steerInterrupts={steerInterrupts}
         steerOutcomes={steerOutcomes}
@@ -11605,7 +11643,7 @@ export function Chats({
     );
   const queueSummary = (
     <QueueSummary
-      count={queued.length}
+      count={queueRows.length}
       paused={activeRun ? pausedQueues.has(activeRun.id) : false}
       advancing={streaming}
       onTogglePause={messageQueue.togglePause}
@@ -11780,7 +11818,7 @@ export function Chats({
   );
   const composerShelf = drawShelf ? (
     renderComposerShelf()
-  ) : queued.length === 0 ? null : (
+  ) : queueRows.length === 0 ? null : (
     <div data-slot="queue-line" className="flex items-center gap-1.5 px-1">
       {queueSummary}
     </div>

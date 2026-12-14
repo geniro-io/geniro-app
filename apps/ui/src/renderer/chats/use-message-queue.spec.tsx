@@ -61,6 +61,44 @@ function busy(reason: string): Error {
   );
 }
 
+describe('useMessageQueue — a message the thread has yet to show', () => {
+  it('leaves the queue once sent, keeps its row until shown, and holds no later message back', async () => {
+    const queue = mount();
+    const sent: string[] = [];
+    const shown: (() => void)[] = [];
+    queue.current.handlersRef.current = {
+      activeRunId: () => 'run-1',
+      send: (_runId, text) => {
+        sent.push(text);
+        return Promise.resolve();
+      },
+      whenShown: () => new Promise((resolve) => shown.push(resolve)),
+      isWorking: () => false,
+      onHeldForAnswer: () => {},
+      onFailed: () => {},
+    };
+    act(() => {
+      queue.current.enqueue('run-1', { text: 'one', images: [] });
+      queue.current.enqueue('run-1', { text: 'two', images: [] });
+    });
+    const texts = (
+      rows: Record<string, { text: string }[]>,
+    ): string[] | undefined => rows['run-1']?.map(({ text }) => text);
+
+    await act(() => queue.current.drain('run-1'));
+    expect(texts(queue.current.queues)).toEqual(['two']);
+    expect(texts(queue.current.arriving)).toEqual(['one']);
+
+    await act(() => queue.current.drain('run-1'));
+    expect(sent).toEqual(['one', 'two']);
+    expect(texts(queue.current.queues)).toEqual([]);
+    expect(texts(queue.current.arriving)).toEqual(['one', 'two']);
+
+    await act(async () => shown.forEach((show) => show()));
+    expect(texts(queue.current.arriving)).toEqual([]);
+  });
+});
+
 describe('useMessageQueue steer', () => {
   it('keeps each refused row refused when another row is refused after it', async () => {
     const queue = mount();
@@ -68,6 +106,7 @@ describe('useMessageQueue steer', () => {
     const handlers: MessageQueueHandlers = {
       activeRunId: () => 'run-1',
       send: () => Promise.reject(busy(refusals.shift()!)),
+      whenShown: () => Promise.resolve(),
       isWorking: () => true,
       onHeldForAnswer: () => {},
       onFailed: () => {},
@@ -99,6 +138,7 @@ describe('useMessageQueue steer', () => {
     const handlers: MessageQueueHandlers = {
       activeRunId: () => 'run-1',
       send: () => (refuse ? Promise.reject(busy('busy')) : Promise.resolve()),
+      whenShown: () => Promise.resolve(),
       isWorking: () => true,
       onHeldForAnswer: () => {},
       onFailed: () => {},
@@ -138,6 +178,7 @@ function handlersSending(
   return {
     activeRunId: () => 'run-1',
     send,
+    whenShown: () => Promise.resolve(),
     isWorking: () => false,
     onHeldForAnswer: () => {},
     onFailed,
@@ -325,6 +366,7 @@ describe('useMessageQueue press trace', () => {
         sent.push({ text, trace });
         return Promise.resolve();
       },
+      whenShown: () => Promise.resolve(),
       isWorking: () => false,
       onHeldForAnswer: () => {},
       onFailed: () => {},

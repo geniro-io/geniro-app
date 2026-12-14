@@ -116,6 +116,7 @@ const client = {
     sharesChanged = listener;
     return () => undefined;
   },
+  onSignInsChanged: () => () => undefined,
   onReconnect: (listener: () => void) => {
     reconnected = listener;
     return () => undefined;

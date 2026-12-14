@@ -8,6 +8,7 @@ import type { DaemonApis } from './daemon-api';
 import {
   type CliLoginController,
   type CliLoginState,
+  loginBesideAccount,
   useCliLogin,
 } from './use-cli-login';
 
@@ -24,7 +25,10 @@ const notFound = (): Error =>
     'daemon GET /v1/auth/login/login-1 failed (404): {"code":"CLI_LOGIN_NOT_FOUND"}',
   );
 
-function mount(cliAuth: Partial<DaemonApis['cliAuth']>): {
+function mount(
+  cliAuth: Partial<DaemonApis['cliAuth']>,
+  events: Parameters<typeof useCliLogin>[2] = null,
+): {
   controller: () => CliLoginController;
   settled: CliLoginState[];
 } {
@@ -32,7 +36,7 @@ function mount(cliAuth: Partial<DaemonApis['cliAuth']>): {
   const settled: CliLoginState[] = [];
   let latest: CliLoginController | null = null;
   function Probe(): null {
-    latest = useCliLogin(apis, (s) => settled.push(s));
+    latest = useCliLogin(apis, (s) => settled.push(s), events);
     return null;
   }
   act(() => {
@@ -201,6 +205,77 @@ describe('useCliLogin', () => {
       kind: 'claude',
       server: null,
       configDir: null,
+    });
+  });
+
+  describe('once a sign-in has ended', () => {
+    const refused: LoginSessionDto = {
+      ...waiting,
+      status: 'failed',
+      message: 'Login failed: 403',
+    };
+    const endedAs = async (
+      later: LoginSessionDto,
+    ): Promise<{
+      controller: () => CliLoginController;
+      change: () => Promise<void>;
+    }> => {
+      let current = refused;
+      const heard = new Set<() => void>();
+      const { controller } = mount(
+        {
+          startCliLogin: vi.fn().mockResolvedValue(refused),
+          getCliLogin: vi.fn(() => Promise.resolve(current)),
+        },
+        {
+          onSignInsChanged: (listener) => {
+            heard.add(listener);
+            return () => heard.delete(listener);
+          },
+          onReconnect: () => () => undefined,
+        },
+      );
+      await act(async () => {
+        await controller().start('claude', '/cfg/work');
+      });
+      return {
+        controller,
+        change: async () => {
+          current = later;
+          await act(async () => {
+            for (const listener of heard) {
+              listener();
+            }
+          });
+        },
+      };
+    };
+
+    it('keeps why it failed while the account stays signed out', async () => {
+      const { controller, change } = await endedAs(refused);
+      await change();
+      expect(controller().login?.session.message).toBe('Login failed: 403');
+      expect(loginBesideAccount(controller().login)).not.toBeNull();
+    });
+
+    it('gives way to the Keychain reason the account reads now', async () => {
+      const { controller, change } = await endedAs({
+        ...refused,
+        message: 'macOS withholds it',
+        overtakenBy: 'keychain',
+      });
+      await change();
+      expect(controller().login?.session.message).toBe('macOS withholds it');
+      expect(loginBesideAccount(controller().login)).toBeNull();
+    });
+
+    it('is gone once the account works again', async () => {
+      const { controller, change } = await endedAs({
+        ...refused,
+        overtakenBy: 'signed-in',
+      });
+      await change();
+      expect(controller().login).toBeNull();
     });
   });
 });

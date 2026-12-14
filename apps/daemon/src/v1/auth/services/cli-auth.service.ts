@@ -10,8 +10,10 @@ import { AgentMcpService } from '../../agents/services/agent-mcp.service';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { CacheResetService } from '../../agents/services/cache-reset.service';
 import { ProcessRegistry } from '../../agents/services/process-registry';
+import { SavedLoginService } from '../../agents/services/saved-login.service';
 import { childProcessHandle } from '../../agents/utils/child-handle';
 import { ensureFolderlessDir } from '../../agents/utils/folderless-dir';
+import { keychainRefusal } from '../../agents/utils/keychain-refusal';
 import { resolveValidConfigDir } from '../../agents/utils/resolve-config-dir';
 import { resolveValidCwd } from '../../agents/utils/resolve-cwd';
 import type { AgentKind } from '../../runs/runs.types';
@@ -41,12 +43,19 @@ const VERIFY_FIRST_DELAY_MS = 2_000;
 const VERIFY_MAX_DELAY_MS = 10_000;
 const VERIFY_BACKOFF = 1.5;
 
+type OutputStream = 'stdout' | 'stderr';
+
 /** One tracked sign-in: its public state plus the child we are watching. */
 interface LoginRun {
   session: LoginSession;
   child: ChildProcess | null;
   /** The TAIL of what the CLI printed — see {@link LOGIN_OUTPUT_TAIL_CHARS}. */
   output: string;
+  /** Which stream the last chunk came on — see {@link CliAuthService.absorb}. */
+  lastStream: OutputStream | null;
+  startedAt: number;
+  /** When it succeeded or failed. */
+  endedAt: number | null;
   /**
    * What the CLI printed since a code was SUBMITTED, or null before one was.
    *
@@ -117,6 +126,7 @@ export class CliAuthService {
     private readonly caches: CacheResetService,
     private readonly mcp: AgentMcpService,
     private readonly signIns: AccountSignIns,
+    private readonly savedLogins: SavedLoginService,
   ) {}
 
   /**
@@ -239,6 +249,9 @@ export class CliAuthService {
       },
       child: null,
       output: '',
+      lastStream: null,
+      startedAt: Date.now(),
+      endedAt: null,
       sinceCode: null,
       evictTimer: null,
       server: null,
@@ -246,6 +259,17 @@ export class CliAuthService {
       configDir,
     };
     this.runs.set(id, run);
+    if (
+      this.signIns.isUnreadable(input.agent, configDir) &&
+      (await this.savedLogins.recheck(input.agent, configDir))
+    ) {
+      this.settle(
+        run,
+        false,
+        'The sign-in was not started while macOS withheld the saved one. Start it again.',
+      );
+      return this.told(run);
+    }
 
     // Not awaited: the child outlives this request by design, and the promise is
     // what carries its exit into the session state.
@@ -264,18 +288,18 @@ export class CliAuthService {
           // here: the adapter owns the spawn, this service owns what the output
           // MEANS, and neither has to learn the other's job.
           child.stdout?.on('data', (chunk: Buffer | string) =>
-            this.absorb(run, String(chunk)),
+            this.absorb(run, String(chunk), 'stdout'),
           );
           child.stderr?.on('data', (chunk: Buffer | string) =>
-            this.absorb(run, String(chunk)),
+            this.absorb(run, String(chunk), 'stderr'),
           );
         },
       })
-      .then((out) => this.settle(run, out !== null))
-      .catch(() => this.settle(run, false));
+      .then((out) => this.settleAccount(run, out !== null))
+      .catch(() => this.settleAccount(run, false));
 
     await this.waitForUrl(run);
-    return run.session;
+    return this.told(run);
   }
 
   /**
@@ -329,6 +353,9 @@ export class CliAuthService {
       },
       child: null,
       output: '',
+      lastStream: null,
+      startedAt: Date.now(),
+      endedAt: null,
       sinceCode: null,
       evictTimer: null,
       server: input.server,
@@ -355,10 +382,10 @@ export class CliAuthService {
             childProcessHandle(child, spawnInfo),
           );
           child.stdout?.on('data', (chunk: Buffer | string) =>
-            this.absorb(run, String(chunk)),
+            this.absorb(run, String(chunk), 'stdout'),
           );
           child.stderr?.on('data', (chunk: Buffer | string) =>
-            this.absorb(run, String(chunk)),
+            this.absorb(run, String(chunk), 'stderr'),
           );
         },
       })
@@ -374,7 +401,39 @@ export class CliAuthService {
 
   /** Where a sign-in has got to. */
   status(id: string): LoginSession {
-    return this.mustFind(id).session;
+    return this.told(this.mustFind(id));
+  }
+
+  /**
+   * A sign-in as every screen draws it. Once an account's has ended, what is
+   * known of that account now outranks how it ended, whatever was learned
+   * since: no screen then shows an old outcome beside the current reason.
+   */
+  private told(run: LoginRun): LoginSession {
+    const { session, endedAt } = run;
+    if (run.server !== null || endedAt === null) {
+      return session;
+    }
+    const overtakenBy = this.signIns.overtaken(
+      session.agent,
+      run.configDir,
+      endedAt,
+    );
+    switch (overtakenBy) {
+      case 'keychain':
+        return {
+          ...session,
+          status: 'failed',
+          message: this.refusedByKeychain(session.agent),
+          overtakenBy,
+        };
+      case 'signed-in':
+        return session.status === 'failed'
+          ? { ...session, overtakenBy }
+          : session;
+      case null:
+        return session;
+    }
   }
 
   /**
@@ -458,10 +517,19 @@ export class CliAuthService {
    * It never leaves this process: only the extracted URL and one progress line
    * reach the wire.
    */
-  private absorb(run: LoginRun, chunk: string): void {
-    run.output = tailOf(run.output + chunk);
+  private absorb(run: LoginRun, chunk: string, stream: OutputStream): void {
+    // claude leaves its code prompt on stdout with no newline and writes why a
+    // sign-in failed to stderr: run together, the reason reads as the prompt.
+    const joint =
+      run.lastStream !== null &&
+      run.lastStream !== stream &&
+      !run.output.endsWith('\n')
+        ? '\n'
+        : '';
+    run.lastStream = stream;
+    run.output = tailOf(run.output + joint + chunk);
     if (run.sinceCode !== null) {
-      run.sinceCode = tailOf(run.sinceCode + chunk);
+      run.sinceCode = tailOf(run.sinceCode + joint + chunk);
     }
     if (isOver(run.session.status) || run.session.status === 'verifying') {
       return;
@@ -502,8 +570,39 @@ export class CliAuthService {
     };
   }
 
-  /** The child exited (or the deadline reaped it). */
-  private settle(run: LoginRun, ok: boolean): void {
+  /**
+   * An account sign-in ended. One that failed while macOS refuses the saved
+   * login failed for that, whatever the CLI printed, so it is asked before the
+   * failure is told: a client stops reading at the first ended answer.
+   */
+  private async settleAccount(run: LoginRun, ok: boolean): Promise<void> {
+    const { agent } = run.session;
+    if (!ok && run.session.status !== 'cancelled') {
+      await this.savedLogins.recheck(agent, run.configDir);
+    }
+    this.settle(
+      run,
+      ok,
+      !ok && Date.now() - run.startedAt >= LOGIN_TIMEOUT_MS
+        ? 'The sign-in was not finished in the browser within 5 minutes. Start it again.'
+        : null,
+    );
+  }
+
+  private refusedByKeychain(agent: AgentKind): string {
+    const { displayName } = this.adapters.for(agent).getConfig().identity;
+    return `${keychainRefusal(displayName)} Signing in can't finish until it does. You are probably still signed in: restart your Mac, then press Re-check.`;
+  }
+
+  /**
+   * The child exited (or the deadline reaped it). `reason` is what stopped it
+   * when Geniro knows better than the CLI's last line.
+   */
+  private settle(
+    run: LoginRun,
+    ok: boolean,
+    reason: string | null = null,
+  ): void {
     if (run.session.status === 'cancelled') {
       return;
     }
@@ -536,10 +635,12 @@ export class CliAuthService {
       status: completed ? 'succeeded' : 'failed',
       message: completed
         ? null
-        : (lastProgressLine(text, (line) =>
+        : (reason ??
+          lastProgressLine(text, (line) =>
             this.adapters.for(run.session.agent).loginWantsCode(line),
-          ) ?? null),
+          )),
     };
+    run.endedAt = Date.now();
     if (completed && run.server === null) {
       this.accountChanged(run.session.agent, 'signed in to a new account');
       this.signIns.signedIn(run.session.agent, run.configDir);

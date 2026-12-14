@@ -96,6 +96,23 @@ describe('reportedNoticeReadings', () => {
     expect(kinds).not.toContain('app-update');
   });
 
+  it('leaves out a login macOS withholds, so a sign-in notice about it closes', () => {
+    expect(
+      reportedNoticeReadings([
+        detection('claude', {
+          loggedIn: null,
+          loginUnreadable: true,
+          profileLogins: { '/cfg/work': null, '/cfg/home': false },
+          unreadableProfiles: ['/cfg/work'],
+        }),
+      ]).find(({ kind }) => kind === 'agent-sign-in'),
+    ).toEqual({
+      kind: 'agent-sign-in',
+      items: ['claude:/cfg/home'],
+      unsettled: [],
+    });
+  });
+
   it('reports what is not known right now as unsettled, never as nothing waiting', () => {
     expect(
       reportedNoticeReadings([

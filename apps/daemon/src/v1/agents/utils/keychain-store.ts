@@ -5,6 +5,8 @@ import type { ManagedCommandResult } from './managed-command';
 
 const SECURITY = '/usr/bin/security';
 const KEYCHAIN_TIMEOUT_MS = 10_000;
+/** How long reads are refused at once after one the Keychain never answered. */
+const UNANSWERED_READ_PAUSE_MS = 60_000;
 /** `security`'s exit status for "no such item". */
 const ITEM_NOT_FOUND = 44;
 
@@ -74,6 +76,9 @@ function partsOf(head: string): StoredParts {
  * log's redaction before anything can log it.
  */
 export class KeychainStore {
+  /** When the Keychain last left a read unanswered, or null since it answered. */
+  private unansweredAt: number | null = null;
+
   constructor(
     private readonly run: KeychainCommandRunner,
     private readonly options: KeychainStoreOptions,
@@ -121,15 +126,35 @@ export class KeychainStore {
     });
     // `-i` keeps going after a failed line, so its exit status is not the
     // verdict: reading the item back is.
-    if (result.code !== 0 || (await this.read(account)) !== value) {
+    if (result.code !== 0 || (await this.readNow(account)) !== value) {
       throw this.failed('saved to', result);
     }
     await this.removeParts(account, stored);
   }
 
-  /** The value, or null when the Keychain holds none for this account. */
+  /**
+   * The value, or null when the Keychain holds none for this account. For
+   * {@link UNANSWERED_READ_PAUSE_MS} after a read that timed out it fails at
+   * once, so a Keychain that has stopped answering costs one timeout and not
+   * one per item.
+   */
   async read(account: string): Promise<string | null> {
     this.assertAccount(account);
+    if (
+      this.unansweredAt !== null &&
+      Date.now() - this.unansweredAt < UNANSWERED_READ_PAUSE_MS
+    ) {
+      throw this.failed('read from', {
+        code: null,
+        stdout: '',
+        stderr: '',
+        timedOut: true,
+      });
+    }
+    return this.readNow(account);
+  }
+
+  private async readNow(account: string): Promise<string | null> {
     const head = await this.find(account);
     if (head.code === ITEM_NOT_FOUND) {
       return null;
@@ -173,8 +198,8 @@ export class KeychainStore {
     await this.remove(account);
   }
 
-  private find(account: string): Promise<ManagedCommandResult> {
-    return this.run({
+  private async find(account: string): Promise<ManagedCommandResult> {
+    const result = await this.run({
       label: `keychain:${this.options.service}`,
       command: SECURITY,
       args: [
@@ -187,6 +212,8 @@ export class KeychainStore {
       ],
       timeoutMs: KEYCHAIN_TIMEOUT_MS,
     });
+    this.unansweredAt = result.timedOut ? Date.now() : null;
+    return result;
   }
 
   private async storedParts(

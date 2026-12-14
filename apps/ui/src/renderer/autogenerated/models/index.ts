@@ -3,6 +3,63 @@
 /**
  * 
  * @export
+ * @interface AccountReading
+ */
+export interface AccountReading {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof AccountReading
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountReading
+     */
+    configDir: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountReading
+     */
+    login: AccountReadingLoginEnum;
+}
+
+
+/**
+ * @export
+ */
+export const AccountReadingLoginEnum = {
+    SignedIn: 'signed-in',
+    SignedOut: 'signed-out',
+    Unreadable: 'unreadable',
+    Unknown: 'unknown'
+} as const;
+export type AccountReadingLoginEnum = typeof AccountReadingLoginEnum[keyof typeof AccountReadingLoginEnum];
+
+/**
+ * 
+ * @export
+ * @interface AccountReadingsDto
+ */
+export interface AccountReadingsDto {
+    /**
+     * When the reading began, in epoch ms; newer evidence stands
+     * @type {number}
+     * @memberof AccountReadingsDto
+     */
+    at: number;
+    /**
+     * 
+     * @type {Array<AccountReading>}
+     * @memberof AccountReadingsDto
+     */
+    accounts: Array<AccountReading>;
+}
+/**
+ * 
+ * @export
  * @interface ActionOutcomePayload
  */
 export interface ActionOutcomePayload {
@@ -9824,6 +9881,19 @@ export interface KnowledgeRunSearchDto {
 /**
  * 
  * @export
+ * @interface KnownAccountsDto
+ */
+export interface KnownAccountsDto {
+    /**
+     * 
+     * @type {Array<AccountReading>}
+     * @memberof KnownAccountsDto
+     */
+    accounts: Array<AccountReading>;
+}
+/**
+ * 
+ * @export
  * @interface LabelInstructionDeletedDto
  */
 export interface LabelInstructionDeletedDto {
@@ -11283,6 +11353,12 @@ export interface LoginSessionDto {
      * @memberof LoginSessionDto
      */
     message: string | null;
+    /**
+     * What was learned of the account since an account sign-in ended, which its outcome no longer answers for: macOS withholds the saved login (the sign-in then reads failed, for that reason), or the account works again. Absent while the outcome stands
+     * @type {string}
+     * @memberof LoginSessionDto
+     */
+    overtakenBy?: LoginSessionDtoOvertakenByEnum;
 }
 
 
@@ -11298,6 +11374,15 @@ export const LoginSessionDtoStatusEnum = {
     Cancelled: 'cancelled'
 } as const;
 export type LoginSessionDtoStatusEnum = typeof LoginSessionDtoStatusEnum[keyof typeof LoginSessionDtoStatusEnum];
+
+/**
+ * @export
+ */
+export const LoginSessionDtoOvertakenByEnum = {
+    Keychain: 'keychain',
+    SignedIn: 'signed-in'
+} as const;
+export type LoginSessionDtoOvertakenByEnum = typeof LoginSessionDtoOvertakenByEnum[keyof typeof LoginSessionDtoOvertakenByEnum];
 
 /**
  * 
@@ -15517,6 +15602,33 @@ export interface NamedPathsResultDto {
 /**
  * 
  * @export
+ * @interface NeededAccount
+ */
+export interface NeededAccount {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof NeededAccount
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof NeededAccount
+     */
+    configDir: string | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof NeededAccount
+     */
+    loginUnreadable: boolean;
+}
+
+
+/**
+ * 
+ * @export
  * @interface NeededMcpSignIn
  */
 export interface NeededMcpSignIn {
@@ -15549,10 +15661,16 @@ export interface NeededMcpSignIn {
 export interface NeededSignInsDto {
     /**
      * 
+     * @type {Array<NeededAccount>}
+     * @memberof NeededSignInsDto
+     */
+    accounts: Array<NeededAccount>;
+    /**
+     * The asked accounts known signed in now; one in neither list is not known
      * @type {Array<CliAccount>}
      * @memberof NeededSignInsDto
      */
-    accounts: Array<CliAccount>;
+    working: Array<CliAccount>;
     /**
      * 
      * @type {Array<NeededMcpSignIn>}
@@ -20468,6 +20586,19 @@ export interface SaveTeamOverlayDto {
 /**
  * 
  * @export
+ * @interface SavedLoginCheckDto
+ */
+export interface SavedLoginCheckDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SavedLoginCheckDto
+     */
+    loginUnreadable: boolean;
+}
+/**
+ * 
+ * @export
  * @interface Schedule
  */
 export interface Schedule {
@@ -21061,7 +21192,7 @@ export interface SendMessageDto {
      */
     backgroundWork?: SendMessageDtoFollowUpBackgroundWork;
     /**
-     * Sent by the queue, not by a press: refused RUN_AWAITS_ANSWER while a card waits for the user, whom a new turn would cut off from it
+     * Sent by the queue, not by a press: refused RUN_AWAITS_ANSWER while a card waits for the user, whom a new turn would cut off from it, and RUN_AWAITS_SIGN_IN while a new turn would only fail, every account it could run on being known signed out
      * @type {boolean}
      * @memberof SendMessageDto
      */

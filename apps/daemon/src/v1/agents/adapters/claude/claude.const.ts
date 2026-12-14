@@ -574,6 +574,13 @@ export const CLAUDE_MCP_TOOL_PREFIX = 'mcp__';
 export const CLAUDE_CONFIG_DIR_ENV = 'CLAUDE_CONFIG_DIR';
 
 /**
+ * The Keychain service of the default profile's login; a named profile's adds
+ * `-` and the first 8 hex of its `CLAUDE_CONFIG_DIR`'s sha256 (measured on
+ * 2.1.346). The account is the macOS user's name.
+ */
+export const CLAUDE_KEYCHAIN_SERVICE = 'Claude Code-credentials';
+
+/**
  * The Anthropic credentials a daemon can inherit from the shell that launched
  * it. Both isolated (no other agent's child may see them) and inherited (this
  * CLI's own children get them back), so one list drives both fields and the

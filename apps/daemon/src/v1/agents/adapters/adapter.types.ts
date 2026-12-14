@@ -12,7 +12,10 @@ import type {
   ProbeStatusSchema,
   PromptCacheTtlReason,
 } from '../chat.types';
-import type { AccountSignIns } from '../services/account-sign-ins.service';
+import type {
+  AccountSignIns,
+  CliAccount,
+} from '../services/account-sign-ins.service';
 import type { AgentVersionService } from '../services/agent-version.service';
 import type { HostToolResultLedger } from '../services/host-tool-result.ledger';
 import type { ModelVocabularyStore } from '../services/model-vocabulary.store';
@@ -1270,6 +1273,8 @@ type AgentEventBody =
       type: 'error';
       message: string;
       recovery?: AgentErrorRecovery;
+      /** The account a `cli-login` recovery is about: the one this turn ran on. */
+      account?: CliAccount;
       /**
        * What the FAILED turn spent, when its CLI reported it. A turn that ends
        * in an error has still done its work — claude's result line carries

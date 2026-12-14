@@ -51,6 +51,7 @@ Sign-in:
 
 - `use-cli-login.ts` is the one controller for an agent CLI's sign-in (a share destination's is `use-share-sign-in.ts`, kept apart from that wire on purpose), and `components/cli-login-progress.tsx` is the one panel for both. Signing in never opens a terminal.
 - `CliLoginController.starting` is set synchronously before the await and cleared in `finally`.
+- An account the CLI calls signed out only because macOS refused its saved login (main's twin of the daemon's check, `cli-detect.ts` → `CliDetection.loginUnreadable` / `unreadableProfiles`) reads `loggedIn: null`, "Sign-in unavailable" with `KeychainUnreadableNote`, and offers no Sign in. It opens no `agent-sign-in` notice and closes one that stands. Every `detectClis` answer is the daemon's record laid over the CLIs' own words (`main/account-readings-push.ts`), so a refusal only a turn met shows here too, and a held queue is freed on it; on `sign_ins_changed` the app shell, onboarding and team health read again over the last detection (`SIGN_INS_ONLY_MAX_AGE_MS`), probing nothing. An ended sign-in is read again on the same event (`useCliLogin`'s `events`): the daemon's `overtakenBy` ends it once the account works and, while macOS withholds the login, `loginBesideAccount` hides its panel wherever the account's own state stands beside it.
 - Sign-in buttons are disabled while starting, because a second press invalidates the first challenge.
 - The flag belongs to the caller. `Chats` holds one controller for both flows; an account's progress is drawn under its row of the dock's sign-ins card (`.claude/rules/ui-chats-cards.md`), a server's in the dialog or card row it was pressed in.
 - A server sign-in settles when the daemon sees it connect (`verifying`). The renderer never polls the listing itself.
@@ -61,7 +62,7 @@ Agents and MCP:
 
 - An agent-specific setting lives in that agent's card (`AgentConfigListProps.agentSettings`), passed in by the caller. Onboarding passes none.
 - Agent options are drawn from capabilities `options[]`. No card names a CLI's switch.
-- A CLI update runs in main (`settings/use-cli-updates.ts` over `getCliUpdates` / `onCliUpdates`); the card never keeps its own running flag.
+- A CLI update runs in main (`settings/use-cli-updates.ts` over `getCliUpdates` / `onCliUpdates`); the card never keeps its own running flag. Update stands on an agent's row only for a known newer version, a run in progress or a failed one; a CLI that cannot be asked (claude) says why in its open row and offers Check for updates there.
 - **Sign in to a new configuration** (`settings/new-config-profile-dialog.tsx`): main makes the folder (`createConfigProfileDir`), the ticked MCP servers of the CLI's other configurations are merged into its document at user scope (a name it already has is never overwritten; a CLI whose configurations all read one file offers none), the entry is saved, and only then the CLI's sign-in starts there. Hidden on a paired device.
 - MCP Add and Edit JSON write at user scope to the listing's profile. They never write to a folder or to a node's `mcpDisabled`.
 - A JSON save carries the version it was read at. Read through a ref to the actions, because callers bind them inline.

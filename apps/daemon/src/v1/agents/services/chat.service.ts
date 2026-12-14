@@ -23,6 +23,7 @@ import {
   type InterruptCause,
   interruptCauseClause,
 } from '../../../utils/stop-cause';
+import { untilAborted, WaitAbortedError } from '../../../utils/until-aborted';
 import type { BrowserOp } from '../../browser/browser.types';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import { MemoryService } from '../../memory/services/memory.service';
@@ -309,6 +310,7 @@ import {
   unansweredRequests,
 } from '../utils/unanswerable';
 import { cliTurnDurationMs, endsCliTimedTurn } from '../utils/wall-worked';
+import { AccountSignIns, awaitsSignIn } from './account-sign-ins.service';
 import { ActionBroker } from './action.broker';
 import { ActionPublishService } from './action-publish.service';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
@@ -455,6 +457,7 @@ function parsePayload(raw: string): unknown {
  * run through {@link ChatService.restatusAfterOffTurnEvent}.
  */
 const DELEGATE_ROW_LEASE_MS = 5 * 60 * 1000;
+const STOPPED_BEFORE_LAUNCH = 'the chat was stopped before the agent started';
 
 /** What `ChatService.toRunWire` reads for one run beyond its row. */
 interface RunWireRead {
@@ -600,6 +603,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * autopilot leaving the card alone is what it is for.
    */
   private readonly stopsRequested = new Set<string>();
+  /** Fired by a Stop that finds its chat's turn still being prepared. */
+  private readonly startStops = new Map<string, AbortController>();
 
   beforeApplicationShutdown(): void {
     this.shuttingDown = true;
@@ -1082,6 +1087,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly hostWakes?: HostWakeBus,
     /** Which runs are this profile's own; absent (the positional specs) owns every run. */
     @Optional() private readonly profiles?: ProfileIdentityService,
+    /** Which accounts are known signed out. Optional for the positional specs. */
+    @Optional() private readonly signIns?: AccountSignIns,
   ) {}
 
   /**
@@ -4703,6 +4710,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // as the user's if the daemon begins shutting down before that event is
       // handled — see {@link stopsRequested}.
       this.stopsRequested.add(runId);
+      this.startStops.get(runId)?.abort();
       this.closeStoppedSession(runId);
       // A live turn owns the run: its finalizer writes the terminal status
       // when the handle settles, and writing one here would race it.
@@ -6910,10 +6918,22 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     },
   ): Promise<ItemWire> {
     const runId = run.id;
+    const signInHold =
+      options.waitForAnswer === true &&
+      run.agentKind !== null &&
+      !this.registry.has(runId)
+        ? await this.signIns?.holdOf(run.agentKind, run.configDir ?? null)
+        : null;
     if (options.waitForAnswer === true && this.awaitsCardAnswer(runId)) {
       throw new ConflictException(
         'RUN_AWAITS_ANSWER',
         'a card is waiting for your answer — your message goes out after it',
+      );
+    }
+    if (signInHold && run.agentKind !== null && !this.registry.has(runId)) {
+      throw awaitsSignIn(
+        signInHold,
+        this.adapterFor(run.agentKind).getConfig().identity.displayName,
       );
     }
     if (!run.cwd || !run.agentKind) {
@@ -7051,12 +7071,32 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         this.compactingRuns.delete(runId);
       }
     };
+    const endFailedStart = (): void => {
+      this.startStops.delete(runId);
+      // A Stop pressed while this turn was only CLAIMED has no terminal event
+      // left to consume it; dropped here, before the claim is, so it cannot be
+      // mistaken for a Stop of the next turn.
+      this.stopsRequested.delete(runId);
+      this.registry.release(runId);
+      // The status write before this ran while the claim still held, so a
+      // standing card was left uncounted; nothing runs now.
+      if (this.hasStandingCard(runId)) {
+        this.announceAwaiting(runId);
+      }
+      releaseCompaction();
+      this.releaseHeldVerdicts(runId);
+      this.notifyTurnSettled(runId);
+    };
     // Whether any window shows this run working — already `running` from an
     // off-turn stretch when the send claimed it, or announced so below. Only
     // then does a failure owe the windows a settle that ends that state.
     let shownWorking = run.status === 'running';
     const statusBefore = run.status;
     let wroteRunning = false;
+    let openingWire: ItemWire | null = null;
+    let carriedContext: string | null = null;
+    const startStop = new AbortController();
+    this.startStops.set(runId, startStop);
     try {
       const cwd =
         this.turnFolders === undefined
@@ -7293,7 +7333,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // (`deliverIntoRunningTurn`) writes a user item on its own request
       // chain — and a local counter cannot see that row, so it reissued the
       // seq the follow-up had just taken. See {@link ItemSeqAllocator}.
-      const openingWire =
+      const sentWire =
         options.resumeOnly === true
           ? // A retry writes a SYSTEM row where the message would go. It sends
             // no prompt and the agent answers nothing, so this row is the only
@@ -7343,6 +7383,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                     : { answersCard: options.answersCard }),
                 },
               );
+
+      openingWire = sentWire;
 
       const adapter: AgentAdapter = this.adapterFor(agentKind);
       await adapter.validateModel(model);
@@ -7411,7 +7453,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             // it just summarised.
             ''
           : withCarriedContext(
-              await this.runDao.takePendingContext(runId, em),
+              (carriedContext = await this.runDao.takePendingContext(
+                runId,
+                em,
+              )),
               threadMessages.length === 0
                 ? geniroCommand
                   ? geniroCommand.prompt
@@ -7612,48 +7657,22 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
 
       // Asked of the adapter, never inferred from the agent kind: the answer
       // is per-INSTALLED-BINARY (an older claude rejects the flag on argv).
-      const liveStream = await adapter
-        .liveStreamSupport()
-        .catch(() => NO_LIVE_STREAM);
+      const liveStream = await untilAborted(
+        adapter.liveStreamSupport().catch(() => NO_LIVE_STREAM),
+        startStop.signal,
+        STOPPED_BEFORE_LAUNCH,
+      );
       if (!this.registry.canStart(runId)) {
         throw new ConflictException(
           'RUN_STOPPING',
           'daemon shutdown started before the agent could launch',
         );
       }
-      // The last check before this turn acquires a finalizer, and it covers BOTH
-      // shapes of the race the awaits above open up:
-      //   - a delete still in flight (rows not yet gone) — `deleting`;
-      //   - a delete that already FINISHED while we were probing — the run row
-      //     is gone, and `deleting` has been cleared again, so only re-reading
-      //     it catches this one.
-      // Either way, spawning now would write a whole turn's rows for a run that
-      // no longer exists, which no later delete could ever reach.
-      // The re-read is resolved FIRST, and `deleting` is consulted only after
-      // it: `||` would short-circuit, evaluating the Set BEFORE suspending on
-      // the read, so a delete that set the flag during that suspension would be
-      // missed by both halves — the flag was checked too early and the row was
-      // read too early to be gone yet. Post-await, the Set catches every
-      // in-flight delete (it is set before any row is destroyed) and the null
-      // read catches every completed one, with no await left between the check
-      // and `register`.
-      const current = await this.runDao.getById(runId, this.em.fork());
-      if (this.deleting.has(runId) || current === null) {
-        throw new ConflictException(
-          'RUN_DELETING',
-          'this chat was deleted while the turn was starting',
-        );
-      }
-      // The same window and the same two shapes, for the reversible act: the
-      // Set catches an archive still in flight, the re-read one that FINISHED
-      // while we were probing (the Set is cleared the moment `archive`
-      // returns). Its own branch because the outcome differs — the chat is
-      // still there, and the sentence has to say so.
-      if (this.archiving.has(runId) || current.archivedAt !== null) {
-        throw new ConflictException(
-          'RUN_ARCHIVED',
-          'this chat was archived while the turn was starting',
-        );
+      // The last check before this turn acquires a finalizer: spawning now would
+      // write a whole turn's rows for a run that no longer exists.
+      const gone = await this.goneWhileStarting(runId);
+      if (gone !== null) {
+        throw gone;
       }
       /**
        * The question CARDS this turn has on screen, keyed by what each ASKS,
@@ -8430,16 +8449,22 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       const gateway =
         mcpEndpoint === null || port === null || callToken === null
           ? null
-          : await this.mcpGateway?.forTurn({
-              runId,
-              memberId: SINGLE_AGENT_NODE,
-              projectId: run.projectId ?? null,
-              agent: agentKind,
-              configDir: configDir ?? null,
-              cwd,
-              memberDisabled: [],
-              readOnly: runsReadOnly(run),
-            });
+          : await untilAborted(
+              Promise.resolve(
+                this.mcpGateway?.forTurn({
+                  runId,
+                  memberId: SINGLE_AGENT_NODE,
+                  projectId: run.projectId ?? null,
+                  agent: agentKind,
+                  configDir: configDir ?? null,
+                  cwd,
+                  memberDisabled: [],
+                  readOnly: runsReadOnly(run),
+                }),
+              ),
+              startStop.signal,
+              STOPPED_BEFORE_LAUNCH,
+            );
       const gatewayNotes = gatewayNotesRow(gateway?.notes ?? []);
       if (gatewayNotes !== null) {
         await this.persist(
@@ -8478,6 +8503,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // them owns, up to a browser they are logged into.
       let owningSession: AgentSession | null = null;
       this.turnFolders?.oweMoveNote(runId, runId);
+      if (startStop.signal.aborted) {
+        throw new WaitAbortedError(STOPPED_BEFORE_LAUNCH);
+      }
       const handle = this.sessions.startTurn(
         runId,
         adapter,
@@ -9363,6 +9391,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       );
       owningSession = this.sessions.peek(runId);
       this.registry.register(runId, handle);
+      this.startStops.delete(runId);
       this.commandEndWakes?.turnStarted(chatWakeOwner(runId));
       // A Stop can arrive during the claim→register window, before there is
       // a session to close. The registry interrupts the newly registered turn;
@@ -9692,7 +9721,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // rejects, per `AgentTurnHandle.done`.
       void finalized.finally(disposeHostTools);
 
-      return openingWire;
+      return sentWire;
     } catch (err) {
       // Failed before the handle took over the slot's lifecycle — drop the claim
       // so the run is not wedged as permanently busy, and take the host tools
@@ -9700,6 +9729,32 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // would ever unregister them.
       disposeHostTools();
       dropKeptOnFailedStart();
+      let gone: ConflictException | null = null;
+      if (openingWire !== null && err instanceof WaitAbortedError) {
+        try {
+          gone = await this.goneWhileStarting(runId);
+          if (gone === null) {
+            if (carriedContext !== null) {
+              await this.runDao.setPendingContext(runId, carriedContext, em);
+            }
+            await this.persist(
+              em,
+              runId,
+              await this.seqs.reserve(runId),
+              'turn_cancelled',
+              null,
+              { reason: 'stopped before the agent started' },
+            );
+            await this.setRunStatus(em, runId, 'cancelled');
+            endFailedStart();
+            return openingWire;
+          }
+        } catch (stopErr) {
+          this.logger.error(
+            `run ${runId} stop-before-start write failed: ${stopErr instanceof Error ? stopErr.message : String(stopErr)}`,
+          );
+        }
+      }
       // No terminal row stands behind this settle. While a window shows the
       // run working, the flag is what ends that state in every window, not
       // only the one that sent; a send refused over a settled run changed no
@@ -9724,21 +9779,33 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           );
         });
       }
-      // A Stop pressed while this turn was only CLAIMED has no terminal event
-      // left to consume it; dropped here, before the claim is, so it cannot be
-      // mistaken for a Stop of the next turn.
-      this.stopsRequested.delete(runId);
-      this.registry.release(runId);
-      // The failed write above ran while the claim still held, so a standing
-      // card was left uncounted; nothing runs now.
-      if (this.hasStandingCard(runId)) {
-        this.announceAwaiting(runId);
-      }
-      releaseCompaction();
-      this.releaseHeldVerdicts(runId);
-      this.notifyTurnSettled(runId);
-      throw err;
+      endFailedStart();
+      throw gone ?? err;
     }
+  }
+
+  /**
+   * The refusal for a turn whose chat was deleted or archived while it was
+   * starting, or null. The row is read FIRST: the sets catch an act still in
+   * flight and are read after the last await, the row one already finished.
+   */
+  private async goneWhileStarting(
+    runId: string,
+  ): Promise<ConflictException | null> {
+    const current = await this.runDao.getById(runId, this.em.fork());
+    if (this.deleting.has(runId) || current === null) {
+      return new ConflictException(
+        'RUN_DELETING',
+        'this chat was deleted while the turn was starting',
+      );
+    }
+    if (this.archiving.has(runId) || current.archivedAt !== null) {
+      return new ConflictException(
+        'RUN_ARCHIVED',
+        'this chat was archived while the turn was starting',
+      );
+    }
+    return null;
   }
 
   /**

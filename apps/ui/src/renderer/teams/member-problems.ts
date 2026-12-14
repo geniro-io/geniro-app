@@ -15,6 +15,8 @@ export interface SignInProblem {
   configDir: string | null;
   /** Null is the member itself; 2.. is the pool position. */
   poolMember: number | null;
+  /** macOS withholds the saved login, so a new sign-in would fail the same way. */
+  loginUnreadable?: boolean;
 }
 
 /** One thing wrong with one member, whichever side found it. */
@@ -31,6 +33,8 @@ export interface MemberProblem {
   /** Every MCP server the finding names: its own, or those a collapsed row stands for. */
   servers: readonly string[];
   poolMember: number | null;
+  /** {@link SignInProblem.loginUnreadable} */
+  loginUnreadable?: boolean;
 }
 
 export const SERVER_REPEATS_COLLAPSE_AT = 3;
@@ -138,6 +142,7 @@ export function memberProblemsOf(
     server: null,
     servers: [],
     poolMember: problem.poolMember,
+    ...(problem.loginUnreadable === true ? { loginUnreadable: true } : {}),
   }));
   const seen = new Map<string, number>();
   return [...collapseServerRepeats(fromDaemon), ...fromSignIn].map(

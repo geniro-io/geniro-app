@@ -248,6 +248,7 @@ export class TeamsController {
       undefined,
       undefined,
       dto.pressTrace,
+      dto.waitForAnswer === true,
     );
   }
 

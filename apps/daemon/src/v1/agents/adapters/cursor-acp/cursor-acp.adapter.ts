@@ -3061,6 +3061,15 @@ export class CursorAcpAdapter extends AgentAdapter {
     Record<string, string>
   >();
 
+  /** Only the default login is in the Keychain; a named configuration's is a file. */
+  override savedLoginItem(
+    configDir: string | null,
+  ): { service: string; account: string } | null {
+    return (configDir?.trim() ?? '') === ''
+      ? { service: CURSOR_KEYCHAIN_SERVICE, account: CURSOR_KEYCHAIN_ACCOUNT }
+      : null;
+  }
+
   protected override configDirEnv(
     configDir: string | null | undefined,
   ): Record<string, string> {

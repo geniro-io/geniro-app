@@ -379,6 +379,8 @@ import { lastActivityOf, sortRunsForSidebar } from './run-order';
 import { runOutcomesOf } from './run-outcome';
 import { effectiveConfigDir } from './run-profile';
 import {
+  accountsWithErrors,
+  rowLoginOf,
   runAccountsOf,
   type SignInRow,
   signInRowsOf,
@@ -1689,6 +1691,11 @@ export function Chats({
     answerCancelAsk,
     enqueue: enqueueMessage,
     hasQueued: hasQueuedMessages,
+    stopPressed,
+    stopFailed,
+    owedAfterStop: queueOwedAfterStop,
+    releasedBy: queueReleasedBy,
+    drainAwaitingSignIn,
     resetSteerStatus,
   } = messageQueue;
   // Ref indirection: the stable addItem callback fires the drain on a turn's
@@ -1900,6 +1907,8 @@ export function Chats({
     swapDraft,
     resetSteerStatus,
     hasQueuedMessages,
+    queueReleasedBy,
+    queueOwedAfterStop,
     drainQueueRef,
     onLiveUnsentRef,
     onTurnEndRef,
@@ -5583,6 +5592,18 @@ export function Chats({
     drainQueueRef.current = (runId) => void messageQueue.drain(runId);
   });
 
+  useEffect(() => {
+    if (client === null) {
+      return;
+    }
+    const offChanged = client.onSignInsChanged(drainAwaitingSignIn);
+    const offConnected = client.onReconnect(drainAwaitingSignIn);
+    return () => {
+      offChanged();
+      offConnected();
+    };
+  }, [client, drainAwaitingSignIn]);
+
   /** Hand one message to the run, or to its queue. Answers false when it went to neither. */
   const deliverFollowUp = useLatestCallback(
     async (
@@ -5826,6 +5847,7 @@ export function Chats({
     if (!runId) {
       return;
     }
+    stopPressed(runId);
     try {
       const activeTeamId = runRowOf(runId)?.teamId;
       const activeIsTeam = activeTeamId !== undefined && activeTeamId !== null;
@@ -5839,11 +5861,22 @@ export function Chats({
       // (the turn already finished), so clear it here rather than stay on Stop.
       if (!cancelled) {
         setStreaming(false);
+        if (queueReleasedBy(runId, 'cancelled') && hasQueuedMessages(runId)) {
+          drainQueueRef.current(runId);
+        }
       }
     } catch (err) {
+      stopFailed(runId);
       setError(stripFailureOf(err, { action: 'stop the turn' }));
     }
-  }, [chatApi, teamApi]);
+  }, [
+    chatApi,
+    teamApi,
+    stopPressed,
+    stopFailed,
+    queueReleasedBy,
+    hasQueuedMessages,
+  ]);
 
   /**
    * Call off the continue geniro promised this run at a usage-limit reset. The
@@ -10450,20 +10483,24 @@ export function Chats({
   const mcpRecheckRef = useRef<(server: string) => void>(() => undefined);
   const signInsRefreshRef = useRef<() => number>(() => 0);
   const signInsTicketRef = useRef<number | null>(null);
-  const login = useCliLogin(apis, (settled) => {
-    const ticket = signInsRefreshRef.current();
-    signInsTicketRef.current =
-      settled.session.status === 'succeeded' ? ticket : null;
-    if (settled.server !== null) {
-      // The ONE row, never the whole folder. Re-dialling everything to answer
-      // "did that sign-in land" is what made the user wait ~30s and then press
-      // Reconnect themselves.
-      mcpRecheckRef.current(settled.server);
-    }
-    // An account sign-in re-reads nothing: what it changed lives in the CLI's
-    // own credential store, and this screen shows no account state to refresh.
-    // The panel's own last line is the report, and the next turn is the test.
-  });
+  const login = useCliLogin(
+    apis,
+    (settled) => {
+      const ticket = signInsRefreshRef.current();
+      signInsTicketRef.current =
+        settled.session.status === 'succeeded' ? ticket : null;
+      if (settled.server !== null) {
+        // The ONE row, never the whole folder. Re-dialling everything to answer
+        // "did that sign-in land" is what made the user wait ~30s and then press
+        // Reconnect themselves.
+        mcpRecheckRef.current(settled.server);
+      }
+      // An account sign-in re-reads nothing: what it changed lives in the CLI's
+      // own credential store, and this screen shows no account state to refresh.
+      // The panel's own last line is the report, and the next turn is the test.
+    },
+    client,
+  );
   // Assigned during render, like its sibling above. The scope is the SIGN-IN's
   // own CLI and the run's EFFECTIVE profile — `effectiveConfigDir`, never the
   // raw `configDir`, because that is the scope the listing beside it is keyed
@@ -10646,32 +10683,6 @@ export function Chats({
     [login],
   );
 
-  /**
-   * The transcript's own sign-in, resolved per ROW — a team row signs in
-   * the profile of the node that failed. See `signInResolverFor`.
-   *
-   * Keyed on the run's primitives, never on `activeRun` itself: that object is
-   * replaced on every status announce, and a new resolver re-renders every row
-   * reading the context.
-   */
-  const resolveSignIn = useMemo(
-    () =>
-      signInResolverFor({
-        teamId: activeRun?.teamId,
-        agentKind: activeRun?.agentKind,
-        configDir: activeRun?.configDir,
-        teamAgents: wfNodes.agents,
-        signIn: (kind, configDir) => void signInToCli(kind, configDir),
-      }),
-    [
-      activeRun?.teamId,
-      activeRun?.agentKind,
-      activeRun?.configDir,
-      wfNodes.agents,
-      signInToCli,
-    ],
-  );
-
   const runAccounts = useMemo(
     () =>
       runAccountsOf(
@@ -10689,8 +10700,60 @@ export function Chats({
       wfNodes.agents,
     ],
   );
-  const runSignIns = useRunSignIns(apis.cliAuth, runAccounts, client);
+  const askedAccounts = useMemo(
+    () => accountsWithErrors(runAccounts, transcriptRows),
+    [runAccounts, transcriptRows],
+  );
+  const runSignIns = useRunSignIns(apis.cliAuth, askedAccounts, client);
   signInsRefreshRef.current = runSignIns.refresh;
+  const recheckSavedLogin = useLatestCallback(
+    async ({
+      agent,
+      configDir,
+    }: {
+      agent: CliKind;
+      configDir: string | null;
+    }): Promise<boolean> =>
+      (
+        await apis.cliAuth.checkSavedLogin({
+          cliAccount: { agent, configDir },
+        })
+      ).loginUnreadable,
+    [apis],
+  );
+  /**
+   * The transcript's own sign-in, resolved per ROW — each signs in the
+   * account its own turn ran on. See `signInResolverFor`. What it
+   * offers follows the same reading the sign-ins card draws.
+   *
+   * Keyed on the run's primitives, never on `activeRun` itself: that object is
+   * replaced on every status announce, and a new resolver re-renders every row
+   * reading the context.
+   */
+  const resolveSignIn = useMemo(
+    () =>
+      signInResolverFor({
+        teamId: activeRun?.teamId,
+        agentKind: activeRun?.agentKind,
+        configDir: activeRun?.configDir,
+        teamAgents: wfNodes.agents,
+        accountOf: (agent, configDir) => ({
+          agent,
+          login: rowLoginOf(runSignIns.needed, { agent, configDir }),
+          signIn: () => void signInToCli(agent, configDir),
+          recheck: () => recheckSavedLogin({ agent, configDir }),
+        }),
+      }),
+    [
+      activeRun?.teamId,
+      activeRun?.agentKind,
+      activeRun?.configDir,
+      wfNodes.agents,
+      runSignIns.needed,
+      signInToCli,
+      recheckSavedLogin,
+    ],
+  );
   const signingKind = login.login?.kind ?? null;
   const signingConfigDir = login.login?.configDir ?? null;
   const signingServer = login.login?.server ?? null;
@@ -10782,6 +10845,7 @@ export function Chats({
       login={login}
       profiles={configProfiles}
       registryApi={isRemoteRuntime() ? null : apis.mcpRegistry}
+      onRecheck={recheckSavedLogin}
       remote={isRemoteRuntime()}
     />
   );

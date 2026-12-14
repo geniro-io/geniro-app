@@ -294,6 +294,7 @@ function fakeClient(): DaemonClient {
     onLiveText: () => () => {},
     onDisconnect: () => () => {},
     onReconnect: () => () => {},
+    onSignInsChanged: () => () => {},
     onMcpRegistryChanged: () => () => {},
     onProjectsChanged: () => () => {},
     onVerdictAck: () => () => {},

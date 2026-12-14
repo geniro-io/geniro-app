@@ -15,11 +15,16 @@ import { browserWindowHash } from '../shared/browser-window-route';
 import {
   type DaemonHandle,
   IPC,
+  type Settings,
   TRAFFIC_LIGHT_INSET,
 } from '../shared/contracts';
 import { EXTERNAL_LINK_SCHEMES } from '../shared/link-schemes';
 import { SEARCH_MODEL_DIR_NAME } from '../shared/search-model';
 import { themeWindowBackground } from '../shared/themes';
+import {
+  FIRST_READING_MAX_AGE_MS,
+  shareAccountReadings,
+} from './account-readings-push';
 import { AgentOptionsPush } from './agent-options-push';
 import { installApplicationMenu, showInMainWindow } from './app-menu';
 import { appSettingsSnapshotOf } from './app-settings';
@@ -33,6 +38,7 @@ import {
   sweepOrphanedBrowserPartitions,
 } from './browser/browser-sessions';
 import { type EgressProxy, startEgressProxy } from './browser/egress-proxy';
+import { readClis } from './cli-detect';
 import { CommandCenterInstructionsPush } from './command-center-instructions-push';
 import { installContextMenu } from './context-menu';
 import { DaemonKeepAlive } from './daemon-keepalive';
@@ -974,6 +980,26 @@ function pushDaemonConfig(handle: DaemonHandle): void {
   void knowledgeConfigPush.push(handle, settings.knowledge);
   void resourceAlertsConfigPush.push(handle, settings.resourceAlerts);
   void appSettingsSnapshotPush.push(handle, appSettingsSnapshotOf(settings));
+  void pushFirstAccountReading(handle, settings);
+}
+
+/** The daemon holds queued messages back until it has read who is signed in. */
+async function pushFirstAccountReading(
+  handle: DaemonHandle,
+  settings: Settings,
+): Promise<void> {
+  const report = (message: string): void => {
+    void reportMainLog(handle, 'warn', message, { source: 'account-readings' });
+  };
+  try {
+    await shareAccountReadings(
+      handle,
+      await readClis(settings, FIRST_READING_MAX_AGE_MS),
+      report,
+    );
+  } catch (error) {
+    report(`the agents could not be read: ${String(error)}`);
+  }
 }
 
 /**

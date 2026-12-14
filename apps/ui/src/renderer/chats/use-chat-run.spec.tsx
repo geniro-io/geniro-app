@@ -26,6 +26,7 @@ import type {
 } from '../daemon-client';
 import { stripMessageOf } from '../strip-failure';
 import { arrivalMarks } from './arrival-marks';
+import { settleReleasesQueue } from './follow-up-delivery';
 import type { LiveTextEvent } from './live-text';
 import { RUN_LIST_MAX, RUN_LIST_PAGE } from './run-list-pages';
 import {
@@ -446,6 +447,8 @@ interface Harness {
   liveUnsent: ReturnType<typeof vi.fn>;
   /** Which runs the composer is holding follow-ups for. */
   queued: Set<string>;
+  /** Which of them were written after a Stop the run has not finished yet. */
+  owedAfterStop: Set<string>;
   /** Mounts the hook again on another daemon client, as a reconnect to a new daemon does. */
   rerender: (next: DaemonClient) => Promise<void>;
   unmount: () => void;
@@ -465,6 +468,7 @@ async function mount(
   const resetSteerStatus = vi.fn();
   const drain = vi.fn();
   const queued = new Set<string>();
+  const owedAfterStop = new Set<string>();
   const drainQueueRef = { current: drain };
   const liveUnsent = vi.fn();
   const onLiveUnsentRef = { current: liveUnsent };
@@ -477,6 +481,9 @@ async function mount(
       swapDraft,
       resetSteerStatus,
       hasQueuedMessages: (runId) => queued.has(runId),
+      queueReleasedBy: (runId, status) =>
+        settleReleasesQueue(status) || owedAfterStop.has(runId),
+      queueOwedAfterStop: (runId) => owedAfterStop.has(runId),
       drainQueueRef,
       onLiveUnsentRef,
       historyPageSize,
@@ -506,6 +513,7 @@ async function mount(
     drain,
     liveUnsent,
     queued,
+    owedAfterStop,
     rerender: async (next: DaemonClient) => {
       currentClient = next;
       await act(async () => {
@@ -2098,6 +2106,26 @@ describe('useChatRun', () => {
       emitItem(turnEnd('r1', 2));
     });
     expect(harness.drain).toHaveBeenCalledWith('r1');
+  });
+
+  it('releases what the user wrote after the Stop once the cancel lands, in the open thread and in another', async () => {
+    const { client, emitItem, emitRunStatus } = makeClient();
+    const harness = await mount(client);
+    for (const runId of ['r1', 'r2']) {
+      harness.queued.add(runId);
+      harness.owedAfterStop.add(runId);
+    }
+    await open(harness, 'r1');
+
+    await act(async () => {
+      emitItem(turnEnd('r1', 1, 'turn_cancelled'));
+    });
+    expect(harness.drain.mock.calls).toEqual([['r1']]);
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r2', status: 'cancelled' });
+    });
+    expect(harness.drain.mock.calls).toEqual([['r1'], ['r2']]);
   });
 
   it('releases a BACKGROUND run’s queue from the broadcast, leaving the open one to its own terminal item', async () => {

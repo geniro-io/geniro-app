@@ -102,6 +102,12 @@ export const LoginSessionSchema = z.object({
    * the one place a code or a token could appear.
    */
   message: z.string().nullable(),
+  overtakenBy: z
+    .enum(['keychain', 'signed-in'])
+    .optional()
+    .describe(
+      'What was learned of the account since an account sign-in ended, which its outcome no longer answers for: macOS withholds the saved login (the sign-in then reads failed, for that reason), or the account works again. Absent while the outcome stands',
+    ),
 });
 export type LoginSession = z.infer<typeof LoginSessionSchema>;
 
@@ -125,6 +131,15 @@ export const CliAccountSchema = z
   })
   .meta({ id: 'CliAccount' });
 
+/** An account known signed out now. */
+export const NeededAccountSchema = CliAccountSchema.extend({
+  /**
+   * macOS refuses to hand the CLI its saved login (Keychain), so signing in
+   * again cannot help and the account is probably still signed in.
+   */
+  loginUnreadable: z.boolean(),
+}).meta({ id: 'NeededAccount' });
+
 /** A CLI's own MCP server whose last listing under an account said it needs a sign-in. */
 export const NeededMcpSignInSchema = z
   .object({
@@ -147,7 +162,44 @@ export type NeededSignInsQuery = z.infer<typeof NeededSignInsQuerySchema>;
  * known: nothing is probed and no server is started.
  */
 export const NeededSignInsSchema = z.object({
-  accounts: z.array(CliAccountSchema),
+  accounts: z.array(NeededAccountSchema),
+  working: z
+    .array(CliAccountSchema)
+    .describe(
+      'The asked accounts known signed in now; one in neither list is not known',
+    ),
   mcpServers: z.array(NeededMcpSignInSchema),
 });
 export type NeededSignIns = z.infer<typeof NeededSignInsSchema>;
+
+/** The most accounts one reading of the CLIs may name. */
+export const ACCOUNT_READINGS_MAX = 500;
+
+/** What one account's CLI said of its login; `unknown` when nobody could tell. */
+export const AccountReadingSchema = CliAccountSchema.extend({
+  login: z.enum(['signed-in', 'signed-out', 'unreadable', 'unknown']),
+}).meta({ id: 'AccountReading' });
+
+/**
+ * Every account of the CLIs installed on this Mac, as the app's one detection
+ * of them read it.
+ *
+ * TWIN PARSER: `accountReadingsOf` in `apps/ui/src/main/account-readings-push.ts`.
+ */
+export const AccountReadingsSchema = z.object({
+  at: z
+    .number()
+    .int()
+    .describe('When the reading began, in epoch ms; newer evidence stands'),
+  accounts: z.array(AccountReadingSchema).max(ACCOUNT_READINGS_MAX),
+});
+
+/** What the daemon knows of each account a reading named, that reading taken in. */
+export const KnownAccountsSchema = z.object({
+  accounts: z.array(AccountReadingSchema),
+});
+export type KnownAccounts = z.infer<typeof KnownAccountsSchema>;
+
+/** One account's saved login asked for again, on the user's Re-check. */
+export const SavedLoginCheckSchema = z.object({ loginUnreadable: z.boolean() });
+export type SavedLoginCheck = z.infer<typeof SavedLoginCheckSchema>;

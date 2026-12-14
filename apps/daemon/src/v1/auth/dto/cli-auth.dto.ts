@@ -4,10 +4,14 @@ import { z } from 'zod';
 import { cliPositionalArgSchema } from '../../../utils/cli-positional-arg';
 import { AgentKindSchema } from '../../runs/runs.types';
 import {
+  AccountReadingsSchema,
+  CliAccountSchema,
+  KnownAccountsSchema,
   LoginSessionSchema,
   LogoutResultSchema,
   NeededSignInsQuerySchema,
   NeededSignInsSchema,
+  SavedLoginCheckSchema,
 } from '../auth.types';
 
 /**
@@ -55,6 +59,12 @@ export class NeededSignInsQueryDto extends createZodDto(
   NeededSignInsQuerySchema,
 ) {}
 export class NeededSignInsDto extends createZodDto(NeededSignInsSchema) {}
+export class AccountReadingsDto extends createZodDto(AccountReadingsSchema) {}
+export class KnownAccountsDto extends createZodDto(KnownAccountsSchema) {}
+export class SavedLoginCheckBodyDto extends createZodDto(
+  z.object(CliAccountSchema.shape),
+) {}
+export class SavedLoginCheckDto extends createZodDto(SavedLoginCheckSchema) {}
 export class LogoutResultDto extends createZodDto(LogoutResultSchema) {}
 
 export class LoginCodeBodyDto extends createZodDto(

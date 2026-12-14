@@ -11,6 +11,7 @@ import { McpDialogButton } from '../components/mcp-dialog-button';
 import { Dialog } from '../components/ui/dialog';
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonApis } from '../daemon-api';
+import type { DaemonClient } from '../daemon-client';
 import {
   type CliLoginController,
   isLoginOver,
@@ -161,6 +162,7 @@ function AccountSignInDialog({
  */
 export function useMemberFixes({
   apis,
+  client = null,
   openMember,
   openSettings,
   openMemberMcp,
@@ -168,6 +170,7 @@ export function useMemberFixes({
   onFixed,
 }: {
   apis: DaemonApis | null;
+  client?: DaemonClient | null;
   openMember: (memberId: string) => void;
   openSettings: (section: 'agents' | 'mcp') => void;
   /** Opens the member's own MCP window on its screen; a named server's sign-in starts there. */
@@ -181,13 +184,17 @@ export function useMemberFixes({
 } {
   const [mcpTarget, setMcpTarget] = useState<McpRequest | null>(null);
   const [settledToken, setSettledToken] = useState(0);
-  const login = useCliLogin(apis, (settled) => {
-    if (settled.server === null) {
-      onFixed();
-    } else {
-      setSettledToken((token) => token + 1);
-    }
-  });
+  const login = useCliLogin(
+    apis,
+    (settled) => {
+      if (settled.server === null) {
+        onFixed();
+      } else {
+        setSettledToken((token) => token + 1);
+      }
+    },
+    client,
+  );
 
   const endSignIn = useLatestCallback(async (): Promise<void> => {
     if (login.login !== null && !isLoginOver(login.login.session)) {
@@ -255,6 +262,9 @@ export function useMemberFixes({
         return { label: 'Open Settings', run: () => openSettings('mcp') };
       case 'signed_out':
       case 'sign_in_unknown':
+        if (problem.loginUnreadable === true) {
+          return { label: 'Open Settings', run: () => openSettings('agents') };
+        }
         return agent === null || apis === null
           ? undefined
           : {

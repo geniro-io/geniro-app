@@ -20,6 +20,7 @@ import {
 } from '../shared/contracts';
 import type { RemoteAccessState } from '../shared/remote';
 import { SEARCH_MODEL_FAILURE_SENTENCES } from '../shared/search-model';
+import { shareAccountReadings } from './account-readings-push';
 import {
   appSettingsSnapshotOf,
   refusedRemoteSettingsKeys,
@@ -28,7 +29,7 @@ import {
 import { clearBrowserCache, readAppStorage } from './app-storage';
 import { runBrowserAgentRequest } from './browser/browser-agent';
 import { type BrowserService, resolveAddress } from './browser/browser-service';
-import { detectClisCached, lastDetection } from './cli-detect';
+import { lastDetection, readClis } from './cli-detect';
 import { runCliInstall } from './cli-install';
 import { detectionExpectsNewer, runCliUpdate } from './cli-update';
 import { createCliUpdateService } from './cli-update-service';
@@ -641,12 +642,18 @@ export function registerIpc(
     settingsWrite(settingsDeepPatchSchema, patchSettings),
   );
 
-  handle(IPC.detectClis, ALLOW_REMOTELY, (_event, options: unknown) =>
-    detectClisCached(
+  handle(IPC.detectClis, ALLOW_REMOTELY, async (_event, options: unknown) => {
+    const reading = await readClis(
       readSettings(),
       detectClisOptionsSchema.parse(options ?? {}).maxAgeMs,
-    ),
-  );
+    );
+    const daemon = supervisor.getHandle();
+    return shareAccountReadings(daemon, reading, (message) => {
+      void reportMainLog(daemon, 'warn', message, {
+        source: 'account-readings',
+      });
+    });
+  });
 
   // Never rejects: every failure is reported IN the result, because the card
   // has somewhere to say what the updater did and an IPC rejection reaches the

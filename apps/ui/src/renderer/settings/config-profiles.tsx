@@ -1,5 +1,5 @@
 import { FolderPlus, Plus } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef } from 'react';
 
 import {
   type CliAccount,
@@ -10,9 +10,11 @@ import {
   PROFILE_COLORS,
   type ProfileColor,
 } from '../../shared/contracts';
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import { shortenPath } from '../chats/directory-select';
 import { AccountButton } from '../components/account-button';
 import { AccountCaption } from '../components/account-caption';
+import { KeychainUnreadableNote } from '../components/keychain-unreadable-note';
 import { LiveInput } from '../components/live-text-fields';
 import { useOwnLiveValue } from '../components/live-value';
 import { RowActionsMenu } from '../components/row-actions-menu';
@@ -65,6 +67,7 @@ export function ConfigProfileList({
   signingIn = null,
   busy = false,
   logins = {},
+  unreadable = [],
   accounts = {},
   compact = false,
 }: {
@@ -150,6 +153,8 @@ export function ConfigProfileList({
    * harmless, while offering only Sign out to a lapsed one leaves no cure.
    */
   logins?: Readonly<Record<string, boolean | null>>;
+  /** The directories whose saved login macOS did not give (`CliDetection.unreadableProfiles`). */
+  unreadable?: readonly string[];
   /** Which account each signed-in configuration holds, keyed by directory (`CliDetection.profileAccounts`). */
   accounts?: Readonly<Record<string, CliAccount | null>>;
 }): React.JSX.Element {
@@ -163,6 +168,7 @@ export function ConfigProfileList({
 
   const add = (): Promise<void> =>
     addConfigProfile(agent, profiles, onPickDirectory, onChange);
+  const agentName = agentShortName(useContext(AgentIdentityContext), agent);
 
   return (
     <div data-slot="config-profiles" className="flex flex-col gap-[8px]">
@@ -170,6 +176,12 @@ export function ConfigProfileList({
         <ul className="m-0 flex list-none flex-col p-0">
           {profiles.map((profile) => {
             const loggedIn = logins[profile.dir] ?? null;
+            const refused = unreadable.includes(profile.dir);
+            const problem = refused
+              ? 'Sign-in unavailable'
+              : loggedIn === false
+                ? 'Not signed in'
+                : null;
             const menu = [
               ...(loggedIn === true
                 ? signedInMenu({
@@ -246,14 +258,15 @@ export function ConfigProfileList({
                     }}>
                     <DirectoryPath path={shortenPath(profile.dir, 2)} />
                   </button>
-                  {loggedIn === false ? (
+                  {problem !== null ? (
                     <span
-                      data-slot="config-signed-out"
+                      data-slot="config-login-state"
                       className="shrink-0 max-sm:hidden">
-                      <StatusDot tone="warn" word="Not signed in" />
+                      <StatusDot tone="warn" word={problem} />
                     </span>
                   ) : null}
-                  {loggedIn === true ? null : (
+                  {/* A new sign-in would be saved in the same Keychain and fail the same way. */}
+                  {loggedIn === true || refused ? null : (
                     <AccountButton
                       account={profile.name}
                       loggedIn={loggedIn}
@@ -287,12 +300,18 @@ export function ConfigProfileList({
                   />
                 ) : null}
                 {/* A phone has no room for the state on the row's line. */}
-                {loggedIn === false ? (
+                {problem !== null ? (
                   <span
-                    data-slot="config-signed-out-caption"
+                    data-slot="config-login-state-caption"
                     className="-mt-[6px] pb-[6px] pl-[39px] sm:hidden">
-                    <StatusDot tone="warn" word="Not signed in" />
+                    <StatusDot tone="warn" word={problem} />
                   </span>
+                ) : null}
+                {refused ? (
+                  <KeychainUnreadableNote
+                    agent={agentName}
+                    className="pb-[6px] pl-[39px]"
+                  />
                 ) : null}
               </li>
             );

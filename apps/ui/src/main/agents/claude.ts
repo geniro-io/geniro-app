@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { userInfo } from 'node:os';
+
 import type { CliAccount } from '../../shared/contracts';
 import {
   cliAccount,
@@ -41,6 +44,14 @@ function claudePlan(
       ? tier.replace(/_/g, ' ')
       : subscription;
   return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** The item name claude 2.1.346 uses: suffixed by the config directory's hash when one is set. */
+function claudeKeychainService(configDir: string | undefined): string {
+  const suffix = configDir
+    ? `-${createHash('sha256').update(configDir).digest('hex').slice(0, 8)}`
+    : '';
+  return `Claude Code-credentials${suffix}`;
 }
 
 /** What the main process knows about `claude` (Claude Code). */
@@ -87,6 +98,10 @@ export const CLAUDE_DESCRIPTOR: CliAgentDescriptor = {
     read: jsonBooleanField('loggedIn'),
     account: readClaudeAccount,
     profileEnv: (dir) => ({ CLAUDE_CONFIG_DIR: dir }),
+    savedLogin: (_configDir, env) => ({
+      service: claudeKeychainService(env.CLAUDE_CONFIG_DIR),
+      account: userInfo().username,
+    }),
   },
   // Measured three ways on 2.1.251: `claude update` checks and installs in one
   // step with no `--check`, `~/.claude.json` caches no latest-version figure,

@@ -214,7 +214,7 @@ describe('preferredMemberSkipNote', () => {
         false,
       ),
     ).toBe(
-      'member 1 is signed out — name member: 1 on the call to try it now, or sign its profile in again in Geniro; otherwise it is tried again from 1970-01-01T00:00:00.000Z.',
+      "member 1 could not sign in — name member: 1 on the call to try it now, or see its profile in Geniro's Settings → Agents; otherwise it is tried again from 1970-01-01T00:00:00.000Z.",
     );
     expect(
       preferredMemberSkipNote(
@@ -492,6 +492,35 @@ describe('poolHandOffNotice', () => {
     expect(
       poolHandOffNotice('Researcher', 2, second!, outcome, 'call', 1),
     ).not.toContain('move back');
+  });
+});
+
+describe('poolHandOffNotice after a failed sign-in', () => {
+  const notice = (keychainRefused: string | null): string => {
+    const [, second] = poolAttempts(pooled(), [1, 2, 3]);
+    return poolHandOffNotice(
+      'Researcher',
+      1,
+      second!,
+      failed({ failureClass: 'auth_expired' }),
+      'call',
+      null,
+      keychainRefused,
+    );
+  };
+
+  it('says the member is not signed in', () => {
+    expect(notice(null)).toContain('pool member 1 is not signed in —');
+  });
+
+  it('names the Keychain and the next step when macOS withheld the login', () => {
+    const said = notice('Claude Code');
+    expect(said).toContain(
+      "macOS didn't give Claude Code its saved sign-in (Keychain).",
+    );
+    expect(said).toContain('Restarting your Mac usually fixes it');
+    expect(said).toContain('Re-check');
+    expect(said).not.toContain('not signed in');
   });
 });
 

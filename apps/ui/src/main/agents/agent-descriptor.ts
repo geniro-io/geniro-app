@@ -97,6 +97,16 @@ export interface LoginProbe {
    * TWIN PARSER: the daemon adapter's `configDirEnv` for the same CLI.
    */
   readonly profileEnv?: (dir: string) => Record<string, string>;
+  /** The Keychain item the CLI reads under the probe's env; null when the login is kept elsewhere. */
+  readonly savedLogin?: (
+    configDir: string | null,
+    env: NodeJS.ProcessEnv,
+  ) => SavedLoginItem | null;
+}
+
+export interface SavedLoginItem {
+  readonly service: string;
+  readonly account: string;
 }
 
 /** One JSON-RPC exchange over a CLI child's stdio: newline-delimited JSON. */

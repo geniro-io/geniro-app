@@ -197,6 +197,11 @@ import { RunProcessesService } from './services/run-processes.service';
 import { RunStateService } from './services/run-state.service';
 import { RunTeardownService } from './services/run-teardown.service';
 import { RunWriteQueue } from './services/run-write.queue';
+import {
+  SAVED_LOGIN_RUNNER,
+  type SavedLoginRunner,
+  SavedLoginService,
+} from './services/saved-login.service';
 import { SessionTranscriptsService } from './services/session-transcripts.service';
 import { ShellOutputService } from './services/shell-output.service';
 import { SkillHarvestStore } from './services/skill-harvest.store';
@@ -408,6 +413,21 @@ import { defaultSpawn } from './utils/spawn-cli';
     NotifyBroker,
     CacheResetService,
     AccountSignIns,
+    SavedLoginService,
+    {
+      provide: SAVED_LOGIN_RUNNER,
+      useFactory: (processes: ProcessRegistry): SavedLoginRunner =>
+        process.platform !== 'darwin'
+          ? null
+          : (command) =>
+              runManagedCommand({
+                ...command,
+                command: 'security',
+                discardStdout: true,
+                processes,
+              }),
+      inject: [ProcessRegistry],
+    },
     AgentAdapterRegistry,
     AgentVersionService,
     ChatExportService,
@@ -898,6 +918,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     // of the store is consulted before it (`CacheResetService.forgetAgent`).
     CacheResetService,
     AccountSignIns,
+    SavedLoginService,
     // Exported for the team executor's own run delete: one teardown serves
     // both run kinds, so neither can drift out of clearing a store.
     RunTeardownService,

@@ -153,8 +153,9 @@ const cliAuthApi = vi.hoisted(() => ({
   cancelCliLogin: vi.fn(),
   cliLogout: vi.fn(),
   readNeededSignIns: vi.fn((): Promise<NeededSignInsDto> =>
-    Promise.resolve({ accounts: [], mcpServers: [] }),
+    Promise.resolve({ accounts: [], working: [], mcpServers: [] }),
   ),
+  checkSavedLogin: vi.fn(),
 }));
 const mcpRegistryApi = vi.hoisted(() => ({
   listMcpRegistryServers: vi.fn(),
@@ -571,6 +572,7 @@ function makeClient(): {
   emitRunsChanged: (runs: ChatRun[]) => void;
   fireProjectsChanged: (textsOnly?: boolean) => void;
   fireLessonsChanged: (runId: string | null) => void;
+  fireSignInsChanged: () => void;
   joinRun: ReturnType<typeof vi.fn<(runId: string) => Promise<void>>>;
 } {
   const projectsChangedListeners = new Set<
@@ -588,6 +590,7 @@ function makeClient(): {
     (event: { runId: string | null }) => void
   >();
   const groupsChangedListeners = new Set<() => void>();
+  const signInsChangedListeners = new Set<() => void>();
   const liveTextListeners = new Set<(event: LiveTextEvent) => void>();
   /**
    * Every listener is a SET: the real client fans each event out to every
@@ -616,7 +619,12 @@ function makeClient(): {
     },
     onPluginsChanged: () => () => undefined,
     onMcpRegistryChanged: () => () => undefined,
-    onSignInsChanged: () => () => undefined,
+    onSignInsChanged: (l: () => void) => {
+      signInsChangedListeners.add(l);
+      return () => {
+        signInsChangedListeners.delete(l);
+      };
+    },
     onDisconnect: (l: () => void) => {
       disconnectListeners.add(l);
       return () => {
@@ -682,6 +690,11 @@ function makeClient(): {
   } as unknown as DaemonClient;
   return {
     client,
+    fireSignInsChanged: () => {
+      for (const listener of [...signInsChangedListeners]) {
+        listener();
+      }
+    },
     fireLessonsChanged: (runId) => {
       for (const listener of [...lessonsChangedListeners]) {
         listener({ runId });
@@ -1516,7 +1529,7 @@ beforeEach(() => {
   cliAuthApi.startMcpLogin.mockReset();
   cliAuthApi.readNeededSignIns
     .mockReset()
-    .mockResolvedValue({ accounts: [], mcpServers: [] });
+    .mockResolvedValue({ accounts: [], working: [], mcpServers: [] });
   agentsApi.recheckAgentMcpServer.mockReset();
 });
 
@@ -13101,6 +13114,73 @@ describe('Chats queued messages', () => {
     ).toContain('queued question');
   });
 
+  it('sends by itself, once, what the user wrote while the stopped turn was ending', async () => {
+    api.cancelChat.mockResolvedValue({ cancelled: true });
+    api.sendChatMessage.mockResolvedValue(msg(10, 'user', 'do this instead'));
+    const { client, emitItem, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await clickButton(container, 'Stop');
+
+    await type(container, 'do this instead');
+    await clickButton(container, 'Queue');
+    expect(api.sendChatMessage).not.toHaveBeenCalled();
+
+    await act(async () => {
+      emitItem(cancelled(5));
+      emitRunStatus({ runId: 'r1', status: 'cancelled' });
+    });
+
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    expect(api.sendChatMessage.mock.calls[0]![0].sendMessageDto).toMatchObject({
+      text: 'do this instead',
+      waitForAnswer: true,
+    });
+    expect(
+      container.querySelector('[aria-label="Queued messages"]'),
+    ).toBeNull();
+  });
+
+  it('sends what was written after Stop when the turn had already ended by itself', async () => {
+    let answer!: (value: { cancelled: boolean }) => void;
+    api.cancelChat.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    api.sendChatMessage.mockResolvedValue(msg(10, 'user', 'do this instead'));
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await clickButton(container, 'Stop');
+    await type(container, 'do this instead');
+    await clickButton(container, 'Queue');
+    expect(api.sendChatMessage).not.toHaveBeenCalled();
+
+    await act(async () => {
+      answer({ cancelled: false });
+    });
+
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves what was written after a Stop that failed to the next turn end, not to a later Stop', async () => {
+    api.cancelChat.mockRejectedValueOnce(new Error('connection refused'));
+    const { client, emitItem, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await clickButton(container, 'Stop');
+    await type(container, 'later');
+    await clickButton(container, 'Queue');
+
+    await act(async () => {
+      emitItem(cancelled(5));
+      emitRunStatus({ runId: 'r1', status: 'cancelled' });
+    });
+
+    expect(api.sendChatMessage).not.toHaveBeenCalled();
+  });
+
   it('after Stop the strip says the queue WAITS for the user — it no longer promises the next goes out', async () => {
     // Nothing will drain it: the live path and the replay both refuse a
     // cancelled turn. The strip went on saying "the next goes out when this
@@ -14054,6 +14134,43 @@ describe('Chats queued messages', () => {
 
       expect(dialog()).toBeNull();
     });
+  });
+
+  it('holds a queued message while its agent cannot sign in, says why on its row, and sends it once a sign-in lands', async () => {
+    const reason =
+      'the agent needs a working sign-in — your message goes out once it has one';
+    api.sendChatMessage.mockRejectedValueOnce(
+      new Error(
+        'daemon POST /v1/chats/r1/messages failed (409): ' +
+          JSON.stringify({ code: 'RUN_AWAITS_SIGN_IN', message: reason }),
+      ),
+    );
+    const { client, emitItem, fireSignInsChanged } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await type(container, 'later');
+    await clickButton(container, 'Queue');
+
+    await act(async () => {
+      emitItem(terminal(5));
+    });
+    expect(
+      container.querySelector('[data-slot="queued-refusal"]')?.textContent,
+    ).toBe(reason);
+    expect(
+      container
+        .querySelector('button[aria-label="Send queued message 1 now"]')
+        ?.getAttribute('aria-disabled'),
+    ).toBe('false');
+
+    api.sendChatMessage.mockResolvedValue(msg(11, 'user', 'later'));
+    await act(async () => {
+      fireSignInsChanged();
+    });
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(2);
+    expect(
+      container.querySelector('[aria-label="Queued messages"]'),
+    ).toBeNull();
   });
 
   it('holds a queued message back from a card the user has not answered, with no banner', async () => {
@@ -19307,6 +19424,7 @@ describe('Chats — signing a server in', () => {
     agentsApi.recheckAgentMcpServer.mockResolvedValue(needsAuth);
     cliAuthApi.readNeededSignIns.mockResolvedValue({
       accounts: [],
+      working: [],
       mcpServers: [{ agent: 'claude', configDir: null, server: 'linear' }],
     });
     cliAuthApi.startMcpLogin.mockResolvedValue({
@@ -19550,6 +19668,31 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
     ).not.toBeNull();
   });
 
+  it('asks macOS again from the failed turn while it withholds the login, offering no sign-in', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), authError(1)]);
+    cliAuthApi.readNeededSignIns.mockResolvedValue({
+      accounts: [{ agent: 'claude', configDir: null, loginUnreadable: true }],
+      working: [],
+      mcpServers: [],
+    });
+    cliAuthApi.checkSavedLogin.mockResolvedValue({ loginUnreadable: false });
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(signInOnRow(container)).toBeNull();
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="error-recheck"]')!
+        .click();
+    });
+
+    expect(cliAuthApi.checkSavedLogin).toHaveBeenCalledWith({
+      cliAccount: { agent: 'claude', configDir: null },
+    });
+    expect(cliAuthApi.startCliLogin).not.toHaveBeenCalled();
+  });
+
   it('signs into the run’s OWN profile when it has one', async () => {
     // Credentials live in the config directory, so a chat on a second profile
     // signed into the default one watches the same turn fail again.
@@ -19579,7 +19722,14 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
       { ...run1, configDir: '/profiles/work', status: 'completed' as const },
     ]);
     cliAuthApi.readNeededSignIns.mockResolvedValue({
-      accounts: [{ agent: 'claude', configDir: '/profiles/work' }],
+      accounts: [
+        {
+          agent: 'claude',
+          configDir: '/profiles/work',
+          loginUnreadable: false,
+        },
+      ],
+      working: [],
       mcpServers: [],
     });
     cliAuthApi.startCliLogin.mockResolvedValue(waitingSession);
@@ -19617,22 +19767,60 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
     ).not.toBeNull();
   });
 
+  it('asks macOS again for a saved login it refused, and starts no sign-in', async () => {
+    api.listChats.mockResolvedValue([
+      { ...run1, configDir: '/profiles/work', status: 'completed' as const },
+    ]);
+    cliAuthApi.readNeededSignIns.mockResolvedValue({
+      accounts: [
+        { agent: 'claude', configDir: '/profiles/work', loginUnreadable: true },
+      ],
+      working: [],
+      mcpServers: [],
+    });
+    cliAuthApi.checkSavedLogin.mockResolvedValue({ loginUnreadable: true });
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    expect(container.querySelector('[data-slot="sign-ins-log-in"]')).toBeNull();
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="sign-ins-recheck"]')!
+        .click();
+    });
+
+    expect(cliAuthApi.checkSavedLogin).toHaveBeenCalledWith({
+      cliAccount: { agent: 'claude', configDir: '/profiles/work' },
+    });
+    expect(cliAuthApi.startCliLogin).not.toHaveBeenCalled();
+  });
+
   it('reads the sign-ins again once its sign-in settles, and the card leaves by itself once that read says signed in', async () => {
     api.listChats.mockResolvedValue([
       { ...run1, configDir: '/profiles/work', status: 'completed' as const },
     ]);
     cliAuthApi.readNeededSignIns
       .mockResolvedValueOnce({
-        accounts: [{ agent: 'claude', configDir: '/profiles/work' }],
+        accounts: [
+          {
+            agent: 'claude',
+            configDir: '/profiles/work',
+            loginUnreadable: false,
+          },
+        ],
+        working: [],
         mcpServers: [],
       })
-      .mockResolvedValue({ accounts: [], mcpServers: [] });
-    cliAuthApi.startCliLogin.mockResolvedValue({
+      .mockResolvedValue({ accounts: [], working: [], mcpServers: [] });
+    const signedIn = {
       ...waitingSession,
       status: 'succeeded' as const,
       url: null,
       message: 'Signed in',
-    });
+    };
+    cliAuthApi.startCliLogin.mockResolvedValue(signedIn);
+    cliAuthApi.getCliLogin.mockResolvedValue(signedIn);
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
@@ -19655,15 +19843,24 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
       { ...run1, configDir: '/profiles/work', status: 'completed' as const },
     ]);
     cliAuthApi.readNeededSignIns.mockResolvedValue({
-      accounts: [{ agent: 'claude', configDir: '/profiles/work' }],
+      accounts: [
+        {
+          agent: 'claude',
+          configDir: '/profiles/work',
+          loginUnreadable: false,
+        },
+      ],
+      working: [],
       mcpServers: [],
     });
-    cliAuthApi.startCliLogin.mockResolvedValue({
+    const signedIn = {
       ...waitingSession,
       status: 'succeeded' as const,
       url: null,
       message: 'Signed in',
-    });
+    };
+    cliAuthApi.startCliLogin.mockResolvedValue(signedIn);
+    cliAuthApi.getCliLogin.mockResolvedValue(signedIn);
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
@@ -19749,7 +19946,14 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
       redirectUri: null,
     });
     cliAuthApi.readNeededSignIns.mockResolvedValue({
-      accounts: [{ agent: 'cursor-agent', configDir: '/profiles/two' }],
+      accounts: [
+        {
+          agent: 'cursor-agent',
+          configDir: '/profiles/two',
+          loginUnreadable: false,
+        },
+      ],
+      working: [],
       mcpServers: [],
     });
     const { client } = makeClient();
@@ -19786,7 +19990,14 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
       { ...run1, configDir: '/profiles/work', status: 'completed' as const },
     ]);
     cliAuthApi.readNeededSignIns.mockResolvedValue({
-      accounts: [{ agent: 'claude', configDir: '/profiles/work' }],
+      accounts: [
+        {
+          agent: 'claude',
+          configDir: '/profiles/work',
+          loginUnreadable: false,
+        },
+      ],
+      working: [],
       mcpServers: [],
     });
   };

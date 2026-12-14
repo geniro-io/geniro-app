@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type * as nodeFsModule from 'node:fs';
 import type { PathLike } from 'node:fs';
@@ -8,7 +9,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { isAbsolute, join, sep } from 'node:path';
 import { PassThrough, Writable } from 'node:stream';
 
@@ -70,7 +71,12 @@ vi.mock('node:fs', async (importOriginal) => {
   };
 });
 
-import { detectClis, detectClisCached } from './cli-detect';
+import {
+  detectClis,
+  readClis,
+  runSecurity,
+  type SecurityRunner,
+} from './cli-detect';
 
 /** claude's own measured reason it cannot be asked about updates. */
 const CLAUDE_CHECK_UNAVAILABLE =
@@ -148,7 +154,10 @@ beforeEach(() => {
   mocks.calls.length = 0;
   mocks.execFile.mockReset();
   mocks.spawn.mockReset();
-  mocks.spawn.mockImplementation(exitingChild);
+  // Keychain reads answer "no such item", so a CLI's own answer stands.
+  mocks.spawn.mockImplementation((file: string) =>
+    exitingChild(file === 'security' ? 44 : 1),
+  );
   delete process.env.CLAUDE_CONFIG_DIR;
 });
 
@@ -1033,7 +1042,7 @@ function fakeCodexChild(accountRead: RpcScript): FakeChild {
 }
 
 /** A child that ends at once, as a CLI does when it cannot be asked. */
-function exitingChild(): FakeChild {
+function exitingChild(code: number | null = 1): FakeChild {
   const child = new EventEmitter() as FakeChild;
   child.stdout = new PassThrough();
   child.stdin = new Writable({
@@ -1042,7 +1051,7 @@ function exitingChild(): FakeChild {
     },
   });
   child.kill = vi.fn(() => true);
-  process.nextTick(() => child.emit('close', 1, null));
+  process.nextTick(() => child.emit('close', code, null));
   return child;
 }
 
@@ -1220,7 +1229,11 @@ describe('account over JSON-RPC (codex)', () => {
   });
 });
 
-describe('detectClisCached', () => {
+describe('readClis', () => {
+  const detected = async (
+    ...asked: Parameters<typeof readClis>
+  ): Promise<CliDetection[]> => (await readClis(...asked)).detections;
+
   const versionProbes = (): number =>
     mocks.calls.filter((call) => call.args.includes('--version')).length;
 
@@ -1232,16 +1245,16 @@ describe('detectClisCached', () => {
     let now = 1_000;
     const clock = (): number => now;
 
-    const first = await detectClisCached(settings, undefined, clock);
+    const first = await detected(settings, undefined, clock);
     const probesAfterFirst = versionProbes();
     expect(probesAfterFirst).toBeGreaterThan(0);
 
     now += 30_000;
-    expect(await detectClisCached(settings, 60_000, clock)).toBe(first);
+    expect(await detected(settings, 60_000, clock)).toBe(first);
     expect(versionProbes()).toBe(probesAfterFirst);
 
     now += 40_000;
-    await detectClisCached(settings, 60_000, clock);
+    await detected(settings, 60_000, clock);
     expect(versionProbes()).toBe(probesAfterFirst * 2);
   });
 
@@ -1252,12 +1265,12 @@ describe('detectClisCached', () => {
     const settings = settingsWith({});
     const clock = (): number => 5_000;
 
-    await detectClisCached(settings, undefined, clock);
+    await detected(settings, undefined, clock);
     const once = versionProbes();
-    await detectClisCached(settings, undefined, clock);
+    await detected(settings, undefined, clock);
     expect(versionProbes()).toBe(once * 2);
 
-    await detectClisCached(
+    await detected(
       {
         ...settings,
         configProfiles: [],
@@ -1269,6 +1282,18 @@ describe('detectClisCached', () => {
     expect(versionProbes()).toBeGreaterThan(once * 2);
   });
 
+  it('says when the detection it answers from began, a cached one included', async () => {
+    const settings = settingsWith({});
+    const detect = (): Promise<CliDetection[]> => Promise.resolve([]);
+
+    await expect(
+      readClis(settings, undefined, () => 100, detect),
+    ).resolves.toEqual({ detections: [], at: 100 });
+    await expect(
+      readClis(settings, 60_000, () => 200, detect),
+    ).resolves.toEqual({ detections: [], at: 100 });
+  });
+
   it('drops a detection that failed, so the next read within maxAgeMs asks again', async () => {
     const settings = settingsWith({});
     const clock = (): number => 9_000;
@@ -1277,13 +1302,271 @@ describe('detectClisCached', () => {
       .mockRejectedValueOnce(new Error('probe failed'))
       .mockResolvedValueOnce([]);
 
-    await expect(
-      detectClisCached(settings, undefined, clock, detect),
-    ).rejects.toThrow('probe failed');
-    await expect(
-      detectClisCached(settings, 60_000, clock, detect),
-    ).resolves.toEqual([]);
+    await expect(detected(settings, undefined, clock, detect)).rejects.toThrow(
+      'probe failed',
+    );
+    await expect(detected(settings, 60_000, clock, detect)).resolves.toEqual(
+      [],
+    );
 
     expect(detect).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('a saved login the Keychain did not give', () => {
+  const SIGNED_OUT = '{"loggedIn":false,"authMethod":"none"}';
+  const user = userInfo().username;
+
+  function claudeOnPath(reply: string | Error): void {
+    const binDir = sandboxDir('bin');
+    fakeBinary(binDir, 'claude');
+    vi.stubEnv('PATH', binDir);
+    stubExec((_file, args) => {
+      if (args[0] !== 'auth') {
+        return { stdout: '2.1.346 (Claude Code)\n' };
+      }
+      return typeof reply === 'string' ? { stdout: reply } : reply;
+    });
+  }
+
+  function keychain(status: (service: string) => number | 'no-answer' | null) {
+    return vi.fn<SecurityRunner>(async (args) => status(args[5]!));
+  }
+
+  async function claudeWith(
+    security: SecurityRunner,
+    profiles: Settings['configProfiles'] = [],
+  ): Promise<CliDetection> {
+    const [claude] = await detectClis(
+      { ...settingsWith({}), configProfiles: profiles },
+      security,
+    );
+    return claude!;
+  }
+
+  it('reads the item claude reads, asking for its status alone', async () => {
+    claudeOnPath(SIGNED_OUT);
+    const security = keychain(() => 0);
+
+    await claudeWith(security);
+
+    expect(security.mock.calls).toEqual([
+      [
+        [
+          'find-generic-password',
+          '-a',
+          user,
+          '-w',
+          '-s',
+          'Claude Code-credentials',
+        ],
+      ],
+    ]);
+  });
+
+  it.each([
+    { exit: 0, what: 'a readable item' },
+    { exit: 44, what: 'no such item' },
+  ])('leaves "signed out" standing for $what', async ({ exit }) => {
+    claudeOnPath(SIGNED_OUT);
+
+    const claude = await claudeWith(keychain(() => exit));
+
+    expect(claude.loggedIn).toBe(false);
+    expect(claude).not.toHaveProperty('loginUnreadable');
+  });
+
+  it.each([
+    { exit: 36, what: 'interaction is not allowed' },
+    { exit: 51, what: 'the item refused it' },
+    { exit: 'no-answer' as const, what: 'it never answered' },
+  ])('reads loggedIn null, not signed out, when $what', async ({ exit }) => {
+    claudeOnPath(SIGNED_OUT);
+
+    const claude = await claudeWith(keychain(() => exit));
+
+    expect(claude.loggedIn).toBeNull();
+    expect(claude.loginUnreadable).toBe(true);
+  });
+
+  it('names it too when the probe itself was killed for hanging', async () => {
+    claudeOnPath(
+      Object.assign(new Error('spawn ETIMEDOUT'), { code: 'ETIMEDOUT' }),
+    );
+
+    const claude = await claudeWith(keychain(() => 'no-answer'));
+
+    expect(claude.loggedIn).toBeNull();
+    expect(claude.loginUnreadable).toBe(true);
+  });
+
+  it('leaves the CLI’s answer standing when security never ran', async () => {
+    claudeOnPath(SIGNED_OUT);
+
+    const claude = await claudeWith(keychain(() => null));
+
+    expect(claude.loggedIn).toBe(false);
+    expect(claude).not.toHaveProperty('loginUnreadable');
+  });
+
+  it('never touches the Keychain for an account that is signed in', async () => {
+    claudeOnPath('{"loggedIn":true}');
+    const security = keychain(() => 36);
+
+    const claude = await claudeWith(security);
+
+    expect(security).not.toHaveBeenCalled();
+    expect(claude).not.toHaveProperty('loginUnreadable');
+  });
+
+  it('reads each configuration under its own item and names only the refused ones', async () => {
+    claudeOnPath(SIGNED_OUT);
+    const suffixOf = (dir: string): string =>
+      createHash('sha256').update(dir).digest('hex').slice(0, 8);
+    const work = `Claude Code-credentials-${suffixOf('/p/work')}`;
+    const security = keychain((service) => (service === work ? 36 : 44));
+
+    const claude = await claudeWith(security, [
+      {
+        id: 'a',
+        name: 'work',
+        agent: 'claude',
+        dir: '/p/work',
+        color: 'blue',
+      },
+      {
+        id: 'b',
+        name: 'lab',
+        agent: 'claude',
+        dir: '/p/lab',
+        color: 'green',
+      },
+    ]);
+
+    expect(claude.unreadableProfiles).toEqual(['/p/work']);
+    expect(claude.profileLogins).toEqual({ '/p/work': null, '/p/lab': false });
+    expect(claude.loggedIn).toBe(false);
+    expect(claude).not.toHaveProperty('loginUnreadable');
+    expect(security.mock.calls.map(([args]) => args[5]).sort()).toEqual(
+      [
+        'Claude Code-credentials',
+        work,
+        `Claude Code-credentials-${suffixOf('/p/lab')}`,
+      ].sort(),
+    );
+  });
+
+  it('suffixes the default item too when the shell names a config directory', async () => {
+    vi.stubEnv('CLAUDE_CONFIG_DIR', '/p/mine');
+    claudeOnPath(SIGNED_OUT);
+    const security = keychain(() => 44);
+
+    await claudeWith(security);
+
+    const suffix = createHash('sha256')
+      .update('/p/mine')
+      .digest('hex')
+      .slice(0, 8);
+    expect(security.mock.calls[0]![0][5]).toBe(
+      `Claude Code-credentials-${suffix}`,
+    );
+  });
+
+  it('reads cursor’s default item only; a named configuration keeps a file', async () => {
+    const binDir = sandboxDir('bin');
+    fakeBinary(binDir, 'cursor-agent');
+    vi.stubEnv('PATH', binDir);
+    stubExec((_file, args) =>
+      args[0] === 'status'
+        ? { stdout: '{"isAuthenticated":false}' }
+        : { stdout: '2026.12.04\n' },
+    );
+    const security = keychain(() => 36);
+
+    const [, cursor] = await detectClis(
+      {
+        ...settingsWith({}),
+        configProfiles: [
+          {
+            id: 'c',
+            name: 'work',
+            agent: 'cursor-agent',
+            dir: '/p/cursor',
+            color: 'blue',
+          },
+        ],
+      },
+      security,
+    );
+
+    expect(security.mock.calls.map(([args]) => [args[2], args[5]])).toEqual([
+      ['cursor-user', 'cursor-access-token'],
+    ]);
+    expect(cursor?.loginUnreadable).toBe(true);
+    expect(cursor?.profileLogins).toEqual({ '/p/cursor': false });
+    expect(cursor).not.toHaveProperty('unreadableProfiles');
+  });
+
+  it('asks nothing for a CLI that keeps no login there', async () => {
+    const binDir = sandboxDir('bin');
+    fakeBinary(binDir, 'grok');
+    fakeBinary(binDir, 'codex');
+    vi.stubEnv('PATH', binDir);
+    stubExec(() => new Error('no answer'));
+    const security = keychain(() => 36);
+
+    await detectClis(settingsWith({}), security);
+
+    expect(security).not.toHaveBeenCalled();
+  });
+
+  it('is skipped off macOS', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    try {
+      claudeOnPath(SIGNED_OUT);
+
+      const [claude] = await detectClis(settingsWith({}));
+
+      expect(claude?.loggedIn).toBe(false);
+      expect(mocks.spawn).not.toHaveBeenCalledWith(
+        'security',
+        expect.anything(),
+        expect.anything(),
+      );
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
+  });
+
+  it('runs security from PATH with every stream discarded and a killing deadline', async () => {
+    mocks.spawn.mockImplementation(() => exitingChild(36));
+
+    await expect(runSecurity(['find-generic-password'])).resolves.toBe(36);
+
+    expect(mocks.spawn).toHaveBeenCalledWith(
+      'security',
+      ['find-generic-password'],
+      expect.objectContaining({
+        stdio: 'ignore',
+        timeout: 5000,
+        killSignal: 'SIGKILL',
+      }),
+    );
+  });
+
+  it('tells a child killed at the deadline from one that never started', async () => {
+    mocks.spawn.mockImplementation(() => exitingChild(null));
+    await expect(runSecurity([])).resolves.toBe('no-answer');
+
+    mocks.spawn.mockImplementation(() => {
+      const child = new EventEmitter() as FakeChild;
+      process.nextTick(() => {
+        child.emit('error', Object.assign(new Error(), { code: 'ENOENT' }));
+        child.emit('close', -2, null);
+      });
+      return child;
+    });
+    await expect(runSecurity([])).resolves.toBeNull();
   });
 });

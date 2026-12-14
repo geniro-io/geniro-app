@@ -93,6 +93,15 @@ export const isUnreached = (
 /** Keychain reads behind a turn's server list are kept this long. */
 const SECRETS_CACHE_MS = 30_000;
 
+const KEYCHAIN_NOT_ANSWERING =
+  'macOS isn’t giving Geniro the keys saved for this server, so Geniro can’t use it. Restarting your Mac usually fixes this';
+
+interface StoredSecrets {
+  bundle: McpSecretBundle | null;
+  /** The Keychain failed to answer, so whether it holds anything is unknown. */
+  unreadable: boolean;
+}
+
 /**
  * What it takes to run a registry server: its state (approval, keys, sign-in,
  * last connection), its launch — the URL and headers, or the command and its
@@ -107,7 +116,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   private readonly checks = new Map<string, Promise<void>>();
   private readonly bundles = new Map<
     string,
-    { at: number; bundle: Promise<McpSecretBundle | null> }
+    { at: number; read: Promise<StoredSecrets> }
   >();
   private readonly settling = new Map<string, Promise<void>>();
   /** Each server's revision when this launch first read it: a kept outcome holds only while it stays. */
@@ -176,7 +185,10 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         null,
       );
     }
-    const bundle = await this.bundleOf(id, server, fresh);
+    const { bundle, unreadable } = await this.bundleOf(id, server, fresh);
+    if (unreadable) {
+      return this.state('failed', KEYCHAIN_NOT_ANSWERING, [], null, null);
+    }
     const missing = missingSecrets(server, bundle);
     if (missing.length > 0) {
       return this.state(
@@ -273,7 +285,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  /** Whether Geniro holds a sign-in for the server's current URL. */
+  /** Whether Geniro holds a sign-in for the server's current URL, as far as it can tell. */
   async signedIn(
     projectId: string | null,
     stored: StoredMcpServer,
@@ -287,7 +299,10 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       return false;
     }
     const id = mcpServerId(projectId, stored.key);
-    const bundle = await this.bundleOf(id, server);
+    const { bundle, unreadable } = await this.bundleOf(id, server);
+    if (unreadable) {
+      return true;
+    }
     const problem = this.oauth.signInProblem(id, server, bundle);
     return problem === null || !problem.final;
   }
@@ -316,7 +331,13 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     }
     const id = mcpServerId(projectId, name);
     const server = stored.value;
-    const bundle = await this.bundleOf(id, server);
+    const { bundle, unreadable } = await this.bundleOf(id, server);
+    if (unreadable) {
+      throw new BadRequestException(
+        'MCP_SERVER_NOT_READY',
+        `${name} is not ready: ${KEYCHAIN_NOT_ANSWERING}`,
+      );
+    }
     const revision = revisionOf(id, stored, bundle);
     if (server.kind === 'remote') {
       const headers = valuesOf(server.headers, bundle?.secrets?.headers);
@@ -605,13 +626,13 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     id: string,
     server: McpServerFile,
     fresh = false,
-  ): Promise<McpSecretBundle | null> {
+  ): Promise<StoredSecrets> {
     const names = secretNamesOf(server);
     if (
       names.env.length + names.headers.length === 0 &&
       server.auth !== 'oauth'
     ) {
-      return Promise.resolve(null);
+      return Promise.resolve({ bundle: null, unreadable: false });
     }
     const cached = this.bundles.get(id);
     if (
@@ -619,11 +640,14 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       cached !== undefined &&
       Date.now() - cached.at < SECRETS_CACHE_MS
     ) {
-      return cached.bundle;
+      return cached.read;
     }
-    const bundle = this.secrets.read(id).catch(() => null);
-    this.bundles.set(id, { at: Date.now(), bundle });
-    return bundle;
+    const read = this.secrets.read(id).then(
+      (bundle) => ({ bundle, unreadable: false }),
+      () => ({ bundle: null, unreadable: true }),
+    );
+    this.bundles.set(id, { at: Date.now(), read });
+    return read;
   }
 
   private state(

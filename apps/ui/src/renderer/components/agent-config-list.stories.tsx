@@ -88,7 +88,7 @@ function AgentConfigListDemo(
   });
   const binaryPaths = useOwnLiveValue<Partial<Record<CliKind, string>>>({});
   return (
-    <div className="w-[420px]">
+    <div className="w-[420px] max-w-full">
       <AgentConfigList
         {...props}
         open={open}
@@ -197,7 +197,7 @@ export const SignedOut: Story = {
 
 /**
  * The update band. cursor answered that a newer version exists and names it;
- * claude cannot be asked and says why, keeping its button because running the
+ * claude cannot be asked, says why and offers a quiet check, since running the
  * updater IS its only check.
  */
 export const UpdateAvailable: Story = {
@@ -265,6 +265,27 @@ export const UpdateFailed: Story = {
           "cursor-agent's updater has no permission to write /usr/local/bin.",
       },
     },
+  },
+};
+
+/** claude's check runs: nothing newer is known, so the row offers no Update. */
+export const CheckingForUpdates: Story = {
+  args: {
+    clis: UPDATE_CLIS,
+    onUpdate: () => undefined,
+    updating: new Set<CliKind>(['claude']),
+  },
+};
+
+/** macOS gave neither the default account's saved sign-in: no Sign in, and why. */
+export const SignInUnavailable: Story = {
+  args: {
+    clis: [
+      { ...READY_CLIS[0]!, loggedIn: null, loginUnreadable: true },
+      READY_CLIS[1]!,
+    ],
+    onSignIn: () => undefined,
+    onSignOut: () => undefined,
   },
 };
 

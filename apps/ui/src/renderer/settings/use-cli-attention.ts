@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { signedOutAccounts } from '../../shared/cli-sign-ins';
 import type { CliDetection } from '../../shared/contracts';
-import { signedOutAccounts } from '../cli-sign-ins';
 import { keepIfSame } from '../components/same-read';
 import { useLatestCallback } from '../components/use-latest-callback';
-import { DETECTION_MAX_AGE_MS } from '../teams/use-sign-in-health';
+import type { DaemonClient } from '../daemon-client';
+import {
+  DETECTION_MAX_AGE_MS,
+  SIGN_INS_ONLY_MAX_AGE_MS,
+} from '../teams/use-sign-in-health';
 import { cliUpdateWaits } from './cli-update-waits';
 import { type CliUpdatesController, useCliUpdates } from './use-cli-updates';
 
@@ -87,7 +91,14 @@ function summarizeCliReading(
   };
 }
 
-export function useCliAttention(): CliAttention {
+/**
+ * `signInEvents` is passed by the app shell alone, whose reading reaches every
+ * other hook: a sign-in that changed anywhere is drawn without probing a CLI,
+ * since main answers its last detection as the daemon now knows each account.
+ */
+export function useCliAttention(
+  signInEvents: Pick<DaemonClient, 'onSignInsChanged'> | null = null,
+): CliAttention {
   const [readings, setReadings] = useState(() =>
     summarizeCliReading(latestCliReading?.detections ?? null),
   );
@@ -109,13 +120,21 @@ export function useCliAttention(): CliAttention {
     publishCliReading(++cliReadingRequests, detections);
   }, []);
 
-  const read = useLatestCallback((fresh: boolean): void => {
+  const ask = useLatestCallback((maxAgeMs: number | undefined): void => {
     const request = ++cliReadingRequests;
     void window.geniro
-      .detectClis(fresh ? undefined : { maxAgeMs: DETECTION_MAX_AGE_MS })
+      .detectClis(maxAgeMs === undefined ? undefined : { maxAgeMs })
       .then((detections) => publishCliReading(request, detections))
       .catch(() => undefined);
   }, []);
+  const read = useLatestCallback(
+    (fresh: boolean): void => ask(fresh ? undefined : DETECTION_MAX_AGE_MS),
+    [ask],
+  );
+  useEffect(
+    () => signInEvents?.onSignInsChanged(() => ask(SIGN_INS_ONLY_MAX_AGE_MS)),
+    [signInEvents, ask],
+  );
 
   const updates = useCliUpdates(() => read(true));
   const updatesAvailable = useMemo(

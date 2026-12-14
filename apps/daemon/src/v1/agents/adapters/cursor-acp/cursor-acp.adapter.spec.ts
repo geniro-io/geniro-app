@@ -629,6 +629,20 @@ describe('CursorAcpAdapter identity', () => {
   });
 });
 
+describe('CursorAcpAdapter.savedLoginItem', () => {
+  it('names the default login’s Keychain item, and none for a configuration that keeps its login in a file', () => {
+    const adapter = new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+    });
+
+    expect(adapter.savedLoginItem(null)).toEqual({
+      service: 'cursor-access-token',
+      account: 'cursor-user',
+    });
+    expect(adapter.savedLoginItem('/cfg/groot')).toBeNull();
+  });
+});
+
 describe('CursorAcpAdapter — a binary switched to Grok Build', () => {
   /** A cursor-agent link into Grok Build's agent host, as `cursor-agent update --channel grok` leaves it. */
   function switchedBinary(): string {

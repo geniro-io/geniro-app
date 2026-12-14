@@ -18,11 +18,56 @@ import {
 import { descriptorFor } from './agents/agent-descriptors';
 import { probeUpdate, UNKNOWN_CLI_UPDATE } from './cli-update';
 import { probeVersion } from './cli-version';
-import { probeEnv } from './probe-env';
+import { neutralEnv, probeEnv } from './probe-env';
 import { loginShellPathSettled } from './process-path';
 import { resolveBinary } from './resolve-binary';
 
 const execFileAsync = promisify(execFile);
+
+const KEYCHAIN_READ_TIMEOUT_MS = 5000;
+const KEYCHAIN_ITEM_NOT_FOUND_EXIT = 44;
+
+/** Exit status; `no-answer` is a call killed at the deadline, null one that never ran. */
+export type SecurityRunner = (
+  args: readonly string[],
+) => Promise<number | 'no-answer' | null>;
+
+export const runSecurity: SecurityRunner = (args) =>
+  new Promise((resolve) => {
+    // `-w` prints the secret, so no stream is kept; found on PATH, so a stand's stub answers.
+    const child = spawn('security', [...args], {
+      env: neutralEnv(),
+      stdio: 'ignore',
+      timeout: KEYCHAIN_READ_TIMEOUT_MS,
+      killSignal: 'SIGKILL',
+    });
+    child.on('error', () => resolve(null));
+    child.on('close', (code) => resolve(code ?? 'no-answer'));
+  });
+
+/** A refused or unanswered read, never a missing item: claude answers signed out for both. */
+async function savedLoginUnreadable(
+  probe: LoginProbe,
+  configDir: string | null,
+  env: NodeJS.ProcessEnv,
+  security: SecurityRunner | null,
+): Promise<boolean> {
+  const item = probe.savedLogin?.(configDir, env);
+  if (!security || !item) {
+    return false;
+  }
+  const status = await security([
+    'find-generic-password',
+    '-a',
+    item.account,
+    '-w',
+    '-s',
+    item.service,
+  ]).catch(() => null);
+  return (
+    status !== null && status !== 0 && status !== KEYCHAIN_ITEM_NOT_FOUND_EXIT
+  );
+}
 
 /**
  * Ask one CLI whether it is signed in, through its own descriptor's probe
@@ -50,6 +95,7 @@ const execFileAsync = promisify(execFile);
 async function probeLogin(
   kind: CliKind,
   path: string,
+  security: SecurityRunner | null,
   configDir?: string,
 ): Promise<LoginAnswer> {
   const probe = descriptorFor(kind).loginProbe;
@@ -63,6 +109,12 @@ async function probeLogin(
       : {}),
   };
   const answer = await askLogin(path, env, probe);
+  if (
+    answer.loggedIn !== true &&
+    (await savedLoginUnreadable(probe, configDir ?? null, env, security))
+  ) {
+    return { ...UNKNOWN_LOGIN, unreadable: true };
+  }
   if (answer.loggedIn !== true || probe.accountProbe === undefined) {
     return answer;
   }
@@ -210,6 +262,7 @@ function readAccountOverRpc(
 interface LoginAnswer {
   loggedIn: boolean | null;
   account: CliAccount | null;
+  unreadable?: boolean;
 }
 
 const UNKNOWN_LOGIN: LoginAnswer = { loggedIn: null, account: null };
@@ -236,16 +289,19 @@ async function probeProfileLogins(
   kind: CliKind,
   path: string,
   settings: Settings,
+  security: SecurityRunner | null,
 ): Promise<{
   logins: Record<string, boolean | null>;
   accounts: Record<string, CliAccount | null>;
+  unreadable: string[];
 }> {
   if (descriptorFor(kind).loginProbe?.profileEnv === undefined) {
-    return { logins: {}, accounts: {} };
+    return { logins: {}, accounts: {}, unreadable: [] };
   }
   const answers = await Promise.all(
     profileDirs(kind, settings).map(
-      async (dir) => [dir, await probeLogin(kind, path, dir)] as const,
+      async (dir) =>
+        [dir, await probeLogin(kind, path, security, dir)] as const,
     ),
   );
   return {
@@ -255,6 +311,9 @@ async function probeProfileLogins(
     accounts: Object.fromEntries(
       answers.map(([dir, answer]) => [dir, answer.account]),
     ),
+    unreadable: answers
+      .filter(([, answer]) => answer.unreadable)
+      .map(([dir]) => dir),
   };
 }
 
@@ -286,18 +345,28 @@ function detectionKey(settings: Settings): string {
 }
 
 /**
- * {@link detectClis} answered from the last detection while it is younger than
- * `maxAgeMs` and asked under the same paths and profiles, so a page that reads
- * every member's sign-in on open spawns no probe of its own. A detection still
- * running is joined. Without `maxAgeMs` it detects afresh, and that answer is
- * the one later reads are served.
+ * {@link detectClis} with when the detection began, answered from the last one
+ * while it is younger than `maxAgeMs` and asked under the same paths and
+ * profiles, so a page that reads every member's sign-in on open spawns no
+ * probe of its own. A detection still running is joined. Without `maxAgeMs` it
+ * detects afresh, and that answer is the one later reads are served.
  */
-export function detectClisCached(
+export async function readClis(
   settings: Settings,
   maxAgeMs?: number,
   now: () => number = Date.now,
   detect: (settings: Settings) => Promise<CliDetection[]> = detectClis,
-): Promise<CliDetection[]> {
+): Promise<{ detections: CliDetection[]; at: number }> {
+  const { answer, at } = heldDetection(settings, maxAgeMs, now, detect);
+  return { detections: await answer, at };
+}
+
+function heldDetection(
+  settings: Settings,
+  maxAgeMs: number | undefined,
+  now: () => number,
+  detect: (settings: Settings) => Promise<CliDetection[]>,
+): HeldDetection {
   const key = detectionKey(settings);
   if (
     maxAgeMs !== undefined &&
@@ -305,7 +374,7 @@ export function detectClisCached(
     held.key === key &&
     now() - held.at < maxAgeMs
   ) {
-    return held.answer;
+    return held;
   }
   const entry: HeldDetection = {
     key,
@@ -318,7 +387,7 @@ export function detectClisCached(
       held = null;
     }
   });
-  return entry.answer;
+  return entry;
 }
 
 /** The last detection made, or null when there is none; never starts a probe. */
@@ -330,7 +399,12 @@ export function lastDetection(): Promise<CliDetection[]> | null {
  * Probe the host for each supported CLI agent (path, reported version, and
  * whether it reports itself signed in).
  */
-export async function detectClis(settings: Settings): Promise<CliDetection[]> {
+export async function detectClis(
+  settings: Settings,
+  security: SecurityRunner | null = process.platform === 'darwin'
+    ? runSecurity
+    : null,
+): Promise<CliDetection[]> {
   // A CLI that is a node script runs only once PATH can find `node`, and the
   // first detection is asked for while launch is still adopting it.
   await loginShellPathSettled();
@@ -357,8 +431,8 @@ export async function detectClis(settings: Settings): Promise<CliDetection[]> {
       const versionRead = probeVersion(kind, path);
       const [version, login, profiles, update] = await Promise.all([
         versionRead,
-        probeLogin(kind, path),
-        probeProfileLogins(kind, path, settings),
+        probeLogin(kind, path, security),
+        probeProfileLogins(kind, path, settings, security),
         probeUpdate(kind, path, {
           version: versionRead,
           configDirs: profileDirs(kind, settings),
@@ -373,6 +447,10 @@ export async function detectClis(settings: Settings): Promise<CliDetection[]> {
         profileLogins: profiles.logins,
         account: login.account,
         profileAccounts: profiles.accounts,
+        ...(login.unreadable ? { loginUnreadable: true } : {}),
+        ...(profiles.unreadable.length > 0
+          ? { unreadableProfiles: profiles.unreadable }
+          : {}),
         update,
       };
     }),

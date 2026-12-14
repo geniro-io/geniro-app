@@ -379,6 +379,183 @@ describe('useMessageQueue drain', () => {
   });
 });
 
+describe('useMessageQueue after a Stop', () => {
+  const sending = (
+    send: MessageQueueHandlers['send'],
+  ): MessageQueueHandlers => ({
+    activeRunId: () => 'run-1',
+    send,
+    whenShown: () => Promise.resolve(),
+    isWorking: () => true,
+    onHeldForAnswer: () => {},
+    onFailed: () => {},
+  });
+
+  it('keeps what was queued before the Stop waiting for the user', () => {
+    const queue = mount();
+    act(() => {
+      queue.current.enqueue('run-1', { text: 'before', images: [] });
+      queue.current.stopPressed('run-1');
+    });
+
+    expect(queue.current.releasedBy('run-1', 'cancelled')).toBe(false);
+    expect(queue.current.releasedBy('run-1', 'completed')).toBe(true);
+  });
+
+  it('lets a message written while the turn was stopping out, for that stop alone', async () => {
+    const queue = mount();
+    const send = vi.fn(() => Promise.resolve());
+    queue.current.handlersRef.current = sending(send);
+    act(() => {
+      queue.current.stopPressed('run-1');
+      queue.current.enqueue('run-1', { text: 'after', images: [] });
+    });
+
+    expect(queue.current.releasedBy('run-1', 'cancelled')).toBe(true);
+    await act(() => queue.current.drain('run-1'));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(queue.current.queues['run-1']).toEqual([]);
+
+    act(() => {
+      queue.current.enqueue('run-1', { text: 'next turn', images: [] });
+    });
+    expect(queue.current.releasedBy('run-1', 'cancelled')).toBe(false);
+  });
+
+  it('keeps a message written after a Stop that never got through waiting on a later Stop', () => {
+    const queue = mount();
+    act(() => {
+      queue.current.stopPressed('run-1');
+      queue.current.stopFailed('run-1');
+      queue.current.enqueue('run-1', { text: 'next', images: [] });
+    });
+
+    expect(queue.current.releasedBy('run-1', 'cancelled')).toBe(false);
+    expect(queue.current.releasedBy('run-1', 'completed')).toBe(true);
+  });
+
+  it('sends first the row whose Send now the stopping turn refused', async () => {
+    const queue = mount();
+    const sent: string[] = [];
+    let refuse = true;
+    queue.current.handlersRef.current = sending((_runId, text) => {
+      if (refuse) {
+        return Promise.reject(busy('this run is stopping'));
+      }
+      sent.push(text);
+      return Promise.resolve();
+    });
+    let second = '';
+    act(() => {
+      queue.current.enqueue('run-1', { text: 'one', images: [] });
+      second = queue.current.enqueue('run-1', { text: 'two', images: [] });
+      queue.current.stopPressed('run-1');
+    });
+
+    await act(() => queue.current.steer(second));
+    expect(queue.current.releasedBy('run-1', 'cancelled')).toBe(true);
+    refuse = false;
+    await act(() => queue.current.drain('run-1'));
+
+    expect(sent).toEqual(['two']);
+    expect(queue.current.queues['run-1']?.map(({ text }) => text)).toEqual([
+      'one',
+    ]);
+  });
+});
+
+describe('useMessageQueue while the agent cannot sign in', () => {
+  it('holds the head with the daemon’s reason, and sends it once when a sign-in changes', async () => {
+    const queue = mount();
+    let signedIn = false;
+    const send = vi.fn(() =>
+      signedIn
+        ? Promise.resolve()
+        : Promise.reject(
+            new Error(
+              `daemon POST /v1/chats/run-1/messages failed (409): ${JSON.stringify({ code: 'RUN_AWAITS_SIGN_IN', message: 'the agent needs a working sign-in' })}`,
+            ),
+          ),
+    );
+    const onHeldForAnswer = vi.fn();
+    const onFailed = vi.fn();
+    queue.current.handlersRef.current = {
+      activeRunId: () => 'run-1',
+      send,
+      whenShown: () => Promise.resolve(),
+      isWorking: () => false,
+      onHeldForAnswer,
+      onFailed,
+    };
+    let id = '';
+    act(() => {
+      id = queue.current.enqueue('run-1', { text: 'one', images: [] });
+    });
+
+    await act(() => queue.current.drain('run-1'));
+    expect(queue.current.steerOutcomes.get(id)).toEqual({
+      state: 'held',
+      reason: 'the agent needs a working sign-in',
+    });
+    expect(onHeldForAnswer).toHaveBeenCalledWith('run-1');
+    expect(onFailed).not.toHaveBeenCalled();
+    expect(queue.current.queues['run-1']).toHaveLength(1);
+
+    signedIn = true;
+    await act(async () => queue.current.drainAwaitingSignIn());
+    await act(async () => queue.current.drainAwaitingSignIn());
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(queue.current.queues['run-1']).toEqual([]);
+    expect(queue.current.steerOutcomes.size).toBe(0);
+  });
+});
+
+describe('useMessageQueue when the sign-in is read while a send is out', () => {
+  it('asks again instead of holding on a refusal older than the reading', async () => {
+    const queue = mount();
+    let refuse: () => void = () => undefined;
+    const send = vi
+      .fn<MessageQueueHandlers['send']>()
+      .mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            refuse = () =>
+              reject(
+                new Error(
+                  `daemon POST /v1/chats/run-1/messages failed (409): ${JSON.stringify({ code: 'RUN_AWAITS_SIGN_IN', message: 'still checking' })}`,
+                ),
+              );
+          }),
+      )
+      .mockResolvedValue(undefined);
+    queue.current.handlersRef.current = {
+      activeRunId: () => 'run-1',
+      send,
+      whenShown: () => Promise.resolve(),
+      isWorking: () => false,
+      onHeldForAnswer: () => {},
+      onFailed: () => {},
+    };
+    act(() => {
+      queue.current.enqueue('run-1', { text: 'one', images: [] });
+    });
+    let drained: Promise<void> = Promise.resolve();
+    await act(async () => {
+      drained = queue.current.drain('run-1');
+    });
+    await act(async () => queue.current.drainAwaitingSignIn());
+
+    await act(async () => {
+      refuse();
+      await drained;
+    });
+
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(queue.current.queues['run-1']).toEqual([]);
+    expect(queue.current.steerOutcomes.size).toBe(0);
+  });
+});
+
 describe('useMessageQueue press trace', () => {
   const pressTrace = {
     pressedAt: '2026-12-12T10:00:00.000Z',

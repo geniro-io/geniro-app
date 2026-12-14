@@ -3,6 +3,7 @@ import {
   asString,
   parseJsonColumn,
 } from '../../agents/utils/json-util';
+import { keychainRefusal } from '../../agents/utils/keychain-refusal';
 import { redactSecrets } from '../../diagnostics/utils/redact';
 import type {
   CalleePoolAttempt,
@@ -255,7 +256,7 @@ export function preferredMemberSkipNote(
   if (spend !== null) {
     const until = new Date(spend.until).toISOString();
     if (spend.signedOut) {
-      return `member ${preferred} is signed out — name member: ${preferred} on the call to try it now, or sign its profile in again in Geniro; otherwise it is tried again from ${until}.`;
+      return `member ${preferred} could not sign in — name member: ${preferred} on the call to try it now, or see its profile in Geniro's Settings → Agents; otherwise it is tried again from ${until}.`;
     }
     return spend.standing === 'limit'
       ? `member ${preferred} hit a usage limit; it is tried again from ${until}.`
@@ -308,12 +309,16 @@ export function poolHandOffNotice(
   outcome: CalleeTurnOutcome,
   scope: 'call' | 'turn' = 'call',
   preferred: number | null = null,
+  /** The CLI macOS refused its saved login, when that is why the member could not sign in. */
+  keychainRefused: string | null = null,
 ): string {
   const why =
     outcome.failureClass === 'rate_limited'
       ? `hit a usage limit${outcome.resetsAt !== null ? ` (resets ${outcome.resetsAt})` : ''}`
       : outcome.failureClass === 'auth_expired'
-        ? 'is signed out'
+        ? keychainRefused === null
+          ? 'is not signed in'
+          : `could not sign in: ${keychainRefusal(keychainRefused)} Restarting your Mac usually fixes it; then press Re-check in Settings → Agents`
         : 'failed before doing any work';
   const back =
     from === preferred

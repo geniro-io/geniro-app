@@ -94,6 +94,7 @@ function draw(
   rows: readonly SignInRow[],
   login: CliLoginController,
   remote = false,
+  onRecheck: () => Promise<boolean> = () => Promise.resolve(false),
 ): void {
   act(() =>
     root.render(
@@ -103,6 +104,7 @@ function draw(
           login={login}
           profiles={[{ dir: '/cfg/two', name: 'Work' } as never]}
           registryApi={remote ? null : registryApi}
+          onRecheck={onRecheck}
           remote={remote}
         />
       </AgentIdentityContext.Provider>,
@@ -232,6 +234,79 @@ describe('SignInsCard', () => {
       ).not.toBeNull();
     }
   });
+
+  it.each([false, true])(
+    'asks macOS again instead of signing in while it refuses the saved login (phone: %s)',
+    async (remote) => {
+      const login = controller();
+      const onRecheck = vi.fn(() => Promise.resolve(true));
+      draw([{ ...account, loginUnreadable: true }], login, remote, onRecheck);
+
+      expect(logInButtons()).toHaveLength(0);
+      expect(
+        container.querySelector('[data-slot="keychain-unreadable"]')
+          ?.textContent,
+      ).toContain('You are probably still signed in');
+
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>('[data-slot="sign-ins-recheck"]')!
+          .click();
+      });
+      expect(onRecheck).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agent: 'cursor-agent',
+          configDir: '/cfg/two',
+        }),
+      );
+      expect(container.textContent).toContain('macOS still refuses it.');
+      expect(login.start).not.toHaveBeenCalled();
+    },
+  );
+
+  describe.each([false, true])(
+    'after a sign-in that failed (phone: %s)',
+    (remote) => {
+      const failedWith = (over: Partial<LoginSessionDto>): CliLoginController =>
+        controller({
+          login: {
+            kind: 'cursor-agent',
+            session: {
+              id: 's1',
+              agent: 'cursor-agent',
+              status: 'failed',
+              url: null,
+              message: 'Login failed: 403',
+              ...over,
+            },
+            server: null,
+            configDir: '/cfg/two',
+          },
+        });
+
+      it('names the Keychain with Re-check, and neither the old reason nor Log in, once macOS refuses the saved login', () => {
+        draw(
+          [{ ...account, loginUnreadable: true }],
+          failedWith({ overtakenBy: 'keychain' }),
+          remote,
+        );
+        expect(
+          container.querySelector('[data-slot="keychain-unreadable"]'),
+        ).not.toBeNull();
+        expect(
+          container.querySelector('[data-slot="sign-ins-recheck"]'),
+        ).not.toBeNull();
+        expect(container.textContent).not.toContain('403');
+        expect(logInButtons()).toHaveLength(0);
+      });
+
+      it('keeps why it failed while the account is signed out', () => {
+        draw([account], failedWith({}), remote);
+        expect(container.textContent).toContain('403');
+        expect(logInButtons()).toHaveLength(1);
+      });
+    },
+  );
 
   it('on a phone offers the account sign-in and sends a server to the Mac', () => {
     draw([account, cliServer, registry], controller(), true);

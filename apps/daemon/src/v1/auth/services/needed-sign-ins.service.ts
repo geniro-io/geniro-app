@@ -34,8 +34,17 @@ export class NeededSignInsService {
       return true;
     });
     return {
-      accounts: unique.filter(({ agent, configDir }) =>
-        this.signIns.isSignedOut(agent, configDir),
+      accounts: unique
+        .filter(({ agent, configDir }) =>
+          this.signIns.isSignedOut(agent, configDir),
+        )
+        .map(({ agent, configDir }) => ({
+          agent,
+          configDir,
+          loginUnreadable: this.signIns.isUnreadable(agent, configDir),
+        })),
+      working: unique.filter(({ agent, configDir }) =>
+        this.signIns.isSignedIn(agent, configDir),
       ),
       mcpServers: unique.flatMap(({ agent, configDir }): NeededMcpSignIn[] =>
         (this.mcp.knownStatus(agent, configDir).servers ?? [])

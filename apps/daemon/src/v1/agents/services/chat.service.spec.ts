@@ -133,6 +133,7 @@ import { FakeContextWindowStore } from './__tests__/fake-context-window-store';
 import { FakeDelegateSpendStore } from './__tests__/fake-delegate-spend-store';
 import { FakeUnrecordedSpendStore } from './__tests__/fake-unrecorded-spend-store';
 import { UnknownAgentVersion } from './__tests__/unknown-agent-version';
+import { AccountSignIns } from './account-sign-ins.service';
 import { ActionBroker } from './action.broker';
 import { ActionCommandRegistry } from './action-command.registry';
 import { ActionPublishService } from './action-publish.service';
@@ -1332,6 +1333,7 @@ function setup(
     browser?: BrowserBroker;
     /** Which runs are this profile's, when a test copies one in. */
     profiles?: ProfileIdentityService;
+    signIns?: AccountSignIns;
     /** Where a wake the chat raises outside its turn is published. */
     hostWakes?: HostWakeBus;
     /** Where the chat reports the rows it could not write, when a test watches. */
@@ -1696,6 +1698,7 @@ function setup(
     opts.mcpGrants,
     opts.hostWakes,
     opts.profiles,
+    opts.signIns,
   );
   // Nest calls this for us in production; a hand-built service gets it here so
   // every spec runs against the same wiring rather than a subset of it.
@@ -4770,6 +4773,80 @@ describe('ChatService', () => {
         expect(cursor.handles).toHaveLength(2);
       });
 
+      it('holds the queue’s own send back while its account is signed out, and lets a press through', async () => {
+        const signIns = new AccountSignIns();
+        const { service, cursor } = setup({ signIns });
+        const run = await asking(service);
+        await settle(cursor);
+        signIns.lapsedOn('cursor-agent', null);
+
+        const queued = () =>
+          service.sendMessage(run.id, 'queued earlier', [], {
+            waitForAnswer: true,
+          });
+        await expect(queued()).rejects.toMatchObject({
+          errorCode: 'RUN_AWAITS_SIGN_IN',
+          statusCode: 409,
+        });
+        expect(cursor.handles).toHaveLength(1);
+
+        signIns.signedIn('cursor-agent', null);
+        await queued();
+        await drain();
+        expect(cursor.handles).toHaveLength(2);
+        await settle(cursor);
+
+        signIns.lapsedOn('cursor-agent', null);
+        await service.sendMessage(run.id, 'sent now');
+        await drain();
+        expect(cursor.handles).toHaveLength(3);
+      });
+
+      it('holds the queue’s own send back after a start until the account has been read, then by its reason', async () => {
+        const signIns = new AccountSignIns();
+        const { service, claude, runDao } = setup({ signIns });
+        const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+        runDao.runs.get(run.id)!.status = 'completed';
+        const queued = () =>
+          service.sendMessage(run.id, 'queued before the restart', [], {
+            waitForAnswer: true,
+          });
+        const reading = (login: 'unreadable' | 'signed-in', at: number) =>
+          signIns.readAccounts(
+            [{ agent: 'claude', configDir: null, login }],
+            at,
+          );
+
+        await expect(queued()).rejects.toMatchObject({
+          errorCode: 'RUN_AWAITS_SIGN_IN',
+        });
+        reading('unreadable', 1);
+        await expect(queued()).rejects.toMatchObject({
+          errorCode: 'RUN_AWAITS_SIGN_IN',
+          message: expect.stringContaining('Keychain'),
+        });
+        expect(claude.handles).toHaveLength(0);
+
+        reading('signed-in', 2);
+        await queued();
+        await drain();
+        expect(claude.handles).toHaveLength(1);
+      });
+
+      it('hands the queue’s own send to a turn already running, signed out or not', async () => {
+        const signIns = new AccountSignIns();
+        const { service, claude } = setup({ signIns });
+        const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+        await service.sendMessage(run.id, 'hi');
+        signIns.lapsedOn('claude', null);
+
+        await service.sendMessage(run.id, 'and this', [], {
+          waitForAnswer: true,
+        });
+
+        expect(claude.handles[0]!.sendUserMessage).toHaveBeenCalledTimes(1);
+      });
+
       it('puts a standing card back in the registry at boot', async () => {
         // The registry is in memory and a deferred card leaves the daemon with
         // no turn in flight, so the idle shutdown routinely takes the process
@@ -7645,12 +7722,13 @@ describe('ChatService', () => {
       await drain();
       expect(claude.start).not.toHaveBeenCalled();
 
+      const refused = expect(sending).rejects.toThrow(
+        /archived while the turn was starting/,
+      );
       const archiving = service.archive(run.id);
       await drain();
       release();
-      await expect(sending).rejects.toThrow(
-        /archived while the turn was starting/,
-      );
+      await refused;
       await archiving;
 
       // Never spawned, and the chat is shelved rather than destroyed.
@@ -7684,15 +7762,16 @@ describe('ChatService', () => {
               releaseArchive = () => resolve();
             })
           : undefined;
+      const refused = expect(sending).rejects.toThrow(
+        /archived while the turn was starting/,
+      );
       const archiving = service.archive(run.id);
       await drain();
       // The row still says NOT archived — so nothing but the Set can refuse.
       expect(runDao.runs.get(run.id)?.archivedAt ?? null).toBeNull();
 
       release();
-      await expect(sending).rejects.toThrow(
-        /archived while the turn was starting/,
-      );
+      await refused;
       releaseArchive();
       await archiving;
       expect(claude.start).not.toHaveBeenCalled();
@@ -10600,10 +10679,8 @@ describe('ChatService', () => {
     });
 
     it('forgets a Stop pressed at a turn that never started', async () => {
-      // A Stop inside the claim→register window is accepted before there is a
-      // process — and a turn that then fails to spawn has no terminal event
-      // to consume it. Carried over, it made the NEXT turn's shutdown read as
-      // the user's Stop.
+      // Such a turn has no terminal event to consume the Stop: carried over, it
+      // would make the NEXT turn's shutdown read as the user's.
       const { service, runDao, registry, claude } = setup();
       const run = await service.createChat({ agentKind: 'claude', cwd: dir });
       const release = claude.stallBeforeSpawn();
@@ -10612,11 +10689,9 @@ describe('ChatService', () => {
       await expect(service.cancel(run.id)).resolves.toEqual({
         cancelled: true,
       });
-      claude.start.mockImplementationOnce(() => {
-        throw new Error('spawn failed');
-      });
+      await first;
       release();
-      await expect(first).rejects.toThrow('spawn failed');
+      await drain();
 
       await service.sendMessage(run.id, 'again');
       await drain();
@@ -10648,7 +10723,7 @@ describe('ChatService', () => {
     await drain();
   });
 
-  it('closes a session cancelled before its turn was registered, then resumes on a fresh process', async () => {
+  it('starts no process for a turn stopped before its agent started, then runs the next message', async () => {
     const { service, claude, runDao } = setup();
     const run = await service.createChat({ agentKind: 'claude', cwd: dir });
     const release = claude.stallBeforeSpawn();
@@ -10656,18 +10731,15 @@ describe('ChatService', () => {
     await drain();
 
     expect(await service.cancel(run.id)).toEqual({ cancelled: true });
-    release();
     await sending;
-    expect(claude.sessions[0]?.closed).toBe(true);
-    expect(claude.handles[0]?.cancel).toHaveBeenCalledOnce();
-    claude.emit({ type: 'turn_cancelled' });
-    claude.finish();
+    release();
     await drain();
+    expect(claude.sessions).toHaveLength(0);
     expect((await runDao.getById(run.id))?.status).toBe('cancelled');
 
     await service.sendMessage(run.id, 'continue');
-    expect(claude.sessions).toHaveLength(2);
-    expect(claude.sessions[1]?.closed).toBe(false);
+    expect(claude.sessions).toHaveLength(1);
+    expect(claude.sessions[0]?.closed).toBe(false);
     claude.finish();
     await drain();
   });
@@ -14635,6 +14707,83 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(startArg.readOnly).toBe(true);
     expect(startArg.mcpGateway).toBeUndefined();
     expect(startArg.mcpDisabled).toBeUndefined();
+  });
+
+  it('ends a chat at once when Stop is pressed before its agent has started, and starts no agent afterwards', async () => {
+    let release!: () => void;
+    const held = new Promise<{ servers: string[]; cliOff: string[] }>(
+      (resolve) => {
+        release = () => resolve({ servers: [], cliOff: [] });
+      },
+    );
+    const forTurn = vi.fn(() => held);
+    const gateway = new McpGatewayDirectory();
+    gateway.use({
+      forTurn,
+      forPlace: () => Promise.resolve({ servers: [], cliOff: [] }),
+    });
+    const { service, claude, runDao, itemDao } = setup({ mcpGateway: gateway });
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    const sending = service.sendMessage(run.id, 'hi');
+    await vi.waitFor(() => expect(forTurn).toHaveBeenCalled());
+
+    expect(await service.cancel(run.id)).toEqual({ cancelled: true });
+
+    expect(await sending).toMatchObject({ kind: 'message', role: 'user' });
+    expect(runDao.runs.get(run.id)?.status).toBe('cancelled');
+    expect(itemDao.items.map((item) => item.kind)).toEqual([
+      'message',
+      'turn_cancelled',
+    ]);
+    release();
+    await held;
+    expect(claude.start).not.toHaveBeenCalled();
+
+    const next = service.sendMessage(run.id, 'again');
+    await next;
+    expect(claude.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts the carried summary back and starts no agent when Stop lands on the last wait before it', async () => {
+    const { service, claude, runDao } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await runDao.setPendingContext(run.id, 'we agreed on plan B');
+    const release = claude.stallBeforeSpawn();
+    const sending = service.sendMessage(run.id, 'hi');
+    await vi.waitFor(() =>
+      expect(runDao.runs.get(run.id)?.status).toBe('running'),
+    );
+
+    await service.cancel(run.id);
+    await sending;
+
+    expect(runDao.runs.get(run.id)?.status).toBe('cancelled');
+    expect(runDao.runs.get(run.id)?.pendingContext).toBe('we agreed on plan B');
+    release();
+    await drain();
+    expect(claude.start).not.toHaveBeenCalled();
+  });
+
+  it('takes the next message after a Stop before the start whose ending could not be written', async () => {
+    const { service, claude, runDao, itemDao } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    const release = claude.stallBeforeSpawn();
+    const sending = service.sendMessage(run.id, 'hi');
+    const refused = expect(sending).rejects.toThrow(
+      'the chat was stopped before the agent started',
+    );
+    await vi.waitFor(() =>
+      expect(runDao.runs.get(run.id)?.status).toBe('running'),
+    );
+    itemDao.failNextKind = 'turn_cancelled';
+
+    await service.cancel(run.id);
+    await refused;
+    release();
+
+    expect(runDao.runs.get(run.id)?.status).toBe('failed');
+    await service.sendMessage(run.id, 'again');
+    expect(claude.start).toHaveBeenCalledTimes(1);
   });
 
   it('hands the gateway a read-only turn as read-only', async () => {

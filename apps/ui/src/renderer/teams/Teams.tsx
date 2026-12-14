@@ -639,6 +639,7 @@ export function Teams({
     agentLabelOf: (agent) =>
       agentDisplayName(capabilities?.agents ?? [], agent),
     refreshKey: signInRefresh,
+    signInEvents: client,
   });
   const handlerId = team === null ? null : triggerMemberOf(team);
 
@@ -1455,6 +1456,7 @@ export function Teams({
   };
   const memberFixes = useMemberFixes({
     apis,
+    client,
     openMember,
     openSettings: (section) => onOpenSettings?.(section),
     openMemberMcp,

@@ -51,6 +51,7 @@ import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { createDaemonApis } from '../daemon-api';
+import type { DaemonClient } from '../daemon-client';
 import { PRACTICE_TIME } from '../practice/practice-content';
 import { isRemoteRuntime } from '../remote/remote-session';
 import {
@@ -58,9 +59,10 @@ import {
   ConfigProfileList,
 } from '../settings/config-profiles';
 import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
+import { SIGN_INS_ONLY_MAX_AGE_MS } from '../teams/use-sign-in-health';
 import { useSharedCapabilities } from '../use-capabilities';
 import { signInAfterInstall, useCliInstall } from '../use-cli-install';
-import { isLoginOver, useCliLogin } from '../use-cli-login';
+import { isLoginOver, loginBesideAccount, useCliLogin } from '../use-cli-login';
 import { FeatureTour } from './feature-tour';
 import type { FirstLaunch } from './first-launch';
 import { MoveInSettings } from './move-in-settings';
@@ -210,11 +212,14 @@ const METHODS = [
 export function Onboarding({
   onDone,
   identities,
+  client = null,
   rerun = false,
   onClose,
 }: {
   onDone: (destination: FirstLaunch) => void;
   identities: readonly AgentIdentityCapability[];
+  /** The live socket, which says when an account's sign-in changed. */
+  client?: DaemonClient | null;
   /** Opened again from Settings: starts at the first step whatever progress was saved. */
   rerun?: boolean;
   /** Offered as Close setup; first-run onboarding has no way out but finishing. */
@@ -424,9 +429,24 @@ export function Onboarding({
       (kind) => configDirCapability.unavailableReasonFor(kind) === null,
     ),
   );
-  const login = useCliLogin(apis, () => {
-    void refreshClis();
-  });
+  const login = useCliLogin(
+    apis,
+    () => {
+      void refreshClis();
+    },
+    client,
+  );
+  const ownLogin = loginBesideAccount(login.login);
+  useEffect(
+    () =>
+      client?.onSignInsChanged(() => {
+        void window.geniro
+          .detectClis({ maxAgeMs: SIGN_INS_ONLY_MAX_AGE_MS })
+          .then(setClis)
+          .catch(() => undefined);
+      }),
+    [client],
+  );
   const cliInstall = useCliInstall(async (result) => {
     const detected = await window.geniro.detectClis();
     setClis(detected);
@@ -743,10 +763,10 @@ export function Onboarding({
                       signingIn={login.starting?.kind ?? null}
                       profileScopedKinds={profileScopedKinds}
                       login={
-                        login.login
+                        ownLogin
                           ? {
-                              kind: login.login.kind,
-                              session: login.login.session,
+                              kind: ownLogin.kind,
+                              session: ownLogin.session,
                               error: login.error,
                               onSubmitCode: (code) =>
                                 void login.submitCode(code),
@@ -806,6 +826,10 @@ export function Onboarding({
                               clis?.find((cli) => cli.kind === kind)
                                 ?.profileLogins ?? {}
                             }
+                            unreadable={
+                              clis?.find((cli) => cli.kind === kind)
+                                ?.unreadableProfiles
+                            }
                             accounts={
                               clis?.find((cli) => cli.kind === kind)
                                 ?.profileAccounts ?? {}
@@ -863,11 +887,11 @@ export function Onboarding({
                           {list === null ? null : (
                             <div className="mt-[6px] pl-[38px]">{list}</div>
                           )}
-                          {login.login?.kind === kind ? (
+                          {ownLogin?.kind === kind ? (
                             <div className="mt-[10px] pl-[40px]">
                               <CliLoginProgress
                                 variant="inline"
-                                session={login.login.session}
+                                session={ownLogin.session}
                                 error={login.error}
                                 onSubmitCode={(code) =>
                                   void login.submitCode(code)

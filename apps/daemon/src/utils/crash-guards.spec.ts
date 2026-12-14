@@ -3,7 +3,11 @@ import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SHUTDOWN_DRAIN_MS } from '../v1/agents/services/process-registry';
-import { installCrashGuards, UNCAUGHT_FAILSAFE_EXIT_MS } from './crash-guards';
+import {
+  guardOutputStreams,
+  installCrashGuards,
+  UNCAUGHT_FAILSAFE_EXIT_MS,
+} from './crash-guards';
 
 /**
  * A fake process target so the guards never touch the spec's own process
@@ -250,5 +254,25 @@ describe('installCrashGuards', () => {
     // literal stays — the pointer comment is its discoverability.
     expect(UNCAUGHT_FAILSAFE_EXIT_MS).toBeGreaterThan(SHUTDOWN_DRAIN_MS);
     expect(UNCAUGHT_FAILSAFE_EXIT_MS).toBeLessThan(7000);
+  });
+});
+
+describe('guardOutputStreams', () => {
+  it('keeps a write error from being thrown and reports each stream once', () => {
+    const stdout = new EventEmitter();
+    const stderr = new EventEmitter();
+    const onLost = vi.fn();
+    guardOutputStreams(onLost, { stdout, stderr });
+    const closed = new Error('write EPIPE');
+    const full = new Error('write ENOSPC');
+
+    stdout.emit('error', closed);
+    stdout.emit('error', closed);
+    stderr.emit('error', full);
+
+    expect(onLost.mock.calls).toEqual([
+      ['stdout', closed],
+      ['stderr', full],
+    ]);
   });
 });

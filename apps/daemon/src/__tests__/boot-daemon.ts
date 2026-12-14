@@ -74,11 +74,13 @@ export function seedProfile(
  * rather than an in-suite container: the suite's transform carries no decorator
  * metadata, and the swc-node loader `daemon:dev` uses does. `env` is laid over
  * the launch's own, as the supervisor's settings (`GENIRO_CLI_PATHS`) or a
- * stand's switch would be.
+ * stand's switch would be. `unreadOutput` closes both of its output pipes at
+ * the spawn, as a desktop app that died does; readiness is then its pidfile.
  */
 export async function bootDaemon(
   userData: string,
   env: Record<string, string> = {},
+  { unreadOutput = false }: { unreadOutput?: boolean } = {},
 ): Promise<BootedDaemon> {
   // A test past its timeout runs on: it must not boot onto a profile its
   // cleanup removed, which the daemon would only create again.
@@ -102,6 +104,14 @@ export async function bootDaemon(
   child.once('error', () => running.delete(child));
   child.stdout?.on('data', (chunk: Buffer) => (output += String(chunk)));
   child.stderr?.on('data', (chunk: Buffer) => (output += String(chunk)));
+  if (unreadOutput) {
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+  }
+  const isReady = (): boolean =>
+    unreadOutput
+      ? existsSync(join(userData, 'daemon.json'))
+      : output.includes('GENIRO_DAEMON_READY');
 
   await new Promise<void>((resolve, reject) => {
     const settle = (error: Error | null) => {
@@ -117,7 +127,7 @@ export async function bootDaemon(
       }
     };
     const poll = setInterval(() => {
-      if (output.includes('GENIRO_DAEMON_READY')) {
+      if (isReady()) {
         settle(null);
       }
     }, 100);

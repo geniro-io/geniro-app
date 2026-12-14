@@ -3035,6 +3035,44 @@ describe('CallBroker — what a call is really doing', () => {
     });
   });
 
+  it('counts only what the callee itself produced as its last output, never a message it was sent', async () => {
+    const { broker, items } = harness({ launch: 'defer' });
+    await asyncCall(broker);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    broker.noteCalleeActivity('run-1', 'call-1');
+    const spoke = activity(broker)?.lastOutputAt;
+    expect(spoke).not.toBeNull();
+
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    const message = { call_id: 'call-1', message: 'how is it going?' };
+    expect(broker.messageAgent('run-1', 'orch', message)).toMatchObject({
+      result: { state: 'delivered' },
+    });
+    expect(activity(broker)?.lastOutputAt).toBe(spoke);
+
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(activity(broker)?.state).toBe('stalled');
+    broker.messageAgent('run-1', 'orch', message);
+    expect(activity(broker)).toMatchObject({
+      state: 'stalled',
+      lastOutputAt: spoke,
+    });
+    expect(stallRows(items)).toHaveLength(1);
+  });
+
+  it('ends the stall when another pool member takes the call over, which has produced nothing yet', async () => {
+    const { broker, items } = harness({ launch: 'defer' });
+    await asyncCall(broker);
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+
+    broker.noteCalleeHandedOn('run-1', 'call-1');
+    expect(activity(broker)).toMatchObject({
+      state: 'working',
+      lastOutputAt: null,
+    });
+    expect(stallRows(items).at(-1)).toMatchObject({ stalledCall: false });
+  });
+
   it('tells a caller still working inside its turn, and wakes an idle one, once', async () => {
     const told: string[] = [];
     const live = harness({

@@ -3252,8 +3252,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
 
   /**
    * A message_agent message that reached the callee: row, and a fresh silence
-   * window. `followUpId` is the id it rode into the turn with, kept on the row
-   * so a drop's "not delivered" row can retract it (`markMessageDropped`).
+   * window. The callee itself said nothing, so a stalled call stays stalled.
+   * `followUpId` is the id it rode into the turn with, kept on the row so a
+   * drop's "not delivered" row can retract it (`markMessageDropped`).
    */
   private recordDeliveredMessage(
     state: RunCallState,
@@ -3262,7 +3263,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     message: string,
     followUpId?: string,
   ): void {
-    this.noteCalleeActivity(state.runId, callId);
+    this.armSilenceWatch(state.runId, callId, call);
     state.capability.persistItem(
       callerNodeOf(call.owner),
       'call_answer',
@@ -5328,19 +5329,28 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       return;
     }
     call.lastOutputAt = Date.now();
-    if (call.stalledSince !== null) {
-      call.stalledSince = null;
-      call.stallShown = false;
-      // TWIN PARSER: `CallBlockEntry.stalled` in
-      // `apps/ui/src/renderer/chats/transcript-groups.ts`; with no message
-      // the row draws nothing.
-      state.capability.persistItem(call.calleeId, 'system', null, {
-        callId,
-        stalledCall: false,
-      });
-      this.announceCallsWaiting(state);
-    }
+    this.endStall(state, callId, call);
     this.armSilenceWatch(runId, callId, call);
+  }
+
+  private endStall(
+    state: RunCallState,
+    callId: string,
+    call: ActiveCall,
+  ): void {
+    if (call.stalledSince === null) {
+      return;
+    }
+    call.stalledSince = null;
+    call.stallShown = false;
+    // TWIN PARSER: `CallBlockEntry.stalled` in
+    // `apps/ui/src/renderer/chats/transcript-groups.ts`; with no message
+    // the row draws nothing.
+    state.capability.persistItem(call.calleeId, 'system', null, {
+      callId,
+      stalledCall: false,
+    });
+    this.announceCallsWaiting(state);
   }
 
   /** What every open call of a run is doing now, by call id; null for a run this broker does not hold. */
@@ -5458,8 +5468,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
           'waiting',
           call.heldSince ??
             call.turnWait?.since ??
-            call.lastOutputAt ??
-            call.turnSince,
+            Math.max(call.lastOutputAt ?? 0, call.turnSince),
           waits,
         );
   }
@@ -5810,15 +5819,17 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
    * new attempt from its start.
    */
   noteCalleeHandedOn(runId: string, callId: string): void {
-    const call = this.runs.get(runId)?.activeCalls.get(callId);
-    if (!call) {
+    const state = this.runs.get(runId);
+    const call = state?.activeCalls.get(callId);
+    if (state === undefined || call === undefined) {
       return;
     }
     call.openToolCalls.clear();
     call.turnWait = null;
     call.turnEnded = false;
     call.turnSince = Date.now();
-    this.noteCalleeActivity(runId, callId);
+    this.endStall(state, callId, call);
+    this.armSilenceWatch(runId, callId, call);
   }
 
   /**

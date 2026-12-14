@@ -147,6 +147,7 @@ export function ScriptBlock({
         collapsible
         toggleLabel="Script"
         defaultOpen={defaultOpen || holdsElement}
+        flushBody
         headerAction={
           <span className="flex items-center gap-[2px]">
             {view.code === null ? null : (

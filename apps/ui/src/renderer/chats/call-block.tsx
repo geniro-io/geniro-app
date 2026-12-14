@@ -1029,7 +1029,8 @@ export function CallActivityBlock({
       title="Team activity"
       meta={meta}
       figuresInline
-      figures={<CallTotals blocks={blocks} />}>
+      figures={<CallTotals blocks={blocks} />}
+      flushBody>
       <WorkRows>
         {blocks.map((block) => (
           <CallRow

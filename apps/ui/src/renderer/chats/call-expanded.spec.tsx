@@ -162,7 +162,9 @@ describe('an opened call row', () => {
       nested.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click(),
     );
     expect(
-      sideInsetsOf(nested.querySelector('[data-role="subagent-steps-missing"]')!),
+      sideInsetsOf(
+        nested.querySelector('[data-role="subagent-steps-missing"]')!,
+      ),
     ).toBe(1);
   });
 

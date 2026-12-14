@@ -190,6 +190,9 @@ describe('CliLoginProgress', () => {
     );
     expect(band?.classList.contains('whitespace-nowrap')).toBe(true);
     expect(band?.classList.contains('truncate')).toBe(false);
+    expect(band?.parentElement?.classList.contains('max-sm:flex-wrap')).toBe(
+      true,
+    );
   });
 
   it('shows no code field while the CLI is only waiting on the browser', () => {

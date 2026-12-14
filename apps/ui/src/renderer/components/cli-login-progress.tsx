@@ -157,7 +157,7 @@ export function CliLoginProgress({
         className={cn(
           'flex items-center',
           band ? 'gap-2 text-sm' : 'gap-1.5 text-xs',
-          !band && failed && 'max-sm:flex-wrap',
+          (band || failed) && 'max-sm:flex-wrap',
         )}>
         {over ? (
           session.status === 'succeeded' ? (

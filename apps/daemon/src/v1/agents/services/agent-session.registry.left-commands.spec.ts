@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,13 +5,14 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { liveProcesses } from '../../../__tests__/live-processes';
 import type { AgentEvent } from '../adapters/adapter.types';
 import {
   type ChildJournalFile,
   configureChildJournal,
   resetChildJournal,
 } from '../utils/child-journal';
-import { scanPlainTable } from '../utils/run-process-scan';
+import { type PlainProcess, scanPlainTable } from '../utils/run-process-scan';
 import { defaultSpawn, type SpawnFn } from '../utils/spawn-cli';
 import { SessionfulAdapter } from './__tests__/sessionful-adapter';
 import { ActionCommandRegistry } from './action-command.registry';
@@ -58,18 +58,13 @@ const spawnFakeCli: SpawnFn = (_command, _args, options) =>
     env: { ...options.env, ELECTRON_RUN_AS_NODE: '1' },
   });
 
-/** The live rows whose command line contains `needle`. */
-function running(needle: string): { pid: number; args: string }[] {
-  const out = execFileSync('ps', ['-axww', '-o', 'pid=,args='], {
-    encoding: 'utf8',
-    env: { ...process.env, LC_ALL: 'C' },
-  });
-  return out
-    .split('\n')
-    .map((line) => /^\s*(\d+)\s+(.*)$/.exec(line))
-    .filter((match): match is RegExpExecArray => match !== null)
-    .map((match) => ({ pid: Number(match[1]), args: match[2] ?? '' }))
-    .filter((row) => row.args.includes(needle) && row.pid !== process.pid);
+/** The live rows whose command line contains any of `needles`. */
+async function running(...needles: string[]): Promise<PlainProcess[]> {
+  return (await liveProcesses()).filter(
+    (row) =>
+      row.pid !== process.pid &&
+      needles.some((needle) => row.args.includes(needle)),
+  );
 }
 
 /**
@@ -78,12 +73,25 @@ function running(needle: string): { pid: number; args: string }[] {
  */
 const isCommand = (args: string): boolean =>
   args === `/bin/sh -c ${COMMAND}` || args === `sleep ${SECONDS}`;
-const commandRows = () =>
-  running(`sleep ${SECONDS}`).filter((row) => isCommand(row.args));
+const commandRows = async () =>
+  (await running(`sleep ${SECONDS}`)).filter((row) => isCommand(row.args));
 
-async function waitFor(condition: () => boolean, ms: number): Promise<void> {
+async function killLeftovers(): Promise<void> {
+  for (const row of await running(`sleep ${SECONDS}`, MCP_MARK)) {
+    try {
+      process.kill(row.pid, 'SIGKILL');
+    } catch {
+      // Already gone.
+    }
+  }
+}
+
+async function waitFor(
+  condition: () => boolean | Promise<boolean>,
+  ms: number,
+): Promise<void> {
   const deadline = Date.now() + ms;
-  while (!condition() && Date.now() < deadline) {
+  while (!(await condition()) && Date.now() < deadline) {
     await sleep(50);
   }
 }
@@ -117,10 +125,12 @@ describe('a CLI that dies without stopping its background commands', () => {
       // `sleep` itself is the one whose line does NOT carry the reported
       // command — only its `/bin/sh` parent's does.
       await waitFor(
-        () => commandRows().length === 2 && running(MCP_MARK).length >= 1,
+        async () =>
+          (await commandRows()).length === 2 &&
+          (await running(MCP_MARK)).length >= 1,
         10_000,
       );
-      expect(commandRows()).toHaveLength(2);
+      expect(await commandRows()).toHaveLength(2);
       // A command is in hand once the session has recorded where it runs; a
       // CLI dying before that is outside what this guards.
       await waitFor(() => readTheCommand, 5_000);
@@ -132,21 +142,12 @@ describe('a CLI that dies without stopping its background commands', () => {
 
       // A crash, an OOM kill, a Force Quit: the CLI's own shutdown never runs.
       process.kill(cli as number, 'SIGKILL');
-      await waitFor(() => commandRows().length === 0, 10_000);
+      await waitFor(async () => (await commandRows()).length === 0, 10_000);
 
-      expect(commandRows().map((row) => row.args)).toEqual([]);
-      expect(running(MCP_MARK)).toHaveLength(1);
+      expect((await commandRows()).map((row) => row.args)).toEqual([]);
+      expect(await running(MCP_MARK)).toHaveLength(1);
     } finally {
-      for (const row of [
-        ...running(`sleep ${SECONDS}`),
-        ...running(MCP_MARK),
-      ]) {
-        try {
-          process.kill(row.pid, 'SIGKILL');
-        } catch {
-          // Already gone.
-        }
-      }
+      await killLeftovers();
     }
   }, 30_000);
 });
@@ -154,18 +155,15 @@ describe('a CLI that dies without stopping its background commands', () => {
 describe('the command groups a CLI recorded, in the child journal', () => {
   let dir: string | null = null;
 
-  afterEach(() => {
+  afterEach(async () => {
     resetChildJournal();
-    for (const row of [...running(`sleep ${SECONDS}`), ...running(MCP_MARK)]) {
-      try {
-        process.kill(row.pid, 'SIGKILL');
-      } catch {
-        // Already gone.
+    try {
+      await killLeftovers();
+    } finally {
+      if (dir !== null) {
+        rmSync(dir, { recursive: true, force: true });
+        dir = null;
       }
-    }
-    if (dir !== null) {
-      rmSync(dir, { recursive: true, force: true });
-      dir = null;
     }
   });
 
@@ -197,18 +195,17 @@ describe('the command groups a CLI recorded, in the child journal', () => {
       listProcessGroupsFn: scanPlainTable,
     });
     registry.startTurn('run-1', adapter, { prompt: 'p', cwd: tmpdir() }, noop);
-    await waitFor(() => commandRows().length === 2, 10_000);
-    await waitFor(
-      () =>
-        (read(path).commandGroups ?? []).some((entry) =>
-          entry.groups.some((group) =>
-            group.members.some((member) =>
-              commandRows().some((row) => row.pid === member.pid),
-            ),
+    await waitFor(async () => (await commandRows()).length === 2, 10_000);
+    await waitFor(async () => {
+      const rows = await commandRows();
+      return (read(path).commandGroups ?? []).some((entry) =>
+        entry.groups.some((group) =>
+          group.members.some((member) =>
+            rows.some((row) => row.pid === member.pid),
           ),
         ),
-      5_000,
-    );
+      );
+    }, 5_000);
     const entry = read(path).commandGroups?.[0];
     expect(entry?.runId).toBe('run-1');
     return { registry, entry };
@@ -220,12 +217,13 @@ describe('the command groups a CLI recorded, in the child journal', () => {
 
     process.kill(registry.peek('run-1')?.pid as number, 'SIGKILL');
     await waitFor(
-      () =>
-        commandRows().length === 0 && read(path).commandGroups?.length === 0,
+      async () =>
+        (await commandRows()).length === 0 &&
+        read(path).commandGroups?.length === 0,
       10_000,
     );
 
-    expect(commandRows()).toEqual([]);
+    expect(await commandRows()).toEqual([]);
     expect(read(path).commandGroups).toEqual([]);
   }, 30_000);
 
@@ -243,12 +241,14 @@ describe('the command groups a CLI recorded, in the child journal', () => {
       ).stopLeftGroups(runId, groups),
     ).reap();
     await waitFor(
-      () => commandRows().length === 0 && running(MCP_MARK).length === 0,
+      async () =>
+        (await commandRows()).length === 0 &&
+        (await running(MCP_MARK)).length === 0,
       10_000,
     );
 
-    expect(commandRows()).toEqual([]);
-    expect(running(MCP_MARK)).toEqual([]);
+    expect(await commandRows()).toEqual([]);
+    expect(await running(MCP_MARK)).toEqual([]);
   }, 30_000);
 
   it('leaves a journaled group alone once its recorded members are not the processes running now', async () => {
@@ -286,7 +286,7 @@ describe('the command groups a CLI recorded, in the child journal', () => {
     await waitFor(() => stopped.length === 1, 10_000);
 
     expect(stopped).toEqual([[]]);
-    expect(commandRows()).toHaveLength(2);
+    expect(await commandRows()).toHaveLength(2);
     void registry.closeAll();
   }, 30_000);
 });

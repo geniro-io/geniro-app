@@ -12,6 +12,7 @@ import {
 } from '@mikro-orm/sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { liveProcesses } from '../../__tests__/live-processes';
 import { readRunStageProgress } from '../../v1/agents/utils/stage-progress';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
 import { Goal } from '../../v1/runs/entity/goal.entity';
@@ -121,20 +122,20 @@ describe('UiFixturesSeeder', () => {
   }
 
   it('starts no process when asked to seed without one', async () => {
-    const running = (): boolean =>
-      execFileSync('ps', ['-axo', 'command='], { encoding: 'utf8' }).includes(
-        `live-log ${join(dir, 'geniro.db')}`,
+    const running = async (): Promise<boolean> =>
+      (await liveProcesses()).some((row) =>
+        row.args.includes(`live-log ${join(dir, 'geniro.db')}`),
       );
     vi.stubEnv('GENIRO_SEED_NO_PROCESSES', '1');
     try {
       await seed();
-      expect(running()).toBe(false);
+      expect(await running()).toBe(false);
     } finally {
       vi.unstubAllEnvs();
     }
 
     await seed();
-    expect(running()).toBe(true);
+    expect(await running()).toBe(true);
   });
 
   it('files two groups of chats and leaves the rest loose', async () => {

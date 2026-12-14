@@ -26,6 +26,7 @@ import type {
   SeqRange,
   WireRow,
 } from '../chat.types';
+import { idBatches } from '../utils/id-batches';
 import { PULL_REQUEST_NAMING_KINDS } from '../utils/pull-request-capture';
 import { ItemDao } from './item.dao';
 import { RunDao } from './run.dao';
@@ -1388,6 +1389,85 @@ describe('ItemDao (in-memory sqlite)', () => {
 
     it('sends no statement for no window', async () => {
       expect(await statementsOf(() => dao.ownFlowRows([]))).toBe(0);
+    });
+  });
+
+  describe('newestSeqPerRun', () => {
+    async function run(...ids: string[]): Promise<void> {
+      await orm.em.fork().insertMany(
+        Run,
+        ids.map((id) => ({
+          id,
+          status: 'completed' as const,
+          createdAt: new Date(1_000),
+          updatedAt: new Date(1_000),
+        })),
+      );
+    }
+
+    it('answers each run’s highest seq whatever wrote it, and leaves a run with no rows out', async () => {
+      await run('run-a', 'run-b', 'run-c');
+      await insert('run-a', 4, 'message');
+      await insert('run-a', 2, 'turn_complete');
+      await insert(
+        'run-a',
+        7,
+        'tool_call',
+        JSON.stringify({ name: 'Bash', callId: 'call-1' }),
+      );
+      await insert('run-b', 3, 'status');
+
+      expect([
+        ...(await dao.newestSeqPerRun(['run-a', 'run-b', 'run-c', 'run-a'])),
+      ]).toEqual([
+        ['run-a', 7],
+        ['run-b', 3],
+      ]);
+    });
+
+    it('reads a long list in batches, and sends no statement for no run', async () => {
+      const ids = Array.from({ length: 1_201 }, (_, i) => `run-${i}`);
+      await run(...ids);
+      await orm.em.fork().insertMany(
+        Item,
+        ids.map((runId, i) => ({
+          id: `${runId}-row`,
+          runId,
+          seq: i,
+          kind: 'message' as const,
+          payload: '{}',
+          createdAt: new Date(1_000),
+          updatedAt: new Date(1_000),
+        })),
+      );
+
+      const seqs = await dao.newestSeqPerRun(ids);
+
+      expect(seqs.size).toBe(1_201);
+      expect(seqs.get('run-1200')).toBe(1_200);
+      expect(await statementsOf(() => dao.newestSeqPerRun(ids))).toBe(
+        idBatches(ids).length,
+      );
+      expect(await statementsOf(() => dao.newestSeqPerRun([]))).toBe(0);
+    });
+
+    it('takes each run’s seq from an index, never a walk of the items', async () => {
+      await run('run-a');
+      const { sent, stop } = await recordSentStatements(orm);
+      await dao.newestSeqPerRun(['run-a']);
+      stop();
+
+      const { sql, params } = sent[0]!;
+      const plan = (
+        await orm.em
+          .getConnection()
+          .execute<{ detail: string }[]>(`explain query plan ${sql}`, params)
+      )
+        .map((step) => step.detail)
+        .join(' | ');
+
+      expect(plan).toMatch(/SEARCH i USING COVERING INDEX items_run_id/);
+      expect(plan).not.toContain('SCAN i');
     });
   });
 

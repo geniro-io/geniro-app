@@ -15,6 +15,7 @@ import {
 
 import { recordSentStatements } from '../../../db/__tests__/sent-statements';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
+import { clearSecrets, registerSecret } from '../../diagnostics/utils/redact';
 import { Item } from '../../runs/entity/item.entity';
 import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
@@ -141,15 +142,41 @@ describe('ThreadAnswerService (in-memory sqlite)', () => {
 
   it('never counts what a callee, a delegate or a callee’s tool did', async () => {
     await say(1, ANSWER);
-    await end(2);
-    await woke(3);
-    await tool(4, 'Bash', { callId: 'call-1' });
-    await say(5, `${ANSWER} ${ANSWER}`, { callId: 'call-1' });
-    await say(6, `${ANSWER} ${ANSWER}`, { parentToolUseId: 'toolu_1' });
-    await say(7, 'Still green.');
-    await end(8);
+    await row(2, 'thread_outcome');
+    await end(3);
+    await woke(4);
+    await tool(5, 'Bash', { callId: 'call-1' });
+    await say(6, `${ANSWER} ${ANSWER}`, { callId: 'call-1' });
+    await say(7, `${ANSWER} ${ANSWER}`, { parentToolUseId: 'toolu_1' });
+    await say(8, 'Still green.');
+    await end(9);
 
     expect((await answer())?.seq).toBe(1);
+  });
+
+  it('takes a short monitor line over a longer one while the work was not declared done', async () => {
+    await say(1, 'Waiting for CI: the pull request is open and green so far.');
+    await end(2);
+    await woke(3);
+    await say(4, 'CI failed: 3 tests');
+    await end(5);
+
+    expect((await answer())?.text).toBe('CI failed: 3 tests');
+    expect(await service.endedQuietly(RUN)).toBe(false);
+  });
+
+  it('masks secrets in the text a notification says and cuts it at 2000 characters', async () => {
+    registerSecret('sk-live-4242-secret', 'test-key');
+    try {
+      await say(1, `key sk-live-4242-secret ${'x'.repeat(5_000)}`);
+
+      const text = (await service.textOf(RUN))!;
+
+      expect(text).not.toContain('sk-live-4242-secret');
+      expect(text).toHaveLength(2_000);
+    } finally {
+      clearSecrets();
+    }
   });
 
   describe('a mark', () => {
@@ -321,26 +348,47 @@ describe('ThreadAnswerService (in-memory sqlite)', () => {
       expect(await service.endedQuietly(RUN)).toBe(true);
     });
 
-    it('is true for a monitor wake that said a short line', async () => {
+    async function declaredThenWoken(...turn: (() => Promise<Item>)[]) {
       await say(1, ANSWER);
-      await end(2);
-      await woke(3);
-      await say(4, 'Still green.');
-      await end(5);
+      await row(2, 'thread_outcome');
+      await end(3);
+      await woke(4);
+      for (const write of turn) {
+        await write();
+      }
+    }
+
+    it('is true for a monitor wake that said a short line, once the outcome was recorded', async () => {
+      await declaredThenWoken(
+        () => say(5, 'Still green.'),
+        () => end(6),
+      );
 
       expect(await service.endedQuietly(RUN)).toBe(true);
     });
 
     it('is false for a turn that did real work', async () => {
-      await say(1, ANSWER);
-      await end(2);
-      await woke(3);
-      await tool(4, 'Bash');
-      await say(5, 'Fixed.');
-      await end(6);
+      await declaredThenWoken(
+        () => tool(5, 'Bash'),
+        () => say(6, 'Fixed.'),
+        () => end(7),
+      );
 
       expect(await service.endedQuietly(RUN)).toBe(false);
     });
+
+    it.each(['thread_outcome', 'answer_mark'] as const)(
+      'is false for a turn that itself writes a %s',
+      async (kind) => {
+        await declaredThenWoken(
+          () => row(5, kind, { message: 'previous', nodeId: 'lead' }),
+          () => say(6, 'Still green.'),
+          () => end(7),
+        );
+
+        expect(await service.endedQuietly(RUN)).toBe(false);
+      },
+    );
 
     it('is false for the first turn, and when the rows cannot be read', async () => {
       await say(1, ANSWER);

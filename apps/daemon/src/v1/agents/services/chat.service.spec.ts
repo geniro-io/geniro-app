@@ -21657,10 +21657,7 @@ describe('ChatService — a chat on its way to becoming a team', () => {
 describe('ChatService — the settle of a turn and the thread’s answer', () => {
   const ANSWER = 'The cache is cleared: 4 keys were stale.';
 
-  async function settleOf(
-    quiet: boolean,
-    hostRow: HostRowWire | undefined,
-  ) {
+  async function settleOf(quiet: boolean, hostRow: HostRowWire | undefined) {
     const threadAnswers = {
       textOf: vi.fn(async () => ANSWER),
       endedQuietly: vi.fn(async () => quiet),

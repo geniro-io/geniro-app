@@ -1248,7 +1248,9 @@ describe('ItemDao (in-memory sqlite)', () => {
       expect(await seqs({ oldest: 2 })).toEqual([1, 2]);
       expect(await seqs({ after: 2, oldest: 2 })).toEqual([3, 4]);
       expect(await seqs({ before: 4, newest: 2 })).toEqual([2, 3]);
-      expect(await seqs({ after: 1, before: 5, newest: 10 })).toEqual([2, 3, 4]);
+      expect(await seqs({ after: 1, before: 5, newest: 10 })).toEqual([
+        2, 3, 4,
+      ]);
     });
 
     it('takes the newest seq first, then the later createdAt, then the larger id', async () => {
@@ -1298,13 +1300,7 @@ describe('ItemDao (in-memory sqlite)', () => {
     });
 
     it('answers a tool call by its name alone, and any other row with its payload', async () => {
-      await row(
-        'run-a',
-        0,
-        'message',
-        { text: 'looking' },
-        'assistant',
-      );
+      await row('run-a', 0, 'message', { text: 'looking' }, 'assistant');
       await row('run-a', 1, 'tool_call', {
         name: 'Mcp__Geniro__Move_Stage',
         input: { stage: 'build' },
@@ -1347,7 +1343,9 @@ describe('ItemDao (in-memory sqlite)', () => {
 
       expect(plans).toHaveLength(1);
       expect(
-        plans[0]!.match(/SEARCH items USING INDEX items_run_id_kind_seq_index/g),
+        plans[0]!.match(
+          /SEARCH items USING INDEX items_run_id_kind_seq_index/g,
+        ),
       ).toHaveLength(2);
       expect(plans[0]).not.toContain('SCAN items');
     });

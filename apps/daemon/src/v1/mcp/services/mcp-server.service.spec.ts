@@ -4998,7 +4998,14 @@ describe('McpServerService — what the descriptions tell a model', () => {
 
     expect(alone.isError).not.toBe(true);
     expect(calls).toEqual([
-      ['mark', 'run-1', 'manager', 'manager', 'previous', { scriptCallId: 'x1#2' }],
+      [
+        'mark',
+        'run-1',
+        'manager',
+        'manager',
+        'previous',
+        { scriptCallId: 'x1#2' },
+      ],
     ]);
 
     calls.length = 0;
@@ -5008,7 +5015,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       ctx,
     );
 
-    expect(calls.map(([which]) => which)).toEqual(['mark', 'thread']);
+    expect(calls.map(([which]) => which)).toEqual(['thread', 'mark']);
     expect(JSON.stringify(both)).toContain('outcome 10');
     expect(JSON.stringify(both)).toContain('end this turn with');
 
@@ -5022,6 +5029,16 @@ describe('McpServerService — what the descriptions tell a model', () => {
     expect(bad).toMatchObject({ isError: true });
     expect(calls).toEqual([]);
 
+    calls.length = 0;
+    const incomplete = await tool.call(
+      HOST_RECORD_OUTCOME_TOOL,
+      { answer: 'final', outcome: 'success' },
+      ctx,
+    );
+
+    expect(incomplete).toMatchObject({ isError: true });
+    expect(calls).toEqual([]);
+
     mark = { status: 'refused', reason: 'you are answering a call' };
     const refused = await tool.call(
       HOST_RECORD_OUTCOME_TOOL,
@@ -5029,9 +5046,18 @@ describe('McpServerService — what the descriptions tell a model', () => {
       ctx,
     );
 
-    expect(refused).toMatchObject({ isError: true });
+    expect(JSON.stringify(refused)).toContain('outcome 10');
     expect(JSON.stringify(refused)).toContain('you are answering a call');
-    expect(calls.map(([which]) => which)).toEqual(['mark']);
+    expect(calls.map(([which]) => which)).toEqual(['thread', 'mark']);
+
+    calls.length = 0;
+    const refusedAlone = await tool.call(
+      HOST_RECORD_OUTCOME_TOOL,
+      { answer: 'final' },
+      ctx,
+    );
+
+    expect(refusedAlone).toMatchObject({ isError: true });
   });
 
   it('keeps record_outcome from standing in for a reply or a team note, and from taking the question count', async () => {

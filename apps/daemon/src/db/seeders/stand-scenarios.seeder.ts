@@ -2591,17 +2591,16 @@ function writeInboxCards(
       ] satisfies SeedItem[]
     ).map(leadOf),
   });
-  writeChat(em, {
+  writeFinishedThread(em, cwd, {
     id: 'stand-inbox-unmarked',
     title: 'Watch the export job',
     minutesAgo: 58,
-    cwd,
-    items: [
-      say('Run the export job and watch its first night.'),
-      reply(
-        'The export job ran overnight: 1,297 invoices written for March, the manifest matches, and no row was skipped. The next run starts at 02:00.',
-      ),
-      turnComplete(),
+    before: [say('Run the export job and watch its first night.')],
+    summary: 'The export job ran overnight and its manifest matches.',
+    report:
+      'The export job ran overnight: 1,297 invoices written for March, the manifest matches, and no row was skipped. The next run starts at 02:00.',
+    recordedAfter: true,
+    after: [
       {
         kind: 'system',
         payload: {

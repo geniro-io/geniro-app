@@ -625,7 +625,14 @@ describe('CommandCenterService.board', () => {
 
     const at = new Date('2026-11-27T10:00:00.000Z');
     const say = (seq: number, text: string) =>
-      db.seedItem('finished', seq, at, 'message', { text }, { role: 'assistant' });
+      db.seedItem(
+        'finished',
+        seq,
+        at,
+        'message',
+        { text },
+        { role: 'assistant' },
+      );
     const row = (
       seq: number,
       kind: 'turn_complete' | 'system' | 'tool_call' | 'answer_mark',
@@ -646,12 +653,48 @@ describe('CommandCenterService.board', () => {
       await say(1, long);
       await mark(2);
 
-      expect(await card(done({ source: 'outcome', seq: 3, summary: 'Done.' }))).toMatchObject({
+      expect(
+        await card(done({ source: 'outcome', seq: 3, summary: 'Done.' })),
+      ).toMatchObject({
         report: long.trim(),
         answered: true,
         agentReport: null,
         later: null,
       });
+    });
+
+    it('cuts the user’s reply under the card at 2000 characters', async () => {
+      await say(1, 'a'.repeat(25_000));
+      await mark(2);
+      await row(3, 'tool_call', { name: 'Bash' });
+      await say(4, 'b'.repeat(5_000));
+      await db.seedItem(
+        'finished',
+        6,
+        new Date('2026-11-27T11:00:00.000Z'),
+        'message',
+        { text: 'c'.repeat(5_000) },
+        { role: 'user' },
+      );
+      const [answered] = await service.cardsOf(
+        null,
+        [done({ source: 'outcome', seq: 5, summary: 'Done.' })],
+        now,
+      );
+
+      expect(answered!.reply?.text).toHaveLength(2_000);
+    });
+
+    it('cuts a long answer at 20000 characters and the line under it at 2000', async () => {
+      await say(1, 'a'.repeat(25_000));
+      await mark(2);
+      await row(3, 'tool_call', { name: 'Bash' });
+      await say(4, 'b'.repeat(5_000));
+
+      const shown = await card(done());
+
+      expect(shown.report).toHaveLength(20_000);
+      expect(shown.later).toHaveLength(2_000);
     });
 
     it('keeps the answer and names real work done after it on a second line', async () => {
@@ -670,7 +713,11 @@ describe('CommandCenterService.board', () => {
     it('is the recorded outcome, with the agent’s own message beside it, while nothing is marked', async () => {
       await say(1, ANSWER);
 
-      expect(await card(done({ source: 'outcome', seq: 2, summary: 'Cache cleared.' }))).toMatchObject({
+      expect(
+        await card(
+          done({ source: 'outcome', seq: 2, summary: 'Cache cleared.' }),
+        ),
+      ).toMatchObject({
         report: 'Cache cleared.',
         agentReport: ANSWER,
         answered: false,
@@ -699,7 +746,9 @@ describe('CommandCenterService.board', () => {
       expect(after.report).toBe(before.report);
       expect(after.agentReport).toBe(ANSWER);
       expect(after.finishKey).toBe(before.finishKey);
-      expect((after.run.outcome as { needsYou: string }).needsYou).toBe('Add the ship label.');
+      expect((after.run.outcome as { needsYou: string }).needsYou).toBe(
+        'Add the ship label.',
+      );
     });
 
     it('is not outdated by the second turn end a team run writes for the same turn', async () => {

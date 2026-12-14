@@ -1609,6 +1609,12 @@ describe('StandScenariosSeeder', () => {
         later: null,
       });
       expect(answers.get(unmarked)?.text).toContain('ran overnight');
+      const watched = await em.findOneOrFail(Run, unmarked);
+      expect(
+        await new ThreadAnswerService(em, new ItemDao(em)).newsTurnAfter(
+          new Map([[unmarked, JSON.parse(watched.threadOutcome!).seq]]),
+        ),
+      ).toEqual(new Map());
       const run = await em.findOneOrFail(Run, marked);
       expect(run.teamId).not.toBeNull();
       expect(JSON.parse(run.threadOutcome ?? 'null')).toMatchObject({

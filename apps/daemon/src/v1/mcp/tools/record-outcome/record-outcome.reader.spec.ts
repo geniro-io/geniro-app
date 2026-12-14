@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { recordOutcomeInstructions } from './record-outcome.instructions';
 import {
   answerMarkResultText,
   isThreadOutcomeCall,
@@ -9,7 +10,6 @@ import {
   takeAnswer,
   threadOutcomeResultText,
 } from './record-outcome.reader';
-import { recordOutcomeInstructions } from './record-outcome.instructions';
 import { recordOutcomeSchema } from './record-outcome.schema';
 
 const ARGS = {

@@ -6929,9 +6929,7 @@ describe('TeamExecutorService — follow-up messages', () => {
         )
         .at(-1)!;
       const idle = events
-        .filter(
-          (event) => event.runId === run.id && event.rootsWorking === 0,
-        )
+        .filter((event) => event.runId === run.id && event.rootsWorking === 0)
         .at(-1)!;
       return { first, askedOnFirstPass, settle, idle };
     }
@@ -6949,6 +6947,42 @@ describe('TeamExecutorService — follow-up messages', () => {
 
       expect(settle).toMatchObject({ summary: ANSWER, housekeeping: true });
       expect(idle.housekeeping).toBe(true);
+    });
+
+    it('says on the pass roll-up’s leads-idle announce that the turn brought nothing new', async () => {
+      const threadAnswers = {
+        textOf: vi.fn(async () => ANSWER),
+        endedQuietly: vi.fn(async () => true),
+      };
+      const { service, claude, bus } = setup(4870, { threadAnswers });
+      const events: RunStatusEvent[] = [];
+      bus.allStatuses().subscribe((event) => events.push(event));
+      const run = await service.startRun({
+        slug: 'two',
+        team: LEAD_AND_PEER,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const a = turnsOf(claude, 'role-a')[0]!;
+      a.emit({ type: 'session', sessionId: 'sess-a' });
+      service.onConversationTurnEnded((runId, caller) => {
+        if (caller === 'a' && turnsOf(claude, 'role-a').length === 1) {
+          service.wakeConversation(runId, caller, 'step', MONITOR_BATCH_ROW);
+        }
+      });
+      completeTurn(a, 'watching CI');
+      await drain();
+      completeTurn(turnsOf(claude, 'role-a')[1]!, 'still running');
+      await drain();
+
+      const idles = events.filter(
+        (event) => event.runId === run.id && event.rootsWorking === 0,
+      );
+      expect(idles.map((event) => event.housekeeping)).toEqual([
+        undefined,
+        true,
+      ]);
     });
 
     it('keeps a wake that brought news as news, under the same answer', async () => {

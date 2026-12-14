@@ -290,6 +290,9 @@ describe('StageWakeService.nudgeIfStalled', () => {
     expect(h.published[0]!.prompt).toContain(
       "What you already told the user stands on this thread's card: do not repeat it or point back to it.",
     );
+    expect(h.published[0]!.prompt).toContain(
+      'when it cannot move, say what blocks it or what you need from the user.',
+    );
     expect(h.published[0]!.row.message).toBe(STAGE_REMINDER_ROW);
     expect(wakeKindOf(h.published[0]!.row)).toBe('reminder');
     expect(h.notified).toEqual([]);

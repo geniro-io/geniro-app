@@ -25,6 +25,7 @@ function tail(part: Partial<ThreadTail>): ThreadTail {
     messages: [],
     wakes: [],
     calls: [],
+    declared: [],
     readFrom: 0,
     ...part,
   };
@@ -71,29 +72,54 @@ describe('foldThreadTail', () => {
     ).toBe(ANSWER);
   });
 
-  it('keeps the answer through several monitor wakes that each said a short line', () => {
+  it('keeps the answer through several monitor wakes that each said a short line, once the work was declared done', () => {
     expect(
       freshOf({
         messages: [
-          message(1, ANSWER),
-          message(3, 'Still green.'),
-          message(5, 'Green again.'),
-          message(7, 'Merged.'),
+          message(2, ANSWER),
+          message(4, 'Still green.'),
+          message(6, 'Green again.'),
+          message(8, 'Merged.'),
         ],
-        wakes: [wake(2, 'monitor'), wake(4, 'monitor'), wake(6, 'monitor')],
+        wakes: [wake(3, 'monitor'), wake(5, 'monitor'), wake(7, 'monitor')],
+        declared: [1],
       }),
     ).toBe(ANSWER);
   });
 
-  it('lets a monitor wake’s longer report replace the answer', () => {
+  it('lets a monitor wake’s longer report replace a declared answer', () => {
     const report = `${ANSWER} CI then failed: the lint step is red on main.`;
 
     expect(
       freshOf({
-        messages: [message(1, ANSWER), message(3, report)],
-        wakes: [wake(2, 'monitor')],
+        messages: [message(2, ANSWER), message(4, report)],
+        wakes: [wake(3, 'monitor')],
+        declared: [1],
       }),
     ).toBe(report);
+  });
+
+  it('takes a short monitor line as the news while nothing was declared done', () => {
+    const waiting =
+      'Waiting for CI: the pull request is open and green so far.';
+    const script = {
+      messages: [message(1, waiting), message(3, 'CI failed: 3 tests')],
+      wakes: [wake(2, 'monitor')],
+    };
+
+    expect(freshOf(script)).toBe('CI failed: 3 tests');
+    expect(freshOf({ ...script, declared: [0] })).toBe(waiting);
+  });
+
+  it('does not count what was declared before the user wrote, or after the wake', () => {
+    const script = {
+      messages: [message(5, ANSWER), message(7, 'Ok.')],
+      wakes: [wake(6, 'monitor')],
+    };
+
+    expect(freshOf({ ...script, userSeq: 3, declared: [2] })).toBe('Ok.');
+    expect(freshOf({ ...script, declared: [8] })).toBe('Ok.');
+    expect(freshOf({ ...script, userSeq: 3, declared: [4] })).toBe(ANSWER);
   });
 
   it('takes the line of a reminder turn that did not move the stage, saying what blocks it', () => {
@@ -116,14 +142,26 @@ describe('foldThreadTail', () => {
     expect(freshOf({})).toBeUndefined();
   });
 
-  it.each(['Bash', 'Edit', 'mcp__geniro__call_agent', 'mcp__geniro__show_chart'])(
+  it.each([
+    'Bash',
+    'Edit',
+    'mcp__geniro__call_agent',
+    'mcp__geniro__show_chart',
+    'mcp__geniro__get_task',
+    'mcp__geniro__list_tasks',
+    'mcp__geniro__memory_search',
+    'mcp__geniro__memory_read',
+    'mcp__geniro__team_notes',
+    'mcp__geniro__list_monitors',
+  ])(
     'takes the newest message when real work (%s) came between, however short',
     (name) => {
       expect(
         freshOf({
-          messages: [message(1, ANSWER), message(4, 'Fixed.')],
-          wakes: [wake(2, 'monitor')],
-          calls: [call(3, name.toLowerCase())],
+          messages: [message(2, ANSWER), message(5, 'Fixed.')],
+          wakes: [wake(3, 'monitor')],
+          calls: [call(4, name.toLowerCase())],
+          declared: [1],
         }),
       ).toBe('Fixed.');
     },
@@ -139,8 +177,9 @@ describe('foldThreadTail', () => {
     expect(
       freshOf({
         userSeq: 3,
-        messages: [message(1, ANSWER), message(4, 'Ok.')],
-        wakes: [wake(2, 'monitor')],
+        messages: [message(1, ANSWER), message(6, 'Ok.')],
+        wakes: [wake(5, 'monitor')],
+        declared: [4],
       }),
     ).toBe('Ok.');
   });
@@ -155,20 +194,24 @@ describe('foldThreadTail', () => {
   });
 
   it('treats a stretch reaching past what was read as work', () => {
-    expect(
-      freshOf({
-        messages: [message(1, ANSWER), message(3, 'Ok.')],
-        wakes: [wake(2, 'monitor')],
-        readFrom: 2,
-      }),
-    ).toBe('Ok.');
+    const script = {
+      messages: [message(1, ANSWER), message(3, 'Ok.')],
+      wakes: [wake(2, 'monitor')],
+      declared: [0],
+    };
+
+    expect(freshOf(script)).toBe(ANSWER);
+    expect(freshOf({ ...script, readFrom: 2 })).toBe('Ok.');
   });
 
   it.each([
     ['claude', MOVE_STAGE],
     ['claude behind a renamed server', 'mcp__geniro-83139c58__move_stage'],
     ['cursor', 'geniro-move_stage: move_stage'],
-    ['cursor behind a renamed server', 'geniro-83139c58-move_stage: move_stage'],
+    [
+      'cursor behind a renamed server',
+      'geniro-83139c58-move_stage: move_stage',
+    ],
   ])('reads a stage move by %s as record keeping', (_cli, name) => {
     expect(
       freshOf({
@@ -210,6 +253,17 @@ describe('foldThreadTail', () => {
 
     expect(reading.quiet(3, 7)).toBe(true);
     expect(reading.quiet(1, 3)).toBe(false);
+
+    const declaring = foldThreadTail(
+      tail({
+        messages: [message(2, ANSWER), message(6, 'Stage closed.')],
+        wakes: [wake(4, 'reminder')],
+        calls: [call(5, MOVE_STAGE)],
+        declared: [5],
+      }),
+    );
+
+    expect(declaring.quiet(3, 7)).toBe(false);
 
     const unwoken = foldThreadTail(
       tail({

@@ -289,12 +289,12 @@ export function writeFinishedThread(
     memberId?: string;
     /** Rows of the turns that followed the answer. */
     after?: SeedItem[];
+    /** The outcome was recorded after the report rather than before it. */
+    recordedAfter?: true;
   },
 ): SeedItem[] {
   const own = (item: SeedItem): SeedItem =>
-    spec.memberId === undefined
-      ? item
-      : { ...item, memberId: spec.memberId };
+    spec.memberId === undefined ? item : { ...item, memberId: spec.memberId };
   const outcomeItem = own({
     kind: 'thread_outcome',
     payload: {
@@ -307,10 +307,10 @@ export function writeFinishedThread(
       ...(spec.mainPage === undefined ? {} : { mainPage: spec.mainPage }),
     },
   });
+  const report = own(reply(spec.report));
   const items = [
     ...spec.before,
-    outcomeItem,
-    own(reply(spec.report)),
+    ...(spec.recordedAfter ? [report, outcomeItem] : [outcomeItem, report]),
     own(spec.closingTurn ?? turnComplete()),
     ...(spec.after ?? []),
   ];

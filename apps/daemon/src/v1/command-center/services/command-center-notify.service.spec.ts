@@ -406,12 +406,12 @@ describe('CommandCenterNotifyService', () => {
     expect(await doneSummary()).toBe('Cache cleared');
   });
 
-  it('keeps a long report whole on the Done row, cutting it only past 20000 characters', async () => {
+  it('cuts the Done summary at 2000 characters', async () => {
     await roster.join(MANAGER, [THREAD], 'auto', new Date());
-    setThread({ id: THREAD, outcome: { summary: 'x'.repeat(25_000) } });
+    setThread({ id: THREAD, outcome: { summary: 'x'.repeat(5000) } });
     await service.review(THREAD);
 
-    expect(await doneSummary()).toHaveLength(20_000);
+    expect(await doneSummary()).toHaveLength(2000);
   });
 
   it('writes one Done row and wakes nobody when an unwatched thread reaches done', async () => {
@@ -853,19 +853,66 @@ describe('CommandCenterNotifyService', () => {
     ]);
   });
 
-  it('carries the marked answer on the Done row, whole, and in the watched wake, capped for the prompt', async () => {
+  it.each([
+    ['dismissed after it last finished', 1, '2026-12-04T11:00:00.000Z'],
+    ['dismissed before it last finished', 2, '2026-12-04T09:00:00.000Z'],
+    ['never dismissed', 2, null],
+  ])(
+    'leaves a thread %s with %i Done card(s) when a restart names its finish by another key',
+    async (_case, rows, dismissedAt) => {
+      await roster.join(MANAGER, [THREAD], 'auto', new Date());
+      const done = {
+        id: THREAD,
+        attentionAt: '2026-12-04T10:00:00.000Z',
+      };
+      setThread({ ...done, outcome: { summary: 'Cache cleared', seq: 3 } });
+      await service.review(THREAD);
+      if (dismissedAt !== null) {
+        await dismissalDao.dismiss(
+          MANAGER,
+          THREAD,
+          1,
+          'old-key',
+          new Date(dismissedAt),
+        );
+      }
+      service.onModuleDestroy();
+      service = makeService();
+
+      setThread({ ...done, outcome: { summary: 'Cache cleared', seq: 5 } });
+      await service.review(THREAD);
+
+      expect(await managerRows()).toHaveLength(rows);
+    },
+  );
+
+  it('carries the marked answer on the Done row, cut to a line of a card, and more of it in the watched wake', async () => {
     const answer = `Cache cleared. ${'x'.repeat(5000)}`;
     await watched(THREAD);
     setThread({ id: THREAD, status: 'running' });
     await service.review(THREAD);
     const at = new Date(1000);
-    await db.seedItem(THREAD, 1, at, 'message', { text: answer }, { role: 'assistant' });
-    await db.seedItem(THREAD, 2, at, 'answer_mark', { message: 'previous', nodeId: 'agent' });
+    await db.seedItem(
+      THREAD,
+      1,
+      at,
+      'message',
+      { text: answer },
+      { role: 'assistant' },
+    );
+    await db.seedItem(THREAD, 2, at, 'answer_mark', {
+      message: 'previous',
+      nodeId: 'agent',
+    });
 
-    setThread({ id: THREAD, status: 'completed', outcome: { summary: 'Short summary', seq: 3 } });
+    setThread({
+      id: THREAD,
+      status: 'completed',
+      outcome: { summary: 'Short summary', seq: 3 },
+    });
     await service.review(THREAD);
 
-    expect(await doneSummary()).toBe(answer);
+    expect(await doneSummary()).toBe(`${answer.slice(0, 1999)}…`);
     expect(firstWake().prompt).toContain(
       JSON.stringify(`${answer.slice(0, 3999)}…`),
     );

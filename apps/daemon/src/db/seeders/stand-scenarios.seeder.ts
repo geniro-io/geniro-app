@@ -5174,9 +5174,10 @@ function richDelegateRows(): SeedItem[] {
   return rows.map(leadOf);
 }
 
-/** A geniro script with one call, so the thread has a Script card. */
+// Two calls: a one-call script is drawn as that call alone, with no card.
 function richScriptRows(): SeedItem[] {
   const id = 'rich-script';
+  const calls = ['list_projects', 'list_tasks'];
   const rows: SeedItem[] = [
     {
       kind: 'tool_call',
@@ -5184,36 +5185,38 @@ function richScriptRows(): SeedItem[] {
         id,
         name: 'mcp__geniro__execute',
         input: {
-          description: 'Count the open tasks',
-          code: 'const tasks = await geniro.list_tasks({});\nreturn tasks.length;',
+          description: 'Count the projects and tasks',
+          code: 'const projects = await geniro.list_projects({});\nconst tasks = await geniro.list_tasks({});\nreturn projects.length + tasks.length;',
         },
       },
     },
-    {
-      kind: 'tool_call',
-      payload: {
-        id: `${id}#1`,
-        name: 'mcp__geniro__list_tasks',
-        input: {},
-        parentCallId: id,
+    ...calls.flatMap((tool, at): SeedItem[] => [
+      {
+        kind: 'tool_call',
+        payload: {
+          id: `${id}#${at + 1}`,
+          name: `mcp__geniro__${tool}`,
+          input: {},
+          parentCallId: id,
+        },
       },
-    },
-    {
-      kind: 'tool_result',
-      payload: {
-        id: `${id}#1`,
-        name: null,
-        result: '[]',
-        isError: false,
-        parentCallId: id,
+      {
+        kind: 'tool_result',
+        payload: {
+          id: `${id}#${at + 1}`,
+          name: null,
+          result: '[]',
+          isError: false,
+          parentCallId: id,
+        },
       },
-    },
+    ]),
     {
       kind: 'tool_result',
       payload: {
         id,
         name: 'mcp__geniro__execute',
-        result: JSON.stringify({ result: 0, logs: [], calls: 1 }),
+        result: JSON.stringify({ result: 0, logs: [], calls: calls.length }),
         isError: false,
       },
     },

@@ -14,6 +14,7 @@ import { keepIfSame } from '../components/same-read';
 import { useLatestCallback } from '../components/use-latest-callback';
 import {
   daemonErrorCode,
+  daemonErrorTechnical,
   describeDaemonError,
   describeSaveFailure,
 } from '../daemon-api';
@@ -32,6 +33,8 @@ export interface TeamOverlayState {
   orphans: string[];
   loading: boolean;
   error: string | null;
+  /** The text behind `error` for a Details press, from the read that failed. */
+  errorTechnical: string | null;
   /** The file changed elsewhere since it was read: edits are kept, saving holds. */
   stale: boolean;
   /** The save state, for the one line that draws it. */
@@ -113,6 +116,7 @@ export function useTeamOverlay(
   };
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorTechnical, setErrorTechnical] = useState<string | null>(null);
   const errorRef = useRef(error);
   errorRef.current = error;
   /** The error a failed write showed, dropped once that write stops mattering. */
@@ -151,9 +155,11 @@ export function useTeamOverlay(
         keepOrphans(wire.orphans);
         setStale(false);
         setError(null);
+        setErrorTechnical(null);
       } catch (err) {
         if (keyRef.current === key) {
           setError(describeDaemonError(err));
+          setErrorTechnical(daemonErrorTechnical(err));
         }
       } finally {
         if (keyRef.current === key) {
@@ -252,6 +258,7 @@ export function useTeamOverlay(
     orphans,
     loading,
     error,
+    errorTechnical,
     stale,
     status: autosave.status,
     edit,

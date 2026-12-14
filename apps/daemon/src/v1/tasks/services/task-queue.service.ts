@@ -115,8 +115,13 @@ export class TaskQueueService {
     // one and a misconfigured card at the head of the column would starve
     // every runnable card behind it, which is the loop from the other side.
     // Read once per slug per sweep: one board is usually pointed at one team.
-    const overlayRefusals = new Map<string, string | null>();
-    const overlayRefusalOf = async (slug: string): Promise<string | null> => {
+    const overlayRefusals = new Map<
+      string,
+      Awaited<ReturnType<TeamOverlayService['refusalOf']>>
+    >();
+    const overlayRefusalOf = async (
+      slug: string,
+    ): ReturnType<TeamOverlayService['refusalOf']> => {
       if (!overlayRefusals.has(slug)) {
         overlayRefusals.set(
           slug,
@@ -229,7 +234,7 @@ export class TaskQueueService {
           id: task.id,
           title: task.title,
           identifier: taskIdentifier(raw.taskKey, task.number),
-          reason: overlayRefusal,
+          ...overlayRefusal,
           kind: 'overlay',
           retryInMs: null,
         });

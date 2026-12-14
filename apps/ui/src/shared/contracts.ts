@@ -1908,7 +1908,8 @@ export interface ChangesBaseUnreachable {
  * git's own first line when the worktree could not be made, else the daemon's
  * refusal.
  */
-export type TaskRunStartResult = { ok: true } | { ok: false; error: string };
+export type TaskRunStartResult =
+  { ok: true } | { ok: false; error: string; detail?: string };
 
 /**
  * What became of a finished card's worktree.

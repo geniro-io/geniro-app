@@ -400,6 +400,12 @@ export const BlockedTaskSchema = z
     reason: z
       .string()
       .describe('Why this card cannot start, in words a user can act on'),
+    detail: z
+      .string()
+      .optional()
+      .describe(
+        'Technical text behind the reason, shown only on a Details press: for an overlay, the file to fix and the parser’s first line',
+      ),
     kind: z
       .enum([
         'run-target',
@@ -412,7 +418,7 @@ export const BlockedTaskSchema = z
       ])
       .meta({ id: 'BlockedTaskKind' })
       .describe(
-        "Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overrides on the team's page (overlay), or the cards it is blocked by reaching done (dependency)",
+        "Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overlay file the detail names (overlay), or the cards it is blocked by reaching done (dependency)",
       ),
     retryInMs: z
       .number()

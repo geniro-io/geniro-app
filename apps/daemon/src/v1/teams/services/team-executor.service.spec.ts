@@ -26230,7 +26230,7 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
       });
       const projects = {
         getById: async (id: string) =>
-          id in defaults ? { id, teamSlug: defaults[id] } : null,
+          id in defaults ? { id, name: 'Web', teamSlug: defaults[id] } : null,
       };
       const service = new TeamOverlayService(
         overlayStore,

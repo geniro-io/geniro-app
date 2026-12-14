@@ -2993,7 +2993,13 @@ export interface BlockedTask {
      */
     reason: string;
     /**
-     * Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overrides on the team's page (overlay), or the cards it is blocked by reaching done (dependency)
+     * Technical text behind the reason, shown only on a Details press: for an overlay, the file to fix and the parser’s first line
+     * @type {string}
+     * @memberof BlockedTask
+     */
+    detail?: string;
+    /**
+     * Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overlay file the detail names (overlay), or the cards it is blocked by reaching done (dependency)
      * @type {BlockedTaskKind}
      * @memberof BlockedTask
      */

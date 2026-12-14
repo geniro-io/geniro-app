@@ -718,6 +718,7 @@ export function Tasks({
         {board.error !== null ? (
           <ErrorBanner
             message={board.error}
+            detail={board.errorDetail}
             onDismiss={board.dismissError}
             className="m-3"
           />

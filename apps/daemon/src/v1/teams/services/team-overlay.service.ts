@@ -9,12 +9,9 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
-import {
-  BadRequestException,
-  BaseException,
-  NotFoundException,
-} from '@packages/common';
+import { BaseException, NotFoundException } from '@packages/common';
 
+import { clipCardText } from '../../agents/utils/resource-card-values';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
@@ -147,7 +144,10 @@ export class TeamOverlayService
    * overlay (`TEAM_OVERLAY_UNREADABLE` / `TEAM_OVERLAY_INVALID`), or null when
    * it would start.
    */
-  async refusalOf(slug: string, projectId: string): Promise<string | null> {
+  async refusalOf(
+    slug: string,
+    projectId: string,
+  ): Promise<{ reason: string; detail?: string } | null> {
     try {
       await this.effectiveBySlug(slug, projectId);
       return null;
@@ -156,7 +156,10 @@ export class TeamOverlayService
         error instanceof BaseException &&
         error.errorCode.startsWith('TEAM_OVERLAY_')
       ) {
-        return error.message;
+        const detail = error.data.fields?.find(
+          (field) => field.name === 'detail',
+        )?.message;
+        return { reason: error.message, ...(detail ? { detail } : {}) };
       }
       throw error;
     }
@@ -635,9 +638,12 @@ export class TeamOverlayService
   }
 
   /**
-   * A project's overlay that cannot be read or applied, told in words a person
-   * can act on: which project and team, the file to fix, then the first line
-   * of why.
+   * A project's overlay that cannot be read or applied, told in one short
+   * sentence naming the project and team. The file to fix and the first line
+   * of why go beside it, in the error's `detail` field.
+   *
+   * TWIN PARSER: `bodyOf` in apps/ui/src/main/task-run-start.ts and
+   * `daemonErrorTechnical` in apps/ui/src/renderer/daemon-api.ts.
    */
   private async namingBroken<T>(
     slug: string,
@@ -655,10 +661,17 @@ export class TeamOverlayService
         throw error;
       }
       const { name } = await this.requireProject(projectId);
-      throw new BadRequestException(
-        error.errorCode,
-        `Project “${name}” has broken settings for the team “${teamName}” — fix the file ${underHome(this.overlays.pathOf(slug, projectId))}. ${firstLineOf(error.message)}`,
-      );
+      const verb = error.errorCode === 'TEAM_OVERLAY_INVALID' ? 'used' : 'read';
+      throw new BaseException(error.errorCode, 400, {
+        description: `Project “${clipCardText(name, SENTENCE_NAME_MAX)}”: team “${clipCardText(teamName, SENTENCE_NAME_MAX)}” settings can’t be ${verb}.`,
+        fields: [
+          {
+            name: 'detail',
+            path: 'detail',
+            message: `${underHome(this.overlays.pathOf(slug, projectId))}\n${firstLineOf(error.message)}`,
+          },
+        ],
+      });
     }
   }
 
@@ -682,6 +695,9 @@ export class TeamOverlayService
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+/** How much of each name the broken-settings sentence keeps, so it stays two lines on a phone. */
+const SENTENCE_NAME_MAX = 16;
 
 const BROKEN_OVERLAY_CODES = new Set([
   'TEAM_OVERLAY_UNREADABLE',

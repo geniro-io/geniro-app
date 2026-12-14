@@ -121,8 +121,7 @@ describe('TeamOverlayService', () => {
   it('answers a broken overlay file in one short sentence, with the file and the parser’s first line kept apart', async () => {
     await overlays.save('dev', 'p1', {}, null);
     await writeFile(overlays.pathOf('dev', 'p1'), 'members: lead: model\n');
-    const sentence =
-      'Project “Geniro”: the settings for team “Dev” can’t be read.';
+    const sentence = 'Project “Geniro”: team “Dev” settings can’t be read.';
     const detail = expect.stringMatching(
       /^\S+overlays\/dev\/p1\.overlay\.yaml\nYAML parse error: [^\n]+$/,
     );
@@ -143,6 +142,19 @@ describe('TeamOverlayService', () => {
     });
   });
 
+  it('writes a file under the home folder with ~', async () => {
+    await overlays.save('dev', 'p1', {}, null);
+    await writeFile(overlays.pathOf('dev', 'p1'), 'members: lead: model\n');
+    vi.stubEnv('HOME', dir);
+    try {
+      const refusal = await service.refusalOf('dev', 'p1');
+
+      expect(refusal?.detail).toMatch(/^~\/overlays\/dev\/p1\.overlay\.yaml\n/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('answers an overlay the team cannot take the same way', async () => {
     await overlays.save(
       'dev',
@@ -158,7 +170,7 @@ describe('TeamOverlayService', () => {
 
     await expect(service.effectiveBySlug('dev', 'p1')).rejects.toMatchObject({
       errorCode: 'TEAM_OVERLAY_INVALID',
-      message: 'Project “Geniro”: the settings for team “Dev” can’t be used.',
+      message: 'Project “Geniro”: team “Dev” settings can’t be used.',
       data: {
         fields: [
           {
@@ -183,7 +195,7 @@ describe('TeamOverlayService', () => {
     const refusal = await service.refusalOf('dev', 'p1');
 
     expect(refusal?.reason).toBe(
-      'Project “Payments platform a…”: the settings for team “Dev” can’t be read.',
+      'Project “Payments platfo…”: team “Dev” settings can’t be read.',
     );
   });
 

@@ -177,6 +177,7 @@ function withoutEdit(
 /** A failure and the project whose board it came from; null is whichever board is on view. */
 interface BoardFailure {
   message: string;
+  detail: string | null;
   projectId: string | null;
 }
 
@@ -200,6 +201,8 @@ export interface BoardApi {
    * on the board of a project it did not come from.
    */
   error: string | null;
+  /** The text behind `error`, for a Details press. */
+  errorDetail: string | null;
   selectProject: (projectId: string | null) => void;
   createProject: (dto: CreateProjectDto) => Promise<ProjectDto | null>;
   /**
@@ -316,17 +319,21 @@ export function useBoard(
   selectedRef.current = selectedProjectId;
   const [failure, setFailure] = useState<BoardFailure | null>(null);
   const setError = useLatestCallback(
-    (message: string, projectId: string | null = selectedRef.current): void => {
-      setFailure({ message, projectId });
+    (
+      message: string,
+      projectId: string | null = selectedRef.current,
+      detail: string | null = null,
+    ): void => {
+      setFailure({ message, detail, projectId });
     },
     [],
   );
-  const error =
+  const shownFailure =
     failure !== null &&
     (failure.projectId === null ||
       selectedProjectId === null ||
       failure.projectId === selectedProjectId)
-      ? failure.message
+      ? failure
       : null;
   // TWO counters, not one. A task write echoes its own broadcast back, and a
   // single counter both effects keyed on turned every card move into a
@@ -1079,7 +1086,7 @@ export function useBoard(
         });
         if (!result.ok) {
           takeBack();
-          setError(result.error, task.projectId);
+          setError(result.error, task.projectId, result.detail ?? null);
           return false;
         }
         const started = await apis.tasks.readTask({ taskId }).catch(() => null);
@@ -1175,7 +1182,8 @@ export function useBoard(
     tasks,
     activeTasks,
     loading,
-    error,
+    error: shownFailure?.message ?? null,
+    errorDetail: shownFailure?.detail ?? null,
     selectProject,
     createProject,
     createTask,

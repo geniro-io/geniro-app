@@ -644,8 +644,9 @@ export function ProjectTeamOverrides({
       {team === null || overlay === null ? (
         overlay === null && overlayState.error !== null ? (
           <LoadFailed
-            what={`how ${projectName} runs this team`}
+            what="this project’s team settings"
             message={overlayState.error}
+            technical={overlayState.errorTechnical}
             onRetry={() => void overlayState.reload()}
           />
         ) : teamError === null ? (

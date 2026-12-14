@@ -47,6 +47,7 @@ Every styled element goes through the layers in order: token → primitive → s
 - Command output: `ansi-text` over the `ansi.ts` parser. Colours come from `--ansi-*` tokens (brightness → `--ansi-bright-*`), never from the stream or computed in TypeScript.
 - Pickable answer options: `option-list`, whose `arity` (`many` / `one` / `none`) decides the drawing. Never `chip` (labels can be sentences).
 - Dismissible error strip: `error-banner`. `error-text` alone is for a form field, where typing clears it.
+- Technical text behind a plain sentence (a file path, a parser line): `error-details` (`DetailsToggle` in the sentence, `CopyableDetails` under it), used by `error-banner`, `load-state`'s `LoadFailed` (`technical`) and the autopilot's cannot-start list; never a disclosure of a site's own, and never the technical text in the sentence itself.
 - Clipboard: `copy-button`, which owns the write and the copied feedback.
 - One primary action with choices of what it does (a save with its target): `split-button`. Picking from its menu changes the button; only the labelled half acts. Never a full-width select beside a second filled button.
 - "There is nothing here", once the read answered: `empty-state` (`EmptyState`: centred, a 14/600 title, a 13px line, at most one action).

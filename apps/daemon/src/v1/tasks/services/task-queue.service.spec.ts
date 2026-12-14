@@ -767,7 +767,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       {
         id: card.id,
         reason: expect.stringMatching(
-          /^Project “[^”]+”: the settings for team “[^”]+” can’t be read\.$/,
+          /^Project “[^”]+”: team “[^”]+” settings can’t be read\.$/,
         ),
         detail: expect.stringMatching(
           /^\S+\.overlay\.yaml\nYAML parse error: [^\n]+$/,

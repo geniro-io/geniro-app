@@ -254,7 +254,7 @@ export async function startCardPress(
   try {
     task = await cardToRun(deps, handle, press);
   } catch (error) {
-    return { ok: false, error: sentenceOf(error) };
+    return refusedPress(error);
   }
   let worktree: Worktree | null = null;
   if (!task.attached) {
@@ -290,8 +290,17 @@ export async function startCardPress(
         );
       });
     }
-    return { ok: false, error: sentenceOf(error) };
+    return refusedPress(error);
   }
+}
+
+function refusedPress(error: unknown): TaskRunStartResult {
+  const detail = error instanceof DaemonRefusal ? error.technical : null;
+  return {
+    ok: false,
+    error: sentenceOf(error),
+    ...(detail === null ? {} : { detail }),
+  };
 }
 
 /**
@@ -420,6 +429,7 @@ export class DaemonRefusal extends Error {
     readonly status: number,
     readonly code: string | null,
     readonly reason: string | null = null,
+    readonly technical: string | null = null,
   ) {
     super(message);
   }
@@ -526,6 +536,7 @@ async function refusalOf(
     res.status,
     body?.code ?? null,
     body?.reason ?? null,
+    body?.technical ?? null,
   );
 }
 
@@ -539,10 +550,17 @@ async function refusalOf(
  * are read as well, the exception's own field names. A body that is not the
  * expected shape falls back to its own text, trimmed to something a log line
  * can hold.
+ *
+ * TWIN PARSER: `namingBroken` in
+ * apps/daemon/src/v1/teams/services/team-overlay.service.ts, which writes the
+ * `detail` field.
  */
-function bodyOf(
-  body: string,
-): { detail: string; code: string | null; reason: string | null } | null {
+function bodyOf(body: string): {
+  detail: string;
+  code: string | null;
+  reason: string | null;
+  technical: string | null;
+} | null {
   const text = body.trim();
   if (text === '') {
     return null;
@@ -568,6 +586,7 @@ function bodyOf(
           detail: code === null ? message : `${code} — ${message}`,
           code,
           reason: message,
+          technical: technicalOf(row.fields),
         };
       }
     }
@@ -581,5 +600,17 @@ function bodyOf(
         : text,
     code: null,
     reason: null,
+    technical: null,
   };
+}
+
+function technicalOf(fields: unknown): string | null {
+  const found = Array.isArray(fields)
+    ? fields.find(
+        (field): field is { message: string } =>
+          (field as { name?: unknown } | null)?.name === 'detail' &&
+          typeof (field as { message?: unknown }).message === 'string',
+      )
+    : undefined;
+  return found?.message ?? null;
 }

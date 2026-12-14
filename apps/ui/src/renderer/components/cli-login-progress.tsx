@@ -157,7 +157,7 @@ export function CliLoginProgress({
         className={cn(
           'flex items-center',
           band ? 'gap-2 text-sm' : 'gap-1.5 text-xs',
-          (band || failed) && 'max-sm:flex-wrap',
+          (band || failed || !over) && 'max-sm:flex-wrap',
         )}>
         {over ? (
           session.status === 'succeeded' ? (
@@ -179,6 +179,10 @@ export function CliLoginProgress({
           title={band ? undefined : title}
           className={cn(
             band || failed ? 'shrink-0 whitespace-nowrap' : 'min-w-0 truncate',
+            // What to do next is never cut on a phone: the whole row is its own,
+            // and the controls stand under it.
+            !over &&
+              'max-sm:shrink max-sm:basis-[calc(100%-28px)] max-sm:overflow-visible max-sm:whitespace-normal',
             session.status === 'succeeded'
               ? 'text-foreground'
               : 'text-muted-foreground',
@@ -261,7 +265,7 @@ export function CliLoginProgress({
             aria-label="Sign-in code from the browser"
             placeholder={
               remote
-                ? 'Paste the code from the sign-in page'
+                ? 'Paste the code here'
                 : 'Browser shows a code? Paste it here'
             }
             className={cn(band ? undefined : 'text-xs')}

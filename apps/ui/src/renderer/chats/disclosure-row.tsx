@@ -67,6 +67,43 @@ type Recovery = {
   onClick: () => void;
 };
 
+/** A failure the user is asked to act on: the attention tint, what it is, and its one press. */
+export function SignInProblem({
+  action,
+  stackOnPhone = false,
+  title,
+  children,
+}: {
+  action: React.ReactNode;
+  /** A phone gives a long explanation the whole width, the press under it. */
+  stackOnPhone?: boolean;
+  title?: string;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div
+      data-role="error"
+      className={cn(
+        'flex w-full min-w-0 items-center gap-[10px] rounded-xl bg-attention-soft px-[14px] py-[10px] text-sm text-foreground',
+        stackOnPhone && 'max-sm:flex-wrap',
+      )}>
+      <TriangleAlert
+        aria-hidden="true"
+        className="size-[14px] shrink-0 text-attention"
+      />
+      <div
+        title={title}
+        className={cn(
+          'min-w-0 flex-1 break-words text-[13px]',
+          stackOnPhone && 'max-sm:basis-[calc(100%-24px)]',
+        )}>
+        {children}
+      </div>
+      {action}
+    </div>
+  );
+}
+
 /**
  * A failure as the one tinted block of the transcript: a crimson glyph, the
  * first line in ink, the rest of the message beneath it, then the cure and a
@@ -98,26 +135,20 @@ function FailureBlock({
   const headline = detail ?? firstLine;
   if (signIn && recovery) {
     return (
-      <div
-        data-role="error"
-        className="flex w-full min-w-0 items-center gap-[10px] rounded-xl bg-attention-soft px-[14px] py-[10px] text-sm text-foreground">
-        <TriangleAlert
-          aria-hidden="true"
-          className="size-[14px] shrink-0 text-attention"
-        />
-        <span className="min-w-0 flex-1 break-words text-[13px]">
-          {headline}
-        </span>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          title={recovery.title}
-          onClick={recovery.onClick}>
-          {recovery.icon}
-          {recovery.label}
-        </Button>
-      </div>
+      <SignInProblem
+        action={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            title={recovery.title}
+            onClick={recovery.onClick}>
+            {recovery.icon}
+            {recovery.label}
+          </Button>
+        }>
+        {headline}
+      </SignInProblem>
     );
   }
   return (

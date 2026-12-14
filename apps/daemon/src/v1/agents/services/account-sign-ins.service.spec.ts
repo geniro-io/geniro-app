@@ -1,8 +1,34 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { AccountSignIns } from './account-sign-ins.service';
+import {
+  type AccountLogin,
+  AccountSignIns,
+  awaitsSignIn,
+  FIRST_READING_WAIT_MS,
+} from './account-sign-ins.service';
+
+const NOW = 1_000_000;
+
+function read(
+  signIns: AccountSignIns,
+  at: number,
+  logins: Record<string, AccountLogin>,
+): void {
+  signIns.readAccounts(
+    Object.entries(logins).map(([dir, login]) => ({
+      agent: 'claude',
+      configDir: dir === '' ? null : dir,
+      login,
+    })),
+    at,
+  );
+}
 
 describe('AccountSignIns', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('holds an account a turn found signed out until a turn on it completes', () => {
     const signIns = new AccountSignIns();
     signIns.lapsedOn('claude', '/cfg/work');
@@ -29,43 +55,171 @@ describe('AccountSignIns', () => {
     const heard = vi.fn();
     signIns.onSignedIn(heard);
     signIns.lapsedOn('claude', null);
-    signIns.probedAccounts([{ agent: 'cursor-agent', configDir: '/c' }], []);
+    read(signIns, Date.now(), { '/c': 'signed-out' });
 
     signIns.signedIn('claude', null);
-    signIns.signedIn('cursor-agent', '/c');
+    signIns.signedIn('claude', '/c');
 
     expect(signIns.signedOut()).toEqual([]);
     expect(heard).toHaveBeenCalledTimes(2);
   });
 
-  it('replaces the window reading, keeping only what it could not ask', () => {
+  it('forgets what a reading found once a later one no longer names it, and keeps what it could not tell', () => {
     const signIns = new AccountSignIns();
-    signIns.probedAccounts(
-      [
-        { agent: 'claude', configDir: null },
-        { agent: 'codex', configDir: '/x' },
-      ],
-      [],
-    );
-    signIns.probedAccounts([], [{ agent: 'codex', configDir: '/x' }]);
+    read(signIns, NOW, { '': 'signed-out', '/x': 'signed-out' });
+    read(signIns, NOW + 1, { '/x': 'unknown' });
 
-    expect(signIns.signedOut()).toEqual([{ agent: 'codex', configDir: '/x' }]);
+    expect(signIns.signedOut()).toEqual([{ agent: 'claude', configDir: '/x' }]);
   });
 
-  it('announces a change only when the set of signed-out accounts moved', () => {
+  it('announces a change only when a reason, or what the queue may do, moved', () => {
     const signIns = new AccountSignIns();
+    read(signIns, NOW, {});
     const changed = vi.fn();
     const stop = signIns.onChanged(changed);
 
     signIns.lapsedOn('claude', null);
     signIns.lapsedOn('claude', null);
     signIns.workedOn('codex', null);
-    signIns.probedAccounts([{ agent: 'grok', configDir: null }], []);
-    signIns.probedAccounts([{ agent: 'grok', configDir: null }], []);
+    expect(changed).toHaveBeenCalledTimes(1);
+
+    read(signIns, Date.now() + 1, { '': 'unreadable' });
+    read(signIns, Date.now() + 2, { '': 'unreadable' });
     expect(changed).toHaveBeenCalledTimes(2);
 
     stop();
     signIns.workedOn('claude', null);
     expect(changed).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes the newest reason, in either direction', () => {
+    const signIns = new AccountSignIns();
+    read(signIns, NOW, { '': 'unreadable' });
+    expect(signIns.isUnreadable('claude', null)).toBe(true);
+
+    read(signIns, NOW + 1, { '': 'signed-out' });
+    expect(signIns.isSignedOut('claude', null)).toBe(true);
+    expect(signIns.isUnreadable('claude', null)).toBe(false);
+
+    read(signIns, NOW + 2, { '': 'unreadable' });
+    expect(signIns.isUnreadable('claude', null)).toBe(true);
+  });
+
+  it('frees an account a turn was refused on once a later reading finds it signed in, as a sign-in does', async () => {
+    const signIns = new AccountSignIns();
+    const heard = vi.fn();
+    signIns.onSignedIn(heard);
+    signIns.lapsedOn('claude', null);
+    signIns.noteSavedLogin('claude', null, 'refused', { at: Date.now() });
+
+    read(signIns, Date.now() - 1_000, { '': 'signed-in' });
+    await expect(signIns.holdOf('claude', null)).resolves.toBe('unreadable');
+    expect(heard).not.toHaveBeenCalled();
+
+    read(signIns, Date.now() + 1, { '': 'signed-in' });
+    await expect(signIns.holdOf('claude', null)).resolves.toBeNull();
+    expect(heard).toHaveBeenCalledWith('claude', null);
+  });
+
+  it('stops believing a reading of an account whose next turn was refused all the same', async () => {
+    vi.useFakeTimers({ now: NOW });
+    const signIns = new AccountSignIns();
+    signIns.lapsedOn('claude', null);
+    vi.setSystemTime(NOW + 10);
+    read(signIns, NOW + 5, { '': 'signed-in' });
+    await expect(signIns.holdOf('claude', null)).resolves.toBeNull();
+
+    signIns.lapsedOn('claude', null);
+    read(signIns, NOW + 20, { '': 'signed-in' });
+    await expect(signIns.holdOf('claude', null)).resolves.toBe('signed-out');
+
+    signIns.workedOn('claude', null);
+    signIns.lapsedOn('claude', null);
+    read(signIns, NOW + 30, { '': 'signed-in' });
+    await expect(signIns.holdOf('claude', null)).resolves.toBeNull();
+  });
+
+  it('calls no account working before the first reading after a start', async () => {
+    const signIns = new AccountSignIns();
+    const changed = vi.fn();
+    signIns.onChanged(changed);
+    await expect(signIns.holdOf('claude', null)).resolves.toBe('unread');
+
+    read(signIns, NOW, {
+      '': 'unreadable',
+      '/b': 'unknown',
+      '/c': 'signed-in',
+    });
+
+    expect(changed).toHaveBeenCalledTimes(1);
+    await expect(signIns.holdOf('claude', null)).resolves.toBe('unreadable');
+    await expect(signIns.holdOf('claude', '/b')).resolves.toBeNull();
+    await expect(signIns.holdOf('claude', '/c')).resolves.toBeNull();
+  });
+
+  it('frees an unread account a turn has just completed on', async () => {
+    const signIns = new AccountSignIns();
+    const changed = vi.fn();
+    signIns.onChanged(changed);
+
+    signIns.workedOn('claude', null);
+
+    expect(changed).toHaveBeenCalledTimes(1);
+    await expect(signIns.holdOf('claude', null)).resolves.toBeNull();
+  });
+
+  it('asks macOS about an account the reading does not name, once', async () => {
+    const signIns = new AccountSignIns();
+    const learn = vi.fn((agent: 'claude', configDir: string | null) => {
+      signIns.noteSavedLogin(
+        agent,
+        configDir,
+        configDir === '/refused' ? 'refused' : 'given',
+        { at: Date.now() },
+      );
+      return Promise.resolve();
+    });
+    signIns.useSavedLogins({
+      learn: learn,
+      settled: () => Promise.resolve(),
+    });
+    read(signIns, NOW, {});
+
+    await expect(signIns.holdOf('claude', '/refused')).resolves.toBe(
+      'unreadable',
+    );
+    await expect(signIns.holdOf('claude', '/given')).resolves.toBeNull();
+    await expect(signIns.holdOf('claude', '/given')).resolves.toBeNull();
+    expect(learn).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops waiting for a first reading that never comes, and says so', async () => {
+    vi.useFakeTimers();
+    const signIns = new AccountSignIns();
+    const changed = vi.fn();
+    signIns.onChanged(changed);
+    signIns.onApplicationBootstrap();
+
+    await vi.advanceTimersByTimeAsync(FIRST_READING_WAIT_MS - 1);
+    await expect(signIns.holdOf('claude', null)).resolves.toBe('unread');
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(changed).toHaveBeenCalledTimes(1);
+    await expect(signIns.holdOf('claude', null)).resolves.toBeNull();
+    signIns.onModuleDestroy();
+  });
+});
+
+describe('awaitsSignIn', () => {
+  it('names the agent and what the message waits for', () => {
+    expect(awaitsSignIn('signed-out', 'Claude Code').message).toContain(
+      'Claude Code is not signed in',
+    );
+    expect(awaitsSignIn('unreadable', 'Claude Code').message).toContain(
+      "macOS didn't give Claude Code its saved sign-in (Keychain).",
+    );
+    expect(awaitsSignIn('unread', 'Claude Code').message).not.toContain(
+      'not signed in',
+    );
   });
 });

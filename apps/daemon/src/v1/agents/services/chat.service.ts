@@ -6918,19 +6918,23 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     },
   ): Promise<ItemWire> {
     const runId = run.id;
+    const signInHold =
+      options.waitForAnswer === true &&
+      run.agentKind !== null &&
+      !this.registry.has(runId)
+        ? await this.signIns?.holdOf(run.agentKind, run.configDir ?? null)
+        : null;
     if (options.waitForAnswer === true && this.awaitsCardAnswer(runId)) {
       throw new ConflictException(
         'RUN_AWAITS_ANSWER',
         'a card is waiting for your answer — your message goes out after it',
       );
     }
-    if (
-      options.waitForAnswer === true &&
-      run.agentKind !== null &&
-      !this.registry.has(runId) &&
-      this.signIns?.isSignedOut(run.agentKind, run.configDir ?? null) === true
-    ) {
-      throw awaitsSignIn();
+    if (signInHold && run.agentKind !== null && !this.registry.has(runId)) {
+      throw awaitsSignIn(
+        signInHold,
+        this.adapterFor(run.agentKind).getConfig().identity.displayName,
+      );
     }
     if (!run.cwd || !run.agentKind) {
       throw new BadRequestException(

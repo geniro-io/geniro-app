@@ -16,7 +16,6 @@ import {
 import { Button } from '../components/ui/button';
 import { Row, RowText } from '../components/ui/row';
 import type { McpSignInClient } from '../components/use-mcp-sign-in';
-import { readableDaemonError } from '../daemon-api';
 import {
   type CliLoginController,
   type CliLoginTarget,
@@ -24,6 +23,7 @@ import {
 } from '../use-cli-login';
 import { accountKeyOf, type RunSeat, type SignInRow } from './run-sign-ins';
 import { configDirName } from './settings-attention';
+import { useSavedLoginRecheck } from './use-saved-login-recheck';
 
 function profileName(
   configDir: string | null,
@@ -122,27 +122,7 @@ export function SignInsCard({
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
   const [registryOpen, setRegistryOpen] = useState<string | null>(null);
-  const [rechecking, setRechecking] = useState<string | null>(null);
-  const [recheckFailed, setRecheckFailed] = useState<{
-    key: string;
-    reason: string;
-  } | null>(null);
-  const recheck = async (
-    key: string,
-    account: { agent: AgentKind; configDir: string | null },
-  ): Promise<void> => {
-    setRechecking(key);
-    setRecheckFailed(null);
-    try {
-      if (await onRecheck(account)) {
-        setRecheckFailed({ key, reason: 'macOS still refuses it.' });
-      }
-    } catch (err) {
-      setRecheckFailed({ key, reason: readableDaemonError(String(err)) });
-    } finally {
-      setRechecking(null);
-    }
-  };
+  const { checking, failed, recheck } = useSavedLoginRecheck();
   const busy = loginUnderWay(login);
   const running = login.login;
   return (
@@ -190,9 +170,11 @@ export function SignInsCard({
             variant="outline"
             size="sm"
             data-slot="sign-ins-recheck"
-            busy={rechecking === accountKeyOf(row)}
+            busy={checking === accountKeyOf(row)}
             title={`Ask macOS again for the saved sign-in of ${text}`}
-            onClick={() => void recheck(accountKeyOf(row), row)}>
+            onClick={() =>
+              void recheck(accountKeyOf(row), () => onRecheck(row))
+            }>
             Re-check
           </Button>
         ) : row.kind === 'registry' && registryOpen === row.server.id ? null : (
@@ -238,8 +220,8 @@ export function SignInsCard({
                   agent={parts.name}
                   className="m-0 pl-[22px]"
                 />
-                {recheckFailed?.key === accountKeyOf(row) ? (
-                  <ErrorText>{recheckFailed.reason}</ErrorText>
+                {failed?.key === accountKeyOf(row) ? (
+                  <ErrorText>{failed.reason}</ErrorText>
                 ) : null}
               </>
             ) : null}

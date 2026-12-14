@@ -11,7 +11,7 @@ import {
 } from './agent-event-rows';
 import { messageAttachments } from './attachment-payload';
 import { CallAnswerPairsContext } from './call-answers';
-import { CliLoginContext } from './cli-login-context';
+import { CliLoginContext, type RowAccount } from './cli-login-context';
 import { compactionDetail } from './compaction-payload';
 import { DisclosureRow } from './disclosure-row';
 import type { ErrorRecovery } from './error-payload';
@@ -21,6 +21,7 @@ import {
   errorReportText,
 } from './error-payload';
 import { isGeniroCardKind } from './geniro-tool';
+import { KeychainErrorRow } from './keychain-error-row';
 import {
   ComposingRow,
   liveRowKind,
@@ -127,8 +128,9 @@ export { payloadString, type TranscriptNodeMeta } from './transcript-payload';
  * lapsed account session is not fixed by reopening the conversation — the
  * reopened session would fail on its next turn for the same reason — so
  * offering retry there sends the user round a loop, and offering both puts the
- * weaker answer beside the right one. Sign-in is never guessed at from the
- * message text either: the verdict is the daemon's.
+ * weaker answer beside the right one. Once the daemon knows the account works
+ * again, the sign-in is done and the retry is the cure. Sign-in is never
+ * guessed at from the message text either: the verdict is the daemon's.
  *
  * A pure function beside the component rather than inside it: the ranking is
  * the whole of the decision, and it is worth being able to state it in a test
@@ -136,14 +138,13 @@ export { payloadString, type TranscriptNodeMeta } from './transcript-payload';
  */
 export function errorRecovery(
   verdict: ErrorRecovery | null,
-  signIn: (() => void) | null,
+  account: Pick<RowAccount, 'login' | 'signIn'> | null,
   retry: (() => void) | null,
 ):
   | { label: string; icon: React.ReactNode; title: string; onClick: () => void }
   | undefined {
-  if (verdict === 'cli-login') {
-    // Sign-in or NOTHING — never a fall-through to retry, per the ranking above.
-    if (!signIn) {
+  if (verdict === 'cli-login' && account?.login !== 'working') {
+    if (account?.login !== 'needed') {
       return undefined;
     }
     return {
@@ -153,7 +154,7 @@ export function errorRecovery(
       // composer, so a title promising a terminal would describe the mechanism
       // this row was fixed to stop using.
       title: 'Sign this agent back in — it runs here and opens your browser',
-      onClick: signIn,
+      onClick: account.signIn,
     };
   }
   if (verdict === 'service-refusal') {
@@ -401,24 +402,26 @@ export const TranscriptItem = memo(function TranscriptItem({
           <MessageBubble variant="note">{message}</MessageBubble>
         );
       }
+      const message = payloadString(item.payload, 'message') ?? 'unknown error';
+      const verdict = errorRecoveryOf(item);
+      // Resolved per ROW, by the node that failed: on a team run each
+      // node names its own CLI and profile, so the thread has no single
+      // account to sign in.
+      const account = resolveSignIn?.(item.memberId) ?? null;
+      if (verdict === 'cli-login' && account?.login === 'unreadable') {
+        return <KeychainErrorRow account={account} message={message} />;
+      }
       return (
         <DisclosureRow
           memoryKey={`disclosure:${item.id}`}
           caption={namesSender ? tag('error') : 'error'}
-          message={payloadString(item.payload, 'message') ?? 'unknown error'}
+          message={message}
           // What the failure said about itself, and the whole thing as one
           // block of text — a failure is something the user has to hand to
           // somebody, and a screenshot of a sentence is not a report.
           facts={errorFactsOf(item)}
           copyText={errorReportText(item)}
-          // Resolved per ROW, by the node that failed: on a team run each
-          // node names its own CLI and profile, so the thread has no single
-          // account to sign in.
-          recovery={errorRecovery(
-            errorRecoveryOf(item),
-            resolveSignIn?.(item.memberId) ?? null,
-            retry,
-          )}
+          recovery={errorRecovery(verdict, account, retry)}
         />
       );
     }

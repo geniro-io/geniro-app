@@ -382,6 +382,8 @@ export function useMessageQueue({
   );
   /** Runs whose head the daemon holds back until their agent can sign in. */
   const awaitingSignInRef = useRef<Set<string>>(new Set());
+  /** How many sign-in changes were heard, so a refusal older than one asks again. */
+  const signInChangesRef = useRef(0);
   // One drain at a time PER RUN. A history REPLAY of a multi-turn transcript
   // fires the terminal-item trigger once per past turn in one synchronous sweep;
   // without this gate those calls all read the same stale head and double-send
@@ -450,6 +452,7 @@ export function useMessageQueue({
           if (current === undefined) {
             return;
           }
+          const signInChanges = signInChangesRef.current;
           try {
             sendingRef.current = { ...sendingRef.current, [runId]: current.id };
             store();
@@ -478,6 +481,9 @@ export function useMessageQueue({
               return;
             }
             if (daemonErrorCode(err) === 'RUN_AWAITS_SIGN_IN') {
+              if (signInChangesRef.current !== signInChanges) {
+                continue;
+              }
               awaitingSignInRef.current.add(runId);
               signInReason = daemonErrorDetail(err);
               handlersRef.current.onHeldForAnswer(runId);
@@ -553,6 +559,7 @@ export function useMessageQueue({
 
   /** A sign-in changed: try again what was held for one. */
   const drainAwaitingSignIn = useLatestCallback((): void => {
+    signInChangesRef.current += 1;
     for (const runId of [...awaitingSignInRef.current]) {
       void drain(runId);
     }

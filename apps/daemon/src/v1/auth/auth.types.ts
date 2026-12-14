@@ -157,9 +157,36 @@ export type NeededSignInsQuery = z.infer<typeof NeededSignInsQuerySchema>;
  */
 export const NeededSignInsSchema = z.object({
   accounts: z.array(NeededAccountSchema),
+  working: z
+    .array(CliAccountSchema)
+    .describe(
+      'The asked accounts known signed in now; one in neither list is not known',
+    ),
   mcpServers: z.array(NeededMcpSignInSchema),
 });
 export type NeededSignIns = z.infer<typeof NeededSignInsSchema>;
+
+/** The most accounts one reading of the CLIs may name. */
+export const ACCOUNT_READINGS_MAX = 500;
+
+/** What one account's CLI said of its login; `unknown` when nobody could tell. */
+export const AccountReadingSchema = CliAccountSchema.extend({
+  login: z.enum(['signed-in', 'signed-out', 'unreadable', 'unknown']),
+}).meta({ id: 'AccountReading' });
+
+/**
+ * Every account of the CLIs installed on this Mac, as the app's one detection
+ * of them read it.
+ *
+ * TWIN PARSER: `accountReadingsOf` in `apps/ui/src/main/account-readings-push.ts`.
+ */
+export const AccountReadingsSchema = z.object({
+  at: z
+    .number()
+    .int()
+    .describe('When the reading began, in epoch ms; newer evidence stands'),
+  accounts: z.array(AccountReadingSchema).max(ACCOUNT_READINGS_MAX),
+});
 
 /** One account's saved login asked for again, on the user's Re-check. */
 export const SavedLoginCheckSchema = z.object({ loginUnreadable: z.boolean() });

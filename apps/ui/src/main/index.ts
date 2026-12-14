@@ -15,11 +15,17 @@ import { browserWindowHash } from '../shared/browser-window-route';
 import {
   type DaemonHandle,
   IPC,
+  type Settings,
   TRAFFIC_LIGHT_INSET,
 } from '../shared/contracts';
 import { EXTERNAL_LINK_SCHEMES } from '../shared/link-schemes';
 import { SEARCH_MODEL_DIR_NAME } from '../shared/search-model';
 import { themeWindowBackground } from '../shared/themes';
+import {
+  accountReadingsOf,
+  AccountReadingsPush,
+  FIRST_READING_MAX_AGE_MS,
+} from './account-readings-push';
 import { AgentOptionsPush } from './agent-options-push';
 import { installApplicationMenu, showInMainWindow } from './app-menu';
 import { appSettingsSnapshotOf } from './app-settings';
@@ -33,6 +39,7 @@ import {
   sweepOrphanedBrowserPartitions,
 } from './browser/browser-sessions';
 import { type EgressProxy, startEgressProxy } from './browser/egress-proxy';
+import { onClisDetected, readClis } from './cli-detect';
 import { CommandCenterInstructionsPush } from './command-center-instructions-push';
 import { installContextMenu } from './context-menu';
 import { DaemonKeepAlive } from './daemon-keepalive';
@@ -290,6 +297,17 @@ const resourceAlertsConfigPush = new ResourceAlertsConfigPush((message) => {
   void reportMainLog(supervisor.getHandle(), 'warn', message, {
     source: 'resource-alerts-config',
   });
+});
+const accountReadingsPush = new AccountReadingsPush((message) => {
+  void reportMainLog(supervisor.getHandle(), 'warn', message, {
+    source: 'account-readings',
+  });
+});
+onClisDetected((detections, at) => {
+  void accountReadingsPush.pushIfChanged(
+    supervisor.getHandle(),
+    accountReadingsOf(detections, at),
+  );
 });
 const appSettingsSnapshotPush = new AppSettingsSnapshotPush((message) => {
   void reportMainLog(supervisor.getHandle(), 'warn', message, {
@@ -974,6 +992,30 @@ function pushDaemonConfig(handle: DaemonHandle): void {
   void knowledgeConfigPush.push(handle, settings.knowledge);
   void resourceAlertsConfigPush.push(handle, settings.resourceAlerts);
   void appSettingsSnapshotPush.push(handle, appSettingsSnapshotOf(settings));
+  void pushFirstAccountReading(handle, settings);
+}
+
+/** The daemon holds queued messages back until it has read who is signed in. */
+async function pushFirstAccountReading(
+  handle: DaemonHandle,
+  settings: Settings,
+): Promise<void> {
+  try {
+    const { detections, at } = await readClis(
+      settings,
+      FIRST_READING_MAX_AGE_MS,
+    );
+    await accountReadingsPush.push(handle, accountReadingsOf(detections, at));
+  } catch (error) {
+    void reportMainLog(
+      handle,
+      'warn',
+      `the agents could not be read: ${String(error)}`,
+      {
+        source: 'account-readings',
+      },
+    );
+  }
 }
 
 /**

@@ -1,7 +1,19 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  Put,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
+import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
+import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { SavedLoginService } from '../../agents/services/saved-login.service';
 import type {
   LoginSession,
@@ -10,6 +22,7 @@ import type {
   SavedLoginCheck,
 } from '../auth.types';
 import {
+  AccountReadingsDto,
   CliAuthQueryDto,
   LoginCodeBodyDto,
   LoginSessionDto,
@@ -42,6 +55,7 @@ export class CliAuthController {
     private readonly auth: CliAuthService,
     private readonly needed: NeededSignInsService,
     private readonly savedLogins: SavedLoginService,
+    private readonly signIns: AccountSignIns,
   ) {}
 
   /**
@@ -54,6 +68,19 @@ export class CliAuthController {
   @ZodResponse({ status: 200, type: NeededSignInsDto })
   readNeeded(@Body() body: NeededSignInsQueryDto): NeededSignIns {
     return this.needed.read(body);
+  }
+
+  /**
+   * What the app's detection of the CLIs read of each account's login, from
+   * Settings, onboarding, the launch or a sign-in alike. Desktop only:
+   * Electron main alone probes the CLIs.
+   */
+  @Put('accounts/readings')
+  @UseGuards(DesktopOnlyGuard)
+  @HttpCode(204)
+  @ApiOperation({ operationId: 'reportAccountReadings' })
+  reportAccountReadings(@Body() body: AccountReadingsDto): void {
+    this.signIns.readAccounts(body.accounts, body.at);
   }
 
   /**

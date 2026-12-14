@@ -1,6 +1,7 @@
 import { ChevronLeft, ExternalLink, RefreshCw } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 
+import { signedOutAccounts } from '../../shared/cli-sign-ins';
 import type { DaemonHandle } from '../../shared/contracts';
 import {
   CLI_KINDS,
@@ -43,7 +44,6 @@ import type {
 import { CHANGELOG } from '../changelog/changelog-data';
 import { mcpConfigActions } from '../chats/mcp-config-actions';
 import { openSystemChat } from '../chats/system-chat';
-import { signedOutAccounts } from '../cli-sign-ins';
 import { AgentConfigList } from '../components/agent-config-list';
 import { AppUpdateActions } from '../components/app-update-actions';
 import { ErrorText } from '../components/error-text';

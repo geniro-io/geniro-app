@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { signedOutAccounts } from '../../shared/cli-sign-ins';
 import type { CliDetection } from '../../shared/contracts';
-import { signedOutAccounts } from '../cli-sign-ins';
 import { keepIfSame } from '../components/same-read';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { DETECTION_MAX_AGE_MS } from '../teams/use-sign-in-health';

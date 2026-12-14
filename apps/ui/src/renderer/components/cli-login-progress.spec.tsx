@@ -160,6 +160,32 @@ describe('the code hint and a failed reason', () => {
 });
 
 describe('CliLoginProgress', () => {
+  it.each(['band', 'inline'] as const)(
+    'shows the whole %s instruction on a phone, the controls under it',
+    (variant) => {
+      render(
+        <CliLoginProgress
+          session={session({ status: 'needs_code', url: 'https://x.test/a' })}
+          error={null}
+          variant={variant}
+          remote
+          {...noop}
+        />,
+      );
+      const title = container.querySelector(
+        '[data-slot="cli-login-progress-title"]',
+      )!;
+      expect(title.textContent).toBe(
+        'Open the sign-in page, sign in, then paste the code it shows',
+      );
+      expect(title.classList.contains('max-sm:whitespace-normal')).toBe(true);
+      expect(title.classList.contains('max-sm:shrink')).toBe(true);
+      expect(title.parentElement?.classList.contains('max-sm:flex-wrap')).toBe(
+        true,
+      );
+    },
+  );
+
   it('cuts its headline among rows so Open, Copy and Cancel stay on a narrow card', () => {
     render(
       <CliLoginProgress

@@ -153,7 +153,7 @@ const cliAuthApi = vi.hoisted(() => ({
   cancelCliLogin: vi.fn(),
   cliLogout: vi.fn(),
   readNeededSignIns: vi.fn((): Promise<NeededSignInsDto> =>
-    Promise.resolve({ accounts: [], mcpServers: [] }),
+    Promise.resolve({ accounts: [], working: [], mcpServers: [] }),
   ),
   checkSavedLogin: vi.fn(),
 }));
@@ -1529,7 +1529,7 @@ beforeEach(() => {
   cliAuthApi.startMcpLogin.mockReset();
   cliAuthApi.readNeededSignIns
     .mockReset()
-    .mockResolvedValue({ accounts: [], mcpServers: [] });
+    .mockResolvedValue({ accounts: [], working: [], mcpServers: [] });
   agentsApi.recheckAgentMcpServer.mockReset();
 });
 
@@ -19424,6 +19424,7 @@ describe('Chats — signing a server in', () => {
     agentsApi.recheckAgentMcpServer.mockResolvedValue(needsAuth);
     cliAuthApi.readNeededSignIns.mockResolvedValue({
       accounts: [],
+      working: [],
       mcpServers: [{ agent: 'claude', configDir: null, server: 'linear' }],
     });
     cliAuthApi.startMcpLogin.mockResolvedValue({
@@ -19667,6 +19668,31 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
     ).not.toBeNull();
   });
 
+  it('asks macOS again from the failed turn while it withholds the login, offering no sign-in', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), authError(1)]);
+    cliAuthApi.readNeededSignIns.mockResolvedValue({
+      accounts: [{ agent: 'claude', configDir: null, loginUnreadable: true }],
+      working: [],
+      mcpServers: [],
+    });
+    cliAuthApi.checkSavedLogin.mockResolvedValue({ loginUnreadable: false });
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(signInOnRow(container)).toBeNull();
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="error-recheck"]')!
+        .click();
+    });
+
+    expect(cliAuthApi.checkSavedLogin).toHaveBeenCalledWith({
+      cliAccount: { agent: 'claude', configDir: null },
+    });
+    expect(cliAuthApi.startCliLogin).not.toHaveBeenCalled();
+  });
+
   it('signs into the run’s OWN profile when it has one', async () => {
     // Credentials live in the config directory, so a chat on a second profile
     // signed into the default one watches the same turn fail again.
@@ -19703,6 +19729,7 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
           loginUnreadable: false,
         },
       ],
+      working: [],
       mcpServers: [],
     });
     cliAuthApi.startCliLogin.mockResolvedValue(waitingSession);
@@ -19748,6 +19775,7 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
       accounts: [
         { agent: 'claude', configDir: '/profiles/work', loginUnreadable: true },
       ],
+      working: [],
       mcpServers: [],
     });
     cliAuthApi.checkSavedLogin.mockResolvedValue({ loginUnreadable: true });
@@ -19763,7 +19791,7 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
     });
 
     expect(cliAuthApi.checkSavedLogin).toHaveBeenCalledWith({
-      savedLoginCheckBodyDto: { agent: 'claude', configDir: '/profiles/work' },
+      cliAccount: { agent: 'claude', configDir: '/profiles/work' },
     });
     expect(cliAuthApi.startCliLogin).not.toHaveBeenCalled();
   });
@@ -19781,9 +19809,10 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
             loginUnreadable: false,
           },
         ],
+        working: [],
         mcpServers: [],
       })
-      .mockResolvedValue({ accounts: [], mcpServers: [] });
+      .mockResolvedValue({ accounts: [], working: [], mcpServers: [] });
     cliAuthApi.startCliLogin.mockResolvedValue({
       ...waitingSession,
       status: 'succeeded' as const,
@@ -19819,6 +19848,7 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
           loginUnreadable: false,
         },
       ],
+      working: [],
       mcpServers: [],
     });
     cliAuthApi.startCliLogin.mockResolvedValue({
@@ -19919,6 +19949,7 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
           loginUnreadable: false,
         },
       ],
+      working: [],
       mcpServers: [],
     });
     const { client } = makeClient();
@@ -19962,6 +19993,7 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
           loginUnreadable: false,
         },
       ],
+      working: [],
       mcpServers: [],
     });
   };

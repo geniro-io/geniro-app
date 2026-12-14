@@ -36,7 +36,7 @@ function BandHost({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <div className="w-[540px]">
+    <div className="w-[540px] max-w-full">
       <CollapsibleCard
         open
         onToggle={() => undefined}
@@ -61,7 +61,7 @@ function InlineHost({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <Card className="w-[380px] gap-2 p-3">
+    <Card className="w-[380px] max-w-full gap-2 p-3">
       <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
         MCP servers
       </span>
@@ -117,6 +117,19 @@ export const Playground: Story = {};
 
 export const NeedsCode: Story = {
   args: { session: session({ status: 'needs_code' }) },
+};
+
+/** On a paired phone the instruction is the only way through, so below `sm` it wraps whole. */
+export const NeedsCodeOnPhone: Story = {
+  args: { session: session({ status: 'needs_code' }), remote: true },
+};
+
+export const InlineNeedsCodeOnPhone: Story = {
+  args: {
+    session: session({ status: 'needs_code' }),
+    remote: true,
+    variant: 'inline',
+  },
 };
 
 export const ServerVerifying: Story = {

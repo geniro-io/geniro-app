@@ -339,6 +339,18 @@ interface HeldDetection {
 
 let held: HeldDetection | null = null;
 
+type DetectionListener = (detections: CliDetection[], at: number) => void;
+
+const detectionListeners = new Set<DetectionListener>();
+
+/** Told of every detection that answered, whoever asked for it, with when it began. */
+export function onClisDetected(listener: DetectionListener): () => void {
+  detectionListeners.add(listener);
+  return () => {
+    detectionListeners.delete(listener);
+  };
+}
+
 /** What decides the answer besides the machine itself. */
 function detectionKey(settings: Settings): string {
   return JSON.stringify([settings.cliPaths, settings.configProfiles]);
@@ -357,6 +369,29 @@ export function detectClisCached(
   now: () => number = Date.now,
   detect: (settings: Settings) => Promise<CliDetection[]> = detectClis,
 ): Promise<CliDetection[]> {
+  return heldDetection(settings, maxAgeMs, now, detect).answer;
+}
+
+/** {@link detectClisCached} with when the detection it answers from began. */
+export async function readClis(
+  settings: Settings,
+  maxAgeMs: number,
+): Promise<{ detections: CliDetection[]; at: number }> {
+  const { answer, at } = heldDetection(
+    settings,
+    maxAgeMs,
+    Date.now,
+    detectClis,
+  );
+  return { detections: await answer, at };
+}
+
+function heldDetection(
+  settings: Settings,
+  maxAgeMs: number | undefined,
+  now: () => number,
+  detect: (settings: Settings) => Promise<CliDetection[]>,
+): HeldDetection {
   const key = detectionKey(settings);
   if (
     maxAgeMs !== undefined &&
@@ -364,7 +399,7 @@ export function detectClisCached(
     held.key === key &&
     now() - held.at < maxAgeMs
   ) {
-    return held.answer;
+    return held;
   }
   const entry: HeldDetection = {
     key,
@@ -372,12 +407,19 @@ export function detectClisCached(
     answer: detect(settings),
   };
   held = entry;
-  entry.answer.catch(() => {
-    if (held === entry) {
-      held = null;
-    }
-  });
-  return entry.answer;
+  entry.answer.then(
+    (detections) => {
+      for (const listener of detectionListeners) {
+        listener(detections, entry.at);
+      }
+    },
+    () => {
+      if (held === entry) {
+        held = null;
+      }
+    },
+  );
+  return entry;
 }
 
 /** The last detection made, or null when there is none; never starts a probe. */

@@ -1,4 +1,4 @@
-import type { CliDetection, CliKind } from '../shared/contracts';
+import type { CliDetection, CliKind } from './contracts';
 
 export interface SignedOutAccount {
   kind: CliKind;

@@ -88,7 +88,7 @@ function AgentConfigListDemo(
   });
   const binaryPaths = useOwnLiveValue<Partial<Record<CliKind, string>>>({});
   return (
-    <div className="w-[420px]">
+    <div className="w-[420px] max-w-full">
       <AgentConfigList
         {...props}
         open={open}
@@ -265,6 +265,15 @@ export const UpdateFailed: Story = {
           "cursor-agent's updater has no permission to write /usr/local/bin.",
       },
     },
+  },
+};
+
+/** claude's check runs: nothing newer is known, so the row offers no Update. */
+export const CheckingForUpdates: Story = {
+  args: {
+    clis: UPDATE_CLIS,
+    onUpdate: () => undefined,
+    updating: new Set<CliKind>(['claude']),
   },
 };
 

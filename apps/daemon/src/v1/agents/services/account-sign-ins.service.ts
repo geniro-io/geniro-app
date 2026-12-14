@@ -1,7 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import {
+  Injectable,
+  type OnApplicationBootstrap,
+  type OnModuleDestroy,
+} from '@nestjs/common';
 import { ConflictException } from '@packages/common';
 
 import type { AgentKind } from '../../runs/runs.types';
+import { keychainRefusal } from '../utils/keychain-refusal';
 import { effectiveAccountKey } from '../utils/plan-limits-ledger';
 
 /** Told of a completed account sign-in: the CLI and the profile it signed in. */
@@ -17,20 +22,84 @@ export interface CliAccount {
 }
 
 /**
- * Account sign-ins: the ones geniro ran itself, which every keeper of a
- * verdict on an account's login hears, and which accounts are known signed out
- * right now — from a turn its CLI refused for a lapsed login, or from the
- * desktop window's reading of each profile's login. In memory only: after a
- * restart the window's next reading says again what is signed out.
+ * What was last learned of an account's login. `unreadable`: macOS would not
+ * hand the saved one over. `unknown`: asked, and nobody could tell.
+ */
+export type AccountLogin =
+  'signed-in' | 'signed-out' | 'unreadable' | 'unknown';
+
+export interface AccountReading extends CliAccount {
+  login: AccountLogin;
+}
+
+/** What macOS answered when asked for an account's saved login. */
+export type SavedLoginAnswer = 'given' | 'missing' | 'refused';
+
+/** Why the queue's own send waits: `unread` is an account nobody has asked about since the daemon started. */
+export type SignInHold = 'unread' | 'signed-out' | 'unreadable';
+
+export interface SavedLoginReader {
+  /** Ask macOS about an account nothing is known of. */
+  learn(agent: AgentKind, configDir: string | null): Promise<void>;
+  /** Resolves once the check of the account's last refused turn has answered. */
+  settled(agent: AgentKind, configDir: string | null): Promise<void>;
+}
+
+interface Held {
+  account: CliAccount;
+  login: AccountLogin;
+  /** When the evidence was taken; older evidence never replaces it. */
+  at: number;
+  /** Learned from the app's own reading, so a reading without it drops it. */
+  read: boolean;
+  /** The app's reading took it back as signed in, and no turn has proved it since. */
+  unproven: boolean;
+  /**
+   * A turn was refused right after such a reading: the CLI's status command
+   * calls an expired login signed in, so it no longer frees this account.
+   */
+  statusDoubted: boolean;
+}
+
+/** How long a queued message waits for the app's first reading before macOS alone is asked. */
+export const FIRST_READING_WAIT_MS = 60_000;
+
+/**
+ * The one record of each account's login, which every screen's reason and the
+ * queue read. It takes what a turn met, what a sign-in geniro ran did, what
+ * macOS said of the saved login and what Electron main's reading of the CLIs
+ * found, and the newest evidence wins. In memory only: until the first reading
+ * after a start, an account is unread rather than working.
  */
 @Injectable()
-export class AccountSignIns {
+export class AccountSignIns implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly listeners = new Set<AccountSignInListener>();
   private readonly changeListeners = new Set<() => void>();
-  private readonly lapsed = new Map<string, CliAccount>();
-  private probed = new Map<string, CliAccount>();
-  /** Known signed out only because macOS would not hand over the saved login. */
-  private readonly unreadable = new Set<string>();
+  private readonly lapseListeners = new Set<AccountSignInListener>();
+  private readonly held = new Map<string, Held>();
+  private savedLogins: SavedLoginReader | null = null;
+  private readingLanded = false;
+  private firstReadingTimer: ReturnType<typeof setTimeout> | null = null;
+
+  onApplicationBootstrap(): void {
+    this.firstReadingTimer = setTimeout(() => {
+      this.update(() => {
+        this.readingLanded = true;
+      });
+    }, FIRST_READING_WAIT_MS);
+    this.firstReadingTimer.unref();
+  }
+
+  onModuleDestroy(): void {
+    if (this.firstReadingTimer !== null) {
+      clearTimeout(this.firstReadingTimer);
+    }
+  }
+
+  /** Set by `SavedLoginService`, which needs the adapters that need this record. */
+  useSavedLogins(reader: SavedLoginReader): void {
+    this.savedLogins = reader;
+  }
 
   onSignedIn(listener: AccountSignInListener): () => void {
     this.listeners.add(listener);
@@ -39,7 +108,15 @@ export class AccountSignIns {
     };
   }
 
-  /** Told whenever what {@link signedOut} or {@link isUnreadable} answers changes. */
+  /** Told of every turn a CLI refused for its login. */
+  onLapsed(listener: AccountSignInListener): () => void {
+    this.lapseListeners.add(listener);
+    return () => {
+      this.lapseListeners.delete(listener);
+    };
+  }
+
+  /** Told whenever an account's reason, or whether it holds the queue, changes. */
   onChanged(listener: () => void): () => void {
     this.changeListeners.add(listener);
     return () => {
@@ -49,117 +126,213 @@ export class AccountSignIns {
 
   signedIn(agent: AgentKind, configDir: string | null): void {
     this.workedOn(agent, configDir);
-    for (const listener of this.listeners) {
+    this.tellSignedIn({ agent, configDir });
+  }
+
+  /** A turn on this account failed for its login; the reason it had stands until the new check answers. */
+  lapsedOn(agent: AgentKind, configDir: string | null): void {
+    const known = this.held.get(accountKey(agent, configDir));
+    this.learn(
+      { agent, configDir },
+      known?.login === 'unreadable' ? 'unreadable' : 'signed-out',
+      Date.now(),
+      known?.unproven === true || known?.statusDoubted === true,
+    );
+    for (const listener of this.lapseListeners) {
       listener(agent, configDir);
     }
   }
 
-  /** A turn on this account failed because its login lapsed. */
-  lapsedOn(agent: AgentKind, configDir: string | null): void {
-    const key = accountKey(agent, configDir);
-    if (this.lapsed.has(key)) {
-      return;
-    }
-    this.lapsed.set(key, { agent, configDir });
-    this.announce();
-  }
-
   /** A turn on this account completed, so its login works. */
   workedOn(agent: AgentKind, configDir: string | null): void {
-    const key = accountKey(agent, configDir);
-    const lapsed = this.lapsed.delete(key);
-    const probed = this.probed.delete(key);
-    this.unreadable.delete(key);
-    if (lapsed || probed) {
-      this.announce();
+    this.learn({ agent, configDir }, 'signed-in', Date.now());
+  }
+
+  /**
+   * Electron main's reading of every account it can ask, begun at `at`. An
+   * account it could not tell about keeps what was known, and one an earlier
+   * reading named and this one does not is forgotten.
+   */
+  readAccounts(readings: readonly AccountReading[], at: number): void {
+    const back: CliAccount[] = [];
+    this.update(() => {
+      this.readingLanded = true;
+      const named = new Set<string>();
+      for (const { agent, configDir, login } of readings) {
+        const key = accountKey(agent, configDir);
+        named.add(key);
+        const known = this.held.get(key);
+        if (
+          known !== undefined &&
+          (known.at > at ||
+            (login === 'unknown' && known.login !== 'unknown') ||
+            (login === 'signed-in' && known.statusDoubted))
+        ) {
+          continue;
+        }
+        const takenBack = login === 'signed-in' && isRefused(known?.login);
+        if (takenBack) {
+          back.push({ agent, configDir });
+        }
+        this.held.set(key, {
+          account: { agent, configDir },
+          login,
+          at,
+          read: true,
+          unproven:
+            takenBack || (login === 'signed-in' && known?.unproven === true),
+          statusDoubted: false,
+        });
+      }
+      for (const [key, { read, at: learnedAt }] of this.held) {
+        if (read && learnedAt <= at && !named.has(key)) {
+          this.held.delete(key);
+        }
+      }
+    });
+    for (const account of back) {
+      this.tellSignedIn(account);
     }
   }
 
   /**
-   * The desktop window's reading of every profile's login: the accounts it
-   * found signed out replace the last reading, and an account it could not ask
-   * right now keeps what the last reading said of it.
+   * What macOS answered, asked at `at`. A login handed over again after a
+   * refusal works as a sign-in does, unless a CLI has just turned it down
+   * (`afterLapse`): claude keeps the item of an account that signed out.
    */
-  probedAccounts(
-    signedOut: readonly CliAccount[],
-    unsettled: readonly CliAccount[],
-  ): void {
-    const next = new Map<string, CliAccount>();
-    for (const account of signedOut) {
-      next.set(accountKey(account.agent, account.configDir), account);
-    }
-    for (const account of unsettled) {
-      const key = accountKey(account.agent, account.configDir);
-      const held = this.probed.get(key);
-      if (held !== undefined) {
-        next.set(key, held);
-      }
-    }
-    const changed =
-      next.size !== this.probed.size ||
-      [...next.keys()].some((key) => !this.probed.has(key));
-    this.probed = next;
-    for (const key of this.unreadable) {
-      if (!this.lapsed.has(key) && !next.has(key)) {
-        this.unreadable.delete(key);
-      }
-    }
-    if (changed) {
-      this.announce();
-    }
-  }
-
-  /**
-   * Whether macOS refuses this account's saved login. A login it hands over
-   * again works as a sign-in does: the CLI lacked nothing else.
-   */
-  noteUnreadable(
+  noteSavedLogin(
     agent: AgentKind,
     configDir: string | null,
-    unreadable: boolean,
+    answer: SavedLoginAnswer,
+    { at, afterLapse = false }: { at: number; afterLapse?: boolean },
   ): void {
-    const key = accountKey(agent, configDir);
-    if (this.unreadable.has(key) === unreadable) {
+    const account = { agent, configDir };
+    const known = this.held.get(accountKey(agent, configDir));
+    if (known !== undefined && known.at > at) {
       return;
     }
-    if (!unreadable) {
-      this.signedIn(agent, configDir);
-    } else if (this.isSignedOut(agent, configDir)) {
-      this.unreadable.add(key);
-      this.announce();
+    if (answer === 'refused') {
+      this.learn(account, 'unreadable', at);
+    } else if (known === undefined) {
+      this.learn(account, 'unknown', at);
+    } else if (known.login !== 'unreadable') {
+      return;
+    } else if (answer === 'given' && !afterLapse) {
+      this.learn(account, 'signed-in', at);
+      this.tellSignedIn(account);
+    } else {
+      this.learn(account, 'signed-out', at);
     }
   }
 
   /** Whether this account reads as signed out only because macOS refuses its saved login. */
   isUnreadable(agent: AgentKind, configDir: string | null): boolean {
-    return this.unreadable.has(accountKey(agent, configDir));
+    return this.held.get(accountKey(agent, configDir))?.login === 'unreadable';
   }
 
-  /** Every account known signed out now. */
+  /** {@link isUnreadable} once the check of the turn it just refused has answered. */
+  async isUnreadableNow(
+    agent: AgentKind,
+    configDir: string | null,
+  ): Promise<boolean> {
+    await this.savedLogins?.settled(agent, configDir);
+    return this.isUnreadable(agent, configDir);
+  }
+
+  /** Every account known signed out now, whatever the reason. */
   signedOut(): CliAccount[] {
-    const byKey = new Map<string, CliAccount>([...this.probed, ...this.lapsed]);
-    return [...byKey.values()];
+    return [...this.held.values()]
+      .filter(({ login }) => isRefused(login))
+      .map(({ account }) => account);
   }
 
-  /** Whether this account is known signed out now. */
+  /** Whether this account is known signed out now, whatever the reason. */
   isSignedOut(agent: AgentKind, configDir: string | null): boolean {
-    const key = accountKey(agent, configDir);
-    return this.lapsed.has(key) || this.probed.has(key);
+    return isRefused(this.held.get(accountKey(agent, configDir))?.login);
   }
 
-  private announce(): void {
-    for (const listener of this.changeListeners) {
-      listener();
+  /** Whether this account is known signed in now. */
+  isSignedIn(agent: AgentKind, configDir: string | null): boolean {
+    return this.held.get(accountKey(agent, configDir))?.login === 'signed-in';
+  }
+
+  /** Why a queued message must not start a turn on this account, or null when it may. */
+  async holdOf(
+    agent: AgentKind,
+    configDir: string | null,
+  ): Promise<SignInHold | null> {
+    const key = accountKey(agent, configDir);
+    if (this.readingLanded && !this.held.has(key)) {
+      await this.savedLogins?.learn(agent, configDir);
     }
+    const login = this.held.get(key)?.login;
+    if (login === 'signed-out' || login === 'unreadable') {
+      return login;
+    }
+    return login === undefined && !this.readingLanded ? 'unread' : null;
+  }
+
+  private learn(
+    account: CliAccount,
+    login: AccountLogin,
+    at: number,
+    statusDoubted = false,
+  ): void {
+    this.update(() => {
+      this.held.set(accountKey(account.agent, account.configDir), {
+        account,
+        login,
+        at,
+        read: false,
+        unproven: false,
+        statusDoubted,
+      });
+    });
+  }
+
+  private tellSignedIn({ agent, configDir }: CliAccount): void {
+    for (const listener of this.listeners) {
+      listener(agent, configDir);
+    }
+  }
+
+  private update(change: () => void): void {
+    const before = this.standing();
+    change();
+    if (this.standing() !== before) {
+      for (const listener of this.changeListeners) {
+        listener();
+      }
+    }
+  }
+
+  /** What a listener can see: every account held back and why, and which are free while the rest are unread. */
+  private standing(): string {
+    return JSON.stringify([
+      this.readingLanded,
+      [...this.held]
+        .filter(([, { login }]) => isRefused(login) || !this.readingLanded)
+        .map(([key, { login }]) => [key, isRefused(login) ? login : 'free'])
+        .sort(),
+    ]);
   }
 }
 
-/** The refusal of a queued message whose turn would only meet "not logged in". */
-export function awaitsSignIn(): ConflictException {
-  return new ConflictException(
-    'RUN_AWAITS_SIGN_IN',
-    'the agent needs a working sign-in — your message goes out once it has one',
-  );
+function isRefused(login: AccountLogin | undefined): boolean {
+  return login === 'signed-out' || login === 'unreadable';
+}
+
+/** The refusal of a queued message whose turn could only meet "not logged in". */
+export function awaitsSignIn(
+  hold: SignInHold,
+  agentName: string,
+): ConflictException {
+  const why: Record<SignInHold, string> = {
+    unread: `Geniro is still checking whether ${agentName} is signed in — your message goes out once it is`,
+    'signed-out': `${agentName} is not signed in — your message goes out once you sign in`,
+    unreadable: `${keychainRefusal(agentName)} Your message goes out once it does.`,
+  };
+  return new ConflictException('RUN_AWAITS_SIGN_IN', why[hold]);
 }
 
 function accountKey(agent: AgentKind, configDir: string | null): string {

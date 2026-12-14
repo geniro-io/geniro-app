@@ -379,6 +379,7 @@ import { lastActivityOf, sortRunsForSidebar } from './run-order';
 import { runOutcomesOf } from './run-outcome';
 import { effectiveConfigDir } from './run-profile';
 import {
+  rowLoginOf,
   runAccountsOf,
   type SignInRow,
   signInRowsOf,
@@ -10677,32 +10678,6 @@ export function Chats({
     [login],
   );
 
-  /**
-   * The transcript's own sign-in, resolved per ROW — a team row signs in
-   * the profile of the node that failed. See `signInResolverFor`.
-   *
-   * Keyed on the run's primitives, never on `activeRun` itself: that object is
-   * replaced on every status announce, and a new resolver re-renders every row
-   * reading the context.
-   */
-  const resolveSignIn = useMemo(
-    () =>
-      signInResolverFor({
-        teamId: activeRun?.teamId,
-        agentKind: activeRun?.agentKind,
-        configDir: activeRun?.configDir,
-        teamAgents: wfNodes.agents,
-        signIn: (kind, configDir) => void signInToCli(kind, configDir),
-      }),
-    [
-      activeRun?.teamId,
-      activeRun?.agentKind,
-      activeRun?.configDir,
-      wfNodes.agents,
-      signInToCli,
-    ],
-  );
-
   const runAccounts = useMemo(
     () =>
       runAccountsOf(
@@ -10722,6 +10697,54 @@ export function Chats({
   );
   const runSignIns = useRunSignIns(apis.cliAuth, runAccounts, client);
   signInsRefreshRef.current = runSignIns.refresh;
+  const recheckSavedLogin = useLatestCallback(
+    async ({
+      agent,
+      configDir,
+    }: {
+      agent: CliKind;
+      configDir: string | null;
+    }): Promise<boolean> =>
+      (
+        await apis.cliAuth.checkSavedLogin({
+          cliAccount: { agent, configDir },
+        })
+      ).loginUnreadable,
+    [apis],
+  );
+  /**
+   * The transcript's own sign-in, resolved per ROW — a team row signs in
+   * the profile of the node that failed. See `signInResolverFor`. What it
+   * offers follows the same reading the sign-ins card draws.
+   *
+   * Keyed on the run's primitives, never on `activeRun` itself: that object is
+   * replaced on every status announce, and a new resolver re-renders every row
+   * reading the context.
+   */
+  const resolveSignIn = useMemo(
+    () =>
+      signInResolverFor({
+        teamId: activeRun?.teamId,
+        agentKind: activeRun?.agentKind,
+        configDir: activeRun?.configDir,
+        teamAgents: wfNodes.agents,
+        accountOf: (agent, configDir) => ({
+          agent,
+          login: rowLoginOf(runSignIns.needed, { agent, configDir }),
+          signIn: () => void signInToCli(agent, configDir),
+          recheck: () => recheckSavedLogin({ agent, configDir }),
+        }),
+      }),
+    [
+      activeRun?.teamId,
+      activeRun?.agentKind,
+      activeRun?.configDir,
+      wfNodes.agents,
+      runSignIns.needed,
+      signInToCli,
+      recheckSavedLogin,
+    ],
+  );
   const signingKind = login.login?.kind ?? null;
   const signingConfigDir = login.login?.configDir ?? null;
   const signingServer = login.login?.server ?? null;
@@ -10813,13 +10836,7 @@ export function Chats({
       login={login}
       profiles={configProfiles}
       registryApi={isRemoteRuntime() ? null : apis.mcpRegistry}
-      onRecheck={async ({ agent, configDir }) =>
-        (
-          await apis.cliAuth.checkSavedLogin({
-            savedLoginCheckBodyDto: { agent, configDir },
-          })
-        ).loginUnreadable
-      }
+      onRecheck={recheckSavedLogin}
       remote={isRemoteRuntime()}
     />
   );

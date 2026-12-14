@@ -2950,8 +2950,8 @@ export class TeamExecutorService
     const em = this.em.fork();
     const run = await this.assertRunTakesMessage(em, runId, text, images);
     this.profiles?.assertOwns(run);
-    if (waitForSignIn && (await this.leadIsSignedOut(run, em))) {
-      throw awaitsSignIn();
+    if (waitForSignIn) {
+      await this.assertLeadCanSignIn(run, em);
     }
     this.commandEndWakes?.userSpoke(runId);
     const held =
@@ -3003,14 +3003,37 @@ export class TeamExecutorService
     );
   }
 
-  /** Whether a message would start a lead turn on accounts all known signed out. */
-  private async leadIsSignedOut(
+  /**
+   * The CLI macOS refused its saved login when that is why the attempt could
+   * not sign in, else null. Waits for that answer, which the refused turn
+   * asked for, until `signal` gives the wait up.
+   */
+  private async keychainRefusedFor(
+    member: Pick<TeamMember, 'agent' | 'configDir'>,
+    outcome: CalleeTurnOutcome,
+    signal: AbortSignal,
+  ): Promise<string | null> {
+    if (this.signIns === undefined || outcome.failureClass !== 'auth_expired') {
+      return null;
+    }
+    const refused = await untilAborted(
+      this.signIns.isUnreadableNow(member.agent, member.configDir ?? null),
+      signal,
+      STOPPED_BEFORE_LAUNCH,
+    ).catch(() => false);
+    return refused
+      ? this.adapterFor(member.agent).getConfig().identity.displayName
+      : null;
+  }
+
+  /** Refuses a message that would start a lead turn none of its accounts is known able to run. */
+  private async assertLeadCanSignIn(
     run: TeamRun,
     em: EntityManager,
-  ): Promise<boolean> {
+  ): Promise<void> {
     const { signIns } = this;
     if (signIns === undefined) {
-      return false;
+      return;
     }
     const team = await this.runTeams.teamOf(run, em);
     const lead = team.members.find(({ id }) => id === triggerMemberId(team));
@@ -3018,11 +3041,22 @@ export class TeamExecutorService
       lead === undefined ||
       this.sessions.peek(nodeSessionKey(run.id, lead.id))?.idle === false
     ) {
-      return false;
+      return;
     }
-    return poolMembersOf(lead).every(({ agent, configDir }) =>
-      signIns.isSignedOut(agent, configDir ?? null),
-    );
+    let refusal: ConflictException | null = null;
+    for (const { agent, configDir } of poolMembersOf(lead)) {
+      const hold = await signIns.holdOf(agent, configDir ?? null);
+      if (hold === null) {
+        return;
+      }
+      refusal ??= awaitsSignIn(
+        hold,
+        this.adapterFor(agent).getConfig().identity.displayName,
+      );
+    }
+    if (refusal !== null) {
+      throw refusal;
+    }
   }
 
   /**
@@ -9845,9 +9879,17 @@ export class TeamExecutorService
         retireCards?: () => () => Promise<void>,
       ): Promise<void> => {
         const from = attempts[index]!;
-        const next = attempts[++index]!;
         turnDidWork ||= madeToolCalls;
         cooldowns.record(from.node, site, outcome, true);
+        const keychainRefused = await this.keychainRefusedFor(
+          from.node,
+          outcome,
+          stopSignal.signal,
+        );
+        if (stopped || cancelRequested) {
+          throw new Error(STOPPED_BEFORE_LAUNCH);
+        }
+        const next = attempts[++index]!;
         // Keep the caller retained: its asynchronous calls must still wake
         // this member, and must not be orphaned between accounts.
         const recordRetired = retireCards?.();
@@ -9861,6 +9903,8 @@ export class TeamExecutorService
             next,
             outcome,
             'turn',
+            null,
+            keychainRefused,
           ),
           'its turn was handed to another pool member',
           recordRetired,
@@ -10985,6 +11029,13 @@ export class TeamExecutorService
             // Recorded as it is handed on, not when the call settles: until
             // then every other run would still start new work on it.
             recordAttempt(attempt.node, outcome, true);
+            const moving = new AbortController();
+            startingCalls.set(callId, moving);
+            const keychainRefused = await this.keychainRefusedFor(
+              attempt.node,
+              outcome,
+              AbortSignal.any([stopSignal.signal, moving.signal]),
+            ).finally(() => startingCalls.delete(callId));
             const next = attempts[index + 1]!;
             skipped.push({
               member: attempt.member,
@@ -11009,6 +11060,7 @@ export class TeamExecutorService
                 outcome,
                 'call',
                 pool?.preferred ?? null,
+                keychainRefused,
               ),
             );
             // Back on the member holding the conversation's session: it

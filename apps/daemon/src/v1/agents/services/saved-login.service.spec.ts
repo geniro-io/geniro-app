@@ -45,7 +45,7 @@ const settled = (): Promise<void> =>
   });
 
 describe('SavedLoginService', () => {
-  it('asks once about an account that turns up signed out, and says macOS refused its login', async () => {
+  it('asks about an account a turn was refused on, and says macOS refused its login', async () => {
     const { signIns, run } = harness(UNANSWERED);
     const changed = vi.fn();
     signIns.onChanged(changed);
@@ -114,15 +114,41 @@ describe('SavedLoginService', () => {
     expect(run).toHaveBeenCalledTimes(3);
   });
 
-  it('asks again when an account that worked turns up signed out anew', async () => {
-    const { signIns, run } = harness(UNANSWERED);
+  it('asks again on every refused turn, and drops a reason that no longer holds', async () => {
+    const { signIns, run, answerWith } = harness(UNANSWERED);
     signIns.lapsedOn('claude', null);
     await settled();
-    signIns.workedOn('claude', null);
-    expect(signIns.isUnreadable('claude', null)).toBe(false);
+    expect(signIns.isUnreadable('claude', null)).toBe(true);
 
+    answerWith(result({ code: 44 }));
+    signIns.lapsedOn('claude', null);
+    await expect(signIns.isUnreadableNow('claude', null)).resolves.toBe(false);
+
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(signIns.isSignedOut('claude', null)).toBe(true);
+  });
+
+  it('does not call an account signed in on a saved login its CLI has just turned down', async () => {
+    const { signIns, answerWith } = harness(UNANSWERED);
     signIns.lapsedOn('claude', null);
     await settled();
-    expect(run).toHaveBeenCalledTimes(2);
+
+    answerWith(result({}));
+    signIns.lapsedOn('claude', null);
+    await settled();
+
+    expect(signIns.isSignedOut('claude', null)).toBe(true);
+    expect(signIns.isUnreadable('claude', null)).toBe(false);
+  });
+
+  it('reads a login gone from the Keychain since as a sign-out on Re-check, not a sign-in', async () => {
+    const { signIns, service, answerWith } = harness(result({ code: 36 }));
+    signIns.lapsedOn('claude', null);
+    await settled();
+
+    answerWith(result({ code: 44 }));
+    await expect(service.recheck('claude', null)).resolves.toBe(false);
+
+    expect(signIns.isSignedOut('claude', null)).toBe(true);
   });
 });

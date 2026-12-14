@@ -534,14 +534,16 @@ describe('CliAuthService — sign-in', () => {
     expect(service.status(session.id)).toMatchObject({
       status: 'failed',
       message:
-        'macOS didn’t give Claude Code access to its saved sign-in (Keychain), so signing in can’t finish. You are probably still signed in: restart your Mac, then press Re-check.',
+        "macOS didn't give Claude Code its saved sign-in (Keychain). Signing in can't finish until it does. You are probably still signed in: restart your Mac, then press Re-check.",
     });
   });
 
   it('opens no browser for an account macOS still refuses the saved sign-in of', async () => {
     const { service, signIns, registered } = build({ loginUnreadable: true });
     signIns.lapsedOn(AgentKind.Claude, null);
-    signIns.noteUnreadable(AgentKind.Claude, null, true);
+    signIns.noteSavedLogin(AgentKind.Claude, null, 'refused', {
+      at: Date.now(),
+    });
 
     const session = await service.startLogin({ agent: AgentKind.Claude });
 

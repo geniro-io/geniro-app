@@ -4802,6 +4802,37 @@ describe('ChatService', () => {
         expect(cursor.handles).toHaveLength(3);
       });
 
+      it('holds the queue’s own send back after a start until the account has been read, then by its reason', async () => {
+        const signIns = new AccountSignIns();
+        const { service, claude, runDao } = setup({ signIns });
+        const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+        runDao.runs.get(run.id)!.status = 'completed';
+        const queued = () =>
+          service.sendMessage(run.id, 'queued before the restart', [], {
+            waitForAnswer: true,
+          });
+        const reading = (login: 'unreadable' | 'signed-in', at: number) =>
+          signIns.readAccounts(
+            [{ agent: 'claude', configDir: null, login }],
+            at,
+          );
+
+        await expect(queued()).rejects.toMatchObject({
+          errorCode: 'RUN_AWAITS_SIGN_IN',
+        });
+        reading('unreadable', 1);
+        await expect(queued()).rejects.toMatchObject({
+          errorCode: 'RUN_AWAITS_SIGN_IN',
+          message: expect.stringContaining('Keychain'),
+        });
+        expect(claude.handles).toHaveLength(0);
+
+        reading('signed-in', 2);
+        await queued();
+        await drain();
+        expect(claude.handles).toHaveLength(1);
+      });
+
       it('hands the queue’s own send to a turn already running, signed out or not', async () => {
         const signIns = new AccountSignIns();
         const { service, claude } = setup({ signIns });

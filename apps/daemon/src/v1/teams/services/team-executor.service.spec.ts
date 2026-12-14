@@ -14375,6 +14375,84 @@ describe('TeamExecutorService — agent calls', () => {
       }
     });
 
+    const KEYCHAIN_REASON =
+      "macOS didn't give Claude its saved sign-in (Keychain).";
+    const handOnNotices = (itemDao: {
+      items: { kind: string; payload: string }[];
+    }): string[] =>
+      itemDao.items
+        .filter((row) => row.kind === 'system')
+        .map((row) =>
+          String((JSON.parse(row.payload) as { message?: string }).message),
+        )
+        .filter((message) => message.includes('handing the'));
+
+    it.each([
+      ['refused' as const, KEYCHAIN_REASON, 'is not signed in'],
+      ['missing' as const, 'is not signed in', KEYCHAIN_REASON],
+    ])(
+      'says why a member could not sign in as its turn and its call are handed on: the saved login %s',
+      async (answer, says, saysNot) => {
+        const signIns = new AccountSignIns();
+        signIns.useSavedLogins({
+          learn: () => Promise.resolve(),
+          settled: (agent, configDir) => {
+            signIns.noteSavedLogin(agent, configDir, answer, {
+              at: Date.now(),
+            });
+            return Promise.resolve();
+          },
+        });
+        const { service, claude, cursor, callBroker, itemDao } = setup(4871, {
+          signIns,
+        });
+        const run = await service.startRun({
+          slug: 'sign-in-pool',
+          team: {
+            ...ROOT_POOL_WF,
+            members: ROOT_POOL_WF.members.map((node) => ({
+              ...node,
+              pool: [{ agent: 'cursor-agent' as const }],
+            })),
+          },
+          cwd: dir,
+          prompt: 'go',
+        });
+        await drain();
+        const refuse = async (start: (typeof claude.starts)[number]) => {
+          signIns.lapsedOn('claude', null);
+          start.emit({
+            type: 'error',
+            message: 'Not logged in · Please run /login',
+          });
+          start.finish();
+          await drain();
+        };
+        await refuse(claude.starts[0]!);
+        expect(handOnNotices(itemDao)).toHaveLength(1);
+        expect(handOnNotices(itemDao)[0]).toContain('handing the turn');
+
+        callBroker.poolCooldowns.signedIn('claude', null);
+        const envelope = callBroker.callAgent(run.id, 'orch', {
+          title: 'research',
+          agent: 'helper',
+          message: 'find it',
+        });
+        await drain();
+        await refuse(claude.starts[1]!);
+        expect(handOnNotices(itemDao)).toHaveLength(2);
+        expect(handOnNotices(itemDao)[1]).toContain('handing the call');
+        for (const notice of handOnNotices(itemDao)) {
+          expect(notice).toContain(says);
+          expect(notice).not.toContain(saysNot);
+        }
+        completeTurn(cursor.starts[1]!, 'found it');
+        await envelope;
+        completeTurn(cursor.starts[0]!, 'done');
+        await drain();
+      },
+    );
+
     it('hands a call whose member hit a usage limit to the next member', async () => {
       const { claude, cursor, callBroker, itemDao, run } = await startPoolRun();
 

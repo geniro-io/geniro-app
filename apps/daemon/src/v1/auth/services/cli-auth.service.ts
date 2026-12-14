@@ -13,6 +13,7 @@ import { ProcessRegistry } from '../../agents/services/process-registry';
 import { SavedLoginService } from '../../agents/services/saved-login.service';
 import { childProcessHandle } from '../../agents/utils/child-handle';
 import { ensureFolderlessDir } from '../../agents/utils/folderless-dir';
+import { keychainRefusal } from '../../agents/utils/keychain-refusal';
 import { resolveValidConfigDir } from '../../agents/utils/resolve-config-dir';
 import { resolveValidCwd } from '../../agents/utils/resolve-cwd';
 import type { AgentKind } from '../../runs/runs.types';
@@ -553,7 +554,7 @@ export class CliAuthService {
 
   private refusedByKeychain(agent: AgentKind): string {
     const { displayName } = this.adapters.for(agent).getConfig().identity;
-    return `macOS didn’t give ${displayName} access to its saved sign-in (Keychain), so signing in can’t finish. You are probably still signed in: restart your Mac, then press Re-check.`;
+    return `${keychainRefusal(displayName)} Signing in can't finish until it does. You are probably still signed in: restart your Mac, then press Re-check.`;
   }
 
   /**

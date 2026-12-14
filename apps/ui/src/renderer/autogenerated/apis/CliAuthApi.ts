@@ -15,13 +15,14 @@
 
 import * as runtime from '../runtime';
 import type {
+  AccountReadingsDto,
   AgentKind,
+  CliAccount,
   LoginCodeBodyDto,
   LoginSessionDto,
   LogoutResultDto,
   NeededSignInsDto,
   NeededSignInsQueryDto,
-  SavedLoginCheckBodyDto,
   SavedLoginCheckDto,
 } from '../models/index';
 
@@ -30,7 +31,7 @@ export interface CliAuthApiCancelCliLoginRequest {
 }
 
 export interface CliAuthApiCheckSavedLoginRequest {
-    savedLoginCheckBodyDto: SavedLoginCheckBodyDto;
+    cliAccount: CliAccount;
 }
 
 export interface CliAuthApiCliLogoutRequest {
@@ -44,6 +45,10 @@ export interface CliAuthApiGetCliLoginRequest {
 
 export interface CliAuthApiReadNeededSignInsRequest {
     neededSignInsQueryDto: NeededSignInsQueryDto;
+}
+
+export interface CliAuthApiReportAccountReadingsRequest {
+    accountReadingsDto: AccountReadingsDto;
 }
 
 export interface CliAuthApiStartCliLoginRequest {
@@ -117,10 +122,10 @@ export class CliAuthApi extends runtime.BaseAPI {
      * 
      */
     async checkSavedLoginRaw(requestParameters: CliAuthApiCheckSavedLoginRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SavedLoginCheckDto>> {
-        if (requestParameters['savedLoginCheckBodyDto'] == null) {
+        if (requestParameters['cliAccount'] == null) {
             throw new runtime.RequiredError(
-                'savedLoginCheckBodyDto',
-                'Required parameter "savedLoginCheckBodyDto" was null or undefined when calling checkSavedLogin().'
+                'cliAccount',
+                'Required parameter "cliAccount" was null or undefined when calling checkSavedLogin().'
             );
         }
 
@@ -146,7 +151,7 @@ export class CliAuthApi extends runtime.BaseAPI {
             method: 'POST',
             headers: headerParameters,
             query: queryParameters,
-            body: requestParameters['savedLoginCheckBodyDto'],
+            body: requestParameters['cliAccount'],
         }, initOverrides);
 
         return new runtime.JSONApiResponse(response);
@@ -302,6 +307,52 @@ export class CliAuthApi extends runtime.BaseAPI {
     async readNeededSignIns(requestParameters: CliAuthApiReadNeededSignInsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<NeededSignInsDto> {
         const response = await this.readNeededSignInsRaw(requestParameters, initOverrides);
         return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async reportAccountReadingsRaw(requestParameters: CliAuthApiReportAccountReadingsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['accountReadingsDto'] == null) {
+            throw new runtime.RequiredError(
+                'accountReadingsDto',
+                'Required parameter "accountReadingsDto" was null or undefined when calling reportAccountReadings().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/auth/accounts/readings`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'PUT',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['accountReadingsDto'],
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async reportAccountReadings(requestParameters: CliAuthApiReportAccountReadingsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.reportAccountReadingsRaw(requestParameters, initOverrides);
     }
 
     /**

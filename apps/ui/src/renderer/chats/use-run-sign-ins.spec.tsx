@@ -58,9 +58,14 @@ describe('useRunSignIns', () => {
           loginUnreadable: false,
         },
       ],
+      working: [],
       mcpServers: [],
     };
-    const signedIn: NeededSignInsDto = { accounts: [], mcpServers: [] };
+    const signedIn: NeededSignInsDto = {
+      accounts: [],
+      working: [],
+      mcpServers: [],
+    };
     const readNeededSignIns = vi
       .fn()
       .mockResolvedValueOnce(signedOut)
@@ -96,6 +101,7 @@ describe('useRunSignIns', () => {
           loginUnreadable: false,
         },
       ],
+      working: [],
       mcpServers: [],
     };
     let answerBefore: (value: NeededSignInsDto) => void = () => undefined;
@@ -132,9 +138,9 @@ describe('useRunSignIns', () => {
     await flush();
     expect(seen.at(-1)).toBeNull();
 
-    answerAfter({ accounts: [], mcpServers: [] });
+    answerAfter({ accounts: [], working: [], mcpServers: [] });
     await flush();
-    expect(seen.at(-1)).toEqual({ accounts: [], mcpServers: [] });
+    expect(seen.at(-1)).toEqual({ accounts: [], working: [], mcpServers: [] });
   });
 
   it('counts a refresh answered only once a read asked after it has answered', async () => {
@@ -159,12 +165,12 @@ describe('useRunSignIns', () => {
     act(() => {
       ticket = state!.refresh();
     });
-    answers[0]!({ accounts: [], mcpServers: [] });
+    answers[0]!({ accounts: [], working: [], mcpServers: [] });
     await flush();
     expect(state!.answeredThrough).toBeLessThan(ticket);
     expect(readNeededSignIns).toHaveBeenCalledTimes(2);
 
-    answers[1]!({ accounts: [], mcpServers: [] });
+    answers[1]!({ accounts: [], working: [], mcpServers: [] });
     await flush();
     expect(state!.answeredThrough).toBe(ticket);
   });

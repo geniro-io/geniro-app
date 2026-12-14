@@ -510,6 +510,52 @@ describe('useMessageQueue while the agent cannot sign in', () => {
   });
 });
 
+describe('useMessageQueue when the sign-in is read while a send is out', () => {
+  it('asks again instead of holding on a refusal older than the reading', async () => {
+    const queue = mount();
+    let refuse: () => void = () => undefined;
+    const send = vi
+      .fn<MessageQueueHandlers['send']>()
+      .mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            refuse = () =>
+              reject(
+                new Error(
+                  `daemon POST /v1/chats/run-1/messages failed (409): ${JSON.stringify({ code: 'RUN_AWAITS_SIGN_IN', message: 'still checking' })}`,
+                ),
+              );
+          }),
+      )
+      .mockResolvedValue(undefined);
+    queue.current.handlersRef.current = {
+      activeRunId: () => 'run-1',
+      send,
+      whenShown: () => Promise.resolve(),
+      isWorking: () => false,
+      onHeldForAnswer: () => {},
+      onFailed: () => {},
+    };
+    act(() => {
+      queue.current.enqueue('run-1', { text: 'one', images: [] });
+    });
+    let drained: Promise<void> = Promise.resolve();
+    await act(async () => {
+      drained = queue.current.drain('run-1');
+    });
+    await act(async () => queue.current.drainAwaitingSignIn());
+
+    await act(async () => {
+      refuse();
+      await drained;
+    });
+
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(queue.current.queues['run-1']).toEqual([]);
+    expect(queue.current.steerOutcomes.size).toBe(0);
+  });
+});
+
 describe('useMessageQueue press trace', () => {
   const pressTrace = {
     pressedAt: '2026-12-12T10:00:00.000Z',

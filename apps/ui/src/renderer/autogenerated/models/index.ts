@@ -3,6 +3,63 @@
 /**
  * 
  * @export
+ * @interface AccountReadingsDto
+ */
+export interface AccountReadingsDto {
+    /**
+     * When the reading began, in epoch ms; newer evidence stands
+     * @type {number}
+     * @memberof AccountReadingsDto
+     */
+    at: number;
+    /**
+     * 
+     * @type {Array<AccountReadingsDtoAccountReading>}
+     * @memberof AccountReadingsDto
+     */
+    accounts: Array<AccountReadingsDtoAccountReading>;
+}
+/**
+ * 
+ * @export
+ * @interface AccountReadingsDtoAccountReading
+ */
+export interface AccountReadingsDtoAccountReading {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof AccountReadingsDtoAccountReading
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountReadingsDtoAccountReading
+     */
+    configDir: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountReadingsDtoAccountReading
+     */
+    login: AccountReadingsDtoAccountReadingLoginEnum;
+}
+
+
+/**
+ * @export
+ */
+export const AccountReadingsDtoAccountReadingLoginEnum = {
+    SignedIn: 'signed-in',
+    SignedOut: 'signed-out',
+    Unreadable: 'unreadable',
+    Unknown: 'unknown'
+} as const;
+export type AccountReadingsDtoAccountReadingLoginEnum = typeof AccountReadingsDtoAccountReadingLoginEnum[keyof typeof AccountReadingsDtoAccountReadingLoginEnum];
+
+/**
+ * 
+ * @export
  * @interface ActionOutcomePayload
  */
 export interface ActionOutcomePayload {
@@ -4324,6 +4381,27 @@ export interface CheckShareDestinationDto {
  * @export
  */
 export type CheckShareDestinationDtoShareDestination = ShareConfigDtoShareDestinationOneOf | ShareConfigDtoShareDestinationOneOf1 | ShareConfigDtoShareDestinationOneOf2;
+/**
+ * 
+ * @export
+ * @interface CliAccount
+ */
+export interface CliAccount {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof CliAccount
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof CliAccount
+     */
+    configDir: string | null;
+}
+
+
 /**
  * 
  * @export
@@ -15560,6 +15638,12 @@ export interface NeededSignInsDto {
      */
     accounts: Array<NeededAccount>;
     /**
+     * The asked accounts known signed in now; one in neither list is not known
+     * @type {Array<CliAccount>}
+     * @memberof NeededSignInsDto
+     */
+    working: Array<CliAccount>;
+    /**
      * 
      * @type {Array<NeededMcpSignIn>}
      * @memberof NeededSignInsDto
@@ -15574,32 +15658,11 @@ export interface NeededSignInsDto {
 export interface NeededSignInsQueryDto {
     /**
      * 
-     * @type {Array<NeededSignInsQueryDtoCliAccount>}
+     * @type {Array<CliAccount>}
      * @memberof NeededSignInsQueryDto
      */
-    accounts: Array<NeededSignInsQueryDtoCliAccount>;
+    accounts: Array<CliAccount>;
 }
-/**
- * 
- * @export
- * @interface NeededSignInsQueryDtoCliAccount
- */
-export interface NeededSignInsQueryDtoCliAccount {
-    /**
-     * 
-     * @type {AgentKind}
-     * @memberof NeededSignInsQueryDtoCliAccount
-     */
-    agent: AgentKind;
-    /**
-     * 
-     * @type {string}
-     * @memberof NeededSignInsQueryDtoCliAccount
-     */
-    configDir: string | null;
-}
-
-
 /**
  * 
  * @export
@@ -20492,27 +20555,6 @@ export interface SaveTeamOverlayDto {
      */
     baseHash?: string | null;
 }
-/**
- * 
- * @export
- * @interface SavedLoginCheckBodyDto
- */
-export interface SavedLoginCheckBodyDto {
-    /**
-     * 
-     * @type {AgentKind}
-     * @memberof SavedLoginCheckBodyDto
-     */
-    agent: AgentKind;
-    /**
-     * 
-     * @type {string}
-     * @memberof SavedLoginCheckBodyDto
-     */
-    configDir: string | null;
-}
-
-
 /**
  * 
  * @export

@@ -16,8 +16,11 @@ describe('NeededSignInsService', () => {
   it('answers the asked accounts known signed out and the CLI servers their last listing says need a sign-in, one account however its folder is spelled', () => {
     const signIns = new AccountSignIns();
     signIns.lapsedOn('cursor-agent', '/cfg/groot');
-    signIns.noteUnreadable('cursor-agent', '/cfg/groot', true);
+    signIns.noteSavedLogin('cursor-agent', '/cfg/groot', 'refused', {
+      at: Date.now(),
+    });
     signIns.lapsedOn('codex', null);
+    signIns.workedOn('claude', null);
     const listed = new Map<string, unknown[]>([
       [
         'claude:',
@@ -41,6 +44,7 @@ describe('NeededSignInsService', () => {
         { agent: 'cursor-agent', configDir: '/cfg/groot' },
         { agent: 'cursor-agent', configDir: '/cfg/groot/' },
         { agent: 'codex', configDir: null },
+        { agent: 'grok', configDir: null },
       ],
     });
 
@@ -53,6 +57,7 @@ describe('NeededSignInsService', () => {
         },
         { agent: 'codex', configDir: null, loginUnreadable: false },
       ],
+      working: [{ agent: 'claude', configDir: null }],
       mcpServers: [{ agent: 'claude', configDir: null, server: 'linear' }],
     });
   });

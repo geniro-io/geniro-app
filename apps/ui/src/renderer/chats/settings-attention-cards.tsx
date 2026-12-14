@@ -8,9 +8,13 @@ import {
 } from 'lucide-react';
 import { useContext } from 'react';
 
+import {
+  accountLogins,
+  isLoginUnreadable,
+  type SignedOutAccount,
+} from '../../shared/cli-sign-ins';
 import type { CliDetection, ConfigProfile } from '../../shared/contracts';
 import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
-import { accountLogins, type SignedOutAccount } from '../cli-sign-ins';
 import { CliLoginProgress } from '../components/cli-login-progress';
 import { ErrorText } from '../components/error-text';
 import { SignInAction } from '../components/sign-in-action';
@@ -393,7 +397,11 @@ export function settingsNoticeView(
     }
     case 'agent-sign-in': {
       const rows = detections
-        .flatMap(accountLogins)
+        .flatMap((detection) =>
+          accountLogins(detection).filter(
+            ({ configDir }) => !isLoginUnreadable(detection, configDir),
+          ),
+        )
         .filter(
           (account) =>
             account.loggedIn !== true && row.key === signInNoticeKey(account),

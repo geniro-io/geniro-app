@@ -793,7 +793,24 @@ describe('cliUpdateRow', () => {
         output: 'permission denied',
         reason: 'permission denied',
       }),
-    ).toEqual({ text: 'Update failed', tone: 'bad', press: 'update' });
+    ).toEqual({ text: 'Update failed', tone: 'bad', press: 'check' });
+    expect(
+      cliUpdateRow(
+        {
+          available: true,
+          latestVersion: '2.1.255',
+          checkUnavailableReason: null,
+        },
+        {
+          kind: 'claude',
+          ok: false,
+          previousVersion: '2.1.251',
+          version: '2.1.251',
+          output: 'permission denied',
+          reason: 'permission denied',
+        },
+      ).press,
+    ).toBe('update');
   });
 });
 
@@ -906,11 +923,58 @@ describe('AgentConfigList — the update band', () => {
     expect(rows[0]!.contains(updateButtons(el)[0]!)).toBe(true);
   });
 
+  it.each([
+    ['a first check', undefined],
+    [
+      'a check after a failed one',
+      {
+        claude: {
+          kind: 'claude' as const,
+          ok: false,
+          previousVersion: null,
+          version: null,
+          output: 'offline',
+          reason: 'offline',
+        },
+      },
+    ],
+  ])(
+    'never draws Update while %s runs on a CLI no newer version is known of, and keeps the pressed button’s words',
+    (_, updateResults) => {
+      const el = render(
+        <AgentConfigList
+          {...baseProps}
+          clis={[det('claude')]}
+          onUpdate={vi.fn()}
+          updating={new Set(['claude'] as const)}
+          updateResults={updateResults}
+        />,
+      );
+
+      expect(updateButtons(el)).toHaveLength(0);
+      const check = shownButtons(el).find(
+        (b) => b.textContent === 'Check for updates',
+      );
+      expect(check?.disabled).toBe(true);
+      expect(
+        el.querySelector('[data-slot="agent-state"]')!.textContent,
+      ).toContain('Checking…');
+    },
+  );
+
   it('says "Updating…" in the row’s state and holds Update while main runs that CLI’s update', () => {
     const el = render(
       <AgentConfigList
         {...baseProps}
-        clis={[det('claude')]}
+        clis={[
+          det('claude', {
+            update: {
+              available: true,
+              latestVersion: '2.1.255',
+              checkUnavailableReason: null,
+            },
+          }),
+        ]}
         onUpdate={vi.fn()}
         updating={new Set(['claude'] as const)}
       />,

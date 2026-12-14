@@ -74,6 +74,7 @@ vi.mock('node:fs', async (importOriginal) => {
 import {
   detectClis,
   detectClisCached,
+  onClisDetected,
   runSecurity,
   type SecurityRunner,
 } from './cli-detect';
@@ -1276,6 +1277,26 @@ describe('detectClisCached', () => {
       clock,
     );
     expect(versionProbes()).toBeGreaterThan(once * 2);
+  });
+
+  it('tells who listens of every detection that answered, with when it began, and not of a cached read', async () => {
+    const settings = settingsWith({});
+    const heard: [CliDetection[], number][] = [];
+    const stop = onClisDetected((detections, at) =>
+      heard.push([detections, at]),
+    );
+    const detect = (): Promise<CliDetection[]> => Promise.resolve([]);
+
+    await detectClisCached(settings, undefined, () => 100, detect);
+    await detectClisCached(settings, 60_000, () => 200, detect);
+    await detectClisCached(settings, undefined, () => 300, detect);
+    stop();
+    await detectClisCached(settings, undefined, () => 400, detect);
+
+    expect(heard).toEqual([
+      [[], 100],
+      [[], 300],
+    ]);
   });
 
   it('drops a detection that failed, so the next read within maxAgeMs asks again', async () => {

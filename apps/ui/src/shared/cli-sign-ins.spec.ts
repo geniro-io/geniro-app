@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { detection } from './__tests__/settings-attention-fixtures';
+import { detection } from '../renderer/__tests__/settings-attention-fixtures';
 import { signedOutAccountRows, signedOutAccounts } from './cli-sign-ins';
 
 describe('signedOutAccountRows', () => {

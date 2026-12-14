@@ -7,7 +7,11 @@ import {
 
 import type { AgentKind } from '../../runs/runs.types';
 import type { ManagedCommandResult } from '../utils/managed-command';
-import { AccountSignIns } from './account-sign-ins.service';
+import {
+  AccountSignIns,
+  type SavedLoginAnswer,
+  type SavedLoginReader,
+} from './account-sign-ins.service';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
 
 export const SAVED_LOGIN_RUNNER = Symbol('SAVED_LOGIN_RUNNER');
@@ -31,16 +35,16 @@ function accountKey(agent: AgentKind, configDir: string | null): string {
 
 /**
  * Tells an account whose CLI says "not logged in" because macOS would not hand
- * over its saved login from one that has none. Asked once when an account
- * becomes known signed out and on the user's Re-check, never polled; only
- * the exit status is read.
+ * over its saved login from one that has none. Asked when a turn is refused
+ * for its login, before a queued message starts a turn on an account nothing is
+ * known of, and on the user's Re-check, never polled; only the exit status is read.
  */
 @Injectable()
-export class SavedLoginService implements OnModuleInit, OnModuleDestroy {
-  /** Accounts asked about since they became known signed out. */
-  private asked = new Set<string>();
-  /** The check under way for each account, shared by whoever asks meanwhile. */
-  private readonly checks = new Map<string, Promise<boolean>>();
+export class SavedLoginService
+  implements SavedLoginReader, OnModuleInit, OnModuleDestroy
+{
+  /** The newest check under way for each account, shared by whoever asks meanwhile. */
+  private readonly checks = new Map<string, Promise<void>>();
   private stop: (() => void) | null = null;
 
   constructor(
@@ -50,7 +54,10 @@ export class SavedLoginService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
-    this.stop = this.signIns.onChanged(() => this.askAboutNew());
+    this.signIns.useSavedLogins(this);
+    this.stop = this.signIns.onLapsed((agent, configDir) => {
+      void this.startCheck(agent, configDir, true);
+    });
   }
 
   onModuleDestroy(): void {
@@ -58,48 +65,52 @@ export class SavedLoginService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Whether macOS refuses the account's saved login now; every client learns the answer. */
-  recheck(agent: AgentKind, configDir: string | null): Promise<boolean> {
-    const key = accountKey(agent, configDir);
-    const underWay = this.checks.get(key);
-    if (underWay !== undefined) {
-      return underWay;
-    }
-    const check = this.check(agent, configDir).finally(() =>
-      this.checks.delete(key),
+  async recheck(agent: AgentKind, configDir: string | null): Promise<boolean> {
+    await this.learn(agent, configDir);
+    return this.signIns.isUnreadable(agent, configDir);
+  }
+
+  learn(agent: AgentKind, configDir: string | null): Promise<void> {
+    return (
+      this.checks.get(accountKey(agent, configDir)) ??
+      this.startCheck(agent, configDir, false)
     );
+  }
+
+  async settled(agent: AgentKind, configDir: string | null): Promise<void> {
+    await this.checks.get(accountKey(agent, configDir));
+  }
+
+  private startCheck(
+    agent: AgentKind,
+    configDir: string | null,
+    afterLapse: boolean,
+  ): Promise<void> {
+    const key = accountKey(agent, configDir);
+    const at = Date.now();
+    const check = this.ask(agent, configDir)
+      .then((answer) => {
+        this.signIns.noteSavedLogin(agent, configDir, answer, {
+          at,
+          afterLapse,
+        });
+      })
+      .finally(() => {
+        if (this.checks.get(key) === check) {
+          this.checks.delete(key);
+        }
+      });
     this.checks.set(key, check);
     return check;
   }
 
-  private async check(
+  private async ask(
     agent: AgentKind,
     configDir: string | null,
-  ): Promise<boolean> {
-    const unreadable = await this.unreadable(agent, configDir);
-    this.signIns.noteUnreadable(agent, configDir, unreadable);
-    return unreadable;
-  }
-
-  private askAboutNew(): void {
-    const signedOut = this.signIns.signedOut();
-    const keys = new Set<string>();
-    for (const { agent, configDir } of signedOut) {
-      const key = accountKey(agent, configDir);
-      keys.add(key);
-      if (!this.asked.has(key)) {
-        void this.recheck(agent, configDir);
-      }
-    }
-    this.asked = keys;
-  }
-
-  private async unreadable(
-    agent: AgentKind,
-    configDir: string | null,
-  ): Promise<boolean> {
+  ): Promise<SavedLoginAnswer> {
     const item = this.adapters.for(agent).savedLoginItem(configDir);
     if (item === null || this.run === null) {
-      return false;
+      return 'missing';
     }
     const result = await this.run({
       label: 'auth:saved-login',
@@ -113,10 +124,9 @@ export class SavedLoginService implements OnModuleInit, OnModuleDestroy {
       ],
       timeoutMs: READ_TIMEOUT_MS,
     });
-    return (
-      result.spawnError === undefined &&
-      result.code !== 0 &&
-      result.code !== ITEM_NOT_FOUND
-    );
+    if (result.spawnError !== undefined || result.code === ITEM_NOT_FOUND) {
+      return 'missing';
+    }
+    return result.code === 0 ? 'given' : 'refused';
   }
 }

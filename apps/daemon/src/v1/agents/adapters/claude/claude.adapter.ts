@@ -1148,8 +1148,8 @@ export class ClaudeAdapter extends AgentAdapter {
 
   /**
    * The answer rides back on AskUserQuestion's `response`, which the model and a
-   * Code Mode script read on every card; a lone question also carries `answers`,
-   * keyed by its text. `withResponse` owns that shape.
+   * Code Mode script read on every card, and per question on `answers`, keyed by
+   * its text. `withResponse` owns that shape.
    */
   override withAnswer(input: unknown, answer: string): unknown {
     return withResponse(input, answer);

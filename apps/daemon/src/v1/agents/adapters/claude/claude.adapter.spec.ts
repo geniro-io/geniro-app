@@ -2303,6 +2303,8 @@ describe('ClaudeAdapter — the AskUserQuestion channel', () => {
 
   async function answerAfter(
     content: unknown[],
+    input: { questions: unknown[] } = QUESTION_INPUT,
+    reply = 'Blue',
   ): Promise<{ answers: Record<string, string>; response: string }> {
     const { spawn, child } = fakeSpawn();
     const adapter = new ClaudeAdapter({ spawn, waitForMcpServers: false });
@@ -2324,16 +2326,12 @@ describe('ClaudeAdapter — the AskUserQuestion channel', () => {
         request: {
           subtype: 'can_use_tool',
           tool_name: 'AskUserQuestion',
-          input: QUESTION_INPUT,
+          input,
           requires_user_interaction: true,
         },
       })}\n`,
     );
-    handle.respondApproval(
-      'req-q',
-      true,
-      adapter.withAnswer(QUESTION_INPUT, 'Blue'),
-    );
+    handle.respondApproval('req-q', true, adapter.withAnswer(input, reply));
     const response = JSON.parse(
       child.stdin.written.split('\n').filter(Boolean).at(-1)!,
     ).response.response as {
@@ -2367,6 +2365,31 @@ describe('ClaudeAdapter — the AskUserQuestion channel', () => {
       'the user saw only this summary: «Here is the frame from the stand: the tag is yellow.»',
     );
     expect(answer).toContain('Any picture you put there was not shown');
+  });
+
+  it('writes every answer of a two-question card to the CLI, the lead-in notice on `response` alone', async () => {
+    const input = {
+      questions: [
+        ...QUESTION_INPUT.questions,
+        { question: 'Deploy now?', options: [{ label: 'Yes' }] },
+      ],
+    };
+    const submitted = 'Which color?: teal\nDeploy now?: Yes';
+
+    const sent = await answerAfter(
+      [
+        { type: 'thinking', thinking: 'The stand is up.', signature: 'sig' },
+        { ...askToolUse, input },
+      ],
+      input,
+      submitted,
+    );
+
+    expect(sent.answers).toEqual({
+      'Which color?': 'teal',
+      'Deploy now?': 'Yes',
+    });
+    expect(sent.response.startsWith(`${submitted}\n\n(Geniro: `)).toBe(true);
   });
 
   it('sends the answer untouched when the text before the question arrived whole', async () => {

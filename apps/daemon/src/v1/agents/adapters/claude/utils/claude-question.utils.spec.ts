@@ -4,6 +4,7 @@ import {
   MAX_ANSWER_LENGTH,
   MAX_QUESTION_HEADER_LENGTH,
 } from '../../../chat.types';
+import { MAX_ANSWER_LABEL_LENGTH } from '../../../utils/card-questions';
 import { claudeCardQuestions, withResponse } from './claude-question.utils';
 
 const INPUT = {
@@ -116,15 +117,66 @@ describe('claude question projections', () => {
     ).toEqual([option('A')]);
   });
 
-  it('withResponse keeps SEVERAL questions on `response`', () => {
-    // One answer string cannot be split back into two answers without guessing
-    // at a boundary inside the user's own words, so the blob channel is the
-    // honest one until the verdict carries per-question structure.
-    expect(withResponse(INPUT, 'Blue')).toEqual({
+  it('keys each of SEVERAL answers by its own question, a typed one and a picked one alike', () => {
+    const submitted = 'Which color?: teal, but darker\nDeploy now?: Yes';
+
+    expect(withResponse(INPUT, submitted)).toEqual({
       ...INPUT,
-      response: 'Blue',
+      answers: {
+        'Which color?': 'teal, but darker',
+        'Deploy now?': 'Yes',
+      },
+      response: submitted,
     });
-    // Non-object inputs still produce a schema-shaped answer carrier.
+  });
+
+  it('keys two picked options by their questions', () => {
+    expect(
+      withResponse(INPUT, 'Which color?: Blue\nDeploy now?: Yes'),
+    ).toMatchObject({
+      answers: { 'Which color?': 'Blue', 'Deploy now?': 'Yes' },
+    });
+  });
+
+  it('keys a long question by its FULL text, though the submission cut its label', () => {
+    const long = `Which ${'very '.repeat(30)}long thing?`;
+    const input = {
+      questions: [{ question: long }, { question: 'Deploy now?' }],
+    };
+    const label = `${long.slice(0, MAX_ANSWER_LABEL_LENGTH - 1)}…`;
+
+    expect(
+      withResponse(input, `${label}: that one\nDeploy now?: Yes`),
+    ).toMatchObject({
+      answers: { [long]: 'that one', 'Deploy now?': 'Yes' },
+    });
+  });
+
+  it('keeps the lines an answer ran onto, an image note included', () => {
+    expect(
+      withResponse(
+        INPUT,
+        'Which color?: red\nand a bit of blue\nDeploy now?: \n(1 image attached — sent as the next message)',
+      ),
+    ).toMatchObject({
+      answers: {
+        'Which color?': 'red\nand a bit of blue',
+        'Deploy now?': '\n(1 image attached — sent as the next message)',
+      },
+    });
+  });
+
+  it('puts a reply that names no question whole under each one, never an empty `answers`', () => {
+    const reply = 'Blue is fine, and hold the deploy.';
+
+    expect(withResponse(INPUT, reply)).toEqual({
+      ...INPUT,
+      answers: { 'Which color?': reply, 'Deploy now?': reply },
+      response: reply,
+    });
+  });
+
+  it('writes no `answers` for a payload that is not an object', () => {
     expect(withResponse(null, 'x')).toEqual({ response: 'x' });
     expect(withResponse('junk', 'x')).toEqual({ response: 'x' });
   });

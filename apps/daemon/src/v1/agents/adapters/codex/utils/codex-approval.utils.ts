@@ -1,8 +1,7 @@
 import {
-  answersByQuestion,
-  asksForSecret,
   type CardQuestionDraft,
   cardQuestions,
+  repliesByQuestion,
 } from '../../../utils/card-questions';
 import { asArray, asRecord, asString } from '../../../utils/json-util';
 import { mcpToolName } from '../../../utils/mcp-tool-name';
@@ -312,12 +311,9 @@ export function withCodexAnswer(params: unknown, answer: string): unknown {
  * The reply codex expects for a server request, given the user's verdict.
  *
  * A question's answers are free text on this protocol, and the card collects
- * ONE reply — for several questions, a labelled entry each — so each question
- * is sent its own entry's value (`answersByQuestion`). The whole reply stands
- * in where an entry cannot be found (a caller's free-text answer has none),
- * but never on a card that asks for a secret: there an unfound entry is sent
- * no answer, so the secret reaches its own slot and no other. A denied
- * question sends no answers, which codex reads as the user declining to say.
+ * ONE reply, so each question is sent its own value ({@link repliesByQuestion}).
+ * A denied question sends no answers, which codex reads as the user declining
+ * to say.
  *
  * `decline` rather than `cancel` for a refused approval: `cancel` also ends
  * the turn, where the user said no to one action and the agent may carry on.
@@ -367,11 +363,10 @@ export function encodeCodexReply(
       // Every entry carries text, so the card keeps each of them and the two
       // lists stay aligned by position.
       const cards = cardQuestions(entries.map(({ draft }) => draft));
-      const own = answer ? answersByQuestion(answer, cards) : [];
-      const fallback = asksForSecret(cards) ? null : answer;
+      const replies = answer ? repliesByQuestion(answer, cards) : [];
       const answers: Record<string, { answers: string[] }> = {};
       entries.forEach(({ id }, index) => {
-        const value = answer ? (own[index] ?? fallback) : null;
+        const value = replies[index];
         answers[id] = { answers: value ? [value] : [] };
       });
       return { answers };

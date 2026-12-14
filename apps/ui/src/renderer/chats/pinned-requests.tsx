@@ -15,6 +15,7 @@ import { DOCK_COLUMN_GUTTER } from './chat-column';
 import { threadQuestionRelayOfRow } from './thread-question-card';
 import { useThreadFlag } from './thread-ui-memory';
 import { useDraftRoom } from './use-draft-room';
+import { useKeepFieldInView } from './use-keep-field-in-view';
 
 export const pinnedRequestsFoldedKey = (pinnedId: string): string =>
   `pinned-requests:folded:${pinnedId}`;
@@ -252,6 +253,7 @@ export function PinnedRequests<T extends DockCard>({
   const idPrefix = useId();
   const dockRef = useRef<HTMLDivElement>(null);
   useDraftRoom(dockRef, `${folded}:${shownId}:${requests.length}`);
+  useKeepFieldInView(dockRef);
   const tabbed = requests.length > 1;
   const action = folded
     ? questions

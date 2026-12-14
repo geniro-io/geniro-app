@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 
 import { HoverPopover } from '../components/hover-popover';
 import { type LiveValue, useLiveValue } from '../components/live-value';
@@ -78,13 +78,13 @@ const PILL: Record<
   default: {
     trigger: 'h-[44px] gap-[8px] pr-[12px] pl-[8px]',
     tile: 'card',
-    words: 'text-[12.5px]',
+    words: 'text-[12.5px] leading-[16px]',
     touch: '',
   },
   compact: {
     trigger: 'h-[32px] gap-[6px] pr-[10px] pl-[4px]',
     tile: 'pill',
-    words: 'text-[12px]',
+    words: 'text-[12px] whitespace-nowrap',
     touch:
       'pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[6px]',
   },
@@ -104,7 +104,7 @@ function tileFace(thread: WorkingThread): AgentsTileFace {
   };
 }
 
-function threadsSummary(threads: readonly WorkingThread[]): string {
+function summaryParts(threads: readonly WorkingThread[]): string[] {
   const count = (status: ThreadStatus): number =>
     threads.filter((thread) => thread.status === status).length;
   const working = count('working');
@@ -120,7 +120,7 @@ function threadsSummary(threads: readonly WorkingThread[]): string {
   if (waiting > 0) {
     words.push(`${waiting} waiting on you`);
   }
-  return words.join(' · ');
+  return words;
 }
 
 function plural(count: number, one: string, many: string): string {
@@ -326,20 +326,21 @@ export function WorkingThreadsCard({
   if (lead === undefined) {
     return null;
   }
-  const summary = threadsSummary(threads);
+  const parts = summaryParts(threads);
+  const summary = parts.join(' · ');
   const anyWorking = threads.some((thread) => thread.status === 'working');
   return (
     <section
       ref={sectionRef}
       data-slot="working-threads-card"
       aria-label="Threads working"
-      className="pointer-events-auto relative z-20 flex flex-col rounded-card bg-card shadow-[0_0_0_1px_var(--border),var(--shadow-panel-md)]">
+      className="pointer-events-auto relative z-20 flex min-w-0 flex-col rounded-card bg-card shadow-[0_0_0_1px_var(--border),var(--shadow-panel-md)]">
       <HoverPopover
         slot="working-threads-toggle"
         label={`Threads working · ${summary}`}
         panelLabel="Threads working"
         side="top"
-        className="shrink-0"
+        className="min-w-0"
         triggerClassName={cn(
           'group relative min-w-0 rounded-card text-left font-normal',
           CONTROL_HOVER,
@@ -348,20 +349,29 @@ export function WorkingThreadsCard({
         panelClassName="w-[26rem] max-w-[calc(100vw-1rem)] p-0"
         onOpenChange={onOpenChange}
         trigger={
-          <span className={cn('flex items-center', pill.trigger)}>
-            <AgentsTile
-              face={tileFace(lead)}
-              others={threads.length - 1}
-              activity={anyWorking ? 'working' : 'waiting'}
-              size={pill.tile}
-            />
+          <span className={cn('flex min-w-0 items-center', pill.trigger)}>
+            <span className="flex shrink-0">
+              <AgentsTile
+                face={tileFace(lead)}
+                others={threads.length - 1}
+                activity={anyWorking ? 'working' : 'waiting'}
+                size={pill.tile}
+              />
+            </span>
             <span
               data-slot="working-threads-tile-summary"
               className={cn(
-                'whitespace-nowrap text-foreground tabular-nums',
+                'min-w-0 text-foreground tabular-nums',
                 pill.words,
               )}>
-              {summary}
+              {parts.map((part, at) => (
+                <Fragment key={part}>
+                  {at === 0 ? null : ' '}
+                  <span className="whitespace-nowrap">
+                    {at === parts.length - 1 ? part : `${part} ·`}
+                  </span>
+                </Fragment>
+              ))}
             </span>
           </span>
         }>

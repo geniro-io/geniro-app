@@ -332,9 +332,9 @@ export function ProjectRunConfig({
               </p>
             </>
           ) : teamSlug !== null ? (
-            <div className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
+            <div className="flex items-center justify-between gap-2 text-[12px] font-medium text-muted-foreground">
               Approval
-              <span>{TEAM_APPROVAL_TEXT}</span>
+              <Chip>{TEAM_APPROVAL_TEXT}</Chip>
             </div>
           ) : null}
         </div>

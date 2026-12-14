@@ -18,6 +18,7 @@ import { TargetSelect, type TargetTeam } from '../chats/target-select';
 import { HoverPopover } from '../components/hover-popover';
 import { InheritedTag } from '../components/inherited-tag';
 import { Button } from '../components/ui/button';
+import { Chip } from '../components/ui/chip';
 import { DateField } from '../components/ui/date-field';
 import { LoadingChip } from '../components/ui/loading-chip';
 import { Select } from '../components/ui/select';
@@ -609,7 +610,7 @@ export function TaskRunConfigRows({
           model in the YAML. */}
       {choice === null && effectiveTarget !== null ? (
         <PropertyRow name="Approval">
-          <span className="text-muted-foreground">{TEAM_APPROVAL_TEXT}</span>
+          <Chip>{TEAM_APPROVAL_TEXT}</Chip>
         </PropertyRow>
       ) : null}
       {choice === null ? null : (

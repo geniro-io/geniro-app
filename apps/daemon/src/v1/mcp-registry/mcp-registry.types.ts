@@ -221,6 +221,7 @@ export const McpRegistryServerSchema = z
     approval: z.enum(MCP_APPROVALS),
     status: z.enum(MCP_SERVER_STATUSES),
     detail: z.string().nullable(),
+    checking: z.boolean().describe('A connection check of it is under way'),
     hash: z.string(),
     text: z.string().describe('The file as it stands, for the review dialog'),
     definition: McpServerDefinitionSchema.nullable().describe(

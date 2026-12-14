@@ -1072,6 +1072,32 @@ describe('McpRegistryService', () => {
     }
   });
 
+  it('says on a row that a check of it is under way, and no longer once it has ended', async () => {
+    const server = await startLoopbackMcpServer({
+      tools: ['echo'],
+      delayMs: 100,
+    });
+    try {
+      const { service } = harness(home, [], undefined, { reach: true });
+
+      const added = await service.add(null, 'loopback', {
+        kind: 'remote',
+        url: server.url,
+        transport: 'streamable-http',
+        auth: 'none',
+        enabled: true,
+      });
+
+      expect(added).toMatchObject({ status: 'not_checked', checking: true });
+      expect(await service.check(null, 'loopback')).toMatchObject({
+        status: 'ready',
+        checking: false,
+      });
+    } finally {
+      await server.close();
+    }
+  });
+
   it('replaces a refused key, keeps the file approved, and checks the server with the new one', async () => {
     const server = await startLoopbackMcpServer({
       tools: ['echo'],

@@ -26,6 +26,7 @@ import { McpDiscoveryService, movedKey } from './mcp-discovery.service';
 import type { McpListKind } from './mcp-server-lists.store';
 import {
   isOfferedStatus,
+  isUnreached,
   McpServerRuntime,
   switchesCliOff,
 } from './mcp-server-runtime.service';
@@ -366,9 +367,7 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
       ) {
         continue;
       }
-      const state = await this.runtime.stateOf(projectId, stored);
-      const unreached = state.remembered || state.status === 'not_checked';
-      if (isOfferedStatus(state.status) && unreached) {
+      if (isUnreached(await this.runtime.stateOf(projectId, stored))) {
         started.set(
           id,
           this.runtime.check(projectId, name, query.cwd).catch(() => undefined),

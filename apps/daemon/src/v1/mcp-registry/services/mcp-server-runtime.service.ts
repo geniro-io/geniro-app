@@ -83,6 +83,12 @@ export const isOfferedStatus = (status: McpServerStatus): boolean =>
 export const switchesCliOff = (
   state: Pick<McpServerState, 'status' | 'remembered'>,
 ): boolean => SWITCHES_CLI_OFF.has(state.status) && !state.remembered;
+/** Offered to turns, but not reached since this launch began or its file or keys changed. */
+export const isUnreached = (
+  state: Pick<McpServerState, 'status' | 'remembered'>,
+): boolean =>
+  isOfferedStatus(state.status) &&
+  (state.remembered || state.status === 'not_checked');
 
 /** Keychain reads behind a turn's server list are kept this long. */
 const SECRETS_CACHE_MS = 30_000;
@@ -377,7 +383,8 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   /**
    * Connect and list what the server offers — the user's press (Check, Move,
    * Copy key), or a turn about to run with it (`folder`, the turn's), so an
-   * outbound call. A check already under way is joined.
+   * outbound call. A check already under way is joined; when it leaves the
+   * server as it is now unreached, or fails, the joiner's own runs after it.
    */
   check(
     projectId: string | null,
@@ -386,11 +393,23 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   ): Promise<void> {
     const id = mcpServerId(projectId, name);
     const running = this.checks.get(id);
-    if (running !== undefined) {
-      return running;
-    }
-    const check = this.runCheck(projectId, name, folder).finally(() => {
-      this.checks.delete(id);
+    const own = (): Promise<void> => this.runCheck(projectId, name, folder);
+    const next =
+      running === undefined
+        ? own()
+        : running.then(async () => {
+            if (await this.stillUnreached(projectId, name)) {
+              await own();
+            }
+          }, own);
+    const check: Promise<void> = next.finally(() => {
+      if (this.checks.get(id) === check) {
+        this.checks.delete(id);
+        this.events.publish({
+          scope: projectId ?? 'global',
+          reason: 'changed',
+        });
+      }
     });
     this.checks.set(id, check);
     return check;
@@ -442,7 +461,17 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     this.keepOutcome(launch.id);
     await this.settleIfRefused(launch.id);
     await this.askSignInOfferIfRefused(launch.id);
-    this.events.publish({ scope: projectId ?? 'global', reason: 'changed' });
+  }
+
+  private async stillUnreached(
+    projectId: string | null,
+    name: string,
+  ): Promise<boolean> {
+    const stored = await this.store.files(projectId).get(name);
+    return (
+      stored !== null &&
+      isUnreached(await this.stateOf(projectId, stored, true))
+    );
   }
 
   /** Connect, list what the server offers and keep the lists; null when it cannot be reached. */

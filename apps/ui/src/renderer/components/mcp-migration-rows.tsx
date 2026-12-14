@@ -519,9 +519,10 @@ export function movedStateOf(
     signsIn(registered) &&
     (!registered.signedIn || registered.status === 'needs_sign_in');
   const keyNeeded = !done.joined && done.server.secretCount > 0 && !step.copied;
-  // A move, a key copy and a sign-in each start a check, so "not checked" is one under way.
   const checking =
-    registered === null || step.checking || registered.status === 'not_checked';
+    registered === null ||
+    step.checking ||
+    (registered.status === 'not_checked' && registered.checking);
   const failed =
     !checking && !signInNeeded && registered?.status === 'failed'
       ? registered
@@ -578,11 +579,9 @@ export function MovedRow({
   const { signInNeeded, checking, failed, settled } = state;
   const needs = needsYou(state);
   const problem = problemOf(state);
-  const ready = settled?.status === 'ready' && step.error === null;
+  const ready = settled?.status === 'ready';
   const unready =
-    settled !== null && settled.status !== 'ready'
-      ? registryStatus(settled).word
-      : null;
+    settled !== null && settled.status !== 'ready' ? settled : null;
   const keyed = !done.joined && done.server.secretCount > 0;
   const copiesOn = copiesOnText(done.copiesLeftOn);
   const signInStep = signInNeeded ? (
@@ -615,6 +614,16 @@ export function MovedRow({
       </Button>
     )
   ) : null;
+  const checkButton = (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={step.busy}
+      onClick={onCheck}>
+      Check
+    </Button>
+  );
   const checkStep = checking ? (
     <span role="status" className="text-[12.5px] text-muted-foreground">
       Checking the connection…
@@ -626,16 +635,21 @@ export function MovedRow({
           .filter((part) => part !== null && part !== '')
           .join(' — ')}
       </span>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={step.busy}
-        onClick={onCheck}>
-        Check
-      </Button>
+      {checkButton}
     </>
   );
+  const unreadyStep =
+    unready === null ? null : (
+      <>
+        <StatusDot {...registryStatus(unready)} />
+        {unready.detail === null ? null : (
+          <span className="text-[12.5px] break-words text-muted-foreground">
+            {unready.detail}
+          </span>
+        )}
+        {unready.status === 'not_checked' ? checkButton : null}
+      </>
+    );
   return (
     <li
       data-slot="mcp-migration-row"
@@ -687,7 +701,7 @@ export function MovedRow({
           onDone={onSignedIn}
           onCancel={onSignInCancel}
         />
-      ) : [signInStep, checkStep, copyStep, copiesOn, unready].every(
+      ) : [signInStep, checkStep, copyStep, copiesOn, unreadyStep].every(
           (part) => part === null,
         ) ? null : (
         <div className="flex flex-wrap items-center gap-[8px]">
@@ -706,14 +720,12 @@ export function MovedRow({
               {copiesOn}
             </span>
           )}
-          {unready === null ? null : (
-            <span className="text-[12.5px] text-muted-foreground">
-              {unready}
-            </span>
-          )}
+          {unreadyStep}
         </div>
       )}
-      {step.error === null ? null : <ErrorText>{step.error}</ErrorText>}
+      {step.error === null || ready ? null : (
+        <ErrorText>{step.error}</ErrorText>
+      )}
     </li>
   );
 }

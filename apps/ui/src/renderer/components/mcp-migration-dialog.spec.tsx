@@ -1236,7 +1236,10 @@ describe('McpMigrationDialog — a finished moved row', () => {
       skipped: [],
     });
   };
-  const keyedServer = (status: McpRegistryServer['status']) =>
+  const keyedServer = (
+    status: McpRegistryServer['status'],
+    overrides: Partial<McpRegistryServer> = {},
+  ) =>
     aServer({
       id: 'global/git-tools',
       name: 'git-tools',
@@ -1244,6 +1247,8 @@ describe('McpMigrationDialog — a finished moved row', () => {
       signIn: 'env_secrets',
       secretNames: { env: ['API_KEY'], headers: [] },
       status,
+      checking: status === 'not_checked',
+      ...overrides,
     });
 
   it('is marked Done with a green tag once Geniro reached the server, and says nothing else below', async () => {
@@ -1280,7 +1285,12 @@ describe('McpMigrationDialog — a finished moved row', () => {
     const live = registryClient();
     movesTo('linear');
     registryHoldsOnceMoved(
-      aServer({ id: 'global/linear', name: 'linear', status: 'not_checked' }),
+      aServer({
+        id: 'global/linear',
+        name: 'linear',
+        status: 'not_checked',
+        checking: true,
+      }),
     );
     await renderWith([LINEAR], { client: live.client });
 
@@ -1330,16 +1340,115 @@ describe('McpMigrationDialog — a finished moved row', () => {
     },
   );
 
+  it('reads the list again from a restarted daemon, keeping the moved row', async () => {
+    movesTo('linear');
+    registryHoldsOnceMoved(
+      aServer({
+        id: 'global/linear',
+        name: 'linear',
+        status: 'not_checked',
+        checking: true,
+      }),
+    );
+    await renderWith([LINEAR], { client: registryClient().client });
+    expect(api.listDiscoveredMcpServers).toHaveBeenCalledTimes(1);
+    await press(buttonIn(cardOf('k-linear'), 'Move'));
+    const restarted = makeApi();
+    restarted.listDiscoveredMcpServers.mockResolvedValue({
+      servers: [],
+      unreadable: [],
+    });
+    restarted.listMcpRegistryServers.mockResolvedValue({
+      servers: [
+        aServer({ id: 'global/linear', name: 'linear', status: 'not_checked' }),
+      ],
+      projectDisabled: [],
+    });
+
+    await renderWith([LINEAR], {
+      client: registryClient().client,
+      api: restarted,
+    });
+
+    expect(restarted.listMcpRegistryServers).toHaveBeenCalled();
+    expect(movedRow('linear').textContent).toContain('Not checked');
+    expect(buttonLabels(movedRow('linear'))).toContain('Check');
+  });
+
+  it('is marked Done when the server was reached after the Check press gave up waiting', async () => {
+    const live = registryClient();
+    movesTo('linear');
+    const unreached = aServer({
+      id: 'global/linear',
+      name: 'linear',
+      status: 'not_checked',
+    });
+    registryHoldsOnceMoved(unreached);
+    api.checkMcpRegistryServer.mockRejectedValue(
+      new Error('the daemon did not answer in time'),
+    );
+    await renderWith([LINEAR], { client: live.client });
+    await press(buttonIn(cardOf('k-linear'), 'Move'));
+    await press(buttonIn(movedRow('linear'), 'Check'));
+    expect(movedRow('linear').textContent).toContain('did not answer in time');
+
+    registryHoldsOnceMoved({ ...unreached, status: 'ready' });
+    await live.checked();
+
+    expect(doneTagOf(movedRow('linear'))).toBeDefined();
+    expect(movedRow('linear').textContent).not.toContain(
+      'did not answer in time',
+    );
+  });
+
+  it('reads Not checked and offers Check when no check is under way', async () => {
+    movesTo('linear');
+    const unreached = aServer({
+      id: 'global/linear',
+      name: 'linear',
+      status: 'not_checked',
+    });
+    registryHoldsOnceMoved(unreached);
+    api.checkMcpRegistryServer.mockResolvedValue({
+      ...unreached,
+      status: 'ready',
+    });
+    await renderWith([LINEAR]);
+
+    await press(buttonIn(cardOf('k-linear'), 'Move'));
+
+    expect(movedRow('linear').textContent).not.toContain(
+      'Checking the connection…',
+    );
+    expect(
+      movedRow('linear').querySelector('[data-slot="status-dot"]')?.textContent,
+    ).toBe('Not checked');
+    expect(doneTagOf(movedRow('linear'))).toBeUndefined();
+
+    await press(buttonIn(movedRow('linear'), 'Check'));
+
+    expect(api.checkMcpRegistryServer).toHaveBeenCalledWith({
+      scope: 'global',
+      name: 'linear',
+    });
+    expect(doneTagOf(movedRow('linear'))).toBeDefined();
+  });
+
   it.each([
-    ['keys_missing', 'Key missing'],
-    ['needs_sign_in', 'Key not accepted'],
+    ['keys_missing', 'Key missing', 'warn', '1 key is not in the Keychain'],
+    [
+      'needs_sign_in',
+      'Key not accepted',
+      'bad',
+      'git-tools did not accept the key in API_KEY. Paste a new one.',
+    ],
   ] as const)(
-    'says %s in words, not Done, after the keys were copied',
-    async (status, word) => {
+    'marks %s with its state and reason, not Done, after the keys were copied',
+    async (status, word, tone, detail) => {
       movesTo('git-tools');
       registryHoldsOnceMoved(keyedServer('keys_missing'));
       api.copyMcpRegistryServerSecrets.mockImplementation(() => {
-        registryHoldsOnceMoved(keyedServer(status));
+        registryHoldsOnceMoved(keyedServer(status, { detail }));
         return Promise.resolve(undefined);
       });
       const live = registryClient();
@@ -1349,7 +1458,12 @@ describe('McpMigrationDialog — a finished moved row', () => {
       await press(buttonIn(movedRow('git-tools'), 'Copy key(s) to Keychain'));
       await live.checked();
 
-      expect(movedRow('git-tools').textContent).toContain(word);
+      const mark = movedRow('git-tools').querySelector<HTMLElement>(
+        '[data-slot="status-dot"]',
+      );
+      expect(mark?.textContent).toBe(word);
+      expect(mark?.dataset.tone).toBe(tone);
+      expect(movedRow('git-tools').textContent).toContain(detail);
       expect(doneTagOf(movedRow('git-tools'))).toBeUndefined();
     },
   );

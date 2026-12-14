@@ -83,14 +83,22 @@ describe('movedStateOf', () => {
     ).toBe(false);
   });
 
-  it('reads a server not checked yet as being checked, whatever its sign-in, and a failed one as failed', () => {
+  it('reads a server as being checked only while a check of it is under way, whatever its sign-in, and a failed one as failed', () => {
     for (const signIn of ['unknown', 'none', 'env_secrets'] as const) {
-      const state = movedStateOf(
-        aDone({}),
-        aRegistered({ signIn, status: 'not_checked' }),
-        EMPTY_STEP,
-      );
-      expect(state).toMatchObject({ checking: true, settled: null });
+      const checked = aRegistered({
+        signIn,
+        status: 'not_checked',
+        checking: true,
+      });
+      expect(movedStateOf(aDone({}), checked, EMPTY_STEP)).toMatchObject({
+        checking: true,
+        settled: null,
+      });
+      const left = aRegistered({ signIn, status: 'not_checked' });
+      expect(movedStateOf(aDone({}), left, EMPTY_STEP)).toMatchObject({
+        checking: false,
+        settled: left,
+      });
     }
     const failed = aRegistered({ status: 'failed' });
     expect(movedStateOf(aDone({}), failed, EMPTY_STEP)).toMatchObject({

@@ -292,8 +292,13 @@ function MovedRows(): React.JSX.Element {
       />
       <Moved
         name="sentry"
-        registered={{ signIn: 'unknown', status: 'not_checked' }}
+        registered={{
+          signIn: 'unknown',
+          status: 'not_checked',
+          checking: true,
+        }}
       />
+      <Moved name="vercel" registered={{ status: 'not_checked' }} />
       <Moved
         name="notion"
         registered={{ signIn: 'oauth', status: 'needs_sign_in' }}
@@ -314,6 +319,19 @@ function MovedRows(): React.JSX.Element {
           signIn: 'env_secrets',
           status: 'keys_missing',
           secretsMissing: ['API_TOKEN'],
+          detail: '1 key is not in the Keychain',
+        }}
+        step={{ ...EMPTY_STEP, copied: true }}
+      />
+      <Moved
+        name="datadog"
+        secretCount={1}
+        registered={{
+          signIn: 'header_key',
+          status: 'needs_sign_in',
+          secretNames: { env: [], headers: ['DD_API_KEY'] },
+          detail:
+            'datadog did not accept the key in DD_API_KEY. Paste a new one.',
         }}
         step={{ ...EMPTY_STEP, copied: true }}
       />
@@ -321,7 +339,7 @@ function MovedRows(): React.JSX.Element {
   );
 }
 
-/** A moved card in each state: done (moved, CLI copy only turned off, keys copied with a copy left on), checking, waiting for a sign-in or a key, a failed connection, and still short of a key after copying. */
+/** A moved card in each state: done (moved, CLI copy only turned off, keys copied with a copy left on), checking, not checked, waiting for a sign-in or a key, a failed connection, and after a key copy still short of a key or refused. */
 export const MovedCards: Story = {
   name: 'Moved rows',
   render: () => (

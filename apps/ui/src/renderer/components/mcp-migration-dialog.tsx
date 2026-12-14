@@ -406,9 +406,20 @@ export function McpMigrationDialog({
     read();
   }, [open, read, intoPlace]);
 
+  const heard = useRef(client);
   useEffect(() => {
-    if (!open || client === null) {
+    if (client === null) {
       return;
+    }
+    const replaced = heard.current !== client;
+    heard.current = client;
+    if (!open) {
+      return;
+    }
+    // A restarted daemon comes with a new client, which never fires `onReconnect` for its first connection.
+    if (replaced) {
+      discoveryStale.current = true;
+      read();
     }
     const offChanged = client.onMcpRegistryChanged(
       (event: McpRegistryChangedEvent) => {

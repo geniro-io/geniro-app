@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 import { NotFoundException } from '@packages/common';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { RuntimeInfo } from '../../../auth/runtime';
 import {
@@ -764,12 +764,150 @@ describe('McpServerRuntime.check — after a server stops answering', () => {
     const first = h.runtime.check(null, 'joined');
     const second = h.runtime.check(null, 'joined');
     await h.runtime.checkEnded(mcpServerId(null, 'joined'));
+    await expect(Promise.all([first, second])).resolves.toHaveLength(2);
 
-    expect(second).toBe(first);
     expect(await stateOf(h, null, 'joined')).toMatchObject({
       status: 'ready',
     });
     expect(live.connects()).toBe(1);
+  });
+});
+
+describe('McpServerRuntime.check — joined by a later one', () => {
+  /** A slow server whose first check is on its way, and the file it was started with. */
+  async function underWay(h: Harness) {
+    const live = await serve({ tools: ['echo'], delayMs: 100 });
+    const file = {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    };
+    await putServer(h.store, null, 'slow', file);
+    const first = h.runtime.check(null, 'slow');
+    await vi.waitFor(() => expect(live.connects()).toBe(1));
+    const moved = {
+      ...file,
+      movedFrom: [
+        { cli: 'claude', profile: null, scope: 'user', name: 'slow' },
+      ],
+    };
+    return { live, moved, first };
+  }
+
+  it('reaches a file changed under the first, so the moved CLI copy goes off', async () => {
+    const h = harness();
+    const { live, moved, first } = await underWay(h);
+    await rewriteServer(h.store, null, 'slow', moved);
+
+    await Promise.all([first, h.runtime.check(null, 'slow')]);
+
+    const stored = await h.store.files(null).getOrThrow('slow');
+    expect(
+      h.runtime.rowFields(await h.runtime.stateOf(null, stored), stored.value),
+    ).toMatchObject({ status: 'ready', cliCopyOff: true });
+    expect(live.connects()).toBe(2);
+  });
+
+  it('connects once more for a changed file however many joined, and reads as under way until then', async () => {
+    const h = harness();
+    const { live, moved, first } = await underWay(h);
+    await rewriteServer(h.store, null, 'slow', moved);
+    const joined = [
+      h.runtime.check(null, 'slow'),
+      h.runtime.check(null, 'slow'),
+    ];
+
+    await first;
+    expect(h.runtime.checking(mcpServerId(null, 'slow'))).toBe(true);
+    await Promise.all(joined);
+
+    expect(live.connects()).toBe(2);
+    expect(h.runtime.checking(mcpServerId(null, 'slow'))).toBe(false);
+  });
+});
+
+describe('McpServerRuntime.check — the end of a check', () => {
+  it("lets a press that joined a turn's refused check connect on its own", async () => {
+    const h = harness();
+    const live = await serve({ tools: ['echo'], key: 'right' });
+    const file = {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+      auth: 'key',
+      headers: { Authorization: { secret: true } },
+    };
+    await putServer(h.store, null, 'keyed', file);
+    await h.secrets.putSecrets(mcpServerId(null, 'keyed'), {
+      env: {},
+      headers: { Authorization: 'Bearer wrong' },
+    });
+    await h.runtime.check(null, 'keyed');
+    expect(await stateOf(h, null, 'keyed')).toMatchObject({
+      status: 'needs_sign_in',
+    });
+
+    const turn = h.runtime.check(null, 'keyed', '/work/app');
+    const press = h.runtime.check(null, 'keyed');
+
+    await expect(turn).rejects.toMatchObject({
+      errorCode: 'MCP_SERVER_NOT_READY',
+    });
+    await expect(press).resolves.toBeUndefined();
+  });
+
+  it('announces a refused check once it is no longer under way', async () => {
+    const h = harness();
+    await putServer(h.store, null, 'keyless', {
+      kind: 'remote',
+      url: URL_A,
+      headers: { Authorization: { secret: true } },
+    });
+    const id = mcpServerId(null, 'keyless');
+    const underWay: boolean[] = [];
+    h.events.allChanges().subscribe((event) => {
+      if (event.reason === 'changed') {
+        underWay.push(h.runtime.checking(id));
+      }
+    });
+
+    await expect(h.runtime.check(null, 'keyless')).rejects.toMatchObject({
+      errorCode: 'MCP_SERVER_NOT_READY',
+    });
+
+    expect(underWay).toEqual([false]);
+  });
+
+  it("reaches a server a joined check left with only an earlier launch's answer", async () => {
+    const h = harness();
+    const live = await serve({ tools: ['echo'], delayMs: 100 });
+    await putServer(h.store, null, 'kept', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+      movedFrom: [
+        { cli: 'claude', profile: null, scope: 'user', name: 'kept' },
+      ],
+    });
+    await h.runtime.check(null, 'kept');
+    const after = await relaunch(h);
+    const id = mcpServerId(null, 'kept');
+
+    const first = after.runtime.check(null, 'kept');
+    await vi.waitFor(() => expect(live.connects()).toBe(2));
+    after.runtime.disconnect(id);
+    await Promise.all([
+      first.catch(() => undefined),
+      after.runtime.check(null, 'kept'),
+    ]);
+
+    const stored = await after.store.files(null).getOrThrow('kept');
+    const state = await after.runtime.stateOf(null, stored);
+    expect(state.remembered).toBe(false);
+    expect(after.runtime.rowFields(state, stored.value)).toMatchObject({
+      status: 'ready',
+      cliCopyOff: true,
+    });
   });
 });
 

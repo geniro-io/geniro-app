@@ -837,9 +837,12 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
   ): Promise<McpRegistryServer> {
     const id = mcpServerId(projectId, stored.key);
     const server = stored.value;
+    // Read before the state: a check ending in between then shows its outcome.
+    const checking = this.runtime.checking(id);
     const state = await this.runtime.stateOf(projectId, stored, true);
     return {
       id,
+      checking,
       scope: projectId === null ? 'global' : 'project',
       projectId,
       name: stored.key,

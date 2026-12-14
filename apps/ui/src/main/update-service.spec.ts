@@ -783,13 +783,16 @@ describe('UpdateService reporting', () => {
 
     feedUp = false;
     await service.check({ announce: false });
+    await service.check({ announce: false });
 
     expect(service.getState()).toMatchObject({
       phase: 'available',
       version: '1.4.0',
       failedPhase: null,
+      lastFailure: { step: 'check', error: 'release feed returned HTTP 504' },
     });
-    expect(broadcasts).toHaveLength(pushed);
+    // One push for the episode, however many checks fail in it.
+    expect(broadcasts).toHaveLength(pushed + 1);
     expect(
       logged.find((l) => l.context.kind === 'update-check-failed')?.message,
     ).toContain('HTTP 504');
@@ -1030,7 +1033,7 @@ describe('UpdateService failure record', () => {
     });
   });
 
-  it('keeps a failed scheduled check out of the status, and writes it to the log only', async () => {
+  it('keeps a failed scheduled check out of the status, and hands it to Settings and the log', async () => {
     const service = build({
       fetchLatest: () => Promise.resolve({ ok: false, error: 'HTTP 504' }),
     });
@@ -1039,7 +1042,7 @@ describe('UpdateService failure record', () => {
 
     expect(service.getState()).toMatchObject({
       phase: 'idle',
-      lastFailure: null,
+      lastFailure: { step: 'check', error: 'HTTP 504' },
     });
     expect(
       logged.find((l) => l.context.kind === 'update-check-failed'),
@@ -1047,6 +1050,72 @@ describe('UpdateService failure record', () => {
       level: 'warn',
       message: 'check: failed (scheduled check) — unknown: HTTP 504',
     });
+  });
+
+  it('clears a scheduled check’s failure once a scheduled check succeeds', async () => {
+    let up = false;
+    const service = build({
+      currentVersion: () => '1.4.0',
+      fetchLatest: () =>
+        Promise.resolve(
+          up
+            ? { ok: true, release: RELEASE, published: RELEASE.version }
+            : { ok: false, error: 'HTTP 504' },
+        ),
+    });
+    await service.check({ announce: false });
+
+    up = true;
+    await service.check({ announce: false });
+
+    expect(service.getState().lastFailure).toBeNull();
+  });
+
+  it('never replaces or clears a failed install with a scheduled check', async () => {
+    let up = true;
+    const service = build({
+      install: () => Promise.reject(new Error('ditto: Archive read error')),
+      fetchLatest: () =>
+        Promise.resolve(
+          up
+            ? { ok: true, release: RELEASE, published: RELEASE.version }
+            : { ok: false, error: 'HTTP 504' },
+        ),
+    });
+    await service.check();
+    await service.install();
+    const failed = service.getState().lastFailure;
+    expect(failed?.step).not.toBe('check');
+
+    up = false;
+    await service.check({ announce: false });
+    expect(service.getState().lastFailure).toEqual(failed);
+
+    up = true;
+    await service.check({ announce: false });
+    expect(service.getState().lastFailure).toEqual(failed);
+  });
+
+  it('hands a scheduled check that never answered to Settings, once an episode', async () => {
+    vi.useFakeTimers();
+    const service = build({
+      checkDeadlineMs: 1000,
+      fetchLatest: () => new Promise<ReleaseLookup>(() => {}),
+    });
+
+    for (let i = 0; i < 2; i += 1) {
+      void service.check({ announce: false });
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+
+    expect(service.getState().lastFailure).toMatchObject({
+      step: 'check',
+      reason: 'timeout',
+    });
+    expect(
+      logged.filter((l) => l.context.kind === 'update-timed-out'),
+    ).toHaveLength(1);
+    expect(broadcasts).toHaveLength(1);
   });
 
   it('records a failed install at the step it was in, between the two versions', async () => {

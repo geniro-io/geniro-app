@@ -128,6 +128,16 @@ describe('the question card’s own-answer field', () => {
     );
   });
 
+  it('locks the field once the answer is sent', () => {
+    const el = renderCard(LONE);
+    expect(fieldOf(el).disabled).toBe(false);
+    type(el, 'done');
+
+    act(() => buttonNamed(el, 'Send answer').click());
+
+    expect(fieldOf(el).disabled).toBe(true);
+  });
+
   it('leaves Shift+Enter to the field and sends on a bare Enter', () => {
     const onRespond = vi.fn();
     const el = renderCard(LONE, onRespond);

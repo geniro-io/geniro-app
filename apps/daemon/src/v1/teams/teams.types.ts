@@ -1543,6 +1543,19 @@ export const NodeStateWireSchema = z.object({
          * none — never a guessed expiry.
          */
         promptCacheExpiresAt: z.string().nullable(),
+        model: z
+          .string()
+          .nullable()
+          .describe(
+            "The model this call's newest ended turn ran on, as its CLI announced it, else as its usage named it; null while no turn of it has ended",
+          ),
+        modelPoolMember: z
+          .number()
+          .int()
+          .nullable()
+          .describe(
+            'The pool member that ran the turn model names; null for a callee with no pool',
+          ),
       })
       .meta({ id: 'CallFigures' }),
   ),

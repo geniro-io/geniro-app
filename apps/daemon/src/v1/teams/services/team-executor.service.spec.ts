@@ -22191,6 +22191,8 @@ describe('TeamExecutorService — a member’s context reading', () => {
         clock: expect.objectContaining({ closedMs: 0 }),
         // No turn has ended yet, so there is no cache to lapse.
         promptCacheExpiresAt: null,
+        model: null,
+        modelPoolMember: null,
       },
     ]);
     // The CALLER ran no call of its own, so its row carries empty lists
@@ -22412,6 +22414,8 @@ describe('TeamExecutorService — a member’s context reading', () => {
       clock: null,
       // The fake stamps every row at the epoch, so the lapse is an hour past it.
       promptCacheExpiresAt: '1970-01-01T01:00:00.000Z',
+      model: null,
+      modelPoolMember: null,
     });
   });
 
@@ -27591,5 +27595,204 @@ describe('TeamExecutorService — chat teams', () => {
 
     completeTurn(claude.starts[1]!, 'summary text');
     expect((await envelope).status).toBe('ok');
+  });
+});
+
+describe('TeamExecutorService — the model each call ran on', () => {
+  const TEAM = teamOf([member('a'), member('callee')], { name: 'models' });
+  const POOLED = teamOf(
+    [
+      member('a'),
+      member('callee', {
+        model: 'opus',
+        pool: [{ agent: 'cursor-agent', model: 'composer' }],
+      }),
+    ],
+    { name: 'models-pool' },
+  );
+  const LIMIT = "You've hit your session limit · resets 7:30pm (Asia/Almaty)";
+
+  async function callOnce(team: Team) {
+    const harness = setup();
+    const run = await harness.service.startRun({
+      slug: team.name,
+      team,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    void harness.callBroker.callAgent(run.id, 'a', {
+      title: 'why',
+      agent: 'callee',
+      message: 'one',
+      mode: 'async',
+    });
+    await drain();
+    const figures = async () =>
+      (await harness.service.getNodeStates(run.id)).find(
+        (node) => node.memberId === 'callee',
+      )!.callFigures;
+    return { ...harness, run, figures };
+  }
+
+  function endOn(turn: FakeTurn, contextModel: string | null): void {
+    turn.emit({
+      type: 'turn_complete',
+      usage: { ...NO_USAGE, contextModel },
+      stopReason: 'end_turn',
+      finalText: 'done',
+    });
+    turn.finish();
+  }
+
+  it('states the model the CLI announced for the call, not the one its window was measured on', async () => {
+    const { claude, figures } = await callOnce(TEAM);
+
+    claude.starts[1]!.emit({ type: 'turn_model', model: 'claude-opus-5-5' });
+    await drain();
+    expect(await figures()).toMatchObject([
+      { callId: 'call-1', model: null, modelPoolMember: null },
+    ]);
+
+    endOn(claude.starts[1]!, 'claude-sonnet-5-5');
+    await drain();
+    expect(await figures()).toMatchObject([
+      { model: 'claude-opus-5-5', modelPoolMember: null },
+    ]);
+  });
+
+  it('falls back to the window’s model on a call whose CLI announced none', async () => {
+    const { claude, figures } = await callOnce(TEAM);
+
+    endOn(claude.starts[1]!, 'claude-sonnet-5-5');
+    await drain();
+
+    expect(await figures()).toMatchObject([{ model: 'claude-sonnet-5-5' }]);
+  });
+
+  it('states the model of a call that failed', async () => {
+    const { claude, figures } = await callOnce(TEAM);
+
+    claude.starts[1]!.emit({ type: 'turn_model', model: 'claude-opus-5-5' });
+    claude.starts[1]!.emit({ type: 'error', message: 'segfault' });
+    claude.starts[1]!.finish();
+    await drain();
+
+    expect(await figures()).toMatchObject([{ model: 'claude-opus-5-5' }]);
+  });
+
+  it('states the model of a turn the callee’s process ran on its own after the call', async () => {
+    const { claude, figures } = await callOnce(TEAM);
+    claude.starts[1]!.emit({ type: 'turn_model', model: 'claude-opus-5-5' });
+    completeTurn(claude.starts[1]!, 'one done');
+    await drain();
+
+    claude.starts[1]!.emitOffTurn({
+      type: 'turn_complete',
+      usage: { ...NO_USAGE, contextModel: 'claude-sonnet-5-5' },
+      stopReason: 'end_turn',
+      finalText: 'later',
+    });
+    await drain();
+
+    expect(await figures()).toMatchObject([{ model: 'claude-opus-5-5' }]);
+  });
+
+  it('states the pool member whose turn named the model, through a hand-on', async () => {
+    const { claude, cursor, figures } = await callOnce(POOLED);
+
+    claude.starts[1]!.emit({ type: 'turn_model', model: 'claude-opus-5-5' });
+    claude.starts[1]!.emit({ type: 'error', message: LIMIT });
+    claude.starts[1]!.finish();
+    await drain();
+    expect(await figures()).toMatchObject([
+      { model: 'claude-opus-5-5', modelPoolMember: 1 },
+    ]);
+
+    cursor.starts[0]!.emit({ type: 'turn_model', model: 'composer-2.5' });
+    endOn(cursor.starts[0]!, null);
+    await drain();
+    expect(await figures()).toMatchObject([
+      { model: 'composer-2.5', modelPoolMember: 2 },
+    ]);
+  });
+
+  const sameCliPool = (secondModel: string) =>
+    teamOf(
+      [
+        member('a'),
+        member('callee', {
+          model: 'opus',
+          pool: [{ agent: 'claude', model: secondModel }],
+        }),
+      ],
+      { name: 'models-same-cli' },
+    );
+
+  async function handOn(secondModel: string) {
+    const harness = await callOnce(sameCliPool(secondModel));
+    const { claude } = harness;
+    claude.starts[1]!.emit({ type: 'turn_model', model: 'claude-opus-5-5' });
+    claude.starts[1]!.emit({ type: 'error', message: LIMIT });
+    claude.starts[1]!.finish();
+    await drain();
+    return harness;
+  }
+
+  it('does not give a pool member on the same CLI the previous member’s model when it names none', async () => {
+    const { claude, figures } = await handOn('sonnet');
+
+    claude.starts[2]!.emit({ type: 'error', message: 'segfault' });
+    claude.starts[2]!.finish();
+    await drain();
+
+    expect(await figures()).toMatchObject([
+      { model: 'claude-opus-5-5', modelPoolMember: 1 },
+    ]);
+  });
+
+  it('states a same-CLI pool member’s model when it names the one the previous member named', async () => {
+    const { claude, figures } = await handOn('opus');
+
+    claude.starts[2]!.emit({ type: 'turn_model', model: 'claude-opus-5-5' });
+    endOn(claude.starts[2]!, null);
+    await drain();
+
+    expect(await figures()).toMatchObject([
+      { model: 'claude-opus-5-5', modelPoolMember: 2 },
+    ]);
+  });
+
+  it('states the model of a call older than the listing cap, on rows written before the model was stamped', async () => {
+    const { service, itemDao, run } = await callOnce(TEAM);
+    let seq = 10_000;
+    const row = (kind: Item['kind'], payload: object): Promise<Item> =>
+      itemDao.create({
+        runId: run.id,
+        seq: (seq += 1),
+        kind,
+        memberId: 'callee',
+        payload: JSON.stringify(payload),
+      });
+    for (let n = 2; n <= CALL_CONTEXT_SNAPSHOT_LIMIT + 2; n += 1) {
+      await row('call_started', {
+        callId: `call-${n}`,
+        calleeNodeId: 'callee',
+        callerNodeId: 'a',
+      });
+    }
+    await row('turn_complete', {
+      callId: 'call-2',
+      nodePoolMember: 2,
+      usage: { contextModel: 'claude-haiku-5-5' },
+    });
+
+    const callee = (await service.getNodeStates(run.id)).find(
+      (node) => node.memberId === 'callee',
+    )!;
+
+    expect(
+      callee.callFigures.find((call) => call.callId === 'call-2'),
+    ).toMatchObject({ model: 'claude-haiku-5-5', modelPoolMember: 2 });
   });
 });

@@ -14,6 +14,7 @@ import type { AvatarLook } from '../components/member-avatar';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { formatExactUsd } from './agent-activity';
+import { AgentsApiContext } from './agents-api-context';
 import { AvatarPair } from './avatar-pair';
 import {
   BlockPendingLine,
@@ -35,6 +36,7 @@ import {
 } from './call-clock';
 import {
   CalleeContextResolverContext,
+  type CallModel,
   type LiveCost,
   withLiveCost,
 } from './call-context';
@@ -88,6 +90,7 @@ import { payloadString } from './transcript-payload';
 import { JUMP_MARK_CLASS, TranscriptRow } from './transcript-row';
 import { formatDuration } from './turn-duration';
 import { MemberTurnEndsContext } from './turn-end-line';
+import { useModelDisplayName } from './use-model-display-name';
 import { useSteadyPhrase } from './use-steady-phrase';
 import { JumpMarkContext } from './use-transcript-jump';
 import type { WorkingAgentRow, WorkingAgentState } from './working-agents';
@@ -410,6 +413,7 @@ interface CallReadings {
   contextEstimated: boolean;
   costUsd: number | null;
   estimatedCostUsd: number | null;
+  reportedModel: CallModel | null;
 }
 
 function useCallReadings(block: CallBlockEntry, callee: string): CallReadings {
@@ -523,6 +527,7 @@ function useCallReadings(block: CallBlockEntry, callee: string): CallReadings {
     contextEstimated: context.contextEstimated,
     costUsd: usage.costUsd,
     estimatedCostUsd: usage.estimatedCostUsd ?? null,
+    reportedModel: live?.model ?? null,
   };
 }
 
@@ -879,12 +884,12 @@ function CallTotals({
 }
 
 /**
- * One call's stats — the agent it ran on, its clock, its context ring and its
- * spend — drawn on its own row of the team activity block: the agent on the
- * title line and the readings on the detail line, both at the row's right
- * edge; on a phone they share one line under the title. The clock leads its
- * line, so its digits growing move nothing to its right and it needs no
- * reserved width.
+ * One call's stats — the agent and model it ran on, its clock, its context ring
+ * and its spend — drawn on its own row of the team activity block: the agent on
+ * the title line and the readings on the detail line, both at the row's right
+ * edge; on a phone they share a line under the title, wrapping when too wide.
+ * The clock leads its line, so its digits growing move nothing to its right and
+ * it needs no reserved width.
  */
 function CallStatsCluster({
   block,
@@ -894,17 +899,37 @@ function CallStatsCluster({
   nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
 }): React.JSX.Element | null {
   const identities = useContext(AgentIdentityContext);
+  const agentsApi = useContext(AgentsApiContext);
   const { callee } = callPartiesOf(block, nodes);
   const readings = useCallReadings(block, callee);
-  const poolTotal =
-    (block.calleeMemberId === null
+  const seats =
+    block.calleeMemberId === null
       ? undefined
-      : nodes?.get(block.calleeMemberId)?.pool?.length) ?? 0;
+      : nodes?.get(block.calleeMemberId)?.seats;
+  const poolTotal = seats?.length ?? 0;
   const poolMember = poolTotal > 1 ? (block.member ?? null) : null;
   const poolTitle =
     poolMember === null
       ? undefined
       : `Pool member ${poolMember} of ${poolTotal}`;
+  const seat = seats?.[(block.member ?? 1) - 1];
+  // After a hand-on the newest reading still names the previous member.
+  const reported =
+    (readings.reportedModel?.poolMember ?? 1) === (block.member ?? 1)
+      ? readings.reportedModel
+      : null;
+  // A team change can move the member to another model between two calls.
+  const model = reported?.fromLatestCall
+    ? reported.model
+    : (seat?.model ?? reported?.model ?? null);
+  const modelName = useModelDisplayName(
+    agentsApi,
+    seat?.agent ?? null,
+    model,
+    seat?.configDir ?? null,
+  );
+  const chipTitle =
+    [poolTitle, modelName].filter(Boolean).join(' · ') || undefined;
   const calleeKind = calleeAgentOf(block, nodes);
   const calleeAgent =
     calleeKind === null ? null : agentShortName(identities, calleeKind);
@@ -915,27 +940,50 @@ function CallStatsCluster({
         ? null
         : calleeAgent;
   const clockDrawn = readings.clockMs !== null && readings.clockMs > 0;
-  if (agentBadge === null && !clockDrawn && readings.contextFigures === null) {
+  const chipDrawn = agentBadge !== null || modelName !== null;
+  if (!chipDrawn && !clockDrawn && readings.contextFigures === null) {
     return null;
   }
   const readingsDrawn = clockDrawn || readings.contextFigures !== null;
   return (
     <span
       data-slot="call-header-figures"
-      className="flex shrink-0 flex-col items-end gap-[5px] max-sm:flex-row max-sm:items-center max-sm:gap-[8px]">
+      className={cn(
+        'flex shrink-0 flex-col items-end gap-[5px] max-sm:flex-row max-sm:items-center max-sm:gap-[8px]',
+        // Two 16px lines on a phone, so a model that does not fit adds 12px, not a whole line.
+        modelName !== null &&
+          'max-sm:min-h-[20px] max-sm:min-w-0 max-sm:shrink max-sm:flex-wrap max-sm:content-center max-sm:justify-end max-sm:gap-y-0',
+      )}>
       <span
         data-slot="call-header-agent-line"
         className="flex h-[1lh] items-center text-[13px] max-sm:contents">
-        {agentBadge === null ? null : (
-          <WorkChip title={poolTitle} aria-label={poolTitle}>
-            {agentBadge}
+        {chipDrawn ? (
+          <WorkChip
+            title={chipTitle}
+            aria-label={poolTitle === undefined ? undefined : chipTitle}
+            className={
+              modelName === null
+                ? undefined
+                : 'max-w-[240px] min-w-0 shrink gap-[3px] max-sm:h-[16px]'
+            }>
+            {agentBadge === null ? null : (
+              <span className="shrink-0">{agentBadge}</span>
+            )}
+            {modelName === null ? null : (
+              <span data-slot="call-model" className="min-w-0 truncate">
+                {agentBadge === null ? modelName : `· ${modelName}`}
+              </span>
+            )}
           </WorkChip>
-        )}
+        ) : null}
       </span>
       {readingsDrawn ? (
         <span
           data-slot="call-header-readings"
-          className="flex items-center gap-[8px] text-[12px] text-hint">
+          className={cn(
+            'flex items-center gap-[8px] text-[12px] text-hint',
+            modelName !== null && 'max-sm:h-[16px]',
+          )}>
           <CallClock
             slot="call-summary"
             clockMs={readings.clockMs}
@@ -1442,6 +1490,8 @@ function calleeAgentOf(
   }
   const meta = nodes?.get(block.calleeMemberId);
   const member =
-    block.member !== undefined ? meta?.pool?.[block.member - 1] : undefined;
+    block.member !== undefined
+      ? meta?.seats?.[block.member - 1]?.agent
+      : undefined;
   return member ?? meta?.agent ?? null;
 }

@@ -134,6 +134,8 @@ describe('useNodeDurableReadings', () => {
       toolCallsThroughSeq: null,
       clock: null,
       promptCacheExpiresAt: null,
+      model: null,
+      modelPoolMember: null,
     };
     const call2Figures = {
       callId: 'call-2',
@@ -144,6 +146,8 @@ describe('useNodeDurableReadings', () => {
       clock: null,
       // When this call's cache lapses — what its instance row counts down to.
       promptCacheExpiresAt: '2026-10-11T11:00:00.000Z',
+      model: 'claude-opus-5-5',
+      modelPoolMember: 1,
     };
     // A call older than the listing's cap: in the figures, not in `calls`.
     const pastCapFigures = { ...call1Figures, callId: 'call-0', toolCalls: 7 };

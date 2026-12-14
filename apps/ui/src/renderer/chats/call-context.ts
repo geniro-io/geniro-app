@@ -45,10 +45,17 @@ export interface LiveCost {
   estimatedCostUsd: number | null;
 }
 
+export interface CallModel {
+  model: string;
+  poolMember: number | null;
+  fromLatestCall: boolean;
+}
+
 /** A call conversation's reading: its window, plus its whole-run spend. */
 export type CalleeReading = CalleeContext & {
   /** Null when the daemon has no figure for it yet — fall back to the fold. */
   spend?: CallSpend | null;
+  model?: CallModel | null;
   /**
    * Dollars the conversation's RUNNING turn has spent that {@link spend} does
    * not include yet — added on top of whichever of spend or fold is drawn
@@ -471,6 +478,25 @@ export function resolveConversationContext(
     found.contextWindowTokens ??= reading.contextWindowTokens;
   }
   return found;
+}
+
+export function resolveConversationModel(
+  nodeReadings: ReadonlyMap<string, NodeDurableReading>,
+  calleeMemberId: string,
+  callIds: readonly string[],
+): CallModel | null {
+  const figures = figuresOf(nodeReadings, calleeMemberId);
+  for (let i = callIds.length - 1; i >= 0; i -= 1) {
+    const call = figures.get(callIds[i]!);
+    if (call !== undefined && call.model !== null) {
+      return {
+        model: call.model,
+        poolMember: call.modelPoolMember,
+        fromLatestCall: i === callIds.length - 1,
+      };
+    }
+  }
+  return null;
 }
 
 /**

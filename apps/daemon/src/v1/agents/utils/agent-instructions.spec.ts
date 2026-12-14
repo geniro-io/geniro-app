@@ -452,6 +452,14 @@ describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
     );
   });
 
+  it('tells the agent to mark its answer with record_outcome and to write nothing that points back to it', () => {
+    const line = lineStartingWith(`- \`${HOST_GOALS_TOOL}\``);
+
+    expect(line).toContain(`\`${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\``);
+    expect(line).toContain('nothing written after it');
+    expect(line).toContain('never write "see above"');
+  });
+
   it('sends a wait on slow output to monitor rather than a sleep loop', () => {
     const line = lineStartingWith(`- \`${HOST_MONITOR_TOOL}\``);
 

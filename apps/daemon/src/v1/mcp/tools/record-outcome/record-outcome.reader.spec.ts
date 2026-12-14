@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  answerMarkResultText,
   isThreadOutcomeCall,
   readRecordOutcome,
   readThreadOutcomeCall,
   recordOutcomeResultText,
+  takeAnswer,
   threadOutcomeResultText,
 } from './record-outcome.reader';
+import { recordOutcomeInstructions } from './record-outcome.instructions';
 import { recordOutcomeSchema } from './record-outcome.schema';
 
 const ARGS = {
@@ -227,5 +230,78 @@ describe('readThreadOutcomeCall', () => {
     ).toBe(
       'Recorded as the thread\'s outcome 41, without main_page: "nope" names no page this thread published.',
     );
+  });
+});
+
+describe('takeAnswer', () => {
+  it('takes answer out of the call and leaves the rest for the other readers', () => {
+    expect(
+      takeAnswer({ answer: 'final', outcome: 'success', summary: 'Done.' }),
+    ).toEqual({
+      answer: 'final',
+      rest: { outcome: 'success', summary: 'Done.' },
+    });
+    expect(takeAnswer({ answer: 'previous' })).toEqual({
+      answer: 'previous',
+      rest: {},
+    });
+  });
+
+  it.each([undefined, null])('reads %s as no answer', (answer) => {
+    expect(takeAnswer({ answer, draft: true })).toEqual({
+      answer: null,
+      rest: { draft: true },
+    });
+  });
+
+  it.each(['last', '', 1, ['final']])(
+    'refuses %j, naming the two values',
+    (answer) => {
+      const read = takeAnswer({ answer });
+
+      expect(read).toHaveProperty('error');
+      expect(JSON.stringify(read)).toContain('final');
+      expect(JSON.stringify(read)).toContain('previous');
+    },
+  );
+});
+
+describe('answerMarkResultText', () => {
+  it('tells the agent what it has marked, or why nothing was', () => {
+    expect(
+      answerMarkResultText('final', { status: 'recorded', seq: 1 }),
+    ).toContain('end this turn with');
+    expect(
+      answerMarkResultText('previous', { status: 'recorded', seq: 1 }),
+    ).toContain('before this call');
+    expect(
+      answerMarkResultText('final', {
+        status: 'unavailable',
+        reason: 'no pass is running that could record it',
+      }),
+    ).toBe('Answer not marked: no pass is running that could record it.');
+  });
+});
+
+describe('recordOutcomeInstructions', () => {
+  it('tells the agent to mark the answer and to leave nothing that points back to it', () => {
+    const text = recordOutcomeInstructions();
+
+    expect(text).toContain('`answer: "final"`');
+    expect(text).toContain('`answer: "previous"`');
+    expect(text).toContain('"see above"');
+    expect(text).toContain('never write one after the answer');
+    expect(text).toContain('An agent answering a call marks nothing');
+  });
+});
+
+describe('recordOutcomeSchema answer', () => {
+  it('offers the two values and no other', () => {
+    const properties = recordOutcomeSchema().properties as Record<
+      string,
+      { enum?: string[] }
+    >;
+
+    expect(properties.answer?.enum).toEqual(['final', 'previous']);
   });
 });

@@ -4950,6 +4950,90 @@ describe('McpServerService — what the descriptions tell a model', () => {
     expect(recorded).toHaveLength(1);
   });
 
+  it('marks the answer with record_outcome, beside the thread outcome or alone, and records nothing for a mark it refuses', async () => {
+    const calls: unknown[][] = [];
+    let mark: { status: string; seq?: number; reason?: string } = {
+      status: 'recorded',
+      seq: 9,
+    };
+    const outcomes = {
+      canUse: () => true,
+      markAnswer: async (...args: unknown[]) => {
+        calls.push(['mark', ...args]);
+        return mark;
+      },
+      recordThread: async (...args: unknown[]) => {
+        calls.push(['thread', ...args]);
+        return { status: 'recorded', seq: 10 };
+      },
+    } as unknown as RunOutcomeBroker;
+    const tool = createMcpTools({
+      ...({} as Parameters<typeof createMcpTools>[0]),
+      runOutcomes: outcomes,
+      flags: flagBroker(),
+      milestones: milestoneBroker(),
+      board: new TaskBoardBroker(),
+      shares: fakeShares(false).service,
+      memory: fakeMemory(false).service,
+      knowledge: fakeKnowledge(false).service,
+      knowledgeItems: {} as KnowledgeItemsService,
+      lessons: {} as LessonFilingService,
+      lessonChecks: {} as LessonCheckService,
+      monitors: monitorBroker().broker,
+      teamNotes: teamNoteBroker(),
+    }).find((t) => t.handles(HOST_RECORD_OUTCOME_TOOL))!;
+    const ctx = {
+      runId: 'run-1',
+      memberId: 'manager',
+      caller: 'manager',
+      scriptCallId: 'x1#2',
+    } as Parameters<typeof tool.call>[2];
+    const thread = { outcome: 'success', summary: 'Done.' };
+
+    const alone = await tool.call(
+      HOST_RECORD_OUTCOME_TOOL,
+      { answer: 'previous' },
+      ctx,
+    );
+
+    expect(alone.isError).not.toBe(true);
+    expect(calls).toEqual([
+      ['mark', 'run-1', 'manager', 'manager', 'previous', { scriptCallId: 'x1#2' }],
+    ]);
+
+    calls.length = 0;
+    const both = await tool.call(
+      HOST_RECORD_OUTCOME_TOOL,
+      { answer: 'final', ...thread },
+      ctx,
+    );
+
+    expect(calls.map(([which]) => which)).toEqual(['mark', 'thread']);
+    expect(JSON.stringify(both)).toContain('outcome 10');
+    expect(JSON.stringify(both)).toContain('end this turn with');
+
+    calls.length = 0;
+    const bad = await tool.call(
+      HOST_RECORD_OUTCOME_TOOL,
+      { answer: 'last', ...thread },
+      ctx,
+    );
+
+    expect(bad).toMatchObject({ isError: true });
+    expect(calls).toEqual([]);
+
+    mark = { status: 'refused', reason: 'you are answering a call' };
+    const refused = await tool.call(
+      HOST_RECORD_OUTCOME_TOOL,
+      { answer: 'final', ...thread },
+      ctx,
+    );
+
+    expect(refused).toMatchObject({ isError: true });
+    expect(JSON.stringify(refused)).toContain('you are answering a call');
+    expect(calls.map(([which]) => which)).toEqual(['mark']);
+  });
+
   it('keeps record_outcome from standing in for a reply or a team note, and from taking the question count', async () => {
     // The Manager reports to the user and its team as before; the record is a
     // side channel. And geniro counts the questions — a model told it may

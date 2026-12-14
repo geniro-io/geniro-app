@@ -29,7 +29,7 @@ import {
   WorkRows,
 } from './block-shell';
 import { ChatLink } from './browser/chat-link';
-import { RunSettledContext } from './live-row';
+import { useTurnOver } from './live-row';
 import {
   formatScriptDuration,
   maskSecrets,
@@ -94,8 +94,7 @@ export function ScriptBlock({
   /** Draws a card a call's elements hold — `EntryCard`, which draws this block, passes itself. */
   renderCard?: (entry: CardEntry) => React.ReactNode;
 }): React.JSX.Element {
-  const runSettled = useContext(RunSettledContext) !== null;
-  const view = scriptViewOf(pair, closed || runSettled);
+  const view = scriptViewOf(pair, useTurnOver(closed));
   const rows = scriptRowsOf(view);
   const holdsElement = rows.some(
     (row) => row.kind === 'entries' || row.kind === 'element',
@@ -541,7 +540,7 @@ function ScriptCallRow({
     call.state === 'failed' ||
     call.state === 'denied' ||
     call.state === 'unknown'
-      ? firstLine(call.text)
+      ? (told?.note ?? firstLine(call.text))
       : null;
   const response = responsePreview(call.text);
   const changeBody = editBodyOf(call);

@@ -365,6 +365,23 @@ describe('ThreadStartCard', () => {
     expect(stateText()).toBe('No result');
   });
 
+  it('keeps reading No result on the turn after the one it was stopped in', async () => {
+    const turnEnd = { ...item('tool_result', {}, 2), kind: 'turn_cancelled' };
+    const entry = groupTranscript([
+      pair().call,
+      turnEnd as ChatItem,
+      {
+        ...item('tool_call', {}, 3),
+        kind: 'message',
+        role: 'user',
+      },
+    ]).find(isCardEntry);
+
+    await render(<EntryCard entry={entry!} />, null);
+
+    expect(stateText()).toBe('No result');
+  });
+
   it('is what the transcript draws for a start_thread call, in place of its tool row', async () => {
     const [entry] = groupTranscript([pair(FILED).call, pair(FILED).result!]);
     expect(entry !== undefined && isCardEntry(entry)).toBe(true);

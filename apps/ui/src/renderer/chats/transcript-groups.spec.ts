@@ -32,6 +32,7 @@ import {
   indexCallBlocks,
   isCallContinuation,
   isCardEntry,
+  isPairCardEntry,
   type ItemEntry,
   openCallBlocks,
   type PairCardEntry,
@@ -4411,23 +4412,29 @@ describe('groupTranscript — closing a group whose turn ended', () => {
   const toolsOf = (entries: TranscriptEntry[]): ToolGroupEntry[] =>
     entries.filter((entry): entry is ToolGroupEntry => entry.type === 'tools');
 
-  it('closes a script card too, only once a turn ended after its call', () => {
-    const script = (rows: ChatItem[]): boolean | undefined =>
-      (
-        groupTranscript(rows).find((entry) => entry.type === 'script') as
-          PairCardEntry | undefined
-      )?.closed;
-    const execute = (): ChatItem =>
-      item('tool_call', {
-        id: 'x1',
-        name: 'mcp__geniro-run-1__execute',
-        input: { code: 'return 1' },
-      });
+  it.each(['execute', 'start_thread', 'browser_screenshot'])(
+    'closes a %s card too, only once a turn ended after its call, and for good',
+    (tool) => {
+      const closed = (rows: ChatItem[]): boolean | undefined =>
+        groupTranscript(rows).find(isPairCardEntry)?.closed;
+      const card = (): ChatItem =>
+        item('tool_call', {
+          id: 'x1',
+          name: `mcp__geniro-run-1__${tool}`,
+          input: {},
+        });
 
-    expect(script([execute()])).toBe(false);
-    expect(script([item('turn_complete', {}), execute()])).toBe(false);
-    expect(script([execute(), item('turn_cancelled', {})])).toBe(true);
-  });
+      expect(closed([card()])).toBe(false);
+      expect(closed([item('turn_complete', {}), card()])).toBe(false);
+      expect(
+        closed([
+          card(),
+          item('turn_cancelled', {}),
+          item('message', { text: 'next turn' }, null, 'user'),
+        ]),
+      ).toBe(true);
+    },
+  );
 
   it('leaves a group OPEN while its turn is still running', () => {
     const entries = groupTranscript([

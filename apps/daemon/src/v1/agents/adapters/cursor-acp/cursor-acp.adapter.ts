@@ -8,7 +8,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { atomicWrite } from '../../../../utils/atomic-file';
 import { registerSecret } from '../../../diagnostics/utils/redact';
 import { AgentKind } from '../../../runs/runs.types';
-import type { HostToolResultLedger } from '../../services/host-tool-result.ledger';
+import type {
+  HostEndpointRef,
+  HostToolResultLedger,
+} from '../../services/host-tool-result.ledger';
 import type { ModelVocabularyStore } from '../../services/model-vocabulary.store';
 import { adapterQuestionOf } from '../../utils/card-questions';
 import { asNumber, asRecord, asString } from '../../utils/json-util';
@@ -3183,14 +3186,15 @@ export class CursorAcpAdapter extends AgentAdapter {
         );
       }
     }
-    // For as long as the process lives, so the answers geniro's endpoint serves
+    // For as long as the process lives, so the answers geniro's endpoints serve
     // it are kept for `mcpToolResult` to read back.
-    const release =
-      input.mcpEndpoint === null || input.mcpEndpoint === undefined
-        ? undefined
-        : this.cursorOptions.hostToolResults?.watch(input.mcpEndpoint);
+    const releases = servedEndpointsOf(input).map((endpoint) =>
+      this.cursorOptions.hostToolResults?.watch(endpoint),
+    );
     return () => {
-      release?.();
+      for (const release of releases) {
+        release?.();
+      }
       this.turnProfiles.delete(input);
       this.turnAccounts.delete(input);
       removeCursorProfile(dir);
@@ -3549,7 +3553,7 @@ export class CursorAcpAdapter extends AgentAdapter {
   }
 
   protected override createTurnDriver(input: AgentTurnInput): TurnDriver {
-    const endpoint = input.mcpEndpoint ?? null;
+    const endpoints = servedEndpointsOf(input);
     const served = this.cursorOptions.hostToolResults;
     return new AcpSession(
       {
@@ -3589,8 +3593,13 @@ export class CursorAcpAdapter extends AgentAdapter {
         // Read even when cursor reported an outcome of its own, so the result
         // this call was served is never handed to a later identical call.
         mcpToolResult: (call, reported) => {
+          const endpoint = endpoints.find(
+            ({ serverName }) => serverName === call.server,
+          );
           const result =
-            endpoint === null ? undefined : served?.resultOf(endpoint, call);
+            endpoint === undefined
+              ? undefined
+              : served?.resultOf(endpoint, call);
           return readCursorMcpToolResult(reported) ?? result ?? null;
         },
         question: {
@@ -3784,6 +3793,12 @@ export class CursorAcpAdapter extends AgentAdapter {
  * is text somebody wrote; whether it PARSES is the readers' question, and they
  * each already answer it with their own three-way split.
  */
+/** Every MCP endpoint geniro serves a turn: its own, then one per registry server. */
+function servedEndpointsOf(input: AgentTurnInput): HostEndpointRef[] {
+  const own = input.mcpEndpoint ?? null;
+  return [...(own === null ? [] : [own]), ...(input.mcpGateway ?? [])];
+}
+
 function isProbeReply(value: unknown): value is string {
   return typeof value === 'string' && value !== '';
 }

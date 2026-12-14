@@ -168,6 +168,32 @@ describe('ScriptBlock', () => {
     expect(row?.textContent).not.toContain('failed');
   });
 
+  it('reads a command Stop cut off as unknown, with why in words', () => {
+    const cut: ToolPair = {
+      call: item('tool_call', {
+        id: 'x1#1',
+        name: 'Bash',
+        input: { command: 'sleep 60' },
+      }),
+      result: item('tool_result', {
+        id: 'x1#1',
+        name: 'Bash',
+        result:
+          '{"exitCode":null,"stdout":"","stderr":"","truncated":false,"timedOut":false}',
+        isError: false,
+        outcome: 'unknown',
+      }),
+    };
+    const container = render(
+      <ScriptBlock pair={scriptPair(null, [cut])} closed defaultOpen />,
+    );
+
+    const row = container.querySelector('[data-slot="script-call"]');
+    expect(row?.getAttribute('data-state')).toBe('unknown');
+    expect(row?.textContent).toContain('stopped before it ended');
+    expect(row?.textContent).not.toContain('exitCode');
+  });
+
   it('keeps a plain row for an element’s call that ran with no answer', () => {
     const clicked = (outcome?: 'unknown'): ToolPair => ({
       call: callCall('x1#1', 'mcp__geniro-abc12345__browser_click'),
@@ -266,6 +292,34 @@ describe('ScriptBlock', () => {
       expect(container.querySelector('[data-slot="spinner"]')).toBeNull();
     },
   );
+
+  it('keeps a call its script handed back on as running after the turn, never as cut off', () => {
+    const handedBack = JSON.stringify({
+      logs: [],
+      calls: 1,
+      error: { kind: 'waiting', message: 'waiting' },
+      waiting: { tool: 'start_thread', card: 'c1' },
+    });
+    const container = render(
+      <ScriptBlock
+        pair={scriptPair(handedBack, [
+          {
+            call: callCall('x1#1', 'mcp__geniro-abc12345__start_thread'),
+            result: null,
+          },
+        ])}
+        closed
+        defaultOpen
+      />,
+    );
+
+    expect(stateOf(container)).toBe('waiting');
+    expect(
+      container
+        .querySelector('[data-slot="script-call"]')
+        ?.getAttribute('data-state'),
+    ).toBe('running');
+  });
 
   it('keeps an answered script as it answered when its turn ends', () => {
     const container = render(

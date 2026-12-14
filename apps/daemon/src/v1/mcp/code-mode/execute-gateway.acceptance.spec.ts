@@ -2,7 +2,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Client } from '@modelcontextprotocol/client';
+import {
+  type Client,
+  SdkErrorCode,
+  SdkHttpError,
+} from '@modelcontextprotocol/client';
 import {
   McpServer,
   ProtocolError,
@@ -20,6 +24,7 @@ import {
   startLoopbackMcpServer,
 } from '../../mcp-registry/__tests__/loopback-mcp-server';
 import type { McpGatewayService } from '../../mcp-registry/services/mcp-gateway.service';
+import { RequestRefusedError } from '../../mcp-registry/utils/connection-problem';
 import {
   FakeMcpGateway,
   LONG_TOOL,
@@ -514,6 +519,62 @@ describe('execute — a script that fails after calling a registry server', () =
       undefined,
     ]);
     expect(results.every((row) => row.payload.isError === true)).toBe(true);
+  });
+
+  it('tells the server’s 403 to one prompt or resource read from a server that cannot be reached', async () => {
+    const refused = () =>
+      Promise.reject(
+        new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, 'refused', {
+          status: 403,
+        }),
+      );
+    const seen: unknown[] = [];
+    const gateway = {
+      offeredNames: () => ['linear'],
+      copiesOff: () => new Map(),
+      use: async (
+        _runId: string,
+        _memberId: string,
+        _name: string,
+        work: (client: Client) => Promise<unknown>,
+      ) => ({
+        value: await work({
+          getPrompt: refused,
+          readResource: refused,
+        } as unknown as Client).catch((error: unknown) => {
+          seen.push(error);
+          throw error;
+        }),
+      }),
+    };
+    const modes = new GeniroToolsModeService();
+    modes.set('code');
+    const { server, codeMode } = buildExecuteServer(sandbox, modes, [], {
+      service: gateway as unknown as McpGatewayService,
+      grants: new ChatGrants(),
+    });
+    lendSink(codeMode, { folder, decide: () => true });
+
+    const reply = await executeCall(
+      server,
+      `const told = [];
+      for (const ask of [
+        () => mcp.linear.prompts.get('brief'),
+        () => mcp.linear.resources.read('x://y'),
+      ]) {
+        try { await ask(); } catch (error) { told.push(error.message); }
+      }
+      return told;`,
+    );
+
+    expect(executeAnswerOf(reply).result).toEqual([
+      expect.stringContaining('linear: Access refused (HTTP 403)'),
+      expect.stringContaining('linear: Access refused (HTTP 403)'),
+    ]);
+    expect(seen).toEqual([
+      expect.any(RequestRefusedError),
+      expect.any(RequestRefusedError),
+    ]);
   });
 
   it('lists a call refused a connection as it was sent as failed', async () => {

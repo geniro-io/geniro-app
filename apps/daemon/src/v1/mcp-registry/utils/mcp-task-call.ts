@@ -12,7 +12,12 @@ import {
 import { CallToolResultSchema } from '@modelcontextprotocol/core';
 import * as z from 'zod';
 
-import { answeredError, authRefusal, neverSent } from './connection-problem';
+import {
+  answeredError,
+  authRefusal,
+  neverSent,
+  RequestRefusedError,
+} from './connection-problem';
 import { mcpParamHeaders } from './mcp-param-headers';
 
 /** The MCP Tasks extension (2026-07-28): a server may answer `tools/call` with a task to poll. */
@@ -102,7 +107,7 @@ export async function callRegistryTool(
     if (options.signal?.aborted === true) {
       throw new DOMException(`${call.name} was cancelled`, 'AbortError');
     }
-    throw err;
+    throw sent && authRefusal(err) === 403 ? new RequestRefusedError() : err;
   }
 }
 

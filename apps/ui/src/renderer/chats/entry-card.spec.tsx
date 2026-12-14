@@ -182,7 +182,10 @@ describe('EntryCard', () => {
     ).toContain('review-changes');
   });
 
-  it('draws a browser screenshot card', () => {
+  it.each([
+    [false, 'ScreenshotTaking a screenshot'],
+    [true, 'Screenshotno result'],
+  ])('draws a browser screenshot card, its turn ended: %s', (closed, text) => {
     expect(
       draw({
         ...base,
@@ -204,9 +207,9 @@ describe('EntryCard', () => {
           },
           result: null,
         },
-        closed: false,
+        closed,
       }),
-    ).toContain('ScreenshotTaking a screenshot');
+    ).toContain(text);
   });
 });
 

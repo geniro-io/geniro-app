@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 
 import { gatewayServerName } from '../../../agents/utils/mcp-gateway';
 import { McpGatewayService } from '../../../mcp-registry/services/mcp-gateway.service';
+import { askOne } from '../../../mcp-registry/utils/connection-problem';
 import { callRegistryTool } from '../../../mcp-registry/utils/mcp-task-call';
 import { allTools, listedToolName } from '../../utils/gateway-tool-names';
 import { jsonSchemaToTypeScript } from '../json-schema-to-ts';
@@ -215,7 +216,9 @@ export class McpCapability implements ScriptCapability {
             'prompts.get',
             { name, arguments: values },
             (client) =>
-              client.getPrompt({ name, arguments: stringValues(values) }),
+              askOne(() =>
+                client.getPrompt({ name, arguments: stringValues(values) }),
+              ),
           );
         },
       ),
@@ -239,7 +242,7 @@ export class McpCapability implements ScriptCapability {
             server,
             'resources.read',
             { uri },
-            (client) => client.readResource({ uri }),
+            (client) => askOne(() => client.readResource({ uri })),
           );
         },
       ),

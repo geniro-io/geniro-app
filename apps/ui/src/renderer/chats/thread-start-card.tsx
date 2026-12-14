@@ -29,7 +29,7 @@ import {
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { SHOW_MORE_TOGGLE_CLASS, ShowMoreLabel } from './clamped-markdown';
-import { RunSettledContext } from './live-row';
+import { useTurnOver } from './live-row';
 import { readThreadStart, type ThreadStart } from './thread-start-payload';
 import { hasOpeners, useThreadCardOpeners } from './thread-title';
 import { useThreadFlag } from './thread-ui-memory';
@@ -286,10 +286,13 @@ function StateChip({ state }: { state: StartState }): React.JSX.Element {
  */
 export function ThreadStartCard({
   pair,
+  closed = false,
 }: {
   pair: ToolPair;
+  /** A turn ended after the call was made. */
+  closed?: boolean;
 }): React.JSX.Element {
-  const settled = useContext(RunSettledContext) !== null;
+  const settled = useTurnOver(closed);
   const start = readThreadStart(pair);
   const task = useLiveTask(start.taskId);
   const live = useLiveThreadStart(start.startId, pair.call.runId);

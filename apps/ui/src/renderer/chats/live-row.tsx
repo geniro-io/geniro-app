@@ -55,6 +55,17 @@ export const RunActivityContext = createContext<string | null>(null);
 export const RunSettledContext = createContext<RunSettleAt>(null);
 
 /**
+ * Whether nothing more can arrive for a row with no result, so it reads as
+ * stopped rather than working: its own turn ended (`closed`), or the whole run
+ * settled. Both are needed: the run goes back to `running` on the next message,
+ * and a run cancelled mid-turn may end a row no turn-end item ever closed.
+ */
+export function useTurnOver(closed: boolean): boolean {
+  const runSettled = useContext(RunSettledContext) !== null;
+  return closed || runSettled;
+}
+
+/**
  * The two synthetic transcript rows that describe what an agent is doing RIGHT
  * NOW: a reasoning stretch, and the silence between one thing and the next.
  *

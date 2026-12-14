@@ -2220,26 +2220,29 @@ export abstract class AgentAdapter {
       if (options.pty === true && typeof child.pid === 'number') {
         ptyChildren = this.ptyChildrenOf(child.pid, () => reaped);
       }
-      if (options.stdinWrites !== undefined || options.converse !== undefined) {
-        // Attached BEFORE the first write. An `'error'` on a stream with no
-        // listener is an uncaught exception in node, and `child.on('error')`
-        // below does NOT cover it — that one is the ChildProcess's own error,
-        // while this is the stdin socket's. The reachable case is ordinary: a
-        // missing binary fails the spawn asynchronously, or the child exits
-        // before the buffered frames flush, and either raises EPIPE /
-        // ERR_STREAM_DESTROYED here. Without this, opening the model picker on
-        // a machine with no working CLI would take the daemon down instead of
-        // answering with an empty list.
-        child.stdin?.on('error', () => {
+      // Attached BEFORE the first write. An `'error'` on a stream with no
+      // listener is an uncaught exception in node, and `child.on('error')`
+      // below does NOT cover it — that one is the ChildProcess's own error,
+      // while this is the stdin socket's. The reachable case is ordinary: a
+      // missing binary fails the spawn asynchronously, or the child exits
+      // before the buffered frames flush, and either raises EPIPE /
+      // ERR_STREAM_DESTROYED here. Without this, opening the model picker on
+      // a machine with no working CLI would take the daemon down instead of
+      // answering with an empty list. A command that asks over stdin has no
+      // answer left to wait for; any other, a sign-in whose code its caller
+      // writes included, still ends by its own exit.
+      const asksOverStdin =
+        options.stdinWrites !== undefined || options.converse !== undefined;
+      child.stdin?.on('error', () => {
+        if (asksOverStdin) {
           reapGroup();
           settle(null);
-        });
-        for (const chunk of options.stdinWrites ?? []) {
-          child.stdin?.write(chunk);
         }
+      });
+      for (const chunk of options.stdinWrites ?? []) {
+        child.stdin?.write(chunk);
       }
       if (options.endStdin === true) {
-        child.stdin?.on('error', () => undefined);
         child.stdin?.end();
       }
       // Decoded as a STREAM: node's StringDecoder holds a partial multi-byte

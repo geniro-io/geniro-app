@@ -2128,6 +2128,40 @@ describe('AgentAdapter.runCommand converse / maxOutputChars', () => {
     expect(fake!.stdinChunks.join('')).toContain('{"second":"T-9"}');
   });
 
+  it('lets a sign-in that closed its stdin end on its own answer', async () => {
+    let fake: ReturnType<typeof fakeGroupChild> | null = null;
+    const groupSpawnFn = ((): ChildProcess => {
+      fake = fakeGroupChild(9_300_003);
+      return fake.child;
+    }) as unknown as typeof spawn;
+
+    const login = new RawCommandAdapter({ groupSpawnFn }).runLogin({
+      timeoutMs: 2_000,
+      onSpawn: (child) => {
+        child.stdin?.emit('error', new Error('write EPIPE'));
+      },
+    });
+    fake!.writeStdout('signed in');
+    fake!.close(0);
+
+    await expect(login).resolves.toBe('signed in');
+  });
+
+  it('gives up on a command whose frames its stdin refused', async () => {
+    const fake = fakeGroupChild(9_300_004);
+    const groupSpawnFn = (() => fake.child) as unknown as typeof spawn;
+
+    const run = new RawCommandAdapter({ groupSpawnFn }).run(['x'], {
+      stdinWrites: ['{"first":1}\n'],
+      timeoutMs: 2_000,
+    });
+    fake.child.stdin?.emit('error', new Error('write EPIPE'));
+    fake.writeStdout('too late');
+    fake.close(0);
+
+    await expect(run).resolves.toBeNull();
+  });
+
   it('gives up past the caller’s own output cap rather than the default', async () => {
     const big = `${'x'.repeat(2_000)}\n`;
     const groupSpawnFn = ((): ChildProcess => {

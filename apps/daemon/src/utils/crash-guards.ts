@@ -142,3 +142,32 @@ export function installCrashGuards(
     setTimeout(() => exit(1), UNCAUGHT_FAILSAFE_EXIT_MS).unref();
   });
 }
+
+export type OutputStreamName = 'stdout' | 'stderr';
+
+/** The slice of an output stream the guard touches. */
+export interface OutputStreamTarget {
+  on(event: 'error', listener: (err: Error) => void): unknown;
+}
+
+/**
+ * Keeps a failed write to the daemon's own output from being an uncaught
+ * exception. Its pipes end in the desktop app, which the daemon outlives after
+ * a force quit or a crash; from then on every line it prints fails.
+ *
+ * `onLost` hears of each stream once, and must not print.
+ */
+export function guardOutputStreams(
+  onLost: (stream: OutputStreamName, err: Error) => void,
+  streams: Record<OutputStreamName, OutputStreamTarget> = process,
+): void {
+  for (const name of ['stdout', 'stderr'] as const) {
+    let lost = false;
+    streams[name].on('error', (err) => {
+      if (!lost) {
+        lost = true;
+        onLost(name, err);
+      }
+    });
+  }
+}

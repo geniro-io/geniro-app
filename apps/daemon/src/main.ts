@@ -20,7 +20,7 @@ import { safeEqual } from './auth/safe-equal';
 import mikroOrmConfig from './db/mikro-orm.config';
 import { SqlEntityManagerModule } from './db/sql-entity-manager.module';
 import { environment } from './environments';
-import { installCrashGuards } from './utils/crash-guards';
+import { guardOutputStreams, installCrashGuards } from './utils/crash-guards';
 import { type DaemonInfo, stampEntry } from './utils/handshake';
 import {
   acquireInstanceLock,
@@ -56,6 +56,7 @@ import {
 import {
   configureDebugSink,
   DEBUG_LOG_DIR_NAME,
+  debugSink,
 } from './v1/diagnostics/utils/debug-sink';
 import { createPinoSinkStream } from './v1/diagnostics/utils/pino-sink-stream';
 import { registerSecret } from './v1/diagnostics/utils/redact';
@@ -94,6 +95,13 @@ installCrashGuards({
   recordError: (err) =>
     writeLastError(environment.userDataDir, process.pid, err, Date.now()),
 });
+guardOutputStreams((stream, err) =>
+  debugSink.record(
+    'daemon',
+    'warn',
+    `${stream} can no longer be written to: ${err.message}`,
+  ),
+);
 
 const startedAt = Date.now();
 const token = mintToken();

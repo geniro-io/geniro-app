@@ -399,9 +399,7 @@ describe.runIf(process.platform === 'darwin')(
           env: withChildKillGuard({ HOME: home, PATH: tools }),
         });
 
-        expect(recordedCalls()).toEqual(
-          passes ? [`-TERM ${standin.pid}`] : [],
-        );
+        expect(recordedCalls()).toEqual(passes ? [`-TERM ${standin.pid}`] : []);
         expect(result.stderr.includes('a macOS system process')).toBe(!passes);
       } finally {
         standin.kill('SIGKILL');

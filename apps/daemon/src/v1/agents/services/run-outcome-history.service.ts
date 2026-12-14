@@ -144,6 +144,24 @@ export class RunOutcomeHistoryService {
     return { pullRequests, questionsAsked: askedBefore(cards, undefined) };
   }
 
+  /**
+   * Whether the run's own flow moved past the row at `seq`: the user wrote to it,
+   * or a turn of its own ended. Either closes what a record at `seq` asked, so a
+   * repeat of that record is news.
+   */
+  async movedPast(
+    runId: string,
+    seq: number,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const em = txEm ?? this.em.fork();
+    const newest = await this.itemDao.newestUserMessagePerRun([runId], em);
+    return (
+      (newest.get(runId)?.seq ?? 0) > seq ||
+      (await this.itemDao.ownTurnEndedAfter(runId, seq, em))
+    );
+  }
+
   private async questionCards(
     runId: string,
     range: SeqRange | undefined,

@@ -111,6 +111,7 @@ import { AttentionCardBody } from './attention-card';
 import { AttentionGallery } from './attention-gallery';
 import { useBlockOrders } from './block-orders';
 import { blockIdOf, useBlockPlaces } from './block-places';
+import { boardWaitsOf } from './board-attention';
 import {
   managerIdentityOf,
   sameStringMap,
@@ -561,6 +562,13 @@ export function CommandCenter({
   const shownProjects = projectColors.filter((project) =>
     shown.some((card) => card.run.project?.id === project.id),
   );
+  const decisionKey = [...boardWaitsOf(board.cards, managerNotices)]
+    .flatMap(([runId, wait]) => (wait === 'decision' ? [runId] : []))
+    .join(' ');
+  const decisions = useMemo(
+    () => new Set(decisionKey.split(' ')),
+    [decisionKey],
+  );
   const viewOf = (card: CommandCenterCard) =>
     threadCardViewOf(
       card,
@@ -569,6 +577,7 @@ export function CommandCenter({
       teamFaces,
       now,
       colorOfProject,
+      decisions,
     );
   const builtIdentities = useMemo(
     () =>
@@ -580,6 +589,7 @@ export function CommandCenter({
         teamFaces,
         Date.now(),
         colorOfProject,
+        decisions,
       ),
     [
       board.cards,
@@ -588,6 +598,7 @@ export function CommandCenter({
       identities,
       teamFaces,
       colorOfProject,
+      decisions,
     ],
   );
   const threadIdentities = useKeptWhileSame(
@@ -944,6 +955,7 @@ export function CommandCenter({
           teamFaces,
           now,
           colorOfProject,
+          decisions,
         );
         const ask = askingByRun.get(card.run.id);
         return {
@@ -962,6 +974,7 @@ export function CommandCenter({
       teamFaces,
       now,
       colorOfProject,
+      decisions,
     ],
   );
   const graphThreads = useKeptEachWhileSame(

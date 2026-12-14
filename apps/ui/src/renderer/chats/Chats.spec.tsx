@@ -4835,6 +4835,293 @@ describe('Chats — the changes chip', () => {
   });
 });
 
+describe('Chats — newest messages of a thread still being read', () => {
+  const run2: ChatRun = { ...run1, id: 'r2', title: 'Second chat' };
+
+  const indicator = (container: HTMLElement): HTMLElement | null =>
+    container.querySelector('[data-slot="tail-catch-up"]');
+  const retryButton = (container: HTMLElement): HTMLButtonElement | undefined =>
+    [...(indicator(container)?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent === 'Retry',
+    );
+  const transcriptText = (container: HTMLElement): string =>
+    container.querySelector('[data-slot="transcript"]')?.textContent ?? '';
+
+  /** The rows past the kept cursor, answered only when the test says so. */
+  function holdNewerReads(): {
+    answer: (rows: ChatItem[]) => Promise<void>;
+    fail: () => Promise<void>;
+  } {
+    const waiting: {
+      resolve: (rows: ChatItem[]) => void;
+      reject: (err: unknown) => void;
+    }[] = [];
+    let opened = false;
+    api.listRunItems.mockImplementation(
+      ({ runId, afterSeq }: { runId: string; afterSeq?: number }) => {
+        if (runId !== 'r1') {
+          return Promise.resolve([]);
+        }
+        if (afterSeq === undefined && !opened) {
+          opened = true;
+          return Promise.resolve([msg(0, 'user', 'hi')]);
+        }
+        return new Promise<ChatItem[]>((resolve, reject) => {
+          waiting.push({ resolve, reject });
+        });
+      },
+    );
+    return {
+      answer: async (rows) => {
+        await act(async () => {
+          for (const read of waiting.splice(0)) {
+            read.resolve(rows);
+          }
+        });
+        await flushChats();
+      },
+      fail: async () => {
+        await act(async () => {
+          for (const read of waiting.splice(0)) {
+            read.reject(new FetchError(new Error('offline'), 'offline'));
+          }
+        });
+        await flushChats();
+      },
+    };
+  }
+
+  async function reopenFromKeptWindow(
+    client: DaemonClient,
+  ): Promise<HTMLElement> {
+    api.listChats.mockResolvedValue([run1, run2]);
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await flushChats();
+    await clickRun(container, 'Second chat');
+    await flushChats();
+    await clickRun(container, 'My chat');
+    await flushChats();
+    return container;
+  }
+
+  it('says the newest messages are loading under the rows already on screen, until they land', async () => {
+    const reads = holdNewerReads();
+    const { client } = makeClient();
+    const container = await reopenFromKeptWindow(client);
+
+    expect(transcriptText(container)).toContain('hi');
+    expect(container.querySelector('[data-slot="thread-loading"]')).toBeNull();
+    expect(indicator(container)?.textContent).toContain(
+      'Loading newest messages…',
+    );
+    expect(
+      container
+        .querySelector('[data-slot="transcript"]')
+        ?.contains(indicator(container)),
+    ).toBe(false);
+
+    await reads.answer([msg(1, 'assistant', 'the newest reply')]);
+
+    expect(transcriptText(container)).toContain('the newest reply');
+    expect(indicator(container)).toBeNull();
+  });
+
+  it('shows no indicator while a thread with nothing kept is opened', async () => {
+    api.listRunItems.mockReturnValue(new Promise(() => {}));
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await flushChats();
+
+    expect(
+      container.querySelector('[data-slot="thread-loading"]'),
+    ).not.toBeNull();
+    expect(indicator(container)).toBeNull();
+  });
+
+  it('keeps the indicator of one thread off another thread opened meanwhile', async () => {
+    const reads = holdNewerReads();
+    const { client } = makeClient();
+    const container = await reopenFromKeptWindow(client);
+    expect(indicator(container)).not.toBeNull();
+
+    await clickRun(container, 'Second chat');
+    await flushChats();
+
+    expect(indicator(container)).toBeNull();
+    await reads.fail();
+    expect(indicator(container)).toBeNull();
+  });
+
+  it('says the newest messages did not load, and reads them again on Retry', async () => {
+    const reads = holdNewerReads();
+    const { client } = makeClient();
+    const container = await reopenFromKeptWindow(client);
+
+    await reads.fail();
+    await reads.fail();
+
+    expect(indicator(container)?.textContent).toContain(
+      'Newest messages didn’t load',
+    );
+    expect(transcriptText(container)).toContain('hi');
+
+    await act(async () => {
+      retryButton(container)?.click();
+    });
+    expect(indicator(container)?.textContent).toContain(
+      'Loading newest messages…',
+    );
+    await reads.answer([msg(1, 'assistant', 'the newest reply')]);
+
+    expect(transcriptText(container)).toContain('the newest reply');
+    expect(indicator(container)).toBeNull();
+  });
+
+  it('reads them again by itself once the connection returns after a failed open', async () => {
+    const reads = holdNewerReads();
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await reopenFromKeptWindow(client);
+    await reads.fail();
+    await reads.fail();
+    expect(indicator(container)?.textContent).toContain(
+      'Newest messages didn’t load',
+    );
+
+    await act(async () => {
+      fireDisconnect();
+      fireReconnect();
+    });
+    expect(indicator(container)?.textContent).toContain(
+      'Loading newest messages…',
+    );
+    await reads.answer([msg(1, 'assistant', 'the newest reply')]);
+
+    expect(transcriptText(container)).toContain('the newest reply');
+    expect(indicator(container)).toBeNull();
+  });
+
+  it('says the thread may be behind while the connection is down, and loads what was missed when it returns', async () => {
+    const reads = holdNewerReads();
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await flushChats();
+    expect(indicator(container)).toBeNull();
+
+    await act(async () => {
+      fireDisconnect();
+    });
+    expect(indicator(container)?.textContent).toContain(
+      'Not connected · may be behind',
+    );
+    expect(retryButton(container)).toBeDefined();
+
+    await act(async () => {
+      fireReconnect();
+    });
+    expect(indicator(container)?.textContent).toContain(
+      'Loading newest messages…',
+    );
+    await reads.answer([msg(1, 'assistant', 'written while offline')]);
+
+    expect(transcriptText(container)).toContain('written while offline');
+    expect(indicator(container)).toBeNull();
+  });
+
+  it('offers Retry when the read after a reconnect fails, from where the connection dropped', async () => {
+    const reads = holdNewerReads();
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await flushChats();
+
+    await act(async () => {
+      fireDisconnect();
+      fireReconnect();
+    });
+    await reads.fail();
+
+    expect(indicator(container)?.textContent).toContain(
+      'Newest messages didn’t load',
+    );
+
+    api.listRunItems.mockClear();
+    await act(async () => {
+      retryButton(container)?.click();
+    });
+    expect(api.listRunItems).toHaveBeenCalledWith(
+      expect.objectContaining({ runId: 'r1', afterSeq: 0, take: 'oldest' }),
+    );
+    await reads.answer([msg(1, 'assistant', 'written while offline')]);
+
+    expect(transcriptText(container)).toContain('written while offline');
+    expect(indicator(container)).toBeNull();
+  });
+
+  it('ends the working state when Retry brings the turn end a drop hid', async () => {
+    api.listChats.mockResolvedValue([{ ...run1, status: 'running' }]);
+    const rows: ChatItem[] = [msg(0, 'user', 'go')];
+    let down = false;
+    api.listRunItems.mockImplementation(
+      ({ afterSeq }: { afterSeq?: number }) =>
+        down
+          ? Promise.reject(new FetchError(new Error('offline'), 'offline'))
+          : Promise.resolve(rows.filter((row) => row.seq > (afterSeq ?? -1))),
+    );
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await flushChats();
+    expect(composerButton(container, 'Stop')).not.toBeNull();
+
+    await act(async () => {
+      fireDisconnect();
+    });
+    rows.push(msg(1, 'assistant', 'all done'), {
+      ...msg(2, 'assistant', ''),
+      id: 'end',
+      kind: 'turn_complete',
+      role: null,
+      payload: {},
+    });
+    api.listChats.mockResolvedValue([{ ...run1, status: 'completed' }]);
+    down = true;
+    await act(async () => {
+      fireReconnect();
+    });
+    await flushChats();
+    down = false;
+    await act(async () => {
+      retryButton(container)?.click();
+    });
+    await flushChats();
+
+    expect(composerButton(container, 'Stop')).toBeNull();
+    expect(indicator(container)).toBeNull();
+  });
+
+  it('moves Latest into the corner only once the pill is painted', async () => {
+    holdNewerReads();
+    const { client } = makeClient();
+    const container = await reopenFromKeptWindow(client);
+    const latest = (): string[] =>
+      classesOf(container.querySelector('[data-slot="jump-to-latest"]')!);
+
+    expect(indicator(container)).not.toBeNull();
+    expect(latest()).not.toContain('right-3');
+
+    await act(async () => {
+      indicator(container)!.dispatchEvent(
+        new Event('webkitAnimationStart', { bubbles: true }),
+      );
+    });
+
+    expect(latest()).toContain('right-3');
+  });
+});
+
 describe('Chats reconnect seam', () => {
   it('waits for room membership before fetching the history snapshot', async () => {
     let resolveJoin!: () => void;

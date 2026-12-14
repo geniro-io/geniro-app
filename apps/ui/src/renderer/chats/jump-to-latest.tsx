@@ -27,12 +27,15 @@ export function JumpToLatest({
   visible,
   onJump,
   count = 0,
+  corner = false,
   className,
 }: {
   visible: boolean;
   onJump: () => void;
   /** Messages that arrived while the reader was above the tail. */
   count?: number;
+  /** Draw the phone's round corner button at every width. */
+  corner?: boolean;
   className?: string;
 }): React.JSX.Element {
   return (
@@ -63,12 +66,20 @@ export function JumpToLatest({
           // On a phone a round corner button: centred over the column it sat
           // on whatever field or text ended the transcript there.
           'max-sm:right-3 max-sm:left-auto max-sm:size-[40px] max-sm:translate-x-0 max-sm:justify-center max-sm:px-0',
+          corner &&
+            'right-3 left-auto size-[40px] translate-x-0 justify-center px-0',
           visible ? 'opacity-100' : 'pointer-events-none opacity-0',
         )}>
         <ArrowDown className="size-3.5 shrink-0" />
-        <span className="max-sm:sr-only">Latest</span>
+        <span className={cn('max-sm:sr-only', corner && 'sr-only')}>
+          Latest
+        </span>
         {count > 0 ? (
-          <span className="font-normal text-muted-foreground max-sm:sr-only">
+          <span
+            className={cn(
+              'font-normal text-muted-foreground max-sm:sr-only',
+              corner && 'sr-only',
+            )}>
             · {count} new
           </span>
         ) : null}

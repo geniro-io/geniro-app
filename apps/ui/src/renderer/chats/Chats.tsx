@@ -470,6 +470,7 @@ import {
   systemKindLabelOf,
 } from './system-chat';
 import { systemChatActions } from './system-chat-actions';
+import { TailCatchUpStatus } from './tail-catch-up-status';
 import type { AgentTaskGroup } from './task-list';
 import {
   type AgentTaskRow,
@@ -1844,6 +1845,8 @@ export function Chats({
     hasOlder,
     loadingOlder,
     loadingHistory,
+    catchUp,
+    retryCatchUp,
     restoredRunId,
     openedRunId,
     joinedRunId,
@@ -6522,6 +6525,16 @@ export function Chats({
       setDrawnRunId(activeRunId);
     }
   }, [activeRunId, loadingHistory, threadOpening]);
+  const shownCatchUp = threadOpening || awayFromTail ? null : catchUp;
+  // Latest makes room for the pill only once the pill is painted, so a read
+  // that lands within its late fade moves nothing.
+  const catchUpShowing = shownCatchUp !== null;
+  const [catchUpPainted, setCatchUpPainted] = useState(false);
+  useEffect(() => {
+    if (!catchUpShowing) {
+      setCatchUpPainted(false);
+    }
+  }, [catchUpShowing]);
   const whenDrawn = useWhenDrawn(
     threadOpening ? null : activeRunId,
     activeRunId,
@@ -13497,9 +13510,16 @@ export function Chats({
                               <JumpToLatest
                                 visible={aboveTail || awayFromTail}
                                 count={arrivedBelowCount}
+                                corner={catchUpShowing && catchUpPainted}
                                 onJump={
                                   awayFromTail ? backToTail : jumpToLatest
                                 }
+                              />
+                              <TailCatchUpStatus
+                                catchUp={shownCatchUp}
+                                aside={aboveTail}
+                                onRetry={retryCatchUp}
+                                onShown={() => setCatchUpPainted(true)}
                               />
 
                               {/* OUTSIDE the scroller, not `sticky` inside it: a sticky row

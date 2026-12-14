@@ -7083,3 +7083,381 @@ describe('useChatRun — drawing the live plane', () => {
     expect(drawnText(harness)).toBe('Done thinking');
   });
 });
+
+describe('the newest messages after a drop', () => {
+  const offline = (): Error => new FetchError(new Error('offline'), 'offline');
+  const own = (seq: number): ChatItem => msg('r1', seq, 'user', `m${seq}`);
+
+  /** Serves `rows`, read at call time, or fails every read while `down`. */
+  function network(rows: readonly ChatItem[]): { down: boolean } {
+    const state = { down: false };
+    chatApi.listRunItems.mockImplementation((args: ReadArgs) =>
+      state.down
+        ? Promise.reject(offline())
+        : Promise.resolve(readRows(rows, args)),
+    );
+    return state;
+  }
+
+  const listRunsAs = (status: ChatRun['status']): void => {
+    chatApi.listChats.mockResolvedValue([{ ...run1, status }, run2]);
+  };
+
+  async function press(run: () => void): Promise<void> {
+    await act(async () => {
+      run();
+    });
+  }
+
+  /** r1 open, then a drop whose replay of `missed` fails. */
+  async function failedReplay(
+    rows: ChatItem[],
+    missed: readonly ChatItem[],
+    pageSize?: number,
+    follows?: () => boolean,
+  ) {
+    const net = network(rows);
+    const socket = makeClient();
+    const harness = await mount(
+      socket.client,
+      pageSize,
+      undefined,
+      undefined,
+      follows,
+    );
+    await open(harness, 'r1');
+    await press(socket.fireDisconnect);
+    rows.push(...missed);
+    net.down = true;
+    await press(socket.fireReconnect);
+    net.down = false;
+    const retry = (): Promise<void> =>
+      press(() => harness.state().retryCatchUp());
+    return { net, socket, harness, retry };
+  }
+
+  it('keeps the first gap when the socket drops again before it was read', async () => {
+    const rows = [0, 1, 2].map(own);
+    const { socket, harness } = await failedReplay(rows, [own(3), own(4)]);
+    expect(harness.state().catchUp).toEqual({ runId: 'r1', phase: 'failed' });
+
+    rows.push(own(5));
+    await press(() => socket.emitItem(own(5)));
+    await press(socket.fireDisconnect);
+    await press(socket.fireReconnect);
+
+    expect(seqs(harness)).toEqual(range(0, 5));
+    expect(harness.state().catchUp).toBeNull();
+  });
+
+  it('never swaps the window under a reader who scrolled up when Retry reads more than a page', async () => {
+    const rows = range(0, 2).map(own);
+    const { harness, retry } = await failedReplay(
+      rows,
+      range(3, 12).map(own),
+      3,
+      () => false,
+    );
+
+    await retry();
+
+    expect(seqs(harness)).toEqual(range(0, 12));
+  });
+
+  it('ignores a Retry that fails after a replay has already succeeded', async () => {
+    const rows = [own(0)];
+    const { socket, harness, retry } = await failedReplay(rows, []);
+    let down = false;
+    let holding = true;
+    let fail: (err: Error) => void = () => undefined;
+    chatApi.listRunItems.mockImplementation((args: ReadArgs) => {
+      if (holding) {
+        holding = false;
+        return new Promise((_, reject) => {
+          fail = reject;
+        });
+      }
+      return down
+        ? Promise.reject(offline())
+        : Promise.resolve(readRows(rows, args));
+    });
+    await retry();
+
+    rows.push(own(1));
+    await press(socket.fireReconnect);
+    expect(harness.state().catchUp).toBeNull();
+    down = true;
+    await press(() => fail(offline()));
+
+    expect(harness.state().catchUp).toBeNull();
+    expect(harness.state().error).toBeNull();
+  });
+
+  it('says it may be behind after a Retry answered with the socket still down', async () => {
+    network([own(0)]);
+    const socket = makeClient();
+    const harness = await mount(socket.client);
+    await open(harness, 'r1');
+    await press(socket.fireDisconnect);
+
+    await press(() => harness.state().retryCatchUp());
+
+    expect(harness.state().catchUp).toEqual({ runId: 'r1', phase: 'offline' });
+  });
+
+  it.each(['after a failed replay', 'while offline'] as const)(
+    'ends the working state on a Retry %s that brings the turn end',
+    async (mode) => {
+      const rows = [own(0)];
+      const net = network(rows);
+      const socket = makeClient();
+      const harness = await mount(socket.client);
+      await open(harness, 'r1');
+      expect(harness.state().streaming).toBe(true);
+      await press(socket.fireDisconnect);
+      rows.push(msg('r1', 1, 'assistant', 'done'), turnEnd('r1', 2));
+      listRunsAs('completed');
+      if (mode === 'after a failed replay') {
+        net.down = true;
+        await press(socket.fireReconnect);
+        net.down = false;
+      }
+
+      await press(() => harness.state().retryCatchUp());
+
+      expect(harness.state().streaming).toBe(false);
+      expect(seqs(harness)).toEqual(range(0, 2));
+    },
+  );
+
+  it('raises the working state on a Retry that finds a turn started during the drop', async () => {
+    const rows = [own(0)];
+    const net = network(rows);
+    const socket = makeClient();
+    const harness = await mount(socket.client);
+    await open(harness, 'r1');
+    rows.push(turnEnd('r1', 1));
+    await press(() => socket.emitItem(turnEnd('r1', 1)));
+    expect(harness.state().streaming).toBe(false);
+    await press(socket.fireDisconnect);
+    rows.push(own(2));
+    listRunsAs('running');
+    net.down = true;
+    await press(socket.fireReconnect);
+    net.down = false;
+
+    await press(() => harness.state().retryCatchUp());
+
+    expect(harness.state().streaming).toBe(true);
+  });
+
+  it('counts the rows a Retry brings as arrivals', async () => {
+    const rows = [own(0)];
+    const { harness, retry } = await failedReplay(rows, [own(1)]);
+
+    await retry();
+
+    expect(harness.state().arrivals.map((item) => item.seq)).toEqual([1]);
+  });
+
+  /** r1 kept, read past it failed on the way back. */
+  async function failedReopen(
+    cached: readonly ChatItem[],
+    missed: readonly ChatItem[],
+    pageSize?: number,
+    follows?: () => boolean,
+  ) {
+    const rows = [...cached];
+    const net = network(rows);
+    const socket = makeClient();
+    const harness = await mount(
+      socket.client,
+      pageSize,
+      undefined,
+      undefined,
+      follows,
+    );
+    await open(harness, 'r1');
+    await open(harness, 'r2');
+    rows.push(...missed);
+    net.down = true;
+    await open(harness, 'r1');
+    net.down = false;
+    expect(harness.state().catchUp).toEqual({ runId: 'r1', phase: 'failed' });
+    return { net, rows, socket, harness };
+  }
+
+  it('reads once and drains once when a failed re-open meets a reconnect', async () => {
+    listRunsAs('completed');
+    const { socket, harness } = await failedReopen(
+      [own(0)],
+      [turnEnd('r1', 1)],
+    );
+    harness.queued.add('r1');
+    harness.drain.mockClear();
+    await press(socket.fireDisconnect);
+    const before = chatApi.listRunItems.mock.calls.length;
+
+    await press(socket.fireReconnect);
+
+    expect(chatApi.listRunItems.mock.calls.length).toBe(before + 1);
+    expect(harness.drain).toHaveBeenCalledTimes(1);
+    expect(seqs(harness)).toEqual([0, 1]);
+    expect(harness.state().catchUp).toBeNull();
+    expect(harness.state().openedRunId).toBe('r1');
+  });
+
+  it('keeps a scrolled-up reader’s window when a reconnect finishes a failed re-open', async () => {
+    const { socket, harness } = await failedReopen(
+      range(0, 2).map(own),
+      range(3, 12).map(own),
+      3,
+      () => false,
+    );
+    await press(socket.fireDisconnect);
+
+    await press(socket.fireReconnect);
+
+    expect(seqs(harness)).toEqual(range(0, 12));
+    expect(harness.state().catchUp).toBeNull();
+  });
+
+  it('settles a failed re-open from the kept rows when nothing is newer', async () => {
+    listRunsAs('running');
+    const { harness } = await failedReopen([own(0), turnEnd('r1', 1)], []);
+    harness.queued.add('r1');
+    harness.drain.mockClear();
+
+    await press(() => harness.state().retryCatchUp());
+
+    expect(harness.drain).toHaveBeenCalledTimes(1);
+    expect(harness.state().streaming).toBe(false);
+    expect(harness.state().catchUp).toBeNull();
+  });
+
+  it('reads the gap again for a thread left and re-opened', async () => {
+    const rows = [0, 1, 2].map(own);
+    const { socket, harness } = await failedReplay(rows, [own(3), own(4)]);
+    rows.push(own(5));
+    await press(() => socket.emitItem(own(5)));
+
+    await open(harness, 'r2');
+    await open(harness, 'r1');
+
+    expect(seqs(harness)).toEqual(range(0, 5));
+  });
+
+  it('never carries one thread’s gap into the next', async () => {
+    const rows = [...range(0, 3).map(own), msg('r2', 9, 'user', 'other')];
+    const { socket, harness } = await failedReplay(rows, []);
+    const held = holdRead(rows, newestRead);
+    let opening: Promise<void> = Promise.resolve();
+    await press(() => {
+      opening = harness.state().activateRun('r2');
+    });
+
+    await press(socket.fireDisconnect);
+    await press(socket.fireReconnect);
+
+    expect(chatApi.listRunItems).toHaveBeenLastCalledWith({
+      runId: 'r2',
+      limit: HISTORY_PAGE,
+      conversation: 'root',
+    });
+    await held.land();
+    await act(async () => {
+      await opening;
+    });
+  });
+
+  it('reads on from a Retry answered offline, without a second newest page', async () => {
+    const rows = range(0, 2).map(own);
+    network(rows);
+    const socket = makeClient();
+    const harness = await mount(socket.client, 3);
+    await open(harness, 'r1');
+    await press(socket.fireDisconnect);
+    rows.push(...range(3, 12).map(own));
+    await press(() => harness.state().retryCatchUp());
+    expect(seqs(harness)).toEqual(range(10, 12));
+    const newest = newestReads();
+
+    await press(socket.fireReconnect);
+
+    expect(newestReads()).toBe(newest);
+    expect(chatApi.listRunItems).toHaveBeenLastCalledWith(
+      expect.objectContaining({ afterSeq: 12 }),
+    );
+  });
+
+  it('keeps saying it may be behind when the re-join goes unanswered', async () => {
+    network([own(0)]);
+    const socket = makeClient();
+    const harness = await mount(socket.client);
+    await open(harness, 'r1');
+    await press(socket.fireDisconnect);
+    const reads = chatApi.listRunItems.mock.calls.length;
+
+    await press(() => socket.fireReconnect(new Error('timed out joining run')));
+
+    expect(harness.state().catchUp).toEqual({ runId: 'r1', phase: 'offline' });
+    expect(chatApi.listRunItems.mock.calls.length).toBe(reads);
+  });
+
+  it('stops saying it on a new daemon client', async () => {
+    network([own(0)]);
+    const socket = makeClient();
+    const harness = await mount(socket.client);
+    await open(harness, 'r1');
+    await press(socket.fireDisconnect);
+
+    await harness.rerender(makeClient().client);
+    await open(harness, 'r1');
+
+    expect(harness.state().openedRunId).toBe('r1');
+    expect(harness.state().catchUp).toBeNull();
+  });
+
+  it('keeps the pill when a replay made while the thread was opening failed', async () => {
+    const rows = [own(0), own(1)];
+    const socket = makeClient();
+    const harness = await mount(socket.client);
+    const held = holdRead(rows, newestRead);
+    let opening: Promise<void> = Promise.resolve();
+    await press(() => {
+      opening = harness.state().activateRun('r1');
+    });
+    await press(socket.fireDisconnect);
+    chatApi.listRunItems.mockRejectedValue(offline());
+    await press(socket.fireReconnect);
+
+    await held.land();
+    await act(async () => {
+      await opening;
+    });
+
+    expect(harness.state().catchUp).toEqual({ runId: 'r1', phase: 'failed' });
+  });
+
+  it('reads on from the page Latest read while the socket was down', async () => {
+    const rows = range(0, 2999).map(own);
+    network(rows);
+    const socket = makeClient();
+    const harness = await mount(socket.client);
+    await open(harness, 'r1');
+    await act(async () => {
+      await harness.state().loadAround(5);
+    });
+    await press(socket.fireDisconnect);
+    rows.push(...range(3000, 3009).map(own));
+    await act(async () => {
+      await harness.state().returnToTail();
+    });
+
+    await press(socket.fireReconnect);
+
+    expect(chatApi.listRunItems).toHaveBeenLastCalledWith(
+      expect.objectContaining({ afterSeq: 3009 }),
+    );
+  });
+});

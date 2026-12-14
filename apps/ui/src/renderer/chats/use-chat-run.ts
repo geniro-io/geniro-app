@@ -87,6 +87,7 @@ import {
   settledRunStatus,
 } from './settled-status';
 import { unsentMessageIds } from './system-payload';
+import type { TailCatchUp } from './tail-catch-up-status';
 import { laterInstant } from './unread';
 import { useCallPages } from './use-call-pages';
 import {
@@ -497,6 +498,10 @@ export interface ChatRunState {
    * because it has not arrived, not because the thread has nothing in it.
    */
   loadingHistory: boolean;
+  /** The open thread's rows may lag the daemon's: being read, or not read. Null when current. */
+  catchUp: TailCatchUp | null;
+  /** Read the newer rows again after `catchUp` failed or the socket dropped. */
+  retryCatchUp: () => void;
   /** The run opened from its kept window, which draws before the daemon answers; null for a full open. */
   restoredRunId: string | null;
   /** The run whose open has landed its own rows in this window; null until then. */
@@ -849,6 +854,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   );
   /** The run whose open completed in this window; only that run's window is kept when it is left. */
   const openedRunIdRef = useRef<string | null>(null);
+  /** The run whose kept window is on screen because reading past it failed; a replay finishes its open. */
+  const failedOpenRef = useRef<string | null>(null);
   /** The run opened from its kept window rather than the daemon's newest page; null for a full open. */
   const [restoredRunId, setRestoredRunId] = useState<string | null>(null);
   const [openedRunId, setOpenedRunId] = useState<string | null>(null);
@@ -856,6 +863,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     threadWindows.clear();
     // Ahead of the reconnect below, which re-activates the open thread and must read it in full.
     openedRunIdRef.current = null;
+    failedOpenRef.current = null;
     setOpenedRunId(null);
   }, [client, chatApi, threadWindows]);
   /**
@@ -865,6 +873,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    * up, and read as flicker rather than as loading.
    */
   const [loadingHistory, setLoadingHistory] = useState(false);
+  /** Set while the rows on screen may not be the thread's newest ones. */
+  const [catchUp, setCatchUp] = useState<TailCatchUp | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   /**
    * The open run once its room's join has settled, answered or not — what the
@@ -1168,7 +1178,11 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     anchorsRef,
     callRowsRef,
     lastSeqRef,
-    reconnectAfterSeqRef,
+    gapAfterRef,
+    socketDown,
+    replay,
+    startWindow,
+    readThrough,
     ingest,
     ingestAll,
   } = useRunStream({
@@ -1323,16 +1337,29 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       if (activeRunIdRef.current === null || joinError) {
         return;
       }
-      if (openedRunIdRef.current === activeRunIdRef.current) {
-        workingUnknownRef.current = activeRunIdRef.current;
-      }
       setReconnectNonce((n) => n + 1);
     },
+    onReplayStart: (runId) => {
+      // A thread still being opened is settled by its open.
+      if (openedRunIdRef.current !== runId && failedOpenRef.current !== runId) {
+        return;
+      }
+      workingUnknownRef.current = runId;
+      setCatchUp({ runId, phase: 'loading' });
+    },
     onMissed: (runId, rows) => {
+      // A replay finishes an open that failed, so its tail is read over the rows held.
+      const reopened = failedOpenRef.current === runId;
+      const tail = reopened
+        ? mergeAnchorRows(
+            itemsRef.current,
+            rows.filter((row) => !isCallRow(row)),
+          )
+        : rows;
       // A replay is not live: the tail decides the working state, and the
       // queue is drained only when the run's own status says it is owed one.
-      reconcileFromTail(runId, rows);
-      const last = replayTail(rows);
+      reconcileFromTail(runId, tail);
+      const last = replayTail(tail);
       // What the replay ended on stands in for the live rows it replaced.
       if (activeRunIdRef.current === runId && last !== undefined) {
         liveTurnEndedRef.current = settledRunStatus(last) !== null;
@@ -1352,19 +1379,31 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       ) {
         drainQueueRef.current(runId);
       }
+      if (reopened) {
+        failedOpenRef.current = null;
+        openedRunIdRef.current = runId;
+        setOpenedRunId(runId);
+      }
+      if (openedRunIdRef.current === runId) {
+        setCatchUp(null);
+      }
       if (activeRunIdRef.current === runId) {
         setError(clearFailureFrom('history'));
       }
     },
     onReplayFailed: (runId, err) => {
-      if (activeRunIdRef.current === runId) {
-        setError(
-          stripFailureOf(err, {
-            action: 'catch this chat up after the connection came back',
-            source: 'history',
-          }),
-        );
+      if (activeRunIdRef.current !== runId) {
+        return;
       }
+      if (openedRunIdRef.current === runId || failedOpenRef.current === runId) {
+        setCatchUp({ runId, phase: 'failed' });
+      }
+      setError(
+        stripFailureOf(err, {
+          action: 'load the newest messages',
+          source: 'history',
+        }),
+      );
     },
   });
 
@@ -2291,7 +2330,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     const callRows = callRowsRef.current;
     const rows = [...items, ...callRows];
     const pageSize = pageSizeRef.current;
+    const gap = gapAfterRef.current;
     if (
+      gap === -1 ||
       items.length === 0 ||
       items.length > pageSize * KEPT_WINDOW_PAGES ||
       callRows.length > pageSize * CALL_ROW_PAGES ||
@@ -2305,8 +2346,12 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       anchors: anchorsRef.current,
       hasOlder: hasOlderRef.current,
       // The newest row the window holds, not `lastSeqRef`: the mirrors catch up
-      // after the render, so the cursor must never pass a row the window lacks.
-      cursor: rows.reduce((newest, item) => Math.max(newest, item.seq), -1),
+      // after the render, so the cursor must never pass a row the window lacks,
+      // nor a gap below it.
+      cursor: Math.min(
+        gap ?? Number.POSITIVE_INFINITY,
+        rows.reduce((newest, item) => Math.max(newest, item.seq), -1),
+      ),
     });
   };
 
@@ -2330,11 +2375,10 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   };
 
   /**
-   * What an open leaves behind once its rows are in: the replay cursor, the
-   * working state read from the run's status and its tail, and the queue's drain.
+   * What an open leaves behind once its rows are in: the working state read from
+   * the run's status and its tail, and the queue's drain.
    */
   const settleOpen = (runId: string, rows: readonly ChatItem[]): void => {
-    reconnectAfterSeqRef.current = lastSeqRef.current;
     // Reconnecting/switching to an in-flight run must show the working state
     // (Stop), not an enabled Send that a second message would race into a
     // RUN_BUSY. Derive it from the run's status + whether the replayed
@@ -2570,9 +2614,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       resetSteerStatus();
       activeRunIdRef.current = runId;
       lastSeqRef.current = -1;
-      // The previous thread's cursor would skip every row of this one below
-      // it, were a drop taken there replayed here.
-      reconnectAfterSeqRef.current = -1;
+      const finishOpen = startWindow(cached?.cursor ?? null);
+      failedOpenRef.current = null;
       sawTerminalRef.current = false;
       sawLiveTerminalRef.current = false;
       liveTurnEndedRef.current = false;
@@ -2617,10 +2660,12 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       setError(null);
       if (cached === undefined) {
         setLoadingHistory(true);
+        setCatchUp(null);
       } else {
         ingestAll(mergeAnchorRows(cached.items, cached.callRows));
         commitAnchors(cached.anchors);
         setHasOlder(cached.hasOlder);
+        setCatchUp({ runId, phase: 'loading' });
       }
       // Join FIRST so any live item published during the history fetch is
       // buffered through addItem; the seq de-dupe reconciles the overlap.
@@ -2671,10 +2716,23 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         if (activeRunIdRef.current === runId) {
           openedRunIdRef.current = runId;
           setOpenedRunId(runId);
-          setError(clearFailureFrom('history'));
+          // A replay made meanwhile covers rows this open's read could not.
+          const replayed = finishOpen();
+          if (replayed === 'failed') {
+            setCatchUp({ runId, phase: 'failed' });
+          } else {
+            setCatchUp(
+              replayed === 'pending' ? { runId, phase: 'loading' } : null,
+            );
+            setError(clearFailureFrom('history'));
+          }
         }
       } catch (err) {
         if (activeRunIdRef.current === runId) {
+          if (cached !== undefined) {
+            failedOpenRef.current = runId;
+            setCatchUp({ runId, phase: 'failed' });
+          }
           setError(
             stripFailureOf(err, {
               action: 'open this chat',
@@ -2693,6 +2751,18 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     [client, chatApi, ingestAll],
   );
 
+  const retryCatchUp = useLatestCallback((): void => {
+    if (
+      catchUp?.phase === 'loading' &&
+      catchUp.runId === activeRunIdRef.current
+    ) {
+      return;
+    }
+    // The announces a dropped socket missed are only in the listing.
+    refreshRuns();
+    replay();
+  }, []);
+
   const handleActivateRun = useLatestCallback(
     (runId: string): void => void activateRun(runId),
     [activateRun],
@@ -2706,7 +2776,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   const deactivateRun = useLatestCallback((): void => {
     const previous = activeRunIdRef.current;
     keepWindow(previous);
+    startWindow(null);
     openedRunIdRef.current = null;
+    failedOpenRef.current = null;
     setOpenedRunId(null);
     releaseRoom();
     swapDraft(previous, null);
@@ -3784,6 +3856,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       setHasOlder(history.length === pageSize);
       awayFromTailRef.current = false;
       setAwayFromTail(false);
+      setCatchUp(null);
+      readThrough(history.at(-1)?.seq ?? -1);
       catchUpTail(runId, history.at(-1)?.seq ?? -1);
       return true;
     } catch {
@@ -3833,6 +3907,13 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     hasOlder,
     loadingOlder,
     loadingHistory,
+    catchUp:
+      catchUp?.runId === activeRunId
+        ? catchUp
+        : socketDown && activeRunId !== null && openedRunId === activeRunId
+          ? { runId: activeRunId, phase: 'offline' as const }
+          : null,
+    retryCatchUp,
     restoredRunId,
     openedRunId,
     joinedRunId,

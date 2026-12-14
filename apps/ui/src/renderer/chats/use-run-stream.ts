@@ -150,16 +150,21 @@ export interface RunStreamOptions {
   onLiveEvent?: (event: LiveTextEvent) => void;
   /** The socket re-joined. Called first, whether or not a run is open. */
   onReconnect?: (joinError: boolean) => void;
+  /** A {@link RunStream.replay} of `runId` is about to read. */
+  onReplayStart?: (runId: string) => void;
   /**
-   * The rows a reconnect read brought back for `runId`, after they are merged.
+   * The rows a replay brought back for `runId`, after they are merged.
    * The consumer decides what a replayed tail means; the stream does not.
    */
   onMissed?: (runId: string, rows: readonly ChatItem[]) => void;
-  /** A reconnect read failed. The stream has nothing merged for it. */
+  /** A replay failed. The stream has nothing merged for it. */
   onReplayFailed?: (runId: string, err: unknown) => void;
   /** The window's first page is in flight — see `useLiveAnchorAsks`' `hold`. */
   holdAnchorAsks?: boolean;
 }
+
+/** What the last replay since a window opened came to; null for none. */
+export type Replayed = 'pending' | 'done' | 'failed' | null;
 
 export interface RunStream {
   /** The rows of the run on screen, in seq order. */
@@ -232,14 +237,32 @@ export interface RunStream {
   ) => void;
   /** Mirror of {@link items}, for readers that run outside a render. */
   itemsRef: RefObject<ChatItem[]>;
-  /** The newest seq taken into the window — the replay cursor when a socket drops. */
+  /** The newest seq taken into the window. */
   lastSeqRef: MutableRefObject<number>;
   /**
-   * The replay cursor of a socket that dropped, taken at the DROP: a live row
-   * can reach the re-joined room before the replay runs and push
-   * {@link lastSeqRef} past the rows that were missed.
+   * The oldest cursor rows may be missing after, or null when the window holds
+   * every one up to {@link lastSeqRef}. Live rows never move it: they can reach
+   * a re-joined room before the replay and push {@link lastSeqRef} past what was
+   * missed. `-1` is a window that was opened while the socket was down.
    */
-  reconnectAfterSeqRef: MutableRefObject<number>;
+  gapAfterRef: MutableRefObject<number | null>;
+  /** The socket is down: rows published meanwhile are missing from the window. */
+  socketDown: boolean;
+  /**
+   * Reads the rows past {@link gapAfterRef}, else past the newest held one, and
+   * takes them in; false when it cannot start. Only the latest one's outcome is
+   * applied.
+   */
+  replay: () => boolean;
+  /**
+   * The window belongs to another thread now: a replay in flight is dropped.
+   * `restored` is the newest row of a window brought back from memory, null for
+   * one still to be read. Returns what an open that read to the tail calls, to
+   * learn what the replays since came to — none, and the gap closes.
+   */
+  startWindow: (restored: number | null) => () => Replayed;
+  /** The window holds every row up to `seq`. */
+  readThrough: (seq: number) => void;
   /**
    * The one entry point for a row of the run on screen, live or replayed:
    * merged into the window when the window is at its tail, the cursor advanced,
@@ -328,8 +351,10 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     callRowsRef.current = callRows;
   }, [callRows]);
   const lastSeqRef = useRef(-1);
-  const reconnectAfterSeqRef = useRef(-1);
-  const droppedRef = useRef(false);
+  const gapAfterRef = useRef<number | null>(null);
+  const socketDownRef = useRef(false);
+  const [socketDown, setSocketDown] = useState(false);
+  const replayRef = useRef<{ outcome: Replayed }>({ outcome: null });
 
   const commitItems = useLatestCallback(
     (update: RowsUpdate): void => {
@@ -588,6 +613,126 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     [runIdRef, append, takeIn],
   );
 
+  const readThrough = useLatestCallback((seq: number): void => {
+    gapAfterRef.current = socketDownRef.current ? seq : null;
+  }, []);
+
+  const startWindow = useLatestCallback(
+    (restored: number | null): (() => Replayed) => {
+      const window = { outcome: null };
+      replayRef.current = window;
+      gapAfterRef.current = restored ?? (socketDownRef.current ? -1 : null);
+      return (): Replayed => {
+        if (replayRef.current === window) {
+          readThrough(lastSeqRef.current);
+        }
+        return replayRef.current.outcome;
+      };
+    },
+    [readThrough],
+  );
+
+  const replay = useLatestCallback((): boolean => {
+    const runId = runIdRef.current;
+    const api = optionsRef.current.chatApi;
+    if (runId === null || api === null) {
+      return false;
+    }
+    const attempt: { outcome: Replayed } = { outcome: 'pending' };
+    replayRef.current = attempt;
+    const superseded = (): boolean => replayRef.current !== attempt;
+    optionsRef.current.onReplayStart?.(runId);
+    const cursor = gapAfterRef.current ?? lastSeqRef.current;
+    // A cursor under zero was never taken: the daemon reads `-1` as the whole
+    // transcript, and a socket dropped while a thread was still opening would
+    // pull every row of a long run over a phone's connection.
+    const pageSize = optionsRef.current.pageSizeRef.current;
+    // Rows past a page may only be skipped under a reader who is not reading
+    // them.
+    const mayRenew =
+      cursor >= 0 &&
+      (!optionsRef.current.atTail() ||
+        (optionsRef.current.follows?.() ?? true));
+    void (async () => {
+      let read: ChatHistoryDto;
+      let renewed: Renewal = null;
+      try {
+        if (cursor < 0) {
+          read = await api.listRunItems({
+            runId,
+            limit: pageSize,
+            conversation: ListRunItemsConversationEnum.Root,
+          });
+        } else if (mayRenew) {
+          read = await readRowsAfter(api, runId, cursor, pageSize + 1);
+        } else {
+          read = await api.listRunItems({ runId, afterSeq: cursor });
+        }
+        if (superseded()) {
+          return;
+        }
+        if (mayRenew && read.items.length > pageSize) {
+          renewed = await optionsRef.current.renewWindow(runId, true);
+          if (superseded() || renewed === null) {
+            return;
+          }
+          if (renewed === 'reader-left') {
+            read = await api.listRunItems({ runId, afterSeq: cursor });
+            if (superseded()) {
+              return;
+            }
+          }
+        }
+      } catch (err) {
+        if (superseded()) {
+          return;
+        }
+        // The rows are still missing, so the next replay starts here again.
+        attempt.outcome = 'failed';
+        if (runIdRef.current === runId) {
+          gapAfterRef.current = cursor;
+        }
+        optionsRef.current.onReplayFailed?.(runId, err);
+        return;
+      }
+      attempt.outcome = 'done';
+      const readTo = read.items[read.items.length - 1]?.seq ?? -1;
+      if (Array.isArray(renewed)) {
+        // The page can end below rows the read saw: calls' rows, which a root
+        // page leaves out.
+        lastSeqRef.current = Math.max(lastSeqRef.current, readTo);
+        readThrough(
+          Math.max(cursor, readTo, renewed[renewed.length - 1]?.seq ?? -1),
+        );
+        optionsRef.current.onMissed?.(runId, renewed);
+        return;
+      }
+      const own = read.items.filter((row) => row.runId === runId);
+      // Rows FIRST, anchors after: a row's anchors are only useful once the
+      // row is on screen. The replay is not live, so no row may fire the
+      // consumer's live decisions.
+      ingestAll(own);
+      arriveAll(own);
+      // Anchors follow the rows they belong to: away from the tail no row
+      // was appended, so their anchors would place cards for work the
+      // window does not hold.
+      if (optionsRef.current.atTail()) {
+        const ownAnchors = read.anchors.filter((row) => row.runId === runId);
+        commitAnchors((prev) => mergeAnchorRows(prev, ownAnchors));
+      }
+      readThrough(Math.max(cursor, readTo));
+      optionsRef.current.onMissed?.(runId, own);
+    })();
+    return true;
+  }, [runIdRef, ingestAll, arriveAll, commitAnchors, readThrough]);
+
+  // A new client's first connect raises no reconnect, so nothing else would
+  // take the flag back down.
+  useEffect(() => {
+    socketDownRef.current = false;
+    setSocketDown(false);
+  }, [client]);
+
   useEffect(() => {
     if (client === null) {
       return;
@@ -612,98 +757,27 @@ export function useRunStream(options: RunStreamOptions): RunStream {
       optionsRef.current.onLiveEvent?.(event);
     });
     const unsubscribeDisconnect = client.onDisconnect(() => {
-      droppedRef.current = true;
-      reconnectAfterSeqRef.current = lastSeqRef.current;
+      socketDownRef.current = true;
+      setSocketDown(true);
+      // The cursor of the drop, not one taken later: rows a re-joined room
+      // sends before the replay runs are past the gap.
+      gapAfterRef.current ??= lastSeqRef.current;
       // What we hold is arbitrarily stale the moment the socket drops; the
       // durable replay below is complete on its own.
       setLiveText(EMPTY_LIVE_TEXT);
     });
     const unsubscribeReconnect = client.onReconnect((error) => {
       const joinError = error !== undefined;
-      optionsRef.current.onReconnect?.(joinError);
-      const runId = runIdRef.current;
-      const api = optionsRef.current.chatApi;
-      // A socket that never dropped delivered every row up to the last one, so
-      // a resync of it reads from there, not from an earlier drop's cursor.
-      const cursor = droppedRef.current
-        ? reconnectAfterSeqRef.current
-        : lastSeqRef.current;
       // A re-join nobody answered has already dropped the transport, so another
-      // reconnect — and this replay with it — is on its way.
+      // reconnect — and a replay with it — is on its way.
       if (!joinError) {
-        droppedRef.current = false;
+        socketDownRef.current = false;
+        setSocketDown(false);
       }
-      if (runId === null || joinError || api === null) {
-        return;
+      optionsRef.current.onReconnect?.(joinError);
+      if (!joinError) {
+        replay();
       }
-      // A cursor under zero was never taken: the daemon reads `-1` as the whole
-      // transcript, and a socket dropped while a thread was still opening would
-      // pull every row of a long run over a phone's connection.
-      const pageSize = optionsRef.current.pageSizeRef.current;
-      // Rows past a page may only be skipped under a reader who is not reading
-      // them.
-      const mayRenew =
-        cursor >= 0 &&
-        (!optionsRef.current.atTail() ||
-          (optionsRef.current.follows?.() ?? true));
-      void (async () => {
-        let read: ChatHistoryDto;
-        let renewed: Renewal = null;
-        try {
-          if (cursor < 0) {
-            read = await api.listRunItems({
-              runId,
-              limit: pageSize,
-              conversation: ListRunItemsConversationEnum.Root,
-            });
-          } else if (mayRenew) {
-            read = await readRowsAfter(api, runId, cursor, pageSize + 1);
-          } else {
-            read = await api.listRunItems({ runId, afterSeq: cursor });
-          }
-          if (mayRenew && read.items.length > pageSize) {
-            renewed = await optionsRef.current.renewWindow(runId, true);
-            if (renewed === null) {
-              return;
-            }
-            if (renewed === 'reader-left') {
-              read = await api.listRunItems({ runId, afterSeq: cursor });
-            }
-          }
-        } catch (err) {
-          // The rows are still missing, so the next replay starts here again.
-          if (runIdRef.current === runId) {
-            reconnectAfterSeqRef.current = cursor;
-            droppedRef.current = true;
-          }
-          optionsRef.current.onReplayFailed?.(runId, err);
-          return;
-        }
-        if (Array.isArray(renewed)) {
-          // The page can end below rows the read saw: calls' rows, which a root
-          // page leaves out.
-          lastSeqRef.current = Math.max(
-            lastSeqRef.current,
-            read.items[read.items.length - 1]?.seq ?? -1,
-          );
-          optionsRef.current.onMissed?.(runId, renewed);
-          return;
-        }
-        const own = read.items.filter((row) => row.runId === runId);
-        // Rows FIRST, anchors after: a row's anchors are only useful once the
-        // row is on screen. The replay is not live, so no row may fire the
-        // consumer's live decisions.
-        ingestAll(own);
-        arriveAll(own);
-        // Anchors follow the rows they belong to: away from the tail no row
-        // was appended, so their anchors would place cards for work the
-        // window does not hold.
-        if (optionsRef.current.atTail()) {
-          const ownAnchors = read.anchors.filter((row) => row.runId === runId);
-          commitAnchors((prev) => mergeAnchorRows(prev, ownAnchors));
-        }
-        optionsRef.current.onMissed?.(runId, own);
-      })();
     });
     const unsubscribeVerdict = client.onVerdictAck((ack: VerdictAck) => {
       if (
@@ -722,7 +796,7 @@ export function useRunStream(options: RunStreamOptions): RunStream {
       unsubscribeReconnect();
       unsubscribeVerdict();
     };
-  }, [client, ingest, ingestAll, arriveAll, commitAnchors, runIdRef]);
+  }, [client, ingest, arriveAll, replay, runIdRef]);
 
   return {
     items,
@@ -747,7 +821,11 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     anchorsRef,
     callRowsRef,
     lastSeqRef,
-    reconnectAfterSeqRef,
+    gapAfterRef,
+    socketDown,
+    replay,
+    startWindow,
+    readThrough,
     ingest,
     ingestAll,
   };

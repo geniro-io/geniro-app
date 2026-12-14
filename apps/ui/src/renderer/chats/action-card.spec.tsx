@@ -512,5 +512,8 @@ describe('ActionCard', () => {
     expect(classes).toContain('pointer-coarse:after:-inset-y-[10px]');
     expect(classes).toContain('min-w-0');
     expect(classes).not.toContain('shrink-0');
+    expect(
+      container.querySelector('[data-slot="action-chip"] span')!.classList,
+    ).toContain('leading-[17px]');
   });
 });

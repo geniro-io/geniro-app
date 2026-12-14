@@ -22,6 +22,7 @@ import {
   SHELF_ACTION_CLASS,
   SHELF_CHIP_WRAPPER_CLASS,
   SHELF_YIELD_CLASS,
+  TOUCH_REACH_CLASS,
 } from './shelf-chip';
 import { type ActionPressPhase, isActionBusy } from './use-chat-actions';
 
@@ -110,34 +111,52 @@ export function ActionGlyph({
   return <Icon aria-hidden="true" className="size-3.5 shrink-0" />;
 }
 
-/** One agent-published button on the composer shelf. */
+/** One agent-published button: a chip on the composer shelf, a `Button` on its own card. */
 export function ActionChip({
   action,
   phase,
   onPress,
-  className,
   label,
-  plain = false,
+  variant,
 }: {
   action: LiveAction;
   phase: ActionPressPhase | undefined;
   onPress: (action: LiveAction) => void;
-  className?: string;
   /** The words drawn in place of the action's label (a command run before reads Run again). */
   label?: string;
-  /** Words only: no glyph and no publisher, for a card that already names both. */
-  plain?: boolean;
+  /** The card's button: words only, since the card already names the kind and the publisher. */
+  variant?: 'default' | 'secondary';
 }): React.JSX.Element {
   const busy = isActionBusy(action, phase);
+  const press = {
+    type: 'button',
+    'data-slot': 'action-chip',
+    'data-action-seq': action.seq,
+    'aria-label': actionAccessibleName(action, phase),
+    'aria-busy': busy || undefined,
+    'aria-disabled': busy || undefined,
+    title: tooltipOf(action, phase),
+    onClick: () => {
+      if (!busy) {
+        onPress(action);
+      }
+    },
+  } as const;
+  if (variant !== undefined) {
+    return (
+      <Button
+        {...press}
+        variant={variant}
+        className={cn(TOUCH_REACH_CLASS, 'min-w-0 shrink')}>
+        <span className="min-w-0 truncate leading-[17px]">
+          {label ?? action.label}
+        </span>
+      </Button>
+    );
+  }
   return (
     <button
-      type="button"
-      data-slot="action-chip"
-      data-action-seq={action.seq}
-      aria-label={actionAccessibleName(action, phase)}
-      aria-busy={busy || undefined}
-      aria-disabled={busy || undefined}
-      title={tooltipOf(action, phase)}
+      {...press}
       // It SHRINKS, like the pull requests before it: `shrink-0` here once left
       // them all of a crowded shelf's squeeze, down to an empty 2px card. The
       // floor is the glyph; the label yields (`SHELF_YIELD_CLASS`), and the
@@ -146,24 +165,14 @@ export function ActionChip({
         SHELF_ACTION_CLASS,
         'min-w-min cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
         busy && 'cursor-default',
-        className,
-      )}
-      onClick={() => {
-        if (!busy) {
-          onPress(action);
-        }
-      }}>
-      {plain ? null : <ActionGlyph action={action} phase={phase} />}
-      <span className={plain ? 'min-w-0 truncate' : SHELF_YIELD_CLASS}>
+      )}>
+      <ActionGlyph action={action} phase={phase} />
+      <span className={SHELF_YIELD_CLASS}>
         <span className="flex min-w-0 items-center gap-1.5">
-          <span
-            className={cn(
-              'min-w-0 truncate font-medium',
-              !plain && 'max-w-32',
-            )}>
+          <span className="max-w-32 min-w-0 truncate font-medium">
             {label ?? action.label}
           </span>
-          {plain || action.publisher.agentLabel === undefined ? null : (
+          {action.publisher.agentLabel === undefined ? null : (
             <span
               data-slot="action-agent"
               className="max-w-24 min-w-0 truncate text-muted-foreground">

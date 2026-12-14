@@ -235,6 +235,41 @@ describe('startCardPress', () => {
     expect(d.discardWorktree).not.toHaveBeenCalled();
   });
 
+  it('keeps the text behind a refusal apart from its sentence', async () => {
+    daemon({
+      card: card(),
+      projectFolder: '/repo',
+      start: {
+        status: 400,
+        body: JSON.stringify({
+          statusCode: 400,
+          code: 'TEAM_OVERLAY_UNREADABLE',
+          message: 'Project “Web”: the settings for team “Dev” can’t be read.',
+          fields: [
+            {
+              name: 'detail',
+              path: 'detail',
+              message: '~/overlays/dev/p1.overlay.yaml\nYAML parse error: x',
+            },
+          ],
+        }),
+      },
+    });
+
+    const result = await startCardPress(
+      deps(),
+      handle,
+      { taskId: 't1', from: 'todo' },
+      () => undefined,
+    );
+
+    expect(result).toEqual({
+      ok: false,
+      error: 'Project “Web”: the settings for team “Dev” can’t be read.',
+      detail: '~/overlays/dev/p1.overlay.yaml\nYAML parse error: x',
+    });
+  });
+
   it("leaves the task's OWN worktree alone when the start is refused", async () => {
     daemon({
       card: card(),

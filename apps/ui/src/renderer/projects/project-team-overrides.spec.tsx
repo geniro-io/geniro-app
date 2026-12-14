@@ -445,7 +445,9 @@ describe('ProjectTeamOverrides — settings that cannot be read', () => {
       team: crew({}),
     });
     teamsApi.getTeamOverlay.mockRejectedValueOnce(
-      new Error('broken settings for the team'),
+      new Error(
+        'daemon GET /v1/teams/crew/overlays/p1 failed (400): {"statusCode":400,"message":"broken settings for the team","fields":[{"name":"detail","path":"detail","message":"~/overlays/crew/p1.overlay.yaml"}]}',
+      ),
     );
     teamsApi.getTeamOverlay.mockResolvedValue(overlayWire({}));
     container = document.createElement('div');
@@ -475,6 +477,10 @@ describe('ProjectTeamOverrides — settings that cannot be read', () => {
     expect(
       container.querySelector('[data-slot="load-failed"]')?.textContent,
     ).toContain('broken settings for the team');
+    expect(container.textContent).not.toContain('p1.overlay.yaml');
+
+    await press('Details');
+    expect(container.textContent).toContain('~/overlays/crew/p1.overlay.yaml');
 
     await press('Retry');
 

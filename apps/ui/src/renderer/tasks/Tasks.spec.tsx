@@ -1801,6 +1801,32 @@ describe('the column surface', () => {
     ]);
   };
 
+  it('shows a refusal’s short sentence, with the text behind it kept for Details', async () => {
+    window.geniro.startTaskRun = vi.fn(() =>
+      Promise.resolve({
+        ok: false as const,
+        error: 'The settings can’t be read.',
+        detail: '~/overlays/dev/p1.overlay.yaml\nYAML parse error: x',
+      }),
+    );
+    const el = await board();
+    await openDetail(el);
+    await runTask(el);
+
+    expect(el.textContent).toContain('The settings can’t be read.');
+    expect(el.textContent).not.toContain('p1.overlay.yaml');
+
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>(
+        '[data-slot="error-banner-details"]',
+      )!.click();
+    });
+
+    expect(
+      el.querySelector('[data-slot="error-banner-detail"]')?.textContent,
+    ).toBe('~/overlays/dev/p1.overlay.yaml\nYAML parse error: x');
+  });
+
   it('keeps a refused Run on its own project’s board, not on another project’s', async () => {
     twoProjects();
     window.geniro.startTaskRun = vi.fn(() =>

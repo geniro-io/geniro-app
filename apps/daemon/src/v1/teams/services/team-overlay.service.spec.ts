@@ -118,27 +118,32 @@ describe('TeamOverlayService', () => {
     expect(none.overlay).toBeNull();
   });
 
-  it('answers a broken overlay file in words naming the project, the team and the file, then the parser’s first line', async () => {
+  it('answers a broken overlay file in one short sentence, with the file and the parser’s first line kept apart', async () => {
     await overlays.save('dev', 'p1', {}, null);
-    const path = overlays.pathOf('dev', 'p1');
-    await writeFile(path, 'members: lead: model\n');
-    const words = new RegExp(
-      `^Project “Geniro” has broken settings for the team “Dev” — fix the file \\S+overlays/dev/p1\\.overlay\\.yaml\\. YAML parse error: [^\\n]+$`,
+    await writeFile(overlays.pathOf('dev', 'p1'), 'members: lead: model\n');
+    const sentence =
+      'Project “Geniro”: the settings for team “Dev” can’t be read.';
+    const detail = expect.stringMatching(
+      /^\S+overlays\/dev\/p1\.overlay\.yaml\nYAML parse error: [^\n]+$/,
     );
 
     const refused = {
       errorCode: 'TEAM_OVERLAY_UNREADABLE',
-      message: expect.stringMatching(words),
+      message: sentence,
+      data: { fields: [{ name: 'detail', path: 'detail', message: detail }] },
     };
 
     await expect(service.effectiveBySlug('dev', 'p1')).rejects.toMatchObject(
       refused,
     );
     await expect(service.get('dev', 'p1')).rejects.toMatchObject(refused);
-    await expect(service.refusalOf('dev', 'p1')).resolves.toMatch(words);
+    await expect(service.refusalOf('dev', 'p1')).resolves.toEqual({
+      reason: sentence,
+      detail,
+    });
   });
 
-  it('answers an overlay the team cannot take in the same words', async () => {
+  it('answers an overlay the team cannot take the same way', async () => {
     await overlays.save(
       'dev',
       'p1',
@@ -153,10 +158,33 @@ describe('TeamOverlayService', () => {
 
     await expect(service.effectiveBySlug('dev', 'p1')).rejects.toMatchObject({
       errorCode: 'TEAM_OVERLAY_INVALID',
-      message: expect.stringMatching(
-        /^Project “Geniro” has broken settings for the team “Dev” — fix the file \S+p1\.overlay\.yaml\. .*Duplicate instruction block/,
-      ),
+      message: 'Project “Geniro”: the settings for team “Dev” can’t be used.',
+      data: {
+        fields: [
+          {
+            message: expect.stringMatching(
+              /p1\.overlay\.yaml\n.*Duplicate instruction block/,
+            ),
+          },
+        ],
+      },
     });
+  });
+
+  it('clips long project and team names, so the sentence stays two lines', async () => {
+    projects.set('p1', {
+      id: 'p1',
+      name: 'Payments platform and admin console',
+      teamSlug: 'dev',
+    });
+    await overlays.save('dev', 'p1', {}, null);
+    await writeFile(overlays.pathOf('dev', 'p1'), 'members: lead: model\n');
+
+    const refusal = await service.refusalOf('dev', 'p1');
+
+    expect(refusal?.reason).toBe(
+      'Project “Payments platform a…”: the settings for team “Dev” can’t be read.',
+    );
   });
 
   it('refuses a save that would not run and writes nothing', async () => {

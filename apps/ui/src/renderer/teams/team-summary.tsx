@@ -91,7 +91,7 @@ export function TeamSummary({
     <section
       data-slot="team-summary"
       className={cn('flex min-h-[28px] flex-col gap-[8px]', className)}>
-      <Row className="min-h-[28px] flex-nowrap gap-x-[18px] gap-y-[8px] sm:flex-wrap">
+      <Row className="min-h-[28px] flex-nowrap gap-x-[12px] gap-y-[8px] sm:flex-wrap sm:gap-x-[18px]">
         <AvatarStack people={people} total={memberCount} max={6} size={28} />
         <SummaryFigure
           value={memberCount}

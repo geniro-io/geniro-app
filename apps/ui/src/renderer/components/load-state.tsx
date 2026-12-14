@@ -98,7 +98,7 @@ export function LoadFailed({
       {detail === '' ? null : (
         <p
           data-slot="load-failed-detail"
-          className="max-w-[420px] text-[12px] break-words text-muted-foreground">
+          className="w-full max-w-[420px] text-[12px] break-words text-muted-foreground">
           {detail}
         </p>
       )}

@@ -84,6 +84,14 @@ describe('DataState', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps a long reason inside the pane rather than sizing to its longest word', () => {
+    const view = render({ error: `No room for /${'folder'.repeat(40)}` });
+    const detail = view.querySelector('[data-slot="load-failed-detail"]')!;
+    expect([...detail.classList]).toEqual(
+      expect.arrayContaining(['w-full', 'break-words']),
+    );
+  });
+
   it('says the status of an error the daemon gave no sentence for, never its method, path or body', () => {
     const view = render({
       error: 'daemon GET /v1/tasks failed (502): <html>Bad gateway</html>',

@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { agentDisplayName } from '../agent-identity';
 import type {
@@ -88,6 +88,8 @@ export function useChangeChat({
     retry: () => void;
   } | null>(null);
   const askedRef = useRef(0);
+  const pressedRef = useRef<HTMLElement | null>(null);
+  const wasOpeningRef = useRef(false);
   const drop = useLatestCallback((): void => {
     askedRef.current += 1;
     setOpening(false);
@@ -105,6 +107,16 @@ export function useChangeChat({
     }
   }, [active, drop]);
 
+  // A browser takes focus off the control as it turns busy; given back before a
+  // dialog opens, so that dialog returns it there.
+  useLayoutEffect(() => {
+    const settled = wasOpeningRef.current && !opening;
+    wasOpeningRef.current = opening;
+    if (settled && active && document.activeElement === document.body) {
+      pressedRef.current?.focus();
+    }
+  }, [opening, active]);
+
   /** Runs one press; `current` turns false once the user has moved on from it. */
   const ask = useLatestCallback(
     async (
@@ -113,6 +125,14 @@ export function useChangeChat({
     ): Promise<void> => {
       askedRef.current += 1;
       const asked = askedRef.current;
+      const pressed = document.activeElement;
+      if (
+        pressed instanceof HTMLElement &&
+        pressed !== document.body &&
+        pressed.closest('[role="dialog"]') === null
+      ) {
+        pressedRef.current = pressed;
+      }
       const current = (): boolean => askedRef.current === asked;
       setOpening(true);
       setFailure(null);

@@ -1155,6 +1155,35 @@ describe('Teams — the Change with chat control', () => {
     expect(shown('change-chat-setup')).not.toBeNull();
   });
 
+  it('gives the keyboard back to the control once its failure is closed, a failed Try again included', async () => {
+    const late = deferred<{ chats: ChangeChatSummary[] }>();
+    const again = deferred<{ chats: ChangeChatSummary[] }>();
+    listTeamChats
+      .mockImplementationOnce(() => late.promise)
+      .mockImplementationOnce(() => again.promise);
+    await openBuilder();
+    control().focus();
+    await press('Change with chat');
+    control().blur();
+    await act(async () => {
+      late.reject(new Error('boom'));
+    });
+    await press('Try again');
+    control().blur();
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => {
+      again.reject(new Error('boom'));
+    });
+    expect(shown('change-chat-failed')!.contains(document.activeElement)).toBe(
+      true,
+    );
+
+    await press('Close');
+
+    expect(shown('change-chat-failed')).toBeNull();
+    expect(document.activeElement).toBe(control());
+  });
+
   it.each(['answers', 'fails'])(
     'drops a read that %s after the screen was left, and takes a fresh press on return',
     async (outcome) => {

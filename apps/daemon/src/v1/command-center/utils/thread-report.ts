@@ -4,6 +4,9 @@ import { redactSecrets } from '../../diagnostics/utils/redact';
 /** Far past any answer an agent writes; a card folds it, so it is cut only as a last resort. */
 export const THREAD_REPORT_MAX_CHARS = 20_000;
 
+/** What a line of a card shows of a longer text: the newest news under an answer, a frozen Done row. */
+export const THREAD_LINE_MAX_CHARS = 2000;
+
 /** What a finished thread's card, its Done row and its notices say it reported. */
 export interface ThreadReport {
   /** The one text: the answer its agent marked, else the outcome it recorded, else its newest news. */
@@ -17,14 +20,15 @@ export interface ThreadReport {
 }
 
 /** A thread's text as a card may hold it: secrets masked, capped, null for none. */
-export function cardText(text: string | null | undefined): string | null {
+export function cardText(
+  text: string | null | undefined,
+  max: number = THREAD_REPORT_MAX_CHARS,
+): string | null {
   const clean = redactSecrets(text?.trim() ?? '');
   if (clean === '') {
     return null;
   }
-  return clean.length > THREAD_REPORT_MAX_CHARS
-    ? `${clean.slice(0, THREAD_REPORT_MAX_CHARS - 1)}…`
-    : clean;
+  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 }
 
 /**
@@ -41,7 +45,7 @@ export function threadReportOf(
       report: said,
       agentReport: null,
       answered: true,
-      later: cardText(answer.later),
+      later: cardText(answer.later, THREAD_LINE_MAX_CHARS),
     };
   }
   const recorded = cardText(outcomeSummary);

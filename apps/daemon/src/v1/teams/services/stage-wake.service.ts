@@ -12,7 +12,7 @@ import { StageService } from './stage.service';
 import { TeamExecutorService } from './team-executor.service';
 
 const ANSWER_STANDS =
-  "What you already told the user stands on this thread's card: do not repeat it or point back to it. When the stage is done, move it and end with one short line.";
+  "What you already told the user stands on this thread's card: do not repeat it or point back to it. When the stage is done, move it and end with one short line; when it cannot move, say what blocks it or what you need from the user.";
 
 export interface UserStageMove {
   progress: StageProgress;

@@ -51,8 +51,9 @@ export function markedAnswerIds(
         spoken = item.id;
       }
     } else if (item.kind === 'answer_mark') {
-      awaitsFinal = payloadString(item.payload, 'message') === 'final';
-      standing = awaitsFinal ? null : spoken;
+      const named = payloadString(item.payload, 'message');
+      awaitsFinal = named === 'final';
+      standing = named === 'previous' ? spoken : null;
     } else if (awaitsFinal && endsOwnTurn(item)) {
       standing = spoken;
       awaitsFinal = false;

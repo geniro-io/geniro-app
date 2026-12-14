@@ -51,7 +51,11 @@ import {
 } from '../utils/finish-key';
 import type { ManagerAnnounced } from '../utils/manager-announced';
 import { managerWake } from '../utils/manager-wake';
-import { threadReportOf } from '../utils/thread-report';
+import {
+  cardText,
+  THREAD_LINE_MAX_CHARS,
+  threadReportOf,
+} from '../utils/thread-report';
 import { CommandCenterService } from './command-center.service';
 import { CommandCenterChatService } from './command-center-chat.service';
 import { CommandCenterEventBus } from './command-center-events.bus';
@@ -160,7 +164,7 @@ function doneRowOf(
     runId,
     title: clean(run.title ?? UNTITLED_THREAD),
     handle,
-    summary,
+    summary: cardText(summary, THREAD_LINE_MAX_CHARS),
     pullRequest: pullRequest?.number ?? null,
     ...(typeof pullRequest?.url === 'string'
       ? { pullRequestUrl: pullRequest.url }
@@ -410,7 +414,12 @@ export class CommandCenterNotifyService
     const announced = await this.announcements.of(managerRunId);
     const shown = showsFinish(announced, runId, finish);
     const before = shownOf(announced, runId);
-    if (!quiet || !shown) {
+    const putAway =
+      quiet &&
+      !shown &&
+      before.hadRow &&
+      (await this.dismissedSinceFinish(managerRunId, run, em));
+    if (!quiet || (!shown && !putAway)) {
       const previousEvent = await this.previousEventOf(
         managerRunId,
         entry,
@@ -573,6 +582,23 @@ export class CommandCenterNotifyService
         : {}),
       ...(restored ? { restoredAt: entry.joinedAt.toISOString() } : {}),
     };
+  }
+
+  /**
+   * Whether the user dismissed the thread after it last finished, so its card
+   * stays put away even when this build names that finish by another key.
+   */
+  private async dismissedSinceFinish(
+    managerRunId: string,
+    run: RunWire,
+    em: EntityManager,
+  ): Promise<boolean> {
+    const dismissal = await this.dismissals.of(managerRunId, run.id, em);
+    return (
+      dismissal !== null &&
+      typeof run.attentionAt === 'string' &&
+      dismissal.dismissedAt.getTime() >= Date.parse(run.attentionAt)
+    );
   }
 
   /**

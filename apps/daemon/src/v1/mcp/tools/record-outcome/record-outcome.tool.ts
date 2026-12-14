@@ -54,11 +54,14 @@ export class RecordOutcomeTool extends BaseMcpTool {
     if (answer === null) {
       return this.record(rest, context);
     }
-    const marked = await this.markAnswer(answer, context);
-    if (marked.isError || Object.keys(rest).length === 0) {
-      return marked;
+    if (Object.keys(rest).length === 0) {
+      return this.markAnswer(answer, context);
     }
     const recorded = await this.record(rest, context);
+    if (recorded.isError) {
+      return recorded;
+    }
+    const marked = await this.markAnswer(answer, context);
     const text = [...recorded.content, ...marked.content]
       .map((part) => part.text)
       .join('\n');

@@ -1,11 +1,8 @@
 import {
   HOST_FLAG_ISSUE_TOOL,
   HOST_GOALS_TOOL,
-  HOST_LIST_MONITORS_TOOL,
   HOST_MEMORY_FEEDBACK_TOOL,
-  HOST_MEMORY_READ_TOOL,
   HOST_MEMORY_SAVE_TOOL,
-  HOST_MEMORY_SEARCH_TOOL,
   HOST_MILESTONE_TOOL,
   HOST_MOVE_STAGE_TOOL,
   HOST_PUBLISH_ACTION_TOOL,
@@ -13,7 +10,6 @@ import {
   HOST_REMOVE_ACTION_TOOL,
   HOST_STOP_MONITOR_TOOL,
   HOST_TEAM_NOTE_TOOL,
-  HOST_TEAM_NOTES_TOOL,
 } from '../chat.types';
 import { asRecord } from './json-util';
 
@@ -44,6 +40,8 @@ export interface ThreadTail {
   wakes: readonly { seq: number; kind: WakeKind }[];
   /** The agent's own tool calls by wire name, lower-cased; null for a call whose name was not read. */
   calls: readonly { seq: number; name: string | null }[];
+  /** When the agent declared its work done: an outcome it recorded, an answer it marked. */
+  declared: readonly number[];
   /** Nothing at or below this seq was read, so a stretch reaching it counts as work. */
   readFrom: number;
 }
@@ -66,16 +64,10 @@ const BOOKKEEPING_TOOLS: ReadonlySet<string> = new Set([
   HOST_RECORD_OUTCOME_TOOL,
   HOST_MILESTONE_TOOL,
   HOST_TEAM_NOTE_TOOL,
-  HOST_TEAM_NOTES_TOOL,
   HOST_PUBLISH_ACTION_TOOL,
   HOST_REMOVE_ACTION_TOOL,
   HOST_STOP_MONITOR_TOOL,
-  HOST_LIST_MONITORS_TOOL,
-  'list_tasks',
-  'get_task',
   'update_task',
-  HOST_MEMORY_SEARCH_TOOL,
-  HOST_MEMORY_READ_TOOL,
   HOST_MEMORY_SAVE_TOOL,
   HOST_MEMORY_FEEDBACK_TOOL,
   HOST_FLAG_ISSUE_TOOL,
@@ -135,8 +127,18 @@ function between<T extends { seq: number }>(
   return rows.filter((row) => row.seq > from && row.seq < to);
 }
 
+type Stretch = Omit<ThreadTail, 'messages'>;
+
+/**
+ * Whether the agent had declared its work done when a monitor woke it. Before
+ * that, a monitor's output is what the thread waits for, so it is news.
+ */
+function wasDoneAt(tail: Stretch, seq: number): boolean {
+  return tail.declared.some((at) => at < seq && at > (tail.userSeq ?? -1));
+}
+
 /** Whether the reminder was answered by moving the stage, rather than by saying what blocks it. */
-function stageMovedAfter(tail: ThreadTail, reminderSeq: number): boolean {
+function stageMovedAfter(tail: Stretch, reminderSeq: number): boolean {
   const next = tail.wakes.find((wake) => wake.seq > reminderSeq);
   return between(tail.calls, reminderSeq, next?.seq ?? Infinity).some(
     (call) => hostToolOf(call.name) === HOST_MOVE_STAGE_TOOL,
@@ -148,7 +150,7 @@ function stageMovedAfter(tail: ThreadTail, reminderSeq: number): boolean {
  * nothing else. A stretch with neither a wake nor a call is no such stretch:
  * two messages in a row are the agent going on.
  */
-function isQuiet(tail: ThreadTail, from: number, to: number): boolean {
+function isQuiet(tail: Stretch, from: number, to: number): boolean {
   if (
     from < tail.readFrom ||
     (tail.userSeq !== null && tail.userSeq > from && tail.userSeq < to)
@@ -164,7 +166,7 @@ function isQuiet(tail: ThreadTail, from: number, to: number): boolean {
     calls.every((kind) => kind === 'bookkeeping') &&
     wakes.every(
       (wake) =>
-        wake.kind === 'monitor' ||
+        (wake.kind === 'monitor' && wasDoneAt(tail, wake.seq)) ||
         (wake.kind === 'reminder' && stageMovedAfter(tail, wake.seq)),
     )
   );
@@ -187,14 +189,27 @@ function messagesSinceWork(tail: ThreadTail): AgentMessage[] {
   return group;
 }
 
+/** Its own function, so a kept reading holds no message text but `fresh`. */
+function quietTurnsOf(
+  stretch: Stretch,
+  freshSeq: number | null,
+): ThreadTailReading['quiet'] {
+  return (from, to) =>
+    isQuiet(stretch, from, to) &&
+    between(stretch.wakes, from, to).length > 0 &&
+    !stretch.declared.some((at) => at > from && at < to) &&
+    (freshSeq === null || freshSeq < from || freshSeq > to);
+}
+
 /**
  * Which message of a thread carries its news. Geniro wakes an agent after its
- * answer — a stage left open, a monitor's last line — and the agent then writes
- * a line of its own ("stage closed, see above"). Such a line never takes the
- * place of a longer message before it, and one written only to close a stage
- * never takes the place of any.
+ * answer — a stage left open, a late line of a monitor once the work was
+ * declared done — and the agent then writes a line of its own ("stage closed,
+ * see above"). Such a line never takes the place of a longer message before it,
+ * and one written only to close a stage never takes the place of any.
  */
 export function foldThreadTail(tail: ThreadTail): ThreadTailReading {
+  const { messages: _messages, ...stretch } = tail;
   const group = messagesSinceWork(tail);
   const answersReminder = (message: AgentMessage): boolean =>
     between(tail.wakes, group[0]!.seq, message.seq).at(-1)?.kind === 'reminder';
@@ -204,11 +219,5 @@ export function foldThreadTail(tail: ThreadTail): ThreadTailReading {
       best === null || message.text.length >= best.text.length ? message : best,
     null,
   );
-  return {
-    fresh,
-    quiet: (from, to) =>
-      isQuiet(tail, from, to) &&
-      between(tail.wakes, from, to).length > 0 &&
-      (fresh === null || fresh.seq < from || fresh.seq > to),
-  };
+  return { fresh, quiet: quietTurnsOf(stretch, fresh?.seq ?? null) };
 }

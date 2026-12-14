@@ -1,6 +1,7 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger } from '@nestjs/common';
 
+import { redactSecrets } from '../../diagnostics/utils/redact';
 import type {
   AnswerMessage,
   OwnFlowRow,
@@ -24,6 +25,8 @@ const MESSAGES_READ = 24;
 const CALLS_READ = 60;
 /** How many turn ends after an outcome are looked at for one that brought news. */
 const TURN_ENDS_READ = 24;
+/** A notification shows a line of it; the rest would only weigh on every announce. */
+const NOTICE_MAX_CHARS = 2000;
 /** How many threads' newest stretches are kept; a finished thread's never changes. */
 const READINGS_KEPT = 600;
 
@@ -196,7 +199,10 @@ export class ThreadAnswerService {
   /** The thread's answer as a notification says it; null when there is none or it could not be read. */
   async textOf(runId: string): Promise<string | null> {
     try {
-      return (await this.answersOf([runId])).get(runId)?.text ?? null;
+      const text = (await this.answersOf([runId])).get(runId)?.text;
+      return text === undefined
+        ? null
+        : redactSecrets(text).slice(0, NOTICE_MAX_CHARS);
     } catch (error) {
       this.logger.warn(
         `run ${runId}: could not read its answer: ${error instanceof Error ? error.message : String(error)}`,
@@ -303,7 +309,9 @@ export class ThreadAnswerService {
     const rows = byRun(
       await this.itemDao.ownFlowRows(
         [...stale].flatMap(([runId, head]): OwnFlowWindow[] =>
-          (['system', 'tool_call'] as const).map((kind) => ({
+          (
+            ['system', 'tool_call', 'thread_outcome', 'answer_mark'] as const
+          ).map((kind) => ({
             runId,
             kind,
             after: tailStart(head),
@@ -337,6 +345,12 @@ export class ThreadAnswerService {
                 ? [{ seq: row.seq, name: row.toolName }]
                 : [],
             ),
+            declared: own
+              .filter(
+                (row) =>
+                  row.kind === 'thread_outcome' || row.kind === 'answer_mark',
+              )
+              .map((row) => row.seq),
             readFrom: Math.max(tailStart(head), ...cutAt),
           }),
         ];
@@ -348,6 +362,9 @@ export class ThreadAnswerService {
    * The message each thread's standing mark names: for `final` the last one
    * its turn ended with — none while that turn runs — and for `previous` the
    * last one before the mark. A mark the user wrote after marks nothing.
+   *
+   * TWIN PARSER: `markedAnswerIds` in
+   * apps/ui/src/renderer/chats/answer-mark.ts, which labels the same message.
    */
   private async markedMessages(
     stale: ReadonlyMap<string, Head>,

@@ -26,6 +26,7 @@ import { cardsByRun, taskRefOf } from '../utils/task-ref';
 import {
   cardText,
   NO_THREAD_REPORT,
+  THREAD_LINE_MAX_CHARS,
   threadReportOf,
 } from '../utils/thread-report';
 
@@ -242,7 +243,10 @@ export class CommandCenterService {
         reply:
           reply === null
             ? null
-            : { at: reply.at, text: cardText(reply.text) ?? '' },
+            : {
+                at: reply.at,
+                text: cardText(reply.text, THREAD_LINE_MAX_CHARS) ?? '',
+              },
         outcomeOutdated: after !== null,
         finishKey: finished ? finishKeyHash(run, outcomeClosedBy(after)) : null,
       };

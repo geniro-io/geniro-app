@@ -1426,7 +1426,7 @@ export function CommandCenter({
                     {chatToggleHidden ? null : (
                       <div
                         style={{ zIndex: CORNER_Z }}
-                        className="pointer-events-none absolute right-[16px] bottom-[16px] flex items-center gap-[8px]">
+                        className="pointer-events-none absolute right-[16px] bottom-[16px] left-[16px] flex items-center justify-end gap-[8px]">
                         {workingThreads.length === 0 ? null : (
                           <WorkingThreadsCard
                             threads={workingThreads}

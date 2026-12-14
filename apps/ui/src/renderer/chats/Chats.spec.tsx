@@ -19767,6 +19767,134 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
     expect(container.querySelector('[data-slot="sign-ins-card"]')).toBeNull();
   });
 
+  const signedOutProfile = (): void => {
+    api.listChats.mockResolvedValue([
+      { ...run1, configDir: '/profiles/work', status: 'completed' as const },
+    ]);
+    cliAuthApi.readNeededSignIns.mockResolvedValue({
+      accounts: [{ agent: 'claude', configDir: '/profiles/work' }],
+      mcpServers: [],
+    });
+  };
+
+  const holdRunState = (): ((state: RunStateDto) => Promise<void>) => {
+    let answer: (state: RunStateDto) => void = () => undefined;
+    api.readRunState.mockImplementation(
+      () =>
+        new Promise<RunStateDto>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    return async (state) => {
+      await act(async () => {
+        answer(state);
+      });
+      await flushChats();
+    };
+  };
+
+  const dockTab = (container: HTMLElement): string =>
+    container.querySelector(
+      '[data-slot="pinned-request"] [role="tab"][aria-selected="true"]',
+    )?.textContent ?? '';
+
+  it('keeps the sign-ins card back until the chat’s open requests are read, so it opens on the question', async () => {
+    signedOutProfile();
+    const answerState = holdRunState();
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(cliAuthApi.readNeededSignIns).toHaveBeenCalled();
+    expect(container.querySelector('[data-slot="sign-ins-card"]')).toBeNull();
+
+    await answerState({
+      ...emptyRunState(),
+      openRequests: [approval('r1', 1, 'req-wait')],
+    });
+
+    expect(
+      container.querySelector('[data-slot="sign-ins-card"]'),
+    ).not.toBeNull();
+    expect(dockTab(container)).toBe('Write');
+  });
+
+  it('shows the sign-ins card of a chat with nothing else waiting once that read answers', async () => {
+    signedOutProfile();
+    const answerState = holdRunState();
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await answerState(emptyRunState());
+
+    expect(
+      container.querySelector('[data-slot="sign-ins-card"]'),
+    ).not.toBeNull();
+  });
+
+  it('shows the sign-ins card when the open requests cannot be read', async () => {
+    signedOutProfile();
+    api.readRunState.mockRejectedValue(new Error('daemon GET failed (500)'));
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await flushChats();
+
+    expect(
+      container.querySelector('[data-slot="sign-ins-card"]'),
+    ).not.toBeNull();
+  });
+
+  it('opens a chat with waiting recommendations on their tab, not on Sign-ins', async () => {
+    signedOutProfile();
+    const answerState = holdRunState();
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    await answerState({
+      ...emptyRunState(),
+      waitingCards: [
+        {
+          id: 'r1-cards-2',
+          runId: 'r1',
+          memberId: null,
+          seq: 2,
+          kind: 'recommendations',
+          role: null,
+          payload: {
+            sourceRunId: 'r1',
+            sourceKind: 'chat',
+            summary: 'one step repeated twice',
+            timing: null,
+            items: [
+              {
+                id: 'R-1',
+                target: 'repo',
+                territory: 'process',
+                kind: 'ADD',
+                location: 'AGENTS.md',
+                title: 'Advice R-1',
+                change: 'WHEN the step repeats → name it',
+                evidence: [{ seq: 1, quote: 'Done.' }],
+                rootCause: 'termination',
+                impact: {
+                  minutesSaved: 1,
+                  basis: 'one follow-up turn',
+                  confidence: 2,
+                },
+                risk: { level: 'low', note: 'longer replies' },
+              },
+            ],
+          },
+          createdAt: '2026-10-15T00:00:07.000Z',
+        } as unknown as ChatItem,
+      ],
+    });
+
+    expect(dockTab(container)).toBe('Recommendations · 1');
+  });
+
   it('offers nothing on a failure the daemon named no cure for', async () => {
     // Order, not presence: an unconditional button would send the user to a
     // sign-in for a failure signing in cannot fix.

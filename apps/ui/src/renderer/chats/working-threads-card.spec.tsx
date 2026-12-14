@@ -166,6 +166,64 @@ describe('WorkingThreadsCard', () => {
     expect(summaryRow(el).className).toContain('h-[32px]');
   });
 
+  const three = (): HTMLElement =>
+    render([
+      thread({ runId: 'a' }),
+      thread({ runId: 'b' }),
+      thread({ runId: 'c', status: 'monitoring' }),
+      thread({ runId: 'd', status: 'waiting' }),
+    ]);
+
+  it('breaks its counts only between them, so none is torn across two lines', () => {
+    const el = three();
+    const summary = slot(el, 'working-threads-tile-summary')!;
+
+    expect([...summary.children].map((part) => part.textContent)).toEqual([
+      '2 working ·',
+      '1 on a monitor ·',
+      '1 waiting on you',
+    ]);
+    for (const part of summary.children) {
+      expect(part.classList.contains('whitespace-nowrap')).toBe(true);
+    }
+    expect(summary.classList.contains('whitespace-nowrap')).toBe(false);
+    expect(summary.textContent).toBe(
+      '2 working · 1 on a monitor · 1 waiting on you',
+    );
+  });
+
+  it('lets the pill narrow to the room it has, keeping its faces whole', () => {
+    const el = three();
+    const summary = slot(el, 'working-threads-tile-summary')!;
+    const narrowing = [
+      slot(el, 'working-threads-card')!,
+      slot(el, 'working-threads-toggle')!,
+      trigger(el),
+      summaryRow(el),
+      summary,
+    ];
+
+    for (const element of narrowing) {
+      expect(element.classList.contains('min-w-0')).toBe(true);
+    }
+    expect(slot(el, 'working-threads-toggle')!.classList).not.toContain(
+      'shrink-0',
+    );
+    expect(slot(el, 'working-agents-tile')!.parentElement!.classList).toContain(
+      'shrink-0',
+    );
+  });
+
+  it('keeps the compact pill’s counts on one line', () => {
+    const el = render([thread({}), thread({ runId: 'b', status: 'waiting' })], {
+      size: 'compact',
+    });
+
+    expect(slot(el, 'working-threads-tile-summary')!.classList).toContain(
+      'whitespace-nowrap',
+    );
+  });
+
   it('draws nothing with no thread to list', () => {
     const el = render([]);
 

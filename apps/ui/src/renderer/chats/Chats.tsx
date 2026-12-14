@@ -10757,7 +10757,8 @@ export function Chats({
   );
   const dockShown = useMemo(
     (): ShownDockCard[] =>
-      signInRows.length === 0
+      // Open requests arrive with the state read: a card listed before them holds the dock's tab.
+      !runStateFresh || signInRows.length === 0
         ? dockCards
         : [
             {
@@ -10768,7 +10769,7 @@ export function Chats({
             },
             ...dockCards,
           ],
-    [signInRows, dockCards],
+    [runStateFresh, signInRows, dockCards],
   );
   const docked = dockShown.length > 0;
   const renderSignInsCard = (rows: readonly SignInRow[]): React.JSX.Element => (

@@ -2346,6 +2346,17 @@ describe('CommandCenter — the working tile on the canvas', () => {
     expect(box.style.zIndex).toBe(String(CORNER_Z));
   });
 
+  it('keeps that box inside the canvas, so a long tile narrows instead of running off its left edge', async () => {
+    workingBoard();
+    await renderPage();
+
+    const box = container.querySelector<HTMLElement>(
+      '[data-slot="command-center-chat-toggle"]',
+    )!.parentElement!;
+    expect(box.classList).toContain('left-[16px]');
+    expect(box.classList).toContain('justify-end');
+  });
+
   it('draws no working tile when no thread is working', async () => {
     await renderPage();
 

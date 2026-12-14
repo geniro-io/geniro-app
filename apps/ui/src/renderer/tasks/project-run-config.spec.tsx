@@ -346,6 +346,17 @@ describe('ProjectRunConfig', () => {
     expect(el().querySelector('[aria-label="Model"]')).toBeNull();
   });
 
+  it('says a team runs every member in auto-approve, and says it for no agent', () => {
+    render({
+      project: aProject({ agentKind: null, teamSlug: 'review-team' }),
+      teams: [{ slug: 'review-team', name: 'Review team' }],
+    });
+    expect(el().textContent).toContain('Approvalauto-approve for every member');
+
+    render({ project: aProject({ agentKind: 'claude' }) });
+    expect(el().textContent).not.toContain('for every member');
+  });
+
   it('withholds plan from the approval modes it offers', async () => {
     render({
       project: aProject({ agentKind: 'claude' }),

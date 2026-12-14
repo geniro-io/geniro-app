@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { member, teamOf } from '../__tests__/team-builders';
 import {
   agentsThatRunAuto,
+  everyMemberInAuto,
   isUnattendedApproval,
   membersThatAsk,
 } from './unattended';
@@ -86,6 +87,42 @@ describe('membersThatAsk', () => {
         ]),
       ),
     ).toEqual(['engineer']);
+  });
+});
+
+describe('everyMemberInAuto', () => {
+  it('puts every member and every pool member in auto and changes nothing else of the team', () => {
+    const team = teamOf([
+      member('lead', { approval: 'ask', instructions: 'You lead.' }),
+      member('engineer', {
+        approval: 'acceptEdits',
+        pool: [
+          { agent: 'codex' },
+          { agent: 'codex', model: 'gpt-6', approval: 'ask' },
+        ],
+      }),
+      member('qa'),
+    ]);
+
+    const board = everyMemberInAuto(team);
+
+    expect(membersThatAsk(board)).toEqual([]);
+    expect(board).toEqual({
+      ...team,
+      members: [
+        { ...team.members[0], approval: 'auto' },
+        {
+          ...team.members[1],
+          approval: 'auto',
+          pool: [
+            { agent: 'codex', approval: 'auto' },
+            { agent: 'codex', model: 'gpt-6', approval: 'auto' },
+          ],
+        },
+        team.members[2],
+      ],
+    });
+    expect(team.members[0]!.approval).toBe('ask');
   });
 });
 

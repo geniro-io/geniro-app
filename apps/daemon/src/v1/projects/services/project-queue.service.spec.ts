@@ -407,7 +407,7 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
 
     const queue = await service.readRaw(projectId);
 
-    expect(queue.attachedTaskIds).toEqual([attached.id]);
+    expect([...queue.attachedRuns.keys()]).toEqual([attached.id]);
   });
 
   it('counts as working neither slot nor card an attached thread that has never had a turn, but keeps a started card whose run is still pending', async () => {
@@ -430,7 +430,7 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
     const queue = await service.readRaw(projectId);
 
     expect(queue.active.map((active) => active.id)).toEqual([starting.id]);
-    expect(queue.attachedTaskIds).toEqual([attached.id]);
+    expect([...queue.attachedRuns.keys()]).toEqual([attached.id]);
   });
 
   it('names as stopped a card the settle MARKED, after its run has moved past `cancelled`', async () => {

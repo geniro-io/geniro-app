@@ -1,7 +1,12 @@
 import { existsSync } from 'node:fs';
 
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 import {
   BadRequestException,
   ConflictException,
@@ -20,7 +25,7 @@ import {
   callsClosedBy,
   interruptionOf,
 } from '../../agents/utils/run-interruption';
-import { assertTeamRun } from '../../agents/utils/run-kind';
+import { assertTeamRun, isChatTeamRun } from '../../agents/utils/run-kind';
 import { restartContinuationPrompt } from '../../agents/utils/run-restart-continuation';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
@@ -30,8 +35,6 @@ import { Run } from '../../runs/entity/run.entity';
 import { isTerminalRunStatus } from '../../runs/runs.types';
 import { RunTeamService } from '../../teams/services/run-team.service';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
-import { TeamOverlayService } from '../../teams/services/team-overlay.service';
-import { membersThatAsk } from '../../teams/utils/unattended';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import {
@@ -60,6 +63,7 @@ import { parseTaskFiles } from '../utils/task-files';
 import {
   composeTaskInstructions,
   composeTaskPrompt,
+  tellsOfAttachedCard,
 } from '../utils/task-prompt';
 import {
   scheduleFireFolder,
@@ -103,7 +107,7 @@ interface NewRunSpec {
  * Electron main process, because every git call in this app belongs there.
  */
 @Injectable()
-export class TaskRunsService {
+export class TaskRunsService implements OnModuleInit {
   private readonly logger = new Logger(TaskRunsService.name);
 
   /**
@@ -135,7 +139,6 @@ export class TaskRunsService {
     private readonly executor: TeamExecutorService,
     private readonly groups: RunGroupsService,
     private readonly labelInstructions: LabelInstructionsService,
-    private readonly overlays: TeamOverlayService,
     private readonly runTeams: RunTeamService,
     private readonly turnFolders: TurnFolderService,
     private readonly itemDao: ItemDao,
@@ -144,6 +147,10 @@ export class TaskRunsService {
     @Optional() worktreesRoot?: string,
   ) {
     this.worktreesRoot = worktreesRoot ?? taskWorktreesRoot();
+  }
+
+  onModuleInit(): void {
+    this.executor.setStartedByCard((run) => this.startedByCard(run));
   }
 
   async start(taskId: string, input: StartTaskRun): Promise<TaskWire> {
@@ -209,37 +216,6 @@ export class TaskRunsService {
     }
   }
 
-  /**
-   * The library's answer to "can this team run unattended", for
-   * `resolveRunTarget` — asked the same way `TaskQueueService` asks it, so
-   * the route never refuses a card the queue handed out, nor starts one it
-   * held back.
-   *
-   * Only for an autopilot start that resolves to a team; every other start
-   * never consults it. A team the library cannot read answers false: the
-   * refusal is the safe reading, and the executor's own lookup is what reports
-   * a missing team on a hand press.
-   */
-  private async unattendedTeam(
-    levels: Parameters<typeof resolveRunTarget>[0],
-    startedBy: StartTaskRun['startedBy'],
-    projectId: string,
-  ): Promise<(slug: string) => boolean> {
-    const asUser = resolveRunTarget(levels, 'user');
-    if (
-      startedBy !== 'autopilot' ||
-      isRunTargetProblem(asUser) ||
-      asUser.kind !== 'team'
-    ) {
-      return () => false;
-    }
-    const safe = await this.overlays
-      .effectiveBySlug(asUser.teamSlug, projectId)
-      .then(({ team }) => membersThatAsk(team).length === 0)
-      .catch(() => false);
-    return (slug) => safe && slug === asUser.teamSlug;
-  }
-
   private async projectIdOf(taskId: string): Promise<string> {
     const em = this.em.fork();
     return (await this.require(taskId, em)).projectId;
@@ -266,12 +242,7 @@ export class TaskRunsService {
     }
     // Most specific first: this press, then the card, then the project. The
     // first rung naming a target decides whether an agent or a team runs.
-    const levels = [input, task, project];
-    const target = resolveRunTarget(
-      levels,
-      input.startedBy,
-      await this.unattendedTeam(levels, input.startedBy, task.projectId),
-    );
+    const target = resolveRunTarget([input, task, project], input.startedBy);
     if (isRunTargetProblem(target)) {
       throw new BadRequestException(
         RUN_TARGET_PROBLEM_CODE[target.reason],
@@ -374,12 +345,7 @@ export class TaskRunsService {
     const em = this.em.fork();
     const project = await this.requireProject(input.projectId, em);
     const cwd = this.projectRunFolder(project, input.schedule);
-    const levels = [input.target, project];
-    const target = resolveRunTarget(
-      levels,
-      input.startedBy,
-      await this.unattendedTeam(levels, input.startedBy, project.id),
-    );
+    const target = resolveRunTarget([input.target, project], input.startedBy);
     if (isRunTargetProblem(target)) {
       throw new BadRequestException(
         RUN_TARGET_PROBLEM_CODE[target.reason],
@@ -495,6 +461,7 @@ export class TaskRunsService {
         ...common,
         prompt: spec.prompt,
         taskInstructions: spec.taskInstructions('team'),
+        membersInAuto: 'taskId' in spec.owner,
       });
     }
     return this.chats.createChat({
@@ -621,25 +588,6 @@ export class TaskRunsService {
   }
 
   /**
-   * Continue the card's existing TEAM run, or answer null when there is
-   * none to continue and a new one has to be made — `resume`'s twin for the
-   * team arm.
-   *
-   * The press goes through `TeamExecutorService.sendMessage`, the channel the
-   * run's own composer uses: a settled run starts its trigger member again,
-   * every member resuming its own session, so the team remembers the earlier
-   * pass instead of starting cold in a second thread beside the first. The
-   * text is `continuation`'s, on the agent arm's reasoning.
-   *
-   * The run keeps the team it was started with — its snapshot, never the
-   * library's current copy (`RunTeamService`) — and the settings it was
-   * started with: a team run has no settings patch to re-resolve the
-   * card's label instructions or the board's switches onto.
-   *
-   * Failure is handled exactly as `resume` handles it: the card goes back,
-   * the run is never deleted.
-   */
-  /**
    * Put a run its folder's deletion moved back into the worktree this press
    * just cut for its card, before the turn reads the row.
    */
@@ -653,6 +601,27 @@ export class TaskRunsService {
     });
   }
 
+  /**
+   * Continue the card's existing TEAM run, or answer null when there is
+   * none to continue and a new one has to be made — `resume`'s twin for the
+   * team arm.
+   *
+   * The press goes through `TeamExecutorService.sendMessage`, the channel the
+   * run's own composer uses: a settled run starts its trigger member again,
+   * every member resuming its own session, so the team remembers the earlier
+   * pass instead of starting cold in a second thread beside the first. The
+   * text is `continuation`'s, on the agent arm's reasoning.
+   *
+   * The run keeps the team it was started with — its snapshot, never the
+   * library's current copy (`RunTeamService`) — and the settings it was
+   * started with: a team run has no settings patch to re-resolve the
+   * card's label instructions or the board's switches onto. Its members'
+   * approval is the exception: every one of them is put in `auto`, as a run
+   * the card starts afresh has them.
+   *
+   * Failure is handled exactly as `resume` handles it: the card goes back,
+   * the run is never deleted.
+   */
   private async resumeTeam(
     task: Task,
     input: PlacedTaskRun,
@@ -660,7 +629,10 @@ export class TaskRunsService {
     em: EntityManager,
   ): Promise<TaskWire | null> {
     const run = await this.resumableRun(task, target, em);
-    if (run === null || !(await this.continuesUnattended(run, input, em))) {
+    if (
+      run === null ||
+      (input.startedBy === 'autopilot' && !(await this.teamIsReadable(run, em)))
+    ) {
       return null;
     }
     try {
@@ -670,6 +642,7 @@ export class TaskRunsService {
       const message = await this.continuation(task, input, run, em);
       const wire = await this.recordRun(task.id, run.id, input);
       await this.returnToWorktree(run, input);
+      await this.executor.putMembersInAuto(run.id);
       await this.executor.sendMessage(run.id, message);
       return wire;
     } catch (error) {
@@ -718,7 +691,10 @@ export class TaskRunsService {
     await this.assertNotAlreadyRunning(task, em, { pendingIsIdle: true });
     await this.assertAutopilotMayStart(project, task, input, em);
     const kind = run.teamId === null ? 'agent' : 'team';
-    if (!(await this.attachedRunsUnattended(run, input, em))) {
+    if (
+      input.startedBy === 'autopilot' &&
+      (await this.runTeams.mayAsk(run, em))
+    ) {
       throw new ConflictException(
         'TASK_ATTACHED_RUN_ASKS',
         `task ${task.id}: its attached thread ${run.id} may ask for approval — the autopilot leaves it alone until Run is pressed`,
@@ -755,45 +731,29 @@ export class TaskRunsService {
     }
   }
 
-  /**
-   * Whether the autopilot may continue an attached thread: a chat only in
-   * `auto`, a team only when its snapshot has no member that asks.
-   */
-  private async attachedRunsUnattended(
-    run: Run,
-    input: StartTaskRun,
-    em: EntityManager,
-  ): Promise<boolean> {
-    if (run.teamId !== null) {
-      return this.continuesUnattended(run, input, em);
+  private async teamIsReadable(run: Run, em: EntityManager): Promise<boolean> {
+    try {
+      await this.runTeams.teamOf(assertTeamRun(run, run.id), em);
+      return true;
+    } catch {
+      return false;
     }
-    return (
-      (input.startedBy ?? 'user') !== 'autopilot' || run.approval === 'auto'
-    );
   }
 
   /**
-   * Whether this press may continue `run` with nobody watching.
-   *
-   * A person's press always may. The autopilot's was vetted by
-   * `unattendedTeam` against the LIBRARY's copy, but a continued run walks
-   * its own snapshot, which may still hold a member that asks — and a card the
-   * autopilot holds must never reach a permission card nobody will answer. So
-   * the snapshot is asked too; one that asks, or cannot be read, makes a new
-   * run from the vetted library copy instead.
+   * Whether a board card started this team run. Not a thread a card was
+   * attached to, though both name their card: that one keeps its own modes.
    */
-  private async continuesUnattended(
-    run: Run,
-    input: StartTaskRun,
-    em: EntityManager,
-  ): Promise<boolean> {
-    if ((input.startedBy ?? 'user') !== 'autopilot') {
-      return true;
+  private async startedByCard(run: Run): Promise<boolean> {
+    if (
+      run.taskId === null ||
+      isChatTeamRun(run) ||
+      tellsOfAttachedCard(run.taskInstructions)
+    ) {
+      return false;
     }
-    return this.runTeams
-      .teamOf(assertTeamRun(run, run.id), em)
-      .then((team) => membersThatAsk(team).length === 0)
-      .catch(() => false);
+    const card = await this.taskDao.getById(run.taskId, this.em.fork());
+    return card?.runId !== run.id || card.runAttachedAt === null;
   }
 
   /**

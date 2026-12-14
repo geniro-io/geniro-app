@@ -618,14 +618,8 @@ export type ResolvedAgentTarget = Extract<ResolvedRunTarget, { kind: 'agent' }>;
 /** The TEAM arm of {@link ResolvedRunTarget}. */
 export type ResolvedTeamTarget = Extract<ResolvedRunTarget, { kind: 'team' }>;
 
-/**
- * Why a card cannot be started as it stands.
- *
- * `no-target` is the card that names neither an agent nor a team;
- * `team-unattended` is the card that names a team the AUTOPILOT may not
- * run, which is a different sentence to the user and a different fix.
- */
-export type RunTargetProblemReason = 'no-target' | 'team-unattended';
+/** Why a card cannot be started as it stands: it names neither an agent nor a team. */
+export type RunTargetProblemReason = 'no-target';
 
 /**
  * An OBJECT rather than the bare reason string, so the arm is discriminated the
@@ -647,9 +641,7 @@ export type RunTargetProblem = {
  * standing in its way.
  *
  * The refusal is a VALUE rather than a null because both callers have to say
- * WHICH problem the card has — a bare null can only ever be reported as the
- * commonest one, which is what would make a card naming a team read to its
- * user as a card naming nothing.
+ * which problem the card has.
  */
 export type RunTargetResolution = ResolvedRunTarget | RunTargetProblem;
 

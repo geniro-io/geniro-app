@@ -65,8 +65,6 @@ export const NO_RUN_TARGET_REASON =
 export const RUN_TARGET_PROBLEM_REASON: Record<RunTargetProblemReason, string> =
   {
     'no-target': NO_RUN_TARGET_REASON,
-    'team-unattended':
-      'this team cannot run unattended — a member whose approval is not "auto" would park on a request nobody is there to answer; set every member to auto, point this task at an agent, or start it yourself',
   };
 
 /**
@@ -79,7 +77,6 @@ export const RUN_TARGET_PROBLEM_REASON: Record<RunTargetProblemReason, string> =
  */
 export const RUN_TARGET_PROBLEM_CODE: Record<RunTargetProblemReason, string> = {
   'no-target': 'TASK_RUN_NO_AGENT',
-  'team-unattended': 'TASK_RUN_TEAM_UNATTENDED',
 };
 
 /** Narrows {@link resolveRunTarget}'s answer to the refusal arm. */
@@ -108,19 +105,11 @@ export function isRunTargetProblem(
  *
  * A refusal is RETURNED and NAMES which refusal it is: both callers — the start
  * route and the autopilot queue — turn it into their own kind of message rather
- * than guessing an agent, and a card that names a team it may not run needs
- * a different sentence from one that names nothing at all.
+ * than guessing an agent.
  */
 export function resolveRunTarget(
   levels: readonly RunTargetLevel[],
   startedBy: TaskRunStarter = 'user',
-  /**
-   * Whether the named team can run with nobody watching — every member
-   * on `auto` (`membersThatAsk`). A question about the LIBRARY, which this pure
-   * function cannot read, so the caller answers it; absent, no team is
-   * trusted to, which is the refusal this parameter narrows.
-   */
-  runsUnattended: (teamSlug: string) => boolean = () => false,
 ): RunTargetResolution {
   const deciding = levels.find(
     (level) =>
@@ -132,17 +121,10 @@ export function resolveRunTarget(
 
   const teamSlug = nonEmpty(deciding.teamSlug);
   if (teamSlug !== null) {
-    // The agent arm below can force ONE approval mode for an unattended run; a
-    // team has no such field to force, since `approval` is per MEMBER in the
-    // YAML and a member that asks is a legitimate thing to author. So a team
-    // with such a member is refused here rather than started and left to park —
-    // and one whose every member is already `auto` is not.
-    if (startedBy === 'autopilot' && !runsUnattended(teamSlug)) {
-      return { kind: 'problem', reason: 'team-unattended' };
-    }
     // The CLI-only fields are deliberately dropped rather than carried: a
-    // team's members each name their own agent, model and approval in the
-    // YAML, so there is nothing here for a run-level answer to apply to.
+    // team's members each name their own agent and model in the YAML, so there
+    // is nothing here for a run-level answer to apply to. Their approval is
+    // forced where the run is made (`StartTeamRunInput.membersInAuto`).
     return { kind: 'team', teamSlug };
   }
 

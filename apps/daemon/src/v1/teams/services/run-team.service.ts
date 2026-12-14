@@ -7,6 +7,7 @@ import { assertTeamRun, isChatTeamId } from '../../agents/utils/run-kind';
 import type { Run } from '../../runs/entity/run.entity';
 import type { RunTeamSnapshotWire, Team } from '../teams.types';
 import { parseTeamSnapshot, teamSnapshotOf } from '../utils/team-snapshot';
+import { isUnattendedApproval, membersThatAsk } from '../utils/unattended';
 import { TeamStoreService } from './team-store.service';
 
 /**
@@ -73,6 +74,23 @@ export class RunTeamService {
     );
     run.teamSnapshot = snapshot;
     return team;
+  }
+
+  /**
+   * Whether a thread may stop and wait for a person's approval: a chat in any
+   * mode but `auto`, a team run with a member that asks or a team copy this
+   * build cannot read.
+   */
+  async mayAsk(run: Run, em?: EntityManager): Promise<boolean> {
+    if (run.teamId === null) {
+      return !isUnattendedApproval(run.approval);
+    }
+    try {
+      const team = await this.teamOf(assertTeamRun(run, run.id), em);
+      return membersThatAsk(team).length > 0;
+    } catch {
+      return true;
+    }
   }
 
   /** The wire answer for `GET /v1/teams/runs/:runId/team`. */

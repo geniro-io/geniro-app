@@ -8,9 +8,9 @@ import type {
 } from '../../projects/projects.types';
 import { ProjectQueueService } from '../../projects/services/project-queue.service';
 import { taskIdentifier } from '../../projects/utils/project-key';
+import { RunTeamService } from '../../teams/services/run-team.service';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import { TeamStoreService } from '../../teams/services/team-store.service';
-import { membersThatAsk } from '../../teams/utils/unattended';
 import { leavesFinishedCardsAlone } from '../utils/armed-intake';
 import {
   isRunTargetProblem,
@@ -36,9 +36,7 @@ import {
  * export rather than a third member of that record.
  *
  * A function rather than a bare string, because the sentence has to NAME the
- * missing slug — a user reading "cannot run unattended" about a card whose
- * team no longer exists would go looking for the wrong fix (repointing it
- * at an agent, when picking a different, real team is just as available).
+ * missing slug.
  */
 export function missingTeamReason(slug: string): string {
   return `its team "${slug}" no longer exists in the library — point this task at a different team, or an agent`;
@@ -47,6 +45,12 @@ export function missingTeamReason(slug: string): string {
 /** Why the armed autopilot leaves a card alone after its run was stopped. */
 export const STOPPED_BY_USER_REASON =
   'you stopped its last run — the autopilot leaves a stopped task alone; press Run to start it again';
+
+/** Why the armed autopilot leaves alone a card attached to a thread that may ask. */
+export function attachedThreadAsksReason(title: string | null): string {
+  const thread = title === null ? '' : ` "${title}"`;
+  return `its attached thread${thread} may ask for approval — the autopilot leaves it alone; press Run to continue it there`;
+}
 
 /**
  * How long a card whose worktree could not be prepared is held in `blocked`
@@ -84,6 +88,7 @@ export class TaskQueueService {
     private readonly projectQueue: ProjectQueueService,
     private readonly teams: TeamStoreService,
     private readonly overlays: TeamOverlayService,
+    private readonly runTeams: RunTeamService,
   ) {}
 
   async read(projectId: string): Promise<ProjectQueue> {
@@ -101,15 +106,7 @@ export class TaskQueueService {
     // the slots the handout is narrowed to — otherwise a project with a cap of
     // one and a misconfigured card at the head of the column would starve
     // every runnable card behind it, which is the loop from the other side.
-    // Read once per slug per sweep: one board is usually pointed at one
-    // team, and every card on it asks the same question of the library.
-    const unattended = new Map<string, boolean>();
-    const runsUnattended = async (slug: string): Promise<void> => {
-      if (!unattended.has(slug)) {
-        const { team } = await this.overlays.effectiveBySlug(slug, projectId);
-        unattended.set(slug, membersThatAsk(team).length === 0);
-      }
-    };
+    // Read once per slug per sweep: one board is usually pointed at one team.
     const overlayRefusals = new Map<string, string | null>();
     const overlayRefusalOf = async (slug: string): Promise<string | null> => {
       if (!overlayRefusals.has(slug)) {
@@ -126,7 +123,6 @@ export class TaskQueueService {
     const stopped = new Set(raw.stoppedTaskIds);
     const working = new Set(raw.active.map((active) => active.id));
     const finished = new Set(raw.finishedTaskIds);
-    const attached = new Set(raw.attachedTaskIds);
     const now = Date.now();
     for (const task of raw.waitingTasks) {
       // A card sitting in the intake column whose run is still LIVE is not
@@ -170,44 +166,43 @@ export class TaskQueueService {
       if (leavesFinishedCardsAlone(raw.intakeStatus) && finished.has(task.id)) {
         continue;
       }
-      // The same resolution the start route performs, asked here so the
-      // conductor never cuts a worktree for a run that will be refused. It
-      // reads the two rows the route reads and nothing else, which is what
-      // keeps the two answers the same — a second, looser predicate here would
-      // hand out work the route then declines, restoring the churn.
-      // Asked as whoever will ACTUALLY press Run on this board. While the
-      // autopilot is armed that is the timer, and the refusals that apply only
-      // to an unattended run belong in `blocked` — otherwise the conductor goes
-      // on cutting a worktree per tick for a card the route then declines. On a
-      // DISARMED board nothing unattended will start, so asking as the autopilot
-      // would report the whole intake column of a team-targeted project as
-      // unstartable when a hand press starts every card in it.
-      // The USER arm is resolved whatever the board's state, because it is the
-      // only one that keeps a team target INTACT: under 'autopilot' every
-      // team-named card collapses to 'team-unattended' and the slug is
-      // discarded with it, so this is the only place the library can be asked
-      // about that slug at all.
-      const asUser = resolveRunTarget([task, raw], 'user');
-      // A slug the library no longer holds is broken in BOTH states, which is
-      // why this is asked AHEAD of the armed/disarmed split rather than inside
-      // it. On an armed board it is the churn loop; on a disarmed one a hand
-      // press cuts a worktree and then 404s TEAM_NOT_FOUND — the same dead
-      // end, reached by the only door left open there.
-      //
-      // It also OUTRANKS 'team-unattended': a user told "cannot run
-      // unattended" about a card whose team is gone goes looking for the
-      // wrong fix — repointing it at an agent, when picking a different, real
-      // team is just as available.
+      const attachedRun = raw.attachedRuns.get(task.id);
       if (
-        !isRunTargetProblem(asUser) &&
-        asUser.kind === 'team' &&
-        !library.has(asUser.teamSlug)
+        raw.enabled &&
+        attachedRun !== undefined &&
+        (await this.runTeams.mayAsk(attachedRun))
       ) {
         blocked.push({
           id: task.id,
           title: task.title,
           identifier: taskIdentifier(raw.taskKey, task.number),
-          reason: missingTeamReason(asUser.teamSlug),
+          reason: attachedThreadAsksReason(attachedRun.title),
+          kind: 'attached',
+          retryInMs: null,
+        });
+        continue;
+      }
+      // The same resolution the start route performs, asked here so the
+      // conductor never cuts a worktree for a run that will be refused. It
+      // reads the two rows the route reads and nothing else, which is what
+      // keeps the two answers the same — a second, looser predicate here would
+      // hand out work the route then declines, restoring the churn.
+      const target = resolveRunTarget([task, raw]);
+      // A slug the library no longer holds is broken in BOTH states, which is
+      // why this is asked AHEAD of the armed/disarmed split rather than inside
+      // it. On an armed board it is the churn loop; on a disarmed one a hand
+      // press cuts a worktree and then 404s TEAM_NOT_FOUND — the same dead
+      // end, reached by the only door left open there.
+      if (
+        !isRunTargetProblem(target) &&
+        target.kind === 'team' &&
+        !library.has(target.teamSlug)
+      ) {
+        blocked.push({
+          id: task.id,
+          title: task.title,
+          identifier: taskIdentifier(raw.taskKey, task.number),
+          reason: missingTeamReason(target.teamSlug),
           kind: 'missing-team',
           retryInMs: null,
         });
@@ -215,8 +210,8 @@ export class TaskQueueService {
       }
       // A project overlay a run start would refuse breaks both states too.
       const overlayRefusal =
-        !isRunTargetProblem(asUser) && asUser.kind === 'team'
-          ? await overlayRefusalOf(asUser.teamSlug)
+        !isRunTargetProblem(target) && target.kind === 'team'
+          ? await overlayRefusalOf(target.teamSlug)
           : null;
       if (overlayRefusal !== null) {
         blocked.push({
@@ -229,22 +224,12 @@ export class TaskQueueService {
         });
         continue;
       }
-      if (raw.enabled && asUser.kind === 'team') {
-        await runsUnattended(asUser.teamSlug);
-      }
-      const resolution = raw.enabled
-        ? resolveRunTarget(
-            [task, raw],
-            'autopilot',
-            (slug) => unattended.get(slug) ?? false,
-          )
-        : asUser;
-      if (isRunTargetProblem(resolution)) {
+      if (isRunTargetProblem(target)) {
         blocked.push({
           id: task.id,
           title: task.title,
           identifier: taskIdentifier(raw.taskKey, task.number),
-          reason: RUN_TARGET_PROBLEM_REASON[resolution.reason],
+          reason: RUN_TARGET_PROBLEM_REASON[target.reason],
           kind: 'run-target',
           retryInMs: null,
         });
@@ -305,7 +290,7 @@ export class TaskQueueService {
       .slice()
       .sort((a, b) => a.position - b.position)
       .map((task) =>
-        toQueued(task, raw.folder, raw.taskKey, attached.has(task.id)),
+        toQueued(task, raw.folder, raw.taskKey, raw.attachedRuns.has(task.id)),
       );
     return {
       projectId: raw.projectId,

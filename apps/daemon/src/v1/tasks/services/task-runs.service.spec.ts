@@ -46,9 +46,9 @@ import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { RunGroup } from '../../runs/entity/run-group.entity';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
-import type { RunTeamService } from '../../teams/services/run-team.service';
+import { RunTeamService } from '../../teams/services/run-team.service';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
-import type { TeamOverlayService } from '../../teams/services/team-overlay.service';
+import type { TeamStoreService } from '../../teams/services/team-store.service';
 import type { TeamMember } from '../../teams/teams.types';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { aLabelInstruction } from '../__tests__/fixtures';
@@ -60,11 +60,9 @@ import type {
   ProjectRunStart,
   StartTaskRun,
 } from '../tasks.types';
+import { AUTOPILOT_APPROVAL } from '../utils/run-target';
 import {
-  AUTOPILOT_APPROVAL,
-  RUN_TARGET_PROBLEM_CODE,
-} from '../utils/run-target';
-import {
+  composeTaskInstructions,
   TASK_REPORT_INSTRUCTIONS,
   TASK_REPORT_INSTRUCTIONS_TEAM,
 } from '../utils/task-prompt';
@@ -135,13 +133,14 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   let startTeamRun: ReturnType<typeof vi.fn>;
   let deleteTeamRun: ReturnType<typeof vi.fn>;
   let sendTeamMessage: ReturnType<typeof vi.fn>;
+  let putMembersInAuto: ReturnType<typeof vi.fn>;
+  /** What the board told the executor it would answer about a run. */
+  let startedByCard: (run: Run) => Promise<boolean>;
   /** What each team run's own SNAPSHOT says its members approve with. */
   let snapshotApprovals: Record<string, string>;
   let deleteChat: ReturnType<typeof vi.fn>;
   let resolveAutoGroupId: ReturnType<typeof vi.fn>;
   let forTask: ReturnType<typeof vi.fn>;
-  /** What the library says each team's members approve with. */
-  let teamApprovals: Record<string, string>;
 
   /**
    * A complete run row on the wire.
@@ -353,30 +352,38 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     );
     deleteTeamRun = vi.fn(async () => ({ deleted: true }));
     sendTeamMessage = vi.fn(async () => undefined);
+    putMembersInAuto = vi.fn(async () => undefined);
     const executor = {
       startRunBySlug: startTeamRun,
       deleteRun: deleteTeamRun,
       sendMessage: sendTeamMessage,
+      putMembersInAuto,
+      setStartedByCard: (check: typeof startedByCard) => {
+        startedByCard = check;
+      },
     } as unknown as TeamExecutorService;
     // The team each existing team run was STARTED with, which a continued
     // run uses — told apart from the library's copy above by its own field.
     snapshotApprovals = {};
-    const runTeams = {
-      teamOf: vi.fn(async (run: { teamId: string }) => {
-        const approval = snapshotApprovals[run.teamId];
-        if (approval === undefined) {
-          throw new Error(`no snapshot for ${run.teamId}`);
-        }
-        return teamOf(
-          [
-            member('coder', {
-              approval: approval as TeamMember['approval'],
-            }),
-          ],
-          { name: run.teamId },
-        );
-      }),
-    } as unknown as RunTeamService;
+    const runTeams = Object.assign(
+      new RunTeamService(em, runDao, {} as TeamStoreService),
+      {
+        teamOf: vi.fn(async (run: { teamId: string }) => {
+          const approval = snapshotApprovals[run.teamId];
+          if (approval === undefined) {
+            throw new Error(`no snapshot for ${run.teamId}`);
+          }
+          return teamOf(
+            [
+              member('coder', {
+                approval: approval as TeamMember['approval'],
+              }),
+            ],
+            { name: run.teamId },
+          );
+        }),
+      },
+    );
     // No sidebar rule claims anything by default; a test that needs one says so.
     resolveAutoGroupId = vi.fn(async () => null);
     // Only the project's own group exists in the sidebar by default.
@@ -400,28 +407,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       executor,
       groups,
       labelInstructions,
-      {
-        effectiveBySlug: vi.fn(
-          async (slug: string, projectId: string | null) => {
-            const approval =
-              teamApprovals[`${slug}@${projectId}`] ?? teamApprovals[slug];
-            if (approval === undefined) {
-              throw new Error(`no team ${slug}`);
-            }
-            return {
-              overlay: null,
-              team: teamOf(
-                [
-                  member('coder', {
-                    approval: approval as TeamMember['approval'],
-                  }),
-                ],
-                { name: slug },
-              ),
-            };
-          },
-        ),
-      } as unknown as TeamOverlayService,
       runTeams,
       new TurnFolderService(
         em,
@@ -438,9 +423,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       usageBus,
       worktreesRoot,
     );
-    // Asks by default, so a team card is unattended-incapable unless a test
-    // says otherwise.
-    teamApprovals = { 'dev-team': 'ask' };
     const project = await projectDao.create({
       name: 'Board',
       folder: '/tmp/geniro-task-runs-spec',
@@ -669,17 +651,21 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(passed.replyLanguage).toBe('Russian');
     });
 
-    it('starts a team-targeted card unattended when every member is on auto', async () => {
-      teamApprovals = { 'dev-team': 'auto' };
-      const task = await seedTeamCard();
+    it.each(['user', 'autopilot', 'manager'] as const)(
+      'starts a team-targeted card with every member in auto when the start is by %s',
+      async (startedBy) => {
+        const task = await seedTeamCard();
 
-      await service.start(task.id, { ...start(), startedBy: 'autopilot' });
+        await service.start(task.id, { ...start(), startedBy });
 
-      expect(startTeamRun).toHaveBeenCalledTimes(1);
-    });
+        expect(startTeamRun).toHaveBeenCalledWith(
+          'dev-team',
+          expect.objectContaining({ membersInAuto: true }),
+        );
+      },
+    );
 
     it('refuses the autopilot on a stand, and still starts a person’s press there', async () => {
-      teamApprovals = { 'dev-team': 'auto' };
       const byAutopilot = await seedTeamCard();
       const byUser = await seedTeamCard();
       stand.on = true;
@@ -696,7 +682,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     });
 
     it('tells the usage counters who started the card: the autopilot, or a person', async () => {
-      teamApprovals = { 'dev-team': 'auto' };
       const byAutopilot = await seedTeamCard();
       const byUser = await seedTeamCard();
       usageSignals.length = 0;
@@ -712,40 +697,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
           signal.kind === 'capability' ? signal.capability : null,
         ),
       ).toEqual(['autopilot_card_start', 'card_start']);
-    });
-
-    it('reads the team as the card’s project runs it: an ask member overridden to auto there passes only there', async () => {
-      teamApprovals = { 'dev-team': 'ask', 'dev-team@other-project': 'auto' };
-      const elsewhere = await seedTeamCard();
-
-      await expect(
-        service.start(elsewhere.id, { ...start(), startedBy: 'autopilot' }),
-      ).rejects.toMatchObject({
-        errorCode: RUN_TARGET_PROBLEM_CODE['team-unattended'],
-      });
-
-      teamApprovals = { 'dev-team': 'ask', [`dev-team@${projectId}`]: 'auto' };
-      const here = await seedTeamCard();
-      await service.start(here.id, { ...start(), startedBy: 'autopilot' });
-
-      expect(startTeamRun).toHaveBeenCalledTimes(1);
-    });
-
-    it('refuses to start a team-targeted card unattended when a member can ask', async () => {
-      // The resolver's own refusal is pinned in `run-target.spec.ts` and the
-      // queue's handout keeps such a card out of `eligible` in
-      // `task-queue.service.spec.ts` — but neither reaches this throw, which is
-      // the line: a team's members each carry their own approval mode, so
-      // there is no single field to force the way an agent run's is, and an
-      // autopilot start against one must never reach the executor at all.
-      const task = await seedTeamCard();
-
-      await expect(
-        service.start(task.id, { ...start(), startedBy: 'autopilot' }),
-      ).rejects.toMatchObject({
-        errorCode: RUN_TARGET_PROBLEM_CODE['team-unattended'],
-      });
-      expect(startTeamRun).not.toHaveBeenCalled();
     });
   });
 
@@ -1777,7 +1728,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     });
 
     it('lets the AUTOPILOT continue a run whose own team never asks', async () => {
-      teamApprovals = { 'dev-team': 'auto' };
       snapshotApprovals = { 'dev-team': 'auto' };
       const task = await seed();
       await runTeamAndReturn(task.id);
@@ -1789,7 +1739,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     });
 
     it('continues an INTERRUPTED run without sending the card’s brief into it again', async () => {
-      teamApprovals = { 'dev-team': 'auto' };
       snapshotApprovals = { 'dev-team': 'auto' };
       const task = await seed({
         title: 'Fix the cap',
@@ -1810,7 +1759,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     });
 
     it('names each call the interruption closed in the note an interrupted run is continued with', async () => {
-      teamApprovals = { 'dev-team': 'auto' };
       snapshotApprovals = { 'dev-team': 'auto' };
       const task = await seed();
       await runTeamAndReturn(task.id);
@@ -1827,7 +1775,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     });
 
     it('continues a run whose interruption the monitor sweep wrote after, with the note naming the closed call', async () => {
-      teamApprovals = { 'dev-team': 'auto' };
       snapshotApprovals = { 'dev-team': 'auto' };
       const task = await seed({
         title: 'Fix the cap',
@@ -1913,23 +1860,70 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       );
     });
 
-    it('starts the AUTOPILOT a new run when the run’s own team can still ask', async () => {
-      // The library copy was vetted as unattended; the run uses its SNAPSHOT,
-      // started before the team was edited, whose member would park on a
-      // permission card nobody is there to answer.
-      teamApprovals = { 'dev-team': 'auto' };
-      snapshotApprovals = { 'dev-team': 'ask' };
+    it.each(['user', 'autopilot'] as const)(
+      'goes on in a run whose own team still asks, every member put in auto first, when the start is by %s',
+      async (startedBy) => {
+        snapshotApprovals = { 'dev-team': 'ask' };
+        const task = await seed();
+        await runTeamAndReturn(task.id);
+
+        await service.start(task.id, start({ startedBy }));
+
+        expect(startTeamRun).not.toHaveBeenCalled();
+        expect(putMembersInAuto).toHaveBeenCalledWith('wf-run-1');
+        expect(sendTeamMessage).toHaveBeenCalledWith('wf-run-1', 'ship it');
+        expect(putMembersInAuto.mock.invocationCallOrder[0]!).toBeLessThan(
+          sendTeamMessage.mock.invocationCallOrder[0]!,
+        );
+      },
+    );
+
+    it('tells the executor which team runs a card started: its own and an earlier one, never an attached thread, a promoted chat or a run of no card', async () => {
+      service.onModuleInit();
       const task = await seed();
       await runTeamAndReturn(task.id);
+      const answer = async (patch: Partial<Run> = {}) =>
+        startedByCard({
+          ...(await runDao.getById('wf-run-1', orm.em.fork()))!,
+          ...patch,
+        });
 
-      await service.start(task.id, start({ startedBy: 'autopilot' }));
+      expect(await answer()).toBe(true);
+      expect(await answer({ id: 'an-earlier-run' })).toBe(true);
+      expect(await answer({ taskId: null })).toBe(false);
+      expect(await answer({ teamOrigin: 'chat' })).toBe(false);
+
+      const row = await taskDao.getById(task.id);
+      (row as Task).runAttachedAt = new Date();
+      await em.flush();
+      expect(await answer()).toBe(false);
+      (row as Task).runAttachedAt = null;
+      await em.flush();
+      expect(
+        await answer({
+          taskInstructions: composeTaskInstructions(null, 'team', {
+            identifier: null,
+            title: 'ship it',
+          }),
+        }),
+      ).toBe(false);
+    });
+
+    it('sends nothing and puts the card back when its run’s members cannot be put in auto', async () => {
+      const task = await seed();
+      await runTeamAndReturn(task.id);
+      putMembersInAuto.mockRejectedValueOnce(new Error('not in auto'));
+
+      await expect(service.start(task.id, start())).rejects.toThrow(
+        'not in auto',
+      );
 
       expect(sendTeamMessage).not.toHaveBeenCalled();
-      expect(startTeamRun).toHaveBeenCalledTimes(1);
+      const stored = await taskDao.getById(task.id, orm.em.fork());
+      expect(stored?.status).toBe('todo');
     });
 
     it('starts the AUTOPILOT a new run when the run’s own team cannot be read', async () => {
-      teamApprovals = { 'dev-team': 'auto' };
       const task = await seed();
       await runTeamAndReturn(task.id);
 
@@ -2357,7 +2351,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     });
 
     it('refuses an AUTOPILOT start of a finished TEAM run from an in_progress intake', async () => {
-      teamApprovals = { 'dev-team': 'auto' };
       snapshotApprovals = { 'dev-team': 'auto' };
       await setIntake('in_progress');
       const task = await seed();
@@ -2462,6 +2455,25 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(sendMessage).not.toHaveBeenCalled();
       expect(updateSettings).not.toHaveBeenCalled();
       expect((await tasks.get(task.id)).status).toBe('todo');
+    });
+
+    it('leaves an attached TEAM thread its own modes: a Run press goes on in it as it is, the autopilot leaves one that asks alone', async () => {
+      snapshotApprovals = { 'dev-team': 'ask' };
+      const task = await seed();
+      await runTeamAndReturn(task.id);
+      const row = await taskDao.getById(task.id);
+      (row as Task).runAttachedAt = new Date();
+      await em.flush();
+
+      await expect(
+        service.start(task.id, start({ startedBy: 'autopilot' })),
+      ).rejects.toMatchObject({ errorCode: 'TASK_ATTACHED_RUN_ASKS' });
+      expect(sendTeamMessage).not.toHaveBeenCalled();
+
+      await service.start(task.id, start());
+
+      expect(sendTeamMessage).toHaveBeenCalledWith('wf-run-1', 'ship it');
+      expect(putMembersInAuto).not.toHaveBeenCalled();
     });
 
     it('lets the AUTOPILOT continue an attached thread that is in auto', async () => {
@@ -2662,6 +2674,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
           groupId: 'group-7',
           prompt: 'list the open PRs',
           projectId,
+          membersInAuto: false,
         }),
       );
       expect(createChat).not.toHaveBeenCalled();
@@ -2791,6 +2804,18 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         expect(createChat.mock.calls[0]![0]).toMatchObject({
           cwd: '/tmp/geniro-task-runs-spec',
         });
+      });
+
+      it('leaves the members of a scheduled team their own modes', async () => {
+        await service.startProjectRun({
+          ...scheduled({ worktree: false }),
+          target: { teamSlug: 'dev-team' },
+        });
+
+        expect(startTeamRun).toHaveBeenCalledWith(
+          'dev-team',
+          expect.objectContaining({ membersInAuto: false }),
+        );
       });
 
       it("keeps the schedule's own approval instead of forcing auto", async () => {

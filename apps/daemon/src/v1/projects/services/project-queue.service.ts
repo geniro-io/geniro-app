@@ -6,6 +6,7 @@ import { environment } from '../../../environments';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { librarySlugOf } from '../../agents/utils/run-kind';
+import type { Run } from '../../runs/entity/run.entity';
 import { isTerminalRunStatus } from '../../runs/runs.types';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import type { Task } from '../../tasks/entity/task.entity';
@@ -105,7 +106,7 @@ export class ProjectQueueService {
       taskKey: project.taskKey,
       stoppedTaskIds: stopped,
       finishedTaskIds: finished,
-      attachedTaskIds: attached,
+      attachedRuns: attached,
       interruptedTasks: new Map(
         tasks.flatMap((task) =>
           task.stoppedAt !== null && task.interruptedBy !== null
@@ -158,7 +159,7 @@ export class ProjectQueueService {
     active: RawActiveTask[];
     stopped: string[];
     finished: string[];
-    attached: string[];
+    attached: Map<string, Run>;
   }> {
     const byRunId = new Map(
       tasks
@@ -166,7 +167,7 @@ export class ProjectQueueService {
         .map((task) => [task.runId as string, task]),
     );
     if (byRunId.size === 0) {
-      return { active: [], stopped: [], finished: [], attached: [] };
+      return { active: [], stopped: [], finished: [], attached: new Map() };
     }
     const runs = await this.runDao.getAll(
       { id: { $in: [...byRunId.keys()] } },
@@ -181,7 +182,7 @@ export class ProjectQueueService {
     const active: RawActiveTask[] = [];
     const stopped: string[] = [];
     const finished: string[] = [];
-    const attached: string[] = [];
+    const attached = new Map<string, Run>();
     for (const run of runs) {
       const task = byRunId.get(run.id);
       if (task === undefined) {
@@ -189,7 +190,7 @@ export class ProjectQueueService {
       }
       const taskId = task.id;
       if (isRunAttached(task, run.archivedAt !== null)) {
-        attached.push(taskId);
+        attached.set(taskId, run);
       }
       if (run.status === 'cancelled') {
         stopped.push(taskId);

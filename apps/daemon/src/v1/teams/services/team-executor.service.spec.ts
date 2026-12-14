@@ -221,6 +221,7 @@ import { foldFreshStarts } from '../utils/fresh-session-base';
 import { unreachableConnectorsNotice } from '../utils/mcp-allow-list-notice';
 import { turnsLeftForContinuation } from '../utils/open-call-work';
 import { runTeamHashOf } from '../utils/team-snapshot';
+import { membersThatAsk } from '../utils/unattended';
 import { CallBroker } from './call-broker.service';
 import { HostWakeGraphDelivery } from './host-wake-graph-delivery.service';
 import { InstructionSizesService } from './instruction-sizes.service';
@@ -26299,6 +26300,56 @@ describe('TeamExecutorService — the lead is the trigger member', () => {
       });
     });
 
+    it('runs a board card’s team with every member and pool member in auto, whatever the team or the overlay says, and leaves the base and overlay copies as authored', async () => {
+      const { overlayStore, service: overlays } = await overlaysFor({
+        p1: 'dev',
+      });
+      const asking: Team = teamOf(
+        [
+          member('a', { approval: 'ask' }),
+          member('b', {
+            pool: [{ agent: 'claude', approval: 'acceptEdits' }],
+          }),
+          member('c'),
+        ],
+        { name: 'shared' },
+      );
+      const overlay = { members: { c: { settings: { approval: 'ask' } } } };
+      await overlayStore.save('dev', 'p1', overlay as never);
+      const { service, claude, runDao, approvals } = setup(4870, {
+        overlays,
+        projectScope: placedIn('p1'),
+      });
+
+      const run = await service.startRun({
+        slug: 'dev',
+        team: asking,
+        cwd: dir,
+        prompt: 'go',
+        membersInAuto: true,
+      });
+      await drain();
+      const lead = claude.starts[0]!;
+      lead.emit({
+        type: 'approval_request',
+        id: 'p-1',
+        toolName: 'Bash',
+        input: { command: 'ls' },
+      });
+      await drain();
+
+      expect(lead.respondApproval).toHaveBeenCalledWith('p-1', true, {
+        command: 'ls',
+      });
+      expect(approvals.listByRun(run.id)).toEqual([]);
+      const row = runDao.runs.get(run.id)!;
+      expect(membersThatAsk(JSON.parse(row.teamSnapshot!) as Team)).toEqual([]);
+      expect(JSON.parse(row.teamBaseSnapshot!)).toEqual(asking);
+      expect(JSON.parse(row.teamOverlaySnapshot!)).toMatchObject({ overlay });
+      completeTurn(lead, 'done');
+      await drain();
+    });
+
     it('hands the lead on to the pool the project’s overlay gives it, not the team’s', async () => {
       const { overlayStore, service: overlays } = await overlaysFor({
         p1: 'dev',
@@ -28054,6 +28105,162 @@ describe('TeamExecutorService — chat teams', () => {
       expect.objectContaining({ memberId: 'b' }),
     ]);
     expect(after.teamBaseSnapshot).toBe(baseBefore);
+  });
+
+  it('puts the members of a settled run in auto for its next turn, in the same session, and leaves its base copy alone', async () => {
+    const { service, claude, runDao, approvals } = setup();
+    const run = await service.startRun({
+      slug: 'one',
+      team: teamOf(
+        [member('a', { approval: 'ask' }), member('b', { approval: 'ask' })],
+        { name: 'one' },
+      ),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    claude.starts[0]!.emit({ type: 'session', sessionId: 'sess-a' });
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    const baseBefore = runDao.runs.get(run.id)!.teamBaseSnapshot;
+
+    await service.putMembersInAuto(run.id);
+    await service.sendMessage(run.id, 'go on');
+    await drain();
+    const resumed = claude.starts.at(-1)!;
+    resumed.emit({
+      type: 'approval_request',
+      id: 'p-2',
+      toolName: 'Bash',
+      input: { command: 'ls' },
+    });
+    await drain();
+
+    expect(resumed.input.resumeSessionId).toBe('sess-a');
+    expect(resumed.respondApproval).toHaveBeenCalledWith('p-2', true, {
+      command: 'ls',
+    });
+    expect(approvals.listByRun(run.id)).toEqual([]);
+    const after = runDao.runs.get(run.id)!;
+    expect(membersThatAsk(JSON.parse(after.teamSnapshot!) as Team)).toEqual([]);
+    expect(after.teamBaseSnapshot).toBe(baseBefore);
+    completeTurn(resumed, 'done');
+    await drain();
+  });
+
+  describe.each([
+    [
+      'a message typed into it',
+      (service: TeamExecutorService, runId: string) =>
+        service.sendMessage(runId, 'go on'),
+    ],
+    [
+      'the app continuing it after an update',
+      (service: TeamExecutorService, runId: string) =>
+        service.continueAfterRestart(runId, {
+          cause: 'self-update',
+          held: false,
+          turns: [{ memberId: 'a' }],
+          calls: [],
+          failedCalls: [],
+          monitors: [],
+          commands: [],
+        }),
+    ],
+  ])('a settled run whose members ask, continued by %s', (_how, goOn) => {
+    async function continued(startedByCard: boolean) {
+      const { service, claude, runDao, approvals } = setup();
+      service.setStartedByCard(async () => startedByCard);
+      const run = await service.startRun({
+        slug: 'one',
+        team: teamOf(
+          [member('a', { approval: 'ask' }), member('b', { approval: 'ask' })],
+          { name: 'one' },
+        ),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      claude.starts[0]!.emit({ type: 'session', sessionId: 'sess-a' });
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+
+      await goOn(service, run.id);
+      await drain();
+      const resumed = claude.starts.at(-1)!;
+      resumed.emit({
+        type: 'approval_request',
+        id: 'p-2',
+        toolName: 'Bash',
+        input: { command: 'ls' },
+      });
+      await drain();
+      return {
+        resumed,
+        cards: approvals.listByRun(run.id).length,
+        asking: membersThatAsk(
+          JSON.parse(runDao.runs.get(run.id)!.teamSnapshot!) as Team,
+        ),
+      };
+    }
+
+    it('answers its own permission requests when a card started it, in the same session', async () => {
+      const { resumed, cards, asking } = await continued(true);
+
+      expect(resumed.input.resumeSessionId).toBe('sess-a');
+      expect(resumed.respondApproval).toHaveBeenCalledWith('p-2', true, {
+        command: 'ls',
+      });
+      expect(cards).toBe(0);
+      expect(asking).toEqual([]);
+      completeTurn(resumed, 'done');
+      await drain();
+    });
+
+    it('still asks the person when no card started it', async () => {
+      const { resumed, cards, asking } = await continued(false);
+
+      expect(resumed.respondApproval).not.toHaveBeenCalled();
+      expect(cards).toBe(1);
+      expect(asking).toEqual(['a', 'b']);
+      completeTurn(resumed, 'done');
+      await drain();
+    });
+  });
+
+  it('leaves a run whose members are all in auto exactly as it is', async () => {
+    const { service, runDao } = setup();
+    const run = await service.startRun({
+      slug: 'one',
+      team: teamOf([member('a')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const before = runDao.runs.get(run.id)!.teamSnapshot;
+    runDao.runs.get(run.id)!.archivedAt = new Date();
+
+    await service.putMembersInAuto(run.id);
+
+    expect(runDao.runs.get(run.id)!.teamSnapshot).toBe(before);
+  });
+
+  it('refuses to go on when a run’s members cannot be put in auto', async () => {
+    const { service, claude, runDao } = setup();
+    const run = await service.startRun({
+      slug: 'one',
+      team: teamOf([member('a', { approval: 'ask' })], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    runDao.runs.get(run.id)!.archivedAt = new Date();
+
+    await expect(service.putMembersInAuto(run.id)).rejects.toMatchObject({
+      errorCode: 'TEAM_RUN_NOT_IN_AUTO',
+    });
   });
 
   it('refuses a change made against a team copy that has moved since the card was raised', async () => {

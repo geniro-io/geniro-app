@@ -449,7 +449,11 @@ import {
 import { runTeamHashOf, teamSnapshotOf } from '../utils/team-snapshot';
 import { assertValidTeam } from '../utils/team-validate';
 import { createTurnSemaphore, type TurnSlot } from '../utils/turn-semaphore';
-import { isUnattendedApproval } from '../utils/unattended';
+import {
+  everyMemberInAuto,
+  isUnattendedApproval,
+  membersThatAsk,
+} from '../utils/unattended';
 import { CallBroker } from './call-broker.service';
 import { RunTeamService } from './run-team.service';
 import { StageService } from './stage.service';
@@ -588,6 +592,11 @@ export interface StartTeamRunInput {
    * folder rule has ever seen. Absent means resolve the rule as usual.
    */
   groupId?: string | null;
+  /**
+   * Every member and pool member runs in `auto`, whatever its own mode: set
+   * for a board card's run, which nobody is expected to watch.
+   */
+  membersInAuto?: boolean;
   /**
    * The project this run was started under by choice — a run configuration's
    * or the composer's pick, reaching every member: an id binds it, null means
@@ -1456,6 +1465,8 @@ export class TeamExecutorService
    * user's message delivered in the pass that continues it — the restart
    * continuation's, installed by it. Null when the run is no longer held.
    */
+  /** Whether a board card started the run, so every pass of it runs in `auto`. */
+  private startedByCard: (run: TeamRun) => Promise<boolean> = async () => false;
   private heldContinuation: (
     runId: string,
     message: HeldRunMessage,
@@ -2496,7 +2507,10 @@ export class TeamExecutorService
       input.team,
       placement.projectId,
     );
-    await this.assertMembersReady(effective.team);
+    const runTeam = input.membersInAuto
+      ? everyMemberInAuto(effective.team)
+      : effective.team;
+    await this.assertMembersReady(runTeam);
     // Member settings are resolved HERE rather than per turn, for the same two
     // reasons `cwd` is: a bad config directory is a configuration mistake, so
     // refusing the run names it once up front instead of failing one member
@@ -2504,7 +2518,7 @@ export class TeamExecutorService
     // spawn with, since that is what was actually checked. The CLI itself would
     // say nothing: it ignores an unusable --plugin-dir silently
     // (probe-verified), which reads as "this member has no MCP servers".
-    const { team, dropped } = await this.assertRunnable(effective.team);
+    const { team, dropped } = await this.assertRunnable(runTeam);
     const lead = triggerMemberId(team);
 
     // Which sidebar group claims this run — by the TEAM first, which is the
@@ -2543,12 +2557,12 @@ export class TeamExecutorService
         profileId: (await this.profiles?.ownId()) ?? null,
         // The team as it is NOW, kept with the run: a later edit of the
         // library team must not reach this run (`Run.teamSnapshot`).
-        teamSnapshot: teamSnapshotOf(effective.team),
+        teamSnapshot: teamSnapshotOf(runTeam),
         teamBaseSnapshot: teamSnapshotOf(input.team),
         teamOverlaySnapshot: effective.overlay
           ? JSON.stringify(effective.overlay)
           : null,
-        stageProgress: initialStageProgress(effective.team),
+        stageProgress: initialStageProgress(runTeam),
         groupId,
         status: 'running',
         agentKind: null,
@@ -2948,6 +2962,11 @@ export class TeamExecutorService
     this.heldDecline = declineHeld;
   }
 
+  /** Installed by the board — see {@link startedByCard}. */
+  setStartedByCard(check: (run: TeamRun) => Promise<boolean>): void {
+    this.startedByCard = check;
+  }
+
   /** Installed by the monitor delivery — see {@link monitorOutputHeld}. */
   setMonitorOutputHeld(
     check: (runId: string, caller: string) => boolean,
@@ -3313,6 +3332,39 @@ export class TeamExecutorService
     };
   }
 
+  /**
+   * Put every member of an existing run in `auto` from its next turn on, for
+   * a board card that goes on in a run started while a member still asked.
+   */
+  async putMembersInAuto(runId: string): Promise<void> {
+    const em = this.em.fork();
+    await this.putInAuto(
+      assertTeamRun(await this.runDao.getById(runId, em), runId),
+      em,
+    );
+  }
+
+  private async putInAuto(run: TeamRun, em: EntityManager): Promise<void> {
+    const team = await this.runTeams.teamOf(run, em);
+    if (membersThatAsk(team).length === 0) {
+      return;
+    }
+    const inAuto = everyMemberInAuto(team);
+    const changed = await this.changeRunTeam(
+      run.id,
+      inAuto,
+      runTeamHashOf(run.teamSnapshot),
+      [],
+    );
+    if (changed.status === 'refused') {
+      throw new ConflictException(
+        'TEAM_RUN_NOT_IN_AUTO',
+        `run ${run.id} cannot go on with every member in auto: ${changed.reason}`,
+      );
+    }
+    run.teamSnapshot = teamSnapshotOf(inAuto);
+  }
+
   /** A user retry can replay its row after the addressed call has settled. */
   async sendCallMessage(
     runId: string,
@@ -3410,6 +3462,9 @@ export class TeamExecutorService
     }
     let pass: Awaited<ReturnType<TeamExecutorService['prepareNextPass']>>;
     try {
+      if (await this.startedByCard(run)) {
+        await this.putInAuto(run, em);
+      }
       pass = await this.prepareNextPass(
         em,
         run,

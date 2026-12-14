@@ -120,6 +120,13 @@ export interface AttachedCardRef {
   title: string;
 }
 
+const ATTACHED_CARD_OPENING = 'This thread was attached to the board card';
+
+/** Whether a run's card block (`Run.taskInstructions`) is an attached thread's. */
+export function tellsOfAttachedCard(taskInstructions: string | null): boolean {
+  return taskInstructions?.startsWith(ATTACHED_CARD_OPENING) ?? false;
+}
+
 /**
  * What a thread `attach_task` linked to a card is told about that card, ahead
  * of the report ask: it was running before the card was its, so nothing else
@@ -130,7 +137,7 @@ export function attachedTaskLine(card: AttachedCardRef): string {
     card.identifier === null
       ? `"${card.title}"`
       : `${card.identifier} "${card.title}"`;
-  return `This thread was attached to the board card ${name} while it was already running, and from now on it works that card: \`get_task\` with no argument reads it, and \`update_task\` writes its report and moves it.`;
+  return `${ATTACHED_CARD_OPENING} ${name} while it was already running, and from now on it works that card: \`get_task\` with no argument reads it, and \`update_task\` writes its report and moves it.`;
 }
 
 /**

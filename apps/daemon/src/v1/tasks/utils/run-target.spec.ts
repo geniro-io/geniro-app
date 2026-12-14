@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  AUTOPILOT_APPROVAL,
-  resolveRunTarget,
-  RUN_TARGET_PROBLEM_CODE,
-  RUN_TARGET_PROBLEM_REASON,
-} from './run-target';
+import { AUTOPILOT_APPROVAL, resolveRunTarget } from './run-target';
 
 /**
  * The three rungs, in the order the start route passes them: this press, the
@@ -154,65 +149,17 @@ describe('resolveRunTarget', () => {
     expect(target).toEqual({ kind: 'team', teamSlug: 'dev-team' });
   });
 
-  it('REFUSES a team the autopilot would run, naming that problem', () => {
-    // The approval forcing below reaches the agent arm only. A team carries
-    // `approval` per MEMBER, so there is no single field to force — an unattended
-    // run of one parks on the first member that asks, holding its slot and its
-    // worktree, and the breaker never trips because parked is not failed.
-    expect(
-      resolveRunTarget(
-        [press(), { teamSlug: 'dev-team' }, { agentKind: 'claude' }],
-        'autopilot',
-      ),
-    ).toEqual({ kind: 'problem', reason: 'team-unattended' });
-  });
-
-  it('lets the AUTOPILOT start a team the library says can run unattended', () => {
-    // A board pointed at a team whose every member is already `auto`.
-    const asked: string[] = [];
-    expect(
-      resolveRunTarget(
-        [press(), { teamSlug: 'dev-team' }, { agentKind: 'claude' }],
-        'autopilot',
-        (slug) => {
-          asked.push(slug);
-          return true;
-        },
-      ),
-    ).toEqual({ kind: 'team', teamSlug: 'dev-team' });
-    expect(asked).toEqual(['dev-team']);
-  });
-
-  it('still refuses the autopilot a team the library says can ask', () => {
-    expect(
-      resolveRunTarget(
-        [press(), { teamSlug: 'dev-team' }],
-        'autopilot',
-        () => false,
-      ),
-    ).toEqual({ kind: 'problem', reason: 'team-unattended' });
-  });
-
-  it('lets a USER start the same team', () => {
-    // The refusal is about nobody being there to answer, not about teams.
-    expect(
-      resolveRunTarget(
-        [press(), { teamSlug: 'dev-team' }, { agentKind: 'claude' }],
-        'user',
-      ),
-    ).toEqual({ kind: 'team', teamSlug: 'dev-team' });
-  });
-
-  it('distinguishes the two refusals by their sentence', () => {
-    // One reason for both is what made a card naming a team tell its user
-    // to "set an agent or team" — advice it had already followed.
-    expect(RUN_TARGET_PROBLEM_REASON['no-target']).not.toBe(
-      RUN_TARGET_PROBLEM_REASON['team-unattended'],
-    );
-    expect(RUN_TARGET_PROBLEM_CODE['no-target']).not.toBe(
-      RUN_TARGET_PROBLEM_CODE['team-unattended'],
-    );
-  });
+  it.each(['user', 'autopilot', 'manager'] as const)(
+    'resolves a card on a team for a start by %s: a team is never a refusal',
+    (startedBy) => {
+      expect(
+        resolveRunTarget(
+          [press(), { teamSlug: 'dev-team' }, { agentKind: 'claude' }],
+          startedBy,
+        ),
+      ).toEqual({ kind: 'team', teamSlug: 'dev-team' });
+    },
+  );
 
   it('lets a lower rung name the agent while a higher one is silent', () => {
     // The rung that DECIDES is the first that names a target — a press

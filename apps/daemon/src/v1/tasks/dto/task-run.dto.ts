@@ -78,7 +78,8 @@ export const startTaskRunSchema = z.object({
    * What a press may NOT decide is an unattended run's approval mode: an
    * autopilot start is forced to `auto` whatever arrives here or stands on
    * either row, because every other mode can stop and ask a human who is by
-   * definition not there. See `AUTOPILOT_APPROVAL`, which states why.
+   * definition not there. See `AUTOPILOT_APPROVAL`, which states why. A team
+   * runs every member in `auto` on any start from the board.
    */
   agentKind: AgentKindSchema.optional(),
   model: z.string().min(1).optional(),
@@ -116,9 +117,9 @@ export const startTaskRunSchema = z.object({
    * the service however faithfully the client sends it — and three controls
    * key off this one. The concurrency cap and the failure breaker refuse an
    * unattended start; `resolveRunTarget` forces the approval mode an unattended
-   * run must have, and refuses a team it could not force one for. Each is
-   * documented as the line the queue's own narrowing is only a convenience in
-   * front of, so each is inert while this is dropped at the edge.
+   * run must have. Each is documented as the line the queue's own narrowing is
+   * only a convenience in front of, so each is inert while this is dropped at
+   * the edge.
    */
   startedBy: TaskRunStarterSchema.exclude(['schedule'])
     .optional()

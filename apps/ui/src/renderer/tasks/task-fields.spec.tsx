@@ -219,6 +219,38 @@ describe('TaskRunConfigRows', () => {
     });
   });
 
+  it.each([
+    ['names itself', aTask({ teamSlug: 'review-team' }), noProject],
+    [
+      'takes from the project',
+      aTask({}),
+      { ...noProject, target: 'team:review-team' },
+    ],
+  ])(
+    'says every member of the team a card %s runs in auto-approve',
+    (_, value, project) => {
+      renderRunConfig({
+        value,
+        context: {
+          project,
+          teams: [{ slug: 'review-team', name: 'Review team' }],
+          agentsApi: null,
+          capabilitiesApi: null,
+        },
+      });
+
+      expect(el().textContent).toContain('auto-approve for every member');
+    },
+  );
+
+  it('says nothing of members for a card with no target or an agent', () => {
+    renderRunConfig({ value: aTask({ agentKind: 'claude' }) });
+    expect(el().textContent).not.toContain('for every member');
+
+    renderRunConfig({ value: aTask({}) });
+    expect(el().textContent).not.toContain('for every member');
+  });
+
   it('clears every per-CLI field when the target switches to a team', () => {
     const { onChange } = renderRunConfig({
       value: aTask({ agentKind: 'claude', model: 'opus', effort: 'high' }),

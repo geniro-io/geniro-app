@@ -7,6 +7,7 @@ import {
   ChatApprovalModeSchema,
   hasControlCharacters,
 } from '../agents/chat.types';
+import type { Run } from '../runs/entity/run.entity';
 import {
   type AgentKind,
   AgentKindSchema,
@@ -404,13 +405,14 @@ export const BlockedTaskSchema = z
         'run-target',
         'missing-team',
         'stopped',
+        'attached',
         'worktree',
         'overlay',
         'dependency',
       ])
       .meta({ id: 'BlockedTaskKind' })
       .describe(
-        "Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, worktree), the project's overrides on the team's page (overlay), or the cards it is blocked by reaching done (dependency)",
+        "Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, attached, worktree), the project's overrides on the team's page (overlay), or the cards it is blocked by reaching done (dependency)",
       ),
     retryInMs: z
       .number()
@@ -551,8 +553,8 @@ export interface ProjectQueueRaw {
    * autopilot starts from; the queue skips it unless that column is a waiting one.
    */
   finishedTaskIds: string[];
-  /** Cards linked by `attach_task` to a thread that is not archived. */
-  attachedTaskIds: string[];
+  /** The threads `attach_task` linked to cards, by card, archived ones left out. */
+  attachedRuns: ReadonlyMap<string, Run>;
   /**
    * Of those, the ones an INTERRUPTION stopped rather than the user, with its
    * cause (`Task.interruptedBy`) — the board says why such a card waits.

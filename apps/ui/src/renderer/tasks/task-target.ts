@@ -85,6 +85,9 @@ export function targetLabel(
   return teams.find((wf) => wf.slug === slug)?.name ?? slug;
 }
 
+/** What the Approval row of a board's run settings says while a team runs the card. */
+export const TEAM_APPROVAL_TEXT = 'auto-approve for every member';
+
 /**
  * Whether the project's model, effort and approval reach this card.
  *

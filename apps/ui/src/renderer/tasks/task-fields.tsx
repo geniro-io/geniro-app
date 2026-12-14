@@ -18,6 +18,7 @@ import { TargetSelect, type TargetTeam } from '../chats/target-select';
 import { HoverPopover } from '../components/hover-popover';
 import { InheritedTag } from '../components/inherited-tag';
 import { Button } from '../components/ui/button';
+import { Chip } from '../components/ui/chip';
 import { DateField } from '../components/ui/date-field';
 import { LoadingChip } from '../components/ui/loading-chip';
 import { Select } from '../components/ui/select';
@@ -40,6 +41,7 @@ import {
   type RunTargetFields,
   targetOf,
   targetPatch,
+  TEAM_APPROVAL_TEXT,
 } from './task-target';
 import { useRunConfigVocabulary } from './use-run-config-vocabulary';
 
@@ -606,6 +608,11 @@ export function TaskRunConfigRows({
           to be refused says the feature is broken, where its absence says
           the question does not arise. A graph's nodes each name their own
           model in the YAML. */}
+      {choice === null && effectiveTarget !== null ? (
+        <PropertyRow name="Approval">
+          <Chip>{TEAM_APPROVAL_TEXT}</Chip>
+        </PropertyRow>
+      ) : null}
       {choice === null ? null : (
         <>
           <PropertyRow name="Model">

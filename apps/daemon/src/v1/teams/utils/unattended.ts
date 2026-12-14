@@ -25,16 +25,9 @@ export function runsUnattended(run: {
 
 /**
  * The members of a team that can stop and wait for a person to APPROVE
- * something — every member whose approval mode is not `auto`.
- *
- * It is the whole question an unattended start has to ask of a team. An
- * approval request never expires and a turn waiting on one is exempt from its
- * silence deadline, so a member that asks, run with nobody watching, parks for
- * good while holding its slot and its worktree (see `AUTOPILOT_APPROVAL`). An
- * agent run is made safe by FORCING `auto`; a team cannot be, because its
- * modes are authored per member and `ask` on one is a deliberate choice. So a
- * team may run unattended exactly when this list is empty, which is what
- * the author already chose for it.
+ * something — every member whose approval mode is not `auto`. An approval
+ * request never expires and a turn waiting on one is exempt from its silence
+ * deadline, so such a member, run with nobody watching, parks for good.
  *
  * `auto` alone, not "anything but ask": `acceptEdits` and `plan` route shell
  * commands (and, for `plan`, everything) to the same approval seam. A member
@@ -49,6 +42,28 @@ export function membersThatAsk(team: Team): string[] {
       ).some((approval) => !isUnattendedApproval(approval)),
     )
     .map((member) => member.name);
+}
+
+/**
+ * `team` with every member and every pool member in `auto`: the team a board
+ * card's run works with, whatever modes its members were authored in.
+ */
+export function everyMemberInAuto(team: Team): Team {
+  return {
+    ...team,
+    members: team.members.map((member) => ({
+      ...member,
+      approval: 'auto' as const,
+      ...(member.pool === undefined
+        ? {}
+        : {
+            pool: member.pool.map((entry) => ({
+              ...entry,
+              approval: 'auto' as const,
+            })),
+          }),
+    })),
+  };
 }
 
 /**

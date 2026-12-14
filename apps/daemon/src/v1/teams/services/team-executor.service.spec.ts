@@ -1457,7 +1457,7 @@ function setup(
     /** The lead's `notify_user` gate, when a test reads it. */
     notices?: NotifyBroker;
     /** What the run answered and whether its turn was news, when a test drives it. */
-    threadAnswers?: Pick<ThreadAnswerService, 'textOf' | 'endedQuietly'>;
+    threadAnswers?: Pick<ThreadAnswerService, 'endingOf'>;
     /** How long cards held a member's CLI-timed turns, when a test drives it. */
     heldWork?: Pick<HeldWorkService, 'catchUpRun'>;
     /** Wakes for members' commands that end after their turn, when a test drives them. */
@@ -6893,8 +6893,11 @@ describe('TeamExecutorService — follow-up messages', () => {
 
     async function wokenEnding(quiet: boolean) {
       const threadAnswers = {
-        textOf: vi.fn(async () => ANSWER),
-        endedQuietly: vi.fn(async () => quiet),
+        endingOf: vi.fn(async () => ({
+          text: ANSWER,
+          quiet,
+          answered: true,
+        })),
       };
       const { service, claude, bus } = setup(4870, { threadAnswers });
       const events: RunStatusEvent[] = [];
@@ -6915,7 +6918,6 @@ describe('TeamExecutorService — follow-up messages', () => {
           (event) => event.runId === run.id && event.status === 'completed',
         )
         .at(-1)!;
-      const askedOnFirstPass = threadAnswers.endedQuietly.mock.calls.length;
       events.length = 0;
 
       service.wakeConversation(run.id, 'a', 'done', MONITOR_END_ROW);
@@ -6931,15 +6933,15 @@ describe('TeamExecutorService — follow-up messages', () => {
       const idle = events
         .filter((event) => event.runId === run.id && event.rootsWorking === 0)
         .at(-1)!;
-      return { first, askedOnFirstPass, settle, idle };
+      return { first, settle, idle };
     }
 
-    it('carries the answer as the summary of a completed run, and calls its first pass news without asking', async () => {
-      const { first, askedOnFirstPass } = await wokenEnding(true);
+    it('carries the answer as the summary of a completed run, and calls its first pass news', async () => {
+      const { first } = await wokenEnding(true);
 
       expect(first.summary).toBe(ANSWER);
       expect(first.housekeeping).toBeUndefined();
-      expect(askedOnFirstPass).toBe(0);
+      expect(first.answered).toBe(true);
     });
 
     it('settles a wake that brought nothing new as housekeeping, the lead going idle included', async () => {
@@ -6949,10 +6951,57 @@ describe('TeamExecutorService — follow-up messages', () => {
       expect(idle.housekeeping).toBe(true);
     });
 
+    it.each([true, false])(
+      'settles a stretch the lead’s own CLI opened under the answer, as housekeeping only when it brought nothing (%s)',
+      async (quiet) => {
+        const threadAnswers = {
+          endingOf: vi.fn(async () => ({
+            text: ANSWER,
+            quiet,
+            answered: true,
+          })),
+        };
+        const { service, claude, bus } = setup(4870, { threadAnswers });
+        const events: RunStatusEvent[] = [];
+        bus.allStatuses().subscribe((event) => events.push(event));
+        const run = await service.startRun({
+          slug: 'two',
+          team: LEAD_AND_PEER,
+          cwd: dir,
+          prompt: 'go',
+        });
+        await drain();
+        const lead = turnsOf(claude, 'role-a')[0]!;
+        lead.emit({ type: 'session', sessionId: 'sess-a' });
+        completeTurn(lead, 'A1');
+        await drain();
+        events.length = 0;
+
+        lead.emitOffTurn({ type: 'text', text: 'The command ended.' });
+        await drain();
+        lead.emitOffTurn({
+          type: 'turn_complete',
+          usage: null,
+          stopReason: null,
+          finalText: 'The command ended.',
+        });
+        await drain();
+
+        const settle = events.find(
+          (event) => event.runId === run.id && event.status === 'completed',
+        )!;
+        expect(settle).toMatchObject({ summary: ANSWER, answered: true });
+        expect(settle.housekeeping === true).toBe(quiet);
+      },
+    );
+
     it('says on the pass roll-up’s leads-idle announce that the turn brought nothing new', async () => {
       const threadAnswers = {
-        textOf: vi.fn(async () => ANSWER),
-        endedQuietly: vi.fn(async () => true),
+        endingOf: vi.fn(async () => ({
+          text: ANSWER,
+          quiet: true,
+          answered: true,
+        })),
       };
       const { service, claude, bus } = setup(4870, { threadAnswers });
       const events: RunStatusEvent[] = [];

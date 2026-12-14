@@ -651,6 +651,8 @@ export interface RunStatusEvent {
    * are never loaded here, and that is precisely the chat a banner is for.
    */
   housekeeping?: boolean;
+  /** True when the agent had said its work is done by this ending. */
+  answered?: boolean;
   /**
    * True when this status is being handed BACK rather than newly reached — the
    * delegate lease expiring over a run that had already settled. Absent on
@@ -812,6 +814,7 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     notify,
     preview,
     housekeeping,
+    answered,
     hostTurn,
     restored,
     noTerminalItem,
@@ -991,6 +994,7 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     // is — a skewed value leaves the line where it was.
     ...(typeof preview === 'string' && preview !== '' ? { preview } : {}),
     ...(housekeeping === true ? { housekeeping: true } : {}),
+    ...(answered === true ? { answered: true } : {}),
     ...(hostTurn === true ? { hostTurn: true } : {}),
     ...(restored === true ? { restored: true } : {}),
     ...(noTerminalItem === true ? { noTerminalItem: true } : {}),

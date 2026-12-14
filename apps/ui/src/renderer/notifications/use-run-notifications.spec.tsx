@@ -34,9 +34,13 @@ const shellsOpenOf = (run: Row): number => run.shellsOpen;
 function Probe({
   runs,
   notices,
+  quiet,
+  answered,
 }: {
   runs: readonly Row[];
   notices: readonly AgentNotice[];
+  quiet?: ReadonlySet<string>;
+  answered?: ReadonlySet<string>;
 }): null {
   useRunNotifications({
     runs,
@@ -44,6 +48,8 @@ function Probe({
     labelOf,
     awaitingOf,
     shellsOpenOf,
+    quiet,
+    answered,
     notices,
     activeRunId: null,
   });
@@ -127,6 +133,29 @@ describe('useRunNotifications', () => {
     show('completed', 0);
     expect(notify).toHaveBeenCalledTimes(2);
     expect(notify.mock.calls[1]![0]).not.toHaveProperty('retractable');
+  });
+
+  it('leaves the answer’s banner standing, and posts no other, while the agent tidies up after the command', () => {
+    const only = new Set(['r1']);
+    const read = (status: RunStatusKind, shellsOpen: number, quiet = false) =>
+      act(() =>
+        root.render(
+          <Probe
+            runs={[{ id: 'r1', status, shellsOpen }]}
+            notices={[]}
+            answered={only}
+            quiet={quiet ? only : undefined}
+          />,
+        ),
+      );
+    read('running', 1);
+    read('completed', 1);
+    read('running', 0);
+    read('completed', 0, true);
+
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0]![0]).not.toHaveProperty('retractable');
+    expect(retractNotification).not.toHaveBeenCalled();
   });
 
   it('leaves the banner standing while nothing reopens the run', () => {

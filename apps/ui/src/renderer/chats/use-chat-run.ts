@@ -258,6 +258,24 @@ function keepFresherRows(
   });
 }
 
+/** The set with `id` in it or out of it, the same set when nothing moves. */
+function withMember(
+  set: ReadonlySet<string>,
+  id: string,
+  isIn: boolean,
+): ReadonlySet<string> {
+  if (set.has(id) === isIn) {
+    return set;
+  }
+  const next = new Set(set);
+  if (isIn) {
+    next.add(id);
+  } else {
+    next.delete(id);
+  }
+  return next;
+}
+
 /** A stage write moves no `updatedAt`; only the progress' `rev` orders two copies. */
 function laterStages(
   held: ChatRun['stages'],
@@ -625,6 +643,8 @@ export interface ChatRunState {
    */
   delegatesOut: ReadonlySet<string>;
   settleSummaries: ReadonlyMap<string, string | null>;
+  /** The runs whose agent had said its work is done by their last settle. */
+  answeredSettles: ReadonlySet<string>;
   /**
    * The runs whose LAST settle is not news — cleared the moment a run goes back
    * to work, so a quiet ending cannot also silence the next one.
@@ -1127,6 +1147,10 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   const [settleSummaries, setSettleSummaries] = useState<
     ReadonlyMap<string, string | null>
   >(new Map());
+  /** See {@link ChatRunState.answeredSettles}. */
+  const [answeredSettles, setAnsweredSettles] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
   /**
    * The runs whose LAST settle is not worth interrupting the user for.
    *
@@ -2853,6 +2877,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       if (event.summary !== undefined) {
         const said = event.summary;
         setSettleSummaries((prev) => new Map(prev).set(event.runId, said));
+        setAnsweredSettles((prev) =>
+          withMember(prev, event.runId, event.answered === true),
+        );
       }
       // The agent asking to be heard — queued BEFORE the row update, like the
       // summary, so a notice and the settle that may follow it are handled in
@@ -2871,18 +2898,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // an activity announce and must leave the reading alone, while a settle
       // that did real work clears the flag its predecessor may have set.
       const rememberQuiet = (quiet: boolean): void =>
-        setQuietSettles((prev) => {
-          if (prev.has(event.runId) === quiet) {
-            return prev;
-          }
-          const next = new Set(prev);
-          if (quiet) {
-            next.add(event.runId);
-          } else {
-            next.delete(event.runId);
-          }
-          return next;
-        });
+        setQuietSettles((prev) => withMember(prev, event.runId, quiet));
       // A team's leads all going idle is read as its ending (`teamLeadsDone`),
       // so that announce says whether it was news, as a settle does.
       if (event.status === null && event.rootsWorking === 0) {
@@ -3961,6 +3977,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     shellsOut,
     delegatesOut,
     settleSummaries,
+    answeredSettles,
     quietSettles,
     settleOwed,
     offScopeRuns,

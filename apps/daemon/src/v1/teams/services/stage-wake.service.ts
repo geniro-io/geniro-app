@@ -12,7 +12,7 @@ import { StageService } from './stage.service';
 import { TeamExecutorService } from './team-executor.service';
 
 const ANSWER_STANDS =
-  "What you already told the user stands on this thread's card: do not repeat it or point back to it. When the stage is done, move it and end with one short line; when it cannot move, say what blocks it or what you need from the user.";
+  'What you already told the user stands on this thread\'s card: do not repeat it or point back to it. When the stage is done, move it and end with one short line, which you do not mark as the answer; when it cannot move, say what blocks it or what you need from the user. Only when this turn itself gives the user an answer they have not had yet, mark it: record_outcome({answer: "final"}) as your last tool call, then the whole answer in one message.';
 
 export interface UserStageMove {
   progress: StageProgress;

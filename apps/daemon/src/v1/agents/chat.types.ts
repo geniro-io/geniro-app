@@ -7167,6 +7167,8 @@ export interface HostRowWire {
    * `apps/ui/src/renderer/chats/system-payload.ts`.
    */
   lateResult?: true;
+  /** The turn only tells the agent that a background command of its own ended. */
+  commandEnd?: true;
   callId?: string;
   /** The callee conversation the monitor belongs to — what a restart's note is owed to. */
   conversationId?: string;
@@ -9337,7 +9339,7 @@ export interface RunStatusEvent {
   /**
    * True when the turn that reached this status brought the user nothing: the
    * CLI's own context compaction alone, or a turn geniro opened that only closed
-   * a stage or repeated what was said (`ThreadAnswerService.endedQuietly`).
+   * a stage or repeated what was said (`ThreadAnswerService.endingOf`).
    * Absent on every other announce, settle or not; also said on a team's
    * leads-idle announce (`rootsWorking: 0`).
    *
@@ -9359,6 +9361,13 @@ export interface RunStatusEvent {
    * doing real work, which must still announce itself.
    */
   housekeeping?: boolean;
+  /**
+   * True when the agent had said its work is done by the end of this turn: it
+   * marked its answer or recorded the thread's outcome since the user last
+   * wrote. A command it left running is then not what it waits for, so the
+   * client posts this ending as final rather than provisionally.
+   */
+  answered?: boolean;
   /**
    * True when this status is being HANDED BACK rather than newly reached —
    * absent on every other announce.

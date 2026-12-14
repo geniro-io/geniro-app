@@ -1891,6 +1891,7 @@ export function Chats({
     shellsOut,
     delegatesOut,
     settleSummaries,
+    answeredSettles,
     quietSettles,
     settleOwed,
     offScopeRuns,
@@ -11243,6 +11244,7 @@ export function Chats({
     // Its ending is announced provisionally and withdrawn if the run resumes.
     // The same reading the badge uses for its own shells word — see the hook.
     shellsOpenOf: runShellsOpen,
+    answered: answeredSettles,
     // What the agent said itself, with `notify_user` — posted in its words, in
     // place of the plain ending.
     notices: agentNotices,

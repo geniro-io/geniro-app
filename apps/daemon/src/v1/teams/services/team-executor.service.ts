@@ -1531,7 +1531,7 @@ export class TeamExecutorService
       /** Null for a stretch inside a call still open: the member stays running. */
       restoreTo: NodeOutcome | null;
       /** Lets go of the run this stretch holds open; null when it holds none. */
-      release: (() => void) | null;
+      release: ((quiet?: boolean) => void) | null;
     }
   >();
 
@@ -2424,12 +2424,16 @@ export class TeamExecutorService
     runId: string,
     status: RunStatus,
     quiet: boolean,
-  ): Promise<Pick<RunStatusAnnounce, 'summary' | 'housekeeping'>> {
+  ): Promise<Pick<RunStatusAnnounce, 'summary' | 'housekeeping' | 'answered'>> {
     if (status !== 'completed') {
       return {};
     }
-    const summary = (await this.threadAnswers?.textOf(runId)) ?? null;
-    return { summary, ...(quiet ? { housekeeping: true } : {}) };
+    const ending = await this.threadAnswers?.endingOf(runId);
+    return {
+      summary: ending?.text ?? null,
+      ...(quiet ? { housekeeping: true } : {}),
+      ...(ending?.answered === true ? { answered: true } : {}),
+    };
   }
 
   /**
@@ -6977,7 +6981,9 @@ export class TeamExecutorService
      * Null when the run must not wake (stopped, archived, or claimed by the
      * next pass); otherwise what lets go, once.
      */
-    const holdRunForStretch = async (): Promise<(() => void) | null> => {
+    const holdRunForStretch = async (): Promise<
+      ((quiet?: boolean) => void) | null
+    > => {
       if (cancelRequested) {
         return null;
       }
@@ -6997,14 +7003,14 @@ export class TeamExecutorService
         }
       }
       let held = true;
-      const release = (): void => {
+      const release = (quiet = false): void => {
         if (!held) {
           return;
         }
         held = false;
         stretchHolds.delete(release);
         liveSubTurns -= 1;
-        enqueue(() => finishRunIfSettled());
+        enqueue(() => finishRunIfSettled(false, quiet));
       };
       stretchHolds.add(release);
       return release;
@@ -7121,7 +7127,12 @@ export class TeamExecutorService
       try {
         await writeStretchEnding(held, endedByRow);
       } finally {
-        held.release?.();
+        held.release?.(
+          endedByRow &&
+            held.callId === null &&
+            leadIds.has(held.memberId) &&
+            (await this.threadAnswers?.endingOf(runId))?.quiet === true,
+        );
       }
     };
 
@@ -11334,7 +11345,7 @@ export class TeamExecutorService
             const quiet =
               outcome === 'completed' &&
               leadIds.has(node.id) &&
-              (await this.threadAnswers?.endedQuietly(runId)) === true;
+              (await this.threadAnswers?.endingOf(runId))?.quiet === true;
             liveSubTurns -= 1;
             try {
               await finishRunIfSettled(monitorProgress, quiet);

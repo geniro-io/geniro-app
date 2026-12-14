@@ -103,13 +103,21 @@ function lineStartingWith(prefix: string): string {
   return line;
 }
 
-/** The preamble's opening section: everything before its display heading. */
+/** The preamble's opening section: everything before the one on marking the answer. */
 function questionsSectionOf(preamble: string): string {
-  const end = preamble.indexOf('## How your response is displayed');
+  const end = preamble.indexOf('## Marking your answer');
   if (end < 0) {
-    throw new Error('the preamble has no display section');
+    throw new Error('the preamble has no section after the questions');
   }
   return preamble.slice(0, end);
+}
+
+/** The section on marking the answer, right after the questions one. */
+function answerSectionOf(preamble: string): string {
+  return preamble.slice(
+    preamble.indexOf('## Marking your answer'),
+    preamble.indexOf('## How your response is displayed'),
+  );
 }
 
 /** The preamble from its tools heading on. */
@@ -453,16 +461,21 @@ describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
   });
 
   it('tells the agent to mark its answer with record_outcome and to write nothing that points back to it', () => {
-    const line = lineStartingWith(`- \`${HOST_GOALS_TOOL}\``);
+    const classic = answerSectionOf(GENIRO_UI_PREAMBLE);
+    const code = answerSectionOf(GENIRO_UI_PREAMBLE_CODE_MODE);
 
-    expect(line).toContain(
-      `\`${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\``,
+    expect(classic).toContain(
+      `Make this your last tool call: \`${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\``,
     );
-    expect(line).toContain('nothing written after it');
-    expect(line).toContain(
-      "in the same call as the thread's outcome when you record both",
+    expect(code).toContain(
+      `\`return await geniro.${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\``,
     );
-    expect(line).toContain('never write "see above"');
+    for (const section of [classic, code]) {
+      expect(section).toContain('on EVERY turn that gives the user');
+      expect(section).toContain('Nothing comes after it.');
+      expect(section).toContain('Never write "see above"');
+      expect(section).toContain('mark again only when the news changes');
+    }
   });
 
   it('sends a wait on slow output to monitor rather than a sleep loop', () => {

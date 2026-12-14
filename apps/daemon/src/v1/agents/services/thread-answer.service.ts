@@ -14,8 +14,10 @@ import { asRecord, parseJsonColumn } from '../utils/json-util';
 import { messageText } from '../utils/message-preview';
 import {
   type AgentMessage,
+  finalMessageOf,
   foldThreadTail,
   type ThreadTailReading,
+  WAKE_ROW_KINDS,
   wakeKindOf,
 } from '../utils/thread-answer';
 
@@ -30,15 +32,27 @@ const FIRST_READ: ReadDepth = { messages: 24, calls: 120 };
 const DEEP_READ: ReadDepth = { messages: 300, calls: 1200 };
 /** How many turn ends after an outcome are looked at for one that brought news. */
 const TURN_ENDS_READ = 24;
+/** How many marks made since the user last wrote are looked at for one that names a message. */
+const MARKS_READ = 4;
+/** How many rows of one kind between a mark and its turn's end are read for the message it names. */
+const MARKED_TURN_ROWS = 8;
 /** A notification shows a line of it; the rest would only weigh on every announce. */
 const NOTICE_MAX_CHARS = 2000;
 /** How many threads' newest stretches are kept; a finished thread's never changes. */
 const READINGS_KEPT = 600;
 
+const NOTHING_SAID: ThreadEnding = {
+  text: null,
+  quiet: false,
+  answered: false,
+};
+
 const TURN_END_KINDS = ['turn_complete', 'turn_cancelled', 'error'] as const;
 
 interface ThreadReading extends ThreadTailReading {
   answer: ThreadAnswer | null;
+  /** The agent said its work is done since the user last wrote. */
+  declared: boolean;
 }
 
 interface Mark {
@@ -48,8 +62,25 @@ interface Mark {
 
 interface Head {
   userSeq: number | null;
-  mark: Mark | null;
+  /** In seq order. */
+  marks: Mark[];
   messages: AgentMessage[];
+}
+
+/** A mark whose message is written, and that message. */
+interface NamedMark {
+  seq: number;
+  message: AgentMessage;
+}
+
+/** What a thread's newest turn ended with, for whoever is not looking at it. */
+export interface ThreadEnding {
+  /** The thread's answer; null when there is none or it could not be read. */
+  text: string | null;
+  /** The turn brought the user nothing new, so its end is no news either. */
+  quiet: boolean;
+  /** The agent had said its work is done, so a command still running is not what it waits for. */
+  answered: boolean;
 }
 
 /** The end of one of the thread's own turns, never the row a team run closes its pass with. */
@@ -62,11 +93,22 @@ function isOwnTurnEnd(row: OwnFlowRow): boolean {
   );
 }
 
-function markOf(row: OwnFlowRow): Mark | null {
+function endsTurn(row: OwnFlowRow): boolean {
+  return (
+    (TURN_END_KINDS as readonly string[]).includes(row.kind) &&
+    isOwnTurnEnd(row)
+  );
+}
+
+function isWakeRow(row: OwnFlowRow): boolean {
+  return (WAKE_ROW_KINDS as readonly string[]).includes(row.kind);
+}
+
+function markOf(row: OwnFlowRow): Mark[] {
   const message = AnswerMessageSchema.safeParse(
     asRecord(parseJsonColumn(row.payload))?.message,
   );
-  return message.success ? { seq: row.seq, message: message.data } : null;
+  return message.success ? [{ seq: row.seq, message: message.data }] : [];
 }
 
 function spoken(row: OwnFlowRow): AgentMessage[] {
@@ -177,42 +219,38 @@ export class ThreadAnswerService {
   }
 
   /**
-   * Whether the thread's newest turn brought the user nothing new, so its end
-   * is no news either. False when it cannot be told.
+   * What the thread's newest turn ended with. A reading that fails says
+   * nothing: no text, and an ending that is news.
    */
-  async endedQuietly(runId: string): Promise<boolean> {
+  async endingOf(runId: string): Promise<ThreadEnding> {
     try {
-      const ends = (
+      const reading = (await this.read([runId])).get(runId);
+      if (reading === undefined) {
+        return NOTHING_SAID;
+      }
+      const [before, last] = (
         await this.itemDao.ownFlowRows([
           { runId, kind: 'turn_complete', newest: 4 },
         ])
-      ).filter(isOwnTurnEnd);
-      const [before, last] = ends.slice(-2);
-      if (before === undefined || last === undefined) {
-        return false;
-      }
-      const reading = (await this.read([runId])).get(runId);
-      return reading?.quiet(before.seq, last.seq) === true;
+      )
+        .filter(isOwnTurnEnd)
+        .slice(-2);
+      return {
+        text:
+          reading.answer === null
+            ? null
+            : redactSecrets(reading.answer.text).slice(0, NOTICE_MAX_CHARS),
+        quiet:
+          before !== undefined &&
+          last !== undefined &&
+          reading.quiet(before.seq, last.seq),
+        answered: reading.declared,
+      };
     } catch (error) {
       this.logger.warn(
-        `run ${runId}: could not tell whether its last turn was news: ${error instanceof Error ? error.message : String(error)}`,
+        `run ${runId}: could not read how its last turn ended: ${error instanceof Error ? error.message : String(error)}`,
       );
-      return false;
-    }
-  }
-
-  /** The thread's answer as a notification says it; null when there is none or it could not be read. */
-  async textOf(runId: string): Promise<string | null> {
-    try {
-      const text = (await this.answersOf([runId])).get(runId)?.text;
-      return text === undefined
-        ? null
-        : redactSecrets(text).slice(0, NOTICE_MAX_CHARS);
-    } catch (error) {
-      this.logger.warn(
-        `run ${runId}: could not read its answer: ${error instanceof Error ? error.message : String(error)}`,
-      );
-      return null;
+      return NOTHING_SAID;
     }
   }
 
@@ -234,7 +272,8 @@ export class ThreadAnswerService {
       }
     }
     const stale = await this.heads([...changed.keys()], FIRST_READ, txEm);
-    const tails = await this.foldTails(stale, FIRST_READ, txEm);
+    const named = await this.namedMarks(stale, txEm);
+    const tails = await this.foldTails(stale, named, FIRST_READ, txEm);
     const longWatched = [...tails]
       .filter(
         ([runId, tail]) =>
@@ -244,23 +283,23 @@ export class ThreadAnswerService {
       .map(([runId]) => runId);
     const deeper = await this.foldTails(
       await this.heads(longWatched, DEEP_READ, txEm),
+      named,
       DEEP_READ,
       txEm,
     );
-    const marked = await this.markedMessages(stale, txEm);
     for (const runId of stale.keys()) {
       const tail = deeper.get(runId) ?? tails.get(runId)!;
       const { fresh } = tail;
-      const mark = marked.get(runId) ?? null;
+      const answer = named.get(runId)?.at(-1)?.message ?? null;
       const reading: ThreadReading = {
         ...tail,
         answer:
-          mark !== null
+          answer !== null
             ? {
-                ...mark,
+                ...answer,
                 marked: true,
                 later:
-                  fresh !== null && fresh.seq > mark.seq ? fresh.text : null,
+                  fresh !== null && fresh.seq > answer.seq ? fresh.text : null,
               }
             : fresh === null
               ? null
@@ -295,7 +334,7 @@ export class ThreadAnswerService {
         runIds.flatMap((runId): OwnFlowWindow[] => [
           { runId, kind: 'message', role: 'user', newest: 1 },
           { runId, kind: 'message', role: 'assistant', newest: depth.messages },
-          { runId, kind: 'answer_mark', newest: 1 },
+          { runId, kind: 'answer_mark', newest: MARKS_READ },
         ]),
         txEm,
       ),
@@ -304,13 +343,16 @@ export class ThreadAnswerService {
       runIds.map((runId) => {
         const own = rows.get(runId) ?? [];
         const userSeq = own.find((row) => row.role === 'user')?.seq ?? null;
-        const markRow = own.find((row) => row.kind === 'answer_mark');
-        const mark = markRow === undefined ? null : markOf(markRow);
         return [
           runId,
           {
             userSeq,
-            mark: mark !== null && mark.seq > (userSeq ?? -1) ? mark : null,
+            marks: own
+              .filter(
+                (row) =>
+                  row.kind === 'answer_mark' && row.seq > (userSeq ?? -1),
+              )
+              .flatMap(markOf),
             messages: own
               .filter((row) => row.kind === 'message' && row.role !== 'user')
               .flatMap(spoken),
@@ -322,14 +364,20 @@ export class ThreadAnswerService {
 
   private async foldTails(
     stale: ReadonlyMap<string, Head>,
+    named: ReadonlyMap<string, readonly NamedMark[]>,
     depth: ReadDepth,
     txEm?: EntityManager,
-  ): Promise<Map<string, ThreadTailReading>> {
+  ): Promise<Map<string, Omit<ThreadReading, 'answer'>>> {
     const rows = byRun(
       await this.itemDao.ownFlowRows(
         [...stale].flatMap(([runId, head]): OwnFlowWindow[] =>
           (
-            ['system', 'tool_call', 'thread_outcome', 'answer_mark'] as const
+            [
+              ...WAKE_ROW_KINDS,
+              ...TURN_END_KINDS,
+              'tool_call',
+              'thread_outcome',
+            ] as const
           ).map((kind) => ({
             runId,
             kind,
@@ -343,54 +391,60 @@ export class ThreadAnswerService {
     return new Map(
       [...stale].map(([runId, head]) => {
         const own = rows.get(runId) ?? [];
-        const cutAt = (['system', 'tool_call'] as const).map((kind) => {
+        const declared = [
+          ...own
+            .filter((row) => row.kind === 'thread_outcome')
+            .map((row) => row.seq),
+          ...(named.get(runId) ?? []).map((mark) => mark.seq),
+        ];
+        const cutAt = [...WAKE_ROW_KINDS, 'tool_call'].map((kind) => {
           const ofKind = own.filter((row) => row.kind === kind);
           return ofKind.length < depth.calls ? -1 : ofKind[0]!.seq;
         });
         return [
           runId,
-          foldThreadTail({
-            userSeq: head.userSeq,
-            messages: head.messages,
-            wakes: own.flatMap((row) => {
-              const kind =
-                row.kind === 'system'
-                  ? wakeKindOf(parseJsonColumn(row.payload))
+          {
+            declared: declared.some((seq) => seq > (head.userSeq ?? -1)),
+            ...foldThreadTail({
+              userSeq: head.userSeq,
+              messages: head.messages,
+              wakes: own.flatMap((row) => {
+                const kind = isWakeRow(row)
+                  ? wakeKindOf(row.kind, parseJsonColumn(row.payload))
                   : null;
-              return kind === null ? [] : [{ seq: row.seq, kind }];
+                return kind === null ? [] : [{ seq: row.seq, kind }];
+              }),
+              calls: own.flatMap((row) =>
+                row.kind === 'tool_call'
+                  ? [{ seq: row.seq, name: row.toolName }]
+                  : [],
+              ),
+              declared,
+              ends: own.filter(endsTurn).map((row) => row.seq),
+              readFrom: Math.max(tailStart(head), ...cutAt),
             }),
-            calls: own.flatMap((row) =>
-              row.kind === 'tool_call'
-                ? [{ seq: row.seq, name: row.toolName }]
-                : [],
-            ),
-            declared: own
-              .filter(
-                (row) =>
-                  row.kind === 'thread_outcome' || row.kind === 'answer_mark',
-              )
-              .map((row) => row.seq),
-            readFrom: Math.max(tailStart(head), ...cutAt),
-          }),
+          },
         ];
       }),
     );
   }
 
   /**
-   * The message each thread's standing mark names: for `final` the last one
-   * its turn ended with — none while that turn runs — and for `previous` the
-   * last one before the mark. A mark the user wrote after marks nothing.
+   * The marks made since the user last wrote that name a message, oldest
+   * first. `previous` names the last message before the mark. `final` names
+   * the one its turn ended with ({@link finalMessageOf}): none while that turn
+   * runs, and none when it was stopped, failed or ended with no word after the
+   * mark, so an earlier mark still stands.
    *
    * TWIN PARSER: `markedAnswerIds` in
    * apps/ui/src/renderer/chats/answer-mark.ts, which labels the same message.
    */
-  private async markedMessages(
+  private async namedMarks(
     stale: ReadonlyMap<string, Head>,
     txEm?: EntityManager,
-  ): Promise<Map<string, AgentMessage>> {
+  ): Promise<Map<string, NamedMark[]>> {
     const marks = [...stale].flatMap(([runId, head]) =>
-      head.mark === null ? [] : [{ runId, ...head.mark }],
+      head.marks.map((mark) => ({ runId, ...mark })),
     );
     const ends = byRun(
       await this.itemDao.ownFlowRows(
@@ -407,22 +461,78 @@ export class ThreadAnswerService {
         txEm,
       ),
     );
-    const messages = await this.itemDao.ownFlowRows(
-      marks.flatMap(({ runId, seq, message }): OwnFlowWindow[] => {
-        const before =
+    const placed = marks.flatMap((mark) => {
+      if (mark.message === 'previous') {
+        return [{ ...mark, before: mark.seq }];
+      }
+      const end = ends
+        .get(mark.runId)
+        ?.find((row) => row.seq > mark.seq && isOwnTurnEnd(row));
+      return end?.kind === 'turn_complete'
+        ? [{ ...mark, before: end.seq }]
+        : [];
+    });
+    const rows = byRun(
+      await this.itemDao.ownFlowRows(
+        placed.flatMap(({ runId, seq, message, before }): OwnFlowWindow[] =>
           message === 'previous'
-            ? seq
-            : ends.get(runId)?.find(isOwnTurnEnd)?.seq;
-        return before === undefined
-          ? []
-          : [{ runId, kind: 'message', role: 'assistant', before, newest: 1 }];
-      }),
-      txEm,
-    );
-    return new Map(
-      messages.flatMap((row) =>
-        spoken(row).map((message) => [row.runId, message] as const),
+            ? [{ runId, kind: 'message', role: 'assistant', before, newest: 1 }]
+            : [
+                {
+                  runId,
+                  kind: 'message',
+                  role: 'assistant',
+                  after: seq,
+                  before,
+                  newest: MARKED_TURN_ROWS,
+                },
+                ...(['shell_info', 'subagent_info', 'tool_call'] as const).map(
+                  (kind) => ({
+                    runId,
+                    kind,
+                    after: seq,
+                    before,
+                    newest: MARKED_TURN_ROWS,
+                  }),
+                ),
+              ],
+        ),
+        txEm,
       ),
     );
+    const named = new Map<string, NamedMark[]>();
+    for (const { runId, seq, message, before } of placed) {
+      const own = (rows.get(runId) ?? []).filter((row) => row.seq < before);
+      const words = own.flatMap((row) =>
+        row.kind === 'message' ? spoken(row) : [],
+      );
+      const answer =
+        message === 'previous'
+          ? words.at(-1)
+          : finalMessageOf(
+              own
+                .filter((row) => row.seq > seq)
+                .flatMap((row): (AgentMessage | 'signal' | 'work')[] => {
+                  if (row.kind === 'message') {
+                    return spoken(row);
+                  }
+                  if (row.kind === 'tool_call') {
+                    return ['work'];
+                  }
+                  const wake = wakeKindOf(
+                    row.kind,
+                    parseJsonColumn(row.payload),
+                  );
+                  return wake === 'signal' ? ['signal'] : [];
+                }),
+            );
+      if (answer !== undefined && answer !== null) {
+        named.set(runId, [
+          ...(named.get(runId) ?? []),
+          { seq, message: answer },
+        ]);
+      }
+    }
+    return named;
   }
 }

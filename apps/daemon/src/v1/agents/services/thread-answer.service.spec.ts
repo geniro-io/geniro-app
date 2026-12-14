@@ -117,7 +117,7 @@ describe('ThreadAnswerService (in-memory sqlite)', () => {
       marked: false,
       later: null,
     });
-    expect(await service.textOf(RUN)).toBe(ANSWER);
+    expect((await service.endingOf(RUN)).text).toBe(ANSWER);
   });
 
   it('keeps a long table with links whole', async () => {
@@ -137,7 +137,7 @@ describe('ThreadAnswerService (in-memory sqlite)', () => {
     await ask(1, 'clear the cache');
 
     expect((await service.answersOf([RUN])).has(RUN)).toBe(false);
-    expect(await service.textOf(RUN)).toBeNull();
+    expect((await service.endingOf(RUN)).text).toBeNull();
   });
 
   it('never counts what a callee, a delegate or a callee’s tool did', async () => {
@@ -162,7 +162,7 @@ describe('ThreadAnswerService (in-memory sqlite)', () => {
     await end(5);
 
     expect((await answer())?.text).toBe('CI failed: 3 tests');
-    expect(await service.endedQuietly(RUN)).toBe(false);
+    expect((await service.endingOf(RUN)).quiet).toBe(false);
   });
 
   it('masks secrets in the text a notification says and cuts it at 2000 characters', async () => {
@@ -170,7 +170,7 @@ describe('ThreadAnswerService (in-memory sqlite)', () => {
     try {
       await say(1, `key sk-live-4242-secret ${'x'.repeat(5_000)}`);
 
-      const text = (await service.textOf(RUN))!;
+      const text = (await service.endingOf(RUN)).text!;
 
       expect(text).not.toContain('sk-live-4242-secret');
       expect(text).toHaveLength(2_000);
@@ -200,19 +200,48 @@ describe('ThreadAnswerService (in-memory sqlite)', () => {
     });
 
     it.each(['turn_cancelled', 'error'] as const)(
-      'with "final" is settled by a turn that ended on %s',
+      'with "final" marks nothing in a turn that ended on %s, and an earlier mark stands',
       async (kind) => {
         await say(1, 'Looking.');
         await mark(2, 'final');
-        await say(3, ANSWER);
+        await say(3, 'Half of an ans');
         await row(4, kind);
-        await tool(5, 'Bash');
-        await say(6, 'Fixed.');
 
-        expect((await answer())?.marked).toBe(true);
-        expect((await answer())?.seq).toBe(3);
+        expect((await answer())?.marked).toBe(false);
+        expect((await service.endingOf(RUN)).answered).toBe(false);
+
+        await mark(5, 'final');
+        await say(6, ANSWER);
+        await end(7);
+        await mark(8, 'final');
+        await row(9, kind);
+
+        expect(await answer()).toMatchObject({ seq: 6, marked: true });
       },
     );
+
+    it('with "final" marks nothing when its turn ended with no word after it', async () => {
+      await say(1, 'Looking at the numbers.');
+      await mark(2, 'final');
+      await end(3);
+
+      expect(await answer()).toMatchObject({ seq: 1, marked: false });
+    });
+
+    it('with "final" names the answer, not the shorter line on a sub-agent that ended in the same turn', async () => {
+      await mark(1, 'final');
+      await say(2, ANSWER);
+      await row(3, 'subagent_info', { id: 't1', backgroundOpen: false });
+      await say(4, 'The check ended too.');
+      await end(5);
+
+      expect(await answer()).toEqual({
+        seq: 2,
+        text: ANSWER,
+        marked: true,
+        later: null,
+      });
+    });
 
     it.each([{ insideTurn: true }, { stopReason: 'team_completed' }])(
       'with "final" is not settled by a turn end of %j',
@@ -341,11 +370,11 @@ describe('ThreadAnswerService (in-memory sqlite)', () => {
     });
   });
 
-  describe('endedQuietly', () => {
+  describe('endingOf, quiet', () => {
     it('is true for a turn that only closed a stage', async () => {
       await answerThenStageClose();
 
-      expect(await service.endedQuietly(RUN)).toBe(true);
+      expect((await service.endingOf(RUN)).quiet).toBe(true);
     });
 
     async function declaredThenWoken(...turn: (() => Promise<Item>)[]) {
@@ -364,7 +393,7 @@ describe('ThreadAnswerService (in-memory sqlite)', () => {
         () => end(6),
       );
 
-      expect(await service.endedQuietly(RUN)).toBe(true);
+      expect((await service.endingOf(RUN)).quiet).toBe(true);
     });
 
     it('is false for a turn that did real work', async () => {
@@ -374,7 +403,7 @@ describe('ThreadAnswerService (in-memory sqlite)', () => {
         () => end(7),
       );
 
-      expect(await service.endedQuietly(RUN)).toBe(false);
+      expect((await service.endingOf(RUN)).quiet).toBe(false);
     });
 
     it.each(['thread_outcome', 'answer_mark'] as const)(
@@ -386,7 +415,7 @@ describe('ThreadAnswerService (in-memory sqlite)', () => {
           () => end(7),
         );
 
-        expect(await service.endedQuietly(RUN)).toBe(false);
+        expect((await service.endingOf(RUN)).quiet).toBe(false);
       },
     );
 
@@ -394,20 +423,20 @@ describe('ThreadAnswerService (in-memory sqlite)', () => {
       await say(1, ANSWER);
       await end(2);
 
-      expect(await service.endedQuietly(RUN)).toBe(false);
+      expect((await service.endingOf(RUN)).quiet).toBe(false);
 
       await answerThenStageClose();
       vi.spyOn(dao, 'ownFlowRows').mockRejectedValueOnce(new Error('disk'));
 
-      expect(await service.endedQuietly(RUN)).toBe(false);
+      expect((await service.endingOf(RUN)).quiet).toBe(false);
     });
   });
 
-  it('answers textOf with null when the rows cannot be read', async () => {
+  it('says nothing of an ending when the rows cannot be read', async () => {
     await say(1, ANSWER);
     vi.spyOn(dao, 'ownFlowRows').mockRejectedValueOnce(new Error('disk'));
 
-    expect(await service.textOf(RUN)).toBeNull();
+    expect((await service.endingOf(RUN)).text).toBeNull();
   });
 
   it('reads no rows for an unchanged thread, and reads it again after any new row', async () => {
@@ -441,7 +470,7 @@ describe('ThreadAnswerService (in-memory sqlite)', () => {
     await say(7, 'Still green.');
     await end(8);
     expect((await answer())?.later).toBeNull();
-    expect(await service.endedQuietly(RUN)).toBe(true);
+    expect((await service.endingOf(RUN)).quiet).toBe(true);
   });
 
   it("keeps an outcome recorded before its answer current through a monitor's line", async () => {
@@ -509,5 +538,72 @@ describe('ThreadAnswerService (in-memory sqlite)', () => {
     await say(7, 'Stage review closed.');
     await end(8);
     expect((await answer())?.text).toBe('Stage review closed.');
+  });
+
+  describe('a turn the CLI opens by itself when background work ended', () => {
+    const REMARK =
+      'The indexing command ended. Nothing in it changes the answer, which stands above, so there is nothing more to do here.';
+
+    it.each([
+      ['a marked answer', 'answer_mark', { message: 'final', nodeId: 'agent' }],
+      ['a recorded outcome', 'thread_outcome', {}],
+    ] as const)(
+      'changes nothing after %s, however long its line is',
+      async (_what, kind, payload) => {
+        await ask(1, 'Is it done?');
+        await row(2, kind, payload);
+        await say(3, 'Yes, done.');
+        await end(4);
+        const before = await answer();
+
+        await row(5, 'shell_info', { id: 't1', workId: 'b1' });
+        await say(6, REMARK);
+        await end(7);
+
+        expect(before?.text).toBe('Yes, done.');
+        expect(await answer()).toEqual(before);
+        expect(await service.newsTurnAfter(new Map([[RUN, 2]]))).toEqual(
+          new Map(),
+        );
+        expect(await service.endingOf(RUN)).toEqual({
+          text: 'Yes, done.',
+          quiet: true,
+          answered: true,
+        });
+      },
+    );
+
+    it('is the answer when the agent was only waiting for it', async () => {
+      await ask(1, 'run the checks');
+      await say(2, 'Waiting for the checks to finish before I answer you.');
+      await end(3);
+      await row(4, 'shell_info', { id: 't1', workId: 'b1' });
+      await say(5, 'All 40 passed.');
+      await end(6);
+
+      expect((await answer())?.text).toBe('All 40 passed.');
+      expect(await service.endingOf(RUN)).toEqual({
+        text: 'All 40 passed.',
+        quiet: false,
+        answered: false,
+      });
+    });
+
+    it('is news when it marks a new answer', async () => {
+      await ask(1, 'count the rows');
+      await mark(2, 'final');
+      await say(3, 'The first count found 30 rows, over both tables.');
+      await end(4);
+      await row(5, 'shell_info', { id: 't1', workId: 'b1' });
+      await mark(6, 'final');
+      await say(7, 'It is 42.');
+      await end(8);
+
+      expect(await service.endingOf(RUN)).toEqual({
+        text: 'It is 42.',
+        quiet: false,
+        answered: true,
+      });
+    });
   });
 });

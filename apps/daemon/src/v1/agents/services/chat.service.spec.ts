@@ -1374,7 +1374,7 @@ function setup(
     /** How long cards held a chat's CLI-timed turns, when a case drives it. */
     heldWork?: Pick<HeldWorkService, 'catchUpRun'>;
     /** What the chat answered and whether its turn was news, when a case drives it. */
-    threadAnswers?: Pick<ThreadAnswerService, 'textOf' | 'endedQuietly'>;
+    threadAnswers?: Pick<ThreadAnswerService, 'endingOf'>;
   } = {},
 ) {
   const runDao = new FakeRunDao();
@@ -21659,8 +21659,11 @@ describe('ChatService — the settle of a turn and the thread’s answer', () =>
 
   async function settleOf(quiet: boolean, hostRow: HostRowWire | undefined) {
     const threadAnswers = {
-      textOf: vi.fn(async () => ANSWER),
-      endedQuietly: vi.fn(async () => quiet),
+      endingOf: vi.fn(async () => ({
+        text: ANSWER,
+        quiet,
+        answered: true,
+      })),
     };
     const { service, claude, statuses } = setup({ threadAnswers });
     const run = await service.createChat({
@@ -21706,11 +21709,54 @@ describe('ChatService — the settle of a turn and the thread’s answer', () =>
     expect(readAttention(settle, NO_ATTENTION_MEMORY).earns).toBe(true);
   });
 
-  it('never asks whether the user’s own turn was quiet', async () => {
-    const { settle, threadAnswers } = await settleOf(true, undefined);
+  it('settles the user’s own turn as news that says its agent is done', async () => {
+    const { settle } = await settleOf(false, undefined);
 
-    expect(threadAnswers.endedQuietly).not.toHaveBeenCalled();
+    expect(settle).toMatchObject({ summary: ANSWER, answered: true });
     expect(settle.housekeeping).not.toBe(true);
-    expect(settle.summary).toBe(ANSWER);
   });
+
+  it.each([true, false])(
+    'settles a turn the CLI opened by itself under the thread’s answer, as housekeeping only when it brought nothing (%s)',
+    async (quiet) => {
+      const threadAnswers = {
+        endingOf: vi.fn(async () => ({ text: ANSWER, quiet, answered: true })),
+      };
+      const { service, claude, statuses } = setup({ threadAnswers });
+      const run = await service.createChat({
+        agentKind: 'claude',
+        cwd: process.cwd(),
+      });
+      await service.sendMessage(run.id, 'go', []);
+      await drain();
+      claude.emit({
+        type: 'turn_complete',
+        usage: null,
+        stopReason: null,
+        finalText: null,
+      });
+      claude.finish();
+      await drain();
+      statuses.length = 0;
+
+      claude.sessions[0]!.onBetweenTurnEvent!({
+        type: 'text',
+        text: 'The command ended.',
+      });
+      await drain();
+      claude.sessions[0]!.onBetweenTurnEvent!({
+        type: 'turn_complete',
+        usage: null,
+        stopReason: null,
+        finalText: null,
+      });
+      await drain();
+
+      const settle = statuses.find(
+        (event) => event.runId === run.id && event.status === 'completed',
+      )!;
+      expect(settle).toMatchObject({ summary: ANSWER, answered: true });
+      expect(settle.housekeeping === true).toBe(quiet);
+    },
+  );
 });

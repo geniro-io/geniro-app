@@ -5536,7 +5536,16 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // terminal event it existed for want of.
       this.clearDelegateLease(runId);
       if (this.offTurnRuns.delete(runId)) {
-        await this.setRunStatus(em, runId, settled);
+        const ending =
+          settled === 'completed'
+            ? await this.threadAnswers?.endingOf(runId)
+            : undefined;
+        await this.setRunStatus(em, runId, settled, {
+          summary:
+            event.type === 'error' ? event.message : (ending?.text ?? null),
+          housekeeping: ending?.quiet === true,
+          answered: ending?.answered === true,
+        });
         // A continuation the CLI opened by itself grows the context as much as
         // a turn the user sent, so it is checked on the same terms.
         if (settled === 'completed') {
@@ -9305,17 +9314,18 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               // A failure speaks for itself; a completion is summarised by the
               // thread's answer, as its card shows it, which is the only text
               // that says "what happened" without opening the thread.
+              const ending =
+                status === 'completed'
+                  ? await this.threadAnswers?.endingOf(runId)
+                  : undefined;
               const said =
-                status === 'completed' && lastAgentText !== null
-                  ? ((await this.threadAnswers?.textOf(runId)) ?? lastAgentText)
-                  : lastAgentText;
-              const quiet =
-                status === 'completed' &&
-                options.hostRow !== undefined &&
-                (await this.threadAnswers?.endedQuietly(runId)) === true;
+                lastAgentText === null ? null : (ending?.text ?? lastAgentText);
               await this.setRunStatus(em, runId, status, {
                 summary: event.type === 'error' ? event.message : said,
-                housekeeping: quiet || (compactionRows > 0 && workRows === 0),
+                housekeeping:
+                  ending?.quiet === true ||
+                  (compactionRows > 0 && workRows === 0),
+                answered: ending?.answered === true,
                 hostTurn:
                   options.hostRow !== undefined &&
                   wakesOnMonitorProgress(options.hostRow) &&

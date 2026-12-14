@@ -97,6 +97,49 @@ describe('markedAnswerIds', () => {
     ).toEqual(['Better answer.', 'They pass.']);
   });
 
+  it.each([
+    ['was stopped', ['Half an ans'], 'turn_cancelled'],
+    ['failed', ['Half an ans'], 'error'],
+    ['ended with no word after the mark', [], 'turn_complete'],
+  ] as const)(
+    'marks nothing for final in a turn that %s, and an earlier answer keeps its mark',
+    (_how, words, ending) => {
+      const unfinished = () => [
+        mark('final'),
+        ...words.map(say),
+        row(ending, {}),
+      ];
+
+      expect(marked([ask(), say('Looking.'), ...unfinished()])).toEqual([]);
+      expect(
+        marked([
+          ask(),
+          mark('final'),
+          say('It adds the badge.'),
+          end(),
+          ...unfinished(),
+        ]),
+      ).toEqual(['It adds the badge.']);
+    },
+  );
+
+  it('marks the answer, not the shorter line on work that ended in the same turn', () => {
+    const turn = (last: string, ...between: ChatItem[]) => [
+      ask(),
+      mark('final'),
+      say('It adds the badge.'),
+      row('subagent_info', { id: 't1', backgroundOpen: false }),
+      ...between,
+      say(last),
+      end(),
+    ];
+
+    expect(marked(turn('It ended.'))).toEqual(['It adds the badge.']);
+    expect(marked(turn('Fixed.', row('tool_call', { name: 'Bash' })))).toEqual([
+      'Fixed.',
+    ]);
+  });
+
   it("never marks a callee's message, nor takes the row a team run closes its pass with for the turn's end", () => {
     expect(
       marked([

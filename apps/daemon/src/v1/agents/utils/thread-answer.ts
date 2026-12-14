@@ -1,3 +1,4 @@
+import type { ItemKind } from '../../runs/runs.types';
 import {
   HOST_FLAG_ISSUE_TOOL,
   HOST_GOALS_TOOL,
@@ -23,11 +24,12 @@ export interface AgentMessage {
 }
 
 /**
- * What opened or joined a turn, as its `system` row says: a monitor's output,
+ * What opened or joined a turn, as its row says: a `signal` of work left
+ * running (a monitor's output, a background command or sub-agent that ended),
  * geniro's reminder of an open stage, or anything else that brings the agent
  * something new.
  */
-export type WakeKind = 'monitor' | 'reminder' | 'news';
+export type WakeKind = 'signal' | 'reminder' | 'news';
 
 /**
  * The newest stretch of a thread's own flow, everything
@@ -42,6 +44,8 @@ export interface ThreadTail {
   calls: readonly { seq: number; name: string | null }[];
   /** When the agent declared its work done: an outcome it recorded, an answer it marked. */
   declared: readonly number[];
+  /** The ends of the thread's own turns. */
+  ends: readonly number[];
   /** Nothing at or below this seq was read, so a stretch reaching it counts as work. */
   readFrom: number;
 }
@@ -100,14 +104,34 @@ function callKindOf(name: string | null): CallKind {
   return tool !== null && BOOKKEEPING_TOOLS.has(tool) ? 'bookkeeping' : 'work';
 }
 
-/** Which wake a `system` row of a thread's own flow is, or null for a note that woke nobody. */
-export function wakeKindOf(payload: unknown): WakeKind | null {
+/** The rows that may wake an agent; {@link wakeKindOf} says which of them did. */
+export const WAKE_ROW_KINDS = [
+  'system',
+  'shell_info',
+  'subagent_info',
+] as const satisfies readonly ItemKind[];
+
+/**
+ * Which wake a row of a thread's own flow is, or null for one that woke nobody.
+ * A background command's or sub-agent's end is all the CLI leaves of a turn it
+ * opens by itself to report on it.
+ */
+export function wakeKindOf(kind: ItemKind, payload: unknown): WakeKind | null {
   const row = asRecord(payload);
   if (row === null) {
     return null;
   }
-  if (Array.isArray(row.monitors) && row.monitors.length > 0) {
-    return 'monitor';
+  if (kind === 'shell_info') {
+    return row.stoppedByShutdown === true ? null : 'signal';
+  }
+  if (kind === 'subagent_info') {
+    return row.backgroundOpen === false ? 'signal' : null;
+  }
+  if (
+    (Array.isArray(row.monitors) && row.monitors.length > 0) ||
+    row.commandEnd === true
+  ) {
+    return 'signal';
   }
   if (row.message === STAGE_REMINDER_ROW) {
     return 'reminder';
@@ -128,11 +152,29 @@ function between<T extends { seq: number }>(
   return rows.filter((row) => row.seq > from && row.seq < to);
 }
 
-type Stretch = Omit<ThreadTail, 'messages'>;
+type Stretch = Omit<ThreadTail, 'messages'> & {
+  /** When each message was written; a kept reading holds no text. */
+  spokenAt: readonly number[];
+};
 
 /**
- * Whether the agent had declared its work done when a monitor woke it. Before
- * that, a monitor's output is what the thread waits for, so it is news.
+ * The wakes of a stretch. One that starts at a turn's end and holds none was
+ * opened by work that ended while that turn was closing, after its last words.
+ */
+function wakesOf(tail: Stretch, from: number, to: number): ThreadTail['wakes'] {
+  const wakes = between(tail.wakes, from, to);
+  if (wakes.length > 0 || !tail.ends.includes(from)) {
+    return wakes;
+  }
+  const lastWords = tail.spokenAt.filter((seq) => seq < from).at(-1) ?? from;
+  return between(tail.wakes, lastWords, from).filter(
+    (wake) => wake.kind === 'signal',
+  );
+}
+
+/**
+ * Whether the agent had declared its work done when work it left running woke
+ * it. Before that, such a signal is what the thread waits for, so it is news.
  */
 function wasDoneAt(tail: Stretch, seq: number): boolean {
   return tail.declared.some((at) => at < seq && at > (tail.userSeq ?? -1));
@@ -158,7 +200,7 @@ function isQuiet(tail: Stretch, from: number, to: number): boolean {
   ) {
     return false;
   }
-  const wakes = between(tail.wakes, from, to);
+  const wakes = wakesOf(tail, from, to);
   const calls = between(tail.calls, from, to)
     .map((call) => callKindOf(call.name))
     .filter((kind) => kind !== 'wrapper');
@@ -167,7 +209,7 @@ function isQuiet(tail: Stretch, from: number, to: number): boolean {
     calls.every((kind) => kind === 'bookkeeping') &&
     wakes.every(
       (wake) =>
-        (wake.kind === 'monitor' && wasDoneAt(tail, wake.seq)) ||
+        (wake.kind === 'signal' && wasDoneAt(tail, wake.seq)) ||
         (wake.kind === 'reminder' && stageMovedAfter(tail, wake.seq)),
     )
   );
@@ -187,13 +229,35 @@ function answersReminder(tail: Stretch, message: AgentMessage): boolean {
 }
 
 /**
+ * Whether a message was written in a turn that only a signal of work left
+ * running opened, after the agent had declared its work done, and that declared
+ * nothing new. However long, it is a remark about that work, not the answer.
+ */
+function answersSignal(tail: Stretch, message: AgentMessage): boolean {
+  const start = tail.ends.filter((seq) => seq < message.seq).at(-1);
+  if (start === undefined || !isQuiet(tail, start, message.seq)) {
+    return false;
+  }
+  const end = tail.ends.find((seq) => seq > message.seq) ?? Infinity;
+  const wakes = wakesOf(tail, start, message.seq);
+  return (
+    wakes.length > 0 &&
+    wakes.every((wake) => wake.kind === 'signal') &&
+    !tail.declared.some((at) => at > start && at < end)
+  );
+}
+
+/**
  * The messages the agent wrote since its last real work, oldest first: its
  * newest, and each one before it that only a quiet stretch parts from the next.
  */
-function messagesSinceWork(tail: ThreadTail): AgentMessage[] {
+function messagesSinceWork(
+  tail: Stretch,
+  messages: readonly AgentMessage[],
+): AgentMessage[] {
   const group: AgentMessage[] = [];
-  for (let at = tail.messages.length - 1; at >= 0; at -= 1) {
-    const message = tail.messages[at]!;
+  for (let at = messages.length - 1; at >= 0; at -= 1) {
+    const message = messages[at]!;
     const next = group[0];
     if (next !== undefined && !isQuiet(tail, message.seq, next.seq)) {
       break;
@@ -203,6 +267,35 @@ function messagesSinceWork(tail: ThreadTail): AgentMessage[] {
   return group;
 }
 
+/**
+ * The message a turn ended with, of what it wrote and did after a mark: its
+ * last one, unless that is only a shorter line on background work that ended
+ * once the answer was given.
+ *
+ * TWIN PARSER: `takeFinal` in apps/ui/src/renderer/chats/answer-mark.ts.
+ */
+export function finalMessageOf(
+  turn: readonly (AgentMessage | 'signal' | 'work')[],
+): AgentMessage | null {
+  let final: AgentMessage | null = null;
+  let remark = false;
+  for (const row of turn) {
+    if (row === 'signal') {
+      remark = true;
+    } else if (row === 'work') {
+      remark = false;
+    } else if (
+      final === null ||
+      !remark ||
+      row.text.length >= final.text.length
+    ) {
+      final = row;
+      remark = false;
+    }
+  }
+  return final;
+}
+
 /** Its own function, so a kept reading holds no message text but `fresh`. */
 function quietTurnsOf(
   stretch: Stretch,
@@ -210,22 +303,29 @@ function quietTurnsOf(
 ): ThreadTailReading['quiet'] {
   return (from, to) =>
     isQuiet(stretch, from, to) &&
-    between(stretch.wakes, from, to).length > 0 &&
+    wakesOf(stretch, from, to).length > 0 &&
     !stretch.declared.some((at) => at > from && at < to) &&
     (freshSeq === null || freshSeq < from || freshSeq > to);
 }
 
 /**
  * Which message of a thread carries its news. Geniro wakes an agent after its
- * answer — a stage left open, a late line of a monitor once the work was
- * declared done — and the agent then writes a line of its own ("stage closed,
- * see above"). Such a line never takes the place of a longer message before it,
- * and one written only to close a stage never takes the place of any.
+ * answer — a stage left open — and so does work it left running once the answer
+ * was declared done: a late line of a monitor, a background command that ended.
+ * The agent then writes a line of its own ("stage closed, see above"), which
+ * never takes the place of the answer.
  */
 export function foldThreadTail(tail: ThreadTail): ThreadTailReading {
-  const { messages: _messages, ...stretch } = tail;
-  const group = messagesSinceWork(tail);
-  const own = group.filter((message) => !answersReminder(stretch, message));
+  const { messages, ...rest } = tail;
+  const stretch: Stretch = {
+    ...rest,
+    spokenAt: messages.map((message) => message.seq),
+  };
+  const group = messagesSinceWork(stretch, messages);
+  const own = group.filter(
+    (message) =>
+      !answersReminder(stretch, message) && !answersSignal(stretch, message),
+  );
   const fresh =
     own.length === 0
       ? (group.at(-1) ?? null)
@@ -234,7 +334,7 @@ export function foldThreadTail(tail: ThreadTail): ThreadTailReading {
         );
   return {
     fresh,
-    unbroken: group.length === tail.messages.length,
+    unbroken: group.length === messages.length,
     quiet: quietTurnsOf(stretch, fresh?.seq ?? null),
   };
 }

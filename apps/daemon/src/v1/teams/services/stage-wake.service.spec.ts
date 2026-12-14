@@ -294,7 +294,13 @@ describe('StageWakeService.nudgeIfStalled', () => {
       'when it cannot move, say what blocks it or what you need from the user.',
     );
     expect(h.published[0]!.row.message).toBe(STAGE_REMINDER_ROW);
-    expect(wakeKindOf(h.published[0]!.row)).toBe('reminder');
+    expect(h.published[0]!.prompt).toContain(
+      'one short line, which you do not mark as the answer',
+    );
+    expect(h.published[0]!.prompt).toContain(
+      'an answer they have not had yet, mark it: record_outcome({answer: "final"})',
+    );
+    expect(wakeKindOf('system', h.published[0]!.row)).toBe('reminder');
     expect(h.notified).toEqual([]);
 
     await h.service.nudgeIfStalled('run-1');

@@ -158,9 +158,16 @@ export function diffRunNotifications(
  * also what the CLIs' own apps do — Cursor's "Done" and the Claude app's
  * "finished a task" both fire with a background command still running (read
  * from their shipped bundles); neither takes it back.
+ *
+ * One thing does tell them apart: an agent that marked its answer or recorded
+ * the thread's outcome (`RunStatusEvent.answered`) is waiting on nothing, so
+ * its banner stands while it tidies up after the command.
  */
-export function endingIsProvisional(shellsOpen: number): boolean {
-  return shellsOpen > 0;
+export function endingIsProvisional(
+  shellsOpen: number,
+  answered: boolean,
+): boolean {
+  return shellsOpen > 0 && !answered;
 }
 
 /** "1 command still running", or null with none — the provisional banner's note. */

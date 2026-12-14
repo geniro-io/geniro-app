@@ -108,6 +108,9 @@ export function joinHostWakes(wakes: readonly HostWake[]): {
         ),
       ].join(' '),
       ...(shown.length === 0 ? { lateResult: true as const } : {}),
+      ...(wakes.every((wake) => wake.row.commandEnd === true)
+        ? { commandEnd: true as const }
+        : {}),
       shares: wakes.flatMap((wake) => wake.row.shares ?? []),
       woke: true,
       ...(threadWake === undefined ? {} : { threadWake }),

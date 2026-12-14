@@ -19,13 +19,47 @@ function endsOwnTurn(item: ChatItem): boolean {
   );
 }
 
+/** Work the agent left running ended, as the daemon's `wakeKindOf` reads these rows. */
+function endsBackgroundWork(item: ChatItem): boolean {
+  return item.kind === 'shell_info'
+    ? payloadBoolean(item.payload, 'stoppedByShutdown') !== true
+    : item.kind === 'subagent_info' &&
+        payloadBoolean(item.payload, 'backgroundOpen') === false;
+}
+
+/** The message a `final` mark is to name, while its turn runs. */
+interface FinalMessage {
+  id: string | null;
+  length: number;
+  /** What comes next may only be a remark on background work that ended. */
+  remark: boolean;
+}
+
+/**
+ * The turn's last message, unless that is only a shorter line on background
+ * work that ended once the answer was given.
+ *
+ * TWIN PARSER: `finalMessageOf` in
+ * apps/daemon/src/v1/agents/utils/thread-answer.ts.
+ */
+function takeFinal(
+  final: FinalMessage,
+  id: string,
+  length: number,
+): FinalMessage {
+  return final.id !== null && final.remark && length < final.length
+    ? final
+    : { id, length, remark: false };
+}
+
 /**
  * The messages a thread's agent marked as the answer with `record_outcome`, by
- * item id: for `final` the last one its turn ended with, none while that turn
- * runs, and for `previous` the last one before the mark. Of several marks made
- * between two messages of the user's the newest stands.
+ * item id: for `previous` the last one before the mark, and for `final` the one
+ * its turn ended with — none while that turn runs, and none when it was
+ * stopped, failed or ended with no word after the mark. Of several marks made
+ * between two messages of the user's the newest that names a message stands.
  *
- * TWIN PARSER: `ThreadAnswerService.markedMessages` in
+ * TWIN PARSER: `ThreadAnswerService.namedMarks` in
  * apps/daemon/src/v1/agents/services/thread-answer.service.ts, which picks the
  * message the thread's card shows.
  */
@@ -35,28 +69,46 @@ export function markedAnswerIds(
   const answers = new Set<string>();
   let spoken: string | null = null;
   let standing: string | null = null;
-  let awaitsFinal = false;
+  let final: FinalMessage | null = null;
   for (const item of items) {
     if (isCallRow(item) || subagentIdOf(item) !== null) {
       continue;
     }
     if (item.kind === 'message') {
+      const text = (payloadString(item.payload, 'text') ?? '').trim();
       if (item.role === 'user') {
         if (standing !== null) {
           answers.add(standing);
         }
         standing = null;
-        awaitsFinal = false;
-      } else if ((payloadString(item.payload, 'text') ?? '').trim() !== '') {
+        final = null;
+      } else if (text !== '') {
         spoken = item.id;
+        if (final !== null) {
+          final = takeFinal(final, item.id, text.length);
+        }
       }
     } else if (item.kind === 'answer_mark') {
       const named = payloadString(item.payload, 'message');
-      awaitsFinal = named === 'final';
-      standing = named === 'previous' ? spoken : null;
-    } else if (awaitsFinal && endsOwnTurn(item)) {
-      standing = spoken;
-      awaitsFinal = false;
+      if (named === 'previous') {
+        standing = spoken ?? standing;
+        final = null;
+      } else if (named === 'final') {
+        final ??= { id: null, length: 0, remark: false };
+      }
+    } else if (final !== null && endsOwnTurn(item)) {
+      standing =
+        item.kind === 'turn_complete' ? (final.id ?? standing) : standing;
+      final = null;
+    } else if (
+      final !== null &&
+      (item.kind === 'tool_call' || endsBackgroundWork(item))
+    ) {
+      final = {
+        id: final.id,
+        length: final.length,
+        remark: item.kind !== 'tool_call',
+      };
     }
   }
   if (standing !== null) {

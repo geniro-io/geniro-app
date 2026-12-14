@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  type AgentMessage,
+  finalMessageOf,
   foldThreadTail,
   STAGE_REMINDER_ROW,
   type ThreadTail,
@@ -26,6 +28,7 @@ function tail(part: Partial<ThreadTail>): ThreadTail {
     wakes: [],
     calls: [],
     declared: [],
+    ends: [],
     readFrom: 0,
     ...part,
   };
@@ -81,22 +84,37 @@ describe('foldThreadTail', () => {
           message(6, 'Green again.'),
           message(8, 'Merged.'),
         ],
-        wakes: [wake(3, 'monitor'), wake(5, 'monitor'), wake(7, 'monitor')],
+        wakes: [wake(3, 'signal'), wake(5, 'signal'), wake(7, 'signal')],
         declared: [1],
       }),
     ).toBe(ANSWER);
   });
 
-  it('lets a monitor wake’s longer report replace a declared answer', () => {
-    const report = `${ANSWER} CI then failed: the lint step is red on main.`;
+  const REMARK = 'The indexing command ended, the answer stands above it.';
+  /** A short answer, declared done, then a turn background work opened. */
+  const remarked: Partial<ThreadTail> = {
+    messages: [message(2, 'Yes, done.'), message(5, REMARK)],
+    wakes: [wake(4, 'signal')],
+    declared: [1],
+    ends: [3, 6],
+  };
 
-    expect(
-      freshOf({
-        messages: [message(2, ANSWER), message(4, report)],
-        wakes: [wake(3, 'monitor')],
-        declared: [1],
-      }),
-    ).toBe(report);
+  it('keeps a declared answer over a longer line of a turn background work opened', () => {
+    expect(freshOf(remarked)).toBe('Yes, done.');
+    expect(foldThreadTail(tail(remarked)).quiet(3, 6)).toBe(true);
+  });
+
+  it('takes that line when its turn did work or declared something new, or nothing was declared before it', () => {
+    expect(freshOf({ ...remarked, calls: [call(4, 'bash')] })).toBe(REMARK);
+    expect(freshOf({ ...remarked, declared: [1, 4.5] })).toBe(REMARK);
+    expect(freshOf({ ...remarked, declared: [] })).toBe(REMARK);
+  });
+
+  it('keeps it too when the work ended while the answering turn was closing', () => {
+    const raced = { ...remarked, wakes: [wake(2.5, 'signal')] };
+
+    expect(freshOf(raced)).toBe('Yes, done.');
+    expect(foldThreadTail(tail(raced)).quiet(3, 6)).toBe(true);
   });
 
   it('takes a short monitor line as the news while nothing was declared done', () => {
@@ -104,7 +122,7 @@ describe('foldThreadTail', () => {
       'Waiting for CI: the pull request is open and green so far.';
     const script = {
       messages: [message(1, waiting), message(3, 'CI failed: 3 tests')],
-      wakes: [wake(2, 'monitor')],
+      wakes: [wake(2, 'signal')],
     };
 
     expect(freshOf(script)).toBe('CI failed: 3 tests');
@@ -114,7 +132,7 @@ describe('foldThreadTail', () => {
   it('does not count what was declared before the user wrote, or after the wake', () => {
     const script = {
       messages: [message(5, ANSWER), message(7, 'Ok.')],
-      wakes: [wake(6, 'monitor')],
+      wakes: [wake(6, 'signal')],
     };
 
     expect(freshOf({ ...script, userSeq: 3, declared: [2] })).toBe('Ok.');
@@ -159,7 +177,7 @@ describe('foldThreadTail', () => {
       expect(
         freshOf({
           messages: [message(2, ANSWER), message(5, 'Fixed.')],
-          wakes: [wake(3, 'monitor')],
+          wakes: [wake(3, 'signal')],
           calls: [call(4, name.toLowerCase())],
           declared: [1],
         }),
@@ -178,7 +196,7 @@ describe('foldThreadTail', () => {
       freshOf({
         userSeq: 3,
         messages: [message(1, ANSWER), message(6, 'Ok.')],
-        wakes: [wake(5, 'monitor')],
+        wakes: [wake(5, 'signal')],
         declared: [4],
       }),
     ).toBe('Ok.');
@@ -196,7 +214,7 @@ describe('foldThreadTail', () => {
   it('treats a stretch reaching past what was read as work', () => {
     const script = {
       messages: [message(1, ANSWER), message(3, 'Ok.')],
-      wakes: [wake(2, 'monitor')],
+      wakes: [wake(2, 'signal')],
       declared: [0],
     };
 
@@ -278,7 +296,8 @@ describe('foldThreadTail', () => {
 
 describe('wakeKindOf', () => {
   it.each([
-    [{ monitors: [{ id: 'm1' }] }, 'monitor'],
+    [{ monitors: [{ id: 'm1' }] }, 'signal'],
+    [{ commandEnd: true, woke: true }, 'signal'],
     [{ message: STAGE_REMINDER_ROW }, 'reminder'],
     [{ woke: true }, 'news'],
     [{ wake: { id: 'w' } }, 'news'],
@@ -290,6 +309,40 @@ describe('wakeKindOf', () => {
     ['not an object', null],
     [null, null],
   ])('reads %j as %s', (payload, kind) => {
-    expect(wakeKindOf(payload)).toBe(kind);
+    expect(wakeKindOf('system', payload)).toBe(kind);
+  });
+
+  it.each([
+    ['shell_info', { id: 't1', workId: 'w1' }, 'signal'],
+    ['shell_info', { id: 't1', stoppedByShutdown: true }, null],
+    ['subagent_info', { id: 't1', backgroundOpen: false }, 'signal'],
+    ['subagent_info', { id: 't1', backgroundOpen: true }, null],
+    ['subagent_info', { id: 't1', backgroundOpen: null }, null],
+  ] as const)('reads a %s of %j as %s', (rowKind, payload, kind) => {
+    expect(wakeKindOf(rowKind, payload)).toBe(kind);
+  });
+});
+
+describe('finalMessageOf', () => {
+  const textOf = (turn: (AgentMessage | 'signal' | 'work')[]) =>
+    finalMessageOf(turn)?.text;
+
+  it('is the last message, none when the turn wrote none', () => {
+    expect(textOf([message(1, ANSWER), message(2, 'And this.')])).toBe(
+      'And this.',
+    );
+    expect(textOf(['work', 'signal'])).toBeUndefined();
+  });
+
+  it('keeps the answer over a shorter line on work that ended in the same turn, not over one after real work', () => {
+    expect(textOf([message(1, ANSWER), 'signal', message(2, 'Ended.')])).toBe(
+      ANSWER,
+    );
+    expect(
+      textOf([message(1, ANSWER), 'signal', 'work', message(2, 'Fixed.')]),
+    ).toBe('Fixed.');
+    expect(
+      textOf([message(1, 'Checking.'), 'signal', message(2, ANSWER)]),
+    ).toBe(ANSWER);
   });
 });

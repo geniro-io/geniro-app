@@ -24,8 +24,17 @@ import {
 } from './run-process-reaper.service';
 import { StrandedChildReaper } from './stranded-child-reaper.service';
 
-/** Unique per test process, so the table reads below never match a stranger. */
-const SECONDS = String(60_000 + (process.pid % 9_000));
+/**
+ * Fixed width, so no other run's mark is a prefix of this one and the table
+ * reads below never match a stranger.
+ */
+const MARK = String(process.pid).padStart(7, '0');
+/**
+ * How long a double lives when nothing stops it: longer than any test here,
+ * short enough that a run killed before its cleanup leaves nothing for long.
+ */
+const LIFETIME_SECONDS = 120;
+const SECONDS = `${LIFETIME_SECONDS}.${MARK}`;
 const COMMAND = `sleep ${SECONDS}; :`;
 const MCP_MARK = `mcp-double ${SECONDS}`;
 
@@ -37,26 +46,33 @@ const MCP_MARK = `mcp-double ${SECONDS}`;
  * whose environment the kernel withholds (so the run tag cannot be read off it
  * once its parent is gone), and it keeps an MCP server double as an ordinary
  * child in its own group. Then it reports the command running, ends its turn
- * and waits to be killed.
+ * and waits to be killed, for `seconds` at most — as do its children.
  */
-const FAKE_CLI = `
+function fakeCli(command: string, mcpMark: string, seconds: number): string {
+  const expire = `setTimeout(() => process.exit(0), ${seconds * 1000});`;
+  return `
 const { spawn } = require('node:child_process');
-spawn('/bin/sh', ['-c', ${JSON.stringify(COMMAND)}], { detached: true, stdio: 'ignore' });
-spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000); // ${MCP_MARK}'], { stdio: 'ignore' });
+spawn('/bin/sh', ['-c', ${JSON.stringify(command)}], { detached: true, stdio: 'ignore' });
+spawn(process.execPath, ['-e', ${JSON.stringify(`${expire} // ${mcpMark}`)}], { stdio: 'ignore' });
 const say = (row) => process.stdout.write(JSON.stringify(row) + '\\n');
-say({ run: 't1', cmd: ${JSON.stringify(COMMAND)} });
+say({ run: 't1', cmd: ${JSON.stringify(command)} });
 say({ work: 'b1', call: 't1' });
 say({ done: true });
-setInterval(() => {}, 1000);
+${expire}
 `;
+}
 
 const spawnFakeCli: SpawnFn = (_command, _args, options) =>
-  defaultSpawn(process.execPath, ['-e', FAKE_CLI], {
-    cwd: options.cwd,
-    // The daemon's tests run under Electron's node, which runs a script only
-    // with this set; the adapter's env builder strips it from every agent.
-    env: { ...options.env, ELECTRON_RUN_AS_NODE: '1' },
-  });
+  defaultSpawn(
+    process.execPath,
+    ['-e', fakeCli(COMMAND, MCP_MARK, LIFETIME_SECONDS)],
+    {
+      cwd: options.cwd,
+      // The daemon's tests run under Electron's node, which runs a script only
+      // with this set; the adapter's env builder strips it from every agent.
+      env: { ...options.env, ELECTRON_RUN_AS_NODE: '1' },
+    },
+  );
 
 /** The live rows whose command line contains any of `needles`. */
 async function running(...needles: string[]): Promise<PlainProcess[]> {
@@ -76,8 +92,10 @@ const isCommand = (args: string): boolean =>
 const commandRows = async () =>
   (await running(`sleep ${SECONDS}`)).filter((row) => isCommand(row.args));
 
-async function killLeftovers(): Promise<void> {
-  for (const row of await running(`sleep ${SECONDS}`, MCP_MARK)) {
+async function killLeftovers(
+  needles: string[] = [`sleep ${SECONDS}`, MCP_MARK],
+): Promise<void> {
+  for (const row of await running(...needles)) {
     try {
       process.kill(row.pid, 'SIGKILL');
     } catch {
@@ -288,5 +306,34 @@ describe('the command groups a CLI recorded, in the child journal', () => {
     expect(stopped).toEqual([[]]);
     expect(await commandRows()).toHaveLength(2);
     void registry.closeAll();
+  }, 30_000);
+});
+
+describe('the doubles this spec starts', () => {
+  it('end on their own when nothing stops them, as after a run killed mid-test', async () => {
+    const lifetime = 5;
+    const seconds = `${lifetime}.${MARK}`;
+    const needles = [`sleep ${seconds}`, `mcp-double ${seconds}`];
+    defaultSpawn(
+      process.execPath,
+      ['-e', fakeCli(`sleep ${seconds}; :`, needles[1]!, lifetime)],
+      { cwd: tmpdir(), env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } },
+    );
+    try {
+      // The CLI, the shell, its sleep and the MCP server.
+      await waitFor(
+        async () => (await running(...needles)).length === 4,
+        10_000,
+      );
+      expect(await running(...needles)).toHaveLength(4);
+      await waitFor(
+        async () => (await running(...needles)).length === 0,
+        10_000,
+      );
+
+      expect(await running(...needles)).toEqual([]);
+    } finally {
+      await killLeftovers(needles);
+    }
   }, 30_000);
 });

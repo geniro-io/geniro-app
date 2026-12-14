@@ -18,6 +18,7 @@ import type {
   AccountReadingsDto,
   AgentKind,
   CliAccount,
+  KnownAccountsDto,
   LoginCodeBodyDto,
   LoginSessionDto,
   LogoutResultDto,
@@ -312,7 +313,7 @@ export class CliAuthApi extends runtime.BaseAPI {
     /**
      * 
      */
-    async reportAccountReadingsRaw(requestParameters: CliAuthApiReportAccountReadingsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+    async reportAccountReadingsRaw(requestParameters: CliAuthApiReportAccountReadingsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<KnownAccountsDto>> {
         if (requestParameters['accountReadingsDto'] == null) {
             throw new runtime.RequiredError(
                 'accountReadingsDto',
@@ -345,14 +346,15 @@ export class CliAuthApi extends runtime.BaseAPI {
             body: requestParameters['accountReadingsDto'],
         }, initOverrides);
 
-        return new runtime.VoidApiResponse(response);
+        return new runtime.JSONApiResponse(response);
     }
 
     /**
      * 
      */
-    async reportAccountReadings(requestParameters: CliAuthApiReportAccountReadingsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
-        await this.reportAccountReadingsRaw(requestParameters, initOverrides);
+    async reportAccountReadings(requestParameters: CliAuthApiReportAccountReadingsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<KnownAccountsDto> {
+        const response = await this.reportAccountReadingsRaw(requestParameters, initOverrides);
+        return await response.value();
     }
 
     /**

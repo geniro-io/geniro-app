@@ -1070,7 +1070,7 @@ export function App(): React.JSX.Element {
     setView('settings');
   }, []);
   const memoryWaiting = useMemoryWaitingCount(apis, clientRef.current);
-  const cliAttention = useCliAttention();
+  const cliAttention = useCliAttention(clientRef.current);
   useNoticeReadingsReport({
     apis,
     client: clientRef.current,
@@ -1233,6 +1233,7 @@ export function App(): React.JSX.Element {
         <CapabilitiesContext.Provider value={capabilities}>
           <Onboarding
             onDone={handleOnboardingDone}
+            client={clientRef.current}
             identities={agentIdentities}
             rerun={onboardingRerun}
             onClose={onboardingRerun ? closeOnboardingRerun : undefined}

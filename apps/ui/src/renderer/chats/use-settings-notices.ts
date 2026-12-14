@@ -46,7 +46,7 @@ export function useSettingsNotices({
       refresh(false);
     }
   }, [active, notices, refresh]);
-  const login = useCliLogin(apis, () => refresh(true));
+  const login = useCliLogin(apis, () => refresh(true), client);
   const profiles = useConfigProfiles();
   const shares = useWaitingSet(
     apis,

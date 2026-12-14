@@ -54,6 +54,8 @@ interface LoginRun {
   /** Which stream the last chunk came on — see {@link CliAuthService.absorb}. */
   lastStream: OutputStream | null;
   startedAt: number;
+  /** When it succeeded or failed. */
+  endedAt: number | null;
   /**
    * What the CLI printed since a code was SUBMITTED, or null before one was.
    *
@@ -249,6 +251,7 @@ export class CliAuthService {
       output: '',
       lastStream: null,
       startedAt: Date.now(),
+      endedAt: null,
       sinceCode: null,
       evictTimer: null,
       server: null,
@@ -260,8 +263,12 @@ export class CliAuthService {
       this.signIns.isUnreadable(input.agent, configDir) &&
       (await this.savedLogins.recheck(input.agent, configDir))
     ) {
-      this.settle(run, false, this.refusedByKeychain(input.agent));
-      return run.session;
+      this.settle(
+        run,
+        false,
+        'The sign-in was not started while macOS withheld the saved one. Start it again.',
+      );
+      return this.told(run);
     }
 
     // Not awaited: the child outlives this request by design, and the promise is
@@ -292,7 +299,7 @@ export class CliAuthService {
       .catch(() => this.settleAccount(run, false));
 
     await this.waitForUrl(run);
-    return run.session;
+    return this.told(run);
   }
 
   /**
@@ -348,6 +355,7 @@ export class CliAuthService {
       output: '',
       lastStream: null,
       startedAt: Date.now(),
+      endedAt: null,
       sinceCode: null,
       evictTimer: null,
       server: input.server,
@@ -393,7 +401,39 @@ export class CliAuthService {
 
   /** Where a sign-in has got to. */
   status(id: string): LoginSession {
-    return this.mustFind(id).session;
+    return this.told(this.mustFind(id));
+  }
+
+  /**
+   * A sign-in as every screen draws it. Once an account's has ended, what is
+   * known of that account now outranks how it ended, whatever was learned
+   * since: no screen then shows an old outcome beside the current reason.
+   */
+  private told(run: LoginRun): LoginSession {
+    const { session, endedAt } = run;
+    if (run.server !== null || endedAt === null) {
+      return session;
+    }
+    const overtakenBy = this.signIns.overtaken(
+      session.agent,
+      run.configDir,
+      endedAt,
+    );
+    switch (overtakenBy) {
+      case 'keychain':
+        return {
+          ...session,
+          status: 'failed',
+          message: this.refusedByKeychain(session.agent),
+          overtakenBy,
+        };
+      case 'signed-in':
+        return session.status === 'failed'
+          ? { ...session, overtakenBy }
+          : session;
+      case null:
+        return session;
+    }
   }
 
   /**
@@ -537,18 +577,15 @@ export class CliAuthService {
    */
   private async settleAccount(run: LoginRun, ok: boolean): Promise<void> {
     const { agent } = run.session;
-    const refused =
-      !ok &&
-      run.session.status !== 'cancelled' &&
-      (await this.savedLogins.recheck(agent, run.configDir));
+    if (!ok && run.session.status !== 'cancelled') {
+      await this.savedLogins.recheck(agent, run.configDir);
+    }
     this.settle(
       run,
       ok,
-      refused
-        ? this.refusedByKeychain(agent)
-        : !ok && Date.now() - run.startedAt >= LOGIN_TIMEOUT_MS
-          ? 'The sign-in was not finished in the browser within 5 minutes. Start it again.'
-          : null,
+      !ok && Date.now() - run.startedAt >= LOGIN_TIMEOUT_MS
+        ? 'The sign-in was not finished in the browser within 5 minutes. Start it again.'
+        : null,
     );
   }
 
@@ -603,6 +640,7 @@ export class CliAuthService {
             this.adapters.for(run.session.agent).loginWantsCode(line),
           )),
     };
+    run.endedAt = Date.now();
     if (completed && run.server === null) {
       this.accountChanged(run.session.agent, 'signed in to a new account');
       this.signIns.signedIn(run.session.agent, run.configDir);

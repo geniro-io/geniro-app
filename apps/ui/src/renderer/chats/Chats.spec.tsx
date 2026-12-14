@@ -19813,12 +19813,14 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
         mcpServers: [],
       })
       .mockResolvedValue({ accounts: [], working: [], mcpServers: [] });
-    cliAuthApi.startCliLogin.mockResolvedValue({
+    const signedIn = {
       ...waitingSession,
       status: 'succeeded' as const,
       url: null,
       message: 'Signed in',
-    });
+    };
+    cliAuthApi.startCliLogin.mockResolvedValue(signedIn);
+    cliAuthApi.getCliLogin.mockResolvedValue(signedIn);
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
@@ -19851,12 +19853,14 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
       working: [],
       mcpServers: [],
     });
-    cliAuthApi.startCliLogin.mockResolvedValue({
+    const signedIn = {
       ...waitingSession,
       status: 'succeeded' as const,
       url: null,
       message: 'Signed in',
-    });
+    };
+    cliAuthApi.startCliLogin.mockResolvedValue(signedIn);
+    cliAuthApi.getCliLogin.mockResolvedValue(signedIn);
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');

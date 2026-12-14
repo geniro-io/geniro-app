@@ -13,6 +13,7 @@ import { CliLoginContext, type RowAccount } from './cli-login-context';
 import { NotSentMessagesContext } from './not-sent-messages';
 import { formatClockTime } from './relative-time';
 import { RunOutcomesContext } from './run-outcome';
+import { signInResolverFor } from './sign-in-resolver';
 import { RunStagesContext } from './stage-change-row';
 import { TeamNoteOpenContext } from './team-note-row';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
@@ -1405,6 +1406,58 @@ describe('TranscriptItem — a turn refused for its login', () => {
     await act(async () => button('Re-check')!.click());
     expect(recheck).toHaveBeenCalledTimes(1);
     expect(container.textContent).toContain('macOS still refuses it.');
+  });
+
+  it('speaks for the pool member whose turn was refused, and acts on its account', async () => {
+    const recheck = vi.fn(() => Promise.resolve(true));
+    const signIn = vi.fn();
+    const resolver = signInResolverFor({
+      teamId: 'team',
+      agentKind: null,
+      configDir: null,
+      teamAgents: [
+        {
+          id: 'lead',
+          name: 'Lead',
+          agent: 'claude',
+          approval: 'auto',
+          pool: [{ agent: 'claude', configDir: '/cfg/work' }],
+        },
+      ],
+      accountOf: (agent, configDir) => ({
+        agent,
+        login: configDir === null ? 'unreadable' : 'needed',
+        signIn: () => void signIn(configDir),
+        recheck,
+      }),
+    });
+    const draw = (configDir: string | null): void =>
+      render(
+        <CliLoginContext.Provider value={resolver}>
+          <TranscriptItem
+            item={item(
+              'error',
+              {
+                message: 'Not logged in · Please run /login',
+                recovery: 'cli-login',
+                agentKind: 'claude',
+                account: { agent: 'claude', configDir },
+              },
+              'lead',
+            )}
+          />
+        </CliLoginContext.Provider>,
+      );
+
+    draw('/cfg/work');
+    expect(container.textContent).toContain('Not logged in');
+    expect(button('Re-check')).toBeUndefined();
+    await act(async () => button('Sign in')!.click());
+    expect(signIn).toHaveBeenCalledWith('/cfg/work');
+
+    draw(null);
+    expect(container.textContent).toContain('Keychain');
+    expect(button('Sign in')).toBeUndefined();
   });
 
   it('keeps Sign in for a real sign-out', () => {

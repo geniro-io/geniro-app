@@ -121,6 +121,45 @@ describe('AccountSignIns', () => {
     expect(heard).toHaveBeenCalledWith('claude', null);
   });
 
+  it('tells the end of a sign-in from what was learned of the account since', () => {
+    vi.useFakeTimers({ now: NOW });
+    const signIns = new AccountSignIns();
+    const overtaken = (since: number) =>
+      signIns.overtaken('claude', null, since);
+    read(signIns, NOW - 10, { '': 'signed-in' });
+    expect(overtaken(NOW - 20)).toBeNull();
+
+    signIns.lapsedOn('claude', null);
+    expect(overtaken(NOW)).toBeNull();
+
+    read(signIns, NOW + 5, { '': 'unreadable' });
+    expect(overtaken(NOW)).toBe('keychain');
+    expect(overtaken(NOW + 50)).toBe('keychain');
+
+    read(signIns, NOW + 10, { '': 'signed-in' });
+    read(signIns, NOW + 20, { '': 'signed-in' });
+    expect(overtaken(NOW)).toBe('signed-in');
+    expect(overtaken(NOW + 15)).toBeNull();
+  });
+
+  it('answers for each account asked, newest evidence first, whatever the reading said', () => {
+    const signIns = new AccountSignIns();
+    signIns.lapsedOn('claude', null);
+    read(signIns, Date.now() - 1_000, { '': 'signed-in', '/b': 'signed-in' });
+
+    expect(
+      signIns.knownOf([
+        { agent: 'claude', configDir: null },
+        { agent: 'claude', configDir: '/b' },
+        { agent: 'codex', configDir: null },
+      ]),
+    ).toEqual([
+      { agent: 'claude', configDir: null, login: 'signed-out' },
+      { agent: 'claude', configDir: '/b', login: 'signed-in' },
+      { agent: 'codex', configDir: null, login: 'unknown' },
+    ]);
+  });
+
   it('stops believing a reading of an account whose next turn was refused all the same', async () => {
     vi.useFakeTimers({ now: NOW });
     const signIns = new AccountSignIns();
@@ -217,6 +256,9 @@ describe('awaitsSignIn', () => {
     );
     expect(awaitsSignIn('unreadable', 'Claude Code').message).toContain(
       "macOS didn't give Claude Code its saved sign-in (Keychain).",
+    );
+    expect(awaitsSignIn('unreadable', 'Claude Code').message).toContain(
+      'once you press Re-check',
     );
     expect(awaitsSignIn('unread', 'Claude Code').message).not.toContain(
       'not signed in',

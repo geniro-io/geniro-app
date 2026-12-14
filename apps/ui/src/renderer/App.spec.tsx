@@ -136,6 +136,9 @@ vi.mock('./daemon-client', () => ({
     onTaskChanged(): () => void {
       return () => {};
     }
+    onSignInsChanged(): () => void {
+      return () => {};
+    }
     onReconnect(listener: () => void): () => void {
       this.reconnectListeners.push(listener);
       return () => {};

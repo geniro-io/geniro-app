@@ -379,6 +379,7 @@ import { lastActivityOf, sortRunsForSidebar } from './run-order';
 import { runOutcomesOf } from './run-outcome';
 import { effectiveConfigDir } from './run-profile';
 import {
+  accountsWithErrors,
   rowLoginOf,
   runAccountsOf,
   type SignInRow,
@@ -10482,20 +10483,24 @@ export function Chats({
   const mcpRecheckRef = useRef<(server: string) => void>(() => undefined);
   const signInsRefreshRef = useRef<() => number>(() => 0);
   const signInsTicketRef = useRef<number | null>(null);
-  const login = useCliLogin(apis, (settled) => {
-    const ticket = signInsRefreshRef.current();
-    signInsTicketRef.current =
-      settled.session.status === 'succeeded' ? ticket : null;
-    if (settled.server !== null) {
-      // The ONE row, never the whole folder. Re-dialling everything to answer
-      // "did that sign-in land" is what made the user wait ~30s and then press
-      // Reconnect themselves.
-      mcpRecheckRef.current(settled.server);
-    }
-    // An account sign-in re-reads nothing: what it changed lives in the CLI's
-    // own credential store, and this screen shows no account state to refresh.
-    // The panel's own last line is the report, and the next turn is the test.
-  });
+  const login = useCliLogin(
+    apis,
+    (settled) => {
+      const ticket = signInsRefreshRef.current();
+      signInsTicketRef.current =
+        settled.session.status === 'succeeded' ? ticket : null;
+      if (settled.server !== null) {
+        // The ONE row, never the whole folder. Re-dialling everything to answer
+        // "did that sign-in land" is what made the user wait ~30s and then press
+        // Reconnect themselves.
+        mcpRecheckRef.current(settled.server);
+      }
+      // An account sign-in re-reads nothing: what it changed lives in the CLI's
+      // own credential store, and this screen shows no account state to refresh.
+      // The panel's own last line is the report, and the next turn is the test.
+    },
+    client,
+  );
   // Assigned during render, like its sibling above. The scope is the SIGN-IN's
   // own CLI and the run's EFFECTIVE profile — `effectiveConfigDir`, never the
   // raw `configDir`, because that is the scope the listing beside it is keyed
@@ -10695,7 +10700,11 @@ export function Chats({
       wfNodes.agents,
     ],
   );
-  const runSignIns = useRunSignIns(apis.cliAuth, runAccounts, client);
+  const askedAccounts = useMemo(
+    () => accountsWithErrors(runAccounts, transcriptRows),
+    [runAccounts, transcriptRows],
+  );
+  const runSignIns = useRunSignIns(apis.cliAuth, askedAccounts, client);
   signInsRefreshRef.current = runSignIns.refresh;
   const recheckSavedLogin = useLatestCallback(
     async ({
@@ -10713,8 +10722,8 @@ export function Chats({
     [apis],
   );
   /**
-   * The transcript's own sign-in, resolved per ROW — a team row signs in
-   * the profile of the node that failed. See `signInResolverFor`. What it
+   * The transcript's own sign-in, resolved per ROW — each signs in the
+   * account its own turn ran on. See `signInResolverFor`. What it
    * offers follows the same reading the sign-ins card draws.
    *
    * Keyed on the run's primitives, never on `activeRun` itself: that object is

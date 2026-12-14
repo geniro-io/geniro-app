@@ -852,19 +852,23 @@ export abstract class AgentAdapter {
   /**
    * Tells the daemon's account record what a turn learned about the account it
    * ran on: a refusal for a lapsed login, or a completed turn that proves the
-   * login works.
+   * login works. Answers the event, a refusal naming that account: its run or
+   * member can be on another one by the time the row is read.
    */
-  private noteAccountState(event: AgentEvent, configDir: string | null): void {
-    const signIns = this.options.signIns;
-    if (signIns === undefined) {
-      return;
-    }
-    const { kind } = this.getConfig();
+  private withAccountState(
+    event: AgentEvent,
+    configDir: string | null,
+  ): AgentEvent {
+    const { signIns } = this.options;
+    const agent = this.getConfig().kind;
     if (event.type === 'error' && event.recovery === 'cli-login') {
-      signIns.lapsedOn(kind, configDir);
-    } else if (event.type === 'turn_complete') {
-      signIns.workedOn(kind, configDir);
+      signIns?.lapsedOn(agent, configDir);
+      return { ...event, account: { agent, configDir } };
     }
+    if (event.type === 'turn_complete') {
+      signIns?.workedOn(agent, configDir);
+    }
+    return event;
   }
 
   /**
@@ -3513,16 +3517,20 @@ export abstract class AgentAdapter {
               // exit and a stderr tail all arrive as one. Classifying at each
               // producer instead would leave whichever one was missed as the
               // only failure with no way out of it.
-              const stamped: AgentEvent = {
-                ...event,
-                recovery: this.errorRecovery(event.message) ?? undefined,
-              };
-              this.noteAccountState(stamped, turnInput.configDir ?? null);
-              onEvent(stamped);
+              onEvent(
+                this.withAccountState(
+                  {
+                    ...event,
+                    recovery: this.errorRecovery(event.message) ?? undefined,
+                  },
+                  turnInput.configDir ?? null,
+                ),
+              );
               return;
             }
-            this.noteAccountState(event, turnInput.configDir ?? null);
-            for (const mapped of rememberRecovery([event])) {
+            for (const mapped of rememberRecovery([
+              this.withAccountState(event, turnInput.configDir ?? null),
+            ])) {
               onEvent(qualifyOllamaEvent(mapped, turnInput.model));
             }
           },

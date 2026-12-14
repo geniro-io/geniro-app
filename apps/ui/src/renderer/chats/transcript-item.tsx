@@ -407,7 +407,7 @@ export const TranscriptItem = memo(function TranscriptItem({
       // Resolved per ROW, by the node that failed: on a team run each
       // node names its own CLI and profile, so the thread has no single
       // account to sign in.
-      const account = resolveSignIn?.(item.memberId) ?? null;
+      const account = resolveSignIn?.(item) ?? null;
       if (verdict === 'cli-login' && account?.login === 'unreadable') {
         return <KeychainErrorRow account={account} message={message} />;
       }

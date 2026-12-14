@@ -2,7 +2,6 @@ import {
   Body,
   Controller,
   Get,
-  HttpCode,
   Param,
   Post,
   Put,
@@ -16,6 +15,7 @@ import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { SavedLoginService } from '../../agents/services/saved-login.service';
 import type {
+  KnownAccounts,
   LoginSession,
   LogoutResult,
   NeededSignIns,
@@ -24,6 +24,7 @@ import type {
 import {
   AccountReadingsDto,
   CliAuthQueryDto,
+  KnownAccountsDto,
   LoginCodeBodyDto,
   LoginSessionDto,
   LogoutResultDto,
@@ -72,15 +73,18 @@ export class CliAuthController {
 
   /**
    * What the app's detection of the CLIs read of each account's login, from
-   * Settings, onboarding, the launch or a sign-in alike. Desktop only:
-   * Electron main alone probes the CLIs.
+   * Settings, onboarding, the launch or a sign-in alike, answered with what is
+   * now known of those accounts: the app draws that, so a newer refusal or
+   * sign-in reads the same on every screen. Desktop only: Electron main alone
+   * probes the CLIs.
    */
   @Put('accounts/readings')
   @UseGuards(DesktopOnlyGuard)
-  @HttpCode(204)
   @ApiOperation({ operationId: 'reportAccountReadings' })
-  reportAccountReadings(@Body() body: AccountReadingsDto): void {
+  @ZodResponse({ status: 200, type: KnownAccountsDto })
+  reportAccountReadings(@Body() body: AccountReadingsDto): KnownAccounts {
     this.signIns.readAccounts(body.accounts, body.at);
+    return { accounts: this.signIns.knownOf(body.accounts) };
   }
 
   /**

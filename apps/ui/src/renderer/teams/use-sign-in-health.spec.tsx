@@ -119,6 +119,7 @@ describe('useSignInHealth', () => {
         agent: 'claude',
         configDir: null,
         poolMember: null,
+        loginUnreadable: true,
       },
     ]);
   });

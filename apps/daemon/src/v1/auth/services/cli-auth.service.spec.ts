@@ -207,7 +207,13 @@ function build(
   };
   const signIns = new AccountSignIns();
   const savedLogins = {
-    recheck: vi.fn(() => Promise.resolve(overrides.loginUnreadable === true)),
+    recheck: vi.fn((agent: AgentKind, configDir: string | null) => {
+      const refused = overrides.loginUnreadable === true;
+      if (refused) {
+        signIns.noteSavedLogin(agent, configDir, 'refused', { at: Date.now() });
+      }
+      return Promise.resolve(refused);
+    }),
   };
   const service = new CliAuthService(
     registry,
@@ -518,6 +524,51 @@ describe('CliAuthService — sign-in', () => {
       message: "Couldn't log in: connect ECONNREFUSED 160.79.104.10:443",
     });
   });
+
+  it.each(['failed', 'succeeded'] as const)(
+    'answers a sign-in that %s with what is known of the account now, not with how it ended',
+    async (ended) => {
+      const { service, signIns, fake, exit } = build();
+      signIns.lapsedOn(AgentKind.Claude, '/');
+      const started = service.startLogin({
+        agent: AgentKind.Claude,
+        configDir: '/',
+      });
+      fake.stdout.emit('data', 'visit https://x.test/a\n');
+      const session = await started;
+      fake.stderr.emit('data', 'Login failed: 403\n');
+      exit(ended === 'succeeded' ? '' : null);
+      await tick();
+      const own = service.status(session.id);
+      expect(own.status).toBe(ended);
+      expect(own.overtakenBy).toBeUndefined();
+
+      const at = Date.now() + 1;
+      const reads = (
+        login: 'unreadable' | 'signed-out' | 'signed-in',
+        n: number,
+      ) =>
+        signIns.readAccounts(
+          [{ agent: 'claude', configDir: '/', login }],
+          at + n,
+        );
+
+      reads('unreadable', 0);
+      expect(service.status(session.id)).toMatchObject({
+        status: 'failed',
+        message: expect.stringContaining('(Keychain)'),
+        overtakenBy: 'keychain',
+      });
+
+      reads('signed-out', 1);
+      expect(service.status(session.id)).toEqual(own);
+
+      reads('signed-in', 2);
+      expect(service.status(session.id).overtakenBy).toBe(
+        ended === 'failed' ? 'signed-in' : undefined,
+      );
+    },
+  );
 
   it('says macOS refused the saved sign-in when that is what a failed sign-in met', async () => {
     const { service, fake, exit, savedLogins } = build({

@@ -528,6 +528,7 @@ function mapEventBody(event: AgentEvent): MappedItem | null {
         payload: {
           message: event.message,
           ...(event.recovery ? { recovery: event.recovery } : {}),
+          ...(event.account ? { account: event.account } : {}),
           // Read back by every spend fold beside `turn_complete`'s — see
           // `USAGE_ITEM_KINDS`.
           ...(event.usage ? { usage: event.usage } : {}),

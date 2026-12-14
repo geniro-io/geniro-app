@@ -22,9 +22,8 @@ import { EXTERNAL_LINK_SCHEMES } from '../shared/link-schemes';
 import { SEARCH_MODEL_DIR_NAME } from '../shared/search-model';
 import { themeWindowBackground } from '../shared/themes';
 import {
-  accountReadingsOf,
-  AccountReadingsPush,
   FIRST_READING_MAX_AGE_MS,
+  shareAccountReadings,
 } from './account-readings-push';
 import { AgentOptionsPush } from './agent-options-push';
 import { installApplicationMenu, showInMainWindow } from './app-menu';
@@ -39,7 +38,7 @@ import {
   sweepOrphanedBrowserPartitions,
 } from './browser/browser-sessions';
 import { type EgressProxy, startEgressProxy } from './browser/egress-proxy';
-import { onClisDetected, readClis } from './cli-detect';
+import { readClis } from './cli-detect';
 import { CommandCenterInstructionsPush } from './command-center-instructions-push';
 import { installContextMenu } from './context-menu';
 import { DaemonKeepAlive } from './daemon-keepalive';
@@ -297,17 +296,6 @@ const resourceAlertsConfigPush = new ResourceAlertsConfigPush((message) => {
   void reportMainLog(supervisor.getHandle(), 'warn', message, {
     source: 'resource-alerts-config',
   });
-});
-const accountReadingsPush = new AccountReadingsPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'account-readings',
-  });
-});
-onClisDetected((detections, at) => {
-  void accountReadingsPush.pushIfChanged(
-    supervisor.getHandle(),
-    accountReadingsOf(detections, at),
-  );
 });
 const appSettingsSnapshotPush = new AppSettingsSnapshotPush((message) => {
   void reportMainLog(supervisor.getHandle(), 'warn', message, {
@@ -1000,21 +988,17 @@ async function pushFirstAccountReading(
   handle: DaemonHandle,
   settings: Settings,
 ): Promise<void> {
+  const report = (message: string): void => {
+    void reportMainLog(handle, 'warn', message, { source: 'account-readings' });
+  };
   try {
-    const { detections, at } = await readClis(
-      settings,
-      FIRST_READING_MAX_AGE_MS,
-    );
-    await accountReadingsPush.push(handle, accountReadingsOf(detections, at));
-  } catch (error) {
-    void reportMainLog(
+    await shareAccountReadings(
       handle,
-      'warn',
-      `the agents could not be read: ${String(error)}`,
-      {
-        source: 'account-readings',
-      },
+      await readClis(settings, FIRST_READING_MAX_AGE_MS),
+      report,
     );
+  } catch (error) {
+    report(`the agents could not be read: ${String(error)}`);
   }
 }
 

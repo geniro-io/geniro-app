@@ -339,50 +339,25 @@ interface HeldDetection {
 
 let held: HeldDetection | null = null;
 
-type DetectionListener = (detections: CliDetection[], at: number) => void;
-
-const detectionListeners = new Set<DetectionListener>();
-
-/** Told of every detection that answered, whoever asked for it, with when it began. */
-export function onClisDetected(listener: DetectionListener): () => void {
-  detectionListeners.add(listener);
-  return () => {
-    detectionListeners.delete(listener);
-  };
-}
-
 /** What decides the answer besides the machine itself. */
 function detectionKey(settings: Settings): string {
   return JSON.stringify([settings.cliPaths, settings.configProfiles]);
 }
 
 /**
- * {@link detectClis} answered from the last detection while it is younger than
- * `maxAgeMs` and asked under the same paths and profiles, so a page that reads
- * every member's sign-in on open spawns no probe of its own. A detection still
- * running is joined. Without `maxAgeMs` it detects afresh, and that answer is
- * the one later reads are served.
+ * {@link detectClis} with when the detection began, answered from the last one
+ * while it is younger than `maxAgeMs` and asked under the same paths and
+ * profiles, so a page that reads every member's sign-in on open spawns no
+ * probe of its own. A detection still running is joined. Without `maxAgeMs` it
+ * detects afresh, and that answer is the one later reads are served.
  */
-export function detectClisCached(
+export async function readClis(
   settings: Settings,
   maxAgeMs?: number,
   now: () => number = Date.now,
   detect: (settings: Settings) => Promise<CliDetection[]> = detectClis,
-): Promise<CliDetection[]> {
-  return heldDetection(settings, maxAgeMs, now, detect).answer;
-}
-
-/** {@link detectClisCached} with when the detection it answers from began. */
-export async function readClis(
-  settings: Settings,
-  maxAgeMs: number,
 ): Promise<{ detections: CliDetection[]; at: number }> {
-  const { answer, at } = heldDetection(
-    settings,
-    maxAgeMs,
-    Date.now,
-    detectClis,
-  );
+  const { answer, at } = heldDetection(settings, maxAgeMs, now, detect);
   return { detections: await answer, at };
 }
 
@@ -407,18 +382,11 @@ function heldDetection(
     answer: detect(settings),
   };
   held = entry;
-  entry.answer.then(
-    (detections) => {
-      for (const listener of detectionListeners) {
-        listener(detections, entry.at);
-      }
-    },
-    () => {
-      if (held === entry) {
-        held = null;
-      }
-    },
-  );
+  entry.answer.catch(() => {
+    if (held === entry) {
+      held = null;
+    }
+  });
   return entry;
 }
 

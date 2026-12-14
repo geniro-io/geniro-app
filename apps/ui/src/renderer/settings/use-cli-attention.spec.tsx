@@ -9,7 +9,10 @@ import type {
   CliUpdateResult,
   CliUpdates,
 } from '../../shared/contracts';
-import { DETECTION_MAX_AGE_MS } from '../teams/use-sign-in-health';
+import {
+  DETECTION_MAX_AGE_MS,
+  SIGN_INS_ONLY_MAX_AGE_MS,
+} from '../teams/use-sign-in-health';
 import {
   type CliAttention,
   countCliSignInsNeeded,
@@ -332,6 +335,34 @@ describe('useCliAttention', () => {
 
     expect(renders).toBe(before);
     expect(attention.detections).toBe(held);
+  });
+
+  it('draws a sign-in that changed elsewhere from a reading that probes no CLI', async () => {
+    let heard: () => void = () => undefined;
+    const events = {
+      onSignInsChanged: (listener: () => void) => {
+        heard = listener;
+        return () => undefined;
+      },
+    };
+    function Shell(): React.JSX.Element {
+      useCliAttention(events);
+      return <Probe />;
+    }
+    detectClis.mockResolvedValue([det('claude', { loggedIn: true })]);
+    await act(async () => {
+      root.render(<Shell />);
+    });
+    expect(shown('sign-ins')).toBe('0');
+
+    detectClis.mockClear();
+    detectClis.mockResolvedValue([det('claude', { loggedIn: false })]);
+    await act(async () => heard());
+
+    expect(shown('sign-ins')).toBe('1');
+    expect(detectClis.mock.calls).toEqual([
+      [{ maxAgeMs: SIGN_INS_ONLY_MAX_AGE_MS }],
+    ]);
   });
 
   it('re-reads on window focus', async () => {

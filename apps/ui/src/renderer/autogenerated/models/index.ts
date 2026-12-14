@@ -3,6 +3,44 @@
 /**
  * 
  * @export
+ * @interface AccountReading
+ */
+export interface AccountReading {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof AccountReading
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountReading
+     */
+    configDir: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountReading
+     */
+    login: AccountReadingLoginEnum;
+}
+
+
+/**
+ * @export
+ */
+export const AccountReadingLoginEnum = {
+    SignedIn: 'signed-in',
+    SignedOut: 'signed-out',
+    Unreadable: 'unreadable',
+    Unknown: 'unknown'
+} as const;
+export type AccountReadingLoginEnum = typeof AccountReadingLoginEnum[keyof typeof AccountReadingLoginEnum];
+
+/**
+ * 
+ * @export
  * @interface AccountReadingsDto
  */
 export interface AccountReadingsDto {
@@ -14,49 +52,11 @@ export interface AccountReadingsDto {
     at: number;
     /**
      * 
-     * @type {Array<AccountReadingsDtoAccountReading>}
+     * @type {Array<AccountReading>}
      * @memberof AccountReadingsDto
      */
-    accounts: Array<AccountReadingsDtoAccountReading>;
+    accounts: Array<AccountReading>;
 }
-/**
- * 
- * @export
- * @interface AccountReadingsDtoAccountReading
- */
-export interface AccountReadingsDtoAccountReading {
-    /**
-     * 
-     * @type {AgentKind}
-     * @memberof AccountReadingsDtoAccountReading
-     */
-    agent: AgentKind;
-    /**
-     * 
-     * @type {string}
-     * @memberof AccountReadingsDtoAccountReading
-     */
-    configDir: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof AccountReadingsDtoAccountReading
-     */
-    login: AccountReadingsDtoAccountReadingLoginEnum;
-}
-
-
-/**
- * @export
- */
-export const AccountReadingsDtoAccountReadingLoginEnum = {
-    SignedIn: 'signed-in',
-    SignedOut: 'signed-out',
-    Unreadable: 'unreadable',
-    Unknown: 'unknown'
-} as const;
-export type AccountReadingsDtoAccountReadingLoginEnum = typeof AccountReadingsDtoAccountReadingLoginEnum[keyof typeof AccountReadingsDtoAccountReadingLoginEnum];
-
 /**
  * 
  * @export
@@ -9881,6 +9881,19 @@ export interface KnowledgeRunSearchDto {
 /**
  * 
  * @export
+ * @interface KnownAccountsDto
+ */
+export interface KnownAccountsDto {
+    /**
+     * 
+     * @type {Array<AccountReading>}
+     * @memberof KnownAccountsDto
+     */
+    accounts: Array<AccountReading>;
+}
+/**
+ * 
+ * @export
  * @interface LabelInstructionDeletedDto
  */
 export interface LabelInstructionDeletedDto {
@@ -11340,6 +11353,12 @@ export interface LoginSessionDto {
      * @memberof LoginSessionDto
      */
     message: string | null;
+    /**
+     * What was learned of the account since an account sign-in ended, which its outcome no longer answers for: macOS withholds the saved login (the sign-in then reads failed, for that reason), or the account works again. Absent while the outcome stands
+     * @type {string}
+     * @memberof LoginSessionDto
+     */
+    overtakenBy?: LoginSessionDtoOvertakenByEnum;
 }
 
 
@@ -11355,6 +11374,15 @@ export const LoginSessionDtoStatusEnum = {
     Cancelled: 'cancelled'
 } as const;
 export type LoginSessionDtoStatusEnum = typeof LoginSessionDtoStatusEnum[keyof typeof LoginSessionDtoStatusEnum];
+
+/**
+ * @export
+ */
+export const LoginSessionDtoOvertakenByEnum = {
+    Keychain: 'keychain',
+    SignedIn: 'signed-in'
+} as const;
+export type LoginSessionDtoOvertakenByEnum = typeof LoginSessionDtoOvertakenByEnum[keyof typeof LoginSessionDtoOvertakenByEnum];
 
 /**
  * 

@@ -38,6 +38,9 @@ export type SavedLoginAnswer = 'given' | 'missing' | 'refused';
 /** Why the queue's own send waits: `unread` is an account nobody has asked about since the daemon started. */
 export type SignInHold = 'unread' | 'signed-out' | 'unreadable';
 
+/** What was learned of an account since an attempt to sign it in ended, which that outcome no longer answers for. */
+export type SignInOvertaken = 'keychain' | 'signed-in';
+
 export interface SavedLoginReader {
   /** Ask macOS about an account nothing is known of. */
   learn(agent: AgentKind, configDir: string | null): Promise<void>;
@@ -59,6 +62,8 @@ interface Held {
    * calls an expired login signed in, so it no longer frees this account.
    */
   statusDoubted: boolean;
+  /** When it was last learned to work after a refusal, null when it never was. */
+  backAt: number | null;
 }
 
 /** How long a queued message waits for the app's first reading before macOS alone is asked. */
@@ -182,6 +187,7 @@ export class AccountSignIns implements OnApplicationBootstrap, OnModuleDestroy {
           unproven:
             takenBack || (login === 'signed-in' && known?.unproven === true),
           statusDoubted: false,
+          backAt: backAtOf(known, login, at),
         });
       }
       for (const [key, { read, at: learnedAt }] of this.held) {
@@ -239,6 +245,35 @@ export class AccountSignIns implements OnApplicationBootstrap, OnModuleDestroy {
     return this.isUnreadable(agent, configDir);
   }
 
+  /**
+   * What stands now in place of the outcome of a sign-in that ended at `since`:
+   * macOS withholds the login, or the account works again.
+   */
+  overtaken(
+    agent: AgentKind,
+    configDir: string | null,
+    since: number,
+  ): SignInOvertaken | null {
+    const known = this.held.get(accountKey(agent, configDir));
+    if (known?.login === 'unreadable') {
+      return 'keychain';
+    }
+    return known?.login === 'signed-in' &&
+      known.backAt !== null &&
+      known.backAt > since
+      ? 'signed-in'
+      : null;
+  }
+
+  /** What is known of each account, in the order asked. */
+  knownOf(accounts: readonly CliAccount[]): AccountReading[] {
+    return accounts.map(({ agent, configDir }) => ({
+      agent,
+      configDir,
+      login: this.held.get(accountKey(agent, configDir))?.login ?? 'unknown',
+    }));
+  }
+
   /** Every account known signed out now, whatever the reason. */
   signedOut(): CliAccount[] {
     return [...this.held.values()]
@@ -278,14 +313,16 @@ export class AccountSignIns implements OnApplicationBootstrap, OnModuleDestroy {
     at: number,
     statusDoubted = false,
   ): void {
+    const key = accountKey(account.agent, account.configDir);
     this.update(() => {
-      this.held.set(accountKey(account.agent, account.configDir), {
+      this.held.set(key, {
         account,
         login,
         at,
         read: false,
         unproven: false,
         statusDoubted,
+        backAt: backAtOf(this.held.get(key), login, at),
       });
     });
   }
@@ -318,6 +355,17 @@ export class AccountSignIns implements OnApplicationBootstrap, OnModuleDestroy {
   }
 }
 
+function backAtOf(
+  known: Held | undefined,
+  login: AccountLogin,
+  at: number,
+): number | null {
+  if (login !== 'signed-in') {
+    return null;
+  }
+  return isRefused(known?.login) ? at : (known?.backAt ?? null);
+}
+
 function isRefused(login: AccountLogin | undefined): boolean {
   return login === 'signed-out' || login === 'unreadable';
 }
@@ -330,7 +378,7 @@ export function awaitsSignIn(
   const why: Record<SignInHold, string> = {
     unread: `Geniro is still checking whether ${agentName} is signed in — your message goes out once it is`,
     'signed-out': `${agentName} is not signed in — your message goes out once you sign in`,
-    unreadable: `${keychainRefusal(agentName)} Your message goes out once it does.`,
+    unreadable: `${keychainRefusal(agentName)} Your message goes out once you press Re-check and it works.`,
   };
   return new ConflictException('RUN_AWAITS_SIGN_IN', why[hold]);
 }

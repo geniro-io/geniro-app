@@ -102,6 +102,12 @@ export const LoginSessionSchema = z.object({
    * the one place a code or a token could appear.
    */
   message: z.string().nullable(),
+  overtakenBy: z
+    .enum(['keychain', 'signed-in'])
+    .optional()
+    .describe(
+      'What was learned of the account since an account sign-in ended, which its outcome no longer answers for: macOS withholds the saved login (the sign-in then reads failed, for that reason), or the account works again. Absent while the outcome stands',
+    ),
 });
 export type LoginSession = z.infer<typeof LoginSessionSchema>;
 
@@ -187,6 +193,12 @@ export const AccountReadingsSchema = z.object({
     .describe('When the reading began, in epoch ms; newer evidence stands'),
   accounts: z.array(AccountReadingSchema).max(ACCOUNT_READINGS_MAX),
 });
+
+/** What the daemon knows of each account a reading named, that reading taken in. */
+export const KnownAccountsSchema = z.object({
+  accounts: z.array(AccountReadingSchema),
+});
+export type KnownAccounts = z.infer<typeof KnownAccountsSchema>;
 
 /** One account's saved login asked for again, on the user's Re-check. */
 export const SavedLoginCheckSchema = z.object({ loginUnreadable: z.boolean() });

@@ -146,6 +146,20 @@ describe('useMemberFixes', () => {
     expect(document.body.textContent).toContain('Waiting for you to finish');
   });
 
+  it('sends an account macOS withholds the login of to Settings, never to a sign-in', () => {
+    const { fixOf, openSettings } = mount({} as DaemonApis);
+    const fix = fixOf(
+      problem({
+        kind: 'sign_in_unknown',
+        agent: 'claude',
+        loginUnreadable: true,
+      }),
+    );
+    expect(fix?.label).toBe('Open Settings');
+    act(() => fix!.run());
+    expect(openSettings).toHaveBeenCalledWith('agents');
+  });
+
   it('opens the MCP dialog over a pool member for the problem’s agent and profile', async () => {
     const listAgentMcpServers = vi.fn(() =>
       Promise.resolve({

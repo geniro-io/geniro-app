@@ -92,7 +92,7 @@ import { updateStatusLine, updateStatusText } from '../updates/update-status';
 import { useUpdateState } from '../updates/use-update-state';
 import { useSharedCapabilities } from '../use-capabilities';
 import { signInAfterInstall, useCliInstall } from '../use-cli-install';
-import { isLoginOver, useCliLogin } from '../use-cli-login';
+import { isLoginOver, loginBesideAccount, useCliLogin } from '../use-cli-login';
 import { AGENTS_SETTINGS } from './catalog/agents';
 import { SETTINGS_CATALOG } from './catalog/every-setting';
 import { GENERAL_SETTINGS } from './catalog/general';
@@ -1049,7 +1049,8 @@ export function Settings({
    * reports that the command completed, so the authoritative answer comes from
    * re-asking the CLI — the same probe the card's status line already reads.
    */
-  const login = useCliLogin(apis, redetectClis);
+  const login = useCliLogin(apis, redetectClis, client);
+  const ownLogin = loginBesideAccount(login.login);
 
   /**
    * Install a missing CLI, then set it up: re-detect so the card finds it, and
@@ -1704,10 +1705,10 @@ export function Settings({
                         ]),
                       )}
                       login={
-                        login.login
+                        ownLogin
                           ? {
-                              kind: login.login.kind,
-                              session: login.login.session,
+                              kind: ownLogin.kind,
+                              session: ownLogin.session,
                               error: login.error,
                               onSubmitCode: (code) =>
                                 void login.submitCode(code),

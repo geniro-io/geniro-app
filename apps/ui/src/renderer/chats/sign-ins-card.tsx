@@ -19,6 +19,7 @@ import type { McpSignInClient } from '../components/use-mcp-sign-in';
 import {
   type CliLoginController,
   type CliLoginTarget,
+  loginBesideAccount,
   loginUnderWay,
 } from '../use-cli-login';
 import { accountKeyOf, type RunSeat, type SignInRow } from './run-sign-ins';
@@ -98,7 +99,7 @@ function isTarget(row: SignInRow, target: CliLoginTarget | null): boolean {
  * Geniro server's runs Geniro's own sign-in in place. A phone signs in an
  * account but not a server, whose sign-in returns to the Mac. An account whose
  * saved login macOS refuses offers Re-check in place of Log in, which would
- * only fail the same way.
+ * only fail the same way, however its last sign-in ended.
  */
 export function SignInsCard({
   rows,
@@ -124,7 +125,7 @@ export function SignInsCard({
   const [registryOpen, setRegistryOpen] = useState<string | null>(null);
   const { checking, failed, recheck } = useSavedLoginRecheck();
   const busy = loginUnderWay(login);
-  const running = login.login;
+  const running = loginBesideAccount(login.login);
   return (
     <ul
       data-slot="sign-ins-card"

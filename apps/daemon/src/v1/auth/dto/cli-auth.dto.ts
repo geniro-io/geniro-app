@@ -6,6 +6,7 @@ import { AgentKindSchema } from '../../runs/runs.types';
 import {
   AccountReadingsSchema,
   CliAccountSchema,
+  KnownAccountsSchema,
   LoginSessionSchema,
   LogoutResultSchema,
   NeededSignInsQuerySchema,
@@ -59,6 +60,7 @@ export class NeededSignInsQueryDto extends createZodDto(
 ) {}
 export class NeededSignInsDto extends createZodDto(NeededSignInsSchema) {}
 export class AccountReadingsDto extends createZodDto(AccountReadingsSchema) {}
+export class KnownAccountsDto extends createZodDto(KnownAccountsSchema) {}
 export class SavedLoginCheckBodyDto extends createZodDto(
   z.object(CliAccountSchema.shape),
 ) {}

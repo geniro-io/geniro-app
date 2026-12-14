@@ -33,6 +33,7 @@ import { AgentAdapterRegistry } from '../../services/agent-adapter.registry';
 import type { AgentVersionService } from '../../services/agent-version.service';
 import { ModelVocabularyStore } from '../../services/model-vocabulary.store';
 import { GENIRO_UI_PREAMBLE } from '../../utils/agent-instructions';
+import { mapEventToItem } from '../../utils/event-to-item';
 import { wrapHostContext } from '../../utils/host-context';
 import type { ModelPrice } from '../../utils/model-prices';
 import type { SpawnFn } from '../../utils/spawn-cli';
@@ -693,6 +694,7 @@ describe('ClaudeAdapter', () => {
         type: 'error',
         message: expect.stringContaining('OAuth session expired'),
         recovery: 'cli-login',
+        account: { agent: 'claude', configDir: null },
         detail: { exitCode: 1 },
       },
     ]);
@@ -701,11 +703,14 @@ describe('ClaudeAdapter', () => {
   it('tells the account record which profile a lapsed sign-in refused, and which one a completed turn proved', async () => {
     const signIns = { lapsedOn: vi.fn(), workedOn: vi.fn() };
     const refused = fakeSpawn();
+    const told: AgentEvent[] = [];
     const failing = new ClaudeAdapter({
       spawn: refused.spawn,
       waitForMcpServers: false,
       signIns,
-    }).start({ prompt: 'go', cwd: '/proj', configDir: '/cfg/work' }, () => {});
+    }).start({ prompt: 'go', cwd: '/proj', configDir: '/cfg/work' }, (event) =>
+      told.push(event),
+    );
     refused.child.stderr.emitData(
       'Failed to authenticate: OAuth session expired and could not be refreshed',
     );
@@ -714,6 +719,14 @@ describe('ClaudeAdapter', () => {
 
     expect(signIns.lapsedOn).toHaveBeenCalledWith('claude', '/cfg/work');
     expect(signIns.workedOn).not.toHaveBeenCalled();
+    expect(told.map(mapEventToItem)).toContainEqual(
+      expect.objectContaining({
+        kind: 'error',
+        payload: expect.objectContaining({
+          account: { agent: 'claude', configDir: '/cfg/work' },
+        }),
+      }),
+    );
 
     const working = fakeSpawn();
     const completing = new ClaudeAdapter({

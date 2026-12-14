@@ -1,10 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { detection } from '../renderer/__tests__/settings-attention-fixtures';
 import type { DaemonHandle } from '../shared/contracts';
 import {
   accountReadingsOf,
-  AccountReadingsPush,
+  shareAccountReadings,
 } from './account-readings-push';
 
 const HANDLE: DaemonHandle = {
@@ -44,23 +44,63 @@ describe('accountReadingsOf', () => {
   });
 });
 
-describe('AccountReadingsPush', () => {
-  it('sends a later reading that says the same, since when it was taken is news', async () => {
-    const calls: { url: string; body: string }[] = [];
-    const push = new AccountReadingsPush(() => undefined, ((
-      url: string,
-      init: RequestInit,
-    ) => {
-      calls.push({ url, body: String(init.body) });
-      return Promise.resolve(new Response(null, { status: 204 }));
-    }) as unknown as typeof fetch);
-    await push.pushIfChanged(HANDLE, accountReadingsOf([], 1));
-    await push.pushIfChanged(HANDLE, accountReadingsOf([], 2));
+describe('shareAccountReadings', () => {
+  const taken = [
+    detection('claude', {
+      loggedIn: true,
+      profileLogins: { '/held': false, '/back': null, '/new': true },
+      unreadableProfiles: ['/back'],
+    }),
+    detection('codex', { found: false, loggedIn: null }),
+  ];
 
-    expect(calls.map(({ url }) => url)).toEqual([
-      'http://127.0.0.1:47615/v1/auth/accounts/readings',
+  it('sends the reading and answers each account as the daemon knows it now', async () => {
+    const sent: { url: string; body: string }[] = [];
+    const shown = await shareAccountReadings(
+      HANDLE,
+      { detections: taken, at: 7 },
+      () => undefined,
+      ((url: string, init: RequestInit) => {
+        sent.push({ url, body: String(init.body) });
+        return Promise.resolve(
+          Response.json({
+            accounts: [
+              { agent: 'claude', configDir: null, login: 'signed-out' },
+              { agent: 'claude', configDir: '/held', login: 'unreadable' },
+              { agent: 'claude', configDir: '/back', login: 'signed-in' },
+              { agent: 'claude', configDir: '/new', login: 'unknown' },
+            ],
+          }),
+        );
+      }) as unknown as typeof fetch,
+    );
+
+    expect(sent.map(({ url }) => url)).toEqual([
       'http://127.0.0.1:47615/v1/auth/accounts/readings',
     ]);
-    expect(JSON.parse(calls[1]!.body)).toEqual({ at: 2, accounts: [] });
+    expect(JSON.parse(sent[0]!.body)).toEqual(accountReadingsOf(taken, 7));
+    expect(shown[0]).toMatchObject({
+      loggedIn: false,
+      profileLogins: { '/held': null, '/back': true, '/new': true },
+      unreadableProfiles: ['/held'],
+    });
+    expect(shown[0]!.loginUnreadable).toBeUndefined();
+    expect(shown[1]).toBe(taken[1]);
+  });
+
+  it('keeps what the CLIs said without a daemon, or with one that does not answer', async () => {
+    const report = vi.fn();
+    const reading = { detections: taken, at: 7 };
+    await expect(shareAccountReadings(null, reading, report)).resolves.toBe(
+      taken,
+    );
+    expect(report).not.toHaveBeenCalled();
+
+    await expect(
+      shareAccountReadings(HANDLE, reading, report, () =>
+        Promise.resolve(new Response(null, { status: 503 })),
+      ),
+    ).resolves.toBe(taken);
+    expect(report).toHaveBeenCalledWith(expect.stringContaining('503'));
   });
 });

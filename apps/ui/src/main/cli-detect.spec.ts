@@ -73,8 +73,7 @@ vi.mock('node:fs', async (importOriginal) => {
 
 import {
   detectClis,
-  detectClisCached,
-  onClisDetected,
+  readClis,
   runSecurity,
   type SecurityRunner,
 } from './cli-detect';
@@ -1230,7 +1229,11 @@ describe('account over JSON-RPC (codex)', () => {
   });
 });
 
-describe('detectClisCached', () => {
+describe('readClis', () => {
+  const detected = async (
+    ...asked: Parameters<typeof readClis>
+  ): Promise<CliDetection[]> => (await readClis(...asked)).detections;
+
   const versionProbes = (): number =>
     mocks.calls.filter((call) => call.args.includes('--version')).length;
 
@@ -1242,16 +1245,16 @@ describe('detectClisCached', () => {
     let now = 1_000;
     const clock = (): number => now;
 
-    const first = await detectClisCached(settings, undefined, clock);
+    const first = await detected(settings, undefined, clock);
     const probesAfterFirst = versionProbes();
     expect(probesAfterFirst).toBeGreaterThan(0);
 
     now += 30_000;
-    expect(await detectClisCached(settings, 60_000, clock)).toBe(first);
+    expect(await detected(settings, 60_000, clock)).toBe(first);
     expect(versionProbes()).toBe(probesAfterFirst);
 
     now += 40_000;
-    await detectClisCached(settings, 60_000, clock);
+    await detected(settings, 60_000, clock);
     expect(versionProbes()).toBe(probesAfterFirst * 2);
   });
 
@@ -1262,12 +1265,12 @@ describe('detectClisCached', () => {
     const settings = settingsWith({});
     const clock = (): number => 5_000;
 
-    await detectClisCached(settings, undefined, clock);
+    await detected(settings, undefined, clock);
     const once = versionProbes();
-    await detectClisCached(settings, undefined, clock);
+    await detected(settings, undefined, clock);
     expect(versionProbes()).toBe(once * 2);
 
-    await detectClisCached(
+    await detected(
       {
         ...settings,
         configProfiles: [],
@@ -1279,24 +1282,16 @@ describe('detectClisCached', () => {
     expect(versionProbes()).toBeGreaterThan(once * 2);
   });
 
-  it('tells who listens of every detection that answered, with when it began, and not of a cached read', async () => {
+  it('says when the detection it answers from began, a cached one included', async () => {
     const settings = settingsWith({});
-    const heard: [CliDetection[], number][] = [];
-    const stop = onClisDetected((detections, at) =>
-      heard.push([detections, at]),
-    );
     const detect = (): Promise<CliDetection[]> => Promise.resolve([]);
 
-    await detectClisCached(settings, undefined, () => 100, detect);
-    await detectClisCached(settings, 60_000, () => 200, detect);
-    await detectClisCached(settings, undefined, () => 300, detect);
-    stop();
-    await detectClisCached(settings, undefined, () => 400, detect);
-
-    expect(heard).toEqual([
-      [[], 100],
-      [[], 300],
-    ]);
+    await expect(
+      readClis(settings, undefined, () => 100, detect),
+    ).resolves.toEqual({ detections: [], at: 100 });
+    await expect(
+      readClis(settings, 60_000, () => 200, detect),
+    ).resolves.toEqual({ detections: [], at: 100 });
   });
 
   it('drops a detection that failed, so the next read within maxAgeMs asks again', async () => {
@@ -1307,12 +1302,12 @@ describe('detectClisCached', () => {
       .mockRejectedValueOnce(new Error('probe failed'))
       .mockResolvedValueOnce([]);
 
-    await expect(
-      detectClisCached(settings, undefined, clock, detect),
-    ).rejects.toThrow('probe failed');
-    await expect(
-      detectClisCached(settings, 60_000, clock, detect),
-    ).resolves.toEqual([]);
+    await expect(detected(settings, undefined, clock, detect)).rejects.toThrow(
+      'probe failed',
+    );
+    await expect(detected(settings, 60_000, clock, detect)).resolves.toEqual(
+      [],
+    );
 
     expect(detect).toHaveBeenCalledTimes(2);
   });

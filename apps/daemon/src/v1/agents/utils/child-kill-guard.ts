@@ -17,7 +17,7 @@ export const KILL_GUARD_DIR_NAME = 'kill-guard';
 /** More targets than this in one `kill` is refused. */
 export const KILL_GUARD_TARGET_LIMIT = 60;
 
-/** A process run from under one of these is macOS's own and is never signalled. */
+/** A launchd job run from under one of these is macOS's own and is never signalled. */
 const SYSTEM_PROCESS_ROOTS = [
   ...MACOS_CORE_ROOTS,
   '/usr/sbin/',
@@ -97,12 +97,13 @@ function byNameRefusal(program: string): string {
   ].join('\n');
 }
 
-/** A group is judged by its leader; a table no sandbox lets `ps` read passes. */
+/** A launchd job is PID 1's child leading its own group (measured); an unreadable table passes. */
 function systemProcessCheck(ps: string): string[] {
   const patterns = SYSTEM_PROCESS_ROOTS.map((root) => `${root}*`).join('|');
   return [
     'if [ -n "$pids" ]; then',
-    `  ${shellWord(ps)} -ww -o pid=,comm= -p "${'${'}pids#,}" 2>/dev/null | while read -r pid program; do`,
+    `  ${shellWord(ps)} -ww -o pid=,ppid=,pgid=,comm= -p "${'${'}pids#,}" 2>/dev/null | while read -r pid parent group program; do`,
+    '    [ "$parent" = 1 ] && [ "$group" = "$pid" ] || continue',
     '    case "$program" in',
     `      ${patterns}) ${refusal('PID $pid is $program, a macOS system process; ending it can lock the Keychain or the login session until a restart. Leave it running and tell the user.')} ;;`,
     '    esac',

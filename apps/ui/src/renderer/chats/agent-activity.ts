@@ -1063,8 +1063,8 @@ export function formatTokens(count: number): string {
 }
 
 /**
- * Money — the app's sanctioned formats are `formatUsd` and `formatExactUsd`
- * here, plus `formatUsdAxis` (`stats/stats-format.ts`) for chart ticks only,
+ * Money — the app's sanctioned formats are `formatUsd`, `formatExactUsd` and
+ * `formatShortUsd` here, plus `formatUsdAxis` (`stats/stats-format.ts`) for chart ticks only,
  * and every dollar on screen comes from one of them. The first two agree
  * everywhere above a cent (`$0.24`, `$21,547.80`) and differ only below it,
  * where a bare 2-decimal rounding would print `$0.00` and claim a turn cost
@@ -1124,6 +1124,13 @@ export function formatExactUsd(amount: number): string {
     return `$${USD_SUBCENT.format(amount)}`;
   }
   return `$${USD_DIGITS.format(amount)}`;
+}
+
+/** A figure with no room to spare, as a phone header has: `$12.3k`. */
+export function formatShortUsd(amount: number): string {
+  return amount < 1_000
+    ? formatUsd(amount)
+    : `$${formatTokens(Math.round(amount))}`;
 }
 
 const USD_RATE = new Intl.NumberFormat('en-US', {

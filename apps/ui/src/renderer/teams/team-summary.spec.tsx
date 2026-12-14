@@ -1,9 +1,14 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { TeamSummary, UNMEASURED_FIGURES } from './team-summary';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
+import {
+  type TeamFigures,
+  TeamSummary,
+  UNMEASURED_FIGURES,
+} from './team-summary';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -21,7 +26,15 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.unstubAllGlobals();
 });
+
+/** A team with more runs, money and hours than a phone line holds written out. */
+const BUSY: TeamFigures = {
+  runs: 1_284,
+  costUsd: 12_345.67,
+  workedMs: 512 * 3_600_000 + 40 * 60_000,
+};
 
 const PEOPLE = [{ key: 'ada', name: 'Ada' }];
 
@@ -57,6 +70,37 @@ describe('TeamSummary', () => {
       '— runs',
       '— spent',
       '— worked',
+    ]);
+  });
+
+  it('writes the measured figures out in full on a desktop', () => {
+    draw({ figures: BUSY });
+    expect(figures().slice(2)).toEqual([
+      '1,284 runs',
+      '$12,345.67 spent',
+      '21d 9h worked',
+    ]);
+  });
+
+  it('writes them short on a phone, so the line is not cut off', () => {
+    stubPhoneViewport();
+    draw({ figures: BUSY });
+    expect(figures().slice(2)).toEqual([
+      '1.3k runs',
+      '$12.3k spent',
+      '21d 9h worked',
+    ]);
+  });
+
+  it('leaves figures under a thousand as they are on a phone', () => {
+    stubPhoneViewport();
+    draw({
+      figures: { runs: 312, costUsd: 42.1, workedMs: 90_000 },
+    });
+    expect(figures().slice(2)).toEqual([
+      '312 runs',
+      '$42.10 spent',
+      '2m worked',
     ]);
   });
 

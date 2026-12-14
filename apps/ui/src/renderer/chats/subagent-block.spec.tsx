@@ -1396,6 +1396,7 @@ describe('SubagentBlock figures', () => {
 
     expect(popoverLabels()).toEqual([
       'Model',
+      'Type',
       'Requests (model calls)',
       'Messages',
       'Tokens processed',
@@ -1491,6 +1492,74 @@ describe('SubagentBlock figures', () => {
     expect(
       container.querySelector('[data-slot="subagent-window-note"]'),
     ).toBeNull();
+  });
+
+  describe('header on a phone', () => {
+    const header = (): Element =>
+      container.querySelector('[data-slot="block-header"]')!;
+    const kind = (): Element =>
+      container.querySelector('[data-slot="block-meta"] > *')!;
+    const hiddenOnPhone = (slot: string): boolean =>
+      container
+        .querySelector(`[data-slot="${slot}"]`)!
+        .classList.contains('max-sm:hidden');
+
+    it.each([
+      ['finished, with figures', claude()],
+      ['failed, with figures', { ...claude(), ...makeBlock({ failed: true }) }],
+      ['running, with figures', { ...claude(), returned: false, result: null }],
+      ['finished, with no figures', makeBlock()],
+      ['running, with no figures', makeBlock({ withResult: false })],
+    ])('stays one line: %s', (_name, entry) => {
+      act(() => root.render(<TranscriptEntryView entry={entry} soloAgent />));
+
+      expect(header().className).not.toContain('max-sm:flex-wrap');
+      expect(
+        header().querySelector('[data-slot="phone-line-break"]'),
+      ).toBeNull();
+    });
+
+    it.each([
+      ['cost, when the CLI states one', claude(), 'subagent-meta-cost'],
+      [
+        'tokens, when there is no price',
+        { ...claude(), costUsd: null, estimatedCostUsd: null },
+        'subagent-meta-tokens',
+      ],
+      [
+        'messages, when it is all a CLI reports',
+        { ...makeBlock(), messages: 3, durationMs: 2029 },
+        'subagent-meta-messages',
+      ],
+    ])('keeps one figure: %s', (_name, entry, kept) => {
+      act(() => root.render(<TranscriptEntryView entry={entry} soloAgent />));
+
+      for (const slot of plateSlots()) {
+        expect([slot, hiddenOnPhone(slot)]).toEqual([slot, slot !== kept]);
+      }
+    });
+
+    it('gives the kind to the popover while figures stand on the header', () => {
+      act(() => root.render(<TranscriptEntryView entry={claude()} soloAgent />));
+
+      expect(kind().classList).toContain('max-sm:hidden');
+      openPlate();
+      const type = Array.from(
+        container.querySelectorAll('[data-slot="subagent-meta-detail"] > div'),
+      ).find((row) => row.firstElementChild?.textContent === 'Type');
+      expect(type?.textContent).toBe('Typecode-reviewer');
+      expect(type?.classList).toContain('sm:hidden');
+    });
+
+    it('keeps the kind on the header when no figure stands beside it', () => {
+      act(() =>
+        root.render(<TranscriptEntryView entry={makeBlock()} soloAgent />),
+      );
+
+      expect(kind().textContent).toBe('code-reviewer');
+      expect(kind().classList).not.toContain('max-sm:hidden');
+      expect(kind().classList).toContain('max-sm:truncate');
+    });
   });
 });
 

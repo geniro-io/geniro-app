@@ -294,7 +294,7 @@ describe('updateStatusText', () => {
           lastFailure: { ...DOWNLOAD_FAILURE, step: 'check' },
         }),
       ),
-    ).toBe('Geniro 1.2.3. The last update check failed.');
+    ).toBe('Last check failed (v1.2.3).');
   });
 
   it('appends nothing when there is no message, on any phase', () => {

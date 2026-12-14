@@ -563,9 +563,9 @@ describe('WorkingThreadsCard', () => {
 
     await openPanel(el);
 
-    expect(
-      slot(rowsOf(el)[0]!, 'working-thread-message')!.textContent,
-    ).toBe('Done rebased green pnpm test');
+    expect(slot(rowsOf(el)[0]!, 'working-thread-message')!.textContent).toBe(
+      'Done rebased green pnpm test',
+    );
   });
 
   it('gives the latest message three lines on a phone and two elsewhere', async () => {

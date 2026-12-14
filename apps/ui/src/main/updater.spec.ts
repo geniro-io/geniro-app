@@ -352,9 +352,15 @@ describe('fetchLatestRelease once the API refuses for its request limit', () => 
   );
 
   it.each([
-    ['a redirect to another place', { location: 'https://example.test/v1.4.0/SHA256SUMS.txt' }],
+    [
+      'a redirect to another place',
+      { location: 'https://example.test/v1.4.0/SHA256SUMS.txt' },
+    ],
     ['no archive in the file', { sums: [`${DIGEST}  Geniro-1.4.0-arm64.dmg`] }],
-    ['an archive of another version', { sums: [`${DIGEST}  Geniro-1.3.0-arm64-mac.zip`] }],
+    [
+      'an archive of another version',
+      { sums: [`${DIGEST}  Geniro-1.3.0-arm64-mac.zip`] },
+    ],
   ])('keeps the refusal on %s', async (_what, given) => {
     const asked = limited(given);
 
@@ -364,6 +370,8 @@ describe('fetchLatestRelease once the API refuses for its request limit', () => 
         'release feed returned HTTP 403 (x-ratelimit-remaining 0, reset 2026-12-14T16:16:59Z)',
       cause: expect.objectContaining({ status: 403 }),
     });
-    expect(asked.some((url) => url.startsWith('https://example.test'))).toBe(false);
+    expect(asked.some((url) => url.startsWith('https://example.test'))).toBe(
+      false,
+    );
   });
 });

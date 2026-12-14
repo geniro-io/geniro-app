@@ -479,6 +479,17 @@ describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
     expect(line).toContain('whenever you leave a server or watcher running');
   });
 
+  it('raises a flag only for something the user must do, never for work left running', () => {
+    const line = lineStartingWith(`- \`${HOST_NOTIFY_TOOL}\``);
+
+    expect(line).toContain(
+      'only when the user themselves must now decide, check, try or do something',
+    );
+    expect(line).toContain('do not call it');
+    expect(line).not.toContain('when you hand the turn back');
+    expect(GENIRO_UI_PREAMBLE_CODE_MODE).toContain(line);
+  });
+
   it('names ListAgents, in backticks, on the line that offers the thread tools in its place', () => {
     expect(lineStartingWith(`- \`${HOST_LIST_THREADS_TOOL}\``)).toContain(
       '`ListAgents`',

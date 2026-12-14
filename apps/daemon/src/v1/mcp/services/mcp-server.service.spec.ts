@@ -4617,6 +4617,39 @@ describe('McpServerService — what the descriptions tell a model', () => {
     }
   });
 
+  it('raises notify_user only for something the user must do, not for work merely left running', async () => {
+    const tools = await everyHostTool();
+    const notify = find(tools, HOST_NOTIFY_TOOL);
+    const listed = tools.find((tool) => tool.name === HOST_NOTIFY_TOOL);
+
+    expect(notify).toContain(
+      'there is something they themselves must now decide, check, try or do, and only then',
+    );
+    expect(notify).toContain(
+      'Do NOT use it because something is merely still running',
+    );
+    expect(notify).toContain('waiting on other people');
+    expect(notify).not.toContain(
+      'Use it whenever you end your turn handing work back',
+    );
+
+    expect(listed!.inputSchema.properties.message!.description).toContain(
+      'Never a status report',
+    );
+  });
+
+  it('sends a request made while a monitor runs from record_outcome to notify_user, and is named back', async () => {
+    const tools = await everyHostTool();
+
+    expect(find(tools, HOST_RECORD_OUTCOME_TOOL)).toContain(
+      `While a monitor runs the thread does not show \`needs_you\`, so raise that request with \`${HOST_NOTIFY_TOOL}\``,
+    );
+    const notify = find(tools, HOST_NOTIFY_TOOL);
+    expect(notify).toContain(HOST_RECORD_OUTCOME_TOOL);
+    expect(notify).toContain('While a monitor runs');
+    expect(notify).not.toContain('is not shown while it runs');
+  });
+
   it('warns every board WRITER about the autopilot, and says new cards default to backlog', async () => {
     // Filing a card in an armed project's intake starts an agent within ~20s;
     // a model that does not know that starts work nobody asked for.

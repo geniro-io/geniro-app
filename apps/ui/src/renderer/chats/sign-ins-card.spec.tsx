@@ -94,6 +94,7 @@ function draw(
   rows: readonly SignInRow[],
   login: CliLoginController,
   remote = false,
+  onRecheck: () => Promise<boolean> = () => Promise.resolve(false),
 ): void {
   act(() =>
     root.render(
@@ -103,6 +104,7 @@ function draw(
           login={login}
           profiles={[{ dir: '/cfg/two', name: 'Work' } as never]}
           registryApi={remote ? null : registryApi}
+          onRecheck={onRecheck}
           remote={remote}
         />
       </AgentIdentityContext.Provider>,
@@ -232,6 +234,35 @@ describe('SignInsCard', () => {
       ).not.toBeNull();
     }
   });
+
+  it.each([false, true])(
+    'asks macOS again instead of signing in while it refuses the saved login (phone: %s)',
+    async (remote) => {
+      const login = controller();
+      const onRecheck = vi.fn(() => Promise.resolve(true));
+      draw([{ ...account, loginUnreadable: true }], login, remote, onRecheck);
+
+      expect(logInButtons()).toHaveLength(0);
+      expect(
+        container.querySelector('[data-slot="keychain-unreadable"]')
+          ?.textContent,
+      ).toContain('You are probably still signed in');
+
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>('[data-slot="sign-ins-recheck"]')!
+          .click();
+      });
+      expect(onRecheck).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agent: 'cursor-agent',
+          configDir: '/cfg/two',
+        }),
+      );
+      expect(container.textContent).toContain('macOS still refuses it.');
+      expect(login.start).not.toHaveBeenCalled();
+    },
+  );
 
   it('on a phone offers the account sign-in and sends a server to the Mac', () => {
     draw([account, cliServer, registry], controller(), true);

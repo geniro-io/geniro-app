@@ -10804,6 +10804,13 @@ export function Chats({
       login={login}
       profiles={configProfiles}
       registryApi={isRemoteRuntime() ? null : apis.mcpRegistry}
+      onRecheck={async ({ agent, configDir }) =>
+        (
+          await apis.cliAuth.checkSavedLogin({
+            savedLoginCheckBodyDto: { agent, configDir },
+          })
+        ).loginUnreadable
+      }
       remote={isRemoteRuntime()}
     />
   );

@@ -112,8 +112,12 @@ describe('signInRowsOf', () => {
       accounts,
       needed: needed({
         accounts: [
-          { agent: 'cursor-agent', configDir: '/cfg/two' },
-          { agent: 'codex', configDir: null },
+          {
+            agent: 'cursor-agent',
+            configDir: '/cfg/two',
+            loginUnreadable: true,
+          },
+          { agent: 'codex', configDir: null, loginUnreadable: false },
         ],
       }),
       registry: [],
@@ -127,6 +131,7 @@ describe('signInRowsOf', () => {
         agent: 'cursor-agent',
         configDir: '/cfg/two',
         seats: [{ name: 'Groot', slot: null }],
+        loginUnreadable: true,
       },
     ]);
   });

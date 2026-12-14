@@ -402,10 +402,7 @@ export interface ChatRunScope {
   /** Does this run hold follow-ups the drain still owes it? */
   hasQueuedMessages: (runId: string) => boolean;
   /** Does a turn that ended as `status` let the run's queue out (`useMessageQueue`)? */
-  queueReleasedBy: (
-    runId: string,
-    status: ChatRun['status'] | null,
-  ) => boolean;
+  queueReleasedBy: (runId: string, status: ChatRun['status'] | null) => boolean;
   /** Was the run sent a message after its Stop was pressed, not yet let out? */
   queueOwedAfterStop: (runId: string) => boolean;
   /**

@@ -538,6 +538,21 @@ describe('CliAuthService — sign-in', () => {
     });
   });
 
+  it('opens no browser for an account macOS still refuses the saved sign-in of', async () => {
+    const { service, signIns, registered } = build({ loginUnreadable: true });
+    signIns.lapsedOn(AgentKind.Claude, null);
+    signIns.noteUnreadable(AgentKind.Claude, null, true);
+
+    const session = await service.startLogin({ agent: AgentKind.Claude });
+
+    expect(session).toMatchObject({
+      status: 'failed',
+      message: expect.stringContaining('restart your Mac'),
+    });
+    expect(service.status(session.id).status).toBe('failed');
+    expect(registered.size).toBe(0);
+  });
+
   it('says the browser part was never finished once the time for it ran out', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

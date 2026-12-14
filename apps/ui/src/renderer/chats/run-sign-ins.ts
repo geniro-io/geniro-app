@@ -29,6 +29,8 @@ export type SignInRow =
       agent: AgentKind;
       configDir: string | null;
       seats: readonly RunSeat[];
+      /** macOS refuses the CLI its saved login: a new sign-in cannot help. */
+      loginUnreadable?: boolean;
     }
   | {
       kind: 'cli-mcp';
@@ -238,6 +240,7 @@ export function signInRowsOf({
               agent: account.agent,
               configDir: account.configDir,
               seats: ours.seats,
+              loginUnreadable: account.loginUnreadable,
             },
           ];
     },

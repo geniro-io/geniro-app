@@ -1136,7 +1136,7 @@ export class ClaudeAdapter extends AgentAdapter {
     service: string;
     account: string;
   } {
-    const dir = configDir?.trim() ?? '';
+    const dir = configDir?.trim() || (process.env[CLAUDE_CONFIG_DIR_ENV] ?? '');
     const profile =
       dir === ''
         ? ''

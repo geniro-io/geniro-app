@@ -51,7 +51,13 @@ const flush = async (): Promise<void> => {
 describe('useRunSignIns', () => {
   it("asks for the run's accounts, and asks again when the daemon says a sign-in changed", async () => {
     const signedOut: NeededSignInsDto = {
-      accounts: [{ agent: 'cursor-agent', configDir: '/cfg/two' }],
+      accounts: [
+        {
+          agent: 'cursor-agent',
+          configDir: '/cfg/two',
+          loginUnreadable: false,
+        },
+      ],
       mcpServers: [],
     };
     const signedIn: NeededSignInsDto = { accounts: [], mcpServers: [] };
@@ -83,7 +89,13 @@ describe('useRunSignIns', () => {
 
   it('shows no answer about the accounts the run had before', async () => {
     const before: NeededSignInsDto = {
-      accounts: [{ agent: 'cursor-agent', configDir: '/cfg/two' }],
+      accounts: [
+        {
+          agent: 'cursor-agent',
+          configDir: '/cfg/two',
+          loginUnreadable: false,
+        },
+      ],
       mcpServers: [],
     };
     let answerBefore: (value: NeededSignInsDto) => void = () => undefined;

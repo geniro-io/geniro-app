@@ -255,6 +255,13 @@ export class CliAuthService {
       configDir,
     };
     this.runs.set(id, run);
+    if (
+      this.signIns.isUnreadable(input.agent, configDir) &&
+      (await this.savedLogins.recheck(input.agent, configDir))
+    ) {
+      this.settle(run, false, this.refusedByKeychain(input.agent));
+      return run.session;
+    }
 
     // Not awaited: the child outlives this request by design, and the promise is
     // what carries its exit into the session state.
@@ -537,11 +544,16 @@ export class CliAuthService {
       run,
       ok,
       refused
-        ? `macOS didn’t give ${this.adapters.for(agent).getConfig().identity.displayName} access to its saved sign-in (Keychain), so signing in can’t finish. You are probably still signed in: restart your Mac, then check again.`
+        ? this.refusedByKeychain(agent)
         : !ok && Date.now() - run.startedAt >= LOGIN_TIMEOUT_MS
           ? 'The sign-in was not finished in the browser within 5 minutes. Start it again.'
           : null,
     );
+  }
+
+  private refusedByKeychain(agent: AgentKind): string {
+    const { displayName } = this.adapters.for(agent).getConfig().identity;
+    return `macOS didn’t give ${displayName} access to its saved sign-in (Keychain), so signing in can’t finish. You are probably still signed in: restart your Mac, then check again.`;
   }
 
   /**

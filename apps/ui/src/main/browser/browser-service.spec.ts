@@ -1682,6 +1682,64 @@ describe('BrowserService tab keyboard focus', () => {
     expect(contents.focus).toHaveBeenCalledTimes(1);
   });
 
+  it('holds a view aside on its window rather than take it off, so its page keeps the keyboard', async () => {
+    const { service, main } = await shownTab();
+    const view = h.views[0] as FakeView;
+
+    service.setBounds('run-1', { ...DOCKED, aside: true }, asWindow(main));
+
+    expect(view.setBounds).toHaveBeenLastCalledWith({
+      ...DOCKED,
+      x: 899,
+      y: 599,
+    });
+    expect(main.contentView.removeChildView).not.toHaveBeenCalled();
+
+    service.setBounds('run-1', DOCKED, asWindow(main));
+    expect(view.setBounds).toHaveBeenLastCalledWith(DOCKED);
+  });
+
+  it('holds the view aside at the corner of the browser window when the page is in one', async () => {
+    const { service, main, createPopout } = makeService();
+    await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+    service.popOut('run-1', 'Browser');
+    const popout = h.windows[h.windows.length - 1] as FakeWindow;
+    Object.assign(popout, {
+      getContentBounds: () => ({ x: 0, y: 0, width: 1100, height: 760 }),
+    });
+    expect(createPopout).toHaveBeenCalledTimes(1);
+
+    service.setBounds('run-1', { ...WINDOWED, aside: true }, asWindow(popout));
+
+    expect(h.views[0]?.setBounds).toHaveBeenLastCalledWith({
+      ...WINDOWED,
+      x: 1099,
+      y: 759,
+    });
+    expect(main.contentView.addChildView).not.toHaveBeenCalled();
+  });
+
+  it('tells the window a key reached a page held aside, and no other key', async () => {
+    const { service, main, contents } = await shownTab();
+    const keyed = (): boolean[] =>
+      stateEvents(main)
+        .filter((event) => event.keyWhileAside === true)
+        .map(() => true);
+
+    contents.emit('before-input-event', {}, { type: 'keyDown' });
+    expect(keyed()).toHaveLength(0);
+
+    service.setBounds('run-1', { ...DOCKED, aside: true }, asWindow(main));
+    contents.emit('before-input-event', {}, { type: 'keyUp' });
+    expect(keyed()).toHaveLength(0);
+    contents.emit('before-input-event', {}, { type: 'keyDown' });
+    expect(keyed()).toHaveLength(1);
+
+    service.setBounds('run-1', DOCKED, asWindow(main));
+    contents.emit('before-input-event', {}, { type: 'keyDown' });
+    expect(keyed()).toHaveLength(1);
+  });
+
   it('never activates a window the user has left when the page is asked for', async () => {
     const { service, main, contents } = await shownTab();
     main.focused = false;

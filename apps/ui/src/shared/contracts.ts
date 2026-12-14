@@ -2222,6 +2222,8 @@ export interface BrowserStateEvent {
   agentOpenedTabId: string | null;
   /** Set when the browser has just come back from its own window: the chat's column opens for it. */
   dockedBack: boolean;
+  /** Set when a key went to a page held aside: what covers its box closes, so the typing shows. */
+  keyWhileAside?: boolean;
 }
 
 /** Where the pane's placeholder sits in the window, in CSS pixels. */
@@ -2230,6 +2232,8 @@ export interface BrowserBounds {
   y: number;
   width: number;
   height: number;
+  /** Set while a tooltip stands over the box: the view moves out of its way without leaving the window. */
+  aside?: boolean;
 }
 
 export type BrowserHistoryAction = 'back' | 'forward' | 'reload' | 'stop';

@@ -318,10 +318,17 @@ describe('BrowserPane', () => {
       return button;
     }
 
-    it('swaps the page for its still while the tooltip reaches over it', async () => {
+    const BOUNDS = { x: 10, y: 20, width: 300, height: 200 };
+
+    it('stands the still in and holds the page aside, never off the window, while the tooltip reaches over it', async () => {
       const button = await hoverPageMenu(0);
 
-      await until(() => expect(setBounds).toHaveBeenLastCalledWith(RUN, null));
+      await until(() =>
+        expect(setBounds).toHaveBeenLastCalledWith(RUN, {
+          ...BOUNDS,
+          aside: true,
+        }),
+      );
       expect(
         document
           .querySelector('[role="tooltip"]')
@@ -335,13 +342,53 @@ describe('BrowserPane', () => {
         button.dispatchEvent(new MouseEvent('pointerout', { bubbles: true }));
       });
       await until(() =>
+        expect(setBounds).toHaveBeenLastCalledWith(RUN, BOUNDS),
+      );
+      expect(setBounds.mock.calls.filter(([, to]) => to === null)).toEqual([]);
+    });
+
+    it('closes the tooltip once a key reaches the page it holds aside, so the typing shows', async () => {
+      await hoverPageMenu(0);
+      await until(() =>
         expect(setBounds).toHaveBeenLastCalledWith(RUN, {
-          x: 10,
-          y: 20,
-          width: 300,
-          height: 200,
+          ...BOUNDS,
+          aside: true,
         }),
       );
+
+      emit({
+        state: run([tab()]),
+        agentOpenedTabId: null,
+        dockedBack: false,
+        keyWhileAside: true,
+      });
+
+      await until(() =>
+        expect(setBounds).toHaveBeenLastCalledWith(RUN, BOUNDS),
+      );
+      expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    });
+
+    it('takes the page off its window once something else opens over it beside the tooltip', async () => {
+      await hoverPageMenu(0);
+      await until(() =>
+        expect(setBounds).toHaveBeenLastCalledWith(RUN, {
+          ...BOUNDS,
+          aside: true,
+        }),
+      );
+
+      await render(
+        <>
+          <BrowserPane runId={RUN} visible onClose={() => undefined} />
+          <TooltipLayer />
+          <Dialog open onClose={() => undefined} title="Sure?">
+            Confirm
+          </Dialog>
+        </>,
+      );
+
+      await until(() => expect(setBounds).toHaveBeenLastCalledWith(RUN, null));
     });
 
     it('leaves the page alone for a tooltip that stays clear of it', async () => {

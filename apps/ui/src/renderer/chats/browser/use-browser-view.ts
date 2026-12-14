@@ -1,12 +1,15 @@
 import { type RefObject, useEffect, useLayoutEffect, useState } from 'react';
 
+import { wholeBounds } from '../../../shared/browser-bounds';
 import type { BrowserBounds } from '../../../shared/contracts';
 import {
   anyOverlayOpen,
   browserViewsSteppedAside,
+  dismissTips,
   holdPageArea,
   holdShownView,
   useAnyOverlayOpen,
+  useOnlyTipsOpen,
 } from '../../components/browser-occlusion';
 
 export interface BrowserStill {
@@ -15,19 +18,22 @@ export interface BrowserStill {
   box: { left: number; top: number; right: number; bottom: number };
 }
 
-/** Main rounds the view's bounds, so the still takes the same box or the page moves as they swap. */
 function viewBox(element: HTMLElement | null): BrowserStill['box'] {
   if (element === null) {
     return { left: 0, top: 0, right: 0, bottom: 0 };
   }
   const rect = element.getBoundingClientRect();
-  const x = Math.round(rect.left);
-  const y = Math.round(rect.top);
+  const view = wholeBounds({
+    x: rect.left,
+    y: rect.top,
+    width: rect.width,
+    height: rect.height,
+  });
   return {
-    left: x - rect.left,
-    top: y - rect.top,
-    right: rect.left + rect.width - (x + Math.round(rect.width)),
-    bottom: rect.top + rect.height - (y + Math.round(rect.height)),
+    left: view.x - rect.left,
+    top: view.y - rect.top,
+    right: rect.left + rect.width - (view.x + view.width),
+    bottom: rect.top + rect.height - (view.y + view.height),
   };
 }
 
@@ -39,7 +45,8 @@ function sameBounds(a: BrowserBounds | null, b: BrowserBounds | null): boolean {
       a.x === b.x &&
       a.y === b.y &&
       a.width === b.width &&
-      a.height === b.height)
+      a.height === b.height &&
+      a.aside === b.aside)
   );
 }
 
@@ -47,8 +54,9 @@ function sameBounds(a: BrowserBounds | null, b: BrowserBounds | null): boolean {
  * Keep the chat's native tab view over `placeholder`.
  *
  * `wanted` is whether a page should be showing at all. While any overlay is
- * open the view would sit above it, so a still of the page takes its place and
- * the view is hidden until the overlay closes.
+ * open the view would sit above it, so a still of the page takes its place: the
+ * view is taken off its window, or only held aside while tooltips are all there
+ * is, which leaves the page the keyboard.
  */
 export function useBrowserView(
   runId: string,
@@ -56,6 +64,7 @@ export function useBrowserView(
   wanted: boolean,
 ): { still: BrowserStill | null } {
   const overlayOpen = useAnyOverlayOpen();
+  const tipsOnly = useOnlyTipsOpen();
   const [covered, setCovered] = useState(false);
   const [still, setStill] = useState<BrowserStill | null>(null);
 
@@ -91,16 +100,31 @@ export function useBrowserView(
     };
   }, [runId, wanted, overlayOpen, placeholder]);
 
-  const showing = wanted && !covered;
+  // `covered` outlives the last overlay by a render: the view must not leave the window for it.
+  const stoodIn = covered && overlayOpen;
+  const aside = stoodIn && tipsOnly;
+  const onWindow = wanted && (!stoodIn || aside);
+
+  useLayoutEffect(() => {
+    if (!onWindow) {
+      return;
+    }
+    return () => {
+      void window.geniro
+        .browserSetBounds(runId, null)
+        .catch(() => undefined)
+        .then(() => requestAnimationFrame(browserViewsSteppedAside));
+    };
+  }, [runId, onWindow]);
 
   useLayoutEffect(() => {
     const element = placeholder.current;
-    if (!showing || element === null) {
+    if (!onWindow || element === null) {
       return;
     }
     let sent: BrowserBounds | null = null;
     let disposed = false;
-    const releaseShown = holdShownView();
+    const releaseShown = aside ? null : holdShownView();
     const send = (next: BrowserBounds | null): Promise<unknown> => {
       if (sameBounds(sent, next)) {
         return Promise.resolve();
@@ -117,14 +141,17 @@ export function useBrowserView(
               y: rect.top,
               width: rect.width,
               height: rect.height,
+              ...(aside ? { aside } : {}),
             }
           : null,
       );
     };
-    // The still stays until main has placed the view over it.
     void measure().then(() => {
       requestAnimationFrame(() => {
-        if (!disposed && !anyOverlayOpen()) {
+        if (aside) {
+          browserViewsSteppedAside();
+        } else if (!disposed && !anyOverlayOpen()) {
+          // The still stays until main has placed the view over it.
           setStill(null);
         }
       });
@@ -149,18 +176,23 @@ export function useBrowserView(
         }
       }
     }
+    // A key that reaches the page never reaches the window's own key handlers.
+    const stopKeys = aside
+      ? window.geniro.onBrowserState((event) => {
+          if (event.keyWhileAside === true && event.state.runId === runId) {
+            dismissTips();
+          }
+        })
+      : null;
     return () => {
       disposed = true;
-      releaseShown();
+      releaseShown?.();
       window.removeEventListener('resize', remeasure);
       observer?.disconnect();
+      stopKeys?.();
       sent = null;
-      void window.geniro
-        .browserSetBounds(runId, null)
-        .catch(() => undefined)
-        .then(() => requestAnimationFrame(browserViewsSteppedAside));
     };
-  }, [runId, showing, placeholder]);
+  }, [runId, onWindow, aside, placeholder]);
 
   return { still };
 }

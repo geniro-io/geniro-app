@@ -1152,6 +1152,7 @@ export const browserBoundsSchema = z
     y: browserLength,
     width: browserLength,
     height: browserLength,
+    aside: z.boolean().optional(),
   })
   .nullable();
 

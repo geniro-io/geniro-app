@@ -1,7 +1,11 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 
-import { reachesBrowserPage, useReportOverlayOpen } from '../browser-occlusion';
+import {
+  onTipsDismissed,
+  reachesBrowserPage,
+  useReportOverlayOpen,
+} from '../browser-occlusion';
 import { raiseInTopLayer } from './top-layer';
 import { cn } from './utils';
 
@@ -163,7 +167,7 @@ export function TooltipLayer(): React.JSX.Element | null {
   const tipRef = React.useRef<HTMLDivElement | null>(null);
   const tipId = React.useId();
   const coversPage = position?.coversPage === true;
-  useReportOverlayOpen(coversPage);
+  useReportOverlayOpen(coversPage, 'tip');
 
   React.useEffect(() => {
     let active: Element | null = null;
@@ -297,7 +301,9 @@ export function TooltipLayer(): React.JSX.Element | null {
       passive: true,
     });
     window.addEventListener('blur', release);
+    const stopDismissals = onTipsDismissed(onPress);
     return () => {
+      stopDismissals();
       document.removeEventListener('pointerover', consider, true);
       document.removeEventListener('pointermove', onMove, true);
       document.removeEventListener('pointerout', onOut, true);

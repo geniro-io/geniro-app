@@ -2886,7 +2886,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // A team's leads all going idle is read as its ending (`teamLeadsDone`),
       // so that announce says whether it was news, as a settle does.
       if (event.status === null && event.rootsWorking === 0) {
-        rememberQuiet(event.hostTurn === true);
+        rememberQuiet(event.hostTurn === true || event.housekeeping === true);
       }
       if (event.status !== null && isSettledRunStatus(event.status)) {
         rememberQuiet(

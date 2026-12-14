@@ -930,6 +930,39 @@ export class ItemDao extends BaseDao<Item> {
     return messages;
   }
 
+  /** Each run's newest row's seq, whatever wrote it. A run with no rows is absent. */
+  async newestSeqPerRun(
+    runIds: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<Map<string, number>> {
+    const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
+      convertValues: false,
+    });
+    const seqs = new Map<string, number>();
+    for (const batch of idBatches([...new Set(runIds)])) {
+      const rows = await db
+        .selectFrom('runs as r')
+        .select((eb) => [
+          'r.id',
+          eb
+            .selectFrom('items as i')
+            .select('i.seq')
+            .whereRef('i.run_id', '=', 'r.id')
+            .orderBy('i.seq', 'desc')
+            .limit(1)
+            .as('seq'),
+        ])
+        .where('r.id', 'in', batch)
+        .execute();
+      for (const row of rows) {
+        if (row.seq !== null) {
+          seqs.set(row.id, row.seq);
+        }
+      }
+    }
+    return seqs;
+  }
+
   /**
    * When each run's newest transcript row was written — its last ACTIVITY,
    * which no write to the run row can move (`RunWire.lastActivityAt`). The one

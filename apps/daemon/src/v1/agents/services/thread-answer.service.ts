@@ -98,10 +98,10 @@ function byRun(rows: readonly OwnFlowRow[]): Map<string, OwnFlowRow[]> {
 @Injectable()
 export class ThreadAnswerService {
   private readonly logger = new Logger(ThreadAnswerService.name);
-  /** Each thread's newest stretch, by what its newest rows were when it was read. */
+  /** Each thread's reading, through the newest row it had when it was read. */
   private readonly readings = new Map<
     string,
-    { at: string; reading: ThreadReading }
+    { throughSeq: number; reading: ThreadReading }
   >();
 
   constructor(
@@ -210,19 +210,22 @@ export class ThreadAnswerService {
     txEm?: EntityManager,
   ): Promise<Map<string, ThreadReading>> {
     const readings = new Map<string, ThreadReading>();
-    const stale = new Map<string, { at: string; head: Head }>();
-    for (const [runId, rows] of await this.headRows(runIds, txEm)) {
-      const at = rows.map((row) => row.seq).join(',');
+    const changed = new Map<string, number>();
+    for (const [runId, seq] of await this.itemDao.newestSeqPerRun(
+      runIds,
+      txEm,
+    )) {
       const kept = this.readings.get(runId);
-      if (kept?.at === at) {
+      if (kept?.throughSeq === seq) {
         readings.set(runId, kept.reading);
       } else {
-        stale.set(runId, { at, head: this.headOf(rows) });
+        changed.set(runId, seq);
       }
     }
+    const stale = await this.heads([...changed.keys()], txEm);
     const tails = await this.foldTails(stale, txEm);
     const marked = await this.markedMessages(stale, txEm);
-    for (const [runId, { at }] of stale) {
+    for (const runId of stale.keys()) {
       const tail = tails.get(runId)!;
       const { fresh } = tail;
       const mark = marked.get(runId) ?? null;
@@ -241,58 +244,65 @@ export class ThreadAnswerService {
               : { ...fresh, marked: false, later: null },
       };
       readings.set(runId, reading);
-      this.keep(runId, at, reading);
+      this.keep(runId, changed.get(runId)!, reading);
     }
     return readings;
   }
 
-  private keep(runId: string, at: string, reading: ThreadReading): void {
+  private keep(
+    runId: string,
+    throughSeq: number,
+    reading: ThreadReading,
+  ): void {
     this.readings.delete(runId);
-    this.readings.set(runId, { at, reading });
+    this.readings.set(runId, { throughSeq, reading });
     if (this.readings.size > READINGS_KEPT) {
       const [oldest] = this.readings.keys();
       this.readings.delete(oldest!);
     }
   }
 
-  /** The newest rows a thread's reading depends on; their seqs say whether it still holds. */
-  private async headRows(
+  private async heads(
     runIds: readonly string[],
     txEm?: EntityManager,
-  ): Promise<Map<string, OwnFlowRow[]>> {
-    return byRun(
+  ): Promise<Map<string, Head>> {
+    const rows = byRun(
       await this.itemDao.ownFlowRows(
-        [...new Set(runIds)].flatMap((runId): OwnFlowWindow[] => [
+        runIds.flatMap((runId): OwnFlowWindow[] => [
           { runId, kind: 'message', role: 'user', newest: 1 },
           { runId, kind: 'message', role: 'assistant', newest: MESSAGES_READ },
           { runId, kind: 'answer_mark', newest: 1 },
-          ...TURN_END_KINDS.map((kind) => ({ runId, kind, newest: 1 })),
         ]),
         txEm,
       ),
     );
-  }
-
-  private headOf(rows: readonly OwnFlowRow[]): Head {
-    const userSeq = rows.find((row) => row.role === 'user')?.seq ?? null;
-    const markRow = rows.find((row) => row.kind === 'answer_mark');
-    const mark = markRow === undefined ? null : markOf(markRow);
-    return {
-      userSeq,
-      mark: mark !== null && mark.seq > (userSeq ?? -1) ? mark : null,
-      messages: rows
-        .filter((row) => row.kind === 'message' && row.role !== 'user')
-        .flatMap(spoken),
-    };
+    return new Map(
+      runIds.map((runId) => {
+        const own = rows.get(runId) ?? [];
+        const userSeq = own.find((row) => row.role === 'user')?.seq ?? null;
+        const markRow = own.find((row) => row.kind === 'answer_mark');
+        const mark = markRow === undefined ? null : markOf(markRow);
+        return [
+          runId,
+          {
+            userSeq,
+            mark: mark !== null && mark.seq > (userSeq ?? -1) ? mark : null,
+            messages: own
+              .filter((row) => row.kind === 'message' && row.role !== 'user')
+              .flatMap(spoken),
+          },
+        ];
+      }),
+    );
   }
 
   private async foldTails(
-    stale: ReadonlyMap<string, { head: Head }>,
+    stale: ReadonlyMap<string, Head>,
     txEm?: EntityManager,
   ): Promise<Map<string, ThreadTailReading>> {
     const rows = byRun(
       await this.itemDao.ownFlowRows(
-        [...stale].flatMap(([runId, { head }]): OwnFlowWindow[] =>
+        [...stale].flatMap(([runId, head]): OwnFlowWindow[] =>
           (['system', 'tool_call'] as const).map((kind) => ({
             runId,
             kind,
@@ -304,7 +314,7 @@ export class ThreadAnswerService {
       ),
     );
     return new Map(
-      [...stale].map(([runId, { head }]) => {
+      [...stale].map(([runId, head]) => {
         const own = rows.get(runId) ?? [];
         const cutAt = (['system', 'tool_call'] as const).map((kind) => {
           const ofKind = own.filter((row) => row.kind === kind);
@@ -340,10 +350,10 @@ export class ThreadAnswerService {
    * last one before the mark. A mark the user wrote after marks nothing.
    */
   private async markedMessages(
-    stale: ReadonlyMap<string, { head: Head }>,
+    stale: ReadonlyMap<string, Head>,
     txEm?: EntityManager,
   ): Promise<Map<string, AgentMessage>> {
-    const marks = [...stale].flatMap(([runId, { head }]) =>
+    const marks = [...stale].flatMap(([runId, head]) =>
       head.mark === null ? [] : [{ runId, ...head.mark }],
     );
     const ends = byRun(

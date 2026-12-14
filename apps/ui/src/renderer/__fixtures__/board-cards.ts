@@ -21,6 +21,8 @@ export function boardCard(
     attentionAt = null,
     outcome = null,
     agentReport = null,
+    answered = false,
+    later = null,
     activity = null,
     failure = null,
     reply = null,
@@ -36,6 +38,8 @@ export function boardCard(
     attentionAt?: string | null;
     outcome?: FixtureOutcome | null;
     agentReport?: string | null;
+    answered?: boolean;
+    later?: string | null;
     activity?: string | null;
     failure?: string | null;
     reply?: { text: string; at: string } | null;
@@ -83,6 +87,8 @@ export function boardCard(
     report,
     finishKey,
     agentReport,
+    answered,
+    later,
     failure,
     reply,
     outcomeOutdated,

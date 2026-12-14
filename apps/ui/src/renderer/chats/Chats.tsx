@@ -177,6 +177,7 @@ import {
   type AnalysisSubject,
   AnalyzeThreadDialog,
 } from './analyze-thread-dialog';
+import { useMarkedAnswers } from './answer-mark';
 import { appendDraft } from './append-draft';
 import { ApprovalCard, imagesAttachedNote } from './approval-card';
 import { ArchivedBar } from './archived-bar';
@@ -6958,6 +6959,7 @@ export function Chats({
       ),
     [activeRunPullRequests, resolvedThreadPullRequests],
   );
+  const markedAnswers = useMarkedAnswers(transcriptRows);
   /** The ONE pull request each sidebar row names ({@link rowPullRequestOf}). */
   const rowPullRequestByRun = useMemo(() => {
     const byRun = new Map<string, PullRequestInfo>();
@@ -13388,6 +13390,7 @@ export function Chats({
                             dockedCards={dockedIds}
                             callAnswerPairs={callAnswerPairs}
                             runOutcomes={activeRunOutcomes}
+                            markedAnswers={markedAnswers}
                             standingFlag={standingFlag}
                             runStages={activeRun?.stages ?? null}
                             openTeamNote={

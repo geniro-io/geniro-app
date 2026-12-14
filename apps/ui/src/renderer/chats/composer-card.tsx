@@ -42,7 +42,7 @@ export const COMPOSER_MAX_LINES = 7;
  * in step.
  */
 export const COMPOSER_TEXTAREA_GROWTH =
-  'field-sizing-content max-h-[calc(7lh+1.375rem)]';
+  'field-sizing-content max-h-[min(calc(7lh+1.375rem),max(2lh,var(--draft-room,100vh)))]';
 
 /**
  * The one Cursor-style composer shell shared by BOTH message surfaces — the

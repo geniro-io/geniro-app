@@ -12130,7 +12130,9 @@ describe('Chats queued messages', () => {
     // two font sizes, where a pixel height would be six on one of them.
     for (const box of [start, followUp]) {
       const cap = classesOf(box).find((token) => token.startsWith('max-h-'));
-      expect(cap).toBe(`max-h-[calc(${COMPOSER_MAX_LINES}lh+1.375rem)]`);
+      expect(cap).toContain(
+        `max-h-[min(calc(${COMPOSER_MAX_LINES}lh+1.375rem),`,
+      );
     }
   });
 
@@ -15760,12 +15762,12 @@ describe('Chats sidebar list', () => {
     expect(client.leaveRun).not.toHaveBeenCalled();
   });
 
-  it('keeps a strip of the conversation on a phone above a dock with no cap of its own', async () => {
+  it('keeps a strip of the conversation above a dock with no cap of its own', async () => {
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
     const transcript = container.querySelector('[data-slot="transcript"]')!;
-    expect(transcript.className.split(' ')).toContain('max-sm:min-h-[40px]');
+    expect(transcript.className.split(' ')).toContain('min-h-[40px]');
   });
 
   it('keeps a working thread open when Archived only does not list it', async () => {
@@ -20045,7 +20047,7 @@ describe('Chats — what the status badge says the run is doing', () => {
     ).not.toBeNull();
   });
 
-  it('lets the pinned question shrink to a column shorter than its cap', async () => {
+  it('lets the pinned question shrink to a column shorter than its content', async () => {
     api.listRunItems.mockResolvedValue([
       msg(0, 'user', 'hi'),
       approval('r1', 1, 'req-1'),
@@ -20225,7 +20227,7 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
 
   const pinnedCards = (container: HTMLElement): HTMLElement[] => [
     ...container.querySelectorAll<HTMLElement>(
-      '[data-slot="pinned-request-cards"] > div',
+      '[data-slot="pinned-request-content"] > div',
     ),
   ];
 
@@ -20378,7 +20380,7 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
       vi.unstubAllGlobals();
     });
 
-    it('pins the open question with no cap of its own, and its toggle folds it to one line', async () => {
+    it('pins the open question, and its toggle folds it to one line', async () => {
       api.listRunItems.mockResolvedValue([
         msg(0, 'user', 'hi'),
         approval('r1', 1, 'req-1'),
@@ -20388,7 +20390,6 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
       await clickRun(container, 'My chat');
 
       expect(pinned(container)).not.toBeNull();
-      expect(classesOf(pinned(container)!)).toContain('max-sm:max-h-none');
       expect(pinnedToggle(container).getAttribute('aria-expanded')).toBe(
         'true',
       );
@@ -20403,10 +20404,8 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
     });
   });
 
-  it('bounds the pinned card to half the chat column on a desktop, lifts it on a phone, and lets it scroll', async () => {
-    // Half of the chat column, not of the window, so a short column (the
-    // command center's manager window, a tablet browser) always leaves the
-    // transcript the other half. The CLASSES, because jsdom lays nothing out.
+  it('lets the pinned card take the whole chat column, and lets it scroll', async () => {
+    // The CLASSES, because jsdom lays nothing out.
     api.listRunItems.mockResolvedValue([
       msg(0, 'user', 'hi'),
       approval('r1', 1, 'req-1'),
@@ -20415,11 +20414,9 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
     const container = await mount(client);
     await clickRun(container, 'My chat');
 
-    const classes = classesOf(pinned(container)!);
-    expect(classes).toContain('max-h-[50%]');
-    expect(classes).not.toContain('max-h-[60vh]');
-    // A phone lifts the cap; the transcript keeps its own minimum instead.
-    expect(classes).toContain('max-sm:max-h-none');
+    expect(
+      classesOf(pinned(container)!).filter((name) => /(^|:)max-h-/.test(name)),
+    ).toEqual([]);
     expect(
       classesOf(
         container.querySelector<HTMLElement>(

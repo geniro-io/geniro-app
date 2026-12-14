@@ -13177,7 +13177,7 @@ export function Chats({
                               <div
                                 data-slot="transcript"
                                 style={TRANSCRIPT_COLUMN_GUTTER}
-                                className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-x-hidden overflow-y-auto py-4 [overflow-anchor:none] max-sm:min-h-[40px] [&>*:first-child]:mt-auto">
+                                className="flex min-h-[40px] flex-1 flex-col gap-2.5 overflow-x-hidden overflow-y-auto py-4 [overflow-anchor:none] [&>*:first-child]:mt-auto">
                                 {/* A chat opens on its newest 1,000 items, so a long one
                     begins part-way through itself. SAID, rather than left as a
                     conversation that appears to start mid-sentence — and it is
@@ -13421,6 +13421,7 @@ export function Chats({
                         boundary of anything. The transcript's own scroll and
                         the card's elevation are what separate the two. */}
                           <div
+                            data-slot="composer-dock"
                             style={DOCK_COLUMN_GUTTER}
                             className="flex flex-col gap-2 py-3">
                             {activeRun !== null && decisionShown ? (

@@ -14,6 +14,7 @@ import { cn } from '../components/ui/utils';
 import { DOCK_COLUMN_GUTTER } from './chat-column';
 import { threadQuestionRelayOfRow } from './thread-question-card';
 import { useThreadFlag } from './thread-ui-memory';
+import { useDraftRoom } from './use-draft-room';
 
 export const pinnedRequestsFoldedKey = (pinnedId: string): string =>
   `pinned-requests:folded:${pinnedId}`;
@@ -249,6 +250,8 @@ export function PinnedRequests<T extends DockCard>({
     wasFolded.current = folded;
   }, [newestId, folded, show, newestIsRequest, shownIsRequest]);
   const idPrefix = useId();
+  const dockRef = useRef<HTMLDivElement>(null);
+  useDraftRoom(dockRef, `${folded}:${shownId}:${requests.length}`);
   const tabbed = requests.length > 1;
   const action = folded
     ? questions
@@ -260,6 +263,7 @@ export function PinnedRequests<T extends DockCard>({
   const Glyph = signIns ? KeyRound : MessageCircleQuestion;
   return (
     <div
+      ref={dockRef}
       data-slot="pinned-request"
       // A role that can carry a name, so a screen-reader user typing into the
       // composer learns the turn has stopped on them. Not `aria-live`: the card
@@ -272,11 +276,8 @@ export function PinnedRequests<T extends DockCard>({
             ? 'Sign-in waiting on you'
             : 'Request waiting on your answer'
       }
-      // Half of the chat column at most on a desktop; on a phone whatever the
-      // transcript's own minimum leaves, so a question with its options and its
-      // answer field stands whole. A taller card scrolls inside.
       style={DOCK_COLUMN_GUTTER}
-      className="flex max-h-[50%] min-h-0 shrink flex-col max-sm:max-h-none">
+      className="flex min-h-0 shrink flex-col">
       <div
         data-slot="pinned-request-panel"
         data-open={folded ? undefined : ''}
@@ -318,21 +319,23 @@ export function PinnedRequests<T extends DockCard>({
           data-slot="pinned-request-cards"
           hidden={folded}
           className="min-h-0 overflow-y-auto pb-(--dock-foot) [--dock-foot:10px]">
-          <CardLayoutProvider value="docked">
-            {requests.map((request) => (
-              <div
-                key={request.id}
-                hidden={request.id !== shownId}
-                role={tabbed ? 'tabpanel' : undefined}
-                id={tabbed ? tabPanelId(idPrefix, request.id) : undefined}
-                aria-labelledby={
-                  tabbed ? tabId(idPrefix, request.id) : undefined
-                }
-                className="rounded-card shadow-[0_0_0_1px_var(--border)]">
-                {renderCard(request)}
-              </div>
-            ))}
-          </CardLayoutProvider>
+          <div data-slot="pinned-request-content">
+            <CardLayoutProvider value="docked">
+              {requests.map((request) => (
+                <div
+                  key={request.id}
+                  hidden={request.id !== shownId}
+                  role={tabbed ? 'tabpanel' : undefined}
+                  id={tabbed ? tabPanelId(idPrefix, request.id) : undefined}
+                  aria-labelledby={
+                    tabbed ? tabId(idPrefix, request.id) : undefined
+                  }
+                  className="rounded-card shadow-[0_0_0_1px_var(--border)]">
+                  {renderCard(request)}
+                </div>
+              ))}
+            </CardLayoutProvider>
+          </div>
         </div>
       </div>
     </div>

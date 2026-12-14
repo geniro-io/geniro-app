@@ -30,6 +30,7 @@ import type {
   ToolCallTime,
   WireRow,
 } from '../chat.types';
+import { eventLoopSlicer } from '../utils/event-loop-slices';
 import { idBatches } from '../utils/id-batches';
 import { parseJsonColumn, payloadString } from '../utils/json-util';
 import { messagePreview, messageText } from '../utils/message-preview';
@@ -1802,9 +1803,19 @@ export class ItemDao extends BaseDao<Item> {
     runIds: readonly string[],
     txEm?: EntityManager,
   ): Promise<MemberTurnReading[]> {
-    if (runIds.length === 0) {
-      return [];
+    const slice = eventLoopSlicer();
+    const readings: MemberTurnReading[] = [];
+    for (const runId of runIds) {
+      readings.push(...(await this.memberTurnReadingsOf(runId, txEm)));
+      await slice();
     }
+    return readings;
+  }
+
+  private async memberTurnReadingsOf(
+    runId: string,
+    txEm?: EntityManager,
+  ): Promise<MemberTurnReading[]> {
     const rows = await (txEm ?? this.em.fork())
       .getKysely<ChatTextDatabase>({ convertValues: false })
       .selectFrom('items')
@@ -1826,11 +1837,10 @@ export class ItemDao extends BaseDao<Item> {
         payloadField(eb, '$.agentModel').as('agent_model'),
         payloadField<number | null>(eb, '$.nodePoolMember').as('pool_member'),
       ])
-      .where('run_id', 'in', [...runIds])
+      .where('run_id', '=', runId)
       .where('kind', 'in', [...MEMBER_TURN_ENDINGS])
       .where('member_id', 'is not', null)
       .where('deleted_at', 'is', null)
-      .orderBy('run_id')
       .orderBy('seq')
       .execute();
     return rows.map((row) => ({

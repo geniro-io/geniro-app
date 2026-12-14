@@ -4,6 +4,7 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
 
+import { readOffThread } from '../../../db/off-thread-read';
 import { idBatches } from '../../agents/utils/id-batches';
 import { ToolCallEvent } from '../entity/tool-call-event.entity';
 import {
@@ -12,6 +13,7 @@ import {
   type StageLedgerRow,
   type ThreadOutcomeLedgerRow,
   type ToolCallLedgerRow,
+  type ToolCallTally,
 } from '../stats.types';
 import type {
   ScriptTurnRow,
@@ -357,14 +359,31 @@ export class MetricLedgerDao extends BaseDao<ToolCallEvent> {
       .execute();
   }
 
-  async toolCalls(
+  /**
+   * The finished tool calls of a scope, counted per run, member and tool. The
+   * journal holds millions of rows, so it is aggregated inside the engine and
+   * off the event loop.
+   */
+  async toolCallTallies(
     scope: LedgerScope,
     txEm?: EntityManager,
-  ): Promise<ToolCallLedgerRow[]> {
+  ): Promise<ToolCallTally[]> {
     let query = this.db(txEm)
       .selectFrom('tool_call_events')
-      .selectAll()
-      .where('deleted_at', 'is', null);
+      .select((eb) => [
+        'run_id',
+        'member_id',
+        'tool',
+        'mcp_server',
+        eb.fn.countAll<number>().as('calls'),
+        eb.fn
+          .sum<number>(eb.case().when('ok', '=', 0).then(1).else(0).end())
+          .as('errors'),
+        eb.fn.count<number>('duration_ms').as('timed_calls'),
+        eb.fn.sum<number | null>('duration_ms').as('timed_ms'),
+      ])
+      .where('deleted_at', 'is', null)
+      .groupBy(['run_id', 'member_id', 'tool', 'mcp_server']);
     if (scope.teamSlug !== undefined) {
       query = query.where('team_slug', '=', scope.teamSlug);
     }
@@ -374,17 +393,15 @@ export class MetricLedgerDao extends BaseDao<ToolCallEvent> {
     if (scope.to !== undefined) {
       query = query.where('occurred_at', '<', scope.to.getTime());
     }
-    return (await query.execute()).map((row) => ({
+    return (await readOffThread(txEm ?? this.em, query)).map((row) => ({
       runId: row.run_id,
-      seq: row.seq,
-      occurredAt: new Date(Number(row.occurred_at)),
-      teamSlug: row.team_slug,
       memberId: row.member_id,
-      agentKind: row.agent_kind,
       tool: row.tool,
       mcpServer: row.mcp_server,
-      ok: row.ok !== 0,
-      durationMs: row.duration_ms,
+      calls: Number(row.calls),
+      errors: Number(row.errors),
+      timedCalls: Number(row.timed_calls),
+      timedMs: Number(row.timed_ms ?? 0),
     }));
   }
 

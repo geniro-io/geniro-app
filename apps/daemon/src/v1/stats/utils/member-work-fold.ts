@@ -14,7 +14,7 @@ import type {
   StageLedgerRow,
   TeamStatsMemberWire,
   ThreadLedgerRow,
-  ToolCallLedgerRow,
+  ToolCallTally,
 } from '../stats.types';
 import { isSpendWithoutTurn } from './polled-spend';
 import type { TeamStatsUsageRow } from './team-stats-fold';
@@ -24,7 +24,7 @@ export interface MemberRunsInput {
   threads: readonly Pick<ThreadLedgerRow, 'runId' | 'metrics'>[];
   /** Every usage row of those runs, a turn no CLI timed carrying geniro's clock. */
   usage: readonly TeamStatsUsageRow[];
-  toolCalls: readonly ToolCallLedgerRow[];
+  toolCalls: readonly ToolCallTally[];
   calls: readonly CallLedgerRow[];
   stages: readonly StageLedgerRow[];
   goals: readonly GoalLedgerRow[];
@@ -132,8 +132,8 @@ export function memberRunCells(input: MemberRunsInput): MemberRunCells {
       continue;
     }
     const cell = cellOf(row.memberId, row.runId);
-    cell.toolCalls += 1;
-    cell.toolErrors += row.ok ? 0 : 1;
+    cell.toolCalls += row.calls;
+    cell.toolErrors += row.errors;
   }
   for (const row of ours(input.calls)) {
     if (row.callee !== '') {

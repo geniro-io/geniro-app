@@ -438,7 +438,6 @@ export function ProjectDetail({
               apis.projects.reopenProjectChat({ projectId: project.id, runId }),
           },
     onOpenThread: (runId) => onOpenThread?.(runId),
-    onError,
     onOpened: () => projectChat.refresh(),
   });
   const followedChat = projectChat.reading;
@@ -526,6 +525,7 @@ export function ProjectDetail({
                     ? 'The agent is waiting for your answer'
                     : 'Describe a change to this project and let an agent propose it — the chat opens in Chats'
                 }
+                busy={changeChat.opening}
                 disabled={!changeChat.ready}
                 onClick={() => void changeChat.open()}>
                 <MessagesSquare className="size-[14px]" aria-hidden />

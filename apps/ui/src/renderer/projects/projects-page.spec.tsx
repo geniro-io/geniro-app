@@ -1507,6 +1507,34 @@ describe('Projects page', () => {
     ).toBeNull();
   });
 
+  it('shows it is working while the project chats are read, and says why they could not be', async () => {
+    let fail!: (err: Error) => void;
+    projectsApi.listProjectChats.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = reject;
+        }),
+    );
+    await mountOpen({ onOpenThread: vi.fn() });
+    const control = (): HTMLButtonElement =>
+      document.body.querySelector<HTMLButtonElement>(
+        'button[aria-label="Change with chat"]',
+      )!;
+
+    await pressChangeWithChat();
+    expect(control().getAttribute('aria-busy')).toBe('true');
+    expect(control().disabled).toBe(true);
+    await act(async () => {
+      fail(new Error('boom'));
+    });
+
+    expect(control().getAttribute('aria-busy')).toBeNull();
+    expect(
+      document.body.querySelector('[data-slot="change-chat-failed"]')!
+        .textContent,
+    ).toContain('boom');
+  });
+
   it('restores an archived project chat only on its Restore press, before it opens', async () => {
     projectsApi.listProjectChats.mockResolvedValue({
       chats: [

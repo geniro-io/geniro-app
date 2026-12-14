@@ -589,6 +589,38 @@ describe('useRunState', () => {
     expect(h.loaded()).toBe(true);
   });
 
+  it('loads on a read slower than its run’s changes, asking once more after it rather than over it', async () => {
+    const h = harness('r1');
+    const answers: ((state: RunStateDto) => void)[] = [];
+    h.api.readRunState.mockImplementation(
+      () =>
+        new Promise<RunStateDto>((resolve) => {
+          answers.push(resolve);
+        }),
+    );
+    await h.render('r1');
+    for (let change = 0; change < 3; change += 1) {
+      await act(async () => {
+        h.emitItem({ kind: 'call_started' });
+      });
+      await settle();
+    }
+    expect(answers).toHaveLength(1);
+
+    await act(async () => {
+      answers[0]!(state(1));
+    });
+    expect(h.loaded()).toBe(true);
+    expect(h.state().calls).toHaveLength(1);
+    expect(answers).toHaveLength(2);
+
+    await act(async () => {
+      answers[1]!(state(4));
+    });
+    expect(h.state().calls).toHaveLength(4);
+    expect(answers).toHaveLength(2);
+  });
+
   it('is loaded once its read fails, and holds nothing from the failed read', async () => {
     const h = harness('r1');
     h.api.readRunState.mockImplementationOnce(() =>

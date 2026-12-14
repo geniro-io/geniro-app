@@ -6515,6 +6515,36 @@ describe('Chats — what the transcript says the agent is doing', () => {
     expect(api.readLocalImage).toHaveBeenCalledTimes(1);
   });
 
+  it('opens a busy thread once its pictures had their time, however many rows land meanwhile', async () => {
+    api.readLocalImage.mockImplementation(() => new Promise(() => {}));
+    api.listRunItems.mockResolvedValue([
+      msg(1, 'user', 'show me'),
+      msg(2, 'assistant', 'Here it is: ![shot](/tmp/shot.png)'),
+    ]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await clickRun(container, 'My chat');
+      for (let seq = 3; seq <= 5; seq += 1) {
+        expect(
+          container.querySelector('[data-slot="thread-loading"]'),
+        ).not.toBeNull();
+        await act(async () => {
+          emitItem(msg(seq, 'assistant', `reply ${seq}`));
+          await vi.advanceTimersByTimeAsync(600);
+        });
+      }
+
+      expect(
+        container.querySelector('[data-slot="thread-loading"]'),
+      ).toBeNull();
+      expect(container.textContent).toContain('reply 5');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('opening a RUNNING thread shows the loader, not a lone working row, until its history lands', async () => {
     // REPORTED as a screen flashing for about a second on opening a chat: an
     // empty pane with one `ENGINEER · Tinkering… 0s` card above the composer.

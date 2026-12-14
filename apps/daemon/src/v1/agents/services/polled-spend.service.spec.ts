@@ -138,7 +138,7 @@ interface Harness {
   counts: { listed: number; nodeReads: number };
   reads: { where: unknown; options: unknown }[];
   /** The read for runs whose agent pool holds the polled CLI. */
-  poolReads: { where: unknown; options: unknown }[];
+  poolReads: { text: string; since: Date | null }[];
   /** The reads of runs' team copies, by the run ids each asked for. */
   snapshotReads: string[][];
   /** The `call_result` reads, each from the seq it read past. */
@@ -165,7 +165,7 @@ function harness(options: {
   const published: unknown[] = [];
   const counts = { listed: 0, nodeReads: 0 };
   const reads: Harness['reads'] = [];
-  const poolReads: Harness['reads'] = [];
+  const poolReads: Harness['poolReads'] = [];
   const snapshotReads: string[][] = [];
   let onItem: (event: ItemEvent) => void = () => undefined;
   let onDeleted: (runId: string) => void = () => undefined;
@@ -177,9 +177,8 @@ function harness(options: {
       where?: {
         id?: { $in?: string[] };
         agentKind?: AgentKind;
-        teamSnapshot?: { $like: string } | { $ne: null } | null;
+        teamSnapshot?: { $ne: null } | null;
         teamId?: { $ne: null };
-        createdAt?: { $gte: Date };
       },
       opts?: unknown,
     ) => {
@@ -196,24 +195,6 @@ function harness(options: {
           (run) => ids.includes(run.id) && run.teamSnapshot !== null,
         );
       }
-      // The pool-candidate read: answered, but not counted as a listing —
-      // `counts.listed` is how a spec tells that a poll ran at all.
-      const like =
-        where?.teamSnapshot !== undefined &&
-        where.teamSnapshot !== null &&
-        '$like' in where.teamSnapshot
-          ? where.teamSnapshot.$like
-          : undefined;
-      if (like !== undefined) {
-        poolReads.push({ where, options: opts });
-        const needle = like.replaceAll('%', '');
-        const since = where?.createdAt?.$gte.getTime() ?? -Infinity;
-        return options.runs.filter(
-          (run) =>
-            (run.teamSnapshot ?? '').includes(needle) &&
-            (run.createdAt?.getTime() ?? 0) >= since,
-        );
-      }
       const ids = where?.id?.$in;
       const fields = (opts as { fields?: string[] } | undefined)?.fields;
       if (fields?.includes('teamSnapshot') && ids !== undefined) {
@@ -226,6 +207,19 @@ function harness(options: {
         return options.runs.filter((run) => ids.includes(run.id));
       }
       return options.runs.filter((run) => run.agentKind === where?.agentKind);
+    },
+    // The pool-candidate read, apart from `counts.listed`, which is how a
+    // spec tells that a poll ran at all.
+    idsWithTeamSnapshotMentioning: async (text: string, since: Date | null) => {
+      poolReads.push({ text, since });
+      return options.runs
+        .filter(
+          (run) =>
+            (run.teamSnapshot ?? '').includes(text) &&
+            (since === null ||
+              (run.createdAt?.getTime() ?? 0) >= since.getTime()),
+        )
+        .map((run) => run.id);
     },
     getById: async (id: string) =>
       options.runs.find((run) => run.id === id) ?? null,
@@ -1007,10 +1001,7 @@ describe('PolledSpendService', () => {
     }
     expect(h.snapshotReads).toEqual([['run-1', 'wf']]);
     expect(h.poolReads).toEqual([
-      {
-        where: { teamSnapshot: { $like: '%"agent":"cursor-agent"%' } },
-        options: { fields: ['id'], disableIdentityMap: true },
-      },
+      { text: '"agent":"cursor-agent"', since: null },
     ]);
   });
 
@@ -1050,12 +1041,10 @@ describe('PolledSpendService', () => {
     move(NOW + 2 * HOUR);
     await h.service.refresh(true);
 
-    expect(
-      h.poolReads.map(
-        (read) =>
-          (read.where as { createdAt?: { $gte: Date } }).createdAt?.$gte,
-      ),
-    ).toEqual([undefined, new Date(NOW - 10 * 60_000)]);
+    expect(h.poolReads.map((read) => read.since)).toEqual([
+      null,
+      new Date(NOW - 10 * 60_000),
+    ]);
     expect(h.reads.at(-1)?.where).toEqual({ id: { $in: ['old', 'new'] } });
   });
 
@@ -1848,6 +1837,7 @@ describe('PolledSpendService — which CLIs it asks', () => {
       {
         getAll: async (where?: { agentKind?: string }) =>
           where?.agentKind === run.agentKind ? [run] : [],
+        idsWithTeamSnapshotMentioning: async () => [],
         updateWithoutActivity: async (_id: string, data: Partial<Run>) => {
           writes.push(data);
           return 1;

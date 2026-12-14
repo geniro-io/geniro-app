@@ -5,6 +5,7 @@ import {
 import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
 
+import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
 import { idBatches } from '../../agents/utils/id-batches';
 import { UsageEvent } from '../entity/usage-event.entity';
 import {
@@ -15,6 +16,43 @@ import {
 } from '../stats.types';
 
 const PROMPT_CACHE_WARMUP_INSERT_ATTEMPTS = 5;
+
+/** Runs per {@link UsageEventDao.rowsByRuns} statement: a long team run holds hundreds of rows. */
+const RUNS_PER_READ = 25;
+
+/** One ledger row as {@link UsageEventDao.rowsByRuns} reads it: all but its own identity and its team's name. */
+export type UsageRunRow = Omit<
+  UsageEvent,
+  'id' | 'createdAt' | 'updatedAt' | 'deletedAt' | 'teamName'
+>;
+
+/** `usage_events` as SQLite stores it, its dates as epoch milliseconds. */
+interface UsageEventDatabase {
+  usage_events: {
+    run_id: UsageEvent['runId'];
+    member_id: UsageEvent['memberId'];
+    seq: UsageEvent['seq'];
+    occurred_at: number;
+    agent_kind: UsageEvent['agentKind'];
+    model: UsageEvent['model'];
+    cwd: UsageEvent['cwd'];
+    purpose: UsageEvent['purpose'];
+    cost_usd: UsageEvent['costUsd'];
+    estimated_cost_usd: UsageEvent['estimatedCostUsd'];
+    input_tokens: UsageEvent['inputTokens'];
+    output_tokens: UsageEvent['outputTokens'];
+    cache_read_tokens: UsageEvent['cacheReadTokens'];
+    cache_creation_tokens: UsageEvent['cacheCreationTokens'];
+    thinking_tokens: UsageEvent['thinkingTokens'];
+    duration_ms: UsageEvent['durationMs'];
+    held_ms: UsageEvent['heldMs'];
+    api_ms: UsageEvent['apiMs'];
+    ttft_ms: UsageEvent['ttftMs'];
+    time_to_request_ms: UsageEvent['timeToRequestMs'];
+    num_turns: UsageEvent['numTurns'];
+    deleted_at: number | null;
+  };
+}
 
 function polledSeqRange(): { $gt: number; $lte: number } {
   return { $gt: PROMPT_CACHE_WARMUP_SEQ, $lte: POLLED_SPEND_SEQ };
@@ -177,20 +215,50 @@ export class UsageEventDao extends BaseDao<UsageEvent> {
 
   /**
    * Every ledger row of these runs — finished turns and polled-spend rows alike — however
-   * old, read in windows of run ids (`idBatches`).
+   * old. A team's runs hold a hundred thousand of them, so they are read as plain rows, a
+   * few runs at a time, with a turn of the event loop between the slices.
    */
   async rowsByRuns(
     runIds: readonly string[],
     txEm?: EntityManager,
-  ): Promise<UsageEvent[]> {
-    const rows: UsageEvent[] = [];
-    for (const batch of idBatches(runIds)) {
-      rows.push(
-        ...(await this.getRepo(txEm).find(
-          { runId: { $in: batch } },
-          { disableIdentityMap: true },
-        )),
-      );
+  ): Promise<UsageRunRow[]> {
+    const db = (txEm ?? this.em.fork()).getKysely<UsageEventDatabase>({
+      convertValues: false,
+    });
+    const slice = eventLoopSlicer();
+    const rows: UsageRunRow[] = [];
+    for (const batch of idBatches(runIds, RUNS_PER_READ)) {
+      for (const row of await db
+        .selectFrom('usage_events')
+        .select([
+          'run_id as runId',
+          'member_id as memberId',
+          'seq',
+          'occurred_at as occurredAt',
+          'agent_kind as agentKind',
+          'model',
+          'cwd',
+          'purpose',
+          'cost_usd as costUsd',
+          'estimated_cost_usd as estimatedCostUsd',
+          'input_tokens as inputTokens',
+          'output_tokens as outputTokens',
+          'cache_read_tokens as cacheReadTokens',
+          'cache_creation_tokens as cacheCreationTokens',
+          'thinking_tokens as thinkingTokens',
+          'duration_ms as durationMs',
+          'held_ms as heldMs',
+          'api_ms as apiMs',
+          'ttft_ms as ttftMs',
+          'time_to_request_ms as timeToRequestMs',
+          'num_turns as numTurns',
+        ])
+        .where('run_id', 'in', batch)
+        .where('deleted_at', 'is', null)
+        .execute()) {
+        rows.push({ ...row, occurredAt: new Date(row.occurredAt) });
+      }
+      await slice();
     }
     return rows;
   }

@@ -138,7 +138,7 @@ export class RunProcessSweep
       (
         await this.runDao.getAll(
           { id: { $in: candidates }, archivedAt: null },
-          undefined,
+          { fields: ['id'], disableIdentityMap: true },
           this.em.fork(),
         )
       ).map((run) => run.id),

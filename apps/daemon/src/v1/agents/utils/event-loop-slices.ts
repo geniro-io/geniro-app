@@ -22,3 +22,18 @@ export function eventLoopSlicer(
     since = now();
   };
 }
+
+/** `items` mapped in order, giving the event loop a turn between slices. */
+export async function mapInSlices<T, U>(
+  items: readonly T[],
+  map: (item: T) => U,
+  sliceMs = EVENT_LOOP_SLICE_MS,
+): Promise<U[]> {
+  const slice = eventLoopSlicer(sliceMs);
+  const mapped: U[] = [];
+  for (const item of items) {
+    mapped.push(map(item));
+    await slice();
+  }
+  return mapped;
+}

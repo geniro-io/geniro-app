@@ -60,3 +60,82 @@ describe('MetricLedgerDao — the reads that compare turns with and without scri
     expect(plans[0]).not.toMatch(/\bSCAN\b/);
   });
 });
+
+describe('MetricLedgerDao.toolCallTallies', () => {
+  it("counts a scope's finished calls per run, member, tool and server, timing only the timed ones", async () => {
+    const db = await metricLedgerDb();
+    const call = (
+      seq: number,
+      over: Partial<Parameters<Db['ledger']['insertToolCall']>[0]> = {},
+    ) =>
+      db.ledger.insertToolCall({
+        runId: 'r1',
+        seq,
+        occurredAt: new Date(1_000 + seq),
+        teamSlug: 'dev-team',
+        memberId: 'dev',
+        agentKind: 'claude',
+        tool: 'Read',
+        mcpServer: null,
+        ok: true,
+        durationMs: 40,
+        ...over,
+      });
+    await call(1);
+    await call(2, { ok: false, durationMs: null });
+    await call(3, { durationMs: 60 });
+    await call(4, { mcpServer: 'geniro' });
+    await call(5, { memberId: null, durationMs: null });
+    await call(6, { runId: 'r2' });
+    await call(7, { teamSlug: 'other' });
+
+    const read = { runId: 'r1', memberId: 'dev', tool: 'Read' };
+    expect(
+      new Set(await db.ledger.toolCallTallies({ teamSlug: 'dev-team' })),
+    ).toEqual(
+      new Set([
+        {
+          ...read,
+          mcpServer: null,
+          calls: 3,
+          errors: 1,
+          timedCalls: 2,
+          timedMs: 100,
+        },
+        {
+          ...read,
+          mcpServer: 'geniro',
+          calls: 1,
+          errors: 0,
+          timedCalls: 1,
+          timedMs: 40,
+        },
+        {
+          ...read,
+          memberId: null,
+          mcpServer: null,
+          calls: 1,
+          errors: 0,
+          timedCalls: 0,
+          timedMs: 0,
+        },
+        {
+          ...read,
+          runId: 'r2',
+          mcpServer: null,
+          calls: 1,
+          errors: 0,
+          timedCalls: 1,
+          timedMs: 40,
+        },
+      ]),
+    );
+    expect(
+      await db.ledger.toolCallTallies({
+        from: new Date(1_006),
+        to: new Date(1_007),
+      }),
+    ).toMatchObject([{ runId: 'r2', calls: 1 }]);
+    await db.orm.close(true);
+  });
+});

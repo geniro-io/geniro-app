@@ -103,7 +103,7 @@ import { MemberModelGroup } from './member-model-group';
 import { MemberPerformance } from './member-performance';
 import { memberLabels } from './member-pick';
 import { type MemberProblem, memberProblemsOf } from './member-problems';
-import { MemberSheet } from './member-sheet';
+import { MemberSheet, type MemberTab } from './member-sheet';
 import {
   type MemberField,
   validateInstructionBlock,
@@ -138,7 +138,7 @@ import { TeamStatsTab } from './team-insights';
 import { type TeamMemoryFate, TeamMemoryFatePick } from './team-memory-fate';
 import { TeamMemoryPanel } from './team-memory-panel';
 import { TeamMetaDialog } from './team-meta-dialog';
-import { TeamPage, type TeamTab } from './team-page';
+import { TeamOpening, TeamPage, type TeamTab } from './team-page';
 import { groupMemberFindings } from './team-problems';
 import { teamFiguresOf, TeamSummary as TeamSummaryStrip } from './team-summary';
 import { TeamDeleteProjects, TeamUsedBy } from './team-used-by';
@@ -168,7 +168,7 @@ import { useSignInHealth } from './use-sign-in-health';
 import { useLibraryHealth, useTeamHealth } from './use-team-health';
 import { useTeamMemories } from './use-team-memories';
 import { useTeamScopes } from './use-team-scopes';
-import { useTeamStats } from './use-team-stats';
+import { useTeamFigures, useTeamStats } from './use-team-stats';
 import { useTeamVersions } from './use-team-versions';
 import {
   ProblemBanner,
@@ -347,6 +347,12 @@ export function Teams({
     teamStore.set(next);
     setLoads((count) => count + 1);
   };
+  /** The team a press asked for, drawn as its page at once while the daemon reads it. */
+  const [opening, setOpening] = useState<{
+    slug: string;
+    error: string | null;
+  } | null>(null);
+  const openAsk = useRef(0);
   const [selection, setSelection] = useState<Selection>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -442,7 +448,30 @@ export function Teams({
   const [tab, setTab] = useState<TeamTab>('team');
   const memorySearch = useOwnLiveValue('');
   const memoryQuery = useSettledLiveValue(memorySearch, SEARCH_DEBOUNCE_MS);
-  const teamStats = useTeamStats(apis, activeSlug, client, active);
+  // The sheet is read for one member at a time, on its Role tab each time.
+  const sheetMemberId = selection?.id ?? null;
+  const [sheetTab, setSheetTab] = useState<{
+    member: string | null;
+    tab: MemberTab;
+  }>({ member: null, tab: 'role' });
+  if (sheetTab.member !== sheetMemberId) {
+    setSheetTab({ member: sheetMemberId, tab: 'role' });
+  }
+  const teamFigures = useTeamFigures(apis, activeSlug, client, active);
+  // The full read holds the daemon for long on a big ledger, so it waits for
+  // something on screen that draws it, and is kept once read.
+  const statsShown =
+    tab === 'stats' || (sheetMemberId !== null && sheetTab.tab === 'results');
+  const [statsSlug, setStatsSlug] = useState<string | null>(null);
+  const statsKey = statsShown
+    ? activeSlug
+    : statsSlug === activeSlug
+      ? statsSlug
+      : null;
+  if (statsKey !== statsSlug) {
+    setStatsSlug(statsKey);
+  }
+  const teamStats = useTeamStats(apis, statsKey, client, active && statsShown);
   const teamMemories = useTeamMemories(apis, activeSlug, memoryQuery, client);
   const appLessonsMode = useAppLessonsMode();
   /** A member just added, whose Name field takes the cursor. */
@@ -472,8 +501,8 @@ export function Teams({
               api.startTeamChat({ slug: activeSlug, startTeamChatDto }),
             reopen: (runId) => api.reopenTeamChat({ slug: activeSlug, runId }),
           },
+    active,
     onOpenThread: (runId) => onOpenThread?.(runId),
-    onError: setError,
     onOpened: () => builderChat.refresh(),
   });
   /** The error a failed autosave showed, dropped once that write stops mattering. */
@@ -522,15 +551,30 @@ export function Teams({
     return () => window.clearTimeout(timer);
   }, [notice]);
 
+  /** Draws `slug`'s page unless a team is open; `current` turns false once another open or Back replaced this one. */
+  const startOpening = useLatestCallback((slug: string): (() => boolean) => {
+    openAsk.current += 1;
+    const asked = openAsk.current;
+    if (teamStore.get() === null) {
+      setOpening({ slug, error: null });
+    }
+    return () => openAsk.current === asked;
+  }, []);
+
   const openTeam = useLatestCallback(
     async (slug: string): Promise<void> => {
       if (!api) {
         return;
       }
+      const current = startOpening(slug);
       setError(null);
       setNotice(null);
       try {
         const { team: loaded, hash } = await api.getTeam({ slug });
+        if (!current()) {
+          return;
+        }
+        setOpening(null);
         pendingTexts.commitAll();
         openGeneration.current += 1;
         loadedHashRef.current = hash;
@@ -540,10 +584,17 @@ export function Teams({
         setSelection(null);
         markSaved(slug, snapshotOf(loaded));
       } catch (err) {
-        setError(describeDaemonError(err));
+        if (!current()) {
+          return;
+        }
+        if (teamStore.get() === null) {
+          setOpening({ slug, error: describeDaemonError(err) });
+        } else {
+          setError(describeDaemonError(err));
+        }
       }
     },
-    [api],
+    [api, startOpening],
   );
 
   const newTeam = useLatestCallback((): void => {
@@ -586,6 +637,8 @@ export function Teams({
   /** Clear the builder and return to the library. Callers flush first. */
   const backToLibrary = useLatestCallback((): void => {
     openGeneration.current += 1;
+    openAsk.current += 1;
+    setOpening(null);
     setActiveSlug(null);
     loadTeam(null);
     setSelection(null);
@@ -900,19 +953,28 @@ export function Teams({
       if (!api) {
         return;
       }
+      const current = startOpening(slug);
+      setError(null);
       try {
         const library = await api.listTeams();
+        summaries.set(library);
+        if (!current()) {
+          return;
+        }
         if (library.some((summary) => summary.slug === slug)) {
           await openTeam(slug);
         } else {
+          setOpening(null);
           setError(`“${slug}” is no longer in the team library.`);
         }
-        summaries.set(library);
       } catch (err) {
-        setError(describeDaemonError(err));
+        if (current()) {
+          setOpening(null);
+          setError(describeDaemonError(err));
+        }
       }
     },
-    [api, openTeam],
+    [api, openTeam, startOpening],
   );
 
   /** Change-popup submit: persist the new meta; the popup closes once it lands. */
@@ -1523,7 +1585,7 @@ export function Teams({
 
   const leaveForPhone = usePhoneBackEntry(
     'team',
-    narrow && active && team !== null && !leavePrompt,
+    narrow && active && (team !== null || opening !== null) && !leavePrompt,
     () => void leaveToLibrary(),
     { stackedOwners: ['team-member'] },
   );
@@ -1538,10 +1600,10 @@ export function Teams({
       return;
     }
     homeSignalSeen.current = phoneHomeSignal;
-    if (narrow && team !== null) {
+    if (narrow && (team !== null || opening !== null)) {
       leaveForPhone();
     }
-  }, [phoneHomeSignal, narrow, team, leaveForPhone]);
+  }, [phoneHomeSignal, narrow, team, opening, leaveForPhone]);
 
   const uploadAvatar = useLatestCallback(
     async (data: string): Promise<string> => {
@@ -1562,6 +1624,20 @@ export function Teams({
 
   if (!handle) {
     return <LoadingState>Connecting to the daemon…</LoadingState>;
+  }
+
+  if (team === null && opening !== null) {
+    return (
+      <TeamOpening
+        title={
+          summaries.get()?.find((summary) => summary.slug === opening.slug)
+            ?.name ?? opening.slug
+        }
+        error={opening.error}
+        onRetry={() => void openTeam(opening.slug)}
+        onBack={narrow ? leaveForPhone : backToLibrary}
+      />
+    );
   }
 
   if (team === null) {
@@ -1744,6 +1820,7 @@ export function Teams({
               : 'Describe a change and let an agent make it — the chat opens in Chats'
           }
           className="relative gap-1.5 rounded-control px-2.5"
+          busy={changeChat.opening}
           disabled={!changeChat.ready}
           onClick={() => void changeChat.open()}>
           <MessagesSquare className="shrink-0" />
@@ -2303,6 +2380,10 @@ export function Teams({
                 fullScreen={narrow}
                 active={active}
                 focusName={focusNameOf === selected.id}
+                tab={sheetTab.tab}
+                onTabChange={(next) =>
+                  setSheetTab({ member: selected.id, tab: next })
+                }
                 modelGroup={modelGroup}
                 toolsGroup={toolsGroup}
                 poolGroup={poolGroup}
@@ -2344,7 +2425,7 @@ export function Teams({
                   }))}
                   memberCount={members.length}
                   stageCount={stages.length}
-                  figures={teamFiguresOf(teamStats.data)}
+                  figures={teamFiguresOf(teamFigures.data)}
                   defaultFor={defaultFor}
                   warning={
                     <WarningPill

@@ -190,7 +190,7 @@ export class RunProcessesService {
         : (
             await this.runDao.getAll(
               { id: { $in: [...byRun.keys()] } },
-              undefined,
+              { fields: ['id', 'title', 'teamId'], disableIdentityMap: true },
               this.em.fork(),
             )
           ).map((run) => [run.id, run]),
@@ -326,7 +326,7 @@ export class RunProcessesService {
     if (runIds.size > 0) {
       for (const run of await this.runDao.getAll(
         { id: { $in: [...runIds] } },
-        undefined,
+        { fields: ['id', 'title', 'archivedAt'], disableIdentityMap: true },
         this.em.fork(),
       )) {
         runs.set(run.id, {

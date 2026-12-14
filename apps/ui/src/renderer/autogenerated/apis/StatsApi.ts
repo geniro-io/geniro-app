@@ -21,6 +21,7 @@ import type {
   LineSnapshotDto,
   RestoreTeamVersionDto,
   ScriptTurnsDto,
+  TeamFiguresDto,
   TeamStatsDto,
   TeamVersionRestoredDto,
   TeamVersionsDto,
@@ -33,6 +34,10 @@ import type {
 
 export interface StatsApiReadScriptTurnsRequest {
     days: number;
+}
+
+export interface StatsApiReadTeamFiguresRequest {
+    slug: string;
 }
 
 export interface StatsApiReadTeamStatsRequest {
@@ -120,6 +125,51 @@ export class StatsApi extends runtime.BaseAPI {
      */
     async readScriptTurns(requestParameters: StatsApiReadScriptTurnsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ScriptTurnsDto> {
         const response = await this.readScriptTurnsRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async readTeamFiguresRaw(requestParameters: StatsApiReadTeamFiguresRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamFiguresDto>> {
+        if (requestParameters['slug'] == null) {
+            throw new runtime.RequiredError(
+                'slug',
+                'Required parameter "slug" was null or undefined when calling readTeamFigures().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/stats/teams/{slug}/figures`;
+        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readTeamFigures(requestParameters: StatsApiReadTeamFiguresRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamFiguresDto> {
+        const response = await this.readTeamFiguresRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

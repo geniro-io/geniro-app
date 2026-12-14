@@ -341,7 +341,7 @@ export class StatsService {
           { runIds: runs.map((run) => run.runId) },
           em,
         ),
-        this.ledger.toolCalls(period, em),
+        this.ledger.toolCallTallies(period, em),
         this.ledger.stages(period, em),
         this.ledger.calls(period, em),
       ],

@@ -249,11 +249,8 @@ class FakeRunDao {
   async getById(id: string): Promise<Run | null> {
     return this.runs.get(id) ?? null;
   }
-  /** Mirrors the one shape `runWiresOf` asks: rows by id, in no set order. */
-  async getAll(where: { id: { $in: string[] } }): Promise<Run[]> {
-    return [...this.runs.values()].filter((run) =>
-      where.id.$in.includes(run.id),
-    );
+  async rowsInOrder(runIds: readonly string[]): Promise<Run[]> {
+    return runIds.flatMap((runId) => this.runs.get(runId) ?? []);
   }
   async hardDeleteIncludingSoftDeleted(where: { id: string }): Promise<number> {
     this.hardDeleted.push(where);

@@ -2,6 +2,7 @@ import { EntityManager, type FilterQuery } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
 
+import { readOffThread } from '../../../db/off-thread-read';
 import { Run } from '../../runs/entity/run.entity';
 import { baseTeamSnapshotOf } from '../../teams/utils/team-snapshot';
 import type {
@@ -20,6 +21,7 @@ import type {
   ThreadListPage,
 } from '../chat.types';
 import { agentFlagRunKindOf } from '../utils/agent-flags';
+import { eventLoopSlicer } from '../utils/event-loop-slices';
 import { idBatches } from '../utils/id-batches';
 import { positive } from '../utils/positive-figure';
 import { readRunPullRequests } from '../utils/pull-request-capture';
@@ -40,22 +42,93 @@ import {
   type WorkAdjustments,
 } from '../utils/wall-worked';
 
+/** Whole rows per {@link RunDao.rowsInOrder} statement. */
+const WHOLE_RUNS_PER_READ = 20;
+
+interface RunSnapshotDatabase {
+  runs: { id: string; deleted_at: number | null; team_snapshot: string | null };
+}
+
 @Injectable()
 export class RunDao extends BaseDao<Run> {
   constructor(em: EntityManager) {
     super(em, Run);
   }
 
-  /** Whether any run's frozen copy of its team contains `text` (a stored file's id). */
+  /** Whether any run's frozen copy of its team contains `text` (a stored file's id), deleted runs included. */
   async teamSnapshotMentions(text: string): Promise<boolean> {
-    const found = await this.em
+    const found = await readOffThread(
+      this.em,
+      this.snapshotsMentioning(text).limit(1),
+    );
+    return found.length > 0;
+  }
+
+  /**
+   * The runs whose frozen copy of their team contains `text`, created at or
+   * after `since` unless it is null. The copies run to hundreds of KB a run, so
+   * a read of every one leaves the event loop alone.
+   */
+  async idsWithTeamSnapshotMentioning(
+    text: string,
+    since: Date | null,
+    txEm?: EntityManager,
+  ): Promise<string[]> {
+    const query = this.snapshotsMentioning(text).where(
+      'deleted_at',
+      'is',
+      null,
+    );
+    if (since === null) {
+      return (await readOffThread(txEm ?? this.em, query)).map(({ id }) => id);
+    }
+    const recent = await this.getRepo(txEm).find(
+      { createdAt: { $gte: since } },
+      { fields: ['id'], disableIdentityMap: true },
+    );
+    return recent.length === 0
+      ? []
+      : (
+          await query
+            .where(
+              'id',
+              'in',
+              recent.map(({ id }) => id),
+            )
+            .execute()
+        ).map(({ id }) => id);
+  }
+
+  private snapshotsMentioning(text: string) {
+    return this.em
       .fork()
-      .findOne(
-        Run,
-        { teamSnapshot: { $like: `%${text}%` } },
-        { fields: ['id'], filters: false },
-      );
-    return found !== null;
+      .getKysely<RunSnapshotDatabase>({ convertValues: false })
+      .selectFrom('runs')
+      .select('id')
+      .where('team_snapshot', 'like', `%${text}%`);
+  }
+
+  /**
+   * These runs' whole rows, in the order asked; an id with no live run is left
+   * out. A row carries its team copies, hundreds of KB each, so they are read a
+   * few at a time with a turn of the event loop between the slices.
+   */
+  async rowsInOrder(
+    runIds: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<Run[]> {
+    const slice = eventLoopSlicer();
+    const rows = new Map<string, Run>();
+    for (const batch of idBatches(runIds, WHOLE_RUNS_PER_READ)) {
+      for (const run of await this.getRepo(txEm).find(
+        { id: { $in: batch } },
+        { disableIdentityMap: true },
+      )) {
+        rows.set(run.id, run);
+      }
+      await slice();
+    }
+    return runIds.flatMap((runId) => rows.get(runId) ?? []);
   }
 
   /**
@@ -249,15 +322,18 @@ export class RunDao extends BaseDao<Run> {
         ],
       });
     }
-    return this.getRepo(txEm).find(
+    const listed = await this.getRepo(txEm).find(
       { $and: narrowed },
-      // Read-only list paths: skip identity-map tracking so a long run history
-      // doesn't accumulate managed entities in the forked EM (see item.dao).
       {
+        fields: ['id'],
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         ...(limit === undefined ? {} : { limit }),
         disableIdentityMap: true,
       },
+    );
+    return this.rowsInOrder(
+      listed.map((run) => run.id),
+      txEm,
     );
   }
 

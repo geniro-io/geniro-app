@@ -150,6 +150,7 @@ import {
 import { withCarriedContext } from '../utils/carried-context';
 import { quotedCommand } from '../utils/command-text';
 import { CompactionRows } from '../utils/compaction-rows';
+import { mapInSlices } from '../utils/event-loop-slices';
 import {
   COMPACTING_ACTIVITY,
   endsOffTurnStretch,
@@ -4230,7 +4231,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // read per run in the steady state and can never fail the listing.
     await this.pullRequests.sync(runs, em);
     const previews = await this.wireReads(runs, em);
-    return runs.map((run) => this.toRunWire(run, previews.of(run.id)));
+    return mapInSlices(runs, (run) => this.toRunWire(run, previews.of(run.id)));
   }
 
   /**
@@ -4243,18 +4244,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       return [];
     }
     const em = this.em.fork();
-    const runs = await this.runDao.getAll(
-      { id: { $in: [...runIds] } },
-      { disableIdentityMap: true },
-      em,
-    );
+    const runs = await this.runDao.rowsInOrder(runIds, em);
     await this.pullRequests.sync(runs, em);
     const previews = await this.wireReads(runs, em);
-    const byId = new Map(runs.map((run) => [run.id, run]));
-    return runIds.flatMap((runId) => {
-      const run = byId.get(runId);
-      return run === undefined ? [] : [this.toRunWire(run, previews.of(runId))];
-    });
+    return mapInSlices(runs, (run) => this.toRunWire(run, previews.of(run.id)));
   }
 
   /**

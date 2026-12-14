@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { eventLoopSlicer } from './event-loop-slices';
+import { eventLoopSlicer, mapInSlices } from './event-loop-slices';
 
 /** Whether a turn of the event loop passed while `step` ran. */
 async function gaveATurn(step: () => Promise<void>): Promise<boolean> {
@@ -32,5 +32,17 @@ describe('eventLoopSlicer', () => {
     expect(await gaveATurn(slice)).toBe(false);
     clock = 100;
     expect(await gaveATurn(slice)).toBe(true);
+  });
+});
+
+describe('mapInSlices', () => {
+  it('maps every item in order, giving the loop turns while it does', async () => {
+    let mapped: number[] = [];
+    const turned = await gaveATurn(async () => {
+      mapped = await mapInSlices([1, 2, 3], (n) => n * 2, 0);
+    });
+
+    expect(mapped).toEqual([2, 4, 6]);
+    expect(turned).toBe(true);
   });
 });

@@ -168,8 +168,6 @@ describe('UsageCounterDao', () => {
     expect(await db.counterDao.deleteJournalBefore(4_000, 2)).toBe(2);
     expect(await db.counterDao.deleteJournalBefore(4_000, 2)).toBe(1);
     expect(await db.counterDao.deleteJournalBefore(4_000, 2)).toBe(0);
-    expect((await db.ledger.toolCalls({})).map((row) => row.seq)).toEqual([
-      4, 5,
-    ]);
+    expect((await db.ledger.getAll({})).map((row) => row.seq)).toEqual([4, 5]);
   });
 });

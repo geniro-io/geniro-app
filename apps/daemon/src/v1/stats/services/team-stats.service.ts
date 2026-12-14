@@ -9,6 +9,7 @@ import { GoalDao } from '../../agents/dao/goal.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { WallTurnDao } from '../../agents/dao/wall-turn.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
 import { pollsSpendFor } from '../../agents/utils/polled-spend';
 import { TeamChangeLogService } from '../../teams/services/team-change-log.service';
 import type { Team } from '../../teams/teams.types';
@@ -23,6 +24,7 @@ import type {
   HistoryRecommendationStatus,
   MemberAssessmentEntryWire,
   MemberAssessmentRow,
+  TeamFiguresWire,
   TeamStatsWire,
   TeamVersionsWire,
   ThreadLedgerRow,
@@ -37,6 +39,7 @@ import { recommendationStatusOf } from '../utils/team-history-fold';
 import {
   foldTeamPopulation,
   foldTeamStats,
+  sumRunTotals,
   withWallTimes,
 } from '../utils/team-stats-fold';
 import { totalsByRun } from '../utils/team-versions-fold';
@@ -85,7 +88,7 @@ export class TeamStatsService {
       [
         this.goals.statusesOf(scope, em),
         this.ledger.threadOutcomes(scope, em),
-        this.ledger.toolCalls(scope, em),
+        this.ledger.toolCallTallies(scope, em),
         this.ledger.stages(scope, em),
         this.ledger.calls(scope, em),
       ],
@@ -93,9 +96,12 @@ export class TeamStatsService {
     const runIds = threads.map((thread) => thread.runId);
     const usage = await this.usageDao.rowsByRuns(runIds, em);
     const wallTurns = await this.wallTurns.turnsOfRuns(runIds, em);
+    const slice = eventLoopSlicer();
     const timed = withWallTimes(usage, wallTurns);
+    await slice();
     const teams = await this.teamsOf(slug, em);
     const numbers = await this.versionNumbers(slug);
+    await slice();
     const cells = memberRunCells({
       threads,
       usage: timed,
@@ -105,7 +111,20 @@ export class TeamStatsService {
       goals,
       stageOwners: stageOwnersOf(teams, threads),
     });
+    await slice();
     const rows = await this.assessments.rowsOf(slug, em);
+    const memberWork = foldMemberWork(cells);
+    const teamSpend = totalsByRun(timed, polledKinds);
+    await slice();
+    const changes = foldMemberChanges({
+      threads,
+      cells,
+      teamSpend,
+      teams,
+      versionRef: numbers.ref,
+      changeLog: await this.changeLog.entriesOf(slug),
+    });
+    await slice();
     const figures = foldTeamStats({
       slug,
       threads,
@@ -113,15 +132,8 @@ export class TeamStatsService {
       wallTurns,
       polledKinds,
       outcomes: await this.activityDao.runOutcomes({ teamSlug: slug }, em),
-      memberWork: foldMemberWork(cells),
-      changes: foldMemberChanges({
-        threads,
-        cells,
-        teamSpend: totalsByRun(timed, polledKinds),
-        teams,
-        versionRef: numbers.ref,
-        changeLog: await this.changeLog.entriesOf(slug),
-      }),
+      memberWork,
+      changes,
       assessments: await this.assessmentsOf(
         slug,
         rows,
@@ -131,6 +143,7 @@ export class TeamStatsService {
         em,
       ),
     });
+    await slice();
     return {
       ...figures,
       metrics: foldThreadMetrics({
@@ -142,6 +155,21 @@ export class TeamStatsService {
         calls,
       }),
     };
+  }
+
+  /** The same runs, spend and worked time as {@link read}, for a page that shows only those. */
+  async figures(slug: string): Promise<TeamFiguresWire> {
+    const em = this.em.fork();
+    const threads = await this.activityDao.threadRowsBySlug(slug, em);
+    const { costUsd, workedMs } = sumRunTotals(
+      (
+        await this.totalsOf(
+          threads.map((thread) => thread.runId),
+          em,
+        )
+      ).values(),
+    );
+    return { slug, runs: threads.length, costUsd, workedMs };
   }
 
   /** Every run the team has, measured over every ledger row, whichever few an analysis read. */
@@ -178,11 +206,13 @@ export class TeamStatsService {
     em: EntityManager,
   ): Promise<Map<string, Team>> {
     const teams = new Map<string, Team>();
+    const slice = eventLoopSlicer();
     for (const recorded of await this.versionDao.graphsOf(slug, em)) {
       const team = teamOfCanonical(recorded.graph);
       if (team !== null) {
         teams.set(recorded.version, team);
       }
+      await slice();
     }
     return teams;
   }

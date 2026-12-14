@@ -26,6 +26,10 @@ Every daemon query goes through MikroORM's QueryBuilder or its typed Kysely buil
 - The migration journal (`app_migrations`) is created by `MigrationRunnerService` through the Kysely schema builder, not hand-written DDL, and sits in `skipTables` too (`APP_MIGRATIONS_TABLES`). Migration steps express their DDL through the same builder (`apps/daemon/AGENTS.md` → *Migrations*).
 - Any other need for raw SQL needs its own reason recorded here, or a typed way to say it.
 
+## Reads off the event loop
+
+- `readOffThread` (`db/off-thread-read.ts`) compiles a typed Kysely query and runs it in a worker thread on a read-only connection: for a statement that cannot be cut into batches. It is built by the builder like any other, sees committed rows only (never inside a transaction for that transaction's writes), and its result skips the ORM's value conversion. A read that can be cut is cut instead (`agents/utils/event-loop-slices.ts`).
+
 ## Recorded exception: compacting the database
 
 - `v1/storage/utils/vacuum-database.ts` runs `VACUUM` and `wal_checkpoint(TRUNCATE)` on a connection of its own in a worker thread, for Settings → Storage. No builder expresses either, and both are constants. On the daemon's own connection the statement would hold the event loop for its whole length. It holds the write lock throughout, and the daemon's writes give up after better-sqlite3's 5 s busy timeout, so it runs only at daemon start, before listen (`StorageService.compactIfScheduled`).

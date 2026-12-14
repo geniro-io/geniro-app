@@ -82,6 +82,19 @@ export interface ToolCallLedgerRow {
   origin?: ScriptOrigin | null;
 }
 
+/** One member's finished calls of one tool in one run, counted. */
+export interface ToolCallTally {
+  runId: string;
+  memberId: string | null;
+  tool: string;
+  mcpServer: string | null;
+  calls: number;
+  errors: number;
+  /** How many of the calls were timed, and what those took together. */
+  timedCalls: number;
+  timedMs: number;
+}
+
 export { USAGE_SUBJECT_KINDS, type UsageSubjectKind };
 
 /**
@@ -1597,6 +1610,16 @@ export const TeamStatsWireSchema = z.object({
 });
 // No `.meta({ id })`: a response DTO root (see UsageStatsWireSchema).
 export type TeamStatsWire = z.infer<typeof TeamStatsWireSchema>;
+
+/** The headline of a team's statistics, read without its tool journal or versions. */
+export const TeamFiguresWireSchema = TeamStatsWireSchema.pick({
+  slug: true,
+  runs: true,
+  costUsd: true,
+  workedMs: true,
+});
+// No `.meta({ id })`: a response DTO root (see UsageStatsWireSchema).
+export type TeamFiguresWire = z.infer<typeof TeamFiguresWireSchema>;
 
 /** A version written back to the library as the team. */
 export const TeamVersionRestoredSchema = z.object({

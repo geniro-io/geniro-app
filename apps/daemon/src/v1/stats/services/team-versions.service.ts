@@ -7,6 +7,7 @@ import {
 } from '@packages/common';
 
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
 import { pollsSpendFor } from '../../agents/utils/polled-spend';
 import { TeamChangeLogService } from '../../teams/services/team-change-log.service';
 import { TeamStoreService } from '../../teams/services/team-store.service';
@@ -70,14 +71,21 @@ export class TeamVersionsService {
     const adapters = this.adapters.all();
     const graphs = await this.versionDao.graphsOf(slug, em);
     const current = await this.currentGraph(slug);
+    const unrecorded =
+      current !== null &&
+      !graphs.some((graph) => graph.version === current.version)
+        ? current
+        : null;
+    const slice = eventLoopSlicer();
+    const ordered = unrecorded === null ? graphs : [...graphs, unrecorded];
+    for (const [index, next] of ordered.slice(1).entries()) {
+      this.changesOf(slug, ordered[index]!, next);
+      await slice();
+    }
     return foldTeamVersions({
       slug,
       currentVersion: current?.version ?? null,
-      unrecorded:
-        current !== null &&
-        !graphs.some((graph) => graph.version === current.version)
-          ? current
-          : null,
+      unrecorded,
       threads,
       usage: await this.usageDao.rowsByRuns(
         threads.map((thread) => thread.runId),

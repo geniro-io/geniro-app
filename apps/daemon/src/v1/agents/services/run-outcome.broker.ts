@@ -220,7 +220,12 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       standing.summary === input.summary &&
       (standing.needsYou ?? null) === input.needsYou &&
       (standing.mainPage ?? null) === mainPage &&
-      !(await this.history.movedPast(runId, standing.seq, em))
+      !(await this.history.repeatIsNews(
+        runId,
+        standing.seq,
+        input.needsYou !== null,
+        em,
+      ))
     ) {
       return { status: 'unchanged', seq: standing.seq };
     }

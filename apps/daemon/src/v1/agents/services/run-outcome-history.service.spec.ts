@@ -202,20 +202,39 @@ describe('RunOutcomeHistoryService', () => {
     ).toEqual({ pullRequests: [], questionsAsked: 6 });
   });
 
+  const INSIDE_AND_PASS = [
+    '{"insideTurn":true}',
+    '{"stopReason":"team_completed"}',
+  ];
+
   it.each([
-    ['nothing came after it', null, [], false],
-    ['the user wrote after it', 11, [], true],
-    ['the user wrote before it', 9, [], false],
-    ['a turn of the run’s own ended after it', null, ['{}'], true],
+    ['nothing came after it', true, null, [], false],
+    ['the user wrote after it', false, 11, [], true],
+    ['the user wrote before it', true, 9, [], false],
     [
-      'only a continuation inside a turn and a team pass closing followed it',
+      'a turn of the run’s own ended after one that asks',
+      true,
       null,
-      ['{"insideTurn":true}', '{"stopReason":"team_completed"}'],
+      ['{}'],
+      true,
+    ],
+    [
+      'a turn of the run’s own ended after one that asks nothing',
+      false,
+      null,
+      ['{}'],
+      false,
+    ],
+    [
+      'only a continuation inside a turn and a team pass closing followed one that asks',
+      true,
+      null,
+      INSIDE_AND_PASS,
       false,
     ],
   ])(
-    'says whether the run moved past a record when %s',
-    async (_what, userSeq, turnEnds, moved) => {
+    'says whether repeating a record is news when %s',
+    async (_what, asks, userSeq, turnEnds, news) => {
       const em = { fork: () => em } as unknown as EntityManager;
       const itemDao = {
         newestUserMessagePerRun: async () =>
@@ -233,7 +252,7 @@ describe('RunOutcomeHistoryService', () => {
         {} as unknown as AgentAdapterRegistry,
       );
 
-      expect(await history.movedPast('run-1', 10)).toBe(moved);
+      expect(await history.repeatIsNews('run-1', 10, asks)).toBe(news);
     },
   );
 });

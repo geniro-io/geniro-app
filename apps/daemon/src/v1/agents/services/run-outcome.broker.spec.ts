@@ -720,6 +720,41 @@ describe('RunOutcomeBroker — how the thread ended', () => {
     },
   );
 
+  it('writes nothing for a plain outcome repeated after a turn of its own ended', async () => {
+    const harness = setUp();
+    harness.broker.register('run-1', 'agent', sinkFor(harness));
+    const input = {
+      kind: 'success' as const,
+      summary: 'Done.',
+      needsYou: null,
+      mainPage: null,
+    };
+    await harness.broker.recordThread('run-1', 'agent', 'agent', input);
+    harness.turnEndSeq = 110;
+
+    expect(
+      await harness.broker.recordThread('run-1', 'agent', 'agent', input),
+    ).toEqual({ status: 'unchanged', seq: 101 });
+    expect(harness.rows).toHaveLength(1);
+  });
+
+  it('records a plain outcome again once the user wrote after it', async () => {
+    const harness = setUp();
+    harness.broker.register('run-1', 'agent', sinkFor(harness));
+    const input = {
+      kind: 'success' as const,
+      summary: 'Done.',
+      needsYou: null,
+      mainPage: null,
+    };
+    await harness.broker.recordThread('run-1', 'agent', 'agent', input);
+    harness.userMessageSeq = 110;
+
+    expect(
+      await harness.broker.recordThread('run-1', 'agent', 'agent', input),
+    ).toEqual({ status: 'recorded', seq: 102 });
+  });
+
   it('writes nothing for a repeat when only what came before the record moved', async () => {
     const harness = setUp();
     harness.broker.register('run-1', 'agent', sinkFor(harness));

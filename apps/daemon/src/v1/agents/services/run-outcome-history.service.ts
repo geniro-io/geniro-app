@@ -149,19 +149,23 @@ export class RunOutcomeHistoryService {
   }
 
   /**
-   * Whether the run's own flow moved past the row at `seq`: the user wrote to it,
-   * or a turn of its own ended. Either closes what a record at `seq` asked, so a
-   * repeat of that record is news.
+   * Whether repeating the record at `seq` is news. A turn that ended since counts
+   * only for a record that `asks`: the turn writing now is then a later one,
+   * which sets the standing question aside when it ends.
    */
-  async movedPast(
+  async repeatIsNews(
     runId: string,
     seq: number,
+    asks: boolean,
     txEm?: EntityManager,
   ): Promise<boolean> {
     const em = txEm ?? this.em.fork();
     const newest = await this.itemDao.newestUserMessagePerRun([runId], em);
     if ((newest.get(runId)?.seq ?? 0) > seq) {
       return true;
+    }
+    if (!asks) {
+      return false;
     }
     const ends = await this.itemDao.ownFlowRows(
       [{ runId, kind: 'turn_complete', after: seq, newest: TURN_ENDS_LOOKED }],

@@ -286,6 +286,17 @@ describe('updateStatusText', () => {
     );
   });
 
+  it('does not call this build the newest while the last check failed', () => {
+    expect(
+      updateStatusText(
+        updateState({
+          phase: 'up-to-date',
+          lastFailure: { ...DOWNLOAD_FAILURE, step: 'check' },
+        }),
+      ),
+    ).toBe('Geniro 1.2.3. The last update check failed.');
+  });
+
   it('appends nothing when there is no message, on any phase', () => {
     expect(updateStatusText(updateState({ phase: 'up-to-date' }))).toBe(
       'Up to date (v1.2.3).',

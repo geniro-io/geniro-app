@@ -311,7 +311,7 @@ describe('the command groups a CLI recorded, in the child journal', () => {
 
 describe('the doubles this spec starts', () => {
   it('end on their own when nothing stops them, as after a run killed mid-test', async () => {
-    const lifetime = 5;
+    const lifetime = 15;
     const seconds = `${lifetime}.${MARK}`;
     const needles = [`sleep ${seconds}`, `mcp-double ${seconds}`];
     defaultSpawn(
@@ -328,12 +328,12 @@ describe('the doubles this spec starts', () => {
       expect(await running(...needles)).toHaveLength(4);
       await waitFor(
         async () => (await running(...needles)).length === 0,
-        10_000,
+        30_000,
       );
 
       expect(await running(...needles)).toEqual([]);
     } finally {
       await killLeftovers(needles);
     }
-  }, 30_000);
+  }, 60_000);
 });

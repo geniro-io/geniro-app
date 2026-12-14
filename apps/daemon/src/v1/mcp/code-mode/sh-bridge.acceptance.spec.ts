@@ -169,16 +169,14 @@ describe('sh bridge — a script that fails after running commands', () => {
       ['sh.run("sleep 5",{"timeoutMs":300})', 'unknown'],
       ['sh.run("kill -KILL $$")', 'unknown'],
     ]);
-    // A command that answered says for itself how it ended, and the thread
-    // draws that; only a row with an error is marked.
     const answered = rows.filter(
       (row) => row.kind === 'tool_result' && row.payload.name === 'Bash',
     );
     expect(answered.map((row) => row.payload.outcome)).toEqual([
       undefined,
       undefined,
-      undefined,
-      undefined,
+      'unknown',
+      'unknown',
     ]);
   });
 });

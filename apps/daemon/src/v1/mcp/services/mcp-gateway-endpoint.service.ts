@@ -12,7 +12,10 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { RUNTIME_TOKEN, type RuntimeInfo } from '../../../auth/runtime';
+import { HostToolResultLedger } from '../../agents/services/host-tool-result.ledger';
+import { hostEndpointPath } from '../../agents/utils/host-endpoint';
 import {
+  gatewayEndpointPath,
   MCP_GATEWAY_SERVER_PREFIX,
   MCP_GATEWAY_TOOLS_HIDDEN_QUERY,
 } from '../../agents/utils/mcp-gateway';
@@ -21,7 +24,11 @@ import {
   McpServerUnreachableError,
 } from '../../mcp-registry/services/mcp-gateway.service';
 import type { McpListKind } from '../../mcp-registry/services/mcp-server-lists.store';
-import { authRefusal } from '../../mcp-registry/utils/connection-problem';
+import {
+  askOne,
+  authRefusal,
+  RequestRefusedError,
+} from '../../mcp-registry/utils/connection-problem';
 import { callRegistryTool } from '../../mcp-registry/utils/mcp-task-call';
 import { gatewayServerInstructions } from '../code-mode/mcp/mcp.capability';
 import {
@@ -50,6 +57,7 @@ export class McpGatewayEndpointService {
 
   constructor(
     private readonly gateway: McpGatewayService,
+    private readonly servedResults: HostToolResultLedger,
     @Inject(RUNTIME_TOKEN) private readonly runtime: RuntimeInfo,
   ) {}
 
@@ -160,8 +168,13 @@ export class McpGatewayEndpointService {
           : [],
       };
     });
-    server.setRequestHandler('tools/call', (request, ctx) =>
-      unreachableAsResult(name, () =>
+    const endpointPath = gatewayEndpointPath(
+      hostEndpointPath(runId, memberId, null),
+      serverName,
+    );
+    server.setRequestHandler('tools/call', async (request, ctx) => {
+      const args = request.params.arguments ?? {};
+      const result = await failureAsResult(name, () =>
         via(async (client) => {
           const tools = await allTools(client);
           const tool = originalToolName(
@@ -177,12 +190,19 @@ export class McpGatewayEndpointService {
           }
           return callRegistryTool(
             client,
-            { name: tool, arguments: request.params.arguments ?? {} },
+            { name: tool, arguments: args },
             { signal: ctx.mcpReq.signal, timeout: GATEWAY_CALL_TIMEOUT_MS },
           );
         }),
-      ),
-    );
+      );
+      this.servedResults.record(
+        endpointPath,
+        request.params.name,
+        args,
+        result,
+      );
+      return result;
+    });
     server.setRequestHandler('prompts/list', (request) =>
       via(
         async (client) =>
@@ -195,7 +215,7 @@ export class McpGatewayEndpointService {
       ),
     );
     server.setRequestHandler('prompts/get', (request) =>
-      via((client) => client.getPrompt(request.params)),
+      via((client) => askOne(() => client.getPrompt(request.params))),
     );
     server.setRequestHandler('resources/list', (request) =>
       via(
@@ -222,29 +242,32 @@ export class McpGatewayEndpointService {
       ),
     );
     server.setRequestHandler('resources/read', (request) =>
-      via((client) => client.readResource(request.params)),
+      via((client) => askOne(() => client.readResource(request.params))),
     );
     return server;
   }
 }
 
 /**
- * A call to a server that stopped answering is the tool's failure, told to the
- * agent with the reason — never a protocol error the CLI words as a missing
- * tool.
+ * A call to a server that stopped answering or refused it is the tool's
+ * failure, told to the agent with the reason — never a protocol error the CLI
+ * words as a missing tool.
  */
-async function unreachableAsResult<T>(
+async function failureAsResult<T>(
   name: string,
   call: () => Promise<T>,
 ): Promise<T | CallToolResult> {
   try {
     return await call();
   } catch (err) {
-    if (!(err instanceof McpServerUnreachableError)) {
+    const refused = err instanceof RequestRefusedError;
+    if (!refused && !(err instanceof McpServerUnreachableError)) {
       throw err;
     }
     const what =
-      authRefusal(err.cause) === null ? 'is not answering' : 'refused the call';
+      refused || authRefusal(err.cause) !== null
+        ? 'refused the call'
+        : 'is not answering';
     return {
       isError: true,
       content: [{ type: 'text', text: `${name} ${what}: ${err.message}` }],

@@ -175,7 +175,10 @@ export function summarizeScript(view: ScriptView): ScriptSummary {
 
 export function summarizeCall(call: ScriptCallView): ScriptCallSummary {
   const input = recordOf(call.input) ?? {};
-  const answer = call.state === 'done' ? answerValueOf(call.text) : null;
+  // A command stopped before it ended still answers with what it printed.
+  const answered =
+    call.state === 'done' || (call.state === 'unknown' && call.tool === 'Bash');
+  const answer = answered ? answerValueOf(call.text) : null;
   const describe = DESCRIBERS[call.tool];
   const told = describe?.(input, answer, call.state) ?? {
     kind: 'generic' as const,
@@ -617,11 +620,13 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
           ? null
           : ran.timedOut === true
             ? 'stopped at its time limit'
-            : typeof exitCode === 'number' && exitCode !== 0
-              ? `exit ${exitCode}${ran.truncated === true ? ' (output truncated)' : ''}`
-              : ran.truncated === true
-                ? 'output truncated'
-                : null,
+            : exitCode === null
+              ? 'stopped before it ended'
+              : typeof exitCode === 'number' && exitCode !== 0
+                ? `exit ${exitCode}${ran.truncated === true ? ' (output truncated)' : ''}`
+                : ran.truncated === true
+                  ? 'output truncated'
+                  : null,
     };
   },
   Grep: (input, answer) => {

@@ -195,6 +195,7 @@ describe.each([
       new FakeMcpGateway(
         new Map([['linear', linear]]),
       ) as unknown as McpGatewayService,
+      new HostToolResultLedger(),
       RUNTIME,
     );
     return connect(

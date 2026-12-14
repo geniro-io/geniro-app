@@ -1,6 +1,7 @@
 import {
   InsufficientScopeError,
   ProtocolError,
+  ProtocolErrorCode,
   SdkError,
   SdkErrorCode,
   SdkHttpError,
@@ -149,6 +150,31 @@ const REFUSED: Readonly<Record<401 | 403, string>> = {
   401: 'Not authorized (HTTP 401)',
   403: 'Access refused (HTTP 403)',
 };
+
+/**
+ * One request the server refused with a 403: the server answered, so it was
+ * reached, and its other requests may well be allowed.
+ */
+export class RequestRefusedError extends ProtocolError {
+  override readonly name = 'RequestRefusedError';
+
+  constructor() {
+    super(ProtocolErrorCode.InvalidRequest, REFUSED[403]);
+  }
+}
+
+/**
+ * Send one request to a reached server, its 403 raised as a
+ * {@link RequestRefusedError}. Never for a list or a check: a server that
+ * refuses those does not work.
+ */
+export async function askOne<T>(request: () => Promise<T>): Promise<T> {
+  try {
+    return await request();
+  } catch (error) {
+    throw authRefusal(error) === 403 ? new RequestRefusedError() : error;
+  }
+}
 
 /**
  * Why a server could not be reached, in a person's words: `Connection refused —

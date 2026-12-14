@@ -118,9 +118,11 @@ interface Ctx {
   runId: string;
   tab: BrowserTab;
   op: AgentOp;
+  /** `step` names what the operation is doing meanwhile, when the method does not say it. */
   send<T = unknown>(
     method: string,
     params?: Record<string, unknown>,
+    step?: string,
   ): Promise<T>;
   /** A command sent when the operation ends, however it ends — timed out and stopped included. */
   atEnd(method: string, params?: Record<string, unknown>): void;
@@ -471,6 +473,25 @@ async function centreOf(
   }
 }
 
+const TWO_FRAMES =
+  'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))';
+
+/**
+ * Chromium takes input sent to a page that has not drawn yet and drops it, and
+ * a page off screen draws only while it is told it is in view. A page that
+ * still does not draw leaves the operation waiting here, with nothing sent.
+ */
+async function drawn(ctx: Ctx): Promise<void> {
+  const step = 'waiting for the page to draw';
+  ctx.atEnd('Emulation.setFocusEmulationEnabled', { enabled: false });
+  await ctx.send('Emulation.setFocusEmulationEnabled', { enabled: true }, step);
+  await ctx.send(
+    'Runtime.evaluate',
+    { expression: TWO_FRAMES, awaitPromise: true },
+    step,
+  );
+}
+
 interface KeySpec {
   key: string;
   code: string;
@@ -516,6 +537,7 @@ function keySpec(key: string): KeySpec {
 
 async function pressKey(ctx: Ctx, key: string): Promise<void> {
   const spec = keySpec(key);
+  await drawn(ctx);
   const base = {
     key: spec.key,
     code: spec.code,
@@ -755,14 +777,18 @@ async function tabOp(
     runId: req.runId,
     tab,
     op,
-    send: async <T>(method: string, params?: Record<string, unknown>) => {
+    send: async <T>(
+      method: string,
+      params?: Record<string, unknown>,
+      step?: string,
+    ) => {
       op.step = 'attaching to the tab';
       attached ??= ensureAttached(tab);
       await attached;
       if (op.signal.aborted) {
         throw new AgentError(AGENT_STOP_SENTENCE);
       }
-      op.step = stepOf(method);
+      op.step = step ?? stepOf(method);
       op.sent ||= method.startsWith('Input.');
       return (await tab.view.webContents.debugger.sendCommand(
         method,
@@ -1189,11 +1215,9 @@ async function execute(
         op.tab,
         [],
         async (ctx) => {
-          const point = await centreOf(
-            ctx,
-            backendIdOf(ctx.tab, op.ref),
-            op.ref,
-          );
+          const backendNodeId = backendIdOf(ctx.tab, op.ref);
+          await drawn(ctx);
+          const point = await centreOf(ctx, backendNodeId, op.ref);
           const mouse = {
             x: point.x,
             y: point.y,

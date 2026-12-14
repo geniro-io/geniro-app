@@ -7,7 +7,7 @@ import { type BlockStatus } from './block-shell';
 import { browserToolEntryOf, BrowserToolRow } from './browser-tool-row';
 import { FILE_CHANGE_PREVIEW_ROWS } from './diff-view';
 import { jumpAnchorProps } from './jump-target';
-import { RunSettledContext } from './live-row';
+import { useTurnOver } from './live-row';
 import { NestedThreadContext } from './subagent-context';
 import { useThreadOverride } from './thread-ui-memory';
 import { ToolBodyView } from './tool-body-view';
@@ -373,15 +373,8 @@ const GroupedTools = memo(function GroupedTools({
   // "has it spoken since the run stopped" is the same question as "did it
   // return", which `pair.result` already answers. The sub-agent block is where
   // the distinction earns its keep — see {@link RunSettledContext}.
-  const runSettled = useContext(RunSettledContext) !== null;
+  const settled = useTurnOver(group.closed);
   const nested = useContext(NestedThreadContext);
-  // A missing `result` is only evidence of work in flight while the work could
-  // still be happening. Two independent things end it, and both are needed:
-  // the group's OWN turn ended (`group.closed`), or the whole run has stopped.
-  // Neither subsumes the other — the run goes back to `running` on the next
-  // message, which is what let a stale group spin again through later turns,
-  // while a run cancelled mid-turn ends a group no turn-end item ever closed.
-  const settled = group.closed || runSettled;
   const running = !settled && group.pairs.some((pair) => pair.result === null);
   const operations = toolGroupOperations(group.pairs);
   // ONE file change, lifted out of the run around it — so there is no run left
@@ -478,7 +471,7 @@ export const ToolGroup = memo(function ToolGroup({
   group: ToolGroupEntry;
   nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
 }): React.JSX.Element {
-  const runSettled = useContext(RunSettledContext) !== null;
+  const settled = useTurnOver(group.closed);
   const lifted = group.pairs.map(liftedToolElementOf);
   if (lifted.every((element) => element === null)) {
     return <GroupedTools group={group} />;
@@ -505,7 +498,7 @@ export const ToolGroup = memo(function ToolGroup({
         key={pair.call.id}
         pair={pair}
         element={element}
-        status={toolPairStatus(pair, group.closed || runSettled)}
+        status={toolPairStatus(pair, settled)}
         nodes={nodes}
       />,
     );

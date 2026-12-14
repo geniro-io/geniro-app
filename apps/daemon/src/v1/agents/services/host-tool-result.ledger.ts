@@ -49,7 +49,8 @@ function canonicalArgs(args: unknown): string {
 }
 
 /**
- * What geniro's own MCP endpoint answered, kept for a CLI that reports an MCP
+ * What geniro's MCP endpoints answered — its own and the gateway's one per
+ * registry server — kept for a CLI that reports an MCP
  * call's outcome without its result (cursor), so the call's row can carry what
  * the tool really said.
  *

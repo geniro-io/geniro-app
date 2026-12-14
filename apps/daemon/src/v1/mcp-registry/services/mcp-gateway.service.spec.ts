@@ -25,6 +25,7 @@ import {
   rewriteServer,
   tempListsStore,
 } from '../__tests__/mcp-registry-fixtures';
+import { RequestRefusedError } from '../utils/connection-problem';
 import { discoveredKeyOf } from '../utils/mcp-cli-definition';
 import { callRegistryTool } from '../utils/mcp-task-call';
 import { McpClientPool } from './mcp-client-pool.service';
@@ -979,8 +980,18 @@ describe('McpGatewayService.tools', () => {
   });
 
   it.each([
-    ['a 401', { status: 401 as const }, 'Not authorized (HTTP 401)'],
-    ['a 403', { status: 403 as const }, 'Access refused (HTTP 403)'],
+    [
+      'a 401',
+      { status: 401 as const },
+      'Not authorized (HTTP 401)',
+      McpServerUnreachableError,
+    ],
+    [
+      'a 403',
+      { status: 403 as const },
+      'Access refused (HTTP 403)',
+      RequestRefusedError,
+    ],
     [
       'a 403 asking for a wider scope',
       {
@@ -988,10 +999,11 @@ describe('McpGatewayService.tools', () => {
         wwwAuthenticate: 'Bearer error="insufficient_scope", scope="write"',
       },
       'Access refused (HTTP 403)',
+      RequestRefusedError,
     ],
   ])(
     'says why a call refused with %s failed',
-    async (_case, refusal, reason) => {
+    async (_case, refusal, reason, kind) => {
       const live = await serve({ tools: ['save'], refusesCalls: refusal });
       const h = harness();
       await putServer(h.store, null, 'linear', {
@@ -1005,8 +1017,82 @@ describe('McpGatewayService.tools', () => {
         callRegistryTool(client, { name: 'save', arguments: {} }),
       );
 
-      await expect(call).rejects.toBeInstanceOf(McpServerUnreachableError);
+      await expect(call).rejects.toBeInstanceOf(kind);
       await expect(call).rejects.toThrow(reason);
+    },
+  );
+
+  it('keeps a server that refused one tool with a 403 ready, with its connection and the calls under way on it', async () => {
+    const live = await serve({
+      tools: ['save', 'echo'],
+      refusesCalls: { status: 403, tool: 'save' },
+    });
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    await h.runtime.check(null, 'linear');
+    await h.gateway.forTurn(turnOf());
+    const connects = live.connects();
+    let refused = (): void => {};
+    const afterRefusal = new Promise<void>((resolve) => {
+      refused = resolve;
+    });
+
+    const underWay = h.gateway.use('run-1', 'member-1', 'linear', (client) =>
+      afterRefusal.then(() =>
+        callRegistryTool(client, { name: 'echo', arguments: {} }),
+      ),
+    );
+    await expect(
+      h.gateway.use('run-1', 'member-1', 'linear', (client) =>
+        callRegistryTool(client, { name: 'save', arguments: {} }),
+      ),
+    ).rejects.toThrow('Access refused (HTTP 403)');
+    refused();
+
+    expect((await underWay)?.value.isError).not.toBe(true);
+    expect(h.pool.lastOutcome('global/linear')).toMatchObject({
+      ok: true,
+      error: null,
+    });
+    expect(live.connects()).toBe(connects);
+  });
+
+  it.each([
+    ['a tool call a 401', { status: 401 as const }, 'tools/call', true],
+    ['its tools list a 403', { status: 403 as const }, 'tools/list', false],
+  ])(
+    'marks a server failed that answered %s',
+    async (_case, refusal, method, unauthorized) => {
+      const live = await serve({
+        tools: ['save'],
+        refusesCalls: {
+          ...refusal,
+          method: method as 'tools/call' | 'tools/list',
+        },
+      });
+      const h = harness();
+      await putServer(h.store, null, 'linear', {
+        kind: 'remote',
+        url: live.url,
+        transport: 'streamable-http',
+      });
+      await h.gateway.forTurn(turnOf());
+
+      await h.gateway
+        .use('run-1', 'member-1', 'linear', async (client) => {
+          await client.listTools();
+          return callRegistryTool(client, { name: 'save', arguments: {} });
+        })
+        .catch(() => undefined);
+
+      expect(h.pool.lastOutcome('global/linear')).toMatchObject({
+        ok: false,
+        unauthorized,
+      });
     },
   );
 

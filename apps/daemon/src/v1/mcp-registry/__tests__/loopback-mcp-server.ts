@@ -33,8 +33,13 @@ export interface LoopbackMcpOffers {
   drops?: 'tools/list' | 'tools/call';
   /** Every answer closes its connection, so the next request opens one of its own. */
   noKeepAlive?: boolean;
-  /** A `tools/call` is refused with this HTTP status; everything else is answered. */
-  refusesCalls?: { status: 401 | 403; wwwAuthenticate?: string };
+  /** Requests of `method` (`tools/call` by default), to `tool` alone when named, are refused with this HTTP status; everything else is answered. */
+  refusesCalls?: {
+    status: 401 | 403;
+    wwwAuthenticate?: string;
+    method?: 'tools/call' | 'tools/list';
+    tool?: string;
+  };
 }
 
 export interface LoopbackMcpTasks {
@@ -113,11 +118,13 @@ export async function startLoopbackMcpServer(
           request.socket.destroy();
           return;
         }
+        const refusal = offers.refusesCalls;
         if (
-          offers.refusesCalls !== undefined &&
-          methodOf(body) === 'tools/call'
+          refusal !== undefined &&
+          methodOf(body) === (refusal.method ?? 'tools/call') &&
+          (refusal.tool === undefined || refusal.tool === toolOf(body))
         ) {
-          const { status, wwwAuthenticate } = offers.refusesCalls;
+          const { status, wwwAuthenticate } = refusal;
           response.writeHead(
             status,
             wwwAuthenticate === undefined
@@ -226,6 +233,10 @@ function methodOf(body: unknown): unknown {
   return typeof body === 'object' && body !== null
     ? (body as { method?: unknown }).method
     : undefined;
+}
+
+function toolOf(body: unknown): unknown {
+  return (body as { params?: { name?: unknown } }).params?.name;
 }
 
 function webRequest(request: IncomingMessage, body: unknown): Request {

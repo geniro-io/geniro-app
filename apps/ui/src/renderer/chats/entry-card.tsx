@@ -88,11 +88,12 @@ export const EntryCard = memo(function EntryCard({
       return (
         <BrowserScreenshotCard
           pair={entry.pair}
+          closed={entry.closed}
           memoryKey={`browser-screenshot:${entry.id}`}
         />
       );
     case 'thread-start':
-      return <ThreadStartCard pair={entry.pair} />;
+      return <ThreadStartCard pair={entry.pair} closed={entry.closed} />;
     case 'script':
       return (
         <ScriptBlock

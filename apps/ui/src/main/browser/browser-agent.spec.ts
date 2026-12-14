@@ -170,6 +170,63 @@ describe('runBrowserAgentRequest', () => {
     });
   });
 
+  describe('input to a page that has not drawn', () => {
+    const box = { model: { content: [0, 0, 10, 0, 10, 10, 0, 10] } };
+    const inputs = (debug: FakeDebugger): unknown[] =>
+      debug.sendCommand.mock.calls
+        .filter(([method]) => method.startsWith('Input.'))
+        .map(([, params]) => params?.type ?? 'text');
+    const focusSwitches = (debug: FakeDebugger): unknown[] =>
+      debug.sendCommand.mock.calls
+        .filter(([method]) => method === 'Emulation.setFocusEmulationEnabled')
+        .map(([, params]) => params?.enabled);
+
+    it.each<[string, BrowserOp, unknown[]]>([
+      [
+        'a click',
+        { kind: 'click', tab: 't1', ref: 'e1' },
+        ['mouseMoved', 'mousePressed', 'mouseReleased'],
+      ],
+      [
+        'a key press',
+        { kind: 'press', tab: 't1', key: 'Enter' },
+        ['keyDown', 'keyUp'],
+      ],
+      [
+        'the Enter after typing',
+        { kind: 'type', tab: 't1', ref: 'e1', text: 'a', submit: true },
+        ['text', 'keyDown', 'keyUp'],
+      ],
+    ])(
+      'waits for %s until the page, told it is in view, has drawn',
+      async (_case, op, sent) => {
+        const { host, debug, tab } = rig();
+        tab.refs.set('e1', 41);
+        let draw = (): void => {};
+        debug.handlers['DOM.getBoxModel'] = () => box;
+        debug.handlers['Runtime.evaluate'] = () =>
+          new Promise<object>((resolve) => {
+            draw = () => resolve({ result: { value: true } });
+          });
+
+        const reply = runBrowserAgentRequest(host, request(op));
+        await vi.waitFor(() =>
+          expect(debug.sendCommand).toHaveBeenCalledWith(
+            'Runtime.evaluate',
+            expect.objectContaining({ awaitPromise: true }),
+          ),
+        );
+        expect(inputs(debug)).toEqual(sent.filter((type) => type === 'text'));
+        expect(focusSwitches(debug)).toEqual([true]);
+        draw();
+
+        expect(await reply).toMatchObject({ ok: true });
+        expect(inputs(debug)).toEqual(sent);
+        expect(focusSwitches(debug)).toEqual([true, false]);
+      },
+    );
+  });
+
   it('never returns a cookie value from getCookies', async () => {
     const { host, cookies } = rig();
     cookies.push({
@@ -1577,6 +1634,26 @@ describe('a browser operation that runs past its time limit', () => {
     debug.handlers['Accessibility.getFullAXTree'] = () => ({ nodes: [] });
     expect(await runBrowserAgentRequest(host, request(snapshot))).toMatchObject(
       { ok: true },
+    );
+  });
+
+  it('says nothing was sent when the page never drew', async () => {
+    const { host, debug, tab } = rig();
+    tab.refs.set('e1', 41);
+    debug.handlers['DOM.getBoxModel'] = () => box;
+    debug.handlers['Runtime.evaluate'] = never;
+
+    const reply = await timedOut(host, click);
+
+    expect(reply).toEqual(
+      failedWith(
+        `while waiting for the page to draw. ${NOTHING_SENT} ${AT_GOOD}`,
+      ),
+    );
+    expect(mouseEvents(debug)).toEqual([]);
+    expect(debug.sendCommand).toHaveBeenLastCalledWith(
+      'Emulation.setFocusEmulationEnabled',
+      { enabled: false },
     );
   });
 

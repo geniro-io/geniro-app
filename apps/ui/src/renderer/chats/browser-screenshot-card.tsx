@@ -12,7 +12,7 @@ import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { useBrowserPane } from './browser/browser-pane-context';
 import { readBrowserScreenshot } from './browser-screenshot-payload';
-import { RunSettledContext } from './live-row';
+import { useTurnOver } from './live-row';
 import {
   imageSizeOf,
   KnownImageContext,
@@ -83,14 +83,16 @@ function useScreenshotImage(
  */
 export function BrowserScreenshotCard({
   pair,
+  closed = false,
   memoryKey,
 }: {
   pair: ToolPair;
+  /** A turn ended after the call was made. */
+  closed?: boolean;
   /** Where the card's fold is remembered within its thread. */
   memoryKey?: string;
 }): React.JSX.Element {
-  const settled = useContext(RunSettledContext) !== null;
-  const status = toolPairStatus(pair, settled);
+  const status = toolPairStatus(pair, useTurnOver(closed));
   const shot = readBrowserScreenshot(pair);
   const [open, setOpen] = useThreadFlag(memoryKey, true);
   const { image, loaderMissing } = useScreenshotImage(shot.path, open);

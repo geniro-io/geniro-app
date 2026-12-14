@@ -391,6 +391,28 @@ describe('summarizeCall — the file rows a code-mode script runs', () => {
     expect(told.note).toBe('exit 2');
   });
 
+  it.each([
+    ['its time limit stopped', true, 'stopped at its time limit'],
+    ['Stop cut off', false, 'stopped before it ended'],
+  ])('says why a Bash call %s ended unknown', (_case, timedOut, note) => {
+    const told = summarizeCall(
+      call(
+        'Bash',
+        { command: 'sleep 9' },
+        JSON.stringify({
+          exitCode: null,
+          stdout: 'partial',
+          stderr: '',
+          truncated: false,
+          timedOut,
+        }),
+        'unknown',
+      ),
+    );
+    expect(told.phrase).toBe('Ran command: sleep 9');
+    expect(told.note).toBe(note);
+  });
+
   it('says a Bash call was stopped at its time limit', () => {
     const told = summarizeCall(
       call(

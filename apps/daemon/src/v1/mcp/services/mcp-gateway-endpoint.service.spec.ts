@@ -1,10 +1,17 @@
+import {
+  type Client,
+  SdkErrorCode,
+  SdkHttpError,
+} from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
 
 import type { RuntimeInfo } from '../../../auth/runtime';
+import { HostToolResultLedger } from '../../agents/services/host-tool-result.ledger';
 import {
   type McpGatewayService,
   McpServerUnreachableError,
 } from '../../mcp-registry/services/mcp-gateway.service';
+import { RequestRefusedError } from '../../mcp-registry/utils/connection-problem';
 import {
   FakeMcpGateway,
   LONG_TOOL,
@@ -26,9 +33,11 @@ function endpointWith(
   gateway = new FakeMcpGateway(
     new Map([['linear', () => trackerServer(received)]]),
   ),
+  servedResults = new HostToolResultLedger(),
 ): McpGatewayEndpointService {
   return new McpGatewayEndpointService(
     gateway as unknown as McpGatewayService,
+    servedResults,
     RUNTIME,
   );
 }
@@ -263,6 +272,7 @@ describe('the gateway endpoint of one registry server', () => {
     };
     const endpoint = new McpGatewayEndpointService(
       gateway as unknown as McpGatewayService,
+      new HostToolResultLedger(),
       RUNTIME,
     );
 
@@ -274,6 +284,102 @@ describe('the gateway endpoint of one registry server', () => {
     expect(resultOf<{ isError: boolean }>(reply).isError).toBe(true);
     expect(textOf(reply)).toBe(
       'linear is not answering: Connection refused — 127.0.0.1:48939',
+    );
+  });
+
+  it('keeps what a tool answered for the process that watches this server’s endpoint', async () => {
+    const ledger = new HostToolResultLedger();
+    const endpointRef = {
+      url: `http://127.0.0.1:47615/v1/mcp/${RUN_ID}/${MEMBER_ID}/servers/${GATEWAY_NAME}`,
+      serverName: GATEWAY_NAME,
+    };
+    ledger.watch(endpointRef);
+    const endpoint = endpointWith([], undefined, ledger);
+    const longName = (await listedTools(endpoint))
+      .map((tool) => tool.name)
+      .find((name) => name !== 'create_issue' && name !== 'tool-with-dash')!;
+
+    await callTool(endpoint, 'create_issue', { title: 'x' });
+    await callTool(endpoint, longName);
+
+    const kept = (tool: string, args: unknown) =>
+      ledger.resultOf(endpointRef, { server: GATEWAY_NAME, tool, args });
+    expect(kept('create_issue', { title: 'x' })).toMatchObject({
+      content: [{ type: 'text', text: 'created x' }],
+    });
+    expect(kept(longName, {})).toMatchObject({
+      content: [{ type: 'text', text: 'long tool ran' }],
+    });
+  });
+
+  describe('a request the server refuses with a 403', () => {
+    const refused = () =>
+      Promise.reject(
+        new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, 'refused', {
+          status: 403,
+        }),
+      );
+    const client = {
+      callTool: refused,
+      getPrompt: refused,
+      readResource: refused,
+      listTools: () =>
+        Promise.resolve({
+          tools: [{ name: 'create_issue', inputSchema: { type: 'object' } }],
+        }),
+      getProtocolEra: () => 'legacy',
+      getServerCapabilities: () => ({ tools: {} }),
+    } as unknown as Client;
+
+    function refusingEndpoint(seen: unknown[]): McpGatewayEndpointService {
+      return endpointWith([], {
+        copiesOff: () => new Map(),
+        use: async (
+          _runId: string,
+          _memberId: string,
+          _name: string,
+          work: (client: Client) => Promise<unknown>,
+        ) => ({
+          value: await work(client).catch((error: unknown) => {
+            seen.push(error);
+            throw error;
+          }),
+        }),
+      } as unknown as FakeMcpGateway);
+    }
+
+    it('is a tool error for a call, which the CLI reads as the tool’s own', async () => {
+      const seen: unknown[] = [];
+
+      const reply = await callTool(refusingEndpoint(seen), 'create_issue');
+
+      expect(resultOf<{ isError: boolean }>(reply).isError).toBe(true);
+      expect(textOf(reply)).toBe(
+        'linear refused the call: Access refused (HTTP 403)',
+      );
+      expect(seen).toEqual([expect.any(RequestRefusedError)]);
+    });
+
+    it.each([
+      ['prompts/get', { name: 'brief' }],
+      ['resources/read', { uri: 'x://y' }],
+    ])(
+      'reaches the pool as the server’s answer for %s',
+      async (method, params) => {
+        const seen: unknown[] = [];
+
+        const reply = await post(
+          refusingEndpoint(seen),
+          GATEWAY_NAME,
+          method,
+          params,
+        );
+
+        expect(reply.error).toMatchObject({
+          message: 'Access refused (HTTP 403)',
+        });
+        expect(seen).toEqual([expect.any(RequestRefusedError)]);
+      },
     );
   });
 

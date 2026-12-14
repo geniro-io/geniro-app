@@ -40,6 +40,7 @@ import { GENIRO_UI_PREAMBLE } from '../../utils/agent-instructions';
 import { HOST_CONTEXT_NOTE, HOST_CONTEXT_TAG } from '../../utils/host-context';
 import { hostEndpointPath } from '../../utils/host-endpoint';
 import { isHostToolCall } from '../../utils/host-tool';
+import { gatewayEndpointPath } from '../../utils/mcp-gateway';
 import type { SpawnedProcess, SpawnFn } from '../../utils/spawn-cli';
 import { fakeGroupChild } from '../__tests__/fake-group-child';
 import { freshVocabularyStore } from '../__tests__/fresh-vocabulary-store';
@@ -7161,6 +7162,12 @@ describe('CursorAcpAdapter — what an MCP call answered', () => {
     token: 'call-token',
     serverName: SERVER,
   };
+  const GATEWAY_PATH = gatewayEndpointPath(PATH, 'geniro_linear');
+  const GATEWAY = {
+    url: `http://127.0.0.1:4870${GATEWAY_PATH}`,
+    token: 'call-token',
+    serverName: 'geniro_linear',
+  };
   const served = {
     content: [{ type: 'text', text: '{"threads":[]}' }],
     isError: false,
@@ -7172,7 +7179,11 @@ describe('CursorAcpAdapter — what an MCP call answered', () => {
   ): { child: FakeChild; events: AgentEvent[] } {
     const { spawn, child } = fakeSpawn();
     const events: AgentEvent[] = [];
-    const input = { ...BASE, mcpEndpoint: ENDPOINT };
+    const input = {
+      ...BASE,
+      mcpEndpoint: ENDPOINT,
+      mcpGateway: [GATEWAY],
+    };
     new CursorAcpAdapter({
       vocabularyStore: freshVocabularyStore(),
       spawn,
@@ -7249,6 +7260,24 @@ describe('CursorAcpAdapter — what an MCP call answered', () => {
       type: 'tool_result',
       id: 'call-list_agent_threads',
       name: `mcp__${SERVER}__list_agent_threads`,
+      result: served,
+      isError: false,
+    });
+  });
+
+  it('writes a call to a server kept in Geniro with the answer its own endpoint served', () => {
+    const ledger = new HostToolResultLedger();
+    const { child, events } = drive(ledger);
+    const other = { content: [{ type: 'text', text: 'geniro’s own' }] };
+    child.stdout.emitData(call('geniro_linear', 'get_issue', { id: 'CI-992' }));
+    ledger.record(PATH, 'get_issue', { id: 'CI-992' }, other);
+    ledger.record(GATEWAY_PATH, 'get_issue', { id: 'CI-992' }, served);
+    child.stdout.emitData(settle('get_issue', { success: true }));
+
+    expect(resultOf(events, 'get_issue')).toEqual({
+      type: 'tool_result',
+      id: 'call-get_issue',
+      name: 'mcp__geniro_linear__get_issue',
       result: served,
       isError: false,
     });
@@ -7355,11 +7384,19 @@ describe('CursorAcpAdapter — what an MCP call answered', () => {
       setImmediate(resolve);
     });
     ledger.record(PATH, 'team_notes', {}, served);
+    ledger.record(GATEWAY_PATH, 'get_issue', {}, served);
 
     expect(
       ledger.resultOf(ENDPOINT, {
         server: SERVER,
         tool: 'team_notes',
+        args: {},
+      }),
+    ).toBeUndefined();
+    expect(
+      ledger.resultOf(GATEWAY, {
+        server: 'geniro_linear',
+        tool: 'get_issue',
         args: {},
       }),
     ).toBeUndefined();

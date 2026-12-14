@@ -4617,6 +4617,27 @@ describe('McpServerService — what the descriptions tell a model', () => {
     }
   });
 
+  it('raises notify_user only for something the user must do, not for work merely left running', async () => {
+    const tools = await everyHostTool();
+    const notify = find(tools, HOST_NOTIFY_TOOL);
+    const listed = tools.find((tool) => tool.name === HOST_NOTIFY_TOOL);
+
+    expect(notify).toContain(
+      'there is something they themselves must now decide, check, try or do, and only then',
+    );
+    expect(notify).toContain(
+      'Do NOT use it because something is merely still running',
+    );
+    expect(notify).toContain('waiting on other people');
+    expect(notify).not.toContain(
+      'Use it whenever you end your turn handing work back',
+    );
+
+    expect(listed!.inputSchema.properties.message!.description).toContain(
+      'Never a status report',
+    );
+  });
+
   it('warns every board WRITER about the autopilot, and says new cards default to backlog', async () => {
     // Filing a card in an armed project's intake starts an agent within ~20s;
     // a model that does not know that starts work nobody asked for.

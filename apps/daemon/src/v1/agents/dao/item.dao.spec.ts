@@ -1727,6 +1727,29 @@ describe('ItemDao (in-memory sqlite)', () => {
     });
   });
 
+  describe('ownTurnEndedAfter', () => {
+    it('counts a turn of the run’s own flow that ended past the seq, and no other row', async () => {
+      await insert('run-a', 5, 'turn_complete', '{}');
+      await insert('run-a', 11, 'turn_complete', '{"insideTurn":true}');
+      await insert(
+        'run-a',
+        12,
+        'turn_complete',
+        '{"stopReason":"team_completed"}',
+      );
+      await insert('run-a', 13, 'turn_complete', '{"callId":"call-1"}');
+      await insert('run-a', 14, 'turn_complete', '{"parentToolUseId":"t1"}');
+      await insert('run-b', 15, 'turn_complete', '{}');
+
+      expect(await dao.ownTurnEndedAfter('run-a', 10)).toBe(false);
+
+      await insert('run-a', 16, 'turn_complete', '{"stopReason":"end_turn"}');
+
+      expect(await dao.ownTurnEndedAfter('run-a', 10)).toBe(true);
+      expect(await dao.ownTurnEndedAfter('run-a', 16)).toBe(false);
+    });
+  });
+
   describe('lastUserMessageText', () => {
     it('skips a trailing image-only message for the newest one that says something', async () => {
       await dao.create({

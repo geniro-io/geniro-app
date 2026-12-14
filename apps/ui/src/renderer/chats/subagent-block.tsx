@@ -670,7 +670,10 @@ export const SubagentBlock = memo(function SubagentBlock({
   const hasPhoneFigure = phoneFigureOf({ view, tasks }) !== null;
   const kindLabel = block.kind ?? block.model;
   return (
-    <div data-role="subagent-block" data-subagent={block.id} className="w-full">
+    <div
+      data-role="subagent-block"
+      data-subagent={block.id}
+      className="@container/subagent w-full">
       <BlockShell
         eyebrow="Sub-agent"
         eyebrowIcon={<Bot aria-hidden="true" />}

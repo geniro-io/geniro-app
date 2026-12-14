@@ -1598,6 +1598,20 @@ describe('SubagentBlock figures', () => {
       expect(kind().classList).toContain('max-sm:truncate');
     });
 
+    it('gives the title the figure chip’s room on a phone card under 320px', () => {
+      act(() =>
+        root.render(<TranscriptEntryView entry={claude()} soloAgent />),
+      );
+
+      expect(
+        container.querySelector('[data-role="subagent-block"]')!.classList,
+      ).toContain('@container/subagent');
+      expect(
+        container.querySelector('[data-slot="subagent-meta"] button')!
+          .classList,
+      ).toContain('max-sm:@max-[320px]/subagent:hidden');
+    });
+
     it('keeps the kind on the header when no figure stands beside it', () => {
       act(() =>
         root.render(<TranscriptEntryView entry={makeBlock()} soloAgent />),

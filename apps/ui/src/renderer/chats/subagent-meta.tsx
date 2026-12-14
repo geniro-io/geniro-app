@@ -178,7 +178,12 @@ export function SubagentMetaChips({
       panelLabel={`What ${title} spent`}
       side="bottom"
       align="end"
-      triggerClassName={cn('rounded-md', lead === null && 'max-sm:hidden')}
+      // A phone card under 320px (nested in a call at 360px) has no room for a
+      // figure beside its title.
+      triggerClassName={cn(
+        'rounded-md max-sm:@max-[320px]/subagent:hidden',
+        lead === null && 'max-sm:hidden',
+      )}
       panelClassName="min-w-56"
       trigger={
         <span

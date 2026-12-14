@@ -103,7 +103,10 @@ function fitField(field: HTMLElement, scroller: HTMLElement): void {
     }
   }
   // Freeing the ceiling for the measurement reset the field's own scroll.
-  field.scrollTop = caretAtEnd(field) ? field.scrollHeight : typed;
+  field.scrollTop =
+    field === document.activeElement && caretAtEnd(field)
+      ? field.scrollHeight
+      : typed;
 }
 
 function bringIntoView(field: HTMLElement, scroller: HTMLElement): void {
@@ -146,11 +149,29 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
     let frame = 0;
     const typed = (): HTMLElement | null =>
       scroller === null ? null : typedIn(scroller);
+    // A field squeezed while typed in gets its lines back once its box has room.
+    const giveBackLines = (): void => {
+      root.querySelectorAll('textarea').forEach((left) => {
+        const box = left.closest<HTMLElement>(CARD_SCROLLERS);
+        if (
+          box !== null &&
+          left !== document.activeElement &&
+          left.style.getPropertyValue(FIELD_ROOM) !== ''
+        ) {
+          fitField(left, box);
+        }
+      });
+    };
     // Scrolling under a finger or a held button would move what it is pressing.
     const press = watchPress(() => {
-      const field = owed ? typed() : null;
+      if (!owed) {
+        return;
+      }
       owed = false;
-      if (field !== null && scroller !== null) {
+      const field = typed();
+      if (field === null) {
+        giveBackLines();
+      } else if (scroller !== null) {
         bringIntoView(field, scroller);
       }
     });
@@ -163,6 +184,12 @@ export function useKeepFieldInView(): (root: HTMLElement | null) => void {
       height = scroller.clientHeight;
       const field = typed();
       if (field === null) {
+        if (press.held()) {
+          owed = true;
+          return;
+        }
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(giveBackLines);
         return;
       }
       // Only a field still in sight before the change: one scrolled away from stays away.

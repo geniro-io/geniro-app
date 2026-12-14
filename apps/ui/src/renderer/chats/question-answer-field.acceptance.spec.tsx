@@ -99,6 +99,30 @@ const TWO = [
   { question: 'Which folder?', header: 'Folder' },
   { question: 'Which branch?', header: 'Branch' },
 ];
+const THREE = [
+  { question: 'Which folder?', header: 'Folder' },
+  {
+    question: 'Which colour?',
+    header: 'Colour',
+    options: [{ label: 'Red' }, { label: 'Blue' }],
+  },
+  {
+    question: 'Which branch?',
+    header: 'Branch',
+    options: [{ label: 'main' }, { label: 'dev' }],
+  },
+];
+
+// A question as the card holds it, once read off its payload.
+const parsed = (question: string, options: string[] = []) => ({
+  question,
+  header: null,
+  options,
+  details: [],
+  multiSelect: false,
+  secret: false,
+  previews: [],
+});
 
 describe('the question card’s own-answer field', () => {
   it('sends a typed or pasted answer with its line breaks', () => {
@@ -251,6 +275,40 @@ describe('the question card’s own-answer field', () => {
     ).toEqual(['Blue']);
   });
 
+  it('keeps a typed line that opens like another question with its own', () => {
+    const onRespond = vi.fn();
+    const el = renderCard(THREE, onRespond);
+
+    type(el, 'notes\nWhich branch?: dev');
+    press(el, { key: 'Enter' });
+    type(el, 'Red');
+    press(el, { key: 'Enter' });
+    type(el, 'main');
+    press(el, { key: 'Enter' });
+
+    const answer =
+      'Which folder?: notes\n Which branch?: dev\nWhich colour?: Red\nWhich branch?: main';
+    expect(onRespond).toHaveBeenCalledExactlyOnceWith(true, answer);
+    const read = [
+      parsed('Which folder?'),
+      parsed('Which colour?', ['Red', 'Blue']),
+      parsed('Which branch?', ['main', 'dev']),
+    ];
+    expect(pickedLabelsOf(read, answer, 1)).toEqual(['Red']);
+    expect(pickedLabelsOf(read, answer, 2)).toEqual(['main']);
+  });
+
+  it('reads two questions asked in the same words by their order', () => {
+    const twins = [
+      parsed('Why?', ['Red', 'Blue']),
+      parsed('Why?', ['Red', 'Blue']),
+    ];
+    const answer = 'Why?: Red\nWhy?: Blue';
+
+    expect(pickedLabelsOf(twins, answer, 0)).toEqual(['Red']);
+    expect(pickedLabelsOf(twins, answer, 1)).toEqual(['Blue']);
+  });
+
   it('keeps a secret answer in a masked one-line field', () => {
     const el = renderCard([{ question: 'Your token?', secret: true }]);
 
@@ -260,7 +318,7 @@ describe('the question card’s own-answer field', () => {
 });
 
 describe('a tall answer in a short pinned card', () => {
-  const ROOM = 400;
+  let room = 400;
   const card: DockCard = {
     id: 'short-card',
     kind: 'request',
@@ -269,6 +327,7 @@ describe('a tall answer in a short pinned card', () => {
   let observers: ResizeObserverCallback[] = [];
 
   beforeEach(() => {
+    room = 400;
     observers = [];
     vi.stubGlobal(
       'ResizeObserver',
@@ -288,7 +347,7 @@ describe('a tall answer in a short pinned card', () => {
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(
       function (this: Element) {
         return this.getAttribute('data-slot') === 'pinned-request-cards'
-          ? ROOM
+          ? room
           : 0;
       },
     );
@@ -362,6 +421,48 @@ describe('a tall answer in a short pinned card', () => {
   it('keeps its lines when even two would not keep the question in view', () => {
     const field = type5Lines(390);
 
+    expect(field.style.getPropertyValue('--field-room')).toBe('');
+  });
+
+  const resize = (): void =>
+    act(() => observers.forEach((each) => each([], {} as ResizeObserver)));
+
+  it('stays short after focus leaves a card that is still short', () => {
+    const field = type5Lines(340);
+    act(() => field.blur());
+
+    resize();
+
+    expect(field.style.getPropertyValue('--field-room')).toBe('60px');
+  });
+
+  it('gets its lines back once there is room, after focus has left it', () => {
+    const field = type5Lines(340);
+    act(() => field.blur());
+
+    room = 900;
+    resize();
+
+    expect(field.style.getPropertyValue('--field-room')).toBe('');
+  });
+
+  it('gets its lines back only once a press is released', async () => {
+    const field = type5Lines(340);
+    act(() => field.blur());
+    room = 900;
+    act(() => {
+      document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    });
+
+    resize();
+    expect(field.style.getPropertyValue('--field-room')).toBe('60px');
+
+    await act(async () => {
+      document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
     expect(field.style.getPropertyValue('--field-room')).toBe('');
   });
 });

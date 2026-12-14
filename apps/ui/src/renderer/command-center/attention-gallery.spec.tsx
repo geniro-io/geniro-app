@@ -707,6 +707,92 @@ describe('AttentionGallery as one large card', () => {
     );
   });
 
+  it('keeps the line being typed above a slide’s pinned buttons', async () => {
+    const slideTop = 100;
+    const room = 300;
+    const footer = 40;
+    let fieldHeight = 30;
+    let scrollTop = 0;
+    let observed: ResizeObserverCallback[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly callback: ResizeObserverCallback) {}
+        observe(): void {
+          observed.push(this.callback);
+        }
+        unobserve(): void {}
+        disconnect(): void {
+          observed = observed.filter((each) => each !== this.callback);
+        }
+      },
+    );
+    vi.stubGlobal('requestAnimationFrame', (frame: () => void) => {
+      frame();
+      return 0;
+    });
+    const rect = (top: number, height: number): DOMRect =>
+      ({ top, height, bottom: top + height }) as DOMRect;
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(
+      function (this: Element) {
+        return this.getAttribute('data-slot') === 'attention-card-body'
+          ? room
+          : 0;
+      },
+    );
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element): DOMRect {
+        const slot = this.getAttribute('data-slot');
+        if (slot === 'attention-card-body') {
+          return rect(slideTop, room);
+        }
+        if (slot === 'transcript-card-footer') {
+          return rect(slideTop + room - footer, footer);
+        }
+        if (this instanceof HTMLTextAreaElement) {
+          return rect(slideTop + 200 - scrollTop, fieldHeight);
+        }
+        return rect(0, 0);
+      },
+    );
+    paint([QUESTION], vi.fn(), false, true, () => (
+      <div>
+        <textarea />
+        <TranscriptCardFooter />
+      </div>
+    ));
+    const body = document.body.querySelector<HTMLElement>(
+      '[data-slot="attention-card-body"]',
+    )!;
+    Object.defineProperty(body, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+    // The gallery takes the focus itself as it opens.
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 10);
+      });
+    });
+    act(() => body.querySelector('textarea')!.focus());
+    expect(scrollTop).toBe(0);
+
+    fieldHeight = 120;
+    act(() =>
+      observed.forEach((callback) => callback([], {} as ResizeObserver)),
+    );
+
+    // The field's foot lands above the buttons, with the 8px the dock keeps.
+    expect(slideTop + 200 - scrollTop + fieldHeight).toBe(
+      slideTop + room - footer - 8,
+    );
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
   it('hands every card the gallery footer layout', () => {
     paint([QUESTION, APPROVAL], vi.fn(), false, true, (card) => (
       <TranscriptCardFooter data-testid={card.key} />

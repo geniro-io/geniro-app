@@ -303,9 +303,24 @@ function combinedAnswer(
   questions: ParsedQuestion[],
   answerAt: (index: number) => string,
 ): string {
-  return questions
-    .map((question, index) => `${answerLabel(question)}: ${answerAt(index)}`)
+  const prefixes = questions.map((question) => `${answerLabel(question)}: `);
+  return prefixes
+    .map(
+      (prefix, index) => `${prefix}${keptInEntry(answerAt(index), prefixes)}`,
+    )
     .join('\n');
+}
+
+/**
+ * `value` with a space before each of its own lines that would open an entry,
+ * so none is read as another question's answer.
+ */
+function keptInEntry(value: string, prefixes: string[]): string {
+  return value.replace(/\n/g, (newline, at: number) =>
+    prefixes.some((prefix) => value.startsWith(prefix, at + 1))
+      ? `${newline} `
+      : newline,
+  );
 }
 
 /** The tail `imagesAttachedNote` appends to an answer that carries pictures. */
@@ -337,28 +352,37 @@ export function pickedLabelsOf(
 }
 
 /**
- * One question's entry of a several-question answer, up to the next question's
- * label, since a typed answer can run over several lines. TWIN PARSER: the
- * daemon's `answersByQuestion`.
+ * One question's entry of a several-question answer. TWIN PARSER: the daemon's
+ * `answersByQuestion`, walked the same way: an entry opens at the start of a
+ * line, in question order, and runs until a later question's opens.
  */
 function answerEntryOf(
   questions: ParsedQuestion[],
   answer: string,
   index: number,
 ): string | null {
-  const [own, ...later] = questions
-    .slice(index)
-    .map((question) => `\n${answerLabel(question)}: `);
-  const text = `\n${answer}`;
-  const at = text.indexOf(own!);
-  if (at === -1) {
-    return null;
+  const prefixes = questions.map((question) => `${answerLabel(question)}: `);
+  let current = -1;
+  let valueStart = 0;
+  let lineStart: number | null = 0;
+  while (lineStart !== null) {
+    const at: number = lineStart;
+    const start = prefixes.findIndex(
+      (prefix, i) => i > current && answer.startsWith(prefix, at),
+    );
+    let scanFrom = at;
+    if (start !== -1) {
+      if (current === index) {
+        return answer.slice(valueStart, at - 1);
+      }
+      current = start;
+      valueStart = at + prefixes[start]!.length;
+      scanFrom = valueStart;
+    }
+    const newline = answer.indexOf('\n', scanFrom);
+    lineStart = newline === -1 ? null : newline + 1;
   }
-  const from = at + own!.length;
-  const ends = later
-    .map((prefix) => text.indexOf(prefix, from))
-    .filter((end) => end !== -1);
-  return text.slice(from, Math.min(...ends, text.length));
+  return current === index ? answer.slice(valueStart) : null;
 }
 
 function labelsSpelledIn(options: readonly string[], text: string): string[] {

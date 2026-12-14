@@ -145,9 +145,9 @@ Smaller rules:
 - The old bundle is moved aside, never deleted first. A failed second rename restores it.
 - Every `rm` runs inside the refcounted `withoutAsar`. Under Electron, `fs.rm` walks into an `app.asar` and never returns.
 - A release without `SHA256SUMS.txt` is refused.
-- `fetchLatestRelease` reads the release list, filters drafts and pre-releases, and orders by parsed version. It answers both `release` (installable) and `published` (newest tag).
+- `fetchLatestRelease` reads the release list, filters drafts and pre-releases, and orders by parsed version. It answers both `release` (installable) and `published` (newest tag). The API allows 60 anonymous requests an hour per public address, shared by everything behind it, and a conditional request spends one too; once it answers 403 or 429 the check reads the latest release off `github.com/…/releases/latest/download/SHA256SUMS.txt`, which that limit does not count: the redirect names the version, the file names the archive, and the archive's size is unknown, so the free-space check is skipped.
 - `ready` is an ending: `check()` returns early.
-- Automatic checks are silent unless the state changed. `emit` broadcasts only on a real difference. One that fails or times out changes nothing, so a standing offer or status stays; only a pressed check reports an error.
+- Automatic checks are silent unless the state changed. `emit` broadcasts only on a real difference. One that fails or times out leaves the phase and a standing offer alone and sets `lastFailure` once per episode (never over a failed install), which Settings draws; the rail stays quiet, and the next successful check clears it. Only a pressed check turns the phase to `error`.
 - `canInstall` is asked of the filesystem on each use. A translocated, read-only or other-account install gets the `brew upgrade --cask geniro` sentence instead.
 - Main owns the state, and the renderer reports presses. Every non-terminal phase has a deadline. A trip bumps `attempt` and aborts the work.
 - `sweepUpdateDebris` runs at launch and matches only the names this code writes.

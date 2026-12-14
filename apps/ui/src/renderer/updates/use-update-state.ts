@@ -111,8 +111,14 @@ export function useUpdateState(): UpdateController {
       await install();
       return;
     }
+    // A scheduled check's failure leaves the phase alone, and its Retry asks
+    // the feed again, no more: only a failed attempt of the user's own goes on.
     const next = await run(() => window.geniro.checkForUpdates());
-    if (next?.phase === 'available' && next.canInstall) {
+    if (
+      state?.phase === 'error' &&
+      next?.phase === 'available' &&
+      next.canInstall
+    ) {
       await install();
     }
   }, [state, run, install]);

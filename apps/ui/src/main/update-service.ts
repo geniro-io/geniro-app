@@ -322,8 +322,9 @@ export class UpdateService {
    * pushed at every window, re-rendered the whole renderer from `App` down —
    * the transcript with it — and drew exactly nothing. REPORTED as the app
    * seeming to re-render itself every so often, which was the one event on
-   * that cadence. A scheduled check that fails leaves the state as it found it,
-   * so an offer or a status stands; only the log hears of it.
+   * that cadence. A scheduled check that fails leaves the phase and the offer as
+   * it found them; it is logged and kept as `lastFailure` once per episode, for
+   * Settings to show, and the next check that succeeds takes it down.
    */
   async check({
     announce = true,
@@ -360,31 +361,27 @@ export class UpdateService {
       if (!lookup.ok) {
         const cause = lookup.cause ?? new Error(lookup.error);
         if (!announce) {
-          const { reason, code } = classifyUpdateError(cause, 'check');
-          const key = `${reason}/${code ?? ''}`;
-          if (key === this.lastQuietFailure) {
-            return this.state;
-          }
-          this.lastQuietFailure = key;
+          this.noteScheduledFailure(cause, {
+            kind: 'update-check-failed',
+            level: 'warn',
+          });
+          return this.state;
         }
         const failure = this.failure(cause, 'check', null, {
           kind: 'update-check-failed',
           level: 'warn',
-          quiet: !announce,
         });
-        return announce
-          ? this.emit({
-              phase: 'error',
-              message: failure.error,
-              lastFailure: failure,
-            })
-          : this.state;
+        return this.emit({
+          phase: 'error',
+          message: failure.error,
+          lastFailure: failure,
+        });
       }
       if (announce) {
         this.finishStep();
-        if (this.state.lastFailure?.step === 'check') {
-          this.emit({ lastFailure: null });
-        }
+      }
+      if (this.state.lastFailure?.step === 'check') {
+        this.emit({ lastFailure: null });
       }
       this.lastQuietFailure = null;
       const { release } = lookup;
@@ -830,27 +827,64 @@ export class UpdateService {
       this.busy = false;
       this.aborter?.abort(new Error(timedOut));
       this.aborter = null;
+      const cause = new UpdateFailureError('timeout', timedOut);
+      const context = { phase: this.state.phase };
+      if (quiet) {
+        this.noteScheduledFailure(cause, {
+          kind: 'update-timed-out',
+          context,
+        });
+        return;
+      }
       const failure = this.failure(
-        new UpdateFailureError('timeout', timedOut),
+        cause,
         this.step?.name ?? 'check',
         this.state.version,
-        {
-          kind: 'update-timed-out',
-          context: { phase: this.state.phase },
-          quiet,
-        },
+        { kind: 'update-timed-out', context },
       );
-      if (!quiet) {
-        this.emit({
-          phase: 'error',
-          progress: null,
-          message: timedOut,
-          lastFailure: failure,
-        });
-      }
+      this.emit({
+        phase: 'error',
+        progress: null,
+        message: timedOut,
+        lastFailure: failure,
+      });
     }, ms);
     // Never the reason this process stays alive.
     this.watchdog.unref?.();
+  }
+
+  /**
+   * A scheduled check that failed: the offer and the status stand, and the
+   * failure is logged and kept for Settings once per episode — never over a
+   * failed install, which is the news there.
+   */
+  private noteScheduledFailure(
+    cause: unknown,
+    {
+      kind,
+      level,
+      context,
+    }: {
+      kind: string;
+      level?: 'warn' | 'error';
+      context?: Record<string, string>;
+    },
+  ): void {
+    const { reason, code } = classifyUpdateError(cause, 'check');
+    const key = `${reason}/${code ?? ''}`;
+    if (key === this.lastQuietFailure) {
+      return;
+    }
+    this.lastQuietFailure = key;
+    const failure = this.failure(cause, 'check', null, {
+      kind,
+      level,
+      context,
+      quiet: true,
+    });
+    if ((this.state.lastFailure?.step ?? 'check') === 'check') {
+      this.emit({ lastFailure: failure });
+    }
   }
 
   private now(): Date {

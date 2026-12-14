@@ -28,6 +28,7 @@
  */
 
 import { isNewerVersion, parseVersion } from '../shared/version';
+import { fetchText, parseChecksums } from './download';
 
 /**
  * The release LIST, not `/releases/latest`.
@@ -43,10 +44,17 @@ import { isNewerVersion, parseVersion } from '../shared/version';
  *
  * Reading the list is what lets the check see PAST a release it cannot use —
  * to the one before it, which it can. It costs the same single request against
- * the same 60/hour unauthenticated budget.
+ * the same 60/hour unauthenticated budget, which every anonymous caller behind
+ * one public address shares; see {@link latestFromChecksums} for when it is spent.
  */
 const RELEASES_API =
   'https://api.github.com/repos/geniro-io/geniro-app/releases?per_page=10';
+/** Release files, which GitHub serves outside the API's request limit. */
+const RELEASE_FILES = 'https://github.com/geniro-io/geniro-app/releases';
+const CHECKSUMS_NAME = 'SHA256SUMS.txt';
+const TAGGED_CHECKSUMS = new RegExp(
+  `^${RELEASE_FILES.replace(/\./g, '\\.')}/download/v(\\d+\\.\\d+\\.\\d+)/${CHECKSUMS_NAME.replace('.', '\\.')}$`,
+);
 /**
  * The feed is a metadata call on a fast API; the DOWNLOAD sets its own (much
  * longer) budget. 10s rather than 5 because this now runs unattended on a
@@ -180,8 +188,59 @@ function readRelease(value: unknown): LatestRelease | null {
   return {
     version,
     zip,
-    checksums: assets.find((a) => a.name === 'SHA256SUMS.txt') ?? null,
+    checksums: assets.find((a) => a.name === CHECKSUMS_NAME) ?? null,
   };
+}
+
+/**
+ * The latest release read off its own checksum file, for when the API refuses:
+ * the redirect of `latest/download` names the version and the file names the
+ * archive. Null when that cannot be read.
+ */
+async function latestFromChecksums(): Promise<LatestRelease | null> {
+  try {
+    const redirect = await fetch(
+      `${RELEASE_FILES}/latest/download/${CHECKSUMS_NAME}`,
+      {
+        redirect: 'manual',
+        headers: { 'User-Agent': 'geniro-app' },
+        signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+      },
+    );
+    const url = redirect.headers.get('location') ?? '';
+    const version = TAGGED_CHECKSUMS.exec(url)?.[1];
+    if (version === undefined) {
+      return null;
+    }
+    const names = parseChecksums(
+      await fetchText(url, AbortSignal.timeout(CHECK_TIMEOUT_MS)),
+    ).keys();
+    const zip = [...names].find(
+      (name) => name.includes(`-${version}-`) && name.endsWith('-mac.zip'),
+    );
+    if (zip === undefined) {
+      return null;
+    }
+    const folder = url.slice(0, url.lastIndexOf('/') + 1);
+    return {
+      version,
+      zip: { name: zip, url: `${folder}${zip}`, size: null },
+      checksums: { name: CHECKSUMS_NAME, url, size: null },
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** What GitHub says of the limit it refused on, for the failure's line. */
+function rateLimitOf(res: Response): string {
+  const remaining = res.headers?.get('x-ratelimit-remaining') ?? null;
+  const reset = Number(res.headers?.get('x-ratelimit-reset') ?? Number.NaN);
+  if (remaining === null || !Number.isFinite(reset)) {
+    return '';
+  }
+  const at = new Date(reset * 1000).toISOString().replace('.000Z', 'Z');
+  return ` (x-ratelimit-remaining ${remaining}, reset ${at})`;
 }
 
 /**
@@ -206,7 +265,13 @@ export async function fetchLatestRelease(): Promise<ReleaseLookup> {
     return { ok: false, error: feedFailure(err), cause: err };
   }
   if (!res.ok) {
-    const error = `release feed returned HTTP ${res.status}`;
+    if (res.status === 403 || res.status === 429) {
+      const release = await latestFromChecksums();
+      if (release !== null) {
+        return { ok: true, release, published: release.version };
+      }
+    }
+    const error = `release feed returned HTTP ${res.status}${rateLimitOf(res)}`;
     return {
       ok: false,
       error,

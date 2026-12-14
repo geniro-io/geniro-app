@@ -4764,6 +4764,7 @@ function richThreadItems(
     ),
     ...richToolRows(),
     ...richDelegateRows(),
+    ...richScriptRows(),
     ...richWorkflowRows(),
     ...detached('rich-shell-dev', 'pnpm dev', 900).map(leadOf),
     ...detached(
@@ -5173,6 +5174,56 @@ function richDelegateRows(): SeedItem[] {
   return rows.map(leadOf);
 }
 
+// Two calls: a one-call script is drawn as that call alone, with no card.
+function richScriptRows(): SeedItem[] {
+  const id = 'rich-script';
+  const calls = ['list_projects', 'list_tasks'];
+  const rows: SeedItem[] = [
+    {
+      kind: 'tool_call',
+      payload: {
+        id,
+        name: 'mcp__geniro__execute',
+        input: {
+          description: 'Count the projects and tasks',
+          code: 'const projects = await geniro.list_projects({});\nconst tasks = await geniro.list_tasks({});\nreturn projects.length + tasks.length;',
+        },
+      },
+    },
+    ...calls.flatMap((tool, at): SeedItem[] => [
+      {
+        kind: 'tool_call',
+        payload: {
+          id: `${id}#${at + 1}`,
+          name: `mcp__geniro__${tool}`,
+          input: {},
+          parentCallId: id,
+        },
+      },
+      {
+        kind: 'tool_result',
+        payload: {
+          id: `${id}#${at + 1}`,
+          name: null,
+          result: '[]',
+          isError: false,
+          parentCallId: id,
+        },
+      },
+    ]),
+    {
+      kind: 'tool_result',
+      payload: {
+        id,
+        name: 'mcp__geniro__execute',
+        result: JSON.stringify({ result: 0, logs: [], calls: calls.length }),
+        isError: false,
+      },
+    },
+  ];
+  return rows.map(leadOf);
+}
+
 /** A dynamic workflow with three agents, one of them failed. */
 function richWorkflowRows(): SeedItem[] {
   const id = 'rich-workflow';
@@ -5502,6 +5553,19 @@ function richBuilderSubagentRows(
       result:
         'Two callers: the webhook and the retry loop. Both pass an order.',
       isError: false,
+    }),
+    builder('subagent_info', {
+      id,
+      model: 'claude-haiku-4-5',
+      cumulative: true,
+      requests: 4,
+      inputTokens: 38_000,
+      outputTokens: 2_900,
+      cacheReadTokens: 210_000,
+      cacheCreationTokens: 5_400,
+      costUsd: 0.0123,
+      estimatedCostUsd: 0.0123,
+      durationMs: 765_000,
     }),
   ];
 }

@@ -1,6 +1,7 @@
 import { ChevronDown } from 'lucide-react';
 import { createContext, useContext, useLayoutEffect, useRef } from 'react';
 
+import { TranscriptCardBody } from '../components/transcript-card';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
 import { Row, RowText } from '../components/ui/row';
@@ -747,6 +748,7 @@ export function BlockShell({
   summary,
   attached,
   memoryKey,
+  flushBody = false,
   children,
 }: {
   /** The kind of block, for a screen reader; sighted readers get {@link eyebrowIcon}. */
@@ -783,6 +785,8 @@ export function BlockShell({
   attached?: React.ReactNode;
   /** Where the fold is remembered within the open thread. */
   memoryKey?: string;
+  /** The body's rows carry the card's inset themselves, so it adds none. */
+  flushBody?: boolean;
   children: React.ReactNode;
 } & (
   | {
@@ -924,7 +928,15 @@ export function BlockShell({
       {open ? (
         <BlockCollapseContext.Provider
           value={collapsible ? fold.collapse : null}>
-          <div data-slot="block-body">{children}</div>
+          {flushBody ? (
+            <div data-slot="block-body">{children}</div>
+          ) : (
+            <TranscriptCardBody
+              data-slot="block-body"
+              className="flex flex-col gap-[8px] pt-[10px]">
+              {children}
+            </TranscriptCardBody>
+          )}
         </BlockCollapseContext.Provider>
       ) : summary ? (
         <div

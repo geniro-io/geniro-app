@@ -4373,6 +4373,38 @@ describe('the model a call’s callee runs on', () => {
     expect(chip()?.getAttribute('title')).toBe('Pool member 1 of 2');
   });
 
+  it('lets a phone row with a model wrap into two short lines, and leaves a row with none as it was', async () => {
+    const { api } = agentsApiStub();
+    const cluster = (): DOMTokenList =>
+      container.querySelector('[data-slot="call-header-figures"]')!.classList;
+    await render(api, { ...makeBlock(), member: 1 }, POOLED);
+    expect(cluster().contains('max-sm:flex-wrap')).toBe(true);
+    expect(cluster().contains('max-sm:gap-y-0')).toBe(true);
+    expect(chip()!.classList.contains('max-sm:h-[16px]')).toBe(true);
+
+    await render(
+      api,
+      { ...makeBlock(), member: 1 },
+      new Map([
+        ['orch', { name: 'Orchestrator', kind: 'agent', agent: 'claude' }],
+        [
+          'poet',
+          {
+            name: 'Poet',
+            kind: 'agent',
+            agent: 'claude',
+            seats: [
+              { agent: 'claude', model: null, configDir: null },
+              { agent: 'claude', model: null, configDir: null },
+            ],
+          },
+        ],
+      ]),
+    );
+    expect(cluster().contains('max-sm:flex-wrap')).toBe(false);
+    expect(chip()!.classList.contains('max-sm:h-[16px]')).toBe(false);
+  });
+
   it('asks the model menu once for all the rows of one CLI', async () => {
     const { api, listAgentVocabulary } = agentsApiStub();
     const rows = (count: number): React.JSX.Element[] =>

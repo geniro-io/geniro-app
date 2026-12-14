@@ -945,7 +945,12 @@ function CallStatsCluster({
   return (
     <span
       data-slot="call-header-figures"
-      className="flex shrink-0 flex-col items-end gap-[5px] max-sm:min-w-0 max-sm:shrink max-sm:flex-row max-sm:flex-wrap max-sm:items-center max-sm:justify-end max-sm:gap-x-[8px] max-sm:gap-y-[4px]">
+      className={cn(
+        'flex shrink-0 flex-col items-end gap-[5px] max-sm:flex-row max-sm:items-center max-sm:gap-[8px]',
+        // Two 16px lines on a phone, so a model that does not fit adds 12px, not a whole line.
+        modelName !== null &&
+          'max-sm:min-h-[20px] max-sm:min-w-0 max-sm:shrink max-sm:flex-wrap max-sm:content-center max-sm:justify-end max-sm:gap-y-0',
+      )}>
       <span
         data-slot="call-header-agent-line"
         className="flex h-[1lh] items-center text-[13px] max-sm:contents">
@@ -953,7 +958,11 @@ function CallStatsCluster({
           <WorkChip
             title={chipTitle}
             aria-label={poolTitle === undefined ? undefined : chipTitle}
-            className="max-w-[240px] min-w-0 shrink gap-[3px]">
+            className={
+              modelName === null
+                ? undefined
+                : 'max-w-[240px] min-w-0 shrink gap-[3px] max-sm:h-[16px]'
+            }>
             {agentBadge === null ? null : (
               <span className="shrink-0">{agentBadge}</span>
             )}
@@ -968,7 +977,10 @@ function CallStatsCluster({
       {readingsDrawn ? (
         <span
           data-slot="call-header-readings"
-          className="flex items-center gap-[8px] text-[12px] text-hint">
+          className={cn(
+            'flex items-center gap-[8px] text-[12px] text-hint',
+            modelName !== null && 'max-sm:h-[16px]',
+          )}>
           <CallClock
             slot="call-summary"
             clockMs={readings.clockMs}

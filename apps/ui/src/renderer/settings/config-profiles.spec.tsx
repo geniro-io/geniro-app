@@ -440,6 +440,7 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
       busy?: boolean;
       logins?: Record<string, boolean | null>;
       accounts?: Record<string, CliAccount | null>;
+      unreadable?: string[];
     } = {},
   ): {
     el: HTMLElement;
@@ -471,6 +472,7 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
           busy={auth.busy ?? false}
           logins={auth.logins ?? {}}
           accounts={auth.accounts ?? {}}
+          unreadable={auth.unreadable}
         />,
       );
     });
@@ -524,13 +526,37 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
       logins: { '/Users/x/.claude-home': false },
     });
     const row = rowAt(el, 1);
-    const inline = row.querySelector('[data-slot="config-signed-out"]');
-    const below = row.querySelector('[data-slot="config-signed-out-caption"]');
+    const inline = row.querySelector('[data-slot="config-login-state"]');
+    const below = row.querySelector('[data-slot="config-login-state-caption"]');
     expect(inline?.className).toContain('max-sm:hidden');
     expect(below?.className).toContain('sm:hidden');
     expect(below?.textContent).toContain('Not signed in');
     expect(
-      rowAt(el, 0).querySelector('[data-slot="config-signed-out-caption"]'),
+      rowAt(el, 0).querySelector('[data-slot="config-login-state-caption"]'),
+    ).toBeNull();
+  });
+
+  it('says why a refused account cannot sign in and offers no Sign in for it', () => {
+    const { el } = renderAuth(two(), {
+      logins: { '/Users/x/.claude-work': false, '/Users/x/.claude-home': null },
+      unreadable: ['/Users/x/.claude-home'],
+    });
+    const refused = rowAt(el, 1);
+
+    expect(refused.textContent).toContain('Sign-in unavailable');
+    expect(refused.textContent).not.toContain('Not signed in');
+    expect(
+      refused.querySelector('[data-slot="keychain-unreadable"]')?.textContent,
+    ).toContain("macOS didn't give claude its saved sign-in (Keychain).");
+    expect(
+      refused.querySelector('[aria-label="Sign in to Personal"]'),
+    ).toBeNull();
+    expect(rowAt(el, 0).textContent).toContain('Not signed in');
+    expect(
+      rowAt(el, 0).querySelector('[aria-label="Sign in to Work"]'),
+    ).not.toBeNull();
+    expect(
+      rowAt(el, 0).querySelector('[data-slot="keychain-unreadable"]'),
     ).toBeNull();
   });
 

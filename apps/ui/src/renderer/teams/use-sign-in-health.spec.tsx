@@ -106,6 +106,36 @@ describe('useSignInHealth', () => {
     ]);
   });
 
+  it('names the Keychain as the cause of a sign-in macOS did not give', async () => {
+    const result = await read(
+      [ADA],
+      [detection({ loggedIn: null, loginUnreadable: true })],
+    );
+    expect(result.get('ada')).toEqual([
+      {
+        kind: 'sign_in_unknown',
+        message:
+          "Cannot tell whether <claude> is signed in: macOS didn't give <claude> its saved sign-in (Keychain).",
+        agent: 'claude',
+        configDir: null,
+        poolMember: null,
+      },
+    ]);
+  });
+
+  it('names it for the one configuration it happened to', async () => {
+    const result = await read(
+      [{ ...ADA, configDir: '/p/work' }],
+      [
+        detection({
+          profileLogins: { '/p/work': null },
+          unreadableProfiles: ['/p/work'],
+        }),
+      ],
+    );
+    expect(result.get('ada')?.[0]?.message).toContain('(Keychain)');
+  });
+
   it('says unknown, not signed out, when the answer is null', async () => {
     const result = await read([ADA], [detection({ loggedIn: null })]);
     expect(result.get('ada')?.[0]?.kind).toBe('sign_in_unknown');

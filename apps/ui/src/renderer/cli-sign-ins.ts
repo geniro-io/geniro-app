@@ -28,6 +28,16 @@ export function accountLogins(detection: CliDetection): AccountLogin[] {
   ];
 }
 
+/** Whether macOS did not give this account's saved login, so its sign-in is unknown rather than gone. */
+export function isLoginUnreadable(
+  detection: CliDetection | null | undefined,
+  configDir: string | null,
+): boolean {
+  return configDir === null
+    ? detection?.loginUnreadable === true
+    : detection?.unreadableProfiles?.includes(configDir) === true;
+}
+
 /** Every account an installed CLI said is signed out: its default, then each named configuration. */
 export function signedOutAccountRows(
   detection: CliDetection,

@@ -372,8 +372,13 @@ export function Settings({
   const readyAgents =
     detections === null
       ? null
-      : detections.filter((cli) => cli.found && signedOutAccounts(cli) === 0)
-          .length;
+      : detections.filter(
+          (cli) =>
+            cli.found &&
+            signedOutAccounts(cli) === 0 &&
+            !cli.loginUnreadable &&
+            !cli.unreadableProfiles?.length,
+        ).length;
   const [remoteAccessOn, setRemoteAccessOn] = useState(false);
   useEffect(
     () =>
@@ -1684,6 +1689,10 @@ export function Settings({
                                 logins={
                                   clis?.find((cli) => cli.kind === kind)
                                     ?.profileLogins
+                                }
+                                unreadable={
+                                  clis?.find((cli) => cli.kind === kind)
+                                    ?.unreadableProfiles
                                 }
                                 accounts={
                                   clis?.find((cli) => cli.kind === kind)

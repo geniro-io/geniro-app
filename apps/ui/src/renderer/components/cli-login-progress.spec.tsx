@@ -63,6 +63,102 @@ function byText(text: string): HTMLButtonElement | undefined {
 
 const noop = { onSubmitCode: vi.fn(), onCancel: vi.fn(), onDismiss: vi.fn() };
 
+describe('the code hint and a failed reason', () => {
+  const HINT =
+    "Nothing happens after the browser says you're done? Press Open — that page shows a code to paste here.";
+  const needsCode = session({ status: 'needs_code', url: 'https://x.test/a' });
+  const hint = (): Element | null =>
+    container.querySelector('[data-slot="cli-login-code-hint"]');
+
+  it.each(['band', 'inline'] as const)(
+    'says under the %s code field how to get a code on the Mac',
+    (variant) => {
+      render(
+        <CliLoginProgress
+          session={needsCode}
+          error={null}
+          variant={variant}
+          remote={false}
+          {...noop}
+        />,
+      );
+
+      expect(hint()?.textContent).toBe(HINT);
+      expect(
+        container.querySelector('form')!.compareDocumentPosition(hint()!) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    },
+  );
+
+  it.each([
+    { name: 'a phone', remote: true, scope: 'account' as const },
+    { name: 'a server sign-in', remote: false, scope: 'server' as const },
+  ])('says nothing of the kind for $name', ({ remote, scope }) => {
+    render(
+      <CliLoginProgress
+        session={needsCode}
+        error={null}
+        remote={remote}
+        scope={scope}
+        {...noop}
+      />,
+    );
+
+    expect(hint()).toBeNull();
+  });
+
+  it('says nothing of it while there is no link to press', () => {
+    render(
+      <CliLoginProgress
+        session={session({ status: 'needs_code', url: null })}
+        error={null}
+        remote={false}
+        {...noop}
+      />,
+    );
+
+    expect(hint()).toBeNull();
+  });
+
+  it('wraps a failed reason among rows, on a line of its own on a phone, instead of cutting it', () => {
+    const reason =
+      "Couldn't log in: the Keychain did not answer, so the new sign-in could not be saved.";
+    render(
+      <CliLoginProgress
+        session={session({ status: 'failed', message: reason })}
+        error={null}
+        variant="inline"
+        {...noop}
+      />,
+    );
+
+    const said = [...container.querySelectorAll('span')].find(
+      (node) => node.textContent === `— ${reason}`,
+    )!;
+    expect(said.className).not.toContain('truncate');
+    expect(said.className).toContain('break-words');
+    expect(said.className).toContain('max-sm:basis-full');
+    expect(said.parentElement!.className).toContain('max-sm:flex-wrap');
+  });
+
+  it('still cuts a running sign-in’s line to one row', () => {
+    render(
+      <CliLoginProgress
+        session={session({ status: 'verifying', message: 'Checking it now' })}
+        error={null}
+        variant="inline"
+        {...noop}
+      />,
+    );
+
+    const said = [...container.querySelectorAll('span')].find(
+      (node) => node.textContent === '— Checking it now',
+    )!;
+    expect(said.className).toContain('truncate');
+  });
+});
+
 describe('CliLoginProgress', () => {
   it('cuts its headline among rows so Open, Copy and Cancel stay on a narrow card', () => {
     render(

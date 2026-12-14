@@ -1662,6 +1662,10 @@ export interface CliDetection {
    * reads exactly like "not asked".
    */
   profileLogins?: Record<string, boolean | null>;
+  /** macOS did not give the default profile's saved login, so `loggedIn` is null. */
+  loginUnreadable?: boolean;
+  /** The named configurations' directories with the same, {@link loginUnreadable}. */
+  unreadableProfiles?: readonly string[];
   /**
    * Which account the default profile is signed in to, as the CLI's own status
    * reply names it — null when it is not signed in or names none. Absent from

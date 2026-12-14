@@ -139,6 +139,10 @@ export function CliLoginProgress({
     !restates(title, session.message)
       ? session.message
       : null;
+  // A failed sign-in's reason is what to act on, so it wraps rather than being cut.
+  const failed = session.status === 'failed';
+  const codeHint =
+    scope === 'account' && !remote && session.url !== null ? CODE_HINT : null;
 
   return (
     <div
@@ -153,6 +157,7 @@ export function CliLoginProgress({
         className={cn(
           'flex items-center',
           band ? 'gap-2 text-sm' : 'gap-1.5 text-xs',
+          !band && failed && 'max-sm:flex-wrap',
         )}>
         {over ? (
           session.status === 'succeeded' ? (
@@ -173,7 +178,7 @@ export function CliLoginProgress({
           data-slot="cli-login-progress-title"
           title={band ? undefined : title}
           className={cn(
-            band ? 'shrink-0 whitespace-nowrap' : 'min-w-0 truncate',
+            band || failed ? 'shrink-0 whitespace-nowrap' : 'min-w-0 truncate',
             session.status === 'succeeded'
               ? 'text-foreground'
               : 'text-muted-foreground',
@@ -182,10 +187,15 @@ export function CliLoginProgress({
         </span>
         {/* Inline, the CLI's line and an error stay on the headline's row,
             cut to fit with the whole text on hover: a status among rows is
-            one line, never a block. */}
+            one line, never a block. A failed reason alone is never cut. */}
         {!band && message !== null ? (
           <span
-            className="min-w-0 truncate text-muted-foreground"
+            className={cn(
+              'min-w-0 text-muted-foreground',
+              failed
+                ? 'break-words max-sm:order-last max-sm:basis-full'
+                : 'truncate',
+            )}
             title={message}>
             — {message}
           </span>
@@ -271,9 +281,16 @@ export function CliLoginProgress({
           </Button>
         </form>
       ) : null}
+      {session.status === 'needs_code' && codeHint !== null ? (
+        <p
+          data-slot="cli-login-code-hint"
+          className="text-xs text-muted-foreground">
+          {codeHint}
+        </p>
+      ) : null}
 
       {band && message !== null ? (
-        <p className="text-xs text-muted-foreground">{message}</p>
+        <p className="text-xs break-words text-muted-foreground">{message}</p>
       ) : null}
       {band && error !== null ? (
         <p className="text-xs text-destructive">{error}</p>
@@ -281,6 +298,10 @@ export function CliLoginProgress({
     </div>
   );
 }
+
+/** The link Open holds is the manual flow; the tab the CLI opened itself shows no code. */
+const CODE_HINT =
+  "Nothing happens after the browser says you're done? Press Open — that page shows a code to paste here.";
 
 /** Whether the CLI's line only repeats what the headline already ends with. */
 function restates(title: string, message: string): boolean {

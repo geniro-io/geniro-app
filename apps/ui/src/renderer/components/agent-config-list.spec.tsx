@@ -293,6 +293,66 @@ describe('AgentConfigList — CLI sign-in control', () => {
   });
 });
 
+describe('AgentConfigList — a saved sign-in macOS did not give', () => {
+  const groupOf = (el: HTMLElement): HTMLElement =>
+    el.querySelector<HTMLElement>('[data-slot="agent-row-group"]')!;
+
+  const draw = (claude: CliDetection, open = true): HTMLDivElement =>
+    render(
+      <AgentConfigList
+        clis={[claude]}
+        open={open ? { claude: true } : {}}
+        onToggle={vi.fn()}
+        binaryPaths={createLiveValue({})}
+        onBinaryPathChange={vi.fn()}
+        onBrowse={vi.fn()}
+        onSignIn={vi.fn()}
+      />,
+    );
+
+  const unreadable = det('claude', { loginUnreadable: true });
+
+  it('reads Sign-in unavailable, warned, in the row and the default profile', () => {
+    expect(statusFor([unreadable], 'claude')).toEqual({
+      label: 'Sign-in unavailable',
+      tone: 'warn',
+      version: '1.2.3',
+    });
+    const group = groupOf(draw(unreadable));
+    const state = group.querySelector('[data-slot="agent-state"]')!;
+    expect(state.textContent).toContain('Sign-in unavailable');
+    expect(
+      group.querySelector('[data-slot="agent-default-profile"]')!.textContent,
+    ).toContain('Sign-in unavailable');
+    expect(group.textContent).not.toContain('Not signed in');
+  });
+
+  it('explains it once under the row, collapsed or open', () => {
+    for (const open of [false, true]) {
+      const notes = groupOf(draw(unreadable, open)).querySelectorAll(
+        '[data-slot="keychain-unreadable"]',
+      );
+      expect(notes).toHaveLength(1);
+      expect(notes[0]!.textContent).toBe(
+        "macOS didn't give claude its saved sign-in (Keychain). You are probably still signed in. Restarting your Mac usually fixes it; then press Re-check.",
+      );
+    }
+  });
+
+  it('offers no Sign in, which would be saved in the same Keychain', () => {
+    const el = draw(unreadable);
+    expect(el.textContent).not.toContain('Sign in');
+    expect(el.textContent).toContain('Sign-in unavailable');
+  });
+
+  it('leaves a signed-out account saying Not signed in, with its Sign in', () => {
+    const el = draw(det('claude', { loggedIn: false }));
+    expect(el.textContent).toContain('Not signed in');
+    expect(el.textContent).toContain('Sign in');
+    expect(el.querySelector('[data-slot="keychain-unreadable"]')).toBeNull();
+  });
+});
+
 describe('AgentConfigList — the account control matches the reported state', () => {
   const baseProps = {
     open: { claude: true, 'cursor-agent': true },
@@ -602,14 +662,32 @@ describe('cliUpdateRow', () => {
     checkUnavailableReason: null,
   };
 
-  it('offers the press, with no line of its own, when the CLI cannot be asked', () => {
+  it('offers a check, not an update, when nothing is known', () => {
     // claude's shape, and the case the whole three-state design exists for:
     // running its updater IS its only check, so an unaskable CLI must still
-    // offer the button. Collapse `null` into "no update" and the one CLI that
+    // offer a press. Collapse `null` into "no update" and the one CLI that
     // can never advertise one loses its only way to be updated.
-    const row = cliUpdateRow(nothingKnown, undefined);
+    expect(cliUpdateRow(nothingKnown, undefined)).toEqual({
+      text: '',
+      tone: 'muted',
+      press: 'check',
+    });
+  });
 
-    expect(row).toEqual({ text: '', tone: 'muted', offer: true });
+  it('says why a CLI cannot be asked, beside that check', () => {
+    expect(
+      cliUpdateRow(
+        {
+          ...nothingKnown,
+          checkUnavailableReason: 'claude has no check of its own.',
+        },
+        undefined,
+      ),
+    ).toEqual({
+      text: 'claude has no check of its own.',
+      tone: 'muted',
+      press: 'check',
+    });
   });
 
   it('offers nothing when the CLI answered that it is up to date', () => {
@@ -617,7 +695,7 @@ describe('cliUpdateRow', () => {
     // what `Re-check` above the list does, and it re-runs this very probe.
     expect(
       cliUpdateRow({ ...nothingKnown, available: false }, undefined),
-    ).toEqual({ text: 'Up to date', tone: 'muted', offer: false });
+    ).toEqual({ text: 'Up to date', tone: 'muted', press: null });
   });
 
   it('names the waiting version when the CLI reported one', () => {
@@ -633,7 +711,7 @@ describe('cliUpdateRow', () => {
     ).toEqual({
       text: 'Update available · 2026.09.02-c22c1a3',
       tone: 'news',
-      offer: true,
+      press: 'update',
     });
 
     // An update the CLI announced without naming a version still earns the
@@ -643,7 +721,7 @@ describe('cliUpdateRow', () => {
     ).toEqual({
       text: 'Update available',
       tone: 'news',
-      offer: true,
+      press: 'update',
     });
   });
 
@@ -672,7 +750,7 @@ describe('cliUpdateRow', () => {
     ).toEqual({
       text: 'Updated to 2026.09.02-c22c1a3',
       tone: 'ok',
-      offer: false,
+      press: null,
     });
 
     // Same version back: the updater ran and nothing moved.
@@ -681,7 +759,7 @@ describe('cliUpdateRow', () => {
     ).toEqual({
       text: 'Already on the latest version',
       tone: 'muted',
-      offer: false,
+      press: null,
     });
   });
 
@@ -701,7 +779,7 @@ describe('cliUpdateRow', () => {
           reason: null,
           ...versions,
         }),
-      ).toEqual({ text: 'Update finished', tone: 'muted', offer: false });
+      ).toEqual({ text: 'Update finished', tone: 'muted', press: null });
     }
   });
 
@@ -715,7 +793,7 @@ describe('cliUpdateRow', () => {
         output: 'permission denied',
         reason: 'permission denied',
       }),
-    ).toEqual({ text: 'Update failed', tone: 'bad', offer: true });
+    ).toEqual({ text: 'Update failed', tone: 'bad', press: 'update' });
   });
 });
 
@@ -780,7 +858,15 @@ describe('AgentConfigList — the update band', () => {
     const el = render(
       <AgentConfigList
         {...baseProps}
-        clis={[det('claude'), det('cursor-agent')]}
+        clis={[
+          det('claude', {
+            update: {
+              available: true,
+              latestVersion: '2.1.255',
+              checkUnavailableReason: null,
+            },
+          }),
+        ]}
         onUpdate={vi.fn()}
       />,
     );
@@ -1297,21 +1383,62 @@ describe('AgentConfigList — the update press, More settings and the row layout
     expect(row.textContent).toContain('Update available · 2.0.0');
   });
 
-  it('puts the press of a CLI that cannot be asked on its row, beside its state', () => {
+  it('keeps Update off the row of a CLI that cannot be asked, and offers its check in the body with why', () => {
+    const onUpdate = vi.fn();
     const el = render(
-      <AgentConfigList {...baseProps} clis={bothFound} onUpdate={vi.fn()} />,
+      <AgentConfigList
+        {...baseProps}
+        clis={[
+          det('claude', {
+            update: {
+              available: null,
+              latestVersion: null,
+              checkUnavailableReason: 'claude has no check of its own.',
+            },
+          }),
+        ]}
+        onUpdate={onUpdate}
+      />,
     );
 
-    // claude cannot say whether an update waits, so its press is its check: it
-    // sits on the row like a known update, and its body keeps only the phone's copy.
     const row = groupOf(el, 0).querySelector<HTMLElement>(
       '[data-slot="agent-row"]',
     )!;
-    expect(buttonsNamed(row, 'Update')).toHaveLength(1);
+    expect(buttonsNamed(row, 'Update')).toHaveLength(0);
+    expect(row.textContent).not.toContain('Update');
     const band = groupOf(el, 0).querySelector<HTMLElement>(
       '[data-slot="cli-update"]',
     )!;
-    expect(band.textContent).not.toContain('no check');
+    expect(band.textContent).toContain('claude has no check of its own.');
+    expect(buttonsNamed(band, 'Update')).toHaveLength(0);
+    const check = buttonsNamed(band, 'Check for updates')[0]!;
+    expect(check.title).toContain('installs it if there is one');
+    expect(check.closest('.hidden')).toBeNull();
+    act(() => {
+      check.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(onUpdate).toHaveBeenCalledWith('claude');
+  });
+
+  it('offers no press at all for a CLI that answered up to date', () => {
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[
+          det('claude', {
+            update: {
+              available: false,
+              latestVersion: null,
+              checkUnavailableReason: null,
+            },
+          }),
+        ]}
+        onUpdate={vi.fn()}
+      />,
+    );
+
+    expect(buttonsNamed(el, 'Update')).toHaveLength(0);
+    expect(buttonsNamed(el, 'Check for updates')).toHaveLength(0);
   });
 
   it('keeps More settings closed, and its options and binary path behind it, when the agent has its own settings', () => {

@@ -2461,6 +2461,46 @@ describe('Settings diagnostics section', () => {
   });
 });
 
+describe('Settings — a configuration macOS gave no saved sign-in', () => {
+  it('says so on that row, from the detection it read', async () => {
+    capabilitiesApi.getCapabilities.mockResolvedValue({
+      hostPreamble: '',
+      approvals: [],
+      options: [],
+      configDirs: [{ agent: 'claude', unavailableReason: null }],
+    } as unknown as Awaited<
+      ReturnType<typeof capabilitiesApi.getCapabilities>
+    >);
+    geniro.getSettings.mockResolvedValue({
+      ...settings,
+      configProfiles: [
+        {
+          id: 'p1',
+          name: 'Claude work',
+          dir: '/Users/x/.claude-work',
+          color: 'blue',
+          agent: 'claude',
+        },
+      ],
+    });
+    geniro.detectClis.mockResolvedValue([
+      det('claude', {
+        loggedIn: true,
+        profileLogins: { '/Users/x/.claude-work': null },
+        unreadableProfiles: ['/Users/x/.claude-work'],
+      }),
+    ]);
+    await mount('agents');
+    await openAgentCard('claude');
+
+    const row = container.querySelector('[data-slot="config-profile-row"]')!;
+    expect(row.textContent).toContain('Sign-in unavailable');
+    expect(
+      row.querySelector('[data-slot="keychain-unreadable"]'),
+    ).not.toBeNull();
+  });
+});
+
 describe('Settings — sections', () => {
   const sectionCount = (key: SettingsSection): string | undefined =>
     container.querySelector(
@@ -3162,6 +3202,36 @@ describe('Settings — sections as separate pages on a phone', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
+
+  it.each([
+    { what: 'its default account', reading: { loginUnreadable: true } },
+    {
+      what: 'one of its configurations',
+      reading: { unreadableProfiles: ['/p/work'] },
+    },
+  ])(
+    'does not count an agent as ready while $what is unavailable',
+    async ({ reading }) => {
+      vi.stubGlobal(
+        'matchMedia',
+        vi.fn((query: string) => ({
+          matches: true,
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        })),
+      );
+      geniro.detectClis.mockResolvedValue([
+        det('claude', reading),
+        det('codex'),
+      ]);
+      await mount('agents');
+
+      expect(
+        container.querySelector('button[data-section="agents"]')?.textContent,
+      ).toContain('1 ready');
+    },
+  );
 
   /** The shell owns both pieces of state; this stands in for it. */
   function Shell(): React.JSX.Element {

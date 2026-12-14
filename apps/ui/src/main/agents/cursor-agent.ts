@@ -35,6 +35,11 @@ export const CURSOR_AGENT_DESCRIPTOR: CliAgentDescriptor = {
         'cursor-compile-cache',
       ),
     }),
+    // Twin of the daemon adapter's `CURSOR_KEYCHAIN_SERVICE` and `CURSOR_KEYCHAIN_ACCOUNT`.
+    savedLogin: (configDir) =>
+      configDir === null
+        ? { service: 'cursor-access-token', account: 'cursor-user' }
+        : null,
   },
   // `about --format json` answers `{"latestStatus": …, "latestVersion": …}`
   // (measured 2026-09-03 on 2026.08.31-4057e58). Its bundle switches on exactly

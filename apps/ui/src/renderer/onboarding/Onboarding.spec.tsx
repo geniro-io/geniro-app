@@ -1067,6 +1067,42 @@ describe('Onboarding', () => {
     });
   });
 
+  it('says on a profile row that macOS did not give its saved sign-in', async () => {
+    capabilities.profilesFor = ['claude'];
+    geniro.getSettings.mockResolvedValue({
+      ...DEFAULT_SETTINGS,
+      configProfiles: [
+        {
+          id: 'p1',
+          name: 'work',
+          agent: 'claude',
+          dir: '/p/work',
+          color: 'blue',
+        },
+      ],
+      onboardingProgress: {
+        step: 'profiles',
+        agent: 'claude',
+        route: 'chat',
+        teamMethod: 'ai',
+        brief: '',
+      },
+    });
+    geniro.detectClis.mockResolvedValue([
+      det('claude', {
+        profileLogins: { '/p/work': null },
+        unreadableProfiles: ['/p/work'],
+      }),
+    ]);
+    await mount([], false);
+
+    const row = container.querySelector('[data-slot="config-profile-row"]')!;
+    expect(row.textContent).toContain('Sign-in unavailable');
+    expect(
+      row.querySelector('[data-slot="keychain-unreadable"]'),
+    ).not.toBeNull();
+  });
+
   it('offers the agent picker for a single ready agent', async () => {
     geniro.getSettings.mockResolvedValue({
       ...DEFAULT_SETTINGS,

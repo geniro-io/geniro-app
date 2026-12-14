@@ -806,6 +806,10 @@ export function Onboarding({
                               clis?.find((cli) => cli.kind === kind)
                                 ?.profileLogins ?? {}
                             }
+                            unreadable={
+                              clis?.find((cli) => cli.kind === kind)
+                                ?.unreadableProfiles
+                            }
                             accounts={
                               clis?.find((cli) => cli.kind === kind)
                                 ?.profileAccounts ?? {}

@@ -156,3 +156,16 @@ export const ShareTimedOut: Story = {
 export const InlineVariant: Story = {
   args: { session: session({ status: 'needs_code' }), variant: 'inline' },
 };
+
+/** The CLI's own reason, whole: it wraps under the headline rather than being cut. */
+export const InlineFailedWithReason: Story = {
+  args: {
+    session: session({
+      status: 'failed',
+      url: null,
+      message:
+        "Couldn't log in: the Keychain did not answer, so the new sign-in could not be saved.",
+    }),
+    variant: 'inline',
+  },
+};

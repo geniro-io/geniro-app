@@ -553,6 +553,21 @@ describe('WorkingThreadsCard', () => {
     expect(slot(without!, 'working-thread-rail')).toBeNull();
   });
 
+  it('draws it with no markdown markers, list bullets and code fences included', async () => {
+    const el = render([
+      thread({
+        runId: 'a',
+        lastMessage: '## Done\n\n- rebased\n- green\n\n```sh\npnpm test\n```',
+      }),
+    ]);
+
+    await openPanel(el);
+
+    expect(
+      slot(rowsOf(el)[0]!, 'working-thread-message')!.textContent,
+    ).toBe('Done rebased green pnpm test');
+  });
+
   it('gives the latest message three lines on a phone and two elsewhere', async () => {
     const el = render([thread({ runId: 'a', lastMessage: 'Rebased on main' })]);
 

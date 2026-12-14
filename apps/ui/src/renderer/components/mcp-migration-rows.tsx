@@ -1,4 +1,4 @@
-import { ArrowRight, TriangleAlert } from 'lucide-react';
+import { ArrowRight, CircleCheck, TriangleAlert } from 'lucide-react';
 import { useId, useState } from 'react';
 
 import type {
@@ -503,6 +503,8 @@ export interface MovedState {
   keyNeeded: boolean;
   checking: boolean;
   failed: McpRegistryServer | null;
+  /** The registry's copy once the row waits for no step and no check; null until then. */
+  settled: McpRegistryServer | null;
 }
 
 /** What a moved row still waits for, from the registry's copy read now and the step the person took. */
@@ -516,18 +518,24 @@ export function movedStateOf(
     registered !== null &&
     signsIn(registered) &&
     (!registered.signedIn || registered.status === 'needs_sign_in');
+  const keyNeeded = !done.joined && done.server.secretCount > 0 && !step.copied;
   const checking =
     registered === null ||
     step.checking ||
-    (registered.signIn === 'unknown' && registered.status === 'not_checked');
+    (registered.status === 'not_checked' && registered.checking);
+  const failed =
+    !checking && !signInNeeded && registered?.status === 'failed'
+      ? registered
+      : null;
   return {
     signInNeeded,
-    keyNeeded: !done.joined && done.server.secretCount > 0 && !step.copied,
+    keyNeeded,
     checking,
-    failed:
-      !checking && !signInNeeded && registered?.status === 'failed'
-        ? registered
-        : null,
+    failed,
+    settled:
+      checking || signInNeeded || keyNeeded || failed !== null
+        ? null
+        : registered,
   };
 }
 
@@ -568,9 +576,12 @@ export function MovedRow({
   onCopy: () => void;
   onCheck: () => void;
 }): React.JSX.Element {
-  const { signInNeeded, checking, failed } = state;
+  const { signInNeeded, checking, failed, settled } = state;
   const needs = needsYou(state);
   const problem = problemOf(state);
+  const ready = settled?.status === 'ready';
+  const unready =
+    settled !== null && settled.status !== 'ready' ? settled : null;
   const keyed = !done.joined && done.server.secretCount > 0;
   const copiesOn = copiesOnText(done.copiesLeftOn);
   const signInStep = signInNeeded ? (
@@ -603,6 +614,16 @@ export function MovedRow({
       </Button>
     )
   ) : null;
+  const checkButton = (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={step.busy}
+      onClick={onCheck}>
+      Check
+    </Button>
+  );
   const checkStep = checking ? (
     <span role="status" className="text-[12.5px] text-muted-foreground">
       Checking the connection…
@@ -614,16 +635,21 @@ export function MovedRow({
           .filter((part) => part !== null && part !== '')
           .join(' — ')}
       </span>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={step.busy}
-        onClick={onCheck}>
-        Check
-      </Button>
+      {checkButton}
     </>
   );
+  const unreadyStep =
+    unready === null ? null : (
+      <>
+        <StatusDot {...registryStatus(unready)} />
+        {unready.detail === null ? null : (
+          <span className="text-[12.5px] break-words text-muted-foreground">
+            {unready.detail}
+          </span>
+        )}
+        {unready.status === 'not_checked' ? checkButton : null}
+      </>
+    );
   return (
     <li
       data-slot="mcp-migration-row"
@@ -634,9 +660,17 @@ export function MovedRow({
         needs ? 'bg-attention-soft' : 'bg-card',
       )}>
       {needs ? <AttentionBar inset="card" /> : null}
-      <Row gap={2.5}>
+      <Row
+        gap={2.5}
+        className={ready ? 'max-sm:flex-wrap max-sm:gap-y-[6px]' : undefined}>
         <McpServerIcon name={done.name} size={28} />
-        <RowText className="text-[13px] font-medium">{done.name}</RowText>
+        <RowText
+          className={cn(
+            'text-[13px] font-medium',
+            ready && 'max-sm:max-w-[calc(100%_-_38px)] max-sm:flex-[1_0_auto]',
+          )}>
+          {done.name}
+        </RowText>
         {problem === null ? null : (
           <span className="flex min-w-0 shrink-[4] items-center gap-[4px]">
             <TriangleAlert
@@ -649,6 +683,15 @@ export function MovedRow({
         <span className="ml-auto min-w-0 shrink-[16] truncate text-[12.5px] max-sm:hidden text-muted-foreground">
           {done.joined ? 'Its own copy is off now' : 'Moved to Geniro'}
         </span>
+        {ready ? (
+          <Tag
+            variant="kind"
+            hue="green"
+            icon={<CircleCheck />}
+            className="max-sm:ml-auto">
+            Done
+          </Tag>
+        ) : null}
       </Row>
       {step.signingIn ? (
         <McpSignInPanel
@@ -658,7 +701,9 @@ export function MovedRow({
           onDone={onSignedIn}
           onCancel={onSignInCancel}
         />
-      ) : (
+      ) : [signInStep, checkStep, copyStep, copiesOn, unreadyStep].every(
+          (part) => part === null,
+        ) ? null : (
         <div className="flex flex-wrap items-center gap-[8px]">
           {signInStep}
           {checkStep}
@@ -675,12 +720,12 @@ export function MovedRow({
               {copiesOn}
             </span>
           )}
-          {signInStep === null && checkStep === null && copyStep === null ? (
-            <span className="text-[12.5px] text-muted-foreground">Done ✓</span>
-          ) : null}
+          {unreadyStep}
         </div>
       )}
-      {step.error === null ? null : <ErrorText>{step.error}</ErrorText>}
+      {step.error === null || ready ? null : (
+        <ErrorText>{step.error}</ErrorText>
+      )}
     </li>
   );
 }

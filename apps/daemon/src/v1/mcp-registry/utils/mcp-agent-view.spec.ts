@@ -36,6 +36,7 @@ function server(over: Partial<McpRegistryServer> = {}): McpRegistryServer {
     promptCount: null,
     resourceCount: null,
     gatewayDrops: [],
+    checking: false,
     lastCheckedAt: null,
     signedIn: false,
     signInProblem: null,

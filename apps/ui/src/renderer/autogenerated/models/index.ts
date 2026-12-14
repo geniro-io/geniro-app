@@ -11977,6 +11977,12 @@ export interface McpRegistryServer {
      */
     detail: string | null;
     /**
+     * A connection check of it is under way
+     * @type {boolean}
+     * @memberof McpRegistryServer
+     */
+    checking: boolean;
+    /**
      * 
      * @type {string}
      * @memberof McpRegistryServer

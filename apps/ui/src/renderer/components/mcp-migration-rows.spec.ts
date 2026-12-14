@@ -55,6 +55,7 @@ describe('movedStateOf', () => {
       keyNeeded: false,
       checking: true,
       failed: null,
+      settled: null,
     });
   });
 
@@ -82,16 +83,43 @@ describe('movedStateOf', () => {
     ).toBe(false);
   });
 
-  it('reads a server of unknown sign-in not checked yet as checking, and a failed one as failed', () => {
+  it('reads a server as being checked only while a check of it is under way, whatever its sign-in, and a failed one as failed', () => {
+    for (const signIn of ['unknown', 'none', 'env_secrets'] as const) {
+      const checked = aRegistered({
+        signIn,
+        status: 'not_checked',
+        checking: true,
+      });
+      expect(movedStateOf(aDone({}), checked, EMPTY_STEP)).toMatchObject({
+        checking: true,
+        settled: null,
+      });
+      const left = aRegistered({ signIn, status: 'not_checked' });
+      expect(movedStateOf(aDone({}), left, EMPTY_STEP)).toMatchObject({
+        checking: false,
+        settled: left,
+      });
+    }
+    const failed = aRegistered({ status: 'failed' });
+    expect(movedStateOf(aDone({}), failed, EMPTY_STEP)).toMatchObject({
+      failed,
+      settled: null,
+    });
+  });
+
+  it('settles only once no sign-in, key or check is waited for', () => {
+    const ready = aRegistered({ status: 'ready' });
+    expect(movedStateOf(aDone({}), ready, EMPTY_STEP).settled).toBe(ready);
+    expect(
+      movedStateOf(aDone({ secretCount: 1 }), ready, EMPTY_STEP).settled,
+    ).toBeNull();
     expect(
       movedStateOf(
         aDone({}),
-        aRegistered({ signIn: 'unknown', status: 'not_checked' }),
+        aRegistered({ signIn: 'oauth', status: 'needs_sign_in' }),
         EMPTY_STEP,
-      ).checking,
-    ).toBe(true);
-    const failed = aRegistered({ status: 'failed' });
-    expect(movedStateOf(aDone({}), failed, EMPTY_STEP).failed).toBe(failed);
+      ).settled,
+    ).toBeNull();
   });
 });
 

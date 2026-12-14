@@ -1153,6 +1153,8 @@ export const STAND_STUB_PROMPTS = {
   backgroundTeamMember: 'stand:background-team-member',
   /** A chat that records an outcome asking the user for a ship label, starts a monitor that prints once the release file exists, and reports the merge on the monitor's wake without recording again. */
   outcomeMonitor: 'stand:outcome-monitor',
+  /** A chat that records one outcome on every turn: its first, which also starts a monitor that prints once the release file exists, each later message and the monitor's wake. With `--plain` in the first message the outcome asks nothing. */
+  outcomeAgain: 'stand:outcome-again',
   /** A team lead that calls the builder with `monitorTeamMember` and ends its turn. */
   monitorTeamLead: 'stand:monitor-team-lead',
   /** A member that starts a geniro monitor, ends its turn and reports once the monitor prints at the release file. */
@@ -1590,6 +1592,23 @@ const outcomeMonitorTurn = () => {
   ]).then(() => say('Waiting for the pull request to merge.'));
   return { exitsOnEof: true, onUser: (message) => { send(initLine(tools)); send(replayLine(message)); say('Pull request #77 merged; the worktree and its database are cleaned up.'); } };
 };
+const outcomeAgainTurn = (first) => {
+  const server = geniroServer();
+  const tools = ['Bash', geniroToolName(server, 'record_outcome'), geniroToolName(server, 'monitor')];
+  const outcome = { outcome: 'success', summary: 'Pull request #88 is ready for review.' };
+  if (!textOf(first).includes('--plain')) outcome.needs_you = 'Add the ship label to pull request #88 once it is approved.';
+  const record = { name: 'record_outcome', input: outcome };
+  send(initLine(tools));
+  useGeniroTools(server, 'Recording where this stands and watching the pull request.', [
+    record,
+    { name: 'monitor', input: { command: printOnRelease('Pull request #88 has a new comment'), description: 'Pull request #88' } },
+  ]).then(() => say('Waiting on the pull request.'));
+  return { exitsOnEof: true, onUser: (message) => {
+    send(initLine(tools));
+    send(replayLine(message));
+    useGeniroTools(server, 'Recording the same outcome again.', [record]).then((texts) => say('record_outcome answered: ' + texts[0]));
+  } };
+};
 const conversationFile = () => {
   const server = geniroServer();
   const key = server ? new URL(server.url).pathname : SESSION_ID;
@@ -1716,6 +1735,7 @@ const BEHAVIOURS = {
   backgroundTeamLead: backgroundTeamLeadTurn,
   backgroundTeamMember: backgroundMemberTurn(true),
   outcomeMonitor: outcomeMonitorTurn,
+  outcomeAgain: outcomeAgainTurn,
   monitorTeamLead: builderLeadTurn('monitor'),
   monitorTeamMember: monitorMemberTurn,
   silentTeamLead: builderLeadTurn('stalled'),

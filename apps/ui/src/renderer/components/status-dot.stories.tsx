@@ -8,7 +8,10 @@ const meta = {
   component: StatusDot,
   args: { tone: 'ok' },
   argTypes: {
-    tone: { control: 'select', options: ['ok', 'info', 'warn', 'bad', 'unknown'] },
+    tone: {
+      control: 'select',
+      options: ['ok', 'info', 'warn', 'bad', 'unknown'],
+    },
   },
 } satisfies Meta<typeof StatusDot>;
 

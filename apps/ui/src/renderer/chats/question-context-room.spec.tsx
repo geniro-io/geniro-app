@@ -7,6 +7,7 @@ import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import type { QuestionAttachmentSet } from './question-attachments-payload';
 import { QuestionContextMessages } from './question-context-messages';
+import { capRegion } from './question-context-room';
 import { ThreadContextReaderContext } from './thread-question-context';
 
 (
@@ -206,6 +207,23 @@ describe('the block above a question in a card that scrolls', () => {
     });
 
     expect(region.style.maxHeight).toBe('180px');
+  });
+
+  it('gives way for the whole of a field being typed in, however tall', async () => {
+    layOut({ scroller: 500 });
+    const region = await draw('pinned-request-cards', {
+      options: [316, 362],
+      field: 500,
+    });
+    // Too tall to be among the short answers, so only two options are kept.
+    expect(region.style.maxHeight).toBe('288px');
+
+    const field = container.querySelector('input')!;
+    act(() => field.focus());
+    act(() => capRegion(region));
+
+    // 500 less the field's end under the question and the buttons.
+    expect(region.style.maxHeight).toBe('150px');
   });
 
   it('leaves the field in view for a question answered only by typing', async () => {

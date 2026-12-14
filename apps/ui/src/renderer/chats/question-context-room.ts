@@ -25,8 +25,11 @@ const ANSWERS_KEPT_PX = 200;
 /** The messages' own least height, and the gap above it. */
 const MESSAGES_LEAST_PX = 48 + 6;
 
-/** What of its card a question keeps in view: all its answers, or two options. */
-type Kept = 'answers' | 'options';
+/**
+ * What of its card a question keeps in view: its answers while they are short,
+ * two options, or all of them down to a field being typed in.
+ */
+type Kept = 'answers' | 'options' | 'field';
 
 function shownIn(
   scroller: HTMLElement,
@@ -66,7 +69,7 @@ function shownFrom(asked: HTMLElement, zoom: number, kept: Kept): number {
       : (element.getBoundingClientRect().bottom - box.bottom) / zoom;
   const all = under(field ?? options.at(-1) ?? null);
   const answers =
-    kept === 'answers' && all <= ANSWERS_KEPT_PX
+    kept === 'field' || (kept === 'answers' && all <= ANSWERS_KEPT_PX)
       ? all
       : Math.min(under(options[1] ?? options[0] ?? field), ANSWERS_KEPT_PX);
   return box.height / zoom + answers;
@@ -159,7 +162,14 @@ export function capRegion(region: HTMLElement): void {
   if (asked !== null) {
     const room = (kept: Kept): number =>
       scroller.clientHeight - heightTo(asked, region, scroller, kept);
-    fit(region, room('answers'), room('options'));
+    // A field being typed in is kept whole: the block gives way for it.
+    const field = asked.closest(PANEL)?.querySelector(FIELD);
+    const typing = field !== null && field === document.activeElement;
+    fit(
+      region,
+      room(typing ? 'field' : 'answers'),
+      room(typing ? 'field' : 'options'),
+    );
   }
   region.scrollTop = read[0];
   if (messages) {

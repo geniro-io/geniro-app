@@ -369,10 +369,7 @@ describe.each(['zsh', 'bash'] as const)(
   },
 );
 
-// The stub above stands in for ps; this one asks the real one, on a stand-in
-// `sleep` that only carries a system path as its argv0 (ps reports argv0 on
-// macOS and the executable's name on Linux, hence darwin only). The kill is
-// still the recorder, so nothing is signalled.
+// Darwin only: ps reports argv0 on macOS, the executable's name on Linux.
 describe.runIf(process.platform === 'darwin')(
   'kill guard with the real process table',
   () => {

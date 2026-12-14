@@ -25,7 +25,7 @@ const SYSTEM_PROCESS_ROOTS = [
   '/Library/Apple/',
 ] as const;
 
-/** Longer than any PID, and one such number fails the whole `ps -p` lookup. */
+/** The longest PID has this many digits; one longer number fails the whole `ps -p` lookup. */
 const PID_DIGITS_LIMIT = 5;
 
 /** Present in every folder this module writes; how one guard recognises another. */

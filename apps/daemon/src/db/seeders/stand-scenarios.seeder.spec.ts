@@ -230,7 +230,16 @@ describe('StandScenariosSeeder', () => {
     lines.filter((line) => line.type === 'result');
 
   /** A geniro endpoint for the stub's `--mcp-config`: it records each request and answers it `started call-N`. */
-  async function openGeniroStandIn() {
+  async function openGeniroStandIn(
+    reply?: (tool: string, nth: number) => string,
+  ) {
+    const asked = new Map<string, number>();
+    const textFor = (params: unknown): string => {
+      const tool = (params as { name?: string } | undefined)?.name ?? '';
+      const nth = (asked.get(tool) ?? 0) + 1;
+      asked.set(tool, nth);
+      return reply?.(tool, nth) ?? `started call-${requests.length}`;
+    };
     const requests: { method: string; params: unknown; auth?: string }[] = [];
     const server = createServer((request, response) => {
       let body = '';
@@ -250,7 +259,7 @@ describe('StandScenariosSeeder', () => {
         });
         response.setHeader('content-type', 'text/event-stream');
         response.end(
-          `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { content: [{ type: 'text', text: `started call-${requests.length}` }] } })}\n\n`,
+          `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { content: [{ type: 'text', text: textFor(rpc.params) }] } })}\n\n`,
         );
       });
     });
@@ -2877,7 +2886,7 @@ describe('StandScenariosSeeder', () => {
       }
     }, 20_000);
 
-    it('stops waiting by itself at the limit, with no release', async () => {
+    const shortStub = async (): Promise<string> => {
       const stub = await stubPath();
       const source = readFileSync(stub, 'utf8');
       expect(source).toContain(LIMIT_LINE);
@@ -2887,12 +2896,388 @@ describe('StandScenariosSeeder', () => {
         source.replace(LIMIT_LINE, 'const LIMIT_MS = 700;'),
         { mode: 0o755 },
       );
-      const stream = openStub(short);
+      return short;
+    };
+
+    it.each([
+      ['askingTeamMember', 'Done: the format is picked.'],
+      ['delegatingTeamMember', 'Both sub-agents are back.'],
+      ['awaitingTeamMember', 'Done: the review is in.'],
+      ['backgroundTeamMember', 'Video ready at out/v1.mp4'],
+    ] as const)(
+      'lets %s end by itself at the limit, with no release and no answer',
+      async (prompt, last) => {
+        const geniro = await openGeniroStandIn(
+          () => '{"status":"pending","call_id":"call-1"}',
+        );
+        const stream = openStub(await shortStub(), [
+          ...STUB_ARGV,
+          '--mcp-config',
+          geniro.config,
+        ]);
+        try {
+          stream.child.stdin.write(userText(STAND_STUB_PROMPTS[prompt]));
+          await until(
+            () => resultsOf(stream.lines).some((line) => line.result === last),
+            `${prompt} to give up`,
+          );
+        } finally {
+          stream.child.kill('SIGTERM');
+          await stream.exit;
+          await geniro.close();
+        }
+      },
+      20_000,
+    );
+
+    it('stops waiting by itself at the limit, with no release', async () => {
+      const stream = openStub(await shortStub());
       stream.child.stdin.write(userText(STAND_STUB_PROMPTS.silentTeamMember));
       expect(await stream.exit).toBe(0);
       expect(resultsOf(stream.lines).map((line) => line.result)).toEqual([
         'Done: the work is in.',
       ]);
+    }, 20_000);
+  });
+
+  describe('the stub claude putting a team into named states', () => {
+    const QUESTION = 'Stand: which export format ships first?';
+    const ALL_STATES = [
+      ['working', 'teamMember'],
+      ['agents', 'callingTeamMember'],
+      ['awaiting', 'awaitingTeamMember'],
+      ['monitor', 'monitorTeamMember'],
+      ['command', 'backgroundTeamMember'],
+      ['left-command', 'leftCommandTeamMember'],
+      ['sub-agents', 'delegatingTeamMember'],
+      ['question', 'askingTeamMember'],
+      ['stalled', 'silentTeamMember'],
+      ['stalled-command', 'hangingCommandTeamMember'],
+      ['done', 'finishedTeamMember'],
+      ['failed', 'failingTeamMember'],
+    ] as const;
+    const NOTHING_LEFT = '{"status":"error","error":"NO_OPEN_CALLS: none"}';
+
+    const release = (): void => {
+      mkdirSync(join(userDataRoot, 'working-threads'), { recursive: true });
+      writeFileSync(join(userDataRoot, 'working-threads', 'release'), '');
+    };
+    const blocks = (lines: Line[], type: string): Block[] =>
+      lines
+        .flatMap((line) => blocksOf(line))
+        .filter((block) => block.type === type);
+    const ofSubtype = (lines: Line[], subtype: string) =>
+      lines.filter((line) => line.subtype === subtype);
+    const cardsOf = (lines: Line[]) =>
+      lines.filter((line) => line.type === 'control_request');
+    const allow = (card: Line | undefined, answer: string): string =>
+      `${JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: card?.request_id, response: { behavior: 'allow', updatedInput: { answers: { [QUESTION]: answer } } } } })}\n`;
+    const resultTexts = (lines: Line[]) =>
+      resultsOf(lines).map((line) => line.result);
+    const pause = (ms: number) =>
+      new Promise((resolve) => {
+        setTimeout(resolve, ms);
+      });
+
+    async function play(
+      message: string,
+      reply?: (tool: string, nth: number) => string,
+    ) {
+      await seed(['command-center']);
+      const geniro = await openGeniroStandIn(reply);
+      const stream = openStub(join(userDataRoot, 'stand-cli', 'claude'), [
+        ...STUB_ARGV,
+        '--mcp-config',
+        geniro.config,
+      ]);
+      const send = (text: string) => stream.child.stdin.write(userText(text));
+      send(message);
+      return {
+        ...stream,
+        geniro,
+        send,
+        toolNames: () => geniro.toolCalls().map((call) => call.name),
+        results: (count: number, label: string) =>
+          until(() => resultsOf(stream.lines).length === count, label),
+        close: async () => {
+          stream.child.kill('SIGTERM');
+          await stream.exit;
+          await geniro.close();
+          expect(stream.invalid).toEqual([]);
+        },
+      };
+    }
+
+    it('leads: one async call to the builder per named state, in order, each with its own title, then ends its turn', async () => {
+      const lead = await play(
+        `${STAND_STUB_PROMPTS.teamStates} ${ALL_STATES.map(([state]) => state).join(' ')}`,
+      );
+      try {
+        await lead.results(1, "the lead's turn to end");
+        const calls = lead.geniro.toolCalls();
+        expect(
+          calls.map((call) => [
+            call.name,
+            call.arguments.agent,
+            String(call.arguments.message).split(' ')[0],
+            call.arguments.mode,
+          ]),
+        ).toEqual(
+          ALL_STATES.map(([, member]) => [
+            'call_agent',
+            'builder',
+            STAND_STUB_PROMPTS[member],
+            'async',
+          ]),
+        );
+        expect(new Set(calls.map((call) => call.arguments.title)).size).toBe(
+          ALL_STATES.length,
+        );
+      } finally {
+        await lead.close();
+      }
+    }, 20_000);
+
+    it('leads: names a state it does not know in one line and calls nobody', async () => {
+      const lead = await play(
+        `${STAND_STUB_PROMPTS.teamStates} working sleeping`,
+      );
+      try {
+        await lead.results(1, "the lead's turn to end");
+        expect(resultTexts(lead.lines)[0]).toContain('sleeping');
+        expect(lead.geniro.toolCalls()).toEqual([]);
+      } finally {
+        await lead.close();
+      }
+    }, 20_000);
+
+    it('leads with --await: stays in its turn on await_agent until no call is left, then answers a message sent meanwhile', async () => {
+      let open = true;
+      const lead = await play(
+        `${STAND_STUB_PROMPTS.teamStates} --await working`,
+        (tool) =>
+          tool === 'await_agent' && !open
+            ? NOTHING_LEFT
+            : '{"status":"pending","call_id":"call-1"}',
+      );
+      try {
+        await until(
+          () => lead.toolNames().includes('await_agent'),
+          'the wait to begin',
+        );
+        lead.send('How is it going?');
+        await pause(300);
+        expect(resultsOf(lead.lines)).toEqual([]);
+        open = false;
+        await lead.results(2, 'the turn to end once nothing is left');
+        expect(lead.toolNames().slice(0, 2)).toEqual([
+          'call_agent',
+          'await_agent',
+        ]);
+        expect(lead.geniro.toolCalls()[1]?.arguments).toEqual({
+          timeout_ms: 240_000,
+        });
+        expect(resultTexts(lead.lines)[1]).toBe('Got it — How is it going?');
+      } finally {
+        await lead.close();
+      }
+    }, 20_000);
+
+    it('leads: asks the user when woken with a callee question, then answers that call with their pick', async () => {
+      const lead = await play(`${STAND_STUB_PROMPTS.teamStates} question`);
+      try {
+        await lead.results(1, "the lead's turn to end");
+        lead.send(
+          `- builder is blocked on a question in call-7: "${QUESTION}" (options: CSV / JSON)`,
+        );
+        await until(() => cardsOf(lead.lines).length === 1, 'the card');
+        expect(cardsOf(lead.lines)[0]?.request).toMatchObject({
+          subtype: 'can_use_tool',
+          tool_name: 'AskUserQuestion',
+        });
+        await pause(600);
+        expect(resultsOf(lead.lines)).toHaveLength(1);
+        lead.child.stdin.write(allow(cardsOf(lead.lines)[0], 'JSON'));
+        await lead.results(2, 'the answer to be passed on');
+        expect(lead.geniro.toolCalls().at(-1)).toEqual({
+          name: 'answer_agent',
+          arguments: { call_id: 'call-7', answer: 'JSON' },
+        });
+      } finally {
+        await lead.close();
+      }
+    }, 20_000);
+
+    it('leads with --await: asks the user for a question its wait returned', async () => {
+      const lead = await play(
+        `${STAND_STUB_PROMPTS.teamStates} --await question`,
+        (tool, nth) => {
+          if (tool !== 'await_agent') {
+            return '{"status":"running","call_id":"call-3"}';
+          }
+          return nth === 1
+            ? JSON.stringify({
+                status: 'question',
+                call_id: 'call-3',
+                question: QUESTION,
+              })
+            : NOTHING_LEFT;
+        },
+      );
+      try {
+        await until(() => cardsOf(lead.lines).length === 1, 'the card');
+        lead.child.stdin.write(allow(cardsOf(lead.lines)[0], 'CSV'));
+        await lead.results(1, 'the turn to end');
+        expect(
+          lead.geniro.toolCalls().find((call) => call.name === 'answer_agent')
+            ?.arguments,
+        ).toEqual({ call_id: 'call-3', answer: 'CSV' });
+      } finally {
+        await lead.close();
+      }
+    }, 20_000);
+
+    it('agents: calls the reviewer, ends its turn, and reports when woken', async () => {
+      const builder = await play(STAND_STUB_PROMPTS.callingTeamMember);
+      try {
+        await builder.results(1, "the builder's turn to end");
+        expect(builder.geniro.toolCalls()).toEqual([
+          {
+            name: 'call_agent',
+            arguments: {
+              agent: 'reviewer',
+              title: expect.any(String),
+              message: expect.stringMatching(
+                new RegExp(`^${STAND_STUB_PROMPTS.teamMember} `),
+              ),
+              mode: 'async',
+            },
+          },
+        ]);
+        builder.send('- reviewer has finished call-2.');
+        await builder.results(2, 'the report on the wake');
+        expect(resultTexts(builder.lines)[1]).toBe('Done: the review is in.');
+      } finally {
+        await builder.close();
+      }
+    }, 20_000);
+
+    it('awaiting: calls the reviewer and waits for it inside its open turn', async () => {
+      let open = true;
+      const builder = await play(
+        STAND_STUB_PROMPTS.awaitingTeamMember,
+        (tool) =>
+          tool === 'await_agent' && !open
+            ? NOTHING_LEFT
+            : '{"status":"pending","call_id":"call-2"}',
+      );
+      try {
+        await until(
+          () => builder.toolNames().includes('await_agent'),
+          'the wait to begin',
+        );
+        expect(builder.toolNames()[0]).toBe('call_agent');
+        expect(resultsOf(builder.lines)).toEqual([]);
+        open = false;
+        await builder.results(1, 'the report once the reviewer is in');
+        expect(resultTexts(builder.lines)).toEqual(['Done: the review is in.']);
+      } finally {
+        await builder.close();
+      }
+    }, 20_000);
+
+    it('left-command: reports while its background command still runs, which the release ends', async () => {
+      const builder = await play(STAND_STUB_PROMPTS.leftCommandTeamMember);
+      try {
+        await builder.results(1, 'the report');
+        expect(
+          ofSubtype(builder.lines, 'task_started').map(
+            (line) => line.task_type,
+          ),
+        ).toEqual(['local_bash']);
+        await pause(700);
+        expect(ofSubtype(builder.lines, 'task_notification')).toEqual([]);
+        release();
+        await until(
+          () => ofSubtype(builder.lines, 'task_notification').length === 1,
+          'the command to end at the release',
+        );
+        expect(ofSubtype(builder.lines, 'task_notification')[0]?.status).toBe(
+          'completed',
+        );
+        expect(resultsOf(builder.lines)).toHaveLength(1);
+      } finally {
+        await builder.close();
+      }
+    }, 20_000);
+
+    it('sub-agents: launches two background sub-agents and says no more until the release', async () => {
+      const builder = await play(STAND_STUB_PROMPTS.delegatingTeamMember);
+      try {
+        await builder.results(1, 'the turn to stop talking');
+        expect(
+          ofSubtype(builder.lines, 'task_started').map((line) => [
+            line.task_type,
+            line.is_backgrounded,
+          ]),
+        ).toEqual([
+          ['local_agent', true],
+          ['local_agent', true],
+        ]);
+        await pause(700);
+        expect(ofSubtype(builder.lines, 'task_notification')).toEqual([]);
+        release();
+        await builder.results(2, 'the continuation');
+        expect(ofSubtype(builder.lines, 'task_notification')).toHaveLength(2);
+        expect(resultsOf(builder.lines)[1]).toMatchObject({
+          result: 'Both sub-agents are back.',
+          origin: { kind: 'task-notification', producer: 'session-task' },
+        });
+      } finally {
+        await builder.close();
+      }
+    }, 20_000);
+
+    it('question: raises a question card and reports only once it is answered', async () => {
+      const builder = await play(STAND_STUB_PROMPTS.askingTeamMember);
+      try {
+        await until(() => cardsOf(builder.lines).length === 1, 'the card');
+        expect(blocks(builder.lines, 'tool_use')[0]?.name).toBe(
+          'AskUserQuestion',
+        );
+        await pause(600);
+        expect(resultsOf(builder.lines)).toEqual([]);
+        builder.child.stdin.write(allow(cardsOf(builder.lines)[0], 'CSV'));
+        await builder.results(1, 'the report');
+        expect(blocks(builder.lines, 'tool_result')).toHaveLength(1);
+        expect(builder.geniro.toolCalls()).toEqual([]);
+      } finally {
+        await builder.close();
+      }
+    }, 20_000);
+
+    it('done: reports at once', async () => {
+      const builder = await play(STAND_STUB_PROMPTS.finishedTeamMember);
+      try {
+        await builder.results(1, 'the report');
+        expect(resultTexts(builder.lines)).toEqual(['Done: the work is in.']);
+      } finally {
+        await builder.close();
+      }
+    }, 20_000);
+
+    it('failed: exits with an error and no result', async () => {
+      await seed(['command-center']);
+      const stream = openStub(join(userDataRoot, 'stand-cli', 'claude'));
+      let printed = '';
+      stream.child.stderr.setEncoding('utf8');
+      stream.child.stderr.on('data', (chunk: string) => {
+        printed += chunk;
+      });
+      stream.child.stdin.write(userText(STAND_STUB_PROMPTS.failingTeamMember));
+      expect(await stream.exit).toBe(1);
+      expect(printed).toContain('fails on purpose');
+      expect(resultsOf(stream.lines)).toEqual([]);
     }, 20_000);
   });
 

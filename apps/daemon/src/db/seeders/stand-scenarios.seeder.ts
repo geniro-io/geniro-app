@@ -1162,6 +1162,19 @@ export const STAND_STUB_PROMPTS = {
   hangingCommandTeamLead: 'stand:hanging-command-team-lead',
   /** A member that opens one Bash call and leaves it unanswered until the release file exists. */
   hangingCommandTeamMember: 'stand:hanging-command-team-member',
+  /** A team lead that puts its callees into the named states: the message is followed by the state names, and by '--await' to have the lead wait inside its turn. */
+  teamStates: 'stand:team-states',
+  /** The members of the states no other member plays: calls the reviewer and ends its turn, or waits for it inside it. */
+  callingTeamMember: 'stand:calling-team-member',
+  awaitingTeamMember: 'stand:awaiting-team-member',
+  /** Launches two background sub-agents and says no more until the release file exists. */
+  delegatingTeamMember: 'stand:delegating-team-member',
+  /** Asks a question card, which a callee's goes to its caller, and reports once it is answered. */
+  askingTeamMember: 'stand:asking-team-member',
+  /** Reports while a background command still runs; the release file ends it. */
+  leftCommandTeamMember: 'stand:left-command-team-member',
+  finishedTeamMember: 'stand:finished-team-member',
+  failingTeamMember: 'stand:failing-team-member',
 } as const;
 
 /** The stub's background commands: long, so the panel shows how they cut. */
@@ -1200,10 +1213,13 @@ const STAND_BACKGROUND_COMMANDS = [
  * works until the release file exists. The monitor, silent and hanging members
  * leave a marker for their conversation (that endpoint's path), and a process
  * started again for it answers at once: the stub writes no session file, so the
- * daemon may continue such a call with or without `--resume`. Their waits end
- * after 45 minutes without a release. The sub-agent behaviours keep reading stdin until
- * EOF and answer a later user line as claude does; the others exit once
- * released.
+ * daemon may continue such a call with or without `--resume`. `teamStates`
+ * calls the builder once for each state its message names (`STATES`) and ends
+ * its turn, or with `--await` stays in it on `await_agent`; a callee's question
+ * it is told of goes to the user on a card, and their pick back through
+ * `answer_agent`. Every wait ends after 45 minutes without a release. A
+ * behaviour that keeps reading stdin until EOF holds a later user line while its
+ * turn is open and answers it as claude does; the others exit once released.
  */
 const WORKING_CLAUDE_STUB = `#!/usr/bin/env node
 'use strict';
@@ -1222,6 +1238,8 @@ const flagValue = (flag) => { const at = argv.indexOf(flag); return at === -1 ? 
 const SESSION_ID = flagValue('--resume') || flagValue('--session-id') || randomUUID();
 const RESUMABLE_DIR = join(dirname(LOG_FILE), 'resumable');
 const LIMIT_MS = 45 * 60 * 1000;
+const AWAIT_WINDOW_MS = 240000;
+const FORMAT_QUESTIONS = [{ question: 'Stand: which export format ships first?', header: 'Format', multiSelect: false, options: [{ label: 'CSV', description: 'A flat file' }, { label: 'JSON', description: 'Keeps the nesting' }] }];
 const SUB_MODEL = 'claude-haiku-4-5';
 const SUB_MODEL_USD_PER_MTOK = { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 };
 const FINAL_REPLY_MS = 1000;
@@ -1259,13 +1277,24 @@ const answer = (message) => {
   send(replayLine(message));
   say('Got it — ' + textOf(message).slice(0, 40));
 };
-const waitForRelease = (onRelease, limitMs = Infinity) => {
-  const deadline = Date.now() + limitMs;
+const waitFor = (file, onDone) => {
+  const deadline = Date.now() + LIMIT_MS;
   const timer = setInterval(() => {
-    if (!existsSync(STOP_FILE) && Date.now() < deadline) return;
+    if (!existsSync(file) && Date.now() < deadline) return;
     clearInterval(timer);
-    onRelease();
+    onDone();
   }, 500);
+};
+const waitForRelease = (onRelease) => waitFor(STOP_FILE, onRelease);
+const holdingMessages = (tools) => {
+  const held = [];
+  let open = true;
+  const later = (message) => { send(initLine(tools)); answer(message); };
+  return {
+    exitsOnEof: true,
+    onUser: (message) => (open ? held.push(message) : later(message)),
+    release: () => { open = false; held.splice(0).forEach(later); },
+  };
 };
 const launchBackground = () => {
   BACKGROUND_COMMANDS.forEach((entry, index) => {
@@ -1347,21 +1376,25 @@ const subagentsTurn = () => {
   });
   return { exitsOnEof: true, onUser: (message) => { if (!released) { held.push(message); return; } send(initLine(['Bash', 'Agent'])); answer(message); } };
 };
-const backgroundSubagentTurn = () => {
+const INDEX_DOCS = { n: 1, description: 'Index the docs folder', subagentType: 'general-purpose', background: true, prompt: 'Count the files under docs and report the total.', command: 'find docs -type f | wc -l', commandDescription: 'Count the docs files', output: '42', report: 'Indexed 42 files under docs.' };
+const DELEGATED = [INDEX_DOCS, { n: 2, description: 'Scan the changelog fragments', subagentType: 'general-purpose', background: true, prompt: 'List the unreleased changelog fragments.', command: 'ls changelog/unreleased', commandDescription: 'List the fragments', output: 'stand-scenarios.md', report: 'One fragment is unreleased.' }];
+const backgroundAgentsTurn = (specs, report) => () => {
   send(initLine(['Bash', 'Agent']));
-  const index = agentSpec({ n: 1, description: 'Index the docs folder', subagentType: 'general-purpose', background: true, prompt: 'Count the files under docs and report the total.', command: 'find docs -type f | wc -l', commandDescription: 'Count the docs files', output: '42', report: 'Indexed 42 files under docs.' });
-  launchAgents([index]);
-  agentResult(index, asyncText(index.taskId), false);
+  const agents = specs.map(agentSpec);
+  launchAgents(agents);
+  agents.forEach((agent) => agentResult(agent, asyncText(agent.taskId), false));
   send(assistantLine([{ type: 'text', text: 'Launched it in the background.' }], null, 'stand-stub', usage, 'end_turn'));
   send(resultLine('Launched it in the background.'));
-  const bashId = subBash(index, index.command, index.commandDescription);
+  const running = agents.map((agent) => [agent, subBash(agent, agent.command, agent.commandDescription)]);
   waitForRelease(() => {
-    subResult(index, bashId, index.output, false);
-    subFinal(index);
-    send(notification(index, 'completed'));
+    running.forEach(([agent, bashId]) => {
+      subResult(agent, bashId, agent.output, false);
+      subFinal(agent);
+      send(notification(agent, 'completed'));
+    });
     send(initLine(['Bash', 'Agent']));
-    send(assistantLine([{ type: 'text', text: 'The docs index is done.' }], null, 'stand-stub', usage, 'end_turn'));
-    send(resultLine('The docs index is done.', { kind: 'task-notification', producer: 'session-task' }));
+    send(assistantLine([{ type: 'text', text: report }], null, 'stand-stub', usage, 'end_turn'));
+    send(resultLine(report, { kind: 'task-notification', producer: 'session-task' }));
   });
   return { exitsOnEof: true, onUser: (message) => { send(initLine(['Bash', 'Agent'])); answer(message); } };
 };
@@ -1397,47 +1430,150 @@ const useGeniroTools = async (server, intro, calls) => {
   const uses = calls.map((call) => ({ ...call, id: newId('toolu') }));
   const blocks = uses.map((use) => ({ type: 'tool_use', id: use.id, name: geniroToolName(server, use.name), input: use.input }));
   send(assistantLine(intro ? [{ type: 'text', text: intro }, ...blocks] : blocks, null, 'stand-stub', usage, 'tool_use'));
+  const texts = [];
   for (const use of uses) {
     const text = server === null ? 'No geniro MCP endpoint was handed to this process.' : await callGeniroTool(server, use.name, use.input).catch((error) => String(error));
     send(toolResultLine(null, use.id, text, server === null));
+    texts.push(text);
+  }
+  return texts;
+};
+const cards = new Map();
+const sendQuestionCard = (requestId, toolUseId, questions) => {
+  const input = { questions: questions };
+  send(assistantLine([{ type: 'tool_use', id: toolUseId, name: 'AskUserQuestion', input: input }], null, 'stand-stub', usage, 'tool_use'));
+  send({ type: 'control_request', request_id: requestId, request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: input, tool_use_id: toolUseId, requires_user_interaction: true } });
+};
+const askCard = (questions) => new Promise((resolve) => {
+  const requestId = newId('stand-card');
+  const toolUseId = newId('toolu');
+  const close = (response) => {
+    cards.delete(requestId);
+    clearTimeout(timer);
+    send(toolResultLine(null, toolUseId, 'answered', false));
+    const answers = response && response.updatedInput && response.updatedInput.answers;
+    resolve(Object.values(answers || {}).join(', ') || 'CSV');
+  };
+  const timer = setTimeout(close, LIMIT_MS);
+  cards.set(requestId, close);
+  sendQuestionCard(requestId, toolUseId, questions);
+});
+const relayQuestion = async (server, callId) => {
+  const picked = await askCard(FORMAT_QUESTIONS);
+  await useGeniroTools(server, null, [{ name: 'answer_agent', input: { call_id: callId, answer: picked } }]);
+};
+const awaitCalls = async (server) => {
+  const deadline = Date.now() + LIMIT_MS;
+  while (server !== null && Date.now() < deadline) {
+    const [text] = await useGeniroTools(server, null, [{ name: 'await_agent', input: { timeout_ms: AWAIT_WINDOW_MS } }]);
+    if (text.includes('NO_OPEN_CALLS')) return;
+    const asked = /"status":\\s*"question"/.test(text) && text.match(/"call_id":\\s*"([^"]+)"/);
+    if (asked) await relayQuestion(server, asked[1]);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
   }
 };
-const leadTurn = ({ memberPrompt, calls, intro, outro, toolNames = ['call_agent'], onWake }) => () => {
+const inOrder = (handle) => {
+  let chain = Promise.resolve();
+  return (message) => { chain = chain.then(() => handle(message)); };
+};
+const collectOnWake = (server, tools) => inOrder(async (message) => {
+  send(initLine(tools));
+  send(replayLine(message));
+  await useGeniroTools(server, null, [{ name: 'await_agent', input: { timeout_ms: 1000 } }]);
+  say('Noted the report.');
+});
+const relayOnWake = (server, tools) => inOrder(async (message) => {
+  send(initLine(tools));
+  const asked = textOf(message).match(/question in (call-\\d+)/);
+  if (!asked) { answer(message); return; }
+  send(replayLine(message));
+  await relayQuestion(server, asked[1]);
+  say('Passed your pick to the builder.');
+});
+const leadTurn = ({ calls, intro, outro, toolNames = ['call_agent'], waits = false, onWake }) => () => {
   const server = geniroServer();
   const tools = ['Bash', ...toolNames.map((name) => geniroToolName(server, name))];
   send(initLine(tools));
-  const inputs = calls.map((call) => ({ name: 'call_agent', input: { agent: call.agent, title: call.title, message: memberPrompt + ' ' + call.task, mode: 'async' } }));
-  useGeniroTools(server, intro, inputs).then(() => say(outro));
+  const inputs = calls.map((call) => ({ name: 'call_agent', input: { agent: call.agent, title: call.title, message: call.prompt + ' ' + call.task, mode: 'async' } }));
+  const launched = useGeniroTools(server, intro, inputs);
+  if (waits) {
+    const turn = holdingMessages(tools);
+    launched.then(() => awaitCalls(server)).then(() => { say(outro); turn.release(); });
+    return turn;
+  }
+  launched.then(() => say(outro));
   const reply = (message) => { send(initLine(tools)); answer(message); };
   return { exitsOnEof: true, onUser: onWake ? onWake(server, tools) : reply };
 };
-const teamLeadTurn = (memberPrompt) => leadTurn({ memberPrompt, calls: TEAM_CALLS, intro: 'Splitting the work between the builder and the reviewer.', outro: 'Both are on it; their reports come back here.' });
-const builderLeadTurn = (memberPrompt, title) => leadTurn({ memberPrompt, calls: [{ agent: 'builder', title: title, task: title + '.' }], intro: 'Handing it to the builder.', outro: 'The builder is on it; its report comes back here.' });
-const collectOnWake = (server, tools) => {
-  const collect = async (message) => {
-    send(initLine(tools));
-    send(replayLine(message));
-    await useGeniroTools(server, null, [{ name: 'await_agent', input: { timeout_ms: 1000 } }]);
-    say('Noted the report.');
-  };
-  let chain = Promise.resolve();
-  return (message) => { chain = chain.then(() => collect(message)); };
+const teamLeadTurn = (memberPrompt) => leadTurn({ calls: TEAM_CALLS.map((call) => ({ ...call, prompt: memberPrompt })), intro: 'Splitting the work between the builder and the reviewer.', outro: 'Both are on it; their reports come back here.' });
+const STATES = {
+  working: ['teamMember', 'Build the export button'],
+  agents: ['callingTeamMember', 'Split out the route review'],
+  awaiting: ['awaitingTeamMember', 'Check the export route'],
+  monitor: ['monitorTeamMember', 'Run the close-out checks'],
+  command: ['backgroundTeamMember', 'Record the demo video'],
+  'left-command': ['leftCommandTeamMember', 'Start the preview server'],
+  'sub-agents': ['delegatingTeamMember', 'Map the settings keys'],
+  question: ['askingTeamMember', 'Pick the export format'],
+  stalled: ['silentTeamMember', 'Read the export log'],
+  'stalled-command': ['hangingCommandTeamMember', 'Rebuild the search index'],
+  done: ['finishedTeamMember', 'Rename the export flag'],
+  failed: ['failingTeamMember', 'Migrate the old exports'],
 };
-const backgroundTeamLeadTurn = leadTurn({ memberPrompt: PROMPTS.backgroundTeamMember, calls: [{ agent: 'builder', title: 'Record the demo video', task: 'Record the demo video.' }], intro: 'Handing the recording to the builder.', outro: 'The builder is recording; its report comes back here.', toolNames: ['call_agent', 'await_agent'], onWake: collectOnWake });
+const stateCall = (state) => {
+  const [member, title] = STATES[state];
+  return { agent: 'builder', prompt: PROMPTS[member], title: title, task: title + '.' };
+};
+const builderLeadTurn = (state) => leadTurn({ calls: [stateCall(state)], intro: 'Handing it to the builder.', outro: 'The builder is on it; its report comes back here.' });
+const backgroundTeamLeadTurn = leadTurn({ calls: [stateCall('command')], intro: 'Handing the recording to the builder.', outro: 'The builder is recording; its report comes back here.', toolNames: ['call_agent', 'await_agent'], onWake: collectOnWake });
+const teamStatesTurn = (message) => {
+  const words = (textOf(message).split(PROMPTS.teamStates)[1] || '').split('\\n')[0].split(' ').filter(Boolean);
+  const states = words.filter((word) => word !== '--await');
+  const unknown = states.filter((state) => !Object.hasOwn(STATES, state));
+  if (states.length === 0 || unknown.length > 0) {
+    const turn = holdingMessages([]);
+    send(initLine([]));
+    say('Unknown state: ' + (unknown.join(', ') || 'none named') + '. Known: ' + Object.keys(STATES).join(', ') + '.');
+    turn.release();
+    return turn;
+  }
+  const waits = words.includes('--await');
+  return leadTurn({ calls: states.map(stateCall), intro: 'Putting the team into those states.', outro: waits ? 'Every call is in.' : 'Every call is out.', toolNames: ['call_agent', 'await_agent', 'answer_agent'], waits: waits, onWake: relayOnWake })();
+};
+const REVIEW_CALL = { ...TEAM_CALLS[1], prompt: PROMPTS.teamMember };
+const callingMemberTurn = leadTurn({ calls: [REVIEW_CALL], intro: 'Asking the reviewer.', outro: 'Waiting for the reviewer.', onWake: (server, tools) => (message) => { send(initLine(tools)); send(replayLine(message)); say('Done: the review is in.'); } });
+const awaitingMemberTurn = leadTurn({ calls: [REVIEW_CALL], intro: 'Asking the reviewer and waiting.', outro: 'Done: the review is in.', toolNames: ['call_agent', 'await_agent'], waits: true });
+const askingMemberTurn = () => {
+  const turn = holdingMessages(['AskUserQuestion']);
+  send(initLine(['AskUserQuestion']));
+  askCard(FORMAT_QUESTIONS).then(() => { say('Done: the format is picked.'); turn.release(); });
+  return turn;
+};
+const finishedMemberTurn = () => {
+  const turn = holdingMessages(['Bash']);
+  send(initLine(['Bash']));
+  say('Done: the work is in.');
+  turn.release();
+  return turn;
+};
+const failingMemberTurn = () => {
+  send(initLine(['Bash']));
+  send(assistantLine([{ type: 'text', text: 'Reading the old exports.' }], null, 'stand-stub', usage, null));
+  process.stderr.write('stand: this member fails on purpose\\n');
+  setTimeout(() => process.exit(1), 200);
+  return { exitsOnEof: false, onUser: () => {} };
+};
 const teamMemberTurn = () => {
   send(initLine(['Bash']));
   const toolUseId = newId('toolu');
   send(assistantLine([{ type: 'text', text: 'On it: working through the task until the release file exists.' }, { type: 'tool_use', id: toolUseId, name: 'Bash', input: { command: 'until [ -f release ]; do sleep 2; done', description: 'Work until the release file exists' } }], null, 'stand-stub', usage, 'tool_use'));
-  const held = [];
-  let released = false;
-  const later = (message) => { send(initLine(['Bash'])); answer(message); };
+  const turn = holdingMessages(['Bash']);
   waitForRelease(() => {
     send(toolResultLine(null, toolUseId, 'released', false));
     say('Done: the work is in.');
-    released = true;
-    held.splice(0).forEach(later);
+    turn.release();
   });
-  return { exitsOnEof: true, onUser: (message) => (released ? later(message) : held.push(message)) };
+  return turn;
 };
 const RESUME_FILE = STOP_FILE.replace(/release$/, 'resume');
 const printOnRelease = (line) => 'until [ -f ' + JSON.stringify(STOP_FILE) + ' ]; do sleep 1; done; echo ' + JSON.stringify(line);
@@ -1487,34 +1623,33 @@ const stuckMemberTurn = ({ line, command }) => () => {
   const toolUseId = newId('toolu');
   const content = command ? [{ type: 'tool_use', id: toolUseId, name: 'Bash', input: { command: command, description: 'Stand hang' } }] : [{ type: 'text', text: line }];
   send(assistantLine(content, null, 'stand-stub', usage, command ? 'tool_use' : null));
-  const held = [];
+  const turn = holdingMessages(['Bash']);
   waitForRelease(() => {
     if (command) send(toolResultLine(null, toolUseId, 'released', false));
     say('Done: the work is in.');
-    held.forEach((message) => { send(initLine(['Bash'])); answer(message); });
+    turn.release();
     finish();
-  }, LIMIT_MS);
-  return { exitsOnEof: true, onUser: (message) => held.push(message) };
+  });
+  return turn;
 };
-const backgroundTeamMemberTurn = () => {
+const backgroundMemberTurn = (resumes) => () => {
   send(initLine(['Bash']));
   const bashId = newId('toolu');
-  const taskId = 'bstandrec';
+  const taskId = newId('task');
   send(assistantLine([{ type: 'tool_use', id: bashId, name: 'Bash', input: { command: 'until [ -f release ]; do sleep 2; done', description: 'Record the demo video', run_in_background: true } }], null, 'stand-stub', usage, 'tool_use'));
   send({ type: 'system', subtype: 'task_started', session_id: SESSION_ID, task_id: taskId, task_type: 'local_bash', tool_use_id: bashId, description: 'Record the demo video' });
   send(toolResultLine(null, bashId, 'Command running in background with ID: ' + taskId + '.', false));
   say('Recording in the background; I will report once it ends.');
   waitForRelease(() => {
     send({ type: 'system', subtype: 'task_notification', session_id: SESSION_ID, task_id: taskId, tool_use_id: bashId, status: 'completed', summary: 'Record the demo video', output_file: '' });
+    if (!resumes) return;
     send(initLine(['Bash']));
     const checkId = newId('toolu');
     send(assistantLine([{ type: 'text', text: 'The recording ended; checking the take.' }, { type: 'tool_use', id: checkId, name: 'Bash', input: { command: 'until [ -f resume ]; do sleep 2; done', description: 'Check the take' } }], null, 'stand-stub', usage, 'tool_use'));
-    const timer = setInterval(() => {
-      if (!existsSync(RESUME_FILE)) return;
-      clearInterval(timer);
+    waitFor(RESUME_FILE, () => {
       send(toolResultLine(null, checkId, 'take ok', false));
       say('Video ready at out/v1.mp4', { kind: 'task-notification', producer: 'session-task' });
-    }, 500);
+    });
   });
   return { exitsOnEof: true, onUser: (message) => { send(initLine(['Bash'])); answer(message); } };
 };
@@ -1546,12 +1681,7 @@ const chatterTurn = () => {
   return { exitsOnEof: false, onUser: () => {} };
 };
 const answered = new Set();
-const ask = (index) => {
-  const toolUseId = 'toolu_stand_q' + (index + 1);
-  const input = { questions: STAND_QUESTIONS[index] };
-  send(assistantLine([{ type: 'tool_use', id: toolUseId, name: 'AskUserQuestion', input: input }], null, 'stand-stub', usage, 'tool_use'));
-  send({ type: 'control_request', request_id: 'stand-question-' + (index + 1), request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: input, tool_use_id: toolUseId, requires_user_interaction: true } });
-};
+const ask = (index) => sendQuestionCard('stand-question-' + (index + 1), 'toolu_stand_q' + (index + 1), STAND_QUESTIONS[index]);
 const questionsTurn = () => {
   send(initLine(['AskUserQuestion']));
   send(assistantLine([{ type: 'text', text: 'I need your answers before I start.' }], null, 'stand-stub', usage, null));
@@ -1575,20 +1705,28 @@ const BEHAVIOURS = {
   terminals: releaseTurn(true),
   questions: questionsTurn,
   subagents: subagentsTurn,
-  backgroundSubagent: backgroundSubagentTurn,
+  backgroundSubagent: backgroundAgentsTurn([INDEX_DOCS], 'The docs index is done.'),
   teamLead: teamLeadTurn(PROMPTS.teamMember),
   teamMember: teamMemberTurn,
   chatter: chatterTurn,
   chatterTeamLead: teamLeadTurn(PROMPTS.chatter),
   backgroundTeamLead: backgroundTeamLeadTurn,
-  backgroundTeamMember: backgroundTeamMemberTurn,
+  backgroundTeamMember: backgroundMemberTurn(true),
   outcomeMonitor: outcomeMonitorTurn,
-  monitorTeamLead: builderLeadTurn(PROMPTS.monitorTeamMember, 'Run the close-out checks'),
+  monitorTeamLead: builderLeadTurn('monitor'),
   monitorTeamMember: monitorMemberTurn,
-  silentTeamLead: builderLeadTurn(PROMPTS.silentTeamMember, 'Read the export log'),
+  silentTeamLead: builderLeadTurn('stalled'),
   silentTeamMember: stuckMemberTurn({ line: 'Reading the export log.' }),
-  hangingCommandTeamLead: builderLeadTurn(PROMPTS.hangingCommandTeamMember, 'Rebuild the search index'),
+  hangingCommandTeamLead: builderLeadTurn('stalled-command'),
   hangingCommandTeamMember: stuckMemberTurn({ command: 'sleep 100000 # stand hang' }),
+  teamStates: teamStatesTurn,
+  callingTeamMember: callingMemberTurn,
+  awaitingTeamMember: awaitingMemberTurn,
+  delegatingTeamMember: backgroundAgentsTurn(DELEGATED, 'Both sub-agents are back.'),
+  askingTeamMember: askingMemberTurn,
+  leftCommandTeamMember: backgroundMemberTurn(false),
+  finishedTeamMember: finishedMemberTurn,
+  failingTeamMember: failingMemberTurn,
 };
 if (argv.includes('--version')) {
   process.stdout.write('2.1.325 (Claude Code)\\n');
@@ -1611,6 +1749,11 @@ if (argv.includes('--version')) {
     }
     if (message.type === 'control_response') {
       const id = message.response && message.response.request_id;
+      const close = cards.get(id);
+      if (close) {
+        close(message.response.response);
+        return;
+      }
       const index = typeof id === 'string' ? Number(id.replace('stand-question-', '')) - 1 : -1;
       if (index >= 0 && !answered.has(index)) {
         answered.add(index);
@@ -1639,7 +1782,7 @@ if (argv.includes('--version')) {
     }
     const raw = JSON.stringify(message);
     const behaviour = Object.keys(PROMPTS).find((name) => raw.includes(PROMPTS[name]));
-    turn = (behaviour ? BEHAVIOURS[behaviour] : DEFAULT_TURN)();
+    turn = (behaviour ? BEHAVIOURS[behaviour] : DEFAULT_TURN)(message);
   });
   reader.on('close', () => {
     if (!turn || turn.exitsOnEof) finish();

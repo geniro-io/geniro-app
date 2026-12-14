@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -28,7 +28,9 @@ import {
 // Every kill these specs let through lands in a recorder: the guard is
 // generated with it in place of both the builtin and /bin/kill, each shell
 // runs with its kill builtin disabled, and PATH holds nothing but the guard's
-// shim and a few tools — so a broken guard can signal nothing.
+// shim and a few tools — so a broken guard can signal nothing. The process
+// table is a stub too, so no real system process is ever looked up, let alone
+// signalled.
 
 const ZSH = '/bin/zsh';
 const BASH = '/bin/bash';
@@ -40,7 +42,50 @@ const recorder = join(root, 'recorder.sh');
 const recorded = join(root, 'recorded.log');
 const tools = join(root, 'tools');
 const home = join(root, 'home');
-const kills = { builtin: [recorder], external: recorder };
+const stubPs = join(root, 'ps-stub.sh');
+const psCalls = join(root, 'ps-calls.log');
+const kills = { builtin: [recorder], external: recorder, ps: stubPs };
+
+const PROCESS_TABLE: Record<number, string> = {
+  394: '/usr/sbin/securityd',
+  677: '/usr/libexec/secd',
+  845: '/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock',
+  1200: '/sbin/launchd',
+  1300: '/Library/Apple/System/Library/CoreServices/XProtect.app/Contents/MacOS/XProtectRemediator',
+  7001: '/System/Library/Frameworks/Security.framework/Versions/A/MachServices/SecurityAgent.bundle/Contents/MacOS/SecurityAgent',
+  30001: 'node',
+  30002: '/Users/someone/System/tool',
+  30003: '/Applications/Thing.app/Contents/MacOS/Thing',
+  30004:
+    '/System/Library/CoreServices/Keychain Circle Notification.app/Contents/MacOS/Keychain Circle Notification',
+  30010: 'node',
+  30011: '/usr/sbin/system_profiler',
+};
+
+/** Answers for the PIDs asked, and fails whole on one too large, as ps does. */
+function processTableScript(): string {
+  const rows = Object.entries(PROCESS_TABLE).map(
+    ([pid, path]) => `    ${pid}) printf '%5s %s\\n' ${pid} '${path}' ;;`,
+  );
+  return [
+    '#!/bin/sh',
+    `printf '%s\\n' "$*" >> '${psCalls}'`,
+    'for arg in "$@"; do list=$arg; done',
+    'case ",$list," in',
+    '  *[0-9][0-9][0-9][0-9][0-9][0-9]*) echo "ps: process id too large" >&2; exit 1 ;;',
+    'esac',
+    'IFS=,',
+    'for pid in $list; do',
+    '  case "$pid" in',
+    ...rows,
+    '  esac',
+    'done',
+    '',
+  ].join('\n');
+}
+
+const lookups = (): string[] =>
+  existsSync(psCalls) ? readFileSync(psCalls, 'utf8').trim().split('\n') : [];
 
 function toolPath(name: string): string {
   const found = ['/usr/bin', '/bin']
@@ -79,11 +124,13 @@ beforeAll(() => {
     `#!/bin/sh\nprintf '%s\\n' "$*" >> '${recorded}'\nexit ${RECORDER_EXIT}\n`,
     { mode: 0o755 },
   );
+  writeFileSync(stubPs, processTableScript(), { mode: 0o755 });
 });
 
 afterEach(() => {
   uninstall();
   rmSync(recorded, { force: true });
+  rmSync(psCalls, { force: true });
 });
 
 afterAll(() => {
@@ -234,6 +281,134 @@ describe.each(['zsh', 'bash'] as const)('kill guard in %s -c', (shell) => {
     },
   );
 });
+
+describe.each(['zsh', 'bash'] as const)(
+  'kill guard on macOS system processes in %s -c',
+  (shell) => {
+    it.each([
+      ['kill -9 7001', 7001],
+      ['kill -KILL 394', 394],
+      ['kill -s KILL 677', 677],
+      ['kill -TERM 845', 845],
+      ['kill 1200', 1200],
+      ['kill -HUP 1300', 1300],
+      ['kill 30004', 30004],
+      ['kill -- -394', 394],
+      ['kill -9 -7001', 7001],
+      ['kill -9 30001 7001', 7001],
+      ['kill 99999999999 7001', 7001],
+      ['l="30001 7001"; kill -STOP $l', 7001],
+      ['command kill -9 7001', 7001],
+      ['printf "7001\\n" | xargs kill -9', 7001],
+    ])('refuses %s before anything is signalled', (line, pid) => {
+      const result = run(shell, line);
+
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(
+        `geniro: refused kill: PID ${pid} is ${PROCESS_TABLE[pid]}, a macOS system process`,
+      );
+      expect(recordedCalls()).toEqual([]);
+    });
+
+    it.each([
+      ['kill -TERM 30001', '-TERM 30001'],
+      ['kill -9 30002', '-9 30002'],
+      ['kill -9 30003', '-9 30003'],
+      ['kill -- -30010', '-- -30010'],
+      ['kill 4242', '4242'],
+    ])('passes %s through unchanged', (line, args) => {
+      const result = run(shell, line);
+
+      expect(result.status).toBe(RECORDER_EXIT);
+      expect(result.stderr).toBe('');
+      expect(recordedCalls()).toEqual([args]);
+    });
+
+    it.each([
+      ['kill -0 7001', '-0 7001'],
+      ['kill -s 0 394', '-s 0 394'],
+      ['kill -l', '-l'],
+      ['kill %1', '%1'],
+    ])('passes %s through without reading the process table', (line, args) => {
+      const result = run(shell, line);
+
+      expect(result.status).toBe(RECORDER_EXIT);
+      expect(recordedCalls()).toEqual([args]);
+      expect(lookups()).toEqual([]);
+    });
+
+    it('reads the table once, for the targets named', () => {
+      run(shell, 'kill -TERM 30001 -30010');
+
+      expect(lookups()).toEqual(['-ww -o pid=,comm= -p 30001,30010']);
+    });
+
+    it.each([
+      ['fails', '#!/bin/sh\necho "ps: Operation not permitted" >&2\nexit 1\n'],
+      ['cannot be run', null],
+    ])(
+      'lets a kill through, quietly, when the process table %s',
+      (_, script) => {
+        const ps = join(root, 'broken-ps');
+        rmSync(ps, { force: true });
+        if (script !== null) {
+          writeFileSync(ps, script, { mode: 0o755 });
+        }
+        uninstall();
+        uninstall = installChildKillGuard(guardDir, { ...kills, ps });
+
+        const result = run(shell, 'kill -TERM 30001', {
+          env: withChildKillGuard({ HOME: home, PATH: tools }),
+        });
+
+        expect(result.status).toBe(RECORDER_EXIT);
+        expect(result.stderr).toBe('');
+        expect(recordedCalls()).toEqual(['-TERM 30001']);
+      },
+    );
+  },
+);
+
+// The stub above stands in for ps; this one asks the real one, on a stand-in
+// `sleep` that only carries a system path as its argv0 (ps reports argv0 on
+// macOS and the executable's name on Linux, hence darwin only). The kill is
+// still the recorder, so nothing is signalled.
+describe.runIf(process.platform === 'darwin')(
+  'kill guard with the real process table',
+  () => {
+    it.each([
+      ['/usr/libexec/geniro-standin', false],
+      ['geniro-standin', true],
+    ])('judges a process whose argv0 is %s', async (argv0, passes) => {
+      const standin = spawn('/bin/sleep', ['30'], {
+        argv0,
+        stdio: 'ignore',
+      });
+      try {
+        await new Promise((resolve, reject) => {
+          standin.once('spawn', resolve);
+          standin.once('error', reject);
+        });
+        uninstall();
+        uninstall = installChildKillGuard(guardDir, {
+          ...kills,
+          ps: REAL_KILLS.ps,
+        });
+
+        const result = run('zsh', `kill -TERM ${standin.pid}`, {
+          env: withChildKillGuard({ HOME: home, PATH: tools }),
+        });
+
+        expect(recordedCalls()).toEqual(
+          passes ? [`-TERM ${standin.pid}`] : [],
+        );
+        expect(result.stderr.includes('a macOS system process')).toBe(!passes);
+      } finally {
+        standin.kill('SIGKILL');
+      }
+    });
+  },
+);
 
 describe('kill guard in login shells', () => {
   it.each(['zsh', 'bash'] as const)(
@@ -463,5 +638,8 @@ describe('the installed guard', () => {
         `|| return 1; 'builtin' 'kill' "$@"`,
       );
     }
+    expect(files['kill-check']?.content).toContain(
+      `'/bin/ps' -ww -o pid=,comm= -p`,
+    );
   });
 });

@@ -35,17 +35,18 @@ const chevron = (el: HTMLElement): SVGElement =>
   el.querySelector<SVGElement>('svg')!;
 
 describe('FoldChevron', () => {
-  it('points down while its block is folded: state closed, no turn', () => {
+  it('points right while its block is folded: state closed, no turn', () => {
     const svg = chevron(render(<FoldChevron open={false} />));
     expect(svg.dataset.state).toBe('closed');
-    expect(svg.getAttribute('class')).toContain('lucide-chevron-down');
-    expect(svg.getAttribute('class')).not.toContain('rotate-180');
+    expect(svg.getAttribute('class')).toContain('lucide-chevron-right');
+    expect(svg.getAttribute('class')).not.toContain('rotate-90');
   });
 
-  it('points up while its block is open: state open, turned 180 degrees', () => {
+  it('points down while its block is open: state open, turned 90 degrees', () => {
     const svg = chevron(render(<FoldChevron open />));
     expect(svg.dataset.state).toBe('open');
-    expect(svg.getAttribute('class')).toContain('rotate-180');
+    expect(svg.getAttribute('class')).toContain('lucide-chevron-right');
+    expect(svg.getAttribute('class')).toContain('rotate-90');
   });
 
   it('turns when the same icon is re-rendered with the new state', () => {
@@ -54,7 +55,7 @@ describe('FoldChevron', () => {
       root!.render(<FoldChevron open />);
     });
     expect(chevron(el).dataset.state).toBe('open');
-    expect(chevron(el).getAttribute('class')).toContain('rotate-180');
+    expect(chevron(el).getAttribute('class')).toContain('rotate-90');
   });
 
   it('carries its motion on the fast step, dropped under reduced motion', () => {

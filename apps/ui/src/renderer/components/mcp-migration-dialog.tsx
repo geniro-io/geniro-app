@@ -1,4 +1,3 @@
-import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 
 import type {
@@ -45,6 +44,7 @@ import {
 import type { McpSignInClient } from './mcp-sign-in-panel';
 import { Dialog } from './ui/dialog';
 import { Expand } from './ui/expand';
+import { FoldChevron } from './ui/fold-chevron';
 import { Select } from './ui/select';
 import { useCoalescedRead } from './use-coalesced-read';
 import { useMcpDismissed } from './use-mcp-dismissed';
@@ -799,17 +799,10 @@ export function McpMigrationDialog({
               aria-expanded={dismissedOpen}
               onClick={() => setDismissedOpen((value) => !value)}
               className="flex min-h-[28px] items-center gap-[6px] self-start rounded-lg text-[13px] text-muted-foreground focus-outline">
-              {dismissedOpen ? (
-                <ChevronDown
-                  aria-hidden="true"
-                  className="size-[14px] text-hint"
-                />
-              ) : (
-                <ChevronRight
-                  aria-hidden="true"
-                  className="size-[14px] text-hint"
-                />
-              )}
+              <FoldChevron
+                open={dismissedOpen}
+                className="size-[14px] text-hint"
+              />
               {'Dismissed · ' + dismissedServers.length}
             </button>
             <Expand open={dismissedOpen}>

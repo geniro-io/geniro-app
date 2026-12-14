@@ -1040,7 +1040,13 @@ describe('McpMigrationDialog', () => {
       'k-linear',
     ]);
     expect(api.moveDiscoveredMcpServers).not.toHaveBeenCalled();
-    await press(buttonIn(document, 'Dismissed · 1'));
+    const fold = buttonIn(document, 'Dismissed · 1');
+    const chevronState = (): string | undefined =>
+      fold.querySelector<SVGElement>('[data-slot="fold-chevron"]')?.dataset
+        .state;
+    expect(chevronState()).toBe('closed');
+    await press(fold);
+    expect(chevronState()).toBe('open');
     await press(buttonIn(cardOf('k-linear'), 'Restore'));
 
     expect(shownKeys()).toEqual(['k-linear', 'k-git']);

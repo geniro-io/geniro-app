@@ -1,3 +1,7 @@
+### Improved
+
+- Folding arrows point right while something is folded and down while it is open, everywhere in the app
+
 ### Fixed
 
 - The button an agent leaves on its card in a chat stays readable when you point at it or press it

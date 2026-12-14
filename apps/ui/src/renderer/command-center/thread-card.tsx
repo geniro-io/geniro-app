@@ -2,7 +2,6 @@ import { cva } from 'class-variance-authority';
 import {
   ArrowUpRight,
   Bot,
-  ChevronUp,
   Circle,
   Flag,
   Moon,
@@ -44,6 +43,7 @@ import {
   ThreadStatusChip,
 } from '../components/thread-labels';
 import { Button } from '../components/ui/button';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { cn } from '../components/ui/utils';
 
 export type ThreadCardStatus =
@@ -257,7 +257,7 @@ export function HideChatIcon({
       slot="thread-head-hide-chat"
       label={`Hide the chat of ${title}`}
       title="Hide chat"
-      icon={<ChevronUp aria-hidden="true" />}
+      icon={<FoldChevron open />}
       onClick={onHide}
     />
   );

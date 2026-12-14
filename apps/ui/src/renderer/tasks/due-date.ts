@@ -1,4 +1,4 @@
-import { formatRelativeTime } from '../chats/relative-time';
+import { formatAgo } from '../chats/relative-time';
 
 /**
  * How a due date reads on a card, and whether it is late.
@@ -71,9 +71,8 @@ export function dueDateView(
  * "18h ago", then "on Nov 20" once it is a week old. Empty when unparseable.
  */
 export function ageWords(iso: string, now: number = Date.now()): string {
-  const words = formatRelativeTime(iso, now);
-  if (words === '' || words === 'just now') {
-    return words;
-  }
-  return /^\d+[mhd]$/.test(words) ? `${words} ago` : `on ${words}`;
+  const words = formatAgo(iso, now);
+  return words === '' || words === 'just now' || words.endsWith(' ago')
+    ? words
+    : `on ${words}`;
 }

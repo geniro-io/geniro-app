@@ -7,6 +7,7 @@ import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Row } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
+import { useSecondClock } from '../components/use-second-tick';
 import type { DaemonClient } from '../daemon-client';
 import {
   CONTEXT_ESTIMATE_NOTE,
@@ -22,11 +23,19 @@ import {
   SectionLabel,
   useWorkFold,
 } from './block-shell';
+import { formatElapsed } from './live-row';
+import { formatAgo, formatDateTime } from './relative-time';
 import { settlesOnContinuation, teamPassStatus } from './settled-status';
 import { ToolCallIcon } from './tool-icon';
 import { isAgentToolName } from './tool-kind';
 import { formatToolName } from './tool-render';
-import { toolCallSummary, type TranscriptEntry } from './transcript-groups';
+import {
+  type CallBlockEntry,
+  callBlockLastOutputAt,
+  callBlockRunningCalls,
+  toolCallSummary,
+  type TranscriptEntry,
+} from './transcript-groups';
 import { payloadBoolean, payloadString } from './transcript-payload';
 import { TurnDurationContext } from './turn-duration';
 import { TURN_DONE_LABEL, TurnEndFigures, TurnEndLine } from './turn-end-line';
@@ -57,6 +66,7 @@ export interface CallStep {
   seq: number;
   kind: 'message' | 'reasoning' | 'tool' | 'turn-end' | 'sent';
   text: string;
+  at: string;
   /** A tool call's own name, as the transcript's tool row reads it. */
   tool?: string;
   payload?: unknown;
@@ -95,7 +105,7 @@ function firstLine(text: string): string {
 }
 
 function stepOf(item: ChatItem): CallStep | null {
-  const base = { id: item.id, seq: item.seq };
+  const base = { id: item.id, seq: item.seq, at: item.createdAt };
   if (item.kind === 'message') {
     const text = oneLine(payloadString(item.payload, 'text') ?? '');
     return text === ''
@@ -159,12 +169,18 @@ function ownStepsOf(entries: readonly TranscriptEntry[]): CallStep[] {
   return stepsOf(ownRowsOf(entries)).sort((a, b) => a.seq - b.seq);
 }
 
-function StepIcon({ step }: { step: CallStep }): React.JSX.Element {
+function StepIcon({
+  step,
+  running,
+}: {
+  step: CallStep;
+  running: boolean;
+}): React.JSX.Element {
   if (step.kind === 'tool') {
     return (
       <ToolCallIcon
         payload={step.payload}
-        status="done"
+        status={running ? 'running' : 'done'}
         className="size-[14px] shrink-0 text-hint"
       />
     );
@@ -178,22 +194,66 @@ function StepIcon({ step }: { step: CallStep }): React.JSX.Element {
   return <Icon aria-hidden="true" className="size-[14px] shrink-0 text-hint" />;
 }
 
+const STEP_TIME_CLASS =
+  'shrink-0 text-[11.5px] whitespace-nowrap text-hint tabular-nums';
+
+function StepTime({
+  at,
+  running,
+}: {
+  at: string;
+  running: boolean;
+}): React.JSX.Element | null {
+  const text = useSecondClock(true, (now) => {
+    const since = running ? Date.parse(at) : NaN;
+    return Number.isFinite(since)
+      ? `running ${formatElapsed(now - since)}`
+      : formatAgo(at, now);
+  });
+  return text === '' ? null : (
+    <span
+      data-slot="call-step-time"
+      title={formatDateTime(at)}
+      className={STEP_TIME_CLASS}>
+      {text}
+    </span>
+  );
+}
+
+function LastActivity({ at }: { at: number }): React.JSX.Element {
+  const iso = new Date(at).toISOString();
+  const text = useSecondClock(true, (now) => formatAgo(iso, now));
+  return (
+    <span
+      data-slot="call-last-activity"
+      title={formatDateTime(iso)}
+      className={cn(STEP_TIME_CLASS, 'ml-auto tracking-normal normal-case')}>
+      Last activity {text}
+    </span>
+  );
+}
+
 const CallStepLine = memo(function CallStepLine({
   step,
+  running,
 }: {
   step: CallStep;
+  running: boolean;
 }): React.JSX.Element {
   const durations = useContext(TurnDurationContext);
   if (step.kind === 'turn-end' && step.item !== undefined) {
     return (
       <li data-slot="call-step" data-kind={step.kind}>
-        <TurnEndLine tone="done" className="h-[22px]">
-          <TurnEndFigures
-            label={TURN_DONE_LABEL}
-            item={step.item}
-            worked={durations.get(step.item.id)}
-          />
-        </TurnEndLine>
+        <Row gap={2}>
+          <TurnEndLine tone="done" className="h-[22px] flex-1">
+            <TurnEndFigures
+              label={TURN_DONE_LABEL}
+              item={step.item}
+              worked={durations.get(step.item.id)}
+            />
+          </TurnEndLine>
+          <StepTime at={step.at} running={false} />
+        </Row>
       </li>
     );
   }
@@ -206,7 +266,7 @@ const CallStepLine = memo(function CallStepLine({
   return (
     <li data-slot="call-step" data-kind={step.kind} title={whole}>
       <Row gap={2} className="h-[22px] text-[12.5px]">
-        <StepIcon step={step} />
+        <StepIcon step={step} running={running} />
         <span data-slot="call-step-text" className="min-w-0 flex-1 truncate">
           {step.kind === 'tool' ? (
             <>
@@ -233,6 +293,7 @@ const CallStepLine = memo(function CallStepLine({
             </span>
           )}
         </span>
+        <StepTime at={step.at} running={running} />
       </Row>
     </li>
   );
@@ -246,42 +307,53 @@ export const CallSteps = memo(function CallSteps({
   steps,
   folded,
   memoryKey,
+  runningCalls,
+  lastOutputAt,
 }: {
   steps: readonly CallStep[];
   folded: boolean;
   memoryKey: string;
+  runningCalls: ReadonlySet<string>;
+  lastOutputAt: number | null;
 }): React.JSX.Element | null {
   const fold = useWorkFold({
     memoryKey,
     collapsible: folded,
     defaultOpen: false,
   });
-  if (steps.length === 0) {
+  if (steps.length === 0 && lastOutputAt === null) {
     return null;
   }
   return (
     <div data-slot="call-steps" ref={fold.rootRef}>
       <SectionLabel>
-        {folded ? (
-          <button
-            type="button"
-            aria-expanded={fold.open}
-            data-slot="call-steps-toggle"
-            onClick={fold.toggle}
-            className="inline-flex items-center gap-[4px] rounded-sm tracking-wide text-muted-foreground uppercase transition-colors focus-outline hover:text-foreground pointer-coarse:-mx-[8px] pointer-coarse:-mt-[14px] pointer-coarse:-mb-[6px] pointer-coarse:px-[8px] pointer-coarse:pt-[14px] pointer-coarse:pb-[6px]">
-            <FoldChevron open={fold.open} className="size-[12px]" />
-            {LATEST_STEPS_LABEL}
-          </button>
-        ) : (
-          LATEST_STEPS_LABEL
-        )}
+        <span className="flex items-center justify-between gap-[8px]">
+          {folded && steps.length > 0 ? (
+            <button
+              type="button"
+              aria-expanded={fold.open}
+              data-slot="call-steps-toggle"
+              onClick={fold.toggle}
+              className="inline-flex items-center gap-[4px] rounded-sm tracking-wide text-muted-foreground uppercase transition-colors focus-outline hover:text-foreground pointer-coarse:-mx-[8px] pointer-coarse:-mt-[14px] pointer-coarse:-mb-[6px] pointer-coarse:px-[8px] pointer-coarse:pt-[14px] pointer-coarse:pb-[6px]">
+              <FoldChevron open={fold.open} className="size-[12px]" />
+              {LATEST_STEPS_LABEL}
+            </button>
+          ) : (
+            LATEST_STEPS_LABEL
+          )}
+          {lastOutputAt === null ? null : <LastActivity at={lastOutputAt} />}
+        </span>
       </SectionLabel>
       {fold.open ? (
         <ol
           data-slot="call-steps-list"
           className="m-0 flex list-none flex-col p-0">
           {steps.map((step) => (
-            <CallStepLine key={step.id} step={step} />
+            <CallStepLine
+              key={step.id}
+              step={step}
+              running={step.kind === 'tool' && runningCalls.has(step.id)}
+            />
           ))}
         </ol>
       ) : null}
@@ -351,18 +423,35 @@ function CallExchange({
   );
 }
 
+function newestOutputAt(
+  read: number | null,
+  steps: readonly CallStep[],
+): number | null {
+  const times = [
+    read ?? NaN,
+    ...steps
+      .filter((step) => step.kind !== 'sent')
+      .map((step) => Date.parse(step.at)),
+  ].filter(Number.isFinite);
+  return times.length === 0 ? null : Math.max(...times);
+}
+
 function DaemonSteps({
   host,
   blockId,
   callId,
   callIds,
   result,
+  runningCalls,
+  lastOutputAt,
 }: {
   host: CallDetailHost;
   blockId: string;
   callId: string;
   callIds: readonly string[];
   result: string;
+  runningCalls: ReadonlySet<string>;
+  lastOutputAt: number | null;
 }): React.JSX.Element {
   const recent = useRecentCallMessages({
     api: host.api,
@@ -381,6 +470,8 @@ function DaemonSteps({
         steps={latestSteps(steps, result)}
         folded={result !== ''}
         memoryKey={`call:${blockId}:steps`}
+        runningCalls={runningCalls}
+        lastOutputAt={newestOutputAt(lastOutputAt, steps)}
       />
       {recent.failed ? (
         <LoadFailed
@@ -403,40 +494,39 @@ function DaemonSteps({
 }
 
 export function CallRecentMessages({
-  blockId,
-  callId,
-  callIds,
-  entries,
+  block,
   callee,
   brief,
-  result,
 }: {
-  blockId: string;
-  callId: string;
-  callIds: readonly string[];
-  entries: readonly TranscriptEntry[];
+  block: CallBlockEntry;
   callee: string;
   brief: string | null | undefined;
-  result: string | null | undefined;
 }): React.JSX.Element {
   const host = useContext(CallDetailHostContext);
   const ask = brief?.trim() ?? '';
-  const final = result?.trim() ?? '';
+  const final = block.result?.trim() ?? '';
+  const runningCalls = callBlockRunningCalls(block);
+  const lastOutputAt = callBlockLastOutputAt(block);
+  const ownSteps = host === null ? ownStepsOf(block.entries) : [];
   return (
-    <CallExchange blockId={blockId} callee={callee} brief={ask} result={final}>
+    <CallExchange blockId={block.id} callee={callee} brief={ask} result={final}>
       {host === null ? (
         <CallSteps
-          steps={latestSteps(ownStepsOf(entries), final)}
+          steps={latestSteps(ownSteps, final)}
           folded={final !== ''}
-          memoryKey={`call:${blockId}:steps`}
+          memoryKey={`call:${block.id}:steps`}
+          runningCalls={runningCalls}
+          lastOutputAt={newestOutputAt(lastOutputAt, ownSteps)}
         />
       ) : (
         <DaemonSteps
           host={host}
-          blockId={blockId}
-          callId={callId}
-          callIds={callIds}
+          blockId={block.id}
+          callId={block.callId}
+          callIds={block.conversationCallIds}
           result={final}
+          runningCalls={runningCalls}
+          lastOutputAt={lastOutputAt}
         />
       )}
     </CallExchange>

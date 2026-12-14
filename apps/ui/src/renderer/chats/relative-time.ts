@@ -30,6 +30,11 @@ export function formatRelativeTime(
   return formatShortDate(iso, now);
 }
 
+export function formatAgo(iso: string, now: number = Date.now()): string {
+  const relative = formatRelativeTime(iso, now);
+  return /^\d+[mhd]$/.test(relative) ? `${relative} ago` : relative;
+}
+
 function lazyFormatter(
   options: Intl.DateTimeFormatOptions,
 ): () => Intl.DateTimeFormat {

@@ -430,12 +430,13 @@ export interface CallBlockEntry {
    * What the daemon says the callee waits for, for a wait no row of the call
    * tells: a turn its CLI holds for background work, a monitor whose start is
    * off the page, a question or a card — and, once the call has returned, the
-   * commands it left running. Laid on by `withDaemonCallWaits`.
+   * commands it left running. Laid on by `withDaemonCallActivity`.
    */
   daemonWait?: {
     since: CallActivity['since'];
     waitsFor: readonly NamedWait[];
   };
+  lastOutputAt?: string;
   /**
    * The callee was woken inside this open call — by its monitors or the calls
    * it waited for — and has said nothing since, so its words from before the
@@ -1791,7 +1792,10 @@ function maxSeqOf(list: readonly TranscriptEntry[]): number {
 export type RunSettleAt = number | 'unknown' | null;
 
 /** The newest `createdAt` (ms) any row inside these entries carries. */
-function lastRowAtOf(list: readonly TranscriptEntry[]): number | null {
+function lastRowAtOf(
+  list: readonly TranscriptEntry[],
+  counts: (item: ChatItem) => boolean = () => true,
+): number | null {
   let latest: number | null = null;
   const consider = (createdAt: string): void => {
     const at = Date.parse(createdAt);
@@ -1801,7 +1805,9 @@ function lastRowAtOf(list: readonly TranscriptEntry[]): number | null {
   };
   for (const entry of list) {
     if (entry.type === 'item') {
-      consider(entry.item.createdAt);
+      if (counts(entry.item)) {
+        consider(entry.item.createdAt);
+      }
       continue;
     }
     if (entry.type === 'tools') {
@@ -1818,7 +1824,7 @@ function lastRowAtOf(list: readonly TranscriptEntry[]): number | null {
       consider(entry.createdAt);
       continue;
     }
-    const nested = lastRowAtOf(entry.entries);
+    const nested = lastRowAtOf(entry.entries, counts);
     if (nested !== null && (latest === null || nested > latest)) {
       latest = nested;
     }
@@ -2129,38 +2135,70 @@ export function callBlockLatest(block: CallBlockEntry): string | null {
   return activity === null ? null : `running ${activity}`;
 }
 
-function newestToolNameIn(entries: readonly TranscriptEntry[]): string | null {
+function* openPairsNewestFirst(
+  entries: readonly TranscriptEntry[],
+): Generator<ToolPair> {
   for (let i = entries.length - 1; i >= 0; i -= 1) {
     const entry = entries[i]!;
     if (entry.type === 'tools') {
-      // Backwards through the group's OWN pairs, not just its last one: a run
-      // of tool calls from one node folds into a single group, so reading only
-      // the newest pair lets a call that disclosed no name hide the named one
-      // before it — and an ACP agent routinely discloses none.
       if (entry.closed) {
         continue;
       }
       for (let p = entry.pairs.length - 1; p >= 0; p -= 1) {
         const pair = entry.pairs[p]!;
-        if (pair.result !== null) {
-          continue;
-        }
-        const name = payloadString(pair.call.payload, 'name');
-        if (name !== null && name.trim().length > 0) {
-          return name;
+        if (pair.result === null) {
+          yield pair;
         }
       }
       continue;
     }
-    if (entry.type !== 'turn-block') {
-      continue;
+    if (entry.type === 'turn-block') {
+      yield* openPairsNewestFirst(entry.entries);
     }
-    const nested = newestToolNameIn(entry.entries);
-    if (nested !== null) {
-      return nested;
+  }
+}
+
+function newestToolNameIn(entries: readonly TranscriptEntry[]): string | null {
+  // Every open pair, not just the newest: an ACP agent routinely discloses no
+  // name, and that call must not hide the named one before it.
+  for (const pair of openPairsNewestFirst(entries)) {
+    const name = payloadString(pair.call.payload, 'name');
+    if (name !== null && name.trim().length > 0) {
+      return name;
     }
   }
   return null;
+}
+
+export function callBlockRunningCalls(
+  block: CallBlockEntry,
+): ReadonlySet<string> {
+  return new Set(
+    block.status === 'running'
+      ? [...openPairsNewestFirst(latestCallTurn(block))].map(
+          (pair) => pair.call.id,
+        )
+      : [],
+  );
+}
+
+const CALLEE_OUTPUT_KINDS: ReadonlySet<ChatItem['kind']> = new Set([
+  'message',
+  'reasoning',
+  'turn_complete',
+  'error',
+  'call_question',
+]);
+
+// Ordinary output re-reads no run state, so the daemon's reading goes stale.
+export function callBlockLastOutputAt(block: CallBlockEntry): number | null {
+  const read =
+    block.lastOutputAt === undefined ? null : Date.parse(block.lastOutputAt);
+  const rows = lastRowAtOf(
+    block.entries,
+    (item) => CALLEE_OUTPUT_KINDS.has(item.kind) && item.role !== 'user',
+  );
+  return read === null ? rows : rows === null ? read : Math.max(read, rows);
 }
 
 /** What one call block's own turns have spent — the footer's two figures. */

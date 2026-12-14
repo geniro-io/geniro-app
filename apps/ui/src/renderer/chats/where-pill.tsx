@@ -163,8 +163,7 @@ export function WherePill({
   ];
 
   return (
-    <span
-      className={cn('relative inline-flex max-w-full min-w-0', className)}>
+    <span className={cn('relative inline-flex max-w-full min-w-0', className)}>
       <button
         ref={triggerRef}
         type="button"

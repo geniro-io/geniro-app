@@ -1152,14 +1152,26 @@ describe('mapClaudeMessage — a call the user’s Stop cut off', () => {
     ],
   ])('leaves %s as the CLI wrote it', (_name, content) => {
     expect(resultOf(content)).toEqual([
-      { type: 'tool_result', id: 't7', name: null, result: content, isError: true },
+      {
+        type: 'tool_result',
+        id: 't7',
+        name: null,
+        result: content,
+        isError: true,
+      },
     ]);
   });
 
   it('leaves the same words alone when the call did not fail', () => {
     const content = `${REJECTED} ${STOP}`;
     expect(resultOf(content, false)).toEqual([
-      { type: 'tool_result', id: 't7', name: null, result: content, isError: false },
+      {
+        type: 'tool_result',
+        id: 't7',
+        name: null,
+        result: content,
+        isError: false,
+      },
     ]);
   });
 });

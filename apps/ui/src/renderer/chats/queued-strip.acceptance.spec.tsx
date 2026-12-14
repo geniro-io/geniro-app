@@ -127,9 +127,7 @@ describe('the Edit and Remove of a row being sent', () => {
       const el = render({ postingIds: new Set(['a']) });
 
       expect(button(el, label).getAttribute('aria-disabled')).toBe('true');
-      expect(button(el, label).className).toContain(
-        'aria-disabled:text-hint',
-      );
+      expect(button(el, label).className).toContain('aria-disabled:text-hint');
     },
   );
 

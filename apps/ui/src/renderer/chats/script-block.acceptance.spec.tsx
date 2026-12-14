@@ -617,9 +617,9 @@ describe('ScriptBlock of a call the user’s Stop cut off', () => {
       container.querySelector('[data-slot="script-output-toggle"]'),
     ).toBeNull();
     expect(
-      headerOf(container).querySelector('[data-status]')?.getAttribute(
-        'data-status',
-      ),
+      headerOf(container)
+        .querySelector('[data-status]')
+        ?.getAttribute('data-status'),
     ).toBe('cancelled');
   });
 

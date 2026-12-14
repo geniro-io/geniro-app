@@ -46,6 +46,12 @@ const HELPER: TeamMember = member('helper', {
 
 const WRITER: TeamMember = member('writer');
 
+const AT_WORK = {
+  state: 'working',
+  since: expect.any(String),
+  last_output_at: null,
+};
+
 function settledWith(
   overrides: Partial<CalleeTurnOutcome> = {},
 ): CalleeTurnOutcome {
@@ -107,6 +113,12 @@ function harness(options?: {
   /** Each conversation's unread team notes; default: no team-note tools. */
   unreadTeamNotes?: RunCallCapability['unreadTeamNotes'];
   currentStage?: RunCallCapability['currentStage'];
+  /** Each conversation's running monitors; default: none. */
+  monitorsOf?: RunCallCapability['monitorsOf'];
+  /** Whether a hung callee turn can be stopped and continued; default: no. */
+  resumeCallee?: RunCallCapability['resumeCallee'];
+  /** Where the broker publishes run status; default: nowhere. */
+  bus?: AgentEventBus;
 }): {
   broker: CallBroker;
   capability: RunCallCapability;
@@ -246,8 +258,17 @@ function harness(options?: {
     ...(options?.currentStage === undefined
       ? {}
       : { currentStage: options.currentStage }),
+    ...(options?.monitorsOf === undefined
+      ? {}
+      : {
+          monitorsOf: options.monitorsOf,
+          monitorsOwed: (caller) => options.monitorsOf!(caller).length > 0,
+        }),
+    ...(options?.resumeCallee === undefined
+      ? {}
+      : { resumeCallee: options.resumeCallee }),
   };
-  const broker = new CallBroker(undefined, options?.poolCooldowns);
+  const broker = new CallBroker(options?.bus, options?.poolCooldowns);
   broker.registerRun('run-1', capability, options?.seed ?? null);
   return {
     broker,
@@ -611,7 +632,13 @@ describe('CallBroker', () => {
         call_id: 'call-1',
         timeout_ms: 1,
       }),
-    ).toEqual({ status: 'pending', call_id: 'call-1', agent: 'helper' });
+    ).toEqual({
+      status: 'pending',
+      call_id: 'call-1',
+      agent: 'helper',
+      callee: AT_WORK,
+      note: 'Helper is working.',
+    });
     // Nothing consumed: no receipt, and the entry is still the caller's.
     expect(items.map((i) => i.kind)).toEqual(['call_started']);
 
@@ -2371,9 +2398,11 @@ describe("CallBroker — await_agent over ALL of a caller's calls", () => {
         status: 'pending',
         call_id: 'call-1',
         agent: 'helper',
+        callee: AT_WORK,
+        note: 'Helper is working. writer is working.',
         waiting_on: [
-          { call_id: 'call-1', agent: 'helper' },
-          { call_id: 'call-2', agent: 'writer' },
+          { call_id: 'call-1', agent: 'helper', callee: AT_WORK },
+          { call_id: 'call-2', agent: 'writer', callee: AT_WORK },
         ],
       },
     );
@@ -2588,18 +2617,14 @@ describe('CallBroker — a call whose callee goes quiet', () => {
   // (`call_started` carrying `mode: 'sync'`), and the one whose wait has
   // neither a deadline nor an abandon race around it.
 
-  it('says so in the caller transcript, and does NOT settle the call', async () => {
+  it('says so in the caller transcript and to the waiting caller, and does NOT settle the call', async () => {
     vi.useFakeTimers();
     try {
       const { broker, items, deferred } = harness({ launch: 'defer' });
-      let settled = false;
       const call = broker.callAgent('run-1', 'orch', {
         title: 'why',
         agent: 'helper',
         message: 'take your time',
-      });
-      void call.then(() => {
-        settled = true;
       });
 
       await vi.advanceTimersByTimeAsync(10 * 60_000 + 1_000);
@@ -2622,9 +2647,12 @@ describe('CallBroker — a call whose callee goes quiet', () => {
       expect(stalls[0]!.payload.message).toContain('has produced nothing');
       expect(stalls[0]!.payload.severity).toBe('info');
 
-      // The whole of the carve-out: SURFACED, never cancelled — a sync call
-      // has no deadline of its own.
-      expect(settled).toBe(false);
+      expect(await call).toMatchObject({
+        status: 'stalled',
+        call_id: 'call-1',
+        agent: 'helper',
+        callee: { state: 'stalled', last_output_at: null },
+      });
       expect(items.some((i) => i.kind === 'call_result')).toBe(false);
 
       deferred[0]!.resolve({
@@ -2635,9 +2663,10 @@ describe('CallBroker — a call whose callee goes quiet', () => {
         resetsAt: null,
         sessionId: 'sess-1',
       });
-      await call;
-      // And it settles normally afterwards — the advisory changed nothing
-      // about the call's own outcome.
+      await vi.advanceTimersByTimeAsync(1);
+      expect(
+        await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+      ).toMatchObject({ status: 'ok', result: { text: 'late, but fine' } });
       expect(items.some((i) => i.kind === 'call_result')).toBe(true);
     } finally {
       vi.useRealTimers();
@@ -2721,11 +2750,7 @@ describe('CallBroker — a call whose callee goes quiet', () => {
     }
   });
 
-  it('stands down while the callee waits on its own tool call, and resumes after it answers', async () => {
-    // REPORTED as "'qa' has produced nothing for 10 minutes" over a QA agent
-    // that had launched ten reviewer sub-agents as `Task` tool calls: their
-    // results arrived eleven minutes apart and nothing reached the wire in
-    // between. A callee waiting on its own tool is working.
+  it('gives a callee thirty minutes inside one open command, and ten again once it answers', async () => {
     vi.useFakeTimers();
     try {
       const { broker, items, deferred } = harness({ launch: 'defer' });
@@ -2736,9 +2761,12 @@ describe('CallBroker — a call whose callee goes quiet', () => {
       });
 
       // The tool call is itself a persisted row, so the executor reports both.
-      broker.noteCalleeToolStarted('run-1', 'call-1', 'tool-a');
+      broker.noteCalleeToolStarted('run-1', 'call-1', 'tool-a', {
+        label: 'running pnpm test',
+        delegate: false,
+      });
       broker.noteCalleeActivity('run-1', 'call-1');
-      await vi.advanceTimersByTimeAsync(60 * 60_000);
+      await vi.advanceTimersByTimeAsync(30 * 60_000 - 1_000);
       expect(items.some((i) => i.payload.stalledCall === true)).toBe(false);
 
       // Answered — and now the silence counts again, from here.
@@ -2883,10 +2911,12 @@ describe('CallBroker — a call whose callee goes quiet', () => {
       await vi.advanceTimersByTimeAsync(10 * 60_000 + 1_000);
 
       // An advisory per silent stretch would bury the conversation it is
-      // warning about.
-      expect(items.filter((i) => i.payload.stalledCall === true)).toHaveLength(
-        1,
-      );
+      // warning about; the second stall only moves the call's own state.
+      const stalls = items.filter((i) => i.payload.stalledCall === true);
+      expect(stalls.map((i) => i.payload.message !== undefined)).toEqual([
+        true,
+        false,
+      ]);
 
       deferred[0]!.resolve({
         status: 'completed',
@@ -2900,6 +2930,464 @@ describe('CallBroker — a call whose callee goes quiet', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('CallBroker — what a call is really doing', () => {
+  const MINUTE = 60_000;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const asyncCall = async (
+    broker: CallBroker,
+    agent = 'helper',
+  ): Promise<void> => {
+    await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent,
+      message: 'm',
+      mode: 'async',
+    });
+  };
+  const stallRows = (items: RecordedItem[]): Record<string, unknown>[] =>
+    items
+      .map((item) => item.payload)
+      .filter((payload) => payload.stalledCall !== undefined);
+  const STARTED_AT = '2026-12-14T09:00:00.000Z';
+  const onDeploy = (caller: string) =>
+    caller.startsWith('helper')
+      ? [{ description: 'the deploy', startedAt: STARTED_AT }]
+      : [];
+  const activity = (broker: CallBroker, callId = 'call-1') =>
+    broker.callActivities('run-1')?.get(callId);
+
+  it('names the command a callee hung in, thirty minutes into it', async () => {
+    const { broker, items } = harness({ launch: 'defer' });
+    await asyncCall(broker);
+    broker.noteCalleeToolStarted('run-1', 'call-1', 'tool-a', {
+      label: 'running pnpm test',
+      delegate: false,
+    });
+    await vi.advanceTimersByTimeAsync(30 * MINUTE);
+
+    const [row] = stallRows(items);
+    expect(row).toMatchObject({
+      stalledCall: true,
+      doing: 'running pnpm test',
+    });
+    expect(row!.message).toContain('for 30m, while running pnpm test');
+    expect(activity(broker)).toMatchObject({
+      state: 'stalled',
+      doing: 'running pnpm test',
+    });
+    expect(Date.now() - Date.parse(String(row!.silentSince))).toBe(30 * MINUTE);
+  });
+
+  it('never calls a callee stalled while a sub-agent it launched is out', async () => {
+    const { broker, items } = harness({ launch: 'defer' });
+    await asyncCall(broker);
+    broker.noteCalleeToolStarted('run-1', 'call-1', 'tool-a', {
+      label: 'Task',
+      delegate: true,
+    });
+    await vi.advanceTimersByTimeAsync(120 * MINUTE);
+    expect(stallRows(items)).toEqual([]);
+  });
+
+  it('reads as waiting, and is never stalled, while the CLI holds its turn for background work', async () => {
+    const { broker, items } = harness({ launch: 'defer' });
+    await asyncCall(broker);
+    broker.noteCalleeTurnHeld('run-1', 'call-1', 2, 'agent');
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+    expect(activity(broker)).toMatchObject({
+      state: 'waiting',
+      waitsFor: [{ kind: 'sub-agents', what: '2 sub-agents' }],
+    });
+
+    broker.noteCalleeTurnHeld('run-1', 'call-1', 0, 'agent');
+    expect(activity(broker)?.state).toBe('working');
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(stallRows(items)).toHaveLength(1);
+  });
+
+  it('works again at the callee’s next output, saying so in a row that draws nothing', async () => {
+    const { broker, items } = harness({ launch: 'defer' });
+    await asyncCall(broker);
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(activity(broker)?.state).toBe('stalled');
+
+    broker.noteCalleeActivity('run-1', 'call-1');
+    expect(activity(broker)?.state).toBe('working');
+    expect(stallRows(items).at(-1)).toEqual({
+      callId: 'call-1',
+      stalledCall: false,
+    });
+  });
+
+  it('tells a caller still working inside its turn, and wakes an idle one, once', async () => {
+    const told: string[] = [];
+    const live = harness({
+      launch: 'defer',
+      tellLiveNode: (_owner, prompt) => {
+        told.push(prompt);
+        return true;
+      },
+    });
+    await asyncCall(live.broker);
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('call-1 has stalled');
+    expect(told[0]).toContain("cancel_agent(call_id: 'call-1'");
+    live.broker.noteCalleeActivity('run-1', 'call-1');
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(told).toHaveLength(1);
+
+    const woken: string[] = [];
+    const idle = harness({
+      launch: 'defer',
+      isNodeLive: () => false,
+      wakeNode: (_owner, prompt) => {
+        woken.push(prompt);
+        return true;
+      },
+    });
+    await asyncCall(idle.broker);
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(woken).toHaveLength(1);
+    expect(woken[0]).toContain('call-1 has stalled');
+  });
+
+  it('never tells the caller of a fire-and-forget call, whose row still says it', async () => {
+    const told: string[] = [];
+    const { broker, items } = harness({
+      launch: 'defer',
+      tellLiveNode: (_owner, prompt) => {
+        told.push(prompt);
+        return true;
+      },
+    });
+    await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'm',
+      mode: 'fire_and_forget',
+    });
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(stallRows(items)).toHaveLength(1);
+    expect(told).toEqual([]);
+  });
+
+  it('answers a wait on a stalled call at once, instead of pending', async () => {
+    const { broker } = harness({ launch: 'defer' });
+    await asyncCall(broker);
+    const waiting = broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' });
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    const stalled = {
+      status: 'stalled',
+      call_id: 'call-1',
+      agent: 'helper',
+      callee: { state: 'stalled' },
+    };
+    expect(await waiting).toMatchObject(stalled);
+    const again = broker.awaitAgent('run-1', 'orch', {
+      call_id: 'call-1',
+      timeout_ms: MINUTE,
+    });
+    let answered = false;
+    void again.then(() => {
+      answered = true;
+    });
+    await vi.advanceTimersByTimeAsync(MINUTE - 1);
+    expect(answered).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await again).toMatchObject({
+      status: 'pending',
+      callee: { state: 'stalled' },
+      note: expect.stringContaining('11m'),
+    });
+  });
+
+  it('answers the first wait on a call that stalled before it at once', async () => {
+    const { broker } = harness({ launch: 'defer' });
+    await asyncCall(broker);
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(
+      await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+    ).toMatchObject({ status: 'stalled', call_id: 'call-1' });
+  });
+
+  it('tells a caller it could not reach as soon as that caller’s turn ends, once', async () => {
+    let live = true;
+    const woken: string[] = [];
+    const { broker } = harness({
+      launch: 'defer',
+      isNodeLive: () => live,
+      wakeNode: (_owner, prompt) => {
+        woken.push(prompt);
+        return true;
+      },
+    });
+    await asyncCall(broker);
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(woken).toEqual([]);
+
+    live = false;
+    broker.drainCaller('run-1', 'orch');
+    broker.drainCaller('run-1', 'orch');
+    expect(woken).toHaveLength(1);
+    expect(woken[0]).toContain('call-1 has stalled');
+  });
+
+  it.each([
+    {
+      stands: 'on a question to its caller',
+      stand: (broker: CallBroker) => {
+        broker.parkQuestion('run-1', 'call-1', {
+          question: 'Which port?',
+          options: [],
+          payload: {},
+          deliver: () => true,
+          fail: () => undefined,
+        });
+      },
+      waitsFor: [{ kind: 'question', what: 'Which port?', since: null }],
+    },
+    {
+      stands: 'on a card of the user',
+      stand: (broker: CallBroker) => {
+        broker.noteCalleeBlocked('run-1', 'call-1');
+      },
+      waitsFor: [{ kind: 'approval', what: 'a card', since: null }],
+    },
+    {
+      stands: 'on commands its CLI holds the turn for',
+      stand: (broker: CallBroker) => {
+        broker.noteCalleeTurnHeld('run-1', 'call-1', 1, 'command');
+      },
+      waitsFor: [{ kind: 'commands', what: '1 background command' }],
+    },
+  ])('waits, and never stalls, $stands', async ({ stand, waitsFor }) => {
+    const { broker, items } = harness({ launch: 'defer' });
+    await asyncCall(broker);
+    stand(broker);
+    await vi.advanceTimersByTimeAsync(20 * MINUTE);
+    expect(activity(broker)).toMatchObject({ state: 'waiting', waitsFor });
+    expect(stallRows(items)).toEqual([]);
+  });
+
+  it('waits for the call it made itself, which alone can stall; its caller’s thread list says what it waits for', async () => {
+    const { broker, items } = harness({
+      launch: 'defer',
+      calleesOf: new Map([
+        ['orch', [HELPER]],
+        ['helper', [WRITER]],
+      ]),
+    });
+    await asyncCall(broker);
+    await broker.callAgent('run-1', callerKey('helper', 'call-1'), {
+      title: 'why',
+      agent: 'writer',
+      message: 'm',
+      mode: 'async',
+    });
+    broker.noteCalleeTurnEnded('run-1', 'call-1');
+    void broker.holdCall('run-1', 'call-1');
+    expect(activity(broker)).toMatchObject({
+      state: 'waiting',
+      waitsFor: [{ kind: 'call', what: 'writer (call-2)' }],
+    });
+    expect(broker.listThreads('run-1', 'orch')).toMatchObject({
+      result: { threads: [{ callee: { state: 'waiting' } }] },
+    });
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(stallRows(items).map(({ callId }) => callId)).toEqual(['call-2']);
+    expect(activity(broker, 'call-2')?.state).toBe('stalled');
+  });
+
+  it('reads a call queued under the active-turn cap as not started, however long', async () => {
+    const { broker, items } = harness({ launch: 'defer' });
+    await asyncCall(broker);
+    broker.noteCalleeQueued('run-1', 'call-1', true);
+    await vi.advanceTimersByTimeAsync(20 * MINUTE);
+    expect(activity(broker)?.state).toBe('queued');
+    expect(stallRows(items)).toEqual([]);
+    const answer = broker.awaitAgent('run-1', 'orch', {
+      call_id: 'call-1',
+      timeout_ms: 5,
+    });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await answer).toMatchObject({
+      status: 'pending',
+      note: expect.stringContaining('has not started yet'),
+    });
+  });
+
+  it('a wait over every call is handed each stall once, then goes on waiting for the rest', async () => {
+    const { broker, deferred } = harness({ launch: 'defer' });
+    await asyncCall(broker);
+    await asyncCall(broker, 'writer');
+    const waiting = broker.awaitAgent('run-1', 'orch', {});
+    await vi.advanceTimersByTimeAsync(9 * MINUTE);
+    broker.noteCalleeActivity('run-1', 'call-2');
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(await waiting).toMatchObject({
+      status: 'stalled',
+      call_id: 'call-1',
+    });
+
+    const next = broker.awaitAgent('run-1', 'orch', {});
+    await vi.advanceTimersByTimeAsync(1);
+    deferred[1]!.resolve(settledWith({ finalText: 'written' }));
+    expect(await next).toMatchObject({
+      status: 'ok',
+      result: { call_id: 'call-2', text: 'written' },
+    });
+  });
+
+  it('answers pending on a call its monitor holds by naming the monitor and the time', async () => {
+    const { broker } = harness({
+      launch: 'defer',
+      monitorsOf: onDeploy,
+    });
+    await asyncCall(broker);
+    broker.noteCalleeTurnEnded('run-1', 'call-1');
+    void broker.holdCall('run-1', 'call-1');
+    await vi.advanceTimersByTimeAsync(90 * MINUTE);
+
+    const answer = broker.awaitAgent('run-1', 'orch', {
+      call_id: 'call-1',
+      timeout_ms: 5,
+    });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await answer).toMatchObject({
+      status: 'pending',
+      callee: {
+        state: 'waiting',
+        waits_for: [{ kind: 'monitor', what: 'the deploy', since: STARTED_AT }],
+      },
+      note: expect.stringContaining(
+        'Helper is waiting for its monitor "the deploy" (1h 30m so far)',
+      ),
+    });
+  });
+
+  it('announces once that a run’s calls only wait on a monitor, and once that one works again', async () => {
+    const bus = new AgentEventBus();
+    const said: (boolean | undefined)[] = [];
+    bus.allStatuses().subscribe((event) => {
+      if (event.callsWaiting !== undefined) {
+        said.push(event.callsWaiting);
+      }
+    });
+    const { broker } = harness({
+      launch: 'defer',
+      bus,
+      monitorsOf: onDeploy,
+    });
+    await asyncCall(broker);
+    expect(broker.callsWaiting('run-1')).toBe(false);
+    broker.noteCalleeTurnEnded('run-1', 'call-1');
+    void broker.holdCall('run-1', 'call-1');
+    expect(broker.callsWaiting('run-1')).toBe(true);
+
+    await asyncCall(broker, 'writer');
+    expect(broker.callsWaiting('run-1')).toBe(false);
+    expect(said).toEqual([true, false]);
+  });
+
+  it('is not only waiting while a held call’s process works by itself', async () => {
+    let working = false;
+    const { broker } = harness({
+      launch: 'defer',
+      monitorsOf: onDeploy,
+      conversationWorksOffTurn: () => working,
+    });
+    await asyncCall(broker);
+    broker.noteCalleeTurnEnded('run-1', 'call-1');
+    void broker.holdCall('run-1', 'call-1');
+    expect(broker.callsWaiting('run-1')).toBe(true);
+    working = true;
+    expect(broker.callsWaiting('run-1')).toBe(false);
+  });
+
+  it('settles a stall on the user’s press only while the call is stalled, and only as that callee’s', async () => {
+    const { broker } = harness({ launch: 'defer' });
+    await asyncCall(broker);
+    expect(broker.settleStall('run-1', 'helper', 'call-1', 'stop')).toBe(
+      'not_stalled',
+    );
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(broker.settleStall('run-1', 'writer', 'call-1', 'stop')).toBe(
+      'not_running',
+    );
+    expect(broker.settleStall('run-1', 'helper', 'call-9', 'stop')).toBe(
+      'not_running',
+    );
+  });
+
+  it('Stop call ends the stalled call as cancelled by the user and leaves its caller an answer', async () => {
+    const { broker, cancelledTurns, items } = harness({ launch: 'defer' });
+    await asyncCall(broker);
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(broker.settleStall('run-1', 'helper', 'call-1', 'stop')).toBe(
+      'done',
+    );
+    expect(cancelledTurns).toEqual(['call-1']);
+    await vi.advanceTimersByTimeAsync(1);
+    const error =
+      'CALLEE_CANCELLED: Helper was stopped by the user — it had produced nothing for 10m';
+    expect(
+      items.find((item) => item.kind === 'call_result')?.payload,
+    ).toMatchObject({ status: 'error', error });
+    expect(
+      await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+    ).toMatchObject({ status: 'error', error });
+  });
+
+  it('Resume goes on with the same call, which can stall and be told of again', async () => {
+    const resumed: { callId: string; prompt: string }[] = [];
+    const told: string[] = [];
+    const { broker, items } = harness({
+      launch: 'defer',
+      resumeCallee: (callId, { prompt }) => {
+        resumed.push({ callId, prompt });
+        return true;
+      },
+      tellLiveNode: (_owner, prompt) => {
+        told.push(prompt);
+        return true;
+      },
+    });
+    await asyncCall(broker);
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(broker.settleStall('run-1', 'helper', 'call-1', 'resume')).toBe(
+      'done',
+    );
+    expect(resumed).toHaveLength(1);
+    expect(resumed[0]!.prompt).toContain('produced nothing for 10m');
+    expect(activity(broker)?.state).toBe('working');
+    expect(items.some((item) => item.kind === 'call_result')).toBe(false);
+
+    broker.noteCalleeTurnStarted('run-1', 'call-1');
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(activity(broker)?.state).toBe('stalled');
+    expect(told).toHaveLength(2);
+  });
+
+  it('leaves the call stalled when its turn can no longer be resumed', async () => {
+    const { broker } = harness({ launch: 'defer', resumeCallee: () => false });
+    await asyncCall(broker);
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(broker.settleStall('run-1', 'helper', 'call-1', 'resume')).toBe(
+      'not_running',
+    );
+    expect(activity(broker)?.state).toBe('stalled');
   });
 });
 
@@ -6119,7 +6607,13 @@ describe('CallBroker — the user writes to a caller that is waiting', () => {
         call_id: 'call-1',
         timeout_ms: 1,
       }),
-    ).toEqual({ status: 'pending', call_id: 'call-1', agent: 'helper' });
+    ).toEqual({
+      status: 'pending',
+      call_id: 'call-1',
+      agent: 'helper',
+      callee: AT_WORK,
+      note: 'Helper is working.',
+    });
   });
 
   // A message releases a WAIT; it must never stand in front of an answer that
@@ -6218,7 +6712,13 @@ describe('CallBroker — the user writes to a caller that is waiting', () => {
         call_id: 'call-1',
         timeout_ms: 1,
       }),
-    ).toEqual({ status: 'pending', call_id: 'call-1', agent: 'helper' });
+    ).toEqual({
+      status: 'pending',
+      call_id: 'call-1',
+      agent: 'helper',
+      callee: AT_WORK,
+      note: 'Helper is working.',
+    });
   });
 
   it("releases only the addressed member's waits", async () => {
@@ -6236,6 +6736,8 @@ describe('CallBroker — the user writes to a caller that is waiting', () => {
       status: 'pending',
       call_id: 'call-1',
       agent: 'helper',
+      callee: AT_WORK,
+      note: 'Helper is working.',
     });
   });
 });
@@ -6906,7 +7408,10 @@ describe('CallBroker — agent pool', () => {
         message: 'm',
         mode: 'async',
       });
-      broker.noteCalleeToolStarted('run-1', 'call-1', 'tool-1');
+      broker.noteCalleeToolStarted('run-1', 'call-1', 'tool-1', {
+        label: 'Task',
+        delegate: true,
+      });
       broker.noteCalleeHandedOn('run-1', 'call-1');
       await vi.advanceTimersByTimeAsync(10 * 60_000 + 1_000);
       expect(items.filter((i) => i.payload.stalledCall === true)).toHaveLength(

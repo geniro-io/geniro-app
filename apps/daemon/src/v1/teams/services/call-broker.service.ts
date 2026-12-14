@@ -9,10 +9,12 @@ import {
 
 import { awakeTimeout, type AwakeTimer } from '../../../utils/sleep-watch';
 import type {
+  CallActivity,
   CallNoticeRowWire,
   CallResultPayload,
   CallSeedRecord,
   CallStartedPayload,
+  CallWait,
   HostRowWire,
   MessageDeliveryFailure,
   PersistedResetWake,
@@ -30,6 +32,7 @@ import { quotedCommand } from '../../agents/utils/command-text';
 import { originFields } from '../../agents/utils/row-origin';
 import { cappedRowText } from '../../agents/utils/thread-message-text';
 import type {
+  CalleeActivityWire,
   CalleePoolPlan,
   CalleeTurnOutcome,
   CallEnvelope,
@@ -54,6 +57,16 @@ import {
   preferredMemberSkipNote,
   standingsForRequest,
 } from '../utils/agent-pool';
+import {
+  CALL_RESUMED_NOTE,
+  CALL_SILENCE_MS,
+  CALL_TOOL_SILENCE_MS,
+  calleeActivityText,
+  calleeActivityWire,
+  callResumedPrompt,
+  elapsedText,
+  stalledCallPrompt,
+} from '../utils/call-activity';
 import { readCallFolder } from '../utils/call-folder';
 import { calleeFailedEnvelopeError } from '../utils/callee-failure';
 import {
@@ -103,34 +116,6 @@ const MAX_CALL_DEPTH = 3;
  * with other work routinely outlived.
  */
 const QUESTION_TTL_MS = 30 * 60_000;
-
-/**
- * How long a call may go with the callee producing NOTHING before the caller's
- * transcript says so.
- *
- * Bounded by SILENCE rather than by total duration, mirroring
- * `agents/utils/spawn-cli.ts`'s `TURN_SILENCE_DEADLINE_MS`: an agent turn
- * legitimately runs for many minutes, so a duration cap would abort real work,
- * while a callee that has emitted nothing at all for this long has either
- * wedged or is waiting on something nobody can see.
- *
- * It SURFACES and never settles the call — the wait continues untouched. A
- * sync call has no deadline; the one abandonment it notices is its HTTP
- * request going away, which ends only the reply and never cancels the callee. What was missing was never the ability to stop a call; it was
- * any way to tell that one had stopped producing.
- *
- * It is SUSPENDED while the callee is blocked on an approval card
- * ({@link ActiveCall.blockedOnVerdicts}), the same carve-out `spawn-cli.ts`
- * makes: a callee waiting on a person emits nothing by construction, so
- * without it the window would time the human and report a callee that is
- * doing exactly what it should.
- *
- * It counts AWAKE time only ({@link awakeTimeout}), like the turn deadline it
- * mirrors: node's timers count through a macOS sleep, so a window that ran out
- * while the lid was shut would otherwise report every open call as stalled
- * the moment the machine woke.
- */
-const CALL_SILENCE_DEADLINE_MS = 10 * 60_000;
 
 /**
  * A collection whose REQUEST went away before the callee settled.
@@ -295,6 +280,15 @@ interface ParkedQuestion {
   envelopeDelivered: boolean;
 }
 
+/** One tool call a callee has open. */
+export interface OpenToolCall {
+  /** What its caller is shown it as (`openToolLabel`). */
+  label: string;
+  /** It launched a sub-agent, whose silence is not the callee's. */
+  delegate: boolean;
+  since: number;
+}
+
 interface ActiveCall {
   calleeId: string;
   /** The caller that started the call — only it may answer or collect. A caller key. */
@@ -341,10 +335,25 @@ interface ActiveCall {
   /** {@link AsyncCallEntry.outcome}, kept for an entry made after the callee settled. */
   outcome?: CallSettleOutcome;
   /**
-   * The silence watchdog — re-armed by every row the callee produces, cleared
-   * when the call settles. See {@link CALL_SILENCE_DEADLINE_MS}.
+   * The silence watchdog — re-armed by everything the callee produces, cleared
+   * when the call settles — and the window it runs, {@link silenceWindowOf}.
    */
   silence: AwakeTimer | null;
+  silenceMs: number;
+  /** When the callee's current turn began; the call's own start until one did. */
+  turnSince: number;
+  /** When the callee last produced anything. */
+  lastOutputAt: number | null;
+  /** When the hold began — see {@link hold}. */
+  heldSince: number | null;
+  /** Background work the CLI holds the callee's open turn for. */
+  turnWait: { unit: 'agent' | 'command'; open: number; since: number } | null;
+  /** When the silence the call is stalled in began, or null while it is not. */
+  stalledSince: number | null;
+  /** Whether the caller has been told of the stall — once, until it is resumed. */
+  stallTold: boolean;
+  /** Whether a wait has handed this stall over; a later wait on the call waits. */
+  stallShown: boolean;
   /**
    * message_agent messages the callee could not take YET, oldest first — see
    * {@link PENDING_MESSAGE_RETRY_MS}. Delivered in order by
@@ -385,17 +394,11 @@ interface ActiveCall {
    */
   queued: boolean;
   /**
-   * The tool calls this callee has started and not yet had answered, by id.
-   *
-   * The silence watchdog is SUSPENDED while any is open: a callee waiting on
-   * its own tool is working, however long the tool takes and whether or not it
-   * writes anything meanwhile. REPORTED as "'qa' has produced nothing for 10
-   * minutes" over a QA agent that had launched ten reviewer sub-agents as
-   * `Task` tool calls — their results arrived at 16:39 and 16:50, and a cursor
-   * delegate puts nothing on the wire in between. A SET rather than a count, so
-   * a tool call announced twice is one open call.
+   * The tool calls this callee has started and not yet had answered, by id, so
+   * one announced twice is one open call. A sub-agent's launch suspends the
+   * silence watchdog: a cursor delegate puts nothing on the wire until it ends.
    */
-  openToolCalls: Set<string>;
+  openToolCalls: Map<string, OpenToolCall>;
   /**
    * The conversation this call runs in — see {@link ThreadRecord.conversationId}.
    * What a thread continuation is checked against: one conversation serves one
@@ -627,6 +630,8 @@ interface RunCallState {
    * turn ends ({@link CallBroker.forgetUserMessage}).
    */
   unreadUserMessages: Set<string>;
+  /** What {@link CallBroker.callsWaiting} last announced. */
+  saidCallsWaiting: boolean;
   /**
    * Callee conversations whose drain is waiting for the call they answer to
    * settle (`CallBroker.drainCaller`) — so one is waited for once.
@@ -1095,6 +1100,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       waitReleases: new Map(),
       waitGaps: new Map(),
       unreadUserMessages: new Set(),
+      saidCallsWaiting: previous?.saidCallsWaiting ?? false,
       deferredDrains: new Set(),
       resetWakes,
       // Carried like `resetWakes`: a delivery waiting on a call of the
@@ -1347,10 +1353,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
           stopQuestionTimer(call.parked);
           call.parked = null;
         }
-        if (call.silence !== null) {
-          call.silence.clear();
-          call.silence = null;
-        }
+        stopSilenceWatch(call);
         if (call.messageRetry !== null) {
           clearTimeout(call.messageRetry);
           call.messageRetry = null;
@@ -1359,7 +1362,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         call.wakingMessages = [];
         // A held call has no turn the teardown's cancel reached: its
         // executor is waiting on this, and must not wait forever.
-        this.releaseHold(call, { kind: 'cancelled' });
+        this.releaseHold(state, call, { kind: 'cancelled' });
       }
       state.activeCalls.clear();
       for (const wake of state.resetWakes.values()) {
@@ -1507,12 +1510,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       if (outcome === TIMED_OUT) {
         lease.release();
         makeCollectable(state, callId, call);
-        return {
-          status: 'pending',
-          call_id: callId,
-          agent: calleeId,
+        return this.pendingEnvelope(state, callId, calleeId, {
           note: syncOutlastedNote(callId),
-        };
+        });
       }
       if (outcome === ABANDONED) {
         // Nobody is reading this reply, so the waiter must not keep accepting
@@ -1529,13 +1529,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         // becomes the await-collectable entry an abandoned one becomes.
         lease.release();
         makeCollectable(state, callId, call);
-        return {
-          status: 'pending',
-          call_id: callId,
-          agent: calleeId,
+        return this.pendingEnvelope(state, callId, calleeId, {
           interrupted: 'user_message',
           note: USER_MESSAGE_NOTE,
-        };
+        });
       }
       if (outcome === STOPPING) {
         lease.release();
@@ -1549,6 +1546,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       }
       if (outcome.status === 'question') {
         this.rearmQuestionTtl(runId, outcome.call_id);
+      }
+      if (outcome.status === 'stalled') {
+        makeCollectable(state, callId, call);
       }
       return outcome;
     }
@@ -1827,13 +1827,21 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       ownCancelReason: null,
       turnEnded: false,
       silence: null,
+      silenceMs: 0,
+      turnSince: Date.now(),
+      lastOutputAt: null,
+      heldSince: null,
+      turnWait: null,
+      stalledSince: null,
+      stallTold: false,
+      stallShown: false,
       saidStalled: false,
       pendingMessages: [],
       wakingMessages: [],
       messageRetry: null,
       blockedOnVerdicts: 0,
       queued: false,
-      openToolCalls: new Set(),
+      openToolCalls: new Map(),
       // A fresh call opens a conversation of its own, named after itself.
       conversationId: conversationId ?? callId,
       hold: null,
@@ -1846,6 +1854,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       publishedActions: new Map(),
     };
     state.activeCalls.set(callId, call);
+    this.announceCallsWaiting(state);
     state.newestCallOf.set(call.conversationId, callId);
     this.armSilenceWatch(runId, callId, call);
     // TWIN PARSER: apps/ui/src/renderer/chats/transcript-groups.ts reads this
@@ -1977,13 +1986,11 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         this.unpark(state, callId, call);
         // Same rule for the silence watchdog, and the same reason: a settled
         // call must not later announce that it went quiet.
-        if (call.silence !== null) {
-          call.silence.clear();
-          call.silence = null;
-        }
+        stopSilenceWatch(call);
         this.dropPendingMessages(state, callId, call);
         state.settledMadeIn.set(callId, call.madeIn);
         state.activeCalls.delete(callId);
+        this.announceCallsWaiting(state);
         if (
           final.status !== 'ok' &&
           call.failReason === null &&
@@ -2143,7 +2150,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
           thread: settled[settled.length - 1] ?? null,
           status: busy ? 'running' : 'idle',
           ...(running.length > 0
-            ? { running_call: running[running.length - 1] }
+            ? {
+                running_call: running[running.length - 1],
+                ...this.calleeField(state, running[running.length - 1]!),
+              }
             : workingAlone
               ? { running_call: newest, working_after_call_returned: true }
               : {}),
@@ -2301,20 +2311,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     // the abandonment above — the two differ only in what the caller is told,
     // because only one of them was the caller's own decision.
     if (envelope === TIMED_OUT) {
-      return {
-        status: 'pending',
-        call_id: callId,
-        agent: entry.calleeId,
-      };
+      return this.pendingEnvelope(state, callId, entry.calleeId);
     }
     if (envelope === INTERRUPTED) {
-      return {
-        status: 'pending',
-        call_id: callId,
-        agent: entry.calleeId,
+      return this.pendingEnvelope(state, callId, entry.calleeId, {
         interrupted: 'user_message',
         note: USER_MESSAGE_NOTE,
-      };
+      });
     }
     if (envelope === STOPPING) {
       return {
@@ -2330,6 +2333,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       // observed rather than assumed. The envelope's own call id, since a
       // question from ANOTHER call of this caller's can divert this wait.
       this.rearmQuestionTtl(runId, envelope.call_id);
+      return envelope;
+    }
+    if (envelope.status === 'stalled') {
       return envelope;
     }
     // A concurrent waiter may have collected while this one was blocked —
@@ -2586,6 +2592,16 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
           return questionEnvelope(callId, call);
         }
       }
+      for (const [callId] of open) {
+        const call = state.activeCalls.get(callId);
+        if (call !== undefined && !call.stallShown) {
+          const stalled = this.stalledEnvelope(state, callId, call);
+          if (stalled !== null) {
+            call.stallShown = true;
+            return stalled;
+          }
+        }
+      }
       // Every open call is waiting on an answer the caller has already been
       // shown: waiting would only run those questions out of time, so they are
       // shown again instead.
@@ -2693,6 +2709,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
           ...open.map(([callId, entry]) => ({
             call_id: callId,
             agent: entry.calleeId,
+            ...this.calleeField(state, callId),
           })),
           ...resumed.map((callId) => ({
             call_id: callId,
@@ -2715,7 +2732,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
                       )
                       .join(' '),
                   }
-                : {}),
+                : this.activityNote(
+                    state,
+                    open.map(([callId]) => callId),
+                  )),
         };
       }
       if (outcome.envelope === null) {
@@ -2723,6 +2743,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       }
       if (outcome.envelope.status === 'question') {
         this.rearmQuestionTtl(runId, outcome.envelope.call_id);
+        return outcome.envelope;
+      }
+      if (outcome.envelope.status === 'stalled') {
         return outcome.envelope;
       }
       const collected = this.collect(
@@ -2798,23 +2821,53 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       };
     }
     // Stamped BEFORE the turn is stopped, on `failParked`'s rule: the settled
-    // chain reads `failReason` the moment the turn resolves, and a cancel can
-    // resolve it synchronously.
-    call.failReason = `CALLEE_CANCELLED: ${agent} was stopped by ${callerNodeOf(caller)} — ${args.reason}`;
+    // chain reads it the moment the turn resolves, and a cancel can resolve it
+    // synchronously.
     call.ownCancelReason = args.reason;
-    this.dropPendingMessages(state, args.call_id, call);
+    return {
+      status: 'ok',
+      result: {
+        call_id: args.call_id,
+        agent: call.calleeId,
+        // A call still queued under the active-turn cap is cancelled just as
+        // effectively and never started, which is worth saying: the caller then
+        // knows nothing was spent on it.
+        state: this.stopCall(
+          state,
+          args.call_id,
+          call,
+          `CALLEE_CANCELLED: ${agent} was stopped by ${callerNodeOf(caller)} — ${args.reason}`,
+        )
+          ? 'cancelling'
+          : 'cancelled_before_it_started',
+      },
+    };
+  }
+
+  /**
+   * Stop one open call and everything its callee left out for it, so it
+   * settles failed with `failReason`. False when no turn of it had started.
+   */
+  private stopCall(
+    state: RunCallState,
+    callId: string,
+    call: ActiveCall,
+    failReason: string,
+  ): boolean {
+    call.failReason = failReason;
+    this.dropPendingMessages(state, callId, call);
     // A question parked on this call dies with the turn, and its row must not be
     // left dangling unresolved in the transcript. Same two steps `failParked`
     // takes, minus its own `failReason` (already set, and more specific).
-    const parked = this.unpark(state, args.call_id, call);
+    const parked = this.unpark(state, callId, call);
     if (parked) {
       state.capability.persistItem(
         callerNodeOf(call.owner),
         'call_answer',
         null,
         {
-          callId: args.call_id,
-          callerNodeId: callerNodeOf(caller),
+          callId,
+          callerNodeId: callerNodeOf(call.owner),
           calleeNodeId: call.calleeId,
           outcome: 'cancelled',
         },
@@ -2825,32 +2878,14 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     // Its callee's monitors are part of the work being stopped.
     state.capability.stopMonitors?.(calleeKeyOf(call));
     // The calls its callee made for it are part of the work being stopped.
-    this.cancelSubCalls(state, call, args.call_id);
+    this.cancelSubCalls(state, call, callId);
     if (call.hold !== null) {
       // Marked as well, so no wake turn can start on it from here.
-      state.capability.cancelCalleeTurn(args.call_id);
-      this.releaseHold(call, { kind: 'cancelled' });
-      return {
-        status: 'ok',
-        result: {
-          call_id: args.call_id,
-          agent: call.calleeId,
-          state: 'cancelling',
-        },
-      };
+      state.capability.cancelCalleeTurn(callId);
+      this.releaseHold(state, call, { kind: 'cancelled' });
+      return true;
     }
-    const signalled = state.capability.cancelCalleeTurn(args.call_id);
-    return {
-      status: 'ok',
-      result: {
-        call_id: args.call_id,
-        agent: call.calleeId,
-        // A call still queued under the active-turn cap is cancelled just as
-        // effectively and never started, which is worth saying: the caller then
-        // knows nothing was spent on it.
-        state: signalled ? 'cancelling' : 'cancelled_before_it_started',
-      },
-    };
+    return state.capability.cancelCalleeTurn(callId);
   }
 
   /**
@@ -2911,7 +2946,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       }
       this.cancelSubCalls(state, sub, subId);
       state.capability.cancelCalleeTurn(subId);
-      this.releaseHold(sub, { kind: 'cancelled' });
+      this.releaseHold(state, sub, { kind: 'cancelled' });
     }
     this.silenceConversation(state, key, adopted ? null : parentCallId);
   }
@@ -3039,6 +3074,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     const fromCaller = [...call.pendingMessages.splice(0), ...callerMessages];
     call.wakingMessages.push(...fromCaller);
     this.releaseHold(
+      state,
       call,
       heldWake(
         [],
@@ -3615,10 +3651,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     // A parked callee emits nothing by construction — it is waiting on its
     // caller — so its silence window stands down exactly as it does behind an
     // approval card, and restarts when the answer lands.
-    if (call.silence !== null) {
-      call.silence.clear();
-      call.silence = null;
-    }
+    stopSilenceWatch(call);
     state.capability.persistItem(
       callerNodeOf(call.owner),
       'call_question',
@@ -3667,15 +3700,19 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       );
       return true;
     }
-    if (!this.handToWaiter(state, callId, call) && ownerLive) {
+    if (
+      this.handToWaiter(state, callId, call, questionEnvelope(callId, call))
+    ) {
+      markEnvelopeDelivered(call);
+    } else if (ownerLive) {
       this.tellWorkingOwner(state, call.owner, callId);
     }
     return true;
   }
 
   /**
-   * Put a freshly parked question in front of a caller that is BLOCKED on one
-   * of its calls: a wait on this call first, else a wait on any other call the
+   * Put a fresh question, or a stall, in front of a caller that is BLOCKED on
+   * one of its calls: a wait on this call first, else a wait on any other call the
    * same caller owns. A caller blocked in await_agent on call-5 cannot read a
    * message, so a question from call-7 that waited for an await on call-7
    * reached nobody and timed out. The interrupted call stays collectable.
@@ -3684,10 +3721,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     state: RunCallState,
     callId: string,
     call: ActiveCall,
+    envelope: Extract<CallEnvelope, { status: 'question' | 'stalled' }>,
   ): boolean {
-    const envelope = questionEnvelope(callId, call);
     if (notifyWaiters(call, envelope)) {
-      markEnvelopeDelivered(call);
       return true;
     }
     for (const [otherId, other] of state.activeCalls) {
@@ -3695,7 +3731,6 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         continue;
       }
       if (notifyWaiters(other, { ...envelope, still_running: otherId })) {
-        markEnvelopeDelivered(call);
         makeCollectable(state, otherId, other);
         return true;
       }
@@ -3855,6 +3890,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     // reported by `noteCalleeSettling` when it lands instead.
     const results = untoldResults(state, caller);
     if (questions.length === 0 && results.length === 0) {
+      this.tellOwedStalls(runId, state, caller);
       return;
     }
     if (this.wakeOwner(runId, state, caller, questions, results)) {
@@ -4352,50 +4388,26 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     const unread = this.unreadLine(state, owner);
     const news = resetWakePrompt(resetsAt, calls);
     const prompt = unread === null ? news : `${news}\n\n${unread}`;
-    const held = heldCallOf(state, owner);
-    let told = false;
-    if (held !== undefined) {
-      this.releaseHold(
-        held[1],
-        heldWake([], [], openSubCalls(state, owner).length, prompt),
+    const reached = this.reachOwner(runId, state, owner, prompt, () =>
+      this.deliverResetWake(runId, owner, calls, resetsAt, instant),
+    );
+    if (reached.outcome === 'deferred') {
+      // Its call may be held before it settles — the news then belongs
+      // inside it (`holdCall` delivers it), and until then it is owed.
+      const pending = state.pendingResetDeliveries.get(owner) ?? [];
+      pending.push({ calls, resetsAt, instant });
+      state.pendingResetDeliveries.set(owner, pending);
+      void callInConversation(state, owner)?.settled.then(() =>
+        this.deliverPendingResets(runId, owner),
       );
-      told = true;
-    } else {
-      const live = state.capability.isNodeLive(owner);
-      if (live) {
-        // A turn that ends before taking it was told nothing: the reset is
-        // delivered afresh once that turn has ended.
-        told = state.capability.tellLiveNode(owner, prompt, () =>
-          this.deliverResetWake(runId, owner, calls, resetsAt, instant),
-        );
-      }
-      // A live conversation that could not be told is one whose turn is
-      // ending with its call not held yet — waited for like a queued call.
-      const started = told
-        ? null
-        : live
-          ? callInConversation(state, owner) !== undefined
-            ? 'deferred'
-            : null
-          : this.startOwnerTurn(runId, state, owner, prompt);
-      if (started === 'deferred') {
-        // Its call may be held before it settles — the news then belongs
-        // inside it (`holdCall` delivers it), and until then it is owed.
-        const pending = state.pendingResetDeliveries.get(owner) ?? [];
-        pending.push({ calls, resetsAt, instant });
-        state.pendingResetDeliveries.set(owner, pending);
-        void callInConversation(state, owner)?.settled.then(() =>
-          this.deliverPendingResets(runId, owner),
-        );
-        return;
-      }
-      told ||= started !== null;
+      return;
     }
+    const told = reached.outcome === 'told';
     const ids = calls.map((call) => call.callId).join(', ');
     state.capability.persistItem(callerNodeOf(owner), 'system', null, {
       severity: 'info',
       // Inside the held call's block, as every row of the turn it opens is.
-      ...(held !== undefined ? { callId: held[0] } : {}),
+      ...(reached.heldCallId === null ? {} : { callId: reached.heldCallId }),
       message: told
         ? `The usage limit reset (${resetsAt}) — told this agent to continue ${ids}.`
         : `The usage limit reset (${resetsAt}), but this agent could not be reached to continue ${ids} — send it a message to pick them up.`,
@@ -4405,6 +4417,57 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         callIds: calls.map((call) => call.callId),
       },
     });
+  }
+
+  /**
+   * Give one owner news of its calls wherever it can take it: inside its held
+   * call, inside its running turn, or by a turn of its own. `deferred` when
+   * its conversation's call is neither held nor free yet. `redeliver` runs
+   * when a turn that accepted the news ends before taking it.
+   */
+  private reachOwner(
+    runId: string,
+    state: RunCallState,
+    owner: string,
+    prompt: string,
+    redeliver: () => void,
+  ): {
+    outcome: 'told' | 'deferred' | 'unreachable';
+    heldCallId: string | null;
+  } {
+    const held = heldCallOf(state, owner);
+    if (held !== undefined) {
+      this.releaseHold(
+        state,
+        held[1],
+        heldWake([], [], openSubCalls(state, owner).length, prompt),
+      );
+      return { outcome: 'told', heldCallId: held[0] };
+    }
+    const answer = (outcome: 'told' | 'deferred' | 'unreachable') => ({
+      outcome,
+      heldCallId: null,
+    });
+    if (state.capability.isNodeLive(owner)) {
+      if (state.capability.tellLiveNode(owner, prompt, redeliver)) {
+        return answer('told');
+      }
+      // A live conversation that could not be told is one whose turn is
+      // ending with its call not held yet — waited for like a queued call.
+      return answer(
+        callInConversation(state, owner) === undefined
+          ? 'unreachable'
+          : 'deferred',
+      );
+    }
+    const started = this.startOwnerTurn(runId, state, owner, prompt);
+    return answer(
+      started === 'deferred'
+        ? 'deferred'
+        : started === null
+          ? 'unreachable'
+          : 'told',
+    );
   }
 
   /**
@@ -4592,12 +4655,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       call.hold = { release: resolve };
     });
     call.everHeld = true;
+    call.heldSince = Date.now();
     // Nothing of the callee's own can arrive while it waits, so its silence
     // window would be timing the calls it is waiting on — which have their own.
-    if (call.silence !== null) {
-      call.silence.clear();
-      call.silence = null;
-    }
+    stopSilenceWatch(call);
     if (open > 0) {
       const callee = this.calleeName(state, call.owner, call.calleeId);
       // TWIN PARSER: `apps/ui/src/renderer/chats/transcript-groups.ts` folds
@@ -4621,6 +4682,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (call.hold !== null) {
       state.capability.callHeld?.(key);
     }
+    if (call.hold !== null) {
+      this.tellOwedStalls(runId, state, key);
+    }
+    this.announceCallsWaiting(state);
     return released;
   }
 
@@ -4642,7 +4707,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (call.answerOwed !== null) {
       const prompt = call.answerOwed;
       call.answerOwed = null;
-      this.releaseHold(call, {
+      this.releaseHold(state, call, {
         kind: 'wake',
         prompt,
         note: HELD_QUESTION_NOTE,
@@ -4683,12 +4748,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         state.capability.monitorsOwed?.(key) !== true &&
         call.parked?.deferred !== true
       ) {
-        this.releaseHold(call, { kind: 'settle' });
+        this.releaseHold(state, call, { kind: 'settle' });
       }
       return;
     }
     this.markTold(runId, state, key, asked, finished, callId);
     this.releaseHold(
+      state,
       call,
       heldWake(
         asked,
@@ -4727,7 +4793,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       ...row,
       callId,
     });
-    this.releaseHold(call, {
+    this.releaseHold(state, call, {
       kind: 'wake',
       prompt,
       note: HELD_MONITOR_NOTE,
@@ -4766,16 +4832,23 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /** Let a held call go — the ONE way out of a hold. */
-  private releaseHold(call: ActiveCall, release: CallHoldRelease): void {
+  private releaseHold(
+    state: RunCallState,
+    call: ActiveCall,
+    release: CallHoldRelease,
+  ): void {
     const hold = call.hold;
     if (hold === null) {
       return;
     }
     call.hold = null;
+    call.heldSince = null;
     // A wake opens a new turn of the callee, which a cancel can stop again.
     if (release.kind === 'wake') {
       call.turnEnded = false;
+      call.turnSince = Date.now();
     }
+    this.announceCallsWaiting(state);
     hold.release(release);
   }
 
@@ -4784,8 +4857,12 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
    * held call has no turn the run's cancel could reach.
    */
   releaseHolds(runId: string): void {
-    for (const call of this.runs.get(runId)?.activeCalls.values() ?? []) {
-      this.releaseHold(call, { kind: 'cancelled' });
+    const state = this.runs.get(runId);
+    if (state === undefined) {
+      return;
+    }
+    for (const call of state.activeCalls.values()) {
+      this.releaseHold(state, call, { kind: 'cancelled' });
     }
   }
 
@@ -5190,6 +5267,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       markEnvelopeDelivered(call);
       return Promise.resolve(questionEnvelope(callId, call));
     }
+    const stalled = call.stallShown
+      ? null
+      : this.stalledEnvelope(state, callId, call);
+    if (stalled !== null) {
+      call.stallShown = true;
+      return Promise.resolve(stalled);
+    }
     // A question one of this caller's OTHER calls parked while it was not
     // waiting — between two awaits, or busy with its own tools — is handed to
     // the next wait it starts. Otherwise that wait (routinely a five-minute
@@ -5213,24 +5297,242 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     return null;
   }
 
-  /**
-   * The callee produced a row — it is demonstrably alive, so restart its
-   * silence watchdog.
-   *
-   * Called from the executor's own callee persist seam, which is the only
-   * place that sees a callee's output: the broker launches the turn and then
-   * holds a promise, so without this hook its only measurable quantity is
-   * total duration — the bound {@link CALL_SILENCE_DEADLINE_MS} exists not to
-   * use.
-   *
-   * A no-op for a call that is settled or unknown, so a row arriving after the
-   * result cannot re-arm a clock on a call that is over.
-   */
-  noteCalleeActivity(runId: string, callId: string): void {
+  /** A turn of the callee begins: its silence is measured from here. */
+  noteCalleeTurnStarted(runId: string, callId: string): void {
     const call = this.runs.get(runId)?.activeCalls.get(callId);
     if (call) {
+      call.turnSince = Date.now();
       this.armSilenceWatch(runId, callId, call);
     }
+  }
+
+  /**
+   * The callee produced something — it is demonstrably alive, so restart its
+   * silence watchdog, and a call that read stalled works again.
+   *
+   * Called from the executor's own callee seam, the only place that sees a
+   * callee's output. A no-op for a call that is settled or unknown, so a row
+   * arriving after the result cannot re-arm a clock on a call that is over.
+   */
+  noteCalleeActivity(runId: string, callId: string): void {
+    const state = this.runs.get(runId);
+    const call = state?.activeCalls.get(callId);
+    if (state === undefined || call === undefined) {
+      return;
+    }
+    call.lastOutputAt = Date.now();
+    if (call.stalledSince !== null) {
+      call.stalledSince = null;
+      call.stallShown = false;
+      // TWIN PARSER: `CallBlockEntry.stalled` in
+      // `apps/ui/src/renderer/chats/transcript-groups.ts`; with no message
+      // the row draws nothing.
+      state.capability.persistItem(call.calleeId, 'system', null, {
+        callId,
+        stalledCall: false,
+      });
+    }
+    this.armSilenceWatch(runId, callId, call);
+  }
+
+  /** What every open call of a run is doing now, by call id; null for a run this broker does not hold. */
+  callActivities(runId: string): ReadonlyMap<string, CallActivity> | null {
+    const state = this.runs.get(runId);
+    return state === undefined
+      ? null
+      : new Map(
+          [...state.activeCalls].map(([callId, call]) => [
+            callId,
+            this.activityOf(state, call),
+          ]),
+        );
+  }
+
+  /**
+   * Whether the run is open only because its calls wait: every one of them is
+   * held, at least one by a monitor, and none of their processes works by
+   * itself — what `RunWire.callsWaiting` carries.
+   */
+  callsWaiting(runId: string): boolean {
+    const state = this.runs.get(runId);
+    return state !== undefined && onlyWaits(state);
+  }
+
+  /** A stretch of a held call's own process began or ended: say it if that changes {@link callsWaiting}. */
+  noteOffTurnWork(runId: string): void {
+    const state = this.runs.get(runId);
+    if (state !== undefined) {
+      this.announceCallsWaiting(state);
+    }
+  }
+
+  private announceCallsWaiting(state: RunCallState): void {
+    const waiting = onlyWaits(state);
+    if (waiting === state.saidCallsWaiting) {
+      return;
+    }
+    state.saidCallsWaiting = waiting;
+    this.bus?.publishRunStatus({
+      runId: state.runId,
+      status: null,
+      callsWaiting: waiting,
+    });
+  }
+
+  private activityOf(state: RunCallState, call: ActiveCall): CallActivity {
+    const openTool = [...call.openToolCalls.values()].find(
+      (tool) => !tool.delegate,
+    );
+    const read = (
+      at: CallActivity['state'],
+      since: number,
+      waitsFor: CallWait[] = [],
+    ): CallActivity => ({
+      state: at,
+      since: new Date(since).toISOString(),
+      doing: at === 'waiting' ? null : (openTool?.label ?? null),
+      waitsFor,
+      lastOutputAt:
+        call.lastOutputAt === null
+          ? null
+          : new Date(call.lastOutputAt).toISOString(),
+    });
+    if (call.queued) {
+      return read('queued', call.turnSince);
+    }
+    if (call.stalledSince !== null) {
+      return read('stalled', call.stalledSince);
+    }
+    const waits = this.waitsOf(state, call);
+    return waits.length === 0
+      ? read('working', call.turnSince)
+      : read(
+          'waiting',
+          call.heldSince ??
+            call.turnWait?.since ??
+            call.lastOutputAt ??
+            call.turnSince,
+          waits,
+        );
+  }
+
+  /** What keeps `call`'s callee from working now; empty while it works. */
+  private waitsOf(state: RunCallState, call: ActiveCall): CallWait[] {
+    const key = calleeKeyOf(call);
+    const waits: CallWait[] = [];
+    if (call.parked !== null && (!call.parked.deferred || call.hold !== null)) {
+      waits.push({ kind: 'question', what: call.parked.question, since: null });
+    }
+    if (call.blockedOnVerdicts > 0) {
+      waits.push({ kind: 'approval', what: 'a card', since: null });
+    }
+    if (call.hold !== null || (state.waitingOwners.get(key) ?? 0) > 0) {
+      for (const [subId, sub] of openSubCalls(state, key)) {
+        waits.push({
+          kind: 'call',
+          what: `${this.calleeName(state, sub.owner, sub.calleeId)} (${subId})`,
+          since: new Date(sub.turnSince).toISOString(),
+        });
+      }
+    }
+    if (call.hold !== null) {
+      for (const monitor of state.capability.monitorsOf?.(key) ?? []) {
+        waits.push({
+          kind: 'monitor',
+          what: monitor.description,
+          since: monitor.startedAt,
+        });
+      }
+      if (hasPendingResetWake(state, key)) {
+        waits.push({
+          kind: 'usage-limit',
+          what: 'its usage limit',
+          since: null,
+        });
+      }
+    }
+    if (call.turnWait !== null) {
+      const { unit, open, since } = call.turnWait;
+      const noun = unit === 'agent' ? 'sub-agent' : 'background command';
+      waits.push({
+        kind: unit === 'agent' ? 'sub-agents' : 'commands',
+        what: `${open} ${noun}${open === 1 ? '' : 's'}`,
+        since: new Date(since).toISOString(),
+      });
+    }
+    return waits;
+  }
+
+  /** The `callee` key of an answer about `callId`; none once its turn is over. */
+  private calleeField(
+    state: RunCallState,
+    callId: string,
+  ): { callee?: CalleeActivityWire } {
+    const call = state.activeCalls.get(callId);
+    return call === undefined || isFinishedWork(state, call)
+      ? {}
+      : { callee: calleeActivityWire(this.activityOf(state, call)) };
+  }
+
+  /** The `note` of an answer about calls still open, saying what each callee does. */
+  private activityNote(
+    state: RunCallState,
+    callIds: readonly string[],
+  ): { note?: string } {
+    const lines = callIds.flatMap((callId) => {
+      const call = state.activeCalls.get(callId);
+      return call === undefined || isFinishedWork(state, call)
+        ? []
+        : [
+            calleeActivityText(
+              this.calleeName(state, call.owner, call.calleeId),
+              this.activityOf(state, call),
+              Date.now(),
+            ),
+          ];
+    });
+    return lines.length === 0 ? {} : { note: lines.join(' ') };
+  }
+
+  /** `pending` for one call, saying what its callee is doing meanwhile. */
+  private pendingEnvelope(
+    state: RunCallState,
+    callId: string,
+    calleeId: string,
+    why: { interrupted?: 'user_message'; note?: string } = {},
+  ): CallEnvelope {
+    return {
+      status: 'pending',
+      call_id: callId,
+      agent: calleeId,
+      ...this.calleeField(state, callId),
+      ...this.activityNote(state, [callId]),
+      ...why,
+    };
+  }
+
+  /** What a wait on `callId` is answered while it is stalled, else null. */
+  private stalledEnvelope(
+    state: RunCallState,
+    callId: string,
+    call: ActiveCall,
+  ): Extract<CallEnvelope, { status: 'stalled' }> | null {
+    if (call.stalledSince === null) {
+      return null;
+    }
+    const activity = this.activityOf(state, call);
+    return {
+      status: 'stalled',
+      call_id: callId,
+      agent: call.calleeId,
+      callee: calleeActivityWire(activity),
+      note: stalledCallPrompt(
+        callId,
+        this.calleeName(state, call.owner, call.calleeId),
+        activity,
+        Date.now(),
+      ),
+    };
   }
 
   /**
@@ -5244,6 +5546,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       return;
     }
     call.queued = queued;
+    call.turnSince = Date.now();
     this.armSilenceWatch(runId, callId, call);
   }
 
@@ -5451,6 +5754,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       return;
     }
     call.openToolCalls.clear();
+    call.turnWait = null;
+    call.turnEnded = false;
+    call.turnSince = Date.now();
     this.noteCalleeActivity(runId, callId);
   }
 
@@ -5473,10 +5779,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       return;
     }
     call.blockedOnVerdicts += 1;
-    if (call.silence !== null) {
-      call.silence.clear();
-      call.silence = null;
-    }
+    stopSilenceWatch(call);
   }
 
   /**
@@ -5500,8 +5803,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * The callee started a tool call — SUSPEND its silence watchdog until the
-   * tool answers ({@link ActiveCall.openToolCalls}).
+   * The callee started a tool call: its silence is given the longer window, or
+   * none for a sub-agent's launch, until the tool answers
+   * ({@link ActiveCall.openToolCalls}).
    *
    * Called by the executor at the same seam as {@link noteCalleeActivity},
    * which is the only place a callee's tool calls are visible from.
@@ -5510,21 +5814,21 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     runId: string,
     callId: string,
     toolCallId: string,
+    tool: Omit<OpenToolCall, 'since'>,
   ): void {
     const call = this.runs.get(runId)?.activeCalls.get(callId);
     if (!call) {
       return;
     }
-    call.openToolCalls.add(toolCallId);
-    if (call.silence !== null) {
-      call.silence.clear();
-      call.silence = null;
+    if (!call.openToolCalls.has(toolCallId)) {
+      call.openToolCalls.set(toolCallId, { ...tool, since: Date.now() });
     }
+    this.armSilenceWatch(runId, callId, call);
   }
 
   /**
-   * A callee's tool call answered — restart the window once the LAST open one
-   * has. A result for a call this never saw start changes nothing.
+   * A callee's tool call answered. A result for a call this never saw start
+   * changes nothing.
    */
   noteCalleeToolFinished(
     runId: string,
@@ -5535,9 +5839,37 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (!call?.openToolCalls.delete(toolCallId)) {
       return;
     }
-    if (call.openToolCalls.size === 0) {
-      this.armSilenceWatch(runId, callId, call);
+    this.armSilenceWatch(runId, callId, call);
+  }
+
+  /**
+   * The CLI holds the callee's turn open for background work it started, or
+   * lets go of it (`open` 0): the callee has stopped and waits, so nothing
+   * times its silence meanwhile.
+   */
+  noteCalleeTurnHeld(
+    runId: string,
+    callId: string,
+    open: number,
+    unit: 'agent' | 'command',
+  ): void {
+    const state = this.runs.get(runId);
+    const call = state?.activeCalls.get(callId);
+    if (state === undefined || call === undefined) {
+      return;
     }
+    call.turnWait =
+      open > 0
+        ? { unit, open, since: call.turnWait?.since ?? Date.now() }
+        : null;
+    this.armSilenceWatch(runId, callId, call);
+    // Said each time, not only when it changed: no row tells a window that a
+    // callee stopped for its background work, and this has it read the run again.
+    this.bus?.publishRunStatus({
+      runId,
+      status: null,
+      callsWaiting: onlyWaits(state),
+    });
   }
 
   /**
@@ -5671,88 +6003,189 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * (Re)arm one call's silence watchdog; each row the callee produces restarts
-   * its full window.
+   * (Re)arm one call's silence watchdog; everything the callee produces
+   * restarts its full window ({@link silenceWindowOf}).
    */
   private armSilenceWatch(
     runId: string,
     callId: string,
     call: ActiveCall,
   ): void {
-    // A blocked callee stays suspended however many rows arrive: an approval
-    // card is itself persisted as a row, so without this the very event that
-    // suspends the window would immediately re-arm it. A PARKED one too —
-    // waiting on its caller's answer is the same silence.
-    // And one waiting on its own tool call, for the same reason: the tool call
-    // is persisted as a row too, and it is what starts the wait.
-    // And a HELD one: its callee's turn is over and it is waiting on calls of
-    // its own, whose silence is theirs to report. And a QUEUED one, whose turn
-    // has not begun.
-    if (
-      call.queued ||
-      call.blockedOnVerdicts > 0 ||
-      call.parked !== null ||
-      call.openToolCalls.size > 0 ||
-      call.hold !== null
-    ) {
-      if (call.silence !== null) {
-        call.silence.clear();
-        call.silence = null;
-      }
+    const silenceMs = silenceWindowOf(call);
+    if (silenceMs === null || call.stalledSince !== null) {
+      stopSilenceWatch(call);
       return;
     }
     // Refreshed rather than rebuilt, so the sleep watch's ticker is not
     // stopped and restarted on every row.
-    if (call.silence !== null) {
+    if (call.silence !== null && call.silenceMs === silenceMs) {
       call.silence.refresh();
       return;
     }
+    stopSilenceWatch(call);
+    call.silenceMs = silenceMs;
     call.silence = awakeTimeout(() => {
       call.silence = null;
-      this.announceStall(runId, callId, call);
-    }, CALL_SILENCE_DEADLINE_MS);
+      this.markStalled(runId, callId, call);
+    }, silenceMs);
   }
 
   /**
-   * Say ONCE, in the caller's own transcript, that its callee has stopped
-   * producing — and do nothing else.
+   * The callee has been silent for its whole window: the call reads stalled,
+   * and its caller is told once. Never a cancellation — the wait is untouched
+   * and the call may still settle normally; a callee that speaks again ends
+   * the stall ({@link noteCalleeActivity}).
    *
-   * Not a cancellation: the wait is untouched and the call may still settle
-   * normally, which is what keeps `sync` meaning what it meant. A stalled call
-   * that recovers simply produces a row, which re-arms the watchdog.
+   * The run is re-read from `this.runs` rather than closed over: a captured
+   * state object survives `unregisterRun`, and a row written for a run whose
+   * teardown has purged its rows would stay where no route can reach it.
    *
-   * The run is re-read from `this.runs` rather than closed over, exactly as
-   * {@link expireQuestion} does and for the same reason: a captured state
-   * object survives `unregisterRun`, and its `activeCalls` map still holds this
-   * id — so the guard would pass and the write would insert an item for a run
-   * whose rows the teardown has already purged. `Item.runId` has no foreign
-   * key, so such an insert SUCCEEDS and leaves transcript text no route can
-   * reach or delete.
-   *
-   * TWIN PARSER: this payload is read by
-   * `apps/ui/src/renderer/chats/transcript-groups.ts` — `CallBlockEntry.stalled`
-   * folds it by `stalledCall` + `callId`, and a later callee row for the same
-   * call supersedes it. The SENTENCE is rendered by that file's `system` arm in
-   * `transcript-item.tsx`, which reads the `message` key and draws nothing when
-   * it is absent — so this row's wording lives under `message`, never `text`,
-   * and carries `severity: 'info'` because an absent severity resolves to the
-   * red failure chrome, which this row is not.
+   * TWIN PARSER: `CallBlockEntry.stalled` in
+   * `apps/ui/src/renderer/chats/transcript-groups.ts`. Only the first stall of
+   * a call carries a `message`, the sentence the transcript draws.
    */
-  private announceStall(runId: string, callId: string, call: ActiveCall): void {
+  private markStalled(runId: string, callId: string, call: ActiveCall): void {
     const state = this.runs.get(runId);
-    if (call.saidStalled || !state?.activeCalls.has(callId)) {
+    if (state?.activeCalls.get(callId) !== call) {
       return;
     }
-    call.saidStalled = true;
-    const minutes = Math.round(CALL_SILENCE_DEADLINE_MS / 60_000);
-    state.capability.persistItem(callerNodeOf(call.owner), 'system', null, {
+    // Waiting on its own calls inside one long tool call, which is theirs to report.
+    if ((state.waitingOwners.get(calleeKeyOf(call)) ?? 0) > 0) {
+      this.armSilenceWatch(runId, callId, call);
+      return;
+    }
+    call.stalledSince = Date.now() - call.silenceMs;
+    const { doing, since } = this.activityOf(state, call);
+    const callee = this.calleeName(state, call.owner, call.calleeId);
+    const caller = callerNodeOf(call.owner);
+    state.capability.persistItem(caller, 'system', null, {
       callId,
-      callerNodeId: callerNodeOf(call.owner),
+      callerNodeId: caller,
       calleeNodeId: call.calleeId,
       stalledCall: true,
-      severity: 'info',
-      message: `'${call.calleeId}' has produced nothing for ${minutes} minutes. The call is still open — nothing has been cancelled.`,
+      silentSince: since,
+      ...(doing === null ? {} : { doing }),
+      ...(call.saidStalled
+        ? {}
+        : {
+            severity: 'info',
+            message: `${callee} has produced nothing for ${elapsedText(call.silenceMs)}${doing === null ? '' : `, while ${doing}`}. The call is still open — nothing has been cancelled.`,
+          }),
     });
+    call.saidStalled = true;
+    this.tellStall(runId, state, callId, call);
+  }
+
+  /**
+   * Tell a stalled call's caller, once: in the wait it is in, else wherever
+   * {@link reachOwner} finds it. One it cannot reach yet is told when that
+   * conversation's turn ends ({@link tellOwedStalls}).
+   */
+  private tellStall(
+    runId: string,
+    state: RunCallState,
+    callId: string,
+    call: ActiveCall,
+  ): void {
+    const envelope = this.stalledEnvelope(state, callId, call);
+    if (
+      envelope === null ||
+      call.stallTold ||
+      call.mode === 'fire_and_forget' ||
+      state.capability.isCancelled()
+    ) {
+      return;
+    }
+    makeCollectable(state, callId, call);
+    call.stallTold = true;
+    if (this.handToWaiter(state, callId, call, envelope)) {
+      call.stallShown = true;
+      return;
+    }
+    const unread = this.unreadLine(state, call.owner);
+    call.stallTold =
+      this.reachOwner(
+        runId,
+        state,
+        call.owner,
+        unread === null ? envelope.note : `${envelope.note}\n\n${unread}`,
+        () => {
+          call.stallTold = false;
+          this.tellStall(runId, state, callId, call);
+        },
+      ).outcome === 'told';
+  }
+
+  /** The stalls of `owner`'s calls it could not be told of while its turn was ending. */
+  private tellOwedStalls(
+    runId: string,
+    state: RunCallState,
+    owner: string,
+  ): void {
+    for (const [callId, call] of [...state.activeCalls]) {
+      if (call.owner === owner && call.stalledSince !== null) {
+        this.tellStall(runId, state, callId, call);
+      }
+    }
+  }
+
+  /**
+   * The user's press on a stalled call. `stop` cancels it, its caller told as
+   * of any call that ends; `resume` stops the silent turn and goes on with the
+   * same call in the same conversation. Refused once the callee has spoken
+   * again: both would end work that is going on.
+   */
+  settleStall(
+    runId: string,
+    memberId: string,
+    callId: string,
+    choice: 'stop' | 'resume',
+  ): 'done' | 'not_running' | 'not_stalled' {
+    const state = this.runs.get(runId);
+    const call = state?.activeCalls.get(callId);
+    if (
+      state === undefined ||
+      call === undefined ||
+      call.calleeId !== memberId ||
+      state.capability.isCancelled()
+    ) {
+      return 'not_running';
+    }
+    if (call.stalledSince === null) {
+      return 'not_stalled';
+    }
+    const callee = this.calleeName(state, call.owner, call.calleeId);
+    const silentFor = elapsedText(Date.now() - call.stalledSince);
+    if (choice === 'stop') {
+      call.stalledSince = null;
+      this.stopCall(
+        state,
+        callId,
+        call,
+        `CALLEE_CANCELLED: ${callee} was stopped by the user — it had produced nothing for ${silentFor}`,
+      );
+      return 'done';
+    }
+    if (
+      state.capability.resumeCallee?.(callId, {
+        prompt: callResumedPrompt(silentFor),
+        note: CALL_RESUMED_NOTE,
+      }) !== true
+    ) {
+      return 'not_running';
+    }
+    call.stalledSince = null;
+    call.stallTold = false;
+    call.stallShown = false;
+    call.saidStalled = false;
+    call.openToolCalls.clear();
+    state.capability.persistItem(call.calleeId, 'system', null, {
+      callId,
+      severity: 'info',
+      stalledCall: false,
+      message: `You resumed ${callee}: its silent process was stopped after ${silentFor}, and the call goes on in the same conversation.`,
+    });
+    return 'done';
   }
 
   /**
@@ -6122,6 +6555,52 @@ function owesHold(state: RunCallState, call: ActiveCall): boolean {
  */
 function isFinishedWork(state: RunCallState, call: ActiveCall): boolean {
   return call.turnEnded && call.hold === null && !owesHold(state, call);
+}
+
+/**
+ * How long `call`'s callee may be silent before the call reads stalled, or null
+ * while its silence is explained: no turn of it runs, a card or its caller's
+ * answer holds it, or it waits on sub-agents and background work it started.
+ */
+function silenceWindowOf(call: ActiveCall): number | null {
+  if (
+    call.queued ||
+    call.blockedOnVerdicts > 0 ||
+    call.parked !== null ||
+    call.hold !== null ||
+    call.turnWait !== null
+  ) {
+    return null;
+  }
+  const open = [...call.openToolCalls.values()];
+  if (open.some((tool) => tool.delegate)) {
+    return null;
+  }
+  return open.length > 0 ? CALL_TOOL_SILENCE_MS : CALL_SILENCE_MS;
+}
+
+function stopSilenceWatch(call: ActiveCall): void {
+  if (call.silence !== null) {
+    call.silence.clear();
+    call.silence = null;
+  }
+}
+
+/** Whether every open call of the run is held, at least one of them by a monitor. */
+function onlyWaits(state: RunCallState): boolean {
+  const { capability } = state;
+  const calls = [...state.activeCalls.values()];
+  return (
+    calls.length > 0 &&
+    calls.every(
+      (call) =>
+        call.hold !== null &&
+        capability.conversationWorksOffTurn?.(call.conversationId) !== true,
+    ) &&
+    calls.some(
+      (call) => (capability.monitorsOf?.(calleeKeyOf(call)) ?? []).length > 0,
+    )
+  );
 }
 
 /** Whether a usage-limit continue is promised to `owner`. */

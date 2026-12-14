@@ -68,6 +68,27 @@ describe('PUT /v1/teams/runs/:runId/members/:memberId/pool-member', () => {
   });
 });
 
+describe('POST /v1/teams/runs/:runId/nodes/:memberId/calls/:callId/resume|stop', () => {
+  it('settles the named call the way each route says', async () => {
+    const executor = { settleStalledCall: vi.fn(async () => undefined) };
+    const controller = Object.create(
+      TeamsController.prototype,
+    ) as TeamsController;
+    Object.assign(controller, { executor });
+
+    await expect(
+      controller.resumeStalledCall('run-w', 'builder', 'call-3'),
+    ).resolves.toEqual({ callId: 'call-3' });
+    await expect(
+      controller.stopStalledCall('run-w', 'builder', 'call-3'),
+    ).resolves.toEqual({ callId: 'call-3' });
+    expect(executor.settleStalledCall.mock.calls).toEqual([
+      ['run-w', 'builder', 'call-3', 'resume'],
+      ['run-w', 'builder', 'call-3', 'stop'],
+    ]);
+  });
+});
+
 describe('POST /v1/teams/runs/:runId/stages', () => {
   it('records a move through the gateway as remote, and one without the stamp as desktop', async () => {
     const stageWakes = {

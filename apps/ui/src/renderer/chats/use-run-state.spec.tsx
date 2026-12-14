@@ -28,6 +28,7 @@ const state = (calls: number): RunStateDto => ({
     status: 'running' as const,
     queued: false,
     member: null,
+    activity: null,
   })),
   delegates: [],
   workflowRows: [],
@@ -111,6 +112,48 @@ const settle = () =>
   });
 
 describe('useRunState', () => {
+  it.each([
+    [
+      'a call stalling',
+      { kind: 'system', payload: { callId: 'c', stalledCall: true } },
+    ],
+    [
+      'its output coming back',
+      { kind: 'system', payload: { callId: 'c', stalledCall: false } },
+    ],
+    [
+      'a callee held for its calls',
+      { kind: 'system', payload: { callId: 'c', heldCall: { waitingOn: 1 } } },
+    ],
+    [
+      'a callee’s turn ending',
+      { kind: 'turn_complete', payload: { callId: 'c' } },
+    ],
+    [
+      'a callee asking its caller',
+      { kind: 'call_question', payload: { callId: 'c' } },
+    ],
+  ] as const)('reads the state again on %s', async (_name, row) => {
+    const h = harness('r1');
+    await h.render('r1');
+    h.emitItem(row);
+    await settle();
+    expect(h.api.readRunState).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads the state again when the daemon says whether the calls only wait, and not on a call’s other rows', async () => {
+    const h = harness('r1');
+    await h.render('r1');
+    h.emitItem({ kind: 'message', payload: { callId: 'c', text: 'hi' } });
+    h.emitItem({ kind: 'system', payload: { callId: 'c', message: 'note' } });
+    h.emitItem({ kind: 'turn_complete', payload: {} });
+    await settle();
+    expect(h.api.readRunState).toHaveBeenCalledTimes(1);
+    h.emitStatus({ callsWaiting: false });
+    await settle();
+    expect(h.api.readRunState).toHaveBeenCalledTimes(2);
+  });
+
   it('reads the open run’s state', async () => {
     const h = harness('r1');
     await h.render('r1');

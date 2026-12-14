@@ -233,6 +233,8 @@ export function runToWire(
   activity: string | null = null,
   /** When the newest detached command still out was started (`BackgroundWorkCounts.newestShellOpenedAt`, ms); null when none is. */
   newestShellOpenedAt: number | null = null,
+  /** Whether the team's calls only wait (`CallBroker.callsWaiting`). */
+  callsWaiting = false,
 ): RunWire {
   return {
     id: run.id,
@@ -246,6 +248,7 @@ export function runToWire(
     shellsOpen,
     subagentsOut,
     monitorsOpen,
+    callsWaiting,
     newestShellOpenedAt:
       newestShellOpenedAt === null
         ? null

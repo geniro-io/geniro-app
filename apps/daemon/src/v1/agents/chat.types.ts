@@ -5705,6 +5705,61 @@ export const RunWorkStatusSchema = z
   .meta({ id: 'RunWorkStatus' });
 export type RunWorkStatus = z.infer<typeof RunWorkStatusSchema>;
 
+/** One thing an open call waits for. */
+export const CallWaitSchema = z
+  .object({
+    kind: z
+      .enum([
+        'monitor',
+        'call',
+        'question',
+        'approval',
+        'sub-agents',
+        'commands',
+        'usage-limit',
+      ])
+      .describe('what kind of thing it is'),
+    what: z
+      .string()
+      .describe(
+        "it in words: a monitor's description, the callee and id of a call",
+      ),
+    since: z
+      .string()
+      .nullable()
+      .describe('when it began, ISO; null when nothing recorded it'),
+  })
+  .meta({ id: 'CallWait' });
+export type CallWait = z.infer<typeof CallWaitSchema>;
+
+/**
+ * What an open call's callee is doing right now, as the call runtime sees it
+ * (`CallBroker.activityOf`) — the one reading its caller, the run state and
+ * every window are given.
+ */
+export const CallActivitySchema = z
+  .object({
+    state: z
+      .enum(['queued', 'working', 'waiting', 'stalled'])
+      .describe(
+        'queued: no turn has started; working: a turn runs; waiting: nothing of it runs until what waitsFor names arrives; stalled: its turn is open and has produced nothing for too long',
+      ),
+    since: z
+      .string()
+      .describe('when that state began, ISO; for stalled, the last output'),
+    doing: z
+      .string()
+      .nullable()
+      .describe('the tool call it has open longest, or null'),
+    waitsFor: z.array(CallWaitSchema),
+    lastOutputAt: z
+      .string()
+      .nullable()
+      .describe('when the callee last produced anything, ISO; null for never'),
+  })
+  .meta({ id: 'CallActivity' });
+export type CallActivity = z.infer<typeof CallActivitySchema>;
+
 /** One agent-to-agent call of a run, over the whole conversation. */
 export const RunCallStateSchema = z
   .object({
@@ -5746,6 +5801,9 @@ export const RunCallStateSchema = z
       .describe(
         'the callee pool member (1-based) the call runs on — the settle’s, else its newest hand-off’s, else its start’s; null for a callee with no pool',
       ),
+    activity: CallActivitySchema.nullable().describe(
+      'what its callee is doing now; null once the call settled, and for a call the live runtime does not hold',
+    ),
   })
   .meta({ id: 'RunCallState' });
 export type RunCallState = z.infer<typeof RunCallStateSchema>;
@@ -9071,6 +9129,11 @@ export interface RunStatusEvent {
    */
   monitorsOpen?: number;
   /**
+   * Whether this team run's calls only wait now (`RunWire.callsWaiting`), or
+   * `undefined` when this event says nothing about it.
+   */
+  callsWaiting?: boolean;
+  /**
    * The run's new status, or null when this event only says what the run is
    * DOING and asserts nothing about whether it is still going.
    *
@@ -10088,6 +10151,11 @@ export const RunWireSchema = z.object({
     .int()
     .min(0)
     .describe('Monitors this run has running; 0 when none are'),
+  callsWaiting: z
+    .boolean()
+    .describe(
+      'This team run is open only because its calls wait: every one is held, at least one by a monitor; false for a chat',
+    ),
   newestShellOpenedAt: z
     .string()
     .nullable()
@@ -10985,6 +11053,8 @@ export const ChatSearchThreadSchema = RunWireSchema.pick({
   status: true,
   awaiting: true,
   monitorsOpen: true,
+  callsWaiting: true,
+  rootsWorking: true,
   title: true,
   agentKind: true,
   teamId: true,

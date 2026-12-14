@@ -69,6 +69,8 @@ const ROW: WorkingAgentRow = {
   state: 'working',
   departure: null,
   waitingFor: [],
+  stoppedAt: null,
+  stalledIn: null,
   startedAt: null,
   clocks: [],
 };

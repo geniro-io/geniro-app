@@ -3441,6 +3441,8 @@ export interface TurnAutoCompact {
 export interface AgentTurnInput {
   /** The user's message text for this turn. */
   prompt: string;
+  /** How long the turn may be silent before it is failed; absent, the usual deadline. */
+  silenceDeadlineMs?: number;
   /**
    * Images the user attached to this turn's message, already on disk under the
    * daemon's attachments dir. Delivery is adapter-specific: claude gets real

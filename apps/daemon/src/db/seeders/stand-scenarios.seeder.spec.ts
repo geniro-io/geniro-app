@@ -210,6 +210,87 @@ describe('StandScenariosSeeder', () => {
     return { child, lines, invalid, exit };
   }
 
+  type Block = {
+    type?: string;
+    id?: string;
+    name?: string;
+    text?: string;
+    input?: { command?: string };
+    tool_use_id?: string;
+    content?: unknown;
+  };
+  const userText = (text: string): string =>
+    `${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } })}\n`;
+  const blocksOf = (line: Line): Block[] => {
+    const content = (line.message as { content?: unknown } | undefined)
+      ?.content;
+    return Array.isArray(content) ? (content as Block[]) : [];
+  };
+  const resultsOf = (lines: Line[]) =>
+    lines.filter((line) => line.type === 'result');
+
+  /** A geniro endpoint for the stub's `--mcp-config`: it records each request and answers it `started call-N`. */
+  async function openGeniroStandIn() {
+    const requests: { method: string; params: unknown; auth?: string }[] = [];
+    const server = createServer((request, response) => {
+      let body = '';
+      request.on('data', (chunk: Buffer) => {
+        body += chunk.toString('utf8');
+      });
+      request.on('end', () => {
+        const rpc = JSON.parse(body) as {
+          id: number;
+          method: string;
+          params: unknown;
+        };
+        requests.push({
+          method: rpc.method,
+          params: rpc.params,
+          auth: request.headers.authorization,
+        });
+        response.setHeader('content-type', 'text/event-stream');
+        response.end(
+          `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { content: [{ type: 'text', text: `started call-${requests.length}` }] } })}\n\n`,
+        );
+      });
+    });
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const { port } = server.address() as { port: number };
+    const config = join(userDataRoot, 'turn-mcp.json');
+    writeFileSync(
+      config,
+      JSON.stringify({
+        mcpServers: {
+          geniro: {
+            type: 'http',
+            url: `http://127.0.0.1:${port}/v1/mcp/run-1/lead`,
+            headers: { Authorization: 'Bearer stand-token' },
+          },
+        },
+      }),
+    );
+    return {
+      config,
+      requests,
+      toolCalls: () =>
+        requests
+          .filter((request) => request.method === 'tools/call')
+          .map(
+            (request) =>
+              request.params as {
+                name: string;
+                arguments: Record<string, unknown>;
+              },
+          ),
+      close: () =>
+        new Promise((resolve) => {
+          server.close(resolve);
+        }),
+    };
+  }
+
   async function until(done: () => boolean, label: string): Promise<void> {
     const deadline = Date.now() + 15_000;
     while (!done()) {
@@ -2147,16 +2228,6 @@ describe('StandScenariosSeeder', () => {
   });
 
   describe('the stub claude with sub-agents', () => {
-    type Block = { type?: string; text?: string; tool_use_id?: string };
-    const userText = (text: string): string =>
-      `${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } })}\n`;
-    const blocksOf = (line: Line): Block[] => {
-      const content = (line.message as { content?: unknown } | undefined)
-        ?.content;
-      return Array.isArray(content) ? (content as Block[]) : [];
-    };
-    const resultsOf = (lines: Line[]) =>
-      lines.filter((line) => line.type === 'result');
     const toolResultFor = (line: Line, toolUseId: unknown) =>
       blocksOf(line).some(
         (block) =>
@@ -2314,61 +2385,13 @@ describe('StandScenariosSeeder', () => {
       async (leadPrompt, memberPrompt) => {
         await seed(['command-center']);
         const stub = join(userDataRoot, 'stand-cli', 'claude');
-        const calls: { method: string; params: unknown; auth?: string }[] = [];
-        const server = createServer((request, response) => {
-          let body = '';
-          request.on('data', (chunk: Buffer) => {
-            body += chunk.toString('utf8');
-          });
-          request.on('end', () => {
-            const rpc = JSON.parse(body) as {
-              id: number;
-              method: string;
-              params: unknown;
-            };
-            calls.push({
-              method: rpc.method,
-              params: rpc.params,
-              auth: request.headers.authorization,
-            });
-            response.setHeader('content-type', 'text/event-stream');
-            response.end(
-              `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { content: [{ type: 'text', text: `started call-${calls.length}` }] } })}\n\n`,
-            );
-          });
-        });
-        await new Promise<void>((resolve) => {
-          server.listen(0, '127.0.0.1', resolve);
-        });
-        const { port } = server.address() as { port: number };
-        const config = join(userDataRoot, 'turn-mcp.json');
-        writeFileSync(
-          config,
-          JSON.stringify({
-            mcpServers: {
-              geniro: {
-                type: 'http',
-                url: `http://127.0.0.1:${port}/v1/mcp/run-1/lead`,
-                headers: { Authorization: 'Bearer stand-token' },
-              },
-            },
-          }),
-        );
+        const geniro = await openGeniroStandIn();
         try {
-          const child = spawn(stub, [...STUB_ARGV, '--mcp-config', config], {
-            stdio: ['pipe', 'pipe', 'pipe'],
-          });
-          const lines: Line[] = [];
-          let pending = '';
-          child.stdout.setEncoding('utf8');
-          child.stdout.on('data', (chunk: string) => {
-            const parts = (pending + chunk).split('\n');
-            pending = parts.pop() ?? '';
-            lines.push(...parts.map((part) => JSON.parse(part) as Line));
-          });
-          const exit = new Promise<number | null>((resolve) => {
-            child.on('exit', (code) => resolve(code));
-          });
+          const { child, lines, exit } = openStub(stub, [
+            ...STUB_ARGV,
+            '--mcp-config',
+            geniro.config,
+          ]);
           child.stdin.write(userText(STAND_STUB_PROMPTS[leadPrompt]));
           await until(
             () => resultsOf(lines).length === 1,
@@ -2377,30 +2400,25 @@ describe('StandScenariosSeeder', () => {
           child.stdin.end();
           expect(await exit).toBe(0);
 
-          const toolCalls = calls.filter(
-            (call) => call.method === 'tools/call',
-          );
           expect(
-            toolCalls.map((call) => {
-              const params = call.params as {
-                name: string;
-                arguments: { agent: string; message: string; mode: string };
-              };
-              return [
-                params.name,
-                params.arguments.agent,
-                params.arguments.message.startsWith(
+            geniro
+              .toolCalls()
+              .map((call) => [
+                call.name,
+                call.arguments.agent,
+                String(call.arguments.message).startsWith(
                   STAND_STUB_PROMPTS[memberPrompt],
                 ),
-                params.arguments.mode,
-              ];
-            }),
+                call.arguments.mode,
+              ]),
           ).toEqual([
             ['call_agent', 'builder', true, 'async'],
             ['call_agent', 'reviewer', true, 'async'],
           ]);
           expect(
-            calls.every((call) => call.auth === 'Bearer stand-token'),
+            geniro.requests.every(
+              (request) => request.auth === 'Bearer stand-token',
+            ),
           ).toBe(true);
           const launch = lines.find(
             (line) =>
@@ -2421,13 +2439,92 @@ describe('StandScenariosSeeder', () => {
             .map((block) => (block as { content?: unknown }).content);
           expect(answers).toEqual(['started call-2', 'started call-4']);
         } finally {
-          await new Promise((resolve) => {
-            server.close(resolve);
-          });
+          await geniro.close();
         }
       },
       20_000,
     );
+
+    it('hands the recording to the builder, then collects the call with await_agent when woken', async () => {
+      await seed(['command-center']);
+      const geniro = await openGeniroStandIn();
+      const stream = openStub(join(userDataRoot, 'stand-cli', 'claude'), [
+        ...STUB_ARGV,
+        '--mcp-config',
+        geniro.config,
+      ]);
+      try {
+        stream.child.stdin.write(
+          userText(STAND_STUB_PROMPTS.backgroundTeamLead),
+        );
+        await until(
+          () => resultsOf(stream.lines).length === 1,
+          "the lead's turn to end",
+        );
+        stream.child.stdin.write(userText('The builder reported.'));
+        await until(
+          () => resultsOf(stream.lines).length === 2,
+          'the call to be collected',
+        );
+        stream.child.stdin.end();
+        expect(await stream.exit).toBe(0);
+        expect(geniro.toolCalls()).toEqual([
+          {
+            name: 'call_agent',
+            arguments: {
+              agent: 'builder',
+              title: 'Record the demo video',
+              message: `${STAND_STUB_PROMPTS.backgroundTeamMember} Record the demo video.`,
+              mode: 'async',
+            },
+          },
+          { name: 'await_agent', arguments: { timeout_ms: 1000 } },
+        ]);
+        expect(resultsOf(stream.lines).map((line) => line.result)).toEqual([
+          'The builder is recording; its report comes back here.',
+          'Noted the report.',
+        ]);
+      } finally {
+        await geniro.close();
+      }
+    }, 20_000);
+
+    it('records an outcome, starts its monitor, and reports the merge on the wake without recording again', async () => {
+      await seed(['command-center']);
+      const geniro = await openGeniroStandIn();
+      const stream = openStub(join(userDataRoot, 'stand-cli', 'claude'), [
+        ...STUB_ARGV,
+        '--mcp-config',
+        geniro.config,
+      ]);
+      try {
+        stream.child.stdin.write(userText(STAND_STUB_PROMPTS.outcomeMonitor));
+        await until(
+          () => resultsOf(stream.lines).length === 1,
+          'the turn that records and watches',
+        );
+        stream.child.stdin.write(userText('Pull request #77 merged'));
+        await until(
+          () => resultsOf(stream.lines).length === 2,
+          'the answer to the wake',
+        );
+        stream.child.stdin.end();
+        expect(await stream.exit).toBe(0);
+        expect(geniro.toolCalls().map((call) => call.name)).toEqual([
+          'record_outcome',
+          'monitor',
+        ]);
+        expect(geniro.toolCalls()[1]?.arguments).toEqual({
+          command: expect.stringContaining('echo "Pull request #77 merged"'),
+          description: 'Pull request #77',
+        });
+        expect(resultsOf(stream.lines)[1]?.result).toBe(
+          'Pull request #77 merged; the worktree and its database are cleaned up.',
+        );
+      } finally {
+        await geniro.close();
+      }
+    }, 20_000);
 
     it('works a team call until the release file exists, then ends its turn', async () => {
       await seed(['command-center']);
@@ -2515,6 +2612,287 @@ describe('StandScenariosSeeder', () => {
         kind: 'task-notification',
         producer: 'session-task',
       });
+    }, 20_000);
+  });
+
+  describe('the stub claude playing a stuck or waiting member', () => {
+    const LIMIT_LINE = 'const LIMIT_MS = 45 * 60 * 1000;';
+    const release = (): void => {
+      mkdirSync(join(userDataRoot, 'working-threads'), { recursive: true });
+      writeFileSync(join(userDataRoot, 'working-threads', 'release'), '');
+    };
+    const stubPath = async (): Promise<string> => {
+      await seed(['command-center']);
+      return join(userDataRoot, 'stand-cli', 'claude');
+    };
+    const contentOf = (lines: Line[], type: string): Block[] =>
+      lines
+        .flatMap((line) => blocksOf(line))
+        .filter((block) => block.type === type);
+    const pause = (ms: number) =>
+      new Promise((resolve) => {
+        setTimeout(resolve, ms);
+      });
+    const wake =
+      '<message from="Stand close-out checks · monitor" monitor="m1">close-out checks ran</message>';
+
+    it('keeps every prompt clear of the others, so a message picks one behaviour', () => {
+      const prompts = Object.values(STAND_STUB_PROMPTS);
+      expect(
+        prompts.filter((prompt) =>
+          prompts.some((other) => other !== prompt && prompt.includes(other)),
+        ),
+      ).toEqual([]);
+    });
+
+    it.each([
+      ['monitorTeamLead', 'monitorTeamMember'],
+      ['silentTeamLead', 'silentTeamMember'],
+      ['hangingCommandTeamLead', 'hangingCommandTeamMember'],
+    ] as const)(
+      'leads a team run (%s): calls the builder alone with the %s prompt, ends its turn, and says one line when woken',
+      async (leadPrompt, memberPrompt) => {
+        const stub = await stubPath();
+        const geniro = await openGeniroStandIn();
+        const stream = openStub(stub, [
+          ...STUB_ARGV,
+          '--mcp-config',
+          geniro.config,
+        ]);
+        try {
+          stream.child.stdin.write(userText(STAND_STUB_PROMPTS[leadPrompt]));
+          await until(
+            () => resultsOf(stream.lines).length === 1,
+            "the lead's turn to end",
+          );
+          stream.child.stdin.write(userText('The builder stalled.'));
+          await until(
+            () => resultsOf(stream.lines).length === 2,
+            'the answer to the wake',
+          );
+          stream.child.stdin.end();
+          expect(await stream.exit).toBe(0);
+          expect(geniro.toolCalls()).toEqual([
+            {
+              name: 'call_agent',
+              arguments: {
+                agent: 'builder',
+                title: expect.any(String),
+                message: expect.stringMatching(
+                  new RegExp(`^${STAND_STUB_PROMPTS[memberPrompt]} `),
+                ),
+                mode: 'async',
+              },
+            },
+          ]);
+          expect(resultsOf(stream.lines)[1]?.result).toBe(
+            'Got it — The builder stalled.',
+          );
+        } finally {
+          await geniro.close();
+        }
+      },
+      20_000,
+    );
+
+    it('starts a close-out monitor, ends its turn, and reports on the monitor wake alone', async () => {
+      const stub = await stubPath();
+      const geniro = await openGeniroStandIn();
+      const stream = openStub(stub, [
+        ...STUB_ARGV,
+        '--mcp-config',
+        geniro.config,
+      ]);
+      try {
+        stream.child.stdin.write(
+          userText(
+            `${STAND_STUB_PROMPTS.monitorTeamMember} Run the close-out checks.`,
+          ),
+        );
+        await until(
+          () => resultsOf(stream.lines).length === 1,
+          "the member's turn to end",
+        );
+        const calls = geniro.toolCalls();
+        expect(calls).toEqual([
+          {
+            name: 'monitor',
+            arguments: {
+              command: expect.any(String),
+              description: 'Stand close-out checks',
+              timeout_ms: 45 * 60 * 1000,
+            },
+          },
+        ]);
+        release();
+        expect(
+          execFileSync('/bin/sh', ['-c', String(calls[0]?.arguments.command)], {
+            encoding: 'utf8',
+            timeout: 10_000,
+          }),
+        ).toBe('close-out checks ran\n');
+
+        stream.child.stdin.write(userText('How is it going?'));
+        await until(
+          () => resultsOf(stream.lines).length === 2,
+          'the answer to a message that is not the wake',
+        );
+        stream.child.stdin.write(userText(wake));
+        expect(await stream.exit).toBe(0);
+        expect(resultsOf(stream.lines).map((line) => line.result)).toEqual([
+          'Waiting for the checks to finish.',
+          'Got it — How is it going?',
+          'Checks passed.',
+        ]);
+
+        const woken = openStub(stub, [
+          ...STUB_ARGV,
+          '--mcp-config',
+          geniro.config,
+          '--resume',
+          'a-new-process',
+        ]);
+        woken.child.stdin.write(userText(wake));
+        expect(await woken.exit).toBe(0);
+        expect(resultsOf(woken.lines).map((line) => line.result)).toEqual([
+          'Checks passed.',
+        ]);
+      } finally {
+        await geniro.close();
+      }
+    }, 20_000);
+
+    it('says one line and then prints nothing until the release, acknowledging an interrupt', async () => {
+      const stream = openStub(await stubPath());
+      stream.child.stdin.write(userText(STAND_STUB_PROMPTS.silentTeamMember));
+      await until(
+        () => contentOf(stream.lines, 'text').length === 1,
+        "the member's one line",
+      );
+      stream.child.stdin.write(
+        `${JSON.stringify({ type: 'control_request', request_id: 'interrupt-1', request: { subtype: 'interrupt' } })}\n`,
+      );
+      await until(
+        () => stream.lines.some((line) => line.type === 'control_response'),
+        'the interrupt to be acknowledged',
+      );
+      const printed = stream.lines.length;
+      await pause(1_200);
+      expect(stream.lines).toHaveLength(printed);
+      expect(contentOf(stream.lines, 'tool_use')).toEqual([]);
+
+      release();
+      expect(await stream.exit).toBe(0);
+      expect(resultsOf(stream.lines).map((line) => line.result)).toEqual([
+        'Done: the work is in.',
+      ]);
+    }, 20_000);
+
+    it('leaves one Bash call unanswered until the release, then answers it and reports', async () => {
+      const stream = openStub(await stubPath());
+      stream.child.stdin.write(
+        userText(STAND_STUB_PROMPTS.hangingCommandTeamMember),
+      );
+      await until(
+        () => contentOf(stream.lines, 'tool_use').length === 1,
+        'the command to open',
+      );
+      await pause(1_200);
+      const [call] = contentOf(stream.lines, 'tool_use');
+      expect(call?.name).toBe('Bash');
+      expect(call?.input?.command).toBe('sleep 100000 # stand hang');
+      expect(contentOf(stream.lines, 'tool_result')).toEqual([]);
+      expect(resultsOf(stream.lines)).toEqual([]);
+
+      release();
+      expect(await stream.exit).toBe(0);
+      expect(
+        contentOf(stream.lines, 'tool_result').map(
+          (block) => block.tool_use_id,
+        ),
+      ).toEqual([call?.id]);
+      expect(resultsOf(stream.lines).map((line) => line.result)).toEqual([
+        'Done: the work is in.',
+      ]);
+    }, 20_000);
+
+    it.each(['silentTeamMember', 'hangingCommandTeamMember'] as const)(
+      'reports at once when %s is started again after being stopped',
+      async (prompt) => {
+        const stub = await stubPath();
+        const first = openStub(stub, [...STUB_ARGV, '--session-id', 'call-1']);
+        first.child.stdin.write(userText(STAND_STUB_PROMPTS[prompt]));
+        await until(
+          () => first.lines.some((line) => line.type === 'assistant'),
+          'the member to start',
+        );
+        first.child.kill('SIGTERM');
+        await first.exit;
+
+        const second = openStub(stub, [...STUB_ARGV, '--resume', 'call-1']);
+        second.child.stdin.write(userText('Continue where you left off.'));
+        expect(await second.exit).toBe(0);
+        expect(second.lines[0]?.session_id).toBe('call-1');
+        expect(resultsOf(second.lines).map((line) => line.result)).toEqual([
+          'Continued after the resume.',
+        ]);
+      },
+      20_000,
+    );
+
+    it('reports at once when the same conversation is started afresh, and leaves every other process alone', async () => {
+      const stub = await stubPath();
+      const geniro = await openGeniroStandIn();
+      const config = ['--mcp-config', geniro.config];
+      try {
+        const first = openStub(stub, [...STUB_ARGV, ...config]);
+        first.child.stdin.write(userText(STAND_STUB_PROMPTS.silentTeamMember));
+        await until(
+          () => first.lines.some((line) => line.type === 'assistant'),
+          'the member to start',
+        );
+        first.child.kill('SIGTERM');
+        await first.exit;
+
+        const fresh = openStub(stub, [...STUB_ARGV, ...config]);
+        fresh.child.stdin.write(
+          userText(`${STAND_STUB_PROMPTS.silentTeamMember} Read the log.`),
+        );
+        expect(await fresh.exit).toBe(0);
+        expect(resultsOf(fresh.lines).map((line) => line.result)).toEqual([
+          'Continued after the resume.',
+        ]);
+
+        const other = openStub(stub, [...STUB_ARGV, '--resume', 'elsewhere']);
+        other.child.stdin.write(userText(STAND_STUB_PROMPTS.teamMember));
+        await until(
+          () => contentOf(other.lines, 'tool_use').length === 1,
+          'an unmarked conversation to play its prompt',
+        );
+        expect(resultsOf(other.lines)).toEqual([]);
+        other.child.kill('SIGTERM');
+        await other.exit;
+      } finally {
+        await geniro.close();
+      }
+    }, 20_000);
+
+    it('stops waiting by itself at the limit, with no release', async () => {
+      const stub = await stubPath();
+      const source = readFileSync(stub, 'utf8');
+      expect(source).toContain(LIMIT_LINE);
+      const short = join(userDataRoot, 'stand-cli', 'claude-short');
+      writeFileSync(
+        short,
+        source.replace(LIMIT_LINE, 'const LIMIT_MS = 700;'),
+        { mode: 0o755 },
+      );
+      const stream = openStub(short);
+      stream.child.stdin.write(userText(STAND_STUB_PROMPTS.silentTeamMember));
+      expect(await stream.exit).toBe(0);
+      expect(resultsOf(stream.lines).map((line) => line.result)).toEqual([
+        'Done: the work is in.',
+      ]);
     }, 20_000);
   });
 

@@ -21,7 +21,14 @@ import { useThreadOverride } from './thread-ui-memory';
  * translates it before anything is drawn.
  */
 export type BlockStatus =
-  'queued' | 'running' | 'waiting' | 'done' | 'error' | 'stopped' | 'untracked';
+  | 'queued'
+  | 'running'
+  | 'waiting'
+  | 'stalled'
+  | 'done'
+  | 'error'
+  | 'stopped'
+  | 'untracked';
 
 /**
  * How the body of an OPEN collapsible {@link BlockShell} folds its block back —
@@ -41,6 +48,7 @@ export const RUN_STATUS_OF: Record<BlockStatus, RunStatusKind> = {
   queued: 'queued',
   running: 'running',
   waiting: 'monitoring',
+  stalled: 'stalled',
   done: 'completed',
   error: 'failed',
   stopped: 'cancelled',
@@ -253,6 +261,7 @@ export function WorkRow({
   figures,
   state,
   actions,
+  notice,
   fold,
   children,
   className,
@@ -272,6 +281,8 @@ export function WorkRow({
   state?: React.ReactNode;
   /** Buttons at the row's end, beside the state. Never with `fold`. */
   actions?: React.ReactNode;
+  /** A line of its own under the header, open or folded: what needs the user here. */
+  notice?: React.ReactNode;
   fold?: WorkRowFold;
   /** The body the fold reveals; the row's own content when it has no fold. */
   children?: React.ReactNode;
@@ -390,6 +401,7 @@ export function WorkRow({
         )}
         {hasFigures ? <PhoneLineBreak className="max-sm:order-2" /> : null}
       </div>
+      {notice}
       {fold !== undefined && open ? (
         <BlockCollapseContext.Provider value={fold.onCollapse}>
           <div data-slot="work-row-body" className={WORK_ROW_BODY_CLASS}>

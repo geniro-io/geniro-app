@@ -111,6 +111,19 @@ describe('activeSpansFrom', () => {
     expect(spans).toEqual([{ startMs: T0 + 100_000, endMs: T0 + 130_000 }]);
   });
 
+  it('counts what a turn had worked as soon as another one goes on with it, before that one ends', () => {
+    const resumed = [
+      status('builder', 0, 'running'),
+      status('builder', 600, 'running'),
+    ];
+    expect(activeSpansFrom(resumed)).toEqual([
+      { startMs: T0, endMs: T0 + 600_000 },
+    ]);
+    expect(activeSpansFrom([...resumed, done('builder', 630)])).toEqual([
+      { startMs: T0, endMs: T0 + 630_000 },
+    ]);
+  });
+
   it('reaches back by the CLI’s own duration for a turn with no running row', () => {
     expect(activeSpansFrom([done('qa', 100, 30_000)])).toEqual([
       { startMs: T0 + 70_000, endMs: T0 + 100_000 },

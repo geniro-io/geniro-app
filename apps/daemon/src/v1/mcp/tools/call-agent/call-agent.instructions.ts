@@ -26,7 +26,7 @@ export function callAgentInstructions(
     // for it, the turn ending is not the call ending.
     (answeringACall ? `${ANSWERING_A_CALL} ${ANSWERING_WITH_CALLS_OUT} ` : '') +
     'Use sync only when you cannot take your next step without the answer and expect it quickly. ' +
-    'A sync call that outlasts one tool call\'s window answers {"status":"pending"} with its call_id — not a failure: the call carries on, and you collect it with await_agent. ' +
+    'A sync call that outlasts one tool call\'s window answers {"status":"pending"} with its call_id — not a failure: the call carries on, and you collect it with await_agent. {"status":"stalled"} means the callee has produced nothing for a long time: its note says how to go on. ' +
     'An envelope of {"status":"question",...} means the callee PAUSED to ask you something: answer it with answer_agent ' +
     'only when your role/context makes you confident; otherwise ask the user yourself and relay their answer. ' +
     'A question envelope\'s "artifacts" names the pages it is about: when you ask the user, pass their artifact_id values in ask_user_question\'s artifacts so the card shows them. ' +

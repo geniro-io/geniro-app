@@ -390,6 +390,7 @@ import {
   poolSwitchNotice,
   RESTART_TRANSCRIPT_LEAD,
 } from '../utils/agent-pool';
+import { CALLEE_TURN_SILENCE_MS, openToolLabel } from '../utils/call-activity';
 import { probeCallEndpoint } from '../utils/call-endpoint-self-check';
 import { callFolderPath, callTurnFolder } from '../utils/call-folder';
 import {
@@ -468,6 +469,11 @@ const NODE_OUTCOMES: ReadonlySet<string> = new Set<NodeOutcome>([
   'cancelled',
   'skipped',
 ]);
+
+/** What a callee produces that becomes no row of its own until it is whole. */
+const SPEAKS_WITHOUT_A_ROW: ReadonlySet<AgentEvent['type']> = new Set<
+  AgentEvent['type']
+>(['text_delta', 'reasoning_delta', 'thinking_progress', 'tool_compose']);
 
 /**
  * How many times one call may be continued inside itself after its callee
@@ -3225,6 +3231,26 @@ export class TeamExecutorService
     );
   }
 
+  /** The user's press on a stalled call: go on with it, or stop it. */
+  async settleStalledCall(
+    runId: string,
+    memberId: string,
+    callId: string,
+    choice: 'stop' | 'resume',
+  ): Promise<void> {
+    assertTeamRun(await this.runDao.getById(runId, this.em.fork()), runId);
+    switch (this.callBroker.settleStall(runId, memberId, callId, choice)) {
+      case 'not_running':
+        throw callNotRunning();
+      case 'not_stalled':
+        throw new ConflictException(
+          'CALL_NOT_STALLED',
+          'this agent is working again, so there is nothing to stop or resume',
+        );
+      case 'done':
+    }
+  }
+
   /** The refusals every message into a team run shares, whatever it targets. */
   private async assertRunTakesMessage(
     em: EntityManager,
@@ -4537,6 +4563,7 @@ export class TeamExecutorService
         null,
         null,
         this.backgroundWork.newestShellOpenedAt(run.id),
+        this.callBroker.callsWaiting(run.id),
       ),
     );
   }
@@ -5829,6 +5856,8 @@ export class TeamExecutorService
      * Bounded by the per-run turn cap and freed with the run's closure.
      */
     const cancelledCalls = new Set<string>();
+    /** Calls whose stalled turn is being stopped to go on, and what they go on with. */
+    const callResumes = new Map<string, { prompt: string; note: string }>();
     // The run's lead — where the seed goes, and where a follow-up goes while
     // the run is live.
     const leadIds = new Set<string>(run.lead === null ? [] : [run.lead]);
@@ -6112,17 +6141,18 @@ export class TeamExecutorService
      */
     const leftForBoot = (): boolean => this.shuttingDown && !stoppedByUser;
     /**
-     * A turn the shutdown cancelled ahead of an update or a restart keeps its
-     * row, which carries its usage, marked so nothing reads it as a Stop.
+     * A turn cancelled to go on — by the shutdown ahead of an update or a
+     * restart, or by a Resume press on its stalled call — keeps its row, which
+     * carries its usage, marked so nothing reads it as a Stop.
      */
     const markedForContinuation = (
       event: AgentEvent,
       mapped: MappedItem | null,
+      resumed = false,
     ): MappedItem | null =>
       mapped !== null &&
       event.type === 'turn_cancelled' &&
-      leftForBoot() &&
-      this.shutdownContinues
+      (resumed || (leftForBoot() && this.shutdownContinues))
         ? { ...mapped, payload: { ...mapped.payload, continues: true } }
         : mapped;
     let runFinished = false;
@@ -6936,6 +6966,7 @@ export class TeamExecutorService
           callId,
           offTurn: true,
         });
+        this.callBroker.noteOffTurnWork(runId);
         return;
       }
       const status = (await this.nodeStateDao.getByRunNode(runId, memberId, em))
@@ -6987,6 +7018,7 @@ export class TeamExecutorService
         return;
       }
       this.offTurnNodes.delete(sessionKey);
+      this.callBroker.noteOffTurnWork(runId);
       try {
         await writeStretchEnding(held, endedByRow);
       } finally {
@@ -7774,6 +7806,9 @@ export class TeamExecutorService
         // Geniro's copy is ready (D13, D19).
         ...(mcpDisabled.length > 0 ? { mcpDisabled } : {}),
         ...(mcpGateway.length > 0 ? { mcpGateway } : {}),
+        ...(callContext === undefined
+          ? {}
+          : { silenceDeadlineMs: CALLEE_TURN_SILENCE_MS }),
         ...(mcpAllowed !== undefined ? { mcpAllowed } : {}),
       };
       // This turn's compaction, until the row recording it is written — the
@@ -7811,6 +7846,18 @@ export class TeamExecutorService
           (event.type === 'text' || event.type === 'text_delta')
         ) {
           this.callBroker.noteOwnerReplying(runId, caller);
+        }
+        if (callContext !== undefined) {
+          if (event.type === 'turn_held') {
+            this.callBroker.noteCalleeTurnHeld(
+              runId,
+              callContext.callId,
+              event.open,
+              event.unit ?? 'agent',
+            );
+          } else if (SPEAKS_WITHOUT_A_ROW.has(event.type)) {
+            this.callBroker.noteCalleeActivity(runId, callContext.callId);
+          }
         }
         const arrived = terminalStatus(event);
         const ended =
@@ -8461,7 +8508,11 @@ export class TeamExecutorService
           }
           this.backgroundWork.record(runId, event, node.id);
           this.trackExecuteCall(runId, node.id, event);
-          const mapped = markedForContinuation(event, mapEventToItem(event));
+          const mapped = markedForContinuation(
+            event,
+            mapEventToItem(event),
+            callContext !== undefined && callResumes.has(callContext.callId),
+          );
           // A compaction the agent finished: stamped onto its summary, or
           // written on its own ahead of this row — nothing else records one.
           forgetNotesNotSeen(event);
@@ -8534,6 +8585,16 @@ export class TeamExecutorService
                     runId,
                     callContext.callId,
                     event.id,
+                    {
+                      label: openToolLabel(
+                        event.name,
+                        event.input,
+                        HOST_MCP_SERVER_NAME,
+                      ),
+                      delegate: this.adapterFor(node.agent)
+                        .getConfig()
+                        .subagents.launchToolNames.includes(event.name),
+                    },
                   );
                 } else if (event.type === 'tool_result') {
                   this.callBroker.noteCalleeToolFinished(
@@ -8557,6 +8618,7 @@ export class TeamExecutorService
                       runId,
                       callContext.callId,
                       unit,
+                      { label: 'a background sub-agent', delegate: true },
                     );
                   } else if (
                     event.backgroundOpen === false ||
@@ -10282,7 +10344,7 @@ export class TeamExecutorService
         // the run's active-turn cap for minutes before anything of its own
         // could have been produced, and a window armed at the call would
         // report a callee that had not begun.
-        this.callBroker.noteCalleeActivity(runId, callId);
+        this.callBroker.noteCalleeTurnStarted(runId, callId);
         try {
           const teamMember = nodesById.get(callee.id);
           persistTurnStart(
@@ -10474,12 +10536,37 @@ export class TeamExecutorService
                 contextWindowTokens: reading.window,
               };
               handedOn =
-                status !== 'completed' && leftForBoot()
+                (status !== 'completed' && leftForBoot()) ||
+                callResumes.has(callId)
                   ? false
                   : (handsOn?.(result, settledCall.madeToolCalls) ?? false);
               // Decided before the ending is written, for the turn-start
               // catch's reason: a handed-on attempt's call has no ending yet.
               if (handedOn) {
+                return;
+              }
+              const resumed = callResumes.get(callId);
+              callResumes.delete(callId);
+              if (
+                resumed !== undefined &&
+                status !== 'completed' &&
+                !callStopped()
+              ) {
+                // The silent process must not serve the turn that goes on.
+                this.sessions.retire(
+                  callSessionKey(runId, conversationId),
+                  'its stalled call was resumed',
+                );
+                this.callBroker.noteCalleeHandedOn(runId, callId);
+                hold = Promise.resolve({
+                  kind: 'wake',
+                  ...resumed,
+                  // With no session to resume, the brief goes with the note.
+                  prompt:
+                    (sessionId ?? resumeSessionId) === null
+                      ? `${prompt}\n\n${resumed.prompt}`
+                      : resumed.prompt,
+                });
                 return;
               }
               if (handsOn !== null) {
@@ -11798,6 +11885,21 @@ export class TeamExecutorService
             const subTurn = subTurns.get(callId);
             subTurn?.handle.cancel();
             return subTurn !== undefined;
+          },
+          monitorsOf: (caller) =>
+            this.monitors?.stillRunning(runId, caller) ?? [],
+          resumeCallee: (callId, release) => {
+            const subTurn = subTurns.get(callId);
+            if (
+              subTurn === undefined ||
+              cancelRequested ||
+              cancelledCalls.has(callId)
+            ) {
+              return false;
+            }
+            callResumes.set(callId, release);
+            subTurn.handle.cancel();
+            return true;
           },
           messageCallee: (callId, text) => {
             const subTurn = subTurns.get(callId);

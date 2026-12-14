@@ -171,6 +171,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     shellsOpen: 0,
     subagentsOut: 0,
     monitorsOpen: 0,
+    callsWaiting: false,
     newestShellOpenedAt: null,
     title: null,
     agentKind: 'claude',

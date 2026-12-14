@@ -19,6 +19,8 @@ function row(over: Partial<WorkingAgentRow>): WorkingAgentRow {
     state: 'working',
     departure: null,
     waitingFor: [],
+    stoppedAt: null,
+    stalledIn: null,
     startedAt: Date.now() - 695_000,
     clocks: [],
     ...over,
@@ -123,6 +125,31 @@ export const OnlyWaiting: Story = {
   args: {
     rows: [row({ state: 'waiting', waitingFor: ['QA'] })],
   },
+};
+
+/** One agent on a monitor and one that stopped printing inside a command. */
+export const WaitingAndStalled: Story = {
+  args: {
+    rows: [
+      row({
+        state: 'waiting',
+        waitingFor: ['“Close-out checks (5 worktrees)”'],
+        stoppedAt: Date.now() - 39 * 60_000,
+      }),
+      row({
+        conversationId: 'call-8',
+        callId: 'call-8',
+        callIds: ['call-8'],
+        callee: 'QA',
+        calleeKey: 'qa',
+        title: 'Run the export tests',
+        state: 'stalled',
+        stoppedAt: Date.now() - 32 * 60_000,
+        stalledIn: 'running pnpm test',
+      }),
+    ],
+  },
+  play: pinPanel,
 };
 
 export const UnseenFailure: Story = {

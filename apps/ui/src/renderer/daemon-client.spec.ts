@@ -680,6 +680,17 @@ describe('parseRunStatus — the run_status twin', () => {
     ).not.toHaveProperty('monitorsOpen');
   });
 
+  it('carries whether a team’s calls only wait, false included, and drops what is not a boolean', () => {
+    for (const callsWaiting of [true, false]) {
+      expect(
+        parseRunStatus({ runId: 'r1', status: null, callsWaiting }),
+      ).toMatchObject({ callsWaiting });
+    }
+    expect(
+      parseRunStatus({ runId: 'r1', status: null, callsWaiting: 1 }),
+    ).not.toHaveProperty('callsWaiting');
+  });
+
   it('carries which announced pull requests the run opened, reading a missing mark as touched', () => {
     const ref = (number: number) => ({
       owner: 'o',

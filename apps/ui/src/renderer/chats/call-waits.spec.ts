@@ -52,6 +52,7 @@ const call = (over: Partial<RunCallState>): RunCallState => ({
   status: 'running',
   queued: false,
   member: null,
+  activity: null,
   ...over,
 });
 

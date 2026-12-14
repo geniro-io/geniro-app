@@ -345,6 +345,7 @@ describe('isSettledRunStatus', () => {
     'running',
     'held',
     'monitoring',
+    'stalled',
     'needs-input',
     'untracked',
   ];
@@ -527,6 +528,17 @@ describe('a monitor still running after its turn', () => {
     }
   });
 
+  it('reads a running team whose calls only wait over its open live plane, and nothing else so', () => {
+    const team = { ...settled, streaming: true, callsWaiting: true };
+    expect(displayRunStatus({ ...team, status: 'running' })).toBe('monitoring');
+    expect(
+      displayRunStatus({ ...team, status: 'running', subagentRunning: true }),
+    ).toBe('running');
+    expect(displayRunStatus({ ...team, status: 'cancelled' })).toBe(
+      'cancelled',
+    );
+  });
+
   it('is neither settled nor working', () => {
     expect(isSettledRunStatus('monitoring')).toBe(false);
     expect(isWorkingRunStatus('monitoring')).toBe(false);
@@ -541,6 +553,8 @@ describe('runRowStatus', () => {
     shellsOpen: 0,
     subagentsOut: 0,
     monitorsOpen: 0,
+    callsWaiting: false,
+    rootsWorking: 0,
     ...over,
   });
 
@@ -575,6 +589,19 @@ describe('runRowStatus', () => {
 
   it('reads a running row as running', () => {
     expect(runRowStatus(row({ status: 'running' }))).toBe('running');
+  });
+
+  it('reads a team whose calls only wait on monitors as a chat waiting on one, until a lead works', () => {
+    const waiting = {
+      status: 'running',
+      monitorsOpen: 1,
+      callsWaiting: true,
+    } as const;
+    expect(runRowStatus(row(waiting))).toBe('monitoring');
+    expect(runRowStatus(row({ ...waiting, rootsWorking: 1 }))).toBe('running');
+    expect(runRowStatus(row({ ...waiting, awaiting: 'question' }))).toBe(
+      'needs-input',
+    );
   });
 
   it('keeps a failed run failed with a monitor out', () => {

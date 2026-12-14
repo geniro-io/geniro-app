@@ -39,6 +39,8 @@ const THREAD: ChatSearchThread = {
   status: 'completed',
   awaiting: null,
   monitorsOpen: 0,
+  callsWaiting: false,
+  rootsWorking: 0,
   title: 'Billing',
   agentKind: 'claude',
   teamId: 'dev-team',

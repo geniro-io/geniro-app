@@ -11,6 +11,8 @@ import {
   AgentApprovalProbeSchema,
   AgentOptionSpecSchema,
   AutoCompactPercentSchema,
+  type CallActivity,
+  type CallWait,
   ChatApprovalModeSchema,
   ChatTotalsWireSchema,
   ContextMemoryFileSchema,
@@ -1976,6 +1978,15 @@ export interface CallSettledResult {
  * both worse: an `error` reads to a model as the call having gone wrong, and an
  * `ok` with no text reads as a callee that finished having said nothing.
  */
+/** `CallActivity` as a call tool's envelope carries it. */
+export interface CalleeActivityWire {
+  state: CallActivity['state'];
+  since: string;
+  doing?: string;
+  waits_for?: CallWait[];
+  last_output_at: string | null;
+}
+
 export type CallEnvelope =
   | { status: 'ok'; result: unknown }
   | {
@@ -2023,8 +2034,14 @@ export type CallEnvelope =
       call_id: string;
       /** The callee member id still working on it. */
       agent: string;
+      /** What the callee is doing meanwhile; absent once its turn is over. */
+      callee?: CalleeActivityWire;
       /** Every call a wait over ALL of the caller's calls is still waiting on. */
-      waiting_on?: { call_id: string; agent: string }[];
+      waiting_on?: {
+        call_id: string;
+        agent: string;
+        callee?: CalleeActivityWire;
+      }[];
       /**
        * Why the wait ended before its callee did, when it was not the
        * caller's own `timeout_ms`: `user_message` — the user wrote to the
@@ -2033,8 +2050,18 @@ export type CallEnvelope =
        * unread until the callee finished.
        */
       interrupted?: 'user_message';
-      /** The sentence telling the caller what to do about `interrupted`. */
+      /** What the callee is doing, or what to do about `interrupted`. */
       note?: string;
+    }
+  | {
+      /** The callee's turn is open and has produced nothing for too long. */
+      status: 'stalled';
+      call_id: string;
+      agent: string;
+      callee: CalleeActivityWire;
+      note: string;
+      /** {@link CallEnvelope} `question`'s: the call whose wait this ended. */
+      still_running?: string;
     };
 
 /**
@@ -3070,6 +3097,17 @@ export interface RunCallCapability {
   turnBlocked?(caller: string, blocked: boolean): void;
   /** Stop a conversation's monitors — its call is being cancelled. */
   stopMonitors?(caller: string): void;
+  /** The monitors a conversation has running, for what its call waits on. */
+  monitorsOf?(caller: string): { description: string; startedAt: string }[];
+  /**
+   * Stop the turn of ONE running call and open another inside the same call,
+   * in the same conversation, with `release`'s prompt — what a Resume press on
+   * a stalled call does. False when it has no turn to stop.
+   */
+  resumeCallee?(
+    callId: string,
+    release: { prompt: string; note: string },
+  ): boolean;
   /** A callee conversation's call is now held — output waiting for it can go. */
   callHeld?(caller: string): void;
   /**

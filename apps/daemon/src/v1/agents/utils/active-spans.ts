@@ -78,7 +78,13 @@ export function activeSpansFrom(
     const key = `${row.memberId ?? ''}\u0000${payloadString(body, 'callId') ?? ''}`;
     if (row.kind === 'status') {
       const status = asRecord(body)?.status;
-      if (status === 'running' && !runningSince.has(key)) {
+      if (status === 'running') {
+        // A turn going on in another one, its process replaced: what it worked
+        // so far counts now, not only once the later turn ends.
+        const since = runningSince.get(key);
+        if (since !== undefined && since < at) {
+          spans.push({ startMs: since, endMs: at });
+        }
         runningSince.set(key, at);
       } else if (
         status === 'completed' ||

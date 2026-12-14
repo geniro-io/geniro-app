@@ -35,6 +35,7 @@ const call = (over: Partial<RunCallState> = {}): RunCallState => ({
   status: 'running',
   queued: false,
   member: null,
+  activity: null,
   ...over,
 });
 
@@ -53,7 +54,7 @@ const block = (over: Partial<CallBlockEntry> = {}): CallBlockEntry =>
     title: 'Fix the drop zone',
     status: 'running',
     result: null,
-    stalled: false,
+    stalled: null,
     ...over,
   }) as CallBlockEntry;
 
@@ -305,16 +306,83 @@ describe('workingAgentRows', () => {
     });
   });
 
-  it('reads an open block its daemon marked stalled as quiet', () => {
+  it('reads an open block its daemon marked stalled as stalled, since when and in what', () => {
     const rows = rowsOf({
       calls: [call({ callId: 'call-1' })],
       blocks: {
-        open: [block({ stalled: true })],
+        open: [
+          block({
+            stalled: {
+              since: '2026-11-08T12:10:00.000Z',
+              doing: 'running pnpm test',
+            },
+          }),
+        ],
         drawn: new Set(['call-1']),
       },
     });
 
-    expect(stateOf(rows, 'call-1')).toBe('quiet');
+    expect(rows[0]).toMatchObject({
+      state: 'stalled',
+      stoppedAt: Date.parse('2026-11-08T12:10:00.000Z'),
+      stalledIn: 'running pnpm test',
+    });
+  });
+
+  it('reads a block whose turn ended on a monitor as waiting for it, since that turn ended', () => {
+    const rows = rowsOf({
+      calls: [call()],
+      blocks: {
+        open: [
+          block({
+            waiting: {
+              monitors: ['Close-out checks'],
+              since: '2026-11-08T12:09:00.000Z',
+            },
+          }),
+        ],
+        drawn: new Set(['call-1']),
+      },
+    });
+
+    expect(rows[0]).toMatchObject({
+      state: 'waiting',
+      waitingFor: ['“Close-out checks”'],
+      stoppedAt: Date.parse('2026-11-08T12:09:00.000Z'),
+    });
+  });
+
+  it('takes the daemon’s word for a running call with no card on the page', () => {
+    const since = '2026-11-08T12:09:00.000Z';
+    const rowFor = (activity: RunCallState['activity']) =>
+      rowsOf({
+        calls: [call({ activity })],
+        blocks: { open: [], drawn: new Set() },
+      })[0];
+
+    expect(rowFor(null)?.state).toBe('working');
+    expect(
+      rowFor({
+        state: 'waiting',
+        since,
+        doing: null,
+        waitsFor: [{ kind: 'monitor', what: 'The deploy', since }],
+        lastOutputAt: since,
+      }),
+    ).toMatchObject({
+      state: 'waiting',
+      waitingFor: ['“The deploy”'],
+      stoppedAt: Date.parse(since),
+    });
+    expect(
+      rowFor({
+        state: 'stalled',
+        since,
+        doing: 'running pnpm test',
+        waitsFor: [],
+        lastOutputAt: since,
+      }),
+    ).toMatchObject({ state: 'stalled', stalledIn: 'running pnpm test' });
   });
 
   it('carries the clock of every call a chain folds into its row', () => {
@@ -438,6 +506,8 @@ function rowIn(
     state,
     departure: null,
     waitingFor: [],
+    stoppedAt: null,
+    stalledIn: null,
     startedAt: null,
     clocks: [],
   };
@@ -456,10 +526,13 @@ describe('workingAgentsSummary', () => {
     ).toBe('2 working · 1 queued · 1 finished · 1 failed');
   });
 
-  it('counts a quiet agent as working and leaves out a state there is none of', () => {
-    expect(workingAgentsSummary([rowIn('call-1', 'A', 'quiet')])).toBe(
-      '1 working',
-    );
+  it('counts a stalled agent apart from the working ones', () => {
+    expect(
+      workingAgentsSummary([
+        rowIn('call-1', 'A', 'stalled'),
+        rowIn('call-2', 'B', 'working'),
+      ]),
+    ).toBe('1 working · 1 stalled');
   });
 
   it('is empty with no rows', () => {

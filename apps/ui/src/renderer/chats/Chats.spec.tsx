@@ -206,6 +206,8 @@ const teamApi = vi.hoisted(() => ({
   dismissTeamAction: vi.fn(),
   discardTeamChat: vi.fn(),
   startTeamChat: vi.fn(),
+  resumeStalledTeamCall: vi.fn(),
+  stopStalledTeamCall: vi.fn(),
 }));
 const capabilitiesApi = vi.hoisted(() => ({ getCapabilities: vi.fn() }));
 // There is no terminal panel to stub any more: the daemon resolves an
@@ -507,6 +509,7 @@ const run1: ChatRun = {
   shellsOpen: 0,
   subagentsOut: 0,
   monitorsOpen: 0,
+  callsWaiting: false,
   newestShellOpenedAt: null,
   title: 'My chat',
   agentKind: 'claude',
@@ -5828,6 +5831,7 @@ describe('Chats — a team thread re-opened after more than a page of new rows',
     status: endedAt === null ? 'running' : 'completed',
     queued: false,
     member: null,
+    activity: null,
   });
 
   const liveRows = (container: HTMLElement): HTMLElement[] => [
@@ -6693,6 +6697,7 @@ describe('Chats team runs', () => {
     shellsOpen: 0,
     subagentsOut: 0,
     monitorsOpen: 0,
+    callsWaiting: false,
     newestShellOpenedAt: null,
     title: 'Review team',
     agentKind: null,
@@ -6759,6 +6764,41 @@ describe('Chats team runs', () => {
       createdAt: 'now',
     };
   }
+
+  it('reads a team whose open calls only wait on a monitor as a chat on one: row and header, until a lead works', async () => {
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    const { client, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+    const row = (): HTMLElement | undefined =>
+      [
+        ...container.querySelectorAll<HTMLElement>(
+          'aside li[draggable="true"]',
+        ),
+      ].find((el) => el.textContent?.includes('Review team'));
+    const pill = (): string | null | undefined =>
+      container.querySelector('h2')?.parentElement?.textContent;
+    notify.mockClear();
+
+    await act(async () => {
+      emitRunStatus({ runId: 'w1', status: null, rootsWorking: 0 });
+      emitRunStatus({ runId: 'w1', status: null, monitorsOpen: 1 });
+    });
+    expect(rowStatus(row())).toContain('running');
+
+    await act(async () => {
+      emitRunStatus({ runId: 'w1', status: null, callsWaiting: true });
+    });
+    expect(rowStatus(row())).toContain('monitoring');
+    expect(row()?.textContent).toContain('on a monitor');
+    expect(pill()).toContain('On a monitor');
+
+    await act(async () => {
+      emitRunStatus({ runId: 'w1', status: null, rootsWorking: 1 });
+    });
+    expect(rowStatus(row())).toContain('running');
+    expect(pill()).not.toContain('On a monitor');
+  });
 
   it('a team run’s ring offers no Compact now', async () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
@@ -6946,6 +6986,49 @@ describe('Chats team runs', () => {
 
     expect(reads()).toBe(before + 1);
   });
+
+  it.each([
+    ['Resume', teamApi.resumeStalledTeamCall, teamApi.stopStalledTeamCall],
+    ['Stop call', teamApi.stopStalledTeamCall, teamApi.resumeStalledTeamCall],
+  ])(
+    '%s on a stalled call asks the daemon for exactly that',
+    async (label, asked, other) => {
+      asked.mockReset().mockResolvedValue({ callId: 'call-5' });
+      other.mockReset();
+      teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'Review team');
+      await act(async () => {
+        emitItem({
+          ...wfItem(5, 'call_started', 'orch'),
+          payload: { callId: 'call-5', calleeNodeId: 'helper', mode: 'async' },
+          inCall: '',
+        });
+        emitItem({
+          ...wfItem(6, 'system', 'orch'),
+          payload: {
+            callId: 'call-5',
+            callerNodeId: 'orch',
+            calleeNodeId: 'helper',
+            stalledCall: true,
+            silentSince: '2026-12-14T09:00:00.000Z',
+          },
+          inCall: '',
+        });
+      });
+      const button = [...container.querySelectorAll('button')].find(
+        (el) => el.textContent === label,
+      );
+      await act(async () => {
+        button?.click();
+      });
+      expect(asked.mock.calls).toEqual([
+        [{ runId: 'w1', memberId: 'helper', callId: 'call-5' }],
+      ]);
+      expect(other).not.toHaveBeenCalled();
+    },
+  );
 
   it('stands the header clock still through a paused stretch the daemon serves', async () => {
     // The coder's turn has run 60s; the daemon says the run has waited on the
@@ -9641,6 +9724,7 @@ describe('Chats — handing a conversation to the user', () => {
       shellsOpen: 0,
       subagentsOut: 0,
       monitorsOpen: 0,
+      callsWaiting: false,
       newestShellOpenedAt: null,
       title: 'Review team',
       agentKind: null,
@@ -14633,6 +14717,7 @@ describe('Chats run composer chips', () => {
           endedAt: null,
           status: 'running',
           member: null,
+          activity: null,
         },
       ],
     });
@@ -14789,6 +14874,7 @@ describe('Chats run composer chips', () => {
           endedAt: null,
           status: 'running',
           member: null,
+          activity: null,
         },
       ],
     });

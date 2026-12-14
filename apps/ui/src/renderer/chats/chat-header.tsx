@@ -362,6 +362,7 @@ const PILL_GROUND: Record<RunStatusKind, PillReading['ground']> = {
   running: 'accent',
   held: 'accent',
   monitoring: 'accent',
+  stalled: 'attention',
   completed: 'none',
   cancelled: 'none',
   pending: 'none',

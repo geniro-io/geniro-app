@@ -1,4 +1,5 @@
 import type {
+  CallActivity,
   ItemDto as ChatItem,
   RunCallState,
   RunTaskGroup,
@@ -258,6 +259,19 @@ export interface ItemEntry {
   continuedIn?: string;
 }
 
+/** A silence the daemon reported on an open call; see {@link CallBlockEntry.stalled}. */
+export interface CallStall {
+  since: string | null;
+  /** The tool call it went silent in, as a phrase ("running pnpm test"). */
+  doing: string | null;
+}
+
+/** A callee's ended turn with its call still open; see {@link CallBlockEntry.waiting}. */
+export interface CallTurnWait {
+  monitors: readonly string[];
+  since: string;
+}
+
 /**
  * One agent-to-agent call folded into a single nested block: the
  * call_started row becomes the header (callee, mode, ask, LIVE status) and
@@ -356,23 +370,24 @@ export interface CallBlockEntry {
    */
   result: string | null;
   /**
-   * The daemon has said the LATEST call's callee stopped producing.
+   * The daemon has said the LATEST call's callee stopped producing: since
+   * when, and the tool call it went silent in. Null while it has not.
    *
    * TWIN PARSER: written by `CallBroker`'s silence watchdog as a `system` row
-   * carrying `stalledCall: true` and this call's id — see
-   * `apps/daemon/src/v1/teams/services/call-broker.service.ts`
-   * (`announceStall`). It is a claim about the CALL, not about the run: the
-   * call is still open and nothing has been cancelled, so the block goes on
-   * running and only says that it has gone quiet.
+   * carrying `stalledCall: true`, `silentSince`, `doing` and this call's id —
+   * see `apps/daemon/src/v1/teams/services/call-broker.service.ts`
+   * (`markStalled`). It is a claim about the CALL, not about the run: the call
+   * is still open and nothing has been cancelled.
    *
-   * A later row from the same call CLEARS it — the daemon announces a silence
-   * once and never retracts it, so the supersession is this side's job.
+   * A later row from the same call CLEARS it; output that is no row of its own
+   * is told by a `stalledCall: false` row, which draws nothing unless it
+   * carries a message.
    *
    * The row itself deliberately stays in the caller's MAIN flow rather than
    * claiming into this block — a warning folded inside a collapsed card is a
    * warning nobody reads.
    */
-  stalled: boolean;
+  stalled: CallStall | null;
   /**
    * How many of the conversation's sub-agents the daemon says are running with
    * no block in {@link entries}: launched above the loaded window. Added on top
@@ -397,7 +412,8 @@ export interface CallBlockEntry {
    * The callee ended its turn while its call stays open, so nothing of it runs
    * until what the call is held for reports: calls of its own ({@link heldOn})
    * or monitors it started, listed here by description while their start is on
-   * the page and their end is not. Absent while the callee is mid-turn.
+   * the page and their end is not. `since` is when that turn ended. Absent
+   * while the callee is mid-turn.
    *
    * Read from the call's own rows, its sub-agents' left out: its statuses are
    * anchored on every page, so a turn still running always shows its `running`
@@ -405,7 +421,13 @@ export interface CallBlockEntry {
    * (monitors), which writes no row of its own for a monitor; the monitor rows
    * are `readMonitorNotice`'s.
    */
-  waiting?: { monitors: readonly string[] };
+  waiting?: CallTurnWait;
+  /**
+   * What the daemon says the callee waits for, for a wait no row of the call
+   * tells: a turn its CLI holds for background work, a monitor whose start is
+   * off the page, a question or a card. Laid on by `withDaemonCallWaits`.
+   */
+  daemonWait?: Pick<CallActivity, 'since' | 'waitsFor'>;
   /**
    * The callee was woken inside this open call — by its monitors or the calls
    * it waited for — and has said nothing since, so its words from before the
@@ -3431,18 +3453,17 @@ export function groupTranscript(
     }
   }
   const chains = resolveCallChains(items);
-  // The daemon's silence advisories, read as a SET of call ids rather than
+  // The daemon's silence advisories, read as a map by call id rather than
   // claimed into their blocks: the row stays in the caller's main flow, where
   // it is visible without opening anything, and the block reads the fact off
-  // this set. See `CallBlockEntry.stalled` for the twin it parses.
+  // this map. See `CallBlockEntry.stalled` for the twin it parses.
   //
-  // A LATER row from the same call SUPERSEDES the advisory. The daemon says a
-  // call went quiet once and never retracts it — its own recovery story is
-  // "the callee simply produces a row" — so without this the marker would
-  // outlive what it describes, and a callee streaming tool calls again, or a
-  // call that settled minutes ago, would still be reported as silent. Items
-  // arrive in seq order, so one pass decides it.
-  const stalledCalls = new Set<string>();
+  // A LATER row from the same call SUPERSEDES the advisory: the daemon retracts
+  // one only for output that is no row of its own, so without this the marker
+  // would outlive what it describes, and a call that settled minutes ago would
+  // still be reported as silent. Items arrive in seq order, so one pass decides
+  // it.
+  const stalledCalls = new Map<string, ChatItem>();
   for (const item of items) {
     const callId = payloadString(item.payload, 'callId');
     if (callId === null) {
@@ -3452,7 +3473,7 @@ export function groupTranscript(
       item.kind === 'system' &&
       payloadBoolean(item.payload, 'stalledCall') === true
     ) {
-      stalledCalls.add(callId);
+      stalledCalls.set(callId, item);
       continue;
     }
     // The user writing to a quiet callee is not the callee producing anything.
@@ -3670,6 +3691,7 @@ export function groupTranscript(
       item.kind === 'subagent_info' ||
       item.kind === 'report_findings' ||
       isHeldCountUpdate(item) ||
+      isStallUpdate(item) ||
       isUndrawnMonitorNotice(item) ||
       (item.kind === 'system' && isLateResultNotice(item.payload)) ||
       cardsInRows.has(answeredCardOf(item) ?? '')
@@ -3686,7 +3708,8 @@ export function groupTranscript(
       // one-call rows for rows nobody can see. A workflow announces itself once
       // per roster change, dozens of times over its run, so it is precisely
       // such a burst. A `heldCall` row with no message only moves a held
-      // call's count (read by the `heldCalls` fold) and is the same kind, as
+      // call's count (read by the `heldCalls` fold) and is the same kind, as is
+      // a `stalledCall` row with none, read by the `stalledCalls` fold, and as
       // is a late script result's row, which only opens the agent's turn.
       //
       // Left in the fold, a row is also a TURN-BLOCK boundary: `ownerOf` gives
@@ -4426,7 +4449,8 @@ interface CallBlockInputs {
   callId: string;
   bucket: readonly ChatItem[];
   nested: readonly ChatItem[];
-  stalled: boolean;
+  /** The row that says the call stalled, null while it is not. */
+  stall: ChatItem | null;
   heldOn: number | null;
   queuedSeq: number | null;
   pullResult: boolean;
@@ -4458,7 +4482,7 @@ function sameRows(a: readonly unknown[], b: readonly unknown[]): boolean {
 function sameCallInputs(a: CallBlockInputs, b: CallBlockInputs): boolean {
   return (
     a.callId === b.callId &&
-    a.stalled === b.stalled &&
+    a.stall === b.stall &&
     a.heldOn === b.heldOn &&
     a.queuedSeq === b.queuedSeq &&
     a.pullResult === b.pullResult &&
@@ -4480,7 +4504,7 @@ function sameCallInputs(a: CallBlockInputs, b: CallBlockInputs): boolean {
 function buildCallBlock(
   callId: string,
   shell: CallShell,
-  stalled: boolean,
+  stall: ChatItem | null,
   heldOn: number | null,
   queuedSeq: number | null,
   pullResult: boolean,
@@ -4489,7 +4513,7 @@ function buildCallBlock(
     callId,
     bucket: shell.bucket,
     nested: shell.nested,
-    stalled,
+    stall,
     heldOn,
     queuedSeq,
     pullResult,
@@ -4501,7 +4525,7 @@ function buildCallBlock(
   const block = foldCallBlock(
     callId,
     shell,
-    stalled,
+    stall,
     heldOn,
     queuedSeq,
     pullResult,
@@ -4516,7 +4540,7 @@ function buildCallBlock(
 function foldCallBlock(
   callId: string,
   shell: CallShell,
-  stalled: boolean,
+  stall: ChatItem | null,
   heldOn: number | null,
   queuedSeq: number | null,
   pullResult: boolean,
@@ -4670,7 +4694,13 @@ function foldCallBlock(
     ...(folder !== null ? { folder } : {}),
     status,
     result,
-    stalled,
+    stalled:
+      stall === null
+        ? null
+        : {
+            since: payloadString(stall.payload, 'silentSince'),
+            doing: payloadString(stall.payload, 'doing'),
+          },
     ...(heldOn !== null && OPEN_CALL_STATUSES.has(status) ? { heldOn } : {}),
     ...(waiting !== null ? { waiting } : {}),
     ...(turns.quietSinceWake ? { quietSinceWake: true as const } : {}),
@@ -4924,6 +4954,19 @@ function isHeldCountUpdate(item: ChatItem): boolean {
   );
 }
 
+/**
+ * Whether `item` only moves a call's stall — a `stalledCall` row with no
+ * message (TWIN PARSER: `CallBroker.markStalled`, `noteCalleeActivity`).
+ * Bookkeeping that draws nothing.
+ */
+function isStallUpdate(item: ChatItem): boolean {
+  return (
+    item.kind === 'system' &&
+    payloadBoolean(item.payload, 'stalledCall') !== null &&
+    payloadString(item.payload, 'message') === null
+  );
+}
+
 /** A monitor notice `MonitorEventRow` draws nothing for: only starts. */
 function isUndrawnMonitorNotice(item: ChatItem): boolean {
   if (item.kind !== 'system') {
@@ -4953,16 +4996,16 @@ const WAIT_NEUTRAL_KINDS: ReadonlySet<string> = new Set([
  * said nothing since ({@link CallBlockEntry.quietSinceWake}).
  */
 function calleeTurnIn(rows: readonly ChatItem[]): {
-  waiting: { monitors: readonly string[] } | null;
+  waiting: CallTurnWait | null;
   quietSinceWake: boolean;
 } {
-  let turnEnded = false;
+  let turnEndedAt: string | null = null;
   let quietSinceWake = false;
   const resume = (): void => {
-    if (turnEnded) {
+    if (turnEndedAt !== null) {
       quietSinceWake = true;
     }
-    turnEnded = false;
+    turnEndedAt = null;
   };
   const monitors = new Map<string, string>();
   for (const item of rows) {
@@ -4979,7 +5022,7 @@ function calleeTurnIn(rows: readonly ChatItem[]): {
         resume();
       }
       if (isPoolHandOff(item)) {
-        turnEnded = false;
+        turnEndedAt = null;
       }
       continue;
     }
@@ -4999,13 +5042,18 @@ function calleeTurnIn(rows: readonly ChatItem[]): {
     ) {
       quietSinceWake = false;
     }
-    turnEnded =
+    turnEndedAt =
       TERMINAL_KINDS.has(item.kind) &&
-      payloadBoolean(item.payload, 'insideTurn') !== true;
+      payloadBoolean(item.payload, 'insideTurn') !== true
+        ? item.createdAt
+        : null;
   }
   return {
-    waiting: turnEnded ? { monitors: [...monitors.values()] } : null,
-    quietSinceWake: !turnEnded && quietSinceWake,
+    waiting:
+      turnEndedAt === null
+        ? null
+        : { monitors: [...monitors.values()], since: turnEndedAt },
+    quietSinceWake: turnEndedAt === null && quietSinceWake,
   };
 }
 
@@ -5078,7 +5126,7 @@ function heldOfOpen(open: readonly CallBlockEntry[]): number | null {
 function buildConversationBlock(
   callIds: readonly string[],
   shells: ReadonlyMap<string, CallShell>,
-  stalledCalls: ReadonlySet<string>,
+  stalledCalls: ReadonlyMap<string, ChatItem>,
   heldCalls: ReadonlyMap<string, number>,
   queuedCalls: ReadonlyMap<string, number>,
   /**
@@ -5092,7 +5140,7 @@ function buildConversationBlock(
     buildCallBlock(
       id,
       shells.get(id)!,
-      stalledCalls.has(id),
+      stalledCalls.get(id) ?? null,
       heldCalls.get(id) ?? null,
       queuedCalls.get(id) ?? null,
       pullResult,
@@ -5174,7 +5222,7 @@ function joinConversation(
     ...(queuedBlock?.queuedSeq !== undefined
       ? { queued: true as const, queuedSeq: queuedBlock.queuedSeq }
       : {}),
-    stalled: open.some((block) => block.stalled),
+    stalled: open.find((block) => block.stalled !== null)?.stalled ?? null,
     ...(heldOn !== null ? { heldOn } : {}),
     ...(waiting !== undefined ? { waiting } : {}),
     entries: blocks.flatMap((block, index): TranscriptEntry[] =>

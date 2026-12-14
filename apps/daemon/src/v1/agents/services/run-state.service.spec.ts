@@ -19,7 +19,11 @@ import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
 import type { ItemKind, RunStatus } from '../../runs/runs.types';
 import { kindRowsPassthrough } from '../__tests__/kind-rows-passthrough';
-import type { MonitorOwner, MonitorSnapshot } from '../chat.types';
+import type {
+  CallActivity,
+  MonitorOwner,
+  MonitorSnapshot,
+} from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { writeDelegateSpend } from '../utils/delegate-spend';
@@ -369,6 +373,35 @@ describe('RunStateService (in-memory sqlite)', () => {
       ['call-1', 'completed'],
       ['call-2', 'running'],
     ]);
+  });
+
+  it('says what each running call is doing, and nothing of one that ended or of a run nobody holds', async () => {
+    await createRun('running', 'dev-team');
+    await insert(1, 'call_started', { callId: 'call-1', calleeNodeId: 'qa' });
+    await insert(2, 'call_started', { callId: 'call-2', calleeNodeId: 'qa' });
+    await insert(3, 'call_result', { callId: 'call-1', status: 'ok' });
+    const activity: CallActivity = {
+      state: 'stalled',
+      since: '2026-12-14T09:00:00.000Z',
+      doing: 'running pnpm test',
+      waitsFor: [],
+      lastOutputAt: '2026-12-14T09:00:00.000Z',
+    };
+    const activities = async (held: boolean) => {
+      const reading = service();
+      reading.useCallActivities((runId) =>
+        held && runId === 'run-a'
+          ? new Map([
+              ['call-1', activity],
+              ['call-2', activity],
+            ])
+          : null,
+      );
+      return (await reading.read('run-a')).calls.map((call) => call.activity);
+    };
+
+    expect(await activities(true)).toEqual([null, activity]);
+    expect(await activities(false)).toEqual([null, null]);
   });
 
   it('reads calls, delegate declarations and workflow announcements incrementally, never short of the seq it reports', async () => {

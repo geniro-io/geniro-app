@@ -3,7 +3,9 @@ import { StatusDot, type StatusTone } from '../components/status-dot';
 import { cn } from '../components/ui/utils';
 import { useSecondTick } from '../components/use-second-tick';
 import { callClockTitle, useCallClockMs } from './call-clock';
+import { waitedFor } from './call-wait-words';
 import { formatElapsed } from './live-row';
+import { capitalised } from './run-status';
 import { formatDuration } from './turn-duration';
 import {
   isWorkingAgentLive,
@@ -41,11 +43,11 @@ const STATE_LOOK: Record<
     pill: 'bg-accent text-muted-foreground',
     rail: 'border-border',
   },
-  quiet: {
-    word: 'gone quiet',
+  stalled: {
+    word: 'stalled',
     tone: 'warn',
-    pill: 'bg-warning/15 text-warning',
-    rail: 'border-warning/50',
+    pill: 'bg-attention-soft text-attention',
+    rail: 'border-attention/50',
   },
   finished: {
     word: 'finished',
@@ -117,6 +119,53 @@ function WorkingAgentElapsed({
   );
 }
 
+/** What a waiting agent waits for, or a stalled one went silent in, and for how long. */
+function StandingWords({
+  row,
+}: {
+  row: WorkingAgentRow;
+}): React.JSX.Element | null {
+  useSecondTick(row.stoppedAt !== null);
+  const spent = waitedFor(row.stoppedAt, Date.now());
+  const stalled = row.state === 'stalled';
+  if (stalled) {
+    const inWhat = row.stalledIn === null ? '' : ` while ${row.stalledIn}`;
+    const words = `${spent === null ? '' : `for ${spent}`}${inWhat}`.trim();
+    return words === '' ? null : (
+      <span
+        data-slot="working-agent-stalled"
+        title={`No output ${words}`}
+        className="truncate tabular-nums">
+        {words}
+      </span>
+    );
+  }
+  const what =
+    row.waitingFor.length > 0 ? `for ${row.waitingFor.join(', ')}` : '';
+  if (row.state !== 'waiting' || (what === '' && spent === null)) {
+    return null;
+  }
+  return (
+    <>
+      {what === '' ? null : (
+        <span
+          data-slot="working-agent-waiting-for"
+          title={capitalised(`waiting ${what}`)}
+          className="truncate">
+          {what}
+        </span>
+      )}
+      {spent === null ? null : (
+        <span
+          data-slot="working-agent-stopped-for"
+          className="shrink-0 tabular-nums">
+          {spent}
+        </span>
+      )}
+    </>
+  );
+}
+
 /** Where the call stands, in its colour, and who asked for it. */
 function WorkingAgentStateLine({
   row,
@@ -136,14 +185,7 @@ function WorkingAgentStateLine({
         <WorkingAgentStateDot state={row.state} />
         <span data-slot="working-agent-state">{look.word}</span>
       </span>
-      {row.state === 'waiting' && row.waitingFor.length > 0 ? (
-        <span
-          data-slot="working-agent-waiting-for"
-          title={`Waiting for ${row.waitingFor.join(', ')}`}
-          className="truncate">
-          for {row.waitingFor.join(', ')}
-        </span>
-      ) : null}
+      <StandingWords row={row} />
       {row.caller === null ? null : (
         <span className="truncate">from {row.caller}</span>
       )}

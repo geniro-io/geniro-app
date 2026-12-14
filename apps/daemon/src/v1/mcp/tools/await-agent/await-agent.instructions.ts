@@ -12,6 +12,8 @@ export function awaitAgentInstructions(): string {
     'Every call stays collectable after you answer via answer_agent. ' +
     'Pass timeout_ms to check in WITHOUT committing to the whole wait: a callee still working answers ' +
     '{"status":"pending"}, which is not a failure — the call is untouched, so go do something else and await it again. ' +
+    'Its "callee" says what that agent is doing: "state" is working, waiting (its turn is over and "waits_for" names the monitor, call or answer it goes on from — it is not stuck, so never cancel it for that) or queued, with "since" and "last_output_at". ' +
+    '{"status":"stalled"} means the callee\'s turn is still open but it has produced nothing for a long time, often inside one hung command: its note says for how long and how to go on with the work. The call stays open until you cancel it or it finishes. ' +
     'A wait (this one, or a sync call_agent) also ends early with {"status":"pending","interrupted":"user_message"} when a message reaches you, from the user or from another thread: ' +
     'answer it first — the message follows the result and says who wrote it — then collect your calls again. ' +
     'OMIT call_id after fanning out several calls: it waits on ALL of them and returns the FIRST thing any produces — a question or a finished result — ' +

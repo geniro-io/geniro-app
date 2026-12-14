@@ -11,6 +11,7 @@ import { isArtifactToolName } from './artifact-payload';
 import { readApply } from './recommendations-payload';
 import { createRunCache, type RunCache } from './run-cache';
 import { isAgentToolName } from './tool-kind';
+import { payloadBoolean, payloadString } from './transcript-payload';
 
 /**
  * Rows whose arrival can change what the run holds as a whole — a card opening
@@ -45,7 +46,11 @@ const STRUCTURAL_KINDS = new Set<ChatItem['kind']>([
  * and a sync delegate writes no declaration to announce itself.
  */
 function movesStructure(item: ChatItem, listed: ReadonlySet<string>): boolean {
-  if (STRUCTURAL_KINDS.has(item.kind) || readApply(item) !== null) {
+  if (
+    STRUCTURAL_KINDS.has(item.kind) ||
+    readApply(item) !== null ||
+    movesCall(item)
+  ) {
     return true;
   }
   const payload = item.payload as { name?: unknown } | null;
@@ -62,6 +67,21 @@ function movesStructure(item: ChatItem, listed: ReadonlySet<string>): boolean {
   return (
     item.kind === 'status' && typeof callId === 'string' && listed.has(callId)
   );
+}
+
+/**
+ * A row that changes what an open call waits for or whether it is stalled: the
+ * broker's own system rows, and the ending of a callee's turn, which its call
+ * may outlive.
+ */
+function movesCall(item: ChatItem): boolean {
+  if (payloadString(item.payload, 'callId') === null) {
+    return false;
+  }
+  return item.kind === 'system'
+    ? payloadBoolean(item.payload, 'stalledCall') !== null ||
+        (item.payload as { heldCall?: unknown }).heldCall !== undefined
+    : item.kind === 'turn_complete' || item.kind === 'call_question';
 }
 
 /** The call a `tool_result` row answers, if it is one. */
@@ -135,7 +155,8 @@ function movesRunState(event: RunStatusEvent): boolean {
     event.awaitingCalls !== undefined ||
     event.shellsOpen !== undefined ||
     event.subagentsOut !== undefined ||
-    event.monitorsChangedAt !== undefined
+    event.monitorsChangedAt !== undefined ||
+    event.callsWaiting !== undefined
   );
 }
 

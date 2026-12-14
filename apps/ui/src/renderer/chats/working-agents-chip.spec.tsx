@@ -132,6 +132,8 @@ const named = (
   state,
   departure: null,
   waitingFor: [],
+  stoppedAt: null,
+  stalledIn: null,
   startedAt: Date.now() - 125_000,
   clocks: [],
 });
@@ -173,6 +175,52 @@ describe('WorkingAgentsChip', () => {
     expect(slot(el, 'working-agents-count')!.className).toContain(
       'whitespace-nowrap',
     );
+  });
+
+  it('says what a waiting agent waits for and how long, and what a stalled one went silent in', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-14T10:00:00.000Z'));
+    try {
+      const { el } = renderChip([
+        {
+          ...named('call-1', 'Engineer', 'waiting'),
+          waitingFor: ['“Close-out checks”'],
+          stoppedAt: Date.parse('2026-12-14T09:21:00.000Z'),
+        },
+        {
+          ...named('call-2', 'QA', 'stalled'),
+          stoppedAt: Date.parse('2026-12-14T09:28:00.000Z'),
+          stalledIn: 'running pnpm test',
+        },
+      ]);
+      await act(async () => toggleOf(el).click());
+
+      const states = currentRuns().map((run) =>
+        slot(run, 'working-agents-current-run-callee')!.textContent.concat(
+          ': ',
+          slot(run, 'working-agent-state')!.textContent,
+          ' ',
+          (slot(run, 'working-agent-waiting-for') ??
+            slot(run, 'working-agent-stalled'))!.textContent,
+          ' ',
+          slot(run, 'working-agent-stopped-for')?.textContent ?? '',
+        ),
+      );
+      expect(states.sort()).toEqual([
+        'Engineer: waiting for “Close-out checks” 39m 0s',
+        'QA: stalled for 32m 0s while running pnpm test ',
+      ]);
+      expect(
+        currentRuns()
+          .map((run) => slot(run, 'working-agent-stalled')?.title)
+          .filter(Boolean),
+      ).toEqual(['No output for 32m 0s while running pnpm test']);
+      expect(
+        slot(panelOf()!, 'working-agents-panel-summary')?.textContent,
+      ).toBe('1 stalled · 1 waiting');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('draws one divider between the heading and the finished runs when nobody is live', async () => {

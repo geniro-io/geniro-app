@@ -13,6 +13,7 @@ import { HoverPopover } from '../components/hover-popover';
 import type { AvatarLook } from '../components/member-avatar';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
+import { useSecondTick } from '../components/use-second-tick';
 import { formatExactUsd } from './agent-activity';
 import { AgentsApiContext } from './agents-api-context';
 import { AvatarPair } from './avatar-pair';
@@ -53,6 +54,12 @@ import {
   NestedWorkBox,
 } from './call-expanded';
 import { CallMessagePanel } from './call-message-box';
+import {
+  callOnlyWaits,
+  type CallWaitWords,
+  callWaitWords,
+  waitedFor,
+} from './call-wait-words';
 import { ContextFigures } from './context-figures';
 import { jumpAnchorProps } from './jump-target';
 import { formatElapsed } from './live-row';
@@ -60,6 +67,7 @@ import { useFreshLiveItem } from './live-text-store';
 import { THINKING_WORDS, useLiveWord } from './live-words';
 import { MessageBubble } from './message-bubble';
 import { reasoningRunFoldKey, withReasoningRuns } from './reasoning-runs';
+import { StalledCallStrip } from './stalled-call-strip';
 import { SubagentBlock } from './subagent-block';
 import { NestedThreadContext } from './subagent-context';
 import { TaskCount, TaskIcon, TaskScrollRows } from './task-list';
@@ -88,7 +96,7 @@ import {
 import type { TranscriptNodeMeta } from './transcript-item';
 import { payloadString } from './transcript-payload';
 import { JUMP_MARK_CLASS, TranscriptRow } from './transcript-row';
-import { formatDuration } from './turn-duration';
+import { formatDuration, parsedAt } from './turn-duration';
 import { MemberTurnEndsContext } from './turn-end-line';
 import { useModelDisplayName } from './use-model-display-name';
 import { useSteadyPhrase } from './use-steady-phrase';
@@ -818,6 +826,22 @@ export function CallConversationBody({
   );
 }
 
+/** How an open call counts in its block's header; null once its work is over. */
+function openStateOf(
+  block: CallBlockEntry,
+): 'running' | 'waiting' | 'stalled' | 'queued' | null {
+  if (block.queued === true) {
+    return 'queued';
+  }
+  if (!isRunningBlock(block)) {
+    return null;
+  }
+  if (block.stalled !== null) {
+    return 'stalled';
+  }
+  return callOnlyWaits(block) ? 'waiting' : 'running';
+}
+
 /** Whether a call's own work is still running: the state its row's spinner reads. */
 function isRunningBlock(block: CallBlockEntry): boolean {
   return (
@@ -1013,12 +1037,13 @@ export function CallActivityBlock({
   if (blocks.length === 0) {
     return null;
   }
-  const running = blocks.filter(isRunningBlock).length;
-  const queued = blocks.filter((block) => block.queued === true).length;
+  const states = blocks.map(openStateOf);
   const meta = [
     `${blocks.length} call${blocks.length === 1 ? '' : 's'}`,
-    running > 0 ? `${running} running` : null,
-    queued > 0 ? `${queued} queued` : null,
+    ...(['running', 'waiting', 'stalled', 'queued'] as const).map((state) => {
+      const count = states.filter((each) => each === state).length;
+      return count > 0 ? `${count} ${state}` : null;
+    }),
   ]
     .filter((part): part is string => part !== null)
     .join(' · ');
@@ -1052,6 +1077,37 @@ const ROLE_YIELDS_FIRST = 'flex min-w-0 shrink-[100] overflow-hidden';
  * on its words, so live text that grows and restarts never moves the role.
  */
 const CALL_LINE_REST = 'flex min-w-[40%] flex-[1_1_0%] items-center';
+
+/** On a phone a wait takes a line of its own, whole, under who was called. */
+const WAIT_BELOW_ON_PHONE = {
+  detail: 'max-sm:flex-col max-sm:items-start max-sm:gap-[2px]',
+  identity: 'contents max-sm:flex max-sm:max-w-full max-sm:min-w-0',
+  rest: 'max-sm:w-full max-sm:flex-none max-sm:overflow-hidden',
+  lead: 'max-sm:hidden',
+};
+
+/** What a waiting call waits for and for how long; the words give way, the time does not. */
+function CallWaitMark({
+  wait,
+  title,
+}: {
+  wait: CallWaitWords;
+  title: string;
+}): React.JSX.Element {
+  useSecondTick(wait.since !== null);
+  const spent = waitedFor(wait.since, Date.now());
+  return (
+    <span
+      data-slot="call-wait"
+      title={title}
+      className="flex min-w-0 shrink items-center text-foreground/80 max-sm:shrink-0 max-sm:max-w-full">
+      <span className="min-w-0 truncate">waiting for {wait.what}</span>
+      {spent === null ? null : (
+        <span className="shrink-0 whitespace-pre tabular-nums"> · {spent}</span>
+      )}
+    </span>
+  );
+}
 
 /** One call as a row of the team activity block; see {@link CallActivityBlock}. */
 const CallRow = memo(function CallRow({
@@ -1099,7 +1155,7 @@ const CallRow = memo(function CallRow({
   const pending = status === 'running' && summaryText === null;
   const activity = useSteadyPhrase(callBlockActivity(block));
   const calleeWord = useLiveWord(THINKING_WORDS);
-  const heldOn = status === 'running' ? (block.heldOn ?? null) : null;
+  const stall = status === 'running' ? block.stalled : null;
   const waiting = status === 'running' ? (block.waiting ?? null) : null;
   const subagentsRunning =
     status === 'running' ? callBlockSubagentsRunning(block) : 0;
@@ -1107,100 +1163,63 @@ const CallRow = memo(function CallRow({
     subagentsRunning === 0
       ? null
       : `${subagentsRunning} sub-agent${subagentsRunning === 1 ? '' : 's'}`;
-  const waitingForSubagents =
-    subagentsOut !== null &&
-    (waiting !== null || (!block.stalled && activity === null))
-      ? `waiting for ${subagentsOut}`
-      : null;
-  const waitingTitle =
-    waiting === null
-      ? undefined
-      : waiting.monitors.length > 0
-        ? `${callee} ended its turn and is waiting for ${waiting.monitors.length === 1 ? 'its monitor' : 'its monitors'}: ${waiting.monitors.join('; ')}. Nothing runs until one reports.`
-        : heldOn !== null
-          ? `${callee} ended its turn and is waiting for ${heldOn} call${heldOn === 1 ? '' : 's'} it started. Nothing of it runs until they report.`
-          : subagentsOut !== null
-            ? `${callee} ended its turn and is waiting for ${subagentsOut}. The call stays open until ${callee} is continued.`
-            : `${callee} ended its turn. The call stays open until ${callee} is continued.`;
-  const heldCalls =
-    heldOn === null
+  const wait: CallWaitWords | null =
+    status !== 'running' || stall !== null
       ? null
-      : `${heldOn} call${heldOn === 1 ? '' : 's'} it started`;
-  const monitorNames = waiting?.monitors ?? [];
-  const heldMonitors =
-    heldCalls !== null || monitorNames.length === 0
-      ? null
-      : monitorNames.length === 1
-        ? 'its monitor'
-        : `its ${monitorNames.length} monitors`;
-  const heldText =
-    heldCalls !== null
-      ? `waiting for ${heldCalls}`
-      : heldMonitors !== null
-        ? `waiting for ${heldMonitors}`
-        : pending
-          ? null
-          : waitingForSubagents;
-  const heldTitle =
-    heldCalls !== null
-      ? `${callee} ended its turn with ${heldCalls} still running. This call stays open until they finish, and ${callee} is continued in it to finish its answer.`
-      : waitingTitle;
-  const pendingLine =
-    heldCalls !== null
-      ? `${callee} is waiting for ${heldCalls}`
-      : heldMonitors !== null
-        ? `${callee} is waiting for ${heldMonitors}: ${monitorNames.join('; ')}`
-        : waitingForSubagents !== null
-          ? `${callee} is ${waitingForSubagents}`
-          : waiting !== null
-            ? `${callee} ended its turn — the call stays open until it is continued`
-            : block.stalled
-              ? `${callee} has gone quiet — the call is still open`
-              : activity !== null
-                ? `${callee} is running ${activity}`
-                : `${callee} is ${calleeWord.toLowerCase()}...`;
+      : (callWaitWords(block) ??
+        (subagentsOut !== null && (waiting !== null || activity === null)
+          ? {
+              what: subagentsOut,
+              full: subagentsOut,
+              since: parsedAt(waiting?.since),
+            }
+          : null));
+  const state: BlockStatus =
+    stall !== null
+      ? 'stalled'
+      : status === 'running' && callOnlyWaits(block)
+        ? 'waiting'
+        : status;
+  const stateTitle =
+    stall !== null
+      ? `${callee} has produced nothing for a while. The call is still open — nothing has been cancelled.`
+      : state !== 'waiting'
+        ? undefined
+        : wait === null
+          ? `${callee} ended its turn. The call stays open until ${callee} is continued.`
+          : `${callee} is waiting for ${wait.full}. Nothing of it runs until then, and the call stays open.`;
   const tasks = callBlockTasks(block);
-  const lineSaysIt = folded.open && status === 'running';
-  const heldMark =
-    heldText === null || lineSaysIt ? null : (
-      <span
-        data-slot="call-summary-held"
-        title={heldTitle}
-        className="shrink-0">
-        {heldText}
-      </span>
-    );
-  const stalledMark =
-    block.stalled && status === 'running' && !lineSaysIt ? (
-      <span
-        data-slot="call-summary-stalled"
-        title={`${callee} has produced nothing for a while. The call is still open — nothing has been cancelled.`}
-        className="shrink-0">
-        quiet
-      </span>
-    ) : null;
+  // What the callee is doing, where its newest words do not say it: nothing
+  // while a wait or a stall already states where the call stands.
+  const doing =
+    stall !== null || wait !== null
+      ? null
+      : waiting !== null
+        ? `${callee} ended its turn — the call stays open until it is continued`
+        : activity !== null
+          ? `${callee} is running ${activity}`
+          : `${callee} is ${calleeWord.toLowerCase()}...`;
   // Open, the newest words are the body's last message, so the line states
   // what the callee is doing instead; shut, the words are the line.
-  const lineWords = folded.open
-    ? status === 'running'
-      ? pendingLine
-      : null
-    : pending
-      ? pendingLine
-      : (summaryText ?? null);
+  const live = status === 'running' && (folded.open || pending);
+  const lineWords = live ? doing : folded.open ? null : (summaryText ?? null);
   const hasWords = lineWords !== null && lineWords !== '';
   const words =
-    (pending && !folded.open) || (folded.open && status === 'running') ? (
+    live && hasWords ? (
       <span data-slot="block-summary" className="flex min-w-0 items-center">
-        <BlockPendingLine clamp="one">{pendingLine}</BlockPendingLine>
+        <BlockPendingLine clamp="one">{lineWords}</BlockPendingLine>
       </span>
     ) : (
-      <span data-slot="block-summary" className="min-w-0 truncate">
+      <span
+        data-slot="block-summary"
+        className={cn('min-w-0 truncate', wait !== null && 'shrink-[100]')}>
         {lineWords ?? ''}
       </span>
     );
   const identity = (
-    <span data-slot="call-identity" className="contents">
+    <span
+      data-slot="call-identity"
+      className={wait === null ? 'contents' : WAIT_BELOW_ON_PHONE.identity}>
       <span
         data-slot="call-identity-name"
         className="max-w-[45%] shrink-0 truncate">
@@ -1215,6 +1234,12 @@ const CallRow = memo(function CallRow({
     </span>
   );
   const restParts: React.ReactNode[] = [
+    wait === null ? null : (
+      <CallWaitMark
+        wait={wait}
+        title={stateTitle ?? `${callee} is waiting for ${wait.full}`}
+      />
+    ),
     hasWords ? words : null,
     block.poolHandOff !== undefined &&
     (folded.open || block.poolHandOff.message !== summaryText) ? (
@@ -1226,19 +1251,31 @@ const CallRow = memo(function CallRow({
         {block.poolHandOff.message}
       </span>
     ) : null,
-    heldMark,
-    stalledMark,
   ];
   const rest = restParts.filter((part) => part !== null);
   const detail = (
-    <span data-slot="call-detail" className="flex min-w-0 items-center">
+    <span
+      data-slot="call-detail"
+      className={cn(
+        'flex min-w-0 items-center',
+        wait !== null && WAIT_BELOW_ON_PHONE.detail,
+      )}>
       {identity}
       {rest.length === 0 ? null : (
-        <span data-slot="call-line-rest" className={CALL_LINE_REST}>
+        <span
+          data-slot="call-line-rest"
+          className={cn(
+            CALL_LINE_REST,
+            wait !== null && WAIT_BELOW_ON_PHONE.rest,
+          )}>
           {rest.map((part, index) => (
             <Fragment key={index}>
-              <span className="shrink-0 whitespace-pre">
-                {index === 0 && hasWords ? ' — ' : ' · '}
+              <span
+                className={cn(
+                  'shrink-0 whitespace-pre',
+                  index === 0 && wait !== null && WAIT_BELOW_ON_PHONE.lead,
+                )}>
+                {index === 0 && (hasWords || wait !== null) ? ' — ' : ' · '}
               </span>
               {part}
             </Fragment>
@@ -1280,18 +1317,23 @@ const CallRow = memo(function CallRow({
           {tasks.length > 0 ? (
             <CallTaskChip
               tasks={tasks}
-              live={status === 'running' && waiting === null}
+              live={state === 'running'}
               callee={callee}
             />
           ) : null}
         </>
       }
       figures={<CallStatsCluster block={block} nodes={nodes} />}
-      state={
-        <BlockStateMark
-          status={waiting === null ? status : 'waiting'}
-          title={waitingTitle}
-        />
+      state={<BlockStateMark status={state} title={stateTitle} />}
+      notice={
+        stall === null ? undefined : (
+          <StalledCallStrip
+            callId={block.callId}
+            calleeMemberId={block.calleeMemberId}
+            callee={callee}
+            stall={stall}
+          />
+        )
       }
       fold={{
         toggleLabel,
@@ -1355,7 +1397,7 @@ const CallRow = memo(function CallRow({
                           callee,
                           caller,
                           nodes,
-                          status: waiting === null ? status : 'waiting',
+                          status: state,
                         }),
                       )
               }
@@ -1394,6 +1436,7 @@ function nestedWorkOf(
 const WORKING_STATE_OF: Record<BlockStatus, WorkingAgentState> = {
   running: 'working',
   waiting: 'waiting',
+  stalled: 'stalled',
   queued: 'queued',
   done: 'finished',
   error: 'failed',
@@ -1435,6 +1478,8 @@ function conversationRowOf(
     state: WORKING_STATE_OF[status],
     departure: null,
     waitingFor: [],
+    stoppedAt: null,
+    stalledIn: null,
     startedAt: Date.parse(block.createdAt) || null,
     clocks: [],
   };

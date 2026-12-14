@@ -593,6 +593,8 @@ export const AgentsChipAlwaysShown: Story = {
                   state: 'working',
                   departure: null,
                   waitingFor: [],
+                  stoppedAt: null,
+                  stalledIn: null,
                   startedAt: Date.now() - 110_000,
                   clocks: [],
                 },

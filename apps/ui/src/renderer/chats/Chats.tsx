@@ -204,7 +204,7 @@ import {
   type CallConversationTarget,
 } from './call-conversation-dialog';
 import { type CallDetailHost, CallDetailHostContext } from './call-expanded';
-import type { CallMessageChannel } from './call-message-box';
+import type { CallMessageChannel, StalledCallTarget } from './call-message-box';
 import { memberCallWaits } from './call-waits';
 import { cancelRun } from './cancel-run';
 import { ChangesReviewDialog } from './changes-review-dialog';
@@ -392,6 +392,7 @@ import {
   withoutDaemonEndedShells,
 } from './run-state-readouts';
 import {
+  callsOnlyWait,
   displayRunStatus,
   heldActivityOf,
   isSettledRunStatus,
@@ -956,7 +957,15 @@ const ARCHIVE_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const OLDER_PAGES_PER_PRESS = 5;
 
 /** What a thread's row state is read from — the list's row, or a search hit's thread. */
-type StatusRun = Pick<ChatRun, 'id' | 'status' | 'awaiting' | 'monitorsOpen'>;
+type StatusRun = Pick<
+  ChatRun,
+  | 'id'
+  | 'status'
+  | 'awaiting'
+  | 'monitorsOpen'
+  | 'callsWaiting'
+  | 'rootsWorking'
+>;
 
 /** The identity of the top entry on screen, or null when there is none. */
 function topEntryKey(entries: readonly TranscriptEntry[]): string | null {
@@ -6636,6 +6645,14 @@ export function Chats({
     [teamApi, addItem],
   );
   const callQueues = useCallMessageQueues(sendCallMessage);
+  const settleStalledCall = useLatestCallback(
+    async (call: StalledCallTarget, choice: 'resume' | 'stop') => {
+      await (choice === 'resume'
+        ? teamApi.resumeStalledTeamCall(call)
+        : teamApi.stopStalledTeamCall(call));
+    },
+    [teamApi],
+  );
   const callChannel = useMemo((): CallMessageChannel | null => {
     if (activeTeamRunId === null) {
       return null;
@@ -6643,6 +6660,7 @@ export function Chats({
     return {
       runId: activeTeamRunId,
       queues: callQueues,
+      settleStall: settleStalledCall,
       followUpOf: (agent) => {
         if (!capabilities) {
           return null;
@@ -6657,7 +6675,7 @@ export function Chats({
         return capabilities.followUps.find((f) => f.agent === agent) ?? null;
       },
     };
-  }, [activeTeamRunId, callQueues, capabilities]);
+  }, [activeTeamRunId, callQueues, settleStalledCall, capabilities]);
   // User messages a turn accepted and then dropped because it ended before
   // the agent took them, each drawn "not sent" with a Resend.
   const notSentIds = useMemo(
@@ -8010,6 +8028,7 @@ export function Chats({
             // change when the user looked away.
             subagentsOut: delegatesOut.has(activeRun.id),
             monitorsRunning: activeRun.monitorsOpen > 0,
+            callsWaiting: callsOnlyWait(activeRun),
           })
         : 'pending',
     [
@@ -10870,6 +10889,7 @@ export function Chats({
         shellsRunning: shellsOut.has(run.id),
         subagentsOut: delegatesOut.has(run.id),
         monitorsRunning: run.monitorsOpen > 0,
+        callsWaiting: callsOnlyWait(run),
         // Row-carried for every run, not just the focused one: seeded from the
         // run list's own `holdingFor` and then kept current by the live
         // announce, which is what makes it right for a thread the user is not

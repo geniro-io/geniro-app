@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -116,6 +116,49 @@ describe('TeamOverlayService', () => {
     expect(elsewhere.team.members[0]!.effort).toBeUndefined();
     expect(elsewhere.overlay).toBeNull();
     expect(none.overlay).toBeNull();
+  });
+
+  it('answers a broken overlay file in words naming the project, the team and the file, then the parser’s first line', async () => {
+    await overlays.save('dev', 'p1', {}, null);
+    const path = overlays.pathOf('dev', 'p1');
+    await writeFile(path, 'members: lead: model\n');
+    const words = new RegExp(
+      `^Project “Geniro” has broken settings for the team “Dev” — fix the file \\S+overlays/dev/p1\\.overlay\\.yaml\\. YAML parse error: [^\\n]+$`,
+    );
+
+    const refused = {
+      errorCode: 'TEAM_OVERLAY_UNREADABLE',
+      message: expect.stringMatching(words),
+    };
+
+    await expect(
+      service.effectiveBySlug('dev', 'p1'),
+    ).rejects.toMatchObject(refused);
+    await expect(service.get('dev', 'p1')).rejects.toMatchObject(refused);
+    await expect(service.refusalOf('dev', 'p1')).resolves.toMatch(words);
+  });
+
+  it('answers an overlay the team cannot take in the same words', async () => {
+    await overlays.save(
+      'dev',
+      'p1',
+      {
+        instructionBlocks: [
+          { id: 'b', title: 'One', text: 'x', audience: 'everyone' },
+          { id: 'b', title: 'Two', text: 'y', audience: 'everyone' },
+        ],
+      },
+      null,
+    );
+
+    await expect(
+      service.effectiveBySlug('dev', 'p1'),
+    ).rejects.toMatchObject({
+      errorCode: 'TEAM_OVERLAY_INVALID',
+      message: expect.stringMatching(
+        /^Project “Geniro” has broken settings for the team “Dev” — fix the file \S+p1\.overlay\.yaml\. .*Duplicate instruction block/,
+      ),
+    });
   });
 
   it('refuses a save that would not run and writes nothing', async () => {

@@ -462,6 +462,32 @@ describe('TaskCard — the state mark', () => {
     );
   });
 
+  it("keeps Can't start over an unread reply, which it marks with a dot", () => {
+    const el = card({}, { cannotStart: 'waits on GEN-2', wait: 'unseen' });
+
+    expect(el.textContent).toContain("Can't start");
+    expect(el.textContent).not.toContain('New reply');
+    expect(
+      el.querySelector('[data-slot="unseen-dot"]')?.getAttribute('title'),
+    ).toBe('New reply');
+    expect(el.getAttribute('aria-label')).toContain('its thread: new reply');
+  });
+
+  it('keeps New reply on a card that can start, with no dot beside it', () => {
+    const el = card({}, { wait: 'unseen' });
+
+    expect(el.textContent).toContain('New reply');
+    expect(el.querySelector('[data-slot="unseen-dot"]')).toBeNull();
+  });
+
+  it('keeps a question over Can\'t start, since the thread waits on an answer', () => {
+    const el = card({}, { cannotStart: 'waits on GEN-2', wait: 'asking' });
+
+    expect(el.textContent).toContain('Question for you');
+    expect(el.textContent).not.toContain("Can't start");
+    expect(el.querySelector('[data-slot="unseen-dot"]')).toBeNull();
+  });
+
   it('rings a selected card with the neutral border token, never the primary', () => {
     const el = card({}, { selected: true });
 

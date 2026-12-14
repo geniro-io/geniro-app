@@ -41,7 +41,7 @@ import {
   attachedThreadAsksReason,
   missingTeamReason,
   PREPARE_FAILURE_RETRY_MS,
-  STOPPED_BY_USER_REASON,
+  stoppedByUserReason,
   TaskQueueService,
   worktreeUnpreparedReason,
 } from './task-queue.service';
@@ -58,6 +58,9 @@ const DEV_TEAM_TEAM: Team = teamOf([member('coder')], { name: 'Dev Team' });
  * `ProjectQueueService`'s own spec; that service now answers `readRaw` alone
  * (see its spec for the raw-count coverage).
  */
+/** What a card with a thread is told to press: Run task sits in its ⋯ menu. */
+const FROM_MENU = 'open the task and choose Run task in its ⋯ menu';
+
 describe('TaskQueueService (in-memory sqlite)', () => {
   let orm: MikroORM;
   let projectQueue: ProjectQueueService;
@@ -229,7 +232,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       expect.objectContaining({
         title: 'stopped by me',
         identifier: null,
-        reason: STOPPED_BY_USER_REASON,
+        reason: stoppedByUserReason(FROM_MENU),
         // A Run press answers it, not the run settings — and nothing retries.
         kind: 'stopped',
         retryInMs: null,
@@ -286,7 +289,10 @@ describe('TaskQueueService (in-memory sqlite)', () => {
           id: head.id,
           title: 'head',
           identifier: null,
-          reason: worktreeUnpreparedReason(GIT_LINE),
+          reason: worktreeUnpreparedReason(
+            GIT_LINE,
+            'open the task and press Run task',
+          ),
           kind: 'worktree',
           // What is left of the hold, so an open board can re-read then.
           retryInMs: 5 * 60_000 - 30_000,
@@ -340,7 +346,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
           title: 'head',
           identifier: null,
           reason:
-            'its worktree could not be prepared — the autopilot tries again in a few minutes, or press Run once that is fixed',
+            'its worktree could not be prepared — the autopilot tries again in a few minutes, or open the task and press Run task once that is fixed',
           kind: 'worktree',
           retryInMs: 5 * 60_000,
         },
@@ -390,7 +396,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       expect.objectContaining({
         title: 'stopped by me',
         identifier: null,
-        reason: STOPPED_BY_USER_REASON,
+        reason: stoppedByUserReason(FROM_MENU),
       }),
     ]);
   });
@@ -413,7 +419,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
         expect.objectContaining({
           title: 'cut off',
           identifier: null,
-          reason: `${clause} while its agent was working — check the worktree, then press Run to continue`,
+          reason: `${clause} while its agent was working — check the worktree, then open the task and choose Run task in its ⋯ menu to continue`,
         }),
       ]);
     },
@@ -533,18 +539,18 @@ describe('TaskQueueService (in-memory sqlite)', () => {
           expect.objectContaining({
             id: card.id,
             kind: 'attached',
-            reason: attachedThreadAsksReason('Fix login'),
+            reason: attachedThreadAsksReason('Fix login', FROM_MENU),
             retryInMs: null,
           }),
         ]);
       },
     );
 
-    it('names the thread and the Run press in its reason', () => {
-      expect(attachedThreadAsksReason('Fix login')).toBe(
-        'its attached thread "Fix login" may ask for approval — the autopilot leaves it alone; press Run to continue it there',
+    it('names the thread and the Run task step in its reason', () => {
+      expect(attachedThreadAsksReason('Fix login', 'do X')).toBe(
+        'its attached thread "Fix login" may ask for approval — the autopilot leaves it alone; do X to continue it there',
       );
-      expect(attachedThreadAsksReason(null)).toContain(
+      expect(attachedThreadAsksReason(null, 'do X')).toContain(
         'its attached thread may ask',
       );
     });
@@ -639,7 +645,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
         expect.objectContaining({
           title: 'stopped',
           kind: 'stopped',
-          reason: STOPPED_BY_USER_REASON,
+          reason: stoppedByUserReason(FROM_MENU),
         }),
       ]);
     });
@@ -760,8 +766,8 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     expect(queue.blocked).toMatchObject([
       {
         id: card.id,
-        reason: expect.stringContaining(
-          'overrides of its team cannot be applied',
+        reason: expect.stringMatching(
+          /^Project “[^”]+” has broken settings for the team “[^”]+” — fix the file \S+\.overlay\.yaml\. YAML parse error: [^\n]+$/,
         ),
         kind: 'overlay',
       },
@@ -950,6 +956,25 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       expect(freed.eligible.map((t) => t.id)).toEqual([card.id]);
       expect(freed.blocked).toEqual([]);
     });
+
+    it.each([
+      ['no thread yet', null, 'open the task and press Run task'],
+      ['a thread', 'run', FROM_MENU],
+    ])(
+      'names the Run task press a held card with %s offers',
+      async (_name, thread, step) => {
+        const blocker = await addTask('design system', 'backlog', 0);
+        const run = thread === null ? null : await addRun('completed');
+        const card = await addTask('part 1', 'todo', 0, run?.id ?? null);
+        await blockBy(card, blocker);
+
+        const held = await service.read(projectId);
+
+        expect(held.blocked[0]?.reason).toContain(
+          `to start it now, ${step}`,
+        );
+      },
+    );
 
     it('keeps holding while any one of several blockers is unfinished', async () => {
       const done = await addTask('done one', 'done', 0);

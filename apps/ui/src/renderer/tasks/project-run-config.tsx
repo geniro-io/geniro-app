@@ -33,6 +33,7 @@ import {
   targetLabel,
   targetOf,
   targetPatch,
+  TEAM_APPROVAL_TEXT,
 } from './task-target';
 import { useRunConfigVocabulary } from './use-run-config-vocabulary';
 
@@ -330,6 +331,11 @@ export function ProjectRunConfig({
                 ask. This is what a Run press uses.
               </p>
             </>
+          ) : teamSlug !== null ? (
+            <div className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
+              Approval
+              <span>{TEAM_APPROVAL_TEXT}</span>
+            </div>
           ) : null}
         </div>
       </Popover>

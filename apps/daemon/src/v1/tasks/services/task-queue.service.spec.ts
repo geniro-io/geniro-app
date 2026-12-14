@@ -106,9 +106,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     teamsDir = mkdtempSync(join(tmpdir(), 'geniro-task-queue-teams-'));
     teams = new TeamStoreService({ teamsDir });
     // Present in the library for every test unless a test says otherwise — the
-    // existing 'BLOCKS a card whose only target is a TEAM' behaviour is
-    // about a team that DOES exist (it is simply unattended-incapable),
-    // which this fixture has to keep true to stay meaningful.
+    // team cases below are about a team that DOES exist.
     await teams.create(DEV_TEAM_TEAM, 'dev-team');
 
     service = new TaskQueueService(
@@ -607,10 +605,26 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     expect(queue.blocked).toEqual([]);
   });
 
-  it('HANDS OUT a card whose team runs every member on auto', async () => {
-    // REPORTED as "the automatic taking of tasks doesn't work": every team
-    // was refused, including this shape — nothing in it can park on a request.
-    await arm({ agentKind: null, teamSlug: 'dev-team' });
+  it.each<[string, Team]>([
+    ['runs every member on auto', DEV_TEAM_TEAM],
+    [
+      'has a member that asks',
+      teamOf([member('coder', { approval: 'ask' })], { name: 'Dev Team' }),
+    ],
+    [
+      'has a pool member that is not on auto',
+      teamOf(
+        [
+          member('coder', {
+            pool: [{ agent: 'codex', approval: 'acceptEdits' }],
+          }),
+        ],
+        { name: 'Dev Team' },
+      ),
+    ],
+  ])('HANDS OUT a card whose team %s', async (_, team) => {
+    await teams.create(team, 'board-team');
+    await arm({ agentKind: null, teamSlug: 'board-team' });
     const card = await addTask('run me as a team', 'todo', 0);
 
     const queue = await service.read(projectId);
@@ -619,50 +633,12 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     expect(queue.blocked).toEqual([]);
   });
 
-  it('BLOCKS a card whose TEAM has a member that can ask', async () => {
-    // A team carries `approval` per member, so there is no single field the
-    // resolver can force the way it forces an agent run's — a member that asks
-    // parks an unattended run forever, holding its slot and its worktree while
-    // the failure breaker sees nothing wrong, because parked is not failed.
-    // The card is answerable: set the member to auto, point it at an agent, or
-    // press Run yourself. It EXISTS in the library — this is the unattended
-    // refusal, not the missing-team one below.
-    await teams.create(
-      teamOf([member('coder', { approval: 'ask' })], {
-        name: 'Careful Team',
-      }),
-      'careful-team',
-    );
-    await arm({ agentKind: null, teamSlug: 'careful-team' });
-    const card = await addTask('run me as a team', 'todo', 0);
-
-    const queue = await service.read(projectId);
-
-    expect(queue.eligible).toEqual([]);
-    expect(queue.blocked).toEqual([
-      {
-        id: card.id,
-        title: 'run me as a team',
-        identifier: null,
-        reason: RUN_TARGET_PROBLEM_REASON['team-unattended'],
-        kind: 'run-target',
-        retryInMs: null,
-      },
-    ]);
-  });
-
-  it('HANDS OUT a card when its project’s overlay of its default team puts the asking member on auto', async () => {
-    await teams.create(
-      teamOf([member('coder', { approval: 'ask' })], {
-        name: 'Careful Team',
-      }),
-      'careful-team',
-    );
-    await arm({ agentKind: null, teamSlug: 'careful-team' });
+  it('HANDS OUT a card when its project’s overlay puts a member of its team on ask', async () => {
+    await arm({ agentKind: null, teamSlug: 'dev-team' });
     await new TeamOverlayStoreService({ teamsDir }).save(
-      'careful-team',
+      'dev-team',
       projectId,
-      { members: { coder: { settings: { approval: 'auto' } } } },
+      { members: { coder: { settings: { approval: 'ask' } } } },
     );
     const card = await addTask('run me as a team', 'todo', 0);
 
@@ -693,42 +669,21 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     ]);
   });
 
-  it('names the two refusals differently', async () => {
-    // The queue is where a user reads WHY a card is not being picked up, so a
-    // card naming a team must not be told to name an agent or a team —
-    // advice it has already followed.
+  it('tells a card that names nothing what to set', async () => {
     await arm({ agentKind: null, teamSlug: null });
-    const bare = await addTask('names nothing', 'todo', 0);
-    // A team with a member that can ASK — one on auto is now handed out.
-    await teams.create(
-      teamOf([member('coder', { approval: 'ask' })], {
-        name: 'Careful Team',
-      }),
-      'careful-team',
-    );
-    const viaTeam = await addTask('names a team', 'todo', 1);
-    viaTeam.teamSlug = 'careful-team';
-    await em.flush();
+    await addTask('names nothing', 'todo', 0);
 
     const queue = await service.read(projectId);
 
-    const reasons = new Map(
-      queue.blocked.map((task) => [task.id, task.reason]),
-    );
-    expect(reasons.get(bare.id)).toBe(RUN_TARGET_PROBLEM_REASON['no-target']);
-    expect(reasons.get(viaTeam.id)).toBe(
-      RUN_TARGET_PROBLEM_REASON['team-unattended'],
-    );
+    expect(queue.blocked.map((task) => task.reason)).toEqual([
+      RUN_TARGET_PROBLEM_REASON['no-target'],
+    ]);
   });
 
   // A card naming a team the LIBRARY no longer holds — a team deleted
   // out from under a task (a rename keeps the file, so deletion is the
   // reachable cause; see `TeamStoreService.save`/`delete`). Without this
-  // check the card would resolve as any other team target, land in
-  // `blocked` under the generic 'team-unattended' reason, and a user
-  // reading that would go looking for the wrong fix — pointing it at an
-  // agent when the real problem is a dangling slug they could instead swap
-  // for a team that still exists.
+  // check the card would be handed out and refused by every start.
   it('blocks a card whose team slug is not in the library, with a reason naming it', async () => {
     await arm({ agentKind: null, teamSlug: null });
     const card = await addTask('run me as a ghost team', 'todo', 0);
@@ -815,22 +770,6 @@ describe('TaskQueueService (in-memory sqlite)', () => {
         retryInMs: null,
       },
     ]);
-  });
-
-  it('prefers the MISSING-team reason over the unattended one', async () => {
-    // Both refusals apply to an armed board's team card; the specific one
-    // has to win. A user told "cannot run unattended" about a card whose
-    // team no longer exists goes looking for the wrong fix — repointing it
-    // at an agent, when picking a different, real team is just as
-    // available.
-    await arm({ agentKind: null, teamSlug: null });
-    const card = await addTask('run me as a ghost team', 'todo', 0);
-    card.teamSlug = 'ghost-team';
-    await em.flush();
-
-    const queue = await service.read(projectId);
-
-    expect(queue.blocked[0]?.reason).toBe(missingTeamReason('ghost-team'));
   });
 
   it('narrows the handout to the free slots', async () => {

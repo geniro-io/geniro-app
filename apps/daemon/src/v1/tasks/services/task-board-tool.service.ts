@@ -1451,7 +1451,7 @@ function runTargetNote(card: TaskWire, project: Project): string {
     field: Exclude<(typeof TASK_RUN_CONFIG_FIELDS)[number], 'folder'>,
   ) => (card[field] === null ? ' (from the project)' : '');
   if (target.kind === 'team') {
-    return `It runs through team \`${target.teamSlug}\`${from('teamSlug')}, in folder ${folder}.`;
+    return `It runs through team \`${target.teamSlug}\`${from('teamSlug')}, every member in \`auto\` approval, in folder ${folder}.`;
   }
   const trims = (['model', 'effort', 'approval', 'configDir'] as const).map(
     (field) =>

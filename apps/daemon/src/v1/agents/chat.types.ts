@@ -3154,26 +3154,15 @@ export interface HostArtifactRow {
 }
 
 /**
- * geniro's own NOTIFY tool: the agent tells the user, outside the app, that it
- * is done — for the one ending geniro cannot recognise by itself.
- *
- * A turn's ending is announced automatically unless a background command is
- * still running, because an agent routinely ends its turn WAITING on one (a
- * test run, a build) and carries on when it reports — REPORTED as a false
- * "done" each time. Nothing on the CLI's wire separates that from an agent that
- * has finished and left a dev server up: measured on claude 2.1.270, the CLI
- * reports `session_state_changed: idle` in both, and its background-task frames
- * carry only the command. Only the agent knows which it did, so this tool is
- * how it says so — the shape of Claude Code's own `PushNotification`.
- *
- * It raises a FLAG on the thread: a `user_flag` row drawn as a card where it
- * was raised, and the run's standing {@link UserFlag} (`Run.userFlag`), which
- * every surface reads as the thread needing the user — in place of a monitor's
- * timer — until the user next writes to the thread or dismisses it. The message
- * also rides the client-wide `run_status` broadcast
- * ({@link RunStatusEvent.notify}) for the system notification, because the
- * thread it is about is usually not the one on screen. It auto-approves like
- * the render family: a flag is not something a permission card guards.
+ * geniro's own NOTIFY tool: the agent asks the user for something they must
+ * decide, check, try or do — never a status report, since work merely left
+ * running already shows on the thread. It raises a FLAG: a `user_flag` row
+ * drawn as a card where it was raised, and the run's standing {@link UserFlag}
+ * (`Run.userFlag`), which every surface reads as the thread needing the user,
+ * beside its live state, until the user next writes to the thread or dismisses
+ * it. The message also rides the client-wide `run_status` broadcast
+ * ({@link RunStatusEvent.notify}) for the system notification. It auto-approves
+ * like the render family.
  */
 export const HOST_NOTIFY_TOOL = 'notify_user';
 

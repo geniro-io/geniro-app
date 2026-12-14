@@ -11,7 +11,7 @@ import { notifyUserInstructions } from './notify-user.instructions';
 import { hostNotifyResultText, readHostNotify } from './notify-user.reader';
 import { notifyUserSchema } from './notify-user.schema';
 
-/** `notify_user` — the agent raises a flag: it has finished and needs the user. */
+/** `notify_user` — the agent raises a flag for something the user must decide, check, try or do. */
 export class NotifyUserTool extends BaseMcpTool {
   readonly name = HOST_NOTIFY_TOOL;
 

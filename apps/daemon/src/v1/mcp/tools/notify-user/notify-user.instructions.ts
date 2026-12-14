@@ -5,9 +5,9 @@ export function notifyUserInstructions(): string {
     'and only then. It puts a card with your message in this thread, sends the user a notification, and ' +
     'makes the thread show as needing their decision everywhere in this app until they write to it. ' +
     'Use it when you end your turn with such a request. It matters most while something you started still ' +
-    'runs in the background (a monitor, a dev server, a watcher, a long command): the thread then shows ' +
-    'only as waiting on that work, so without the flag your request never reaches the list of what needs ' +
-    "them — record_outcome's `needs_you` alone is not shown while it runs. " +
+    'runs in the background (a monitor, a dev server, a watcher, a long command), since the thread may ' +
+    "then read only as waiting on that work. While a monitor runs, record_outcome's `needs_you` is not " +
+    'shown either, so the flag is the only way your request reaches the list of what needs them. ' +
     'Do NOT use it because something is merely still running or being watched, or to report that you ' +
     'finished, that CI is green, that a review was requested or that you are following the pull request: ' +
     'waiting on other people, such as reviewers, asks nothing of the user. The thread already shows that it ' +

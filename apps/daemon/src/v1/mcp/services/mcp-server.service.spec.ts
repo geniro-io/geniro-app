@@ -4638,6 +4638,18 @@ describe('McpServerService — what the descriptions tell a model', () => {
     );
   });
 
+  it('sends a request made while a monitor runs from record_outcome to notify_user, and is named back', async () => {
+    const tools = await everyHostTool();
+
+    expect(find(tools, HOST_RECORD_OUTCOME_TOOL)).toContain(
+      `While a monitor runs the thread does not show \`needs_you\`, so raise that request with \`${HOST_NOTIFY_TOOL}\``,
+    );
+    const notify = find(tools, HOST_NOTIFY_TOOL);
+    expect(notify).toContain(HOST_RECORD_OUTCOME_TOOL);
+    expect(notify).toContain('While a monitor runs');
+    expect(notify).not.toContain('is not shown while it runs');
+  });
+
   it('warns every board WRITER about the autopilot, and says new cards default to backlog', async () => {
     // Filing a card in an armed project's intake starts an agent within ~20s;
     // a model that does not know that starts work nobody asked for.

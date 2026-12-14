@@ -16,6 +16,8 @@ export function recordOutcomeInstructions(): string {
     'of it; and `main_page`, the artifact_id of the page you published that they should open ' +
     'first, when there is one. Without one, geniro derives the outcome from how the goals ' +
     'closed (see goals), so record it when the goals do not tell the whole story. ' +
+    'While a monitor runs the thread does not show `needs_you`, so raise that request with `notify_user` ' +
+    'too, where it is offered. ' +
     'A pull request outcome: `pr_number`, `pr_url`, `draft`, `review_rounds` and `acceptance`, ' +
     'only when something changed: the draft state, the review rounds or the acceptance. A call ' +
     'repeating the newest outcome of that pull request writes nothing and answers "Unchanged". One ' +

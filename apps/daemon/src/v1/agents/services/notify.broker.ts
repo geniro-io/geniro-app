@@ -63,7 +63,7 @@ function isUserMessageToThread(item: ItemWire): boolean {
 }
 
 /**
- * `notify_user`: the agent that finished and needs the user raises a flag on
+ * `notify_user`: the agent with a request for the user raises a flag on
  * its thread — a `user_flag` row, drawn where it was raised, and the run's
  * standing flag (`Run.userFlag`), announced on `run_status` with the message
  * for the system notification. The flag stands, whatever monitors or commands

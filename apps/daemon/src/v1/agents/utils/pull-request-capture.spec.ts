@@ -429,15 +429,38 @@ describe('textNamesPullRequest', () => {
     ).toBe(false);
   });
 
-  it('answers a megabyte of repeated gh pr text in linear time', () => {
-    const flood = row(`${'gh pr x '.repeat(130_000)} 72071`);
-    const started = process.threadCpuUsage();
-    expect(textNamesPullRequest(flood, pr)).toBe(false);
-    const spent = process.threadCpuUsage(started);
-    // This thread's CPU time, not the wall clock, which other test workers on a
-    // busy runner stretch. A backtracking pattern took ~4 s on a quarter of this.
-    expect((spent.user + spent.system) / 1000).toBeLessThan(500);
-  });
+  it('answers repeated gh pr text in linear time', () => {
+    const PARTS = 16;
+    const flood = (times: number): string =>
+      row(`${'gh pr x '.repeat(times)} 72071`);
+    const part = flood(300);
+    const whole = flood(300 * PARTS);
+    const cpuMs = (read: () => void): number => {
+      const started = process.threadCpuUsage();
+      read();
+      const { user, system } = process.threadCpuUsage(started);
+      return (user + system) / 1000;
+    };
+    const inParts: number[] = [];
+    const atOnce: number[] = [];
+    for (let round = 0; round < 5; round += 1) {
+      inParts.push(
+        cpuMs(() => {
+          for (let read = 0; read < PARTS; read += 1) {
+            expect(textNamesPullRequest(part, pr)).toBe(false);
+          }
+        }),
+      );
+      atOnce.push(
+        cpuMs(() => {
+          expect(textNamesPullRequest(whole, pr)).toBe(false);
+        }),
+      );
+    }
+    // The same text in one piece costs what it costs in parts when the read is
+    // linear, and PARTS times as much when it is quadratic, on any machine.
+    expect(Math.min(...atOnce)).toBeLessThan(4 * Math.min(...inParts));
+  }, 30_000);
 
   it('never accepts text the database prefilter would not return', () => {
     const needles = pullRequestNamingNeedles(pr);

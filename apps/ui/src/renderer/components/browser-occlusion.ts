@@ -10,9 +10,39 @@ import { useEffect, useSyncExternalStore } from 'react';
  * chat nothing listens and nothing changes.
  */
 let openOverlays = 0;
+let openTips = 0;
 let shownViews = 0;
 let coverTimer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
+
+const pageAreas = new Set<Element>();
+const tipDismissers = new Set<() => void>();
+
+/** Register the box a browser page is shown in, by its view or its still; call the answer to forget it. */
+export function holdPageArea(element: Element): () => void {
+  pageAreas.add(element);
+  return () => {
+    pageAreas.delete(element);
+  };
+}
+
+/** Whether a box on the window lies over a browser page, which would draw over it. */
+export function reachesBrowserPage(box: {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}): boolean {
+  return [...pageAreas].some((element) => {
+    const page = element.getBoundingClientRect();
+    return (
+      box.left < page.right &&
+      box.left + box.width > page.left &&
+      box.top < page.bottom &&
+      box.top + box.height > page.top
+    );
+  });
+}
 
 /** The longest an overlay opening over a browser page stays unseen while the page steps aside. */
 export const COVER_WAIT_MS = 250;
@@ -78,25 +108,50 @@ export function holdOverlay(): () => void {
   };
 }
 
-/** Count this overlay as covering the page for as long as `open` holds. */
-export function useReportOverlayOpen(open: boolean): void {
+/**
+ * Count this overlay as covering the page for as long as `open` holds. A `tip`
+ * opens on hover, with the user's keyboard still wherever it was, so the page
+ * steps aside for one without leaving its window.
+ */
+export function useReportOverlayOpen(
+  open: boolean,
+  kind: 'overlay' | 'tip' = 'overlay',
+): void {
   useEffect(() => {
     if (!open) {
       return;
     }
+    const tips = kind === 'tip' ? 1 : 0;
     openOverlays += 1;
+    openTips += tips;
     if (openOverlays === 1 && shownViews > 0) {
       setCovering(true);
     }
     announce();
     return () => {
       openOverlays -= 1;
+      openTips -= tips;
       if (openOverlays === 0) {
         setCovering(false);
       }
       announce();
     };
-  }, [open]);
+  }, [open, kind]);
+}
+
+/** Register a tooltip layer to be closed from outside; call the answer to forget it. */
+export function onTipsDismissed(dismiss: () => void): () => void {
+  tipDismissers.add(dismiss);
+  return () => {
+    tipDismissers.delete(dismiss);
+  };
+}
+
+/** Close any tooltip, as a key pressed in the window does. */
+export function dismissTips(): void {
+  for (const dismiss of tipDismissers) {
+    dismiss();
+  }
 }
 
 /** Whether any dialog, menu or popover is open right now, read outside a render. */
@@ -107,4 +162,13 @@ export function anyOverlayOpen(): boolean {
 /** True while any dialog, menu or popover is open. */
 export function useAnyOverlayOpen(): boolean {
   return useSyncExternalStore(subscribe, anyOverlayOpen, () => false);
+}
+
+function onlyTipsOpen(): boolean {
+  return openTips > 0 && openTips === openOverlays;
+}
+
+/** True while tooltips are the only overlays open. */
+export function useOnlyTipsOpen(): boolean {
+  return useSyncExternalStore(subscribe, onlyTipsOpen, () => false);
 }

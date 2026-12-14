@@ -383,6 +383,7 @@ export const WorkflowCard = memo(function WorkflowCard({
           <BlockResult
             label="Result"
             text={entry.result}
+            status={status}
             memoryKey={`workflow:${entry.id}:result`}
           />
         )}

@@ -12,14 +12,16 @@ import { cva, type VariantProps } from 'class-variance-authority';
  * temporal-dead-zone crash rather than a type error.
  */
 
+/** On a touch screen an invisible box stretches a short control's press target past 44px. */
+export const TOUCH_REACH_CLASS =
+  'relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[10px]';
+
 /**
  * Every chip is 24px high whatever it holds, so the row's `items-center` puts
- * every label and glyph on one centre line. On a touch screen an invisible
- * box stretches the press target to 44px while the chip keeps its height; the
- * shelf row grows to 44px there so the row's clipping does not cut it.
+ * every label and glyph on one centre line. The shelf row grows to 44px on a
+ * touch screen so the row's clipping does not cut the press target.
  */
-const SHELF_CHIP_BASE =
-  'relative flex h-[24px] min-w-0 focus-outline items-center gap-[5px] rounded-md px-1.5 text-[12px] whitespace-nowrap transition-colors duration-fast ease-standard disabled:pointer-events-none disabled:opacity-45 aria-disabled:opacity-45 [&_svg]:size-3.5 pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[10px]';
+const SHELF_CHIP_BASE = `${TOUCH_REACH_CLASS} flex h-[24px] min-w-0 focus-outline items-center gap-[5px] rounded-md px-1.5 text-[12px] whitespace-nowrap transition-colors duration-fast ease-standard disabled:pointer-events-none disabled:opacity-45 aria-disabled:opacity-45 [&_svg]:size-3.5`;
 
 const NEEDS_USER_FILL = {
   attention: 'bg-attention-soft',

@@ -343,6 +343,7 @@ function CallExchange({
         <BlockResult
           label={callResultLabel(callee)}
           text={result}
+          status="done"
           memoryKey={`call:${blockId}:result`}
         />
       )}

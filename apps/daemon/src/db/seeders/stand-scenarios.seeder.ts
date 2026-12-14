@@ -3631,6 +3631,58 @@ function writeChatCards(
   writeApprovalChats(em, cwd);
   writeReleaseChat(em, cwd, userDataDir);
   writeMetricsChat(em, cwd);
+  writeLiveButtonsChat(em, cwd);
+}
+
+/** One live button of every kind, the second with the longest label a publish may carry. */
+function writeLiveButtonsChat(em: EntityManager, cwd: string): void {
+  const button = (
+    actionId: string,
+    label: string,
+    spec: Record<string, unknown>,
+  ): SeedItem => ({
+    kind: 'action',
+    payload: {
+      actionId,
+      label,
+      once: false,
+      spec,
+      publisher: { nodeId: SINGLE_AGENT_NODE, conversationId: '' },
+    },
+  });
+  writeChat(em, {
+    id: 'stand-cards-buttons',
+    title: 'Sign in before the release',
+    minutesAgo: 3,
+    cwd,
+    items: [
+      say('Prepare the release once I have signed in.'),
+      reply('Sign in in the browser tab, then press the button.'),
+      button('signed-in', 'I signed in to Apple Account', {
+        kind: 'message',
+        text: 'I signed in. Read the account details and go on.',
+      }),
+      button('confirm', 'Confirm the release and tell the channel', {
+        kind: 'message',
+        text: 'Confirm the release.',
+      }),
+      button('smoke', 'Run the smoke test', {
+        kind: 'command',
+        argv: ['pnpm', 'test'],
+        cwd,
+      }),
+      button('stop-dev', 'Stop the dev server', {
+        kind: 'stop',
+        targets: [
+          {
+            pid: 999999,
+            startedAt: 'Mon Dec 14 10:00:00 2026',
+            command: 'node vite',
+          },
+        ],
+      }),
+    ],
+  });
 }
 
 const SESSION_APPROVAL_OPTION = {

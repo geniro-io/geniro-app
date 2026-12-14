@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   branchNameSchema,
+  browserBoundsSchema,
   cardPressSchema,
   changesPullRequestsSchema,
   commitShaSchema,
@@ -19,6 +20,20 @@ import {
   terminalRowsSchema,
   terminalWriteDataSchema,
 } from './ipc-schemas';
+
+describe('browserBoundsSchema', () => {
+  const box = { x: 10, y: 20, width: 300, height: 200 };
+
+  it('takes a box, a box held aside and no box at all', () => {
+    for (const bounds of [box, { ...box, aside: true }, null]) {
+      expect(browserBoundsSchema.parse(bounds)).toEqual(bounds);
+    }
+  });
+
+  it('refuses a field no box has', () => {
+    expect(browserBoundsSchema.safeParse({ ...box, z: 1 }).success).toBe(false);
+  });
+});
 
 describe('changesPullRequestsSchema', () => {
   const row = {

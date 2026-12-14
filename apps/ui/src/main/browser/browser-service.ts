@@ -15,6 +15,7 @@ import {
   type WebFrameMain,
 } from 'electron';
 
+import { wholeBounds } from '../../shared/browser-bounds';
 import {
   type BrowserAuthRequest,
   type BrowserBounds,
@@ -41,12 +42,14 @@ import { proxyConnectFailure } from './egress-proxy';
 const RECENT_LIMIT = 20;
 const SEARCH_URL = 'https://duckduckgo.com/?q=';
 
-const rounded = (bounds: BrowserBounds): BrowserBounds => ({
-  x: Math.round(bounds.x),
-  y: Math.round(bounds.y),
-  width: Math.round(bounds.width),
-  height: Math.round(bounds.height),
-});
+/**
+ * All but one pixel past the window's corner. A view taken off its window,
+ * hidden, or moved wholly outside it loses its page's keyboard.
+ */
+const asideOf = (view: BrowserBounds, host: BrowserWindow): BrowserBounds => {
+  const { width, height } = host.getContentBounds();
+  return { ...view, x: width - 1, y: height - 1 };
+};
 
 /** A hidden or minimized window paints none of its views, so an agent cannot capture a page in it. */
 const paints = (win: BrowserWindow): boolean =>
@@ -103,6 +106,10 @@ interface ChatBrowser {
   /** Hosts the user opened in this chat themselves; an agent may read them unasked. */
   userHosts: Set<string>;
 }
+
+/** The pane's box in whichever window the chat's browser is shown in. */
+const paneBounds = (chat: ChatBrowser): BrowserBounds | null =>
+  chat.poppedOut ? chat.popoutBounds : chat.bounds;
 
 /** Chromium's ERR_ABORTED: a navigation cancelled before it committed, by a new one or a beforeunload guard. */
 export const NAVIGATION_ABORTED = -3;
@@ -876,7 +883,7 @@ export class BrowserService {
 
   private layout(chat: ChatBrowser): void {
     const host = chat.poppedOut ? chat.popout : this.options.mainWindow();
-    const bounds = chat.poppedOut ? chat.popoutBounds : chat.bounds;
+    const bounds = paneBounds(chat);
     if (host !== null && !host.isDestroyed()) {
       this.watchPainting(host);
     }
@@ -896,7 +903,8 @@ export class BrowserService {
         this.detach(tab);
         this.attach(tab, host);
       }
-      tab.view.setBounds(rounded(bounds));
+      const view = wholeBounds(bounds);
+      tab.view.setBounds(bounds.aside === true ? asideOf(view, host) : view);
       tab.view.setVisible(true);
     }
   }
@@ -924,7 +932,7 @@ export class BrowserService {
    * While the pane is measured it takes the pane's size, so its page is laid out for the area it will be shown in.
    */
   private keepSized(chat: ChatBrowser, tab: BrowserTab): void {
-    const pane = chat.poppedOut ? chat.popoutBounds : chat.bounds;
+    const pane = paneBounds(chat);
     const { width, height } = tab.view.getBounds();
     if (pane === null && width > 0 && height > 0) {
       return;
@@ -936,9 +944,9 @@ export class BrowserService {
   }
 
   private paneSize(chat: ChatBrowser): BrowserBounds | null {
-    const pane = chat.poppedOut ? chat.popoutBounds : chat.bounds;
+    const pane = paneBounds(chat);
     if (pane !== null) {
-      return rounded(pane);
+      return wholeBounds(pane);
     }
     for (const other of chat.tabs.values()) {
       const shown = other.view.getBounds();
@@ -1038,6 +1046,24 @@ export class BrowserService {
       const { x, y } = tab.view.getBounds();
       return { window: host, x, y };
     });
+    contents.on(
+      'before-input-event',
+      (_event: unknown, input: { type: string }) => {
+        const chat = this.chats.get(tab.runId);
+        if (
+          input.type === 'keyDown' &&
+          chat !== undefined &&
+          paneBounds(chat)?.aside === true
+        ) {
+          this.emitState({
+            state: this.state(chat.runId),
+            agentOpenedTabId: null,
+            dockedBack: false,
+            keyWhileAside: true,
+          });
+        }
+      },
+    );
     contents.on('page-title-updated', refresh);
     contents.on('did-navigate-in-page', refresh);
     contents.on(

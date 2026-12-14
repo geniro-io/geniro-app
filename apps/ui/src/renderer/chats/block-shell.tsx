@@ -547,14 +547,29 @@ export function BlockRequest({
   );
 }
 
+/** Success is claimed only by work that succeeded: anything else is framed without it. */
+function resultAccent(status: BlockStatus): string {
+  switch (status) {
+    case 'done':
+      return 'bg-success/5 border border-success/40';
+    case 'error':
+      return 'bg-destructive/5 border border-destructive/40';
+    default:
+      return 'bg-muted/40 border border-border';
+  }
+}
+
 /** The block's RESULT panel — what the nested work came back with. */
 export function BlockResult({
   label,
   text,
+  status,
   memoryKey,
 }: {
   label: React.ReactNode;
   text: string;
+  /** How the work that produced it ended. */
+  status: BlockStatus;
   memoryKey?: string;
 }): React.JSX.Element {
   return (
@@ -563,7 +578,7 @@ export function BlockResult({
       <InlineClampText
         text={text}
         memoryKey={memoryKey}
-        accentClass="bg-success/5 border border-success/40 text-foreground"
+        accentClass={cn(resultAccent(status), 'text-foreground')}
       />
     </div>
   );

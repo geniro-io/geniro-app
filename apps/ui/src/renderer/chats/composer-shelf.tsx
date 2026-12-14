@@ -1,7 +1,5 @@
 import {
   AlarmClock,
-  ChevronDown,
-  ChevronUp,
   FolderGit2,
   GitCompare,
   GitPullRequest,
@@ -26,6 +24,7 @@ import { DiffFigures } from '../components/diff-figures';
 import { ErrorText } from '../components/error-text';
 import { HoverPopover } from '../components/hover-popover';
 import { Button } from '../components/ui/button';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
@@ -190,7 +189,7 @@ export function ComposerShelf({
               shelfChip({ role: 'action', tone: 'neutral' }),
               'pointer-events-none invisible absolute top-0 left-0 tabular-nums',
             )}>
-            <ChevronUp className="shrink-0" />
+            <FoldChevron open={false} />
             {count} more
           </span>
         ))}
@@ -245,17 +244,8 @@ function ShelfFoldChip({
         }),
         'shrink-0 tabular-nums',
       )}>
-      {unfolded ? (
-        <>
-          <ChevronDown aria-hidden="true" className="shrink-0" />
-          Show less
-        </>
-      ) : (
-        <>
-          <ChevronUp aria-hidden="true" className="shrink-0" />
-          {hidden} more
-        </>
-      )}
+      <FoldChevron open={unfolded} />
+      {unfolded ? 'Show less' : `${hidden} more`}
     </button>
   );
 }

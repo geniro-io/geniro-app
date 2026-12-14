@@ -17,6 +17,7 @@ import {
   COVERING_ATTRIBUTE,
 } from '../../components/browser-occlusion';
 import { Dialog } from '../../components/ui/dialog';
+import { TooltipLayer } from '../../components/ui/tooltip';
 import { readThreadFlag, ThreadUiMemoryContext } from '../thread-ui-memory';
 import { BrowserColumn } from './browser-column';
 import { BrowserGrid } from './browser-grid';
@@ -249,6 +250,157 @@ describe('BrowserPane', () => {
     await until(() =>
       expect(container.querySelector('[data-slot="browser-still"]')).toBeNull(),
     );
+  });
+
+  it('measures the page from a box with no border of its own, so its still moves nothing', async () => {
+    await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
+
+    expect(container.querySelector('[role="tabpanel"]')?.className).not.toMatch(
+      /(^|\s)border(-|\s|$)/,
+    );
+  });
+
+  it('stands the still in the whole-pixel box main gives the view', async () => {
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(
+      () => new DOMRect(10.625, 20.25, 300.5, 200.5),
+    );
+    await render(
+      <>
+        <BrowserPane runId={RUN} visible onClose={() => undefined} />
+        <Dialog open onClose={() => undefined} title="Sure?">
+          Confirm
+        </Dialog>
+      </>,
+    );
+
+    const box = container.querySelector<HTMLElement>(
+      '[data-slot="browser-still"]',
+    )!.parentElement!.style;
+    expect([box.left, box.top, box.right, box.bottom]).toEqual([
+      '0.375px',
+      '-0.25px',
+      '-0.875px',
+      '-0.25px',
+    ]);
+  });
+
+  describe('a tooltip beside the page', () => {
+    beforeEach(() => {
+      Object.defineProperties(HTMLElement.prototype, {
+        offsetWidth: { configurable: true, get: () => 80 },
+        offsetHeight: { configurable: true, get: () => 40 },
+      });
+    });
+
+    afterEach(() => {
+      Reflect.deleteProperty(HTMLElement.prototype, 'offsetWidth');
+      Reflect.deleteProperty(HTMLElement.prototype, 'offsetHeight');
+    });
+
+    async function hoverPageMenu(top: number): Promise<HTMLElement> {
+      await render(
+        <>
+          <BrowserPane runId={RUN} visible onClose={() => undefined} />
+          <TooltipLayer />
+        </>,
+      );
+      const button = container.querySelector<HTMLElement>(
+        '[aria-label="Page menu"]',
+      )!;
+      button.getBoundingClientRect = () => new DOMRect(100, top, 20, 10);
+      act(() => {
+        button.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+      });
+      await until(
+        () => expect(document.querySelector('[role="tooltip"]')).not.toBeNull(),
+        2000,
+      );
+      return button;
+    }
+
+    const BOUNDS = { x: 10, y: 20, width: 300, height: 200 };
+
+    it('stands the still in and holds the page aside, never off the window, while the tooltip reaches over it', async () => {
+      const button = await hoverPageMenu(0);
+
+      await until(() =>
+        expect(setBounds).toHaveBeenLastCalledWith(RUN, {
+          ...BOUNDS,
+          aside: true,
+        }),
+      );
+      expect(
+        document
+          .querySelector('[role="tooltip"]')
+          ?.hasAttribute('data-covers-browser'),
+      ).toBe(true);
+      expect(
+        container.querySelector('[data-slot="browser-still"]'),
+      ).not.toBeNull();
+
+      act(() => {
+        button.dispatchEvent(new MouseEvent('pointerout', { bubbles: true }));
+      });
+      await until(() =>
+        expect(setBounds).toHaveBeenLastCalledWith(RUN, BOUNDS),
+      );
+      expect(setBounds.mock.calls.filter(([, to]) => to === null)).toEqual([]);
+    });
+
+    it('closes the tooltip once a key reaches the page it holds aside, so the typing shows', async () => {
+      await hoverPageMenu(0);
+      await until(() =>
+        expect(setBounds).toHaveBeenLastCalledWith(RUN, {
+          ...BOUNDS,
+          aside: true,
+        }),
+      );
+
+      emit({
+        state: run([tab()]),
+        agentOpenedTabId: null,
+        dockedBack: false,
+        keyWhileAside: true,
+      });
+
+      await until(() =>
+        expect(setBounds).toHaveBeenLastCalledWith(RUN, BOUNDS),
+      );
+      expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    });
+
+    it('takes the page off its window once something else opens over it beside the tooltip', async () => {
+      await hoverPageMenu(0);
+      await until(() =>
+        expect(setBounds).toHaveBeenLastCalledWith(RUN, {
+          ...BOUNDS,
+          aside: true,
+        }),
+      );
+
+      await render(
+        <>
+          <BrowserPane runId={RUN} visible onClose={() => undefined} />
+          <TooltipLayer />
+          <Dialog open onClose={() => undefined} title="Sure?">
+            Confirm
+          </Dialog>
+        </>,
+      );
+
+      await until(() => expect(setBounds).toHaveBeenLastCalledWith(RUN, null));
+    });
+
+    it('leaves the page alone for a tooltip that stays clear of it', async () => {
+      await hoverPageMenu(500);
+
+      expect(capture).not.toHaveBeenCalled();
+      expect(
+        document
+          .querySelector('[role="tooltip"]')
+          ?.hasAttribute('data-covers-browser'),
+      ).toBe(false);
+    });
   });
 
   it('asks for the page to take the keyboard when the user presses on its still', async () => {

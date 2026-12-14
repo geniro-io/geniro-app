@@ -1974,8 +1974,13 @@ describe('ComposerShelf — whole chips, and the rest behind "N more"', () => {
         {crowded()}
       </ThreadUiMemoryContext.Provider>,
     );
+    const chevronState = (): string | undefined =>
+      moreOf(el).querySelector<SVGElement>('[data-slot="fold-chevron"]')
+        ?.dataset.state;
+    expect(chevronState()).toBe('closed');
     act(() => moreOf(el).click());
 
+    expect(chevronState()).toBe('open');
     expect(shelfOf(el).hasAttribute('data-unfolded')).toBe(true);
     for (const name of ['changes', 'pr', 'project', 'notes', 'agents']) {
       expect(itemOf(el, name).hasAttribute('data-shelf-hidden')).toBe(false);

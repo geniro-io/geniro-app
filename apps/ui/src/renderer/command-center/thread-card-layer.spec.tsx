@@ -465,12 +465,15 @@ describe('ThreadCardLayer — the cards over the canvas', () => {
     const onClose = vi.fn();
     drawLayer({ onClose });
 
+    const hide = container.querySelector<HTMLButtonElement>(
+      '[data-slot="thread-head-hide-chat"]',
+    )!;
+    expect(
+      hide.querySelector<SVGElement>('[data-slot="fold-chevron"]')?.dataset
+        .state,
+    ).toBe('open');
     act(() => {
-      container
-        .querySelector<HTMLButtonElement>(
-          '[data-slot="thread-head-hide-chat"]',
-        )!
-        .click();
+      hide.click();
     });
 
     expect(onClose).toHaveBeenCalledTimes(1);

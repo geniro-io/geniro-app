@@ -731,6 +731,13 @@ describe('SubagentBlock', () => {
 
     expect(container.textContent).toContain('failed');
     expect(container.textContent).not.toContain('completed');
+
+    act(() => disclosure()!.click());
+    const frame = container.querySelector(
+      '[data-slot="block-result"] > div:last-child',
+    )!;
+    expect(frame.className).toContain('destructive');
+    expect(frame.className).not.toContain('success');
   });
 
   it('offers the detail control only where something can host the dialog', () => {

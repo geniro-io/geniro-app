@@ -225,25 +225,19 @@ export function ActionCard({
       {pressable || outputTail !== null ? (
         <TranscriptCardFooter>
           {pressable ? (
-            <>
-              <ActionChip
-                action={live}
-                phase={chat.phases.get(live.seq)}
-                onPress={chat.press}
-                plain
-                label={
-                  entry.action.kind === 'command' && entry.outcome !== null
-                    ? 'Run again'
-                    : undefined
-                }
-                className={cn(
-                  'h-control rounded-control px-[12px] text-[12.5px] font-medium',
-                  entry.action.kind === 'message'
-                    ? 'bg-primary text-primary-foreground'
-                    : 'bg-accent text-foreground',
-                )}
-              />
-            </>
+            <ActionChip
+              action={live}
+              phase={chat.phases.get(live.seq)}
+              onPress={chat.press}
+              variant={
+                entry.action.kind === 'message' ? 'default' : 'secondary'
+              }
+              label={
+                entry.action.kind === 'command' && entry.outcome !== null
+                  ? 'Run again'
+                  : undefined
+              }
+            />
           ) : null}
           {outputTail === null ? null : (
             <ActionOutputToggle

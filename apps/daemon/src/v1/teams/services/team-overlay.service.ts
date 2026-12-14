@@ -1,3 +1,6 @@
+import { homedir } from 'node:os';
+import { sep } from 'node:path';
+
 import { EntityManager } from '@mikro-orm/sqlite';
 import {
   Injectable,
@@ -6,7 +9,11 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
-import { BaseException, NotFoundException } from '@packages/common';
+import {
+  BadRequestException,
+  BaseException,
+  NotFoundException,
+} from '@packages/common';
 
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
@@ -398,14 +405,16 @@ export class TeamOverlayService
     if (!(await this.isDefaultTeam(slug, projectId))) {
       return { team, overlay: null };
     }
-    const stored = await this.overlays.get(slug, projectId);
-    if (stored === null) {
-      return { team, overlay: null };
-    }
-    return {
-      team: applyTeamOverlay(team, stored.overlay, projectId).team,
-      overlay: { projectId, hash: stored.hash, overlay: stored.overlay },
-    };
+    return this.namingBroken(slug, team.name, projectId, async () => {
+      const stored = await this.overlays.get(slug, projectId);
+      if (stored === null) {
+        return { team, overlay: null };
+      }
+      return {
+        team: applyTeamOverlay(team, stored.overlay, projectId).team,
+        overlay: { projectId, hash: stored.hash, overlay: stored.overlay },
+      };
+    });
   }
 
   /** {@link effective} for the library's current copy of `slug`. */
@@ -422,7 +431,9 @@ export class TeamOverlayService
       this.store.get(slug),
       this.requireProject(projectId),
     ]);
-    const stored = await this.overlays.get(slug, projectId);
+    const stored = await this.namingBroken(slug, team.name, projectId, () =>
+      this.overlays.get(slug, projectId),
+    );
     const overlay = stored?.overlay ?? {};
     return {
       slug,
@@ -623,6 +634,34 @@ export class TeamOverlayService
     }
   }
 
+  /**
+   * A project's overlay that cannot be read or applied, told in words a person
+   * can act on: which project and team, the file to fix, then the first line
+   * of why.
+   */
+  private async namingBroken<T>(
+    slug: string,
+    teamName: string,
+    projectId: string,
+    read: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await read();
+    } catch (error) {
+      if (
+        !(error instanceof BaseException) ||
+        !BROKEN_OVERLAY_CODES.has(error.errorCode)
+      ) {
+        throw error;
+      }
+      const { name } = await this.requireProject(projectId);
+      throw new BadRequestException(
+        error.errorCode,
+        `Project “${name}” has broken settings for the team “${teamName}” — fix the file ${underHome(this.overlays.pathOf(slug, projectId))}. ${firstLineOf(error.message)}`,
+      );
+    }
+  }
+
   private async teamNames(): Promise<Map<string, string>> {
     const teams = await this.store.list();
     return new Map(teams.map((team) => [team.slug, team.name]));
@@ -642,6 +681,19 @@ export class TeamOverlayService
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+const BROKEN_OVERLAY_CODES = new Set([
+  'TEAM_OVERLAY_UNREADABLE',
+  'TEAM_OVERLAY_INVALID',
+]);
+
+/** `path` with the user's home folder written `~`. */
+function underHome(path: string): string {
+  const home = homedir();
+  return path.startsWith(`${home}${sep}`)
+    ? `~${path.slice(home.length)}`
+    : path;
 }
 
 function storedProfiles(

@@ -131,9 +131,9 @@ describe('TeamOverlayService', () => {
       message: expect.stringMatching(words),
     };
 
-    await expect(
-      service.effectiveBySlug('dev', 'p1'),
-    ).rejects.toMatchObject(refused);
+    await expect(service.effectiveBySlug('dev', 'p1')).rejects.toMatchObject(
+      refused,
+    );
     await expect(service.get('dev', 'p1')).rejects.toMatchObject(refused);
     await expect(service.refusalOf('dev', 'p1')).resolves.toMatch(words);
   });
@@ -151,9 +151,7 @@ describe('TeamOverlayService', () => {
       null,
     );
 
-    await expect(
-      service.effectiveBySlug('dev', 'p1'),
-    ).rejects.toMatchObject({
+    await expect(service.effectiveBySlug('dev', 'p1')).rejects.toMatchObject({
       errorCode: 'TEAM_OVERLAY_INVALID',
       message: expect.stringMatching(
         /^Project “Geniro” has broken settings for the team “Dev” — fix the file \S+p1\.overlay\.yaml\. .*Duplicate instruction block/,

@@ -437,6 +437,52 @@ describe('ProjectTeamOverrides — before the team is read', () => {
   });
 });
 
+describe('ProjectTeamOverrides — settings that cannot be read', () => {
+  it('says why, offers Retry and stops saying it loads, then draws them once they read', async () => {
+    teamsApi.getTeam.mockResolvedValue({
+      slug: 'crew',
+      hash: 'team-1',
+      team: crew({}),
+    });
+    teamsApi.getTeamOverlay.mockRejectedValueOnce(
+      new Error('broken settings for the team'),
+    );
+    teamsApi.getTeamOverlay.mockResolvedValue(overlayWire({}));
+    container = document.createElement('div');
+    sheet = document.createElement('div');
+    document.body.append(container, sheet);
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <ProjectPageSlotsContext.Provider value={{ sheet }}>
+          <ProjectTeamOverrides
+            projectId="p1"
+            projectName="Billing API"
+            projectFolder="/work/billing"
+            slug="crew"
+            apis={apis}
+            chatWorking={false}
+            reloadKey={0}
+            flushRef={{ current: null }}
+            onOpenTeam={() => undefined}
+          />
+        </ProjectPageSlotsContext.Provider>,
+      );
+    });
+    await settle();
+
+    expect(container.querySelector('[data-slot="loading-state"]')).toBeNull();
+    expect(
+      container.querySelector('[data-slot="load-failed"]')?.textContent,
+    ).toContain('broken settings for the team');
+
+    await press('Retry');
+
+    expect(container.querySelector('[data-slot="load-failed"]')).toBeNull();
+    expect(container.querySelector('[data-slot="member-row"]')).not.toBeNull();
+  });
+});
+
 describe('ProjectTeamOverrides — the save state the page reads', () => {
   it('reports a refused overlay write as failed, in a plain sentence, and a retry that saves again', async () => {
     teamsApi.getTeam.mockResolvedValue({

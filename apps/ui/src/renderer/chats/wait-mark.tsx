@@ -36,6 +36,25 @@ export function DecisionGlyph({
   );
 }
 
+/** The unread mark: a thread that has reported since it was last opened. */
+export function UnseenDot({
+  className,
+  title = 'Not opened since it last reported',
+}: {
+  className?: string;
+  title?: string;
+}): React.JSX.Element {
+  return (
+    <span
+      data-slot="unseen-dot"
+      title={title}
+      aria-label="not seen yet"
+      role="img"
+      className={cn('size-[6px] shrink-0 rounded-full bg-attention', className)}
+    />
+  );
+}
+
 export function WaitMark({
   state,
   className,

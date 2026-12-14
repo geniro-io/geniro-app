@@ -58,7 +58,7 @@ import {
   threadAgentLabel,
 } from './thread-row-parts';
 import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
-import { DecisionGlyph, WAIT_META } from './wait-mark';
+import { DecisionGlyph, UnseenDot, WAIT_META } from './wait-mark';
 
 /** Menu values for the colour rows — prefixed so they cannot collide with an action. */
 const COLOR_ROW_PREFIX = 'color:';
@@ -74,18 +74,6 @@ export type MoveToGroupOption = Pick<RunGroupDto, 'id' | 'name' | 'color'>;
 const NO_GROUPS: readonly MoveToGroupOption[] = [];
 
 const ROW_ACTION_CLASS = 'size-[22px] rounded-md text-muted-foreground';
-
-function UnseenDot({ className }: { className?: string }): React.JSX.Element {
-  return (
-    <span
-      data-slot="unseen-dot"
-      title="Not opened since it last reported"
-      aria-label="not seen yet"
-      role="img"
-      className={cn('size-[6px] rounded-full bg-attention', className)}
-    />
-  );
-}
 
 function colorOfMenuValue(value: string): RunGroupColor | null | undefined {
   if (value === NO_COLOR_ROW) {

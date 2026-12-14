@@ -480,7 +480,7 @@ describe('TaskCard — the state mark', () => {
     expect(el.querySelector('[data-slot="unseen-dot"]')).toBeNull();
   });
 
-  it('keeps a question over Can\'t start, since the thread waits on an answer', () => {
+  it("keeps a question over Can't start, since the thread waits on an answer", () => {
     const el = card({}, { cannotStart: 'waits on GEN-2', wait: 'asking' });
 
     expect(el.textContent).toContain('Question for you');

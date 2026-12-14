@@ -617,7 +617,7 @@ export function ProjectTeamOverrides({
           </Button>
         </NoteBox>
       ) : null}
-      {overlayState.error === null ? null : (
+      {overlayState.error === null || overlay === null ? null : (
         <NoteBox className="text-destructive">{overlayState.error}</NoteBox>
       )}
       {overlayState.orphans.map((orphan) => (
@@ -642,7 +642,13 @@ export function ProjectTeamOverrides({
       ))}
 
       {team === null || overlay === null ? (
-        teamError === null ? (
+        overlay === null && overlayState.error !== null ? (
+          <LoadFailed
+            what={`how ${projectName} runs this team`}
+            message={overlayState.error}
+            onRetry={() => void overlayState.reload()}
+          />
+        ) : teamError === null ? (
           <LoadingState>Loading the team…</LoadingState>
         ) : null
       ) : (

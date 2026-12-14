@@ -174,6 +174,12 @@ function withoutEdit(
   return { ...row, ...restored };
 }
 
+/** A failure and the project whose board it came from; null is whichever board is on view. */
+interface BoardFailure {
+  message: string;
+  projectId: string | null;
+}
+
 export interface BoardApi {
   projects: ProjectDto[];
   /** Whether the project list has answered once; until then `projects` is no answer. */
@@ -189,7 +195,10 @@ export interface BoardApi {
    */
   activeTasks: ActiveTask[];
   loading: boolean;
-  /** The last failure, in the daemon's own words, until it is dismissed. */
+  /**
+   * The last failure, in the daemon's own words, until it is dismissed — null
+   * on the board of a project it did not come from.
+   */
   error: string | null;
   selectProject: (projectId: string | null) => void;
   createProject: (dto: CreateProjectDto) => Promise<ProjectDto | null>;
@@ -303,7 +312,22 @@ export function useBoard(
   const [tasks, setTasks] = useState<TaskDto[]>([]);
   const [activeTasks, setActiveTasks] = useState<ActiveTask[]>([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const selectedRef = useRef(selectedProjectId);
+  selectedRef.current = selectedProjectId;
+  const [failure, setFailure] = useState<BoardFailure | null>(null);
+  const setError = useLatestCallback(
+    (message: string, projectId: string | null = selectedRef.current): void => {
+      setFailure({ message, projectId });
+    },
+    [],
+  );
+  const error =
+    failure !== null &&
+    (failure.projectId === null ||
+      selectedProjectId === null ||
+      failure.projectId === selectedProjectId)
+      ? failure.message
+      : null;
   // TWO counters, not one. A task write echoes its own broadcast back, and a
   // single counter both effects keyed on turned every card move into a
   // `listProjects` as well as a `listTasks` of the whole board.
@@ -484,8 +508,6 @@ export function useBoard(
       clearTimeout(timer);
     };
   }, [queue]);
-  const selectedRef = useRef(selectedProjectId);
-  selectedRef.current = selectedProjectId;
   /**
    * The runs this board's cards are holding, for the pull-request announce
    * below — a Set rather than a scan of `tasks`, since that event fires for
@@ -1017,6 +1039,7 @@ export function useBoard(
 
   const selectProject = useLatestCallback((projectId: string | null) => {
     setSelectedProjectId(projectId);
+    setFailure((current) => (current?.projectId === null ? null : current));
   }, []);
 
   /**
@@ -1056,7 +1079,7 @@ export function useBoard(
         });
         if (!result.ok) {
           takeBack();
-          setError(result.error);
+          setError(result.error, task.projectId);
           return false;
         }
         const started = await apis.tasks.readTask({ taskId }).catch(() => null);
@@ -1074,7 +1097,7 @@ export function useBoard(
         return true;
       } catch (err: unknown) {
         takeBack();
-        setError(describeDaemonError(err));
+        setError(describeDaemonError(err), task.projectId);
         return false;
       } finally {
         setStartingTaskId(null);
@@ -1084,7 +1107,7 @@ export function useBoard(
   );
 
   const dismissError = useLatestCallback(() => {
-    setError(null);
+    setFailure(null);
   }, []);
 
   /**

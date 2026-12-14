@@ -970,9 +970,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
 
         const held = await service.read(projectId);
 
-        expect(held.blocked[0]?.reason).toContain(
-          `to start it now, ${step}`,
-        );
+        expect(held.blocked[0]?.reason).toContain(`to start it now, ${step}`);
       },
     );
 

@@ -75,8 +75,8 @@ export function interruptCauseClause(
 }
 
 /** Why the armed autopilot leaves a card alone after its run was cut off. */
-export function interruptedReason(cause: InterruptCause): string {
-  return `${interruptCauseClause(cause)} while its agent was working — check the worktree, then press Run to continue`;
+export function interruptedReason(cause: InterruptCause, step: string): string {
+  return `${interruptCauseClause(cause)} while its agent was working — check the worktree, then ${step} to continue`;
 }
 
 /** Read a cause back off a stored row; anything else is `unknown`. */

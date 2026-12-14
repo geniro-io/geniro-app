@@ -811,6 +811,7 @@ export function CallConversationBody({
         <BlockResult
           label={callResultLabel(callee)}
           text={block.result}
+          status="done"
           memoryKey={`call:${block.id}:result`}
         />
       ) : null}

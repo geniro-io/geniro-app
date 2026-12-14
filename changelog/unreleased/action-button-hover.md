@@ -8,3 +8,4 @@
 - A long button label no longer runs past its card on a phone
 - Opening a menu over the in-app browser no longer nudges the page by a pixel
 - Tooltips over the in-app browser are no longer cut off by the web page below them
+- A failed sub-agent's answer is framed as a failure instead of a success

@@ -503,6 +503,7 @@ export function SubagentThread({
               : 'Reply to the launching call'
           }
           text={block.result}
+          status={status}
         />
       ) : null}
       {status === 'untracked' ? (

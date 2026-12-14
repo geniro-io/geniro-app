@@ -9,6 +9,7 @@ import {
   BlockResult,
   BlockShell,
   BlockStateMark,
+  type BlockStatus,
   BlockToolFooter,
   RUN_STATUS_OF,
   SectionLabel,
@@ -345,11 +346,25 @@ describe('BlockRequest / BlockResult tints', () => {
     // would pass with both set to the same near-invisible wash, so each is also
     // pinned to its own token family.
     const request = panelClasses(<BlockRequest label="Task" text="do it" />);
-    const result = panelClasses(<BlockResult label="Result" text="done" />);
+    const result = panelClasses(
+      <BlockResult label="Result" text="done" status="done" />,
+    );
 
     expect(request).not.toBe(result);
     expect(request).toContain('secondary');
     expect(result).toContain('success');
+  });
+
+  it('frames a result as a success only for work that succeeded', () => {
+    const frameOf = (status: BlockStatus): string =>
+      panelClasses(<BlockResult label="Result" text="x" status={status} />);
+
+    expect(frameOf('error')).toContain('destructive');
+    expect(frameOf('error')).not.toContain('success');
+    for (const status of ['stopped', 'running', 'untracked'] as const) {
+      expect(frameOf(status)).not.toContain('success');
+      expect(frameOf(status)).not.toContain('destructive');
+    }
   });
 });
 

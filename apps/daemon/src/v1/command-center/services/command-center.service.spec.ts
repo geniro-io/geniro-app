@@ -309,7 +309,7 @@ describe('CommandCenterService.board', () => {
           .map((card) => [card.run.id, [card.report, card.agentReport]]),
       ),
     ).toEqual({
-      'no-outcome': ['Cache cleared, PR is up', 'Cache cleared, PR is up'],
+      'no-outcome': ['Cache cleared, PR is up', null],
       'with-outcome': ['Shipped PR #12', 'Cache cleared, PR is up'],
       'working-card': [null, null],
       'user-only': [null, null],
@@ -556,6 +556,7 @@ describe('CommandCenterService.board', () => {
     });
 
     it("marks the outcome outdated once a later turn of the thread's own ended, never for a callee's turn or the outcome's own turn, and names a new finish by it", async () => {
+      await db.seedRun('finished');
       await db.seedTask('finished', 'done');
       const run = finishedRun('finished', MOVED_AT, {
         ...(outcomeOf(3, 'Waiting on review') as object),

@@ -135,6 +135,7 @@ describe('CommandCenterNotifyService', () => {
     boardThreads = new Set();
     db = await commandCenterDb();
     await db.seedRun(MANAGER);
+    await db.seedRun(THREAD);
     runs = new Map();
     approvals = new ApprovalRegistry();
     roster = new CommandCenterRosterDao(db.em);
@@ -405,15 +406,12 @@ describe('CommandCenterNotifyService', () => {
     expect(await doneSummary()).toBe('Cache cleared');
   });
 
-  it('caps the Done summary at 2000 characters', async () => {
+  it('keeps a long report whole on the Done row, cutting it only past 20000 characters', async () => {
     await roster.join(MANAGER, [THREAD], 'auto', new Date());
-    setThread({ id: THREAD, outcome: { summary: 'x'.repeat(5000) } });
+    setThread({ id: THREAD, outcome: { summary: 'x'.repeat(25_000) } });
     await service.review(THREAD);
 
-    const [row] = (await managerRows()) as {
-      threadDone: { summary: string }[];
-    }[];
-    expect(row?.threadDone[0]?.summary).toHaveLength(2000);
+    expect(await doneSummary()).toHaveLength(20_000);
   });
 
   it('writes one Done row and wakes nobody when an unwatched thread reaches done', async () => {

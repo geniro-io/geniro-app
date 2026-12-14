@@ -15,6 +15,7 @@ import { type EntityManager } from '@mikro-orm/sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ClaudeAdapter } from '../../v1/agents/adapters/claude/claude.adapter';
+import { ACTION_LABEL_MAX } from '../../v1/agents/chat.types';
 import { CallContextDao } from '../../v1/agents/dao/call-context.dao';
 import { GoalDao } from '../../v1/agents/dao/goal.dao';
 import { ItemDao } from '../../v1/agents/dao/item.dao';
@@ -29,6 +30,7 @@ import { ChatWaterfallService } from '../../v1/agents/services/chat-waterfall.se
 import { HeldWorkService } from '../../v1/agents/services/held-work.service';
 import type { PolledSpendService } from '../../v1/agents/services/polled-spend.service';
 import type { RunKindRowsCache } from '../../v1/agents/services/run-kind-rows.cache';
+import { foldActions } from '../../v1/agents/utils/action-fold';
 import { readPendingQuestion } from '../../v1/agents/utils/pending-question';
 import { parseRecommendationsPayload } from '../../v1/agents/utils/recommendations-card';
 import { readRunOutcomes } from '../../v1/agents/utils/run-outcomes';
@@ -937,6 +939,7 @@ describe('StandScenariosSeeder', () => {
     const LINEAR = `${PREFIX}cards-linear`;
     const RELEASE = `${PREFIX}cards-release`;
     const METRICS = `${PREFIX}cards-metrics`;
+    const BUTTONS = `${PREFIX}cards-buttons`;
 
     it('draws the metrics delta on one line, and paints red only the no cells of the comparison', async () => {
       await seed(['chat-cards']);
@@ -957,13 +960,28 @@ describe('StandScenariosSeeder', () => {
       expect(red).toEqual(['no', 'no']);
     });
 
-    it('writes the five chats the card pictures draw from, each settled, with the form, the screenshot and the verdicts they show', async () => {
+    it('writes one live button of every kind, the second with a label at the publish limit', async () => {
+      await seed(['chat-cards']);
+      const { live } = foldActions(await itemsOf(BUTTONS));
+
+      expect(live.map((action) => action.spec.kind).sort()).toEqual([
+        'command',
+        'message',
+        'message',
+        'stop',
+      ]);
+      expect(Math.max(...live.map((action) => action.label.length))).toBe(
+        ACTION_LABEL_MAX,
+      );
+    });
+
+    it('writes the six chats the card pictures draw from, each settled, with the form, the screenshot and the verdicts they show', async () => {
       await seed(['chat-cards']);
       const runs = await db.em
         .fork()
         .find(Run, { id: { $like: `${PREFIX}%` } });
       expect(runs.map((run) => [run.id, run.status]).sort()).toEqual(
-        [LINEAR, METRICS, MIGRATE, REDIRECT, RELEASE].map((id) => [
+        [BUTTONS, LINEAR, METRICS, MIGRATE, REDIRECT, RELEASE].map((id) => [
           id,
           'completed',
         ]),

@@ -8,8 +8,6 @@ import { cn } from '../components/ui/utils';
 export interface TailCatchUp {
   runId: string;
   phase: 'loading' | 'failed' | 'offline';
-  /** The newest row known to be held when the gap opened; a retry reads on from it. */
-  after: number;
 }
 
 /**
@@ -20,11 +18,14 @@ export function TailCatchUpStatus({
   catchUp,
   aside,
   onRetry,
+  onShown,
 }: {
   catchUp: TailCatchUp | null;
   /** The jump to the latest is up in the corner, so this sits to the left of it. */
   aside: boolean;
   onRetry: () => void;
+  /** The pill is painted, once its late fade begins. */
+  onShown: () => void;
 }): React.JSX.Element {
   return (
     <div
@@ -34,6 +35,12 @@ export function TailCatchUpStatus({
       {catchUp === null ? null : (
         <div
           data-slot="tail-catch-up"
+          onAnimationStart={(event) => {
+            // The spinner's own frames bubble up here too.
+            if (event.target === event.currentTarget) {
+              onShown();
+            }
+          }}
           className={cn(
             'pointer-events-auto absolute flex h-[26px] w-max animate-fade-in-late items-center gap-[6px] rounded-full border border-border/60 bg-card px-[10px] text-[12px] whitespace-nowrap text-foreground shadow-panel-lg',
             // Aside, its centre sits on the round button's in the corner.

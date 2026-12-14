@@ -14,14 +14,19 @@ let container: HTMLDivElement | null = null;
 
 function render(
   catchUp: TailCatchUp | null,
-  { aside = false, onRetry = vi.fn() } = {},
+  { aside = false, onRetry = vi.fn(), onShown = vi.fn() } = {},
 ): HTMLDivElement {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
   act(() => {
     root!.render(
-      <TailCatchUpStatus catchUp={catchUp} aside={aside} onRetry={onRetry} />,
+      <TailCatchUpStatus
+        catchUp={catchUp}
+        aside={aside}
+        onRetry={onRetry}
+        onShown={onShown}
+      />,
     );
   });
   return container;
@@ -39,7 +44,6 @@ afterEach(() => {
 const behind = (phase: TailCatchUp['phase']): TailCatchUp => ({
   runId: 'r1',
   phase,
-  after: 3,
 });
 
 const pill = (el: HTMLElement): HTMLElement =>
@@ -69,6 +73,23 @@ describe('TailCatchUpStatus', () => {
       pill(el).querySelector('button')!.click();
     });
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('says it is painted when its own fade starts, not the spinner’s', () => {
+    const onShown = vi.fn();
+    const el = render(behind('loading'), { onShown });
+    const start = (target: Element): void => {
+      act(() => {
+        target.dispatchEvent(
+          new Event('webkitAnimationStart', { bubbles: true }),
+        );
+      });
+    };
+
+    start(pill(el).firstElementChild!);
+    expect(onShown).not.toHaveBeenCalled();
+    start(pill(el));
+    expect(onShown).toHaveBeenCalledTimes(1);
   });
 
   it('steps to the left while the jump to the latest is up', () => {

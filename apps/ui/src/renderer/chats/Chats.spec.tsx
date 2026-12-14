@@ -5046,6 +5046,67 @@ describe('Chats — newest messages of a thread still being read', () => {
     expect(transcriptText(container)).toContain('written while offline');
     expect(indicator(container)).toBeNull();
   });
+
+  it('ends the working state when Retry brings the turn end a drop hid', async () => {
+    api.listChats.mockResolvedValue([{ ...run1, status: 'running' }]);
+    const rows: ChatItem[] = [msg(0, 'user', 'go')];
+    let down = false;
+    api.listRunItems.mockImplementation(
+      ({ afterSeq }: { afterSeq?: number }) =>
+        down
+          ? Promise.reject(new FetchError(new Error('offline'), 'offline'))
+          : Promise.resolve(rows.filter((row) => row.seq > (afterSeq ?? -1))),
+    );
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await flushChats();
+    expect(composerButton(container, 'Stop')).not.toBeNull();
+
+    await act(async () => {
+      fireDisconnect();
+    });
+    rows.push(msg(1, 'assistant', 'all done'), {
+      ...msg(2, 'assistant', ''),
+      id: 'end',
+      kind: 'turn_complete',
+      role: null,
+      payload: {},
+    });
+    api.listChats.mockResolvedValue([{ ...run1, status: 'completed' }]);
+    down = true;
+    await act(async () => {
+      fireReconnect();
+    });
+    await flushChats();
+    down = false;
+    await act(async () => {
+      retryButton(container)?.click();
+    });
+    await flushChats();
+
+    expect(composerButton(container, 'Stop')).toBeNull();
+    expect(indicator(container)).toBeNull();
+  });
+
+  it('moves Latest into the corner only once the pill is painted', async () => {
+    holdNewerReads();
+    const { client } = makeClient();
+    const container = await reopenFromKeptWindow(client);
+    const latest = (): string[] =>
+      classesOf(container.querySelector('[data-slot="jump-to-latest"]')!);
+
+    expect(indicator(container)).not.toBeNull();
+    expect(latest()).not.toContain('right-3');
+
+    await act(async () => {
+      indicator(container)!.dispatchEvent(
+        new Event('webkitAnimationStart', { bubbles: true }),
+      );
+    });
+
+    expect(latest()).toContain('right-3');
+  });
 });
 
 describe('Chats reconnect seam', () => {

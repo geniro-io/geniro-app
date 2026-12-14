@@ -98,6 +98,22 @@ describe('SavedLoginService', () => {
     expect(heard).toHaveBeenCalledWith('claude', null);
   });
 
+  it('shares one check between everyone who asks while it runs', async () => {
+    const { service, run } = harness(UNANSWERED);
+
+    await expect(
+      Promise.all([
+        service.recheck('claude', null),
+        service.recheck('claude', null),
+        service.recheck('claude', '/cfg/work'),
+      ]),
+    ).resolves.toEqual([true, true, true]);
+    expect(run).toHaveBeenCalledTimes(2);
+
+    await service.recheck('claude', null);
+    expect(run).toHaveBeenCalledTimes(3);
+  });
+
   it('asks again when an account that worked turns up signed out anew', async () => {
     const { signIns, run } = harness(UNANSWERED);
     signIns.lapsedOn('claude', null);

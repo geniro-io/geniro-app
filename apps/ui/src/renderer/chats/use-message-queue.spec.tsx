@@ -421,6 +421,18 @@ describe('useMessageQueue after a Stop', () => {
     expect(queue.current.releasedBy('run-1', 'cancelled')).toBe(false);
   });
 
+  it('keeps a message written after a Stop that never got through waiting on a later Stop', () => {
+    const queue = mount();
+    act(() => {
+      queue.current.stopPressed('run-1');
+      queue.current.stopFailed('run-1');
+      queue.current.enqueue('run-1', { text: 'next', images: [] });
+    });
+
+    expect(queue.current.releasedBy('run-1', 'cancelled')).toBe(false);
+    expect(queue.current.releasedBy('run-1', 'completed')).toBe(true);
+  });
+
   it('sends first the row whose Send now the stopping turn refused', async () => {
     const queue = mount();
     const sent: string[] = [];

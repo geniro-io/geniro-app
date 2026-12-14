@@ -553,7 +553,7 @@ export class CliAuthService {
 
   private refusedByKeychain(agent: AgentKind): string {
     const { displayName } = this.adapters.for(agent).getConfig().identity;
-    return `macOS didn’t give ${displayName} access to its saved sign-in (Keychain), so signing in can’t finish. You are probably still signed in: restart your Mac, then check again.`;
+    return `macOS didn’t give ${displayName} access to its saved sign-in (Keychain), so signing in can’t finish. You are probably still signed in: restart your Mac, then press Re-check.`;
   }
 
   /**

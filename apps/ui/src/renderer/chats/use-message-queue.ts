@@ -360,6 +360,14 @@ export function useMessageQueue({
     stoppingRef.current.add(runId);
     owedAfterStopRef.current.delete(runId);
   }, []);
+  /**
+   * The Stop never got an answer, so what is written from here on is an
+   * ordinary queue. A message already owed stays owed: the daemon may have
+   * stopped the turn all the same.
+   */
+  const stopFailed = useLatestCallback((runId: string): void => {
+    stoppingRef.current.delete(runId);
+  }, []);
   const owedAfterStop = useLatestCallback(
     (runId: string): boolean => owedAfterStopRef.current.has(runId),
     [],
@@ -782,6 +790,7 @@ export function useMessageQueue({
     steer,
     hasQueued,
     stopPressed,
+    stopFailed,
     owedAfterStop,
     releasedBy,
     drainAwaitingSignIn,

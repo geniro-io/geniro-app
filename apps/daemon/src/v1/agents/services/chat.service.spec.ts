@@ -4802,6 +4802,20 @@ describe('ChatService', () => {
         expect(cursor.handles).toHaveLength(3);
       });
 
+      it('hands the queue’s own send to a turn already running, signed out or not', async () => {
+        const signIns = new AccountSignIns();
+        const { service, claude } = setup({ signIns });
+        const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+        await service.sendMessage(run.id, 'hi');
+        signIns.lapsedOn('claude', null);
+
+        await service.sendMessage(run.id, 'and this', [], {
+          waitForAnswer: true,
+        });
+
+        expect(claude.handles[0]!.sendUserMessage).toHaveBeenCalledTimes(1);
+      });
+
       it('puts a standing card back in the registry at boot', async () => {
         // The registry is in memory and a deferred card leaves the daemon with
         // no turn in flight, so the idle shutdown routinely takes the process
@@ -14696,6 +14710,48 @@ describe('ChatService — approval modes (parity M1)', () => {
 
     const next = service.sendMessage(run.id, 'again');
     await next;
+    expect(claude.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts the carried summary back and starts no agent when Stop lands on the last wait before it', async () => {
+    const { service, claude, runDao } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await runDao.setPendingContext(run.id, 'we agreed on plan B');
+    const release = claude.stallBeforeSpawn();
+    const sending = service.sendMessage(run.id, 'hi');
+    await vi.waitFor(() =>
+      expect(runDao.runs.get(run.id)?.status).toBe('running'),
+    );
+
+    await service.cancel(run.id);
+    await sending;
+
+    expect(runDao.runs.get(run.id)?.status).toBe('cancelled');
+    expect(runDao.runs.get(run.id)?.pendingContext).toBe('we agreed on plan B');
+    release();
+    await drain();
+    expect(claude.start).not.toHaveBeenCalled();
+  });
+
+  it('takes the next message after a Stop before the start whose ending could not be written', async () => {
+    const { service, claude, runDao, itemDao } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    const release = claude.stallBeforeSpawn();
+    const sending = service.sendMessage(run.id, 'hi');
+    const refused = expect(sending).rejects.toThrow(
+      'the chat was stopped before the agent started',
+    );
+    await vi.waitFor(() =>
+      expect(runDao.runs.get(run.id)?.status).toBe('running'),
+    );
+    itemDao.failNextKind = 'turn_cancelled';
+
+    await service.cancel(run.id);
+    await refused;
+    release();
+
+    expect(runDao.runs.get(run.id)?.status).toBe('failed');
+    await service.sendMessage(run.id, 'again');
     expect(claude.start).toHaveBeenCalledTimes(1);
   });
 

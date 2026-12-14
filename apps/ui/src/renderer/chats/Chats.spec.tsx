@@ -13141,6 +13141,46 @@ describe('Chats queued messages', () => {
     ).toBeNull();
   });
 
+  it('sends what was written after Stop when the turn had already ended by itself', async () => {
+    let answer!: (value: { cancelled: boolean }) => void;
+    api.cancelChat.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    api.sendChatMessage.mockResolvedValue(msg(10, 'user', 'do this instead'));
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await clickButton(container, 'Stop');
+    await type(container, 'do this instead');
+    await clickButton(container, 'Queue');
+    expect(api.sendChatMessage).not.toHaveBeenCalled();
+
+    await act(async () => {
+      answer({ cancelled: false });
+    });
+
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves what was written after a Stop that failed to the next turn end, not to a later Stop', async () => {
+    api.cancelChat.mockRejectedValueOnce(new Error('connection refused'));
+    const { client, emitItem, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await clickButton(container, 'Stop');
+    await type(container, 'later');
+    await clickButton(container, 'Queue');
+
+    await act(async () => {
+      emitItem(cancelled(5));
+      emitRunStatus({ runId: 'r1', status: 'cancelled' });
+    });
+
+    expect(api.sendChatMessage).not.toHaveBeenCalled();
+  });
+
   it('after Stop the strip says the queue WAITS for the user — it no longer promises the next goes out', async () => {
     // Nothing will drain it: the live path and the replay both refuse a
     // cancelled turn. The strip went on saying "the next goes out when this

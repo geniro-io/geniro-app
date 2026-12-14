@@ -495,6 +495,20 @@ describe('poolHandOffNotice', () => {
   });
 });
 
+describe('poolHandOffNotice after a failed sign-in', () => {
+  it('says the member has no working sign-in, which is true of a login macOS withheld too', () => {
+    const [, second] = poolAttempts(pooled(), [1, 2, 3]);
+    expect(
+      poolHandOffNotice(
+        'Researcher',
+        1,
+        second!,
+        failed({ failureClass: 'auth_expired' }),
+      ),
+    ).toContain('pool member 1 has no working sign-in');
+  });
+});
+
 describe('poolMoveNotice', () => {
   it('names the pool member a turn moves to, back or on', () => {
     const [first, , third] = poolAttempts(pooled(), [1, 2, 3]);

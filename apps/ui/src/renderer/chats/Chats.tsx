@@ -1690,6 +1690,7 @@ export function Chats({
     enqueue: enqueueMessage,
     hasQueued: hasQueuedMessages,
     stopPressed,
+    stopFailed,
     owedAfterStop: queueOwedAfterStop,
     releasedBy: queueReleasedBy,
     drainAwaitingSignIn,
@@ -5863,9 +5864,17 @@ export function Chats({
         }
       }
     } catch (err) {
+      stopFailed(runId);
       setError(stripFailureOf(err, { action: 'stop the turn' }));
     }
-  }, [chatApi, teamApi, stopPressed, queueReleasedBy, hasQueuedMessages]);
+  }, [
+    chatApi,
+    teamApi,
+    stopPressed,
+    stopFailed,
+    queueReleasedBy,
+    hasQueuedMessages,
+  ]);
 
   /**
    * Call off the continue geniro promised this run at a usage-limit reset. The

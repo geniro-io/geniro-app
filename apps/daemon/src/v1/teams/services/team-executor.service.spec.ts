@@ -15215,6 +15215,45 @@ describe('TeamExecutorService — agent calls', () => {
         expect(claude.starts).toHaveLength(0);
       });
 
+      it('launches no process when Stop lands between the preparation and the launch', async () => {
+        const gateway = new McpGatewayDirectory();
+        gateway.use({
+          forTurn: () =>
+            Promise.resolve({
+              ...READY,
+              notes: [
+                { server: 'linear', copy: null, reason: 'Not signed in' },
+              ],
+            }),
+          forPlace: () => Promise.resolve(READY),
+        });
+        const { service, claude, runDao, itemDao } = setup(4870, {
+          mcpGateway: gateway,
+        });
+        let release!: () => void;
+        itemDao.holdNextKind = {
+          kind: 'system',
+          until: new Promise<void>((resolve) => {
+            release = resolve;
+          }),
+        };
+        const run = await service.startRun({
+          slug: 'stop-late',
+          team: CALL_WF,
+          cwd: dir,
+          prompt: 'go',
+        });
+        await drain();
+        expect(itemDao.holdNextKind).toBeNull();
+
+        await service.cancel(run.id);
+        release();
+        await drain();
+
+        expect(claude.starts).toHaveLength(0);
+        expect(runDao.runs.get(run.id)?.status).toBe('cancelled');
+      });
+
       it('ends the run at once and hands the turn to nobody when pressed during a pool hand-on', async () => {
         const { gateway, release } = gatewayBlockedAt(2);
         const { service, claude, cursor, runDao } = setup(4870, {

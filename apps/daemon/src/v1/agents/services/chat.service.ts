@@ -9725,23 +9725,31 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // would ever unregister them.
       disposeHostTools();
       dropKeptOnFailedStart();
-      const stopped = openingWire !== null && err instanceof WaitAbortedError;
-      const gone = stopped ? await this.goneWhileStarting(runId) : null;
-      if (openingWire !== null && stopped && gone === null) {
-        if (carriedContext !== null) {
-          await this.runDao.setPendingContext(runId, carriedContext, em);
+      let gone: ConflictException | null = null;
+      if (openingWire !== null && err instanceof WaitAbortedError) {
+        try {
+          gone = await this.goneWhileStarting(runId);
+          if (gone === null) {
+            if (carriedContext !== null) {
+              await this.runDao.setPendingContext(runId, carriedContext, em);
+            }
+            await this.persist(
+              em,
+              runId,
+              await this.seqs.reserve(runId),
+              'turn_cancelled',
+              null,
+              { reason: 'stopped before the agent started' },
+            );
+            await this.setRunStatus(em, runId, 'cancelled');
+            endFailedStart();
+            return openingWire;
+          }
+        } catch (stopErr) {
+          this.logger.error(
+            `run ${runId} stop-before-start write failed: ${stopErr instanceof Error ? stopErr.message : String(stopErr)}`,
+          );
         }
-        await this.persist(
-          em,
-          runId,
-          await this.seqs.reserve(runId),
-          'turn_cancelled',
-          null,
-          { reason: 'stopped before the agent started' },
-        );
-        await this.setRunStatus(em, runId, 'cancelled');
-        endFailedStart();
-        return openingWire;
       }
       // No terminal row stands behind this settle. While a window shows the
       // run working, the flag is what ends that state in every window, not

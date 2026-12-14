@@ -161,6 +161,6 @@ export const NeededSignInsSchema = z.object({
 });
 export type NeededSignIns = z.infer<typeof NeededSignInsSchema>;
 
-/** One account's saved login asked for again, on the user's Check again. */
+/** One account's saved login asked for again, on the user's Re-check. */
 export const SavedLoginCheckSchema = z.object({ loginUnreadable: z.boolean() });
 export type SavedLoginCheck = z.infer<typeof SavedLoginCheckSchema>;

@@ -8,6 +8,7 @@ import {
   asksForSecret,
   cardQuestions,
   MAX_ANSWER_LABEL_LENGTH,
+  repliesByQuestion,
   secretAnswerParts,
 } from './card-questions';
 
@@ -277,5 +278,49 @@ describe('answersByQuestion', () => {
     expect(
       answersByQuestion('A?: x\nB?: y\nA?: z', [card('A?'), card('B?')]),
     ).toEqual(['x', 'y\nA?: z']);
+  });
+});
+
+describe('repliesByQuestion', () => {
+  const card = (question: string, secret = false): CardQuestion => ({
+    question,
+    header: null,
+    multiSelect: false,
+    options: [],
+    ...(secret ? { secret: true as const } : {}),
+  });
+
+  it('gives each question its own value', () => {
+    expect(
+      repliesByQuestion('Region?: eu\nSize?: small', [
+        card('Region?'),
+        card('Size?'),
+      ]),
+    ).toEqual(['eu', 'small']);
+  });
+
+  it('stands the whole reply in where a question’s entry cannot be found', () => {
+    expect(
+      repliesByQuestion('Size?: small', [card('Region?'), card('Size?')]),
+    ).toEqual(['Size?: small', 'small']);
+    expect(
+      repliesByQuestion('just eu', [card('Region?'), card('Size?')]),
+    ).toEqual(['just eu', 'just eu']);
+  });
+
+  it('never stands a reply in on a card that asks for a secret', () => {
+    expect(
+      repliesByQuestion('tok_9f2k', [card('Region?'), card('Token?', true)]),
+    ).toEqual([null, null]);
+    expect(
+      repliesByQuestion('Token?: tok_9f2k', [
+        card('Region?'),
+        card('Token?', true),
+      ]),
+    ).toEqual([null, 'tok_9f2k']);
+  });
+
+  it('gives a lone question the whole submission, a secret one too', () => {
+    expect(repliesByQuestion('a\nb', [card('Token?', true)])).toEqual(['a\nb']);
   });
 });

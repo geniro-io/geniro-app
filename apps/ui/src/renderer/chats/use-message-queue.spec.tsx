@@ -385,6 +385,7 @@ describe('useMessageQueue after a Stop', () => {
   ): MessageQueueHandlers => ({
     activeRunId: () => 'run-1',
     send,
+    whenShown: () => Promise.resolve(),
     isWorking: () => true,
     onHeldForAnswer: () => {},
     onFailed: () => {},
@@ -481,6 +482,7 @@ describe('useMessageQueue while the agent cannot sign in', () => {
     queue.current.handlersRef.current = {
       activeRunId: () => 'run-1',
       send,
+      whenShown: () => Promise.resolve(),
       isWorking: () => false,
       onHeldForAnswer,
       onFailed,

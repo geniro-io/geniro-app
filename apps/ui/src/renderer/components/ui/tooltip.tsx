@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 
+import { reachesBrowserPage, useReportOverlayOpen } from '../browser-occlusion';
 import { raiseInTopLayer } from './top-layer';
 import { cn } from './utils';
 
@@ -156,11 +157,13 @@ export function TooltipLayer(): React.JSX.Element | null {
     text: string;
     anchor: Element;
   } | null>(null);
-  const [position, setPosition] = React.useState<ReturnType<
-    typeof placeTooltip
-  > | null>(null);
+  const [position, setPosition] = React.useState<
+    (ReturnType<typeof placeTooltip> & { coversPage: boolean }) | null
+  >(null);
   const tipRef = React.useRef<HTMLDivElement | null>(null);
   const tipId = React.useId();
+  const coversPage = position?.coversPage === true;
+  useReportOverlayOpen(coversPage);
 
   React.useEffect(() => {
     let active: Element | null = null;
@@ -323,19 +326,28 @@ export function TooltipLayer(): React.JSX.Element | null {
         return;
       }
       if (element !== null) {
-        const next = placeTooltip(
-          tip.anchor.getBoundingClientRect(),
-          { width: element.offsetWidth, height: element.offsetHeight },
-          { width: window.innerWidth, height: window.innerHeight },
-        );
+        const size = {
+          width: element.offsetWidth,
+          height: element.offsetHeight,
+        };
+        const next = placeTooltip(tip.anchor.getBoundingClientRect(), size, {
+          width: window.innerWidth,
+          height: window.innerHeight,
+        });
+        const covers = reachesBrowserPage({
+          left: next.left,
+          top: next.top,
+          ...size,
+        });
         setPosition((was) =>
           was !== null &&
           was.left === next.left &&
           was.top === next.top &&
           was.side === next.side &&
-          was.arrow === next.arrow
+          was.arrow === next.arrow &&
+          was.coversPage === covers
             ? was
-            : next,
+            : { ...next, coversPage: covers },
         );
       }
       frame = requestAnimationFrame(follow);
@@ -353,6 +365,7 @@ export function TooltipLayer(): React.JSX.Element | null {
       id={tipId}
       role="tooltip"
       popover="manual"
+      data-covers-browser={coversPage ? '' : undefined}
       style={
         position === null
           ? { left: 0, top: 0, visibility: 'hidden' }

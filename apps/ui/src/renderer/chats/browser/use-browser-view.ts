@@ -4,6 +4,7 @@ import type { BrowserBounds } from '../../../shared/contracts';
 import {
   anyOverlayOpen,
   browserViewsSteppedAside,
+  holdPageArea,
   holdShownView,
   useAnyOverlayOpen,
 } from '../../components/browser-occlusion';
@@ -57,6 +58,11 @@ export function useBrowserView(
   const overlayOpen = useAnyOverlayOpen();
   const [covered, setCovered] = useState(false);
   const [still, setStill] = useState<BrowserStill | null>(null);
+
+  useEffect(() => {
+    const element = placeholder.current;
+    return wanted && element !== null ? holdPageArea(element) : undefined;
+  }, [runId, wanted, placeholder]);
 
   useEffect(() => {
     if (!wanted || !overlayOpen) {

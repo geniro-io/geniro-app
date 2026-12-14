@@ -17,6 +17,7 @@ import {
   COVERING_ATTRIBUTE,
 } from '../../components/browser-occlusion';
 import { Dialog } from '../../components/ui/dialog';
+import { TooltipLayer } from '../../components/ui/tooltip';
 import { readThreadFlag, ThreadUiMemoryContext } from '../thread-ui-memory';
 import { BrowserColumn } from './browser-column';
 import { BrowserGrid } from './browser-grid';
@@ -281,6 +282,78 @@ describe('BrowserPane', () => {
       '-0.875px',
       '-0.25px',
     ]);
+  });
+
+  describe('a tooltip beside the page', () => {
+    beforeEach(() => {
+      Object.defineProperties(HTMLElement.prototype, {
+        offsetWidth: { configurable: true, get: () => 80 },
+        offsetHeight: { configurable: true, get: () => 40 },
+      });
+    });
+
+    afterEach(() => {
+      Reflect.deleteProperty(HTMLElement.prototype, 'offsetWidth');
+      Reflect.deleteProperty(HTMLElement.prototype, 'offsetHeight');
+    });
+
+    async function hoverPageMenu(top: number): Promise<HTMLElement> {
+      await render(
+        <>
+          <BrowserPane runId={RUN} visible onClose={() => undefined} />
+          <TooltipLayer />
+        </>,
+      );
+      const button = container.querySelector<HTMLElement>(
+        '[aria-label="Page menu"]',
+      )!;
+      button.getBoundingClientRect = () => new DOMRect(100, top, 20, 10);
+      act(() => {
+        button.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+      });
+      await until(
+        () => expect(document.querySelector('[role="tooltip"]')).not.toBeNull(),
+        2000,
+      );
+      return button;
+    }
+
+    it('swaps the page for its still while the tooltip reaches over it', async () => {
+      const button = await hoverPageMenu(0);
+
+      await until(() => expect(setBounds).toHaveBeenLastCalledWith(RUN, null));
+      expect(
+        document
+          .querySelector('[role="tooltip"]')
+          ?.hasAttribute('data-covers-browser'),
+      ).toBe(true);
+      expect(
+        container.querySelector('[data-slot="browser-still"]'),
+      ).not.toBeNull();
+
+      act(() => {
+        button.dispatchEvent(new MouseEvent('pointerout', { bubbles: true }));
+      });
+      await until(() =>
+        expect(setBounds).toHaveBeenLastCalledWith(RUN, {
+          x: 10,
+          y: 20,
+          width: 300,
+          height: 200,
+        }),
+      );
+    });
+
+    it('leaves the page alone for a tooltip that stays clear of it', async () => {
+      await hoverPageMenu(500);
+
+      expect(capture).not.toHaveBeenCalled();
+      expect(
+        document
+          .querySelector('[role="tooltip"]')
+          ?.hasAttribute('data-covers-browser'),
+      ).toBe(false);
+    });
   });
 
   it('asks for the page to take the keyboard when the user presses on its still', async () => {

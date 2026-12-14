@@ -14,6 +14,34 @@ let shownViews = 0;
 let coverTimer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
 
+const pageAreas = new Set<Element>();
+
+/** Register the box a browser page is shown in, by its view or its still; call the answer to forget it. */
+export function holdPageArea(element: Element): () => void {
+  pageAreas.add(element);
+  return () => {
+    pageAreas.delete(element);
+  };
+}
+
+/** Whether a box on the window lies over a browser page, which would draw over it. */
+export function reachesBrowserPage(box: {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}): boolean {
+  return [...pageAreas].some((element) => {
+    const page = element.getBoundingClientRect();
+    return (
+      box.left < page.right &&
+      box.left + box.width > page.left &&
+      box.top < page.bottom &&
+      box.top + box.height > page.top
+    );
+  });
+}
+
 /** The longest an overlay opening over a browser page stays unseen while the page steps aside. */
 export const COVER_WAIT_MS = 250;
 export const COVERING_ATTRIBUTE = 'data-browser-covering';

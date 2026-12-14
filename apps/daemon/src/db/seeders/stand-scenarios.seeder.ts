@@ -4195,6 +4195,7 @@ const RICH_TEAM = TeamSchema.parse({
       name: 'Lead',
       role: 'Plans the release and answers the user',
       agent: 'claude',
+      model: 'opus',
       approval: 'ask',
     },
     {
@@ -4202,6 +4203,8 @@ const RICH_TEAM = TeamSchema.parse({
       name: 'Builder',
       role: 'Makes the change',
       agent: 'claude',
+      model: 'sonnet',
+      pool: [{ agent: 'claude', model: 'haiku' }],
       approval: 'auto',
     },
     {
@@ -4209,6 +4212,7 @@ const RICH_TEAM = TeamSchema.parse({
       name: 'Reviewer',
       role: 'Reviews the change',
       agent: 'codex',
+      model: 'gpt-5.5',
       approval: 'auto',
     },
   ],
@@ -5317,6 +5321,7 @@ function richBuilderCall(): SeedItem[] {
       payload: {
         ...ends,
         mode: 'sync',
+        member: 2,
         title: 'Build the retry',
         message:
           'Wrap the gateway charge in chargeWithRetry, reuse the order key on every attempt, and test the parked order.',
@@ -5411,6 +5416,8 @@ function richBuilderCall(): SeedItem[] {
       'assistant',
     ),
     builder('turn_complete', {
+      turnModel: 'claude-haiku-5-5',
+      turnPoolMember: 2,
       usage: {
         costUsd: 0.92,
         durationMs: 9 * 60_000,

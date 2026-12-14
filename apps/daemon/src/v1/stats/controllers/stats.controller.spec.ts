@@ -14,6 +14,7 @@ import type { TeamVersionsService } from '../services/team-versions.service';
 import type { ToolCallLogRetentionService } from '../services/tool-call-log-retention.service';
 import type { ToolUsageService } from '../services/tool-usage.service';
 import type {
+  TeamFiguresWire,
   TeamStatsWire,
   TeamVersionRestoredWire,
   TeamVersionsWire,
@@ -131,6 +132,26 @@ describe('StatsController', () => {
         expect(teamStatsParamsSchema.safeParse({ slug }).success).toBe(false);
       },
     );
+  });
+
+  describe('readTeamFigures', () => {
+    it('hands the slug to the team stats service and answers its figures', async () => {
+      const figures = { slug: 'dev-team' } as TeamFiguresWire;
+      const read = vi.fn(async () => figures);
+      const route = new StatsController(
+        {} as StatsService,
+        {} as TeamVersionsService,
+        { figures: read } as unknown as TeamStatsService,
+        {} as ToolUsageService,
+        {} as ToolCallLogRetentionService,
+        {} as ScriptTurnsService,
+      );
+
+      await expect(route.readTeamFigures({ slug: 'dev-team' })).resolves.toBe(
+        figures,
+      );
+      expect(read).toHaveBeenCalledWith('dev-team');
+    });
   });
 
   describe('restoreTeamVersion', () => {

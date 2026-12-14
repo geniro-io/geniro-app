@@ -58,7 +58,7 @@ export interface MemberSheetProject {
   onManageTeam: () => void;
 }
 
-type MemberTab = 'role' | 'model' | 'tools' | 'results';
+export type MemberTab = 'role' | 'model' | 'tools' | 'results';
 
 const TAB_PREFIX = 'member-sheet';
 
@@ -294,6 +294,8 @@ export function MemberSheet({
   fullScreen,
   active,
   focusName = false,
+  tab: shownTab,
+  onTabChange,
   modelGroup,
   toolsGroup,
   poolGroup,
@@ -328,6 +330,9 @@ export function MemberSheet({
   active: boolean;
   /** Put the cursor in Name as the sheet opens (a member just added). */
   focusName?: boolean;
+  /** The tab on show, for an owner that reads what only that tab draws; absent, the sheet keeps its own. */
+  tab?: MemberTab;
+  onTabChange?: (tab: MemberTab) => void;
   modelGroup: React.ReactNode;
   toolsGroup: React.ReactNode;
   poolGroup: React.ReactNode;
@@ -356,7 +361,12 @@ export function MemberSheet({
     maxWidth: 720,
     handleEdge: 'left',
   });
-  const [tab, setTab] = useState<MemberTab>('role');
+  const [ownTab, setOwnTab] = useState<MemberTab>('role');
+  const tab = shownTab ?? ownTab;
+  const setTab = (next: MemberTab): void => {
+    setOwnTab(next);
+    onTabChange?.(next);
+  };
   const [pickerOpen, setPickerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);

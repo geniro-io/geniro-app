@@ -118,6 +118,21 @@ interface MemberCell {
   agentKindAt: number;
 }
 
+/** A team's money, turns and worked time, added up over what each of its runs cost. */
+export function sumRunTotals(runs: Iterable<ChatTotalsWire>): ChatTotalsWire {
+  const totals = emptyTotals();
+  for (const run of runs) {
+    totals.turns += run.turns;
+    totals.costUsd = sum(totals.costUsd, run.costUsd);
+    totals.estimatedCostUsd = sum(
+      totals.estimatedCostUsd,
+      run.estimatedCostUsd,
+    );
+    totals.workedMs = sum(totals.workedMs, run.workedMs);
+  }
+  return totals;
+}
+
 /** One team's statistics, folded over every row its runs left in the ledgers. */
 export function foldTeamStats(
   input: TeamStatsInput,
@@ -138,16 +153,7 @@ export function foldTeamStats(
     measuredOf.set(timed, wall);
     return timed;
   });
-  const totals = emptyTotals();
-  for (const run of totalsByRun(usage, input.polledKinds).values()) {
-    totals.turns += run.turns;
-    totals.costUsd = sum(totals.costUsd, run.costUsd);
-    totals.estimatedCostUsd = sum(
-      totals.estimatedCostUsd,
-      run.estimatedCostUsd,
-    );
-    totals.workedMs = sum(totals.workedMs, run.workedMs);
-  }
+  const totals = sumRunTotals(totalsByRun(usage, input.polledKinds).values());
 
   const days = new Map<string, DayCell>();
   const dayOf = (at: Date): DayCell => {

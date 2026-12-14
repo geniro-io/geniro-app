@@ -142,6 +142,7 @@ const {
   unarchiveChat,
   uploadTeamAvatar,
   readTeamStats,
+  readTeamFigures,
   readTeamHealth,
   listTeamOverlays,
   openProject,
@@ -150,6 +151,7 @@ const {
   listTeamOverlays: vi.fn(),
   openProject: vi.fn(),
   readTeamStats: vi.fn(),
+  readTeamFigures: vi.fn(),
   readTeamHealth: vi.fn(),
   listMemories: vi.fn(),
   uploadTeamAvatar: vi.fn(),
@@ -242,7 +244,12 @@ vi.mock('../daemon-api', async (importOriginal) => ({
       unarchiveChat,
     }),
     capabilities: { getCapabilities },
-    stats: { readTeamVersions, restoreTeamVersion, readTeamStats },
+    stats: {
+      readTeamVersions,
+      restoreTeamVersion,
+      readTeamStats,
+      readTeamFigures,
+    },
     agents: withVocabulary({
       listAgentModels: vi.fn(async () => []),
       // Each of these three answers a LISTING, not a bare array — the hooks
@@ -454,6 +461,12 @@ beforeEach(() => {
   analyzeTeam
     .mockReset()
     .mockImplementation(async () => ({ id: 'analysis-1', status: 'pending' }));
+  readTeamFigures.mockReset().mockImplementation(async ({ slug }) => ({
+    slug,
+    runs: 0,
+    costUsd: null,
+    workedMs: null,
+  }));
   readTeamStats.mockReset().mockImplementation(async ({ slug }) => ({
     slug,
     runs: 0,
@@ -1099,21 +1112,123 @@ describe('Teams — the Change with chat control', () => {
     expect(startTeamChat).not.toHaveBeenCalled();
   });
 
-  it('says why the chats could not be read, and opens nothing', async () => {
-    listTeamChats.mockRejectedValue(
+  const control = (): HTMLButtonElement =>
+    container.querySelector('[aria-label="Change with chat"]')!;
+  const shown = (slot: string): HTMLElement | null =>
+    document.querySelector(`[data-slot="${slot}"]`);
+
+  it('says why the chats could not be read, opens nothing, and reads them again on Try again', async () => {
+    listTeamChats.mockRejectedValueOnce(
       new Error('daemon GET /v1/teams/dev-team/chats failed (500): boom'),
     );
     await openBuilder();
 
     await press('Change with chat');
 
-    expect(document.body.textContent).toContain('boom');
-    expect(
-      document.querySelector('[data-slot="change-chat-chooser"]'),
-    ).toBeNull();
-    expect(
-      document.querySelector('[data-slot="change-chat-setup"]'),
-    ).toBeNull();
+    expect(shown('change-chat-failed')!.textContent).toContain('boom');
+    expect(shown('change-chat-chooser')).toBeNull();
+    expect(shown('change-chat-setup')).toBeNull();
+    expect(control().getAttribute('aria-busy')).toBeNull();
+
+    await press('Try again');
+
+    expect(shown('change-chat-failed')).toBeNull();
+    expect(shown('change-chat-setup')).not.toBeNull();
+  });
+
+  it('shows it is working while the chats are read, and takes one press', async () => {
+    const late = deferred<{ chats: ChangeChatSummary[] }>();
+    listTeamChats.mockImplementationOnce(() => late.promise);
+    await openBuilder();
+
+    await press('Change with chat');
+    expect(control().getAttribute('aria-busy')).toBe('true');
+    expect(control().disabled).toBe(true);
+    await press('Change with chat');
+    expect(listTeamChats).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      late.resolve({ chats: [] });
+    });
+
+    expect(control().getAttribute('aria-busy')).toBeNull();
+    expect(shown('change-chat-setup')).not.toBeNull();
+  });
+
+  it.each(['answers', 'fails'])(
+    'drops a read that %s after the screen was left, and takes a fresh press on return',
+    async (outcome) => {
+      const late = deferred<{ chats: ChangeChatSummary[] }>();
+      listTeamChats.mockImplementationOnce(() => late.promise);
+      await openBuilder();
+      await press('Change with chat');
+
+      await paint(false);
+      await paint(true);
+      expect(control().getAttribute('aria-busy')).toBeNull();
+      await act(async () => {
+        if (outcome === 'answers') {
+          late.resolve({ chats: [changeChatSummary('chat-1')] });
+        } else {
+          late.reject(new Error('boom'));
+        }
+      });
+
+      expect(shown('change-chat-chooser')).toBeNull();
+      expect(shown('change-chat-failed')).toBeNull();
+      await press('Change with chat');
+      expect(listTeamChats).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it.each(['reopening it', 'restoring it'])(
+    'opens no chat when the screen was left while %s',
+    async (step) => {
+      const late = deferred<{ id: string }>();
+      if (step === 'reopening it') {
+        reopenTeamChat.mockImplementationOnce(() => late.promise);
+      } else {
+        unarchiveChat.mockImplementationOnce(() => late.promise);
+      }
+      listTeamChats.mockImplementation(async () => ({
+        chats: [
+          changeChatSummary('chat-1', {
+            archivedAt: '2026-11-20T10:00:00.000Z',
+          }),
+        ],
+      }));
+      await openBuilder();
+      await press('Change with chat');
+
+      await press('Restore');
+      expect(control().getAttribute('aria-busy')).toBe('true');
+      await paint(false);
+      await act(async () => {
+        late.resolve({ id: 'chat-1' });
+      });
+
+      expect(onOpenThread).not.toHaveBeenCalled();
+    },
+  );
+
+  it('says why an earlier chat could not be reopened, and tries it again', async () => {
+    reopenTeamChat.mockRejectedValueOnce(
+      new Error(
+        'daemon POST /v1/teams/dev-team/chats/chat-1/reopen failed (500): locked',
+      ),
+    );
+    listTeamChats.mockImplementation(async () => ({
+      chats: [changeChatSummary('chat-1')],
+    }));
+    await openBuilder();
+    await press('Change with chat');
+
+    await press('Continue');
+    expect(shown('change-chat-failed')!.textContent).toContain('locked');
+    expect(onOpenThread).not.toHaveBeenCalled();
+    await press('Try again');
+
+    expect(onOpenThread).toHaveBeenCalledWith('chat-1');
   });
 
   it('starts a new chat from the chooser, leaving the earlier ones as they are', async () => {
@@ -4351,6 +4466,7 @@ describe('Teams — the team page', () => {
     const { live, recordTurn } = liveClient();
     client = live;
     await openBuilder();
+    await press('Statistics');
     const opened = readTeamStats.mock.calls.length;
     expect(opened).toBeGreaterThan(0);
 
@@ -4362,6 +4478,39 @@ describe('Teams — the team page', () => {
     await paint(true);
     await wait(LIVE_REFRESH_DEBOUNCE_MS + 50);
     expect(readTeamStats).toHaveBeenCalledTimes(opened + 1);
+  });
+
+  it('reads only the header figures for a team opened on its Team tab, and again after a turn', async () => {
+    readTeamFigures.mockImplementation(async ({ slug }) => ({
+      slug,
+      runs: 7,
+      costUsd: 3,
+      workedMs: 60_000,
+    }));
+    const { live, recordTurn } = liveClient();
+    client = live;
+    await openBuilder();
+
+    expect(readTeamFigures).toHaveBeenCalledWith({ slug: 'dev-team' });
+    expect(
+      container.querySelector('[data-slot="team-summary"]')!.textContent,
+    ).toContain('7 runs');
+    const opened = readTeamFigures.mock.calls.length;
+    recordTurn();
+    await wait(LIVE_REFRESH_DEBOUNCE_MS + 50);
+
+    expect(readTeamFigures).toHaveBeenCalledTimes(opened + 1);
+    expect(readTeamStats).not.toHaveBeenCalled();
+  });
+
+  it('reads the full statistics once a member’s Results tab is shown, not on opening the member', async () => {
+    await openBuilder();
+    await press('Open Lead');
+    expect(readTeamStats).not.toHaveBeenCalled();
+
+    await press('Results');
+
+    expect(readTeamStats).toHaveBeenCalledWith({ slug: 'dev-team' });
   });
 });
 

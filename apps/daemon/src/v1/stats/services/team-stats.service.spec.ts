@@ -589,6 +589,49 @@ describe('TeamStatsService (in-memory sqlite)', () => {
     expect(stats.workedMs).toBe(1600);
   });
 
+  it('reads the headline figures as the full read does: every run, its polled spend and clock-timed turns', async () => {
+    await teamRuns(['dev-1', 'dev-2']);
+    await turn('dev-1', { costUsd: 2, durationMs: 1_000 });
+    await turn('dev-1', { costUsd: null, durationMs: null });
+    await new WallTurnDao(orm.em.fork()).record('dev-1', [
+      { seq: nextSeq, memberId: 'lead', ms: 60_000 },
+    ]);
+    await turn('dev-2', {
+      memberId: null,
+      seq: POLLED_SPEND_SEQ,
+      agentKind: 'cursor-agent',
+      costUsd: 7,
+      durationMs: null,
+    });
+    await teamRun('ops-1', 'ops-team');
+    await turn('ops-1', { costUsd: 50 });
+
+    const figures = await service.figures('dev-team');
+    const stats = await service.read('dev-team');
+
+    expect(figures).toEqual({
+      slug: 'dev-team',
+      runs: 2,
+      costUsd: 9,
+      workedMs: 61_000,
+    });
+    expect(figures).toEqual({
+      slug: stats.slug,
+      runs: stats.runs,
+      costUsd: stats.costUsd,
+      workedMs: stats.workedMs,
+    });
+  });
+
+  it('reads the headline figures of a team with no runs as zero and nulls', async () => {
+    expect(await service.figures('nobody')).toEqual({
+      slug: 'nobody',
+      runs: 0,
+      costUsd: null,
+      workedMs: null,
+    });
+  });
+
   it('counts polled spend in the totals and leaves a memberless row out of byMember', async () => {
     await teamRun('polled');
     await turn('polled', {

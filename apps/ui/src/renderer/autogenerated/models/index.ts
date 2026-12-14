@@ -24539,6 +24539,37 @@ export interface TeamDeletedDto {
 /**
  * 
  * @export
+ * @interface TeamFiguresDto
+ */
+export interface TeamFiguresDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamFiguresDto
+     */
+    slug: string;
+    /**
+     * every thread row of the team
+     * @type {number}
+     * @memberof TeamFiguresDto
+     */
+    runs: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamFiguresDto
+     */
+    costUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamFiguresDto
+     */
+    workedMs: number | null;
+}
+/**
+ * 
+ * @export
  * @interface TeamFileDto
  */
 export interface TeamFileDto {

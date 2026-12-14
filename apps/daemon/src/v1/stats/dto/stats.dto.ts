@@ -5,6 +5,7 @@ import { ScriptTurnsSchema } from '../../agents/chat.types';
 import { SLUG_RE } from '../../teams/teams.types';
 import {
   ScriptTurnsQuerySchema,
+  TeamFiguresWireSchema,
   TeamStatsWireSchema,
   TeamVersionRestoredSchema,
   TeamVersionsWireSchema,
@@ -68,6 +69,9 @@ export class TeamStatsParamsDto extends createZodDto(teamStatsParamsSchema) {}
 
 /** One team's runs, spend, outcomes and members — see {@link TeamStatsWireSchema}. */
 export class TeamStatsDto extends createZodDto(TeamStatsWireSchema) {}
+
+/** One team's runs, spend and worked time — see {@link TeamFiguresWireSchema}. */
+export class TeamFiguresDto extends createZodDto(TeamFiguresWireSchema) {}
 
 /** One team's runs by team version — see {@link TeamVersionsWireSchema}. */
 export class TeamVersionsDto extends createZodDto(TeamVersionsWireSchema) {}

@@ -23,6 +23,7 @@ import type {
   HistoryRecommendationStatus,
   MemberAssessmentEntryWire,
   MemberAssessmentRow,
+  TeamFiguresWire,
   TeamStatsWire,
   TeamVersionsWire,
   ThreadLedgerRow,
@@ -37,6 +38,7 @@ import { recommendationStatusOf } from '../utils/team-history-fold';
 import {
   foldTeamPopulation,
   foldTeamStats,
+  sumRunTotals,
   withWallTimes,
 } from '../utils/team-stats-fold';
 import { totalsByRun } from '../utils/team-versions-fold';
@@ -142,6 +144,21 @@ export class TeamStatsService {
         calls,
       }),
     };
+  }
+
+  /** The same runs, spend and worked time as {@link read}, for a page that shows only those. */
+  async figures(slug: string): Promise<TeamFiguresWire> {
+    const em = this.em.fork();
+    const threads = await this.activityDao.threadRowsBySlug(slug, em);
+    const { costUsd, workedMs } = sumRunTotals(
+      (
+        await this.totalsOf(
+          threads.map((thread) => thread.runId),
+          em,
+        )
+      ).values(),
+    );
+    return { slug, runs: threads.length, costUsd, workedMs };
   }
 
   /** Every run the team has, measured over every ledger row, whichever few an analysis read. */

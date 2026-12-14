@@ -103,7 +103,7 @@ import { MemberModelGroup } from './member-model-group';
 import { MemberPerformance } from './member-performance';
 import { memberLabels } from './member-pick';
 import { type MemberProblem, memberProblemsOf } from './member-problems';
-import { MemberSheet } from './member-sheet';
+import { MemberSheet, type MemberTab } from './member-sheet';
 import {
   type MemberField,
   validateInstructionBlock,
@@ -168,7 +168,7 @@ import { useSignInHealth } from './use-sign-in-health';
 import { useLibraryHealth, useTeamHealth } from './use-team-health';
 import { useTeamMemories } from './use-team-memories';
 import { useTeamScopes } from './use-team-scopes';
-import { useTeamStats } from './use-team-stats';
+import { useTeamFigures, useTeamStats } from './use-team-stats';
 import { useTeamVersions } from './use-team-versions';
 import {
   ProblemBanner,
@@ -442,7 +442,30 @@ export function Teams({
   const [tab, setTab] = useState<TeamTab>('team');
   const memorySearch = useOwnLiveValue('');
   const memoryQuery = useSettledLiveValue(memorySearch, SEARCH_DEBOUNCE_MS);
-  const teamStats = useTeamStats(apis, activeSlug, client, active);
+  // The sheet is read for one member at a time, on its Role tab each time.
+  const sheetMemberId = selection?.id ?? null;
+  const [sheetTab, setSheetTab] = useState<{
+    member: string | null;
+    tab: MemberTab;
+  }>({ member: null, tab: 'role' });
+  if (sheetTab.member !== sheetMemberId) {
+    setSheetTab({ member: sheetMemberId, tab: 'role' });
+  }
+  const teamFigures = useTeamFigures(apis, activeSlug, client, active);
+  // The full read holds the daemon for long on a big ledger, so it waits for
+  // something on screen that draws it, and is kept once read.
+  const statsShown =
+    tab === 'stats' || (sheetMemberId !== null && sheetTab.tab === 'results');
+  const [statsSlug, setStatsSlug] = useState<string | null>(null);
+  const statsKey = statsShown
+    ? activeSlug
+    : statsSlug === activeSlug
+      ? statsSlug
+      : null;
+  if (statsKey !== statsSlug) {
+    setStatsSlug(statsKey);
+  }
+  const teamStats = useTeamStats(apis, statsKey, client, active && statsShown);
   const teamMemories = useTeamMemories(apis, activeSlug, memoryQuery, client);
   const appLessonsMode = useAppLessonsMode();
   /** A member just added, whose Name field takes the cursor. */
@@ -472,8 +495,8 @@ export function Teams({
               api.startTeamChat({ slug: activeSlug, startTeamChatDto }),
             reopen: (runId) => api.reopenTeamChat({ slug: activeSlug, runId }),
           },
+    active,
     onOpenThread: (runId) => onOpenThread?.(runId),
-    onError: setError,
     onOpened: () => builderChat.refresh(),
   });
   /** The error a failed autosave showed, dropped once that write stops mattering. */
@@ -1742,6 +1765,7 @@ export function Teams({
               : 'Describe a change and let an agent make it — the chat opens in Chats'
           }
           className="relative gap-1.5 rounded-control px-2.5"
+          busy={changeChat.opening}
           disabled={!changeChat.ready}
           onClick={() => void changeChat.open()}>
           <MessagesSquare className="shrink-0" />
@@ -2301,6 +2325,10 @@ export function Teams({
                 fullScreen={narrow}
                 active={active}
                 focusName={focusNameOf === selected.id}
+                tab={sheetTab.tab}
+                onTabChange={(next) =>
+                  setSheetTab({ member: selected.id, tab: next })
+                }
                 modelGroup={modelGroup}
                 toolsGroup={toolsGroup}
                 poolGroup={poolGroup}
@@ -2342,7 +2370,7 @@ export function Teams({
                   }))}
                   memberCount={members.length}
                   stageCount={stages.length}
-                  figures={teamFiguresOf(teamStats.data)}
+                  figures={teamFiguresOf(teamFigures.data)}
                   defaultFor={defaultFor}
                   warning={
                     <WarningPill

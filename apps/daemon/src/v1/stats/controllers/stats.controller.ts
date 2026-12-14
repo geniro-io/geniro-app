@@ -23,6 +23,7 @@ import {
   RestoreTeamVersionDto,
   ScriptTurnsDto,
   ScriptTurnsQueryDto,
+  TeamFiguresDto,
   TeamStatsDto,
   TeamStatsParamsDto,
   TeamVersionRestoredDto,
@@ -44,6 +45,7 @@ import { ToolCallLogRetentionService } from '../services/tool-call-log-retention
 import { ToolUsageService } from '../services/tool-usage.service';
 import type {
   LineBaselineWire,
+  TeamFiguresWire,
   TeamStatsWire,
   TeamVersionRestoredWire,
   TeamVersionsWire,
@@ -120,6 +122,15 @@ export class StatsController {
   @ZodResponse({ status: 200, type: TeamStatsDto })
   readTeamStats(@Param() params: TeamStatsParamsDto): Promise<TeamStatsWire> {
     return this.teamStats.read(params.slug);
+  }
+
+  @Get('teams/:slug/figures')
+  @ApiOperation({ operationId: 'readTeamFigures' })
+  @ZodResponse({ status: 200, type: TeamFiguresDto })
+  readTeamFigures(
+    @Param() params: TeamStatsParamsDto,
+  ): Promise<TeamFiguresWire> {
+    return this.teamStats.figures(params.slug);
   }
 
   @Get('team-versions')

@@ -887,9 +887,9 @@ function CallTotals({
  * One call's stats — the agent and model it ran on, its clock, its context ring
  * and its spend — drawn on its own row of the team activity block: the agent on
  * the title line and the readings on the detail line, both at the row's right
- * edge; on a phone they share one line under the title. The clock leads its
- * line, so its digits growing move nothing to its right and it needs no
- * reserved width.
+ * edge; on a phone they share a line under the title, wrapping when too wide.
+ * The clock leads its line, so its digits growing move nothing to its right and
+ * it needs no reserved width.
  */
 function CallStatsCluster({
   block,
@@ -945,7 +945,7 @@ function CallStatsCluster({
   return (
     <span
       data-slot="call-header-figures"
-      className="flex shrink-0 flex-col items-end gap-[5px] max-sm:min-w-0 max-sm:shrink max-sm:flex-row max-sm:items-center max-sm:gap-[8px]">
+      className="flex shrink-0 flex-col items-end gap-[5px] max-sm:min-w-0 max-sm:shrink max-sm:flex-row max-sm:flex-wrap max-sm:items-center max-sm:justify-end max-sm:gap-x-[8px] max-sm:gap-y-[4px]">
       <span
         data-slot="call-header-agent-line"
         className="flex h-[1lh] items-center text-[13px] max-sm:contents">
@@ -953,7 +953,7 @@ function CallStatsCluster({
           <WorkChip
             title={chipTitle}
             aria-label={poolTitle === undefined ? undefined : chipTitle}
-            className="max-w-[240px] min-w-0 shrink">
+            className="max-w-[240px] min-w-0 shrink gap-[3px]">
             {agentBadge === null ? null : (
               <span className="shrink-0">{agentBadge}</span>
             )}

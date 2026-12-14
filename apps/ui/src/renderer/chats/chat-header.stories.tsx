@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { RotateCw } from 'lucide-react';
 
 import { Button } from '../components/ui/button';
+import { agentStanding } from './agent-standing';
 import { ChatHeader, type HeaderMember } from './chat-header';
 
 const hoursAgo = (hours: number): string =>
@@ -12,7 +13,7 @@ const TEAM: HeaderMember[] = [
     id: 'mira',
     name: 'Mira',
     colorIndex: 0,
-    working: true,
+    standing: agentStanding({ status: 'running' }),
     lead: true,
     called: false,
   },
@@ -20,7 +21,7 @@ const TEAM: HeaderMember[] = [
     id: 'tess',
     name: 'Tess',
     colorIndex: 2,
-    working: true,
+    standing: agentStanding({ status: 'running' }),
     lead: false,
     called: true,
   },
@@ -28,7 +29,7 @@ const TEAM: HeaderMember[] = [
     id: 'kenji',
     name: 'Kenji',
     colorIndex: 1,
-    working: false,
+    standing: agentStanding({ status: 'completed' }),
     lead: false,
     called: true,
   },
@@ -143,7 +144,7 @@ export const States: Story = {
         {...args}
         label="Seed data for the demo stand"
         status="held"
-        commandsRunning={2}
+        waits={{ commands: 2 }}
         members={[]}
         project={null}
         cwd="/Users/me/geniro-app"

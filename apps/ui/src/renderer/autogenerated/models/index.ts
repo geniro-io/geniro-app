@@ -3025,6 +3025,56 @@ export type BlockedTaskKind = typeof BlockedTaskKind[keyof typeof BlockedTaskKin
 /**
  * 
  * @export
+ * @interface CallActivity
+ */
+export interface CallActivity {
+    /**
+     * queued: no turn has started; working: a turn runs; waiting: nothing of it runs until what waitsFor names arrives; stalled: its turn is open and has produced nothing for too long
+     * @type {string}
+     * @memberof CallActivity
+     */
+    state: CallActivityStateEnum;
+    /**
+     * when that state began, ISO; for stalled, the last output
+     * @type {string}
+     * @memberof CallActivity
+     */
+    since: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CallActivity
+     */
+    doing: string | null;
+    /**
+     * 
+     * @type {Array<CallWait>}
+     * @memberof CallActivity
+     */
+    waitsFor: Array<CallWait>;
+    /**
+     * 
+     * @type {string}
+     * @memberof CallActivity
+     */
+    lastOutputAt: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const CallActivityStateEnum = {
+    Queued: 'queued',
+    Working: 'working',
+    Waiting: 'waiting',
+    Stalled: 'stalled'
+} as const;
+export type CallActivityStateEnum = typeof CallActivityStateEnum[keyof typeof CallActivityStateEnum];
+
+/**
+ * 
+ * @export
  * @interface CallClock
  */
 export interface CallClock {
@@ -3231,6 +3281,60 @@ export interface CallStartReading {
      */
     startedAt: number | null;
 }
+/**
+ * 
+ * @export
+ * @interface CallWait
+ */
+export interface CallWait {
+    /**
+     * what kind of thing it is; question: an answer of its caller, user-question and approval: a card of the user
+     * @type {string}
+     * @memberof CallWait
+     */
+    kind: CallWaitKindEnum;
+    /**
+     * it in words: a monitor's description, the name of the member called
+     * @type {string}
+     * @memberof CallWait
+     */
+    what: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CallWait
+     */
+    callId: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof CallWait
+     */
+    count: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CallWait
+     */
+    since: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const CallWaitKindEnum = {
+    Monitor: 'monitor',
+    Call: 'call',
+    Question: 'question',
+    UserQuestion: 'user-question',
+    Approval: 'approval',
+    SubAgents: 'sub-agents',
+    Commands: 'commands',
+    UsageLimit: 'usage-limit'
+} as const;
+export type CallWaitKindEnum = typeof CallWaitKindEnum[keyof typeof CallWaitKindEnum];
+
 /**
  * 
  * @export
@@ -4021,6 +4125,18 @@ export interface ChatSearchThread {
     monitorsOpen: number;
     /**
      * 
+     * @type {RunCallsWait}
+     * @memberof ChatSearchThread
+     */
+    callsWaiting: RunCallsWait | null;
+    /**
+     * Trigger members of this team run inside a turn (calls excluded); 0 when a message would be taken now
+     * @type {number}
+     * @memberof ChatSearchThread
+     */
+    rootsWorking: number;
+    /**
+     * 
      * @type {string}
      * @memberof ChatSearchThread
      */
@@ -4688,6 +4804,12 @@ export interface CommandCenterCardRun {
      * @memberof CommandCenterCardRun
      */
     monitorsOpen: number;
+    /**
+     * 
+     * @type {RunCallsWait}
+     * @memberof CommandCenterCardRun
+     */
+    callsWaiting: RunCallsWait | null;
     /**
      * 
      * @type {string}
@@ -18311,8 +18433,27 @@ export interface RunCallState {
      * @memberof RunCallState
      */
     member: number | null;
+    /**
+     * 
+     * @type {CallActivity}
+     * @memberof RunCallState
+     */
+    activity: CallActivity | null;
 }
 
+
+
+/**
+ * 
+ * @export
+ */
+export const RunCallsWait = {
+    SubAgents: 'sub-agents',
+    Monitor: 'monitor',
+    Commands: 'commands',
+    Agents: 'agents'
+} as const;
+export type RunCallsWait = typeof RunCallsWait[keyof typeof RunCallsWait];
 
 /**
  * 
@@ -18529,6 +18670,12 @@ export interface RunDto {
      * @memberof RunDto
      */
     monitorsOpen: number;
+    /**
+     * 
+     * @type {RunCallsWait}
+     * @memberof RunDto
+     */
+    callsWaiting: RunCallsWait | null;
     /**
      * 
      * @type {string}
@@ -22474,6 +22621,19 @@ export type StageStatus = typeof StageStatus[keyof typeof StageStatus];
 /**
  * 
  * @export
+ * @interface StalledCallSettledDto
+ */
+export interface StalledCallSettledDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof StalledCallSettledDto
+     */
+    callId: string;
+}
+/**
+ * 
+ * @export
  * @interface StartCommandCenterChatDto
  */
 export interface StartCommandCenterChatDto {
@@ -26228,6 +26388,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     monitorsOpen: number;
+    /**
+     * 
+     * @type {RunCallsWait}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    callsWaiting: RunCallsWait | null;
     /**
      * 
      * @type {string}

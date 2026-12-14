@@ -158,6 +158,17 @@ import {
   type InstanceTaskList,
 } from './agent-instances';
 import {
+  activityStanding,
+  type AgentStanding,
+  agentStanding,
+  askingStanding,
+  callStanding,
+  commandsLeftByCall,
+  commandsWait,
+  leadingStanding,
+  ownStanding,
+} from './agent-standing';
+import {
   type AgentsPanelPopup,
   type AgentTerminalTarget,
   RunPopups,
@@ -204,7 +215,7 @@ import {
   type CallConversationTarget,
 } from './call-conversation-dialog';
 import { type CallDetailHost, CallDetailHostContext } from './call-expanded';
-import type { CallMessageChannel } from './call-message-box';
+import type { CallMessageChannel, StalledCallTarget } from './call-message-box';
 import { memberCallWaits } from './call-waits';
 import { cancelRun } from './cancel-run';
 import { ChangesReviewDialog } from './changes-review-dialog';
@@ -400,6 +411,8 @@ import {
   isWorkingFilterStatus,
   isWorkingRunStatus,
   type RunStatusKind,
+  threadStatusPhrase,
+  threadWaitsOf,
 } from './run-status';
 import { standsAfterHandBack } from './script-payload';
 import {
@@ -548,6 +561,7 @@ import {
 import {
   heldSinceOf,
   parkWhileHeld,
+  parsedAt,
   scanTurns,
   threadWorkedMs,
   withDurableChatTurn,
@@ -959,7 +973,10 @@ const ARCHIVE_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const OLDER_PAGES_PER_PRESS = 5;
 
 /** What a thread's row state is read from — the list's row, or a search hit's thread. */
-type StatusRun = Pick<ChatRun, 'id' | 'status' | 'awaiting' | 'monitorsOpen'>;
+type StatusRun = Pick<
+  ChatRun,
+  'id' | 'status' | 'awaiting' | 'monitorsOpen' | 'callsWaiting'
+>;
 
 /** The identity of the top entry on screen, or null when there is none. */
 function topEntryKey(entries: readonly TranscriptEntry[]): string | null {
@@ -6682,6 +6699,14 @@ export function Chats({
     [teamApi, addItem],
   );
   const callQueues = useCallMessageQueues(sendCallMessage);
+  const settleStalledCall = useLatestCallback(
+    async (call: StalledCallTarget, choice: 'resume' | 'stop') => {
+      await (choice === 'resume'
+        ? teamApi.resumeStalledTeamCall(call)
+        : teamApi.stopStalledTeamCall(call));
+    },
+    [teamApi],
+  );
   const callChannel = useMemo((): CallMessageChannel | null => {
     if (activeTeamRunId === null) {
       return null;
@@ -6689,6 +6714,7 @@ export function Chats({
     return {
       runId: activeTeamRunId,
       queues: callQueues,
+      settleStall: settleStalledCall,
       followUpOf: (agent) => {
         if (!capabilities) {
           return null;
@@ -6703,7 +6729,7 @@ export function Chats({
         return capabilities.followUps.find((f) => f.agent === agent) ?? null;
       },
     };
-  }, [activeTeamRunId, callQueues, capabilities]);
+  }, [activeTeamRunId, callQueues, settleStalledCall, capabilities]);
   // User messages a turn accepted and then dropped because it ended before
   // the agent took them, each drawn "not sent" with a Resend.
   const notSentIds = useMemo(
@@ -8056,6 +8082,7 @@ export function Chats({
             // change when the user looked away.
             subagentsOut: delegatesOut.has(activeRun.id),
             monitorsRunning: activeRun.monitorsOpen > 0,
+            callsWaiting: activeRun.callsWaiting,
           })
         : 'pending',
     [
@@ -9148,6 +9175,27 @@ export function Chats({
           // `needs-input` — a chat parked on a question read "needs more info"
           // in the header and "running" in this panel at the same instant.
           status: activeRunStatus,
+          standing: {
+            status: activeRunStatus,
+            words: threadStatusPhrase({
+              ...threadWaitsOf(activeRun),
+              status: activeRunStatus,
+              awaiting: activeRun.awaiting,
+              activity: activeActivity,
+            }),
+            waiting:
+              activeRunStatus !== 'running' &&
+              isWorkingFilterStatus(activeRunStatus),
+            what:
+              activeRunStatus === 'monitoring' && runState.monitors.length > 0
+                ? runState.monitors
+                    .map(({ description }) => `“${description}”`)
+                    .join(', ')
+                : activeRunStatus === 'held' && runState.shells.length > 0
+                  ? (commandsWait(runState.shells).names?.join(', ') ?? null)
+                  : null,
+            since: null,
+          },
           activeTurns: running ? 1 : 0,
           // LIVE first: the delta plane reports the window as of the turn's
           // latest request, while `activity` can only report the last
@@ -9295,6 +9343,76 @@ export function Chats({
       block?.member ??
       stateCalls.get(callIds[callIds.length - 1] ?? '')?.member ??
       null;
+    const leftCommands = commandsLeftByCall(runState.calls, runState.shells);
+    const callThreadStanding = (
+      callIds: readonly string[],
+      status: RunStatusKind,
+      block: CallBlockEntry | undefined,
+    ): AgentStanding => {
+      if (isSettledRunStatus(status)) {
+        const left = leftCommands.get(callIds[callIds.length - 1] ?? '');
+        return agentStanding({
+          status,
+          waits: left?.waitsFor,
+          since: parsedAt(left?.since),
+        });
+      }
+      if (block !== undefined) {
+        return callStanding(block);
+      }
+      const activity = callIds
+        .map((callId) => stateCalls.get(callId)?.activity ?? null)
+        .find((each) => each !== null);
+      return activity ? activityStanding(activity) : agentStanding({ status });
+    };
+    const asksOf = (memberId: string): RunAwaiting | null =>
+      awaitingAnswer.has(memberId) ? (activeRun.awaiting ?? 'question') : null;
+    const ownStandingOf = (
+      memberId: string,
+      status: RunStatusKind,
+    ): AgentStanding =>
+      ownStanding({
+        memberId,
+        status,
+        asks: memberId === runLead ? asksOf(memberId) : null,
+        awaited: memberWaits.get(memberId) ?? null,
+        held:
+          memberId === runLead && activeRun.holdingFor > 0
+            ? { open: activeRun.holdingFor, unit: activeRun.holdingUnit }
+            : null,
+        calls: runState.calls,
+        subagents: (subagentThreads.get(memberId) ?? []).filter(
+          (thread) => thread.callId === null && thread.status === 'running',
+        ).length,
+        shells: runState.shells,
+        monitors: runState.monitors,
+        nameOf: (id) =>
+          id === null ? 'a called agent' : (nodeMeta.get(id)?.name ?? id),
+      });
+    /** The card's reading over every conversation the member holds. */
+    const cardStanding = (
+      memberId: string,
+      status: RunStatusKind,
+      threads: readonly AgentThread[],
+    ): AgentStanding =>
+      status === 'needs-input'
+        ? askingStanding(asksOf(memberId) ?? 'question')
+        : (leadingStanding([
+            ...threads.flatMap(({ standing }) =>
+              standing === undefined ? [] : [standing],
+            ),
+            // Its own conversation, where none of its rows are on the page.
+            ...(threads.some(({ kind }) => kind === 'main')
+              ? []
+              : [
+                  ownStandingOf(
+                    memberId,
+                    memberId === runLead && activeRun.rootsWorking > 0
+                      ? 'running'
+                      : 'completed',
+                  ),
+                ]),
+          ]) ?? agentStanding({ status }));
     const callThreadsOf = (
       memberId: string,
       nodeActivity: AgentActivity | undefined,
@@ -9312,6 +9430,7 @@ export function Chats({
           );
           return {
             ...thread,
+            standing: ownStandingOf(memberId, thread.status),
             contextTokens: live?.contextTokens ?? thread.contextTokens ?? null,
             contextEstimated:
               (live?.contextTokens === null ||
@@ -9364,6 +9483,7 @@ export function Chats({
           ...thread,
           openCallIds,
           status,
+          standing: callThreadStanding(thread.callIds, status, block),
           // The conversation's newest call carrying a reading — the latest
           // call's, until a continuation that has not reported yet has one.
           ...resolveConversationContext(
@@ -9472,6 +9592,7 @@ export function Chats({
           label: head,
           brief: block?.message ?? stateCalls.get(head)?.brief ?? null,
           status,
+          standing: callThreadStanding(callIds, status, block),
           callIds,
           openCallIds,
           sessionId: null,
@@ -9586,6 +9707,7 @@ export function Chats({
       const nodeActivity = activity.get(node.id);
       const callThreads = callThreadsOf(node.id, nodeActivity);
       const nodeContext = cardContextOf(node.id, nodeActivity, callThreads);
+      const status = displayStatus(nodeActivity, awaitingAnswer.has(node.id));
       return {
         id: node.id,
         name: node.name ?? node.id,
@@ -9613,7 +9735,8 @@ export function Chats({
         // The card is per NODE (`awaitingAnswer` keys by the item's own node),
         // so the agent that is waiting is the one that says so — a run-level
         // reading would park every node in the graph at once.
-        status: displayStatus(nodeActivity, awaitingAnswer.has(node.id)),
+        status,
+        standing: cardStanding(node.id, status, callThreads),
         activeTurns: nodeActivity?.activeTurns ?? 0,
         contextTokens: nodeContext?.contextTokens ?? null,
         contextEstimated: nodeContext?.contextEstimated === true,
@@ -9632,6 +9755,10 @@ export function Chats({
       .map(([memberId, nodeActivity]): AgentDisplay => {
         const callThreads = callThreadsOf(memberId, nodeActivity);
         const nodeContext = cardContextOf(memberId, nodeActivity, callThreads);
+        const status = displayStatus(
+          nodeActivity,
+          awaitingAnswer.has(memberId),
+        );
         return {
           id: memberId,
           name: memberId,
@@ -9645,7 +9772,8 @@ export function Chats({
           // The team no longer has this node, so nothing states what it ran
           // with. Claiming a config directory here would be an invention.
           configDir: null,
-          status: displayStatus(nodeActivity, awaitingAnswer.has(memberId)),
+          status,
+          standing: cardStanding(memberId, status, callThreads),
           activeTurns: nodeActivity.activeTurns,
           contextTokens: nodeContext.contextTokens ?? null,
           contextEstimated: nodeContext.contextEstimated === true,
@@ -9667,9 +9795,13 @@ export function Chats({
     // exist for.
   }, [
     activeRun,
+    activeActivity,
     activeRunStatus,
     activity,
     awaitingAnswer,
+    memberWaits,
+    nodeMeta,
+    runLead,
     callBlockIndex,
     callChains,
     callClocks,
@@ -10947,6 +11079,7 @@ export function Chats({
         shellsRunning: shellsOut.has(run.id),
         subagentsOut: delegatesOut.has(run.id),
         monitorsRunning: run.monitorsOpen > 0,
+        callsWaiting: run.callsWaiting,
         // Row-carried for every run, not just the focused one: seeded from the
         // run list's own `holdingFor` and then kept current by the live
         // announce, which is what makes it right for a thread the user is not
@@ -11602,6 +11735,7 @@ export function Chats({
       runSettled: isSettledRunStatus(activeRun.status),
       nodes: nodeMeta,
       clocks: callClocks,
+      shells: runState.shells,
       departedMembers: activeRun.departedMembers,
     });
   }, [
@@ -12009,7 +12143,7 @@ export function Chats({
       const live = liveText.get(agent.id);
       words.set(
         agent.id,
-        agent.status !== 'running'
+        (agent.standing?.status ?? agent.status) !== 'running'
           ? null
           : live !== undefined && live.composingTool !== null
             ? `Using ${live.composingTool}`
@@ -12336,8 +12470,7 @@ export function Chats({
                                             ? 'continue'
                                             : null)
                                         }
-                                        monitors={run.monitorsOpen}
-                                        commands={run.shellsOpen}
+                                        {...threadWaitsOf(run)}
                                         systemKind={systemKindLabelOf(run)}
                                         agentKind={run.agentKind}
                                         taskIdentifier={run.taskIdentifier}
@@ -13067,7 +13200,7 @@ export function Chats({
                                 name: agent.name,
                                 colorIndex: index,
                                 avatar: nodeMeta.get(agent.id)?.avatar,
-                                working: isWorkingRunStatus(agent.status),
+                                standing: agent.standing ?? null,
                                 lead: agent.id === runLead,
                                 called:
                                   runLead !== null && agent.id !== runLead,
@@ -13086,8 +13219,7 @@ export function Chats({
                               onTogglePanel={() =>
                                 toggleInspector(!inspectorOpen)
                               }
-                              commandsRunning={activeRun.shellsOpen}
-                              monitorsOpen={activeRun.monitorsOpen}
+                              waits={threadWaitsOf(activeRun)}
                               activity={activeActivity}
                               archived={activeRunArchived}
                               deciding={decidingRuns.has(activeRun.id)}

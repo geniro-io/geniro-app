@@ -131,6 +131,33 @@ export function callClocksUnionMs(
 }
 
 /**
+ * The clocks of one conversation's calls, in call order. A conversation serves
+ * one call at a time, so a clock its later call outlived ended by that call's
+ * start: the rows that ended it are just not in this client's window.
+ */
+export function endOutlivedClocks(clocks: readonly CallClock[]): CallClock[] {
+  return clocks.map((clock, index) => {
+    const since = clock.runningSince;
+    if (since === null) {
+      return clock;
+    }
+    const nextStart = clocks
+      .slice(index + 1)
+      .map((later) => later.spans[0]?.startMs ?? later.runningSince)
+      .find((start) => start !== null && start !== undefined && start > since);
+    if (nextStart === null || nextStart === undefined) {
+      return clock;
+    }
+    const ended = { ...clock, spans: [...clock.spans] };
+    endStretch(ended, nextStart);
+    return ended;
+  });
+}
+
+/** How far over the truth a ticking figure may stand before it is corrected at once. */
+const CLOCK_STEP_BACK_MS = 5_000;
+
+/**
  * A conversation's clock as a card draws it, ticking while it runs; null when
  * no call of it has a clock.
  */
@@ -167,9 +194,10 @@ export function useCallClocksWallMs(
   const running = counted.some((part) => part.running);
   const ms = callClocksUnionMs(counted, now);
   // A fresh daemon reading can land a little under the figure already
-  // continued on screen; a running clock never steps back for it.
+  // continued on screen; a running clock does not step back for that.
+  const over = shown.current === null ? 0 : shown.current - ms;
   const next =
-    running && shown.current !== null ? Math.max(ms, shown.current) : ms;
+    running && over > 0 && over <= CLOCK_STEP_BACK_MS ? ms + over : ms;
   shown.current = running ? next : null;
   return next;
 }

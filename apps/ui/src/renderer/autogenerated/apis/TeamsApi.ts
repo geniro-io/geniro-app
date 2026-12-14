@@ -54,6 +54,7 @@ import type {
   SetPoolMemberResultDto,
   SetTeamRunPoolMemberDto,
   StageMoveResultDto,
+  StalledCallSettledDto,
   StartTeamChatDto,
   SurfaceDto,
   SystemChatLookupDto,
@@ -248,6 +249,12 @@ export interface TeamsApiReopenTeamChatRequest {
     runId: string;
 }
 
+export interface TeamsApiResumeStalledTeamCallRequest {
+    runId: string;
+    memberId: string;
+    callId: string;
+}
+
 export interface TeamsApiSaveTeamRequest {
     slug: string;
     saveTeamDto: SaveTeamDto;
@@ -290,6 +297,12 @@ export interface TeamsApiStartTeamChatRequest {
 export interface TeamsApiStartTeamRunRequest {
     slug: string;
     runTeamDto: RunTeamDto;
+}
+
+export interface TeamsApiStopStalledTeamCallRequest {
+    runId: string;
+    memberId: string;
+    callId: string;
 }
 
 export interface TeamsApiUploadTeamAvatarRequest {
@@ -2214,6 +2227,67 @@ export class TeamsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async resumeStalledTeamCallRaw(requestParameters: TeamsApiResumeStalledTeamCallRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<StalledCallSettledDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling resumeStalledTeamCall().'
+            );
+        }
+
+        if (requestParameters['memberId'] == null) {
+            throw new runtime.RequiredError(
+                'memberId',
+                'Required parameter "memberId" was null or undefined when calling resumeStalledTeamCall().'
+            );
+        }
+
+        if (requestParameters['callId'] == null) {
+            throw new runtime.RequiredError(
+                'callId',
+                'Required parameter "callId" was null or undefined when calling resumeStalledTeamCall().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/runs/{runId}/nodes/{memberId}/calls/{callId}/resume`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+        urlPath = urlPath.replace(`{${"memberId"}}`, encodeURIComponent(String(requestParameters['memberId'])));
+        urlPath = urlPath.replace(`{${"callId"}}`, encodeURIComponent(String(requestParameters['callId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async resumeStalledTeamCall(requestParameters: TeamsApiResumeStalledTeamCallRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<StalledCallSettledDto> {
+        const response = await this.resumeStalledTeamCallRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async saveTeamRaw(requestParameters: TeamsApiSaveTeamRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamFileDto>> {
         if (requestParameters['slug'] == null) {
             throw new runtime.RequiredError(
@@ -2680,6 +2754,67 @@ export class TeamsApi extends runtime.BaseAPI {
      */
     async startTeamRun(requestParameters: TeamsApiStartTeamRunRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RunDto> {
         const response = await this.startTeamRunRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async stopStalledTeamCallRaw(requestParameters: TeamsApiStopStalledTeamCallRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<StalledCallSettledDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling stopStalledTeamCall().'
+            );
+        }
+
+        if (requestParameters['memberId'] == null) {
+            throw new runtime.RequiredError(
+                'memberId',
+                'Required parameter "memberId" was null or undefined when calling stopStalledTeamCall().'
+            );
+        }
+
+        if (requestParameters['callId'] == null) {
+            throw new runtime.RequiredError(
+                'callId',
+                'Required parameter "callId" was null or undefined when calling stopStalledTeamCall().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/runs/{runId}/nodes/{memberId}/calls/{callId}/stop`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+        urlPath = urlPath.replace(`{${"memberId"}}`, encodeURIComponent(String(requestParameters['memberId'])));
+        urlPath = urlPath.replace(`{${"callId"}}`, encodeURIComponent(String(requestParameters['callId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async stopStalledTeamCall(requestParameters: TeamsApiStopStalledTeamCallRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<StalledCallSettledDto> {
+        const response = await this.stopStalledTeamCallRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

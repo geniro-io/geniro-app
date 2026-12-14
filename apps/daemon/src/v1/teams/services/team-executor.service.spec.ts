@@ -14,7 +14,9 @@ import { Logger } from '@nestjs/common';
 import type { BadRequestException } from '@packages/common';
 import {
   afterAll,
+  afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
@@ -202,6 +204,10 @@ import {
   type Team,
   type TeamMember,
 } from '../teams.types';
+import {
+  CALL_SILENCE_MS,
+  CALLEE_TURN_SILENCE_MS,
+} from '../utils/call-activity';
 import { probeCallEndpoint } from '../utils/call-endpoint-self-check';
 import {
   ANSWERING_A_CALL,
@@ -7519,6 +7525,7 @@ describe('TeamExecutorService — agent calls', () => {
     // call and every `call-broker.service.spec.ts` case still passes while a
     // working callee is reported silent after ten minutes.
     const { service, claude, callBroker } = setup();
+    const began = vi.spyOn(callBroker, 'noteCalleeTurnStarted');
     const note = vi.spyOn(callBroker, 'noteCalleeActivity');
     const run = await service.startRun({
       slug: 'c',
@@ -7537,11 +7544,18 @@ describe('TeamExecutorService — agent calls', () => {
 
     // The turn BEGAN — armed from here rather than from `call_agent`, since a
     // call queues under the run's active-turn cap and may not have started yet.
-    expect(note).toHaveBeenCalledWith(run.id, 'call-1');
+    expect(began).toHaveBeenCalledWith(run.id, 'call-1');
+    const callee = claude.starts[1]!;
+    expect(callee.input.silenceDeadlineMs).toBe(CALLEE_TURN_SILENCE_MS);
+    expect(claude.starts[0]!.input.silenceDeadlineMs).toBeUndefined();
+
+    // …and so does what it produces before it is a row of its own…
+    note.mockClear();
+    callee.emit({ type: 'text_delta', text: 'hel' });
+    expect(note).toHaveBeenCalledExactlyOnceWith(run.id, 'call-1');
     const atStart = note.mock.calls.length;
 
     // …and every row the callee produces re-arms it.
-    const callee = claude.starts[1]!;
     completeTurn(callee, 'helped');
     await envelope;
     await drain();
@@ -7667,7 +7681,12 @@ describe('TeamExecutorService — agent calls', () => {
         call_id: 'call-1',
         timeout_ms: 5,
       }),
-    ).toEqual({ status: 'pending', call_id: 'call-1', agent: 'helper' });
+    ).toMatchObject({
+      status: 'pending',
+      call_id: 'call-1',
+      agent: 'helper',
+      callee: { state: 'working' },
+    });
   });
 
   it('tells the broker when a callee’s tool call starts and when it answers', async () => {
@@ -7696,8 +7715,23 @@ describe('TeamExecutorService — agent calls', () => {
 
     callee.emit({ type: 'tool_call', id: 'task-1', name: 'Task', input: {} });
     await drain();
-    expect(started).toHaveBeenCalledWith(run.id, 'call-1', 'task-1');
+    expect(started).toHaveBeenCalledWith(run.id, 'call-1', 'task-1', {
+      label: 'running Task',
+      delegate: true,
+    });
     expect(finished).not.toHaveBeenCalled();
+
+    callee.emit({
+      type: 'tool_call',
+      id: 'bash-1',
+      name: 'Bash',
+      input: { command: 'pnpm test' },
+    });
+    await drain();
+    expect(started).toHaveBeenLastCalledWith(run.id, 'call-1', 'bash-1', {
+      label: 'running pnpm test',
+      delegate: false,
+    });
 
     callee.emit({
       type: 'tool_result',
@@ -7757,7 +7791,10 @@ describe('TeamExecutorService — agent calls', () => {
 
     callee.emit(delegate(true));
     await drain();
-    expect(started).toHaveBeenCalledWith(run.id, 'call-1', 'delegate:task-1');
+    expect(started).toHaveBeenCalledWith(run.id, 'call-1', 'delegate:task-1', {
+      label: 'a background sub-agent',
+      delegate: true,
+    });
     expect(finished).not.toHaveBeenCalled();
 
     callee.emit(delegate(false));
@@ -7767,6 +7804,125 @@ describe('TeamExecutorService — agent calls', () => {
     completeTurn(callee, 'done');
     await envelope;
     await drain();
+  });
+
+  it('tells the broker while the CLI holds a callee’s turn for background work, and when it lets go', async () => {
+    const { service, claude, callBroker } = setup();
+    const run = await service.startRun({
+      slug: 'c',
+      team: CALL_WF,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    void callBroker.callAgent(run.id, 'orch', {
+      title: 'work',
+      agent: 'helper',
+      message: 'review it',
+    });
+    await drain();
+    const state = () => callBroker.callActivities(run.id)?.get('call-1')?.state;
+    expect(state()).toBe('working');
+    claude.starts[1]!.emit({ type: 'turn_held', open: 2 });
+    expect(state()).toBe('waiting');
+    claude.starts[1]!.emit({ type: 'turn_held', open: 0 });
+    expect(state()).toBe('working');
+  });
+
+  describe('the user’s press on a stalled call', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const stalledRun = async (sessionId: string | null) => {
+      const made = setup();
+      const run = await made.service.startRun({
+        slug: 'c',
+        team: CALL_WF,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      await made.callBroker.callAgent(run.id, 'orch', {
+        title: 'work',
+        agent: 'helper',
+        message: 'index the repo',
+        mode: 'async',
+      });
+      await drain();
+      if (sessionId !== null) {
+        made.claude.starts[1]!.emit({ type: 'session', sessionId });
+        await drain();
+      }
+      const press = (choice: 'stop' | 'resume') =>
+        made.service.settleStalledCall(run.id, 'helper', 'call-1', choice);
+      await expect(press('resume')).rejects.toMatchObject({
+        errorCode: 'CALL_NOT_STALLED',
+      });
+      vi.advanceTimersByTime(CALL_SILENCE_MS);
+      await drain();
+      const rows = (kind: string) =>
+        made.itemDao.items
+          .filter((item) => item.runId === run.id && item.kind === kind)
+          .map((item) => JSON.parse(item.payload) as Record<string, unknown>);
+      return { ...made, run, press, rows };
+    };
+
+    it('Resume stops the silent process and goes on with the same call in its session', async () => {
+      const { claude, press, rows, callBroker, run } =
+        await stalledRun('helper-session');
+      await press('resume');
+      await drain();
+
+      expect(claude.starts[1]!.cancelled).toBe(true);
+      expect(claude.starts).toHaveLength(3);
+      const next = claude.starts[2]!;
+      expect(next.input.resumeSessionId).toBe('helper-session');
+      expect(next.input.prompt).toContain('The user resumed this call');
+      expect(next.input.prompt).not.toContain('index the repo');
+      // Not a Stop: the turn that was cut off goes on.
+      expect(rows('turn_cancelled')).toEqual([
+        expect.objectContaining({ callId: 'call-1', continues: true }),
+      ]);
+      expect(rows('call_result')).toEqual([]);
+
+      completeTurn(next, 'indexed');
+      await drain();
+      expect(
+        await callBroker.awaitAgent(run.id, 'orch', { call_id: 'call-1' }),
+      ).toMatchObject({ status: 'ok', result: { text: 'indexed' } });
+      expect(rows('call_result')).toHaveLength(1);
+    });
+
+    it('Resume gives the brief again when the callee never named a session', async () => {
+      const { claude, press } = await stalledRun(null);
+      await press('resume');
+      await drain();
+      const next = claude.starts[2]!;
+      expect(next.input.resumeSessionId ?? null).toBeNull();
+      expect(next.input.prompt).toContain('index the repo');
+      expect(next.input.prompt).toContain('The user resumed this call');
+    });
+
+    it('Stop call cancels the turn and settles the call as the user’s stop', async () => {
+      const { claude, press, rows } = await stalledRun('helper-session');
+      await press('stop');
+      await drain();
+      expect(claude.starts[1]!.cancelled).toBe(true);
+      expect(claude.starts).toHaveLength(2);
+      expect(rows('call_result')).toEqual([
+        expect.objectContaining({
+          callId: 'call-1',
+          error: expect.stringContaining('was stopped by the user'),
+        }),
+      ]);
+      await expect(press('stop')).rejects.toMatchObject({
+        errorCode: 'CALL_NOT_RUNNING',
+      });
+    });
   });
 
   it('splits one drop between the caller’s message_agent and the user’s call message', async () => {

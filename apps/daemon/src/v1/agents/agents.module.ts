@@ -867,6 +867,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     // For the task board, which keeps a card's worktree while its run works
     // outside a turn, and the team module, which adds its own sources.
     RunLiveWork,
+    RunStateService,
     // What a team member's button tools and the team press route reuse:
     // the publish (over `ChatActionsService`, the rows' one writer) and the
     // press beside it.

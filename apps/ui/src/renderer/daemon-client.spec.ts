@@ -680,6 +680,23 @@ describe('parseRunStatus — the run_status twin', () => {
     ).not.toHaveProperty('monitorsOpen');
   });
 
+  it('carries what a team waits on, nothing included, and drops a kind it does not know', () => {
+    for (const callsWaiting of [
+      'sub-agents',
+      'monitor',
+      'commands',
+      'agents',
+      null,
+    ]) {
+      expect(
+        parseRunStatus({ runId: 'r1', status: null, callsWaiting }),
+      ).toMatchObject({ callsWaiting });
+    }
+    expect(
+      parseRunStatus({ runId: 'r1', status: null, callsWaiting: true }),
+    ).not.toHaveProperty('callsWaiting');
+  });
+
   it('carries which announced pull requests the run opened, reading a missing mark as touched', () => {
     const ref = (number: number) => ({
       owner: 'o',

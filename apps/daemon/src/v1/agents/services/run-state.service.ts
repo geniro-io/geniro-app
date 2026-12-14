@@ -5,6 +5,7 @@ import { NotFoundException } from '@packages/common';
 import type { Item } from '../../runs/entity/item.entity';
 import { isTerminalRunStatus } from '../../runs/runs.types';
 import type {
+  CallActivity,
   ItemWire,
   MonitorSnapshot,
   OpenMonitor,
@@ -36,6 +37,10 @@ import { RunHoldRegistry } from './run-hold.registry';
 import { RunKindRowsCache } from './run-kind-rows.cache';
 import { SurfaceService } from './surface.service';
 
+type CallActivityReader = (
+  runId: string,
+) => ReadonlyMap<string, CallActivity> | null;
+
 /**
  * What a run holds as a whole, for the readouts that must not depend on how
  * much of the transcript a client has loaded — `GET /v1/chats/:runId/state`.
@@ -51,6 +56,8 @@ import { SurfaceService } from './surface.service';
  */
 @Injectable()
 export class RunStateService {
+  private callActivities: CallActivityReader = () => null;
+
   constructor(
     private readonly em: EntityManager,
     private readonly runDao: RunDao,
@@ -64,6 +71,14 @@ export class RunStateService {
     private readonly holds: RunHoldRegistry,
     @Optional() private readonly surfaces?: SurfaceService,
   ) {}
+
+  /**
+   * What each running call of a team run is doing, answered by the team
+   * module, which this one may not import. Null for a run it does not hold.
+   */
+  useCallActivities(reader: CallActivityReader): void {
+    this.callActivities = reader;
+  }
 
   async read(runId: string): Promise<RunStateWire> {
     const em = this.em.fork();
@@ -117,6 +132,12 @@ export class RunStateService {
       queuedCallIds,
       await this.itemDao.callIdsWithStatus(runId, [...queuedCallIds], em),
     );
+    const activities = this.callActivities(runId);
+    for (const call of calls) {
+      if (call.endedAt === null) {
+        call.activity = activities?.get(call.callId) ?? null;
+      }
+    }
 
     const declarations = wire(
       await this.kindRows.rowsOf(runId, ['subagent_info'], throughSeq),

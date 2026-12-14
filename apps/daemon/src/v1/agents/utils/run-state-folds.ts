@@ -88,6 +88,7 @@ export function foldRunCalls(
       endedAt: null,
       status: 'running',
       queued: queuedCallIds.has(callId) && !startedCallIds.has(callId),
+      activity: null,
       member: memberOf(row.payload),
     });
   }

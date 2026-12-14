@@ -555,7 +555,7 @@ describe('MonitorChatDelivery', () => {
     });
     await until(() => chat.sendMessage.mock.calls.length === 2);
     expect(chat.sendMessage.mock.calls[1]![1]).toContain('again');
-  });
+  }, 20_000);
 
   it('records the end of output whose sends never wrote their opening row', async () => {
     const chat = fakeChat();

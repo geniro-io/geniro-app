@@ -221,6 +221,11 @@ export class TeamDeletedDto extends createZodDto(
   z.object({ deleted: z.boolean() }),
 ) {}
 
+/** Which stalled call the user's press settled. */
+export class StalledCallSettledDto extends createZodDto(
+  z.object({ callId: z.string() }),
+) {}
+
 /** Acknowledgement of a library team's delete. */
 export class TeamRemovedDto extends createZodDto(
   z.object({

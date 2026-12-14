@@ -2103,6 +2103,8 @@ describe('ChatMetricsService.readTotalsResponse', () => {
       [
         'status',
         'turn_complete',
+        'turn_cancelled',
+        'error',
         'approval_request',
         'approval_verdict',
         'unanswerable',

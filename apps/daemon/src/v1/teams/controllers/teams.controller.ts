@@ -78,6 +78,7 @@ import {
   SetPoolMemberResultDto,
   SetTeamRunPoolMemberDto,
   StageMoveResultDto,
+  StalledCallSettledDto,
   StartTeamChatDto,
   TeamAvatarDataDto,
   TeamAvatarIdDto,
@@ -363,6 +364,36 @@ export class TeamsController {
       dto.images,
       dto.clientMessageId,
     );
+  }
+
+  /**
+   * Go on with a call whose callee has gone quiet: its process is closed and
+   * the same conversation continues in the same call. 409 `CALL_NOT_RUNNING`
+   * once the call has settled, `CALL_NOT_STALLED` when it is working again.
+   */
+  @Post('runs/:runId/nodes/:memberId/calls/:callId/resume')
+  @ApiOperation({ operationId: 'resumeStalledTeamCall' })
+  @ZodResponse({ status: 201, type: StalledCallSettledDto })
+  async resumeStalledCall(
+    @Param('runId') runId: string,
+    @Param('memberId') memberId: string,
+    @Param('callId') callId: string,
+  ): Promise<{ callId: string }> {
+    await this.executor.settleStalledCall(runId, memberId, callId, 'resume');
+    return { callId };
+  }
+
+  /** Stop a call whose callee has gone quiet, and tell its caller. Refused like the resume. */
+  @Post('runs/:runId/nodes/:memberId/calls/:callId/stop')
+  @ApiOperation({ operationId: 'stopStalledTeamCall' })
+  @ZodResponse({ status: 201, type: StalledCallSettledDto })
+  async stopStalledCall(
+    @Param('runId') runId: string,
+    @Param('memberId') memberId: string,
+    @Param('callId') callId: string,
+  ): Promise<{ callId: string }> {
+    await this.executor.settleStalledCall(runId, memberId, callId, 'stop');
+    return { callId };
   }
 
   /**

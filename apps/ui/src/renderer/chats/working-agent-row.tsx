@@ -2,90 +2,54 @@ import { MemberAvatar } from '../components/member-avatar';
 import { StatusDot, type StatusTone } from '../components/status-dot';
 import { cn } from '../components/ui/utils';
 import { useSecondTick } from '../components/use-second-tick';
+import { StandingFacts, StandingPill } from './agent-standing-mark';
 import { callClockTitle, useCallClockMs } from './call-clock';
 import { formatElapsed } from './live-row';
+import type { RunStatusKind } from './run-status';
 import { formatDuration } from './turn-duration';
-import {
-  isWorkingAgentLive,
-  type WorkingAgentRow,
-  type WorkingAgentState,
-} from './working-agents';
+import type { WorkingAgentRow } from './working-agents';
 
-const STATE_LOOK: Record<
-  WorkingAgentState,
-  {
-    word: string;
-    tone: StatusTone;
-    hollow?: boolean;
-    pill: string;
-    rail: string;
-  }
+const RAIL: Partial<Record<RunStatusKind, string>> = {
+  running: 'border-info/50',
+  held: 'border-info/30',
+  monitoring: 'border-info/30',
+  'needs-input': 'border-attention/50',
+  stalled: 'border-attention/50',
+  failed: 'border-destructive/50',
+};
+
+const DOT: Partial<
+  Record<RunStatusKind, { tone: StatusTone; hollow?: boolean }>
 > = {
-  working: {
-    word: 'working',
-    tone: 'ok',
-    pill: 'bg-success/15 text-success',
-    rail: 'border-success/50',
-  },
-  waiting: {
-    word: 'waiting',
-    tone: 'ok',
-    hollow: true,
-    pill: 'bg-accent text-muted-foreground',
-    rail: 'border-success/30',
-  },
-  queued: {
-    word: 'queued',
-    tone: 'unknown',
-    hollow: true,
-    pill: 'bg-accent text-muted-foreground',
-    rail: 'border-border',
-  },
-  quiet: {
-    word: 'gone quiet',
-    tone: 'warn',
-    pill: 'bg-warning/15 text-warning',
-    rail: 'border-warning/50',
-  },
-  finished: {
-    word: 'finished',
-    tone: 'unknown',
-    pill: 'bg-accent text-muted-foreground',
-    rail: 'border-border',
-  },
-  failed: {
-    word: 'failed',
-    tone: 'bad',
-    pill: 'bg-destructive/15 text-destructive',
-    rail: 'border-destructive/50',
-  },
-  stopped: {
-    word: 'stopped',
-    tone: 'unknown',
-    pill: 'bg-accent text-muted-foreground',
-    rail: 'border-border',
-  },
+  running: { tone: 'info' },
+  held: { tone: 'info', hollow: true },
+  monitoring: { tone: 'info', hollow: true },
+  queued: { tone: 'unknown', hollow: true },
+  'needs-input': { tone: 'warn' },
+  stalled: { tone: 'warn' },
+  failed: { tone: 'bad' },
 };
 
 /** The colour of the line a conversation's messages hang on. */
-export function workingAgentRailClass(state: WorkingAgentState): string {
-  return STATE_LOOK[state].rail;
+export function workingAgentRailClass(status: RunStatusKind): string {
+  return RAIL[status] ?? 'border-border';
 }
 
+/** A message's dot on that line, in the agent's state. */
 export function WorkingAgentStateDot({
-  state,
+  status,
   className,
 }: {
-  state: WorkingAgentState;
+  status: RunStatusKind;
   className?: string;
 }): React.JSX.Element {
-  const look = STATE_LOOK[state];
+  const { tone, hollow = false } = DOT[status] ?? { tone: 'unknown' as const };
   return (
     <StatusDot
-      tone={look.tone}
+      tone={tone}
       className={cn(
         'size-1.5 shrink-0',
-        look.hollow === true && 'border border-muted-foreground bg-transparent',
+        hollow && 'border border-muted-foreground bg-transparent',
         className,
       )}
     />
@@ -101,7 +65,7 @@ function WorkingAgentElapsed({
 }: {
   row: WorkingAgentRow;
 }): React.JSX.Element | null {
-  const live = isWorkingAgentLive(row);
+  const live = row.open;
   const clockMs = useCallClockMs(row.clocks, live);
   useSecondTick(live && clockMs === null);
   const ms =
@@ -117,33 +81,15 @@ function WorkingAgentElapsed({
   );
 }
 
-/** Where the call stands, in its colour, and who asked for it. */
+/** What the agent is doing, in its colour, and who asked for it. */
 function WorkingAgentStateLine({
   row,
 }: {
   row: WorkingAgentRow;
 }): React.JSX.Element {
-  const look = STATE_LOOK[row.state];
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
-      <span
-        data-slot="working-agent-state-pill"
-        data-state={row.state}
-        className={cn(
-          'inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-px font-medium',
-          look.pill,
-        )}>
-        <WorkingAgentStateDot state={row.state} />
-        <span data-slot="working-agent-state">{look.word}</span>
-      </span>
-      {row.state === 'waiting' && row.waitingFor.length > 0 ? (
-        <span
-          data-slot="working-agent-waiting-for"
-          title={`Waiting for ${row.waitingFor.join(', ')}`}
-          className="truncate">
-          for {row.waitingFor.join(', ')}
-        </span>
-      ) : null}
+      <StandingPill standing={row.standing} />
       {row.caller === null ? null : (
         <span className="truncate">from {row.caller}</span>
       )}
@@ -165,6 +111,7 @@ export function WorkingAgentRunFacts({
         <WorkingAgentStateLine row={row} />
         <WorkingAgentElapsed row={row} />
       </span>
+      <StandingFacts standing={row.standing} className="text-[11px]" />
       {row.title === null ? null : (
         <span
           data-slot="working-agent-run-title"
@@ -222,6 +169,7 @@ export function WorkingAgentHead({
           <WorkingAgentElapsed row={row} />
         </span>
         <WorkingAgentStateLine row={row} />
+        <StandingFacts standing={row.standing} className="text-[11px]" />
       </span>
     </span>
   );

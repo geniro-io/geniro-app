@@ -118,7 +118,8 @@ function ConversationBody({
   client: Pick<DaemonClient, 'onItem' | 'onReconnect'>;
   nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
   chatAgentName?: string | null;
-  delegateState?: Pick<RunStateDto, 'throughSeq' | 'delegates' | 'calls'>;
+  delegateState?: Pick<RunStateDto, 'throughSeq' | 'delegates' | 'calls'> &
+    Partial<Pick<RunStateDto, 'shells'>>;
   collapseToolSteps: boolean;
   onShowInChat: (callId: string) => void;
   work?: ConversationWorkSource;
@@ -355,7 +356,8 @@ export function CallConversationDialog({
   client: Pick<DaemonClient, 'onItem' | 'onReconnect'>;
   nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
   chatAgentName?: string | null;
-  delegateState?: Pick<RunStateDto, 'throughSeq' | 'delegates' | 'calls'>;
+  delegateState?: Pick<RunStateDto, 'throughSeq' | 'delegates' | 'calls'> &
+    Partial<Pick<RunStateDto, 'shells'>>;
   collapseToolSteps: boolean;
   onShowInChat: (callId: string) => void;
   work?: ConversationWorkSource;

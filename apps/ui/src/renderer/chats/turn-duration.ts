@@ -130,8 +130,8 @@ export function cliTurnApiMs(payload: unknown): number | null {
   return typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 ? ms : null;
 }
 
-export function parsedAt(iso: string): number | null {
-  const at = Date.parse(iso);
+export function parsedAt(iso: string | null | undefined): number | null {
+  const at = iso === null || iso === undefined ? NaN : Date.parse(iso);
   return Number.isFinite(at) ? at : null;
 }
 

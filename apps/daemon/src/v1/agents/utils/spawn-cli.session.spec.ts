@@ -607,6 +607,31 @@ describe('a session turn that goes silent', () => {
   });
 });
 
+it('gives a turn the silence deadline its caller asked for, and the next one the usual', async () => {
+  vi.useFakeTimers();
+  const events: AgentEvent[] = [];
+  const { session, child } = openSession();
+  const long = session.startTurn({
+    onEvent: (e) => events.push(e),
+    silenceDeadlineMs: 60 * 60_000,
+  });
+  await vi.advanceTimersByTimeAsync(60 * 60_000 - 1);
+  expect(events).toEqual([]);
+  line(child, { done: true });
+  await long?.done;
+  events.length = 0;
+
+  const usual = session.startTurn({ onEvent: (e) => events.push(e) });
+  await vi.advanceTimersByTimeAsync(30 * 60_000);
+  await usual?.done;
+  expect(events).toEqual([
+    {
+      type: 'error',
+      message: expect.stringContaining('nothing for 30 minutes'),
+    },
+  ]);
+});
+
 describe('a turn parked on a question nobody has answered yet', () => {
   /** A turn whose verdicts actually reach the child. */
   const startAnswerableTurn = (

@@ -166,7 +166,7 @@ function RecentMessages({
             data-latest={latest ? 'true' : undefined}
             className="relative flex flex-col gap-0.5">
             <WorkingAgentStateDot
-              state={row.state}
+              status={row.standing.status}
               className="absolute top-1 -left-[17px] size-[8px]"
             />
             <span className="text-[10px] text-muted-foreground tabular-nums">
@@ -273,7 +273,7 @@ function AgentsPanel({
               <div
                 className={cn(
                   'border-l-2 pl-[12px]',
-                  workingAgentRailClass(run.state),
+                  workingAgentRailClass(run.standing.status),
                 )}>
                 <RecentMessages
                   row={run}
@@ -343,7 +343,9 @@ export function WorkingAgentsChip({
   const [panelOpen, setPanelOpen] = useState(false);
   const memory = useThreadFlags();
   const unseenFailures = rows.filter(
-    (row) => row.state === 'failed' && memory.get(failureSeenKey(row)) !== true,
+    (row) =>
+      row.standing.status === 'failed' &&
+      memory.get(failureSeenKey(row)) !== true,
   );
   useEffect(() => {
     if (panelOpen) {
@@ -357,7 +359,7 @@ export function WorkingAgentsChip({
   }
   const summary = workingAgentsSummary(rows);
   const tile = leadWorkingAgent(rows, (row) => unseenFailures.includes(row));
-  const anyoneWorking = rows.some((row) => row.state === 'working');
+  const anyoneWorking = rows.some(isWorkingAgentBusy);
   const activity: TileActivity = anyoneWorking
     ? 'working'
     : live.length > 0

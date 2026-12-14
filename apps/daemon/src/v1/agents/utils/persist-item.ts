@@ -8,6 +8,7 @@ import {
   type ConfigDirPinWire,
   type ItemWire,
   type RunAwaiting,
+  type RunCallsWait,
   type RunGroupColor,
   RunGroupColorSchema,
   type RunHoldUnit,
@@ -233,6 +234,8 @@ export function runToWire(
   activity: string | null = null,
   /** When the newest detached command still out was started (`BackgroundWorkCounts.newestShellOpenedAt`, ms); null when none is. */
   newestShellOpenedAt: number | null = null,
+  /** What the team waits on (`CallBroker.callsWaiting`). */
+  callsWaiting: RunCallsWait | null = null,
 ): RunWire {
   return {
     id: run.id,
@@ -246,6 +249,7 @@ export function runToWire(
     shellsOpen,
     subagentsOut,
     monitorsOpen,
+    callsWaiting,
     newestShellOpenedAt:
       newestShellOpenedAt === null
         ? null

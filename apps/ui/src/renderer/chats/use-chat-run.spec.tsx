@@ -78,6 +78,7 @@ const run1: ChatRun = {
   shellsOpen: 0,
   subagentsOut: 0,
   monitorsOpen: 0,
+  callsWaiting: null,
   newestShellOpenedAt: null,
   title: 'My chat',
   agentKind: 'claude',

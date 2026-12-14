@@ -226,6 +226,7 @@ describe('callEndedPerDaemon', () => {
           status,
           queued: false,
           member: null,
+          activity: null,
         },
       ],
     ]);

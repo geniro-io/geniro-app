@@ -111,6 +111,50 @@ describe('activeSpansFrom', () => {
     expect(spans).toEqual([{ startMs: T0 + 100_000, endMs: T0 + 130_000 }]);
   });
 
+  it.each(['turn_cancelled', 'error'])(
+    'counts a turn that ended in %s up to its ending',
+    (kind) => {
+      const inCall = (k: string, s: number, extra = {}): SpanRow =>
+        row(k, 'builder', s, { callId: 'call-1', ...extra });
+      const spans = activeSpansFrom([
+        inCall('status', 0, { status: 'running' }),
+        inCall(kind, 840),
+        inCall('status', 840, {
+          status: kind === 'error' ? 'failed' : 'cancelled',
+        }),
+        status('lead', 840, 'running'),
+        done('lead', 842, 2000),
+      ]);
+
+      expect(spans).toEqual([{ startMs: T0, endMs: T0 + 842_000 }]);
+    },
+  );
+
+  it('counts what a resumed call had worked before the turn it goes on in ends', () => {
+    const resumed = [
+      status('builder', 0, 'running'),
+      row('turn_cancelled', 'builder', 600, { continues: true }),
+      status('builder', 605, 'running'),
+    ];
+    expect(activeSpansFrom(resumed)).toEqual([
+      { startMs: T0, endMs: T0 + 600_000 },
+    ]);
+    expect(activeSpansFrom([...resumed, done('builder', 630)])).toEqual([
+      { startMs: T0, endMs: T0 + 600_000 },
+      { startMs: T0 + 605_000, endMs: T0 + 630_000 },
+    ]);
+  });
+
+  it('leaves out a turn the next boot closed, whose row is dated by the boot', () => {
+    expect(
+      activeSpansFrom([
+        status('builder', 0, 'running'),
+        { ...row('error', '', 86_400, { interrupted: true }), memberId: null },
+        status('builder', 86_400, 'failed'),
+      ]),
+    ).toEqual([]);
+  });
+
   it('reaches back by the CLI’s own duration for a turn with no running row', () => {
     expect(activeSpansFrom([done('qa', 100, 30_000)])).toEqual([
       { startMs: T0 + 70_000, endMs: T0 + 100_000 },

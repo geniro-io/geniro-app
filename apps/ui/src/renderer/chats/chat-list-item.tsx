@@ -44,6 +44,7 @@ import {
   type RowAwaiting,
   type RunStatusKind,
   threadRowPhrase,
+  type ThreadWaits,
 } from './run-status';
 import { notesPreview } from './thread-notes';
 import {
@@ -129,8 +130,11 @@ export const ChatListItem = memo(function ChatListItem({
   archivedAt = null,
   activity = null,
   awaiting = null,
-  monitors = 0,
   commands = 0,
+  monitors = 0,
+  subagents = 0,
+  waitsFor = null,
+  unit = null,
   systemKind = null,
   agentKind = null,
   taskIdentifier = null,
@@ -164,7 +168,7 @@ export const ChatListItem = memo(function ChatListItem({
   onDragStartRun,
   onDragOverRun,
   onDragEndRun,
-}: {
+}: ThreadWaits & {
   runId: string;
   label: string;
   /** Show the team glyph before the label (a team run, not a 1:1 chat). */
@@ -220,10 +224,6 @@ export const ChatListItem = memo(function ChatListItem({
    * stayed correct.
    */
   awaiting?: RowAwaiting | null;
-  /** How many monitors the run has running — the run row's `monitorsOpen`. */
-  monitors?: number;
-  /** How many detached commands the run has running — the run row's `shellsOpen`. */
-  commands?: number;
   /** A system chat's kind, as its row in the System section names it ("Team builder"); null for any other run. */
   systemKind?: string | null;
   /**
@@ -361,8 +361,16 @@ export const ChatListItem = memo(function ChatListItem({
   const status = flagAlone ? WAIT_META.deciding.status : rowStatus;
   const subline = flagAlone
     ? WAIT_META.deciding.label
-    : (threadRowPhrase({ status, awaiting, commands, monitors, activity }) ??
-      (lastMessage ? plainPreview(lastMessage) : null));
+    : (threadRowPhrase({
+        status,
+        awaiting,
+        activity,
+        commands,
+        monitors,
+        subagents,
+        waitsFor,
+        unit,
+      }) ?? (lastMessage ? plainPreview(lastMessage) : null));
   const identities = useContext(AgentIdentityContext);
   const [editing, setEditing] = useState(false);
   const draft = useOwnLiveValue(label);

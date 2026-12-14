@@ -32,6 +32,10 @@ import {
   type CallConversationState,
 } from './call-conversation';
 import {
+  type CallMessageChannel,
+  CallMessageChannelContext,
+} from './call-message-box';
+import {
   type ChatMetricsLoader,
   ChatMetricsLoaderContext,
 } from './chat-metrics';
@@ -45,6 +49,7 @@ import {
   type TranscriptEntry,
 } from './transcript-groups';
 import type { TranscriptNodeMeta } from './transcript-item';
+import type { CallMessageQueues } from './use-call-message-queues';
 import {
   PHRASE_HOLD_MS,
   PHRASE_MIN_MS,
@@ -144,6 +149,17 @@ function clock(fields: Partial<CallClock> = {}): CallClock {
 
 let container: HTMLDivElement;
 let root: Root;
+
+const stateMark = (): Element | null =>
+  container.querySelector('[data-slot="call-state"]');
+
+/** What the row says its callee is doing. */
+const stateWords = (): string | undefined =>
+  stateMark()?.querySelector('[data-slot="call-state-words"]')?.textContent;
+
+/** Whom or what it waits for, and how long. */
+const standingFacts = (): string | undefined =>
+  container.querySelector('[data-slot="agent-standing-facts"]')?.textContent;
 
 beforeEach(() => {
   container = document.createElement('div');
@@ -478,7 +494,7 @@ describe('CallBlock', () => {
     expect(quiet).toEqual(['Waves rise and retreat']);
     // Live sub-turn: spinner + running chip + thinking line, no status rows.
     expect(container.querySelector('svg.animate-spin')).not.toBeNull();
-    expect(container.textContent).toContain('running');
+    expect(stateWords()).toBe('Working');
     expect(container.textContent).toContain('Poet is thinking...');
     expect(container.textContent).not.toContain('Poet started');
   });
@@ -506,11 +522,7 @@ describe('CallBlock', () => {
         ),
       );
 
-      expect(
-        container.querySelector(
-          '[data-slot="block-state"][data-state="stopped"]',
-        )?.textContent,
-      ).toBe('stopped');
+      expect(stateWords()).toBe('Stopped');
     }
   });
 
@@ -931,6 +943,7 @@ describe('CallBlock', () => {
         }
         lines.push(
           container.querySelector('[data-slot="block-pending"]')?.textContent ??
+            stateWords() ??
             '',
         );
       }
@@ -950,9 +963,7 @@ describe('CallBlock', () => {
 
       const lines = pendingLines(rows, opening().length);
 
-      expect(new Set(lines)).toEqual(
-        new Set(['Poet is waiting for 10 sub-agents']),
-      );
+      expect(new Set(lines)).toEqual(new Set(['Waiting on 10 sub-agents']));
     });
 
     it('counts down as they finish, in the singular at one, and goes back to its word after the last', () => {
@@ -963,11 +974,9 @@ describe('CallBlock', () => {
       const lines = pendingLines(rows, opening().length);
 
       expect(lines).toEqual([
-        'Poet is waiting for 10 sub-agents',
-        ...[9, 8, 7, 6, 5, 4, 3, 2].map(
-          (n) => `Poet is waiting for ${n} sub-agents`,
-        ),
-        'Poet is waiting for 1 sub-agent',
+        'Waiting on 10 sub-agents',
+        ...[9, 8, 7, 6, 5, 4, 3, 2].map((n) => `Waiting on ${n} sub-agents`),
+        'Waiting on 1 sub-agent',
         'Poet is thinking...',
       ]);
     });
@@ -1014,31 +1023,19 @@ describe('CallBlock', () => {
     it('says what it waits for once its own turn has ended with them out, and agrees with its mark', () => {
       shutCard(saying(backgrounded()));
 
-      const badge = container.querySelector(
-        '[data-slot="block-state"][data-state="waiting"]',
+      expect(stateMark()?.getAttribute('title')).toBe(
+        'Poet: Waiting on 10 sub-agents. The call stays open until then.',
       );
-      expect(badge?.getAttribute('title')).toBe(
-        'Poet ended its turn and is waiting for 10 sub-agents. The call stays open until Poet is continued.',
-      );
-      expect(
-        container.querySelector('[data-slot="call-summary-held"]')?.textContent,
-      ).toBe('waiting for 10 sub-agents');
+      expect(stateWords()).toBe('Waiting on 10 sub-agents');
       expand();
-      expect(
-        container.querySelector('[data-slot="block-pending"]')?.textContent,
-      ).toBe('Poet is waiting for 10 sub-agents');
+      expect(stateWords()).toBe('Waiting on 10 sub-agents');
     });
 
     it('puts the wait beside its words on the shut band while its turn stays open', () => {
       shutCard(saying(opening()));
 
-      expect(
-        container.querySelector('[data-slot="block-status-badge"]'),
-      ).toBeNull();
       expect(container.textContent).toContain('Started them.');
-      expect(
-        container.querySelector('[data-slot="call-summary-held"]')?.textContent,
-      ).toBe('waiting for 10 sub-agents');
+      expect(stateWords()).toBe('Waiting on 10 sub-agents');
     });
 
     it('takes the wait off the shut band while a tool of its own runs', () => {
@@ -1051,20 +1048,14 @@ describe('CallBlock', () => {
         ),
       ]);
 
-      expect(
-        container.querySelector('[data-slot="call-summary-held"]'),
-      ).toBeNull();
+      expect(stateWords()).toBe('Working');
     });
 
     it('states the wait once on a shut band with no words', () => {
       shutCard(opening());
 
-      expect(
-        container.querySelector('[data-slot="block-pending"]')?.textContent,
-      ).toBe('Poet is waiting for 10 sub-agents');
-      expect(
-        container.querySelector('[data-slot="call-summary-held"]'),
-      ).toBeNull();
+      expect(stateWords()).toBe('Waiting on 10 sub-agents');
+      expect(container.querySelector('[data-slot="block-pending"]')).toBeNull();
     });
 
     it('reads the turn as ended, with none out, once its last sub-agent has closed', () => {
@@ -1079,13 +1070,9 @@ describe('CallBlock', () => {
         ),
       ]);
 
-      expect(
-        container.querySelector('[data-slot="call-summary-held"]'),
-      ).toBeNull();
+      expect(stateWords()).toBe('Waiting on background work');
       expand();
-      expect(
-        container.querySelector('[data-slot="block-pending"]')?.textContent,
-      ).toBe('Poet ended its turn — the call stays open until it is continued');
+      expect(container.querySelector('[data-slot="block-pending"]')).toBeNull();
     });
 
     it('counts the sub-agents the daemon holds and the window does not', () => {
@@ -1105,9 +1092,7 @@ describe('CallBlock', () => {
       );
       expand();
 
-      expect(
-        container.querySelector('[data-slot="block-pending"]')?.textContent,
-      ).toBe('Poet is waiting for 3 sub-agents');
+      expect(stateWords()).toBe('Waiting on 3 sub-agents');
     });
 
     it('still names a tool the callee itself is running', () => {
@@ -1188,75 +1173,9 @@ describe('CallBlock', () => {
 
       expect(lines).toEqual([
         'Poet is running Bash',
-        'Poet is waiting for 10 sub-agents',
+        'Waiting on 10 sub-agents',
       ]);
     });
-
-    it('still says a call has gone quiet over its sub-agents', () => {
-      const rows = [
-        ...opening(),
-        item(
-          'system',
-          { stalledCall: true, callId: 'call-1', message: 'quiet' },
-          'orch',
-        ),
-      ];
-
-      const [line] = pendingLines(rows, rows.length);
-
-      expect(line).toBe('Poet has gone quiet — the call is still open');
-    });
-  });
-
-  it('marks a call that has gone quiet, on the band and in the line', () => {
-    const entries = groupTranscript([
-      item(
-        'call_started',
-        { callId: 'call-1', calleeNodeId: 'poet', message: 'Count them.' },
-        'orch',
-      ),
-      item(
-        'status',
-        { status: 'running', nodeId: 'poet', callId: 'call-1' },
-        'poet',
-      ),
-      item(
-        'tool_call',
-        { id: 't1', name: 'Read File', input: {}, callId: 'call-1' },
-        'poet',
-      ),
-      item(
-        'system',
-        {
-          callId: 'call-1',
-          calleeNodeId: 'poet',
-          stalledCall: true,
-          severity: 'info',
-          message: "'poet' has produced nothing for 10 minutes.",
-        },
-        'orch',
-      ),
-    ]);
-    const block = entries.find((entry) => entry.type === 'call-block');
-    if (block?.type !== 'call-block') {
-      throw new Error('expected a call block');
-    }
-    act(() => root.render(<CallBlock block={block} nodes={NODES} />));
-
-    const shut = container.querySelector('[data-slot="block-summary"]');
-    expect(
-      container.querySelector('[data-slot="call-summary-stalled"]'),
-    ).not.toBeNull();
-    // And the line stops naming the tool: that work is no longer happening,
-    // so reporting it would be the wrong of the two true-sounding claims.
-    expect(shut!.textContent).toContain('gone quiet');
-    expect(shut!.textContent).not.toContain('Read File');
-
-    // The OPEN card carries the same sentence — it draws its pending line
-    // under a different condition, so the shut band's assertion says nothing
-    // about it.
-    expand();
-    expect(container.textContent).toContain('gone quiet');
   });
 
   /** The one call block `rows` fold into. */
@@ -1344,10 +1263,10 @@ describe('CallBlock', () => {
       ),
     ];
     act(() => root.render(<CallBlock block={blockOf(held)} nodes={NODES} />));
-    const marker = container.querySelector('[data-slot="call-summary-held"]');
-    expect(marker?.textContent).toBe('waiting for 2 calls it started');
-    expect(marker?.getAttribute('title')).toMatch(
-      /^Poet ended its turn with 2 calls it started still running\./,
+    expect(stateWords()).toBe('Waiting for agents');
+    expect(standingFacts()).toBe('2 agents it called');
+    expect(stateMark()?.getAttribute('title')).toBe(
+      'Poet: Waiting for agents — 2 agents it called. The call stays open until then.',
     );
 
     // The callee being continued is the call's next row — the wait is over.
@@ -1365,9 +1284,7 @@ describe('CallBlock', () => {
       ),
     ];
     act(() => root.render(<CallBlock block={blockOf(woken)} nodes={NODES} />));
-    expect(
-      container.querySelector('[data-slot="call-summary-held"]'),
-    ).toBeNull();
+    expect(stateWords()).toBe('Working');
   });
 
   it('reads a call waiting under the run’s active-turn cap as QUEUED, until its turn starts', () => {
@@ -1393,10 +1310,7 @@ describe('CallBlock', () => {
     ];
     expect(blockOf(queued)).toMatchObject({ status: 'pending', queued: true });
     act(() => root.render(<CallBlock block={blockOf(queued)} nodes={NODES} />));
-    expect(
-      container.querySelector('[data-slot="block-state"][data-state="queued"]')
-        ?.textContent,
-    ).toBe('queued');
+    expect(stateWords()).toBe('Queued');
 
     const started = [
       ...queued,
@@ -1410,9 +1324,7 @@ describe('CallBlock', () => {
     act(() =>
       root.render(<CallBlock block={blockOf(started)} nodes={NODES} />),
     );
-    expect(
-      container.querySelector('[data-slot="block-status-badge"]'),
-    ).toBeNull();
+    expect(stateWords()).toBe('Working');
   });
 
   it('reads a continued conversation as queued while its newest call waits, the earlier one settled', () => {
@@ -1457,9 +1369,7 @@ describe('CallBlock', () => {
     ]);
     expect(block.queued).toBeUndefined();
     act(() => root.render(<CallBlock block={block} nodes={NODES} />));
-    expect(
-      container.querySelector('[data-slot="block-status-badge"]'),
-    ).toBeNull();
+    expect(stateWords()).toBe('Working');
   });
 
   it('counts DOWN as the calls a held call waits for finish, drawing nothing for the update', () => {
@@ -1494,9 +1404,7 @@ describe('CallBlock', () => {
     act(() =>
       root.render(<CallBlock block={blockOf(updated)} nodes={NODES} />),
     );
-    expect(
-      container.querySelector('[data-slot="call-summary-held"]')?.textContent,
-    ).toBe('waiting for 1 call it started');
+    expect(standingFacts()).toBe('an agent it called');
     // Bookkeeping, not a row: the block holds exactly what it held before,
     // at every depth (the callee's turn block included).
     const kinds = (entries: readonly TranscriptEntry[]): unknown[] =>
@@ -1636,9 +1544,7 @@ describe('CallBlock', () => {
 
       expect(block.heldOn).toBeUndefined();
       act(() => root.render(<CallBlock block={block} nodes={NODES} />));
-      expect(
-        container.querySelector('[data-slot="call-summary-held"]'),
-      ).toBeNull();
+      expect(stateWords()).toBe('Working');
     });
 
     it('keeps waiting through a caller’s message that was never delivered', () => {
@@ -1784,33 +1690,32 @@ describe('CallBlock', () => {
     act(() =>
       root.render(<CallBlock block={blockOf(started)} nodes={NODES} />),
     );
-    expect(
-      container.querySelector('[data-slot="block-status-badge"]'),
-    ).toBeNull();
+    expect(stateWords()).toBe('Working');
 
     const ended = [
       ...started,
-      item(
-        'turn_complete',
-        { callId: 'call-1', usage: { inputTokens: 1, outputTokens: 1 } },
-        'poet',
-      ),
+      {
+        ...item(
+          'turn_complete',
+          { callId: 'call-1', usage: { inputTokens: 1, outputTokens: 1 } },
+          'poet',
+        ),
+        createdAt: new Date(Date.now() - 39 * 60_000).toISOString(),
+      },
     ];
-    expect(blockOf(ended).waiting).toEqual({ monitors: ['pnpm test'] });
+    expect(blockOf(ended).waiting).toEqual({
+      monitors: ['pnpm test'],
+      since: ended.at(-1)!.createdAt,
+    });
     act(() => root.render(<CallBlock block={blockOf(ended)} nodes={NODES} />));
-    const badge = container.querySelector(
-      '[data-slot="block-state"][data-state="waiting"]',
+    expect(stateWords()).toBe('On a monitor');
+    expect(stateMark()?.getAttribute('title')).toBe(
+      'Poet: On a monitor — “pnpm test”. The call stays open until then.',
     );
-    expect(badge?.getAttribute('title')).toBe(
-      'Poet ended its turn and is waiting for its monitor: pnpm test. Nothing runs until one reports.',
-    );
-    expect(
-      container.querySelector('[data-slot="call-summary-held"]')?.textContent,
-    ).toBe('waiting for its monitor');
+    expect(standingFacts()).toMatch(/^“pnpm test” · 39m \d+s$/);
     expand();
-    expect(
-      container.querySelector('[data-slot="block-pending"]')?.textContent,
-    ).toBe('Poet is waiting for its monitor: pnpm test');
+    expect(standingFacts()).toMatch(/^“pnpm test” · 39m \d+s$/);
+    expect(container.querySelector('[data-slot="block-pending"]')).toBeNull();
 
     const woken = [
       ...ended,
@@ -1837,9 +1742,7 @@ describe('CallBlock', () => {
     ];
     expect(blockOf(woken).waiting).toBeUndefined();
     act(() => root.render(<CallBlock block={blockOf(woken)} nodes={NODES} />));
-    expect(
-      container.querySelector('[data-slot="block-status-badge"]'),
-    ).toBeNull();
+    expect(stateWords()).toBe('Working');
   });
 
   it('says what a woken callee is doing, not what it said before the wake, until it speaks again', () => {
@@ -1925,7 +1828,7 @@ describe('CallBlock', () => {
       item('turn_complete', { callId: 'call-1' }, 'poet'),
       item('shell_info', { callId: 'call-1', toolCallId: 'sh-1' }, 'poet'),
     ];
-    expect(blockOf(base).waiting).toEqual({ monitors: [] });
+    expect(blockOf(base).waiting).toMatchObject({ monitors: [] });
     const asked = [
       ...base,
       {
@@ -1945,7 +1848,7 @@ describe('CallBlock', () => {
         ...answered,
         item('turn_complete', { callId: 'call-1' }, 'poet'),
       ]).waiting,
-    ).toEqual({ monitors: [] });
+    ).toMatchObject({ monitors: [] });
   });
 
   it('never marks a settled call waiting', () => {
@@ -1970,11 +1873,19 @@ describe('CallBlock', () => {
     expect(block.waiting).toBeUndefined();
   });
 
-  it('draws the band for a stalled call that has NOTHING else to show', () => {
-    // `hasSummary`'s stalled arm. The card is running with a message already
-    // spoken — so `pending` is false and every other source is empty — and the
-    // band exists solely to carry the one fact the reader is owed.
-    const entries = groupTranscript([
+  describe('a stalled call', () => {
+    const SILENT_SINCE = '2026-12-14T09:00:00.000Z';
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-14T09:32:10.000Z'));
+      stubReducedMotion();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const stalledRows = (): ChatItem[] => [
       item(
         'call_started',
         { callId: 'call-1', calleeNodeId: 'poet', message: 'Count them.' },
@@ -1985,79 +1896,214 @@ describe('CallBlock', () => {
         { status: 'running', nodeId: 'poet', callId: 'call-1' },
         'poet',
       ),
-      item('message', { text: 'working on it', callId: 'call-1' }, 'poet'),
-      item(
-        'system',
-        {
-          callId: 'call-1',
-          calleeNodeId: 'poet',
-          stalledCall: true,
-          severity: 'info',
-          message: "'poet' has produced nothing for 10 minutes.",
-        },
-        'orch',
-      ),
-    ]);
-    const block = entries.find((entry) => entry.type === 'call-block');
-    if (block?.type !== 'call-block') {
-      throw new Error('expected a call block');
-    }
-    act(() => root.render(<CallBlock block={block} nodes={NODES} />));
-
-    expect(
-      container.querySelector('[data-slot="call-summary-stalled"]'),
-    ).not.toBeNull();
-    // A callee that SPOKE and then stopped is the case worth reporting, and
-    // the pending line would never have carried it.
-    expect(
-      container.querySelector('[data-slot="block-summary"]')?.textContent,
-    ).toContain('working on it');
-  });
-
-  it('drops the quiet marker once the callee produces again', () => {
-    // The daemon announces a silence once and never retracts it, so leaving
-    // the marker latched would report a working callee as silent.
-    const entries = groupTranscript([
-      item(
-        'call_started',
-        { callId: 'call-1', calleeNodeId: 'poet', message: 'Count them.' },
-        'orch',
-      ),
-      item(
-        'status',
-        { status: 'running', nodeId: 'poet', callId: 'call-1' },
-        'poet',
-      ),
-      item(
-        'system',
-        {
-          callId: 'call-1',
-          calleeNodeId: 'poet',
-          stalledCall: true,
-          severity: 'info',
-          message: "'poet' has produced nothing for 10 minutes.",
-        },
-        'orch',
-      ),
-      // …and then it wakes up.
+      item('message', { text: 'Counting now.', callId: 'call-1' }, 'poet'),
       item(
         'tool_call',
-        { id: 't9', name: 'Read File', input: {}, callId: 'call-1' },
+        { id: 't1', name: 'Bash', input: {}, callId: 'call-1' },
         'poet',
       ),
-    ]);
-    const block = entries.find((entry) => entry.type === 'call-block');
-    if (block?.type !== 'call-block') {
-      throw new Error('expected a call block');
-    }
-    expect(block.stalled).toBe(false);
+      item(
+        'system',
+        {
+          callId: 'call-1',
+          calleeNodeId: 'poet',
+          stalledCall: true,
+          silentSince: SILENT_SINCE,
+          doing: 'running pnpm test',
+          severity: 'info',
+          message:
+            'Poet has produced nothing for 30m, while running pnpm test.',
+        },
+        'orch',
+      ),
+    ];
+    const strip = (): HTMLElement | null =>
+      container.querySelector<HTMLElement>('[data-slot="stalled-call"]');
+    const button = (word: string): HTMLButtonElement | undefined =>
+      [...(strip()?.querySelectorAll('button') ?? [])].find(
+        (each) => each.textContent === word,
+      );
+    const draw = (
+      rows: ChatItem[],
+      settleStall?: CallMessageChannel['settleStall'],
+    ): void => {
+      const card = <CallBlock block={blockOf(rows)} nodes={NODES} />;
+      act(() =>
+        root.render(
+          settleStall === undefined ? (
+            card
+          ) : (
+            <CallMessageChannelContext.Provider
+              value={{
+                runId: 'run-1',
+                queues: {} as CallMessageQueues,
+                followUpOf: () => null,
+                settleStall,
+              }}>
+              {card}
+            </CallMessageChannelContext.Provider>
+          ),
+        ),
+      );
+    };
 
+    it('says since when and in what, beside its words, and marks the row', () => {
+      draw(stalledRows());
+
+      expect(
+        strip()?.querySelector('[data-slot="stalled-call-words"]')?.textContent,
+      ).toBe('No output for 32m 10s, while running pnpm test');
+      expect(stateWords()).toBe('Stalled');
+      expect(
+        container.querySelector('[data-slot="block-summary"]')?.textContent,
+      ).toBe('Counting now.');
+      expect(container.textContent).toContain('1 stalled');
+      expect(container.textContent).not.toContain('1 working');
+      // Nowhere to send a press: nothing to press.
+      expect(strip()?.querySelectorAll('button')).toHaveLength(0);
+    });
+
+    it('is taken off by the daemon’s word that output came back, and by any later row of the callee', () => {
+      draw([
+        ...stalledRows(),
+        item('system', { callId: 'call-1', stalledCall: false }, 'poet'),
+      ]);
+      expect(strip()).toBeNull();
+      expect(stateWords()).toBe('Working');
+
+      draw([
+        ...stalledRows(),
+        item(
+          'tool_result',
+          { id: 't1', name: 'Bash', result: 'ok', callId: 'call-1' },
+          'poet',
+        ),
+      ]);
+      expect(strip()).toBeNull();
+    });
+
+    it('offers Resume and Stop call on the stalled row alone, each naming its call', async () => {
+      const settleStall = vi.fn(() => Promise.resolve());
+      draw(stalledRows().slice(0, 4), settleStall);
+      expect(strip()).toBeNull();
+
+      draw(stalledRows(), settleStall);
+      const target = { runId: 'run-1', memberId: 'poet', callId: 'call-1' };
+      await act(async () => button('Resume')!.click());
+      expect(settleStall).toHaveBeenLastCalledWith(target, 'resume');
+      // One press at a time: the row stands until the daemon's word lands.
+      expect(strip()?.querySelectorAll('button:disabled')).toHaveLength(2);
+    });
+
+    it('stops the call, and shows the daemon’s refusal with both presses back', async () => {
+      const settleStall = vi.fn(() =>
+        Promise.reject(new Error('this agent is working again')),
+      );
+      draw(stalledRows(), settleStall);
+      await act(async () => button('Stop call')!.click());
+      expect(settleStall).toHaveBeenLastCalledWith(
+        { runId: 'run-1', memberId: 'poet', callId: 'call-1' },
+        'stop',
+      );
+      expect(strip()?.textContent).toContain('this agent is working again');
+      expect(strip()?.querySelectorAll('button:disabled')).toHaveLength(0);
+    });
+
+    it('presses a button without folding the row open', async () => {
+      draw(stalledRows(), () => Promise.resolve());
+      await act(async () => button('Resume')!.click());
+      expect(container.querySelector('[data-slot="work-row-body"]')).toBeNull();
+    });
+  });
+
+  it('says what the daemon says it waits for where no row of the call does', () => {
+    const working = blockOf([
+      item(
+        'call_started',
+        { callId: 'call-1', calleeNodeId: 'poet', message: 'Deploy it.' },
+        'orch',
+      ),
+      item(
+        'status',
+        { status: 'running', nodeId: 'poet', callId: 'call-1' },
+        'poet',
+      ),
+      item('message', { text: 'Deploying.', callId: 'call-1' }, 'poet'),
+    ]);
+    act(() =>
+      root.render(
+        <CallBlock
+          block={{
+            ...working,
+            daemonWait: {
+              since: '',
+              waitsFor: [
+                {
+                  kind: 'commands',
+                  what: '1 background command',
+                  since: null,
+                  callId: null,
+                  count: 1,
+                },
+              ],
+            },
+          }}
+          nodes={NODES}
+        />,
+      ),
+    );
+    expect(stateWords()).toBe('Waiting on a command');
+    expect(container.textContent).toContain('1 waiting');
+  });
+
+  it('says what the callee does on a line of its own on a phone, working as well as waiting', () => {
+    // jsdom computes no layout, so the classes that break the line are the observable.
+    const block = groupTranscript([
+      item('call_started', { callId: 'call-1', calleeNodeId: 'poet' }, 'orch'),
+      item(
+        'status',
+        { status: 'running', nodeId: 'poet', callId: 'call-1' },
+        'poet',
+      ),
+      item('tool_call', { id: 't1', name: 'Bash', callId: 'call-1' }, 'poet'),
+    ])[0] as CallBlockEntry;
     act(() => root.render(<CallBlock block={block} nodes={NODES} />));
-    const shut = container.querySelector('[data-slot="block-summary"]');
+
+    const detail = container.querySelector('[data-slot="call-detail"]')!;
+    expect(detail.classList).toContain('max-sm:flex-col');
+    const line = detail.querySelector('[data-slot="call-line-rest"]')!;
+    expect(line.classList).toContain('max-sm:w-full');
     expect(
-      shut!.querySelector('[data-slot="call-summary-stalled"]'),
-    ).toBeNull();
-    expect(shut!.textContent).toContain('Read File');
+      line.querySelector('[data-slot="call-phone-words"]')?.textContent,
+    ).toBe('Working · ');
+    expect(line.textContent).toContain('Poet is running Bash');
+  });
+
+  it('keeps whom a waiting callee waits for before its last words, which drop whole where they do not fit', () => {
+    const block = groupTranscript([
+      item('call_started', { callId: 'call-1', calleeNodeId: 'poet' }, 'orch'),
+      item(
+        'status',
+        { status: 'running', nodeId: 'poet', callId: 'call-1' },
+        'poet',
+      ),
+      item(
+        'message',
+        { text: 'Asked for a review.', callId: 'call-1' },
+        'poet',
+      ),
+      item('system', { callId: 'call-1', heldCall: { waitingOn: 1 } }, 'poet'),
+    ])[0] as CallBlockEntry;
+    act(() => root.render(<CallBlock block={block} nodes={NODES} />));
+
+    const line = container.querySelector('[data-slot="call-line-rest"]')!;
+    for (const token of ['flex-wrap', 'h-[1lh]', 'overflow-hidden']) {
+      expect(line.classList).toContain(token);
+    }
+    const [wait, words] = [...line.children];
+    expect(wait?.textContent).toContain('an agent it called');
+    expect(words?.textContent).toContain('Asked for a review.');
+    expect(words?.classList).toContain('min-w-[48px]');
   });
 
   it('draws NO summary band at all when there is nothing to put in it', () => {
@@ -2208,7 +2254,7 @@ describe('CallBlock', () => {
     const detail = container.querySelector('[data-slot="call-detail"]');
     expect(detail?.className).toContain('flex');
     expect(detail?.textContent).toBe(
-      'Poet · Writes the verses — Poet is running Bash',
+      'Poet · Writes the verses — Working · Poet is running Bash',
     );
     const name = detail?.querySelector('[data-slot="call-identity-name"]');
     expect(name?.className).toContain('shrink-0');
@@ -2845,7 +2891,7 @@ describe('CallBlock', () => {
       container.querySelector('[data-slot="block-result"]')?.textContent,
     ).toContain('Waves rise and retreat');
     expect(container.querySelector('[data-slot="call-steps"]')).toBeNull();
-    expect(container.textContent).toContain('completed');
+    expect(stateWords()).toBe('Done');
     expect(container.textContent).not.toContain('is thinking');
 
     act(() =>

@@ -287,6 +287,7 @@ function liveReadingsOf(
   | 'shellsOpen'
   | 'subagentsOut'
   | 'monitorsOpen'
+  | 'callsWaiting'
   | 'awaitingCalls'
   | 'rootsWorking'
 > {
@@ -296,6 +297,7 @@ function liveReadingsOf(
     shellsOpen: run.shellsOpen,
     subagentsOut: run.subagentsOut,
     monitorsOpen: run.monitorsOpen,
+    callsWaiting: run.callsWaiting,
     awaitingCalls: run.awaitingCalls,
     rootsWorking: run.rootsWorking,
   };
@@ -309,6 +311,7 @@ function announcesLiveReading(event: RunStatusEvent): boolean {
     event.shellsOpen !== undefined ||
     event.subagentsOut !== undefined ||
     event.monitorsOpen !== undefined ||
+    event.callsWaiting !== undefined ||
     event.awaitingCalls !== undefined ||
     event.rootsWorking !== undefined
   );
@@ -2168,6 +2171,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
                   ...run,
                   rootsWorking: row.rootsWorking,
                   awaitingCalls: row.awaitingCalls,
+                  callsWaiting: row.callsWaiting,
                   stages,
                   bumpedAt,
                 }
@@ -2231,7 +2235,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       for (const run of changed) {
         if (runsRef.current.some((row) => row.id === run.id)) {
           // A refile is projected by the CHAT service, which has no call
-          // runtime, so its `rootsWorking` / `awaitingCalls` are always 0.
+          // runtime, so its `rootsWorking` / `awaitingCalls` are always 0 and
+          // its `callsWaiting` always null.
           // Taken as given they would read a working team as idle and
           // drain its queue into the running Manager's turn.
           placeRun(run, closeOpen, true);
@@ -3364,6 +3369,22 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
             ...row,
             monitorsOpen: count,
           })),
+        );
+      }
+      if (event.callsWaiting !== undefined) {
+        const callsWaiting = event.callsWaiting;
+        setRuns((prev) =>
+          prev.some(
+            (row) =>
+              row.id === event.runId && row.callsWaiting !== callsWaiting,
+          )
+            ? prev.map((row) =>
+                row.id === event.runId ? { ...row, callsWaiting } : row,
+              )
+            : prev,
+        );
+        setOffScopeRuns((prev) =>
+          patchKeptRow(prev, event.runId, (row) => ({ ...row, callsWaiting })),
         );
       }
       // The run row's own context reading, carried by every status broadcast

@@ -22,9 +22,21 @@ export type CallFollowUp = Pick<
   'unavailableReason' | 'interrupts'
 >;
 
+/** One stalled call, as the daemon's routes name it. */
+export interface StalledCallTarget {
+  runId: string;
+  memberId: string;
+  callId: string;
+}
+
 /** The direct line to the running calls of the open team run. */
 export interface CallMessageChannel {
   runId: string;
+  /** The user's press on a stalled call: go on with it, or stop it. Rejects with the daemon's refusal. */
+  settleStall: (
+    call: StalledCallTarget,
+    choice: 'resume' | 'stop',
+  ) => Promise<void>;
   queues: CallMessageQueues;
   /** Null while the daemon has not answered for this agent. */
   followUpOf: (agent: string | null) => CallFollowUp | null;

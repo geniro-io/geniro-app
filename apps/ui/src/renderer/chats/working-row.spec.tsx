@@ -39,7 +39,7 @@ describe('WorkingRow held on background work', () => {
   it('names the background tasks the turn waits on, with a pause glyph and no spinner', () => {
     act(() => root.render(<WorkingRow since={Date.now() - 8_000} held={2} />));
 
-    expect(container.textContent).toContain('Waiting for 2 background tasks');
+    expect(container.textContent).toContain('Waiting on 2 background tasks');
     expect(container.querySelector('.animate-spin')).toBeNull();
     expect(container.querySelector('svg.lucide-pause')).not.toBeNull();
   });
@@ -53,7 +53,9 @@ describe('WorkingRow held on background work', () => {
       ),
     );
 
-    expect(container.textContent).toContain('Waiting for Tony Stark · call-3');
+    expect(container.textContent).toContain(
+      'Waiting for agents: Tony Stark · call-3',
+    );
     expect(container.querySelector('.animate-spin')).toBeNull();
     expect(container.querySelector('svg.lucide-pause')).not.toBeNull();
   });
@@ -61,7 +63,7 @@ describe('WorkingRow held on background work', () => {
   it('keeps the spinner and names no wait when nothing is held', () => {
     act(() => root.render(<WorkingRow since={Date.now() - 8_000} />));
 
-    expect(container.textContent).not.toContain('Waiting for');
+    expect(container.textContent).not.toContain('Waiting ');
     expect(container.querySelector('.animate-spin')).not.toBeNull();
     expect(container.querySelector('svg.lucide-pause')).toBeNull();
   });

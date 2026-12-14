@@ -3482,6 +3482,7 @@ export abstract class AgentAdapter {
             ? () => driver.onProcessEnded!()
             : undefined,
           onQuiet: driver.onQuiet ? () => driver.onQuiet!() : undefined,
+          silenceDeadlineMs: turnInput.silenceDeadlineMs,
           closeGraceMs: driver.closeGraceMs
             ? () => driver.closeGraceMs!()
             : undefined,

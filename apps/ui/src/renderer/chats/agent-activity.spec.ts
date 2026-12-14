@@ -516,6 +516,7 @@ describe('computeAgentActivity — a call turn the daemon says is over', () => {
     status: 'completed',
     queued: false,
     member: null,
+    activity: null,
   });
   const runningAt = (callId: string, createdAt: string): ChatItem => ({
     ...status('worker', 'running', callId),

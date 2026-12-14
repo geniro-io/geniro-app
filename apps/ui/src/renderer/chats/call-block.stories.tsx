@@ -484,6 +484,7 @@ function SquadHarness({
     (): CallMessageChannel => ({
       runId: 'pool-preview',
       queues,
+      settleStall: () => Promise.resolve(),
       followUpOf: () => ({ unavailableReason: null, interrupts: false }),
     }),
     [queues],
@@ -607,4 +608,108 @@ export const TeamActivityExpanded: Story = {
       }),
     );
   },
+};
+
+/** One running call of each state a call can stand in: working, waiting on a monitor, stalled. */
+function standingRows(): ItemDto[] {
+  const at = (minutesAgo: number): string =>
+    new Date(Date.now() - minutesAgo * 60_000).toISOString();
+  const open = (
+    seq: number,
+    callId: string,
+    callee: string,
+    title: string,
+    words: string,
+  ): ItemDto[] => [
+    row(
+      seq,
+      'call_started',
+      { callId, calleeNodeId: callee, title, message: title },
+      'mara',
+    ),
+    row(seq + 1, 'status', { callId, status: 'running' }, callee),
+    row(seq + 2, 'message', { callId, text: words }, callee),
+  ];
+  return [
+    ...open(
+      1,
+      'st-1',
+      'tess',
+      'Write the regression test',
+      'Adding the gateway fake first, then the test.',
+    ),
+    ...open(
+      10,
+      'st-2',
+      'kenji',
+      'Review the payment_attempts migration',
+      'The review is in; the close-out checks are running.',
+    ),
+    row(
+      13,
+      'system',
+      {
+        callId: 'st-2',
+        severity: 'info',
+        message: 'Started Close-out checks · monitor m1.',
+        monitors: [
+          {
+            id: 'm1',
+            description: 'Close-out checks (5 worktrees)',
+            event: 'start',
+            lines: [],
+            omitted: 0,
+          },
+        ],
+        woke: false,
+      },
+      'kenji',
+    ),
+    {
+      ...row(14, 'turn_complete', { callId: 'st-2' }, 'kenji'),
+      createdAt: at(39),
+    },
+    ...open(
+      20,
+      'st-3',
+      'tess',
+      'Rebuild the search index',
+      'Running the whole suite before I touch the index.',
+    ),
+    row(
+      23,
+      'system',
+      {
+        callId: 'st-3',
+        stalledCall: true,
+        silentSince: at(32),
+        doing: 'running pnpm --filter @acme/search test:integration',
+        severity: 'info',
+        message: 'Tess has produced nothing for 30m.',
+      },
+      'mara',
+    ),
+  ];
+}
+
+const standingBlocks = (): CallBlockEntry[] =>
+  groupTranscript(standingRows()).filter(
+    (entry): entry is CallBlockEntry => entry.type === 'call-block',
+  );
+
+/** A working call, one waiting on its monitor with how long, and a stalled one with its two ways on. */
+export const WorkingWaitingStalled: Story = {
+  args: { block: pooledBlock() },
+  render: () => (
+    <SquadHarness>
+      <CallActivityBlock blocks={standingBlocks()} nodes={squadNodes} />
+    </SquadHarness>
+  ),
+};
+
+/** The same three on a phone: the two presses take a line of their own at the touch height. */
+export const WorkingWaitingStalledPhone: Story = {
+  ...WorkingWaitingStalled,
+  parameters: { viewport: { defaultViewport: 'mobile1' } },
+  decorators: [(story) => <div className="w-[360px]">{story()}</div>],
 };

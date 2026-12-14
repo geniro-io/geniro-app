@@ -130,6 +130,7 @@ function Harness({
     (): CallMessageChannel => ({
       runId: 'run-1',
       queues,
+      settleStall: () => Promise.resolve(),
       followUpOf: () => followUp,
     }),
     [queues, followUp],
@@ -715,6 +716,7 @@ describe('messaging a call’s callee directly', () => {
         (): CallMessageChannel => ({
           runId: 'run-1',
           queues: own,
+          settleStall: () => Promise.resolve(),
           followUpOf: () => JOINS,
         }),
         [own],

@@ -1445,7 +1445,7 @@ describe('groupTranscript', () => {
         ),
       ]);
 
-      expect(block.waiting).toEqual({ monitors: [] });
+      expect(block.waiting).toEqual({ monitors: [], since: 'now' });
     });
 
     it('keeps a call handed to the next pool member running, not waiting', () => {
@@ -1739,6 +1739,8 @@ describe('groupTranscript', () => {
           callId: 'call-1',
           calleeNodeId: 'poet',
           stalledCall: true,
+          silentSince: '2026-12-14T09:00:00.000Z',
+          doing: 'running pnpm test',
           severity: 'info',
           message: "'poet' has produced nothing for 10 minutes.",
         },
@@ -1749,7 +1751,10 @@ describe('groupTranscript', () => {
     it('flags the block, and LEAVES the advisory in the caller’s main flow', () => {
       const items = stallItems();
 
-      expect(callBlockOf(items).stalled).toBe(true);
+      expect(callBlockOf(items).stalled).toEqual({
+        since: '2026-12-14T09:00:00.000Z',
+        doing: 'running pnpm test',
+      });
 
       // The row must not claim into the block: a warning folded inside a
       // collapsed card is a warning nobody reads.
@@ -1769,7 +1774,24 @@ describe('groupTranscript', () => {
         'orch',
       );
 
-      expect(callBlockOf(items).stalled).toBe(false);
+      expect(callBlockOf(items).stalled).toBeNull();
+    });
+
+    it('draws nothing for a stall or its end that carries no message', () => {
+      const items = [
+        ...stallItems(),
+        item('system', { callId: 'call-1', stalledCall: false }, 'poet'),
+        item('system', { callId: 'call-1', stalledCall: true }, 'orch'),
+      ];
+
+      const block = callBlockOf(items);
+      expect(block.stalled).toEqual({ since: null, doing: null });
+      expect(block.entries).toEqual(callBlockOf(stallItems()).entries);
+      expect(
+        groupTranscript(items).filter(
+          (entry) => entry.type === 'item' && entry.item.kind === 'system',
+        ),
+      ).toHaveLength(1);
     });
 
     it('stays flagged when the user writes to the quiet callee', () => {
@@ -1783,7 +1805,10 @@ describe('groupTranscript', () => {
         ),
       ];
 
-      expect(callBlockOf(items).stalled).toBe(true);
+      expect(callBlockOf(items).stalled).toEqual({
+        since: '2026-12-14T09:00:00.000Z',
+        doing: 'running pnpm test',
+      });
     });
   });
 
@@ -3314,7 +3339,7 @@ describe('groupTranscript — call blocks', () => {
       ];
       const block = groupTranscript(items).find(isBlock)!;
       expect(block.callIds).toEqual(['call-1', 'call-2']);
-      expect(block.stalled).toBe(false);
+      expect(block.stalled).toBeNull();
       expect(block.createdAt).toBe('2026-09-15T10:00:00.000Z');
       expect(callBlockUsage(block)).toEqual({ tokens: 330, costUsd: 0.75 });
       // The count is the newest turn's; the window only the first call named.
@@ -3349,7 +3374,7 @@ describe('groupTranscript — call blocks', () => {
       ]).find(isBlock)!;
       expect(block.callIds).toEqual(['call-A', 'call-B', 'call-C']);
       expect(block.status).toBe('running');
-      expect(block.stalled).toBe(true);
+      expect(block.stalled).not.toBeNull();
       // C's answer is not the conversation's result while B still works, and
       // it is not lost either.
       expect(block.result).toBeNull();
@@ -5518,6 +5543,7 @@ describe('withLiveText', () => {
         status: 'running',
         queued: false,
         member: null,
+        activity: null,
         ...over,
       });
 

@@ -240,6 +240,8 @@ export interface CliTurnOptions {
    * or the deadline, whichever comes first.
    */
   closeGraceMs?: () => number;
+  /** How long this turn may be silent before it is failed; absent, {@link TURN_SILENCE_DEADLINE_MS}. */
+  silenceDeadlineMs?: number;
   /**
    * Awaited BEFORE this turn's opening payload is written, for a CLI that can
    * accept a prompt before it is ready to serve one (claude's MCP servers are
@@ -1913,6 +1915,8 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
       turn.silenceTimer.refresh();
       return;
     }
+    const deadlineMs =
+      turn.options.silenceDeadlineMs ?? TURN_SILENCE_DEADLINE_MS;
     turn.silenceTimer = awakeTimeout(() => {
       turn.silenceTimer = null;
       if (turn.settled || turn.terminalEmitted) {
@@ -1953,7 +1957,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
       if (turn.continuationAnswer) {
         opts.logger?.warn(
           `${opts.command}: settling on the continuation result that answered this turn — nothing followed it for ${Math.round(
-            TURN_SILENCE_DEADLINE_MS / 60_000,
+            deadlineMs / 60_000,
           )} minutes`,
         );
         finishTurn(turn, answeredByContinuation(turn.continuationAnswer));
@@ -1976,10 +1980,10 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
       emit({
         type: 'error',
         message: `${opts.command} produced nothing for ${Math.round(
-          (TURN_SILENCE_DEADLINE_MS * (turn.commandWaitWindows + 1)) / 60_000,
+          (deadlineMs * (turn.commandWaitWindows + 1)) / 60_000,
         )} minutes — giving up on the turn`,
       });
-    }, TURN_SILENCE_DEADLINE_MS);
+    }, deadlineMs);
   };
 
   /** Restart the wait for {@link onTurnQuiet}, for a CLI whose waits are silent. */

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type * as buttonModule from '../components/ui/button';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { CHAT_AGENT_KEY } from './agent-activity';
+import { agentStanding } from './agent-standing';
 import { ChatHeader } from './chat-header';
 import { systemChatActions } from './system-chat-actions';
 
@@ -260,7 +261,7 @@ describe('ChatHeader', () => {
                 id: 'lead',
                 name: 'Lead',
                 colorIndex: 0,
-                working: true,
+                standing: agentStanding({ status: 'running' }),
                 lead: false,
                 called: false,
               },
@@ -268,7 +269,7 @@ describe('ChatHeader', () => {
                 id: 'qa',
                 name: 'QA',
                 colorIndex: 1,
-                working: false,
+                standing: null,
                 lead: false,
                 called: false,
               },
@@ -376,7 +377,7 @@ describe('ChatHeader — the members as faces', () => {
     name: string,
     colorIndex: number,
     role: { lead: boolean; called: boolean },
-  ) => ({ id, name, colorIndex, working: false, ...role });
+  ) => ({ id, name, colorIndex, standing: null, ...role });
 
   it('draws the lead first, badged and titled, and each other member as a called member', () => {
     const el = render(
@@ -1494,7 +1495,7 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
             id: 'lead',
             name: 'Lead',
             colorIndex: 0,
-            working: false,
+            standing: null,
             lead: false,
             called: false,
           },
@@ -1523,7 +1524,7 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
     expect(el.querySelector('[data-slot="waiting-node"]')).toBeNull();
   });
 
-  it('lets the phone status line truncate its words rather than clip them', () => {
+  it('keeps the phone status line’s state whole and drops the figures it has no room for, each whole', () => {
     stubPhoneViewport();
     const el = render(
       <ChatHeader
@@ -1534,13 +1535,23 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
       />,
     );
     const line = el.querySelector('[data-slot="chat-header-status-line"]')!;
-    const label = line.querySelector('span:not([aria-hidden])')!;
-
-    expect(line.classList.contains('overflow-hidden')).toBe(false);
-    expect(label.classList.contains('truncate')).toBe(true);
-    const readout = line.querySelector('[data-slot="thread-metrics"]');
-    expect(readout?.classList.contains('shrink-0')).toBe(true);
-    expect(readout?.classList.contains('truncate')).toBe(false);
+    for (const token of ['flex-wrap', 'h-[1lh]', 'overflow-hidden']) {
+      expect(line.classList).toContain(token);
+    }
+    const word = line.querySelector('[data-slot="chat-header-status-word"]')!;
+    expect(word.classList).toContain('shrink-0');
+    expect(word.classList).toContain('truncate');
+    const figures = [
+      ...line.querySelector('[data-slot="thread-metrics"]')!.children,
+    ];
+    expect(figures.map((figure) => figure.textContent)).toEqual([
+      '· 10m 0s',
+      '· $0.42',
+    ]);
+    for (const figure of figures) {
+      expect(figure.classList).toContain('shrink-0');
+      expect(figure.classList).toContain('whitespace-nowrap');
+    }
   });
 
   it('gives the phone status line the same short word', () => {
@@ -1562,6 +1573,23 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
         .find((span) => span.textContent === 'Needs your decision')
         ?.classList.contains('max-sm:hidden'),
     ).toBe(true);
+  });
+
+  it('says its state on the phone status line in the same whole words a desktop reads', () => {
+    stubPhoneViewport();
+    for (const [status, waits, words] of [
+      ['monitoring', { monitors: 1 }, 'On a monitor'],
+      ['monitoring', { monitors: 3 }, 'On 3 monitors'],
+      ['held', { waitsFor: 'agents' }, 'Waiting for agents'],
+      ['held', { commands: 1 }, 'Waiting on a command'],
+    ] as const) {
+      const el = render(
+        <ChatHeader {...baseProps} status={status} waits={waits} />,
+      );
+      expect(
+        el.querySelector('[data-slot="chat-header-status-line"]')!.textContent,
+      ).toContain(words);
+    }
   });
 
   it('keeps the live word on the phone status line and marks a standing flag with its glyph alone', () => {

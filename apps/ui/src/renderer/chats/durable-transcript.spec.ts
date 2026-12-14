@@ -10,6 +10,7 @@ import {
   applyDaemonReadings,
   daemonSubagentReadings,
   foldDurableTranscript,
+  withDaemonCallWaits,
   withDaemonStartedCalls,
 } from './durable-transcript';
 import {
@@ -520,6 +521,94 @@ describe('the daemon’s figures on a delegate', () => {
       costUsd: 0.1,
       cumulative: false,
     });
+  });
+});
+
+describe('withDaemonCallWaits', () => {
+  const call = [
+    {
+      ...row(
+        'call',
+        'call_started',
+        { callId: 'call-1', calleeNodeId: 'builder', message: 'Deploy.' },
+        1,
+      ),
+      memberId: 'lead',
+    },
+    {
+      ...row(
+        'running',
+        'status',
+        { callId: 'call-1', status: 'running', nodeId: 'builder' },
+        2,
+      ),
+      memberId: 'builder',
+    },
+  ];
+  const wait = {
+    since: '2026-12-14T09:00:00.000Z',
+    waitsFor: [
+      {
+        kind: 'commands' as const,
+        what: '1 background command',
+        since: null,
+        callId: null,
+        count: 1,
+      },
+    ],
+  };
+  const waitOf = (entries: readonly TranscriptEntry[]) =>
+    flattenEntries(entries).find((entry) => entry.type === 'call-block')
+      ?.daemonWait;
+
+  it('lays the daemon’s wait on the open call it names, and on a settled one only the commands it left running', () => {
+    const waits = new Map([['call-1', wait]]);
+    const onMonitor = {
+      since: '2026-12-14T09:00:00.000Z',
+      waitsFor: [
+        {
+          kind: 'monitor' as const,
+          what: 'The deploy',
+          since: null,
+          callId: null,
+          count: null,
+        },
+      ],
+    };
+    expect(waitOf(withDaemonCallWaits(foldOf(call, true), waits))).toEqual(
+      wait,
+    );
+    const settled = [
+      ...call,
+      {
+        ...row(
+          'done',
+          'status',
+          { callId: 'call-1', status: 'completed', nodeId: 'builder' },
+          3,
+        ),
+        memberId: 'builder',
+      },
+    ];
+    expect(waitOf(withDaemonCallWaits(foldOf(settled, true), waits))).toEqual(
+      wait,
+    );
+    expect(
+      waitOf(
+        withDaemonCallWaits(
+          foldOf(settled, true),
+          new Map([['call-1', onMonitor]]),
+        ),
+      ),
+    ).toBeUndefined();
+  });
+
+  it('hands back the very same entries when no call of theirs waits', () => {
+    const entries = foldOf(call, true);
+    expect(withDaemonCallWaits(entries, new Map())).toBe(entries);
+    expect(withDaemonCallWaits(entries, new Map([['call-9', wait]]))).toBe(
+      entries,
+    );
   });
 });
 

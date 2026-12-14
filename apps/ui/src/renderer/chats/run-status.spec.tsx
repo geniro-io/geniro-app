@@ -345,6 +345,7 @@ describe('isSettledRunStatus', () => {
     'running',
     'held',
     'monitoring',
+    'stalled',
     'needs-input',
     'untracked',
   ];
@@ -527,6 +528,33 @@ describe('a monitor still running after its turn', () => {
     }
   });
 
+  it('reads a running team whose calls only wait over its open live plane, and nothing else so', () => {
+    const team = {
+      ...settled,
+      streaming: true,
+      callsWaiting: 'monitor' as const,
+    };
+    expect(displayRunStatus({ ...team, status: 'running' })).toBe('monitoring');
+    for (const callsWaiting of ['agents', 'commands'] as const) {
+      expect(
+        displayRunStatus({ ...team, status: 'running', callsWaiting }),
+      ).toBe('held');
+    }
+    expect(
+      displayRunStatus({
+        ...team,
+        status: 'running',
+        callsWaiting: 'sub-agents',
+      }),
+    ).toBe('running');
+    expect(
+      displayRunStatus({ ...team, status: 'running', subagentRunning: true }),
+    ).toBe('running');
+    expect(displayRunStatus({ ...team, status: 'cancelled' })).toBe(
+      'cancelled',
+    );
+  });
+
   it('is neither settled nor working', () => {
     expect(isSettledRunStatus('monitoring')).toBe(false);
     expect(isWorkingRunStatus('monitoring')).toBe(false);
@@ -541,6 +569,7 @@ describe('runRowStatus', () => {
     shellsOpen: 0,
     subagentsOut: 0,
     monitorsOpen: 0,
+    callsWaiting: null,
     ...over,
   });
 
@@ -575,6 +604,24 @@ describe('runRowStatus', () => {
 
   it('reads a running row as running', () => {
     expect(runRowStatus(row({ status: 'running' }))).toBe('running');
+  });
+
+  it('reads a team by what the daemon says it waits on, and as working while somebody in it works', () => {
+    const waiting = {
+      status: 'running',
+      monitorsOpen: 1,
+      callsWaiting: 'monitor',
+    } as const;
+    expect(runRowStatus(row(waiting))).toBe('monitoring');
+    expect(runRowStatus(row({ ...waiting, callsWaiting: 'agents' }))).toBe(
+      'held',
+    );
+    expect(runRowStatus(row({ ...waiting, callsWaiting: null }))).toBe(
+      'running',
+    );
+    expect(runRowStatus(row({ ...waiting, awaiting: 'question' }))).toBe(
+      'needs-input',
+    );
   });
 
   it('keeps a failed run failed with a monitor out', () => {
@@ -659,10 +706,10 @@ describe('heldAfterAnnounce', () => {
 
 describe('heldWaitPhrase', () => {
   it.each([
-    [1, 'subagent', 'Waiting for 1 sub-agent'],
-    [2, 'subagent', 'Waiting for 2 sub-agents'],
-    [1, 'command', 'Waiting for 1 background command'],
-    [3, null, 'Waiting for 3 background tasks'],
+    [1, 'subagent', 'Waiting on 1 sub-agent'],
+    [2, 'subagent', 'Waiting on 2 sub-agents'],
+    [1, 'command', 'Waiting on a command'],
+    [3, null, 'Waiting on 3 background tasks'],
   ] as const)('reads %i held for %s as "%s"', (count, unit, phrase) => {
     expect(heldWaitPhrase(count, unit)).toBe(phrase);
   });

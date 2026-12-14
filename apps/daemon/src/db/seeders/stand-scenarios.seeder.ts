@@ -781,7 +781,9 @@ function writeBoardStates(em: EntityManager, cwd: string): void {
     cwd,
     items: [
       say('Document how the webhook retries back off.'),
-      reply('The retry policy is written on the card.'),
+      reply(
+        '## Result\n\nThe retry policy is written on the card.\n\n- Backoff: 1 s, 4 s, 16 s\n- Each give-up is logged with its event id',
+      ),
       turnComplete(),
     ],
   });

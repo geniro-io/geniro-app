@@ -5942,13 +5942,15 @@ export function Chats({
       // A RUN_BUSY here is not a failure: the turn settled as this flew, and
       // the queue then delivers the image the moment the next turn can take
       // it, exactly as it would for anything typed in the composer.
-      void startTurn(item.runId, '', delivered).catch((err: unknown) => {
-        if (isRunBusyError(err)) {
-          enqueueMessage(item.runId, { text: '', images: delivered });
-          return;
-        }
-        setError(stripFailureOf(err, { action: 'send the picture' }));
-      });
+      void startTurn(item.runId, '', delivered)
+        .then(() => whenShown(item.runId))
+        .catch((err: unknown) => {
+          if (isRunBusyError(err)) {
+            enqueueMessage(item.runId, { text: '', images: delivered });
+            return;
+          }
+          setError(stripFailureOf(err, { action: 'send the picture' }));
+        });
     },
     [client, startTurn, enqueueMessage, apis, attachments],
   );

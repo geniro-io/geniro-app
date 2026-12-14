@@ -72,7 +72,10 @@ describe('useMessageQueue — a message the thread has yet to show', () => {
         sent.push(text);
         return Promise.resolve();
       },
-      whenShown: () => new Promise((resolve) => shown.push(resolve)),
+      whenShown: () =>
+        new Promise((resolve) => {
+          shown.push(resolve);
+        }),
       isWorking: () => false,
       onHeldForAnswer: () => {},
       onFailed: () => {},
@@ -96,6 +99,33 @@ describe('useMessageQueue — a message the thread has yet to show', () => {
 
     await act(async () => shown.forEach((show) => show()));
     expect(texts(queue.current.arriving)).toEqual([]);
+  });
+
+  it('keeps the row of a message sent now until the thread shows it', async () => {
+    const queue = mount();
+    let show: () => void = () => undefined;
+    queue.current.handlersRef.current = {
+      activeRunId: () => 'run-1',
+      send: () => Promise.resolve(),
+      whenShown: () =>
+        new Promise((resolve) => {
+          show = resolve;
+        }),
+      isWorking: () => true,
+      onHeldForAnswer: () => {},
+      onFailed: () => {},
+    };
+    let id = '';
+    act(() => {
+      id = queue.current.enqueue('run-1', { text: 'now', images: [] });
+    });
+
+    await act(() => queue.current.steer(id));
+    expect(queue.current.hasQueued('run-1')).toBe(false);
+    expect(queue.current.arriving['run-1']?.map((row) => row.id)).toEqual([id]);
+
+    await act(async () => show());
+    expect(queue.current.arriving['run-1']).toEqual([]);
   });
 });
 

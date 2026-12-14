@@ -2429,6 +2429,7 @@ describe('Chats — searching one conversation', () => {
     expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
     expect(transcript()).not.toContain('first one');
     expect(container.textContent).toContain('Your message was sent, but');
+    expect(box().value).toBe('');
 
     let land: (page: unknown[]) => void = () => undefined;
     newest = () =>
@@ -18835,6 +18836,8 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
           .querySelector('[aria-label="New chat"]')!
           .dispatchEvent(new MouseEvent('click', { bubbles: true }));
       });
+      expect(box(container).value).toBe('');
+      expect(button(container, 'Sending…')).toBeNull();
       api.listRunItems.mockResolvedValue([
         msg(0, 'user', 'hi'),
         terminal(1),
@@ -18843,6 +18846,32 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
       await clickRun(container, 'My chat');
       expect(shownIn(container, 'are you there')).toEqual(['thread']);
       expect(button(container, 'Sending…')).toBeNull();
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a message whose answer is lost in the box until the opening thread shows its copy', async () => {
+      const page = hold<ChatItem[]>(api.listRunItems);
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      const send = hold<ChatItem>(api.sendChatMessage);
+      await write(container, 'are you there');
+      await press(container, 'Send');
+      await act(async () =>
+        emitItem({
+          ...msg(2, 'user', 'are you there'),
+          payload: {
+            text: 'are you there',
+            clientMessageId: messageIds().at(-1),
+          },
+        }),
+      );
+      await act(async () => send.fail(lost()));
+      expect(shownIn(container, 'are you there')).toEqual(['box']);
+      expect(container.textContent).not.toContain('still in the box');
+
+      await act(async () => page.land([msg(0, 'user', 'hi'), terminal(1)]));
+      expect(shownIn(container, 'are you there')).toEqual(['thread']);
       expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
     });
 

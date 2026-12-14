@@ -501,6 +501,11 @@ export function monitoringPhrase(monitors: number): string {
   return monitors > 1 ? `on ${monitors} monitors` : 'on a monitor';
 }
 
+/** The same beside the phone header's clock, no wider than "Working". */
+export function monitoringShortPhrase(monitors: number): string {
+  return monitors > 1 ? `${monitors} monitors` : 'Monitor';
+}
+
 export function capitalised(text: string): string {
   return text.length === 0 ? text : text[0]!.toUpperCase() + text.slice(1);
 }

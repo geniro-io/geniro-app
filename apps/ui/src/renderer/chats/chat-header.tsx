@@ -66,6 +66,7 @@ import { formatRelativeTime } from './relative-time';
 import { accountConfigDir } from './run-profile';
 import {
   isWorkingFilterStatus,
+  monitoringShortPhrase,
   type RowAwaiting,
   RUN_STATUS_META,
   type RunStatusKind,
@@ -315,6 +316,7 @@ function pillReadingOf({
   commands,
   monitors,
   activity,
+  phone,
 }: {
   status: RunStatusKind;
   awaiting: RowAwaiting | null;
@@ -323,6 +325,7 @@ function pillReadingOf({
   commands: number;
   monitors: number;
   activity: string | null;
+  phone: boolean;
 }): PillReading {
   if (archived) {
     return {
@@ -347,6 +350,9 @@ function pillReadingOf({
   const meta = RUN_STATUS_META[status];
   return {
     label,
+    ...(phone && status === 'monitoring'
+      ? { shortLabel: monitoringShortPhrase(monitors) }
+      : {}),
     icon: meta.icon,
     glyphClass: meta.className,
     spin: meta.spin,
@@ -1064,6 +1070,7 @@ export function ChatHeader({
     commands: commandsRunning,
     monitors: monitorsOpen,
     activity,
+    phone,
   });
   const doneFigures = pill.label === 'Done' ? wholeThreadTitle(reading) : null;
   const flagBeside = flagBesideOf(status, deciding, archived);

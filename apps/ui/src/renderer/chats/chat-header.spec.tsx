@@ -1564,6 +1564,29 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
     ).toBe(true);
   });
 
+  it('says a monitor in one short word on the phone status line, and whole on a desktop', () => {
+    const desktop = render(<ChatHeader {...baseProps} status="monitoring" />);
+    expect(
+      desktop.querySelector('[data-slot="thread-status"]')?.textContent,
+    ).toBe('On a monitor');
+
+    stubPhoneViewport();
+    const phoneWord = (monitors: number): string | undefined =>
+      [
+        ...render(
+          <ChatHeader
+            {...baseProps}
+            status="monitoring"
+            monitorsOpen={monitors}
+          />,
+        ).querySelectorAll(
+          '[data-slot="chat-header-status-line"] .sm\\:hidden',
+        ),
+      ][0]?.textContent;
+    expect(phoneWord(1)).toBe('Monitor');
+    expect(phoneWord(3)).toBe('3 monitors');
+  });
+
   it('keeps the live word on the phone status line and marks a standing flag with its glyph alone', () => {
     stubPhoneViewport();
     const el = render(

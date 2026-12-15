@@ -16,6 +16,7 @@ import {
 } from './agent-activity';
 import type { LiveCost } from './call-context';
 import { ChatMetricsLoaderContext, planReadingIsStale } from './chat-metrics';
+import type { ContextRingReading } from './context-headline';
 import {
   type ContextCompaction,
   ContextPanel,
@@ -72,6 +73,7 @@ function MeterReadout({
   runningCost = null,
   compaction,
   layout,
+  reading,
   children,
 }: {
   ring: React.ReactNode;
@@ -93,6 +95,8 @@ function MeterReadout({
   compaction?: ContextCompaction;
   /** See {@link ContextMeter}'s `layout`. */
   layout: ContextPanelLayout;
+  /** What the ring and the card row show, which the readout's headline repeats. */
+  reading: ContextRingReading;
   children: React.ReactNode;
 }): React.JSX.Element {
   // Mirrors `HoverPopover`'s own open state, which this needs and cannot see:
@@ -173,6 +177,7 @@ function MeterReadout({
           settledPresses={metrics.settledPresses}
           onRefresh={metrics.refresh}
           layout={layout}
+          reading={reading}
         />
       ) : null}
     </HoverPopover>
@@ -575,6 +580,11 @@ export function ContextMeter({
     contextWindowTokens !== null && contextWindowTokens > 0
       ? contextWindowTokens
       : null;
+  const reading: ContextRingReading = {
+    tokens: contextTokens,
+    window: windowTokens,
+    estimated: contextEstimated,
+  };
   // An EMPTY ring rather than no ring — see {@link awaitingReading}. It needs
   // the window: with no denominator there is no gauge to draw, and the branch
   // below already has the right answer for that (the figures, bare).
@@ -594,6 +604,7 @@ export function ContextMeter({
         runningCost={runningCost}
         compaction={compaction}
         layout={layout}
+        reading={reading}
         label={awaitingReading}
         ring={
           <ProgressRing
@@ -675,6 +686,7 @@ export function ContextMeter({
         runningCost={runningCost}
         compaction={compaction}
         layout={layout}
+        reading={reading}
         label={unscaled ?? 'No context reading yet'}
         ring={
           <ProgressRing
@@ -720,6 +732,7 @@ export function ContextMeter({
       runningCost={runningCost}
       compaction={compaction}
       layout={layout}
+      reading={reading}
       // Deliberately still the bare reading, with no "which measurement"
       // qualifier: this is the control's accessible NAME, and a name that
       // explains itself stops being one — it is announced on every focus, and

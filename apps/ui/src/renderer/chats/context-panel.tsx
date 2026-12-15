@@ -34,6 +34,7 @@ import {
   planAccountLabel,
   planReadingIsStale,
 } from './chat-metrics';
+import { contextHeadline, type ContextRingReading } from './context-headline';
 import { shortenPath } from './directory-select';
 import {
   formatAgo,
@@ -68,9 +69,12 @@ export function ContextPanel({
   onRefresh,
   layout = 'popover',
   compaction,
+  reading = null,
 }: {
   /** Null until the first fetch lands. */
   metrics: ChatMetricsDto | null;
+  /** What the ring and the card row show for this agent, so the headline states the same figure against the same window. */
+  reading?: ContextRingReading | null;
   loading: boolean;
   /** Why the fetch failed, or null. */
   error: string | null;
@@ -152,12 +156,14 @@ export function ContextPanel({
       {full && metrics?.context ? (
         <InspectorBreakdown
           context={metrics.context}
+          reading={reading}
           refreshing={loading}
           compaction={compaction}
         />
       ) : metrics?.context ? (
         <Breakdown
           context={metrics.context}
+          reading={reading}
           modelPrice={metrics.modelPrice ?? null}
           takenAt={metrics.takenAt}
           refreshing={loading}
@@ -251,11 +257,13 @@ function ModelLine({ model }: { model: NamedModel }): React.JSX.Element {
 
 function Breakdown({
   context,
+  reading,
   modelPrice,
   takenAt,
   refreshing,
 }: {
   context: ContextBreakdown;
+  reading: ContextRingReading | null;
   /** The list price of the model the reading names, or null. */
   modelPrice: ModelPriceRates | null;
   /**
@@ -276,24 +284,8 @@ function Breakdown({
   // in the bar — one live reading had 274k deferred against a 98k total, which
   // in one bar would report a window nearly four times fuller than it is.
   const loaded = context.categories.filter((row) => !row.deferred);
-  const used =
-    context.totalTokens ?? loaded.reduce((sum, row) => sum + row.tokens, 0);
-  const window = context.maxTokens;
-  const free = window === null ? null : Math.max(0, window - used);
-  // Rounded the way the ring's label rounds it — which is as close as the two
-  // readings get, because they are not the same measurement. This one is the
-  // agent's own `/context` reply; the ring's fraction is the prompt side of the
-  // LAST REQUEST (`promptSideTokens`, via `agents[0].contextTokens`). They can
-  // legitimately disagree by more than a point, so the ring can sit green while
-  // this reads past the warn mark.
-  //
-  // Not unified, and not by oversight: the ring has to render while the panel
-  // is CLOSED, and the `/context` reply is a multi-second question put to the
-  // live agent only on open. There is no reading available to the ring that the
-  // panel could share. What is fixable is saying which is which, hence the
-  // labels below.
-  const percent =
-    window === null || window <= 0 ? null : Math.round((used / window) * 100);
+  const headline = contextHeadline(context, reading);
+  const { used, window, free } = headline;
   // A CLI that counts tokens per REQUEST rather than per kind of content
   // (codex) reports no categories at all. Its window is still a figure worth a
   // bar, drawn as the ONE thing it is — what the window holds — rather than as
@@ -309,12 +301,19 @@ function Breakdown({
       className="flex flex-col gap-2">
       <div className="flex items-baseline gap-1.5">
         <span className="text-sm font-medium text-foreground">
-          {formatTokens(used)}
+          {formatTokens(headline.tokens)}
         </span>
         {window === null ? null : (
           <span className="text-muted-foreground">
             of {formatTokens(window)}
-            {percent === null ? null : ` · ${percent}%`}
+            {headline.percent === null ? null : ` · ${headline.percent}%`}
+          </span>
+        )}
+        {headline.counted === null ? null : (
+          <span
+            data-slot="context-counted"
+            className="ml-auto text-muted-foreground tabular-nums">
+            {formatTokens(headline.counted)} {takenAt === null ? 'now' : 'then'}
           </span>
         )}
         {refreshing ? <Spinner className="self-center" /> : null}
@@ -322,42 +321,11 @@ function Breakdown({
       {context.model ? (
         <ModelLine model={{ name: context.model, price: modelPrice }} />
       ) : null}
-      {/* The reading is NAMED, in TEXT rather than a `title`: the ring above it
-          is a different measurement, so a user comparing the two figures needs
-          to know which is which — and a tooltip says that to a pointer alone,
-          which is the same gap `ErrorText` was brought in to close two blocks
-          down. The ring's own `aria-label` carries the reciprocal sentence.
-
-          WORDED FOR EVERY CLI, which it was not: it said "/context" and "the
-          ring measures the last request", both of which describe claude alone.
-          An ACP agent has no such command — cursor's figures are read out of
-          its own session store — and since that reading now rides the turn it
-          IS what the ring draws, so the old sentence told a cursor user the two
-          measured different things when they measure the same one. What is
-          still true of both, and is the whole reason the note exists, is WHEN
-          each was taken. */}
-      {/* The note has to change with the reading, because half of it is only
-          true of a live one: a stored reading was NOT re-read when this opened,
-          and saying it was is the same class of lie as the sentence this
-          replaced ("the reading is taken again while this stays open" over a
-          process that had been closed for eighteen minutes).
-
-          The live half no longer promises a re-read either, and that promise
-          is what had to go: the daemon now serves a reading it already holds
-          whenever the transcript has not moved since it was taken — which is
-          the whole of the fix for "'reading agent context' is too slow when i
-          hover on current context circly" (2.97s → 0.01s, measured). The
-          figures are exactly as current as they were before; what changed is
-          that they are no longer re-asked to prove it. So the sentence states
-          the guarantee that survives — as of the last thing said here — rather
-          than the mechanism, which is now sometimes a cache and sometimes an
-          ask and is not the reader's business either way. */}
       <p className="text-[11px] text-muted-foreground">
         {takenAt === null ? (
           <>
-            Reported by the agent&rsquo;s own accounting, as of the last thing
-            said in this chat. The ring carries the last turn&rsquo;s reading,
-            so the two can differ.
+            The agent&rsquo;s own count of what the window holds, as of the last
+            thing said in this chat.
           </>
         ) : (
           <>
@@ -1098,28 +1066,23 @@ export interface ContextCompaction {
 
 function InspectorBreakdown({
   context,
+  reading,
   refreshing,
   compaction,
 }: {
   context: ContextBreakdown;
+  reading: ContextRingReading | null;
   refreshing: boolean;
   compaction: ContextCompaction | undefined;
 }): React.JSX.Element {
   const loaded = context.categories.filter((row) => !row.deferred);
-  const used =
-    context.totalTokens ?? loaded.reduce((sum, row) => sum + row.tokens, 0);
-  const window = context.maxTokens;
-  const free = window === null ? null : Math.max(0, window - used);
-  const percent =
-    window === null || window <= 0 ? null : Math.round((used / window) * 100);
+  const headline = contextHeadline(context, reading);
+  const { used, window, free } = headline;
   const rows =
     loaded.length > 0 || used <= 0
       ? loaded
       : [{ name: 'In the window', tokens: used, deferred: false }];
-  const compactPercent =
-    context.autoCompactAtTokens === null || window === null || window <= 0
-      ? null
-      : Math.round((context.autoCompactAtTokens / window) * 100);
+  const compactPercent = headline.autoCompactPercent;
   return (
     <>
       <div
@@ -1128,12 +1091,21 @@ function InspectorBreakdown({
         className="flex flex-col">
         <div className="flex items-baseline gap-[6px] px-[2px]">
           <span className="type-page-header text-foreground">
-            {formatTokens(used)}
+            {formatTokens(headline.tokens)}
           </span>
           {window === null ? null : (
             <span className="type-meta text-muted-foreground">
               of {formatTokens(window)}
-              {percent === null ? null : ' · ' + percent + '%'}
+              {headline.percent === null
+                ? null
+                : ' · ' + headline.percent + '%'}
+            </span>
+          )}
+          {headline.counted === null ? null : (
+            <span
+              data-slot="context-counted"
+              className="type-meta ml-auto text-muted-foreground tabular-nums">
+              {formatTokens(headline.counted)} now
             </span>
           )}
           {refreshing ? <Spinner className="self-center" /> : null}

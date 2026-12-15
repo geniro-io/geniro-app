@@ -94,14 +94,17 @@ export const ChatMetricsLoaderContext = createContext<ChatMetricsLoader | null>(
 
 /**
  * The chat screen's loader: a read of the
- * run's metrics route, with a run-level reading written back to the run row.
+ * run's metrics route, with a run-level reading's COUNT written back to the run
+ * row.
  *
  * The readout is the CLI's own accounting asked over the live process, while
  * the ring's sources move only on a main-thread assistant line or a settled
  * turn — so a tool-heavy stretch moved the panel and left the ring behind
  * (REPORTED as "Context circle wasnt synced, it took 15s to sync"). The write
  * goes through the same seam the live plane uses, so the ring's ranking is
- * unchanged. A node's or a call's reading is one agent's window, not the run's,
+ * unchanged. Never the reading's `maxTokens`: under `--autocompact` it is the
+ * window the flag set, not the model's, and the ring and the card draw the
+ * model's. A node's or a call's reading is one agent's window, not the run's,
  * so it is never written back.
  */
 export function useChatMetricsLoader(
@@ -129,7 +132,7 @@ export function useChatMetricsLoader(
             rememberRunContext(
               runId,
               metrics.context?.totalTokens ?? null,
-              metrics.context?.maxTokens ?? null,
+              null,
             );
           }
           return metrics;

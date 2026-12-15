@@ -140,27 +140,12 @@ function MeterReadout({
           : 'max-h-[26rem] w-[22rem] overflow-x-hidden overflow-y-auto break-words'
       }
       trigger={ring}>
-      {/* The summary steps aside as soon as a breakdown is COMING, not once
-          it has landed — and the difference is a reported bug.
-
-          These are two different measurements of one window: the summary is
-          the prompt side of the LAST REQUEST, the panel's header is the
-          agent's own `/context` reply. Showing the first for the 1–3s the
-          second takes, and then swapping it out in the same spot, reads as
-          one figure correcting itself — measured on a real chat as `340.3k
-          of 1M · 34%` becoming `487.5k of 1M · 49%` a beat later, with
-          nothing in between to say the question had changed. "Agent context
-          is jumping — first I see one number, and then when it loads full
-          stats, another number."
-
-          So the popover states ONE reading or none. While the first one is
-          in flight it carries the loading line alone; a re-read keeps the
-          previous BREAKDOWN on screen (`ContextPanel`), which is the same
-          measurement and therefore moves rather than jumps. The summary is
-          still the whole content where no breakdown is coming — no loader,
-          no run, a CLI that has none to give, or a fetch that failed — since
-          there it is not a placeholder for a different figure, it is the
-          only figure there is. */}
+      {/* The summary steps aside as soon as a breakdown is COMING, not once it
+          has landed: the popover states one reading or none. While the first
+          one is in flight it carries the loading line alone, and a re-read
+          keeps the previous breakdown on screen (`ContextPanel`). The summary
+          is the whole content only where no breakdown is coming — no loader,
+          no run, a CLI with none to give, or a fetch that failed. */}
       {metrics === null || (!metrics.loading && !metrics.data?.context)
         ? children
         : null}

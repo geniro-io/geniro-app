@@ -105,7 +105,12 @@ const cursor = metricsOf({
   servers: [],
 });
 
-function open(metrics: ChatMetricsDto, tokens: number, window: number): void {
+function open(
+  metrics: ChatMetricsDto,
+  tokens: number,
+  window: number,
+  estimated = false,
+): void {
   const load: ChatMetricsLoader = () => Promise.resolve(metrics);
   act(() =>
     root.render(
@@ -116,7 +121,7 @@ function open(metrics: ChatMetricsDto, tokens: number, window: number): void {
           callId="call-1"
           contextTokens={tokens}
           contextWindowTokens={window}
-          contextEstimated={false}
+          contextEstimated={estimated}
           costUsd={16.47}
           estimatedCostUsd={null}
           runningCost={null}
@@ -174,26 +179,57 @@ describe('the ring, the card row and the readout state one figure against one wi
   });
 
   it('the inspector’s full layout states the same headline', async () => {
-    const load: ChatMetricsLoader = () => Promise.resolve(claude);
-    act(() =>
-      root.render(
-        <ChatMetricsLoaderContext.Provider value={load}>
-          <ContextMeter
-            contextTokens={696_800}
-            contextWindowTokens={1_000_000}
-            runId="run-1"
-            layout="full"
-          />
-        </ChatMetricsLoaderContext.Provider>,
-      ),
-    );
-    act(() => {
-      container
-        .querySelector<HTMLButtonElement>('button[aria-expanded]')
-        ?.click();
-    });
-    await act(async () => {});
+    await openFull(claude, false);
 
     expect(popupHeadline()).toBe('696.8kof 1M · 70%708k now');
   });
+
+  it('a count kept from a closed process reads then, in both layouts', async () => {
+    const kept = { ...claude, takenAt: '2026-12-14T10:00:00.000Z' };
+
+    open(kept, 696_800, 1_000_000);
+    await act(async () => {});
+    expect(popupHeadline()).toBe('696.8kof 1M · 70%708k then');
+
+    await openFull(kept, false);
+    expect(popupHeadline()).toBe('696.8kof 1M · 70%708k then');
+  });
+
+  it('an estimated ring is named beside the agent’s own count, in both layouts', async () => {
+    open(claude, 696_800, 1_000_000, true);
+    await act(async () => {});
+    expect(ringLabel()).toContain('≈70% full (estimate) — 696.8k of 1M');
+    expect(popupHeadline()).toBe('708kof 1M · 71%696.8k estimate');
+
+    await openFull(claude, true);
+    expect(popupHeadline()).toBe('708kof 1M · 71%696.8k estimate');
+  });
 });
+
+async function openFull(
+  metrics: ChatMetricsDto,
+  estimated: boolean,
+): Promise<void> {
+  act(() => root.unmount());
+  root = createRoot(container);
+  const load: ChatMetricsLoader = () => Promise.resolve(metrics);
+  act(() =>
+    root.render(
+      <ChatMetricsLoaderContext.Provider value={load}>
+        <ContextMeter
+          contextTokens={696_800}
+          contextWindowTokens={1_000_000}
+          contextEstimated={estimated}
+          runId="run-1"
+          layout="full"
+        />
+      </ChatMetricsLoaderContext.Provider>,
+    ),
+  );
+  act(() => {
+    container
+      .querySelector<HTMLButtonElement>('button[aria-expanded]')
+      ?.click();
+  });
+  await act(async () => {});
+}

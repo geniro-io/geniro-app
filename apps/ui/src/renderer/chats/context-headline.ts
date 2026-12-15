@@ -16,7 +16,9 @@ export interface ContextHeadline {
   percent: number | null;
   /** The agent's own count of what the window holds now, only where it reads differently from {@link tokens}. */
   counted: number | null;
-  /** What the categories add up to. */
+  /** The ring's stand-in estimate, only where it reads differently from {@link tokens}. */
+  estimate: number | null;
+  /** The agent's own total, else what its loaded categories add up to. */
   used: number;
   free: number | null;
   autoCompactPercent: number | null;
@@ -47,6 +49,13 @@ export function contextHeadline(
     counted:
       stated !== null && formatTokens(used) !== formatTokens(stated)
         ? used
+        : null,
+    estimate:
+      ring?.estimated === true &&
+      typeof ring.tokens === 'number' &&
+      ring.tokens > 0 &&
+      formatTokens(ring.tokens) !== formatTokens(tokens)
+        ? ring.tokens
         : null,
     used,
     free: window === undefined ? null : Math.max(0, window - used),

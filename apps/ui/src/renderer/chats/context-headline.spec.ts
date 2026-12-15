@@ -72,7 +72,7 @@ describe('contextHeadline', () => {
     expect(contextHeadline(breakdown()).tokens).toBe(708_000);
   });
 
-  it('prefers the agent’s stated count over a stand-in estimate', () => {
+  it('prefers the agent’s stated count over a stand-in estimate, and keeps the estimate as the figure that differs', () => {
     const headline = contextHeadline(breakdown(), {
       tokens: 650_000,
       window: 1_000_000,
@@ -81,6 +81,21 @@ describe('contextHeadline', () => {
 
     expect(headline.tokens).toBe(708_000);
     expect(headline.counted).toBeNull();
+    expect(headline.estimate).toBe(650_000);
+  });
+
+  it('names an estimate only where it reads differently, and never for a stated reading', () => {
+    expect(
+      contextHeadline(breakdown({ totalTokens: 708_040 }), {
+        tokens: 708_000,
+        window: 1_000_000,
+        estimated: true,
+      }).estimate,
+    ).toBeNull();
+    expect(
+      contextHeadline(breakdown(), { tokens: 696_800, window: 1_000_000 })
+        .estimate,
+    ).toBeNull();
   });
 
   it('sums the loaded rows when the CLI states no total, and draws no percent without a window', () => {

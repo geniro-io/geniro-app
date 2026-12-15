@@ -34,7 +34,11 @@ import {
   planAccountLabel,
   planReadingIsStale,
 } from './chat-metrics';
-import { contextHeadline, type ContextRingReading } from './context-headline';
+import {
+  type ContextHeadline,
+  contextHeadline,
+  type ContextRingReading,
+} from './context-headline';
 import { shortenPath } from './directory-select';
 import {
   formatAgo,
@@ -157,6 +161,7 @@ export function ContextPanel({
         <InspectorBreakdown
           context={metrics.context}
           reading={reading}
+          takenAt={metrics.takenAt}
           refreshing={loading}
           compaction={compaction}
         />
@@ -255,6 +260,35 @@ function ModelLine({ model }: { model: NamedModel }): React.JSX.Element {
   );
 }
 
+/**
+ * The other figure beside a headline: the agent's own count where it reads
+ * differently from the ring's ("then" for the last reading of a process since
+ * closed), else the ring's estimate, so a figure that differs is always named.
+ */
+function ContextCountNote({
+  headline,
+  takenAt,
+  className,
+}: {
+  headline: ContextHeadline;
+  takenAt: string | null;
+  className?: string;
+}): React.JSX.Element | null {
+  const note =
+    headline.counted !== null
+      ? `${formatTokens(headline.counted)} ${takenAt === null ? 'now' : 'then'}`
+      : headline.estimate !== null
+        ? `${formatTokens(headline.estimate)} estimate`
+        : null;
+  return note === null ? null : (
+    <span
+      data-slot="context-counted"
+      className={cn('ml-auto text-muted-foreground tabular-nums', className)}>
+      {note}
+    </span>
+  );
+}
+
 function Breakdown({
   context,
   reading,
@@ -309,13 +343,7 @@ function Breakdown({
             {headline.percent === null ? null : ` · ${headline.percent}%`}
           </span>
         )}
-        {headline.counted === null ? null : (
-          <span
-            data-slot="context-counted"
-            className="ml-auto text-muted-foreground tabular-nums">
-            {formatTokens(headline.counted)} {takenAt === null ? 'now' : 'then'}
-          </span>
-        )}
+        <ContextCountNote headline={headline} takenAt={takenAt} />
         {refreshing ? <Spinner className="self-center" /> : null}
       </div>
       {context.model ? (
@@ -1067,11 +1095,13 @@ export interface ContextCompaction {
 function InspectorBreakdown({
   context,
   reading,
+  takenAt,
   refreshing,
   compaction,
 }: {
   context: ContextBreakdown;
   reading: ContextRingReading | null;
+  takenAt: string | null;
   refreshing: boolean;
   compaction: ContextCompaction | undefined;
 }): React.JSX.Element {
@@ -1101,13 +1131,11 @@ function InspectorBreakdown({
                 : ' · ' + headline.percent + '%'}
             </span>
           )}
-          {headline.counted === null ? null : (
-            <span
-              data-slot="context-counted"
-              className="type-meta ml-auto text-muted-foreground tabular-nums">
-              {formatTokens(headline.counted)} now
-            </span>
-          )}
+          <ContextCountNote
+            headline={headline}
+            takenAt={takenAt}
+            className="type-meta"
+          />
           {refreshing ? <Spinner className="self-center" /> : null}
         </div>
         <div

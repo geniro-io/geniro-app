@@ -3213,6 +3213,90 @@ describe('Chats transcript auto-scroll', () => {
     );
   });
 
+  it('keeps the model’s window on the ring, the card and the readout when the agent’s own reading states its smaller compaction window', async () => {
+    // The agent's `/context` reply states `maxTokens` as the window its
+    // `--autocompact` flag set (700k + 33k of buffer), while the model's own
+    // window, which the ring and the card draw, is 1M. Filing the whole reading
+    // on the run row replaced the 1M with 733k on the first open.
+    const settled: ChatItem = {
+      id: 'i-settled',
+      runId: 'r1',
+      memberId: null,
+      seq: 1,
+      kind: 'turn_complete',
+      role: null,
+      payload: {
+        usage: {
+          contextTokens: 696_800,
+          contextWindowTokens: 1_000_000,
+          costUsd: null,
+        },
+        stopReason: null,
+      },
+      createdAt: 'now',
+    };
+    api.listChats.mockResolvedValue([
+      { ...run1, contextTokens: 696_800, contextWindowTokens: 1_000_000 },
+    ]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), settled]);
+    api.readChatMetrics.mockResolvedValue({
+      context: {
+        categories: [],
+        totalTokens: 708_000,
+        maxTokens: 733_000,
+        model: null,
+        autoCompactAtTokens: 700_000,
+        autoCompactEnabled: true,
+        memoryFiles: [],
+        servers: [],
+      },
+      breakdownReason: null,
+      totals: {
+        turns: 1,
+        costUsd: null,
+        inputTokens: null,
+        outputTokens: null,
+        cacheReadTokens: null,
+        cacheCreationTokens: null,
+        ownerKey: null,
+        thinkingTokens: null,
+        workedMs: null,
+      },
+    });
+
+    const { client } = makeClient();
+    const container = await mount(client);
+    setInspectorOpen('r1', true);
+    await clickRun(container, 'My chat');
+
+    const meter = (): Element | null =>
+      container.querySelector(
+        '[data-slot="context-meter"] button[aria-expanded]',
+      );
+    expect(meter()?.getAttribute('aria-label')).toBe(
+      'Context 70% full — 696.8k of 1M',
+    );
+
+    await act(async () => {
+      meter()?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(meter()?.getAttribute('aria-label')).toBe(
+      'Context 71% full — 708k of 1M',
+    );
+    expect(
+      document.querySelector('[data-slot="context-breakdown"] > div')
+        ?.textContent,
+    ).toBe('708kof 1M · 71%');
+    expect(
+      container.querySelector('[data-slot="agent-cards"]')?.textContent,
+    ).not.toContain('733k');
+    expect(document.body.textContent).not.toContain('97%');
+  });
+
   it('takes the ring DOWN once a compaction has replaced the conversation', async () => {
     // REPORTED as "после компакта кружочек не обновляется. Он все еще так же
     // заполнен с контекстом". On a CLI whose compaction geniro performs itself,

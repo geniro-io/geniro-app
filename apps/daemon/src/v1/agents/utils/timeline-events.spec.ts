@@ -40,6 +40,43 @@ describe('oneLine', () => {
 describe('eventOfRow', () => {
   const none = new Set<string>();
 
+  it('words a call by what it does: a stored first-line title is read from the message, a caller’s own title stands', () => {
+    const message =
+      'Language: Russian. Work: screenshots for the presentation (no code change). Stand slot 3 is up.';
+
+    expect(
+      eventOfRow(
+        row('call_started', {
+          callId: 'call-1',
+          title:
+            'Language: Russian. Work: screenshots for the presentation (no code change). Sta…',
+          message,
+        }),
+        none,
+      )?.text,
+    ).toBe('Screenshots for the presentation (no code change)');
+    expect(
+      eventOfRow(
+        row('call_started', {
+          callId: 'call-2',
+          title: 'Check the phone layout',
+          message,
+        }),
+        none,
+      )?.text,
+    ).toBe('Check the phone layout');
+    expect(
+      eventOfRow(
+        row('call_started', {
+          callId: 'call-3',
+          title: 'Language: Russian',
+          message: 'Language: Russian\nBranch: main',
+        }),
+        none,
+      )?.text,
+    ).toBeNull();
+  });
+
   it('skips a stage nudge and a stall', () => {
     expect(
       eventOfRow(row('stage_change', { action: 'nudge' }), none),

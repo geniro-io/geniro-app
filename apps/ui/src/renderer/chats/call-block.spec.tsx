@@ -703,6 +703,70 @@ describe('CallBlock', () => {
     ).toBe('Get concrete UAT links from the DB — Orchestrator → Poet call');
   });
 
+  it('draws a call stored with its message’s first line as the title as a readable phrase, never the setup lines', () => {
+    const message =
+      'Language: Russian. Work: screenshots for the presentation (no code change). Stand slot 3 is up, sign in with the synthetic account.';
+    act(() =>
+      root.render(
+        <TranscriptEntryView
+          entry={makeBlock(
+            'Language: Russian. Work: screenshots for the presentation (no code change). Sta…',
+            { message },
+          )}
+          nodes={NODES}
+        />,
+      ),
+    );
+
+    expect(container.textContent).toContain(
+      'Screenshots for the presentation (no code change)',
+    );
+    expect(container.textContent).not.toContain('Language');
+    expect(
+      container
+        .querySelector('[data-slot="work-row-toggle"]')
+        ?.getAttribute('aria-label'),
+    ).toBe(
+      'Screenshots for the presentation (no code change) — Orchestrator → Poet call',
+    );
+  });
+
+  it('names a call by its agents when its brief holds only setup lines', () => {
+    act(() =>
+      root.render(
+        <TranscriptEntryView
+          entry={makeBlock('Language: Russian', {
+            message: 'Language: Russian\nBranch: main',
+          })}
+          nodes={NODES}
+        />,
+      ),
+    );
+
+    expect(container.textContent).not.toContain('Language');
+    expect(container.textContent).toContain('Orchestrator → Poet');
+    expect(
+      container
+        .querySelector('[data-slot="work-row-toggle"]')
+        ?.getAttribute('aria-label'),
+    ).toBe('Orchestrator → Poet call');
+  });
+
+  it('keeps a title its caller wrote even when it names a language', () => {
+    act(() =>
+      root.render(
+        <TranscriptEntryView
+          entry={makeBlock('Translate the release notes into Russian')}
+          nodes={NODES}
+        />,
+      ),
+    );
+
+    expect(container.textContent).toContain(
+      'Translate the release notes into Russian',
+    );
+  });
+
   it('shows the caller → callee pair as the title when no title was recorded', () => {
     act(() =>
       root.render(<TranscriptEntryView entry={makeBlock()} nodes={NODES} />),

@@ -198,6 +198,7 @@ import {
   callNumber,
   readCallSeed,
 } from '../../agents/utils/call-seed';
+import { readableCallTitle } from '../../agents/utils/call-title';
 import {
   adapterQuestionOf,
   asksForSecret,
@@ -4957,7 +4958,7 @@ export class TeamExecutorService
         memberId: calleeMemberId,
         start: {
           callerMemberId: text('callerNodeId'),
-          title: text('title'),
+          title: readableCallTitle(text('title'), message),
           message:
             message === null || message.length <= CALL_START_BRIEF_MAX
               ? message

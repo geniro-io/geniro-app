@@ -5,6 +5,10 @@ import {
   positiveCount,
 } from '../../../../utils/tool-arg-synonyms';
 import {
+  briefHasText,
+  callTitleFromMessage,
+} from '../../../agents/utils/call-title';
+import {
   CALL_MODES,
   type CallEnvelope,
   type CallMode,
@@ -25,10 +29,6 @@ export const MAX_CALL_TITLE_LENGTH = 200;
  * something other than what the agent sent.
  */
 const UNREADABLE_TITLE_CHARACTERS = /[\p{Cc}\p{Bidi_Control}]/u;
-const UNREADABLE_TITLE_CHARACTERS_ALL = /[\p{Cc}\p{Bidi_Control}]/gu;
-
-/** How long a title taken from the message may be. */
-const AUTO_TITLE_MAX_CHARS = 80;
 
 /**
  * Every argument each call tool reads — anything else is REFUSED, never
@@ -54,7 +54,7 @@ const CALL_AGENT_ARGS = [
 export const CALL_AGENT_SYNONYMS: ArgSynonyms = { agent_id: 'agent' };
 
 const CALL_AGENT_CALL =
-  'call call_agent({agent: "<member id>", message: "<the task>", title: "<why you call it>", mode: "async"}).';
+  'call call_agent({agent: "<member id>", message: "<the task>", title: "<what the callee does, in plain words>", mode: "async"}).';
 
 /** `async` and `sync` as a first call writes them, each read as the `mode` it means. */
 const MODE_FLAGS: Readonly<Record<string, { yes: CallMode; no: CallMode }>> = {
@@ -137,10 +137,10 @@ function checkCallAgentArgs(
     return invalidArgsEnvelope("'message' must be a non-empty string");
   }
   const sent = typeof args.title === 'string' ? args.title.trim() : '';
-  const title = sent.length > 0 ? sent : titleFromMessage(args.message);
-  if (title.length === 0) {
+  const title = sent.length > 0 ? sent : callTitleFromMessage(args.message);
+  if (sent.length === 0 && !briefHasText(args.message)) {
     return invalidArgsEnvelope(
-      "'message' must hold text — with no 'title', its first line is the call's title",
+      "'message' must hold text — with no 'title', the call's title is written from it",
     );
   }
   if (UNREADABLE_TITLE_CHARACTERS.test(title)) {
@@ -188,23 +188,4 @@ function checkCallAgentArgs(
     }
   }
   return title;
-}
-
-/**
- * The title a call goes out with when none was sent: the message's first line
- * with text, unreadable characters taken out, cut to fit a card's headline.
- */
-function titleFromMessage(message: string): string {
-  const line =
-    message
-      .split(/\r?\n/)
-      .map((text) => text.replace(UNREADABLE_TITLE_CHARACTERS_ALL, '').trim())
-      .find((text) => text.length > 0) ?? '';
-  const chars = [...line];
-  return chars.length > AUTO_TITLE_MAX_CHARS
-    ? `${chars
-        .slice(0, AUTO_TITLE_MAX_CHARS - 1)
-        .join('')
-        .trimEnd()}…`
-    : line;
 }

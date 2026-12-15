@@ -95,6 +95,38 @@ describe('foldRunCalls', () => {
     expect(call!.thread).toBe('call-0');
   });
 
+  it('titles a call stored with its message’s first line by what the call does, and keeps a title its caller wrote', () => {
+    const message =
+      'Language: Russian. Work: screenshots for the presentation (no code change). Stand slot 3 is up.';
+    const [onlySetup] = foldRunCalls([
+      row(1, 'call_started', {
+        callId: 'call-1',
+        title: 'Language: Russian',
+        message: 'Language: Russian\nBranch: main',
+      }),
+    ]);
+    expect(onlySetup!.title).toBeNull();
+
+    const calls = foldRunCalls([
+      row(1, 'call_started', {
+        callId: 'call-1',
+        title:
+          'Language: Russian. Work: screenshots for the presentation (no code change). Sta…',
+        message,
+      }),
+      row(2, 'call_started', {
+        callId: 'call-2',
+        title: 'Language: Russian — the caller’s own title',
+        message,
+      }),
+    ]);
+
+    expect(calls.map((call) => call.title)).toEqual([
+      'Screenshots for the presentation (no code change)',
+      'Language: Russian — the caller’s own title',
+    ]);
+  });
+
   it('reads an error envelope that is not a cancel as failed', () => {
     const [call] = foldRunCalls([
       row(1, 'call_started', { callId: 'call-1' }),

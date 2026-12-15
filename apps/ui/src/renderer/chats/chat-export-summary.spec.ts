@@ -162,6 +162,25 @@ describe('chatExportSummary — agent calls', () => {
     ]);
   });
 
+  it('titles a call stored with its message’s first line by what the call does', () => {
+    const message =
+      'Language: Russian. Work: screenshots for the presentation (no code change). Stand slot 3 is up.';
+    const summary = chatExportSummary([
+      row('call_started', {
+        callId: 'call-1',
+        callerNodeId: 'manager',
+        calleeNodeId: 'engineer',
+        title:
+          'Language: Russian. Work: screenshots for the presentation (no code change). Sta…',
+        message,
+      }),
+    ]);
+
+    expect(summary.calls[0]?.title).toBe(
+      'Screenshots for the presentation (no code change)',
+    );
+  });
+
   it('carries a failure’s WHOLE one-liner, prefix included', () => {
     // The prefix IS the diagnosis. A table of eleven rows each reading `error`
     // answers nothing, and finding which calls failed the same way is usually the

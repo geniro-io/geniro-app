@@ -473,6 +473,45 @@ describe('TaskCard — the state mark', () => {
     expect(el.getAttribute('aria-label')).toContain('its thread: new reply');
   });
 
+  it("keeps Can't start, with its reason, beside a failed turn nobody has opened", () => {
+    const el = card({}, { cannotStart: 'waits on GEN-2', wait: 'failed' });
+
+    expect(el.textContent).toContain("Can't start");
+    expect(el.textContent).not.toContain('Turn failed');
+    expect(el.querySelector('[title="waits on GEN-2"]')).not.toBeNull();
+    const dot = el.querySelector('[data-slot="unseen-dot"]');
+    expect(dot?.getAttribute('data-unseen-kind')).toBe('failed');
+    expect(dot?.getAttribute('title')).toBe('Turn failed');
+    expect(dot?.className).toContain('bg-destructive');
+    expect(el.getAttribute('aria-label')).toContain('its thread: turn failed');
+  });
+
+  it('keeps Turn failed on a card that can start, with no dot beside it', () => {
+    const el = card({}, { wait: 'failed' });
+
+    expect(el.textContent).toContain('Turn failed');
+    expect(el.querySelector('[data-slot="unseen-dot"]')).toBeNull();
+  });
+
+  it("keeps a decision over Can't start, since the thread waits on the user", () => {
+    const el = card({}, { cannotStart: 'waits on GEN-2', wait: 'deciding' });
+
+    expect(el.textContent).toContain('Needs decision');
+    expect(el.textContent).not.toContain("Can't start");
+    expect(el.querySelector('[data-slot="unseen-dot"]')).toBeNull();
+  });
+
+  it('keeps Turn failed alone on a card whose own status is Failed', () => {
+    const el = card(
+      { status: 'failed' },
+      { cannotStart: 'waits on GEN-2', wait: 'failed' },
+    );
+
+    expect(el.textContent).toContain('Turn failed');
+    expect(el.textContent).not.toContain("Can't start");
+    expect(el.querySelector('[data-slot="unseen-dot"]')).toBeNull();
+  });
+
   it('keeps New reply on a card that can start, with no dot beside it', () => {
     const el = card({}, { wait: 'unseen' });
 

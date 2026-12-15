@@ -5307,8 +5307,9 @@ export function Chats({
    * genuinely busy run (a RUN_BUSY refusal) keeps the state it already had.
    *
    * A repeat of a press the daemon may already have run raises no working state
-   * of its own: a turn it does start announces itself, while one it already ran
-   * is answered with its message and announces nothing.
+   * of its own while the thread is not running: a turn it does start announces
+   * itself, while one it already ran is answered with its message and announces
+   * nothing. A thread the daemon already reads as running keeps its Stop.
    *
    * Rethrows: every caller has its own way of putting the message back in front
    * of the user, and swallowing here would lose it.
@@ -5330,6 +5331,7 @@ export function Chats({
       pressTrace?: PressTrace,
     ): Promise<void> => {
       await runPageGuard(runId);
+      const before = runRowOf(runId)?.status ?? statusBefore ?? null;
       // The live plane belongs to the chat that is ON SCREEN. A background
       // drain (see the `run_status` handler) starts a real turn in a thread
       // the user is not looking at — clearing THIS chat's error banner and
@@ -5340,12 +5342,14 @@ export function Chats({
       // `activateRun`, which sets this ref before its first await.
       if (runId === activeRunIdRef.current) {
         setError(null);
-        if (!sendAttempts.repeated(runId, clientMessageId)) {
+        if (
+          before === 'running' ||
+          !sendAttempts.repeated(runId, clientMessageId)
+        ) {
           setStreaming(true);
           turnEndReportedRef.current = false;
         }
       }
-      const before = runRowOf(runId)?.status ?? statusBefore ?? null;
       const mirrored = !pendingSends.startsTurn(runId);
       if (mirrored) {
         setRuns((prev) =>

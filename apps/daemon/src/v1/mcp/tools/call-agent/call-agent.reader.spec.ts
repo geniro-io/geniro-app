@@ -6,7 +6,7 @@ import {
 } from './call-agent.reader';
 
 const LEAD =
-  'INVALID_ARGS: call call_agent({agent: "<member id>", message: "<the task>", title: "<why you call it>", mode: "async"}).';
+  'INVALID_ARGS: call call_agent({agent: "<member id>", message: "<the task>", title: "<what the callee does, in plain words>", mode: "async"}).';
 
 const base = { agent_id: 'helper', message: 'find X', title: 'Find X' };
 
@@ -86,11 +86,17 @@ describe('validateCallAgentArgs', () => {
     expect(error).toContain("'timeout_seconds'");
   });
 
-  it('takes the title from the first line of the message that has text when none is sent', () => {
+  it('takes the title from the first sentence of the message that says what the call does when none is sent', () => {
     expect(
       acceptedOf({ agent: 'helper', message: '\n  \nReview PR #12\nthe rest' })
         .title,
-    ).toBe('Review PR #12');
+    ).toBe('Review');
+    expect(
+      acceptedOf({
+        agent: 'helper',
+        message: 'Language: Russian. Work: fix the login bug. Branch: main.',
+      }).title,
+    ).toBe('Fix the login bug');
     expect(
       acceptedOf({ agent: 'helper', message: 'Fix the bug', title: '   ' })
         .title,
@@ -118,7 +124,7 @@ describe('validateCallAgentArgs', () => {
       refusalOf({ agent: 'helper', message: ' \n  ' }).split('\n'),
     ).toEqual([
       LEAD,
-      "'message' must hold text — with no 'title', its first line is the call's title",
+      "'message' must hold text — with no 'title', the call's title is written from it",
     ]);
   });
 

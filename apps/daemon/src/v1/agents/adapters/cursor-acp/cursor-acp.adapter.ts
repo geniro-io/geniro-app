@@ -188,7 +188,7 @@ import {
 import { readCursorAgentFailure } from './utils/cursor-agent-failure.utils';
 import { readCursorContextUsage } from './utils/cursor-context-store.utils';
 import { readCursorConversation } from './utils/cursor-conversation-store.utils';
-import { seedCursorDataDir } from './utils/cursor-data-dir.utils';
+import { realPath, seedCursorDataDir } from './utils/cursor-data-dir.utils';
 import {
   locateCursorDelegateTranscript,
   readCursorDelegateEnding,
@@ -2449,7 +2449,9 @@ export class CursorAcpAdapter extends AgentAdapter {
     // Every per-turn parameter that has an ACP home (cwd, MCP servers, the
     // prompt, the resumed session, the mode, the model) travels in the protocol
     // instead of argv — which is also what keeps the call token off `ps`.
-    return input.trustWorkspace === true
+    return input.trustWorkspace === true ||
+      (input.trustedFolder !== undefined &&
+        realPath(input.cwd) === input.trustedFolder)
       ? [...CURSOR_TRUSTED_ACP_ARGS]
       : this.acpArgsIn(input.cwd);
   }
@@ -3738,7 +3740,8 @@ export class CursorAcpAdapter extends AgentAdapter {
               };
         },
         sessionSavedNothing: (sessionId) => this.sessionSavedNothing(sessionId),
-        folderRefusal: cursorFolderRefusal,
+        folderRefusal: (message) =>
+          cursorFolderRefusal(message, { homeDir: this.cursorOptions.homeDir }),
         logger: this.cursorOptions.logger,
       },
       input,

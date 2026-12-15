@@ -778,6 +778,11 @@ class FakeItemDao {
         payload: i.payload,
       }));
   }
+  async rowAtSeq(runId: string, seq: number): Promise<Item | null> {
+    return (
+      this.items.find((row) => row.runId === runId && row.seq === seq) ?? null
+    );
+  }
   async latestUserMessage(
     runId: string,
   ): Promise<Pick<Item, 'seq' | 'payload'> | null> {
@@ -7124,6 +7129,95 @@ describe('ChatService', () => {
         (row) => row.runId === run.id && row.role === 'user',
       );
       expect(said).toHaveLength(2);
+    });
+
+    describe('in a folder the user trusts', () => {
+      const untrustedFolder = () => ({
+        path: dir,
+        consequence: 'It will be remembered.',
+      });
+      /** A chat whose first message its CLI refused for the folder. */
+      const refusedChat = async () => {
+        const made = setup();
+        const run = await made.service.createChat({
+          agentKind: 'cursor-agent',
+          cwd: dir,
+        });
+        await made.service.sendMessage(run.id, 'fix the form');
+        const refuse = async (): Promise<number> => {
+          made.cursor.emit({
+            type: 'error',
+            message: 'not trusted',
+            detail: { untrustedFolder: untrustedFolder() },
+          });
+          made.cursor.finish();
+          await drain();
+          return made.itemDao.items.findLast((row) => row.kind === 'error')!
+            .seq;
+        };
+        const finish = async (): Promise<void> => {
+          made.cursor.emit({
+            type: 'turn_complete',
+            usage: null,
+            stopReason: null,
+            finalText: 'done',
+          });
+          made.cursor.finish();
+          await drain();
+        };
+        const turns = (): AgentTurnInput[] =>
+          made.cursor.start.mock.calls.map((call) => call[0] as AgentTurnInput);
+        return { ...made, run, refuse, finish, turns };
+      };
+
+      it('starts the refused message once more, trusted, though it left no session', async () => {
+        const { service, run, refuse, finish, turns } = await refusedChat();
+        const seq = await refuse();
+        expect(turns().map((turn) => turn.trustedFolder)).toEqual([undefined]);
+
+        await service.trustFolder(run.id, seq);
+
+        expect(turns()).toHaveLength(2);
+        expect(turns()[1]).toMatchObject({
+          prompt: 'fix the form',
+          trustedFolder: dir,
+        });
+        await finish();
+        await service.sendMessage(run.id, 'and the next one');
+        expect(turns()[2]?.trustedFolder).toBeUndefined();
+      });
+
+      it('starts nothing on a second press on the same row', async () => {
+        const { service, run, refuse, finish, turns } = await refusedChat();
+        const seq = await refuse();
+        await service.trustFolder(run.id, seq);
+        await finish();
+
+        await expect(service.trustFolder(run.id, seq)).rejects.toMatchObject({
+          errorCode: 'FOLDER_TRUST_STALE',
+        });
+        expect(turns()).toHaveLength(2);
+      });
+
+      it('lets a folder refused again be trusted from its own new row, and retries nothing by itself', async () => {
+        const { service, run, refuse, turns } = await refusedChat();
+        await service.trustFolder(run.id, await refuse());
+        const again = await refuse();
+        expect(turns()).toHaveLength(2);
+
+        await service.trustFolder(run.id, again);
+        expect(turns()).toHaveLength(3);
+      });
+
+      it('trusts nothing for a row that names no folder', async () => {
+        const { service, run, refuse, turns } = await refusedChat();
+        await refuse();
+
+        await expect(service.trustFolder(run.id, 0)).rejects.toMatchObject({
+          errorCode: 'FOLDER_NOT_REFUSED',
+        });
+        expect(turns()).toHaveLength(1);
+      });
     });
 
     it('refuses when there is no message to send again', async () => {

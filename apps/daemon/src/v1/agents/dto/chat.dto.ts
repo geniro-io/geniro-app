@@ -834,6 +834,17 @@ export class RetriedDto extends createZodDto(
   }),
 ) {}
 
+/** Which failed row's folder the user trusts; the folder itself is the row's, never the caller's. */
+export class TrustFolderDto extends createZodDto(
+  z.object({
+    seq: z
+      .number()
+      .int()
+      .positive()
+      .describe('the seq of the error row whose folder the agent CLI refused'),
+  }),
+) {}
+
 /**
  * How many runs had their snapshotted custom instructions forgotten.
  *

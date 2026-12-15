@@ -83,6 +83,7 @@ import type {
   SweptArchivedDto,
   ThreadAnalysisDto,
   ThreadOverviewDto,
+  TrustFolderDto,
   UpdateChatSettingsDto,
   UploadChatFileDto,
   WaitingMessageDto,
@@ -413,6 +414,11 @@ export interface ChatsApiStopResourceAlertCommandRequest {
 
 export interface ChatsApiSweepArchivedChatsRequest {
     sweepArchivedDto: SweepArchivedDto;
+}
+
+export interface ChatsApiTrustChatFolderRequest {
+    runId: string;
+    trustFolderDto: TrustFolderDto;
 }
 
 export interface ChatsApiUnarchiveChatRequest {
@@ -3947,6 +3953,61 @@ export class ChatsApi extends runtime.BaseAPI {
      */
     async sweepArchivedChats(requestParameters: ChatsApiSweepArchivedChatsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SweptArchivedDto> {
         const response = await this.sweepArchivedChatsRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async trustChatFolderRaw(requestParameters: ChatsApiTrustChatFolderRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RetriedDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling trustChatFolder().'
+            );
+        }
+
+        if (requestParameters['trustFolderDto'] == null) {
+            throw new runtime.RequiredError(
+                'trustFolderDto',
+                'Required parameter "trustFolderDto" was null or undefined when calling trustChatFolder().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/trust-folder`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['trustFolderDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async trustChatFolder(requestParameters: ChatsApiTrustChatFolderRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RetriedDto> {
+        const response = await this.trustChatFolderRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

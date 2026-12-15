@@ -474,6 +474,35 @@ describe('CursorAcpAdapter spawn', () => {
       expect(argsIn(handMade, data)).toEqual(['acp']);
     });
 
+    it('trusts exactly the folder the user agreed to, by its real path', () => {
+      const root = realpathSync(
+        mkdtempSync(join(tmpdir(), 'cursor-consent-spec-')),
+      );
+      dirs.push(root);
+      const shop = join(root, 'shop');
+      mkdirSync(join(shop, 'src'), { recursive: true });
+      mkdirSync(join(root, 'shop-old'));
+      const link = join(root, 'link');
+      symlinkSync(shop, link);
+      const started = (cwd: string): readonly string[] | undefined => {
+        const { spawn, captured } = fakeSpawn();
+        new CursorAcpAdapter({
+          vocabularyStore: freshVocabularyStore(),
+          spawn,
+        }).start({ ...BASE, cwd, trustedFolder: shop }, () => {});
+        return captured.args;
+      };
+
+      expect(started(shop)).toEqual(['--trust', 'acp']);
+      expect(started(link)).toEqual(['--trust', 'acp']);
+      for (const other of [root, join(shop, 'src'), join(root, 'shop-old')]) {
+        expect(started(other)).toEqual(['acp']);
+      }
+      rmSync(link);
+      symlinkSync(join(root, 'shop-old'), link);
+      expect(started(link)).toEqual(['acp']);
+    });
+
     it('reads the command list in a trusted throwaway folder, under a data dir of its own', async () => {
       const { spawn, captured, child } = fakeSpawn();
       const profileDir = mkdtempSync(join(tmpdir(), 'cursor-profiles-spec-'));
@@ -522,8 +551,14 @@ describe('CursorAcpAdapter spawn', () => {
     expect(events.filter((event) => event.type === 'error')).toEqual([
       expect.objectContaining({
         message:
-          'Cursor does not trust the folder /repo yet, so it did not start there. To allow it, run cd /repo && cursor-agent in Terminal, choose to trust the folder, then try again here.',
-        detail: { cliMessage: said },
+          'Cursor does not trust the folder /repo yet, so it did not start there. To allow it, press Trust this folder, or run cd /repo && cursor-agent in Terminal, choose to trust the folder, then try again here.',
+        detail: {
+          cliMessage: said,
+          untrustedFolder: {
+            path: '/repo',
+            consequence: expect.stringContaining('will remember this folder'),
+          },
+        },
       }),
     ]);
   });

@@ -7,6 +7,8 @@ const CALL_ERROR_CODE = /^[A-Z][A-Z_]+(?:\[[a-z_]+\])?: /;
 export interface PlainError {
   text: string;
   detail: string | null;
+  /** The call that failed, when its envelope names it. */
+  callId?: string;
 }
 
 /** Why an agent call failed, out of the error its result carries: the reason without its code. */
@@ -18,14 +20,16 @@ export function callErrorOf(error: string): PlainError {
 }
 
 /**
- * Why an agent call failed, out of the JSON envelope its tool answers with,
- * or null for a message that is no such envelope.
+ * Why an agent call failed, and which one, out of the JSON envelope its tool
+ * answers with, or null for a message that is no such envelope.
  *
  * TWIN PARSER: the `error` arm of `CallEnvelope` in
  * `apps/daemon/src/v1/teams/teams.types.ts` and `calleeFailedEnvelopeError` in
  * `apps/daemon/src/v1/teams/utils/callee-failure.ts`.
  */
-export function callFailureReason(message: string): string | null {
+export function callFailureOf(
+  message: string,
+): { reason: string; callId: string | null } | null {
   if (!message.startsWith('{')) {
     return null;
   }
@@ -39,5 +43,10 @@ export function callFailureReason(message: string): string | null {
     payloadString(value, 'status') === 'error'
       ? payloadString(value, 'error')
       : null;
-  return error === null || error.trim() === '' ? null : callErrorOf(error).text;
+  return error === null || error.trim() === ''
+    ? null
+    : {
+        reason: callErrorOf(error).text,
+        callId: payloadString(value, 'call_id'),
+      };
 }

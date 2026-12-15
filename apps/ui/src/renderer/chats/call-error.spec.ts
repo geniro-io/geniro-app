@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { callErrorOf, callFailureReason } from './call-error';
+import { callErrorOf, callFailureOf } from './call-error';
 
 describe('callErrorOf', () => {
   it.each([
@@ -19,16 +19,22 @@ describe('callErrorOf', () => {
   );
 });
 
-describe('callFailureReason', () => {
+describe('callFailureOf', () => {
   it('reads the reason out of a failed call’s envelope alone', () => {
     const envelope = {
       status: 'error',
       error: 'CALLEE_FAILED[crashed]: broke',
     };
-    expect(callFailureReason(JSON.stringify(envelope))).toBe('broke');
-    expect(callFailureReason('{"status":"ok","error":"x"}')).toBeNull();
-    expect(callFailureReason('{"status":"error"}')).toBeNull();
-    expect(callFailureReason('{broken')).toBeNull();
-    expect(callFailureReason('boom')).toBeNull();
+    expect(callFailureOf(JSON.stringify(envelope))).toEqual({
+      reason: 'broke',
+      callId: null,
+    });
+    expect(
+      callFailureOf(JSON.stringify({ ...envelope, call_id: 'call-3' })),
+    ).toEqual({ reason: 'broke', callId: 'call-3' });
+    expect(callFailureOf('{"status":"ok","error":"x"}')).toBeNull();
+    expect(callFailureOf('{"status":"error"}')).toBeNull();
+    expect(callFailureOf('{broken')).toBeNull();
+    expect(callFailureOf('boom')).toBeNull();
   });
 });

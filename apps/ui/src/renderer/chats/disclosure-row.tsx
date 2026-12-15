@@ -117,6 +117,7 @@ function FailureBlock({
   facts,
   copyText,
   recovery,
+  action,
   open,
   onToggle,
 }: {
@@ -126,6 +127,7 @@ function FailureBlock({
   facts: readonly { label: string; value: string }[];
   copyText?: string;
   recovery?: Recovery;
+  action?: React.ReactNode;
   open: boolean;
   onToggle: () => void;
 }): React.JSX.Element {
@@ -177,6 +179,7 @@ function FailureBlock({
           {headline}
         </span>
       </div>
+      {action ? <div className="pl-[22px]">{action}</div> : null}
       {retry ? (
         <p
           data-slot="error-note"
@@ -267,6 +270,7 @@ export function DisclosureRow({
   facts = [],
   copyText,
   recovery,
+  action,
   memoryKey,
 }: {
   /** Where the fold is remembered within the thread — the row's item id. */
@@ -327,6 +331,8 @@ export function DisclosureRow({
     title: string;
     onClick: () => void;
   };
+  /** A cure that needs more than one button, under the failure's headline. */
+  action?: React.ReactNode;
 }): React.JSX.Element {
   const [open, setOpen] = useThreadFlag(memoryKey, false);
   if (tone === 'destructive') {
@@ -338,6 +344,7 @@ export function DisclosureRow({
         facts={facts}
         copyText={copyText}
         recovery={recovery}
+        action={action}
         open={open}
         onToggle={() => setOpen((v) => !v)}
       />

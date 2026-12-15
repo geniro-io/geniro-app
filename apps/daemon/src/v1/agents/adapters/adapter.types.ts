@@ -822,6 +822,22 @@ export interface AgentErrorDetail {
   signal?: string;
   /** The CLI's own words, when the message is geniro's sentence for them. */
   cliMessage?: string;
+  /** Set when the CLI refused to work in this folder until the user trusts it. */
+  untrustedFolder?: UntrustedFolder;
+}
+
+/**
+ * A folder a CLI refused until the user trusts it, which the user can do from
+ * the failed row.
+ *
+ * TWIN PARSER: `readUntrustedFolder` in
+ * `apps/ui/src/renderer/chats/folder-trust.ts`.
+ */
+export interface UntrustedFolder {
+  /** The folder's real path — the one folder the press agrees to. */
+  path: string;
+  /** What trusting it changes and how to undo it, as that CLI keeps it. */
+  consequence: string;
 }
 
 /**
@@ -3763,6 +3779,12 @@ export interface AgentTurnInput {
    * decision.
    */
   trustWorkspace?: boolean;
+  /**
+   * The real path of the folder the user has just agreed this CLI may trust,
+   * for the one turn their press starts. An adapter passes the trust on only
+   * while the turn's cwd resolves to exactly this folder.
+   */
+  trustedFolder?: string;
   /**
    * This turn must load NO MCP servers of the user's.
    *

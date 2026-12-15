@@ -2368,7 +2368,13 @@ export class ItemDao extends BaseDao<Item> {
     txEm?: EntityManager,
   ): Promise<Pick<Item, 'seq' | 'payload'> | null> {
     const [row] = await this.getRepo(txEm).find(
-      { runId, kind: 'message', role: 'user' },
+      {
+        runId,
+        kind: 'message',
+        role: 'user',
+        // Not one typed to the callee of an agent call.
+        $or: [{ inCall: '' }, { inCall: null }],
+      },
       {
         orderBy: { seq: 'desc' },
         limit: 1,

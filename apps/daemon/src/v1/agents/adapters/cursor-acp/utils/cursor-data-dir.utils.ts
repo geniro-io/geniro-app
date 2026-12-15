@@ -61,12 +61,24 @@ export function cursorProjectRoot(cwd: string): string {
 }
 
 /** `path` with its links resolved, or as given when it cannot be. */
-function realPath(path: string): string {
+export function realPath(path: string): string {
   try {
     return realpathSync.native(path);
   } catch {
     return path;
   }
+}
+
+/** The user's own `projects/`, where the CLI keeps each workspace's state. */
+export function cursorProjectsDir({
+  homeDir,
+  env = process.env,
+}: Pick<CursorDataDirSeed, 'homeDir' | 'env'>): string {
+  return join(
+    env[CURSOR_DATA_DIR_ENV]?.trim() ||
+      join(homeDir ?? homedir(), CURSOR_HOME_DIR_NAME),
+    CURSOR_PROJECTS_DIR_NAME,
+  );
 }
 
 /** The user's own disabled list for a workspace, or none. Never throws. */
@@ -121,11 +133,7 @@ function readDisabled(file: string): string[] {
  * never the user's settings.
  */
 export function seedCursorDataDir(seed: CursorDataDirSeed): string {
-  const env = seed.env ?? process.env;
-  const realData =
-    env[CURSOR_DATA_DIR_ENV]?.trim() ||
-    join(seed.homeDir ?? homedir(), CURSOR_HOME_DIR_NAME);
-  const realProjects = join(realData, CURSOR_PROJECTS_DIR_NAME);
+  const realProjects = cursorProjectsDir(seed);
   // The CLI keys by `process.cwd()`, which the kernel answers with the REAL
   // path (`/private/var/…` for a `/var/…` folder), so the keys are taken from
   // the same reading.

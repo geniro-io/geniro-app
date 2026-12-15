@@ -26,6 +26,7 @@ import {
 import { CliLoginContext, type SignInResolver } from './cli-login-context';
 import { CommandConfirmDialog } from './command-confirm-dialog';
 import { DockedCardsContext } from './docked-cards-context';
+import { type FolderTrust, FolderTrustContext } from './folder-trust';
 import {
   type KnowledgeLoader,
   KnowledgeLoaderContext,
@@ -192,6 +193,7 @@ export interface TranscriptValues {
 export function ChatProviders({
   signIn,
   retry,
+  folderTrust = null,
   callContext,
   approvalRequestBody = null,
   queuedMessages = 0,
@@ -241,6 +243,8 @@ export function ChatProviders({
   /** Which sign-in cures a given row's failure — see `SignInResolver`. */
   signIn: SignInResolver | null;
   retry: (() => void) | null;
+  /** The refusals a press on Trust this folder answers — see `FolderTrust`. */
+  folderTrust?: FolderTrust | null;
   /**
    * How a call block resolves its callee's context window while the call is
    * still open — see `CalleeContextResolverContext`. Provided HERE rather than
@@ -416,7 +420,14 @@ export function ChatProviders({
                                                                       value={
                                                                         measureRecommendations
                                                                       }>
-                                                                      {children}
+                                                                      <FolderTrustContext.Provider
+                                                                        value={
+                                                                          folderTrust
+                                                                        }>
+                                                                        {
+                                                                          children
+                                                                        }
+                                                                      </FolderTrustContext.Provider>
                                                                     </RecommendationsMeasureContext.Provider>
                                                                   </RecommendationsKeepContext.Provider>
                                                                 </QueuedMessagesContext.Provider>

@@ -160,6 +160,7 @@ import {
   terminalStatus,
 } from '../utils/event-to-item';
 import { firstTurnWindow } from '../utils/first-turn-window';
+import { refusedFolderAt } from '../utils/folder-trust';
 import { subagentsWouldBeCancelled } from '../utils/follow-up-background-work';
 import { isHostActionCall } from '../utils/host-action';
 import {
@@ -229,13 +230,13 @@ import {
 import { threadCardFields } from '../utils/host-thread-message';
 import { hostUiDownloads, isHostUiCall } from '../utils/host-ui';
 import { itemToWire } from '../utils/item-wire';
-import { asArray, asRecord, asString } from '../utils/json-util';
 import { endsReasoningStretch, isLiveWordsEvent } from '../utils/live-words';
 import {
   gatewayNotesRow,
   gatewaySameServerPrompt,
   gatewayTurnServers,
 } from '../utils/mcp-gateway';
+import { messageToResend } from '../utils/message-to-resend';
 import {
   readModelParameters,
   sanitizeModelParameters,
@@ -6664,6 +6665,26 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * would report a recovery that recovered nothing.
    */
   async retry(runId: string): Promise<{ retried: boolean }> {
+    return this.carryOn(runId, null);
+  }
+
+  /**
+   * The user's press on a row whose CLI refused the chat's folder: the refused
+   * turn is started once more, its CLI told to trust that one folder. Refused
+   * once the chat has moved past that row, so a press never repeats.
+   */
+  async trustFolder(runId: string, seq: number): Promise<{ retried: boolean }> {
+    const em = this.em.fork();
+    assertChatRun(await this.runDao.getById(runId, em), runId);
+    const trusted = await refusedFolderAt(this.itemDao, runId, seq, em);
+    return this.carryOn(runId, trusted.folder);
+  }
+
+  private async carryOn(
+    runId: string,
+    trustedFolder: string | null,
+  ): Promise<{ retried: boolean }> {
+    const trust = trustedFolder === null ? {} : { trustedFolder };
     const em = this.em.fork();
     const run = assertChatRun(await this.runDao.getById(runId, em), runId);
     if (run.archivedAt !== null) {
@@ -6701,7 +6722,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         'run is missing an agent',
       );
     }
-    if (!node?.agentSessionId) {
+    // A folder refused on the chat's first message left no session, and that
+    // message is all there is to start over with.
+    if (!node?.agentSessionId && trustedFolder === null) {
       throw new ConflictException(
         'RUN_NOT_RESUMABLE',
         'this chat has no agent session to carry on from — send a message to start one',
@@ -6711,10 +6734,14 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // cannot answer for costs the user nothing: closing first would take the
     // session down and then refuse, leaving the chat worse off than the failed
     // turn did.
-    const resend = await this.messageToResend(runId, em);
+    const resend = await messageToResend(
+      { itemDao: this.itemDao, attachments: this.attachments },
+      runId,
+      em,
+    );
     if (resend !== null) {
       this.sessions.close(runId, 'its turn was retried');
-      await this.sendMessage(runId, resend.text, resend.images);
+      await this.sendMessage(runId, resend.text, resend.images, trust);
       return { retried: true };
     }
     // Nothing to send again. A per-CLI fact decides the rest, not a branch on
@@ -6723,58 +6750,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // request on the EMPTY prompt it composes.
     const cannotReopen = this.adapterFor(run.agentKind).getConfig()
       .resumeOnlyUnavailableReason;
-    if (cannotReopen !== null) {
+    if (cannotReopen !== null || !node?.agentSessionId) {
       throw new ConflictException(
         'RUN_NOT_RESUMABLE',
         'there is no message to send again — write your next one and the agent continues from where it left off',
       );
     }
     this.sessions.close(runId, 'its turn was retried');
-    await this.sendMessage(runId, '', [], { resumeOnly: true });
+    await this.sendMessage(runId, '', [], { resumeOnly: true, ...trust });
     return { retried: true };
-  }
-
-  /**
-   * The user message a retry re-sends, with its attachments read back as bytes.
-   *
-   * The images are re-read from the attachment store rather than referenced,
-   * because `sendMessage` takes them the way the HTTP edge delivers them — as
-   * base64 to be SAVED — and saves its own copies. So a retried message keeps
-   * the screenshot the first one carried instead of silently becoming a
-   * text-only version of itself, which the agent would answer differently.
-   *
-   * An attachment whose file has since gone is DROPPED rather than failing the
-   * retry: the words are most of the message, and refusing to carry on because
-   * one image is missing helps nobody looking at a stuck thread.
-   *
-   * Null when the conversation holds no message to send again — the caller
-   * decides what a retry means then, since that is a per-CLI question.
-   */
-  private async messageToResend(
-    runId: string,
-    em: EntityManager,
-  ): Promise<{ text: string; images: SendMessageImage[] } | null> {
-    const row = await this.itemDao.latestUserMessage(runId, em);
-    const payload = row === null ? null : asRecord(parsePayload(row.payload));
-    const text = asString(payload?.['text']) ?? '';
-    const stored = asArray(payload?.['images']);
-    if (text.trim() === '' && stored.length === 0) {
-      return null;
-    }
-    const images: SendMessageImage[] = [];
-    for (const entry of stored) {
-      const id = asString(asRecord(entry)?.id);
-      if (id === null) {
-        continue;
-      }
-      try {
-        const { mediaType, bytes } = this.attachments.read(runId, id);
-        images.push({ mediaType, data: bytes.toString('base64') });
-      } catch {
-        // See the doc block: a missing file costs its image, never the retry.
-      }
-    }
-    return { text, images };
   }
 
   /**
@@ -6842,6 +6826,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       review?: ReviewPayload;
       /** The deferred card this message answers, kept on the user's row: the card shows the answer. */
       answersCard?: string;
+      /** {@link AgentTurnInput.trustedFolder}, for the turn this starts. */
+      trustedFolder?: string;
     } = {},
   ): Promise<ItemWire> {
     const em = this.em.fork();
@@ -6921,6 +6907,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       storedText?: string;
       review?: ReviewPayload;
       answersCard?: string;
+      trustedFolder?: string;
     },
   ): Promise<ItemWire> {
     const runId = run.id;
@@ -8539,6 +8526,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // without one, since a resume-only turn on a fresh session opens a
           // conversation nobody asked for and settles at once.
           ...(options.resumeOnly === true ? { resumeOnly: true } : {}),
+          ...(options.trustedFolder !== undefined
+            ? { trustedFolder: options.trustedFolder }
+            : {}),
           approvalMode,
           ...(runsReadOnly(run) ? { readOnly: true } : {}),
           // A human is watching a chat: let the agent ask, and stream its

@@ -43,6 +43,7 @@ import type {
   ProjectTeamOverlaysDto,
   RecommendationsTextChangeDto,
   ResetWakesCancelledDto,
+  RetriedDto,
   ReviewSendDto,
   RunDto,
   RunTeamDto,
@@ -70,6 +71,7 @@ import type {
   TeamRemovedDto,
   TeamSummaryDto,
   ThreadAnalysisDto,
+  TrustFolderDto,
   UploadTeamAvatarDto,
 } from '../models/index';
 
@@ -303,6 +305,17 @@ export interface TeamsApiStopStalledTeamCallRequest {
     runId: string;
     memberId: string;
     callId: string;
+}
+
+export interface TeamsApiTrustTeamCallFolderRequest {
+    runId: string;
+    memberId: string;
+    callId: string;
+}
+
+export interface TeamsApiTrustTeamRunFolderRequest {
+    runId: string;
+    trustFolderDto: TrustFolderDto;
 }
 
 export interface TeamsApiUploadTeamAvatarRequest {
@@ -2815,6 +2828,122 @@ export class TeamsApi extends runtime.BaseAPI {
      */
     async stopStalledTeamCall(requestParameters: TeamsApiStopStalledTeamCallRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<StalledCallSettledDto> {
         const response = await this.stopStalledTeamCallRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async trustTeamCallFolderRaw(requestParameters: TeamsApiTrustTeamCallFolderRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RetriedDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling trustTeamCallFolder().'
+            );
+        }
+
+        if (requestParameters['memberId'] == null) {
+            throw new runtime.RequiredError(
+                'memberId',
+                'Required parameter "memberId" was null or undefined when calling trustTeamCallFolder().'
+            );
+        }
+
+        if (requestParameters['callId'] == null) {
+            throw new runtime.RequiredError(
+                'callId',
+                'Required parameter "callId" was null or undefined when calling trustTeamCallFolder().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/runs/{runId}/nodes/{memberId}/calls/{callId}/trust-folder`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+        urlPath = urlPath.replace(`{${"memberId"}}`, encodeURIComponent(String(requestParameters['memberId'])));
+        urlPath = urlPath.replace(`{${"callId"}}`, encodeURIComponent(String(requestParameters['callId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async trustTeamCallFolder(requestParameters: TeamsApiTrustTeamCallFolderRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RetriedDto> {
+        const response = await this.trustTeamCallFolderRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async trustTeamRunFolderRaw(requestParameters: TeamsApiTrustTeamRunFolderRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RetriedDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling trustTeamRunFolder().'
+            );
+        }
+
+        if (requestParameters['trustFolderDto'] == null) {
+            throw new runtime.RequiredError(
+                'trustFolderDto',
+                'Required parameter "trustFolderDto" was null or undefined when calling trustTeamRunFolder().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/runs/{runId}/trust-folder`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['trustFolderDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async trustTeamRunFolder(requestParameters: TeamsApiTrustTeamRunFolderRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RetriedDto> {
+        const response = await this.trustTeamRunFolderRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

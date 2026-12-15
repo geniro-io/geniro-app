@@ -29,8 +29,9 @@ import {
   WorkRows,
 } from './block-shell';
 import { ChatLink } from './browser/chat-link';
-import { callFailureReason, type PlainError } from './call-error';
+import { callFailureOf, type PlainError } from './call-error';
 import { ErrorReason } from './error-reason';
+import { CallFolderTrustAction } from './folder-trust-action';
 import { useTurnOver } from './live-row';
 import {
   formatScriptDuration,
@@ -437,6 +438,9 @@ function ScriptOutcome({
           }
         />
       )}
+      {issue?.callId === undefined ? null : (
+        <CallFolderTrustAction callId={issue.callId} className="basis-full" />
+      )}
     </span>
   );
 }
@@ -724,10 +728,14 @@ function plainIssue(text: string | null): PlainError | null {
 
 function errorIssueOf(error: ScriptFailure): PlainError {
   const line = errorLineOf(error);
-  const reason = callFailureReason(error.message);
-  return reason === null
+  const failure = callFailureOf(error.message);
+  return failure === null
     ? { text: line, detail: null }
-    : { text: reason, detail: line };
+    : {
+        text: failure.reason,
+        detail: line,
+        ...(failure.callId !== null ? { callId: failure.callId } : {}),
+      };
 }
 
 function errorLineOf(error: ScriptFailure): string {

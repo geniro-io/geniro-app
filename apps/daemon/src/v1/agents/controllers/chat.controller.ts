@@ -112,6 +112,7 @@ import {
   ThreadAnalysisDto,
   ThreadOverviewDto,
   ThreadOverviewQueryDto,
+  TrustFolderDto,
   UpdateChatSettingsDto,
   UploadChatFileDto,
 } from '../dto/chat.dto';
@@ -877,6 +878,22 @@ export class ChatController {
   @ZodResponse({ status: 200, type: RetriedDto })
   retry(@Param('runId') runId: string): Promise<{ retried: boolean }> {
     return this.chatService.retry(runId);
+  }
+
+  /**
+   * The user's consent to the one folder a failed row says the agent CLI
+   * refused: the refused turn starts once more with that folder trusted. 409
+   * `FOLDER_NOT_REFUSED` for a row that names none, `FOLDER_TRUST_STALE` once
+   * the chat has moved past it.
+   */
+  @Post(':runId/trust-folder')
+  @ApiOperation({ operationId: 'trustChatFolder' })
+  @ZodResponse({ status: 200, type: RetriedDto })
+  trustFolder(
+    @Param('runId') runId: string,
+    @Body() dto: TrustFolderDto,
+  ): Promise<{ retried: boolean }> {
+    return this.chatService.trustFolder(runId, dto.seq);
   }
 
   /**

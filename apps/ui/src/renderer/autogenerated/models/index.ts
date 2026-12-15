@@ -27358,6 +27358,19 @@ export interface ToolUse {
 /**
  * 
  * @export
+ * @interface TrustFolderDto
+ */
+export interface TrustFolderDto {
+    /**
+     * the seq of the error row whose folder the agent CLI refused
+     * @type {number}
+     * @memberof TrustFolderDto
+     */
+    seq: number;
+}
+/**
+ * 
+ * @export
  * @interface UiFreezeAckDto
  */
 export interface UiFreezeAckDto {

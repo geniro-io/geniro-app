@@ -15,7 +15,7 @@ import {
   type RunStatus,
   RunStatusSchema,
 } from '../runs/runs.types';
-import type { AgentUsage } from './adapters/adapter.types';
+import type { AgentUsage, UntrustedFolder } from './adapters/adapter.types';
 import type { AgentOptionsSnapshot } from './utils/agent-options';
 import { hasHiddenText } from './utils/hidden-text';
 import type {
@@ -11048,6 +11048,14 @@ export interface CallStartedPayload {
   folder?: string;
   /** The code-mode script call this call was made from ({@link RowOrigin}). */
   scriptCallId?: string;
+  /**
+   * The failed call this one makes again, once the user trusted the folder its
+   * callee's CLI refused.
+   *
+   * TWIN PARSER: `readFolderTrust` in
+   * `apps/ui/src/renderer/chats/folder-trust.ts`.
+   */
+  retryOf?: string;
 }
 
 /** A `call_result` row's payload, beside the settled envelope's own keys. */
@@ -11078,6 +11086,8 @@ export interface CallResultPayload {
   /** The callee's last context reading; absent when it reported none. */
   contextTokens?: number;
   contextWindowTokens?: number;
+  /** The folder the callee's CLI refused until the user trusts it. */
+  untrustedFolder?: UntrustedFolder;
 }
 
 /**

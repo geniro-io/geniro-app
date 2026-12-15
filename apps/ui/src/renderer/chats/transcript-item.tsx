@@ -23,6 +23,11 @@ import {
   errorReportText,
 } from './error-payload';
 import { ErrorReason } from './error-reason';
+import { FolderTrustContext, readUntrustedFolder } from './folder-trust';
+import {
+  CallFolderTrustAction,
+  FolderTrustAction,
+} from './folder-trust-action';
 import { isGeniroCardKind } from './geniro-tool';
 import { KeychainErrorRow } from './keychain-error-row';
 import {
@@ -207,6 +212,7 @@ export const TranscriptItem = memo(function TranscriptItem({
   const notSent = useContext(NotSentMessagesContext);
   const resolveSignIn = useContext(CliLoginContext);
   const retry = useContext(RetryContext);
+  const openRefusedTurn = useContext(FolderTrustContext)?.turnSeq ?? null;
   const nested = useContext(NestedThreadContext);
   const memberTurnEnds = useContext(MemberTurnEndsContext);
   const durations = useContext(TurnDurationContext);
@@ -412,6 +418,7 @@ export const TranscriptItem = memo(function TranscriptItem({
       // node names its own CLI and profile, so the thread has no single
       // account to sign in.
       const account = resolveSignIn?.(item) ?? null;
+      const untrusted = readUntrustedFolder(item);
       if (verdict === 'cli-login' && account?.login === 'unreadable') {
         return <KeychainErrorRow account={account} message={message} />;
       }
@@ -425,7 +432,20 @@ export const TranscriptItem = memo(function TranscriptItem({
           // somebody, and a screenshot of a sentence is not a report.
           facts={errorFactsOf(item)}
           copyText={errorReportText(item)}
-          recovery={errorRecovery(verdict, account, retry)}
+          // Without the trust a retry is only refused again.
+          recovery={
+            untrusted === null
+              ? errorRecovery(verdict, account, retry)
+              : undefined
+          }
+          action={
+            untrusted === null || openRefusedTurn !== item.seq ? undefined : (
+              <FolderTrustAction
+                target={{ kind: 'turn', seq: item.seq }}
+                folder={untrusted}
+              />
+            )
+          }
         />
       );
     }
@@ -737,6 +757,7 @@ export const TranscriptItem = memo(function TranscriptItem({
           </MessageBubble>
         );
       }
+      const failedCallId = payloadString(item.payload, 'callId');
       return (
         <MessageBubble variant="error" role={tag(`✗ call failed ← ${callee}`)}>
           <div className="flex min-w-0 flex-wrap gap-y-[4px] whitespace-pre-wrap">
@@ -748,6 +769,9 @@ export const TranscriptItem = memo(function TranscriptItem({
               memoryKey={`call-failure:${item.id}`}
             />
           </div>
+          {failedCallId === null ? null : (
+            <CallFolderTrustAction callId={failedCallId} className="mt-[8px]" />
+          )}
         </MessageBubble>
       );
     }

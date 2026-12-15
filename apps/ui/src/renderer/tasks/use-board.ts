@@ -193,12 +193,7 @@ export interface BoardApi {
    * daemon's own answer, since `Task.runId` outlives the run it names.
    */
   activeTasks: ActiveTask[];
-  /**
-   * Every card the autopilot skips on the board on view, each with the
-   * daemon's reason: the open project's queue, or on the every-project board
-   * each project's own queue side by side — so a card is marked the same on
-   * both.
-   */
+  /** Every card the autopilot skips on the board on view, with the daemon's reason. */
   blocked: BlockedTask[];
   loading: boolean;
   /** The last failure, in the daemon's own words, until it is dismissed. */
@@ -304,6 +299,7 @@ export interface BoardApi {
 export function useBoard(
   apis: DaemonApis | null,
   client: DaemonClient | null,
+  sharedQueues?: ReadonlyMap<string, ProjectQueueDto>,
 ): BoardApi {
   const [queue, setQueue] = useState<ProjectQueueDto | null>(null);
   const [projects, setProjects] = useState<ProjectDto[]>([]);
@@ -343,19 +339,19 @@ export function useBoard(
 
   useAutopilotLimitLapse(projects, refreshProjects);
 
-  // The every-project board has no single queue, so it reads each project's
-  // own, the way the Projects page does (one read per project, and a project
-  // is read again only after its own change). Sorted, so a re-ordered list
-  // does not read every project again.
+  // Sorted, so a re-ordered project list reads nothing again.
   const everyProjectIds = useMemo(
     () => projects.map((row) => row.id).sort(),
     [projects],
   );
-  const projectQueues = useProjectQueues(
+  const ownQueues = useProjectQueues(
     apis,
     client,
-    selectedProjectId === null ? everyProjectIds : NO_PROJECT_IDS,
+    selectedProjectId === null && sharedQueues === undefined
+      ? everyProjectIds
+      : NO_PROJECT_IDS,
   );
+  const projectQueues = sharedQueues ?? ownQueues;
   const everyProjectBlocked = useMemo(
     () => everyProjectIds.flatMap((id) => projectQueues.get(id)?.blocked ?? []),
     [everyProjectIds, projectQueues],
@@ -432,8 +428,7 @@ export function useBoard(
     // Beside the board rather than inside it, and its failure is SWALLOWED:
     // this only decides whether a banner can count, and a board that refused
     // to draw because a count could not be read would trade the whole screen
-    // for a line of it. The every-project board reads no queue here
-    // (`projectQueues` above).
+    // for a line of it.
     if (selectedProjectId === null) {
       setQueue(null);
     } else {

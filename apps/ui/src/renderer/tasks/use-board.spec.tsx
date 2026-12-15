@@ -45,6 +45,30 @@ const project = (over: Partial<ProjectDto> = {}): ProjectDto => aProject(over);
 
 const task = (over: Partial<TaskDto> = {}): TaskDto => aTask(over);
 
+/** A queue read that holds nothing: every field the real answer carries. */
+const EMPTY_QUEUE = {
+  running: 0,
+  waiting: 0,
+  eligible: [],
+  queued: [],
+  blocked: [],
+  active: [],
+  statusCounts: {},
+};
+
+type ReadProjectQueue = ReturnType<
+  typeof vi.fn<(input: { projectId: string }) => Promise<unknown>>
+>;
+
+type ReconcileTasks = ReturnType<
+  typeof vi.fn<
+    (input: { reconcileTasksDto: { projectId?: string } }) => Promise<TaskDto[]>
+  >
+>;
+
+const queueReadOf = (apis: DaemonApis): ReadProjectQueue =>
+  apis.projects.readProjectQueue as unknown as ReadProjectQueue;
+
 interface Stub {
   apis: DaemonApis;
   listTasks: ReturnType<typeof vi.fn>;
@@ -85,10 +109,8 @@ function stubApis(
       listProjects: vi.fn().mockResolvedValue([project()]),
       // Read beside the board so the intake banner can count. Its failure is
       // swallowed by the hook, so a fake that omitted it would still pass —
-      // which is why it answers real numbers here rather than nothing.
-      readProjectQueue: vi
-        .fn()
-        .mockResolvedValue({ running: 0, waiting: 0, eligible: [] }),
+      // which is why it answers a whole queue here rather than nothing.
+      readProjectQueue: vi.fn().mockResolvedValue(EMPTY_QUEUE),
     },
     tasks: {
       listTasks,
@@ -123,29 +145,33 @@ function fakeClient(): {
   runStatus: (event: unknown) => void;
   projectsChanged: (event: unknown) => void;
 } {
-  let onTask: ((event: unknown) => void) | null = null;
-  let onRun: ((event: unknown) => void) | null = null;
-  let onProjects: ((event: unknown) => void) | null = null;
+  const onTask = new Set<(event: unknown) => void>();
+  const onRun = new Set<(event: unknown) => void>();
+  const onProjects = new Set<(event: unknown) => void>();
+  const listen =
+    (listeners: Set<(event: unknown) => void>) =>
+    (listener: (event: unknown) => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    };
+  const emit = (listeners: Set<(event: unknown) => void>, event: unknown) => {
+    for (const listener of [...listeners]) {
+      listener(event);
+    }
+  };
   const client = {
-    onProjectsChanged: (listener: (event: unknown) => void) => {
-      onProjects = listener;
-      return () => undefined;
-    },
+    onProjectsChanged: listen(onProjects),
     onReconnect: () => () => undefined,
-    onTaskChanged: (listener: (event: unknown) => void) => {
-      onTask = listener;
-      return () => undefined;
-    },
-    onRunStatus: (listener: (event: unknown) => void) => {
-      onRun = listener;
-      return () => undefined;
-    },
+    onTaskChanged: listen(onTask),
+    onRunStatus: listen(onRun),
   } as unknown as DaemonClient;
   return {
     client,
-    taskChanged: (event: unknown) => onTask?.(event),
-    runStatus: (event: unknown) => onRun?.(event),
-    projectsChanged: (event: unknown) => onProjects?.(event),
+    taskChanged: (event: unknown) => emit(onTask, event),
+    runStatus: (event: unknown) => emit(onRun, event),
+    projectsChanged: (event: unknown) => emit(onProjects, event),
   };
 }
 
@@ -373,6 +399,198 @@ describe('a card held for a worktree failure', () => {
 
       expect(readProjectQueue.mock.calls.length).toBeGreaterThan(afterFirst);
     });
+  });
+});
+
+const dependencyHold = (id: string, reason: string): BlockedTask => ({
+  id,
+  title: id,
+  identifier: null,
+  reason,
+  kind: 'dependency',
+  retryInMs: null,
+});
+
+describe('the autopilot queue read for the board on view', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function boardOf(
+    projectIds: readonly string[],
+    cards: readonly TaskDto[],
+    held: Readonly<Record<string, readonly BlockedTask[]>>,
+  ): Stub {
+    const stub = stubApis();
+    (
+      stub.apis.projects.listProjects as ReturnType<typeof vi.fn>
+    ).mockResolvedValue(projectIds.map((id) => project({ id })));
+    (stub.reconcileTasks as unknown as ReconcileTasks).mockImplementation(
+      async ({ reconcileTasksDto }) =>
+        cards.filter(
+          (card) =>
+            reconcileTasksDto.projectId === undefined ||
+            card.projectId === reconcileTasksDto.projectId,
+        ),
+    );
+    queueReadOf(stub.apis).mockImplementation(async ({ projectId }) => ({
+      ...EMPTY_QUEUE,
+      projectId,
+      blocked: held[projectId] ?? [],
+    }));
+    return stub;
+  }
+
+  const cardsOf = (projectId: string, count: number): TaskDto[] =>
+    Array.from({ length: count }, (_, index) =>
+      task({ id: `${projectId}-${index}`, projectId, status: 'todo' }),
+    );
+
+  it('lists the cards the autopilot skips in every project on the every-project board', async () => {
+    const { apis } = boardOf(
+      ['p1', 'p2'],
+      [...cardsOf('p1', 2), ...cardsOf('p2', 2)],
+      {
+        p1: [dependencyHold('p1-1', 'waits on ONE-1')],
+        p2: [dependencyHold('p2-1', 'waits on TWO-1')],
+      },
+    );
+
+    const board = await mount(apis);
+
+    expect(board.current.selectedProjectId).toBeNull();
+    expect(board.current.blocked.map((row) => [row.id, row.reason])).toEqual([
+      ['p1-1', 'waits on ONE-1'],
+      ['p2-1', 'waits on TWO-1'],
+    ]);
+  });
+
+  it('reads one queue per project, never one per card', async () => {
+    const reads = async (cardsPerProject: number): Promise<string[]> => {
+      const { apis } = boardOf(
+        ['p1', 'p2', 'p3'],
+        ['p1', 'p2', 'p3'].flatMap((id) => cardsOf(id, cardsPerProject)),
+        {},
+      );
+      await mount(apis);
+      const readProjectQueue = queueReadOf(apis);
+      const read = readProjectQueue.mock.calls.map(
+        ([input]) => input.projectId,
+      );
+      act(() => {
+        root?.unmount();
+      });
+      container?.remove();
+      return read.sort();
+    };
+
+    expect(await reads(1)).toEqual(['p1', 'p2', 'p3']);
+    expect(await reads(40)).toEqual(['p1', 'p2', 'p3']);
+  });
+
+  it('reads again only the project whose card changed', async () => {
+    vi.useFakeTimers();
+    const { client, taskChanged } = fakeClient();
+    const { apis } = boardOf(
+      ['p1', 'p2'],
+      [...cardsOf('p1', 1), ...cardsOf('p2', 1)],
+      {},
+    );
+    const readProjectQueue = queueReadOf(apis);
+    await mount(apis, client);
+    readProjectQueue.mockClear();
+
+    await act(async () => {
+      taskChanged({ taskId: 'p2-0', projectId: 'p2', status: 'todo' });
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+
+    expect(
+      readProjectQueue.mock.calls.map(([input]) => input.projectId),
+    ).toEqual(['p2']);
+  });
+
+  it('reads the project holding a timed-out card again once its hold lapses, and no other', async () => {
+    vi.useFakeTimers();
+    const { apis } = boardOf(
+      ['p1', 'p2'],
+      [...cardsOf('p1', 1), ...cardsOf('p2', 1)],
+      {},
+    );
+    const readProjectQueue = queueReadOf(apis);
+    readProjectQueue.mockImplementation(async ({ projectId }) => ({
+      ...EMPTY_QUEUE,
+      projectId,
+      blocked:
+        projectId === 'p1'
+          ? [
+              {
+                ...dependencyHold('p1-0', 'its worktree could not be prepared'),
+                kind: 'worktree',
+                retryInMs: 60_000,
+              },
+            ]
+          : [],
+    }));
+    await mount(apis);
+    readProjectQueue.mockClear();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(61_000);
+    });
+
+    expect(
+      readProjectQueue.mock.calls.map(([input]) => input.projectId),
+    ).toEqual(['p1']);
+  });
+
+  it('keeps a project whose queue could not be read out of the list, without failing the board', async () => {
+    const { apis } = boardOf(
+      ['p1', 'p2'],
+      [...cardsOf('p1', 1), ...cardsOf('p2', 1)],
+      { p1: [dependencyHold('p1-0', 'waits on ONE-1')] },
+    );
+    queueReadOf(apis).mockImplementation(async ({ projectId }) => {
+      if (projectId === 'p2') {
+        throw new Error('daemon: queue unreadable');
+      }
+      return {
+        ...EMPTY_QUEUE,
+        projectId,
+        blocked: [dependencyHold('p1-0', 'waits on ONE-1')],
+      };
+    });
+
+    const board = await mount(apis);
+
+    expect(board.current.blocked.map((row) => row.id)).toEqual(['p1-0']);
+    expect(board.current.error).toBeNull();
+  });
+
+  it("on one project's board is that project's own queue, and no other project is read", async () => {
+    const { apis } = boardOf(
+      ['p1', 'p2'],
+      [...cardsOf('p1', 2), ...cardsOf('p2', 2)],
+      {
+        p1: [dependencyHold('p1-1', 'waits on ONE-1')],
+        p2: [dependencyHold('p2-1', 'waits on TWO-1')],
+      },
+    );
+    const readProjectQueue = queueReadOf(apis);
+    const board = await mount(apis);
+    await act(async () => {
+      board.current.selectProject('p2');
+    });
+    readProjectQueue.mockClear();
+    await act(async () => {
+      board.current.selectProject('p1');
+    });
+
+    expect(board.current.blocked.map((row) => row.id)).toEqual(['p1-1']);
+    expect(board.current.queue?.blocked.map((row) => row.id)).toEqual(['p1-1']);
+    expect(
+      readProjectQueue.mock.calls.map(([input]) => input.projectId),
+    ).toEqual(['p1']);
   });
 });
 
@@ -870,7 +1088,7 @@ describe('useBoard', () => {
     expect(reconcileTasks.mock.calls.length).toBeGreaterThan(before);
   });
 
-  it('reads the queue of a project whose only working card sits in review', async () => {
+  it('lists the working card of a project whose only working card sits in review', async () => {
     const { apis, reconcileTasks } = stubApis();
     reconcileTasks.mockResolvedValue([
       task({ id: 't1', projectId: 'p1', status: 'todo', runId: null }),
@@ -881,14 +1099,25 @@ describe('useBoard', () => {
         runId: 'run-2',
       }),
     ]);
-    const readProjectQueue = apis.projects.readProjectQueue as ReturnType<
-      typeof vi.fn
-    >;
+    (apis.projects.listProjects as ReturnType<typeof vi.fn>).mockResolvedValue([
+      project({ id: 'p1' }),
+      project({ id: 'p2' }),
+    ]);
+    const readProjectQueue = queueReadOf(apis);
+    readProjectQueue.mockImplementation(async ({ projectId }) => ({
+      ...EMPTY_QUEUE,
+      projectId,
+      active:
+        projectId === 'p2'
+          ? [{ id: 't2', runId: 'run-2', agentKind: 'claude' }]
+          : [],
+    }));
 
-    await mount(apis);
+    const board = await mount(apis);
 
-    expect(readProjectQueue).toHaveBeenCalledWith({ projectId: 'p2' });
-    expect(readProjectQueue).not.toHaveBeenCalledWith({ projectId: 'p1' });
+    expect(board.current.activeTasks.map((active) => active.id)).toEqual([
+      't2',
+    ]);
   });
 
   it('keeps a card the reorder skipped in the column it moved to', async () => {

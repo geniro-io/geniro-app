@@ -301,19 +301,27 @@ describe('a paused autopilot on the every-project board', () => {
 });
 
 /** The board with its first project picked — it opens on every project. */
-async function boardOnProject(): Promise<HTMLDivElement> {
-  const el = await board();
+async function openProjectNamed(
+  el: HTMLElement,
+  name: string | null,
+): Promise<void> {
   await act(async () => {
     headerTrigger(el).click();
   });
-  const row = options(el).find(
-    (node) =>
-      !(node.textContent ?? '').includes('All projects') &&
-      !(node.textContent ?? '').includes('New project'),
+  const row = options(el).find((node) =>
+    name === null
+      ? !(node.textContent ?? '').includes('All projects') &&
+        !(node.textContent ?? '').includes('New project')
+      : (node.textContent ?? '').includes(name),
   );
   await act(async () => {
     row!.click();
   });
+}
+
+async function boardOnProject(): Promise<HTMLDivElement> {
+  const el = await board();
+  await openProjectNamed(el, null);
   return el;
 }
 
@@ -1512,9 +1520,9 @@ describe('the column surface', () => {
   it('keeps the board and shows a banner when a later project read fails', async () => {
     mocks.listProjects.mockResolvedValueOnce([project]);
     const client = new DaemonClient(handle, {});
-    let reconnect!: () => void;
+    const reconnects: (() => void)[] = [];
     vi.spyOn(client, 'onReconnect').mockImplementation((listener) => {
-      reconnect = listener;
+      reconnects.push(listener);
       return () => undefined;
     });
     const el = await board(client);
@@ -1522,7 +1530,9 @@ describe('the column surface', () => {
 
     mocks.listProjects.mockRejectedValueOnce(new Error('the database is busy'));
     await act(async () => {
-      reconnect();
+      for (const reconnect of reconnects) {
+        reconnect();
+      }
     });
 
     expect(el.querySelector('[data-slot="load-failed"]')).toBeNull();
@@ -2170,5 +2180,151 @@ describe('a card another screen asks the board to open', () => {
       reconcileTasksDto: { projectId: 'p1' },
     });
     expect(sheetOpen()).toBe(false);
+  });
+});
+
+describe("the autopilot's skipped cards on the every-project board", () => {
+  const alpha = aProject({
+    id: 'p-alpha',
+    name: 'Alpha',
+    autopilotEnabled: true,
+  });
+  const beta = aProject({ id: 'p-beta', name: 'Beta', autopilotEnabled: true });
+  const reasons: Record<string, string> = {
+    'a-2':
+      'it waits on ALPHA-1 (To do) — the autopilot starts it once that is Done',
+    'b-2':
+      'it waits on BETA-1 (To do) — the autopilot starts it once that is Done',
+  };
+  const blockedRows = (projectId: string): unknown[] =>
+    Object.entries(reasons)
+      .filter(([id]) => id.startsWith(projectId === 'p-alpha' ? 'a' : 'b'))
+      .map(([id, reason]) => ({
+        id,
+        title: id,
+        identifier: null,
+        reason,
+        kind: 'dependency',
+        retryInMs: null,
+      }));
+  const cards = (perProject: number): TaskDto[] =>
+    [
+      ['p-alpha', 'a'],
+      ['p-beta', 'b'],
+    ].flatMap(([projectId, prefix]) =>
+      Array.from({ length: perProject }, (_, index) =>
+        card({
+          id: `${prefix}-${index + 1}`,
+          projectId,
+          title: `${prefix}-${index + 1}`,
+        }),
+      ),
+    );
+
+  beforeEach(() => {
+    mocks.listProjects.mockResolvedValue([alpha, beta]);
+    mocks.reconcileTasks.mockImplementation(
+      async ({
+        reconcileTasksDto,
+      }: {
+        reconcileTasksDto: { projectId?: string };
+      }) =>
+        cards(2).filter(
+          (row) =>
+            reconcileTasksDto.projectId === undefined ||
+            row.projectId === reconcileTasksDto.projectId,
+        ),
+    );
+    mocks.readProjectQueue.mockImplementation((async ({
+      projectId,
+    }: {
+      projectId: string;
+    }) => ({
+      running: 0,
+      waiting: 1,
+      eligible: [],
+      blocked: blockedRows(projectId),
+      active: [],
+    })) as never);
+  });
+
+  const markOf = (el: HTMLElement, taskId: string): HTMLElement | null =>
+    [
+      ...el.querySelectorAll<HTMLElement>(`[data-task-id="${taskId}"] [title]`),
+    ].find((node) => (node.textContent ?? '').includes("Can't start")) ?? null;
+
+  it('marks a card the autopilot skips, in every project, with the reason its own board gives', async () => {
+    const el = await board();
+
+    expect(markOf(el, 'a-2')?.getAttribute('title')).toBe(reasons['a-2']);
+    expect(markOf(el, 'b-2')?.getAttribute('title')).toBe(reasons['b-2']);
+    expect(markOf(el, 'a-1')).toBeNull();
+    expect(markOf(el, 'b-1')).toBeNull();
+
+    await openProjectNamed(el, 'Alpha');
+
+    expect(markOf(el, 'a-2')?.getAttribute('title')).toBe(reasons['a-2']);
+  });
+
+  it('reads no more queues for forty cards than for four', async () => {
+    const queueReads = async (perProject: number): Promise<number> => {
+      mocks.reconcileTasks.mockImplementation(async () => cards(perProject));
+      mocks.readProjectQueue.mockClear();
+      await board();
+      const reads = mocks.readProjectQueue.mock.calls.length;
+      act(() => {
+        root?.unmount();
+      });
+      container?.remove();
+      return reads;
+    };
+
+    const few = await queueReads(2);
+    const many = await queueReads(20);
+
+    expect(few).toBe(2);
+    expect(many).toBe(2);
+  });
+
+  it("leaves a card unmarked when its project's queue cannot be read, and still draws the board", async () => {
+    mocks.readProjectQueue.mockImplementation((async ({
+      projectId,
+    }: {
+      projectId: string;
+    }) => {
+      if (projectId === 'p-beta') {
+        throw new Error('daemon unreachable');
+      }
+      return {
+        running: 0,
+        waiting: 1,
+        eligible: [],
+        blocked: blockedRows(projectId),
+        active: [],
+      };
+    }) as never);
+
+    const el = await board();
+
+    expect(markOf(el, 'a-2')).not.toBeNull();
+    expect(markOf(el, 'b-2')).toBeNull();
+    expect(el.querySelector('[data-task-id="b-2"]')).not.toBeNull();
+  });
+
+  it("draws one project's board from that project's queue alone", async () => {
+    const el = await board();
+    mocks.readProjectQueue.mockClear();
+
+    await openProjectNamed(el, 'Beta');
+
+    expect(markOf(el, 'b-2')?.getAttribute('title')).toBe(reasons['b-2']);
+    expect(el.querySelector('[data-task-id="a-2"]')).toBeNull();
+    expect(
+      (
+        mocks.readProjectQueue.mock.calls as unknown as [
+          { projectId: string },
+        ][]
+      ).map(([input]) => input.projectId),
+    ).toEqual(['p-beta']);
   });
 });

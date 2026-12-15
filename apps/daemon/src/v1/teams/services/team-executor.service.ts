@@ -2705,13 +2705,13 @@ export class TeamExecutorService
     ) {
       return { cancelled: await this.heldDecline(runId) };
     }
-    // Before the cancel, which can end a process at once: whatever closes the
-    // run's processes from here — that, or a later close, since they are kept
-    // past the Stop — says it was the Stop's.
     const driving = this.drivesStarting.get(runId);
     if (driving !== undefined) {
       driving.stopped = true;
     }
+    // Before the cancel, which can end a process at once: whatever closes the
+    // run's processes from here — that, or a later close, since they are kept
+    // past the Stop — says it was the Stop's.
     this.sessions.noteUserStop(runId);
     this.commandEndWakes?.forgetRun(runId);
     // The run's monitors end with it, waking nobody.

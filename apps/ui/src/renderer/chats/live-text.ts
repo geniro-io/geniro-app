@@ -475,6 +475,27 @@ export function liveTextShapeOf(plane: ReadonlyMap<string, LiveState>): string {
 }
 
 /**
+ * What a live plane says the screen draws besides its shape: every agent's
+ * figures, and none of what a live row reads for itself. A field added to
+ * `LiveState` counts as a figure until it is named here.
+ */
+export function liveFiguresOf(plane: ReadonlyMap<string, LiveState>): string {
+  let figures = '';
+  for (const [key, state] of plane) {
+    const {
+      text: _text,
+      thinkingText: _thinkingText,
+      thinkingTokens: _thinkingTokens,
+      thinkingSince: _thinkingSince,
+      composingBytes: _composingBytes,
+      ...drawn
+    } = state;
+    figures += `${key}\u0001${JSON.stringify(drawn)}\u0002`;
+  }
+  return figures;
+}
+
+/**
  * Apply one event to the per-agent live map. An agent with neither words nor a
  * reasoning total is REMOVED rather than stored empty, so callers can treat
  * "has a key" as "is doing something right now".

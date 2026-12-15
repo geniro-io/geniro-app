@@ -361,7 +361,7 @@ export const TurnBlock = memo(function TurnBlock({
                   data-slot="turn-block-preview"
                   className="min-w-0 flex-1 basis-0 truncate font-normal tracking-normal normal-case">
                   {' — '}
-                  {previewOf(block.entries)}
+                  <ShutPreview entries={block.entries} />
                 </span>
               ) : null}
             </button>
@@ -401,16 +401,29 @@ function isCardRow(entry: TranscriptEntry): boolean {
 }
 
 /** One line of what a folded part of a turn said first, for its shut header. */
-function previewOf(entries: readonly TranscriptEntry[]): string {
+function ShutPreview({
+  entries,
+}: {
+  entries: readonly TranscriptEntry[];
+}): React.JSX.Element {
+  const spoken = useFreshLiveItem(firstSpokenRowOf(entries));
+  const text = (payloadString(spoken?.payload, 'text') ?? '').trim();
+  return <>{text === '' ? 'its earlier work' : text.split('\n')[0]}</>;
+}
+
+function firstSpokenRowOf(
+  entries: readonly TranscriptEntry[],
+): ChatItem | null {
   for (const entry of entries) {
-    if (entry.type === 'item' && entry.item.kind === 'message') {
-      const text = (payloadString(entry.item.payload, 'text') ?? '').trim();
-      if (text !== '') {
-        return text.split('\n')[0]!;
-      }
+    if (
+      entry.type === 'item' &&
+      entry.item.kind === 'message' &&
+      (payloadString(entry.item.payload, 'text') ?? '').trim() !== ''
+    ) {
+      return entry.item;
     }
   }
-  return 'its earlier work';
+  return null;
 }
 
 /** Scroll the block a turn goes on in into view. */

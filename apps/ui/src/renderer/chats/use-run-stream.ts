@@ -34,6 +34,7 @@ import {
 } from './history-anchors';
 import {
   applyLiveText,
+  liveFiguresOf,
   type LiveState,
   type LiveTextEvent,
   liveTextShapeOf,
@@ -195,8 +196,10 @@ export interface RunStream {
   arrivalsBase: ArrivalMarks;
   /**
    * The agent's not-yet-durable words, folded by `withLiveText`: a copy that
-   * moves at once when the stream's shape changes and at most every
-   * {@link LIVE_FIGURES_REDRAW_MS} otherwise.
+   * moves at once when the stream's shape changes, and within
+   * {@link LIVE_FIGURES_REDRAW_MS} when a figure the screen draws changes. A
+   * delta of words alone never moves it: each live row reads those from
+   * {@link RunStream.liveStore}.
    */
   liveText: ReadonlyMap<string, LiveState>;
   /** The live plane after every delta, which the live rows read. */
@@ -303,6 +306,7 @@ export function useRunStream(options: RunStreamOptions): RunStream {
   const [liveText, setPublishedLiveText] =
     useState<ReadonlyMap<string, LiveState>>(EMPTY_LIVE_TEXT);
   const publishedShapeRef = useRef('');
+  const publishedFiguresRef = useRef('');
   const publishTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const publishLiveText = useLatestCallback((): void => {
     if (publishTimerRef.current !== null) {
@@ -311,14 +315,16 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     }
     const plane = liveStore.get();
     publishedShapeRef.current = liveTextShapeOf(plane);
+    publishedFiguresRef.current = liveFiguresOf(plane);
     setPublishedLiveText(plane);
   }, []);
   const setLiveText = useLatestCallback(
     (update: SetStateAction<ReadonlyMap<string, LiveState>>): void => {
       liveStore.set(update);
-      if (liveTextShapeOf(liveStore.get()) !== publishedShapeRef.current) {
+      const plane = liveStore.get();
+      if (liveTextShapeOf(plane) !== publishedShapeRef.current) {
         publishLiveText();
-      } else {
+      } else if (liveFiguresOf(plane) !== publishedFiguresRef.current) {
         publishTimerRef.current ??= setTimeout(
           publishLiveText,
           LIVE_FIGURES_REDRAW_MS,

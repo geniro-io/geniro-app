@@ -5,6 +5,7 @@ import {
   CHAT_LIVE_KEY,
   formatLiveSpend,
   type LiveDelegateFigures,
+  liveFiguresOf,
   type LiveState,
   type LiveTextEvent,
   liveTextKey,
@@ -571,13 +572,13 @@ describe('delegates on the live plane', () => {
   });
 });
 
-describe('liveTextShapeOf', () => {
-  const plane = (...events: LiveTextEvent[]): ReadonlyMap<string, LiveState> =>
-    events.reduce<ReadonlyMap<string, LiveState>>(
-      (current, next) => applyLiveText(current, next),
-      new Map(),
-    );
+const plane = (...events: LiveTextEvent[]): ReadonlyMap<string, LiveState> =>
+  events.reduce<ReadonlyMap<string, LiveState>>(
+    (current, next) => applyLiveText(current, next),
+    new Map(),
+  );
 
+describe('liveTextShapeOf', () => {
   it('stays the same while a delta only adds words or figures', () => {
     expect(
       liveTextShapeOf(plane(event({ text: 'Hel', contextTokens: 10 }))),
@@ -609,5 +610,76 @@ describe('liveTextShapeOf', () => {
     expect(
       liveTextShapeOf(plane(event({ text: 'Hel', contextTokens: 10 }))),
     ).not.toBe(base);
+  });
+});
+
+describe('liveFiguresOf', () => {
+  const delegate = (requests: number): LiveDelegateFigures => ({
+    requests,
+    inputTokens: 4_000,
+    outputTokens: 300,
+    cacheReadTokens: 12_000,
+    cacheCreationTokens: 0,
+    contextTokens: 16_000,
+    model: 'claude-sonnet-5-5',
+    costUsd: 0.04,
+    estimatedCostUsd: 0.05,
+  });
+  const resting = (over: Partial<LiveTextEvent> = {}): LiveTextEvent =>
+    event({
+      text: 'Hel',
+      thinkingStretch: 1,
+      thinkingSince: 1_000,
+      thinkingTokens: 3,
+      thinkingText: 'Considering',
+      composingTool: 'show_artifact',
+      composingBytes: 10,
+      contextTokens: 10,
+      contextWindowTokens: 200_000,
+      spentInputTokens: 1,
+      spentOutputTokens: 1,
+      spentCacheReadTokens: 1,
+      spentCostUsd: 0.1,
+      spentEstimatedCostUsd: 0.05,
+      delegates: { toolu_1: delegate(1) },
+      ...over,
+    });
+
+  it('stays the same while a delta only changes what a live row reads for itself', () => {
+    expect(liveFiguresOf(plane(resting()))).toBe(
+      liveFiguresOf(
+        plane(
+          resting({
+            text: 'Hello there',
+            thinkingSince: 2_000,
+            thinkingTokens: 90,
+            thinkingText: 'Considering the options',
+            composingBytes: 5_000,
+          }),
+        ),
+      ),
+    );
+  });
+
+  it.each<[string, Partial<LiveTextEvent>]>([
+    ['contextTokens', { contextTokens: 900 }],
+    ['contextWindowTokens', { contextWindowTokens: 1_000_000 }],
+    ['spentInputTokens', { spentInputTokens: 2 }],
+    ['spentOutputTokens', { spentOutputTokens: 2 }],
+    ['spentCacheReadTokens', { spentCacheReadTokens: 2 }],
+    ['spentCostUsd', { spentCostUsd: 0.4 }],
+    ['spentEstimatedCostUsd', { spentEstimatedCostUsd: 0.2 }],
+    ['delegates', { delegates: { toolu_1: delegate(5) } }],
+  ])('moves when a delta changes %s', (_field, over) => {
+    expect(liveFiguresOf(plane(resting(over)))).not.toBe(
+      liveFiguresOf(plane(resting())),
+    );
+  });
+
+  it('reads every agent of the plane, and nothing of an empty one', () => {
+    expect(liveFiguresOf(new Map())).toBe('');
+    expect(
+      liveFiguresOf(plane(resting(), resting({ memberId: 'b', text: 'x' }))),
+    ).not.toBe(liveFiguresOf(plane(resting())));
   });
 });

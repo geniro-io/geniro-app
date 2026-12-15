@@ -9,6 +9,7 @@ import {
 import { hasControlCharacters } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import { RunGroupDao } from '../../agents/dao/run-group.dao';
+import { checkRepeatedBlocks } from '../../agents/utils/instruction-policy';
 import {
   readModelParameters,
   writeModelParameters,
@@ -323,7 +324,10 @@ export class ProjectsService {
       }
     }
     if (patch.instructionBlocks !== undefined) {
-      const blocks = checkedBlocks(patch.instructionBlocks ?? []);
+      const blocks = checkedBlocks(
+        patch.instructionBlocks ?? [],
+        projectBlocksOf(project),
+      );
       const previous = blocksDocument(projectBlocksOf(project));
       const next = blocksDocument(blocks);
       const columns = blockColumns(blocks);
@@ -691,12 +695,17 @@ function textsOnly(patch: ProjectPatch): boolean {
  */
 function checkedBlocks(
   blocks: readonly ProjectInstructionBlock[],
+  previous: readonly ProjectInstructionBlock[] = [],
 ): ProjectInstructionBlock[] {
   const refusal = projectBlocksRefusal(blocks);
   if (refusal !== null) {
     throw new BadRequestException('INVALID_PROJECT_BLOCKS', refusal.message);
   }
-  return blocks.map((block) => ProjectInstructionBlockSchema.parse(block));
+  const valid = blocks.map((block) =>
+    ProjectInstructionBlockSchema.parse(block),
+  );
+  checkRepeatedBlocks(valid, () => previous);
+  return valid;
 }
 
 /** The two columns a block list is stored in. */

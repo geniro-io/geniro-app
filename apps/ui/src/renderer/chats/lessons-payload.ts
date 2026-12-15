@@ -101,6 +101,15 @@ function readTarget(value: unknown): LessonTarget | null {
     }
     case 'project_instructions':
       return { kind: 'project_instructions' };
+    case 'team_instructions':
+      return { kind: row.kind };
+    case 'overlay_instructions': {
+      if (row.memberId === undefined) {
+        return { kind: row.kind };
+      }
+      const memberId = text(row.memberId);
+      return memberId === null ? null : { kind: row.kind, memberId };
+    }
     case 'member_instructions': {
       const memberId = text(row.memberId);
       return memberId === null
@@ -108,7 +117,18 @@ function readTarget(value: unknown): LessonTarget | null {
         : { kind: 'member_instructions', memberId };
     }
     case 'knowledge':
-      return { kind: 'knowledge', handle: text(row.handle) };
+      if (
+        row.place !== undefined &&
+        row.place !== 'project' &&
+        row.place !== 'team'
+      ) {
+        return null;
+      }
+      return {
+        kind: 'knowledge',
+        handle: text(row.handle),
+        ...(row.place === undefined ? {} : { place: row.place }),
+      };
     default:
       return null;
   }
@@ -148,7 +168,13 @@ function readProposal(value: unknown): LessonView | null {
     signalKind,
     evidence: { seq, quote },
     target,
-    dedup: { verdict, handle: text(dedup?.handle) },
+    dedup: {
+      verdict,
+      handle: text(dedup?.handle),
+      ...(typeof dedup?.reviewReason === 'string'
+        ? { reviewReason: dedup.reviewReason }
+        : {}),
+    },
   };
 }
 
@@ -166,6 +192,8 @@ function readPlaces(value: unknown): LessonPlaces {
     project: typeof row?.project === 'boolean' ? row.project : true,
     team: typeof row?.team === 'boolean' ? row.team : true,
     projectId: text(row?.projectId),
+    ...(typeof row?.teamSlug === 'string' ? { teamSlug: row.teamSlug } : {}),
+    ...(row?.overlay === true ? { overlay: true } : {}),
     members:
       row === null || !Array.isArray(row.members)
         ? []

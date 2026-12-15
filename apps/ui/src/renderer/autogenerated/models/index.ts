@@ -10107,6 +10107,12 @@ export interface LessonDedup {
      * @memberof LessonDedup
      */
     handle: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof LessonDedup
+     */
+    reviewReason?: string;
 }
 
 
@@ -10266,6 +10272,12 @@ export interface LessonKnowledgeTarget {
      */
     kind: LessonKnowledgeTargetKindEnum;
     /**
+     * Omitted means project, including older cards
+     * @type {string}
+     * @memberof LessonKnowledgeTarget
+     */
+    place?: LessonKnowledgeTargetPlaceEnum;
+    /**
      * 
      * @type {string}
      * @memberof LessonKnowledgeTarget
@@ -10281,6 +10293,15 @@ export const LessonKnowledgeTargetKindEnum = {
     Knowledge: 'knowledge'
 } as const;
 export type LessonKnowledgeTargetKindEnum = typeof LessonKnowledgeTargetKindEnum[keyof typeof LessonKnowledgeTargetKindEnum];
+
+/**
+ * @export
+ */
+export const LessonKnowledgeTargetPlaceEnum = {
+    Project: 'project',
+    Team: 'team'
+} as const;
+export type LessonKnowledgeTargetPlaceEnum = typeof LessonKnowledgeTargetPlaceEnum[keyof typeof LessonKnowledgeTargetPlaceEnum];
 
 /**
  * 
@@ -10410,6 +10431,35 @@ export interface LessonModelChoice {
      */
     modelParameters: { [key: string]: string; };
 }
+/**
+ * 
+ * @export
+ * @interface LessonOverlayTarget
+ */
+export interface LessonOverlayTarget {
+    /**
+     * 
+     * @type {string}
+     * @memberof LessonOverlayTarget
+     */
+    kind: LessonOverlayTargetKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof LessonOverlayTarget
+     */
+    memberId?: string;
+}
+
+
+/**
+ * @export
+ */
+export const LessonOverlayTargetKindEnum = {
+    OverlayInstructions: 'overlay_instructions'
+} as const;
+export type LessonOverlayTargetKindEnum = typeof LessonOverlayTargetKindEnum[keyof typeof LessonOverlayTargetKindEnum];
+
 
 /**
  * 
@@ -10464,6 +10514,18 @@ export interface LessonPlaces {
      * @memberof LessonPlaces
      */
     projectId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof LessonPlaces
+     */
+    teamSlug?: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof LessonPlaces
+     */
+    overlay?: boolean;
     /**
      * 
      * @type {Array<LessonPlaceMember>}
@@ -10973,7 +11035,30 @@ export interface LessonSpendByStep {
  * 
  * @export
  */
-export type LessonTarget = LessonKnowledgeTarget | LessonMemberInstructionsTarget | LessonMemoryTarget | LessonProjectInstructionsTarget;
+export type LessonTarget = LessonKnowledgeTarget | LessonMemberInstructionsTarget | LessonMemoryTarget | LessonOverlayTarget | LessonProjectInstructionsTarget | LessonTeamInstructionsTarget;
+/**
+ * 
+ * @export
+ * @interface LessonTeamInstructionsTarget
+ */
+export interface LessonTeamInstructionsTarget {
+    /**
+     * 
+     * @type {string}
+     * @memberof LessonTeamInstructionsTarget
+     */
+    kind: LessonTeamInstructionsTargetKindEnum;
+}
+
+
+/**
+ * @export
+ */
+export const LessonTeamInstructionsTargetKindEnum = {
+    TeamInstructions: 'team_instructions'
+} as const;
+export type LessonTeamInstructionsTargetKindEnum = typeof LessonTeamInstructionsTargetKindEnum[keyof typeof LessonTeamInstructionsTargetKindEnum];
+
 /**
  * 
  * @export

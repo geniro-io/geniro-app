@@ -4200,6 +4200,46 @@ describe('MemoryService.applyLesson', () => {
     });
   });
 
+  it.each(['index', 'refine'] as const)(
+    'does not %s a visible global entry for a project lesson',
+    async (kind) => {
+      const entry = created(await agentNote());
+      const result = await db.service.applyLesson(
+        LESSON,
+        entry.handle,
+        kind === 'index' ? { kind } : REFINE,
+        inProject('p1'),
+        'project',
+      );
+      expect(result.kind).toBe('not_applied');
+      const held = await db.em.fork().findOneOrFail(Memory, { id: entry.id });
+      expect(held).toMatchObject({
+        rev: entry.rev,
+        title: entry.title,
+        approvedAt: null,
+        projectId: null,
+      });
+    },
+  );
+
+  it('refuses a scope change through an agent update even with a current revision', async () => {
+    const entry = created(await agentNote());
+    const result = await db.service.save(
+      AGENT,
+      {
+        handle: entry.handle,
+        rev: entry.rev,
+        title: entry.title,
+        body: 'Specific to this project.',
+        scope: 'project',
+      },
+      inProject('p1'),
+    );
+    expect(result).toMatchObject({ kind: 'refused', code: 'INVALID_ENTRY' });
+    expect(
+      (await db.em.fork().findOneOrFail(Memory, { id: entry.id })).rev,
+    ).toBe(entry.rev);
+  });
   it('moves an unapproved agent note into the memory index', async () => {
     const note = created(await agentNote());
 

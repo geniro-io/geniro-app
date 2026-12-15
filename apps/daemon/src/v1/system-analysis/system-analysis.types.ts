@@ -159,10 +159,57 @@ export const DigestFlagSchema = AgentFlagWireSchema.extend({
   readable: z.boolean().optional(),
 }).meta({ id: 'DigestFlag' });
 
+const InstructionLengthsSchema = z.object({
+  team: z.number(),
+  overlay: z.number(),
+  project: z.number(),
+  custom: z.number(),
+  memoryIndex: z.number(),
+  knowledgeIndex: z.number(),
+});
+export type InstructionLengths = z.infer<typeof InstructionLengthsSchema>;
+export const InstructionHealthSchema = z.object({
+  sampledRuns: z.number(),
+  unreadableTeams: z.number(),
+  repeatGroups: z.number(),
+  crossSourceRepeats: z.number(),
+  comparedScopes: z.number(),
+  growingScopes: z.number(),
+  largestIncreases: z.array(
+    z.object({
+      fromRunId: z.string(),
+      toRunId: z.string(),
+      chars: z.number(),
+      delta: InstructionLengthsSchema,
+    }),
+  ),
+  lessons: z.object({
+    sampled: z.number(),
+    truncated: z.boolean(),
+    byDestination: z.record(z.string(), z.number()),
+    savedChars: z.record(z.string(), z.number()),
+    repeatedRules: z.number(),
+    skippedDuplicates: z.number(),
+    overlaps: z.number(),
+    refinements: z.number(),
+    brokenAgain: z.number(),
+    unavailableTargets: z.number(),
+  }),
+  knowledge: z
+    .object({
+      active: z.number(),
+      notReadSinceStart: z.number(),
+      unreviewed: z.number(),
+    })
+    .nullable(),
+});
+export type InstructionHealth = z.infer<typeof InstructionHealthSchema>;
+
 /** What a system analysis was started on, frozen onto its run (`Run.analysisDigest`). */
 export const SystemDigestSchema = z
   .object({
     period: SystemPeriodSchema,
+    instructionHealth: InstructionHealthSchema.optional(),
     totals: SystemDigestTotalsSchema,
     /** Every flag of the period on a thread that still exists, oldest first. */
     flags: z.array(DigestFlagSchema),

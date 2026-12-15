@@ -40,15 +40,15 @@ export function described(call: Promise<unknown>): Promise<void> {
   );
 }
 
-/** The project's active documents, by handle and title, for a target picker. */
+/** Active documents in the requested project or team. */
 export function documentsReaderOf(
   api: DaemonApis['knowledge'] | null,
 ): LessonDocumentsReader | null {
   if (api === null) {
     return null;
   }
-  return (projectId: string) =>
-    api.listKnowledge({ place: `project:${projectId}`, status: 'active' }).then(
+  return (id: string, scope = 'project') =>
+    api.listKnowledge({ place: `${scope}:${id}`, status: 'active' }).then(
       ({ documents }) =>
         documents.map((document) => ({
           handle: document.handle,

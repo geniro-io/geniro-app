@@ -118,30 +118,42 @@ export const LessonMemberInstructionsTargetSchema = z
   })
   .meta({ id: 'LessonMemberInstructionsTarget' });
 
+export const LessonTeamInstructionsTargetSchema = z
+  .object({ kind: z.literal('team_instructions') })
+  .meta({ id: 'LessonTeamInstructionsTarget' });
+export const LessonOverlayTargetSchema = z
+  .object({
+    kind: z.literal('overlay_instructions'),
+    memberId: z.string().min(1).max(200).optional(),
+  })
+  .meta({ id: 'LessonOverlayTarget' });
 export const LessonKnowledgeTargetSchema = z
   .object({
     kind: z.literal('knowledge'),
+    place: z
+      .enum(['project', 'team'])
+      .optional()
+      .describe('Omitted means project, including older cards'),
     handle: z
       .string()
       .min(1)
       .max(200)
       .nullable()
-      .describe(
-        'The project document the lesson is appended to; null files a new one',
-      ),
+      .describe('A document in the chosen place to extend; null creates one'),
   })
   .meta({ id: 'LessonKnowledgeTarget' });
 
 /**
  * Where a saved lesson is written. Only a memory target is ever written
- * without the user: instructions and knowledge are shared, always-loaded
- * texts, so those lessons wait for Save.
+ * without the user. Other destinations wait for Save.
  */
 export const LessonTargetSchema = z
   .discriminatedUnion('kind', [
     LessonMemoryTargetSchema,
     LessonProjectInstructionsTargetSchema,
     LessonMemberInstructionsTargetSchema,
+    LessonTeamInstructionsTargetSchema,
+    LessonOverlayTargetSchema,
     LessonKnowledgeTargetSchema,
   ])
   .meta({ id: 'LessonTarget' });
@@ -161,6 +173,8 @@ export const LessonPlacesSchema = z
     project: z.boolean(),
     team: z.boolean(),
     projectId: z.string().nullable(),
+    teamSlug: z.string().optional(),
+    overlay: z.boolean().optional(),
     members: z.array(LessonPlaceMemberSchema),
   })
   .meta({ id: 'LessonPlaces' });
@@ -190,6 +204,7 @@ export const LessonDedupSchema = z
   .object({
     verdict: z.enum(['new', 'refines', 'broken_again']),
     handle: z.string().nullable(),
+    reviewReason: z.string().optional(),
   })
   .meta({ id: 'LessonDedup' });
 export type LessonDedup = z.infer<typeof LessonDedupSchema>;
@@ -803,6 +818,8 @@ export const ProposeLessonsCallSchema = z.object({
             .strict(),
           target: z
             .discriminatedUnion('kind', [
+              LessonTeamInstructionsTargetSchema.strict(),
+              LessonOverlayTargetSchema.strict(),
               z
                 .object({
                   kind: z.literal('memory'),
@@ -845,14 +862,15 @@ export const ProposeLessonsCallSchema = z.object({
                   kind: z
                     .literal('knowledge')
                     .describe(
-                      "A long procedure, filed in the project's knowledge store",
+                      'An occasional procedure in project or team knowledge',
                     ),
+                  place: z.enum(['project', 'team']).optional(),
                   handle: z
                     .string()
                     .min(1)
                     .nullable()
                     .describe(
-                      'The handle of an existing document of this project to append to; null for a new document',
+                      'The handle of a document in the named place, or null to create one',
                     ),
                 })
                 .strict(),

@@ -119,6 +119,15 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
     );
   });
 
+  it('freezes aggregate instruction health even for an empty period', async () => {
+    const { digest } = await digests.build(PERIOD, USER_THREADS);
+    expect(digest.instructionHealth).toMatchObject({
+      sampledRuns: 0,
+      comparedScopes: 0,
+      largestIncreases: [],
+      lessons: { sampled: 0, truncated: false },
+    });
+  });
   it('freezes the usage counters into the digest, with the most called first and every never-called subject, and their line in the totals', async () => {
     await registry.registerGeniroTools(['note_thread', 'memory_read']);
     await counterDao.add([

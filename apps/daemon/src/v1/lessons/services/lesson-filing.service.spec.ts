@@ -111,8 +111,9 @@ function build(
       reflectedThroughSeq: number | null;
       teamId?: string;
       teamSnapshot?: string | null;
+      projectInstructions?: string;
     } | null;
-    project?: { id: string } | null;
+    project?: { id: string; teamSlug?: string } | null;
     documents?: { id: string }[];
     visible?: { id: string; handle: string; title: string; body?: string }[];
     seen?: { id: string; handle: string; title: string }[];
@@ -536,6 +537,81 @@ describe('LessonFilingService.file', () => {
     expectNothingWritten(fixture);
   });
 
+  it('holds a match with the project instructions for review', async () => {
+    const fixture = build({
+      project: { id: 'p1' },
+      source: {
+        reflectedThroughSeq: SEGMENT_FROM,
+        projectInstructions: '- ' + lesson().rule,
+      },
+    });
+    await fixture.service.file(fixture.turn, [lesson()]);
+    const [row] = persistedOf(fixture);
+    expect(row?.status).toBe('proposed');
+    expect(JSON.parse(row!.dedup)).toMatchObject({
+      reviewReason: expect.stringContaining('project instructions'),
+    });
+    expect(fixture.memory.fileLesson).not.toHaveBeenCalled();
+  });
+  it('checks the final wording after the checker rewrites a lesson', async () => {
+    const fixture = build({
+      checker: CHECKER,
+      project: { id: 'p1' },
+      source: {
+        reflectedThroughSeq: SEGMENT_FROM,
+        projectInstructions: lesson().rule,
+      },
+    });
+    fixture.service.useCheck(vi.fn(() => Promise.resolve()));
+    await fixture.service.file(fixture.turn, [
+      lesson({ rule: 'Read the last error from the build log.' }),
+    ]);
+    const rows = persistedOf(fixture);
+    expect(rows[0]?.status).toBe('checking');
+    Object.assign(rows[0]!, {
+      rule: lesson().rule,
+      checkVerdict: 'rewrite',
+      status: 'proposed',
+    });
+    await fixture.service.deliver(
+      fixture.segment as unknown as LessonSegment,
+      rows,
+      null,
+    );
+    expect(fixture.memory.fileLesson).not.toHaveBeenCalled();
+    expect(fixture.proposals.updateById).toHaveBeenCalledWith(
+      rows[0]!.id,
+      expect.objectContaining({
+        dedup: expect.stringContaining('project instructions'),
+        status: 'proposed',
+      }),
+      expect.anything(),
+    );
+  });
+  it('offers team knowledge without a project and refuses an inactive overlay', async () => {
+    const source = {
+      reflectedThroughSeq: SEGMENT_FROM,
+      teamId: 'reviewers',
+      teamSnapshot: TEAM_SNAPSHOT,
+    };
+    const fixture = build({ source });
+    expect(
+      await fixture.service.file(fixture.turn, [
+        lesson({ target: { kind: 'knowledge', place: 'team', handle: null } }),
+      ]),
+    ).toMatchObject({ status: 'recorded' });
+    expect(persistedOf(fixture)[0]?.status).toBe('proposed');
+    const other = build({ source, project: { id: 'p1', teamSlug: 'another' } });
+    expect(
+      codesOf(
+        await other.service.file(other.turn, [
+          lesson({ target: { kind: 'overlay_instructions' } }),
+        ]),
+      ),
+    ).toEqual(['NO_PLACE_FOR_TARGET']);
+    expectNothingWritten(other);
+  });
+
   it('refuses a new lesson whose title and rule a visible entry already says', async () => {
     const fixture = build({
       visible: [
@@ -760,6 +836,7 @@ describe('LessonFilingService.file', () => {
             project: true,
             team: true,
             projectId: 'proj-1',
+            teamSlug: 'reviewers',
             members: [],
           },
         }),
@@ -1081,6 +1158,7 @@ describe('LessonFilingService.file', () => {
       project: true,
       team: true,
       projectId: 'proj-1',
+      teamSlug: 'reviewers',
       members: [
         { id: 'builder', name: 'builder' },
         { id: 'reviewer', name: 'reviewer' },
@@ -1211,6 +1289,7 @@ describe('LessonFilingService.file', () => {
         body: expect.stringContaining(lesson().rule) as string,
       },
       { projectId: null, teamSlug: null },
+      'global',
     );
     expect(fixture.memory.fileLesson).not.toHaveBeenCalled();
     expect(fixture.proposals.updateById).toHaveBeenCalledWith(
@@ -1260,6 +1339,7 @@ describe('LessonFilingService.file', () => {
       'm3',
       { kind: 'index' },
       expect.anything(),
+      'global',
     );
     expect(fixture.proposals.updateById).toHaveBeenCalledWith(
       persistedOf(fixture)[0]!.id,

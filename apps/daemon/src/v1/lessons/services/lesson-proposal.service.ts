@@ -9,6 +9,11 @@ import {
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { hasHiddenText } from '../../agents/utils/hidden-text';
+import {
+  containsRule,
+  instructionPlace,
+  samePlace,
+} from '../../agents/utils/instruction-policy';
 import { parseJsonColumn } from '../../agents/utils/json-util';
 import {
   KNOWLEDGE_TITLE_MAX_CHARS,
@@ -260,6 +265,7 @@ export class LessonProposalService {
     const rule = input.rule ?? row.rule;
     refuseHiddenText(title, rule);
     const entry = await this.liveEntry(dedup.handle);
+    assertEntryScope(row, entry);
     savedEntryOrThrow(
       await this.memory.edit(entry.id, {
         rev: entry.rev,
@@ -291,6 +297,7 @@ export class LessonProposalService {
       );
     }
     const entry = await this.liveEntry(handle);
+    assertEntryScope(row, entry);
     if (entry.indexed) {
       throw new ConflictException(
         'LESSON_ALREADY_INDEXED',
@@ -625,7 +632,7 @@ export class LessonProposalService {
     }
   }
 
-  private writeTo(
+  private async writeTo(
     row: LessonProposal,
     target: LessonTarget,
     title: string,
@@ -640,8 +647,34 @@ export class LessonProposalService {
         return this.toProject(row, rule);
       case 'member_instructions':
         return this.toMember(row, target.memberId, title, rule);
+      case 'team_instructions':
+      case 'overlay_instructions': {
+        const slug = this.placeOf(row, 'team');
+        const projectId =
+          target.kind === 'overlay_instructions'
+            ? this.placeOf(row, 'project')
+            : null;
+        const answer = await this.teamChange.appendBlockLesson({
+          slug,
+          projectId,
+          ...(target.kind === 'overlay_instructions' && target.memberId
+            ? { memberId: target.memberId }
+            : {}),
+          line: ruleLine(rule),
+          summary: 'Lesson: ' + title,
+          proposalId: row.id,
+          sourceRunId: row.sourceRunId,
+        });
+        return this.teamResult(answer, projectId ?? slug);
+      }
       case 'knowledge':
-        return this.toKnowledge(row, target.handle, title, rule);
+        return this.toKnowledge(
+          row,
+          target.handle,
+          title,
+          rule,
+          target.place ?? 'project',
+        );
     }
   }
 
@@ -683,6 +716,12 @@ export class LessonProposalService {
     const projectId = this.placeOf(row, 'project');
     const project = await this.projects.get(projectId);
     const blocks = withLessonLine(project.instructionBlocks, ruleLine(rule));
+    if (hasLessonLine(project.instructionBlocks, ruleLine(rule))) {
+      throw new ConflictException(
+        'LESSON_ALREADY_PRESENT',
+        'The project already contains this rule.',
+      );
+    }
     const refusal = projectBlocksRefusal(blocks);
     if (refusal !== null) {
       throw new ConflictException(
@@ -723,6 +762,12 @@ export class LessonProposalService {
       sourceRunId: row.sourceRunId,
       summary: `Lesson for ${memberId}: ${title}`,
     });
+    return this.teamResult(answer, slug);
+  }
+  private teamResult(
+    answer: Record<string, unknown>,
+    resultRef: string,
+  ): Landed {
     if (answer.saved !== true) {
       throw new ConflictException(
         typeof answer.error === 'string'
@@ -733,7 +778,7 @@ export class LessonProposalService {
           : 'the team was not changed',
       );
     }
-    return { memoryHandle: null, resultRef: slug };
+    return { memoryHandle: null, resultRef };
   }
 
   /** A new project document, or the lesson appended as a section to the one it names. */
@@ -742,20 +787,24 @@ export class LessonProposalService {
     handle: string | null,
     title: string,
     rule: string,
+    scope: 'team' | 'project',
   ): Promise<Landed> {
     const place = placeKeyOf({
-      projectId: this.placeOf(row, 'project'),
-      teamSlug: null,
+      projectId: scope === 'project' ? this.placeOf(row, 'project') : null,
+      teamSlug: scope === 'team' ? this.placeOf(row, 'team') : null,
     });
-    const body = memoryBodyOf(row, rule);
+    const body = scope === 'team' ? rule.trim() : memoryBodyOf(row, rule);
     if (handle === null) {
       return landedIn(
-        await this.knowledge.create({
-          place,
-          title: clipped(title, KNOWLEDGE_TITLE_MAX_CHARS),
-          whenToRead: clipped(title, KNOWLEDGE_WHEN_MAX_CHARS),
-          body,
-        }),
+        await this.knowledge.create(
+          {
+            place,
+            title: clipped(title, KNOWLEDGE_TITLE_MAX_CHARS),
+            whenToRead: clipped(title, KNOWLEDGE_WHEN_MAX_CHARS),
+            body,
+          },
+          'lesson',
+        ),
       );
     }
     const [head] = (
@@ -766,7 +815,13 @@ export class LessonProposalService {
     if (document === null) {
       throw new ConflictException(
         'LESSON_DOCUMENT_GONE',
-        `the project has no active document ${handle} — file the lesson as a new document`,
+        `this ${scope} has no active document ${handle} — file the lesson as a new document`,
+      );
+    }
+    if (containsRule(document.body, rule)) {
+      throw new ConflictException(
+        'LESSON_ALREADY_PRESENT',
+        'This document already contains this rule.',
       );
     }
     return landedIn(
@@ -826,11 +881,36 @@ export function ruleLine(rule: string): string {
   return `- ${rule.trim().replace(/\s*\n\s*/g, ' ')}`;
 }
 
+function assertEntryScope(
+  row: LessonProposal,
+  entry: { projectId: string | null; teamSlug: string | null },
+): void {
+  const target = targetOf(row);
+  const expected =
+    target.kind === 'memory' ? instructionPlace(target.scope, row) : undefined;
+  if (!expected || !samePlace(expected, entry)) {
+    throw new ConflictException(
+      'LESSON_DIFFERENT_SCOPE',
+      'The original entry belongs to another scope. Save the rule separately in the intended place.',
+    );
+  }
+}
+
+function hasLessonLine(
+  blocks: readonly ProjectInstructionBlock[],
+  line: string,
+): boolean {
+  return blocks.some((b) => containsRule(b.text, line));
+}
+
 /** The project's blocks with `line` appended to its "Lessons" block, which is added when missing. */
 export function withLessonLine(
   blocks: readonly ProjectInstructionBlock[],
   line: string,
 ): ProjectInstructionBlock[] {
+  if (hasLessonLine(blocks, line)) {
+    return [...blocks];
+  }
   const at = blocks.findIndex((block) => block.id === LESSONS_BLOCK_ID);
   if (at === -1) {
     return [

@@ -85,7 +85,7 @@ describe('lessonsReflectionBrief', () => {
     expect(brief).toContain('- builder · "Builder"');
     expect(brief).toContain('- reviewer · "Reviewer"');
     expect(brief).toContain(
-      'Targets this thread accepts: memory with scope global or project or team, project_instructions, knowledge, member_instructions. Any other target or memory scope is refused.',
+      'Targets this thread accepts: memory with scope global or project or team, project_instructions, knowledge (place project), team_instructions, knowledge (place team), member_instructions. Any other target or memory scope is refused.',
     );
   });
 
@@ -109,11 +109,11 @@ describe('lessonsReflectionBrief', () => {
     });
 
     expect(brief).toContain(
-      'Targets this thread accepts: memory with scope global or project, project_instructions, knowledge. Any other target or memory scope is refused.',
+      'Targets this thread accepts: memory with scope global or project, project_instructions, knowledge (place project). Any other target or memory scope is refused.',
     );
   });
 
-  it("tells a team run whose members cannot be read to use memory scope team for a role's lesson", () => {
+  it('omits member targets when the team roster cannot be read', () => {
     const brief = briefOf({
       project: false,
       team: true,
@@ -122,10 +122,10 @@ describe('lessonsReflectionBrief', () => {
     });
 
     expect(brief).toContain(
-      "its members could not be read: use memory scope team for a role's lesson.",
+      'its members could not be read: omit lessons that require a named member.',
     );
     expect(brief).toContain(
-      'Targets this thread accepts: memory with scope global or team. Any other target or memory scope is refused.',
+      'Targets this thread accepts: memory with scope global or team, team_instructions, knowledge (place team). Any other target or memory scope is refused.',
     );
     expect(brief).not.toContain('member_instructions target');
   });
@@ -135,15 +135,11 @@ describe('lessonsReflectionGuide', () => {
   it('names the member and knowledge targets with the runs they are open to', () => {
     const guide = lessonsReflectionGuide(true);
 
+    expect(guide).toContain('member_instructions for one named role');
     expect(guide).toContain(
-      '`member_instructions` with the member id your brief lists (a team run only)',
+      'project_instructions for a mandatory project rule',
     );
-    expect(guide).toContain(
-      '`project_instructions` (a thread with a project only)',
-    );
-    expect(guide).toContain(
-      'the user decides whether to update the entry or move the rule somewhere every run reads',
-    );
+    expect(guide).toContain('A mismatch waits for the user.');
   });
 
   it('asks for effects only on what a row shows: followed, misled or broken, per entry the brief lists', () => {

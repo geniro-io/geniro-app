@@ -1,7 +1,7 @@
 import { setImmediate as nextTick } from 'node:timers/promises';
 
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 
 import type { AnalysedRun } from '../../agents/chat.types';
 import { AgentFlagDao } from '../../agents/dao/agent-flag.dao';
@@ -17,6 +17,7 @@ import { failedCallErrors } from '../../agents/utils/failed-call-errors';
 import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import { librarySlugOf } from '../../agents/utils/run-kind';
 import { runSnapshotOf } from '../../agents/utils/run-snapshots';
+import { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import { LessonProposalDao } from '../../lessons/dao/lesson-proposal.dao';
 import { readLessonSignals } from '../../lessons/utils/read-lesson-signals';
 import { MetricLedgerDao } from '../../stats/dao/metric-ledger.dao';
@@ -26,6 +27,11 @@ import {
   SYSTEM_DIGEST_PAYLOAD_CANDIDATES,
   type SystemDigest,
 } from '../system-analysis.types';
+import {
+  InstructionSample,
+  LESSON_SAMPLE_LIMIT,
+  lessonHealth,
+} from '../utils/instruction-health';
 import {
   type DigestCandidate,
   type DigestFailedCall,
@@ -67,6 +73,7 @@ export class SystemDigestService {
     private readonly lessonProposals: LessonProposalDao,
     private readonly toolUsage: ToolUsageService,
     private readonly scriptTurns: ScriptTurnsService,
+    @Optional() private readonly knowledge?: KnowledgeService,
   ) {}
 
   /** The digest, and the threads it ranks pinned at their snapshots: what a system analysis reads. */
@@ -168,14 +175,34 @@ export class SystemDigestService {
       period.to.getTime(),
     );
     const runs: AnalysedRun[] = [];
+    const health = new InstructionSample(period.from, period.to);
+    const yieldIfDue = eventLoopSlicer();
     for (const thread of digest.threads) {
       const snapshot = await runSnapshotOf(
-        { em: this.em, runDao: this.runDao, itemDao: this.itemDao },
+        {
+          em: this.em,
+          runDao: this.runDao,
+          itemDao: this.itemDao,
+          captured: (run) => health.add(run),
+        },
         thread.runId,
       );
       thread.snapshotSeq = snapshot.snapshotSeq;
       runs.push({ runId: thread.runId, ...snapshot });
+      await yieldIfDue();
     }
+    digest.instructionHealth = {
+      ...health.summary(),
+      lessons: lessonHealth(
+        await this.lessonProposals.instructionSample(
+          period.from,
+          period.to,
+          LESSON_SAMPLE_LIMIT + 1,
+          em,
+        ),
+      ),
+      knowledge: (await this.knowledge?.activitySince(period.from)) ?? null,
+    };
     return { digest, runs };
   }
 

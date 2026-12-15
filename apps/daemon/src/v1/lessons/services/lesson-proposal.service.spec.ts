@@ -120,6 +120,7 @@ function build(
     update: vi.fn(() => Promise.resolve()),
   };
   const teamChange = {
+    appendBlockLesson: vi.fn(() => Promise.resolve({ saved: true })),
     appendMemberLine: vi.fn(() => Promise.resolve({ saved: true })),
   };
   const knowledge = {
@@ -156,6 +157,45 @@ function build(
 }
 
 describe('LessonProposalService.save', () => {
+  it('writes a team knowledge lesson only into its team', async () => {
+    const fixture = build(proposal());
+    await fixture.service.save('lp-1', {
+      target: { kind: 'knowledge', place: 'team', handle: null },
+    });
+    expect(fixture.knowledge.create).toHaveBeenCalledWith(
+      expect.objectContaining({ place: 'team:team-a', body: BODY_RULE }),
+      'lesson',
+    );
+  });
+  it('keeps a repeated lesson out of any project block, including the preview', () => {
+    const before = [{ id: 'rules', title: 'Rules', text: '* ' + BODY_RULE }];
+    expect(withLessonLine(before, ruleLine(BODY_RULE))).toEqual(before);
+  });
+  it('does not rewrite a global entry when a project lesson is confirmed', async () => {
+    const f = build(
+      proposal({ dedup: JSON.stringify({ verdict: 'refines', handle: 'm7' }) }),
+      undefined,
+      { ...FILED_ENTRY, projectId: null },
+    );
+    await expect(f.service.updateRule('lp-1', {})).rejects.toMatchObject({
+      errorCode: 'LESSON_DIFFERENT_SCOPE',
+    });
+    expect(f.memory.edit).not.toHaveBeenCalled();
+  });
+  it('binds an overlay lesson to the source project, team and selected reader', async () => {
+    const f = build(proposal());
+    await f.service.save('lp-1', {
+      target: { kind: 'overlay_instructions', memberId: 'm' },
+    });
+    expect(f.teamChange.appendBlockLesson).toHaveBeenCalledWith(
+      expect.objectContaining({
+        slug: 'team-a',
+        projectId: 'p1',
+        memberId: 'm',
+      }),
+    );
+    expect(f.projects.update).not.toHaveBeenCalled();
+  });
   it('writes the memory entry in the chosen scope, naming its thread and proposal', async () => {
     const row = proposal();
     const { service, memory, rows, em } = build(row);
@@ -983,6 +1023,7 @@ describe('LessonProposalService.save into knowledge', () => {
         title: row.title,
         body: expect.stringContaining(BODY_RULE),
       }),
+      'lesson',
     );
     expect(rows.write).toHaveBeenCalledWith('src', {
       kind: 'lesson_outcome',

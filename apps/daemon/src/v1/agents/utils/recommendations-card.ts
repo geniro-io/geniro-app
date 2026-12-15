@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/sqlite';
 import { ConflictException, NotFoundException } from '@packages/common';
 
 import type { KnowledgeItemWrite } from '../../knowledge/knowledge.types';
+import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import {
   KNOWLEDGE_ITEM_KINDS,
   RECOMMENDATION_ID_PREFIX,
@@ -275,16 +276,23 @@ export async function everySelectedMarked(
 export async function moveOrderRefusal(
   itemDao: ItemDao,
   runId: string,
-  apply: RecommendationApply,
+  apply: Pick<RecommendationApply, 'cardSeq'> &
+    Partial<Pick<RecommendationApply, 'ids'>>,
   ids: readonly string[],
   em?: EntityManager,
+  knowledge?: Pick<KnowledgeService, 'destinationAvailable'>,
 ): Promise<{ error: string; message: string } | null> {
   let card: RecommendationsPayload;
   try {
     card = await readCard(itemDao, runId, apply.cardSeq, em);
   } catch {
-    // The write has its own answer to a card it cannot read; this one names no move.
-    return null;
+    if (apply.ids && !apply.ids.some((id) => id.startsWith('K-'))) {
+      return null;
+    }
+    return {
+      error: 'RECOMMENDATIONS_NOT_FOUND',
+      message: 'Cannot verify the recommendation. Keep the source text.',
+    };
   }
   const documents = card.items.filter(
     (item) =>
@@ -297,10 +305,39 @@ export async function moveOrderRefusal(
   }
   const applied = await appliedMarksOf(itemDao, runId, apply.cardSeq, em);
   const waiting = documents.find((item) => !applied.has(item.id));
-  return waiting === undefined
-    ? null
-    : {
-        error: 'MOVE_DOCUMENT_FIRST',
-        message: `${waiting.movesWith} moves text into ${waiting.id}: write that document with knowledge_save and mark it applied first, so the text is never in neither place`,
+  if (waiting === undefined) {
+    for (const doc of documents) {
+      const source = card.items.find((item) => item.id === doc.movesWith);
+      const write = knowledgeWriteOf(doc);
+      if (!source || !write || !knowledge) {
+        return {
+          error: 'MOVE_DOCUMENT_UNAVAILABLE',
+          message: 'Cannot verify the destination. Keep the source text.',
+        };
+      }
+      const reader = {
+        projectId:
+          source.target === 'project' || source.target === 'overlay'
+            ? source.location
+            : null,
+        teamSlug:
+          source.target === 'team' || source.target === 'overlay'
+            ? (card.team?.slug ?? null)
+            : null,
       };
+      if (!(await knowledge.destinationAvailable(write, reader))) {
+        return {
+          error: 'MOVE_DOCUMENT_UNAVAILABLE',
+          message:
+            doc.id +
+            ' is missing, changed or outside the intended audience. Keep the source text and check the document again.',
+        };
+      }
+    }
+    return null;
+  }
+  return {
+    error: 'MOVE_DOCUMENT_FIRST',
+    message: `${waiting.movesWith} moves text into ${waiting.id}: write that document with knowledge_save and mark it applied first, so the text is never in neither place`,
+  };
 }

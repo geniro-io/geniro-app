@@ -109,6 +109,41 @@ export class KnowledgeDocumentDao extends BaseDao<KnowledgeDocument> {
     return (await query.execute()).map(toHead);
   }
 
+  async identicalIn(
+    placeKey: string,
+    text: { title: string; whenToRead: string; body: string },
+    exclude: string | null,
+    em: EntityManager,
+  ): Promise<string | null> {
+    const row = await this.getRepo(em).findOne(
+      {
+        placeKey,
+        status: { $in: ['active', 'proposed'] },
+        title: text.title,
+        whenToRead: text.whenToRead,
+        body: text.body,
+        ...(exclude ? { id: { $ne: exclude } } : {}),
+      },
+      { fields: ['handle'], disableIdentityMap: true },
+    );
+    return row?.handle ?? null;
+  }
+
+  async activitySince(since: Date) {
+    const active = { status: 'active' as const };
+    const repo = this.getRepo(this.em.fork());
+    const [total, notReadSinceStart, unreviewed] = await Promise.all([
+      repo.count(active),
+      repo.count({
+        ...active,
+        createdAt: { $lt: since },
+        $or: [{ lastReadAt: null }, { lastReadAt: { $lt: since } }],
+      }),
+      repo.count({ ...active, approvedAt: null }),
+    ]);
+    return { active: total, notReadSinceStart, unreviewed };
+  }
+
   async headById(
     id: string,
     em: EntityManager = this.em,

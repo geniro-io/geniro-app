@@ -36,6 +36,7 @@ import {
   readCard,
   unappliedRefusal,
 } from '../../agents/utils/recommendations-card';
+import { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import type { ProjectWire } from '../../projects/projects.types';
 import { ProjectsService } from '../../projects/services/projects.service';
 import {
@@ -152,6 +153,7 @@ export class TeamProposalService {
     @Optional() private readonly chatTeams?: ChatTeamService,
     /** Absent (the positional specs): every run is this profile's. */
     @Optional() private readonly profiles?: ProfileIdentityService,
+    @Optional() private readonly knowledge?: KnowledgeService,
   ) {}
 
   /** Who raises and answers this run's card: its lead's host for a team run, else the chat. */
@@ -267,7 +269,14 @@ export class TeamProposalService {
     }
     const refusal =
       recommendationIdsRefusal(ids, proposal, apply) ??
-      (await moveOrderRefusal(this.itemDao, runId, apply, ids, em));
+      (await moveOrderRefusal(
+        this.itemDao,
+        runId,
+        apply,
+        ids,
+        em,
+        this.knowledge,
+      ));
     if (refusal !== null) {
       return { ok: false, code: refusal.error, message: refusal.message };
     }
@@ -992,6 +1001,24 @@ export class TeamProposalService {
   ): Promise<AppliedProposal> {
     if (isRunTeamProposal(proposal)) {
       throw new Error('a run_team card writes no library file');
+    }
+    if (
+      by &&
+      typeof proposal.recommendationCardSeq === 'number' &&
+      proposal.recommendationIds &&
+      this.knowledge
+    ) {
+      const problem = await moveOrderRefusal(
+        this.itemDao,
+        by.runId,
+        { cardSeq: proposal.recommendationCardSeq },
+        proposal.recommendationIds,
+        this.em.fork(),
+        this.knowledge,
+      );
+      if (problem) {
+        throw new ConflictException(problem.error, problem.message);
+      }
     }
     if (proposal.mode === 'create') {
       try {

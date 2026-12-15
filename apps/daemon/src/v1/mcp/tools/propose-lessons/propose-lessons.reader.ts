@@ -1,4 +1,5 @@
 import type { HostSinkUnavailable } from '../../../agents/services/host-sink.broker';
+import { LESSON_WRITES } from '../../../agents/utils/instruction-policy';
 import { asRecord } from '../../../agents/utils/json-util';
 import {
   type ProposeLessonsCall,
@@ -64,7 +65,7 @@ export function proposeLessonsResultText(
   }
   const noun = outcome.count === 1 ? 'lesson' : 'lessons';
   return {
-    text: `${outcome.count} ${noun} recorded; geniro files the new memory lessons and shows every lesson on the thread's card, where the rest wait for the user. Reply in one or two sentences; do not repeat them.`,
+    text: `${outcome.count} ${noun} recorded. ${LESSON_WRITES} Reply in one or two sentences; do not repeat them.`,
     isError: false,
   };
 }

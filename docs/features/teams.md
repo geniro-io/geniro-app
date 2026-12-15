@@ -2,6 +2,8 @@
 
 A team is a set of **members**, each one agent with its own CLI, model and profile. Pick who handles your first message, press run, and that member leads: it calls the others as the work needs them. Teams are plain `*.team.yaml` files you can export, review and share.
 
+**Keep teams reusable.** Give each shared rule one block addressed to its readers. A project can add a different way of working for the team or one member. These additions apply alongside the team’s own rules, even when block IDs match. Geniro checks for new identical blocks with the same audience when saving.
+
 ```mermaid
 flowchart LR
   T(["▶ You: ship dark mode"]) --> M["🧠 Manager<br/>Claude Code · leads"]

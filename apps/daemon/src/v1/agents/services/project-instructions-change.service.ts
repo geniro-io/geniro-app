@@ -1,11 +1,12 @@
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import {
   BadRequestException,
   ConflictException,
   NotFoundException,
 } from '@packages/common';
 
+import { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import type {
   ProjectInstructionBlock,
   ProjectWire,
@@ -88,6 +89,7 @@ export class ProjectInstructionsChangeService {
     private readonly runDao: RunDao,
     private readonly projectScope: ProjectScopeService,
     private readonly projects: ProjectsService,
+    @Optional() private readonly knowledge?: KnowledgeService,
   ) {}
 
   async save(
@@ -112,6 +114,7 @@ export class ProjectInstructionsChangeService {
         apply,
         change.ids,
         em,
+        this.knowledge,
       )) ??
       (await this.refuseOtherProject(change, apply, em));
     if (refusal !== null) {
@@ -279,6 +282,19 @@ export class ProjectInstructionsChangeService {
     change: HostProjectInstructions,
   ): Promise<HostProjectInstructionsOutcome> {
     try {
+      if (change.cardSeq !== null && this.knowledge) {
+        const problem = await moveOrderRefusal(
+          this.itemDao,
+          chatRunId,
+          { cardSeq: change.cardSeq },
+          change.ids,
+          this.em.fork(),
+          this.knowledge,
+        );
+        if (problem) {
+          return { status: 'stale', reason: problem.message };
+        }
+      }
       const saved = await this.projects.update(
         change.projectId,
         {

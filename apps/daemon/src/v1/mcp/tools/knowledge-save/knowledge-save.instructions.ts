@@ -3,10 +3,18 @@ import {
   HOST_MEMORY_SAVE_TOOL,
   HOST_RECOMMENDATION_MARKS_TOOL,
 } from '../../../agents/chat.types';
+import {
+  BEFORE_WRITING,
+  PLACEMENT,
+} from '../../../agents/utils/instruction-policy';
 
 /** What a model reads about `knowledge_save`. */
 export function knowledgeSaveInstructions(): string {
   return (
+    PLACEMENT.knowledge +
+    ' ' +
+    BEFORE_WRITING +
+    ' ' +
     'Propose a new knowledge document, or a change to one, for the user to keep: a guide, recipe or checklist ' +
     'worth more than a note. With no handle it creates one and takes title, whenToRead (one line saying when ' +
     "the document helps, not what it holds) and body; it is filed in this run's project, else its team, else Global, " +

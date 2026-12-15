@@ -104,6 +104,27 @@ describe('KnowledgeService', () => {
     await orm.close();
   });
 
+  it('requires the approved destination to remain readable with the same content', async () => {
+    const made = applied(await service.create(doc({ place: 'project:p1' })));
+    const write = {
+      ...doc({ place: 'project:p1' }),
+      kind: 'add' as const,
+      reason: 'Move',
+    };
+    expect(await service.destinationAvailable(write, IN_P1)).toBe(true);
+    expect(await service.destinationAvailable(write, NOWHERE)).toBe(false);
+    expect(
+      await service.destinationAvailable(
+        { ...write, body: 'Other steps' },
+        IN_P1,
+      ),
+    ).toBe(false);
+    expect(
+      await service.create(doc({ place: 'project:p1' }), 'lesson'),
+    ).toMatchObject({ kind: 'refused', code: 'INVALID_DOCUMENT' });
+    await service.setStatus(made.id, 'archived');
+    expect(await service.destinationAvailable(write, IN_P1)).toBe(false);
+  });
   describe('handles', () => {
     it('keeps one handle per place and refuses a duplicate in Global', async () => {
       applied(await service.create(doc({ handle: 'release' })));
@@ -115,6 +136,20 @@ describe('KnowledgeService', () => {
       );
     });
 
+    it('stops an agent creating a second copy in the same place', async () => {
+      applied(await service.create(doc()));
+      const { title, body, whenToRead } = doc();
+      const repeated = await service.save(
+        AGENT,
+        { title, body, whenToRead, reason: 'Again' },
+        NOWHERE,
+      );
+      expect(repeated).toMatchObject({
+        kind: 'refused',
+        code: 'INVALID_DOCUMENT',
+      });
+      expect((await service.list({})).documents).toHaveLength(1);
+    });
     it('derives a free handle from the title when none is given', async () => {
       const first = applied(await service.create(doc()));
       const second = applied(await service.create(doc()));

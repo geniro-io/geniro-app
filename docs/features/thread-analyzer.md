@@ -11,6 +11,10 @@ The analysis opens as an ordinary chat in Chats, in the **System** section at th
 
 On a team, **Analyze & improve** reads the runs of the period you pick together, and says before you start how many runs that period holds and how many it will read. It can open any other run of that team, archived ones too, when a question needs it, so you pay only for what it reads. The card opens with what Geniro measured over them: time and cost per run, failed turns, and each agent's share of the working time with its model and cost per run. Then it names what costs the most and why, next to the measured figures of the agent at fault, and says how each member did: its usefulness and quality marks, its verdict, and the fixes that carry the verdict out. An analysis of one team run marks its members too, as the thin sample one run is.
 
+**Instruction Health** in System Analysis looks for growing instruction sets, repeated rules and lessons that may have gone to the wrong audience. Growth compares stored text from the first and last sampled starts for the same project, team and agent during the period. It is measured in characters. It does not estimate cost. A small sample can leave nothing to compare. A document that nobody opened recently can still be important.
+
+Team analysis checks what each member received in a run, including the project’s additions, alongside the current shared team. Review a suspected duplicate before removing it. A specific exception or a safety rule can belong in both contexts.
+
 ![A team analysis's members section: the writer marked keep (usefulness 5, quality 5); the reviewer marked keep (usefulness 3, quality 5); and an Echo member that only repeats the writer's draft marked usefulness 1 with the verdict Remove, carried out by W-1, applied](../screenshots/member-assessments.png)
 
 ![A team analysis over two runs: 45 seconds and $0.62 per run, the drafter agent taking 73% of the agents' time at $0.39 per run, and two numbered causes — a pointless search and rewrite pass, and a leak the checker catches but nobody fixes — each with the fixes that address it](../screenshots/workflow-analysis.png)

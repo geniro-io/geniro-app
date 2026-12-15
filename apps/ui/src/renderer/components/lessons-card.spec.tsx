@@ -658,7 +658,7 @@ describe('LessonsCard — the target a waiting lesson goes to', () => {
     ).toBe(false);
   });
 
-  it('never selects a target the thread has no place for: it falls back to memory and names the proposed one as unavailable', async () => {
+  it('requires an explicit choice before an unavailable project lesson can go to global memory', async () => {
     const onSave = vi.fn(async () => undefined);
     const el = await render({
       lessons: [LESSON_PROJECT_RULE],
@@ -667,7 +667,8 @@ describe('LessonsCard — the target a waiting lesson goes to', () => {
     });
 
     expect(primaryButton(el).textContent).toBe('Save');
-    expect(shownText(el)).toContain('Memory · global');
+    expect(primaryButton(el).disabled).toBe(true);
+    expect(onSave).not.toHaveBeenCalled();
     expect(shownText(el)).toContain(
       'Proposed for Project instructions, which is unavailable: this thread belongs to no project.',
     );
@@ -675,7 +676,7 @@ describe('LessonsCard — the target a waiting lesson goes to', () => {
     expect(
       (optionNamed('Project instructions') as HTMLButtonElement).disabled,
     ).toBe(true);
-    await press(targetTrigger(el));
+    await press(optionNamed('Memory · global'));
     await press(primaryButton(el));
 
     expect(onSave).toHaveBeenCalledWith(LESSON_PROJECT_RULE.id, {
@@ -721,6 +722,42 @@ describe('LessonsCard — the target a waiting lesson goes to', () => {
     expect(readDocuments).not.toHaveBeenCalled();
   });
 
+  it('distinguishes the same document handle in the project and the team', async () => {
+    const onSave = vi.fn(async () => undefined);
+    const readDocuments = vi.fn(async () => PROJECT_DOCUMENTS);
+    const el = await render({
+      lessons: [LESSON_KNOWLEDGE_PROCEDURE],
+      places: { ...PROJECT_PLACES, teamSlug: 'builders' },
+      readDocuments,
+      onSave,
+    });
+    await act(async () => {
+      targetTrigger(el).dispatchEvent(
+        new Event('pointerdown', { bubbles: true }),
+      );
+    });
+    expect(readDocuments).toHaveBeenCalledWith('builders', 'team');
+    await press(targetTrigger(el));
+    await press(optionNamed('Team · k-release'));
+    await press(primaryButton(el));
+    expect(onSave).toHaveBeenCalledWith(LESSON_KNOWLEDGE_PROCEDURE.id, {
+      target: { kind: 'knowledge', place: 'team', handle: 'k-release' },
+    });
+  });
+  it('saves an exception for one member only in the project', async () => {
+    const onSave = vi.fn(async () => undefined);
+    const el = await render({
+      lessons: [LESSON_MEMBER_RULE],
+      places: { ...PROJECT_PLACES, teamSlug: 'builders', overlay: true },
+      onSave,
+    });
+    await press(targetTrigger(el));
+    await press(optionNamed('This project · Reviewer'));
+    await press(primaryButton(el));
+    expect(onSave).toHaveBeenCalledWith(LESSON_MEMBER_RULE.id, {
+      target: { kind: 'overlay_instructions', memberId: 'member-reviewer' },
+    });
+  });
   it('lists a project document in the picker, and saves the lesson to it', async () => {
     const onSave = vi.fn(async () => undefined);
     const el = await render({

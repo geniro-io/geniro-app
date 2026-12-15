@@ -111,6 +111,7 @@ import type { NodeStateDao } from '../dao/node-state.dao';
 import type { RunDao } from '../dao/run.dao';
 import type { WallTurnDao } from '../dao/wall-turn.dao';
 import { LEFT_RUNNING_COMMAND_MAX } from '../utils/command-text';
+import { spendOnlyUsage } from '../utils/fold-turn-complete';
 import { hostPluginResultText } from '../utils/host-plugin';
 import {
   HOST_MCP_SERVER_NAME,
@@ -10743,6 +10744,26 @@ describe('ChatService', () => {
           .filter((event) => event.runId === run.id)
           .map((event) => event.status),
       ).not.toContain('cancelled');
+    });
+
+    it('keeps what the turn spent, on a row nothing reads as a Stop', async () => {
+      const { service, runDao, itemDao, registry, claude } = setup();
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await service.sendMessage(run.id, 'go');
+      await drain();
+
+      service.beforeApplicationShutdown();
+      claude.emit({ type: 'turn_cancelled', usage: spendOnlyUsage(20, null) });
+      await registry.onApplicationShutdown();
+      await drain();
+
+      const row = itemDao.items.find((item) => item.kind === 'turn_cancelled');
+      expect(JSON.parse(row!.payload)).toMatchObject({
+        usage: { costUsd: 20 },
+        continues: true,
+        insideTurn: true,
+      });
+      expect((await runDao.getById(run.id))?.status).toBe('running');
     });
 
     it('still writes `cancelled` for a Stop pressed just before the quit', async () => {

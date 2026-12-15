@@ -41,6 +41,7 @@ import {
   usageRequestLine,
 } from './utils/claude-plan-limits.utils';
 import { ClaudeQuestionLeadIn } from './utils/claude-question-lead-in.utils';
+import type { ClaudeSessionCostLedger } from './utils/claude-usage.utils';
 
 /** The one cost question in flight, and what its answer is for. */
 interface CostAsk {
@@ -72,6 +73,8 @@ export interface ClaudeTurnDriverDeps {
   delegateSettler?: ClaudeDelegateSettler;
   /** The id this process's session was opened under, announced at its start. */
   assignedSessionId?: string | null;
+  /** What bills this session's `result` lines, told of money filed without one. */
+  spend?: Pick<ClaudeSessionCostLedger, 'noteMeasured' | 'noteRecorded'>;
   /** Injected so a spec can run the gate's whole loop in no wall-clock time. */
   now?: () => number;
   delay?: (ms: number) => Promise<void>;
@@ -678,6 +681,17 @@ export class ClaudeTurnDriver implements TurnDriver {
   private costReported = false;
   /** The CLI said it cannot answer — stop asking for the life of the process. */
   private costRefused = false;
+  private sessionId: string | null = null;
+
+  onSpendRecorded(costUsd: number): void {
+    this.costReported = false;
+    if (this.costBaseline !== null) {
+      this.costBaseline += costUsd;
+    }
+    if (this.sessionId !== null) {
+      this.deps.spend?.noteRecorded(this.sessionId, costUsd);
+    }
+  }
 
   /**
    * Ask what the turn has cost so far, on the lines where the answer can have
@@ -715,6 +729,9 @@ export class ClaudeTurnDriver implements TurnDriver {
       return [{ type: 'cost_progress', costUsd: 0 }];
     }
     const opensTurn = line.type === 'system' && line.subtype === 'init';
+    if (opensTurn && typeof line.session_id === 'string') {
+      this.sessionId = line.session_id;
+    }
     if (opensTurn && this.costBaseline === null) {
       this.askCost('baseline');
       return [];
@@ -793,6 +810,9 @@ export class ClaudeTurnDriver implements TurnDriver {
     const costUsd = Math.max(0, reply - this.costBaseline);
     if (costUsd > 0) {
       this.costReported = true;
+      if (this.sessionId !== null) {
+        this.deps.spend?.noteMeasured(this.sessionId, costUsd);
+      }
     }
     return [{ type: 'cost_progress', costUsd }];
   }

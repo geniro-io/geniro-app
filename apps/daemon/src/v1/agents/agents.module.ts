@@ -125,6 +125,7 @@ import { HeldWorkService } from './services/held-work.service';
 import { HostToolResultLedger } from './services/host-tool-result.ledger';
 import { HostWakeBus } from './services/host-wake.bus';
 import { HostWakeChatDelivery } from './services/host-wake-chat-delivery.service';
+import { InterruptedSpendService } from './services/interrupted-spend.service';
 import { ItemCallIndexService } from './services/item-call-index.service';
 import { ItemSeqAllocator } from './services/item-seq.allocator';
 import { KnowledgeItemsService } from './services/knowledge-items.service';
@@ -592,6 +593,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     PartialStreamService,
     // The live plane's durable halves — `Run.unrecordedSpend` and `Run.delegateSpend`.
     UnrecordedSpendStore,
+    InterruptedSpendService,
     DelegateSpendStore,
     PromptCacheKeepAliveService,
     ProcessRegistry,

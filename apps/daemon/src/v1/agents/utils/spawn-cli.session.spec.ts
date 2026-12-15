@@ -231,6 +231,7 @@ function openSession(
   child?: Parameters<typeof fakeSpawn>[0],
   logger?: SessionLogger,
   onBetweenTurnEvent?: (event: AgentEvent) => void,
+  onSpendRecorded?: (costUsd: number) => void,
 ) {
   const { spawn, child: c, captured } = fakeSpawn(child);
   const session = runCliSession({
@@ -242,6 +243,7 @@ function openSession(
     spawn,
     logger,
     onBetweenTurnEvent,
+    onSpendRecorded,
     // Never the machine's real table: a fake pid may name a real process.
     listProcessGroups: () => Promise.resolve(null),
   });
@@ -258,6 +260,111 @@ function line(
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe('what a turn spent past its last result', () => {
+  const liveNow = (events: readonly AgentEvent[]): number | undefined =>
+    events.findLast((e) => e.type === 'cost_progress')?.costUsd;
+
+  it.each([
+    ['a Stop', true, 'turn_cancelled'],
+    ['a kill from outside', false, 'error'],
+  ] as const)(
+    'is on the row of a turn cut off by %s, and told to the driver',
+    async (_, stopped, kind) => {
+      const events: AgentEvent[] = [];
+      const recorded: number[] = [];
+      const { session, child } = openSession(
+        undefined,
+        undefined,
+        undefined,
+        (costUsd) => recorded.push(costUsd),
+      );
+      const handle = session.startTurn({ onEvent: (e) => events.push(e) });
+      line(child, { live: 20, liveEstimated: 5 });
+      if (stopped) {
+        handle?.cancel();
+      }
+      child.emit('close', null, 'SIGTERM');
+      await handle?.done;
+
+      expect(liveNow(events)).toBe(0);
+      expect(events.at(-1)).toMatchObject({
+        type: kind,
+        usage: { costUsd: 20, estimatedCostUsd: 5 },
+      });
+      expect(recorded).toEqual([20]);
+    },
+  );
+
+  it('is added to a held result the turn settles on', async () => {
+    const events: AgentEvent[] = [];
+    const recorded: number[] = [];
+    const { session, child } = openSession(
+      undefined,
+      undefined,
+      undefined,
+      (costUsd) => recorded.push(costUsd),
+    );
+    const handle = session.startTurn({ onEvent: (e) => events.push(e) });
+    line(child, { work: 'task-1', phase: 'started', unit: 'agent' });
+    line(child, { live: 0 });
+    line(child, { done: true, cost: 1.25 });
+    line(child, { live: 0.5 });
+    line(child, { work: 'task-1', phase: 'settled', unit: 'agent' });
+    line(child, { state: 'idle' });
+    await handle?.done;
+
+    expect(events.at(-1)).toMatchObject({
+      type: 'turn_complete',
+      usage: { costUsd: 1.75 },
+    });
+    expect(recorded).toEqual([0.5]);
+  });
+
+  it('is filed when the process dies in a stretch the CLI opened by itself', async () => {
+    const between: AgentEvent[] = [];
+    const recorded: number[] = [];
+    const { session, child } = openSession(
+      undefined,
+      undefined,
+      (e) => between.push(e),
+      (costUsd) => recorded.push(costUsd),
+    );
+    const handle = session.startTurn({ onEvent: () => undefined });
+    line(child, { done: true });
+    await handle?.done;
+    line(child, { says: 'a background task reported' });
+    line(child, { live: 3 });
+    child.emit('close', null, 'SIGTERM');
+
+    expect(liveNow(between)).toBe(0);
+    expect(between.at(-1)).toMatchObject({
+      type: 'turn_complete',
+      insideTurn: true,
+      usage: { costUsd: 3 },
+    });
+    expect(recorded).toEqual([3]);
+  });
+
+  it('is nobody’s to tell when the result recorded it', async () => {
+    const events: AgentEvent[] = [];
+    const recorded: number[] = [];
+    const { session, child } = openSession(
+      undefined,
+      undefined,
+      undefined,
+      (costUsd) => recorded.push(costUsd),
+    );
+    const handle = session.startTurn({ onEvent: (e) => events.push(e) });
+    line(child, { live: 2 });
+    line(child, { live: 0 });
+    line(child, { done: true, cost: 2.1 });
+    await handle?.done;
+
+    expect(events.at(-1)).toMatchObject({ usage: { costUsd: 2.1 } });
+    expect(recorded).toEqual([]);
+  });
 });
 
 describe('a run-scoped session outlives its turns', () => {
@@ -3849,6 +3956,8 @@ describe('a turn whose background work outlives its result', () => {
       expect(live()).toBeCloseTo(1.65);
 
       await reportAndGoIdle(child, 'task-1');
+      // A driver takes its figure down at the result, ahead of the row.
+      line(child, { live: 0 });
       line(child, { done: true, cost: 0.5 });
       expect(live()).toBe(0);
       expect(

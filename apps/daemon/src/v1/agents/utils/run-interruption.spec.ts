@@ -10,6 +10,8 @@ import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { Item } from '../../runs/entity/item.entity';
 import type { ItemKind } from '../../runs/runs.types';
 import { ItemDao } from '../dao/item.dao';
+import { spendOnlyUsage } from './fold-turn-complete';
+import { interruptedSpendPayload } from './interrupted-spend';
 import { callsClosedBy, interruptionOf } from './run-interruption';
 
 describe('run-interruption (in-memory sqlite)', () => {
@@ -59,6 +61,24 @@ describe('run-interruption (in-memory sqlite)', () => {
     em = orm.em.fork();
     itemDao = new ItemDao(em);
     seq = 0;
+  });
+
+  it('looks past the row holding what the cut-off turn had spent', async () => {
+    await interrupted('crash');
+    await row(
+      'turn_cancelled',
+      interruptedSpendPayload(spendOnlyUsage(20, null), {
+        memberId: null,
+        callId: null,
+      }),
+    );
+    expect(await interruptionOf(itemDao, 'run-1', em)).toEqual({
+      cause: 'crash',
+      seq: 1,
+    });
+
+    await row('turn_cancelled', {});
+    expect(await interruptionOf(itemDao, 'run-1', em)).toBeNull();
   });
 
   it.each(['quit', 'self-update', 'restart', 'crash'])(

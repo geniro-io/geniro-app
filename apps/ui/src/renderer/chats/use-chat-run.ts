@@ -50,7 +50,7 @@ import {
 import { discardsContextReading } from './compaction-payload';
 import { parkedReason, settleReleasesQueue } from './follow-up-delivery';
 import { isCallRow, mergeAnchorRows } from './history-anchors';
-import type { LiveState } from './live-text';
+import { liveMoneyOf, type LiveState } from './live-text';
 import { readRowsAfter } from './read-rows-after';
 import { readRunById } from './read-run';
 import { createRunCache, type RunCache } from './run-cache';
@@ -3783,8 +3783,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           // from the middle of the conversation would render beneath rows from
           // hours earlier — the same join the append guard refuses. Further
           // deltas are suppressed at the subscription; this clears what was
-          // already there.
-          setLiveText(new Map());
+          // already there — all but what the running turns have spent, which
+          // the header adds to the thread's total from any window.
+          setLiveText(liveMoneyOf);
         } else {
           // Landed on the tail: a live row that arrived during the two reads
           // went with the window this replaced, or was refused by the away

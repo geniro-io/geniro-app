@@ -1290,6 +1290,21 @@ describe('turn_complete — how long the turn worked', () => {
     );
   });
 
+  it('names a turn Geniro’s own stop cut off an interruption, with what it spent', () => {
+    render(
+      <TranscriptItem
+        item={item(
+          'turn_cancelled',
+          { usage: { costUsd: 20 }, continues: true, insideTurn: true },
+          null,
+        )}
+      />,
+    );
+    expect(container.querySelector('[data-slot="turn-end"]')?.textContent).toBe(
+      'Interrupted \u00b7 $20.00',
+    );
+  });
+
   it('marks a cost geniro priced itself as an estimate, and says so on hover', () => {
     render(
       <TranscriptItem

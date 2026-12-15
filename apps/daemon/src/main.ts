@@ -36,6 +36,7 @@ import { AgentAdapterRegistry } from './v1/agents/services/agent-adapter.registr
 import { ChatService } from './v1/agents/services/chat.service';
 import { ChatTextIndexService } from './v1/agents/services/chat-text-index.service';
 import { HostWakeChatDelivery } from './v1/agents/services/host-wake-chat-delivery.service';
+import { InterruptedSpendService } from './v1/agents/services/interrupted-spend.service';
 import { ItemCallIndexService } from './v1/agents/services/item-call-index.service';
 import { MonitorChatDelivery } from './v1/agents/services/monitor-chat-delivery.service';
 import { PartialStreamService } from './v1/agents/services/partial-stream.service';
@@ -370,6 +371,10 @@ bootstrapper.addExtension(
         unattended: !environment.standMode,
       });
 
+      // After those closes, whose rows end the turns, and before any turn of
+      // this launch, which drops what its conversation still had outstanding.
+      await app.get(InterruptedSpendService).record();
+
       // Close the background sub-agents, detached commands, command actions
       // and monitors a prior daemon left open: their ordinary writers run
       // in-process, so a SIGKILL leaves them open forever. No session can
@@ -397,10 +402,8 @@ bootstrapper.addExtension(
         await app.get(TeamExecutorService).rehydrateResetWakes();
       }
 
-      // Put back what every agent had spent and no row records yet. Without it
-      // a restart mid-turn made the header read the recorded total as the
-      // whole bill — the money is real, and on the CLI's own ledger, but this
-      // column is the only place geniro still knows it.
+      // Put back what a run copied from another profile had outstanding, so its
+      // header reads what it read there: nothing is written into a copied run.
       await app.get(PartialStreamService).rehydrateUnrecordedSpend();
 
       // Stamp every team run the version ledger does not describe yet,

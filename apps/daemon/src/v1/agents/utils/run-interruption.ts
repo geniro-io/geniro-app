@@ -6,6 +6,7 @@ import {
 } from '../../../utils/stop-cause';
 import type { ItemKind } from '../../runs/runs.types';
 import type { ItemDao } from '../dao/item.dao';
+import { isInterruptedSpendRow } from './interrupted-spend';
 import { asRecord, parseJsonColumn, payloadString } from './json-util';
 import { monitorRowOf } from './monitor-text';
 
@@ -67,7 +68,9 @@ export async function interruptionOf(
       },
       em,
     );
-    const last = rows.find((row) => !isMonitorCutOffRow(row));
+    const last = rows.find(
+      (row) => !isMonitorCutOffRow(row) && !isInterruptedSpendRow(row),
+    );
     if (last !== undefined) {
       if (last.kind !== 'error') {
         return null;

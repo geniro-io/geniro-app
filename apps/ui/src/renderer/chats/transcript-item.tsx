@@ -455,7 +455,11 @@ export const TranscriptItem = memo(function TranscriptItem({
       return item.memberId !== null ? null : (
         <TurnEndLine tone="stopped">
           <TurnEndFigures
-            label="Stopped by you"
+            label={
+              continuesAfterInterrupt(item.payload)
+                ? 'Interrupted'
+                : 'Stopped by you'
+            }
             item={item}
             worked={durations.get(item.id)}
           />

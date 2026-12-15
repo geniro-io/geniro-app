@@ -1178,7 +1178,9 @@ describe('what a running turn has cost so far', () => {
   function costing(writeOk = true) {
     let clock = 0;
     const writes: string[] = [];
+    const spend = { noteMeasured: vi.fn(), noteRecorded: vi.fn() };
     const driver = new ClaudeTurnDriver({
+      spend,
       mapMessage: (obj) =>
         (obj as { type?: unknown }).type === 'result' ? [recorded] : [],
       buildApprovalResponse: () => undefined,
@@ -1204,6 +1206,7 @@ describe('what a running turn has cost so far', () => {
       driver,
       asks,
       lastId,
+      spend,
       at: (ms: number) => {
         clock = ms;
       },
@@ -1282,6 +1285,24 @@ describe('what a running turn has cost so far', () => {
 
     driver.onMessage(assistant);
     expect(asks()).toHaveLength(3);
+  });
+
+  it('measures from past what an ending filed without a result line', () => {
+    const { driver, lastId, at, spend } = costing();
+    driver.onMessage(init);
+    driver.onMessage(costReply(lastId(), 40));
+    driver.onMessage(assistant);
+    driver.onMessage(costReply(lastId(), 60));
+    expect(spend.noteMeasured).toHaveBeenCalledWith('s1', 20);
+
+    driver.onSpendRecorded(20);
+    expect(spend.noteRecorded).toHaveBeenCalledWith('s1', 20);
+
+    at(CLAUDE_LIVE_COST_ASK_INTERVAL_MS);
+    driver.onMessage(assistant);
+    expect(driver.onMessage(costReply(lastId(), 61))).toEqual([
+      { type: 'cost_progress', costUsd: 1 },
+    ]);
   });
 
   it('drops an answer that arrives after its turn closed', () => {

@@ -53,6 +53,7 @@ import {
   ACCOUNT_SIGNED_OUT,
   type AccountSpendQuery,
   type AdapterConfig,
+  type AdapterDaemonDeps,
   type AgentEvent,
   type AgentTurnHandle,
   type AgentTurnInput,
@@ -406,6 +407,116 @@ describe('CursorAcpAdapter spawn', () => {
     // by every local account through `ps`.
     expect(JSON.stringify(captured.args)).not.toContain('secret-token');
     expect(JSON.stringify(captured.args)).not.toContain('ship it');
+  });
+
+  describe('folder trust', () => {
+    function argsIn(
+      cwd: string,
+      userDataDir: string,
+      approvalMode: AgentTurnInput['approvalMode'] = 'ask',
+    ): readonly string[] {
+      const { spawn, captured } = fakeSpawn();
+      new CursorAcpAdapter({
+        vocabularyStore: freshVocabularyStore(),
+        spawn,
+        userDataDir,
+      }).start({ ...BASE, cwd, approvalMode }, () => {});
+      return captured.args ?? [];
+    }
+
+    it('trusts a folder Geniro made, with the flag that trusts and nothing else', () => {
+      const data = mkdtempSync(join(tmpdir(), 'geniro-data-spec-'));
+      dirs.push(data);
+      const worktree = join(data, 'worktrees', 'task-1');
+      mkdirSync(worktree, { recursive: true });
+
+      for (const mode of ['ask', 'acceptEdits', 'plan', 'auto'] as const) {
+        expect(argsIn(worktree, data, mode)).toEqual(['--trust', 'acp']);
+      }
+    });
+
+    it('is told Geniro’s data folder by the daemon', () => {
+      const data = mkdtempSync(join(tmpdir(), 'geniro-data-spec-'));
+      dirs.push(data);
+      const worktree = join(data, 'worktrees', 'task-1');
+      mkdirSync(worktree, { recursive: true });
+      const { spawn, captured } = fakeSpawn();
+      CursorAcpAdapter.forDaemon({
+        userDataDir: data,
+        spawn,
+        logger: () => ({ log() {}, warn() {}, error() {} }),
+        vocabularyStore: freshVocabularyStore(),
+        versions: undefined,
+        processes: undefined,
+        clientVersion: '0.0.0',
+      } as unknown as AdapterDaemonDeps).start(
+        { ...BASE, cwd: worktree },
+        () => {},
+      );
+
+      expect(captured.args).toEqual(['--trust', 'acp']);
+    });
+
+    it('leaves a folder the user chose to the user', () => {
+      const data = mkdtempSync(join(tmpdir(), 'geniro-data-spec-'));
+      const project = mkdtempSync(join(tmpdir(), 'cursor-project-spec-'));
+      dirs.push(data, project);
+
+      expect(argsIn(project, data)).toEqual(['acp']);
+    });
+
+    it('reads the command list in a trusted throwaway folder, under a data dir of its own', async () => {
+      const { spawn, captured, child } = fakeSpawn();
+      const profileDir = mkdtempSync(join(tmpdir(), 'cursor-profiles-spec-'));
+      dirs.push(profileDir);
+      const listed = new CursorAcpAdapter({
+        vocabularyStore: freshVocabularyStore(),
+        spawn,
+        profileDir,
+      }).listReportedCommands();
+
+      expect(captured.args).toEqual(['--trust', 'acp']);
+      expect(captured.env?.CURSOR_DATA_DIR).toBe(
+        captured.env?.CURSOR_CONFIG_DIR,
+      );
+      expect(captured.env?.CURSOR_DATA_DIR?.startsWith(profileDir)).toBe(true);
+
+      child.emit('close', 1, null);
+      await listed;
+    });
+  });
+
+  it('tells the user what to do when the CLI does not trust the folder, with its own words kept beside', () => {
+    const { spawn, child } = fakeSpawn();
+    const events: AgentEvent[] = [];
+    new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      spawn,
+    }).start(BASE, (event) => events.push(event));
+    const said =
+      "Invalid request: Workspace Trust Required: /repo is not trusted. Run 'agent' in this folder interactively to decide, or start the ACP server with --trust, --yolo, or -f if you trust it.";
+    child.stdout.emitData(
+      stdoutLine({ jsonrpc: '2.0', id: 1, result: { protocolVersion: 1 } }),
+    );
+    child.stdout.emitData(
+      stdoutLine({
+        jsonrpc: '2.0',
+        id: 2,
+        error: {
+          code: -32600,
+          message: said,
+          data: { workspacePath: '/repo' },
+        },
+      }),
+    );
+
+    expect(events.filter((event) => event.type === 'error')).toEqual([
+      expect.objectContaining({
+        message:
+          'Cursor does not trust the folder /repo yet, so it did not start there. To allow it, run cd /repo && cursor-agent in Terminal, choose to trust the folder, then try again here.',
+        detail: { cliMessage: said },
+      }),
+    ]);
   });
 
   it('honours the Settings cliPaths override per turn', () => {
@@ -4356,15 +4467,25 @@ describe('CursorAcpAdapter misuse', () => {
      */
     function fakeAcpProbe(stdout: string): {
       groupSpawnFn: typeof spawn;
-      captured: { args?: readonly string[]; stdin: () => string[] };
+      captured: {
+        args?: readonly string[];
+        env?: NodeJS.ProcessEnv;
+        stdin: () => string[];
+      };
     } {
       let child = fakeGroupChild(4242);
       const captured = {
         args: undefined as readonly string[] | undefined,
+        env: undefined as NodeJS.ProcessEnv | undefined,
         stdin: () => child.stdinChunks,
       };
-      const groupSpawnFn = ((_command: string, args: readonly string[]) => {
+      const groupSpawnFn = ((
+        _command: string,
+        args: readonly string[],
+        opts: { env?: NodeJS.ProcessEnv },
+      ) => {
         captured.args = args;
+        captured.env = opts.env;
         child = fakeGroupChild(4242);
         queueMicrotask(() => child.writeStdout(stdout));
         return child.child;
@@ -4405,7 +4526,26 @@ describe('CursorAcpAdapter misuse', () => {
         groupSpawnFn,
       }).listModels({ configDir: null });
 
-      expect(captured.args).toEqual(['acp']);
+      expect(captured.args).toEqual(['--trust', 'acp']);
+      expect(captured.env?.CURSOR_DATA_DIR).toBeDefined();
+      expect(captured.env?.CURSOR_DATA_DIR).toBe(
+        captured.env?.CURSOR_CONFIG_DIR,
+      );
+    });
+
+    it('asks one model’s settings in a trusted throwaway folder too, under a data dir of its own', async () => {
+      const { groupSpawnFn, captured } = fakeAcpProbe(SESSION_REPLY);
+
+      await new CursorAcpAdapter({
+        vocabularyStore: freshVocabularyStore(),
+        groupSpawnFn,
+      }).listModelParameters('auto-smart');
+
+      expect(captured.args).toEqual(['--trust', 'acp']);
+      expect(captured.env?.CURSOR_DATA_DIR).toBeDefined();
+      expect(captured.env?.CURSOR_DATA_DIR).toBe(
+        captured.env?.CURSOR_CONFIG_DIR,
+      );
     });
 
     it('asks a named configuration’s account for its models', async () => {

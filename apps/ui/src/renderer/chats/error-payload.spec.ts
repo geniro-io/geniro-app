@@ -91,6 +91,19 @@ describe('errorFactsOf', () => {
     ).toEqual([{ label: 'exit code', value: '0' }]);
   });
 
+  it('keeps the CLI’s own words beside a sentence geniro wrote for them', () => {
+    expect(
+      errorFactsOf(
+        errorItem({
+          message: 'Cursor does not trust the folder /repo yet.',
+          detail: { cliMessage: 'Workspace Trust Required: /repo' },
+        }),
+      ),
+    ).toEqual([
+      { label: 'agent said', value: 'Workspace Trust Required: /repo' },
+    ]);
+  });
+
   it('says nothing for a failure that reported nothing', () => {
     expect(errorFactsOf(errorItem({ message: 'it broke' }))).toEqual([]);
     expect(errorFactsOf(errorItem({ message: 'x', detail: 'nope' }))).toEqual(

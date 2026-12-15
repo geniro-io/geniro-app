@@ -820,6 +820,8 @@ export interface AgentErrorDetail {
   exitCode?: number;
   /** The signal that killed the process, when one did. */
   signal?: string;
+  /** The CLI's own words, when the message is geniro's sentence for them. */
+  cliMessage?: string;
 }
 
 /**
@@ -3754,10 +3756,11 @@ export interface AgentTurnInput {
    */
   allowUserQuestions?: boolean;
   /**
-   * Trust the turn's cwd without prompting (cursor `--trust`, headless-only).
-   * Needed when the cwd is a daemon-created directory the user never opened —
-   * the MCP-trust probe's temp workspace. User-project turns never set it:
-   * trusting the user's own worktree is the user's decision, not the daemon's.
+   * Trust the turn's cwd without prompting (cursor `--trust`).
+   * Set only for a probe in a throwaway directory the daemon just made, whose
+   * trust goes with it. A user's turn never sets it: an adapter whose CLI asks
+   * trusts the folders geniro made by itself, and any other is the user's
+   * decision.
    */
   trustWorkspace?: boolean;
   /**

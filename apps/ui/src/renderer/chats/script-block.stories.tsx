@@ -179,6 +179,29 @@ export const ErrorWithLine: Story = {
   },
 };
 
+export const AgentCallFailed: Story = {
+  args: {
+    pair: scriptPair(
+      JSON.stringify({
+        logs: [],
+        calls: 1,
+        error: {
+          kind: 'tool',
+          message: JSON.stringify({
+            status: 'error',
+            error:
+              'CALLEE_FAILED[crashed]: Cursor does not trust the folder /Users/you/shop yet, so it did not start there. To allow it, run cd /Users/you/shop && cursor-agent in Terminal, choose to trust the folder, then try again here.',
+          }),
+          line: 1,
+        },
+      }),
+      [],
+      true,
+      'Collect the cleanup report',
+    ),
+  },
+};
+
 export const Waiting: Story = {
   args: {
     pair: scriptPair(

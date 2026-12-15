@@ -3,6 +3,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -114,6 +115,39 @@ describe('seedCursorDataDir', () => {
     ).toBe(true);
     expect(
       lstatSync(join(dir, 'projects', cursorProjectKey(cwd))).isSymbolicLink(),
+    ).toBe(true);
+  });
+
+  it('keeps the trust the user gave a folder above the cwd, and shows no folder they did not trust', () => {
+    const project = temp('cursor-project-');
+    const cwd = join(project, '.claude', 'worktrees', 'task');
+    mkdirSync(join(cwd, '.git'), { recursive: true });
+    const home = temp('cursor-home-');
+    const projects = join(home, '.cursor', 'projects');
+    const trusted = join(projects, cursorProjectKey(project));
+    const untrusted = join(
+      projects,
+      cursorProjectKey(join(project, '.claude', 'worktrees')),
+    );
+    mkdirSync(trusted, { recursive: true });
+    mkdirSync(untrusted);
+    writeFileSync(join(trusted, '.workspace-trusted'), '{}');
+
+    const dir = seedCursorDataDir({
+      baseDir: temp('cursor-base-'),
+      cwd,
+      disabled: ['codegraph'],
+      homeDir: home,
+      env: {},
+    });
+
+    expect(readdirSync(join(dir, 'projects')).sort()).toEqual(
+      [cursorProjectKey(project), cursorProjectKey(cwd)].sort(),
+    );
+    expect(
+      existsSync(
+        join(dir, 'projects', cursorProjectKey(project), '.workspace-trusted'),
+      ),
     ).toBe(true);
   });
 

@@ -85,6 +85,7 @@ export function errorFactsOf(item: ChatItem): ErrorFact[] {
   text('signal', 'signal');
   number('durationMs', 'failed after', 'ms');
   text('sessionId', 'session');
+  text('cliMessage', 'agent said');
   return facts;
 }
 

@@ -172,6 +172,7 @@ import {
   CURSOR_TRANSIENT_FAILURE_PATTERN,
   CURSOR_TRANSIENT_RESUME_DELAYS_MS,
   CURSOR_TRANSIENT_RESUME_MAX_PER_TURN,
+  CURSOR_TRUSTED_ACP_ARGS,
   CURSOR_UNREACHABLE_FAILURE_PATTERN,
   CURSOR_USAGE_MAX_PAGES,
   CURSOR_USAGE_METHOD,
@@ -192,6 +193,10 @@ import {
   readCursorDelegateEnding,
 } from './utils/cursor-delegate-transcript.utils';
 import { cursorDelegateWakePrompt } from './utils/cursor-delegate-wake.utils';
+import {
+  cursorFolderRefusal,
+  isGeniroFolder,
+} from './utils/cursor-folder-trust.utils';
 import {
   readCursorMcpToolCall,
   readCursorMcpToolResult,
@@ -283,6 +288,8 @@ export interface CursorAcpAdapterOptions extends AgentAdapterOptions {
   sessionStoreDir?: string;
   /** The user's home, for reading their `cli-config.json` (test seam). */
   homeDir?: string;
+  /** Geniro's data folder: a turn inside it runs in a folder the CLI is told to trust. */
+  userDataDir?: string;
   /**
    * Where handshake replies survive a daemon restart — see
    * {@link ModelVocabularyStore} and {@link probeModelConfigOptionsShared}.
@@ -347,6 +354,18 @@ export function cursorTurnAsks(
  * rather than once per render.
  */
 const CURSOR_HANDSHAKE_PROBE_TTL_MS = 10 * 60_000;
+
+/**
+ * The environment of a probe session in a throwaway folder. Its data directory
+ * is the probe's own, so the trust `--trust` records goes with the probe
+ * instead of staying in the user's `~/.cursor`.
+ */
+function cursorProbeEnv(profile: string): Record<string, string> {
+  return {
+    [CURSOR_CONFIG_DIR_ENV]: profile,
+    [CURSOR_DATA_DIR_ENV]: profile,
+  };
+}
 
 /**
  * Drives `cursor-agent acp` — Cursor's first-party Agent Client Protocol
@@ -1389,7 +1408,7 @@ export class CursorAcpAdapter extends AgentAdapter {
         ...this.profileSeed(input.configDir),
       });
       const timeoutMs = options.timeoutMs ?? CURSOR_MODEL_PROBE_TIMEOUT_MS;
-      const stdout = await this.runCommand([...CURSOR_ACP_ARGS], {
+      const stdout = await this.runCommand([...CURSOR_TRUSTED_ACP_ARGS], {
         ...options,
         cwd,
         stdinWrites: acpModelProbeFrames({
@@ -1403,7 +1422,7 @@ export class CursorAcpAdapter extends AgentAdapter {
         }),
         settleWhen: acpModelProbeSettled,
         env: {
-          [CURSOR_CONFIG_DIR_ENV]: profile,
+          ...cursorProbeEnv(profile),
           ...this.profileRunEnv(input.configDir),
         },
         timeoutMs,
@@ -1759,7 +1778,7 @@ export class CursorAcpAdapter extends AgentAdapter {
         // The whole mechanism — see the seed's own doc block.
         model,
       });
-      return await this.runCommand([...CURSOR_ACP_ARGS], {
+      return await this.runCommand([...CURSOR_TRUSTED_ACP_ARGS], {
         ...options,
         cwd,
         stdinWrites: acpModelProbeFrames({
@@ -1769,7 +1788,7 @@ export class CursorAcpAdapter extends AgentAdapter {
           clientMeta: CURSOR_ACP_CLIENT_META,
         }),
         settleWhen: acpModelProbeSettled,
-        env: { [CURSOR_CONFIG_DIR_ENV]: profile },
+        env: cursorProbeEnv(profile),
         timeoutMs: options.timeoutMs ?? CURSOR_MODEL_PROBE_TIMEOUT_MS,
       });
     } catch {
@@ -2416,6 +2435,7 @@ export class CursorAcpAdapter extends AgentAdapter {
       clientVersion: deps.clientVersion,
       profileDir: join(deps.userDataDir, CURSOR_PROFILE_DIR_NAME),
       sessionStoreDir: join(deps.userDataDir, CURSOR_SESSION_STORE_DIR_NAME),
+      userDataDir: deps.userDataDir,
       hostToolResults: deps.hostToolResults,
       prices: deps.prices,
       signIns: deps.signIns,
@@ -2427,11 +2447,21 @@ export class CursorAcpAdapter extends AgentAdapter {
     return isSwitchedToGrok(command) ? CURSOR_SWITCHED_TO_GROK_MESSAGE : null;
   }
 
-  protected buildArgs(_input: AgentTurnInput): string[] {
+  protected buildArgs(input: AgentTurnInput): string[] {
     // Every per-turn parameter that has an ACP home (cwd, MCP servers, the
     // prompt, the resumed session, the mode, the model) travels in the protocol
     // instead of argv — which is also what keeps the call token off `ps`.
-    return [...CURSOR_ACP_ARGS];
+    return input.trustWorkspace === true
+      ? [...CURSOR_TRUSTED_ACP_ARGS]
+      : this.acpArgsIn(input.cwd);
+  }
+
+  /** The server's argv for a session in `cwd`: only a folder Geniro made is trusted unasked. */
+  private acpArgsIn(cwd: string): string[] {
+    const { userDataDir } = this.cursorOptions;
+    return userDataDir !== undefined && isGeniroFolder(cwd, userDataDir)
+      ? [...CURSOR_TRUSTED_ACP_ARGS]
+      : [...CURSOR_ACP_ARGS];
   }
 
   /** ACP is a full-duplex dialogue: stdin stays open for the whole turn. */
@@ -3178,6 +3208,9 @@ export class CursorAcpAdapter extends AgentAdapter {
       (server) => server !== input.mcpEndpoint?.serverName,
     );
     let dataDir: string | null = null;
+    if (input.trustWorkspace === true) {
+      this.turnDataDirs.set(input, dir);
+    }
     if (disabled.length > 0 && input.env?.[CURSOR_DATA_DIR_ENV] === undefined) {
       try {
         dataDir = seedCursorDataDir({
@@ -3207,8 +3240,8 @@ export class CursorAcpAdapter extends AgentAdapter {
       this.turnProfiles.delete(input);
       this.turnAccounts.delete(input);
       removeCursorProfile(dir);
+      this.turnDataDirs.delete(input);
       if (dataDir !== null) {
-        this.turnDataDirs.delete(input);
         // `rm -r` unlinks the links and never descends into the real store
         // behind them — the acp-sessions link already rests on that.
         removeCursorProfile(dataDir);
@@ -3439,7 +3472,7 @@ export class CursorAcpAdapter extends AgentAdapter {
         homeDir: this.cursorOptions.homeDir,
         ...this.profileSeed(input.configDir),
       });
-      const stdout = await this.runCommand([...CURSOR_ACP_ARGS], {
+      const stdout = await this.runCommand(this.acpArgsIn(input.cwd), {
         cwd: input.cwd,
         stdinWrites: acpSessionLoadFrames({
           sessionId: input.sessionId,
@@ -3707,6 +3740,7 @@ export class CursorAcpAdapter extends AgentAdapter {
               };
         },
         sessionSavedNothing: (sessionId) => this.sessionSavedNothing(sessionId),
+        folderRefusal: cursorFolderRefusal,
         logger: this.cursorOptions.logger,
       },
       input,

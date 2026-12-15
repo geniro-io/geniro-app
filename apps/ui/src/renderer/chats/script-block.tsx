@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Fragment, useContext } from 'react';
 
+import { CopyableDetails, DetailsToggle } from '../components/error-details';
 import { ShowAllButton } from '../components/show-all';
 import { Button } from '../components/ui/button';
 import { CodeBlock } from '../components/ui/code-block';
@@ -41,6 +42,7 @@ import {
   summarizeScript,
 } from './script-describe';
 import {
+  callFailureReason,
   type ScriptCallState,
   type ScriptCallView,
   type ScriptFailure,
@@ -118,7 +120,12 @@ export function ScriptBlock({
   const hasOutcome =
     issue !== null || summary.refs.length > 0 || summary.note !== null;
   const outcome = hasOutcome ? (
-    <ScriptOutcome summary={summary} issue={issue} view={view} />
+    <ScriptOutcome
+      summary={summary}
+      issue={issue}
+      view={view}
+      memoryKey={memoryKey}
+    />
   ) : undefined;
   const codeFold = useWorkFold({
     memoryKey: memoryKey === undefined ? undefined : `${memoryKey}:code`,
@@ -141,7 +148,7 @@ export function ScriptBlock({
         title={summary.title}
         meta={meta}
         status={view.status}
-        statusTitle={issue ?? undefined}
+        statusTitle={issue?.text}
         summary={outcome}
         memoryKey={memoryKey}
         collapsible
@@ -400,11 +407,18 @@ function ScriptOutcome({
   summary,
   issue,
   view,
+  memoryKey,
 }: {
   summary: ScriptSummary;
-  issue: string | null;
+  issue: ScriptIssue | null;
   view: ScriptView;
+  memoryKey?: string;
 }): React.JSX.Element {
+  const [detailOpen, setDetailOpen] = useThreadFlag(
+    memoryKey === undefined ? undefined : `${memoryKey}:issue`,
+    false,
+  );
+  const detail = issue?.detail ?? null;
   return (
     <span
       data-slot="script-outcome"
@@ -425,9 +439,28 @@ function ScriptOutcome({
               ? 'text-destructive'
               : 'text-muted-foreground',
           )}>
-          {issue}
+          {issue.text}
+          {detail === null ? null : (
+            <>
+              {' '}
+              <DetailsToggle
+                data-slot="script-issue-details"
+                open={detailOpen}
+                onClick={() => setDetailOpen((open) => !open)}
+              />
+            </>
+          )}
         </span>
       )}
+      {detail !== null && detailOpen ? (
+        <div className="min-w-0 basis-full">
+          <CopyableDetails
+            text={detail}
+            slot="script-issue-detail"
+            textClassName="text-[12px]"
+          />
+        </div>
+      ) : null}
     </span>
   );
 }
@@ -692,19 +725,39 @@ function countOf(view: ScriptView): string | null {
     : 'no calls';
 }
 
+interface ScriptIssue {
+  text: string;
+  /** The raw error behind `text`, or null when `text` is all there is. */
+  detail: string | null;
+}
+
 /** Why the script stopped or waits; null when it went through. */
-function issueOf(view: ScriptView): string | null {
+function issueOf(view: ScriptView): ScriptIssue | null {
   const answer = view.answer;
   if (answer !== null) {
     if (view.status === 'waiting' && answer.waiting !== null) {
-      return waitingLine(answer.waiting);
+      return plainIssue(waitingLine(answer.waiting));
     }
     if (answer.error?.kind === 'waiting') {
-      return answer.waiting === null ? null : settledLine(answer.waiting);
+      return answer.waiting === null
+        ? null
+        : plainIssue(settledLine(answer.waiting));
     }
-    return answer.error === null ? null : errorLineOf(answer.error);
+    return answer.error === null ? null : errorIssueOf(answer.error);
   }
-  return view.status === 'error' ? firstLine(view.text) : null;
+  return view.status === 'error' ? plainIssue(firstLine(view.text)) : null;
+}
+
+function plainIssue(text: string | null): ScriptIssue | null {
+  return text === null ? null : { text, detail: null };
+}
+
+function errorIssueOf(error: ScriptFailure): ScriptIssue {
+  const line = errorLineOf(error);
+  const reason = callFailureReason(error.message);
+  return reason === null
+    ? { text: line, detail: null }
+    : { text: reason, detail: line };
 }
 
 function errorLineOf(error: ScriptFailure): string {

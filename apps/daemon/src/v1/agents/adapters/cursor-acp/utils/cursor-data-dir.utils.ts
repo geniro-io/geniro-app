@@ -19,6 +19,7 @@ import {
   CURSOR_PROJECT_STATE_DIRS,
   CURSOR_PROJECT_STATE_FILES,
   CURSOR_PROJECTS_DIR_NAME,
+  CURSOR_TRUST_MARKER_FILE,
 } from '../cursor-acp.const';
 import { cursorProjectKey } from './cursor-delegate-transcript.utils';
 
@@ -102,7 +103,9 @@ function readDisabled(file: string): string[] {
  * exist yet are linked anyway ({@link CURSOR_PROJECT_STATE_FILES} /
  * {@link CURSOR_PROJECT_STATE_DIRS}), so a sign-in refreshed mid-turn lands in
  * the real `mcp-auth.json`. When the cwd is not the project root, its own key
- * is linked whole: nothing there decides which servers load.
+ * is linked whole: nothing there decides which servers load. A folder above it
+ * that the user trusted gets its trust marker alone: the CLI works in a folder
+ * whose parent is trusted, and looks for that in this directory.
  *
  * **Measured** on 2026.10.01-e373342, `cursor-agent mcp list` in this repo
  * (the same `project-paths` call the ACP server makes): under such a directory
@@ -167,6 +170,16 @@ export function seedCursorDataDir(seed: CursorDataDirSeed): string {
     const realCwd = join(realProjects, cwdKey);
     mkdirSync(realCwd, { recursive: true });
     symlinkSync(realCwd, join(projects, cwdKey));
+  }
+  const seeded = new Set([rootKey, cwdKey]);
+  for (let at = dirname(cwd); at !== dirname(at); at = dirname(at)) {
+    const key = cursorProjectKey(at);
+    const marker = join(realProjects, key, CURSOR_TRUST_MARKER_FILE);
+    if (!seeded.has(key) && existsSync(marker)) {
+      seeded.add(key);
+      mkdirSync(join(projects, key));
+      symlinkSync(marker, join(projects, key, CURSOR_TRUST_MARKER_FILE));
+    }
   }
   return dir;
 }

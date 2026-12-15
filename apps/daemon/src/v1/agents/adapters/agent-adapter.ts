@@ -1814,6 +1814,7 @@ export abstract class AgentAdapter {
           prompt: probe.probePrompt,
           cwd,
           isolateMcpServers: true,
+          trustWorkspace: true,
           internalProbe: true,
           // Says what this turn IS, for an adapter whose CLI has to be ASKED
           // for the sentences beside the names — see `commandListProbe`.

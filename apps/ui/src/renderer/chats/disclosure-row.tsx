@@ -211,7 +211,7 @@ function FailureBlock({
           {facts.map((fact) => (
             <Fragment key={fact.label}>
               <dt className="opacity-70">{fact.label}</dt>
-              <dd className="m-0 break-all">{fact.value}</dd>
+              <dd className="m-0 min-w-0 wrap-anywhere">{fact.value}</dd>
             </Fragment>
           ))}
         </dl>
@@ -425,7 +425,7 @@ export function DisclosureRow({
           {facts.map((fact) => (
             <Fragment key={fact.label}>
               <dt className="opacity-70">{fact.label}</dt>
-              <dd className="m-0 break-all">{fact.value}</dd>
+              <dd className="m-0 min-w-0 wrap-anywhere">{fact.value}</dd>
             </Fragment>
           ))}
         </dl>
@@ -451,8 +451,7 @@ export function DisclosureRow({
               // character the line ran out on — the abort sentence wrapped as
               // "interrupted rat / her than refused". `break-words` still
               // breaks a token too long to fit (an id, a URL), which is the
-              // only thing `break-all` was here for. The FACTS table keeps it:
-              // every value there is an id.
+              // only thing `break-all` was here for.
               'm-0 min-w-0 flex-1 overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs',
               // Expanded, the quiet row has to become readable — centred prose
               // one line wide would be unreadable — so the body takes a surface

@@ -484,6 +484,53 @@ describe('ScriptBlock failure', () => {
   });
 });
 
+describe('ScriptBlock agent call failure', () => {
+  const reason =
+    'Cursor does not trust the folder /repo yet, so it did not start there.';
+  const failedWith = (message: string): ToolPair =>
+    scriptPair(
+      JSON.stringify({
+        logs: [],
+        calls: 1,
+        error: { kind: 'tool', message, line: 1 },
+      }),
+      [],
+      { isError: true },
+    );
+
+  it('says why the agent failed, with the raw envelope behind Details', () => {
+    const envelope = JSON.stringify({
+      status: 'error',
+      error: `CALLEE_FAILED[crashed]: ${reason}`,
+      unread_team_notes: 2,
+    });
+    const container = render(<ScriptBlock pair={failedWith(envelope)} />);
+    const issue = container.querySelector('[data-slot="script-issue"]');
+    expect(issue?.textContent).toBe(`${reason} Details`);
+    expect(container.textContent).not.toContain('CALLEE_FAILED');
+
+    const toggle = container.querySelector<HTMLButtonElement>(
+      '[data-slot="script-issue-details"]',
+    );
+    act(() => toggle?.click());
+    expect(
+      container.querySelector('[data-slot="script-issue-detail"]')?.textContent,
+    ).toBe(`tool: ${envelope} (line 1)`);
+  });
+
+  it('keeps a JSON message that is no failed call as it is', () => {
+    const container = render(
+      <ScriptBlock pair={failedWith('{"status":"ok"}')} />,
+    );
+    expect(
+      container.querySelector('[data-slot="script-issue"]')?.textContent,
+    ).toBe('tool: {"status":"ok"} (line 1)');
+    expect(
+      container.querySelector('[data-slot="script-issue-details"]'),
+    ).toBeNull();
+  });
+});
+
 describe('ScriptBlock call rows', () => {
   it('shows each call with a short args line, and its input and response behind the Details toggle', () => {
     const container = render(

@@ -56,7 +56,7 @@ export function ShellIcon({
  * here by construction and was therefore the same mark repeated N times — while
  * the clock beside it is already moving, so nothing about liveness is lost.
  *
- * It owns that clock — see {@link useSecondsTick}. Handed an elapsed number
+ * It owns that clock — see {@link useSecondNow}. Handed an elapsed number
  * from above, every tick would re-render the whole panel, and the panel holds
  * every agent of the run.
  */

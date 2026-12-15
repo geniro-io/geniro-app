@@ -138,7 +138,7 @@ export class ScheduleFireDao extends BaseDao<ScheduleFire> {
     id: string,
     from: ScheduleFireState,
     fields: Partial<
-      Pick<ScheduleFire, 'state' | 'reason' | 'runId' | 'branch'>
+      Pick<ScheduleFire, 'state' | 'reason' | 'detail' | 'runId' | 'branch'>
     >,
   ): Promise<boolean> {
     return (

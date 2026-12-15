@@ -3,6 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConflictException, NotFoundException } from '@packages/common';
 
 import { environment } from '../../../environments';
+import { detailOf } from '../../../utils/error-detail';
 import { RunDao } from '../../agents/dao/run.dao';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { TaskRunsService } from '../../tasks/services/task-runs.service';
@@ -344,6 +345,7 @@ export class ScheduleFiresService {
       await this.fireDao.transition(fireId, 'started', {
         state: 'failed',
         reason: error instanceof Error ? error.message : String(error),
+        detail: detailOf(error),
       });
       await this.countFailure(schedule.id);
       throw error;
@@ -436,6 +438,7 @@ export class ScheduleFiresService {
       dueAt: fire.dueAt.toISOString(),
       state: fire.state,
       reason: fire.reason,
+      detail: fire.detail,
       runId:
         fire.runId !== null && liveRuns.has(fire.runId) ? fire.runId : null,
       branch: fire.branch,

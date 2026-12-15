@@ -6,6 +6,7 @@ import {
   type Settings,
   type TaskRunStartResult,
 } from '../shared/contracts';
+import { detailOfFields } from '../shared/error-detail';
 import { gitFailureLine } from './git-failure';
 
 /** How long any one daemon call may take before its caller gives up on it. */
@@ -360,6 +361,18 @@ function sentenceOf(error: unknown): string {
     : messageOf(error);
 }
 
+/**
+ * What the daemon is told about a refused start: the log line of the refusal,
+ * then the text behind its sentence (the file and the parser's first line)
+ * when it sent one, so the manager's wake and the fire's history keep both.
+ */
+export function refusalLineOf(error: unknown): string {
+  const line = messageOf(error);
+  return error instanceof DaemonRefusal && error.technical !== null
+    ? `${line}\n${error.technical}`
+    : line;
+}
+
 /** Tell the daemon a card's worktree could not be made or its start refused. */
 export async function reportFailure(
   deps: Pick<RunStartDeps, 'fetchTimeoutMs'>,
@@ -550,10 +563,6 @@ async function refusalOf(
  * are read as well, the exception's own field names. A body that is not the
  * expected shape falls back to its own text, trimmed to something a log line
  * can hold.
- *
- * TWIN PARSER: `namingBroken` in
- * apps/daemon/src/v1/teams/services/team-overlay.service.ts, which writes the
- * `detail` field.
  */
 function bodyOf(body: string): {
   detail: string;
@@ -586,7 +595,7 @@ function bodyOf(body: string): {
           detail: code === null ? message : `${code} — ${message}`,
           code,
           reason: message,
-          technical: technicalOf(row.fields),
+          technical: detailOfFields(row.fields),
         };
       }
     }
@@ -602,15 +611,4 @@ function bodyOf(body: string): {
     reason: null,
     technical: null,
   };
-}
-
-function technicalOf(fields: unknown): string | null {
-  const found = Array.isArray(fields)
-    ? fields.find(
-        (field): field is { message: string } =>
-          (field as { name?: unknown } | null)?.name === 'detail' &&
-          typeof (field as { message?: unknown }).message === 'string',
-      )
-    : undefined;
-  return found?.message ?? null;
 }

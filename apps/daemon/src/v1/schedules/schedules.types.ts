@@ -141,6 +141,12 @@ export const ScheduleFireWireSchema = z
     dueAt: z.string(),
     state: ScheduleFireStateSchema,
     reason: z.string().nullable(),
+    detail: z
+      .string()
+      .nullable()
+      .describe(
+        'The technical text behind the reason, for a Details press; null when there is none',
+      ),
     runId: z
       .string()
       .nullable()

@@ -20903,6 +20903,12 @@ export interface ScheduleFire {
      * @type {string}
      * @memberof ScheduleFire
      */
+    detail: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleFire
+     */
     runId: string | null;
     /**
      * 

@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../shared/contracts';
-import { type RunStartDeps, startCardPress } from './task-run-start';
+import {
+  DaemonRefusal,
+  refusalLineOf,
+  type RunStartDeps,
+  startCardPress,
+} from './task-run-start';
 
 const handle: DaemonHandle = {
   host: '127.0.0.1',
@@ -244,7 +249,7 @@ describe('startCardPress', () => {
         body: JSON.stringify({
           statusCode: 400,
           code: 'TEAM_OVERLAY_UNREADABLE',
-          message: 'Project “Web”: the settings for team “Dev” can’t be read.',
+          message: 'Project “Web”: team “Dev” settings can’t be read.',
           fields: [
             {
               name: 'detail',
@@ -265,7 +270,7 @@ describe('startCardPress', () => {
 
     expect(result).toEqual({
       ok: false,
-      error: 'Project “Web”: the settings for team “Dev” can’t be read.',
+      error: 'Project “Web”: team “Dev” settings can’t be read.',
       detail: '~/overlays/dev/p1.overlay.yaml\nYAML parse error: x',
     });
   });
@@ -533,5 +538,28 @@ describe('startCardPress', () => {
     });
     expect(d.gitStamp).toHaveBeenCalledWith('/wt/t1');
     expect(starts[0]).toMatchObject({ branch: 'geniro/task-t1' });
+  });
+});
+
+describe('refusalLineOf', () => {
+  it('puts the text behind a refusal’s sentence on the lines after the log line', () => {
+    const refusal = new DaemonRefusal(
+      'POST /v1/tasks/t1/runs answered 400: TEAM_OVERLAY_UNREADABLE — Project “Web”: team “Dev” settings can’t be read.',
+      400,
+      'TEAM_OVERLAY_UNREADABLE',
+      'Project “Web”: team “Dev” settings can’t be read.',
+      '~/overlays/dev/p1.overlay.yaml\nYAML parse error: x',
+    );
+
+    expect(refusalLineOf(refusal)).toBe(
+      'POST /v1/tasks/t1/runs answered 400: TEAM_OVERLAY_UNREADABLE — Project “Web”: team “Dev” settings can’t be read.\n~/overlays/dev/p1.overlay.yaml\nYAML parse error: x',
+    );
+  });
+
+  it('is the plain log line for a refusal with no text behind it and for any other error', () => {
+    expect(
+      refusalLineOf(new DaemonRefusal('POST /x answered 400', 400, null)),
+    ).toBe('POST /x answered 400');
+    expect(refusalLineOf(new Error('boom'))).toBe('boom');
   });
 });

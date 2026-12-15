@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { BaseException, NotFoundException } from '@packages/common';
 
+import { detailField, detailOf } from '../../../utils/error-detail';
 import { clipCardText } from '../../agents/utils/resource-card-values';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
@@ -156,10 +157,11 @@ export class TeamOverlayService
         error instanceof BaseException &&
         error.errorCode.startsWith('TEAM_OVERLAY_')
       ) {
-        const detail = error.data.fields?.find(
-          (field) => field.name === 'detail',
-        )?.message;
-        return { reason: error.message, ...(detail ? { detail } : {}) };
+        const detail = detailOf(error);
+        return {
+          reason: error.message,
+          ...(detail === null ? {} : { detail }),
+        };
       }
       throw error;
     }
@@ -641,9 +643,6 @@ export class TeamOverlayService
    * A project's overlay that cannot be read or applied, told in one short
    * sentence naming the project and team. The file to fix and the first line
    * of why go beside it, in the error's `detail` field.
-   *
-   * TWIN PARSER: `bodyOf` in apps/ui/src/main/task-run-start.ts and
-   * `daemonErrorTechnical` in apps/ui/src/renderer/daemon-api.ts.
    */
   private async namingBroken<T>(
     slug: string,
@@ -665,11 +664,9 @@ export class TeamOverlayService
       throw new BaseException(error.errorCode, 400, {
         description: `Project “${clipCardText(name, SENTENCE_NAME_MAX)}”: team “${clipCardText(teamName, SENTENCE_NAME_MAX)}” settings can’t be ${verb}.`,
         fields: [
-          {
-            name: 'detail',
-            path: 'detail',
-            message: `${underHome(this.overlays.pathOf(slug, projectId))}\n${firstLineOf(error.message)}`,
-          },
+          detailField(
+            `${underHome(this.overlays.pathOf(slug, projectId))}\n${firstLineOf(error.message)}`,
+          ),
         ],
       });
     }

@@ -1,4 +1,5 @@
 import type { DaemonHandle } from '../shared/contracts';
+import { detailOfFields } from '../shared/error-detail';
 import {
   AgentsApi,
   BackgroundJobsApi,
@@ -327,21 +328,9 @@ function errorEnvelope(err: unknown): Record<string, unknown> | null {
 /**
  * The technical text the daemon sends beside a refusal's sentence, for a
  * Details press; null when it sent none.
- *
- * TWIN PARSER: `namingBroken` in
- * apps/daemon/src/v1/teams/services/team-overlay.service.ts, which writes the
- * `detail` field.
  */
 export function daemonErrorTechnical(err: unknown): string | null {
-  const fields = errorEnvelope(err)?.fields;
-  const found = Array.isArray(fields)
-    ? fields.find(
-        (field): field is { message: string } =>
-          (field as { name?: unknown } | null)?.name === 'detail' &&
-          typeof (field as { message?: unknown }).message === 'string',
-      )
-    : undefined;
-  return found?.message ?? null;
+  return detailOfFields(errorEnvelope(err)?.fields);
 }
 
 /**

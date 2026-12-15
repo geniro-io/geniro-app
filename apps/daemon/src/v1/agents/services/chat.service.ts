@@ -4740,6 +4740,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // A kept process can be running a continuation with no registered turn,
     // or waiting for a delegate to wake it. Stop must end that work too.
     this.closeStoppedSession(runId);
+    await this.fileUnfinishedMessage(em, runId);
     const writingStatus = this.statusWrites.get(runId);
     if (writingStatus) {
       // An off-turn write can already be in the database when Stop closes
@@ -4782,8 +4783,52 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     this.clearDelegateLease(runId);
     this.offTurnRuns.delete(runId);
     this.offTurnSignalClaims.delete(runId);
-    this.partials.retire(runId, SINGLE_AGENT_NODE, null);
     this.sessions.close(runId, 'its turn was stopped', 'user-stop');
+  }
+
+  /**
+   * File the words the user watched being written that no message covers, so a
+   * replay shows the same transcript they saw.
+   */
+  private async persistPartialTail(
+    em: EntityManager,
+    runId: string,
+    tail: string | null,
+  ): Promise<void> {
+    if (tail === null) {
+      return;
+    }
+    try {
+      await this.persist(
+        em,
+        runId,
+        await this.seqs.reserve(runId),
+        'message',
+        'assistant',
+        { text: tail, partial: true },
+      );
+    } catch (err) {
+      this.logger.error(
+        `run ${runId} partial-text flush failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  /**
+   * File the live tail ahead of an ending. The row lands before the live copy
+   * goes, so the words never leave the screen, and the owner's spend stays up:
+   * the ending's own row is what takes it down.
+   */
+  private async fileUnfinishedMessage(
+    em: EntityManager,
+    runId: string,
+  ): Promise<void> {
+    await this.persistPartialTail(
+      em,
+      runId,
+      this.partials.tailText(runId, SINGLE_AGENT_NODE),
+    );
+    this.partials.retire(runId, SINGLE_AGENT_NODE, null);
   }
 
   private ownsSession(runId: string, session: AgentSession | null): boolean {
@@ -5427,6 +5472,14 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             }
           : mapped.payload,
       );
+      if (
+        terminalStatus(event) !== null &&
+        this.sessions.peek(runId) === null
+      ) {
+        // A process closed mid-stretch bills it on this row, and its own
+        // `cost_progress` zero is no longer read (above).
+        this.partials.retireCost(runId, SINGLE_AGENT_NODE, null);
+      }
       if (endsCliTimedTurn(event)) {
         await this.catchUpHeldWork(runId);
       }
@@ -9184,7 +9237,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               // An approval_request is never terminal — nothing else to do.
               return;
             }
-            if (terminalStatus(event) !== null) {
+            const ending = terminalStatus(event);
+            if (ending !== null && ending !== 'completed') {
+              // Ahead of the ending's own row: the words came first.
+              await this.fileUnfinishedMessage(em, runId);
+            }
+            if (ending !== null) {
               // Consumed by whichever terminal this turn ends on, so a Stop
               // can never outlive the turn it was pressed at.
               const stoppedByUser = this.stopsRequested.delete(runId);
@@ -9575,21 +9633,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // written but that no durable item covers. Persist it once, flagged,
           // so an afterSeq replay shows the same transcript they saw. The only
           // item row the live plane is ever allowed to create.
-          const tail = this.partials.takeTail(runId, SINGLE_AGENT_NODE, null);
-          if (tail !== null) {
-            await this.persist(
-              em,
-              runId,
-              await this.seqs.reserve(runId),
-              'message',
-              'assistant',
-              { text: tail, partial: true },
-            ).catch((err: unknown) => {
-              this.logger.error(
-                `run ${runId} partial-text flush failed: ${err instanceof Error ? err.message : String(err)}`,
-              );
-            });
-          }
+          await this.persistPartialTail(
+            em,
+            runId,
+            this.partials.takeTail(runId, SINGLE_AGENT_NODE, null),
+          );
           this.partials.clearRun(runId);
           // The turn is over, so nothing is being held for anything. Cleared
           // on EVERY settle path (the finalizer runs for a failure and a cancel

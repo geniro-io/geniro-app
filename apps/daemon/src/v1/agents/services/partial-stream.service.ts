@@ -1041,6 +1041,11 @@ export class PartialStreamService {
     }
   }
 
+  /** The words an owner is streaming, left on the plane; null when none. */
+  tailText(runId: string, ownerKey: string): string | null {
+    return this.tails.get(runId)?.get(ownerKey)?.text || null;
+  }
+
   /**
    * Whatever an owner streamed but never got a durable item for — the text to
    * persist as ONE partial-flagged message when a turn cancels or fails. The

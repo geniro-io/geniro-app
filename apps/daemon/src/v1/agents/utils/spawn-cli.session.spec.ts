@@ -1760,6 +1760,29 @@ describe('cancelling a session turn', () => {
       ]);
     });
 
+    it('is reported ahead of the CLI’s own cancel result while the close waits for it', () => {
+      const { session, child } = openSession();
+      const events: AgentEvent[] = [];
+      const handle = session.startTurn({
+        ...consuming(events),
+        closeGraceMs: () => 1000,
+      });
+      handle?.sendUserMessage({
+        text: 'also the docs',
+        images: undefined,
+        deliveryId: 'delivery-1',
+      });
+
+      handle?.cancel();
+      session.close();
+      line(child, { failed: true });
+
+      expect(events.slice(0, 2)).toEqual([
+        { type: 'follow_up_dropped', deliveryIds: ['delivery-1'] },
+        expect.objectContaining({ type: 'turn_cancelled' }),
+      ]);
+    });
+
     it('is not reported for a turn the CLI cancels while its process lives on', () => {
       // claude keeps a queued message across an interrupt and runs it as a
       // turn of its own (probed on 2.1.295) — nothing is lost while it lives.

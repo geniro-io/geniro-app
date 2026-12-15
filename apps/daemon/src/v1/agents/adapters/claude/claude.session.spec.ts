@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FakeChild, fakeSpawn } from '../../__tests__/fake-child';
-import type { AgentTurnInput } from '../adapter.types';
+import type { AgentEvent, AgentTurnInput } from '../adapter.types';
 import { ClaudeAdapter } from './claude.adapter';
 import {
   CLAUDE_BROWSER_TOOLS_OPTION,
   CLAUDE_MCP_READY_POLL_MS,
+  CLAUDE_STOP_CLOSE_GRACE_MS,
 } from './claude.const';
 
 /** A real chat turn: a mode is what keeps stdin — and so the session — open. */
@@ -534,6 +535,174 @@ class McpStatusChild extends FakeChild {
     };
   }
 }
+
+describe('what a stopped claude turn is recorded at', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** A chat turn whose last poll, seconds before Stop, read $7. */
+  async function turnPolledAtSeven() {
+    vi.useFakeTimers();
+    const child = new McpStatusChild([[{ name: 'a', status: 'connected' }]]);
+    const { spawn } = fakeSpawn(child);
+    const between: AgentEvent[] = [];
+    const session = new ClaudeAdapter({ spawn }).startSession(CHAT, {
+      runScoped: true,
+      onBetweenTurnEvent: (event) => between.push(event),
+    });
+    const events: AgentEvent[] = [];
+    const handle = session.startTurn(CHAT, (event) => events.push(event));
+    await vi.advanceTimersByTimeAsync(2 * CLAUDE_MCP_READY_POLL_MS);
+    const say = (line: unknown): void =>
+      child.stdout.emitData(`${JSON.stringify(line)}\n`);
+    const answerCost = (total: number): void => {
+      const ask = child.stdin.written
+        .trim()
+        .split('\n')
+        .map((raw) => JSON.parse(raw) as { request_id?: string })
+        .filter((line) => line.request_id?.includes('cost-'))
+        .at(-1);
+      say({
+        type: 'control_response',
+        response: {
+          subtype: 'success',
+          request_id: ask?.request_id,
+          response: { session: { total_cost_usd: total } },
+        },
+      });
+    };
+    say({ type: 'system', subtype: 'init', session_id: 's1' });
+    answerCost(0);
+    say({ type: 'assistant', session_id: 's1', message: { content: [] } });
+    answerCost(7);
+    return { child, session, handle, events, between, say, answerCost };
+  }
+
+  const cancelledAt = (events: AgentEvent[]): (number | null | undefined)[] =>
+    events.flatMap((event) =>
+      event.type === 'turn_cancelled' ? [event.usage?.costUsd] : [],
+    );
+
+  it('takes the total of the result line the CLI ends on, then ends the process', async () => {
+    const { child, session, handle, events, say } = await turnPolledAtSeven();
+
+    handle?.cancel();
+    session.close('user-stop');
+    expect(child.kills).toBe(0);
+    say({
+      type: 'result',
+      subtype: 'error_during_execution',
+      is_error: true,
+      session_id: 's1',
+      total_cost_usd: 14,
+    });
+    await handle?.done;
+    await Promise.resolve();
+
+    expect(cancelledAt(events)).toEqual([14]);
+    expect(child.kills).toBe(1);
+  });
+
+  it('takes a last reading of a stretch stopped between turns, then ends the process', async () => {
+    const { child, session, handle, say, answerCost, between } =
+      await turnPolledAtSeven();
+    say({
+      type: 'result',
+      is_error: false,
+      result: 'ok',
+      stop_reason: 'end_turn',
+      session_id: 's1',
+      total_cost_usd: 8,
+    });
+    await handle?.done;
+    say({ type: 'system', subtype: 'init', session_id: 's1' });
+    say({
+      type: 'assistant',
+      session_id: 's1',
+      message: { content: [{ type: 'text', text: 'the report is in' }] },
+    });
+    answerCost(9);
+
+    session.close('user-stop');
+    expect(child.kills).toBe(0);
+    say({
+      type: 'assistant',
+      session_id: 's1',
+      message: { content: [{ type: 'text', text: 'finished after Stop' }] },
+    });
+    answerCost(20);
+    expect(child.kills).toBe(1);
+    child.emit('close', null, 'SIGTERM');
+
+    // $8 of the $20 was the turn's own.
+    expect(
+      between.flatMap((event) =>
+        event.type === 'turn_complete' ? [event.usage?.costUsd] : [],
+      ),
+    ).toEqual([12]);
+    expect(
+      between.flatMap((event) => (event.type === 'text' ? [event.text] : [])),
+    ).toEqual(['the report is in']);
+  });
+
+  it('ends the process of a stopped stretch at the grace when the cost is never answered', async () => {
+    const { child, session, handle, say } = await turnPolledAtSeven();
+    say({
+      type: 'result',
+      is_error: false,
+      result: 'ok',
+      stop_reason: 'end_turn',
+      session_id: 's1',
+      total_cost_usd: 8,
+    });
+    await handle?.done;
+    say({
+      type: 'assistant',
+      session_id: 's1',
+      message: { content: [{ type: 'text', text: 'the report is in' }] },
+    });
+
+    session.close('user-stop');
+    await vi.advanceTimersByTimeAsync(CLAUDE_STOP_CLOSE_GRACE_MS - 1);
+    expect(child.kills).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(child.kills).toBe(1);
+  });
+
+  it('ends an idle process at once, with nothing left to bill', async () => {
+    const { child, session, handle, say } = await turnPolledAtSeven();
+    say({
+      type: 'result',
+      is_error: false,
+      result: 'ok',
+      stop_reason: 'end_turn',
+      session_id: 's1',
+      total_cost_usd: 8,
+    });
+    await handle?.done;
+
+    session.close('user-stop');
+
+    expect(child.kills).toBe(1);
+  });
+
+  it('takes the reading asked for at the Stop when the CLI prints no result, and ends the process at the grace', async () => {
+    const { child, session, handle, events, answerCost } =
+      await turnPolledAtSeven();
+
+    handle?.cancel();
+    session.close('user-stop');
+    answerCost(14);
+    await vi.advanceTimersByTimeAsync(CLAUDE_STOP_CLOSE_GRACE_MS - 1);
+    expect(child.kills).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(child.kills).toBe(1);
+    child.emit('close', null, 'SIGTERM');
+
+    expect(cancelledAt(events)).toEqual([14]);
+  });
+});
 
 describe('a claude session holds its first prompt for the MCP servers', () => {
   // The gate's poll gaps run on fake timers, so they never race a real deadline.

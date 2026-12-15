@@ -4202,11 +4202,18 @@ export interface TurnDriver {
   onQuiet?(): AgentEvent[] | null;
   /**
    * How long closing the session should let a STOPPED turn finish before the
-   * process is signalled — for a driver that will only learn a delivered
-   * message's fate from the turn's own end (codex's steer). 0 or undefined =
-   * signal at once.
+   * process is signalled — for a driver that will only learn something from the
+   * turn's own end: a delivered message's fate (codex's steer), what the turn
+   * spent (claude's `result` line). 0 or undefined = signal at once.
    */
   closeGraceMs?(): number;
+  /**
+   * The user stopped a stretch the CLI runs between turns, which no turn's end
+   * will bill: ask what it has spent by now. Answers how long to wait for the
+   * `cost_progress` that brings it before the process is signalled; 0 or
+   * undefined = signal at once.
+   */
+  askFinalSpend?(): number;
   /** Map one parsed stdout line to zero or more normalized events. */
   onMessage(obj: unknown): AgentEvent[];
   /**

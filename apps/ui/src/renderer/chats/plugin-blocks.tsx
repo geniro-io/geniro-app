@@ -1,4 +1,4 @@
-import { Folder, Loader2, MoreHorizontal, RefreshCw } from 'lucide-react';
+import { Folder, MoreHorizontal, RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
@@ -11,6 +11,7 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { PanelSection } from '../components/panel-section';
 import { Button } from '../components/ui/button';
 import { Menu } from '../components/ui/menu';
+import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import {
@@ -376,7 +377,7 @@ export function PluginBlockSection({
               className="flex items-center gap-1.5 text-xs text-muted-foreground">
               {approved ? (
                 <>
-                  <Loader2 aria-hidden className="size-3.5 animate-spin" />
+                  <Spinner className="size-3.5 text-current" />
                   Loading…
                 </>
               ) : (

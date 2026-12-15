@@ -45,7 +45,7 @@ describe('RunningTasks', () => {
     const el = readout(2);
 
     expect(el.textContent).toContain('2 running');
-    expect(el.querySelector('.animate-spin')).not.toBeNull();
+    expect(el.querySelector('[data-slot="spinner"]')).not.toBeNull();
   });
 
   it('spells the singular rather than deriving it', () => {

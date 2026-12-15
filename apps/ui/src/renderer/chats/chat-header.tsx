@@ -50,6 +50,7 @@ import { BottomSheet } from '../components/ui/bottom-sheet';
 import { Button } from '../components/ui/button';
 import { Menu, type MenuGroup, type MenuItem } from '../components/ui/menu';
 import { PaletteDot } from '../components/ui/palette-dot';
+import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useElementSize } from '../components/use-element-size';
@@ -369,6 +370,15 @@ function PillWord({ reading }: { reading: PillReading }): React.ReactNode {
   );
 }
 
+/** The pill's glyph: the spinner while the state works, else its icon. */
+function PillGlyph({ reading }: { reading: PillReading }): React.JSX.Element {
+  const className = cn('size-[12px] shrink-0', reading.glyphClass);
+  if (reading.spin) {
+    return <Spinner className={className} />;
+  }
+  return <reading.icon aria-hidden="true" className={className} />;
+}
+
 /**
  * The status pill: 22px, radius 11, one glyph and one word, the word in ink.
  * The glyph carries the state's colour, the ground carries its soft fill; a
@@ -390,7 +400,6 @@ function ThreadStatusPill({
   /** Its short word at every width, where the header has no room for the full one. */
   short?: boolean;
 }): React.JSX.Element {
-  const Icon = reading.icon;
   const time = reading.settled ? formatRelativeTime(lastActivityAt) : null;
   const shown =
     short && reading.shortLabel !== undefined
@@ -418,14 +427,7 @@ function ThreadStatusPill({
           ? 'font-normal text-muted-foreground'
           : cn('rounded-[11px] px-[9px] text-foreground', reading.ground),
       )}>
-      <Icon
-        aria-hidden="true"
-        className={cn(
-          'size-[12px] shrink-0',
-          reading.glyphClass,
-          reading.spin && 'animate-spin',
-        )}
-      />
+      <PillGlyph reading={reading} />
       <PillWord reading={shown} />
       {time !== null && !timeInTitle ? (
         <span className="text-muted-foreground">· {time}</span>
@@ -1268,17 +1270,6 @@ export function ChatHeader({
     </span>
   ) : null;
 
-  const statusGlyph = (
-    <pill.icon
-      aria-hidden="true"
-      className={cn(
-        'size-[12px] shrink-0',
-        pill.glyphClass,
-        pill.spin && 'animate-spin',
-      )}
-    />
-  );
-
   return (
     <header
       ref={measureHeader}
@@ -1317,7 +1308,7 @@ export function ChatHeader({
           <div
             data-slot="chat-header-status-line"
             className="flex h-[1lh] min-w-0 flex-wrap items-center gap-x-[6px] overflow-hidden text-[12px] text-muted-foreground">
-            {statusGlyph}
+            <PillGlyph reading={pill} />
             <span
               data-slot="chat-header-status-word"
               className="max-w-[calc(100%-18px)] shrink-0 truncate"

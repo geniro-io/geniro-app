@@ -136,7 +136,8 @@ function axisRows(el: HTMLElement): string[] {
   const panel = el.querySelector<HTMLElement>('[role="listbox"]');
   return panel
     ? [...panel.querySelectorAll('[role="option"]')].map(
-        (o) => o.querySelector('span')?.textContent ?? '',
+        (o) =>
+          o.querySelector('[data-slot="menu-item-label"]')?.textContent ?? '',
       )
     : [];
 }
@@ -145,7 +146,9 @@ function axisRow(el: HTMLElement, label: string): HTMLElement | undefined {
   const panel = el.querySelector<HTMLElement>('[role="listbox"]');
   return panel
     ? [...panel.querySelectorAll<HTMLElement>('[role="option"]')].find(
-        (o) => o.querySelector('span')?.textContent === label,
+        (o) =>
+          o.querySelector('[data-slot="menu-item-label"]')?.textContent ===
+          label,
       )
     : undefined;
 }
@@ -832,7 +835,10 @@ describe('ModelSettingsSelect', () => {
       openAxis(el, axisLabel);
       const marked = submenuRows(el)
         .filter((r) => r.getAttribute('aria-selected') === 'true')
-        .map((r) => r.querySelector('span')?.textContent ?? '');
+        .map(
+          (r) =>
+            r.querySelector('[data-slot="menu-item-label"]')?.textContent ?? '',
+        );
       open(el);
       return marked;
     };
@@ -984,7 +990,9 @@ describe('ModelSettingsSelect', () => {
     openAxis(el, 'Optimize For');
     const rows = submenuRows(el);
     const stored = rows.find(
-      (r) => r.querySelector('span')?.textContent === 'frugal',
+      (r) =>
+        r.querySelector('[data-slot="menu-item-label"]')?.textContent ===
+        'frugal',
     );
     expect(stored).toBeDefined();
     expect(stored?.hasAttribute('disabled')).toBe(true);
@@ -1060,7 +1068,7 @@ describe('ModelSettingsSelect', () => {
     expect(groups).toHaveLength(2);
     expect(
       [...groups[1]!.querySelectorAll('[role="option"]')].map(
-        (o) => o.querySelector('span')?.textContent,
+        (o) => o.querySelector('[data-slot="menu-item-label"]')?.textContent,
       ),
     ).toEqual(['default effort']);
   });
@@ -1206,7 +1214,10 @@ describe('ModelSettingsSelect', () => {
       openAxis(el, axisLabel);
       const marked = submenuRows(el)
         .filter((r) => r.getAttribute('aria-selected') === 'true')
-        .map((r) => r.querySelector('span')?.textContent ?? '');
+        .map(
+          (r) =>
+            r.querySelector('[data-slot="menu-item-label"]')?.textContent ?? '',
+        );
       open(el);
       return marked;
     };
@@ -1231,7 +1242,9 @@ describe('ModelSettingsSelect', () => {
     open(el);
     openAxis(el, 'Effort');
     expect(
-      submenuRows(el).map((r) => r.querySelector('span')?.textContent),
+      submenuRows(el).map(
+        (r) => r.querySelector('[data-slot="menu-item-label"]')?.textContent,
+      ),
     ).toContain('max');
   });
 

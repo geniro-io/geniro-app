@@ -30,7 +30,7 @@ describe('WorkingRow waiting for agents', () => {
     );
 
     expect(container.textContent).toContain('Waiting for agents');
-    expect(container.querySelector('.animate-spin')).toBeNull();
+    expect(container.querySelector('[data-slot="spinner"]')).toBeNull();
     expect(container.querySelector('svg.lucide-pause')).not.toBeNull();
   });
 });
@@ -40,7 +40,7 @@ describe('WorkingRow held on background work', () => {
     act(() => root.render(<WorkingRow since={Date.now() - 8_000} held={2} />));
 
     expect(container.textContent).toContain('Waiting on 2 background tasks');
-    expect(container.querySelector('.animate-spin')).toBeNull();
+    expect(container.querySelector('[data-slot="spinner"]')).toBeNull();
     expect(container.querySelector('svg.lucide-pause')).not.toBeNull();
   });
 
@@ -56,7 +56,7 @@ describe('WorkingRow held on background work', () => {
     expect(container.textContent).toContain(
       'Waiting for agents: Tony Stark · call-3',
     );
-    expect(container.querySelector('.animate-spin')).toBeNull();
+    expect(container.querySelector('[data-slot="spinner"]')).toBeNull();
     expect(container.querySelector('svg.lucide-pause')).not.toBeNull();
   });
 
@@ -64,7 +64,7 @@ describe('WorkingRow held on background work', () => {
     act(() => root.render(<WorkingRow since={Date.now() - 8_000} />));
 
     expect(container.textContent).not.toContain('Waiting ');
-    expect(container.querySelector('.animate-spin')).not.toBeNull();
+    expect(container.querySelector('[data-slot="spinner"]')).not.toBeNull();
     expect(container.querySelector('svg.lucide-pause')).toBeNull();
   });
 });

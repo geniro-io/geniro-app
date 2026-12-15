@@ -1,4 +1,4 @@
-import { Loader2, LogIn } from 'lucide-react';
+import { LogIn } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { type CliKind, MAX_CONFIG_PROFILE_NAME } from '../../shared/contracts';
@@ -13,6 +13,7 @@ import {
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { OptionList } from '../components/ui/option-list';
+import { Spinner } from '../components/ui/spinner';
 import {
   collectMcpServerChoices,
   type McpServerChoice,
@@ -150,7 +151,7 @@ export function NewConfigProfileDialog({
           </span>
           {listing.state === 'loading' ? (
             <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-              <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+              <Spinner className="size-3.5 text-current" />
               Reading your other configurations…
             </span>
           ) : listing.state === 'ready' && listing.shared ? (
@@ -230,7 +231,7 @@ function CreateButton({
       disabled={empty || creating}
       title={`Makes the folder, copies the ticked MCP servers into it, then opens the ${agent} sign-in there in your browser.`}>
       {creating ? (
-        <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+        <Spinner className="size-3.5 text-current" />
       ) : (
         <LogIn aria-hidden="true" className="size-3.5" />
       )}

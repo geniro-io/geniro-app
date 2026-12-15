@@ -67,12 +67,14 @@ function taskTexts(): string[] {
 /**
  * Whether anything on screen is actually SPINNING.
  *
- * The animation class, which is what makes the glyph move — not a marker the
- * test invented, and not "is the icon a Loader2", which would pass on a static
- * copy of it.
+ * The class that draws the animated picture, which is what makes the glyph
+ * move — not a marker the test invented, and not "is the icon a Loader2", which
+ * would pass on a static copy of it.
  */
 function spinning(): boolean {
-  return container.querySelector('.animate-spin') !== null;
+  return (
+    container.querySelector('[data-slot="spinner"].spinner-frames') !== null
+  );
 }
 
 /** The card's own expand/collapse control. */

@@ -1217,7 +1217,7 @@ describe('ChatListItem', () => {
     const container = await mount(
       <ChatListItem {...props({ status: 'failed' })} />,
     );
-    expect(container.querySelector('svg.animate-spin')).toBeNull();
+    expect(container.querySelector('[data-slot="spinner"]')).toBeNull();
     expect(
       container.querySelector('[role="img"]')?.getAttribute('aria-label'),
     ).toBe('failed');

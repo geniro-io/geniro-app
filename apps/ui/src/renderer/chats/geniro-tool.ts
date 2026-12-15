@@ -278,6 +278,9 @@ function namesToolOnRunServer(
   runId: string,
   tool: string,
 ): boolean {
+  if (!name.includes(GENIRO_SERVER)) {
+    return false;
+  }
   if (
     name === `mcp__${GENIRO_SERVER}__${tool}` ||
     name === `${GENIRO_SERVER}-${tool}: ${tool}` ||

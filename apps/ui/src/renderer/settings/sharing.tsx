@@ -1,11 +1,4 @@
-import {
-  Cloud,
-  FileText,
-  Loader2,
-  MoreHorizontal,
-  Plus,
-  Terminal,
-} from 'lucide-react';
+import { Cloud, FileText, MoreHorizontal, Plus, Terminal } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 
 import {
@@ -46,6 +39,7 @@ import { Dialog } from '../components/ui/dialog';
 import { Row, RowText } from '../components/ui/row';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Select, type SelectGroup } from '../components/ui/select';
+import { Spinner } from '../components/ui/spinner';
 import { Switch } from '../components/ui/switch';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -277,9 +271,7 @@ function chipOf(state: CheckState | undefined): Chip {
 
 function ChipGlyph({ icon }: { icon: Chip['icon'] }): React.JSX.Element {
   if (icon === 'spin') {
-    return (
-      <Loader2 aria-hidden="true" className="size-3.5 shrink-0 animate-spin" />
-    );
+    return <Spinner className="size-3.5 text-current" />;
   }
   return (
     <span

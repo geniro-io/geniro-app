@@ -1,6 +1,7 @@
-import { Loader2, LogIn, LogOut } from 'lucide-react';
+import { LogIn, LogOut } from 'lucide-react';
 
 import { Button } from './ui/button';
+import { Spinner } from './ui/spinner';
 import { cn } from './ui/utils';
 
 /**
@@ -100,10 +101,7 @@ export function AccountButton({
       disabled={signingIn || busy}
       onClick={onSignIn}>
       {signingIn ? (
-        <Loader2
-          aria-hidden="true"
-          className="size-3.5 shrink-0 animate-spin"
-        />
+        <Spinner className="size-3.5 text-current" />
       ) : (
         <LogIn aria-hidden="true" className="size-3.5 shrink-0" />
       )}

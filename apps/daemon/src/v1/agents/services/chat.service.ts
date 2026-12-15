@@ -4640,9 +4640,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * converge on ONE registry key. It cannot call that service — `TeamsModule`
    * imports `AgentsModule`, so the dependency points one way — and it does not
    * need to, because cancelling the aggregate handle runs the executor's own
-   * teardown and revokes the run's call tokens; its kept processes are closed
-   * by the archive's teardown, as the Stop's (`noteUserStop`, the mark
-   * `TeamExecutorService.cancel` sets too). A team row left `running` by
+   * teardown, which closes its kept processes; those of a run with no pass
+   * live are closed by the archive's teardown, as the Stop's
+   * (`noteUserStop`). A team row left `running` by
    * a crash is that engine's boot reconcile to fix, and it does.
    */
   private async stopForArchive(run: Run): Promise<void> {

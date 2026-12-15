@@ -738,18 +738,33 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
   }
 
   /**
-   * The user stopped this run's work while its processes are kept: whenever
-   * one of them is closed before it is asked anything again, the close is the
-   * Stop's ({@link SessionCloseCause}). A team keeps its processes across
-   * a Stop, so the close that ends their delegates comes later.
+   * The user stopped this run's work: whenever one of its processes ends
+   * before it is asked anything again, the ending is the Stop's
+   * ({@link SessionCloseCause}) — one the cancel itself ends included.
    */
   noteUserStop(runId: string): void {
-    const prefix = runSessionKeyPrefix(runId);
-    for (const [key, entry] of this.entries) {
-      if (key === runId || key.startsWith(prefix)) {
-        entry.session.noteCloseCause?.('user-stop');
-      }
+    for (const [, entry] of this.entriesOf(runId)) {
+      entry.session.noteCloseCause?.('user-stop');
     }
+  }
+
+  /**
+   * End every process a stopped run keeps, as a chat's Stop ends its one: left
+   * alive, a process goes on with the work it runs between turns, or is woken
+   * by a command it detached.
+   */
+  closeStoppedRun(runId: string): void {
+    for (const [key, entry] of this.entriesOf(runId)) {
+      this.closeEntry(key, entry, 'its turn was stopped', true, 'user-stop');
+    }
+  }
+
+  /** Every live entry of one run: its own key, and each `<runId>::…` under it. */
+  private entriesOf(runId: string): [string, SessionEntry][] {
+    const prefix = runSessionKeyPrefix(runId);
+    return [...this.entries].filter(
+      ([key]) => key === runId || key.startsWith(prefix),
+    );
   }
 
   /**
@@ -769,10 +784,8 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
         this.escalate(key, entry);
       }
     }
-    for (const [key, entry] of [...this.entries]) {
-      if (key === runId || key.startsWith(prefix)) {
-        this.closeEntry(key, entry, 'its run was torn down', false);
-      }
+    for (const [key, entry] of this.entriesOf(runId)) {
+      this.closeEntry(key, entry, 'its run was torn down', false);
     }
     this.runUsedAt.delete(runId);
     // Nothing will start a turn here again to be told.

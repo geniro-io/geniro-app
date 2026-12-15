@@ -991,6 +991,8 @@ interface FakeTurn {
   sessionClosed: boolean;
   /** The process exited while its stdout still drains: no longer alive, not yet closed. */
   processExited: boolean;
+  /** A cancel waits for the test to print the turn's ending, as a real CLI answers an interrupt later. */
+  answersCancelLater: boolean;
 }
 
 class FakeAdapter {
@@ -1292,6 +1294,7 @@ class FakeAdapter {
       betweenTurnApproval: () => null,
       sessionClosed: false,
       processExited: false,
+      answersCancelLater: false,
     };
     this.starts.push(turn);
     return {
@@ -1304,6 +1307,9 @@ class FakeAdapter {
           return;
         }
         turn.cancelled = true;
+        if (turn.answersCancelLater) {
+          return;
+        }
         turn.settled = true;
         onEvent({ type: 'turn_cancelled' });
         resolveDone();
@@ -20601,6 +20607,218 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
     expect(runDao.runs.get(run.id)?.status).toBe('cancelled');
   });
 
+  describe('the user’s Stop ends the processes the run keeps', () => {
+    const ONE: Team = teamOf([member('a')], { name: 'one' });
+    const rowsOf = (itemDao: FakeItemDao) =>
+      itemDao.items.map((item) => ({
+        kind: item.kind,
+        memberId: item.memberId,
+        payload: JSON.parse(item.payload) as {
+          text?: string;
+          partial?: boolean;
+          status?: string;
+          stopReason?: string;
+          callId?: string;
+          usage?: { costUsd?: number } | null;
+        },
+      }));
+
+    it('closes every one of them when a callee works between turns, and starts no more work of theirs', async () => {
+      const { service, claude, itemDao, runDao, nodeDao, run, callee } =
+        await callerDoneWhileCalleeKeepsWorking();
+      callee.emitOffTurn({ type: 'text', text: 'still building' });
+      await drain();
+      expect(runDao.runs.get(run.id)?.status).toBe('running');
+      expect(nodeDao.row(run.id, 'callee')?.status).toBe('running');
+
+      await service.cancel(run.id);
+      await drain();
+
+      expect(callee.sessionClosed).toBe(true);
+      expect(claude.starts[0]!.sessionClosed).toBe(true);
+      expect(runDao.runs.get(run.id)?.status).toBe('cancelled');
+      expect(nodeDao.row(run.id, 'callee')?.status).toBe('completed');
+
+      callee.emitOffTurn({ type: 'text_delta', text: 'a late word' });
+      await drain();
+      expect(runDao.runs.get(run.id)?.status).toBe('cancelled');
+      expect(nodeDao.row(run.id, 'callee')?.status).toBe('completed');
+      expect(rowsOf(itemDao).at(-1)?.payload.status).not.toBe('running');
+    });
+
+    it('closes them when the lead itself works between turns, and its next message resumes the conversation in a new process', async () => {
+      const { service, claude, runDao } = setup();
+      const run = await service.startRun({
+        slug: 'one',
+        team: ONE,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const lead = claude.starts[0]!;
+      lead.emit({ type: 'session', sessionId: 'sess-lead' });
+      completeTurn(lead, 'started the check');
+      await drain();
+      lead.emitOffTurn({ type: 'text_delta', text: 'The check says' });
+      await drain();
+      expect(runDao.runs.get(run.id)?.status).toBe('running');
+
+      await service.cancel(run.id);
+      await drain();
+      expect(lead.sessionClosed).toBe(true);
+      expect(runDao.runs.get(run.id)?.status).toBe('cancelled');
+
+      const opened = claude.sessionsOpened;
+      await service.sendMessage(run.id, 'and now the next thing');
+      await drain();
+      expect(claude.sessionsOpened).toBe(opened + 1);
+      expect(claude.starts.at(-1)!.input.prompt).toContain(
+        'and now the next thing',
+      );
+      expect(claude.starts.at(-1)!.input.resumeSessionId).toBe('sess-lead');
+      completeTurn(claude.starts.at(-1)!, 'done');
+      await drain();
+      expect(runDao.runs.get(run.id)?.status).toBe('completed');
+    });
+
+    it('keeps the words of a stretch once, above the line that says the run was stopped', async () => {
+      const { service, itemDao, run, callee } =
+        await callerDoneWhileCalleeKeepsWorking();
+      callee.emitOffTurn({ type: 'text_delta', text: 'The build is hal' });
+      await drain();
+
+      await service.cancel(run.id);
+      await drain();
+
+      const rows = rowsOf(itemDao);
+      const partials = rows.filter((row) => row.payload.partial === true);
+      expect(partials.map((row) => row.payload)).toEqual([
+        expect.objectContaining({ text: 'The build is hal', callId: 'call-1' }),
+      ]);
+      expect(rows.indexOf(partials[0]!)).toBeLessThan(
+        rows.findIndex((row) => row.payload.stopReason === 'team_cancelled'),
+      );
+    });
+
+    it('takes the live spend of a stopped stretch down once its last bill is written', async () => {
+      const { service, partials, itemDao, run, callee } =
+        await callerDoneWhileCalleeKeepsWorking();
+      callee.emitOffTurn({ type: 'cost_progress', costUsd: 7 });
+      callee.emitOffTurn({ type: 'text_delta', text: 'The build is hal' });
+      await drain();
+      const liveCost = () =>
+        partials
+          .snapshot(run.id)
+          .find((event) => event.ownerKey === 'callee::call-1')?.spentCostUsd ??
+        0;
+      expect(liveCost()).toBe(7);
+
+      await service.cancel(run.id);
+      await drain();
+      expect(liveCost()).toBe(7);
+      callee.emitOffTurn({
+        type: 'turn_complete',
+        usage: {
+          inputTokens: 2,
+          outputTokens: 5,
+          cacheReadTokens: 0,
+          cacheCreationTokens: 0,
+          thinkingTokens: null,
+          contextTokens: null,
+          contextWindowTokens: null,
+          contextModel: null,
+          costUsd: 14,
+          durationMs: null,
+          apiMs: null,
+          ttftMs: null,
+          timeToRequestMs: null,
+          numTurns: 1,
+        },
+        stopReason: null,
+        finalText: null,
+        insideTurn: true,
+      });
+      await drain();
+
+      expect(liveCost()).toBe(0);
+      expect(
+        rowsOf(itemDao).flatMap((row) => row.payload.usage?.costUsd ?? []),
+      ).toEqual([14]);
+    });
+
+    it('lets a turn it stops print its own message before its process’s words are filed', async () => {
+      const { service, claude, itemDao, runDao } = setup();
+      const run = await service.startRun({
+        slug: 'one',
+        team: ONE,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const lead = claude.starts[0]!;
+      lead.answersCancelLater = true;
+      lead.emit({ type: 'text_delta', text: 'The check is hal' });
+      await drain();
+
+      await service.cancel(run.id);
+      await drain();
+      expect(lead.sessionClosed).toBe(true);
+      expect(runDao.runs.get(run.id)?.status).toBe('running');
+      lead.emit({ type: 'text', text: 'The check is half done' });
+      lead.emit({ type: 'turn_cancelled' });
+      lead.finish();
+      await drain();
+
+      expect(
+        rowsOf(itemDao)
+          .filter((row) => row.kind === 'message' && row.memberId === 'a')
+          .map((row) => row.payload.text),
+      ).toEqual(['The check is half done']);
+      expect(runDao.runs.get(run.id)?.status).toBe('cancelled');
+    });
+
+    it('lets a callee’s turn it stops print its own message once, in its call', async () => {
+      const { service, claude, callBroker, itemDao } = setup();
+      const run = await service.startRun({
+        slug: 'bg',
+        team: CALL_TEAM,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const call = callBroker.callAgent(run.id, 'a', {
+        title: 'why',
+        agent: 'callee',
+        message: 'start the build',
+      });
+      await drain();
+      const callee = claude.starts[1]!;
+      callee.answersCancelLater = true;
+      callee.emit({ type: 'text_delta', text: 'The build is hal' });
+      await drain();
+
+      await service.cancel(run.id);
+      await drain();
+      expect(callee.sessionClosed).toBe(true);
+      callee.emit({ type: 'text', text: 'The build is half done' });
+      callee.emit({ type: 'turn_cancelled' });
+      callee.finish();
+      await call;
+      await drain();
+
+      expect(
+        rowsOf(itemDao)
+          .filter((row) => row.kind === 'message' && row.memberId === 'callee')
+          .map((row) => row.payload),
+      ).toEqual([
+        expect.objectContaining({
+          text: 'The build is half done',
+          callId: 'call-1',
+        }),
+      ]);
+    });
+  });
+
   it('leaves the badge alone for a backgrounded command opening and closing', async () => {
     // A shell's own bracket is bookkeeping ABOUT work rather than an agent
     // producing any, and a close emits nothing after it — so restating one as
@@ -22195,6 +22413,8 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
     await drain();
 
     expect(claude.starts[1]!.cancelled).toBe(true);
+    // The shutdown closes the kept processes itself, as no Stop of the user's.
+    expect(claude.starts[1]!.sessionClosed).toBe(false);
     expect(runDao.runs.get(run.id)?.status).toBe('running');
   });
 });
@@ -23767,8 +23987,8 @@ describe('TeamExecutorService — work still out when a process ends', () => {
     expect(rows.indexOf(stopped[0]!)).toBeGreaterThan(terminal);
   });
 
-  it('closes a delegate out when the user stopped the run as stopped, whenever its process goes', async () => {
-    const { service, claude, itemDao, sessions } = setup();
+  it('ends the process a settled run keeps on the user’s Stop, its delegate still out with it', async () => {
+    const { service, claude, itemDao } = setup();
     const run = await service.startRun({
       slug: 'one',
       team: ONE,
@@ -23781,10 +24001,9 @@ describe('TeamExecutorService — work still out when a process ends', () => {
     completeTurn(turn, 'done');
     await drain();
 
-    await service.cancel(run.id);
-    // The processes are kept past the Stop; the close comes later.
-    sessions.closeRun(run.id);
+    await expect(service.cancel(run.id)).resolves.toEqual({ cancelled: false });
     await drain();
+    expect(turn.sessionClosed).toBe(true);
 
     const closes = rowsOf(itemDao, run.id).filter(
       (row) =>

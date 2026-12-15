@@ -24,6 +24,8 @@ export interface SendAttempts {
   next(box: string, draft: SentDraft, terms?: unknown): SendAttempt;
   /** The box's unconfirmed send, or null. */
   of(box: string): SendAttempt | null;
+  /** Whether an earlier press under this id went out, so the daemon may have run it already. */
+  repeated(box: string, id: string): boolean;
   /**
    * The box's send failed. Its id goes only when the daemon itself refused it
    * and no earlier press under that id went unanswered: such a press may have
@@ -37,7 +39,7 @@ export interface SendAttempts {
 export function createSendAttempts(): SendAttempts {
   const held = new Map<
     string,
-    SendAttempt & { content: string; unanswered: boolean }
+    SendAttempt & { content: string; unanswered: boolean; presses: number }
   >();
   return {
     next(box, draft, terms = null) {
@@ -45,11 +47,12 @@ export function createSendAttempts(): SendAttempts {
       const last = held.get(box);
       const attempt =
         last?.content === content
-          ? { ...last, ...draft }
+          ? { ...last, ...draft, presses: last.presses + 1 }
           : {
               ...draft,
               content,
               unanswered: false,
+              presses: 1,
               id: randomId(),
               pressedAt: new Date().toISOString(),
             };
@@ -58,6 +61,10 @@ export function createSendAttempts(): SendAttempts {
     },
     of(box) {
       return held.get(box) ?? null;
+    },
+    repeated(box, id) {
+      const attempt = held.get(box);
+      return attempt?.id === id && attempt.presses > 1;
     },
     failed(box, refused) {
       const attempt = held.get(box);

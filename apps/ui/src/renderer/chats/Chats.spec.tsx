@@ -19120,6 +19120,60 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     expect(box(container).value).toBe('');
   });
 
+  it('does not read as working when a Retry is answered with a message the daemon already ran, and sends the next message straight in', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const first = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'are you there');
+    await press(container, 'Send');
+    await act(async () => {
+      emitItem(msg(2, 'user', 'are you there'));
+      emitItem(msg(3, 'assistant', 'yes, here'));
+      emitItem(terminal(4));
+    });
+    await act(async () => first.fail(lost()));
+    expect(button(container, 'Stop')).toBeNull();
+
+    api.sendChatMessage.mockResolvedValueOnce({
+      ...msg(2, 'user', 'are you there'),
+      payload: { text: 'are you there', clientMessageId: messageIds()[0] },
+    });
+    await act(async () => retry(container)!.click());
+    expect(messageIds()).toHaveLength(2);
+    expect(box(container).value).toBe('');
+    expect(button(container, 'Stop')).toBeNull();
+
+    api.sendChatMessage.mockResolvedValueOnce(msg(5, 'user', 'and now?'));
+    await write(container, 'and now?');
+    await press(container, 'Send');
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(3);
+  });
+
+  it('reads as working once the daemon says so when a Retry starts the turn the first press never did', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    const { client, emitItem, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const first = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'are you there');
+    await press(container, 'Send');
+    await act(async () => first.fail(lost()));
+
+    api.sendChatMessage.mockResolvedValueOnce(msg(2, 'user', 'are you there'));
+    await act(async () => retry(container)!.click());
+    expect(box(container).value).toBe('');
+    expect(button(container, 'Stop')).toBeNull();
+
+    await act(async () =>
+      emitRunStatus({ runId: 'r1', status: 'running', activity: null }),
+    );
+    expect(button(container, 'Stop')).not.toBeNull();
+    await act(async () => emitItem(terminal(3)));
+    expect(button(container, 'Stop')).toBeNull();
+  });
+
   it('clears the box once the message itself comes back in the transcript, before or after its answer is lost', async () => {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
     const { client, emitItem } = makeClient();

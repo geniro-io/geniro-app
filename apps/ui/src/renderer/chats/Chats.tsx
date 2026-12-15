@@ -5306,6 +5306,10 @@ export function Chats({
    * back only from `running`, and only to the status this call overwrote, so a
    * genuinely busy run (a RUN_BUSY refusal) keeps the state it already had.
    *
+   * A repeat of a press the daemon may already have run raises no working state
+   * of its own: a turn it does start announces itself, while one it already ran
+   * is answered with its message and announces nothing.
+   *
    * Rethrows: every caller has its own way of putting the message back in front
    * of the user, and swallowing here would lose it.
    */
@@ -5336,8 +5340,10 @@ export function Chats({
       // `activateRun`, which sets this ref before its first await.
       if (runId === activeRunIdRef.current) {
         setError(null);
-        setStreaming(true);
-        turnEndReportedRef.current = false;
+        if (!sendAttempts.repeated(runId, clientMessageId)) {
+          setStreaming(true);
+          turnEndReportedRef.current = false;
+        }
       }
       const before = runRowOf(runId)?.status ?? statusBefore ?? null;
       const mirrored = !pendingSends.startsTurn(runId);

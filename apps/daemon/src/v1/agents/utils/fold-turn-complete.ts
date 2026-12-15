@@ -33,6 +33,32 @@ export function foldTurnComplete(
   };
 }
 
+/** The usage of work whose money is all that was measured of it. */
+export function spendOnlyUsage(
+  costUsd: number,
+  estimatedCostUsd: number | null,
+): AgentUsage {
+  return {
+    inputTokens: null,
+    outputTokens: null,
+    cacheReadTokens: null,
+    cacheCreationTokens: null,
+    thinkingTokens: null,
+    contextTokens: null,
+    contextWindowTokens: null,
+    contextModel: null,
+    costUsd,
+    ...(estimatedCostUsd !== null && estimatedCostUsd > 0
+      ? { estimatedCostUsd }
+      : {}),
+    durationMs: null,
+    apiMs: null,
+    ttftMs: null,
+    timeToRequestMs: null,
+    numTurns: null,
+  };
+}
+
 /**
  * Two segments' figures as one — summed where they are work done, the later
  * reading where they describe the window now. Also what folds a superseded

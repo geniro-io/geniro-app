@@ -229,6 +229,7 @@ import {
 } from '../utils/host-teams';
 import { threadCardFields } from '../utils/host-thread-message';
 import { hostUiDownloads, isHostUiCall } from '../utils/host-ui';
+import { interruptedSpendPayload } from '../utils/interrupted-spend';
 import { itemToWire } from '../utils/item-wire';
 import { endsReasoningStretch, isLiveWordsEvent } from '../utils/live-words';
 import {
@@ -9197,11 +9198,25 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 // `turn_cancelled` row, which the transcript reads as the
                 // user's Stop, nor the `cancelled` status is written: the run
                 // stays `running`, and the next boot closes it as interrupted.
+                // What the turn spent is the exception: no later row carries it.
                 //
                 // Counted as this turn's ending all the same, or the finalizer
                 // would write the synthetic completion it keeps for a turn
                 // that ended with no terminal event at all.
                 sawTerminal = true;
+                if (event.usage) {
+                  await this.persist(
+                    em,
+                    runId,
+                    await this.seqs.reserve(runId),
+                    'turn_cancelled',
+                    null,
+                    interruptedSpendPayload(event.usage, {
+                      memberId: null,
+                      callId: null,
+                    }),
+                  );
+                }
                 this.logger.log(
                   `run ${runId}: turn ended by the daemon shutting down — left running for the next boot to close as interrupted`,
                 );

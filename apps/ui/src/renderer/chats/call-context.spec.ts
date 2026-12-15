@@ -9,6 +9,7 @@ import {
   liveNodeCost,
   liveRunCost,
   ownToolCallSeqsByCall,
+  recordedCostOf,
   resolveCalleeContext,
   resolveConversationCacheExpiry,
   resolveConversationContext,
@@ -304,6 +305,31 @@ describe('resolveConversationContext', () => {
         'call-24',
       ]),
     ).toEqual({ contextTokens: 55_000, contextWindowTokens: 1_000_000 });
+  });
+});
+
+describe('recordedCostOf', () => {
+  it('reads a call’s own total under its key, and nothing for an unknown one', () => {
+    const rows = reading([
+      {
+        promptCacheExpiresAt: null,
+        callId: 'call-1',
+        contextTokens: null,
+        contextEstimated: false,
+        contextWindowTokens: null,
+        totals: totals({ turns: 1, costUsd: 5 }),
+        toolCalls: 0,
+        toolCallsThroughSeq: null,
+        start: null,
+      },
+    ]);
+    expect(recordedCostOf(rows, partialOwnerKey('callee', 'call-1'))).toBe(5);
+    expect(
+      recordedCostOf(rows, partialOwnerKey('callee', 'call-2')),
+    ).toBeNull();
+    // Its own turns are the member's main conversation, not the sum of calls.
+    expect(recordedCostOf(rows, 'callee')).toBe(NO_TOTALS.costUsd);
+    expect(recordedCostOf(rows, 'nobody')).toBeNull();
   });
 });
 

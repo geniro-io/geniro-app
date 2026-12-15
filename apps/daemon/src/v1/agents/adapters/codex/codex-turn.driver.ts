@@ -1703,8 +1703,7 @@ export class CodexTurnDriver {
     if (this.baseline === null && subagents === null) {
       return null;
     }
-    this.session.subagentSpend.markBilled();
-    return turnUsageOf({
+    const usage = turnUsageOf({
       latest: this.session.lastUsage,
       baseline: this.baseline,
       model: this.session.threadModel,
@@ -1712,6 +1711,8 @@ export class CodexTurnDriver {
       price: this.turnPrice(),
       subagents,
     });
+    this.session.closeBill();
+    return usage;
   }
 
   /**

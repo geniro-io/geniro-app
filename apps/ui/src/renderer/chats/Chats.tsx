@@ -202,6 +202,7 @@ import {
   liveNodeCost,
   liveRunCost,
   ownToolCallSeqsByCall,
+  recordedCostOf,
   resolveConversationCacheExpiry,
   resolveConversationContext,
   resolveConversationModel,
@@ -634,6 +635,7 @@ import { useRunState } from './use-run-state';
 import { useRunTeamNotes } from './use-run-team-notes';
 import { useRunWaterfall } from './use-run-waterfall';
 import { useRunWorkFolders } from './use-run-work-folders';
+import { useSettlingCost, useSettlingLiveText } from './use-settling-cost';
 import type { SurfaceHost } from './use-surface';
 import { useThreadAnalysis } from './use-thread-analysis';
 import { useThreadArchived } from './use-thread-archived';
@@ -6460,6 +6462,12 @@ export function Chats({
       client,
       nodeReadingsNonce,
     );
+  const nodeLiveCosts = useSettlingLiveText(
+    liveText,
+    (ownerKey) => recordedCostOf(nodeReadings, ownerKey),
+    activeRunId,
+    catchUp !== null,
+  );
   // The transcript's cards are drawn from the run state and, on a team run,
   // the node readings too, so a thread's first frame waits for them with the
   // page — once: a later re-read, or a run row that only now names its team,
@@ -6676,7 +6684,7 @@ export function Chats({
       ),
       spend: resolveConversationSpend(nodeReadings, calleeMemberId, callIds),
       model: resolveConversationModel(nodeReadings, calleeMemberId, callIds),
-      liveCost: liveConversationCost(liveText, calleeMemberId, callIds),
+      liveCost: liveConversationCost(nodeLiveCosts, calleeMemberId, callIds),
       toolCalls: resolveConversationToolCalls(
         nodeReadings,
         calleeMemberId,
@@ -6685,7 +6693,7 @@ export function Chats({
       ),
       clocks: conversationClocks(callClocks, callIds),
     }),
-    [liveText, nodeReadings, ownToolSeqs, callClocks],
+    [liveText, nodeLiveCosts, nodeReadings, ownToolSeqs, callClocks],
   );
   /**
    * The direct line to a running call's callee, past the agent that called it.
@@ -8666,6 +8674,12 @@ export function Chats({
         ].join('|')
       : '',
   );
+  const threadLiveCost = useSettlingCost(
+    liveRunCost(liveText),
+    threadTotals.costUsd,
+    activeRunId,
+    catchUp !== null,
+  );
   /**
    * The inspector and the tab it shows. Kept here rather than in the
    * shelf, which renders under two parents and would reset it on a remount.
@@ -9253,10 +9267,10 @@ export function Chats({
                     costUsd: chatActivity?.spentUsd ?? null,
                     estimatedCostUsd: chatActivity?.spentEstimatedUsd ?? null,
                   },
-              liveCostOf(liveText.get(CHAT_LIVE_KEY)),
+              threadLiveCost,
             ),
           ),
-          runningCost: liveCostOf(liveText.get(CHAT_LIVE_KEY)),
+          runningCost: threadLiveCost,
           inputTokens:
             threadTotals.inputTokens ?? chatActivity?.inputTokens ?? null,
           outputTokens:
@@ -9312,7 +9326,7 @@ export function Chats({
       // What the agent's running turns have spent that no row records yet —
       // its own conversation and every call it is answering — on top of
       // either figure below.
-      const live = liveNodeCost(liveText, memberId);
+      const live = liveNodeCost(nodeLiveCosts, memberId);
       if (totals === undefined || totals.turns === 0) {
         return {
           ...spentOf(
@@ -9446,7 +9460,7 @@ export function Chats({
           // its running turn has spent that no row records yet.
           const spend = withLiveCost(
             spendOfTotals(nodeReadings.get(memberId)?.mainTotals),
-            liveCostOf(live),
+            liveCostOf(nodeLiveCosts.get(memberId)),
           );
           return {
             ...thread,
@@ -9497,7 +9511,7 @@ export function Chats({
         const usage = withLiveCost(
           resolveConversationSpend(nodeReadings, memberId, thread.callIds) ??
             (block === undefined ? null : callBlockUsage(block)),
-          liveConversationCost(liveText, memberId, thread.callIds),
+          liveConversationCost(nodeLiveCosts, memberId, thread.callIds),
         );
         return {
           ...thread,
@@ -9590,7 +9604,7 @@ export function Chats({
         const usage = withLiveCost(
           resolveConversationSpend(nodeReadings, memberId, callIds) ??
             (block === undefined ? null : callBlockUsage(block)),
-          liveConversationCost(liveText, memberId, callIds),
+          liveConversationCost(nodeLiveCosts, memberId, callIds),
         );
         const openCallIds = callIds.filter((callId) => {
           const status = statusOfCall(callId);
@@ -9830,6 +9844,8 @@ export function Chats({
     streaming,
     wfNodes,
     liveText,
+    nodeLiveCosts,
+    threadLiveCost,
     nodeReadings,
     runState,
     subagentThreads,
@@ -13253,7 +13269,12 @@ export function Chats({
                                     estimatedCostUsd:
                                       threadTotals.estimatedCostUsd,
                                   },
-                                  liveRunCost(liveText),
+                                  // Alone, before the total is read or when
+                                  // that read failed, it would be a smaller
+                                  // figure under the thread's name.
+                                  threadTotals.turns === null
+                                    ? null
+                                    : threadLiveCost,
                                 ),
                               )}
                               costedTurns={threadTotals.costedTurns}
@@ -14084,7 +14105,7 @@ export function Chats({
                                           live={isWorkingRunStatus(
                                             activeRunStatus,
                                           )}
-                                          runningCost={liveRunCost(liveText)}
+                                          runningCost={threadLiveCost}
                                           side="top"
                                           layout="full"
                                           compaction={{
@@ -14125,7 +14146,10 @@ export function Chats({
                                           runningCost={
                                             runLead === null
                                               ? null
-                                              : liveNodeCost(liveText, runLead)
+                                              : liveNodeCost(
+                                                  nodeLiveCosts,
+                                                  runLead,
+                                                )
                                           }
                                           side="top"
                                           layout="full"

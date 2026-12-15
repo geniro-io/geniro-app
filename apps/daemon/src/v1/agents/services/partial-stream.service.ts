@@ -743,9 +743,8 @@ export class PartialStreamService {
       state.spentCacheReadTokens = null;
       state.spentCostUsd = null;
       state.spentEstimatedCostUsd = null;
-      // Whatever the row still owed this owner — a figure a previous process
-      // left before a restart — is the CLI's to bill on this turn's `result`
-      // (it restores its own running total), so it comes down with the rest.
+      // The last turn's own ending filed what no `result` billed, and a
+      // boot what a crash left, so nothing here is owed a row any more.
       this.spendStore.set(runId, ownerKey, null);
     } catch (err) {
       this.warn('startTurn', err);
@@ -1159,15 +1158,13 @@ export class PartialStreamService {
   }
 
   /**
-   * Put back the outstanding spend a previous daemon persisted, so a client
-   * opening any of these runs is handed it on join ({@link snapshot}) instead
-   * of a header that reads the recorded total as the whole bill.
+   * Put back the outstanding spend still on a run row, so a client opening any
+   * of these runs is handed it on join ({@link snapshot}) instead of a header
+   * that reads the recorded total as the whole bill.
    *
-   * Called once at boot, after the schema sync (`main.ts`), before any turn
-   * can run. Nothing is published — no client is connected yet. Each figure
-   * stays until its owner's next turn opens or the run's turn or pass ends:
-   * the process that spent it is gone, and the CLI bills the money on that
-   * session's next `result` if the conversation continues.
+   * Called once at boot (`main.ts`), before any turn can run and after
+   * `InterruptedSpendService` filed this profile's own, so what is left belongs
+   * to runs copied from another profile, which take no turn and no row.
    */
   async rehydrateUnrecordedSpend(): Promise<void> {
     try {
@@ -1246,6 +1243,14 @@ export class PartialStreamService {
 export function ownerOfKey(ownerKey: string): string {
   const split = ownerKey.indexOf(OWNER_KEY_SEPARATOR);
   return split === -1 ? ownerKey : ownerKey.slice(0, split);
+}
+
+/** The call id of a CALLEE turn's key, or null for a key of the member's own turn. */
+export function callOfKey(ownerKey: string): string | null {
+  const split = ownerKey.indexOf(OWNER_KEY_SEPARATOR);
+  return split === -1
+    ? null
+    : ownerKey.slice(split + OWNER_KEY_SEPARATOR.length);
 }
 
 /**

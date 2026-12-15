@@ -4190,6 +4190,12 @@ export interface TurnDriver {
    */
   onProcessEnded?(): AgentEvent[];
   /**
+   * `costUsd` of this driver's `cost_progress` figure went onto a row with no
+   * `result` line to bill it, so the CLI's next total still holds it and must
+   * not bill it again.
+   */
+  onSpendRecorded?(costUsd: number): void;
+  /**
    * The CLI has said nothing for a while. Null when that is explained (a call
    * it reported is open), else the rows of what it has written so far.
    */

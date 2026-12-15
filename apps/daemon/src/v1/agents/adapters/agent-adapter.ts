@@ -737,6 +737,13 @@ export abstract class AgentAdapter {
     return { tool: name, server: null };
   }
 
+  /**
+   * `costUsd` of this session went onto a row no `result` line of the CLI
+   * wrote, so its next total still counts it. The default bills no session by a
+   * running total, so it has nothing to move.
+   */
+  noteSpendRecorded(_sessionId: string, _costUsd: number): void {}
+
   /** Whether a tool call id is one this CLI's own code mode made (`codeModeCallIdPrefix`). */
   isCodeModeCall(callId: string): boolean {
     const prefix = this.getConfig().codeModeCallIdPrefix;
@@ -3271,6 +3278,9 @@ export abstract class AgentAdapter {
         onDroppedLine: driver.onDroppedLine
           ? (prefix, length) =>
               rememberRecovery(driver.onDroppedLine!(prefix, length))
+          : undefined,
+        onSpendRecorded: driver.onSpendRecorded
+          ? (costUsd) => driver.onSpendRecorded!(costUsd)
           : undefined,
         spawn: this.options.spawn,
         logger: this.options.logger,

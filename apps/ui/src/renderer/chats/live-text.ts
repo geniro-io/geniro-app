@@ -163,6 +163,49 @@ export interface LiveState {
   delegates?: LiveDelegates | null;
 }
 
+/** A state that says nothing but what a spread puts over it. */
+export const IDLE_LIVE_STATE: LiveState = {
+  text: '',
+  thinkingTokens: null,
+  thinkingText: null,
+  thinkingSince: null,
+  thinkingStretch: null,
+  composingTool: null,
+  composingBytes: null,
+  contextTokens: null,
+  contextWindowTokens: null,
+  spentInputTokens: null,
+  spentOutputTokens: null,
+  spentCacheReadTokens: null,
+  spentCostUsd: null,
+};
+
+/**
+ * The plane with nothing left of it but running money, for a reader away from
+ * the tail: the words belong under rows that are not on screen, while the
+ * thread's total is drawn wherever the reader is.
+ */
+export function liveMoneyOf(
+  plane: ReadonlyMap<string, LiveState>,
+): ReadonlyMap<string, LiveState> {
+  return new Map(
+    [...plane].flatMap(([key, state]) =>
+      (state.spentCostUsd ?? 0) > 0
+        ? [
+            [
+              key,
+              {
+                ...IDLE_LIVE_STATE,
+                spentCostUsd: state.spentCostUsd,
+                spentEstimatedCostUsd: state.spentEstimatedCostUsd ?? null,
+              },
+            ] as const,
+          ]
+        : [],
+    ),
+  );
+}
+
 /**
  * Every delegate's live figures, by delegate id. Null outside a provider, where
  * a card falls back to its own rows.
@@ -462,14 +505,16 @@ export function callIdOfKey(ownerKey: string): string | null {
 
 /**
  * What a live plane says about the transcript's structure: which agents have
- * words, an open reasoning stretch, a card being written or a context reading.
+ * words, an open reasoning stretch, a card being written or a context reading,
+ * and which have money outstanding: a figure taken down must leave the screen
+ * before the recorded total holding it is read, or the turn counts twice.
  * Two planes with one shape differ only in the words and figures a live row
  * reads for itself.
  */
 export function liveTextShapeOf(plane: ReadonlyMap<string, LiveState>): string {
   let shape = '';
   for (const [key, state] of plane) {
-    shape += `${key}\u0001${state.text === '' ? 0 : 1}\u0001${state.thinkingStretch ?? ''}\u0001${state.composingTool ?? ''}\u0001${state.contextTokens === null ? 0 : 1}\u0002`;
+    shape += `${key}\u0001${state.text === '' ? 0 : 1}\u0001${state.thinkingStretch ?? ''}\u0001${state.composingTool ?? ''}\u0001${state.contextTokens === null ? 0 : 1}\u0001${(state.spentCostUsd ?? 0) > 0 ? 1 : 0}\u0002`;
   }
   return shape;
 }

@@ -1101,8 +1101,9 @@ export class Run extends TimestampsEntity {
    * — a thread reopened, a restart — drew the recorded total as the whole bill:
    * REPORTED as a team header falling from ~$40 to $1.71 on a thread
    * switch. Kept here, written by `PartialStreamService` on every change and
-   * cleared in step with it, so it survives a restart and seeds the live plane
-   * at boot (`rehydrateUnrecordedSpend`).
+   * cleared in step with it, so it survives a crash: the next boot files it on
+   * a row (`InterruptedSpendService`), and on a run copied from another profile
+   * seeds the live plane instead (`rehydrateUnrecordedSpend`).
    *
    * TEXT so the `safe: true` schema sync adds it additively — the rule
    * {@link polledSpendBuckets} follows.

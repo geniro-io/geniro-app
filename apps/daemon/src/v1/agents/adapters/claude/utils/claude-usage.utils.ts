@@ -67,6 +67,15 @@ import { ClaudeDelegateSpendTracker } from './claude-delegate-spend.utils';
  */
 export const MAX_TRACKED_DELEGATE_MODELS = 200;
 
+/** One turn's own share of its session's totals. */
+interface TurnCost {
+  costUsd: number | null;
+  apiMs: number | null;
+  modelCosts: AgentModelCost[] | null;
+  /** The part of `costUsd` priced here rather than the CLI's own figure. */
+  estimatedCostUsd: number | null;
+}
+
 export class ClaudeSessionCostLedger {
   /** Insertion-ordered, so the oldest entry is the first key — see `remember`. */
   private readonly totals = new Map<string, SessionTotals>();
@@ -248,6 +257,34 @@ export class ClaudeSessionCostLedger {
    */
   private readonly unconfirmedResumes = new Set<string>();
 
+  /**
+   * What each session's running process said it spent since its last `result`
+   * line — a floor under what the next one bills. Taken by that result.
+   */
+  private readonly measured = new Map<string, number>();
+
+  /** The newest live reading of this session's spend since its last `result`. */
+  noteMeasured(sessionId: string, costUsd: number): void {
+    this.measured.delete(sessionId);
+    this.measured.set(sessionId, costUsd);
+    trimOldest(this.measured, MAX_TRACKED_SESSIONS);
+  }
+
+  /**
+   * `costUsd` of this session is on a row no `result` line wrote (a Stop, a
+   * crash, a restart). The CLI's next total still counts it, so the base moves
+   * past it. A process killed before saving its total restores a lower one,
+   * and `seedForResume` then starts from that instead.
+   */
+  noteRecorded(sessionId: string, costUsd: number): void {
+    this.measured.delete(sessionId);
+    const known = this.totals.get(sessionId);
+    this.remember(sessionId, {
+      ...(known ?? { apiMs: null, costByModel: {} }),
+      costUsd: (known?.costUsd ?? 0) + costUsd,
+    });
+  }
+
   /** Record what a session's newest `rate_limit_event` said. */
   noteExtraUsage(sessionId: string, onExtraUsage: boolean): void {
     this.extraUsage.delete(sessionId);
@@ -279,13 +316,30 @@ export class ClaudeSessionCostLedger {
     sessionId: string | null,
     cumulative: SessionTotals,
     ownSpendUsd: number | null = null,
-  ): {
-    costUsd: number | null;
-    apiMs: number | null;
-    modelCosts: AgentModelCost[] | null;
-    /** The part of `costUsd` priced here rather than the CLI's own figure. */
-    estimatedCostUsd: number | null;
-  } {
+  ): TurnCost {
+    const measuredUsd =
+      sessionId === null ? null : (this.measured.get(sessionId) ?? null);
+    if (sessionId !== null) {
+      this.measured.delete(sessionId);
+    }
+    const billed = this.stepOf(sessionId, cumulative, ownSpendUsd);
+    // The process measured its own spend from its own start, so a smaller bill
+    // is a base that could not be read, never money it did not spend.
+    return measuredUsd !== null && measuredUsd > (billed.costUsd ?? 0)
+      ? {
+          ...billed,
+          costUsd: measuredUsd,
+          modelCosts: null,
+          estimatedCostUsd: null,
+        }
+      : billed;
+  }
+
+  private stepOf(
+    sessionId: string | null,
+    cumulative: SessionTotals,
+    ownSpendUsd: number | null,
+  ): TurnCost {
     if (sessionId === null) {
       // Nothing to key on. Reporting the running total would be the very bug
       // this class exists to stop, and no `result` line has been observed
@@ -384,10 +438,10 @@ export class ClaudeSessionCostLedger {
    *   $2,141 of earlier processes' spend, and one chat turn recorded $653.74
    *   that its session files price at $1.80;
    * - a session it knows at or below the restored total keeps its own figure:
-   *   the gap is what the previous process spent after its last `result` — a
-   *   turn the user stopped reports no cost of its own, and background
-   *   sub-agents keep spending past their turn — and measuring from the
-   *   ledger's figure bills that to this turn instead of dropping it;
+   *   the gap is what the previous process spent after the last figure this
+   *   ledger saw — a `result`, or the live reading a stopped turn was filed
+   *   at ({@link noteRecorded}) — and measuring from the ledger's figure bills
+   *   that to this turn instead of dropping it;
    * - a session that restores NOTHING starts from zero, because that is where
    *   the CLI's running total starts — unless this ledger already holds a
    *   total for it. A read that finds no line cannot tell "none was ever
@@ -505,6 +559,7 @@ export class ClaudeSessionCostLedger {
     this.pendingResumes.delete(sessionId);
     this.compacted.delete(sessionId);
     this.unconfirmedResumes.delete(sessionId);
+    this.measured.delete(sessionId);
   }
 
   /**

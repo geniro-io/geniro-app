@@ -877,6 +877,43 @@ describe('ClaudeSessionCostLedger.seedForResume — a resumed process', () => {
   });
 });
 
+describe('ClaudeSessionCostLedger — money filed without a result line', () => {
+  it('is not billed again by the next result, in the same process or a resumed one', () => {
+    const ledger = new ClaudeSessionCostLedger(LIST_PRICES);
+    readClaudeUsage(pricedLine(100), ledger);
+    ledger.noteRecorded(SESSION, 20);
+    expect(readClaudeUsage(pricedLine(121), ledger).costUsd).toBeCloseTo(1, 6);
+
+    ledger.noteRecorded(SESSION, 20);
+    ledger.seedForResume(SESSION, { costUsd: 143, apiMs: null });
+    expect(readClaudeUsage(pricedLine(145), ledger).costUsd).toBeCloseTo(4, 6);
+  });
+
+  it('is kept when the killed process saved an older total', () => {
+    const ledger = new ClaudeSessionCostLedger(LIST_PRICES);
+    readClaudeUsage(pricedLine(100), ledger);
+    ledger.noteRecorded(SESSION, 20);
+    ledger.seedForResume(SESSION, { costUsd: 100, apiMs: null });
+
+    expect(readClaudeUsage(pricedLine(103), ledger).costUsd).toBeCloseTo(3, 6);
+  });
+
+  it('bills no less than the process measured since its last result', () => {
+    // A base nothing confirmed is bounded by the line's own tokens ($0.0755),
+    // below the $20 the header already showed.
+    const ledger = new ClaudeSessionCostLedger(LIST_PRICES);
+    ledger.expectResume(SESSION, () => null);
+    ledger.seedPendingResume(SESSION);
+    ledger.noteMeasured(SESSION, 20);
+
+    const usage = readClaudeUsage(pricedLine(160), ledger);
+    expect(usage.costUsd).toBe(20);
+    expect(usage.estimatedCostUsd).toBeUndefined();
+    // Taken by that result: the next turn is its own step.
+    expect(readClaudeUsage(pricedLine(161), ledger).costUsd).toBeCloseTo(1, 6);
+  });
+});
+
 describe('ClaudeSessionCostLedger — the resume seed waits for the new process', () => {
   const result = (total: number) => ({
     type: 'result',

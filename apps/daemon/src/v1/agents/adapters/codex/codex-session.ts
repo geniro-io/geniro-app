@@ -119,6 +119,11 @@ export class CodexSession implements TurnDriver {
    */
   liveCostReported = false;
   /**
+   * The prices of what no row records yet. The catalog refreshes while a turn
+   * runs, and a running figure priced again could fall below what it read.
+   */
+  private readonly prices = new Map<string | null, ModelPrice>();
+  /**
    * Items by id, from their start to their completion — a file-change
    * approval names only its item, and the changes it asks about are on that
    * item's start.
@@ -200,7 +205,26 @@ export class CodexSession implements TurnDriver {
 
   /** The model's list price, for pricing a turn codex did not price itself. */
   listPriceOf(model: string | null): ModelPrice | null {
-    return this.options.listPriceOf?.(model) ?? null;
+    const held = this.prices.get(model);
+    if (held !== undefined) {
+      return held;
+    }
+    const price = this.options.listPriceOf?.(model) ?? null;
+    if (price !== null) {
+      this.prices.set(model, price);
+    }
+    return price;
+  }
+
+  /** Everything spent so far is on a row: what comes next is priced anew. */
+  closeBill(): void {
+    this.subagentSpend.markBilled();
+    this.prices.clear();
+  }
+
+  onSpendRecorded(): void {
+    this.closeBill();
+    this.liveCostReported = false;
   }
 
   /** Hand the adapter a fact about this conversation's thread, once it has one. */

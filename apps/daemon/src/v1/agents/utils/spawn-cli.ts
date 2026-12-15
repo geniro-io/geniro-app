@@ -15,7 +15,11 @@ import type {
 import { isUserQuestion } from './approval-answer';
 import { buildChildEnv } from './child-env';
 import { currentChildJournal, trackDetachedChild } from './child-journal';
-import { foldTurnComplete, foldUsage } from './fold-turn-complete';
+import {
+  foldTurnComplete,
+  foldUsage,
+  spendOnlyUsage,
+} from './fold-turn-complete';
 import { createGroupTerminator } from './kill-tree';
 import { MAX_BUFFERED_LINE_CHARS, NdjsonBuffer } from './ndjson-buffer';
 import {
@@ -367,6 +371,8 @@ export interface CliSessionOptions {
    * Undefined = the previous behaviour, a logged drop.
    */
   onBetweenTurnEvent?: (event: AgentEvent) => void;
+  /** `TurnDriver.onSpendRecorded`. */
+  onSpendRecorded?: (costUsd: number) => void;
   /**
    * Put a request the policy will not decide in front of the USER now, rather
    * than holding it until some later turn happens to adopt it.
@@ -1118,6 +1124,28 @@ function withContinuedSegment(
 }
 
 /**
+ * An ending carrying the running cost no `result` line billed: a Stop, a crash
+ * or a hold released over sub-agents still spending. The live plane drops the
+ * figure with the turn, so this row is the only place left for that money.
+ */
+function withUnbilledSpend(
+  ending: AgentEvent,
+  costUsd: number,
+  estimatedCostUsd: number,
+): AgentEvent {
+  if (
+    costUsd <= 0 ||
+    (ending.type !== 'turn_complete' &&
+      ending.type !== 'error' &&
+      ending.type !== 'turn_cancelled')
+  ) {
+    return ending;
+  }
+  const spent = spendOnlyUsage(costUsd, estimatedCostUsd);
+  return { ...ending, usage: foldUsage(ending.usage ?? null, spent) ?? spent };
+}
+
+/**
  * Spawn a headless CLI agent, reassemble its stdout NDJSON, map each object to
  * normalized {@link AgentEvent}s, and surface a single settle point per turn.
  *
@@ -1578,14 +1606,25 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
     if (current === null) {
       offTurnStretchOpen = false;
     }
+    const settle = takeOffTurnUnbilled();
     // The ending records every held segment, so the live figure comes down
     // ahead of it, as `finishTurn` brings a turn's down.
-    offTurnLiveCostUsd = 0;
-    offTurnLiveEstimatedCostUsd = 0;
     if (deferredOffTurnTerminal === null) {
       publishOffTurnLiveCost();
     }
-    return withContinuedSegment(continued, ending);
+    return settle(withContinuedSegment(continued, ending));
+  };
+
+  /** Takes the off-turn running cost down and hands back what files it on an ending. */
+  const takeOffTurnUnbilled = (): ((ending: AgentEvent) => AgentEvent) => {
+    const costUsd = offTurnLiveCostUsd;
+    const estimatedCostUsd = offTurnLiveEstimatedCostUsd;
+    offTurnLiveCostUsd = 0;
+    offTurnLiveEstimatedCostUsd = 0;
+    if (costUsd > 0) {
+      opts.onSpendRecorded?.(costUsd);
+    }
+    return (ending) => withUnbilledSpend(ending, costUsd, estimatedCostUsd);
   };
 
   /** The in-turn `turn_held`, for a stretch the CLI opened by itself. */
@@ -2305,7 +2344,14 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
     turn.terminalEmitted = true;
     turn.deferredTerminal = null;
     turn.supersededTerminal = null;
-    const event = withContinuedSegment(turn.continuedSegment, ending);
+    const event = withUnbilledSpend(
+      withContinuedSegment(turn.continuedSegment, ending),
+      turn.liveCostUsd,
+      turn.liveEstimatedCostUsd,
+    );
+    if (turn.liveCostUsd > 0) {
+      opts.onSpendRecorded?.(turn.liveCostUsd);
+    }
     turn.continuedSegment = null;
     // The terminal records every held segment, so the live figure comes down
     // AHEAD of it — a reader adding the two never counts that money twice.
@@ -3941,9 +3987,23 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
     releaseOffTurnHold(current !== null);
     const continued = offTurnContinued;
     offTurnContinued = null;
-    if (continued) {
+    if (continued || offTurnLiveCostUsd > 0) {
+      const settle = takeOffTurnUnbilled();
+      publishOffTurnLiveCost();
       opts.onBetweenTurnEvent?.(
-        current ? { ...continued, insideTurn: true } : continued,
+        settle(
+          continued && !current
+            ? continued
+            : {
+                ...(continued ?? {
+                  type: 'turn_complete',
+                  usage: null,
+                  stopReason: null,
+                  finalText: null,
+                }),
+                insideTurn: true,
+              },
+        ),
       );
     }
     if (current) {
@@ -4332,6 +4392,12 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
       turn.continuedSegment = offTurnContinued;
       offTurnContinued = null;
     }
+    turn.liveCostUsd = offTurnLiveCostUsd;
+    turn.liveEstimatedCostUsd = offTurnLiveEstimatedCostUsd;
+    offTurnLiveCostUsd = 0;
+    offTurnLiveEstimatedCostUsd = 0;
+    offTurnCostPublished = false;
+    publishLiveCost(turn);
     // Kept at session scope so a request arriving AFTER this turn settles can
     // still be refused rather than dropped — see `handleOrphanEvent`.
     approvalEncoder = turnOptions.buildApprovalResponse;

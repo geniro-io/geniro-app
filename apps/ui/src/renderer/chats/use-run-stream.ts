@@ -35,6 +35,7 @@ import {
 import {
   applyLiveText,
   liveFiguresOf,
+  liveMoneyOf,
   type LiveState,
   type LiveTextEvent,
   liveTextShapeOf,
@@ -757,6 +758,7 @@ export function useRunStream(options: RunStreamOptions): RunStream {
       // a window from the middle of the conversation, the streaming row would
       // be drawn under rows from hours earlier.
       if (!optionsRef.current.atTail()) {
+        setLiveText((prev) => liveMoneyOf(applyLiveText(prev, event)));
         return;
       }
       setLiveText((prev) => applyLiveText(prev, event));

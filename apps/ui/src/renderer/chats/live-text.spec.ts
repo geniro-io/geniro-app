@@ -4,8 +4,10 @@ import {
   applyLiveText,
   CHAT_LIVE_KEY,
   formatLiveSpend,
+  IDLE_LIVE_STATE,
   type LiveDelegateFigures,
   liveFiguresOf,
+  liveMoneyOf,
   type LiveState,
   type LiveTextEvent,
   liveTextKey,
@@ -578,10 +580,34 @@ const plane = (...events: LiveTextEvent[]): ReadonlyMap<string, LiveState> =>
     new Map(),
   );
 
+describe('liveMoneyOf', () => {
+  it('keeps what running turns have spent and drops the words', () => {
+    const money = liveMoneyOf(
+      applyLiveText(
+        applyLiveText(
+          new Map(),
+          event({
+            text: 'Hello',
+            contextTokens: 9,
+            spentCostUsd: 20,
+            spentEstimatedCostUsd: 5,
+          }),
+        ),
+        event({ memberId: 'b', ownerKey: 'b', text: 'no money' }),
+      ),
+    );
+    expect([...money.values()]).toEqual([
+      { ...IDLE_LIVE_STATE, spentCostUsd: 20, spentEstimatedCostUsd: 5 },
+    ]);
+  });
+});
+
 describe('liveTextShapeOf', () => {
   it('stays the same while a delta only adds words or figures', () => {
     expect(
-      liveTextShapeOf(plane(event({ text: 'Hel', contextTokens: 10 }))),
+      liveTextShapeOf(
+        plane(event({ text: 'Hel', contextTokens: 10, spentCostUsd: 0.1 })),
+      ),
     ).toBe(
       liveTextShapeOf(
         plane(
@@ -589,6 +615,16 @@ describe('liveTextShapeOf', () => {
         ),
       ),
     );
+  });
+
+  it('moves when an ended turn’s money comes down, so it leaves before the total holding it lands', () => {
+    const spending = plane(event({ contextTokens: 10, spentCostUsd: 20 }));
+
+    expect(
+      liveTextShapeOf(
+        applyLiveText(spending, event({ contextTokens: 10, spentCostUsd: 0 })),
+      ),
+    ).not.toBe(liveTextShapeOf(spending));
   });
 
   it('moves when an agent starts or stops speaking, reasoning, writing a card or reading its context', () => {

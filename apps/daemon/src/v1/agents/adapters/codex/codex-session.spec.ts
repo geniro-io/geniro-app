@@ -3495,6 +3495,7 @@ describe('what a turn spends', () => {
     facts: { threadId: string; patch: Record<string, unknown> }[] = [],
     input = turnInput(),
     serviceTier?: string,
+    priceOf: () => typeof PRICE = () => PRICE,
   ): CodexSession {
     const session = new CodexSession(
       {
@@ -3503,7 +3504,7 @@ describe('what a turn spends', () => {
           ...optionsFor(input),
           autoCompactTokens: 200_000,
         }),
-        listPriceOf: () => PRICE,
+        listPriceOf: () => priceOf(),
         onThreadFacts: (threadId, patch) =>
           void facts.push({ threadId, patch: { ...patch } }),
       },
@@ -3641,6 +3642,43 @@ describe('what a turn spends', () => {
     const ending = settle(session, 'completed');
     expect(ending[0]).toEqual({ type: 'cost_progress', costUsd: 0 });
     expect(usageOf(ending)?.costUsd).toBeCloseTo(0.0688, 10);
+  });
+
+  it('keeps the price a running turn began on when the catalog changes under it', () => {
+    let price = PRICE;
+    const session = pricedSession([], turnInput(), undefined, () => price);
+    const read = (input: number, total: number) =>
+      feed(session, {
+        method: 'thread/tokenUsage/updated',
+        params: usage(input, total),
+      }).find((event) => event.type === 'cost_progress');
+    expect(read(16_000, 36_000)?.costUsd).toBeCloseTo(0.0648, 10);
+
+    price = { ...PRICE, input: PRICE.input / 2, output: PRICE.output / 2 };
+    expect(read(17_000, 37_000)?.costUsd).toBeCloseTo(0.0688, 10);
+    const ending = settle(session, 'completed');
+    expect(usageOf(ending)?.costUsd).toBeCloseTo(0.0688, 10);
+  });
+
+  it('does not bill again what a cut-off ending already filed', () => {
+    const session = pricedSession();
+    feed(session, {
+      method: 'thread/started',
+      params: { thread: { id: SUB, model: 'gpt-5.5' } },
+    });
+    feed(session, {
+      method: 'thread/tokenUsage/updated',
+      params: reading(
+        SUB,
+        { input: 10_000, output: 100 },
+        { input: 10_000, output: 100 },
+      ),
+    });
+    session.onSpendRecorded();
+
+    expect(settle(session, 'interrupted')).toEqual([
+      { type: 'turn_cancelled' },
+    ]);
   });
 
   it('folds a sub-agent’s spend into the parent turn, and bills it once', () => {

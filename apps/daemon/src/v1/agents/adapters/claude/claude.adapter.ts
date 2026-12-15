@@ -3194,6 +3194,10 @@ export class ClaudeAdapter extends AgentAdapter {
    */
   private needsAuthWrites: Promise<unknown> = Promise.resolve();
 
+  override noteSpendRecorded(sessionId: string, costUsd: number): void {
+    this.costLedger.noteRecorded(sessionId, costUsd);
+  }
+
   override toolCallMetric(name: string): ToolCallMetric {
     return claudeToolCallMetric(name);
   }
@@ -3319,6 +3323,7 @@ export class ClaudeAdapter extends AgentAdapter {
       logger: this.options.logger,
       delegateSettler,
       assignedSessionId,
+      spend: this.costLedger,
     });
   }
 

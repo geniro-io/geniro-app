@@ -12,6 +12,7 @@ import {
 import { aTask } from '../tasks/__tests__/fixtures';
 import { EntryCard } from './entry-card';
 import { RunSettledContext } from './live-row';
+import { type StartFailure, StartFailuresContext } from './start-failures';
 import {
   ThreadStartCard,
   type ThreadStartReader,
@@ -318,6 +319,84 @@ describe('ThreadStartCard', () => {
     expect(container.textContent).toContain('The card stays in backlog.');
   });
 
+  describe('a start the daemon reported as failed', () => {
+    const BROKEN = {
+      sentence: 'Project “Web”: team “Dev” settings can’t be read.',
+      detail: '~/overlays/dev/p1.overlay.yaml\nYAML parse error: x',
+    };
+
+    async function renderFailed(
+      task: Partial<TaskDto>,
+      failure: StartFailure = BROKEN,
+      taskId = 'task-1',
+    ): Promise<void> {
+      const { reader } = fakeReader(() => Promise.resolve(card(task)));
+      await render(
+        <StartFailuresContext.Provider value={new Map([[taskId, failure]])}>
+          <ThreadStartCard pair={pair(FILED)} />
+        </StartFailuresContext.Provider>,
+        reader,
+      );
+    }
+
+    const note = () =>
+      container.querySelector('[data-slot="thread-start-note"]');
+    const detail = () =>
+      container.querySelector('[data-slot="thread-start-detail"]');
+    const toggle = () =>
+      container.querySelector<HTMLButtonElement>(
+        '[data-slot="thread-start-details"]',
+      );
+
+    it('reads Could not start with the sentence, and its file behind Details', async () => {
+      await renderFailed({});
+
+      expect(stateText()).toBe('Could not start');
+      expect(note()?.textContent).toBe(`${BROKEN.sentence} Details`);
+      expect(note()?.classList).toContain('text-destructive');
+      expect(detail()).toBeNull();
+
+      act(() => toggle()!.click());
+      expect(detail()?.textContent).toBe(BROKEN.detail);
+      expect(
+        container.querySelector('button[aria-label="Copy details"]'),
+      ).not.toBeNull();
+
+      act(() => toggle()!.click());
+      expect(detail()).toBeNull();
+    });
+
+    it('offers no Details for a reason that is one sentence', async () => {
+      await renderFailed({}, { sentence: 'No agent.', detail: null });
+
+      expect(note()?.textContent).toBe('No agent.');
+      expect(toggle()).toBeNull();
+    });
+
+    it.each([
+      ['Started', { runId: 'run-7' }],
+      [
+        'Starting…',
+        {
+          startRequest: {
+            requestedAt: '2026-11-18T10:00:00.000Z',
+            approvedAt: '2026-11-18T10:00:01.000Z',
+          },
+        },
+      ],
+    ])('drops the failure once the card reads %s', async (label, task) => {
+      await renderFailed(task);
+
+      expect(stateText()).toBe(label);
+      expect(container.textContent).not.toContain(BROKEN.sentence);
+    });
+
+    it('leaves another card’s failure alone', async () => {
+      await renderFailed({}, BROKEN, 'task-2');
+      expect(stateText()).toBe('Not started');
+    });
+  });
+
   it('reads Card removed when the board no longer has the card', async () => {
     const { reader } = fakeReader(() =>
       Promise.reject(
@@ -596,6 +675,29 @@ describe('ThreadStartCard — a thread filed with no board card', () => {
     expect(
       container.querySelector('[data-slot="thread-start-note"]')?.textContent,
     ).toBe('The project has no agent configured');
+  });
+
+  it('keeps the file behind a failed thread’s sentence under Details', async () => {
+    const { reader } = fakeThreadReader(() =>
+      Promise.resolve(
+        start('failed', {
+          failure: 'Settings can’t be read.\n~/p1.overlay.yaml\nYAML error: x',
+        }),
+      ),
+    );
+    await renderThread(reader);
+
+    expect(
+      container.querySelector('[data-slot="thread-start-note"]')?.textContent,
+    ).toBe('Settings can’t be read. Details');
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="thread-start-details"]')!
+        .click(),
+    );
+    expect(
+      container.querySelector('[data-slot="thread-start-detail"]')?.textContent,
+    ).toBe('~/p1.overlay.yaml\nYAML error: x');
   });
 
   it('puts Go to thread borderless at the end of the labels row, after the chips', async () => {

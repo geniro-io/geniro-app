@@ -19,6 +19,7 @@ import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ChatService } from '../../agents/services/chat.service';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
+import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import { taskIdentifier } from '../../projects/utils/project-key';
@@ -101,6 +102,7 @@ export class CommandCenterStartsService
     private readonly agents: AgentEventBus,
     private readonly events: CommandCenterEventBus,
     private readonly board: CommandCenterService,
+    private readonly notices: RunNoticeWriter,
   ) {}
 
   private deletions: Subscription | null = null;
@@ -374,9 +376,9 @@ export class CommandCenterStartsService
     const managerRunId = task.startRequestedByRunId;
     await this.taskDao.setStartRequest(taskId, null, em);
     await this.taskDao.clearStartRequester(taskId, em);
-    this.tasks.announceInPlace(task);
     const said = reason.slice(0, START_FAILURE_MAX_CHARS);
     if (task.startRequestKind === 'analysis') {
+      this.tasks.announceInPlace(task);
       this.taskEvents.publishStartFailed({
         taskId,
         byRunId: managerRunId,
@@ -385,6 +387,13 @@ export class CommandCenterStartsService
       });
       return;
     }
+    // Before the announce, so the card goes from Starting to its reason.
+    await this.notices.info(
+      managerRunId,
+      `Could not start "${task.title}": ${said.split('\n', 1)[0]}`,
+      { startFailed: { taskId, title: task.title, reason: said } },
+    );
+    this.tasks.announceInPlace(task);
     this.wakes.publish(
       managerWake(
         managerRunId,

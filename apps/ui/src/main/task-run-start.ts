@@ -361,16 +361,24 @@ function sentenceOf(error: unknown): string {
     : messageOf(error);
 }
 
+/** Why a start was refused, for the person reading it: the daemon's sentence, then the text behind it. */
+export function refusalTextOf(error: unknown): string {
+  return withTechnical(sentenceOf(error), error);
+}
+
+function withTechnical(line: string, error: unknown): string {
+  return error instanceof DaemonRefusal && error.technical !== null
+    ? `${line}\n${error.technical}`
+    : line;
+}
+
 /**
  * What the daemon is told about a refused start: the log line of the refusal,
  * then the text behind its sentence (the file and the parser's first line)
  * when it sent one, so the manager's wake and the fire's history keep both.
  */
 export function refusalLineOf(error: unknown): string {
-  const line = messageOf(error);
-  return error instanceof DaemonRefusal && error.technical !== null
-    ? `${line}\n${error.technical}`
-    : line;
+  return withTechnical(messageOf(error), error);
 }
 
 /** Tell the daemon a card's worktree could not be made or its start refused. */

@@ -42,7 +42,7 @@ export class RunNoticeWriter {
     message: string,
     fields?: Pick<
       HostRowWire,
-      'threadDone' | 'waitingItems' | 'settingsNotice'
+      'threadDone' | 'waitingItems' | 'settingsNotice' | 'startFailed'
     >,
   ): Promise<boolean> {
     const payload: HostRowWire = {

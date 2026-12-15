@@ -471,6 +471,7 @@ import {
   withAgentSlashSpelling,
 } from './skill-autocomplete';
 import { SkillMenu } from './skill-menu';
+import { startFailuresOf } from './start-failures';
 import { SubagentDetail } from './subagent-block';
 import type { AgentSubagentGroup } from './subagent-list';
 import { subagentIdOf } from './subagent-payload';
@@ -6063,6 +6064,10 @@ export function Chats({
   );
   const shownOnCards = useMemo(
     () => rowsShownOnCards(transcriptRows),
+    [transcriptRows],
+  );
+  const startFailures = useMemo(
+    () => startFailuresOf(transcriptRows),
     [transcriptRows],
   );
   const callAnswerPairs = useMemo(
@@ -13415,6 +13420,7 @@ export function Chats({
                             threadDoneFates={threadDoneFates}
                             threadDoneDismissals={threadDoneDismissals}
                             rowsShownOnCards={shownOnCards}
+                            startFailures={startFailures}
                             threadArchived={threadArchived}
                             threadReports={hosted?.threadReports ?? null}
                             waitingItems={waitingItems}

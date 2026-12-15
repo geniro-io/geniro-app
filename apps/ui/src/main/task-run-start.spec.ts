@@ -4,6 +4,7 @@ import type { DaemonHandle } from '../shared/contracts';
 import {
   DaemonRefusal,
   refusalLineOf,
+  refusalTextOf,
   type RunStartDeps,
   startCardPress,
 } from './task-run-start';
@@ -538,6 +539,28 @@ describe('startCardPress', () => {
     });
     expect(d.gitStamp).toHaveBeenCalledWith('/wt/t1');
     expect(starts[0]).toMatchObject({ branch: 'geniro/task-t1' });
+  });
+});
+
+describe('refusalTextOf', () => {
+  it('is the daemon’s sentence, then the text behind it, with no request in front', () => {
+    expect(
+      refusalTextOf(
+        new DaemonRefusal(
+          'POST /v1/tasks/t1/runs answered 400: TEAM_OVERLAY_UNREADABLE — Settings can’t be read.',
+          400,
+          'TEAM_OVERLAY_UNREADABLE',
+          'Settings can’t be read.',
+          '~/p1.overlay.yaml\nYAML parse error: x',
+        ),
+      ),
+    ).toBe('Settings can’t be read.\n~/p1.overlay.yaml\nYAML parse error: x');
+  });
+
+  it('is the log line of a refusal that gave no sentence', () => {
+    expect(
+      refusalTextOf(new DaemonRefusal('POST /x answered 400', 400, null)),
+    ).toBe('POST /x answered 400');
   });
 });
 

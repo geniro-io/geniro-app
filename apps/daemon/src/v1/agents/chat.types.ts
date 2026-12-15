@@ -7217,6 +7217,20 @@ export interface HostRowWire {
    * `apps/ui/src/renderer/chats/settings-notice-payload.ts`.
    */
   settingsNotice?: SettingsNoticeRow;
+  /**
+   * A card the command center's manager asked to start that could not start.
+   *
+   * TWIN PARSER: read by `readStartFailedRow` in
+   * `apps/ui/src/renderer/chats/start-failures.ts`.
+   */
+  startFailed?: StartFailedRow;
+}
+
+/** `reason` is the sentence on its first line, the text behind it on the rest. */
+export interface StartFailedRow {
+  taskId: string;
+  title: string;
+  reason: string;
 }
 
 /** What a call event row says of the callee and the call it is about. */

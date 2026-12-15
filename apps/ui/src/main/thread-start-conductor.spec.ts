@@ -319,8 +319,8 @@ describe('ThreadStartConductor', () => {
 
     await new ThreadStartConductor(deps()).tick();
 
-    expect(String(failures[0]?.reason)).toMatch(
-      /settings can’t be read\.\n~\/overlays\/dev\/p1\.overlay\.yaml\nYAML parse error: x$/,
+    expect(failures[0]?.reason).toBe(
+      'Project “Web”: team “Dev” settings can’t be read.\n~/overlays/dev/p1.overlay.yaml\nYAML parse error: x',
     );
   });
 
@@ -510,11 +510,8 @@ describe('ThreadStartConductor', () => {
 
     await new ThreadStartConductor(deps()).tick();
 
-    expect(String(failures[0]?.reason)).toContain(
-      'Project “Web”: team “Dev” settings can’t be read.',
-    );
-    expect(String(failures[0]?.reason)).toMatch(
-      /\n~\/overlays\/dev\/p1\.overlay\.yaml\nYAML parse error: x$/,
+    expect(failures[0]?.reason).toBe(
+      'Project “Web”: team “Dev” settings can’t be read.\n~/overlays/dev/p1.overlay.yaml\nYAML parse error: x',
     );
   });
 

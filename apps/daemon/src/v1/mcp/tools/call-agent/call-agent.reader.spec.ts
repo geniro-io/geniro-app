@@ -90,7 +90,7 @@ describe('validateCallAgentArgs', () => {
     expect(
       acceptedOf({ agent: 'helper', message: '\n  \nReview PR #12\nthe rest' })
         .title,
-    ).toBe('Review');
+    ).toBe('Review a pull request');
     expect(
       acceptedOf({
         agent: 'helper',
@@ -101,6 +101,15 @@ describe('validateCallAgentArgs', () => {
       acceptedOf({ agent: 'helper', message: 'Fix the bug', title: '   ' })
         .title,
     ).toBe('Fix the bug');
+  });
+
+  it('accepts a brief of setup lines only with no title, so the call is named by its agent', () => {
+    expect(
+      acceptedOf({
+        agent: 'helper',
+        message: 'Language: Russian\nBranch: main',
+      }).title,
+    ).toBe('');
   });
 
   it('cuts a title taken from the message to 80 characters', () => {

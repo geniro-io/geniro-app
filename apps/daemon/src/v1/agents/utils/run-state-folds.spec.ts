@@ -98,6 +98,15 @@ describe('foldRunCalls', () => {
   it('titles a call stored with its message’s first line by what the call does, and keeps a title its caller wrote', () => {
     const message =
       'Language: Russian. Work: screenshots for the presentation (no code change). Stand slot 3 is up.';
+    const [onlySetup] = foldRunCalls([
+      row(1, 'call_started', {
+        callId: 'call-1',
+        title: 'Language: Russian',
+        message: 'Language: Russian\nBranch: main',
+      }),
+    ]);
+    expect(onlySetup!.title).toBeNull();
+
     const calls = foldRunCalls([
       row(1, 'call_started', {
         callId: 'call-1',

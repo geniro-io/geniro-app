@@ -65,6 +65,16 @@ describe('eventOfRow', () => {
         none,
       )?.text,
     ).toBe('Check the phone layout');
+    expect(
+      eventOfRow(
+        row('call_started', {
+          callId: 'call-3',
+          title: 'Language: Russian',
+          message: 'Language: Russian\nBranch: main',
+        }),
+        none,
+      )?.text,
+    ).toBeNull();
   });
 
   it('skips a stage nudge and a stall', () => {

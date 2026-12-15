@@ -729,6 +729,27 @@ describe('CallBlock', () => {
     );
   });
 
+  it('names a call by its agents when its brief holds only setup lines', () => {
+    act(() =>
+      root.render(
+        <TranscriptEntryView
+          entry={makeBlock('Language: Russian', {
+            message: 'Language: Russian\nBranch: main',
+          })}
+          nodes={NODES}
+        />,
+      ),
+    );
+
+    expect(container.textContent).not.toContain('Language');
+    expect(container.textContent).toContain('Orchestrator → Poet');
+    expect(
+      container
+        .querySelector('[data-slot="work-row-toggle"]')
+        ?.getAttribute('aria-label'),
+    ).toBe('Orchestrator → Poet call');
+  });
+
   it('keeps a title its caller wrote even when it names a language', () => {
     act(() =>
       root.render(

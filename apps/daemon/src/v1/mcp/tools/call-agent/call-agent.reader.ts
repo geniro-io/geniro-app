@@ -4,7 +4,10 @@ import {
   leadWithCall,
   positiveCount,
 } from '../../../../utils/tool-arg-synonyms';
-import { callTitleFromMessage } from '../../../agents/utils/call-title';
+import {
+  briefHasText,
+  callTitleFromMessage,
+} from '../../../agents/utils/call-title';
 import {
   CALL_MODES,
   type CallEnvelope,
@@ -135,7 +138,7 @@ function checkCallAgentArgs(
   }
   const sent = typeof args.title === 'string' ? args.title.trim() : '';
   const title = sent.length > 0 ? sent : callTitleFromMessage(args.message);
-  if (title.length === 0) {
+  if (sent.length === 0 && !briefHasText(args.message)) {
     return invalidArgsEnvelope(
       "'message' must hold text — with no 'title', the call's title is written from it",
     );

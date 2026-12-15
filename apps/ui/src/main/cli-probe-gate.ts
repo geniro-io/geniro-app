@@ -1,16 +1,32 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
 import { createLimit } from './concurrency-limit';
 
-/**
- * How many probe children of the CLIs run at once. One detection asks about a
- * dozen (a version, a sign-in and an update question per CLI), and a window
- * coming back asks again: all at once they cost a few hundred percent of CPU
- * for seconds, and a pair at a time costs the same work spread thin.
- */
+const execFileAsync = promisify(execFile);
+
+/** One detection asks about a dozen probe children, so a window coming back would start them all at once. */
 export const CLI_PROBE_CONCURRENCY = 2;
 
-/**
- * Runs one probe child once a slot is free. Wrap only the child itself, never
- * a wait on another probe: a probe holding a slot while it waits for one would
- * stop the rest.
- */
-export const inProbeSlot = createLimit(CLI_PROBE_CONCURRENCY);
+export const PROBE_TIMEOUT_MS = 5000;
+
+/** Wrap only the child itself, never a wait on another probe. */
+export const inProbeSlot = createLimit(CLI_PROBE_CONCURRENCY, {
+  oldestFirst: true,
+});
+
+/** SIGKILL at the deadline: a child that ignores SIGTERM would keep its slot for good. */
+export function execProbe(
+  path: string,
+  args: readonly string[],
+  env: NodeJS.ProcessEnv,
+  timeoutMs = PROBE_TIMEOUT_MS,
+): Promise<{ stdout: string; stderr: string }> {
+  return inProbeSlot(() =>
+    execFileAsync(path, [...args], {
+      timeout: timeoutMs,
+      killSignal: 'SIGKILL',
+      env,
+    }),
+  );
+}

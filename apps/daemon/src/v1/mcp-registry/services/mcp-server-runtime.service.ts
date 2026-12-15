@@ -26,6 +26,7 @@ import {
   type McpConnectionOutcome,
   type McpServerLaunch,
 } from './mcp-client-pool.service';
+import { McpFolderLists } from './mcp-folder-lists';
 import { McpOAuthService } from './mcp-oauth.service';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpSecretsService } from './mcp-secrets.service';
@@ -121,6 +122,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   private readonly settling = new Map<string, Promise<void>>();
   /** Each server's revision when this launch first read it: a kept outcome holds only while it stays. */
   private readonly launchRevisions = new Map<string, string>();
+  private readonly folderLists = new McpFolderLists();
   private changes: Subscription | null = null;
   private stopOutcomes: (() => void) | null = null;
 
@@ -377,8 +379,9 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   use<T>(
     launch: McpServerLaunch,
     work: (client: Client) => Promise<T>,
+    options?: { listOnly?: boolean },
   ): Promise<T> {
-    return this.pool.use(launch, work);
+    return this.pool.use(launch, work, options);
   }
 
   /** A list the server gave, kept across launches for when it is slow or stops answering. */
@@ -388,6 +391,14 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     value: unknown,
   ): void {
     this.lists.remember(launch.id, launch.definition, kind, value);
+    if (launch.command !== undefined) {
+      this.folderLists.remember(
+        launch.key,
+        kind,
+        value,
+        this.pool.idleWindowMs,
+      );
+    }
   }
 
   /** The last connection to this file and these keys failed. */
@@ -396,22 +407,16 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     return outcome?.revision === launch.revision && !outcome.ok;
   }
 
-  /**
-   * Whether a list of a command server can be answered from the one kept,
-   * without dialling it: a dial in a folder with no client open starts a
-   * process there, and for a server reached under this file and these keys
-   * since the daemon started that process would only read the list again. A
-   * remote server costs no process, and one never reached, or whose last
-   * connection failed, is dialled so its list and its status come right.
-   */
-  canSkipDial(launch: McpServerLaunch): boolean {
-    const outcome = this.pool.lastOutcome(launch.id);
-    return (
-      launch.command !== undefined &&
-      outcome?.revision === launch.revision &&
-      outcome.ok &&
-      !this.pool.isOpen(launch)
-    );
+  /** What this command server listed in this folder within the idle window; undefined when it is to be asked. */
+  keptInFolder(launch: McpServerLaunch, kind: McpListKind): unknown {
+    if (
+      launch.command === undefined ||
+      this.pool.isOpen(launch) ||
+      this.lastFailed(launch)
+    ) {
+      return undefined;
+    }
+    return this.folderLists.fresh(launch.key, kind, this.pool.idleWindowMs);
   }
 
   /** What {@link rememberList} kept for this file, or null. */
@@ -516,29 +521,33 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   /** Connect, list what the server offers and keep the lists; null when it cannot be reached. */
   private reach(launch: McpServerLaunch): Promise<McpServerInventory | null> {
     return this.pool
-      .use(launch, async (client) => {
-        const offers = client.getServerCapabilities() ?? {};
-        const extensions = Object.keys(offers.extensions ?? {});
-        const [tools, prompts, resources] = await Promise.all([
-          offers.tools ? allTools(client) : null,
-          offers.prompts ? client.listPrompts() : null,
-          offers.resources ? client.listResources() : null,
-        ]);
-        this.rememberList(launch, 'tools', tools ?? []);
-        if (prompts !== null) {
-          this.rememberList(launch, 'prompts', prompts);
-        }
-        if (resources !== null) {
-          this.rememberList(launch, 'resources', resources);
-        }
-        this.rememberList(launch, 'extensions', extensions);
-        return {
-          tools: tools?.length ?? 0,
-          prompts: prompts?.prompts.length ?? 0,
-          resources: resources?.resources.length ?? 0,
-          extensions,
-        };
-      })
+      .use(
+        launch,
+        async (client) => {
+          const offers = client.getServerCapabilities() ?? {};
+          const extensions = Object.keys(offers.extensions ?? {});
+          const [tools, prompts, resources] = await Promise.all([
+            offers.tools ? allTools(client) : null,
+            offers.prompts ? client.listPrompts() : null,
+            offers.resources ? client.listResources() : null,
+          ]);
+          this.rememberList(launch, 'tools', tools ?? []);
+          if (prompts !== null) {
+            this.rememberList(launch, 'prompts', prompts);
+          }
+          if (resources !== null) {
+            this.rememberList(launch, 'resources', resources);
+          }
+          this.rememberList(launch, 'extensions', extensions);
+          return {
+            tools: tools?.length ?? 0,
+            prompts: prompts?.prompts.length ?? 0,
+            resources: resources?.resources.length ?? 0,
+            extensions,
+          };
+        },
+        { listOnly: true },
+      )
       .catch(() => null);
   }
 

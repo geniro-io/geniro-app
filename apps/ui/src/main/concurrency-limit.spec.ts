@@ -51,6 +51,27 @@ describe('createLimit', () => {
     expect(await Promise.all(jobs)).toEqual(['a', 'b', 'c', 'd']);
   });
 
+  it('serves the oldest waiting job first when asked to', async () => {
+    const limit = createLimit(1, { oldestFirst: true });
+    const first = gate();
+    const order: string[] = [];
+    const running = limit(async () => {
+      order.push('first');
+      await first.promise;
+    });
+    const second = limit(async () => {
+      order.push('second');
+    });
+    const third = limit(async () => {
+      order.push('third');
+    });
+
+    first.open();
+    await Promise.all([running, second, third]);
+
+    expect(order).toEqual(['first', 'second', 'third']);
+  });
+
   it('frees the slot of a job that fails, and rejects only that job', async () => {
     const limit = createLimit(1);
     const failing = limit(() => Promise.reject(new Error('boom')));

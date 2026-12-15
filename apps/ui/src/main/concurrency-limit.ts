@@ -1,15 +1,17 @@
 /**
  * A gate that lets at most `max` jobs run at once. A freed slot, a failed
  * job's included, goes to the job asked for LAST: a reader who moved on asks
- * again, and only the newest answer is still wanted.
+ * again, and only the newest answer is still wanted. `oldestFirst` serves the
+ * queue in order, for jobs that must all run.
  */
 export function createLimit(
   max: number,
+  options: { oldestFirst?: boolean } = {},
 ): <T>(job: () => Promise<T>) => Promise<T> {
   let running = 0;
   const waiting: (() => void)[] = [];
   const release = (): void => {
-    const next = waiting.pop();
+    const next = options.oldestFirst === true ? waiting.shift() : waiting.pop();
     if (next === undefined) {
       running -= 1;
     } else {

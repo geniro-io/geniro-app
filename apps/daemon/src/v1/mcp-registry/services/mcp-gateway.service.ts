@@ -19,6 +19,7 @@ import type { McpMovedFrom, McpServerStatus } from '../mcp-registry.types';
 import { connectionProblem } from '../utils/connection-problem';
 import { discoveredKeyOf } from '../utils/mcp-cli-definition';
 import {
+  LIST_LINGER_MS,
   type McpServerLaunch,
   serverUnreachable,
 } from './mcp-client-pool.service';
@@ -70,7 +71,7 @@ export const MCP_CLI_OFF_WAIT_MS = MCP_LIST_WAIT_MS;
  * How long the lists of a server Geniro knows none of may take: one window per
  * server file and launch, shared by every list asked within it.
  */
-export const MCP_FIRST_LIST_WAIT_MS = 10_000;
+export const MCP_FIRST_LIST_WAIT_MS = LIST_LINGER_MS;
 
 const LATE = Symbol('late');
 
@@ -493,10 +494,12 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     const last =
       kind === null ? null : (this.runtime.knownList(launch, kind) as T | null);
     const known = (): { value: T } => ({ value: last ?? empty });
-    if (last !== null && this.runtime.canSkipDial(launch)) {
-      return known();
+    const kept =
+      kind === null ? undefined : this.runtime.keptInFolder(launch, kind);
+    if (kept !== undefined) {
+      return { value: kept as T };
     }
-    const listing = this.reach(name, launch, list).then((value) => {
+    const listing = this.reach(name, launch, list, true).then((value) => {
       if (kind !== null) {
         this.runtime.rememberList(launch, kind, value);
       }
@@ -564,9 +567,12 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     name: string,
     launch: McpServerLaunch,
     work: (client: Client, launch: McpServerLaunch) => Promise<T>,
+    listOnly = false,
   ): Promise<T> {
     try {
-      return await this.runtime.use(launch, (client) => work(client, launch));
+      return await this.runtime.use(launch, (client) => work(client, launch), {
+        listOnly,
+      });
     } catch (error) {
       if (serverUnreachable(error)) {
         throw new McpServerUnreachableError(name, connectionProblem(error), {

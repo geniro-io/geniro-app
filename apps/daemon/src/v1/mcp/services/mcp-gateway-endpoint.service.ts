@@ -153,9 +153,8 @@ export class McpGatewayEndpointService {
         );
     server.setRequestHandler('tools/list', async () => {
       // In code mode the list is hidden, so the CLI gets its empty answer at
-      // once; the listing still runs behind it, unless the server was already
-      // reached since the daemon started, and records the server as reached
-      // (its CLI copy goes off from then on).
+      // once; the listing still runs behind it and records the server as
+      // reached (its CLI copy goes off from then on).
       const tools = await via(
         async (client) => (offers(client, 'tools') ? allTools(client) : []),
         (work) => this.gateway.tools(runId, memberId, name, work, waitMs),

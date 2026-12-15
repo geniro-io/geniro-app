@@ -1,5 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
-import { promisify } from 'node:util';
+import { spawn } from 'node:child_process';
 
 import {
   CLI_KINDS,
@@ -16,14 +15,12 @@ import {
   type StdioRpc,
 } from './agents/agent-descriptor';
 import { descriptorFor } from './agents/agent-descriptors';
-import { inProbeSlot } from './cli-probe-gate';
+import { execProbe, inProbeSlot } from './cli-probe-gate';
 import { probeUpdate, UNKNOWN_CLI_UPDATE } from './cli-update';
 import { probeVersion } from './cli-version';
 import { neutralEnv, probeEnv } from './probe-env';
 import { loginShellPathSettled } from './process-path';
 import { resolveBinary } from './resolve-binary';
-
-const execFileAsync = promisify(execFile);
 
 const KEYCHAIN_READ_TIMEOUT_MS = 5000;
 const KEYCHAIN_ITEM_NOT_FOUND_EXIT = 44;
@@ -135,12 +132,7 @@ async function askLogin(
   probe: LoginProbe,
 ): Promise<LoginAnswer> {
   try {
-    const { stdout, stderr } = await inProbeSlot(() =>
-      execFileAsync(path, [...probe.args], {
-        timeout: 5000,
-        env,
-      }),
-    );
+    const { stdout, stderr } = await execProbe(path, probe.args, env);
     return answerOf(probe, { stdout, stderr, exitCode: 0 });
   } catch (error) {
     const failure = error as {
@@ -433,8 +425,6 @@ export async function detectClis(
           update: UNKNOWN_CLI_UPDATE,
         };
       }
-      // The probes are independent reads of the same binary, so they run
-      // together rather than adding another serial 5s worst case to startup.
       // The update probe is handed the version as a PROMISE: only a probe that
       // reads a recorded check against it waits on it.
       const versionRead = probeVersion(kind, path);

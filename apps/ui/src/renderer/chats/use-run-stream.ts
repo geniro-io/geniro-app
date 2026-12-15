@@ -163,6 +163,15 @@ export interface RunStreamOptions {
   onReplayFailed?: (runId: string, err: unknown) => void;
   /** The window's first page is in flight — see `useLiveAnchorAsks`' `hold`. */
   holdAnchorAsks?: boolean;
+  /**
+   * Whether a live row stays out of the window for now: the message a send is
+   * still waiting on the daemon for is drawn when the box or queue row that
+   * holds it lets go, so no frame shows it in both. Asked again by
+   * {@link RunStream.releaseHeld}.
+   */
+  holdRow?: (item: ChatItem) => boolean;
+  /** A live row was just kept out of the window by {@link holdRow}. */
+  onHeld?: (item: ChatItem) => void;
 }
 
 /** What the last replay since a window opened came to; null for none. */
@@ -216,6 +225,10 @@ export interface RunStream {
   commitCallRows: (update: RowsUpdate) => void;
   /** Forget every arrival — the thread changed. */
   resetArrivals: () => void;
+  /** Draws the rows `holdRow` no longer holds back, in one commit with whatever let go of them. */
+  releaseHeld: () => void;
+  /** The rows `holdRow` keeps out of {@link items} for now, for readers that run outside a render. */
+  heldRowsRef: RefObject<ChatItem[]>;
   /**
    * The window was read again and holds `held`: count the arrivals into
    * {@link arrivalsBase} and let their rows go.
@@ -539,6 +552,30 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     [takeIn, settleArrivals],
   );
 
+  /** Rows `holdRow` keeps out of the window, one copy of each. */
+  const heldRef = useRef<ChatItem[]>([]);
+  /** Keeps back the rows `holdRow` asks for, however they arrive, and answers the rest. */
+  const holdBack = useLatestCallback(
+    (rows: readonly ChatItem[]): ChatItem[] => {
+      const holds = optionsRef.current.holdRow;
+      if (holds === undefined) {
+        return [...rows];
+      }
+      return rows.filter((row) => {
+        if (!holds(row)) {
+          return true;
+        }
+        heldRef.current = [
+          ...heldRef.current.filter((held) => held.id !== row.id),
+          row,
+        ];
+        optionsRef.current.onHeld?.(row);
+        return false;
+      });
+    },
+    [],
+  );
+
   /**
    * Swaps a page read in for the window while the window stays on screen, in
    * one commit. The window's rows at or below `heldThrough` (its newest seq when
@@ -567,7 +604,8 @@ export function useRunStream(options: RunStreamOptions): RunStream {
       );
       const keepNewer = (prev: ChatItem[]): ChatItem[] =>
         prev.filter((row) => row.seq > heldThrough);
-      commitItems((prev) => mergeAnchorRows(page.items, keepNewer(prev)));
+      const shown = holdBack(page.items);
+      commitItems((prev) => mergeAnchorRows(shown, keepNewer(prev)));
       commitCallRows((prev) => mergeAnchorRows(page.callRows, keepNewer(prev)));
       if (placed) {
         forgetAnchorAsks();
@@ -583,6 +621,7 @@ export function useRunStream(options: RunStreamOptions): RunStream {
       commitCallRows,
       commitAnchors,
       forgetAnchorAsks,
+      holdBack,
       takeIn,
       settleArrivals,
     ],
@@ -599,25 +638,41 @@ export function useRunStream(options: RunStreamOptions): RunStream {
       // consumer's return-to-tail fetches it. The append is what is suppressed,
       // and nothing else — the cursor and the consumer's effects still run.
       if (optionsRef.current.atTail()) {
-        append([item]);
-        if (live) {
-          askAnchorsRef.current(item);
+        const [shown] = holdBack([item]);
+        if (shown !== undefined) {
+          append([shown]);
+          if (live) {
+            askAnchorsRef.current(shown);
+          }
         }
       }
       takeIn([item], live);
     },
-    [runIdRef, append, takeIn],
+    [runIdRef, append, holdBack, takeIn],
   );
+
+  const releaseHeld = useLatestCallback((): void => {
+    const hold = optionsRef.current.holdRow;
+    const own = heldRef.current.filter((row) => row.runId === runIdRef.current);
+    const released = own.filter((row) => hold?.(row) !== true);
+    heldRef.current = own.filter((row) => hold?.(row) === true);
+    if (released.length > 0 && optionsRef.current.atTail()) {
+      append(released);
+      for (const row of released) {
+        askAnchorsRef.current(row);
+      }
+    }
+  }, [append]);
 
   const ingestAll = useLatestCallback(
     (rows: readonly ChatItem[]): void => {
       const own = rows.filter((row) => row.runId === runIdRef.current);
       if (optionsRef.current.atTail()) {
-        append(own);
+        append(holdBack(own));
       }
       takeIn(own, false);
     },
-    [runIdRef, append, takeIn],
+    [runIdRef, append, holdBack, takeIn],
   );
 
   const readThrough = useLatestCallback((seq: number): void => {
@@ -835,6 +890,8 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     startWindow,
     readThrough,
     ingest,
+    releaseHeld,
+    heldRowsRef: heldRef,
     ingestAll,
   };
 }

@@ -114,6 +114,33 @@ export function transcriptHolds(
   );
 }
 
+/** The newest seq in `items` — before the first row, which is seq 0, there is none: where the window stood when a message went out. */
+export function newestSeqOf(items: readonly ChatItem[]): number {
+  return items.at(-1)?.seq ?? -1;
+}
+
+/**
+ * Whether `row` is a copy of the message a send went out as: the row stamped
+ * with its id, or, since the daemon stamps the id only once it answers and a
+ * row that arrives live carries none, a row of its text that carries no id and
+ * came after `afterSeq`, the seq the window had reached when the send went out.
+ */
+export function isCopyOfSent(
+  { role, seq, payload }: ChatItem,
+  { id, text }: { id: string; text: string },
+  afterSeq: number | undefined,
+): boolean {
+  const sent = payload as SentPayload;
+  return (
+    role === 'user' &&
+    (sent?.clientMessageId === id ||
+      (sent?.clientMessageId === undefined &&
+        afterSeq !== undefined &&
+        seq > afterSeq &&
+        (sent?.text ?? '') === text))
+  );
+}
+
 /** The newest user row that reads as the send but carries no id to tell. */
 export function unstampedCopyOf(
   items: readonly ChatItem[],

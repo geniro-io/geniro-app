@@ -16,6 +16,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 
 import type {
   CliDetection,
@@ -439,6 +440,8 @@ import {
 import { SectionToggle } from './section-toggle';
 import {
   createSendAttempts,
+  isCopyOfSent,
+  newestSeqOf,
   type SentDraft,
   startChatFrom,
   transcriptHolds,
@@ -1094,6 +1097,9 @@ const SENT_NOT_SHOWN =
 
 /** The send press while its message waits to be confirmed. */
 const SENDING_LABEL = 'Sending…';
+
+/** How many sends keep the seq their POST went out at. */
+const SENT_AFTER_KEPT = 32;
 
 /** Why both composers' Send is held while a paste is still being read. */
 const READING_PASTE_TITLE =
@@ -1857,6 +1863,42 @@ export function Chats({
     [attachments],
   );
 
+  /**
+   * The seq the window had reached when each send's POST went out: the row of
+   * the message itself comes after it, whether it arrives live (carrying no id
+   * yet) or in the daemon's answer.
+   */
+  const sentAfterRef = useRef(new Map<string, number>());
+  /**
+   * The threads whose send lost its answer and is being read back: its copy
+   * stays held until the read says whether it is the message in the box.
+   */
+  const lostReadsRef = useRef(new Set<string>());
+  const onHeldRowRef = useRef<(row: ChatItem) => void>(() => undefined);
+  /**
+   * A live row the thread keeps out of its window for now: a copy of a message
+   * whose box or queue row has not let go of it yet. Drawn with that release,
+   * so a message the thread already held would show in both.
+   */
+  const holdsSentRow = useLatestCallback((row: ChatItem): boolean => {
+    const attempt = sendAttempts.of(row.runId);
+    if (
+      attempt !== null &&
+      (pendingSends.holds(row.runId) || lostReadsRef.current.has(row.runId)) &&
+      isCopyOfSent(row, attempt, sentAfterRef.current.get(attempt.id))
+    ) {
+      return true;
+    }
+    return messageQueue.inFlight().some((queued) => {
+      const id = queued.clientMessageId ?? queued.id;
+      return isCopyOfSent(
+        row,
+        { id, text: queued.text },
+        sentAfterRef.current.get(id),
+      );
+    });
+  }, []);
+
   const {
     runs,
     setRuns,
@@ -1911,6 +1953,8 @@ export function Chats({
     pendingScrollRef,
     sawTerminalRef,
     addItem,
+    releaseHeldRows,
+    heldRowsRef,
     rememberRunContext,
     refreshRuns,
     hasOlderRuns,
@@ -1931,6 +1975,8 @@ export function Chats({
     client,
     chatApi,
     teamApi,
+    holdRow: holdsSentRow,
+    onHeld: (row) => onHeldRowRef.current(row),
     historyPageSize,
     pageCap:
       transcriptPageCap ??
@@ -1956,28 +2002,48 @@ export function Chats({
       true ||
       findRunRow(runs, offScopeRuns, activeRunId)?.status === 'running');
 
-  /** The daemon has a box's message: free the box and take the message out of it. */
+  /**
+   * The daemon has a box's message: free the box, take the message out of it and
+   * draw its row, in one commit — the row was held back until now, so no frame
+   * shows the message in the box and in the thread, or in neither.
+   */
   const confirmSend = useLatestCallback((box: string, id: string): void => {
     const attempt = sendAttempts.of(box);
     if (attempt?.id !== id) {
       return;
     }
-    sendAttempts.settle(box);
-    pendingSends.end(box);
-    clearSent(box, attempt);
-    if (sendFailure?.box === box) {
-      setSendFailure(null);
-      if (activeRunIdRef.current === box) {
-        setError(null);
+    flushSync(() => {
+      sentAfterRef.current.delete(id);
+      sendAttempts.settle(box);
+      pendingSends.end(box);
+      clearSent(box, attempt);
+      if (sendFailure?.box === box) {
+        setSendFailure(null);
+        if (activeRunIdRef.current === box) {
+          setError(null);
+        }
       }
-    }
+      releaseHeldRows();
+    });
   }, []);
+
+  // A send that ends without the daemon's word (refused, lost) or a queue row
+  // that leaves draws the row it held back before the next paint.
+  useLayoutEffect(() => {
+    releaseHeldRows();
+  }, [pendingSends.boxes, postingIds, arriving, activeRunId, releaseHeldRows]);
 
   /** A lost answer is no failure once the message itself came back in the transcript. */
   const confirmedByTranscript = useLatestCallback(
     async (box: string): Promise<boolean> => {
       const attempt = sendAttempts.of(box);
-      if (attempt === null || !transcriptHolds(itemsRef.current, attempt.id)) {
+      if (
+        attempt === null ||
+        !transcriptHolds(
+          [...itemsRef.current, ...heldRowsRef.current],
+          attempt.id,
+        )
+      ) {
         return false;
       }
       await whenDrawn(box);
@@ -1986,6 +2052,15 @@ export function Chats({
     },
     [],
   );
+  /**
+   * A copy of the message stamped with its id is the daemon's word that it took
+   * it, wherever it came from; the row is drawn with the box's release.
+   */
+  onHeldRowRef.current = (row: ChatItem): void => {
+    void confirmedByTranscript(row.runId).then((confirmed) =>
+      confirmed ? undefined : readBackLostSend(row.runId),
+    );
+  };
 
   /**
    * A row that arrived live was sent before the daemon stamped its message's id
@@ -1993,18 +2068,60 @@ export function Chats({
    * the message still in the box.
    */
   const reReadRowsRef = useRef(new Set<string>());
+  /** The threads whose read of a lost answer is out, and whether another answer was lost meanwhile. */
+  const readingLostRef = useRef(new Map<string, { again: boolean }>());
+  /**
+   * A send's answer was lost: the row it left is told apart from the message
+   * in the box by reading it again, also when an earlier loss of the same send
+   * read it already, or is reading it now.
+   */
+  const answerLost = useLatestCallback((runId: string): void => {
+    lostReadsRef.current.add(runId);
+    const attempt = sendAttempts.of(runId);
+    if (attempt !== null) {
+      for (const asked of reReadRowsRef.current) {
+        if (asked.startsWith(`${attempt.id}:`)) {
+          reReadRowsRef.current.delete(asked);
+        }
+      }
+    }
+    const reading = readingLostRef.current.get(runId);
+    if (reading !== undefined) {
+      reading.again = true;
+    }
+  }, []);
+  /** The read of a lost answer is over: its copy is drawn, beside the box that kept the text. */
+  const lostReadDone = useLatestCallback((runId: string): void => {
+    if (lostReadsRef.current.delete(runId)) {
+      releaseHeldRows();
+    }
+  }, []);
   const readBackLostSend = useLatestCallback(
     async (runId: string): Promise<void> => {
-      const attempt = sendAttempts.of(runId);
-      if (attempt === null || pendingSends.boxes.has(runId)) {
+      if (readingLostRef.current.has(runId)) {
         return;
       }
-      const row = unstampedCopyOf(itemsRef.current, attempt);
+      const attempt = sendAttempts.of(runId);
+      if (attempt === null || pendingSends.boxes.has(runId)) {
+        lostReadDone(runId);
+        return;
+      }
+      const row = unstampedCopyOf(
+        [...itemsRef.current, ...heldRowsRef.current],
+        attempt,
+      );
       const asked = `${attempt.id}:${row?.id}`;
-      if (row === null || reReadRowsRef.current.has(asked)) {
+      if (row === null) {
+        lostReadDone(runId);
+        return;
+      }
+      if (reReadRowsRef.current.has(asked)) {
+        lostReadDone(runId);
         return;
       }
       reReadRowsRef.current.add(asked);
+      const reading = { again: false };
+      readingLostRef.current.set(runId, reading);
       try {
         const { items: read } = await readRowsAfter(
           chatApi,
@@ -2018,6 +2135,13 @@ export function Chats({
         }
       } catch {
         reReadRowsRef.current.delete(asked);
+      } finally {
+        readingLostRef.current.delete(runId);
+        if (reading.again) {
+          void readBackLostSend(runId);
+        } else {
+          lostReadDone(runId);
+        }
       }
     },
     [chatApi],
@@ -5358,6 +5482,13 @@ export function Chats({
           ),
         );
       }
+      const sentAfter = sentAfterRef.current;
+      if (runId === activeRunIdRef.current && !sentAfter.has(clientMessageId)) {
+        if (sentAfter.size >= SENT_AFTER_KEPT) {
+          sentAfter.delete(sentAfter.keys().next().value!);
+        }
+        sentAfter.set(clientMessageId, newestSeqOf(itemsRef.current));
+      }
       try {
         const sendMessageDto = {
           text,
@@ -5555,6 +5686,8 @@ export function Chats({
       }
       if (box === NEW_CHAT_DRAFT) {
         sendAttempts.failed(box, daemonErrorDetail(err) !== null);
+      } else if (daemonAnswerLost(err)) {
+        answerLost(box);
       }
       const lost = daemonAnswerLost(err) ? sendFailureOf(err) : null;
       const refused = stripFailureOf(err, { action: 'start the chat' });
@@ -5598,6 +5731,7 @@ export function Chats({
           pressTrace,
         ),
       whenShown,
+      releaseHeld: releaseHeldRows,
       isWorking: () => streamingRef.current,
       onHeldForAnswer: (runId) => {
         if (runId === activeRunIdRef.current) {
@@ -5721,9 +5855,17 @@ export function Chats({
           drainQueueRef.current(runId);
           return true;
         }
-        if (transcriptHolds(itemsRef.current, message.clientMessageId)) {
+        if (
+          transcriptHolds(
+            [...itemsRef.current, ...heldRowsRef.current],
+            message.clientMessageId,
+          )
+        ) {
           await whenDrawn(runId);
           return true;
+        }
+        if (daemonAnswerLost(err)) {
+          answerLost(runId);
         }
         // Same rule as the other three send paths: show what the daemon said —
         // in the thread it happened in and only there, the rule `drainQueue`

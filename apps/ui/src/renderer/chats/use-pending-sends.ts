@@ -11,6 +11,7 @@ export interface PendingSends {
   /** The boxes whose message is on its way. */
   boxes: ReadonlyMap<string, PendingSend>;
   /** {@link boxes} read outside a render. */
+  holds: (box: string) => boolean;
   startsTurn: (box: string) => boolean;
   /** Take a box for a send; null while its last one is still unconfirmed. */
   begin: (box: string, startsTurn: boolean) => PendingSend | null;
@@ -30,6 +31,10 @@ export function usePendingSends(): PendingSends {
     boxesRef.current = next;
     setBoxes(next);
   }, []);
+  const holds = useLatestCallback(
+    (box: string): boolean => boxesRef.current.has(box),
+    [],
+  );
   const startsTurn = useLatestCallback(
     (box: string): boolean => boxesRef.current.get(box)?.startsTurn === true,
     [],
@@ -64,7 +69,7 @@ export function usePendingSends(): PendingSends {
     write(next.set(to, held));
   }, []);
   return useMemo(
-    () => ({ boxes, startsTurn, begin, handOver, end }),
-    [boxes, startsTurn, begin, handOver, end],
+    () => ({ boxes, holds, startsTurn, begin, handOver, end }),
+    [boxes, holds, startsTurn, begin, handOver, end],
   );
 }

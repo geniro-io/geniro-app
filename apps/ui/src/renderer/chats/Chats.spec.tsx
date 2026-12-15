@@ -15897,7 +15897,7 @@ describe('Chats queued messages — a team run', () => {
     expect(teamApi.sendTeamRunMessage).toHaveBeenCalledTimes(3);
   });
 
-  it('offers Stop in a team thread opened while a member works after the pass closed, and queues until the run rests', async () => {
+  it('offers Stop in a team thread opened while a member works after the pass closed, and sends its free lead a message at once', async () => {
     teamApi.listTeamRuns.mockResolvedValue([
       {
         id: 'w1',
@@ -15940,7 +15940,7 @@ describe('Chats queued messages — a team run', () => {
     teamApi.sendTeamRunMessage.mockResolvedValue(
       msg(3, 'user', 'also the tests'),
     );
-    const { client, emitRunStatus } = makeClient();
+    const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'Review team');
     const stop = (): Element | null =>
@@ -15948,17 +15948,7 @@ describe('Chats queued messages — a team run', () => {
     expect(stop()).not.toBeNull();
 
     await type(container, 'also the tests');
-    await clickButton(container, 'Queue');
-    expect(teamApi.sendTeamRunMessage).not.toHaveBeenCalled();
-    expect(container.querySelector('[data-queued-client-id]')).not.toBeNull();
-
-    await act(async () => {
-      emitRunStatus({
-        runId: 'w1',
-        status: 'completed',
-        noTerminalItem: true,
-      });
-    });
+    await clickButton(container, 'Send');
 
     expect(teamApi.sendTeamRunMessage).toHaveBeenCalledTimes(1);
     expect(teamApi.sendTeamRunMessage.mock.calls[0]?.[0]).toMatchObject({

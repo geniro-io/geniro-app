@@ -2330,7 +2330,7 @@ describe('useChatRun', () => {
       });
 
     it.each([
-      ['a team run', { teamId: 'dev-team' }],
+      ['a team run whose lead works', { teamId: 'dev-team', rootsWorking: 1 }],
       ['a chat', {}],
     ])(
       'opens %s as working, keeps its queue, and lets both go when it settles',
@@ -2358,6 +2358,22 @@ describe('useChatRun', () => {
         expect(harness.drain).toHaveBeenCalledWith('r1');
       },
     );
+
+    it('opens a team run whose called member works by itself as working, and lets its queue out to the free lead at once', async () => {
+      chatApi.listChats.mockResolvedValue([
+        { ...woken, teamId: 'dev-team', rootsWorking: 0 },
+        run2,
+      ]);
+      chatApi.listRunItems.mockResolvedValue(ended());
+      const { client } = makeClient();
+      const harness = await mount(client);
+      harness.queued.add('r1');
+
+      await open(harness, 'r1');
+
+      expect(harness.state().streaming).toBe(true);
+      expect(harness.drain).toHaveBeenCalledTimes(1);
+    });
 
     it('ends the working state on a settle whose turn end was already in the page it opened on', async () => {
       chatApi.listChats.mockResolvedValue([woken, run2]);
@@ -2499,6 +2515,173 @@ describe('useChatRun', () => {
         expect(harness.drain).toHaveBeenCalledTimes(1);
       },
     );
+
+    const own = (seq: number, over: Partial<ChatItem> = {}): ChatItem => ({
+      ...msg('r1', seq, 'assistant', 'by myself'),
+      createdAt: '2026-12-16T10:00:08.000Z',
+      ...over,
+    });
+    const exited = own(2, {
+      kind: 'system',
+      role: null,
+      payload: { message: 'The agent’s process ended on its own' },
+    });
+    /** The next listing, answered once `land` is called. */
+    const holdListing = (runs: ChatRun[]): (() => Promise<void>) => {
+      let answer: (runs: ChatRun[]) => void = () => undefined;
+      chatApi.listChats.mockReturnValue(
+        new Promise<ChatRun[]>((resolve) => {
+          answer = resolve;
+        }),
+      );
+      return () => flushReconnect(() => answer(runs));
+    };
+
+    it.each([
+      [
+        'a chat whose process ended on its own (rows first)',
+        {},
+        [exited],
+        'replay',
+      ],
+      [
+        'a chat whose process ended on its own (listing first)',
+        {},
+        [exited],
+        'listing',
+      ],
+      [
+        'a team whose lead worked by itself',
+        { teamId: 'dev-team' },
+        [
+          own(2, { memberId: 'lead' }),
+          { ...turnEnd('r1', 3), memberId: 'lead' },
+        ],
+        'replay',
+      ],
+      [
+        'a team whose called member worked by itself',
+        { teamId: 'dev-team' },
+        [own(2, { memberId: 'builder', inCall: 'call-1' })],
+        'replay',
+      ],
+    ])(
+      'ends the working state of %s when the drop hid its settle and no turn end came with it',
+      async (_name, fields, missed, first) => {
+        chatApi.listChats.mockResolvedValue([{ ...woken, ...fields }, run2]);
+        const rows = ended();
+        serveRows(rows);
+        const { client, fireDisconnect, fireReconnect } = makeClient();
+        const harness = await mount(client);
+        await open(harness, 'r1');
+        expect(harness.state().streaming).toBe(true);
+        harness.queued.add('r1');
+
+        rows.push(...missed);
+        const replay = holdRead(rows, ({ afterSeq }) => afterSeq !== undefined);
+        const landListing = holdListing([
+          {
+            ...run1,
+            ...fields,
+            status: 'completed',
+            updatedAt: '2026-12-16T10:00:09.000Z',
+          },
+          run2,
+        ]);
+        await flushReconnect(() => {
+          fireDisconnect();
+          fireReconnect();
+        });
+        await (first === 'replay' ? replay.land() : landListing());
+        await (first === 'replay' ? landListing() : replay.land());
+
+        expect(harness.state().streaming).toBe(false);
+        expect(harness.drain).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('keeps working after a drop whose listing still says so, and ends on the settle it then hears', async () => {
+      chatApi.listChats.mockResolvedValue([woken, run2]);
+      const rows = ended();
+      serveRows(rows);
+      const { client, emitRunStatus, fireDisconnect, fireReconnect } =
+        makeClient();
+      const harness = await mount(client);
+      await open(harness, 'r1');
+      harness.queued.add('r1');
+
+      rows.push(own(2));
+      await flushReconnect(() => {
+        fireDisconnect();
+        fireReconnect();
+      });
+      expect(harness.state().streaming).toBe(true);
+      expect(harness.drain).not.toHaveBeenCalled();
+
+      await act(async () => {
+        emitRunStatus({
+          runId: 'r1',
+          status: 'completed',
+          noTerminalItem: true,
+        });
+      });
+      expect(harness.state().streaming).toBe(false);
+      expect(harness.drain).toHaveBeenCalledTimes(1);
+    });
+
+    it('releases the queue once when the drop hid an ordinary turn end and the listing lands before it', async () => {
+      const rows = [msg('r1', 0, 'user', 'go')];
+      serveRows(rows);
+      const { client, fireDisconnect, fireReconnect } = makeClient();
+      const harness = await mount(client);
+      await open(harness, 'r1');
+      expect(harness.state().streaming).toBe(true);
+      harness.queued.add('r1');
+
+      rows.push({ ...turnEnd('r1', 1), createdAt: END });
+      const replay = holdRead(rows, ({ afterSeq }) => afterSeq !== undefined);
+      const landListing = holdListing([
+        { ...run1, status: 'completed', updatedAt: '2026-12-16T10:00:09.000Z' },
+        run2,
+      ]);
+      await flushReconnect(() => {
+        fireDisconnect();
+        fireReconnect();
+      });
+      await landListing();
+      await replay.land();
+
+      expect(harness.state().streaming).toBe(false);
+      expect(harness.drain).toHaveBeenCalledTimes(1);
+    });
+
+    it('ends a turn its daemon died under when the new daemon’s listing lands after the rows', async () => {
+      const rows = [msg('r1', 0, 'user', 'go')];
+      serveRows(rows);
+      const harness = await mount(makeClient().client);
+      await open(harness, 'r1');
+      expect(harness.state().streaming).toBe(true);
+      harness.queued.add('r1');
+
+      rows.push(
+        { ...turnEnd('r1', 1), kind: 'error', createdAt: END },
+        own(2, {
+          kind: 'system',
+          role: null,
+          payload: { message: 'These commands were stopped with it' },
+        }),
+      );
+      const landListing = holdListing([
+        { ...run1, status: 'failed', updatedAt: '2026-12-16T10:00:09.000Z' },
+        run2,
+      ]);
+      await harness.rerender(makeClient().client);
+      await landListing();
+
+      expect(harness.state().runs[0]?.status).toBe('failed');
+      expect(harness.state().streaming).toBe(false);
+      expect(harness.drain).toHaveBeenCalledTimes(1);
+    });
 
     it('reads a row that said running no later than the turn end as settled', async () => {
       chatApi.listChats.mockResolvedValue([{ ...woken, updatedAt: END }, run2]);

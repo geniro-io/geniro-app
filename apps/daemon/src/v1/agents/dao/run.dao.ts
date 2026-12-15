@@ -863,6 +863,27 @@ export class RunDao extends BaseDao<Run> {
     return rows;
   }
 
+  /**
+   * What a project's queue read needs of these runs: never their team copies,
+   * which the whole row carries and the read repeats on every tick and board
+   * change. A run that no longer exists is absent.
+   */
+  async queueFactsOf(
+    runIds: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<QueueRunFacts[]> {
+    const rows: QueueRunFacts[] = [];
+    for (const batch of idBatches([...new Set(runIds)])) {
+      rows.push(
+        ...(await this.getRepo(txEm).find(
+          { id: { $in: batch } },
+          { fields: [...QUEUE_RUN_FIELDS], disableIdentityMap: true },
+        )),
+      );
+    }
+    return rows;
+  }
+
   /** The titles of these runs that still exist, by id. */
   async titlesOf(
     runIds: readonly string[],
@@ -2192,6 +2213,19 @@ const DIGEST_RUN_FIELDS = [
 
 /** What {@link RunDao.digestFactsOf} reads of a run. */
 export type DigestRunFacts = Pick<Run, (typeof DIGEST_RUN_FIELDS)[number]>;
+
+const QUEUE_RUN_FIELDS = [
+  'id',
+  'status',
+  'archivedAt',
+  'agentKind',
+  'title',
+  'teamId',
+  'createdAt',
+] as const;
+
+/** What {@link RunDao.queueFactsOf} reads of a run. */
+export type QueueRunFacts = Pick<Run, (typeof QUEUE_RUN_FIELDS)[number]>;
 
 /**
  * Not the system analysis, which names neither analysis source, so the two

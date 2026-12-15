@@ -169,11 +169,7 @@ export class ProjectQueueService {
     if (byRunId.size === 0) {
       return { active: [], stopped: [], finished: [], attached: new Map() };
     }
-    const runs = await this.runDao.getAll(
-      { id: { $in: [...byRunId.keys()] } },
-      { disableIdentityMap: true },
-      em,
-    );
+    const runs = await this.runDao.queueFactsOf([...byRunId.keys()], em);
     const live = runs.filter((run) => !isTerminalRunStatus(run.status));
     const lastGivenWork = await this.itemDao.lastUserMessageAt(
       live.map((run) => run.id),
@@ -182,7 +178,7 @@ export class ProjectQueueService {
     const active: RawActiveTask[] = [];
     const stopped: string[] = [];
     const finished: string[] = [];
-    const attached = new Map<string, Run>();
+    const attachedRunIds: string[] = [];
     for (const run of runs) {
       const task = byRunId.get(run.id);
       if (task === undefined) {
@@ -190,7 +186,7 @@ export class ProjectQueueService {
       }
       const taskId = task.id;
       if (isRunAttached(task, run.archivedAt !== null)) {
-        attached.set(taskId, run);
+        attachedRunIds.push(run.id);
       }
       if (run.status === 'cancelled') {
         stopped.push(taskId);
@@ -220,7 +216,24 @@ export class ProjectQueueService {
         startedAt: (lastGivenWork.get(run.id) ?? run.createdAt).toISOString(),
       });
     }
+    const attached = await this.attachedRows(attachedRunIds, byRunId, em);
     return { active, stopped, finished, attached };
+  }
+
+  /** The attached cards' threads whole: `mayAsk` reads their team copy, and no other card's run needs more than its facts. */
+  private async attachedRows(
+    runIds: readonly string[],
+    byRunId: ReadonlyMap<string, Task>,
+    em: EntityManager,
+  ): Promise<Map<string, Run>> {
+    const attached = new Map<string, Run>();
+    for (const run of await this.runDao.rowsInOrder(runIds, em)) {
+      const task = byRunId.get(run.id);
+      if (task !== undefined) {
+        attached.set(task.id, run);
+      }
+    }
+    return attached;
   }
 
   private async require(

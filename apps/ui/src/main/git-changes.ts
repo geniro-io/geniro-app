@@ -13,6 +13,7 @@ import type {
   GitUpstreamBase,
 } from '../shared/contracts';
 import { GITHUB_HOST } from '../shared/pull-request-ref';
+import { createLimit, mapLimited } from './concurrency-limit';
 import { IGNORE_SUBMODULE_WORKTREES, readSafeConfig } from './git-safe-config';
 import { readWorktreeEntries } from './worktree-list';
 
@@ -698,12 +699,28 @@ async function baseSharedWith(
  * on unpushed commits) it is measured from where the two histories meet, not
  * reduced to what is uncommitted. `pullRequests` are the thread's open ones; see
  * `upstreamBaseSince`.
+ *
+ * At most {@link FOLDER_READS_AT_ONCE} folders are read at once, whoever asks:
+ * a thread with a dozen work folders asks for all of them together, and each
+ * read walks its whole tree.
  */
-export async function readChangesSince(
+export function readChangesSince(
   dir: string,
   sha: string,
   workFolder = false,
   pullRequests: readonly ChangesPullRequest[] = [],
+): Promise<GitChanges> {
+  return folderReads(() => readChanges(dir, sha, workFolder, pullRequests));
+}
+
+const FOLDER_READS_AT_ONCE = 2;
+const folderReads = createLimit(FOLDER_READS_AT_ONCE);
+
+async function readChanges(
+  dir: string,
+  sha: string,
+  workFolder: boolean,
+  pullRequests: readonly ChangesPullRequest[],
 ): Promise<GitChanges> {
   const unreadable = (unavailableReason: string): GitChanges => ({
     changes: [],
@@ -765,17 +782,12 @@ export async function readChangesSince(
   // elsewhere in the repo vanished entirely, which is the exact loss pairing
   // `ls-files` with the diff exists to prevent. `--full-name` fixes the
   // language and the `:/` pathspec fixes the scope.
-  const [names, diff, untracked, baseSha] = await Promise.all([
-    git(
-      dir,
-      ['diff', ...SAFE_DIFF, IGNORE_SUBMODULE_WORKTREES, '--name-status', base],
-      config,
-    ),
-    git(dir, ['diff', ...SAFE_DIFF, IGNORE_SUBMODULE_WORKTREES, base], config),
+  const [tracked, untracked, baseSha] = await Promise.all([
+    readTrackedChanges(dir, base, config),
     workFolder ? Promise.resolve([]) : listUntracked(dir, config),
     commitOf(dir, base, config),
   ]);
-  if (names === null || untracked === null) {
+  if (tracked === null || untracked === null) {
     return {
       changes: [],
       truncated: false,
@@ -786,7 +798,7 @@ export async function readChangesSince(
     };
   }
 
-  const bodies = diff === null ? new Map<string, string>() : splitDiff(diff);
+  const { names, bodies } = tracked;
   const changes: GitChange[] = [];
   for (const line of names.split('\n')) {
     if (line.trim() === '') {
@@ -862,6 +874,56 @@ export async function readChangesSince(
     upstreamBase,
     baseSha,
   };
+}
+
+const TRACKED_DIFF = ['diff', ...SAFE_DIFF, IGNORE_SUBMODULE_WORKTREES];
+
+/**
+ * The tracked half of a folder's changes against `base`, from ONE `git diff`:
+ * it walks the whole tree, so asking once for the names and again for the
+ * bodies read the folder twice.
+ *
+ * That one call is all-or-nothing when its output passes {@link DIFF_MAX_BYTES}
+ * or it fails, and the names are still worth listing without their bodies, so
+ * only then are they asked for alone. Null when even that fails.
+ */
+async function readTrackedChanges(
+  dir: string,
+  base: string,
+  config: readonly string[],
+): Promise<{ names: string; bodies: Map<string, string> } | null> {
+  const whole = await git(dir, [...TRACKED_DIFF, '--raw', '-p', base], config);
+  if (whole !== null) {
+    return splitRawDiff(whole);
+  }
+  const names = await git(
+    dir,
+    [...TRACKED_DIFF, '--name-status', base],
+    config,
+  );
+  return names === null ? null : { names, bodies: new Map() };
+}
+
+/**
+ * `--raw -p` prints one line per file (`:<modes> <shas> <status>\t<path>`, paths
+ * quoted as `--name-status` quotes them), a blank line, then the patch. The
+ * lines are turned into the `<status>\t<path>` ones `--name-status` prints.
+ */
+function splitRawDiff(output: string): {
+  names: string;
+  bodies: Map<string, string>;
+} {
+  const boundary = output.indexOf('\n\n');
+  const raw = boundary === -1 ? output : output.slice(0, boundary);
+  const patch = boundary === -1 ? '' : output.slice(boundary + 2);
+  const names = raw
+    .split('\n')
+    .filter((line) => line.startsWith(':'))
+    .map((line) => {
+      const tab = line.indexOf('\t');
+      return `${line.slice(line.lastIndexOf(' ', tab) + 1, tab)}${line.slice(tab)}`;
+    });
+  return { names: names.join('\n'), bodies: splitDiff(patch) };
 }
 
 /**
@@ -1030,27 +1092,6 @@ async function countUntrackedLines(
       ),
   );
   return paths.map((_, index) => counted[index] ?? null);
-}
-
-/** Runs `work` over every item, at most `limit` at a time, keeping the input order. */
-async function mapLimited<T, R>(
-  items: readonly T[],
-  limit: number,
-  work: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results: R[] = new Array<R>(items.length);
-  let next = 0;
-  async function worker(): Promise<void> {
-    while (next < items.length) {
-      const index = next;
-      next += 1;
-      results[index] = await work(items[index]!);
-    }
-  }
-  await Promise.all(
-    Array.from({ length: Math.min(limit, items.length) }, () => worker()),
-  );
-  return results;
 }
 
 /**

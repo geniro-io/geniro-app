@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -44,4 +44,68 @@ export function commitFileIn(
   runGit(dir, ['add', '.']);
   runGit(dir, ['commit', '-q', '-m', message]);
   return runGit(dir, ['rev-parse', 'HEAD']);
+}
+
+export interface GitShim {
+  /** Every `git` call so far, as its arguments joined by spaces, in the order the calls began. */
+  calls: () => string[];
+  /** The most `git diff` calls (not `--no-index`) that were running at once. */
+  peakDiffs: () => number;
+}
+
+/**
+ * Runs `body` with a `git` ahead of the real one on PATH that logs each call,
+ * and holds a tracked `git diff` for `holdDiffSeconds` so that overlapping
+ * reads overlap measurably.
+ */
+export async function withGitShim<T>(
+  body: (shim: GitShim) => Promise<T>,
+  holdDiffSeconds = 0,
+): Promise<T> {
+  const bin = mkdtempSync(join(tmpdir(), 'geniro-git-shim-'));
+  const realGit = execFileSync('sh', ['-c', 'command -v git'], {
+    encoding: 'utf8',
+  }).trim();
+  writeFileSync(
+    join(bin, 'git'),
+    [
+      '#!/bin/sh',
+      `dir="${bin}"`,
+      'echo "$*" >> "$dir/calls.log"',
+      'tracked=',
+      'for arg in "$@"; do',
+      '  case "$arg" in diff) tracked=1;; --no-index) tracked=;; esac',
+      'done',
+      'if [ -n "$tracked" ]; then',
+      '  : > "$dir/live.$$"',
+      '  ls "$dir" | grep -c "^live[.]" >> "$dir/peak.log"',
+      `  sleep ${holdDiffSeconds}`,
+      `  "${realGit}" "$@"`,
+      '  status=$?',
+      '  rm -f "$dir/live.$$"',
+      '  exit $status',
+      'fi',
+      `exec "${realGit}" "$@"`,
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+  const read = (name: string): string[] => {
+    try {
+      return readFileSync(join(bin, name), 'utf8').split('\n').filter(Boolean);
+    } catch {
+      return [];
+    }
+  };
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path ?? ''}`;
+  try {
+    return await body({
+      calls: () => read('calls.log'),
+      peakDiffs: () => Math.max(0, ...read('peak.log').map(Number)),
+    });
+  } finally {
+    process.env.PATH = path;
+    rmSync(bin, { recursive: true, force: true });
+  }
 }

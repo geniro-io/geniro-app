@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { type Observable, Subject } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import {
@@ -12,6 +12,8 @@ import {
   DEFAULT_EMBEDDING_CONFIG,
   type DocumentSource,
   type DocumentSourceProvider,
+  EMBEDDING_BATCH_TIMEOUT_MS,
+  EMBEDDING_INDEX_TIMEOUT_MS,
   EMBEDDING_SWEEP_INTERVAL_MS,
   EMBEDDING_TOTALS_FRESH_MS,
   type EmbeddingConfig,
@@ -69,6 +71,7 @@ class FakeEmbeddingProcess {
   stops = 0;
   forgiveCalls = 0;
   readonly requests: WorkerRequest[] = [];
+  readonly timeouts: { op: WorkerOp; ms: number }[] = [];
   readonly modelCalls: {
     active: EmbeddingModelRef | null;
     pending: EmbeddingModelRef | null;
@@ -111,9 +114,10 @@ class FakeEmbeddingProcess {
 
   async request<Op extends WorkerOp>(
     request: WorkerRequestOf<Op>,
-    _timeoutMs: number,
+    timeoutMs: number,
   ): Promise<WorkerResults[Op]> {
     this.requests.push(request);
+    this.timeouts.push({ op: request.op, ms: timeoutMs });
     const override = this.handlers[request.op];
     if (override) {
       return override(request);
@@ -800,6 +804,177 @@ describe('EmbeddingIndexService', () => {
         index.onApplicationShutdown();
         vi.useRealTimers();
       }
+    });
+  });
+
+  describe('the index requests and the chat steps', () => {
+    const STEP_MS = 500;
+    const chatSteps = (): number =>
+      process.requests.filter((request) => request.op === 'indexChats').length;
+    const documentBatches = (): number =>
+      process.requests.filter((request) => request.op === 'index').length;
+    const takes = (ms: number): Promise<void> =>
+      new Promise((resolve) => {
+        setTimeout(resolve, ms);
+      });
+
+    function chatStepsTake(ms: number): void {
+      process.handlers.indexChats = async (request) => {
+        await takes(ms);
+        return process.answer(request) as WorkerResults['indexChats'];
+      };
+    }
+
+    function documentBatchesTake(ms: number): void {
+      process.handlers.index = async (request) => {
+        await takes(ms);
+        return process.answer(request) as WorkerResults['index'];
+      };
+    }
+
+    function twoPagesOfChats(): void {
+      for (let rowid = 1; rowid <= CHAT_PAGE * 2; rowid += 1) {
+        chats.add(rowid, `run${rowid}`);
+      }
+      index.registerChats(chats);
+    }
+
+    describe('with the clock held', () => {
+      beforeEach(() => {
+        vi.useFakeTimers({
+          toFake: [
+            'setTimeout',
+            'clearTimeout',
+            'setInterval',
+            'clearInterval',
+            'Date',
+          ],
+        });
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      const pass = async (ms: number): Promise<void> => {
+        await vi.advanceTimersByTimeAsync(ms);
+      };
+
+      it('rests after a chat step for as long as the step took', async () => {
+        chatStepsTake(STEP_MS);
+        twoPagesOfChats();
+
+        await index.setConfig(ON);
+        await pass(0);
+        expect(chatSteps()).toBe(1);
+
+        await pass(STEP_MS * 2 - 1);
+        expect(chatSteps()).toBe(1);
+
+        await pass(1);
+        expect(chatSteps()).toBe(2);
+      });
+
+      it('does not rest after memory or knowledge documents', async () => {
+        for (let n = 0; n < 40; n += 1) {
+          memory.set(`m${n}`, `text ${n}`);
+        }
+        documentBatchesTake(STEP_MS);
+
+        await index.setConfig(ON);
+        await pass(0);
+        expect(documentBatches()).toBe(1);
+
+        await pass(STEP_MS);
+        expect(documentBatches()).toBe(2);
+
+        await pass(STEP_MS);
+        expect(documentBatches()).toBe(3);
+      });
+
+      it('indexes a memory saved during the rest at once and then goes on resting', async () => {
+        chatStepsTake(STEP_MS);
+        twoPagesOfChats();
+        await index.setConfig(ON);
+        await pass(STEP_MS + 200);
+        expect(chatSteps()).toBe(1);
+
+        memory.set('m1', 'one');
+        index.enqueue('memory', ['m1']);
+        await pass(0);
+        expect(indexedIds('memory')).toEqual(['m1']);
+        expect(chatSteps()).toBe(1);
+
+        await pass(STEP_MS - 201);
+        expect(chatSteps()).toBe(1);
+
+        await pass(1);
+        expect(chatSteps()).toBe(2);
+      });
+
+      it('ends the rest the moment a config is pushed', async () => {
+        chatStepsTake(STEP_MS);
+        twoPagesOfChats();
+        await index.setConfig(ON);
+        await pass(STEP_MS + 100);
+        expect(chatSteps()).toBe(1);
+
+        await index.setConfig({ ...ON });
+        await pass(0);
+
+        expect(chatSteps()).toBe(2);
+      });
+
+      it('ends the rest when search by meaning is switched off, and leaves nothing waiting', async () => {
+        chatStepsTake(STEP_MS);
+        twoPagesOfChats();
+        await index.setConfig(ON);
+        await pass(STEP_MS + 100);
+        expect(chatSteps()).toBe(1);
+
+        await index.setConfig({ ...ON, enabled: false });
+        await pass(2_000);
+
+        expect(vi.getTimerCount()).toBe(0);
+        expect(chatSteps()).toBe(1);
+        expect((await index.status()).state).toBe('off');
+      });
+
+      it('ends the rest at shutdown, and leaves nothing waiting', async () => {
+        chatStepsTake(STEP_MS);
+        twoPagesOfChats();
+        await index.setConfig(ON);
+        await pass(STEP_MS + 100);
+        expect(chatSteps()).toBe(1);
+
+        index.onApplicationShutdown();
+        await pass(2_000);
+
+        expect(vi.getTimerCount()).toBe(0);
+        expect(chatSteps()).toBe(1);
+      });
+    });
+
+    it('gives an index request longer than the child gets for a question about its own state', async () => {
+      memory.set('m1', 'one');
+      chats.add(1, 'run1');
+      index.registerChats(chats);
+
+      await index.setConfig(ON);
+      await waitReady();
+
+      const timeoutsOf = (op: WorkerOp): number[] =>
+        process.timeouts
+          .filter((call) => call.op === op)
+          .map((call) => call.ms);
+      expect(timeoutsOf('indexChats')).toEqual([EMBEDDING_INDEX_TIMEOUT_MS]);
+      expect(timeoutsOf('index')).toEqual([EMBEDDING_INDEX_TIMEOUT_MS]);
+      expect(EMBEDDING_INDEX_TIMEOUT_MS).toBeGreaterThan(
+        EMBEDDING_BATCH_TIMEOUT_MS,
+      );
+      expect(
+        timeoutsOf('missing').every((ms) => ms < EMBEDDING_INDEX_TIMEOUT_MS),
+      ).toBe(true);
     });
   });
 

@@ -23,6 +23,7 @@ import {
   makeRepoDir,
   removeRepoDir,
   runGit,
+  withGitShim,
 } from './__tests__/git-changes-repo';
 import {
   readChangesSince,
@@ -828,6 +829,142 @@ describe('the read-only config', () => {
       expect(existsSync(marker)).toBe(false);
     } finally {
       rmSync(markerDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('readChangesSince — what it asks of git', () => {
+  const trackedDiffs = (calls: string[]): string[] =>
+    calls.filter(
+      (call) =>
+        call.split(' ').includes('diff') && !call.includes('--no-index'),
+    );
+
+  it('reads the tracked half with one git diff, for the names and the bodies together', async () => {
+    const sha = initRepo();
+    writeFileSync(join(dir, 'README.md'), 'hello again\n');
+    writeFileSync(join(dir, 'second.txt'), 'second\n');
+    run(['add', 'second.txt']);
+
+    const calls = await withGitShim(async (shim) => {
+      const { changes } = await readChangesSince(dir, sha);
+      expect(changes.map((change) => change.path).sort()).toEqual([
+        'README.md',
+        'second.txt',
+      ]);
+      expect(changes.find((c) => c.path === 'README.md')?.diff).toContain(
+        '+hello again',
+      );
+      return shim.calls();
+    });
+
+    expect(trackedDiffs(calls)).toHaveLength(1);
+  });
+
+  it('still lists every name, and a second diff asks for them alone, when the bodies overflow what one git call may return', async () => {
+    const sha = initRepo();
+    writeFileSync(
+      join(dir, 'README.md'),
+      `${Array.from({ length: 90_000 }, (_, i) => `${i} ${'x'.repeat(100)}`).join('\n')}\n`,
+    );
+    writeFileSync(join(dir, 'second.txt'), 'second\n');
+    run(['add', 'second.txt']);
+
+    const { calls, changes } = await withGitShim(async (shim) => ({
+      changes: (await readChangesSince(dir, sha)).changes,
+      calls: shim.calls(),
+    }));
+
+    expect(changes.map((change) => [change.path, change.status])).toEqual([
+      ['README.md', 'modified'],
+      ['second.txt', 'added'],
+    ]);
+    expect(changes.every((change) => change.diff === null)).toBe(true);
+    const diffs = trackedDiffs(calls);
+    expect(diffs).toHaveLength(2);
+    expect(diffs[1]).toContain('--name-status');
+    expect(diffs[0]).not.toContain('--name-status');
+  });
+
+  it('reads renames, tabs, quotes, non-ASCII, binary and empty files as git names them', async () => {
+    initRepo();
+    writeFileSync(join(dir, 'a b.txt'), 'spaced\n');
+    writeFileSync(join(dir, 'tab\tname.txt'), 'one\ntwo\n');
+    writeFileSync(join(dir, 'quo"te.txt'), 'q\n');
+    writeFileSync(join(dir, 'café.ts'), 'c\n');
+    writeFileSync(join(dir, 'blob.bin'), Buffer.from([0, 1, 2, 3]));
+    const base = commitFile('more.txt', 'more\n', 'more files');
+    writeFileSync(join(dir, 'README.md'), 'hello again\n');
+    run(['mv', 'a b.txt', 'a b renamed.txt']);
+    writeFileSync(join(dir, 'tab\tname.txt'), 'one\nthree\n');
+    writeFileSync(join(dir, 'quo"te.txt'), 'q2\n');
+    writeFileSync(join(dir, 'café.ts'), 'c2\n');
+    writeFileSync(join(dir, 'blob.bin'), Buffer.from([0, 1, 2, 9]));
+    writeFileSync(join(dir, 'empty.txt'), '');
+    run(['add', '-A']);
+
+    const { changes } = await readChangesSince(dir, base);
+    const row = (path: string) =>
+      changes.find((change) => change.path === path);
+
+    expect(row('README.md')).toMatchObject({
+      status: 'modified',
+      oldPath: null,
+      added: 1,
+      removed: 1,
+    });
+    expect(row('README.md')?.diff).toContain('+hello again');
+    expect(row('a b renamed.txt')).toMatchObject({
+      status: 'renamed',
+      oldPath: 'a b.txt',
+      added: 0,
+      removed: 0,
+    });
+    expect(row('a b renamed.txt')?.diff).toContain('rename from a b.txt');
+    expect(row('café.ts')?.diff).toContain('+c2');
+    expect(row('blob.bin')).toMatchObject({ added: null, removed: null });
+    expect(row('blob.bin')?.diff).toContain('Binary files');
+    expect(row('empty.txt')?.status).toBe('added');
+    const quoted = changes.filter((change) => change.path.startsWith('"'));
+    expect(quoted.map((change) => change.path).sort()).toEqual([
+      '"quo\\"te.txt"',
+      '"tab\\tname.txt"',
+    ]);
+    expect(quoted.every((change) => change.diff === null)).toBe(true);
+    expect(quoted.every((change) => change.status === 'modified')).toBe(true);
+    expect(changes).toHaveLength(7);
+  });
+});
+
+describe('readChangesSince — folders read at once', () => {
+  it('reads at most two folders at a time, however many are asked for together', async () => {
+    const folders = Array.from({ length: 5 }, () => {
+      const folder = makeRepoDir();
+      const folderSha = initGitRepo(folder);
+      writeFileSync(join(folder, 'README.md'), 'changed\n');
+      return { folder, folderSha };
+    });
+    try {
+      const answers = await withGitShim(
+        async (shim) => ({
+          reads: await Promise.all(
+            folders.map(({ folder, folderSha }) =>
+              readChangesSince(folder, folderSha),
+            ),
+          ),
+          peak: shim.peakDiffs(),
+        }),
+        0.4,
+      );
+
+      expect(
+        answers.reads.map((read) => read.changes.map((c) => c.path)),
+      ).toEqual(folders.map(() => ['README.md']));
+      expect(answers.peak).toBe(2);
+    } finally {
+      for (const { folder } of folders) {
+        removeRepoDir(folder);
+      }
     }
   });
 });

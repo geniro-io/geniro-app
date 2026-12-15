@@ -60,6 +60,7 @@ function WhoRuns({
   }
   const slug = teamSlugOf(target);
   const team = slug === null ? undefined : teams.find((c) => c.slug === slug);
+  const label = runsAsLabel(project, teams);
   return (
     <span className="flex min-w-0 shrink items-center gap-[8px]">
       {team?.portrait === undefined ? (
@@ -71,8 +72,8 @@ function WhoRuns({
       ) : (
         <TeamPortraitStack portrait={team.portrait} />
       )}
-      <span className="truncate text-foreground">
-        {runsAsLabel(project, teams)}
+      <span className="truncate text-foreground" title={label}>
+        {label}
       </span>
     </span>
   );

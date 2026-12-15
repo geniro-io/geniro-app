@@ -440,6 +440,7 @@ import {
 import { SectionToggle } from './section-toggle';
 import {
   createSendAttempts,
+  holdsCopyOfSent,
   isCopyOfSent,
   newestSeqOf,
   type SentDraft,
@@ -5800,7 +5801,14 @@ export function Chats({
         rootsIdle: rootsIdleRef.current.has(runId),
         subagentsOut: delegatesOutRef.current.has(runId),
         shellsOut: shellsOutRef.current.has(runId),
-        repeated: !now && sendAttempts.repeated(runId, message.clientMessageId),
+        takenByDaemon:
+          !now &&
+          sendAttempts.repeated(runId, message.clientMessageId) &&
+          holdsCopyOfSent(
+            [...itemsRef.current, ...heldRowsRef.current],
+            { id: message.clientMessageId, text: message.text },
+            sentAfterRef.current.get(message.clientMessageId),
+          ),
       });
       const pressTrace =
         pressedAt === undefined ? undefined : pressTraceOf(pressedAt, decision);

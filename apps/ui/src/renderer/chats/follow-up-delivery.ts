@@ -87,8 +87,8 @@ export function parkedReason(facts: ParkedFacts): ParkedReason | null {
 export interface FollowUpFacts extends ParkedFacts {
   /** Something the user wrote EARLIER is still in this thread's queue. */
   queued: boolean;
-  /** An earlier press of this very message went out, so the daemon may hold it already and answers a repeat with its row. */
-  repeated?: boolean;
+  /** The daemon already holds this very message, its row is in the thread, so it answers a repeat with that row whatever the run is doing. */
+  takenByDaemon?: boolean;
 }
 
 export type FollowUpDecision =
@@ -111,7 +111,7 @@ export type FollowUpDecision =
 
 /** The composer's decision for one press. */
 export function followUpDelivery(facts: FollowUpFacts): FollowUpDecision {
-  if (facts.repeated === true) {
+  if (facts.takenByDaemon === true) {
     return { action: 'send' };
   }
   const working = facts.streaming && parkedReason(facts) === null;

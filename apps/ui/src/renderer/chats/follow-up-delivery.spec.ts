@@ -28,14 +28,14 @@ describe('followUpDelivery', () => {
     expect(followUpDelivery(IDLE)).toEqual({ action: 'send' });
   });
 
-  it('sends a repeat of a press straight in, whatever the agent is doing or waiting behind', () => {
-    expect(followUpDelivery({ ...WORKING, repeated: true })).toEqual({
+  it('sends a message the daemon already holds straight in, whatever the agent is doing or waiting behind', () => {
+    expect(followUpDelivery({ ...WORKING, takenByDaemon: true })).toEqual({
       action: 'send',
     });
     expect(
-      followUpDelivery({ ...WORKING, queued: true, repeated: true }),
+      followUpDelivery({ ...WORKING, queued: true, takenByDaemon: true }),
     ).toEqual({ action: 'send' });
-    expect(followUpDelivery({ ...WORKING, repeated: false }).action).toBe(
+    expect(followUpDelivery({ ...WORKING, takenByDaemon: false }).action).toBe(
       'queue',
     );
   });

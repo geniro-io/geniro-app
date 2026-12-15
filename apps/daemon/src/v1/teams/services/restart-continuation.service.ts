@@ -15,6 +15,7 @@ import { ChatService } from '../../agents/services/chat.service';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { isInertRunRefusal } from '../../agents/utils/inert-run-refusal';
 import { stoppedMonitorsText } from '../../agents/utils/monitor-text';
+import { runBusy } from '../../agents/utils/run-busy';
 import {
   readRestartContinuation,
   restartContinuationColumn,
@@ -192,10 +193,7 @@ export class RestartContinuationService implements OnModuleInit {
         restartContinuationColumn(stored),
         em,
       );
-      throw new ConflictException(
-        'RUN_BUSY',
-        'this run is still finishing — your message goes out once it has',
-      );
+      throw runBusy('this run is still finishing');
     }
     return continued.item;
   }

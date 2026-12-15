@@ -376,7 +376,7 @@ export function awaitsSignIn(
   agentName: string,
 ): ConflictException {
   const why: Record<SignInHold, string> = {
-    unread: `Geniro is still checking whether ${agentName} is signed in — your message goes out once it is`,
+    unread: `Geniro is still checking whether ${agentName} is signed in — your message goes out once it is signed in`,
     'signed-out': `${agentName} is not signed in — your message goes out once you sign in`,
     unreadable: `${keychainRefusal(agentName)} Your message goes out once you press Re-check and it works.`,
   };

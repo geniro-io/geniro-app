@@ -356,9 +356,24 @@ export function useMessageQueue({
    * still waits for the user.
    */
   const owedAfterStopRef = useRef<Set<string>>(new Set());
+  const stopsRef = useRef<Map<string, number>>(new Map());
   const stopPressed = useLatestCallback((runId: string): void => {
     stoppingRef.current.add(runId);
     owedAfterStopRef.current.delete(runId);
+    stopsRef.current.set(runId, (stopsRef.current.get(runId) ?? 0) + 1);
+  }, []);
+  const moveToFront = useLatestCallback((runId: string, id: string): void => {
+    const lift = (rows: QueuedMessage[]): QueuedMessage[] => {
+      const pressed = rows.find((queued) => queued.id === id);
+      return pressed === undefined
+        ? rows
+        : [pressed, ...rows.filter((queued) => queued !== pressed)];
+    };
+    queuesRef.current = {
+      ...queuesRef.current,
+      [runId]: lift(queuesRef.current[runId] ?? []),
+    };
+    setQueues((prev) => ({ ...prev, [runId]: lift(prev[runId] ?? []) }));
   }, []);
   /**
    * The Stop never got an answer, so what is written from here on is an
@@ -697,6 +712,7 @@ export function useMessageQueue({
       }
       setSteerOutcome(id, { state: 'sending' });
       const wasWorking = handlersRef.current.isWorking();
+      const stopsAtPress = stopsRef.current.get(runId) ?? 0;
       let end: SteerEnd = 'failed';
       try {
         markPosting(id, true);
@@ -723,20 +739,29 @@ export function useMessageQueue({
         if (wouldCancel) {
           setCancelAsk({ runId, id, detail: daemonErrorDetail(err) });
         }
-        if (isRunBusyError(err) && stoppingRef.current.has(runId)) {
-          // Pressed while the turn was still stopping: it goes out first once
-          // the stop is over, as the daemon's sentence on its row says.
-          owedAfterStopRef.current.add(runId);
-          setQueues((prev) => {
-            const held = prev[runId] ?? [];
-            const pressed = held.find((queued) => queued.id === id);
-            return pressed === undefined
-              ? prev
-              : {
-                  ...prev,
-                  [runId]: [pressed, ...held.filter((q) => q !== pressed)],
-                };
-          });
+        if (isRunBusyError(err)) {
+          const stoppedSincePress =
+            (stopsRef.current.get(runId) ?? 0) !== stopsAtPress;
+          if (
+            stoppedSincePress ||
+            handlersRef.current.activeRunId() !== runId
+          ) {
+            clearSteerOutcome(id);
+            end = stoppedSincePress ? 'failed' : 'held';
+            return;
+          }
+          if (stoppingRef.current.has(runId)) {
+            owedAfterStopRef.current.add(runId);
+            moveToFront(runId, id);
+          } else if (!handlersRef.current.isWorking()) {
+            clearSteerOutcome(id);
+            moveToFront(runId, id);
+            end = 'held';
+            if (handover.end === undefined) {
+              void drain(runId);
+            }
+            return;
+          }
         }
         if (wouldCancel || isRunBusyError(err)) {
           setSteerOutcome(id, {
@@ -752,7 +777,14 @@ export function useMessageQueue({
         handover.end?.(end);
       }
     },
-    [clearSteerOutcome, setSteerOutcome, markPosting, handOver],
+    [
+      clearSteerOutcome,
+      setSteerOutcome,
+      markPosting,
+      handOver,
+      moveToFront,
+      drain,
+    ],
   );
 
   /** The user's answer to {@link cancelAsk}; declined, the message stays queued. */

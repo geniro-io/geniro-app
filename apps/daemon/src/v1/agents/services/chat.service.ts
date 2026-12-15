@@ -274,6 +274,7 @@ import { isProjectChat } from '../utils/project-chat';
 import { resolveValidConfigDir } from '../utils/resolve-config-dir';
 import { resolveValidCwd } from '../utils/resolve-cwd';
 import { originFields } from '../utils/row-origin';
+import { runBusy } from '../utils/run-busy';
 import { assertChatRun } from '../utils/run-kind';
 import {
   mergeRestartContinuations,
@@ -6959,10 +6960,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // window would resume the replaced session and be missing from the summary.
     // Synchronous, so it cannot open a window ahead of the claim below.
     if (this.compactingRuns.has(runId)) {
-      throw new ConflictException(
-        'RUN_BUSY',
-        'the agent is compacting its conversation — your message goes out once it has',
-      );
+      throw runBusy('the agent is compacting its conversation');
     }
     // Reserve the run synchronously BEFORE any further await — this closes the
     // check-then-act window where two concurrent messages would both pass the

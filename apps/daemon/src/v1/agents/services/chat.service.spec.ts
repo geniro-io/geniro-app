@@ -14562,6 +14562,10 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(assistantMessages(itemDao)).toEqual([
       { text: 'half a thou', partial: true },
     ]);
+    expect(itemDao.items.map((item) => item.kind).slice(-2)).toEqual([
+      'message',
+      'turn_cancelled',
+    ]);
     expect(deltas.at(-1)).toMatchObject({ text: '' });
   });
 
@@ -14607,6 +14611,18 @@ describe('ChatService — approval modes (parity M1)', () => {
       'turn_cancelled',
     ]);
     expect(deltas.at(-1)).toMatchObject({ text: '', spentCostUsd: 3 });
+
+    // The closed process bills the stretch as it ends.
+    process?.onBetweenTurnEvent?.({
+      type: 'turn_complete',
+      usage: spendOnlyUsage(9, null),
+      stopReason: null,
+      finalText: null,
+      insideTurn: true,
+    });
+    await drain();
+
+    expect(deltas.at(-1)).toMatchObject({ spentCostUsd: null });
   });
 
   it('flushes nothing when every streamed word already became durable', async () => {

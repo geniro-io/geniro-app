@@ -373,6 +373,8 @@ export interface CliSessionOptions {
   onBetweenTurnEvent?: (event: AgentEvent) => void;
   /** `TurnDriver.onSpendRecorded`. */
   onSpendRecorded?: (costUsd: number) => void;
+  /** `TurnDriver.finalSpendGraceMs`. */
+  finalSpendGraceMs?: () => number;
   /**
    * Put a request the policy will not decide in front of the USER now, rather
    * than holding it until some later turn happens to adopt it.
@@ -1471,6 +1473,8 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
   let lastIdleAt = 0;
   /** A stretch of the CLI's own is running (or held), so it has been dated. */
   let offTurnStretchOpen = false;
+  /** Ends the wait of a close for the stretch's last spend, once it is read. */
+  let onFinalSpend: (() => void) | null = null;
 
   /**
    * When the CLI began the stretch it is starting now. claude starts working
@@ -2114,6 +2118,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
       offTurnLiveCostUsd = event.costUsd > 0 ? event.costUsd : 0;
       offTurnLiveEstimatedCostUsd = positiveOrZero(event.estimatedCostUsd);
       publishOffTurnLiveCost();
+      onFinalSpend?.();
       return;
     }
     if (
@@ -4938,6 +4943,21 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
           clearTimeout(deadline);
           killGroup();
         });
+        return;
+      }
+      const worksOffTurn =
+        offTurnStretchOpen || offTurnLiveCostUsd > 0 || openWork.size > 0;
+      const spendGrace =
+        turn === null && cause === 'user-stop' && worksOffTurn
+          ? (opts.finalSpendGraceMs?.() ?? 0)
+          : 0;
+      if (spendGrace > 0) {
+        processLeaving = true;
+        const deadline = setTimeout(killGroup, spendGrace);
+        onFinalSpend = () => {
+          clearTimeout(deadline);
+          killGroup();
+        };
         return;
       }
       killGroup();

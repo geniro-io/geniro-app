@@ -692,13 +692,22 @@ export class ClaudeTurnDriver implements TurnDriver {
    */
   buildInterruptPayload(): undefined {
     this.stopping = true;
-    if (this.costBaseline !== null && !this.costRefused) {
-      this.askCost('live');
-    }
+    this.askFinalCost();
   }
 
   closeGraceMs(): number {
     return this.stopping ? CLAUDE_STOP_CLOSE_GRACE_MS : 0;
+  }
+
+  finalSpendGraceMs(): number {
+    this.askFinalCost();
+    return this.costAsk?.purpose === 'live' ? CLAUDE_STOP_CLOSE_GRACE_MS : 0;
+  }
+
+  private askFinalCost(): void {
+    if (this.costBaseline !== null && !this.costRefused) {
+      this.askCost('live');
+    }
   }
 
   onSpendRecorded(costUsd: number): void {

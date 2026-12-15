@@ -4207,6 +4207,13 @@ export interface TurnDriver {
    * spent (claude's `result` line). 0 or undefined = signal at once.
    */
   closeGraceMs?(): number;
+  /**
+   * The user stopped a stretch the CLI runs between turns, which no turn's end
+   * will bill: ask what it has spent by now. Answers how long to wait for the
+   * `cost_progress` that brings it before the process is signalled; 0 or
+   * undefined = signal at once.
+   */
+  finalSpendGraceMs?(): number;
   /** Map one parsed stdout line to zero or more normalized events. */
   onMessage(obj: unknown): AgentEvent[];
   /**

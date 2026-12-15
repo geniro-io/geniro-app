@@ -546,8 +546,10 @@ describe('what a stopped claude turn is recorded at', () => {
     vi.useFakeTimers();
     const child = new McpStatusChild([[{ name: 'a', status: 'connected' }]]);
     const { spawn } = fakeSpawn(child);
+    const between: AgentEvent[] = [];
     const session = new ClaudeAdapter({ spawn }).startSession(CHAT, {
       runScoped: true,
+      onBetweenTurnEvent: (event) => between.push(event),
     });
     const events: AgentEvent[] = [];
     const handle = session.startTurn(CHAT, (event) => events.push(event));
@@ -574,7 +576,7 @@ describe('what a stopped claude turn is recorded at', () => {
     answerCost(0);
     say({ type: 'assistant', session_id: 's1', message: { content: [] } });
     answerCost(7);
-    return { child, session, handle, events, say, answerCost };
+    return { child, session, handle, events, between, say, answerCost };
   }
 
   const cancelledAt = (events: AgentEvent[]): (number | null | undefined)[] =>
@@ -600,6 +602,39 @@ describe('what a stopped claude turn is recorded at', () => {
 
     expect(cancelledAt(events)).toEqual([14]);
     expect(child.kills).toBe(1);
+  });
+
+  it('takes a last reading of a stretch stopped between turns, then ends the process', async () => {
+    const { child, session, handle, say, answerCost, between } =
+      await turnPolledAtSeven();
+    say({
+      type: 'result',
+      is_error: false,
+      result: 'ok',
+      stop_reason: 'end_turn',
+      session_id: 's1',
+      total_cost_usd: 8,
+    });
+    await handle?.done;
+    say({ type: 'system', subtype: 'init', session_id: 's1' });
+    say({
+      type: 'assistant',
+      session_id: 's1',
+      message: { content: [{ type: 'text', text: 'the report is in' }] },
+    });
+    answerCost(9);
+
+    session.close('user-stop');
+    expect(child.kills).toBe(0);
+    answerCost(15);
+    expect(child.kills).toBe(1);
+    child.emit('close', null, 'SIGTERM');
+
+    expect(
+      between.flatMap((event) =>
+        event.type === 'turn_complete' ? [event.usage?.costUsd] : [],
+      ),
+    ).toEqual([7]);
   });
 
   it('takes the reading asked for at the Stop when the CLI prints no result, and ends the process at the grace', async () => {

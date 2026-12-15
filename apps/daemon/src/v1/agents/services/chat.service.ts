@@ -5459,6 +5459,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             }
           : mapped.payload,
       );
+      if (terminalStatus(event) !== null && this.sessions.peek(runId) === null) {
+        // A process closed mid-stretch bills it on this row, and its own
+        // `cost_progress` zero is no longer read (above).
+        this.partials.retireCost(runId, SINGLE_AGENT_NODE, null);
+      }
       if (endsCliTimedTurn(event)) {
         await this.catchUpHeldWork(runId);
       }
@@ -9216,7 +9221,16 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               // An approval_request is never terminal — nothing else to do.
               return;
             }
-            if (terminalStatus(event) !== null) {
+            const ending = terminalStatus(event);
+            if (ending !== null && ending !== 'completed') {
+              // Ahead of the ending's own row: the words came first.
+              await this.persistPartialTail(
+                em,
+                runId,
+                this.partials.retireText(runId, SINGLE_AGENT_NODE, null),
+              );
+            }
+            if (ending !== null) {
               // Consumed by whichever terminal this turn ends on, so a Stop
               // can never outlive the turn it was pressed at.
               const stoppedByUser = this.stopsRequested.delete(runId);

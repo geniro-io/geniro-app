@@ -61,6 +61,9 @@ export interface McpConnectionOutcome {
 
 const CONNECT_TIMEOUT_MS = 30_000;
 
+/** How long a client opened only to read lists stays open: a CLI asks its start lists within one window. */
+export const LIST_LINGER_MS = 10_000;
+
 /** What a Streamable HTTP endpoint answers when the server speaks only the older SSE transport. */
 const SSE_ONLY_STATUSES: ReadonlySet<number> = new Set([400, 404, 405]);
 
@@ -77,6 +80,8 @@ interface Entry {
   client: Promise<Client>;
   child: ChildProcess | null;
   users: number;
+  /** Set by the first use that is not a list read; until then the entry is closed after `listLingerMs`. */
+  held: boolean;
   idle: NodeJS.Timeout | null;
 }
 
@@ -94,6 +99,7 @@ export class McpClientPool implements OnApplicationShutdown {
   private readonly listeners = new Set<(id: string) => void>();
   /** The whole connect's deadline, the older transport's fallback included. */
   connectTimeoutMs = CONNECT_TIMEOUT_MS;
+  listLingerMs = LIST_LINGER_MS;
 
   constructor(
     private readonly processes: McpServerProcesses,
@@ -109,8 +115,12 @@ export class McpClientPool implements OnApplicationShutdown {
   async use<T>(
     launch: McpServerLaunch,
     work: (client: Client) => Promise<T>,
+    options: { listOnly?: boolean } = {},
   ): Promise<T> {
     const entry = this.entryFor(launch);
+    if (options.listOnly !== true) {
+      entry.held = true;
+    }
     entry.users += 1;
     this.clearIdle(entry);
     let connected = false;
@@ -141,6 +151,16 @@ export class McpClientPool implements OnApplicationShutdown {
 
   lastOutcome(id: string): McpConnectionOutcome | undefined {
     return this.outcomes.get(id);
+  }
+
+  /** Whether a client of this launch is open now. */
+  isOpen(launch: McpServerLaunch): boolean {
+    return this.entries.has(launch.key);
+  }
+
+  /** The kept-session idle window, which a kept list and a held client both last. */
+  get idleWindowMs(): number {
+    return this.sessions.idleMinutes * 60_000;
   }
 
   /** Be told when a server's outcome changes; returns the unsubscribe. */
@@ -183,6 +203,7 @@ export class McpClientPool implements OnApplicationShutdown {
       id: launch.id,
       child: null,
       users: 0,
+      held: false,
       idle: null,
     };
     const entry: Entry = Object.assign(pending, {
@@ -320,7 +341,7 @@ export class McpClientPool implements OnApplicationShutdown {
     this.clearIdle(entry);
     entry.idle = setTimeout(
       () => this.drop(key, entry),
-      this.sessions.idleMinutes * 60_000,
+      entry.held ? this.idleWindowMs : this.listLingerMs,
     );
     entry.idle.unref();
   }

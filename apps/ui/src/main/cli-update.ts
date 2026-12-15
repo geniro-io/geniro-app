@@ -13,6 +13,7 @@ import type {
 } from '../shared/contracts';
 import type { RecordedLatestProbe } from './agents/agent-descriptor';
 import { descriptorFor } from './agents/agent-descriptors';
+import { execProbe } from './cli-probe-gate';
 import { probeVersion } from './cli-version';
 import { probeEnv } from './probe-env';
 import { resolveBinary } from './resolve-binary';
@@ -31,14 +32,6 @@ export const UNKNOWN_CLI_UPDATE: CliUpdateState = {
   latestVersion: null,
   checkUnavailableReason: null,
 };
-
-/**
- * The same 5s budget the version and login probes use, and a network call
- * inside it (measured 1188ms). Exceeding it yields `null` — "not known" — which
- * is the safe direction: a slow link costs the user the readout, never a wrong
- * claim about their install.
- */
-const PROBE_TIMEOUT_MS = 5000;
 
 /**
  * An update DOWNLOADS AND INSTALLS a whole CLI — claude's native build is
@@ -74,10 +67,7 @@ export async function probeUpdate(
     return readRecordedUpdate(kind, probe, context);
   }
   try {
-    const { stdout } = await execFileAsync(path, [...probe.args], {
-      timeout: PROBE_TIMEOUT_MS,
-      env: probeEnv(kind),
-    });
+    const { stdout } = await execProbe(path, probe.args, probeEnv(kind));
     return { ...probe.read(stdout), checkUnavailableReason: null };
   } catch {
     return UNKNOWN_CLI_UPDATE;
@@ -88,7 +78,7 @@ export async function probeUpdate(
 export interface UpdateProbeContext {
   /**
    * The installed `--version` line — a promise, so a probe that does not need
-   * it never waits on it and `detectClis` still runs every probe at once.
+   * it never waits on it.
    */
   version: Promise<string | null>;
   /** The config homes the user runs this CLI under, besides its default. */

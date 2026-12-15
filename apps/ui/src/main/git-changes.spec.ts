@@ -868,7 +868,8 @@ describe('readChangesSince — what it asks of git', () => {
       `${Array.from({ length: 90_000 }, (_, i) => `${i} ${'x'.repeat(100)}`).join('\n')}\n`,
     );
     writeFileSync(join(dir, 'second.txt'), 'second\n');
-    run(['add', 'second.txt']);
+    writeFileSync(join(dir, 'tab\tname.txt'), 'tabbed\n');
+    run(['add', 'second.txt', 'tab\tname.txt']);
 
     const { calls, changes } = await withGitShim(async (shim) => ({
       changes: (await readChangesSince(dir, sha)).changes,
@@ -878,6 +879,7 @@ describe('readChangesSince — what it asks of git', () => {
     expect(changes.map((change) => [change.path, change.status])).toEqual([
       ['README.md', 'modified'],
       ['second.txt', 'added'],
+      ['tab\tname.txt', 'added'],
     ]);
     expect(changes.every((change) => change.diff === null)).toBe(true);
     const diffs = trackedDiffs(calls);
@@ -925,15 +927,119 @@ describe('readChangesSince — what it asks of git', () => {
     expect(row('blob.bin')).toMatchObject({ added: null, removed: null });
     expect(row('blob.bin')?.diff).toContain('Binary files');
     expect(row('empty.txt')?.status).toBe('added');
-    const quoted = changes.filter((change) => change.path.startsWith('"'));
-    expect(quoted.map((change) => change.path).sort()).toEqual([
-      '"quo\\"te.txt"',
-      '"tab\\tname.txt"',
-    ]);
-    expect(quoted.every((change) => change.diff === null)).toBe(true);
-    expect(quoted.every((change) => change.status === 'modified')).toBe(true);
+    expect(row('tab\tname.txt')).toMatchObject({
+      status: 'modified',
+      added: 1,
+      removed: 1,
+    });
+    expect(row('tab\tname.txt')?.diff).toContain('+three');
+    expect(row('quo"te.txt')).toMatchObject({
+      status: 'modified',
+      added: 1,
+      removed: 1,
+    });
+    expect(row('quo"te.txt')?.diff).toContain('+q2');
     expect(changes).toHaveLength(7);
   });
+
+  it('gives each file its own diff and line counts when a name holds a tab, a quote, a backslash, a newline or a control character', async () => {
+    initRepo();
+    const names = [
+      'a-plain.txt',
+      'back\\slash.txt',
+      'ctl\u0001.txt',
+      'new\nline.txt',
+      'quo"te.txt',
+      'tab\tname.txt',
+      'z-plain.txt',
+    ];
+    const baseText = (index: number): string =>
+      `keep\n${'gone\n'.repeat(index)}`;
+    const newText = (index: number): string =>
+      `keep\n${`file-${index}\n`.repeat(2 * index + 1)}`;
+    names.forEach((name, index) =>
+      writeFileSync(join(dir, name), baseText(index)),
+    );
+    const base = commitFile('more.txt', 'more\n', 'files');
+    names.forEach((name, index) =>
+      writeFileSync(join(dir, name), newText(index)),
+    );
+
+    const { changes } = await readChangesSince(dir, base);
+    const numstat = new Map(
+      run(['diff', '--numstat', '-z', base])
+        .split('\0')
+        .filter((record) => record !== '')
+        .map((record): [string, { added: number; removed: number }] => {
+          const [, added, removed, path] = /^(\d+)\t(\d+)\t(.*)$/s.exec(
+            record,
+          )!;
+          return [path!, { added: Number(added), removed: Number(removed) }];
+        }),
+    );
+
+    expect([...numstat.keys()].sort()).toEqual([...names].sort());
+    expect(changes.map((change) => change.path)).toEqual(names);
+    for (const [index, name] of names.entries()) {
+      const change = changes.find((candidate) => candidate.path === name);
+      expect(change, name).toMatchObject({
+        status: 'modified',
+        oldPath: null,
+        ...numstat.get(name),
+      });
+      expect(numstat.get(name), name).toEqual({
+        added: 2 * index + 1,
+        removed: index,
+      });
+      expect(change?.diff, name).toContain(`+file-${index}`);
+      for (const other of names.keys()) {
+        if (other !== index) {
+          expect(change?.diff, name).not.toContain(`+file-${other}`);
+        }
+      }
+    }
+  });
+
+  it('names a rename whose paths hold a tab and a quote by where the file ended up, with its own counts', async () => {
+    initRepo();
+    writeFileSync(join(dir, 'old\tname.txt'), 'one\ntwo\nthree\nfour\n');
+    const base = commitFile('other.txt', 'other\n', 'files');
+    run(['mv', 'old\tname.txt', 'new"name.txt']);
+    writeFileSync(join(dir, 'new"name.txt'), 'one\ntwo\nthree\nfive\n');
+    run(['add', '-A']);
+
+    const { changes } = await readChangesSince(dir, base);
+
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({
+      path: 'new"name.txt',
+      status: 'renamed',
+      oldPath: 'old\tname.txt',
+      added: 1,
+      removed: 1,
+    });
+    expect(changes[0]?.diff).toContain('+five');
+  });
+
+  it.each(['diff.mnemonicPrefix', 'diff.noprefix'])(
+    'still finds every diff when the repository sets %s',
+    async (key) => {
+      const sha = initRepo();
+      run(['config', key, 'true']);
+      writeFileSync(join(dir, 'README.md'), 'hello again\n');
+      writeFileSync(join(dir, 'tab\tname.txt'), 'x\n');
+      run(['add', 'tab\tname.txt']);
+
+      const { changes } = await readChangesSince(dir, sha);
+
+      expect(changes.map((change) => [change.path, change.added])).toEqual([
+        ['README.md', 1],
+        ['tab\tname.txt', 1],
+      ]);
+      expect(changes[0]?.diff).toContain('+hello again');
+      expect(changes[1]?.diff).toContain('+x');
+    },
+  );
 });
 
 describe('readChangesSince — folders read at once', () => {

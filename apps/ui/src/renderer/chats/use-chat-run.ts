@@ -460,6 +460,13 @@ export interface ChatRunScope {
    */
   follows?: () => boolean;
   /**
+   * Whether a live row stays out of the transcript for now (`useRunStream`'s
+   * `holdRow`): the message a send waits on the daemon for.
+   */
+  holdRow?: (item: ChatItem) => boolean;
+  /** A live row was just kept out of the transcript by {@link holdRow}. */
+  onHeld?: (item: ChatItem) => void;
+  /**
    * The one run this screen shows in place of the sidebar's listing — a
    * hosted conversation (the command center's manager, a thread card's chat).
    * Every listing is answered by `open`, which is re-asked on a reconnect, and
@@ -714,6 +721,10 @@ export interface ChatRunState {
    * own doc for why it has no default.
    */
   addItem: (item: ChatItem, live: boolean) => void;
+  /** Draws the rows `holdRow` no longer holds back. */
+  releaseHeldRows: () => void;
+  /** The rows the transcript keeps back for now (`holdRow`). */
+  heldRowsRef: RefObject<ChatItem[]>;
   /**
    * File a context reading against this client's copy of the run row — the
    * middle source `chatContext` ranks between the live plane and the
@@ -802,6 +813,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     historyPageSize = HISTORY_PAGE,
     pageCap,
     follows,
+    holdRow,
+    onHeld,
     pinned = null,
   } = scope;
   const followsTail = (): boolean => follows?.() ?? true;
@@ -1211,6 +1224,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     startWindow,
     readThrough,
     ingest,
+    releaseHeld,
+    heldRowsRef,
     ingestAll,
   } = useRunStream({
     client,
@@ -1220,6 +1235,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     follows,
     renewWindow: (runId, skipped) => renewWindow(runId, skipped),
     holdAnchorAsks: loadingHistory,
+    holdRow,
+    onHeld,
     atTail: () => !awayFromTailRef.current,
     onRow: (item, live) => {
       if (live && item.kind === 'system') {
@@ -4003,6 +4020,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     pendingScrollRef,
     sawTerminalRef,
     addItem,
+    releaseHeldRows: releaseHeld,
+    heldRowsRef,
     rememberRunContext,
     refreshRuns,
     hasOlderRuns,

@@ -101,6 +101,72 @@ describe('useMessageQueue — a message the thread has yet to show', () => {
     expect(texts(queue.current.arriving)).toEqual([]);
   });
 
+  it('names a message in flight from its POST until the thread shows it, and has the held row drawn as its strip row leaves', async () => {
+    const queue = mount();
+    let answer: () => void = () => undefined;
+    let show: () => void = () => undefined;
+    const inFlightAtRelease: string[][] = [];
+    queue.current.handlersRef.current = {
+      activeRunId: () => 'run-1',
+      send: () =>
+        new Promise((resolve) => {
+          answer = () => resolve(undefined);
+        }),
+      whenShown: () =>
+        new Promise((resolve) => {
+          show = resolve;
+        }),
+      releaseHeld: () =>
+        inFlightAtRelease.push(
+          queue.current.inFlight().map(({ text }) => text),
+        ),
+      isWorking: () => false,
+      onHeldForAnswer: () => {},
+      onFailed: () => {},
+    };
+    act(() => {
+      queue.current.enqueue('run-1', { text: 'one', images: [] });
+    });
+    const texts = (): string[] =>
+      queue.current.inFlight().map(({ text }) => text);
+
+    let draining: Promise<void> = Promise.resolve();
+    act(() => {
+      draining = queue.current.drain('run-1');
+    });
+    expect(texts()).toEqual(['one']);
+
+    await act(async () => answer());
+    await draining;
+    expect(texts()).toEqual(['one']);
+    expect(inFlightAtRelease).toEqual([]);
+
+    await act(async () => show());
+    expect(texts()).toEqual([]);
+    expect(inFlightAtRelease).toEqual([[]]);
+  });
+
+  it('stops naming a message in flight once its send is refused', async () => {
+    const queue = mount();
+    queue.current.handlersRef.current = {
+      activeRunId: () => 'run-1',
+      send: () => Promise.reject(new Error('daemon POST failed (500): boom')),
+      whenShown: () => Promise.resolve(),
+      isWorking: () => false,
+      onHeldForAnswer: () => {},
+      onFailed: () => {},
+    };
+    act(() => {
+      queue.current.enqueue('run-1', { text: 'one', images: [] });
+    });
+
+    await act(() => queue.current.drain('run-1'));
+    expect(queue.current.inFlight()).toEqual([]);
+    expect(queue.current.queues['run-1']?.map(({ text }) => text)).toEqual([
+      'one',
+    ]);
+  });
+
   it('keeps the row of a message sent now until the thread shows it', async () => {
     const queue = mount();
     let show: () => void = () => undefined;

@@ -12956,6 +12956,46 @@ describe('Chats queued messages', () => {
     expect(composerButton(container, 'Stop')).not.toBeNull();
   });
 
+  it('draws a drained message in the thread in the commit its queue row leaves, not when the daemon’s live row comes ahead of its answer', async () => {
+    let answer: (row: ChatItem) => void = () => undefined;
+    api.sendChatMessage.mockImplementationOnce(
+      () =>
+        new Promise<ChatItem>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await type(container, 'queued question');
+    await clickButton(container, 'Queue');
+    await act(async () => {
+      emitItem(terminal(5));
+    });
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    const transcript = (): string =>
+      container.querySelector('[data-slot="transcript"]')?.textContent ?? '';
+
+    await act(async () => emitItem(msg(10, 'user', 'queued question')));
+    expect(queueText(container)).toContain('queued question');
+    expect(transcript()).not.toContain('queued question');
+
+    const sent = api.sendChatMessage.mock.calls[0]![0] as {
+      sendMessageDto: { clientMessageId: string };
+    };
+    await act(async () =>
+      answer({
+        ...msg(10, 'user', 'queued question'),
+        payload: {
+          text: 'queued question',
+          clientMessageId: sent.sendMessageDto.clientMessageId,
+        },
+      }),
+    );
+    expect(queueText(container)).not.toContain('queued question');
+    expect(transcript()).toContain('queued question');
+  });
+
   it('SENDS rather than queues while the turn is only held for background work', async () => {
     // The reported ask: "if claude is running agents in background it's like it
     // stopped to work until it gets a notification from them… we should not
@@ -18938,6 +18978,25 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
           .sendMessageDto.clientMessageId,
     );
 
+  /** Where the message is on screen: its box, its queue row or the thread. */
+  const shownIn = (container: HTMLElement, text: string): string[] => [
+    ...(box(container).value.includes(text) ? ['box'] : []),
+    ...(queueText(container).includes(text) ? ['queue'] : []),
+    ...(container
+      .querySelector('[data-slot="transcript"]')
+      ?.textContent?.includes(text)
+      ? ['thread']
+      : []),
+  ];
+
+  /** How many bubbles of the thread carry the text. */
+  const drawnTimes = (container: HTMLElement, text: string): number =>
+    [
+      ...container.querySelectorAll(
+        '[data-slot="transcript"] [data-user-item-id]',
+      ),
+    ].filter((row) => row.textContent?.includes(text)).length;
+
   async function openIdleThread(): Promise<HTMLElement> {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
     const { client } = makeClient();
@@ -19028,6 +19087,66 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     await comeBack(4, 'answer first');
     expect(box(container).value).toBe('');
     expect(container.textContent).not.toContain('still in the box');
+  });
+
+  it('draws the message in the thread only as its box lets go, whether the live row or the daemon’s answer comes first', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const stamped = (seq: number, text: string): ChatItem => ({
+      ...msg(seq, 'user', text),
+      payload: { text, clientMessageId: messageIds().at(-1) },
+    });
+
+    // The daemon publishes the row a beat before it answers, with no id on it yet.
+    const first = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'live row first');
+    await press(container, 'Send');
+    await act(async () => emitItem(msg(2, 'user', 'live row first')));
+    expect(shownIn(container, 'live row first')).toEqual(['box']);
+    expect(button(container, 'Sending…')).not.toBeNull();
+
+    await act(async () => first.land(stamped(2, 'live row first')));
+    expect(shownIn(container, 'live row first')).toEqual(['thread']);
+    expect(button(container, 'Sending…')).toBeNull();
+    expect(drawnTimes(container, 'live row first')).toBe(1);
+    await act(async () => emitItem(terminal(3)));
+
+    const second = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'answer first');
+    await press(container, 'Send');
+    await act(async () => second.land(stamped(4, 'answer first')));
+    expect(shownIn(container, 'answer first')).toEqual(['thread']);
+    await act(async () => emitItem(msg(4, 'user', 'answer first')));
+    expect(drawnTimes(container, 'answer first')).toBe(1);
+  });
+
+  it('draws a copy of the text that was another device’s message once the send it was mistaken for has ended', async () => {
+    api.listRunItems.mockImplementation(
+      async ({ afterSeq }: { afterSeq?: number }) =>
+        afterSeq === 1
+          ? [
+              {
+                ...msg(2, 'user', 'go on'),
+                payload: { text: 'go on', clientMessageId: 'from-the-desktop' },
+              },
+            ]
+          : [msg(0, 'user', 'hi'), terminal(1)],
+    );
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const send = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'go on');
+    await press(container, 'Send');
+    await act(async () => emitItem(msg(2, 'user', 'go on')));
+    expect(shownIn(container, 'go on')).toEqual(['box']);
+
+    await act(async () => send.fail(lost()));
+    expect(box(container).value).toBe('go on');
+    expect(retry(container)).not.toBeNull();
+    expect(shownIn(container, 'go on')).toEqual(['box', 'thread']);
   });
 
   it('reads a live copy of the message again once its answer is lost, and clears the box when the daemon says it is the same', async () => {
@@ -19436,17 +19555,6 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
   });
 
   describe('while the thread cannot draw it yet', () => {
-    /** Where the message is on screen: its box, its queue row or the thread. */
-    const shownIn = (container: HTMLElement, text: string): string[] => [
-      ...(box(container).value.includes(text) ? ['box'] : []),
-      ...(queueText(container).includes(text) ? ['queue'] : []),
-      ...(container
-        .querySelector('[data-slot="transcript"]')
-        ?.textContent?.includes(text)
-        ? ['thread']
-        : []),
-    ];
-
     it('keeps a sent message in the box until the thread that is still opening draws it', async () => {
       const page = hold<ChatItem[]>(api.listRunItems);
       const { client } = makeClient();

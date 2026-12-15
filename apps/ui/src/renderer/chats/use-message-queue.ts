@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 import type {
   RunDto,
@@ -108,6 +109,8 @@ export interface MessageQueueHandlers {
   ) => Promise<unknown>;
   /** Answers once the thread shows a message the daemon took. */
   whenShown: (runId: string) => Promise<void>;
+  /** Draws the rows the thread held back for a message it no longer waits on. */
+  releaseHeld?: () => void;
   /** Whether a turn is running right now — read before a Send-now's POST. */
   isWorking: () => boolean;
   /** The drain's send was held back for a card or a sign-in, so no turn started. */
@@ -304,8 +307,18 @@ export function useMessageQueue({
   );
   const [arriving, setArriving] = useState<Record<string, QueuedMessage[]>>({});
   /**
+   * The messages whose POST is out or whose row has yet to arrive, by entry id:
+   * the thread keeps their rows out of its window until their strip row lets go.
+   */
+  const flightRef = useRef(new Map<string, QueuedMessage>());
+  const inFlight = useLatestCallback(
+    (): readonly QueuedMessage[] => [...flightRef.current.values()],
+    [],
+  );
+  /**
    * The daemon has this message: it leaves the queue, so the next one is free
-   * to go, and its row stays in `arriving` until the thread shows it.
+   * to go, and its row stays in `arriving` until the thread shows it — the
+   * strip row leaves and the row is drawn in one commit.
    */
   const handOver = useLatestCallback(
     async (runId: string, sent: QueuedMessage): Promise<void> => {
@@ -321,7 +334,11 @@ export function useMessageQueue({
       }));
       setQueues(without);
       await handlersRef.current.whenShown(runId);
-      setArriving(without);
+      flushSync(() => {
+        setArriving(without);
+        flightRef.current.delete(sent.id);
+        handlersRef.current.releaseHeld?.();
+      });
     },
     [],
   );
@@ -457,6 +474,8 @@ export function useMessageQueue({
             sendingRef.current = { ...sendingRef.current, [runId]: current.id };
             store();
             markPosting(current.id, true);
+            flightRef.current.set(current.id, current);
+            let taken = false;
             try {
               await sendSurvivingLostAnswers(() =>
                 handlersRef.current.send(
@@ -468,8 +487,12 @@ export function useMessageQueue({
                   current.pressTrace,
                 ),
               );
+              taken = true;
             } finally {
               markPosting(current.id, false);
+              if (!taken) {
+                flightRef.current.delete(current.id);
+              }
             }
             void handOver(runId, current);
             return;
@@ -700,6 +723,8 @@ export function useMessageQueue({
       let end: SteerEnd = 'failed';
       try {
         markPosting(id, true);
+        flightRef.current.set(id, message);
+        let taken = false;
         try {
           await sendSurvivingLostAnswers(() =>
             handlersRef.current.send(
@@ -711,8 +736,12 @@ export function useMessageQueue({
               message.pressTrace,
             ),
           );
+          taken = true;
         } finally {
           markPosting(id, false);
+          if (!taken) {
+            flightRef.current.delete(id);
+          }
         }
         void handOver(runId, message);
         clearSteerOutcome(id);
@@ -775,6 +804,7 @@ export function useMessageQueue({
 
   return {
     handlersRef,
+    inFlight,
     queues,
     arriving,
     pausedQueues,

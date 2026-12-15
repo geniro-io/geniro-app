@@ -58,7 +58,7 @@ export function ShellOutputDialog({
   const [pinned, setPinned] = useState(true);
   const callId = shell?.id ?? null;
   const live = shell?.status === 'running';
-  const now = useSecondNow(live);
+  const now = useSecondNow(shell !== null);
 
   useEffect(() => {
     if (callId === null) {
@@ -126,7 +126,7 @@ export function ShellOutputDialog({
         RUN_STATUS_META[RUN_STATUS_OF_SHELL[shell.status]].label,
         ...(shell.background ? ['detached'] : []),
         ...(shell.exitCode === null ? [] : [`exit ${shell.exitCode}`]),
-        startedLabel(shell.startedAt),
+        startedLabel(shell.startedAt, now),
       ];
 
   const stop = async (): Promise<void> => {
@@ -229,10 +229,10 @@ export function ShellOutputDialog({
 }
 
 /** `started 2m 10s ago`, or `start time unknown`. */
-function startedLabel(startedAt: string): string {
+function startedLabel(startedAt: string, now: number): string {
   const started = Date.parse(startedAt);
   if (Number.isNaN(started)) {
     return 'start time unknown';
   }
-  return `started ${formatElapsed(Date.now() - started)} ago`;
+  return `started ${formatElapsed(now - started)} ago`;
 }

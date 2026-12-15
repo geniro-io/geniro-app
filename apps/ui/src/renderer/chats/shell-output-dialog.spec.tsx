@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { WHOLE_SECOND } from '../__tests__/whole-second';
 import type { ShellRun } from './shell-activity';
 import { ShellOutputDialog } from './shell-output-dialog';
 
@@ -135,6 +136,34 @@ describe('ShellOutputDialog', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts the started line of a finished command on the shared second', async () => {
+    vi.setSystemTime(WHOLE_SECOND);
+    const load = vi.fn().mockResolvedValue(output('done\n'));
+    const el = await render(
+      <ShellOutputDialog
+        shell={shell({
+          status: 'completed',
+          exitCode: 0,
+          startedAt: new Date(WHOLE_SECOND - 65_000).toISOString(),
+        })}
+        onClose={vi.fn()}
+        load={load}
+      />,
+    );
+    expect(el.textContent).toContain('started 1m 5s ago');
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(el.textContent).toContain('started 1m 6s ago');
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(el.textContent).toContain('started 1m 8s ago');
     expect(load).toHaveBeenCalledTimes(1);
   });
 

@@ -8,6 +8,7 @@ import { AnsiText } from '../components/ui/ansi-text';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Spinner } from '../components/ui/spinner';
+import { useSecondNow } from '../components/use-second-tick';
 import { formatElapsed } from './live-row';
 import { RUN_STATUS_META } from './run-status';
 import { RUN_STATUS_OF_SHELL, type ShellRun } from './shell-activity';
@@ -57,6 +58,7 @@ export function ShellOutputDialog({
   const [pinned, setPinned] = useState(true);
   const callId = shell?.id ?? null;
   const live = shell?.status === 'running';
+  const now = useSecondNow(live);
 
   useEffect(() => {
     if (callId === null) {
@@ -117,7 +119,7 @@ export function ShellOutputDialog({
   const statusParts = live
     ? [
         'running',
-        formatElapsed(Date.now() - Date.parse(shell.startedAt)),
+        formatElapsed(now - Date.parse(shell.startedAt)),
         ...(shell.background ? ['detached'] : []),
       ]
     : [

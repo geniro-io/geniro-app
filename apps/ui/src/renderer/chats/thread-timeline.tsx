@@ -10,6 +10,7 @@ import { TimelineEventRow } from '../components/timeline-event-row';
 import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
+import { useSecondNow } from '../components/use-second-tick';
 import { ChatLink } from './browser/chat-link';
 import { AcceptanceBadge } from './run-outcome';
 import { useThreadFlag } from './thread-ui-memory';
@@ -20,12 +21,7 @@ import {
   isKeyEvent,
   MESSAGE_LOOK,
 } from './timeline-event-meta';
-import {
-  liveSegment,
-  segmentDetail,
-  segmentFigures,
-  useNowWhile,
-} from './timeline-figures';
+import { liveSegment, segmentDetail, segmentFigures } from './timeline-figures';
 import type { ChatTimelineState } from './use-chat-timeline';
 
 type TimelineEntry =
@@ -101,7 +97,7 @@ export function ThreadTimeline({
 }: ThreadTimelineProps): React.JSX.Element {
   const [everything] = useThreadFlag('timeline:everything', false);
   const newestMarkerSeq = timeline.markers.at(-1)?.seq ?? null;
-  const now = useNowWhile(inProgress && newestMarkerSeq !== null);
+  const now = useSecondNow(inProgress && newestMarkerSeq !== null);
   const entries = useMemo<TimelineEntry[]>(
     () =>
       [

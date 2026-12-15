@@ -1,7 +1,7 @@
 import { MemberAvatar } from '../components/member-avatar';
 import { StatusDot, type StatusTone } from '../components/status-dot';
 import { cn } from '../components/ui/utils';
-import { useSecondTick } from '../components/use-second-tick';
+import { useSecondNow } from '../components/use-second-tick';
 import { StandingFacts, StandingPill } from './agent-standing-mark';
 import { callClockTitle, useCallClockMs } from './call-clock';
 import { formatElapsed } from './live-row';
@@ -67,10 +67,9 @@ function WorkingAgentElapsed({
 }): React.JSX.Element | null {
   const live = row.open;
   const clockMs = useCallClockMs(row.clocks, live);
-  useSecondTick(live && clockMs === null);
+  const now = useSecondNow(live && clockMs === null);
   const ms =
-    clockMs ??
-    (live && row.startedAt !== null ? Date.now() - row.startedAt : null);
+    clockMs ?? (live && row.startedAt !== null ? now - row.startedAt : null);
   return ms === null || ms <= 0 ? null : (
     <span
       data-slot="working-agent-elapsed"

@@ -1,5 +1,4 @@
 import { PlugZap, RefreshCw } from 'lucide-react';
-import { useEffect, useState } from 'react';
 
 import type { DaemonMigration } from '../../shared/contracts';
 import { CopyButton } from './copy-button';
@@ -9,6 +8,7 @@ import { Button } from './ui/button';
 import { ProgressBar } from './ui/progress-bar';
 import { Row } from './ui/row';
 import { cn } from './ui/utils';
+import { useSecondNow } from './use-second-tick';
 
 /** After this long the wait is counted out loud, so a slow start reads as working. */
 const SHOW_ELAPSED_AFTER_MS = 4_000;
@@ -44,7 +44,7 @@ export function StartupScreen({
   className?: string;
 }): React.JSX.Element {
   const failed = reason !== null;
-  const now = useNow(!failed);
+  const now = useSecondNow(!failed);
   const elapsedMs = Math.max(0, now - since);
   const title = migrating ? 'Updating your data…' : 'Starting Geniro';
   const detail = migrating
@@ -125,17 +125,4 @@ export function StartupScreen({
       </div>
     </div>
   );
-}
-
-/** The current time, re-read every second while `ticking`. */
-function useNow(ticking: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!ticking) {
-      return;
-    }
-    const timer = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(timer);
-  }, [ticking]);
-  return now;
 }

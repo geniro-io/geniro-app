@@ -3,7 +3,7 @@ import { useContext, useState } from 'react';
 import { ErrorText } from '../components/error-text';
 import { Button } from '../components/ui/button';
 import { RowText } from '../components/ui/row';
-import { useSecondTick } from '../components/use-second-tick';
+import { useSecondNow } from '../components/use-second-tick';
 import { waitedFor } from './agent-standing';
 import { CallMessageChannelContext } from './call-message-box';
 import type { CallStall } from './transcript-groups';
@@ -29,11 +29,11 @@ export function StalledCallStrip({
   callee: string;
   stall: CallStall;
 }): React.JSX.Element {
-  useSecondTick(true);
+  const now = useSecondNow(true);
   const channel = useContext(CallMessageChannelContext);
   const [pressed, setPressed] = useState<'resume' | 'stop' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const silentFor = waitedFor(parsedAt(stall.since), Date.now());
+  const silentFor = waitedFor(parsedAt(stall.since), now);
   const inWhat = stall.doing === null ? '' : `, while ${stall.doing}`;
   const words = `No output${silentFor === null ? '' : ` for ${silentFor}`}${inWhat}`;
   const press = (choice: 'resume' | 'stop'): void => {

@@ -1,5 +1,5 @@
 import { cn } from '../components/ui/utils';
-import { useSecondTick } from '../components/use-second-tick';
+import { useSecondNow } from '../components/use-second-tick';
 import { type AgentStanding, waitedFor } from './agent-standing';
 import { RunStatusIcon, STATUS_GROUND } from './run-status';
 
@@ -46,8 +46,8 @@ export function StandingFacts({
   standing: AgentStanding;
   className?: string;
 }): React.JSX.Element | null {
-  useSecondTick(standing.since !== null);
-  const spent = waitedFor(standing.since, Date.now());
+  const now = useSecondNow(standing.since !== null);
+  const spent = waitedFor(standing.since, now);
   if (standing.what === null && spent === null) {
     return null;
   }

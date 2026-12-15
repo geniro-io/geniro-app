@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { writeClipboardMock } = vi.hoisted(() => ({
   writeClipboardMock: vi.fn(),
@@ -9,6 +9,7 @@ const { writeClipboardMock } = vi.hoisted(() => ({
 
 vi.mock('../clipboard', () => ({ writeClipboard: writeClipboardMock }));
 
+import { pinWholeSecond } from '../__tests__/whole-second';
 import { StartupScreen } from './startup-screen';
 
 (
@@ -18,11 +19,14 @@ import { StartupScreen } from './startup-screen';
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
+beforeEach(pinWholeSecond);
+
 afterEach(() => {
   act(() => root?.unmount());
   container?.remove();
   root = null;
   container = null;
+  vi.useRealTimers();
 });
 
 function render(props: React.ComponentProps<typeof StartupScreen>): string {

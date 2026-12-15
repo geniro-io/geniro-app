@@ -6,6 +6,7 @@ import { StateGlyph } from '../components/state-mark';
 import { RowText } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
+import { useSecondNow } from '../components/use-second-tick';
 import { formatTokens } from './agent-activity';
 import {
   BlockRequest,
@@ -15,7 +16,7 @@ import {
   BlockStatusIcon,
   REVEALABLE_CARD_CLASS,
 } from './block-shell';
-import { formatElapsed, RunSettledContext, useSecondsTick } from './live-row';
+import { formatElapsed, RunSettledContext } from './live-row';
 import { SHELF_COUNTER_CLASS } from './shelf-chip';
 import { useThreadOverride } from './thread-ui-memory';
 import { workflowCardStatus, type WorkflowEntry } from './transcript-groups';
@@ -251,8 +252,7 @@ export function workflowHeading(entry: WorkflowEntry): string {
  * clock that did not.
  */
 function ElapsedSince({ since }: { since: number }): React.JSX.Element {
-  useSecondsTick();
-  return <>{formatElapsed(Date.now() - since)}</>;
+  return <>{formatElapsed(useSecondNow(true) - since)}</>;
 }
 
 /**

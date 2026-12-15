@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { WHOLE_SECOND } from '../__tests__/whole-second';
 import {
   ComposingRow,
   formatElapsed,
@@ -48,6 +49,7 @@ function advance(ms: number): void {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  vi.setSystemTime(WHOLE_SECOND);
 });
 
 afterEach(() => {

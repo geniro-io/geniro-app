@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { pinWholeSecond } from '../__tests__/whole-second';
 import { AgentIdentityContext } from '../agent-identity';
 import type {
   AgentIdentityCapability,
@@ -170,6 +171,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.useRealTimers();
 });
 
 const realMatchMedia = window.matchMedia;
@@ -1650,6 +1652,7 @@ describe('CallBlock', () => {
   });
 
   it('marks a call WAITING, not running, while its callee has ended its turn on a monitor, until the monitor wakes it', () => {
+    pinWholeSecond();
     const started = [
       item(
         'call_started',

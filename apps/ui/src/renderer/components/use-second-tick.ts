@@ -1,64 +1,87 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 
-/**
- * One re-render a second, for as long as `active`.
- *
- * A live readout owns its own ticking rather than being repainted from above —
- * the transcript's live rows follow the same rule, and a clock driven from a
- * parent repaints every sibling once a second to move one number.
- *
- * Shared rather than copied because the header's thread total and a card's
- * per-agent figure are the same quantity at two scopes: two intervals is how
- * they would come to disagree about when a second has passed.
- */
-export function useSecondTick(active: boolean): void {
-  const [, tick] = useState(0);
-  useEffect(() => {
-    if (!active) {
-      return;
-    }
-    const id = window.setInterval(() => tick((n) => n + 1), 1_000);
-    return () => window.clearInterval(id);
-  }, [active]);
+const SECOND_MS = 1_000;
+
+const listeners = new Set<() => void>();
+let timer: ReturnType<typeof setTimeout> | null = null;
+let notified = 0;
+
+const hidden = (): boolean => document.visibilityState === 'hidden';
+
+/** The wall clock rounded down to a whole second: every readout shares it between two ticks. */
+function wholeSecond(): number {
+  return Math.floor(Date.now() / SECOND_MS) * SECOND_MS;
 }
 
-const clockListeners = new Set<() => void>();
-let clockTimer: ReturnType<typeof setInterval> | null = null;
-let clockNow = Date.now();
+function arm(): void {
+  if (timer !== null || listeners.size === 0 || hidden()) {
+    return;
+  }
+  timer = setTimeout(fire, SECOND_MS - (Date.now() % SECOND_MS));
+}
+
+function wake(): void {
+  notified = wholeSecond();
+  for (const each of [...listeners]) {
+    each();
+  }
+}
+
+function fire(): void {
+  timer = null;
+  if (wholeSecond() !== notified) {
+    wake();
+  }
+  arm();
+}
+
+function onVisibilityChange(): void {
+  if (hidden()) {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    return;
+  }
+  wake();
+  arm();
+}
 
 function subscribeClock(listener: () => void): () => void {
-  clockListeners.add(listener);
-  if (clockTimer === null) {
-    clockNow = Date.now();
-    clockTimer = setInterval(() => {
-      clockNow = Date.now();
-      for (const each of [...clockListeners]) {
-        each();
-      }
-    }, 1_000);
+  if (listeners.size === 0) {
+    notified = wholeSecond();
+    document.addEventListener('visibilitychange', onVisibilityChange);
   }
+  listeners.add(listener);
+  arm();
   return () => {
-    clockListeners.delete(listener);
-    if (clockListeners.size === 0 && clockTimer !== null) {
-      clearInterval(clockTimer);
-      clockTimer = null;
+    listeners.delete(listener);
+    if (listeners.size === 0) {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     }
   };
 }
 
 const subscribeNothing = (): (() => void) => () => undefined;
 
-/**
- * What a live readout shows of the time, read once a second for as long as
- * `active`: its caller redraws only when that changes, so a figure drawn in
- * minutes redraws once a minute. `read` must answer a primitive. Every clock
- * shares one second, so two readouts never disagree about when it passed.
- */
+/** The wall clock floored to the shared whole second, redrawing its caller once a second while `active`. */
+export function useSecondNow(active: boolean): number {
+  return useSyncExternalStore(
+    active ? subscribeClock : subscribeNothing,
+    wholeSecond,
+  );
+}
+
+/** `read` of the shared second, redrawing its caller only when that primitive changes, while `active`. */
 export function useSecondClock<F>(
   active: boolean,
   read: (now: number) => F,
 ): F {
   return useSyncExternalStore(active ? subscribeClock : subscribeNothing, () =>
-    read(active && clockTimer !== null ? clockNow : Date.now()),
+    read(wholeSecond()),
   );
 }

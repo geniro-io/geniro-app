@@ -19,6 +19,7 @@ import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import { NO_TOTALS, totals } from '../__tests__/chat-totals';
 import { withHistoryPages } from '../__tests__/history-page';
 import { emptyRunState } from '../__tests__/run-state';
+import { pinWholeSecond } from '../__tests__/whole-second';
 import type {
   ItemDto as ChatItem,
   ItemKind,
@@ -5434,7 +5435,10 @@ describe('Chats reconnect seam', () => {
       });
     });
 
-    vi.useFakeTimers({ now: Date.now(), toFake: ['setTimeout', 'Date'] });
+    vi.useFakeTimers({
+      now: Math.floor(Date.now() / 1000) * 1000,
+      toFake: ['setTimeout', 'Date'],
+    });
     try {
       await act(async () => {
         emitLiveText({
@@ -5511,6 +5515,7 @@ describe('Chats reconnect seam', () => {
     const container = await mount(client);
     await clickRun(container, 'My chat');
 
+    pinWholeSecond();
     const started = Date.now();
     await act(async () => {
       emitLiveText({

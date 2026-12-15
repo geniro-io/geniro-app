@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useSecondNow } from '../components/use-second-tick';
 import { PromptCacheNotice } from './prompt-cache-notice';
 
 const NOW = Date.parse('2026-10-09T10:00:00.000Z');
@@ -165,6 +166,54 @@ describe('PromptCacheNotice', () => {
     expect(notice(container)?.textContent).toContain(
       'Prompt cache expires in 1m 30s',
     );
+  });
+
+  it('counts down on the shared whole second: a late tick delays one digit and never moves the next', () => {
+    const { container } = render(
+      <PromptCacheNotice expiresAt={inMinutes(1.5)} contextTokens={50_000} />,
+    );
+    const left = (): string | undefined =>
+      notice(container)?.textContent?.match(/expires in (.+?) —/)?.[1];
+    expect(left()).toBe('1m 30s');
+
+    vi.setSystemTime(NOW + 300);
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(Date.now() % 1_000).toBe(300);
+    expect(left()).toBe('1m 29s');
+
+    const changes: { left: string | undefined; at: number }[] = [];
+    let last = left();
+    for (let step = 0; step < 3_000; step += 1) {
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      if (left() !== last) {
+        last = left();
+        changes.push({ left: last, at: Date.now() % 1_000 });
+      }
+    }
+    expect(changes).toEqual([
+      { left: '1m 28s', at: 0 },
+      { left: '1m 27s', at: 0 },
+      { left: '1m 26s', at: 0 },
+    ]);
+  });
+
+  it('counts down on the one timer every other counter shares', () => {
+    function Beside(): React.JSX.Element {
+      return <span>{useSecondNow(true)}</span>;
+    }
+    const { container } = render(
+      <>
+        <PromptCacheNotice expiresAt={inMinutes(1.5)} contextTokens={50_000} />
+        <Beside />
+      </>,
+    );
+
+    expect(notice(container)?.getAttribute('data-state')).toBe('expiring');
+    expect(vi.getTimerCount()).toBe(1);
   });
 
   it('turns into the warning the moment the cache lapses', () => {

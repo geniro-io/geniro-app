@@ -5,8 +5,9 @@ import { ShowAllButton, useShowAll } from '../components/show-all';
 import { Button } from '../components/ui/button';
 import { Row, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
+import { useSecondNow } from '../components/use-second-tick';
 import { BlockStateMark, type BlockStatus } from './block-shell';
-import { formatElapsed, useSecondsTick } from './live-row';
+import { formatElapsed } from './live-row';
 import type { ShellRun, ShellStatus } from './shell-activity';
 
 /**
@@ -55,7 +56,7 @@ export function ShellIcon({
  * here by construction and was therefore the same mark repeated N times — while
  * the clock beside it is already moving, so nothing about liveness is lost.
  *
- * It owns that clock — see {@link useSecondsTick}. Handed an elapsed number
+ * It owns that clock — see {@link useSecondNow}. Handed an elapsed number
  * from above, every tick would re-render the whole panel, and the panel holds
  * every agent of the run.
  */
@@ -91,13 +92,11 @@ function ShellRow({
   onOpen?: (shell: ShellRun) => void;
   onKill?: (shell: ShellRun) => void | Promise<void>;
 }): React.JSX.Element {
-  useSecondsTick();
+  const now = useSecondNow(true);
   const started = Date.parse(shell.startedAt);
   // A timestamp that will not parse is not a duration of zero: the clock is
   // withheld, and the row still says what is running.
-  const elapsed = Number.isNaN(started)
-    ? null
-    : formatElapsed(Date.now() - started);
+  const elapsed = Number.isNaN(started) ? null : formatElapsed(now - started);
   const time = [
     shell.status === 'failed' && shell.exitCode !== null
       ? `exit ${shell.exitCode}`

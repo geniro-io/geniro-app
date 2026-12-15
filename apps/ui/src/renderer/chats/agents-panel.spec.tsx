@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CliKind } from '../../shared/contracts';
 import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import { subagentBlock } from '../__tests__/subagent-block-fixture';
+import { pinWholeSecond } from '../__tests__/whole-second';
 import type {
   AgentMcpListingDto as AgentMcpListing,
   Share,
@@ -112,6 +113,7 @@ afterEach(() => {
   container = null;
   localStorage.clear();
   expect(document.body.childElementCount).toBe(0);
+  vi.useRealTimers();
 });
 
 function click(el: Element | null): void {
@@ -3098,6 +3100,7 @@ describe('running shells', () => {
   });
 
   it("lists the commands an agent has running, with each one's clock", () => {
+    pinWholeSecond();
     const el = render(
       <AgentsTab
         terminalReasons={TERMINALS}
@@ -4082,6 +4085,7 @@ describe('AgentsTab — worked time and tool count', () => {
     // `settledMs ?? liveMs` would pass them — and under that a card would
     // freeze at its last durable total for the whole of its next turn, which
     // is the stuck-clock class this change exists to remove.
+    pinWholeSecond();
     const el = render(
       <AgentsTab
         terminalReasons={TERMINALS}
@@ -4586,6 +4590,7 @@ describe('AgentsTab — the inspector blocks', () => {
   });
 
   it('keeps one clock while a turn runs: the worked total, none beside the status', () => {
+    pinWholeSecond();
     const el = render(
       <AgentsTab
         terminalReasons={TERMINALS}

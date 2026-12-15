@@ -59,7 +59,7 @@ import { Row, RowText } from '../components/ui/row';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { cn } from '../components/ui/utils';
 import { usePointerGrace } from '../components/use-pointer-grace';
-import { useSecondTick } from '../components/use-second-tick';
+import { useSecondNow } from '../components/use-second-tick';
 import {
   type AgentDisplay,
   type AgentThread,
@@ -1821,10 +1821,9 @@ function AgentFigures({
   const liveTurns = (openTurns ?? []).filter(
     (turn) => turn.agentKey === agent.id,
   );
-  useSecondTick(liveTurns.length > 0);
+  const now = useSecondNow(liveTurns.length > 0);
   const settledMs = measured(work?.workedMs);
-  const liveMs =
-    liveTurns.length > 0 ? openTurnWorkedMs(liveTurns, Date.now()) : 0;
+  const liveMs = liveTurns.length > 0 ? openTurnWorkedMs(liveTurns, now) : 0;
   const workedMs =
     settledMs === null && liveMs <= 0 ? null : (settledMs ?? 0) + liveMs;
   const toolCalls = measured(work?.toolCalls);

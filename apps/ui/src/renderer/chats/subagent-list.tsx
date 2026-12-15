@@ -3,13 +3,14 @@ import { Bot } from 'lucide-react';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Row, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
+import { useSecondNow } from '../components/use-second-tick';
 import {
   type AgentThread,
   formatExactUsd,
   formatTokens,
 } from './agent-activity';
 import { SectionLabel } from './block-shell';
-import { formatElapsed, useSecondsTick } from './live-row';
+import { formatElapsed } from './live-row';
 import {
   isSettledRunStatus,
   RunStatusIcon,
@@ -95,8 +96,7 @@ export function orderSubagents<T>(
 
 /** How long a running sub-agent has worked so far, ticking. */
 function SubagentClock({ since }: { since: number }): React.JSX.Element {
-  useSecondsTick();
-  return <>{formatElapsed(Math.max(0, Date.now() - since))}</>;
+  return <>{formatElapsed(Math.max(0, useSecondNow(true) - since))}</>;
 }
 
 /**

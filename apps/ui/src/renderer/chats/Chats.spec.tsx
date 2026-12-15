@@ -14273,6 +14273,40 @@ describe('Chats queued messages', () => {
     ).toBeNull();
   });
 
+  it('a “send now” the daemon answers only once the team has started says sending… on its row, then clears it, sent once', async () => {
+    let answer!: (item: ChatItem) => void;
+    api.sendChatMessage.mockImplementationOnce(
+      () =>
+        new Promise<ChatItem>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await type(container, 'urgent');
+    await clickButton(container, 'Queue');
+
+    await clickButton(container, 'Send queued message 1 now');
+
+    const strip = (): Element | null =>
+      container.querySelector('[aria-label="Queued messages"]');
+    expect(strip()?.textContent).toContain('sending…');
+    const send = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Send queued message 1 now"]',
+    )!;
+    expect(send.getAttribute('aria-disabled')).toBe('true');
+    await clickButton(container, 'Send queued message 1 now');
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      answer(msg(10, 'user', 'urgent'));
+    });
+
+    expect(strip()).toBeNull();
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+  });
+
   /** Rewrite the queued row at `position` (1-based) and commit it. */
   const rewriteQueued = async (
     container: HTMLElement,
@@ -14506,7 +14540,7 @@ describe('Chats queued messages', () => {
 
   it('a “send now” refused during a compaction says so on the row, in the daemon’s words', async () => {
     const sentence =
-      'the agent is compacting its conversation — your message goes out once it has';
+      'the agent is compacting its conversation — your message goes out as soon as that is done';
     api.sendChatMessage.mockRejectedValueOnce(
       new Error(
         'daemon POST /v1/chats/r1/messages failed (409): ' +

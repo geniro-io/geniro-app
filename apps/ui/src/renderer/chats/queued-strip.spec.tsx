@@ -751,7 +751,7 @@ describe('QueuedStrip', () => {
 
   it("writes the daemon's whole reason on a line of its own under the refused row", () => {
     const reason =
-      'the agent is compacting its conversation — your message goes out once it has';
+      'the agent is compacting its conversation — your message goes out as soon as that is done';
     const el = render(
       <QueuedStrip
         {...base}

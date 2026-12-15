@@ -6183,6 +6183,50 @@ function userTexts(itemDao: FakeItemDao, runId: string): string[] {
     .map((item) => (JSON.parse(item.payload) as { text: string }).text);
 }
 
+const READY_GATEWAY_ANSWER = { servers: [], cliOff: [] };
+
+/** A gateway whose `blocked`-th ask (1-based) answers only on `release`. */
+function gatewayBlockedAt(blocked: number): {
+  gateway: McpGatewayDirectory;
+  release: () => void;
+} {
+  let release!: () => void;
+  const held = new Promise<typeof READY_GATEWAY_ANSWER>((resolve) => {
+    release = () => resolve(READY_GATEWAY_ANSWER);
+  });
+  let asks = 0;
+  const gateway = new McpGatewayDirectory();
+  gateway.use({
+    forTurn: () => {
+      asks += 1;
+      return asks === blocked ? held : Promise.resolve(READY_GATEWAY_ANSWER);
+    },
+    forPlace: () => Promise.resolve(READY_GATEWAY_ANSWER),
+  });
+  return { gateway, release };
+}
+
+/** How a promise stands, readable while it is still pending. */
+function settlementOf(work: Promise<unknown>): {
+  status: 'pending' | 'resolved' | 'rejected';
+  error: unknown;
+} {
+  const state: ReturnType<typeof settlementOf> = {
+    status: 'pending',
+    error: undefined,
+  };
+  work.then(
+    () => {
+      state.status = 'resolved';
+    },
+    (error: unknown) => {
+      state.status = 'rejected';
+      state.error = error;
+    },
+  );
+  return state;
+}
+
 describe('TeamExecutorService — a usage-limit continue a restart carried over', () => {
   /**
    * The shape a waiting team has: one trigger-fed lead, and a Reviewer that
@@ -7550,6 +7594,186 @@ describe('TeamExecutorService — follow-up messages', () => {
     await expect(service.sendMessage(run.id, '   ')).rejects.toThrow(
       'a message needs words or a picture',
     );
+  });
+});
+
+describe('TeamExecutorService — a message sent while the lead is starting', () => {
+  const sentTexts = (turn: FakeTurn): string[] =>
+    turn.sendUserMessage.mock.calls.map(
+      ([message]) => (message as { text: string }).text,
+    );
+
+  it('holds a message sent while the lead’s first turn is being prepared and tells that turn once it has started', async () => {
+    const { gateway, release } = gatewayBlockedAt(1);
+    const { service, claude, itemDao } = setup(4870, { mcpGateway: gateway });
+    const run = await service.startRun({
+      slug: 'starting',
+      team: LINEAR,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    expect(claude.starts).toHaveLength(0);
+
+    const sent = settlementOf(
+      service.sendMessage(run.id, 'while starting', [], 'press-1'),
+    );
+    await drain();
+    expect(sent).toEqual({ status: 'pending', error: undefined });
+    expect(userTexts(itemDao, run.id)).toEqual(['go']);
+
+    release();
+    await drain();
+
+    expect(sent).toEqual({ status: 'resolved', error: undefined });
+    expect(claude.starts).toHaveLength(1);
+    expect(claude.starts[0]!.sendUserMessage).toHaveBeenCalledExactlyOnceWith({
+      text: 'while starting',
+      images: [],
+      deliveryId: expect.any(String),
+    });
+    expect(userTexts(itemDao, run.id)).toEqual(['go', 'while starting']);
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it('gives two messages sent during one start to the lead in the order they were sent', async () => {
+    const { gateway, release } = gatewayBlockedAt(1);
+    const { service, claude, itemDao } = setup(4870, { mcpGateway: gateway });
+    const run = await service.startRun({
+      slug: 'starting-two',
+      team: LINEAR,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const first = settlementOf(
+      service.sendMessage(run.id, 'first', [], 'press-1'),
+    );
+    const second = settlementOf(
+      service.sendMessage(run.id, 'second', [], 'press-2'),
+    );
+    await drain();
+    expect(first).toEqual({ status: 'pending', error: undefined });
+    expect(second).toEqual({ status: 'pending', error: undefined });
+
+    release();
+    await drain();
+
+    expect(first).toEqual({ status: 'resolved', error: undefined });
+    expect(second).toEqual({ status: 'resolved', error: undefined });
+    expect(claude.starts).toHaveLength(1);
+    expect(sentTexts(claude.starts[0]!)).toEqual(['first', 'second']);
+    expect(userTexts(itemDao, run.id)).toEqual(['go', 'first', 'second']);
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it('holds a message sent while the run is being walked again, before its pass is registered', async () => {
+    const { service, claude, itemDao } = setup();
+    const team = teamOf([member('lead', { approval: 'acceptEdits' })], {
+      name: 'drive',
+    });
+    const run = await service.startRun({
+      slug: 'drive',
+      team,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+
+    let release!: () => void;
+    const probe = new Promise<
+      ReturnType<FakeAdapter['currentApprovalSupport']>
+    >((resolve) => {
+      release = () => resolve(claude.currentApprovalSupport());
+    });
+    vi.spyOn(claude, 'settledApprovalSupport').mockReturnValue(probe);
+    await service.sendMessage(run.id, 'first', [], 'press-1');
+    const second = settlementOf(
+      service.sendMessage(run.id, 'second', [], 'press-2'),
+    );
+    await drain();
+    expect(second).toEqual({ status: 'pending', error: undefined });
+    expect(claude.starts).toHaveLength(1);
+
+    release();
+    await drain();
+
+    expect(second).toEqual({ status: 'resolved', error: undefined });
+    expect(claude.starts).toHaveLength(2);
+    expect(claude.starts[1]!.input.prompt).toBe('first');
+    expect(sentTexts(claude.starts[1]!)).toEqual(['second']);
+    expect(userTexts(itemDao, run.id)).toEqual(['go', 'first', 'second']);
+    completeTurn(claude.starts[1]!, 'done');
+    await drain();
+  });
+
+  it('keeps a message that waited for a start when Stop lands first, and sends it to no turn', async () => {
+    const { gateway, release } = gatewayBlockedAt(1);
+    const { service, claude, itemDao } = setup(4870, { mcpGateway: gateway });
+    const run = await service.startRun({
+      slug: 'starting-stop',
+      team: LINEAR,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const sent = settlementOf(
+      service.sendMessage(run.id, 'held by the start', [], 'press-1'),
+    );
+    await drain();
+    expect(sent).toEqual({ status: 'pending', error: undefined });
+
+    await service.cancel(run.id);
+    release();
+    await drain();
+
+    expect(sent).toMatchObject({ status: 'rejected' });
+    expect(sent.error).toMatchObject({
+      errorCode: 'RUN_BUSY',
+      message:
+        'this run is stopping — your message goes out as soon as that is done',
+    });
+    expect(claude.starts).toHaveLength(0);
+    expect(userTexts(itemDao, run.id)).toEqual(['go']);
+
+    await service.sendMessage(run.id, 'held by the start', [], 'press-2');
+    await drain();
+    expect(claude.starts).toHaveLength(1);
+    expect(claude.starts[0]!.input.prompt).toBe('held by the start');
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it('lets a message that waited for a start go on when the start fails, and starts a turn for it', async () => {
+    const { gateway, release } = gatewayBlockedAt(1);
+    const { service, claude, itemDao } = setup(4870, { mcpGateway: gateway });
+    const run = await service.startRun({
+      slug: 'starting-fails',
+      team: LINEAR,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const sent = settlementOf(
+      service.sendMessage(run.id, 'after the failure', [], 'press-1'),
+    );
+    await drain();
+    expect(sent).toEqual({ status: 'pending', error: undefined });
+
+    claude.throwNextStart = new Error('the CLI would not start');
+    release();
+    await drain();
+
+    expect(sent).toEqual({ status: 'resolved', error: undefined });
+    expect(claude.starts).toHaveLength(1);
+    expect(claude.starts[0]!.input.prompt).toBe('after the failure');
+    expect(userTexts(itemDao, run.id)).toEqual(['go', 'after the failure']);
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
   });
 });
 
@@ -15627,28 +15851,6 @@ describe('TeamExecutorService — agent calls', () => {
     });
 
     describe('a stop while a turn is still being prepared', () => {
-      const READY = { servers: [], cliOff: [] };
-
-      /** A gateway whose `blocked`-th ask (1-based) answers only on `release`. */
-      const gatewayBlockedAt = (
-        blocked: number,
-      ): { gateway: McpGatewayDirectory; release: () => void } => {
-        let release!: () => void;
-        const held = new Promise<typeof READY>((resolve) => {
-          release = () => resolve(READY);
-        });
-        let asks = 0;
-        const gateway = new McpGatewayDirectory();
-        gateway.use({
-          forTurn: () => {
-            asks += 1;
-            return asks === blocked ? held : Promise.resolve(READY);
-          },
-          forPlace: () => Promise.resolve(READY),
-        });
-        return { gateway, release };
-      };
-
       it('ends the run at once and launches no process when the lead was still being prepared', async () => {
         const { gateway, release } = gatewayBlockedAt(1);
         const { service, claude, runDao, nodeDao } = setup(4870, {
@@ -15679,12 +15881,12 @@ describe('TeamExecutorService — agent calls', () => {
         gateway.use({
           forTurn: () =>
             Promise.resolve({
-              ...READY,
+              ...READY_GATEWAY_ANSWER,
               notes: [
                 { server: 'linear', copy: null, reason: 'Not signed in' },
               ],
             }),
-          forPlace: () => Promise.resolve(READY),
+          forPlace: () => Promise.resolve(READY_GATEWAY_ANSWER),
         });
         const { service, claude, runDao, itemDao } = setup(4870, {
           mcpGateway: gateway,
@@ -24000,7 +24202,7 @@ describe('TeamExecutorService — Ollama launch validation', () => {
     return { ...harness, run, capability };
   }
 
-  it('admits only one local continuation when two follow-ups arrive together', async () => {
+  it('admits only one local continuation when two follow-ups arrive together, and gives the second to its turn', async () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockImplementation(async () => metadata());
@@ -24014,11 +24216,12 @@ describe('TeamExecutorService — Ollama launch validation', () => {
     );
     try {
       const first = service.sendMessage(run.id, 'first follow-up');
-      const refused = expect(
+      const second = settlementOf(
         service.sendMessage(run.id, 'second follow-up'),
-      ).rejects.toMatchObject({ errorCode: 'RUN_BUSY' });
+      );
       await first;
-      await refused;
+      await drain();
+      expect(second).toEqual({ status: 'pending', error: undefined });
       expect(claude.starts).toHaveLength(2);
       expect(
         itemDao.items.filter((item) =>
@@ -24027,8 +24230,21 @@ describe('TeamExecutorService — Ollama launch validation', () => {
       ).toHaveLength(0);
       release(metadata());
       await drain();
+      expect(second).toEqual({ status: 'resolved', error: undefined });
       expect(claude.starts).toHaveLength(3);
       expect(claude.starts[2]!.input.prompt).toBe('first follow-up');
+      expect(claude.starts[2]!.sendUserMessage).toHaveBeenCalledExactlyOnceWith(
+        {
+          text: 'second follow-up',
+          images: [],
+          deliveryId: expect.any(String),
+        },
+      );
+      expect(
+        itemDao.items.filter((item) =>
+          item.payload.includes('second follow-up'),
+        ),
+      ).toHaveLength(1);
     } finally {
       release(metadata());
       await service.cancel(run.id);

@@ -280,6 +280,7 @@ import {
 import { resolveValidConfigDir } from '../../agents/utils/resolve-config-dir';
 import { resolveValidCwd } from '../../agents/utils/resolve-cwd';
 import { originFields } from '../../agents/utils/row-origin';
+import { runBusy } from '../../agents/utils/run-busy';
 import {
   assertTeamRun,
   CHAT_TEAM_ORIGIN,
@@ -1102,6 +1103,12 @@ export class TeamExecutorService
    * reach its agents while they are live — see {@link sendMessage}.
    */
   private readonly liveRuns = new Map<string, LiveRunControl>();
+  /**
+   * The runs whose `drive` has not yet registered its pass, by run: a message
+   * that finds no live pass in that stretch waits for it instead of being
+   * refused for a walk that is not finished starting.
+   */
+  private readonly drivesStarting = new Map<string, Promise<void>>();
   /**
    * The pool member the user picked for a member's own conversation while a
    * turn of it ran, by run then member — applied when its next turn starts.
@@ -3037,6 +3044,13 @@ export class TeamExecutorService
             return continued;
           }
         }
+        // A pass still being started has not registered, and the claim it
+        // holds would refuse a walk: wait for it only when there is one, so a
+        // message into a run with nothing starting reaches it in this tick.
+        const driving = this.drivesStarting.get(runId);
+        if (driving !== undefined) {
+          await driving;
+        }
         const live = this.liveRuns.get(runId);
         if (live) {
           const item = await live.deliver(
@@ -3455,10 +3469,7 @@ export class TeamExecutorService
     // started never resumes its members' sessions in this one.
     this.profiles?.assertOwns(run);
     if (!this.registry.tryClaim(run.id)) {
-      throw new ConflictException(
-        'RUN_BUSY',
-        'this run is still finishing — your message goes out once it has',
-      );
+      throw runBusy('this run is still finishing');
     }
     let pass: Awaited<ReturnType<TeamExecutorService['prepareNextPass']>>;
     try {
@@ -5784,6 +5795,11 @@ export class TeamExecutorService
     run: RunContext,
     dropped: DroppedNodeSetting[],
   ): void {
+    let registered!: () => void;
+    const starting = new Promise<void>((resolve) => {
+      registered = resolve;
+    });
+    this.drivesStarting.set(runId, starting);
     void (async () => {
       let approvalSupport: ReadonlyMap<AgentKind, InstalledApprovalSupport>;
       try {
@@ -5817,7 +5833,12 @@ export class TeamExecutorService
         return;
       }
       this.driveResolved(em, runId, team, run, approvalSupport, dropped);
-    })();
+    })().finally(() => {
+      if (this.drivesStarting.get(runId) === starting) {
+        this.drivesStarting.delete(runId);
+      }
+      registered();
+    });
   }
 
   private driveResolved(
@@ -6053,12 +6074,17 @@ export class TeamExecutorService
     const continuationHandles = new Map<string, AgentTurnHandle>();
     // Validation awaits reserve a launch before a process handle exists.
     const startingPassMembers = new Set<string>();
-    const startingContinuations = new Map<
+    // A member's turn that is about to start, keyed by member: the pass's own
+    // first turn from the moment the pass is registered, and every follow-up
+    // continuation from the moment it is reserved. `ready` settles when the
+    // start ends — in a running turn, a failure or a Stop — and a message that
+    // arrived meanwhile waits on it (`deliverFollowUp`).
+    const startingTurns = new Map<
       string,
       { ready: Promise<void>; release: () => void }
     >();
-    const reserveContinuation = (memberId: string) => {
-      const reserved = startingContinuations.get(memberId);
+    const reserveStart = (memberId: string) => {
+      const reserved = startingTurns.get(memberId);
       if (reserved) {
         return reserved;
       }
@@ -6067,9 +6093,17 @@ export class TeamExecutorService
         release = resolve;
       });
       const starting = { ready, release };
-      startingContinuations.set(memberId, starting);
+      startingTurns.set(memberId, starting);
       return starting;
     };
+    const endStart = (memberId: string): void => {
+      const reserved = startingTurns.get(memberId);
+      startingTurns.delete(memberId);
+      reserved?.release();
+    };
+    for (const node of passMembers) {
+      reserveStart(node.id);
+    }
     /**
      * The automatic compactions running right now — reached by the run's
      * cancel like every other live turn. See `compactIfDue`.
@@ -10267,6 +10301,7 @@ export class TeamExecutorService
         endConversationTurn(node.id);
         const outcome = cancelRequested ? 'cancelled' : 'failed';
         settled.set(node.id, outcome);
+        endStart(node.id);
         enqueue(async () => {
           await recordSwept?.();
           await this.nodeStateDao
@@ -10294,6 +10329,7 @@ export class TeamExecutorService
       }
       startingPassMembers.delete(node.id);
       runningHandles.set(node.id, handle);
+      endStart(node.id);
 
       void handle.done.then(async () => {
         // Compacted BEFORE the settle, while this turn still owns the member's
@@ -11315,7 +11351,7 @@ export class TeamExecutorService
       if (!monitorProgress) {
         wokenOnlyByMonitors = false;
       }
-      const starting = reserveContinuation(node.id);
+      reserveStart(node.id);
       if (leadIds.has(node.id)) {
         markRootWorking(node.id, true);
       }
@@ -11332,8 +11368,7 @@ export class TeamExecutorService
             nodeSessionIds.get(node.id) ?? resumeSessions.get(node.id) ?? null,
         }));
       } catch (err) {
-        startingContinuations.delete(node.id);
-        starting.release();
+        endStart(node.id);
         markRootWorking(node.id, false, monitorProgress);
         const lastTurn = releaseNodeTurn(node.id);
         const recordSwept = lastTurn ? sweepApprovals(node.id) : null;
@@ -11368,9 +11403,8 @@ export class TeamExecutorService
         });
         return;
       }
-      startingContinuations.delete(node.id);
       continuationHandles.set(node.id, handle);
-      starting.release();
+      endStart(node.id);
       void handle.done.then(async () => {
         await drained();
         const settledTurn = finish();
@@ -11513,20 +11547,35 @@ export class TeamExecutorService
       return null;
     };
 
+    /** The start a root is waiting on, if any root's turn is about to begin. */
+    const startingRoot = (
+      roots: readonly TeamMember[],
+    ): { ready: Promise<void> } | undefined => {
+      for (const root of roots) {
+        const starting = startingTurns.get(root.id);
+        if (starting !== undefined) {
+          return starting;
+        }
+      }
+      return undefined;
+    };
+
     /** Why nothing can be handed to the run's roots right now, or null. */
     const whyRootsNotReady = (roots: readonly TeamMember[]): string | null => {
-      // A root the pass's cap has held back has no conversation to carry on yet,
-      // and its own turn is about to start from the seed.
+      if (startingRoot(roots) !== undefined) {
+        return 'the team is still starting';
+      }
+      // The pass's own turn has ended and its settle is being written: not
+      // started, and not yet settled either.
       if (
         roots.some(
           (root) =>
-            (passMemberIds.has(root.id) &&
-              !settled.has(root.id) &&
-              !runningHandles.has(root.id)) ||
-            startingContinuations.has(root.id),
+            passMemberIds.has(root.id) &&
+            !settled.has(root.id) &&
+            !runningHandles.has(root.id),
         )
       ) {
-        return 'the team is still starting';
+        return 'the lead is finishing its turn';
       }
       // Never delivered into a compaction: on a CLI whose compaction replaces
       // the session, a message landing in it would be summarised away.
@@ -11606,22 +11655,29 @@ export class TeamExecutorService
       // trigger — unless the run is AWAKE for work its own agents started
       // (`reopenRun`), which holds the run's claim a new walk would need. Then
       // the message is delivered here, exactly as into a live pass.
-      if (runFinished && !reopened) {
-        return null;
+      //
+      // A lead whose turn is about to begin takes the message once it has:
+      // refused here, the row would wait on a settle that may be far off.
+      // Everything is read again after the wait, and nothing is awaited between
+      // the last read and the delivery below, so no second turn can open.
+      let roots: TeamMember[];
+      for (;;) {
+        if (runFinished && !reopened) {
+          return null;
+        }
+        if (cancelRequested) {
+          throw runBusy('this run is stopping');
+        }
+        roots = nodes.filter((node) => leadIds.has(node.id));
+        const starting = startingRoot(roots);
+        if (starting === undefined) {
+          break;
+        }
+        await starting.ready;
       }
-      // RUN_BUSY, which the renderer queues on and drains when a turn ends.
-      const busy = (why: string): ConflictException =>
-        new ConflictException(
-          'RUN_BUSY',
-          `${why} — your message goes out once it has`,
-        );
-      if (cancelRequested) {
-        throw busy('this run is stopping');
-      }
-      const roots = nodes.filter((node) => leadIds.has(node.id));
       const notReady = whyRootsNotReady(roots);
       if (notReady !== null) {
-        throw busy(notReady);
+        throw runBusy(notReady);
       }
       const working = review?.ownTurn
         ? roots.find(
@@ -11630,7 +11686,7 @@ export class TeamExecutorService
           )
         : undefined;
       if (working !== undefined) {
-        throw busy(`${working.name ?? working.id} is in a turn`);
+        throw runBusy(`${working.name ?? working.id} is in a turn`);
       }
       if (backgroundWork === 'ask') {
         const cancels = roots.reduce(
@@ -11683,7 +11739,7 @@ export class TeamExecutorService
           for (const id of told) {
             rootDeliveries.delete(id);
           }
-          throw busy(`${root.name ?? root.id} is finishing a turn`);
+          throw runBusy(`${root.name ?? root.id} is finishing a turn`);
         }
         told.push(rootDeliveryId);
         rootDeliveries.set(rootDeliveryId, {
@@ -11701,7 +11757,7 @@ export class TeamExecutorService
           (root) =>
             !runningHandles.has(root.id) && !continuationHandles.has(root.id),
         )
-        .map((root) => ({ root, reservation: reserveContinuation(root.id) }));
+        .map((root) => ({ root, reservation: reserveStart(root.id) }));
       liveSubTurns += starting.length;
       let item: ItemWire;
       let persisted = false;
@@ -11717,9 +11773,8 @@ export class TeamExecutorService
           for (const id of told) {
             rootDeliveries.delete(id);
           }
-          for (const { root, reservation } of starting) {
-            startingContinuations.delete(root.id);
-            reservation.release();
+          for (const { root } of starting) {
+            endStart(root.id);
           }
         }
       }
@@ -11834,6 +11889,7 @@ export class TeamExecutorService
         }
         if (cancelRequested) {
           settled.set(node.id, 'cancelled');
+          endStart(node.id);
           enqueue(async () => {
             await this.nodeStateDao.setStatus(
               runId,
@@ -11950,7 +12006,7 @@ export class TeamExecutorService
       liveSubTurns += 1;
       wakesOpening += 1;
       const deliver = async (): Promise<void> => {
-        const starting = startingContinuations.get(memberId);
+        const starting = startingTurns.get(memberId);
         if (starting) {
           // The reservation may depend on a later write in this chain.
           void starting.ready.then(() => enqueue(deliver));

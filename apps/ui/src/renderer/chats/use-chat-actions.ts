@@ -140,7 +140,7 @@ export function isActionBusy(
  * without the press ever being recorded, and leave a one-shot button live.
  *
  * A team run opens no turn on run state, so a press it refused as busy —
- * still starting, compacting, a root finishing its turn — is asked again on
+ * compacting, a root finishing its turn — is asked again on
  * the same timer a compaction's is.
  */
 export function useChatActions(

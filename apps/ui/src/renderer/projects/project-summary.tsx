@@ -35,7 +35,7 @@ export function ProjectSummary({
           {project.taskKey}
         </span>
       )}
-      <span className="flex min-w-0 shrink items-center gap-[6px] max-sm:basis-full">
+      <span className="flex min-w-0 shrink-[1000] items-center gap-[6px] max-sm:basis-full">
         <Folder aria-hidden="true" className="size-[14px] shrink-0" />
         <FolderPath folder={project.folder} className="text-foreground" />
         <CopyButton text={project.folder} label="Copy folder path" />
@@ -60,8 +60,9 @@ function WhoRuns({
   }
   const slug = teamSlugOf(target);
   const team = slug === null ? undefined : teams.find((c) => c.slug === slug);
+  const label = runsAsLabel(project, teams);
   return (
-    <span className="flex shrink-0 items-center gap-[8px]">
+    <span className="flex min-w-0 shrink items-center gap-[8px]">
       {team?.portrait === undefined ? (
         slug === null ? (
           <Bot aria-hidden="true" className="size-[14px] shrink-0" />
@@ -71,7 +72,9 @@ function WhoRuns({
       ) : (
         <TeamPortraitStack portrait={team.portrait} />
       )}
-      <span className="text-foreground">{runsAsLabel(project, teams)}</span>
+      <span className="truncate text-foreground" title={label}>
+        {label}
+      </span>
     </span>
   );
 }

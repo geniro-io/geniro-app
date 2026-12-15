@@ -332,7 +332,7 @@ export class TaskRunsService implements OnModuleInit {
       }
       return wire;
     } catch (error) {
-      await this.abandon(taskId, input.from, runId, target.kind, found);
+      await this.abandon(task, input, runId, target.kind, found);
       throw error;
     }
   }
@@ -580,10 +580,7 @@ export class TaskRunsService implements OnModuleInit {
       await this.chats.sendMessage(run.id, message);
       return wire;
     } catch (error) {
-      await this.tasks.moveStatus(task.id, {
-        from: 'in_progress',
-        to: input.from,
-      });
+      await this.returnCard(task, input);
       throw error;
     }
   }
@@ -647,10 +644,7 @@ export class TaskRunsService implements OnModuleInit {
       await this.executor.sendMessage(run.id, message);
       return wire;
     } catch (error) {
-      await this.tasks.moveStatus(task.id, {
-        from: 'in_progress',
-        to: input.from,
-      });
+      await this.returnCard(task, input);
       throw error;
     }
   }
@@ -724,10 +718,7 @@ export class TaskRunsService implements OnModuleInit {
       }
       return await this.tasks.get(task.id);
     } catch (error) {
-      await this.tasks.moveStatus(task.id, {
-        from: 'in_progress',
-        to: input.from,
-      });
+      await this.returnCard(task, input);
       throw error;
     }
   }
@@ -880,8 +871,8 @@ export class TaskRunsService implements OnModuleInit {
    * there is nothing to put back at all.
    */
   private async abandon(
-    taskId: string,
-    from: Task['status'],
+    task: Task,
+    input: StartTaskRun,
     runId: string | null,
     kind: ResolvedRunTarget['kind'],
     found: RunEdge,
@@ -895,20 +886,20 @@ export class TaskRunsService implements OnModuleInit {
     // since must not also cost the card its way back to `from`.
     if (runId !== null) {
       try {
-        await this.tasks.update(taskId, found);
+        await this.tasks.update(task.id, found);
       } catch (error) {
         this.logger.warn(
-          `could not restore task ${taskId}'s run link after a failed start: ${
+          `could not restore task ${task.id}'s run link after a failed start: ${
             error instanceof Error ? error.message : String(error)
           }`,
         );
       }
     }
     try {
-      await this.tasks.moveStatus(taskId, { from: 'in_progress', to: from });
+      await this.returnCard(task, input);
     } catch (error) {
       this.logger.warn(
-        `could not return task ${taskId} to ${from} after a failed start: ${
+        `could not return task ${task.id} to ${input.from} after a failed start: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );
@@ -927,6 +918,17 @@ export class TaskRunsService implements OnModuleInit {
     if (runId !== null) {
       await this.discardRun(runId, kind);
     }
+  }
+
+  /** An autopilot start goes to the column's end, so a card it cannot start never holds up the cards behind it. */
+  private returnCard(
+    task: Task,
+    input: Pick<StartTaskRun, 'from' | 'startedBy'>,
+  ): Promise<TaskWire> {
+    const move = { from: 'in_progress' as const, to: input.from };
+    return input.startedBy === 'autopilot'
+      ? this.tasks.moveStatus(task.id, move)
+      : this.tasks.moveBack(task.id, move, task.position);
   }
 
   /** Delete a run a failed start made, best-effort: a failure is logged, never thrown. */

@@ -489,6 +489,83 @@ describe('ProjectTeamOverrides — settings that cannot be read', () => {
   });
 });
 
+describe('ProjectTeamOverrides — settings that break after they were read', () => {
+  const brokenRead = (): Error =>
+    new Error(
+      'daemon GET /v1/teams/crew/overlays/p1 failed (400): {"statusCode":400,"message":"Project “Billing API”: team “Crew” settings can’t be read.","fields":[{"name":"detail","path":"detail","message":"~/overlays/crew/p1.overlay.yaml\\nYAML parse error: x"}]}',
+    );
+
+  async function readBackAgain(): Promise<void> {
+    await act(async () => {
+      root!.render(
+        <ProjectPageSlotsContext.Provider value={{ sheet: sheet! }}>
+          <ProjectTeamOverrides
+            projectId="p1"
+            projectName="Billing API"
+            projectFolder="/work/billing"
+            slug="crew"
+            apis={apis}
+            chatWorking={false}
+            reloadKey={1}
+            flushRef={{ current: null }}
+            onOpenTeam={() => undefined}
+          />
+        </ProjectPageSlotsContext.Provider>,
+      );
+    });
+    await settle();
+  }
+
+  it('keeps the sentence and puts the file and the parser line behind Details, over the settings already drawn', async () => {
+    await mountWith({}, {});
+    teamsApi.getTeamOverlay.mockRejectedValueOnce(brokenRead());
+
+    await readBackAgain();
+
+    expect(container!.querySelector('[data-slot="load-failed"]')).toBeNull();
+    expect(container!.textContent).toContain(
+      'Project “Billing API”: team “Crew” settings can’t be read.',
+    );
+    expect(container!.textContent).not.toContain('p1.overlay.yaml');
+
+    await press('Details');
+
+    expect(container!.textContent).toContain(
+      '~/overlays/crew/p1.overlay.yaml\nYAML parse error: x',
+    );
+  });
+
+  it('drops Details with the read it belonged to when a refused write replaces the sentence', async () => {
+    await mountWith({}, {});
+    teamsApi.getTeamOverlay.mockRejectedValueOnce(brokenRead());
+    await readBackAgain();
+    expect(button('Details')).toBeDefined();
+    teamsApi.saveTeamOverlay.mockRejectedValueOnce(
+      new Error(
+        'daemon PUT /v1/teams/crew/overlays/p1 failed (500): {"statusCode":500,"message":"the disk is full"}',
+      ),
+    );
+
+    const field = sheet!.querySelector<HTMLTextAreaElement>(
+      '#member-project-instructions',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field, 'Run the billing suite.');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await settle();
+
+    expect(container!.textContent).not.toContain(
+      'team “Crew” settings can’t be read.',
+    );
+    expect(container!.textContent).toContain('the disk is full');
+    expect(button('Details')).toBeUndefined();
+  });
+});
+
 describe('ProjectTeamOverrides — the save state the page reads', () => {
   it('reports a refused overlay write as failed, in a plain sentence, and a retry that saves again', async () => {
     teamsApi.getTeam.mockResolvedValue({

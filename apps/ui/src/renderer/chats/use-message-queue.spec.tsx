@@ -601,3 +601,217 @@ describe('useMessageQueue press trace', () => {
     ]);
   });
 });
+
+describe('useMessageQueue — a Send now the daemon refused as busy', () => {
+  interface Post {
+    text: string;
+    terms: Parameters<MessageQueueHandlers['send']>[4];
+    refuse: (reason: string) => void;
+    accept: () => void;
+  }
+  const harness = () => {
+    const queue = mount();
+    const posts: Post[] = [];
+    const state = { working: true, activeRun: 'run-1' };
+    queue.current.handlersRef.current = {
+      activeRunId: () => state.activeRun,
+      send: (_runId, text, _images, _id, terms) =>
+        new Promise((resolve, reject) => {
+          posts.push({
+            text,
+            terms,
+            refuse: (reason) => reject(busy(reason)),
+            accept: () => resolve(undefined),
+          });
+        }),
+      whenShown: () => Promise.resolve(),
+      isWorking: () => state.working,
+      onHeldForAnswer: () => {},
+      onFailed: () => {},
+    };
+    const queued = (text: string): string => {
+      let id = '';
+      act(() => {
+        id = queue.current.enqueue('run-1', { text, images: [] });
+      });
+      return id;
+    };
+    const press = (id: string): Promise<void> => {
+      let pressed!: Promise<void>;
+      act(() => {
+        pressed = queue.current.steer(id);
+      });
+      return pressed;
+    };
+    const texts = (): string[] =>
+      (queue.current.queues['run-1'] ?? []).map(({ text }) => text);
+    return { queue, posts, state, queued, press, texts };
+  };
+  const STILL_FINISHING =
+    'this run is still finishing — your message goes out as soon as that is done';
+
+  it('holds the row with the daemon’s sentence while the turn is still running', async () => {
+    const { queue, posts, queued, press, texts } = harness();
+    const id = queued('one');
+    const pressed = press(id);
+
+    await act(async () => {
+      posts[0]!.refuse('the agent is compacting its conversation');
+      await pressed;
+    });
+
+    expect(queue.current.steerOutcomes.get(id)).toEqual({
+      state: 'held',
+      reason: expect.stringContaining('compacting'),
+    });
+    expect(texts()).toEqual(['one']);
+    expect(posts).toHaveLength(1);
+  });
+
+  it('sends first the row pressed while the turn was already stopping, once that stop is over', async () => {
+    const { queue, posts, queued, press, texts } = harness();
+    queued('one');
+    const second = queued('two');
+    act(() => queue.current.stopPressed('run-1'));
+    const pressed = press(second);
+
+    await act(async () => {
+      posts[0]!.refuse('this run is stopping');
+      await pressed;
+    });
+
+    expect(queue.current.steerOutcomes.get(second)).toMatchObject({
+      state: 'held',
+    });
+    expect(texts()).toEqual(['two', 'one']);
+    expect(queue.current.owedAfterStop('run-1')).toBe(true);
+    expect(queue.current.releasedBy('run-1', 'cancelled')).toBe(true);
+  });
+
+  it.each([
+    ['the stop settles before the refusal comes', 'settle first'],
+    ['the refusal comes before the stop settles', 'refusal first'],
+  ])(
+    'leaves a plain row, with a live Send now, when Stop is pressed while its POST is out and %s',
+    async (_name, order) => {
+      const { queue, posts, queued, press, texts } = harness();
+      const id = queued('one');
+      const pressed = press(id);
+      act(() => queue.current.stopPressed('run-1'));
+      if (order === 'settle first') {
+        expect(queue.current.releasedBy('run-1', 'cancelled')).toBe(false);
+      }
+
+      await act(async () => {
+        posts[0]!.refuse(STILL_FINISHING);
+        await pressed;
+      });
+      if (order === 'refusal first') {
+        expect(queue.current.releasedBy('run-1', 'cancelled')).toBe(false);
+      }
+
+      expect(queue.current.steerOutcomes.has(id)).toBe(false);
+      expect(queue.current.owedAfterStop('run-1')).toBe(false);
+      expect(texts()).toEqual(['one']);
+      expect(queue.current.postingIds.has(id)).toBe(false);
+      expect(posts).toHaveLength(1);
+      const again = press(id);
+      await act(async () => {
+        posts[1]!.accept();
+        await again;
+      });
+      expect(texts()).toEqual([]);
+    },
+  );
+
+  it('sends the row itself when the turn is over and no stop was pressed: nothing else will settle', async () => {
+    const { queue, posts, state, queued, press, texts } = harness();
+    queued('one');
+    const second = queued('two');
+    const pressed = press(second);
+    state.working = false;
+
+    await act(async () => {
+      posts[0]!.refuse(STILL_FINISHING);
+      await pressed;
+    });
+
+    expect(queue.current.steerOutcomes.has(second)).toBe(false);
+    expect(texts()).toEqual(['two', 'one']);
+    expect(posts).toHaveLength(2);
+    expect(posts[1]!.text).toBe('two');
+    expect(posts[1]!.terms).toEqual({ waitForAnswer: true });
+    await act(async () => {
+      posts[1]!.accept();
+    });
+    expect(texts()).toEqual(['one']);
+  });
+
+  it('leaves the row plain, sending nothing, when the turn is over but the queue is paused', async () => {
+    const { queue, posts, state, queued, press, texts } = harness();
+    const id = queued('one');
+    act(() => {
+      queue.current.togglePause();
+    });
+    const pressed = press(id);
+    state.working = false;
+
+    await act(async () => {
+      posts[0]!.refuse(STILL_FINISHING);
+      await pressed;
+    });
+
+    expect(queue.current.steerOutcomes.has(id)).toBe(false);
+    expect(texts()).toEqual(['one']);
+    expect(posts).toHaveLength(1);
+  });
+
+  it('leaves the row plain, sending nothing, when the open run changed while its POST was out', async () => {
+    const { queue, posts, state, queued, press, texts } = harness();
+    const id = queued('one');
+    const pressed = press(id);
+    state.activeRun = 'run-2';
+    state.working = false;
+
+    await act(async () => {
+      posts[0]!.refuse(STILL_FINISHING);
+      await pressed;
+    });
+
+    expect(queue.current.steerOutcomes.has(id)).toBe(false);
+    expect(texts()).toEqual(['one']);
+    expect(posts).toHaveLength(1);
+  });
+
+  it('leaves the retry to the drain it took the head from, instead of starting a second one', async () => {
+    vi.useFakeTimers();
+    const { queue, posts, state, queued, press, texts } = harness();
+    const id = queued('one');
+    const drained = queue.current.drain('run-1');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      posts[0]!.refuse('busy');
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const pressed = press(id);
+    state.working = false;
+
+    await act(async () => {
+      posts[1]!.refuse(STILL_FINISHING);
+      await pressed;
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+
+    expect(posts).toHaveLength(3);
+    expect(queue.current.steerOutcomes.has(id)).toBe(false);
+    await act(async () => {
+      posts[2]!.accept();
+      await drained;
+    });
+    expect(texts()).toEqual([]);
+  });
+});

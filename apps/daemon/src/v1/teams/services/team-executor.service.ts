@@ -1103,12 +1103,11 @@ export class TeamExecutorService
    * reach its agents while they are live — see {@link sendMessage}.
    */
   private readonly liveRuns = new Map<string, LiveRunControl>();
-  /**
-   * The runs whose `drive` has not yet registered its pass, by run: a message
-   * that finds no live pass in that stretch waits for it instead of being
-   * refused for a walk that is not finished starting.
-   */
-  private readonly drivesStarting = new Map<string, Promise<void>>();
+  /** A walk's `drive` not yet registered: `ready` ends it, `stopped` is a Stop that landed in it. */
+  private readonly drivesStarting = new Map<
+    string,
+    { ready: Promise<void>; stopped: boolean }
+  >();
   /**
    * The pool member the user picked for a member's own conversation while a
    * turn of it ran, by run then member — applied when its next turn starts.
@@ -2709,6 +2708,10 @@ export class TeamExecutorService
     // Before the cancel, which can end a process at once: whatever closes the
     // run's processes from here — that, or a later close, since they are kept
     // past the Stop — says it was the Stop's.
+    const driving = this.drivesStarting.get(runId);
+    if (driving !== undefined) {
+      driving.stopped = true;
+    }
     this.sessions.noteUserStop(runId);
     this.commandEndWakes?.forgetRun(runId);
     // The run's monitors end with it, waking nobody.
@@ -3044,12 +3047,12 @@ export class TeamExecutorService
             return continued;
           }
         }
-        // A pass still being started has not registered, and the claim it
-        // holds would refuse a walk: wait for it only when there is one, so a
-        // message into a run with nothing starting reaches it in this tick.
         const driving = this.drivesStarting.get(runId);
         if (driving !== undefined) {
-          await driving;
+          await driving.ready;
+          if (driving.stopped) {
+            throw runBusy('this run is stopping');
+          }
         }
         const live = this.liveRuns.get(runId);
         if (live) {
@@ -5796,9 +5799,12 @@ export class TeamExecutorService
     dropped: DroppedNodeSetting[],
   ): void {
     let registered!: () => void;
-    const starting = new Promise<void>((resolve) => {
-      registered = resolve;
-    });
+    const starting = {
+      ready: new Promise<void>((resolve) => {
+        registered = resolve;
+      }),
+      stopped: false,
+    };
     this.drivesStarting.set(runId, starting);
     void (async () => {
       let approvalSupport: ReadonlyMap<AgentKind, InstalledApprovalSupport>;
@@ -6074,11 +6080,7 @@ export class TeamExecutorService
     const continuationHandles = new Map<string, AgentTurnHandle>();
     // Validation awaits reserve a launch before a process handle exists.
     const startingPassMembers = new Set<string>();
-    // A member's turn that is about to start, keyed by member: the pass's own
-    // first turn from the moment the pass is registered, and every follow-up
-    // continuation from the moment it is reserved. `ready` settles when the
-    // start ends — in a running turn, a failure or a Stop — and a message that
-    // arrived meanwhile waits on it (`deliverFollowUp`).
+    // A turn about to start, by member: `ready` ends with a running turn, a failure or a Stop.
     const startingTurns = new Map<
       string,
       { ready: Promise<void>; release: () => void }
@@ -6540,6 +6542,8 @@ export class TeamExecutorService
     };
 
     let resolveAllDone!: () => void;
+    /** The off-turn stretches holding this pass's run open — see {@link holdRunForStretch}. */
+    const stretchHolds = new Set<() => void>();
     /**
      * The aggregate handle THIS pass registered last — what tells the pass's own
      * registry entry apart from a LATER pass's claim on the same run (see
@@ -6646,8 +6650,6 @@ export class TeamExecutorService
     let closingRowStatus: RunStatus | null = null;
     /** The run is AWAKE again, for work its own agents started. */
     let reopened = false;
-    /** The off-turn stretches holding this pass's run open — see {@link holdRunForStretch}. */
-    const stretchHolds = new Set<() => void>();
     /**
      * The pass's roll-up while it is being written, so a call arriving in that
      * window waits for it instead of racing it — see {@link reopenRun}.
@@ -11547,7 +11549,6 @@ export class TeamExecutorService
       return null;
     };
 
-    /** The start a root is waiting on, if any root's turn is about to begin. */
     const startingRoot = (
       roots: readonly TeamMember[],
     ): { ready: Promise<void> } | undefined => {
@@ -11565,8 +11566,7 @@ export class TeamExecutorService
       if (startingRoot(roots) !== undefined) {
         return 'the team is still starting';
       }
-      // The pass's own turn has ended and its settle is being written: not
-      // started, and not yet settled either.
+      // The lead's turn has ended and its settle is still being written.
       if (
         roots.some(
           (root) =>
@@ -11655,18 +11655,15 @@ export class TeamExecutorService
       // trigger — unless the run is AWAKE for work its own agents started
       // (`reopenRun`), which holds the run's claim a new walk would need. Then
       // the message is delivered here, exactly as into a live pass.
-      //
-      // A lead whose turn is about to begin takes the message once it has:
-      // refused here, the row would wait on a settle that may be far off.
-      // Everything is read again after the wait, and nothing is awaited between
-      // the last read and the delivery below, so no second turn can open.
+      // Nothing is awaited between the last read below and the delivery.
       let roots: TeamMember[];
-      for (;;) {
+      for (let waited = false; ; waited = true) {
+        // After a wait, a Stop outranks a pass that finished meanwhile.
+        if (cancelRequested && (waited || !(runFinished && !reopened))) {
+          throw runBusy('this run is stopping');
+        }
         if (runFinished && !reopened) {
           return null;
-        }
-        if (cancelRequested) {
-          throw runBusy('this run is stopping');
         }
         roots = nodes.filter((node) => leadIds.has(node.id));
         const starting = startingRoot(roots);

@@ -6206,7 +6206,6 @@ function gatewayBlockedAt(blocked: number): {
   return { gateway, release };
 }
 
-/** How a promise stands, readable while it is still pending. */
 function settlementOf(work: Promise<unknown>): {
   status: 'pending' | 'resolved' | 'rejected';
   error: unknown;
@@ -7598,6 +7597,9 @@ describe('TeamExecutorService — follow-up messages', () => {
 });
 
 describe('TeamExecutorService — a message sent while the lead is starting', () => {
+  const STOPPING =
+    'this run is stopping — your message goes out as soon as that is done';
+
   const sentTexts = (turn: FakeTurn): string[] =>
     turn.sendUserMessage.mock.calls.map(
       ([message]) => (message as { text: string }).text,
@@ -7734,9 +7736,7 @@ describe('TeamExecutorService — a message sent while the lead is starting', ()
     expect(sent).toMatchObject({ status: 'rejected' });
     expect(sent.error).toMatchObject({
       errorCode: 'RUN_BUSY',
-      message: expect.stringMatching(
-        / — your message goes out as soon as that is done$/,
-      ),
+      message: STOPPING,
     });
     expect(claude.starts).toHaveLength(0);
     expect(userTexts(itemDao, run.id)).toEqual(['go']);
@@ -7747,6 +7747,98 @@ describe('TeamExecutorService — a message sent while the lead is starting', ()
     expect(claude.starts[0]!.input.prompt).toBe('held by the start');
     completeTurn(claude.starts[0]!, 'done');
     await drain();
+  });
+
+  it('refuses with the stopping sentence a message that waited for a walked-again pass when Stop lands', async () => {
+    const metadata = () =>
+      new Response(JSON.stringify({ capabilities: ['completion', 'tools'] }));
+    let shows = 0;
+    let release!: () => void;
+    const held = new Promise<Response>((resolve) => {
+      release = () => resolve(metadata());
+    });
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (url) => {
+        if (!String(url).endsWith('/api/show')) {
+          return metadata();
+        }
+        shows += 1;
+        return shows >= 4 ? held : metadata();
+      });
+    try {
+      const { service, claude, itemDao } = setup(4870);
+      const run = await service.startRun({
+        slug: 'walked-again-stop',
+        team: teamOf([member('a', { model: 'ollama/coder' })], {
+          name: 'walked-again-stop',
+        }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+      await service.sendMessage(run.id, 'first');
+      await drain();
+      const second = settlementOf(service.sendMessage(run.id, 'second'));
+      await drain();
+      expect(second).toEqual({ status: 'pending', error: undefined });
+
+      await service.cancel(run.id);
+      await drain();
+
+      expect(second.status).toBe('rejected');
+      expect(second.error).toMatchObject({
+        errorCode: 'RUN_BUSY',
+        message: STOPPING,
+      });
+      expect(claude.starts).toHaveLength(1);
+      expect(userTexts(itemDao, run.id)).toEqual(['go', 'first']);
+    } finally {
+      release();
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('refuses with the stopping sentence a message that waited for a walk still being driven when Stop lands', async () => {
+    const { service, claude, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'drive-stop',
+      team: teamOf([member('lead', { approval: 'acceptEdits' })], {
+        name: 'drive-stop',
+      }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    let release!: () => void;
+    const probe = new Promise<
+      ReturnType<FakeAdapter['currentApprovalSupport']>
+    >((resolve) => {
+      release = () => resolve(claude.currentApprovalSupport());
+    });
+    vi.spyOn(claude, 'settledApprovalSupport').mockReturnValue(probe);
+    await service.sendMessage(run.id, 'first', [], 'press-1');
+    const second = settlementOf(
+      service.sendMessage(run.id, 'second', [], 'press-2'),
+    );
+    await drain();
+    expect(second).toEqual({ status: 'pending', error: undefined });
+
+    await service.cancel(run.id);
+    release();
+    await drain();
+
+    expect(second.status).toBe('rejected');
+    expect(second.error).toMatchObject({
+      errorCode: 'RUN_BUSY',
+      message: STOPPING,
+    });
+    expect(claude.starts).toHaveLength(1);
+    expect(userTexts(itemDao, run.id)).toEqual(['go', 'first']);
   });
 
   it('lets a message that waited for a start go on when the start fails, and starts a turn for it', async () => {

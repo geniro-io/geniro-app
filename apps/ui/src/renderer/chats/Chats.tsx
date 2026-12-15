@@ -5656,6 +5656,7 @@ export function Chats({
         rootsIdle: rootsIdleRef.current.has(runId),
         subagentsOut: delegatesOutRef.current.has(runId),
         shellsOut: shellsOutRef.current.has(runId),
+        repeated: !now && sendAttempts.repeated(runId, message.clientMessageId),
       });
       const pressTrace =
         pressedAt === undefined ? undefined : pressTraceOf(pressedAt, decision);

@@ -68,23 +68,7 @@ function subscribeClock(listener: () => void): () => void {
 
 const subscribeNothing = (): (() => void) => () => undefined;
 
-/**
- * The time a live readout draws, as of the last whole second, redrawing its
- * caller once a second for as long as `active`.
- *
- * Every live counter in the renderer reads its time here and never from
- * `Date.now()` in render: a render for another reason (a streamed delta, a
- * rotating word, a parent) would then flip a digit between two ticks, and a
- * counter with an interval of its own would flip it on its own phase. All
- * subscribers share one timer, armed for the next whole second of the wall
- * clock and re-armed from the clock after each tick, so a late tick delays one
- * digit and never moves the next one. Nothing is armed while the window is
- * hidden; it wakes once, with the right time, when it is shown again.
- *
- * The value is floored, so `now - since` never steps back; a counter's first
- * digit can stand for up to two seconds, since its start rarely lands on the
- * grid.
- */
+/** The wall clock floored to the shared whole second, redrawing its caller once a second while `active`. */
 export function useSecondNow(active: boolean): number {
   return useSyncExternalStore(
     active ? subscribeClock : subscribeNothing,
@@ -92,12 +76,7 @@ export function useSecondNow(active: boolean): number {
   );
 }
 
-/**
- * What a live readout shows of the time, read once a second for as long as
- * `active`: its caller redraws only when that changes, so a figure drawn in
- * minutes redraws once a minute. `read` must answer a primitive and takes the
- * same `now` as {@link useSecondNow}.
- */
+/** `read` of the shared second, redrawing its caller only when that primitive changes, while `active`. */
 export function useSecondClock<F>(
   active: boolean,
   read: (now: number) => F,

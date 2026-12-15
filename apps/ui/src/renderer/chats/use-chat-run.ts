@@ -2393,10 +2393,14 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       hasOlder: hasOlderRef.current,
       // The newest row the window holds, not `lastSeqRef`: the mirrors catch up
       // after the render, so the cursor must never pass a row the window lacks,
-      // nor a gap below it.
+      // nor a gap below it — a row held back for a send still out included, which
+      // the return then reads.
       cursor: Math.min(
         gap ?? Number.POSITIVE_INFINITY,
         rows.reduce((newest, item) => Math.max(newest, item.seq), -1),
+        ...heldRowsRef.current
+          .filter((row) => row.runId === runId)
+          .map((row) => row.seq - 1),
       ),
     });
   };

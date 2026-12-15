@@ -19149,6 +19149,168 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     expect(shownIn(container, 'go on')).toEqual(['box', 'thread']);
   });
 
+  describe('when the reader leaves the thread while the send is out', () => {
+    /** One daemon: its rows per thread, read by the page and by what follows a cursor. */
+    function serve(rows: ChatItem[]): void {
+      api.listChats.mockResolvedValue([
+        { ...run1, status: 'completed' },
+        { ...run1, id: 'r2', title: 'Second chat', status: 'completed' },
+      ]);
+      api.listRunItems.mockImplementation(
+        async ({ runId, afterSeq }: { runId: string; afterSeq?: number }) =>
+          runId === 'r1'
+            ? rows.filter((row) => afterSeq === undefined || row.seq > afterSeq)
+            : [],
+      );
+    }
+
+    /** The thread's text, to read the order its rows are drawn in. */
+    const threadText = (container: HTMLElement): string =>
+      container.querySelector('[data-slot="transcript"]')?.textContent ?? '';
+
+    async function sendAndLeave(): Promise<{
+      container: HTMLElement;
+      answer: (row: ChatItem) => void;
+      stamped: () => ChatItem;
+      daemon: ChatItem[];
+    }> {
+      const daemon: ChatItem[] = [msg(0, 'user', 'hi'), terminal(1)];
+      serve(daemon);
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      const send = hold<ChatItem>(api.sendChatMessage);
+      await write(container, 'are you there');
+      await press(container, 'Send');
+
+      // The daemon writes the row and the agent's reply, and publishes both before it answers.
+      const live = msg(2, 'user', 'are you there');
+      const reply = msg(3, 'assistant', 'yes, here');
+      daemon.push(live, reply);
+      await act(async () => {
+        emitItem(live);
+        emitItem(reply);
+      });
+      expect(shownIn(container, 'are you there')).toEqual(['box']);
+      expect(threadText(container)).toContain('yes, here');
+      await clickRun(container, 'Second chat');
+      const stamped = (): ChatItem => ({
+        ...live,
+        payload: {
+          text: 'are you there',
+          clientMessageId: messageIds().at(-1),
+        },
+      });
+      return {
+        container,
+        answer: (row) => {
+          daemon[2] = row;
+          send.land(row);
+        },
+        stamped,
+        daemon,
+      };
+    }
+
+    it('reads the message back when the reader returns after the answer, and draws it above its reply', async () => {
+      const { container, answer, stamped } = await sendAndLeave();
+      await act(async () => answer(stamped()));
+      await clickRun(container, 'My chat');
+
+      expect(drawnTimes(container, 'are you there')).toBe(1);
+      expect(threadText(container).indexOf('are you there')).toBeLessThan(
+        threadText(container).indexOf('yes, here'),
+      );
+      expect(box(container).value).toBe('');
+    });
+
+    it('keeps the message in its box when the reader returns before the answer, and draws it above its reply as the box lets go', async () => {
+      const { container, answer, stamped } = await sendAndLeave();
+      await clickRun(container, 'My chat');
+      expect(shownIn(container, 'are you there')).toEqual(['box']);
+      expect(threadText(container)).toContain('yes, here');
+
+      await act(async () => answer(stamped()));
+      expect(shownIn(container, 'are you there')).toEqual(['thread']);
+      expect(drawnTimes(container, 'are you there')).toBe(1);
+      expect(threadText(container).indexOf('are you there')).toBeLessThan(
+        threadText(container).indexOf('yes, here'),
+      );
+    });
+  });
+
+  it('keeps a copy the reconnect reads back in the box until the send lets go', async () => {
+    api.listRunItems.mockImplementation(
+      async ({ afterSeq }: { afterSeq?: number }) =>
+        afterSeq === 1
+          ? [msg(2, 'user', 'on a bad line')]
+          : [msg(0, 'user', 'hi'), terminal(1)],
+    );
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const send = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'on a bad line');
+    await press(container, 'Send');
+
+    await act(async () => {
+      fireDisconnect();
+      fireReconnect();
+    });
+    expect(shownIn(container, 'on a bad line')).toEqual(['box']);
+
+    await act(async () =>
+      send.land({
+        ...msg(2, 'user', 'on a bad line'),
+        payload: {
+          text: 'on a bad line',
+          clientMessageId: messageIds().at(-1),
+        },
+      }),
+    );
+    expect(shownIn(container, 'on a bad line')).toEqual(['thread']);
+    expect(drawnTimes(container, 'on a bad line')).toBe(1);
+  });
+
+  it('keeps the live copy out of the thread while the read of a lost answer is out, and draws it as the box clears', async () => {
+    const row = msg(2, 'user', 'on a bad line');
+    const reads: ((rows: ChatItem[]) => void)[] = [];
+    api.listRunItems.mockImplementation(
+      ({ afterSeq }: { afterSeq?: number }) =>
+        afterSeq === 1
+          ? new Promise<ChatItem[]>((resolve) => {
+              reads.push(resolve);
+            })
+          : Promise.resolve([msg(0, 'user', 'hi'), terminal(1)]),
+    );
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const send = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'on a bad line');
+    await press(container, 'Send');
+    await act(async () => emitItem(row));
+    await act(async () => send.fail(lost()));
+    expect(reads.length).toBeGreaterThan(0);
+    expect(shownIn(container, 'on a bad line')).toEqual(['box']);
+
+    await act(async () =>
+      reads.forEach((read) =>
+        read([
+          {
+            ...row,
+            payload: {
+              text: 'on a bad line',
+              clientMessageId: messageIds()[0],
+            },
+          },
+        ]),
+      ),
+    );
+    expect(shownIn(container, 'on a bad line')).toEqual(['thread']);
+    expect(container.textContent).not.toContain('still in the box');
+  });
+
   it('reads a live copy of the message again once its answer is lost, and clears the box when the daemon says it is the same', async () => {
     const row = msg(2, 'user', 'on a bad line');
     let stamped: string | null = null;

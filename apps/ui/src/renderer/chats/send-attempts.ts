@@ -122,8 +122,8 @@ export function newestSeqOf(items: readonly ChatItem[]): number {
 /**
  * Whether `row` is a copy of the message a send went out as: the row stamped
  * with its id, or, since the daemon stamps the id only once it answers and a
- * row that arrives live carries none, the first row of its text after
- * `afterSeq`, the seq the window had reached when the send went out.
+ * row that arrives live carries none, a row of its text that carries no id and
+ * came after `afterSeq`, the seq the window had reached when the send went out.
  */
 export function isCopyOfSent(
   { role, seq, payload }: ChatItem,

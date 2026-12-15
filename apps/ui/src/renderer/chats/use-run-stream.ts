@@ -545,6 +545,30 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     [takeIn, settleArrivals],
   );
 
+  /** Rows `holdRow` keeps out of the window, one copy of each. */
+  const heldRef = useRef<ChatItem[]>([]);
+  /** Keeps back the rows `holdRow` asks for, however they arrive, and answers the rest. */
+  const holdBack = useLatestCallback(
+    (rows: readonly ChatItem[]): ChatItem[] => {
+      const holds = optionsRef.current.holdRow;
+      if (holds === undefined) {
+        return [...rows];
+      }
+      return rows.filter((row) => {
+        if (!holds(row)) {
+          return true;
+        }
+        heldRef.current = [
+          ...heldRef.current.filter((held) => held.id !== row.id),
+          row,
+        ];
+        optionsRef.current.onHeld?.(row);
+        return false;
+      });
+    },
+    [],
+  );
+
   /**
    * Swaps a page read in for the window while the window stays on screen, in
    * one commit. The window's rows at or below `heldThrough` (its newest seq when
@@ -573,7 +597,8 @@ export function useRunStream(options: RunStreamOptions): RunStream {
       );
       const keepNewer = (prev: ChatItem[]): ChatItem[] =>
         prev.filter((row) => row.seq > heldThrough);
-      commitItems((prev) => mergeAnchorRows(page.items, keepNewer(prev)));
+      const shown = holdBack(page.items);
+      commitItems((prev) => mergeAnchorRows(shown, keepNewer(prev)));
       commitCallRows((prev) => mergeAnchorRows(page.callRows, keepNewer(prev)));
       if (placed) {
         forgetAnchorAsks();
@@ -589,13 +614,12 @@ export function useRunStream(options: RunStreamOptions): RunStream {
       commitCallRows,
       commitAnchors,
       forgetAnchorAsks,
+      holdBack,
       takeIn,
       settleArrivals,
     ],
   );
 
-  /** Live rows `holdRow` keeps out of the window, one copy of each. */
-  const heldRef = useRef<ChatItem[]>([]);
   const ingest = useLatestCallback(
     (item: ChatItem, live: boolean): void => {
       if (item.runId !== runIdRef.current) {
@@ -607,22 +631,17 @@ export function useRunStream(options: RunStreamOptions): RunStream {
       // consumer's return-to-tail fetches it. The append is what is suppressed,
       // and nothing else — the cursor and the consumer's effects still run.
       if (optionsRef.current.atTail()) {
-        if (live && optionsRef.current.holdRow?.(item) === true) {
-          heldRef.current = [
-            ...heldRef.current.filter((held) => held.id !== item.id),
-            item,
-          ];
-          optionsRef.current.onHeld?.(item);
-        } else {
-          append([item]);
+        const [shown] = holdBack([item]);
+        if (shown !== undefined) {
+          append([shown]);
           if (live) {
-            askAnchorsRef.current(item);
+            askAnchorsRef.current(shown);
           }
         }
       }
       takeIn([item], live);
     },
-    [runIdRef, append, takeIn],
+    [runIdRef, append, holdBack, takeIn],
   );
 
   const releaseHeld = useLatestCallback((): void => {
@@ -642,11 +661,11 @@ export function useRunStream(options: RunStreamOptions): RunStream {
     (rows: readonly ChatItem[]): void => {
       const own = rows.filter((row) => row.runId === runIdRef.current);
       if (optionsRef.current.atTail()) {
-        append(own);
+        append(holdBack(own));
       }
       takeIn(own, false);
     },
-    [runIdRef, append, takeIn],
+    [runIdRef, append, holdBack, takeIn],
   );
 
   const readThrough = useLatestCallback((seq: number): void => {

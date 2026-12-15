@@ -14569,6 +14569,23 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(deltas.at(-1)).toMatchObject({ text: '' });
   });
 
+  it('files the words of a failed turn ahead of its error', async () => {
+    const { service, claude, itemDao } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await service.sendMessage(run.id, 'hi');
+    claude.emit({ type: 'text_delta', text: 'half a thou' });
+    claude.emit({ type: 'error', message: 'the process died' });
+    claude.finish();
+    await drain();
+
+    expect(
+      itemDao.items.slice(-2).map((item) => [item.kind, item.payload]),
+    ).toEqual([
+      ['message', JSON.stringify({ text: 'half a thou', partial: true })],
+      ['error', expect.any(String)],
+    ]);
+  });
+
   it('adds no partial row beside the message the CLI itself wrote after Stop', async () => {
     const { service, claude, itemDao } = setup();
     const run = await service.createChat({ agentKind: 'claude', cwd: dir });

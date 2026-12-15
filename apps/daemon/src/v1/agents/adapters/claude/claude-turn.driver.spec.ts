@@ -1334,6 +1334,16 @@ describe('what a running turn has cost so far', () => {
     expect(driver.closeGraceMs()).toBe(0);
   });
 
+  it('asks a CLI that refused the question nothing at a Stop, and waits for nothing between turns', () => {
+    const { driver, asks, lastId } = costing();
+    driver.onMessage(init);
+    driver.onMessage(refusal(lastId()));
+
+    driver.buildInterruptPayload();
+    expect(driver.askFinalSpend()).toBe(0);
+    expect(asks()).toHaveLength(1);
+  });
+
   it('drops an answer that arrives after its turn closed', () => {
     const { driver, lastId } = costing();
     driver.onMessage(init);

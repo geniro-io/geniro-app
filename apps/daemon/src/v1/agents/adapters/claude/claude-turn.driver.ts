@@ -699,7 +699,7 @@ export class ClaudeTurnDriver implements TurnDriver {
     return this.stopping ? CLAUDE_STOP_CLOSE_GRACE_MS : 0;
   }
 
-  finalSpendGraceMs(): number {
+  askFinalSpend(): number {
     this.askFinalCost();
     return this.costAsk?.purpose === 'live' ? CLAUDE_STOP_CLOSE_GRACE_MS : 0;
   }

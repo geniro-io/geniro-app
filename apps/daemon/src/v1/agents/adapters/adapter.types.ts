@@ -4213,7 +4213,7 @@ export interface TurnDriver {
    * `cost_progress` that brings it before the process is signalled; 0 or
    * undefined = signal at once.
    */
-  finalSpendGraceMs?(): number;
+  askFinalSpend?(): number;
   /** Map one parsed stdout line to zero or more normalized events. */
   onMessage(obj: unknown): AgentEvent[];
   /**

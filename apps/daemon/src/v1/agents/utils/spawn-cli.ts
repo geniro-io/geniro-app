@@ -373,8 +373,8 @@ export interface CliSessionOptions {
   onBetweenTurnEvent?: (event: AgentEvent) => void;
   /** `TurnDriver.onSpendRecorded`. */
   onSpendRecorded?: (costUsd: number) => void;
-  /** `TurnDriver.finalSpendGraceMs`. */
-  finalSpendGraceMs?: () => number;
+  /** `TurnDriver.askFinalSpend`. */
+  askFinalSpend?: () => number;
   /**
    * Put a request the policy will not decide in front of the USER now, rather
    * than holding it until some later turn happens to adopt it.
@@ -2073,6 +2073,14 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
    * next turn adopts it — see {@link pendingApprovals}.
    */
   function handleOrphanEvent(event: AgentEvent): void {
+    if (
+      onFinalSpend !== null &&
+      event.type === 'text' &&
+      event.parentToolUseId === undefined
+    ) {
+      // Stopped: its owner has filed the words the user saw of this message.
+      return;
+    }
     if (
       current === null &&
       !offTurnStretchOpen &&
@@ -4949,7 +4957,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
         offTurnStretchOpen || offTurnLiveCostUsd > 0 || openWork.size > 0;
       const spendGrace =
         turn === null && cause === 'user-stop' && worksOffTurn
-          ? (opts.finalSpendGraceMs?.() ?? 0)
+          ? (opts.askFinalSpend?.() ?? 0)
           : 0;
       if (spendGrace > 0) {
         processLeaving = true;
@@ -4958,6 +4966,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
           clearTimeout(deadline);
           killGroup();
         };
+        void closed.then(() => clearTimeout(deadline));
         return;
       }
       killGroup();

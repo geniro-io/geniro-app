@@ -3282,8 +3282,8 @@ export abstract class AgentAdapter {
         onSpendRecorded: driver.onSpendRecorded
           ? (costUsd) => driver.onSpendRecorded!(costUsd)
           : undefined,
-        finalSpendGraceMs: driver.finalSpendGraceMs
-          ? () => driver.finalSpendGraceMs!()
+        askFinalSpend: driver.askFinalSpend
+          ? () => driver.askFinalSpend!()
           : undefined,
         spawn: this.options.spawn,
         logger: this.options.logger,

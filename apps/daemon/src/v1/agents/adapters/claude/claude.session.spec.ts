@@ -626,15 +626,65 @@ describe('what a stopped claude turn is recorded at', () => {
 
     session.close('user-stop');
     expect(child.kills).toBe(0);
-    answerCost(15);
+    say({
+      type: 'assistant',
+      session_id: 's1',
+      message: { content: [{ type: 'text', text: 'finished after Stop' }] },
+    });
+    answerCost(20);
     expect(child.kills).toBe(1);
     child.emit('close', null, 'SIGTERM');
 
+    // $8 of the $20 was the turn's own.
     expect(
       between.flatMap((event) =>
         event.type === 'turn_complete' ? [event.usage?.costUsd] : [],
       ),
-    ).toEqual([7]);
+    ).toEqual([12]);
+    expect(
+      between.flatMap((event) => (event.type === 'text' ? [event.text] : [])),
+    ).toEqual(['the report is in']);
+  });
+
+  it('ends the process of a stopped stretch at the grace when the cost is never answered', async () => {
+    const { child, session, handle, say } = await turnPolledAtSeven();
+    say({
+      type: 'result',
+      is_error: false,
+      result: 'ok',
+      stop_reason: 'end_turn',
+      session_id: 's1',
+      total_cost_usd: 8,
+    });
+    await handle?.done;
+    say({
+      type: 'assistant',
+      session_id: 's1',
+      message: { content: [{ type: 'text', text: 'the report is in' }] },
+    });
+
+    session.close('user-stop');
+    await vi.advanceTimersByTimeAsync(CLAUDE_STOP_CLOSE_GRACE_MS - 1);
+    expect(child.kills).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(child.kills).toBe(1);
+  });
+
+  it('ends an idle process at once, with nothing left to bill', async () => {
+    const { child, session, handle, say } = await turnPolledAtSeven();
+    say({
+      type: 'result',
+      is_error: false,
+      result: 'ok',
+      stop_reason: 'end_turn',
+      session_id: 's1',
+      total_cost_usd: 8,
+    });
+    await handle?.done;
+
+    session.close('user-stop');
+
+    expect(child.kills).toBe(1);
   });
 
   it('takes the reading asked for at the Stop when the CLI prints no result, and ends the process at the grace', async () => {

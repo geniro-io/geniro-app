@@ -5459,7 +5459,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             }
           : mapped.payload,
       );
-      if (terminalStatus(event) !== null && this.sessions.peek(runId) === null) {
+      if (
+        terminalStatus(event) !== null &&
+        this.sessions.peek(runId) === null
+      ) {
         // A process closed mid-stretch bills it on this row, and its own
         // `cost_progress` zero is no longer read (above).
         this.partials.retireCost(runId, SINGLE_AGENT_NODE, null);

@@ -227,12 +227,16 @@ vi.mock('./teams/Teams', () => ({
     </>
   ),
 }));
-const tasksMock = vi.hoisted(() => ({ projectRequests: [] as string[] }));
+const tasksMock = vi.hoisted(() => ({
+  projectRequests: [] as string[],
+  queues: [] as unknown[],
+}));
 vi.mock('./tasks/Tasks', async (importOriginal) => {
   const actual = await importOriginal<typeof tasksModule>();
   return {
     ...actual,
     Tasks: (props: ComponentProps<typeof actual.Tasks>) => {
+      tasksMock.queues.push(props.projectQueues);
       if (props.projectRequest) {
         tasksMock.projectRequests.push(props.projectRequest.projectId);
       }
@@ -2024,6 +2028,7 @@ describe('App — phone pages and the tab bar', () => {
     // App opens on the view the address names, and an earlier spec leaves
     // its own there.
     tasksMock.projectRequests.length = 0;
+    tasksMock.queues.length = 0;
     history.replaceState(null, '', '#/chats');
     stubMatchMedia(true);
     const handle: DaemonHandle = {
@@ -2372,6 +2377,22 @@ describe('App — phone pages and the tab bar', () => {
     await waitUntil(() => tasksMock.projectRequests.includes('p1'));
 
     expect(tasksMock.projectRequests).toContain('p1');
+  });
+
+  it('hands the board no queues on a phone, where the shell reads none, so the board reads its own', async () => {
+    await launchAt('#/tasks');
+    await waitUntil(() => tasksMock.queues.length > 0);
+
+    expect(tasksMock.queues.length).toBeGreaterThan(0);
+    expect(tasksMock.queues.every((queues) => queues === undefined)).toBe(true);
+  });
+
+  it('hands the board the queues the shell keeps for the title bar on a wide window', async () => {
+    stubMatchMedia(false);
+    await launchAt('#/tasks');
+    await waitUntil(() => tasksMock.queues.length > 0);
+
+    expect(tasksMock.queues.at(-1)).toBeInstanceOf(Map);
   });
 });
 

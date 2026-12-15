@@ -132,6 +132,17 @@ async function afterReread(): Promise<void> {
   await settle();
 }
 
+const worktreeHold = (
+  retryInMs: number,
+): ProjectQueueDto['blocked'][number] => ({
+  id: 't-1',
+  title: 'Held',
+  identifier: null,
+  reason: 'its worktree could not be prepared',
+  kind: 'worktree',
+  retryInMs,
+});
+
 async function mount(ids: string[]): Promise<HTMLDivElement> {
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -141,6 +152,20 @@ async function mount(ids: string[]): Promise<HTMLDivElement> {
   });
   await settle();
   return container;
+}
+
+async function show(ids: string[]): Promise<void> {
+  await act(async () => {
+    root!.render(<Figures ids={ids} />);
+  });
+  await settle();
+}
+
+async function elapse(ms: number): Promise<void> {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+  await settle();
 }
 
 describe('useProjectQueues', () => {
@@ -333,5 +358,95 @@ describe('useProjectQueues', () => {
     await settle();
 
     expect(readProjectQueue.mock.calls).toEqual([[{ projectId: 'p-app' }]]);
+  });
+
+  it('reads a project again when its hold lapses even while other projects keep changing', async () => {
+    const heldUntil = Date.now() + 300_000;
+    let busyReads = 0;
+    readProjectQueue.mockImplementation(async ({ projectId }) =>
+      projectId === 'p-slow'
+        ? queue(projectId, {
+            enabled: true,
+            blocked:
+              heldUntil > Date.now()
+                ? [worktreeHold(heldUntil - Date.now())]
+                : [],
+          })
+        : queue(projectId, { running: (busyReads += 1) }),
+    );
+    await mount(['p-busy', 'p-slow']);
+    readProjectQueue.mockClear();
+
+    for (let change = 0; change < 2; change += 1) {
+      await elapse(120_000);
+      act(() => {
+        for (const listener of taskListeners) {
+          listener(taskChanged('p-busy'));
+        }
+      });
+      await afterReread();
+    }
+    readProjectQueue.mockClear();
+    await elapse(62_000);
+
+    expect(readProjectQueue.mock.calls).toEqual([[{ projectId: 'p-slow' }]]);
+  });
+
+  it('still reads the remaining project when the one with the soonest hold has left the list', async () => {
+    const startedAt = Date.now();
+    const heldFor = (projectId: string): number =>
+      projectId === 'p-soon' ? 60_000 : 120_000;
+    readProjectQueue.mockImplementation(async ({ projectId }) =>
+      queue(projectId, {
+        enabled: true,
+        blocked:
+          startedAt + heldFor(projectId) > Date.now()
+            ? [worktreeHold(startedAt + heldFor(projectId) - Date.now())]
+            : [],
+      }),
+    );
+    await mount(['p-soon', 'p-late']);
+    await elapse(10_000);
+    await show(['p-late']);
+    readProjectQueue.mockClear();
+
+    await elapse(115_000);
+
+    expect(readProjectQueue.mock.calls).toEqual([[{ projectId: 'p-late' }]]);
+  });
+
+  it('keeps the last reading when a later read fails for a reason that says nothing about the project', async () => {
+    const el = await mount(['p-app']);
+    expect(el.textContent).toBe('p-app:1/3');
+    readProjectQueue.mockRejectedValue(
+      new Error('daemon GET /v1/projects/p-app/queue failed (500): boom'),
+    );
+
+    act(() => {
+      for (const listener of taskListeners) {
+        listener(taskChanged('p-app'));
+      }
+    });
+    await afterReread();
+
+    expect(readProjectQueue).toHaveBeenCalledTimes(2);
+    expect(el.textContent).toBe('p-app:1/3');
+  });
+
+  it('drops the reading of a project the daemon no longer has', async () => {
+    const el = await mount(['p-app']);
+    expect(el.textContent).toBe('p-app:1/3');
+    readProjectQueue.mockRejectedValue(
+      new Error('daemon GET /v1/projects/p-app/queue failed (404): gone'),
+    );
+
+    act(() => {
+      for (const listener of taskListeners) {
+        listener(taskChanged('p-app'));
+      }
+    });
+    await afterReread();
+
+    expect(el.textContent).toBe('p-app:-');
   });
 });

@@ -1568,6 +1568,11 @@ export function App(): React.JSX.Element {
                                     client={clientRef.current}
                                     active={view === 'tasks'}
                                     waitingByRun={waitingByRun}
+                                    projectQueues={
+                                      narrowViewport
+                                        ? undefined
+                                        : agentSlots.queues
+                                    }
                                     // Both writes, in this order: the request is what `Chats`
                                     // acts on, and switching first would show the previous
                                     // thread for a frame.

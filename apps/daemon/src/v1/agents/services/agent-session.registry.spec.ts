@@ -1617,6 +1617,28 @@ describe('AgentSessionRegistry — why a session closed', () => {
     expect(heard).toEqual(['user-stop']);
   });
 
+  it('closes every process of a stopped run as the Stop’s, and no other run’s', () => {
+    const { registry, adapter, sessions, heard } = opened(
+      nodeSessionKey('run-1', 'manager'),
+    );
+    registry.startTurn(nodeSessionKey('run-1', 'qa'), adapter, INPUT, noop);
+    registry.startTurn(
+      nodeSessionKey('run-2', 'manager'),
+      adapter,
+      INPUT,
+      noop,
+    );
+
+    registry.closeStoppedRun('run-1');
+
+    expect(
+      [0, 1, 2].map((index) => at(sessions, index).closeCause ?? null),
+    ).toEqual(['user-stop', 'user-stop', null]);
+    expect(heard).toEqual(['user-stop', 'user-stop']);
+    expect(registry.holdsAnyUnder('run-1::')).toBe(false);
+    expect(registry.holdsAnyUnder('run-2::')).toBe(true);
+  });
+
   it('makes a later close of a stopped run the Stop’s, until it is asked to work again', () => {
     const { registry, adapter, sessions, heard } = opened(
       nodeSessionKey('run-1', 'manager'),

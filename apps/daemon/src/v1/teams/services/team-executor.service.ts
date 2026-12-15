@@ -2723,15 +2723,20 @@ export class TeamExecutorService
     if (driving !== undefined) {
       driving.stopped = true;
     }
-    // Before the cancel, which can end a process at once: whatever closes the
-    // run's processes from here — that, or a later close, since they are kept
-    // past the Stop — says it was the Stop's.
+    // Before the cancel, which can end a process at once: that ending says it
+    // was the Stop's too.
     this.sessions.noteUserStop(runId);
     this.commandEndWakes?.forgetRun(runId);
     // The run's monitors end with it, waking nobody.
     this.monitors?.stopRun(runId, 'thread-stop');
     this.cacheKeepAlive?.stopRun(runId);
-    return { cancelled: this.registry.cancel(runId) };
+    const cancelled = this.registry.cancel(runId);
+    if (!cancelled) {
+      // No pass to cancel, yet a kept process can still be waiting for work it
+      // detached to wake it.
+      this.sessions.closeStoppedRun(runId);
+    }
+    return { cancelled };
   }
 
   /**
@@ -6768,10 +6773,14 @@ export class TeamExecutorService
           for (const handle of compactionHandles) {
             handle.cancel();
           }
+          if (stoppedByUser) {
+            // After the turns' own cancels, which a close waits out, and ahead
+            // of the releases below, so a stretch's words land before the
+            // run's ending. A shutdown closes the processes itself.
+            this.sessions.closeStoppedRun(runId);
+          }
           // A call HELD for its callee's own calls runs no turn to cancel.
           this.callBroker.releaseHolds(runId);
-          // A kept process may go on working by itself; a stopped run is not
-          // held open for it.
           for (const release of [...stretchHolds]) {
             release();
           }
@@ -9435,6 +9444,11 @@ export class TeamExecutorService
           ) {
             this.partials.retire(runId, ownerKey, node.id);
           }
+          if (settles && this.sessions.peek(sessionKey) === null) {
+            // A process closed mid-stretch bills it on this row, and its own
+            // `cost_progress` zero is no longer read (above).
+            this.partials.retireCost(runId, ownerKey, node.id);
+          }
           // A turn the callee's kept process ran on its own after the call
           // settled refreshed that conversation's cache: the caller's listing
           // and its cold-resume refusal must see it, as the nodes route does.
@@ -9697,6 +9711,11 @@ export class TeamExecutorService
         calls.add(callContext.callId);
         callsBySessionKey.set(sessionKey, calls);
       }
+      let turnEnded = false;
+      const endTurn = (): void => {
+        turnEnded = true;
+      };
+      void handle.done.then(endTurn, endTurn);
       this.sessionClosers.set(sessionKey, (cause) => {
         // Read as the process CLOSES: the calls it served are the ones whose
         // work died with it, and a process spawned on this key later starts
@@ -9707,7 +9726,7 @@ export class TeamExecutorService
             }))
           : [{ memberId: node.id }];
         callsBySessionKey.delete(sessionKey);
-        enqueue(async () => {
+        const settleClosed = async (): Promise<void> => {
           // A deleted run's rows are going; every other close is written.
           if (this.deleting.has(runId)) {
             return;
@@ -9716,13 +9735,13 @@ export class TeamExecutorService
             await closeStrandedWork(scope, false, cause === 'user-stop');
             const callId =
               scope !== null && 'callId' in scope ? scope.callId : null;
-            const tail = this.partials.takeTail(
-              runId,
-              partialOwnerKey(node.id, callId),
-              node.id,
-            );
+            // The spend stays up: the process's last bill, still to come,
+            // takes it down with its own row.
+            const owner = partialOwnerKey(node.id, callId);
+            const tail = this.partials.tailText(runId, owner);
             if (tail !== null) {
               await persistPartialTail(tail, callId);
+              this.partials.retire(runId, owner, node.id);
             }
           }
           // The process that owed this stretch's terminal event is gone, so
@@ -9730,7 +9749,15 @@ export class TeamExecutorService
           // {@link restoreOffTurnNodeBadge} exists for. A no-op unless this
           // conversation actually took a badge.
           await restoreOffTurnNodeBadge(sessionKey);
-        });
+        };
+        if (turnEnded) {
+          enqueue(settleClosed);
+          return;
+        }
+        // A stopped turn still prints its own ending, and often the whole
+        // message its live words were the start of.
+        const settleLater = (): void => enqueue(settleClosed);
+        void handle.done.then(settleLater, settleLater);
       });
 
       let tailTaken = false;

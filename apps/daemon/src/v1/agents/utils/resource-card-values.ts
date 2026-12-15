@@ -8,11 +8,13 @@ import type { ResourceCardPrepared } from '../services/resource-card.service';
 /** How long one value a resource card shows may run before it is cut. */
 export const RESOURCE_CARD_TEXT_MAX = 240;
 
+/** `text` cut to `max` characters, counted by code points so an emoji is never split. */
 export function clipCardText(
   text: string,
   max: number = RESOURCE_CARD_TEXT_MAX,
 ): string {
-  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+  const points = Array.from(text);
+  return points.length <= max ? text : `${points.slice(0, max - 1).join('')}…`;
 }
 
 /** The version of the fields a card showed; a write re-checks it before it writes. */

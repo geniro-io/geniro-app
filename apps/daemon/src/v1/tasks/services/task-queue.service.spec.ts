@@ -49,6 +49,9 @@ import {
 /** A minimal, valid single-member team — content is irrelevant to this spec. */
 const DEV_TEAM_TEAM: Team = teamOf([member('coder')], { name: 'Dev Team' });
 
+/** What a card with a thread is told to press: Run task sits in its ⋯ menu. */
+const FROM_MENU = 'open the task and choose Run task in its ⋯ menu';
+
 /**
  * Real database, real DAOs, real `TeamStoreService` over a throwaway
  * library directory — the split under test JOINS the two, so faking either
@@ -58,8 +61,6 @@ const DEV_TEAM_TEAM: Team = teamOf([member('coder')], { name: 'Dev Team' });
  * `ProjectQueueService`'s own spec; that service now answers `readRaw` alone
  * (see its spec for the raw-count coverage).
  */
-/** What a card with a thread is told to press: Run task sits in its ⋯ menu. */
-const FROM_MENU = 'open the task and choose Run task in its ⋯ menu';
 
 describe('TaskQueueService (in-memory sqlite)', () => {
   let orm: MikroORM;

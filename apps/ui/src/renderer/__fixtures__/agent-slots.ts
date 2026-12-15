@@ -237,7 +237,7 @@ export function slotsScenario(scenario: SlotsScenario): SlotsFixture {
       blockedCard(
         'WEB-45',
         'Ship the new pricing page',
-        'you stopped its last run — the autopilot leaves a stopped task alone; press Run to start it again',
+        'you stopped its last run — the autopilot leaves a stopped task alone; open the task and press Run task to start it again',
       ),
     ];
     queues.api.queued = WAITING.slice(5, 8).map((title, index) =>

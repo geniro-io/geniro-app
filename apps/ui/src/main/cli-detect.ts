@@ -16,6 +16,7 @@ import {
   type StdioRpc,
 } from './agents/agent-descriptor';
 import { descriptorFor } from './agents/agent-descriptors';
+import { inProbeSlot } from './cli-probe-gate';
 import { probeUpdate, UNKNOWN_CLI_UPDATE } from './cli-update';
 import { probeVersion } from './cli-version';
 import { neutralEnv, probeEnv } from './probe-env';
@@ -33,17 +34,20 @@ export type SecurityRunner = (
 ) => Promise<number | 'no-answer' | null>;
 
 export const runSecurity: SecurityRunner = (args) =>
-  new Promise((resolve) => {
-    // `-w` prints the secret, so no stream is kept; found on PATH, so a stand's stub answers.
-    const child = spawn('security', [...args], {
-      env: neutralEnv(),
-      stdio: 'ignore',
-      timeout: KEYCHAIN_READ_TIMEOUT_MS,
-      killSignal: 'SIGKILL',
-    });
-    child.on('error', () => resolve(null));
-    child.on('close', (code) => resolve(code ?? 'no-answer'));
-  });
+  inProbeSlot(
+    () =>
+      new Promise((resolve) => {
+        // `-w` prints the secret, so no stream is kept; found on PATH, so a stand's stub answers.
+        const child = spawn('security', [...args], {
+          env: neutralEnv(),
+          stdio: 'ignore',
+          timeout: KEYCHAIN_READ_TIMEOUT_MS,
+          killSignal: 'SIGKILL',
+        });
+        child.on('error', () => resolve(null));
+        child.on('close', (code) => resolve(code ?? 'no-answer'));
+      }),
+  );
 
 /** A refused or unanswered read, never a missing item: claude answers signed out for both. */
 async function savedLoginUnreadable(
@@ -115,10 +119,13 @@ async function probeLogin(
   ) {
     return { ...UNKNOWN_LOGIN, unreadable: true };
   }
-  if (answer.loggedIn !== true || probe.accountProbe === undefined) {
+  const { accountProbe } = probe;
+  if (answer.loggedIn !== true || accountProbe === undefined) {
     return answer;
   }
-  const rpcAccount = await readAccountOverRpc(path, env, probe.accountProbe);
+  const rpcAccount = await inProbeSlot(() =>
+    readAccountOverRpc(path, env, accountProbe),
+  );
   return rpcAccount?.email ? { loggedIn: true, account: rpcAccount } : answer;
 }
 
@@ -128,10 +135,12 @@ async function askLogin(
   probe: LoginProbe,
 ): Promise<LoginAnswer> {
   try {
-    const { stdout, stderr } = await execFileAsync(path, [...probe.args], {
-      timeout: 5000,
-      env,
-    });
+    const { stdout, stderr } = await inProbeSlot(() =>
+      execFileAsync(path, [...probe.args], {
+        timeout: 5000,
+        env,
+      }),
+    );
     return answerOf(probe, { stdout, stderr, exitCode: 0 });
   } catch (error) {
     const failure = error as {

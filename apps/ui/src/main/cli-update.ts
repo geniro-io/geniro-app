@@ -13,6 +13,7 @@ import type {
 } from '../shared/contracts';
 import type { RecordedLatestProbe } from './agents/agent-descriptor';
 import { descriptorFor } from './agents/agent-descriptors';
+import { inProbeSlot } from './cli-probe-gate';
 import { probeVersion } from './cli-version';
 import { probeEnv } from './probe-env';
 import { resolveBinary } from './resolve-binary';
@@ -74,10 +75,12 @@ export async function probeUpdate(
     return readRecordedUpdate(kind, probe, context);
   }
   try {
-    const { stdout } = await execFileAsync(path, [...probe.args], {
-      timeout: PROBE_TIMEOUT_MS,
-      env: probeEnv(kind),
-    });
+    const { stdout } = await inProbeSlot(() =>
+      execFileAsync(path, [...probe.args], {
+        timeout: PROBE_TIMEOUT_MS,
+        env: probeEnv(kind),
+      }),
+    );
     return { ...probe.read(stdout), checkUnavailableReason: null };
   } catch {
     return UNKNOWN_CLI_UPDATE;

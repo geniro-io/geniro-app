@@ -143,6 +143,11 @@ export class McpClientPool implements OnApplicationShutdown {
     return this.outcomes.get(id);
   }
 
+  /** Whether a client of this launch is open now, its process running when it is a command server's. */
+  isOpen(launch: McpServerLaunch): boolean {
+    return this.entries.has(launch.key);
+  }
+
   /** Be told when a server's outcome changes; returns the unsubscribe. */
   onOutcome(listener: (id: string) => void): () => void {
     this.listeners.add(listener);

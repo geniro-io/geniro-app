@@ -25,6 +25,7 @@ import { AGENT_DESCRIPTORS } from './agents/agent-descriptors';
 // The production sentence, not a copy of it: a spec that spelled its own would
 // pass while the card said something else.
 import { CLAUDE_DESCRIPTOR } from './agents/claude';
+import { CLI_PROBE_CONCURRENCY } from './cli-probe-gate';
 import { ALL_AGENT_ENV_KEYS } from './probe-env';
 
 const mocks = vi.hoisted(() => ({
@@ -1226,6 +1227,83 @@ describe('account over JSON-RPC (codex)', () => {
 
     expect(codex?.loggedIn).toBe(false);
     expect(children).toHaveLength(0);
+  });
+});
+
+describe('probe children at once', () => {
+  it('keeps a whole detection to a pair of children, whatever the CLIs and profiles ask, and answers as before', async () => {
+    const dir = sandboxDir('bins');
+    const cliPaths = Object.fromEntries(
+      CLI_KINDS.map((kind) => [kind, fakeBinary(dir, kind)]),
+    ) as Settings['cliPaths'];
+    const settings: Settings = {
+      ...settingsWith(cliPaths),
+      configProfiles: CLI_KINDS.map((agent, at) => ({
+        id: `p${at}`,
+        name: `profile ${at}`,
+        agent,
+        dir: join(root, `profile-${at}`),
+        color: 'blue',
+      })),
+    };
+    let live = 0;
+    let peak = 0;
+    let started = 0;
+    mocks.execFile.mockImplementation(
+      (
+        _file: string,
+        _args: string[],
+        _opts: unknown,
+        cb: ExecFileCallback,
+      ) => {
+        started += 1;
+        live += 1;
+        peak = Math.max(peak, live);
+        setImmediate(() => {
+          live -= 1;
+          cb(null, { stdout: '2.0.0 (stub)\n', stderr: '' });
+        });
+      },
+    );
+    mocks.spawn.mockImplementation(() => {
+      started += 1;
+      live += 1;
+      peak = Math.max(peak, live);
+      const child = exitingChild(44);
+      child.once('close', () => {
+        live -= 1;
+      });
+      return child;
+    });
+
+    const detections = await detectClis(settings);
+
+    expect(started).toBeGreaterThan(CLI_PROBE_CONCURRENCY * 4);
+    expect(peak).toBe(CLI_PROBE_CONCURRENCY);
+    expect(detections.map((one) => [one.kind, one.found, one.version])).toEqual(
+      CLI_KINDS.map((kind) => [kind, true, '2.0.0 (stub)']),
+    );
+  });
+
+  it('frees the slot of a probe that fails, so the rest still run', async () => {
+    const dir = sandboxDir('bins');
+    const cliPaths = Object.fromEntries(
+      CLI_KINDS.map((kind) => [kind, fakeBinary(dir, kind)]),
+    ) as Settings['cliPaths'];
+    stubExec((file, args) =>
+      file.endsWith('claude') && args[0] === '--version'
+        ? new Error('boom')
+        : { stdout: '2.0.0 (stub)\n' },
+    );
+
+    const detections = await detectClis(settingsWith(cliPaths));
+
+    expect(detections.map((one) => [one.kind, one.version])).toEqual(
+      CLI_KINDS.map((kind) => [
+        kind,
+        kind === 'claude' ? null : '2.0.0 (stub)',
+      ]),
+    );
   });
 });
 

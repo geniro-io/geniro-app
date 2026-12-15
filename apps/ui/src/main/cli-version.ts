@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import type { CliKind } from '../shared/contracts';
+import { inProbeSlot } from './cli-probe-gate';
 import { probeEnv } from './probe-env';
 
 const execFileAsync = promisify(execFile);
@@ -26,10 +27,12 @@ export async function probeVersion(
   path: string,
 ): Promise<string | null> {
   try {
-    const { stdout } = await execFileAsync(path, ['--version'], {
-      timeout: 5000,
-      env: probeEnv(kind),
-    });
+    const { stdout } = await inProbeSlot(() =>
+      execFileAsync(path, ['--version'], {
+        timeout: 5000,
+        env: probeEnv(kind),
+      }),
+    );
     return stdout.trim().split('\n')[0] ?? null;
   } catch {
     return null;

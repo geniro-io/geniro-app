@@ -493,6 +493,9 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     const last =
       kind === null ? null : (this.runtime.knownList(launch, kind) as T | null);
     const known = (): { value: T } => ({ value: last ?? empty });
+    if (last !== null && this.runtime.canSkipDial(launch)) {
+      return known();
+    }
     const listing = this.reach(name, launch, list).then((value) => {
       if (kind !== null) {
         this.runtime.rememberList(launch, kind, value);

@@ -396,6 +396,24 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     return outcome?.revision === launch.revision && !outcome.ok;
   }
 
+  /**
+   * Whether a list of a command server can be answered from the one kept,
+   * without dialling it: a dial in a folder with no client open starts a
+   * process there, and for a server reached under this file and these keys
+   * since the daemon started that process would only read the list again. A
+   * remote server costs no process, and one never reached, or whose last
+   * connection failed, is dialled so its list and its status come right.
+   */
+  canSkipDial(launch: McpServerLaunch): boolean {
+    const outcome = this.pool.lastOutcome(launch.id);
+    return (
+      launch.command !== undefined &&
+      outcome?.revision === launch.revision &&
+      outcome.ok &&
+      !this.pool.isOpen(launch)
+    );
+  }
+
   /** What {@link rememberList} kept for this file, or null. */
   knownList(launch: McpServerLaunch, kind: McpListKind): unknown {
     return this.lists.known(launch.id, launch.definition, kind);

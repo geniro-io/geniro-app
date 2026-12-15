@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { NotFoundException } from '@packages/common';
@@ -25,6 +25,10 @@ import {
   rewriteServer,
   tempListsStore,
 } from '../__tests__/mcp-registry-fixtures';
+import {
+  STDIO_SERVER_ENV,
+  writeStdioServerScript,
+} from '../__tests__/stdio-mcp-server';
 import { RequestRefusedError } from '../utils/connection-problem';
 import { discoveredKeyOf } from '../utils/mcp-cli-definition';
 import { callRegistryTool } from '../utils/mcp-task-call';
@@ -1409,6 +1413,137 @@ describe('McpGatewayService.tools', () => {
     );
 
     expect(called?.value.content).toEqual([{ type: 'text', text: 'echo' }]);
+  });
+});
+
+describe('McpGatewayService.tools — a command server in several folders', () => {
+  /** A harness holding one command server, `stdio`, and the processes it starts. */
+  async function withStdioServer(launch?: { root: string; lists: string }) {
+    const h = harness({}, launch);
+    await putServer(h.store, null, 'stdio', {
+      kind: 'command',
+      command: process.execPath,
+      args: [writeStdioServerScript(tempDir('mcp-gateway-stdio-'))],
+      env: STDIO_SERVER_ENV,
+    });
+    return { h, start: vi.spyOn(McpServerProcesses.prototype, 'start') };
+  }
+
+  const listIn = async (h: Harness, runId: string) => {
+    const listed = await h.gateway.tools(
+      runId,
+      'member-1',
+      'stdio',
+      async (client) => (await client.listTools()).tools,
+    );
+    return listed === null
+      ? null
+      : { value: listed.value.map((tool) => tool.name) };
+  };
+
+  const turnIn = (h: Harness, runId: string, folder: string) =>
+    h.gateway.forTurn(turnOf({ runId, cwd: folder }));
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('starts no process in a folder for a list it already holds, only for a call', async () => {
+    const { h, start } = await withStdioServer();
+    const folderA = tempDir('mcp-gateway-folder-a-');
+    const folderB = tempDir('mcp-gateway-folder-b-');
+    await turnIn(h, 'run-a', folderA);
+    await turnIn(h, 'run-b', folderB);
+
+    expect((await listIn(h, 'run-a'))?.value).toEqual([
+      'ping',
+      'read_env',
+      'read_cwd',
+    ]);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(start.mock.calls[0]?.[0].folder).toBe(folderA);
+
+    expect((await listIn(h, 'run-b'))?.value).toEqual([
+      'ping',
+      'read_env',
+      'read_cwd',
+    ]);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 100);
+    });
+    expect(start).toHaveBeenCalledTimes(1);
+
+    const called = await h.gateway.use('run-b', 'member-1', 'stdio', (client) =>
+      client.callTool({ name: 'read_cwd', arguments: {} }),
+    );
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(start.mock.calls[1]?.[0].folder).toBe(folderB);
+    expect(JSON.stringify(called?.value.content)).toContain(
+      realpathSync(folderB),
+    );
+  });
+
+  it('lists again through a process already running in the folder', async () => {
+    const { h, start } = await withStdioServer();
+    const folder = tempDir('mcp-gateway-folder-a-');
+    await turnIn(h, 'run-a', folder);
+    await listIn(h, 'run-a');
+    await h.gateway.use('run-a', 'member-1', 'stdio', (client) =>
+      client.callTool({ name: 'ping', arguments: {} }),
+    );
+    expect(start).toHaveBeenCalledTimes(1);
+
+    const listings = vi.spyOn(McpClientPool.prototype, 'use');
+    await listIn(h, 'run-a');
+    await vi.waitFor(() => expect(listings).toHaveBeenCalledTimes(1));
+
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it('dials the first list after the app starts again, whatever the previous launch kept', async () => {
+    const launch = {
+      root: tempDir('mcp-gateway-root-'),
+      lists: tempDir('mcp-gateway-lists-'),
+    };
+    const first = await withStdioServer(launch);
+    await turnIn(first.h, 'run-a', tempDir('mcp-gateway-folder-a-'));
+    await listIn(first.h, 'run-a');
+    await first.h.lists.flushed();
+    first.start.mockClear();
+
+    const after = harness({}, launch);
+    const folder = tempDir('mcp-gateway-folder-b-');
+    await turnIn(after, 'run-b', folder);
+    expect((await listIn(after, 'run-b'))?.value).toEqual([
+      'ping',
+      'read_env',
+      'read_cwd',
+    ]);
+    await vi.waitFor(() => expect(first.start).toHaveBeenCalledTimes(1));
+    expect(first.start.mock.calls[0]?.[0].folder).toBe(folder);
+  });
+
+  it('dials again for a list when the last connection to the server failed', async () => {
+    const { h, start } = await withStdioServer();
+    await turnIn(h, 'run-a', tempDir('mcp-gateway-folder-a-'));
+    await listIn(h, 'run-a');
+    const folder = tempDir('mcp-gateway-folder-b-');
+    await turnIn(h, 'run-b', folder);
+    const launch = await h.runtime.launch(null, 'stdio', folder);
+    vi.spyOn(h.pool, 'lastOutcome').mockReturnValue({
+      revision: launch.revision,
+      definition: launch.definition,
+      ok: false,
+      at: new Date().toISOString(),
+      error: 'down',
+      unauthorized: false,
+    });
+    start.mockClear();
+
+    await listIn(h, 'run-b');
+
+    await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+    expect(start.mock.calls[0]?.[0].folder).toBe(folder);
   });
 });
 

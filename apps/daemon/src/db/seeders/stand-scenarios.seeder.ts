@@ -76,6 +76,7 @@ import {
   patchSeededRun,
   questionCardItem,
   type RunPatch,
+  standProjectFolder,
   updateStandSettings,
   waitingQuestionExtra,
   writeBoardCard,
@@ -709,7 +710,11 @@ const BOARD_FAILED_REPORT = [
  * are armed by the autopilot's own fields, so the board draws Stopped and
  * Waits; they stay bare. No run is left running, which a boot would fail.
  */
-function writeBoardStates(em: EntityManager, cwd: string): void {
+function writeBoardStates(
+  em: EntityManager,
+  cwd: string,
+  userDataDir: string,
+): void {
   const at = new Date();
   const states = writeBoardProject(
     em,
@@ -717,7 +722,7 @@ function writeBoardStates(em: EntityManager, cwd: string): void {
       key: 'states',
       name: 'Atlas (states)',
       taskKey: 'ATS',
-      folder: `${cwd}/stand-folders/atlas-states`,
+      folder: standProjectFolder(userDataDir, 'atlas-states'),
       taskCounter: 10,
       description:
         'Payments service and its admin console: the webhook gateway, the nightly reconciliation and the React admin.',
@@ -732,7 +737,7 @@ function writeBoardStates(em: EntityManager, cwd: string): void {
       key: 'stopped',
       name: 'Atlas (stopped)',
       taskKey: 'ATO',
-      folder: `${cwd}/stand-folders/atlas-stopped`,
+      folder: standProjectFolder(userDataDir, 'atlas-stopped'),
       taskCounter: 0,
       autopilotEnabled: true,
       autopilotFailureStreak: PROJECT_FAILURE_BREAKER_THRESHOLD,
@@ -745,7 +750,7 @@ function writeBoardStates(em: EntityManager, cwd: string): void {
       key: 'waits',
       name: 'Atlas (waits)',
       taskKey: 'ATW',
-      folder: `${cwd}/stand-folders/atlas-waits`,
+      folder: standProjectFolder(userDataDir, 'atlas-waits'),
       taskCounter: 0,
       autopilotEnabled: true,
       autopilotLimitUntil: new Date(at.getTime() + BOARD_LIMIT_HOLD_MS),
@@ -1859,8 +1864,8 @@ function writeCommandCenter(
   userDataDir: string,
 ): void {
   const at = new Date();
-  const atlasFolder = `${cwd}/stand-folders/command-atlas`;
-  const appFolder = `${cwd}/stand-folders/command-geniro-app`;
+  const atlasFolder = standProjectFolder(userDataDir, 'command-atlas');
+  const appFolder = standProjectFolder(userDataDir, 'command-geniro-app');
   const atlas = writeBoardProject(
     em,
     {
@@ -2848,7 +2853,11 @@ const CROWDED_THREAD_TITLES = [
  * Fourteen threads waiting on the user, each working a card of one project, so
  * the command center's threads panel has a long list to scroll on a phone.
  */
-function writeCrowdedThreads(em: EntityManager, cwd: string): void {
+function writeCrowdedThreads(
+  em: EntityManager,
+  _cwd: string,
+  userDataDir: string,
+): void {
   const at = new Date();
   const project = writeBoardProject(
     em,
@@ -2856,7 +2865,7 @@ function writeCrowdedThreads(em: EntityManager, cwd: string): void {
       key: 'crowded-geniro-app',
       name: 'Geniro app',
       taskKey: 'GEN',
-      folder: `${cwd}/stand-folders/crowded-geniro-app`,
+      folder: standProjectFolder(userDataDir, 'crowded-geniro-app'),
       taskCounter: 500,
       autopilotEnabled: false,
     },

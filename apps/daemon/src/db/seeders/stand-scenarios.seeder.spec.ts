@@ -859,6 +859,27 @@ describe('StandScenariosSeeder', () => {
     });
   });
 
+  describe('project folders', () => {
+    it('makes the folder of every seeded board project on disk, inside the profile', async () => {
+      await seed(['board-states', 'command-center', 'crowded-threads']);
+      const projects = await db.em
+        .fork()
+        .find(Project, { id: { $like: `${PREFIX}board-project-%` } });
+
+      expect(projects.length).toBeGreaterThanOrEqual(6);
+      for (const project of projects) {
+        expect(
+          statSync(project.folder, { throwIfNoEntry: false })?.isDirectory(),
+          project.folder,
+        ).toBe(true);
+        expect(
+          project.folder.startsWith(`${userDataRoot}/`),
+          project.folder,
+        ).toBe(true);
+      }
+    });
+  });
+
   describe('board-states', () => {
     const BOARD = `${PREFIX}board-`;
 

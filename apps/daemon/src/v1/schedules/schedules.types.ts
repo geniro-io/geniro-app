@@ -153,6 +153,9 @@ export const ScheduleFireWireSchema = z
       .describe(
         'The chat this fire opened; null when it opened none or the chat was deleted',
       ),
+    chatDeleted: z
+      .boolean()
+      .describe('True when the fire opened a chat that was deleted since'),
     branch: z.string().nullable(),
     missedCount: z.number().int(),
     createdAt: z.string(),

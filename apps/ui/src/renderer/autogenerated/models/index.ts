@@ -20911,6 +20911,12 @@ export interface ScheduleFire {
      */
     runId: string | null;
     /**
+     * True when the fire opened a chat that was deleted since
+     * @type {boolean}
+     * @memberof ScheduleFire
+     */
+    chatDeleted: boolean;
+    /**
      * 
      * @type {string}
      * @memberof ScheduleFire

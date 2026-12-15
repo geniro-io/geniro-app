@@ -2617,8 +2617,6 @@ export function writeReadme(
   _cwd: string,
   userDataDir: string,
 ): void {
-  mkdirSync(ACME_WEB, { recursive: true });
-  mkdirSync(ACME_API, { recursive: true });
   const at = new Date(Date.now() - 20 * 86_400_000);
   const web = writeBoardProject(
     em,

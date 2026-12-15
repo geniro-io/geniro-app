@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 
 import { awakeTimeout, type AwakeTimer } from '../../../utils/sleep-watch';
+import type { UntrustedFolder } from '../../agents/adapters/adapter.types';
 import type {
   CallActivity,
   CallNoticeRowWire,
@@ -555,6 +556,8 @@ interface RunCallState {
    * cannot serve: a call whose launch threw leaves no thread record.
    */
   settledMadeIn: Map<string, string | null>;
+  /** Failed calls {@link CallBroker.callAgain} has repeated. */
+  madeAgain: Set<string>;
   /**
    * Each callee conversation's newest call, recorded when the call opens —
    * where a page or button its callee publishes after that call settled is
@@ -1086,6 +1089,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       seededCallSeq: previous?.seededCallSeq ?? seed?.callSeq ?? 0,
       activeCalls: new Map(),
       settledMadeIn: new Map(),
+      madeAgain: new Set(),
       newestCallOf: new Map(),
       // Carried like `resetWakes`: a call of the previous pass settles into
       // the map it captured. Only a daemon's first pass reads the transcript.
@@ -1625,6 +1629,71 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
+   * Make again a call whose callee's CLI refused its folder, now that the user
+   * trusts that folder — a new call of the same caller, so the failed one
+   * keeps its ending. Once per failed call. `told` says whether the caller
+   * heard of it in the turn it has open; otherwise its next turn owes it
+   * {@link folderTrustedNote}.
+   */
+  callAgain(
+    runId: string,
+    call: {
+      callId: string;
+      caller: string;
+      calleeId: string;
+      message: string;
+      title: string;
+      thread: string | null;
+      folder: string | null;
+      trustedFolder: string;
+    },
+  ): { callId: string; told: boolean; note: string } | { refused: string } {
+    const state = this.runs.get(runId);
+    if (!state) {
+      return {
+        refused: 'RUN_NOT_ACTIVE: this run is not accepting agent calls',
+      };
+    }
+    if (state.madeAgain.has(call.callId)) {
+      return { refused: `ALREADY_MADE: '${call.callId}' was made again` };
+    }
+    const opened = this.openCall(runId, state, call.caller, {
+      agent: call.calleeId,
+      message: call.message,
+      mode: 'async',
+      title: call.title,
+      ...(call.thread !== null
+        ? { thread: call.thread }
+        : call.folder !== null
+          ? { folder: call.folder }
+          : {}),
+      again: { callId: call.callId, trustedFolder: call.trustedFolder },
+    });
+    if ('refused' in opened) {
+      return {
+        refused:
+          opened.refused.status === 'error'
+            ? opened.refused.error
+            : 'the call could not be opened',
+      };
+    }
+    state.madeAgain.add(call.callId);
+    const callee = this.calleeName(state, call.caller, opened.calleeId);
+    const note = folderTrustedNote(call, callee, opened.callId);
+    const told =
+      (state.waitingOwners.get(call.caller) ?? 0) === 0 &&
+      state.capability.tellLiveNode(call.caller, note);
+    if (told) {
+      state.capability.persistItem(callerNodeOf(call.caller), 'system', null, {
+        severity: 'info',
+        ...inAnsweredCall(state, call.caller),
+        message: `Told this agent that ${callee} is called again as ${opened.callId}: you trusted its folder.`,
+      });
+    }
+    return { callId: opened.callId, told, note };
+  }
+
+  /**
    * Open a turn of a member's OWN conversation with `prompt`, through the
    * pass's wake — what continues a member other than the lead that an update
    * or a restart cut off. False when no pass is registered or it refuses the
@@ -1678,6 +1747,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         member: number | null;
         note: string;
       };
+      /** {@link callAgain}'s call: the failed one it repeats, its folder trusted. */
+      again?: { callId: string; trustedFolder: string };
     },
   ):
     | { refused: CallEnvelope }
@@ -1885,6 +1956,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         title: args.title,
         ...(selected.plan !== null ? { member: selected.plan.member } : {}),
         ...(folder !== null ? { folder } : {}),
+        ...(args.again !== undefined ? { retryOf: args.again.callId } : {}),
         ...originFields(args.origin),
       } satisfies CallStartedPayload);
     } else {
@@ -1905,6 +1977,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     // What the settled turn said about its prompt cache and window, mirrored
     // onto the result row so a restart can tell a caller the same thing.
     let threadCache: ConversationCacheFacts | null = null;
+    let untrustedFolder: UntrustedFolder | null = null;
     call.settled = state.capability
       .launchCalleeTurn(
         selected.node,
@@ -1916,6 +1989,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
           ...(selected.plan !== null ? { pool: selected.plan } : {}),
           wake: args.wake === true,
           ...(folder !== null ? { folder } : {}),
+          ...(args.again !== undefined
+            ? { trustedFolder: args.again.trustedFolder }
+            : {}),
         },
       )
       .then((outcome) => {
@@ -1942,6 +2018,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         });
         threadCache = cache;
         threadSessionId = outcome.sessionId;
+        untrustedFolder = outcome.untrustedFolder ?? null;
         if (selected.plan !== null) {
           threadMember = member;
         }
@@ -2019,6 +2096,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
             ? { preferredMember: selected.plan.preferred }
             : {}),
           ...cacheResultFields(threadCache),
+          ...(untrustedFolder !== null && final.status === 'error'
+            ? { untrustedFolder }
+            : {}),
           ...final,
         } satisfies CallResultPayload);
         const ownReason = call.ownCancelReason;
@@ -6585,6 +6665,14 @@ function callEntryInConversation(
   return undefined;
 }
 
+function folderTrustedNote(
+  call: { callId: string; trustedFolder: string },
+  callee: string,
+  madeAs: string,
+): string {
+  return `[geniro] The user now trusts the folder ${JSON.stringify(call.trustedFolder)}, which ${callee} was refused in '${call.callId}'. geniro made that call again for you as '${madeAs}' (async): do not make it again yourself, its result comes to you when it ends.`;
+}
+
 /**
  * Files a note about `owner`'s turn inside the call its conversation answers.
  * Call membership places a row by its `callId`, so a note without one is drawn
@@ -6805,6 +6893,7 @@ const RESULT_ROW_KEYS: Record<
   promptCacheTtlMs: true,
   contextTokens: true,
   contextWindowTokens: true,
+  untrustedFolder: true,
 };
 
 /** The envelope a `call_result` row stored, or null for a row that holds none. */
@@ -7106,6 +7195,7 @@ function toEnvelope(
   return {
     status: 'error',
     error: calleeFailedEnvelopeError(outcome, callId),
+    ...(outcome.untrustedFolder !== undefined ? { call_id: callId } : {}),
     ...poolEnvelopeFields(outcome, preferred),
   };
 }

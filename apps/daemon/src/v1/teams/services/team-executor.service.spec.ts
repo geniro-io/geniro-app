@@ -648,6 +648,21 @@ class FakeItemDao {
       )
       .sort((a, b) => a.seq - b.seq);
   }
+  async rowAtSeq(runId: string, seq: number): Promise<Item | null> {
+    return (
+      this.items.find((row) => row.runId === runId && row.seq === seq) ?? null
+    );
+  }
+  async hasOwnRowAfter(
+    runId: string,
+    memberId: string | null,
+    kinds: readonly string[],
+    seq: number,
+  ): Promise<boolean> {
+    return this.ofKinds(runId, kinds).some(
+      (row) => row.memberId === memberId && row.seq > seq && !row.inCall,
+    );
+  }
   async latestUserMessage(runId: string): Promise<Item | null> {
     return (
       this.items
@@ -6225,6 +6240,184 @@ function settlementOf(work: Promise<unknown>): {
   );
   return state;
 }
+
+describe('TeamExecutorService — a folder the user trusts from a failed row', () => {
+  const TEAM: Team = teamOf([member('a'), member('b', { name: 'Helper' })], {
+    name: 'team',
+  });
+  const started = async () => {
+    const ctx = setup();
+    const run = await ctx.service.startRun({
+      slug: 'team',
+      team: TEAM,
+      cwd: dir,
+      prompt: 'ship it',
+    });
+    await drain();
+    const refuse = async (turn: FakeTurn): Promise<void> => {
+      turn.emit({
+        type: 'error',
+        message: 'not trusted',
+        detail: {
+          untrustedFolder: {
+            path: dir,
+            press: 'Trust this folder',
+            consequence: 'It will be remembered.',
+          },
+        },
+      });
+      turn.finish();
+      await drain();
+    };
+    const trusted = (): (string | undefined)[] =>
+      ctx.claude.starts.map((turn) => turn.input.trustedFolder);
+    const rows = (kind: string): Record<string, unknown>[] =>
+      ctx.itemDao.items
+        .filter((item) => item.runId === run.id && item.kind === kind)
+        .map((item) => JSON.parse(item.payload) as Record<string, unknown>);
+    return { ...ctx, run, refuse, trusted, rows };
+  };
+
+  it('starts the lead’s refused message once more, trusted', async () => {
+    const { service, run, claude, refuse, trusted, itemDao } = await started();
+    await refuse(claude.starts[0]!);
+    const seq = itemDao.items.find((item) => item.kind === 'error')!.seq;
+
+    await service.trustFolder(run.id, seq);
+    await drain();
+
+    expect(trusted()).toEqual([undefined, dir]);
+    expect(claude.starts[1]!.input.prompt).toContain('ship it');
+    expect(userTexts(itemDao, run.id)).toEqual(['ship it', 'ship it']);
+    completeTurn(claude.starts[1]!, 'shipped');
+    await drain();
+    await expect(service.trustFolder(run.id, seq)).rejects.toMatchObject({
+      errorCode: 'FOLDER_TRUST_STALE',
+    });
+    expect(claude.starts).toHaveLength(2);
+  });
+
+  it('is closed once another CLI of the lead’s pool answered the same message', async () => {
+    const { service, claude, cursor, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'team',
+      team: {
+        ...TEAM,
+        members: TEAM.members.map((one) => ({
+          ...one,
+          agent: 'cursor-agent' as const,
+          pool: [{ agent: 'claude' as const }],
+        })),
+      },
+      cwd: dir,
+      prompt: 'ship it',
+    });
+    await drain();
+    cursor.starts[0]!.emit({
+      type: 'error',
+      message: 'not trusted',
+      detail: {
+        untrustedFolder: {
+          path: dir,
+          press: 'Trust this folder',
+          consequence: 'It will be remembered.',
+        },
+      },
+    });
+    cursor.starts[0]!.finish();
+    await drain();
+    completeTurn(claude.starts[0]!, 'shipped');
+    await drain();
+    const seq = itemDao.items.find((item) => item.kind === 'error')!.seq;
+
+    await expect(service.trustFolder(run.id, seq)).rejects.toMatchObject({
+      errorCode: 'FOLDER_TRUST_STALE',
+    });
+    await drain();
+    expect(cursor.starts).toHaveLength(1);
+    expect(claude.starts).toHaveLength(1);
+    expect(userTexts(itemDao, run.id)).toEqual(['ship it']);
+  });
+
+  it('makes a refused call again while its run works, and only once', async () => {
+    const ctx = await started();
+    const { service, run, claude, refuse, trusted, rows } = ctx;
+    const call = ctx.callBroker.callAgent(run.id, 'a', {
+      title: 'Fix',
+      agent: 'b',
+      message: 'fix the form',
+    });
+    await drain();
+    await refuse(claude.starts[1]!);
+    expect(await call).toMatchObject({ status: 'error', call_id: 'call-1' });
+
+    await service.trustCallFolder(run.id, 'b', 'call-1');
+    await drain();
+
+    expect(trusted()).toEqual([undefined, undefined, dir]);
+    expect(rows('call_started')[1]).toMatchObject({
+      callId: 'call-2',
+      retryOf: 'call-1',
+      message: 'fix the form',
+    });
+    await expect(
+      service.trustCallFolder(run.id, 'b', 'call-1'),
+    ).rejects.toMatchObject({ errorCode: 'FOLDER_TRUST_STALE' });
+    expect(claude.starts).toHaveLength(3);
+
+    await refuse(claude.starts[2]!);
+    expect(rows('call_result')[1]).toMatchObject({
+      callId: 'call-2',
+      untrustedFolder: { path: dir },
+    });
+  });
+
+  it('makes a refused call again once its run has ended, and hands its result to the lead', async () => {
+    const ctx = await started();
+    const { service, run, claude, refuse } = ctx;
+    void ctx.callBroker.callAgent(run.id, 'a', {
+      title: 'Fix',
+      agent: 'b',
+      message: 'fix the form',
+    });
+    await drain();
+    await refuse(claude.starts[1]!);
+    completeTurn(claude.starts[0]!, 'the folder is closed to me');
+    await drain();
+    expect(ctx.registry.has(run.id)).toBe(false);
+
+    await service.trustCallFolder(run.id, 'b', 'call-1');
+    await drain();
+
+    expect(claude.starts).toHaveLength(3);
+    expect(claude.starts[2]!.input).toMatchObject({ trustedFolder: dir });
+    expect(claude.starts[2]!.input.prompt).toContain('fix the form');
+    completeTurn(claude.starts[2]!, 'fixed');
+    await drain();
+    expect(claude.starts[3]!.input.prompt).toContain('call-2');
+    expect(claude.starts[3]!.input.trustedFolder).toBeUndefined();
+    completeTurn(claude.starts[3]!, 'good');
+    await drain();
+  });
+
+  it('trusts nothing for a call that was refused no folder', async () => {
+    const ctx = await started();
+    void ctx.callBroker.callAgent(ctx.run.id, 'a', {
+      title: 'Fix',
+      agent: 'b',
+      message: 'fix the form',
+    });
+    await drain();
+    completeTurn(ctx.claude.starts[1]!, 'fixed');
+    await drain();
+
+    await expect(
+      ctx.service.trustCallFolder(ctx.run.id, 'b', 'call-1'),
+    ).rejects.toMatchObject({ errorCode: 'FOLDER_NOT_REFUSED' });
+    completeTurn(ctx.claude.starts[0]!, 'done');
+    await drain();
+  });
+});
 
 describe('TeamExecutorService — a usage-limit continue a restart carried over', () => {
   /**

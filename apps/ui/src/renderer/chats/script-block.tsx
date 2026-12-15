@@ -29,6 +29,9 @@ import {
   WorkRows,
 } from './block-shell';
 import { ChatLink } from './browser/chat-link';
+import { callFailureOf, type PlainError } from './call-error';
+import { ErrorReason } from './error-reason';
+import { CallFolderTrustAction } from './folder-trust-action';
 import { useTurnOver } from './live-row';
 import {
   formatScriptDuration,
@@ -118,7 +121,12 @@ export function ScriptBlock({
   const hasOutcome =
     issue !== null || summary.refs.length > 0 || summary.note !== null;
   const outcome = hasOutcome ? (
-    <ScriptOutcome summary={summary} issue={issue} view={view} />
+    <ScriptOutcome
+      summary={summary}
+      issue={issue}
+      view={view}
+      memoryKey={memoryKey}
+    />
   ) : undefined;
   const codeFold = useWorkFold({
     memoryKey: memoryKey === undefined ? undefined : `${memoryKey}:code`,
@@ -141,7 +149,7 @@ export function ScriptBlock({
         title={summary.title}
         meta={meta}
         status={view.status}
-        statusTitle={issue ?? undefined}
+        statusTitle={issue?.text}
         summary={outcome}
         memoryKey={memoryKey}
         collapsible
@@ -400,10 +408,12 @@ function ScriptOutcome({
   summary,
   issue,
   view,
+  memoryKey,
 }: {
   summary: ScriptSummary;
-  issue: string | null;
+  issue: PlainError | null;
   view: ScriptView;
+  memoryKey?: string;
 }): React.JSX.Element {
   return (
     <span
@@ -416,17 +426,20 @@ function ScriptOutcome({
         <span>{summary.note}</span>
       ) : null}
       {issue === null ? null : (
-        <span
-          data-slot="script-issue"
-          data-state={view.status}
-          className={cn(
-            'min-w-0 break-words',
+        <ErrorReason
+          error={issue}
+          slot="script-issue"
+          state={view.status}
+          memoryKey={memoryKey === undefined ? undefined : `${memoryKey}:issue`}
+          className={
             view.status === 'error'
               ? 'text-destructive'
-              : 'text-muted-foreground',
-          )}>
-          {issue}
-        </span>
+              : 'text-muted-foreground'
+          }
+        />
+      )}
+      {issue?.callId === undefined ? null : (
+        <CallFolderTrustAction callId={issue.callId} className="basis-full" />
       )}
     </span>
   );
@@ -693,18 +706,36 @@ function countOf(view: ScriptView): string | null {
 }
 
 /** Why the script stopped or waits; null when it went through. */
-function issueOf(view: ScriptView): string | null {
+function issueOf(view: ScriptView): PlainError | null {
   const answer = view.answer;
   if (answer !== null) {
     if (view.status === 'waiting' && answer.waiting !== null) {
-      return waitingLine(answer.waiting);
+      return plainIssue(waitingLine(answer.waiting));
     }
     if (answer.error?.kind === 'waiting') {
-      return answer.waiting === null ? null : settledLine(answer.waiting);
+      return answer.waiting === null
+        ? null
+        : plainIssue(settledLine(answer.waiting));
     }
-    return answer.error === null ? null : errorLineOf(answer.error);
+    return answer.error === null ? null : errorIssueOf(answer.error);
   }
-  return view.status === 'error' ? firstLine(view.text) : null;
+  return view.status === 'error' ? plainIssue(firstLine(view.text)) : null;
+}
+
+function plainIssue(text: string | null): PlainError | null {
+  return text === null ? null : { text, detail: null };
+}
+
+function errorIssueOf(error: ScriptFailure): PlainError {
+  const line = errorLineOf(error);
+  const failure = callFailureOf(error.message);
+  return failure === null
+    ? { text: line, detail: null }
+    : {
+        text: failure.reason,
+        detail: line,
+        ...(failure.callId !== null ? { callId: failure.callId } : {}),
+      };
 }
 
 function errorLineOf(error: ScriptFailure): string {

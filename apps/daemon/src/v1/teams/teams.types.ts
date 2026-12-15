@@ -4,6 +4,7 @@ import { DAEMON_STOP_CAUSES } from '../../utils/stop-cause';
 import {
   AGENT_ICON_NAMES,
   type AgentFailureClass,
+  type UntrustedFolder,
 } from '../agents/adapters/adapter.types';
 import {
   type ActionSpec,
@@ -1758,6 +1759,8 @@ export interface CalleeTurnOutcome {
    * unless `failureClass` is `'rate_limited'` and the message named one.
    */
   resetsAt: string | null;
+  /** The folder the callee's CLI refused until the user trusts it. */
+  untrustedFolder?: UntrustedFolder;
   /**
    * The callee's CLI session id captured during this turn — the resume handle
    * a follow-up call passes as `thread` to CONTINUE the conversation. Null
@@ -1994,7 +1997,10 @@ export type CallEnvelope =
   | {
       status: 'error';
       error: string;
-      /** Which call failed — set when a wait over several calls returns it. */
+      /**
+       * Which call failed — set when a wait over several calls returns it, and
+       * on a call whose folder the user may trust, so a script's card finds it.
+       */
       call_id?: string;
       /** Pages the call published before it failed — they stay in the user's chat. */
       artifacts?: CallPublishedPage[];
@@ -2984,6 +2990,9 @@ export interface RunCallCapability {
    *
    * `options.folder` is the conversation's subfolder of the run's folder,
    * relative to it (`utils/call-folder.ts`); absent, the run's folder.
+   *
+   * `options.trustedFolder` is {@link AgentTurnInput.trustedFolder}, for the
+   * turn that opens the call.
    */
   launchCalleeTurn(
     callee: TeamMember,
@@ -2991,7 +3000,12 @@ export interface RunCallCapability {
     callId: string,
     resumeSessionId: string | null,
     conversationId: string,
-    options: { pool?: CalleePoolPlan; wake: boolean; folder?: string },
+    options: {
+      pool?: CalleePoolPlan;
+      wake: boolean;
+      folder?: string;
+      trustedFolder?: string;
+    },
   ): Promise<CalleeTurnOutcome>;
   /**
    * Whether the daemon is shutting down with nobody having stopped the run:

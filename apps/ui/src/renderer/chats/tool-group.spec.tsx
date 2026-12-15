@@ -122,6 +122,30 @@ it.each([
   },
 );
 
+it('says why a message was not delivered without the broker’s code', () => {
+  render(
+    makeGroup([
+      toolItem('tool_call', {
+        id: 'message',
+        name: 'mcp__geniro-run-1__message_agent',
+        input: { call_id: 'call-1', message: 'keep the old labels' },
+      }),
+      toolItem('tool_result', {
+        id: 'message',
+        result: JSON.stringify({
+          status: 'error',
+          error: 'RUN_NOT_ACTIVE: the run has ended',
+        }),
+        isError: true,
+      }),
+    ]),
+  );
+  const said = container.querySelector(
+    '[data-role="agent-action"] p.text-destructive',
+  );
+  expect(said?.textContent).toBe('the run has ended');
+});
+
 it('draws a memory call as its own row beside the group of ordinary tools', () => {
   const group = makeGroup([
     toolItem('tool_call', { id: 'b', name: 'Bash', input: { command: 'ls' } }),

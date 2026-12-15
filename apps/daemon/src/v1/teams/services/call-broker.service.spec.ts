@@ -133,6 +133,7 @@ function harness(options?: {
     conversationId: string;
     pool?: CalleePoolPlan;
     folder?: string;
+    trustedFolder?: string;
   }[];
   deferred: Deferred[];
   /** Call ids launched as WAKES, which skip the active-turn cap's queue. */
@@ -153,6 +154,7 @@ function harness(options?: {
     conversationId: string;
     pool?: CalleePoolPlan;
     folder?: string;
+    trustedFolder?: string;
   }[] = [];
   const deferred: Deferred[] = [];
   const wakes: string[] = [];
@@ -182,6 +184,9 @@ function harness(options?: {
         conversationId,
         ...(launch.pool !== undefined ? { pool: launch.pool } : {}),
         ...(launch.folder !== undefined ? { folder: launch.folder } : {}),
+        ...(launch.trustedFolder !== undefined
+          ? { trustedFolder: launch.trustedFolder }
+          : {}),
       });
       if (mode === 'throw') {
         return Promise.reject(new Error('spawn exploded'));
@@ -10817,5 +10822,87 @@ describe('CallBroker — a later report of a settled call', () => {
       result: { text: 'report two' },
     });
     expect(JSON.stringify(collected)).not.toContain('earlier_text');
+  });
+});
+
+describe('a call made again in a folder the user trusted', () => {
+  const untrustedFolder = {
+    path: '/work/shop',
+    press: 'Trust this folder',
+    consequence: 'It will be remembered.',
+  };
+  const refused = (): ReturnType<typeof harness> =>
+    harness({
+      tellLiveNode: () => true,
+      instantOutcome: {
+        status: 'failed',
+        finalText: null,
+        error: 'the folder is not trusted',
+        failureClass: 'crashed',
+        sessionId: null,
+        untrustedFolder,
+      },
+    });
+  const AGAIN = {
+    callId: 'call-1',
+    caller: 'orch',
+    calleeId: 'helper',
+    message: 'fix the form',
+    title: 'Fix',
+    thread: null,
+    folder: null,
+    trustedFolder: '/work/shop',
+  };
+  const ask = (h: ReturnType<typeof harness>) =>
+    h.broker.callAgent('run-1', 'orch', {
+      title: 'Fix',
+      agent: 'helper',
+      message: 'fix the form',
+    });
+
+  it('keeps the refused folder on the result row and names the call to its caller', async () => {
+    const h = refused();
+
+    expect(await ask(h)).toMatchObject({ status: 'error', call_id: 'call-1' });
+    expect(
+      h.items.find((item) => item.kind === 'call_result')?.payload,
+    ).toMatchObject({ callId: 'call-1', untrustedFolder });
+    expect(h.launches[0]?.trustedFolder).toBeUndefined();
+  });
+
+  it('is a new call of the same caller, trusted for its opening turn, made once', async () => {
+    const h = refused();
+    await ask(h);
+
+    expect(h.broker.callAgain('run-1', AGAIN)).toMatchObject({
+      callId: 'call-2',
+      told: true,
+    });
+    expect(h.launches[1]).toMatchObject({
+      callId: 'call-2',
+      message: 'fix the form',
+      trustedFolder: '/work/shop',
+    });
+    expect(
+      h.items.filter((item) => item.kind === 'call_started')[1]?.payload,
+    ).toMatchObject({ callId: 'call-2', retryOf: 'call-1', mode: 'async' });
+
+    expect(h.broker.callAgain('run-1', AGAIN)).toEqual({
+      refused: expect.stringMatching(/^ALREADY_MADE:/),
+    });
+    expect(h.launches).toHaveLength(2);
+  });
+
+  it('trusts nothing for the caller’s next ordinary call', async () => {
+    const h = refused();
+    await ask(h);
+    h.broker.callAgain('run-1', AGAIN);
+    await ask(h);
+
+    expect(h.launches.map((launch) => launch.trustedFolder)).toEqual([
+      undefined,
+      '/work/shop',
+      undefined,
+    ]);
   });
 });

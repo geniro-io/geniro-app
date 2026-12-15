@@ -105,6 +105,7 @@ import {
   daemonErrorStatus,
   describeDaemonError,
   isRunBusyError,
+  readableDaemonError,
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { reportRendererIssue } from '../debug/report-ui-errors';
@@ -273,6 +274,12 @@ import { DecisionStrip } from './decision-strip';
 import { anySubagentRunning, useDurableTranscript } from './durable-transcript';
 import { FastActionBar } from './fast-action-bar';
 import { FastActionsButton } from './fast-actions-button';
+import {
+  type FolderTrust,
+  type FolderTrustTarget,
+  type OpenRefusals,
+  readOpenRefusals,
+} from './folder-trust';
 import {
   followUpButton,
   followUpDelivery,
@@ -11044,6 +11051,65 @@ export function Chats({
     };
   }, [activeRun?.id, chatApi, startHostedTurn, refuseHostedTurn]);
 
+  // Keyed by what is open rather than by the rows, so a row arriving never
+  // redraws every row that reads this.
+  const openRefusalsKey = useMemo(
+    () => JSON.stringify(readOpenRefusals(transcriptRows, runLead)),
+    [transcriptRows, runLead],
+  );
+  const trustFolder = useLatestCallback(
+    async (target: FolderTrustTarget): Promise<void> => {
+      const runId = activeRun?.id;
+      if (runId === undefined || !chatApi || !teamApi) {
+        throw new Error('Geniro is not connected to its daemon yet.');
+      }
+      const raised =
+        target.kind === 'turn' ? await startHostedTurn(runId) : false;
+      try {
+        if (target.kind === 'call') {
+          await teamApi.trustTeamCallFolder({
+            runId,
+            memberId: target.memberId,
+            callId: target.callId,
+          });
+        } else if (activeRun?.teamId) {
+          await teamApi.trustTeamRunFolder({
+            runId,
+            trustFolderDto: { seq: target.seq },
+          });
+        } else {
+          await chatApi.trustChatFolder({
+            runId,
+            trustFolderDto: { seq: target.seq },
+          });
+        }
+      } catch (err) {
+        if (raised) {
+          refuseHostedTurn();
+        }
+        throw new Error(
+          readableDaemonError(err instanceof Error ? err.message : String(err)),
+          { cause: err },
+        );
+      }
+    },
+    [
+      activeRun?.id,
+      activeRun?.teamId,
+      chatApi,
+      teamApi,
+      startHostedTurn,
+      refuseHostedTurn,
+    ],
+  );
+  const folderTrust = useMemo(
+    (): FolderTrust => ({
+      ...(JSON.parse(openRefusalsKey) as OpenRefusals),
+      trust: trustFolder,
+    }),
+    [openRefusalsKey, trustFolder],
+  );
+
   /**
    * The badge a sidebar row shows for a run — the ONE reading, so a group
    * header's "something in here is working" cannot contradict the rows under
@@ -12221,6 +12287,7 @@ export function Chats({
           queuedMessages={openQueued}
           signIn={resolveSignIn}
           retry={retryActiveRun}
+          folderTrust={activeRun?.archivedAt ? null : folderTrust}
           callContext={resolveCallReading}
           approvalRequestBody={approvalRequestBody}
           callChannel={callChannel}

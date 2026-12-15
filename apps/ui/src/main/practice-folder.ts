@@ -7,6 +7,11 @@ import type {
 } from '../shared/contracts';
 import { pathIsInside } from '../shared/path-inside';
 
+/**
+ * TWIN: the same two names in
+ * `apps/daemon/src/v1/agents/utils/own-work-folders.ts`, by which the daemon
+ * knows this folder as one geniro made. Change one and change the other.
+ */
 export const PRACTICE_DIR_NAME = 'practice';
 export const PRACTICE_SAMPLE_FOLDER_NAME = 'shop-website';
 

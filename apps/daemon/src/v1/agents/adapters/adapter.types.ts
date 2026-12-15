@@ -820,6 +820,26 @@ export interface AgentErrorDetail {
   exitCode?: number;
   /** The signal that killed the process, when one did. */
   signal?: string;
+  /** The CLI's own words, when the message is geniro's sentence for them. */
+  cliMessage?: string;
+  /** Set when the CLI refused to work in this folder until the user trusts it. */
+  untrustedFolder?: UntrustedFolder;
+}
+
+/**
+ * A folder a CLI refused until the user trusts it, which the user can do from
+ * the failed row.
+ *
+ * TWIN PARSER: `readUntrustedFolder` in
+ * `apps/ui/src/renderer/chats/folder-trust.ts`.
+ */
+export interface UntrustedFolder {
+  /** The folder's real path — the one folder the press agrees to. */
+  path: string;
+  /** The button's words, naming what becomes trusted when that is wider. */
+  press: string;
+  /** What trusting it changes and how to undo it, as that CLI keeps it. */
+  consequence: string;
 }
 
 /**
@@ -3754,12 +3774,19 @@ export interface AgentTurnInput {
    */
   allowUserQuestions?: boolean;
   /**
-   * Trust the turn's cwd without prompting (cursor `--trust`, headless-only).
-   * Needed when the cwd is a daemon-created directory the user never opened —
-   * the MCP-trust probe's temp workspace. User-project turns never set it:
-   * trusting the user's own worktree is the user's decision, not the daemon's.
+   * Trust the turn's cwd without prompting (cursor `--trust`).
+   * Set only for a probe in a throwaway directory the daemon just made, whose
+   * trust goes with it. A user's turn never sets it: an adapter whose CLI asks
+   * trusts the folders geniro made by itself, and any other is the user's
+   * decision.
    */
   trustWorkspace?: boolean;
+  /**
+   * The real path of the folder the user has just agreed this CLI may trust,
+   * for the one turn their press starts. An adapter passes the trust on only
+   * while the turn's cwd resolves to exactly this folder.
+   */
+  trustedFolder?: string;
   /**
    * This turn must load NO MCP servers of the user's.
    *

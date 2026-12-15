@@ -711,6 +711,36 @@ describe('AcpSession session resume', () => {
     });
   });
 
+  it('ends the turn on a load refused for its folder, claiming no lost history and asking for no fresh session', () => {
+    const repo = {
+      path: '/repo',
+      press: 'Trust this folder',
+      consequence: 'It will be remembered.',
+    };
+    const h = harness({
+      ...resuming,
+      folderRefusal: (message) =>
+        message.includes('not trusted')
+          ? { message: 'Trust the folder first.', untrustedFolder: repo }
+          : null,
+    });
+    h.feed(initializeReply(1, { loadSession: true }));
+
+    expect(
+      h.feed({
+        id: 2,
+        error: { code: -32600, message: '/repo is not trusted.' },
+      }),
+    ).toEqual([
+      {
+        type: 'error',
+        message: 'Trust the folder first.',
+        detail: { cliMessage: '/repo is not trusted.', untrustedFolder: repo },
+      },
+    ]);
+    expect(h.sent.map((frame) => frame.method)).not.toContain('session/new');
+  });
+
   it('keeps the notice when the refused load saved a conversation', () => {
     const h = harness({ ...resuming, sessionSavedNothing: () => false });
     h.feed(initializeReply(1, { loadSession: true }));

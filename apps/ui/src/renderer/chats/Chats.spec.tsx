@@ -130,6 +130,7 @@ const api = vi.hoisted(() => ({
   applyRecommendations: vi.fn(),
   keepRecommendationsAsReport: vi.fn(),
   retryChat: vi.fn(),
+  trustChatFolder: vi.fn(),
 }));
 /** `api` answering `listRunItems` with pages, built once like the mock it wraps. */
 const pagedApi = withHistoryPages(api);
@@ -210,6 +211,8 @@ const teamApi = vi.hoisted(() => ({
   startTeamChat: vi.fn(),
   resumeStalledTeamCall: vi.fn(),
   stopStalledTeamCall: vi.fn(),
+  trustTeamRunFolder: vi.fn(),
+  trustTeamCallFolder: vi.fn(),
 }));
 const capabilitiesApi = vi.hoisted(() => ({ getCapabilities: vi.fn() }));
 // There is no terminal panel to stub any more: the daemon resolves an
@@ -7453,6 +7456,137 @@ describe('Chats team runs', () => {
       expect(other).not.toHaveBeenCalled();
     },
   );
+
+  describe('Trust this folder', () => {
+    const untrustedFolder = {
+      path: '/Users/you/shop',
+      press: 'Trust this folder',
+      consequence: 'Cursor will remember this folder as trusted.',
+    };
+    const asks = [
+      api.trustChatFolder,
+      teamApi.trustTeamRunFolder,
+      teamApi.trustTeamCallFolder,
+    ];
+    beforeEach(() => {
+      for (const ask of asks) {
+        ask.mockReset().mockResolvedValue({ retried: true });
+      }
+    });
+    const press = async (container: HTMLElement): Promise<void> => {
+      const button = [...container.querySelectorAll('button')].find(
+        (el) => el.textContent === 'Trust this folder',
+      );
+      expect(asks.flatMap((ask) => ask.mock.calls)).toEqual([]);
+      await act(async () => button?.click());
+    };
+    const refusedTurn = {
+      kind: 'error' as const,
+      role: null,
+      payload: { message: 'not trusted', detail: { untrustedFolder } },
+    };
+
+    it('starts a chat’s refused turn again, and says why when it cannot', async () => {
+      api.listChats.mockResolvedValue([{ ...run1, status: 'failed' }]);
+      api.listRunItems.mockResolvedValue([
+        msg(0, 'user', 'go'),
+        { ...msg(1, 'assistant', ''), ...refusedTurn },
+      ]);
+      api.trustChatFolder.mockRejectedValue(
+        new Error(
+          'daemon POST /v1/chats/r1/trust-folder failed (409): RUN_BUSY: this chat is still working',
+        ),
+      );
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, run1.title ?? '');
+
+      await press(container);
+
+      expect(api.trustChatFolder.mock.calls).toEqual([
+        [{ runId: run1.id, trustFolderDto: { seq: 1 } }],
+      ]);
+      const said = container.querySelector(
+        '[data-slot="folder-trust"]',
+      )?.textContent;
+      expect(said).toContain('this chat is still working');
+      expect(said).not.toContain('/v1/chats');
+    });
+
+    it('starts a team lead’s refused turn again', async () => {
+      teamApi.getTeam.mockResolvedValue({
+        team: {
+          name: 'Review team',
+          members: [{ id: 'orch', agent: 'cursor-agent' }],
+          triggers: [{ kind: 'first-message', member: 'orch' }],
+          instructionBlocks: [],
+        },
+      });
+      teamApi.listTeamRuns.mockResolvedValue([{ ...wfRun, status: 'failed' }]);
+      api.listRunItems.mockResolvedValue([
+        { ...wfItem(1, 'error', 'orch'), ...refusedTurn },
+      ]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'Review team');
+
+      await press(container);
+
+      expect(teamApi.trustTeamRunFolder.mock.calls).toEqual([
+        [{ runId: 'w1', trustFolderDto: { seq: 1 } }],
+      ]);
+      expect(api.trustChatFolder).not.toHaveBeenCalled();
+    });
+
+    it('makes a refused call again', async () => {
+      teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'Review team');
+      await act(async () => {
+        emitItem({
+          ...wfItem(5, 'call_started', 'orch'),
+          payload: { callId: 'call-5', calleeNodeId: 'helper', mode: 'async' },
+          inCall: '',
+        });
+        emitItem({
+          ...wfItem(6, 'call_result', 'orch'),
+          payload: {
+            callId: 'call-5',
+            callerNodeId: 'orch',
+            calleeNodeId: 'helper',
+            status: 'error',
+            error: 'CALLEE_FAILED: not trusted',
+            untrustedFolder,
+          },
+          inCall: '',
+        });
+      });
+
+      await press(container);
+
+      expect(teamApi.trustTeamCallFolder.mock.calls).toEqual([
+        [{ runId: 'w1', memberId: 'helper', callId: 'call-5' }],
+      ]);
+      expect(teamApi.trustTeamRunFolder).not.toHaveBeenCalled();
+    });
+
+    it('is not offered in an archived chat, which takes no turn', async () => {
+      api.listChats.mockResolvedValue([
+        { ...run1, status: 'failed', archivedAt: '2026-12-01T00:00:00.000Z' },
+      ]);
+      api.listRunItems.mockResolvedValue([
+        msg(0, 'user', 'go'),
+        { ...msg(1, 'assistant', ''), ...refusedTurn },
+      ]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, run1.title ?? '');
+
+      expect(container.textContent).toContain('not trusted');
+      expect(container.textContent).not.toContain('Trust this folder');
+    });
+  });
 
   it('stands the header clock still through a paused stretch the daemon serves', async () => {
     // The coder's turn has run 60s; the daemon says the run has waited on the

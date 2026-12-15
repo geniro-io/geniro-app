@@ -2368,7 +2368,13 @@ export class ItemDao extends BaseDao<Item> {
     txEm?: EntityManager,
   ): Promise<Pick<Item, 'seq' | 'payload'> | null> {
     const [row] = await this.getRepo(txEm).find(
-      { runId, kind: 'message', role: 'user' },
+      {
+        runId,
+        kind: 'message',
+        role: 'user',
+        // Not one typed to the callee of an agent call.
+        $or: [{ inCall: '' }, { inCall: null }],
+      },
       {
         orderBy: { seq: 'desc' },
         limit: 1,
@@ -2377,6 +2383,30 @@ export class ItemDao extends BaseDao<Item> {
       },
     );
     return row ?? null;
+  }
+
+  /**
+   * Whether a member's own conversation, or the chat's (null), holds a row of
+   * one of `kinds` after `seq`.
+   */
+  async hasOwnRowAfter(
+    runId: string,
+    memberId: string | null,
+    kinds: readonly ItemKind[],
+    seq: number,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const rows = await this.getRepo(txEm).find(
+      {
+        runId,
+        memberId,
+        kind: { $in: [...kinds] },
+        seq: { $gt: seq },
+        inCall: '',
+      },
+      { limit: 1, fields: ['seq'], disableIdentityMap: true },
+    );
+    return rows.length > 0;
   }
 
   /**

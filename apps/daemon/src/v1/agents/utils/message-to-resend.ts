@@ -1,0 +1,55 @@
+import type { EntityManager } from '@mikro-orm/sqlite';
+
+import type { SendMessageImage } from '../chat.types';
+import type { ItemDao } from '../dao/item.dao';
+import type { AttachmentStoreService } from '../services/attachment-store.service';
+import { asArray, asRecord, asString, parseJsonColumn } from './json-util';
+
+/**
+ * The user message a retry re-sends, with its attachments read back as bytes.
+ *
+ * The images are re-read from the attachment store rather than referenced,
+ * because a send takes them the way the HTTP edge delivers them — as base64 to
+ * be SAVED — and saves its own copies. So a retried message keeps the
+ * screenshot the first one carried instead of silently becoming a text-only
+ * version of itself, which the agent would answer differently.
+ *
+ * An attachment whose file has since gone is DROPPED rather than failing the
+ * retry: the words are most of the message, and refusing to carry on because
+ * one image is missing helps nobody looking at a stuck thread.
+ *
+ * Null when the conversation holds no message to send again.
+ */
+export async function messageToResend(
+  {
+    itemDao,
+    attachments,
+  }: {
+    itemDao: Pick<ItemDao, 'latestUserMessage'>;
+    attachments: Pick<AttachmentStoreService, 'read'>;
+  },
+  runId: string,
+  em: EntityManager,
+): Promise<{ text: string; images: SendMessageImage[] } | null> {
+  const row = await itemDao.latestUserMessage(runId, em);
+  const payload = asRecord(parseJsonColumn(row?.payload));
+  const text = asString(payload?.['text']) ?? '';
+  const stored = asArray(payload?.['images']);
+  if (text.trim() === '' && stored.length === 0) {
+    return null;
+  }
+  const images: SendMessageImage[] = [];
+  for (const entry of stored) {
+    const id = asString(asRecord(entry)?.id);
+    if (id === null) {
+      continue;
+    }
+    try {
+      const { mediaType, bytes } = attachments.read(runId, id);
+      images.push({ mediaType, data: bytes.toString('base64') });
+    } catch {
+      // See the doc block: a missing file costs its image, never the retry.
+    }
+  }
+  return { text, images };
+}

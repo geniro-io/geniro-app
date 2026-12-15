@@ -14,6 +14,7 @@ import type {
   BackgroundUnitOutcome,
   CardQuestion,
   FollowUpMessage,
+  UntrustedFolder,
 } from '../adapter.types';
 import { approvalOption } from '../utils/approval-options.utils';
 import {
@@ -663,6 +664,16 @@ export interface AcpSessionOptions {
    * is reported as the loss of the history.
    */
   sessionSavedNothing?: (sessionId: string) => boolean;
+  /**
+   * What to tell the user when the agent refuses a session because of the
+   * FOLDER it would run in, and which folder it is, or null for any other
+   * refusal. Such a turn ends
+   * there, a refused load included: a fresh session in the same folder would be
+   * refused too, and the conversation is not lost.
+   */
+  folderRefusal?: (
+    message: string,
+  ) => { message: string; untrustedFolder: UntrustedFolder } | null;
   /**
    * Agent→client methods this client refuses WITHOUT narrating it — the ones
    * whose own agent absorbs the refusal, so nothing about the turn changed.
@@ -1654,6 +1665,21 @@ export class AcpTurnDriver {
     message: string,
     id: JsonRpcId,
   ): AgentEvent[] {
+    if (kind === 'session' || kind === 'session_load') {
+      const refusal = this.session.options.folderRefusal?.(message) ?? null;
+      if (refusal !== null) {
+        return [
+          {
+            type: 'error',
+            message: refusal.message,
+            detail: {
+              cliMessage: message,
+              untrustedFolder: refusal.untrustedFolder,
+            },
+          },
+        ];
+      }
+    }
     if (kind === 'session_load') {
       if (this.options.input.resumeOnly === true) {
         // A resume-only turn has nothing to degrade TO. The fallback below is

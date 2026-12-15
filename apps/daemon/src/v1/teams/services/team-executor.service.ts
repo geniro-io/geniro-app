@@ -39,6 +39,7 @@ import {
   NO_LIVE_STREAM,
   type SessionCloseCause,
   type TurnImage,
+  type UntrustedFolder,
 } from '../../agents/adapters/adapter.types';
 import type { AgentAdapter } from '../../agents/adapters/agent-adapter';
 import {
@@ -218,6 +219,12 @@ import {
   terminalStatus,
 } from '../../agents/utils/event-to-item';
 import { firstTurnWindow } from '../../agents/utils/first-turn-window';
+import {
+  folderNotRefused,
+  folderTrustStale,
+  readUntrustedFolder,
+  refusedFolderAt,
+} from '../../agents/utils/folder-trust';
 import { subagentsWouldBeCancelled } from '../../agents/utils/follow-up-background-work';
 import { hostEndpointPath } from '../../agents/utils/host-endpoint';
 import { isHostExecuteCall } from '../../agents/utils/host-execute';
@@ -243,6 +250,7 @@ import {
   gatewaySameServerPrompt,
   gatewayTurnServers,
 } from '../../agents/utils/mcp-gateway';
+import { messageToResend } from '../../agents/utils/message-to-resend';
 import { sanitizeModelParameters } from '../../agents/utils/model-parameters';
 import { offersMonitorTools } from '../../agents/utils/monitor-offer';
 import {
@@ -711,6 +719,8 @@ interface NodeTurnResult {
    * own. See `utils/callee-failure.ts`.
    */
   error: string | null;
+  /** The folder that failure says the CLI refused until the user trusts it. */
+  untrustedFolder: UntrustedFolder | null;
   /** Whether the turn called any tool of its own — whether it did any work. */
   madeToolCalls: boolean;
   /**
@@ -782,8 +792,9 @@ interface RunContext {
 }
 
 /**
- * What a pass started by {@link TeamExecutorService.continueAfterRestart}
- * picks back up beside, or instead of, the lead's turn.
+ * What a pass started by {@link TeamExecutorService.continueAfterRestart} or
+ * by the user's trust in a refused folder picks back up beside, or instead of,
+ * the lead's turn.
  */
 interface RestartPass {
   /** False starts no lead turn: only the work `afterRegister` re-opens runs. */
@@ -793,7 +804,9 @@ interface RestartPass {
    * call surface is registered and before its lead is scheduled, so the pass
    * counts them live before it could find itself settled.
    */
-  afterRegister: () => void;
+  afterRegister?: () => void;
+  /** {@link AgentTurnInput.trustedFolder}, for the lead's turn. */
+  trustedFolder?: string;
 }
 
 /** A user's message into a run a crash holds, carried by the pass that continues it. */
@@ -3426,6 +3439,168 @@ export class TeamExecutorService
         );
       case 'done':
     }
+  }
+
+  /**
+   * The user's press on the lead's failed row whose CLI refused the run's
+   * folder: the message that turn was answering starts one more pass, the
+   * lead's CLI told to trust that one folder.
+   */
+  async trustFolder(runId: string, seq: number): Promise<void> {
+    const em = this.em.fork();
+    const run = await this.runTakingTrust(runId, em);
+    const { folder, memberId } = await refusedFolderAt(
+      this.itemDao,
+      runId,
+      seq,
+      em,
+    );
+    const lead = triggerMemberId(await this.runTeams.teamOf(run, em));
+    if (lead === null || memberId !== lead) {
+      throw folderNotRefused();
+    }
+    if (this.registry.has(runId)) {
+      throw new ConflictException(
+        'RUN_BUSY',
+        'this run is still working — trust the folder once it has stopped',
+      );
+    }
+    const resend = await messageToResend(
+      { itemDao: this.itemDao, attachments: this.attachments },
+      runId,
+      em,
+    );
+    if (resend === null) {
+      throw new ConflictException(
+        'RUN_NOT_RESUMABLE',
+        'there is no message to send again — write your next one',
+      );
+    }
+    this.sessions.close(nodeSessionKey(runId, lead), 'its folder was trusted');
+    await this.walkAgain(em, run, resend.text, resend.images, null, {
+      leadTurn: true,
+      trustedFolder: folder,
+    });
+  }
+
+  /**
+   * The same press on a failed CALL: the call is made again, under an id of its
+   * own and for the same caller, its callee's CLI told to trust that one
+   * folder — in the pass that runs, else in one that starts no turn but that
+   * call's.
+   */
+  async trustCallFolder(
+    runId: string,
+    memberId: string,
+    callId: string,
+  ): Promise<void> {
+    const em = this.em.fork();
+    const run = await this.runTakingTrust(runId, em);
+    const rows = await this.kindRows.rowsOfView(runId, CALL_RECORDS, 'fresh');
+    const payloads = rows.map((row) => ({
+      kind: row.kind,
+      payload: asRecord(parseJsonColumn(row.payload)),
+    }));
+    const started = payloads.find(
+      ({ kind, payload }) =>
+        kind === 'call_started' && payload?.callId === callId,
+    )?.payload;
+    const result = payloads.findLast(
+      ({ kind, payload }) =>
+        kind === 'call_result' && payload?.callId === callId,
+    )?.payload;
+    const refused = readUntrustedFolder(result?.untrustedFolder);
+    const callerMemberId = asString(started?.callerNodeId);
+    if (
+      refused === null ||
+      callerMemberId === null ||
+      asString(started?.calleeNodeId) !== memberId
+    ) {
+      throw folderNotRefused();
+    }
+    if (
+      payloads.some(
+        ({ kind, payload }) =>
+          kind === 'call_started' && payload?.retryOf === callId,
+      )
+    ) {
+      throw folderTrustStale();
+    }
+    const callerConversationId = asString(started?.callerConversationId);
+    const conversationId =
+      callConversation(readCallSeed(rows).records, callId)?.conversationId ??
+      callId;
+    const again = (): string | null => {
+      this.sessions.close(
+        callSessionKey(runId, conversationId),
+        'its folder was trusted',
+      );
+      const made = this.callBroker.callAgain(runId, {
+        callId,
+        caller: callerKey(callerMemberId, callerConversationId),
+        calleeId: memberId,
+        message: asString(started?.message) ?? '',
+        title: asString(started?.title) ?? '',
+        thread: asString(started?.thread),
+        folder: asString(started?.folder),
+        trustedFolder: refused.path,
+      });
+      if ('refused' in made) {
+        return made.refused;
+      }
+      if (!made.told) {
+        this.sessions.oweKeyNote(
+          callerConversationId === null
+            ? nodeSessionKey(runId, callerMemberId)
+            : callSessionKey(runId, callerConversationId),
+          made.note,
+        );
+      }
+      return null;
+    };
+    if (this.liveRuns.has(runId)) {
+      const refusal = again();
+      if (refusal !== null) {
+        throw new ConflictException('CALL_NOT_MADE', refusal);
+      }
+      return;
+    }
+    await this.walkAgain(
+      em,
+      run,
+      '',
+      [],
+      {
+        severity: 'info',
+        message: `You trusted the folder ${refused.path} — making ${callId} again.`,
+      },
+      {
+        leadTurn: false,
+        afterRegister: () => {
+          const refusal = again();
+          if (refusal !== null) {
+            void this.writeRunNote(runId, {
+              severity: 'error',
+              message: `${callId} could not be made again (${refusal}).`,
+            });
+          }
+        },
+      },
+    );
+  }
+
+  private async runTakingTrust(
+    runId: string,
+    em: EntityManager,
+  ): Promise<TeamRun> {
+    const run = assertTeamRun(await this.runDao.getById(runId, em), runId);
+    if (run.archivedAt !== null) {
+      throw new ConflictException(
+        'RUN_ARCHIVED',
+        'this run is archived — unarchive it first',
+      );
+    }
+    return run;
   }
 
   /** The refusals every message into a team run shares, whatever it targets. */
@@ -7375,6 +7550,7 @@ export class TeamExecutorService
         folder?: string;
         /** What the call's own opening attempts carry after its brief — never a wake's. */
         opening?: CallOpeningContext;
+        trustedFolder?: string;
       },
       /**
        * What a member's OWN turn carries beyond its prompt: the session to resume
@@ -7386,6 +7562,7 @@ export class TeamExecutorService
         images?: TurnImage[];
         poolMember?: number;
         compaction?: boolean;
+        trustedFolder?: string;
       } = {},
     ): Promise<{
       handle: AgentTurnHandle;
@@ -7562,6 +7739,7 @@ export class TeamExecutorService
        * has already been written to the transcript and gone.
        */
       let lastError: string | null = null;
+      let refusedFolder: UntrustedFolder | null = null;
       /**
        * The cards THIS turn raised that nobody has answered yet (card id → the
        * blocker it holds on the broker) — what `retireCards` closes when the
@@ -7949,6 +8127,7 @@ export class TeamExecutorService
           );
         }
       };
+      const trustedFolder = callContext?.trustedFolder ?? extras.trustedFolder;
       const input: AgentTurnInput = {
         ...(liveStream.partials ? { streamPartials: true } : {}),
         ...(liveStream.reasoning ? { streamReasoning: true } : {}),
@@ -7970,6 +8149,7 @@ export class TeamExecutorService
             .join('\n\n'),
         ),
         ...(extras.images?.length ? { images: extras.images } : {}),
+        ...(trustedFolder !== undefined ? { trustedFolder } : {}),
         cwd: turnCwd,
         model: node.model ?? null,
         // Per MEMBER like the model, and already checked against this CLI's own
@@ -8621,6 +8801,7 @@ export class TeamExecutorService
           }
           if (event.type === 'error') {
             lastError = event.message;
+            refusedFolder = event.detail?.untrustedFolder ?? null;
           }
           const terminal = terminalStatus(event);
           if (
@@ -9636,6 +9817,7 @@ export class TeamExecutorService
           firstTokens: firstContextTokens,
           sessionKey,
           error: lastError,
+          untrustedFolder: refusedFolder,
           madeToolCalls,
           promptCacheTtlMs,
         };
@@ -9972,7 +10154,11 @@ export class TeamExecutorService
     const beginNodeTurn = async (
       node: TeamMember,
       prompt: string,
-      extras: { resumeSessionId?: string | null; images?: TurnImage[] },
+      extras: {
+        resumeSessionId?: string | null;
+        images?: TurnImage[];
+        trustedFolder?: string;
+      },
     ): Promise<Awaited<ReturnType<typeof beginAgentTurn>>> => {
       const sessionKey = nodeSessionKey(runId, node.id);
       if (!node.pool?.length) {
@@ -10289,6 +10475,9 @@ export class TeamExecutorService
           // follow-up's pass carries it on rather than starting it over.
           resumeSessionId: resumeSessions.get(node.id) ?? null,
           images: node.id === run.lead ? run.seedImages : [],
+          ...(run.restart?.trustedFolder !== undefined
+            ? { trustedFolder: run.restart.trustedFolder }
+            : {}),
         }));
       } catch (err) {
         startingPassMembers.delete(node.id);
@@ -10550,7 +10739,13 @@ export class TeamExecutorService
         pool,
         wake,
         folder,
-      }: { pool?: CalleePoolPlan; wake: boolean; folder?: string },
+        trustedFolder,
+      }: {
+        pool?: CalleePoolPlan;
+        wake: boolean;
+        folder?: string;
+        trustedFolder?: string;
+      },
     ): Promise<CalleeTurnOutcome> => {
       /** Whether the run, or the call's own caller, has stopped this call. */
       const callStopped = (): boolean =>
@@ -10582,6 +10777,8 @@ export class TeamExecutorService
         mayHold: boolean,
         /** What the call's own opening attempts carry; null for a wake. */
         opening: CallOpeningContext | null = null,
+        /** The folder the user trusted for the call's opening turn; a wake's is already trusted. */
+        trusted?: string,
       ): Promise<{
         outcome: CalleeTurnOutcome;
         handedOn: boolean;
@@ -10641,6 +10838,7 @@ export class TeamExecutorService
               ...(member !== undefined ? { poolMember: member } : {}),
               ...(folder !== undefined ? { folder } : {}),
               ...(opening !== null ? { opening } : {}),
+              ...(trusted !== undefined ? { trustedFolder: trusted } : {}),
             },
           ));
         } catch (err) {
@@ -10779,8 +10977,14 @@ export class TeamExecutorService
               endConversationTurn(calleeCaller);
               await recordSwept();
               subTurns.delete(callId);
-              const { outcome, finalText, sessionId, error, reading } =
-                finish();
+              const {
+                outcome,
+                finalText,
+                sessionId,
+                error,
+                untrustedFolder,
+                reading,
+              } = finish();
               const status =
                 outcome === 'completed'
                   ? 'completed'
@@ -10800,6 +11004,9 @@ export class TeamExecutorService
                       this.adapterFor(callee.agent).failureFrom(message),
                     )
                   : { error: null, failureClass: null, resetsAt: null }),
+                ...(status === 'failed' && untrustedFolder !== null
+                  ? { untrustedFolder }
+                  : {}),
                 sessionId,
                 ...(delegatesStillOut > 0 ? { delegatesStillOut } : {}),
                 ...(shellsStillOut.length > 0 ? { shellsStillOut } : {}),
@@ -11238,6 +11445,7 @@ export class TeamExecutorService
               handsOn,
               callWakes < MAX_CALL_WAKES,
               opening,
+              trustedFolder,
             );
             let { outcome } = attempted;
             const { handedOn, hold } = attempted;
@@ -12460,7 +12668,7 @@ export class TeamExecutorService
         }),
     };
     this.liveRuns.set(runId, liveControl);
-    run.restart?.afterRegister();
+    run.restart?.afterRegister?.();
     schedule();
   }
 

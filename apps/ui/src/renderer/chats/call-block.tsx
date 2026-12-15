@@ -65,6 +65,7 @@ import {
 import { CallMessagePanel } from './call-message-box';
 import { readableCallTitle } from './call-title';
 import { ContextFigures } from './context-figures';
+import { CallFolderTrustAction } from './folder-trust-action';
 import { jumpAnchorProps } from './jump-target';
 import { formatElapsed } from './live-row';
 import { useFreshLiveItem } from './live-text-store';
@@ -1313,7 +1314,13 @@ const CallRow = memo(function CallRow({
       figures={<CallStatsCluster block={block} nodes={nodes} />}
       state={<CallStateMark standing={standing} title={stateTitle} />}
       notice={
-        stall === null ? undefined : (
+        stall === null ? (
+          <CallFolderTrustAction
+            callId={block.callId}
+            namesFolder
+            className="px-[12px] pt-[4px] pb-[10px]"
+          />
+        ) : (
           <StalledCallStrip
             callId={block.callId}
             calleeMemberId={block.calleeMemberId}

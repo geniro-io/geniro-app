@@ -39,6 +39,7 @@ import {
   ListChatsQueryDto,
   PressActionDto,
   PressSurfaceDto,
+  RetriedDto,
   ReviewSendDto,
   RunDto,
   SendMessageDto,
@@ -47,6 +48,7 @@ import {
   SystemChatLookupDto,
   TeamAnalysesDto,
   ThreadAnalysisDto,
+  TrustFolderDto,
 } from '../../agents/dto/chat.dto';
 import { runListPageOf } from '../../agents/utils/run-list-page';
 import type { KnowledgeRenamed } from '../../projects/projects.types';
@@ -381,6 +383,38 @@ export class TeamsController {
   ): Promise<{ callId: string }> {
     await this.executor.settleStalledCall(runId, memberId, callId, 'resume');
     return { callId };
+  }
+
+  /**
+   * The user's consent to the one folder the lead's failed row says its agent
+   * CLI refused: the message that turn was answering starts one more pass with
+   * that folder trusted. Refused like `trustChatFolder`.
+   */
+  @Post('runs/:runId/trust-folder')
+  @ApiOperation({ operationId: 'trustTeamRunFolder' })
+  @ZodResponse({ status: 200, type: RetriedDto })
+  async trustRunFolder(
+    @Param('runId') runId: string,
+    @Body() dto: TrustFolderDto,
+  ): Promise<{ retried: boolean }> {
+    await this.executor.trustFolder(runId, dto.seq);
+    return { retried: true };
+  }
+
+  /**
+   * The same consent for a failed call: the call is made again, once, with the
+   * folder its callee's CLI refused trusted.
+   */
+  @Post('runs/:runId/nodes/:memberId/calls/:callId/trust-folder')
+  @ApiOperation({ operationId: 'trustTeamCallFolder' })
+  @ZodResponse({ status: 200, type: RetriedDto })
+  async trustCallFolder(
+    @Param('runId') runId: string,
+    @Param('memberId') memberId: string,
+    @Param('callId') callId: string,
+  ): Promise<{ retried: boolean }> {
+    await this.executor.trustCallFolder(runId, memberId, callId);
+    return { retried: true };
   }
 
   /** Stop a call whose callee has gone quiet, and tell its caller. Refused like the resume. */

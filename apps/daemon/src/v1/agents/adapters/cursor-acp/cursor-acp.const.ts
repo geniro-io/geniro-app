@@ -11,6 +11,21 @@ import type {
  * a handshake and nothing else.
  */
 export const CURSOR_ACP_ARGS: readonly string[] = ['acp'];
+/**
+ * The same server with the folder it starts in trusted. Since
+ * 2026.12.14-b001b4d it refuses `session/new` and `session/load` in any other
+ * folder. `--yolo` and `-f` lift that refusal too, and also stop the CLI
+ * asking before it runs a command, so they are never used for it.
+ */
+export const CURSOR_TRUSTED_ACP_ARGS: readonly string[] = [
+  '--trust',
+  ...CURSOR_ACP_ARGS,
+];
+/** How the CLI words that refusal; the group is the folder it names. */
+export const CURSOR_FOLDER_REFUSAL_PATTERN =
+  /Workspace Trust Required: (.+) is not trusted\./s;
+/** What the CLI writes under `projects/<key>/` of a folder it was told to trust. */
+export const CURSOR_TRUST_MARKER_FILE = '.workspace-trusted';
 
 /** `clientInfo.name` this client introduces itself with over ACP. */
 export const CURSOR_ACP_CLIENT_NAME = 'geniro';
@@ -450,7 +465,7 @@ export const CURSOR_MCP_DISABLED_FILE = 'mcp-disabled.json';
 export const CURSOR_PROJECT_STATE_FILES = [
   'mcp-auth.json',
   'mcp-approvals.json',
-  '.workspace-trusted',
+  CURSOR_TRUST_MARKER_FILE,
 ] as const;
 export const CURSOR_PROJECT_STATE_DIRS = [
   'agent-transcripts',

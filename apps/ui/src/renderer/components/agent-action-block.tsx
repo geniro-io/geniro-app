@@ -1,6 +1,7 @@
 import { Check, Clock3, MessageSquare, OctagonX, X } from 'lucide-react';
 
 import type { BlockStatus } from '../chats/block-shell';
+import { callErrorOf } from '../chats/call-error';
 import { GENIRO_SERVER, legacyServerOf } from '../chats/geniro-tool';
 import { ToolBodyView } from '../chats/tool-body-view';
 import {
@@ -89,6 +90,7 @@ export function AgentActionBlock({
     'agent';
   const state = payloadString(receipt, 'state');
   const failed = status === 'error' || envelope?.status === 'error';
+  const error = payloadString(envelope, 'error');
   const message = payloadString(
     args,
     action === 'message' ? 'message' : 'reason',
@@ -167,10 +169,11 @@ export function AgentActionBlock({
         ) : null}
         {failed ? (
           <p className="whitespace-pre-wrap break-words text-xs text-destructive [overflow-wrap:anywhere]">
-            {payloadString(envelope, 'error') ??
-              (result === null || result === undefined
+            {error !== null
+              ? callErrorOf(error).text
+              : result === null || result === undefined
                 ? 'The action could not be completed.'
-                : toolResultText(result))}
+                : toolResultText(result)}
           </p>
         ) : null}
         <details className="text-xs text-muted-foreground">

@@ -72,7 +72,9 @@ function taskTexts(): string[] {
  * would pass on a static copy of it.
  */
 function spinning(): boolean {
-  return container.querySelector('[data-slot="spinner"].spinner-frames') !== null;
+  return (
+    container.querySelector('[data-slot="spinner"].spinner-frames') !== null
+  );
 }
 
 /** The card's own expand/collapse control. */

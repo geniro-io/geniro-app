@@ -48,7 +48,10 @@ describe('Spinner', () => {
 
   it("takes its caller's size and tone over its own, and passes other attributes on", () => {
     const spinner = draw(
-      <Spinner className="size-4 text-muted-foreground" data-status="running" />,
+      <Spinner
+        className="size-4 text-muted-foreground"
+        data-status="running"
+      />,
     );
     expect(spinner.classList.contains('size-4')).toBe(true);
     expect(spinner.classList.contains('size-3')).toBe(false);

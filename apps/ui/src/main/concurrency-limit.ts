@@ -1,7 +1,7 @@
 /**
- * A gate that lets at most `max` jobs run at once. A job that has to wait
- * takes the slot of the one that ends, in the order they asked, and a job that
- * fails gives its slot back like one that succeeds.
+ * A gate that lets at most `max` jobs run at once. A freed slot, a failed
+ * job's included, goes to the job asked for LAST: a reader who moved on asks
+ * again, and only the newest answer is still wanted.
  */
 export function createLimit(
   max: number,
@@ -9,7 +9,7 @@ export function createLimit(
   let running = 0;
   const waiting: (() => void)[] = [];
   const release = (): void => {
-    const next = waiting.shift();
+    const next = waiting.pop();
     if (next === undefined) {
       running -= 1;
     } else {

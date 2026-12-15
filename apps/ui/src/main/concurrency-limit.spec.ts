@@ -21,7 +21,7 @@ const settle = (): Promise<void> =>
   });
 
 describe('createLimit', () => {
-  it('runs at most the limit at once and starts each waiting job, in order, as a slot frees', async () => {
+  it('runs at most the limit at once and starts the job asked for last as a slot frees', async () => {
     const limit = createLimit(2);
     const started: string[] = [];
     const gates = new Map<string, Gate>(
@@ -40,9 +40,12 @@ describe('createLimit', () => {
 
     gates.get('b')!.open();
     await settle();
-    expect(started).toEqual(['a', 'b', 'c']);
+    expect(started).toEqual(['a', 'b', 'd']);
 
     gates.get('a')!.open();
+    await settle();
+    expect(started).toEqual(['a', 'b', 'd', 'c']);
+
     gates.get('c')!.open();
     gates.get('d')!.open();
     expect(await Promise.all(jobs)).toEqual(['a', 'b', 'c', 'd']);

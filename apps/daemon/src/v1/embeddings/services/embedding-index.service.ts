@@ -15,6 +15,7 @@ import {
   EMBEDDING_BATCH_TIMEOUT_MS,
   EMBEDDING_CHANGED_THROTTLE_MS,
   EMBEDDING_CHAT_POLL_MS,
+  EMBEDDING_CHAT_REST_MAX_MS,
   EMBEDDING_CHAT_STEP_ITEMS,
   EMBEDDING_CONTROL_TIMEOUT_MS,
   EMBEDDING_DAY_MS,
@@ -587,7 +588,8 @@ export class EmbeddingIndexService implements OnApplicationShutdown {
     const moved = await this.chatStep(slot, progress);
     if (moved) {
       const ended = Date.now();
-      this.chatRestUntil = ended + (ended - started);
+      this.chatRestUntil =
+        ended + Math.min(ended - started, EMBEDDING_CHAT_REST_MAX_MS);
     }
     return moved;
   }

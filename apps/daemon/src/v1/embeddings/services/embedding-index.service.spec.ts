@@ -13,6 +13,7 @@ import {
   type DocumentSource,
   type DocumentSourceProvider,
   EMBEDDING_BATCH_TIMEOUT_MS,
+  EMBEDDING_CHAT_REST_MAX_MS,
   EMBEDDING_INDEX_TIMEOUT_MS,
   EMBEDDING_SWEEP_INTERVAL_MS,
   EMBEDDING_TOTALS_FRESH_MS,
@@ -869,6 +870,21 @@ describe('EmbeddingIndexService', () => {
         expect(chatSteps()).toBe(1);
 
         await pass(STEP_MS * 2 - 1);
+        expect(chatSteps()).toBe(1);
+
+        await pass(1);
+        expect(chatSteps()).toBe(2);
+      });
+
+      it('rests no longer than the cap after a step the Mac slept through', async () => {
+        const overnight = 8 * 60 * 60_000;
+        chatStepsTake(overnight);
+        twoPagesOfChats();
+        await index.setConfig(ON);
+        await pass(overnight);
+        expect(chatSteps()).toBe(1);
+
+        await pass(EMBEDDING_CHAT_REST_MAX_MS - 1);
         expect(chatSteps()).toBe(1);
 
         await pass(1);

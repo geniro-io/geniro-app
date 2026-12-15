@@ -15,9 +15,11 @@ import {
   EMBEDDING_BATCH_TIMEOUT_MS,
   EMBEDDING_CHANGED_THROTTLE_MS,
   EMBEDDING_CHAT_POLL_MS,
+  EMBEDDING_CHAT_REST_MAX_MS,
   EMBEDDING_CHAT_STEP_ITEMS,
   EMBEDDING_CONTROL_TIMEOUT_MS,
   EMBEDDING_DAY_MS,
+  EMBEDDING_INDEX_TIMEOUT_MS,
   EMBEDDING_QUERY_TIMEOUT_MS,
   EMBEDDING_SOURCES,
   EMBEDDING_SWEEP_INTERVAL_MS,
@@ -155,6 +157,8 @@ export class EmbeddingIndexService implements OnApplicationShutdown {
   private changedTimer: NodeJS.Timeout | null = null;
   private resumeTimer: NodeJS.Timeout | null = null;
   private purgeDue = false;
+  private chatRestUntil = 0;
+  private endChatRest: (() => void) | null = null;
 
   constructor(private readonly process: EmbeddingProcessService) {
     this.process.changes().subscribe((event) => {
@@ -186,6 +190,7 @@ export class EmbeddingIndexService implements OnApplicationShutdown {
   async setConfig(next: EmbeddingConfig): Promise<EmbeddingConfig> {
     const before = this.config;
     this.config = { ...next };
+    this.cutChatRest();
     this.process.forgiveFailures();
     const wasEnabled = before.enabled && before.model !== null;
     if (!this.enabled) {
@@ -253,6 +258,7 @@ export class EmbeddingIndexService implements OnApplicationShutdown {
     for (const id of sourceIds) {
       queue?.add(id);
     }
+    this.endChatRest?.();
     this.kick();
   }
 
@@ -463,12 +469,14 @@ export class EmbeddingIndexService implements OnApplicationShutdown {
         ? emptyProgress(keyOf(this.config.pendingModel))
         : null,
     };
+    this.cutChatRest();
     this.emit('cleared');
     this.kick();
   }
 
   onApplicationShutdown(): void {
     this.stopped = true;
+    this.cutChatRest();
     this.stopTimers();
   }
 
@@ -554,7 +562,11 @@ export class EmbeddingIndexService implements OnApplicationShutdown {
           break;
         }
         if (!this.config.onBattery && this.config.sources.chats) {
-          moved = await this.chatStep(slot, progress);
+          if (await this.restFromChats()) {
+            moved = true;
+            break;
+          }
+          moved = await this.timedChatStep(slot, progress);
           if (moved) {
             break;
           }
@@ -565,6 +577,46 @@ export class EmbeddingIndexService implements OnApplicationShutdown {
       }
       this.emit('progress');
     }
+  }
+
+  /** One chat step, after which the index rests as long as the step took: a long backfill leaves the Mac half its time. */
+  private async timedChatStep(
+    slot: ModelSlot,
+    progress: SlotProgress,
+  ): Promise<boolean> {
+    const started = Date.now();
+    const moved = await this.chatStep(slot, progress);
+    if (moved) {
+      const ended = Date.now();
+      this.chatRestUntil =
+        ended + Math.min(ended - started, EMBEDDING_CHAT_REST_MAX_MS);
+    }
+    return moved;
+  }
+
+  /** Waits out the rest a chat step left; true when something cut it short and the loop must look again. */
+  private async restFromChats(): Promise<boolean> {
+    const left = this.chatRestUntil - Date.now();
+    if (left <= 0) {
+      return false;
+    }
+    return new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        this.endChatRest = null;
+        resolve(false);
+      }, left);
+      this.endChatRest = () => {
+        clearTimeout(timer);
+        this.endChatRest = null;
+        resolve(true);
+      };
+    });
+  }
+
+  /** A pushed config, a switch-off, a clear and shutdown end the rest for good; a saved document only interrupts it. */
+  private cutChatRest(): void {
+    this.chatRestUntil = 0;
+    this.endChatRest?.();
   }
 
   private async documentStep(
@@ -629,7 +681,7 @@ export class EmbeddingIndexService implements OnApplicationShutdown {
           if (changed.length > 0) {
             await this.process.request(
               { op: 'index', source, slot: target, documents: changed },
-              EMBEDDING_BATCH_TIMEOUT_MS,
+              EMBEDDING_INDEX_TIMEOUT_MS,
             );
           }
         }
@@ -719,7 +771,7 @@ export class EmbeddingIndexService implements OnApplicationShutdown {
           text,
         })),
       },
-      EMBEDDING_BATCH_TIMEOUT_MS,
+      EMBEDDING_INDEX_TIMEOUT_MS,
     );
   }
 

@@ -6,6 +6,7 @@ import { InferenceSession, Tensor } from 'onnxruntime-node';
 
 import {
   EMBEDDING_BATCH_SIZE,
+  EMBEDDING_BATCH_TOKENS,
   EMBEDDING_MAX_TOKENS,
   type EmbeddingModelRef,
 } from '../embeddings.types';
@@ -25,7 +26,8 @@ export type EmbedKind = 'query' | 'document';
  * One loaded model: its tokenizer and ONNX session. The session options keep
  * onnxruntime away from the large aligned allocations that crash it under
  * Electron's Node (arena growth, the memory-pattern plan buffer), and its idle
- * pool threads block between operators instead of spin-waiting for them.
+ * pool threads block between operators instead of spin-waiting for them. The
+ * model runs on one thread: four cost twice the CPU seconds for the same texts.
  */
 export class Embedder {
   private constructor(
@@ -47,7 +49,7 @@ export class Embedder {
       join(model.dir, 'model_quantized.onnx'),
       {
         executionProviders: ['cpu'],
-        intraOpNumThreads: 4,
+        intraOpNumThreads: 1,
         interOpNumThreads: 1,
         enableCpuMemArena: false,
         enableMemPattern: false,
@@ -66,10 +68,21 @@ export class Embedder {
     texts: readonly string[],
     kind: EmbedKind,
   ): Promise<Float32Array[]> {
-    const vectors: Float32Array[] = [];
-    for (let start = 0; start < texts.length; start += EMBEDDING_BATCH_SIZE) {
-      const batch = texts.slice(start, start + EMBEDDING_BATCH_SIZE);
-      vectors.push(...(await this.embedBatch(batch, kind)));
+    const prompt = kind === 'query' ? QUERY_PROMPT : DOCUMENT_PROMPT;
+    const rows = texts.map((text) =>
+      this.tokenizer.encode(prompt + text).ids.slice(0, EMBEDDING_MAX_TOKENS),
+    );
+    const vectors = new Array<Float32Array>(rows.length);
+    const batches = planBatches(
+      rows.map((row) => row.length),
+      EMBEDDING_BATCH_SIZE,
+      EMBEDDING_BATCH_TOKENS,
+    );
+    for (const batch of batches) {
+      const embedded = await this.embedBatch(batch.map((at) => rows[at]!));
+      batch.forEach((at, position) => {
+        vectors[at] = embedded[position]!;
+      });
     }
     return vectors;
   }
@@ -79,13 +92,8 @@ export class Embedder {
   }
 
   private async embedBatch(
-    texts: readonly string[],
-    kind: EmbedKind,
+    rows: readonly (readonly number[])[],
   ): Promise<Float32Array[]> {
-    const prompt = kind === 'query' ? QUERY_PROMPT : DOCUMENT_PROMPT;
-    const rows = texts.map((text) =>
-      this.tokenizer.encode(prompt + text).ids.slice(0, EMBEDDING_MAX_TOKENS),
-    );
     const width = Math.max(1, ...rows.map((row) => row.length));
     const inputIds = new BigInt64Array(rows.length * width);
     const attention = new BigInt64Array(rows.length * width);
@@ -123,6 +131,38 @@ export class Embedder {
       normalized(data.subarray(b * dim, (b + 1) * dim)),
     );
   }
+}
+
+/**
+ * Which rows share a model run, longest first so each run pads little: a run
+ * holds at most `maxRows` rows and `maxTokens` padded tokens (rows times the
+ * longest), except one row wider than that, which runs alone.
+ */
+export function planBatches(
+  widths: readonly number[],
+  maxRows: number,
+  maxTokens: number,
+): number[][] {
+  const longestFirst = widths
+    .map((_, at) => at)
+    .sort((a, b) => (widths[b] ?? 0) - (widths[a] ?? 0));
+  const batches: number[][] = [];
+  let current: number[] = [];
+  for (const at of longestFirst) {
+    const widest = widths[current[0] ?? at] ?? 0;
+    if (
+      current.length > 0 &&
+      (current.length >= maxRows || (current.length + 1) * widest > maxTokens)
+    ) {
+      batches.push(current);
+      current = [];
+    }
+    current.push(at);
+  }
+  if (current.length > 0) {
+    batches.push(current);
+  }
+  return batches;
 }
 
 export function normalized(vector: Float32Array): Float32Array {

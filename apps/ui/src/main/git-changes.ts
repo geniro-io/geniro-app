@@ -13,6 +13,7 @@ import type {
   GitUpstreamBase,
 } from '../shared/contracts';
 import { GITHUB_HOST } from '../shared/pull-request-ref';
+import { createLimit, mapLimited } from './concurrency-limit';
 import { IGNORE_SUBMODULE_WORKTREES, readSafeConfig } from './git-safe-config';
 import { readWorktreeEntries } from './worktree-list';
 
@@ -352,37 +353,101 @@ function statusOf(letter: string): GitChange['status'] {
 }
 
 /**
- * Split one unified diff into its per-file bodies, keyed by the path git names.
+ * What `git diff -z --raw` lists for one changed file: its status letter, where it is now and,
+ * for a rename or a copy, where it came from. `-z` leaves the paths unquoted, so a tab, a
+ * quote or a newline in a name is one more character of it.
+ */
+interface ChangeEntry {
+  letter: string;
+  path: string;
+  oldPath: string | null;
+}
+
+/**
+ * The entries of `git diff -z --raw` (`:<modes> <shas> <status>\0<path>\0`) or
+ * `-z --name-status` (`<status>\0<path>\0`); a rename or a copy carries two paths, the
+ * source first.
+ */
+function parseChangeList(list: string): ChangeEntry[] {
+  const fields = list.split('\0');
+  const entries: ChangeEntry[] = [];
+  for (let at = 0; at < fields.length;) {
+    const head = fields[at++]!;
+    if (head === '') {
+      continue;
+    }
+    const letter = head.slice(head.lastIndexOf(' ') + 1);
+    const moved = letter.startsWith('R') || letter.startsWith('C');
+    const oldPath = moved ? (fields[at++] ?? '') : null;
+    const path = fields[at++] ?? '';
+    if (path !== '') {
+      entries.push({ letter, path, oldPath });
+    }
+  }
+  return entries;
+}
+
+const NAMED_ESCAPES = 'abtnvfr';
+
+/** One character as git escapes it inside a quoted name, or null when it prints as it is. */
+function escapedName(char: string): string | null {
+  if (char === '"' || char === '\\') {
+    return `\\${char}`;
+  }
+  const code = char.charCodeAt(0);
+  if (code >= 7 && code <= 13) {
+    return `\\${NAMED_ESCAPES[code - 7]}`;
+  }
+  if (code < 0x20 || code === 0x7f) {
+    return `\\${code.toString(8).padStart(3, '0')}`;
+  }
+  return null;
+}
+
+/**
+ * A path as git prints it in a patch header with `core.quotePath` off: between double quotes,
+ * with a backslash escape for each quote, backslash and control character, when it holds one.
+ */
+function quotedName(name: string): string {
+  let escaped = '';
+  let quote = false;
+  for (const char of name) {
+    const escape = escapedName(char);
+    escaped += escape ?? char;
+    quote ||= escape !== null;
+  }
+  return quote ? `"${escaped}"` : escaped;
+}
+
+/** The header line git prints before an entry's diff, built from its real paths. */
+function patchHeaderOf(entry: ChangeEntry): string {
+  return `diff --git ${quotedName(`a/${entry.oldPath ?? entry.path}`)} ${quotedName(`b/${entry.path}`)}`;
+}
+
+/**
+ * Split one unified diff into its per-file bodies, keyed by each body's own header line.
  *
  * The whole diff is taken in ONE call and cut up here rather than asked for a
  * file at a time: a branch's worth of work is hundreds of files, and that many
  * subprocesses is the difference between a view that opens and one that hangs.
+ *
+ * A body starts at a line that begins `diff --git ` and nowhere else: every line of a
+ * hunk starts with a space, `+`, `-` or a backslash. The path is NOT read back from that
+ * line, since a quoted name and an unquoted one holding a space cannot be told apart
+ * there; the entry's own header is built instead ({@link patchHeaderOf}) and looked up.
  */
-function splitDiff(diff: string): Map<string, string> {
+function splitPatch(patch: string): Map<string, string> {
   const bodies = new Map<string, string>();
-  // `b/<path>` rather than `a/<path>`: for a rename the second is where the file
-  // ended up, which is what `--name-status` reports and what the list shows.
-  const header = /^diff --git a\/.+ b\/(.+)$/;
-  let path: string | null = null;
-  let lines: string[] = [];
-  const flush = (): void => {
-    if (path !== null) {
-      bodies.set(path, lines.join('\n'));
-    }
-  };
-  for (const line of diff.split('\n')) {
-    const match = header.exec(line);
-    if (match) {
-      flush();
-      path = match[1]!;
-      lines = [line];
-      continue;
-    }
-    if (path !== null) {
-      lines.push(line);
-    }
+  const marker = '\ndiff --git ';
+  const text = `\n${patch}`;
+  let start = text.indexOf(marker);
+  while (start !== -1) {
+    const next = text.indexOf(marker, start + 1);
+    const body = text.slice(start + 1, next === -1 ? undefined : next);
+    const eol = body.indexOf('\n');
+    bodies.set(eol === -1 ? body : body.slice(0, eol), body);
+    start = next;
   }
-  flush();
   return bodies;
 }
 
@@ -391,7 +456,7 @@ function splitDiff(diff: string): Map<string, string> {
  *
  * Counted from the BODY rather than asked of `git diff --numstat`, and that is a
  * choice with two reasons rather than a shortcut. The body is already in hand
- * for every file — `splitDiff` keyed it by the path git itself names — so this
+ * for every file — `parseRawDiff` pairs it with its entry — so this
  * costs no fourth subprocess. And numstat renders a RENAME as
  * `old.txt => new.txt` (or the `dir/{a => b}.txt` brace form), which would have
  * to be parsed back into the single path `--name-status` reports before the two
@@ -698,12 +763,28 @@ async function baseSharedWith(
  * on unpushed commits) it is measured from where the two histories meet, not
  * reduced to what is uncommitted. `pullRequests` are the thread's open ones; see
  * `upstreamBaseSince`.
+ *
+ * At most {@link FOLDER_READS_AT_ONCE} folders are read at once, whoever asks:
+ * a thread with a dozen work folders asks for all of them together, and each
+ * read walks its whole tree.
  */
-export async function readChangesSince(
+export function readChangesSince(
   dir: string,
   sha: string,
   workFolder = false,
   pullRequests: readonly ChangesPullRequest[] = [],
+): Promise<GitChanges> {
+  return folderReads(() => readChanges(dir, sha, workFolder, pullRequests));
+}
+
+const FOLDER_READS_AT_ONCE = 2;
+const folderReads = createLimit(FOLDER_READS_AT_ONCE);
+
+async function readChanges(
+  dir: string,
+  sha: string,
+  workFolder: boolean,
+  pullRequests: readonly ChangesPullRequest[],
 ): Promise<GitChanges> {
   const unreadable = (unavailableReason: string): GitChanges => ({
     changes: [],
@@ -765,17 +846,12 @@ export async function readChangesSince(
   // elsewhere in the repo vanished entirely, which is the exact loss pairing
   // `ls-files` with the diff exists to prevent. `--full-name` fixes the
   // language and the `:/` pathspec fixes the scope.
-  const [names, diff, untracked, baseSha] = await Promise.all([
-    git(
-      dir,
-      ['diff', ...SAFE_DIFF, IGNORE_SUBMODULE_WORKTREES, '--name-status', base],
-      config,
-    ),
-    git(dir, ['diff', ...SAFE_DIFF, IGNORE_SUBMODULE_WORKTREES, base], config),
+  const [tracked, untracked, baseSha] = await Promise.all([
+    readTrackedChanges(dir, base, config),
     workFolder ? Promise.resolve([]) : listUntracked(dir, config),
     commitOf(dir, base, config),
   ]);
-  if (names === null || untracked === null) {
+  if (tracked === null || untracked === null) {
     return {
       changes: [],
       truncated: false,
@@ -786,28 +862,12 @@ export async function readChangesSince(
     };
   }
 
-  const bodies = diff === null ? new Map<string, string>() : splitDiff(diff);
   const changes: GitChange[] = [];
-  for (const line of names.split('\n')) {
-    if (line.trim() === '') {
-      continue;
-    }
-    // Tab-separated, and a RENAME or COPY carries two paths: the first is where
-    // the file came from, the second is where it is now, which is the one worth
-    // showing.
-    const parts = line.split('\t');
-    const letter = parts[0] ?? '';
-    const path = parts[parts.length - 1] ?? '';
-    if (path === '') {
-      continue;
-    }
-    const status = statusOf(letter);
-    const body = bodies.get(path) ?? null;
+  for (const { letter, path, oldPath, body } of tracked) {
     changes.push({
       path,
-      status,
-      oldPath:
-        status === 'renamed' || status === 'copied' ? (parts[1] ?? null) : null,
+      status: statusOf(letter),
+      oldPath,
       diff: boundedDiff(body),
       // From the RAW body, ahead of the cap — see `countDiffLines`.
       ...countDiffLines(body),
@@ -819,7 +879,7 @@ export async function readChangesSince(
   const { root } = repository;
   // In PARALLEL: each is an independent process spawn, and serialised they add a
   // fixed stall to every open of this view — the same reason the three reads
-  // above share one `Promise.all`, and the one `splitDiff` gives for taking the
+  // above share one `Promise.all`, and the one `splitPatch` gives for taking the
   // tracked diff in a single call.
   const [bodyList, lineCounts] = await Promise.all([
     Promise.all(
@@ -862,6 +922,65 @@ export async function readChangesSince(
     upstreamBase,
     baseSha,
   };
+}
+
+const TRACKED_DIFF = ['diff', ...SAFE_DIFF, IGNORE_SUBMODULE_WORKTREES];
+
+/**
+ * The prefixes the headers are matched against ({@link patchHeaderOf}), asked for rather than
+ * left to `diff.noprefix` and `diff.mnemonicPrefix`, which would rename them to nothing or to
+ * `c/` and `w/` and leave every file without its diff.
+ */
+const PATCH_PREFIXES = ['--src-prefix=a/', '--dst-prefix=b/'];
+
+type TrackedChange = ChangeEntry & { body: string | null };
+
+/**
+ * The tracked half of a folder's changes against `base`, from ONE `git diff`:
+ * it walks the whole tree, so asking once for the names and again for the
+ * bodies read the folder twice.
+ *
+ * That one call is all-or-nothing when its output passes {@link DIFF_MAX_BYTES}
+ * or it fails, and the names are still worth listing without their bodies, so
+ * only then are they asked for alone. Null when even that fails.
+ */
+async function readTrackedChanges(
+  dir: string,
+  base: string,
+  config: readonly string[],
+): Promise<TrackedChange[] | null> {
+  const whole = await git(
+    dir,
+    [...TRACKED_DIFF, '-z', '--raw', '-p', ...PATCH_PREFIXES, base],
+    config,
+  );
+  if (whole !== null) {
+    return parseRawDiff(whole);
+  }
+  const names = await git(
+    dir,
+    [...TRACKED_DIFF, '-z', '--name-status', base],
+    config,
+  );
+  return names === null
+    ? null
+    : parseChangeList(names).map((entry) => ({ ...entry, body: null }));
+}
+
+/**
+ * `-z --raw -p` prints one record per file, a second NUL, then the patch (its lines still end
+ * in newlines and its headers still quote a name that needs it). Each entry takes the body
+ * whose header is its own; one with none, or whose header differs from the one built for it,
+ * has no body, which reads as "not measured" and never as another file's lines.
+ */
+function parseRawDiff(output: string): TrackedChange[] {
+  const boundary = output.indexOf('\0\0');
+  const bodies = splitPatch(boundary === -1 ? '' : output.slice(boundary + 2));
+  const list = boundary === -1 ? output : output.slice(0, boundary);
+  return parseChangeList(list).map((entry) => ({
+    ...entry,
+    body: bodies.get(patchHeaderOf(entry)) ?? null,
+  }));
 }
 
 /**
@@ -1030,27 +1149,6 @@ async function countUntrackedLines(
       ),
   );
   return paths.map((_, index) => counted[index] ?? null);
-}
-
-/** Runs `work` over every item, at most `limit` at a time, keeping the input order. */
-async function mapLimited<T, R>(
-  items: readonly T[],
-  limit: number,
-  work: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results: R[] = new Array<R>(items.length);
-  let next = 0;
-  async function worker(): Promise<void> {
-    while (next < items.length) {
-      const index = next;
-      next += 1;
-      results[index] = await work(items[index]!);
-    }
-  }
-  await Promise.all(
-    Array.from({ length: Math.min(limit, items.length) }, () => worker()),
-  );
-  return results;
 }
 
 /**

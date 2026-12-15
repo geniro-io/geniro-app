@@ -4,8 +4,14 @@ export const EMBEDDING_DIM = 768;
 export const EMBEDDING_MAX_TOKENS = 1024;
 export const EMBEDDING_CHAT_CHUNK_TOKENS = 512;
 export const EMBEDDING_BATCH_SIZE = 8;
+/** Padded tokens one model run holds at most: a search question waits behind the run in hand. */
+export const EMBEDDING_BATCH_TOKENS = 1024;
 export const EMBEDDING_QUERY_TIMEOUT_MS = 2_000;
 export const EMBEDDING_BATCH_TIMEOUT_MS = 60_000;
+/** An indexing request runs one thread, so a step of 32 messages takes a while and is no failure. */
+export const EMBEDDING_INDEX_TIMEOUT_MS = 5 * 60_000;
+/** The longest rest after a chat step: a step the Mac slept through reads as hours. */
+export const EMBEDDING_CHAT_REST_MAX_MS = 60_000;
 export const EMBEDDING_CONTROL_TIMEOUT_MS = 30_000;
 export const EMBEDDING_IDLE_UNLOAD_MS = 5 * 60_000;
 export const EMBEDDING_RESTART_DELAYS_MS = [1_000, 5_000, 30_000] as const;

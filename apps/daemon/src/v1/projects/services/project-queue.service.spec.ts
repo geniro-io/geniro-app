@@ -19,6 +19,7 @@ import {
   vi,
 } from 'vitest';
 
+import { recordSentStatements } from '../../../db/__tests__/sent-statements';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import type * as environments from '../../../environments';
 import { ItemDao } from '../../agents/dao/item.dao';
@@ -469,6 +470,136 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
     expect(queue.running).toBe(0);
     // Only 'next' sits in the intake column — 'reviewed' moved to in_review.
     expect(queue.waitingTasks.map((task) => task.title)).toEqual(['next']);
+  });
+
+  describe('what a queue read loads of each run', () => {
+    const TEAM_COPY = JSON.stringify({ members: ['x'.repeat(2_000)] });
+
+    async function card(
+      title: string,
+      status: Task['status'],
+      position: number,
+      runStatus: Run['status'],
+      patch: Partial<Run> = {},
+      attach = false,
+    ): Promise<{ task: Task; run: Run }> {
+      const run = await addRun(runStatus, 'cursor-agent');
+      Object.assign(run, {
+        title: `thread of ${title}`,
+        teamSnapshot: TEAM_COPY,
+        teamBaseSnapshot: TEAM_COPY,
+        ...patch,
+      });
+      await em.flush();
+      const task = await addTask(title, status, position, run.id);
+      if (attach) {
+        const row = await taskDao.getById(task.id, em);
+        (row as Task).runAttachedAt = new Date();
+        await em.flush();
+      }
+      return { task, run };
+    }
+
+    it('loads no team copy of a run whose card is not attached, and answers as it did for every kind of card', async () => {
+      const running = await card('running', 'in_progress', 0, 'running', {
+        teamId: 'dev-team',
+      });
+      const cancelled = await card('cancelled', 'todo', 1, 'cancelled');
+      const completed = await card('completed', 'in_progress', 2, 'completed');
+      const archived = await card('archived', 'in_progress', 3, 'running', {
+        archivedAt: new Date(),
+      });
+      const starting = await card('starting', 'in_progress', 4, 'pending');
+      const attached = await card(
+        'attached',
+        'in_progress',
+        5,
+        'running',
+        {},
+        true,
+      );
+      const waiting = await card(
+        'waiting',
+        'in_progress',
+        6,
+        'pending',
+        {},
+        true,
+      );
+      const attachedRunIds = new Set([attached.run.id, waiting.run.id]);
+      const recording = await recordSentStatements(orm);
+      let queue;
+      try {
+        queue = await service.readRaw(projectId);
+      } finally {
+        recording.stop();
+      }
+
+      expect(queue.active.map((entry) => entry.id).sort()).toEqual(
+        [running.task.id, starting.task.id, attached.task.id].sort(),
+      );
+      expect(
+        queue.active.find((entry) => entry.id === running.task.id),
+      ).toEqual({
+        id: running.task.id,
+        runId: running.run.id,
+        agentKind: 'cursor-agent',
+        title: 'thread of running',
+        taskIdentifier: null,
+        taskTitle: 'running',
+        teamSlug: 'dev-team',
+        startedAt: running.run.createdAt.toISOString(),
+      });
+      expect(queue.running).toBe(3);
+      expect(queue.stoppedTaskIds).toEqual([cancelled.task.id]);
+      expect(queue.finishedTaskIds).toEqual([completed.task.id]);
+      expect([...queue.attachedRuns.keys()].sort()).toEqual(
+        [attached.task.id, waiting.task.id].sort(),
+      );
+      expect(queue.attachedRuns.get(attached.task.id)?.teamSnapshot).toBe(
+        TEAM_COPY,
+      );
+      expect(queue.attachedRuns.get(waiting.task.id)?.status).toBe('pending');
+      expect(queue.active.some((entry) => entry.id === archived.task.id)).toBe(
+        false,
+      );
+
+      const wholeRowReads = recording.sent.filter(
+        ({ sql }) =>
+          /from `runs`/.test(sql) &&
+          (sql.includes('team_snapshot') ||
+            sql.includes('team_base_snapshot') ||
+            /select\s+(distinct\s+)?`?\w+`?\.\*/i.test(sql)),
+      );
+      expect(wholeRowReads.length).toBeGreaterThan(0);
+      for (const { params } of wholeRowReads) {
+        expect(params.length).toBeGreaterThan(0);
+        for (const param of params) {
+          expect(attachedRunIds).toContain(param);
+        }
+      }
+    });
+
+    it('loads no whole run row at all when no card is attached', async () => {
+      await card('running', 'in_progress', 0, 'running');
+      await card('completed', 'in_review', 1, 'completed');
+      const recording = await recordSentStatements(orm);
+      try {
+        await service.readRaw(projectId);
+      } finally {
+        recording.stop();
+      }
+
+      const runReads = recording.sent.filter(({ sql }) =>
+        /from `runs`/.test(sql),
+      );
+      expect(runReads.length).toBeGreaterThan(0);
+      for (const { sql } of runReads) {
+        expect(sql).not.toContain('team_snapshot');
+        expect(sql).not.toContain('team_base_snapshot');
+        expect(sql).not.toMatch(/select\s+(distinct\s+)?`?\w+`?\.\*/i);
+      }
+    });
   });
 
   describe('on a stand (GENIRO_STAND=1)', () => {

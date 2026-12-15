@@ -15,7 +15,7 @@ import {
   type CallBlockEntry,
   groupTranscript,
 } from './transcript-groups';
-import type { TranscriptNodeMeta } from './transcript-item';
+import { TranscriptItem, type TranscriptNodeMeta } from './transcript-item';
 import { useCallMessageQueues } from './use-call-message-queues';
 
 const nodes: ReadonlyMap<string, TranscriptNodeMeta> = new Map([
@@ -305,6 +305,18 @@ function teamCallRows(): ItemDto[] {
       'failed',
       null,
     ),
+    row(
+      45,
+      'call_result',
+      {
+        callId: 'call-4',
+        calleeNodeId: 'engineer',
+        status: 'error',
+        error:
+          "CALLEE_FAILED[crashed]: Cursor does not trust the folder /Users/me/My Work/acme-web yet, so it did not start there. To allow it, run cd '/Users/me/My Work/acme-web' && cursor-agent in Terminal, choose to trust the folder, then try again here.",
+      },
+      'manager',
+    ),
     ...call(
       5,
       'Draft the release notes',
@@ -338,6 +350,32 @@ export const TeamActivityOpened: Story = {
     await userEvent.click(
       within(canvasElement).getByRole('button', {
         name: /regression test for the double charge/i,
+      }),
+    );
+  },
+};
+
+/** A failed call: its row opened, and the same ending in its whole conversation. */
+export const FailedCall: Story = {
+  args: { block: pooledBlock() },
+  render: () => (
+    <div className="flex flex-col gap-6">
+      <CallActivityBlock
+        blocks={teamActivityBlocks().filter(
+          (block) => block.status === 'failed',
+        )}
+        nodes={teamNodes}
+      />
+      <TranscriptItem
+        item={teamCallRows().find((item) => item.kind === 'call_result')!}
+        nodes={teamNodes}
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole('button', {
+        name: /run the safari e2e suite/i,
       }),
     );
   },

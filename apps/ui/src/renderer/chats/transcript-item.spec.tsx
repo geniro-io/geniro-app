@@ -166,21 +166,30 @@ describe('TranscriptItem — agent-call rows', () => {
     expect(container.textContent).not.toContain('the answer');
   });
 
-  it('renders an error call_result via the error bubble with the envelope error', () => {
+  it('says why a call failed in plain words, the raw error behind Details', () => {
     render(
       <TranscriptItem
         item={item('call_result', {
           callId: 'call-1',
           calleeNodeId: 'helper',
           status: 'error',
-          error: 'CALLEE_FAILED: exit 1',
+          error: 'CALLEE_FAILED[crashed]: the folder is not trusted',
         })}
       />,
     );
     const el = container.querySelector('[data-role="error"]');
-    expect(el).not.toBeNull();
     expect(el?.textContent).toContain('call failed ← helper');
-    expect(el?.textContent).toContain('CALLEE_FAILED: exit 1');
+    expect(el?.textContent).toContain('the folder is not trusted');
+    expect(el?.textContent).not.toContain('CALLEE_FAILED');
+
+    act(() =>
+      el
+        ?.querySelector<HTMLButtonElement>('[data-slot="call-failure-details"]')
+        ?.click(),
+    );
+    expect(
+      el?.querySelector('[data-slot="call-failure-detail"]')?.textContent,
+    ).toBe('CALLEE_FAILED[crashed]: the folder is not trusted');
   });
 
   it('renders await_collected as NOTHING — broker pickup bookkeeping is not a message', () => {

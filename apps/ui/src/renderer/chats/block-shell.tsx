@@ -552,7 +552,7 @@ export function BlockRequest({
 }
 
 /** Success is claimed only by work that succeeded: anything else is framed without it. */
-function resultAccent(status: BlockStatus): string {
+export function resultAccent(status: BlockStatus): string {
   switch (status) {
     case 'done':
       return 'bg-success/5 border border-success/40';

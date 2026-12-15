@@ -16,6 +16,7 @@ import type { ModelVocabularyStore } from '../../services/model-vocabulary.store
 import { adapterQuestionOf } from '../../utils/card-questions';
 import { asNumber, asRecord, asString } from '../../utils/json-util';
 import { ModelVocabularyCache } from '../../utils/model-vocabulary-cache';
+import { isOwnWorkFolder } from '../../utils/own-work-folders';
 import {
   isPlainSessionId,
   SESSION_ID_INVALID_MESSAGE,
@@ -193,10 +194,7 @@ import {
   readCursorDelegateEnding,
 } from './utils/cursor-delegate-transcript.utils';
 import { cursorDelegateWakePrompt } from './utils/cursor-delegate-wake.utils';
-import {
-  cursorFolderRefusal,
-  isGeniroFolder,
-} from './utils/cursor-folder-trust.utils';
+import { cursorFolderRefusal } from './utils/cursor-folder-trust.utils';
 import {
   readCursorMcpToolCall,
   readCursorMcpToolResult,
@@ -288,7 +286,7 @@ export interface CursorAcpAdapterOptions extends AgentAdapterOptions {
   sessionStoreDir?: string;
   /** The user's home, for reading their `cli-config.json` (test seam). */
   homeDir?: string;
-  /** Geniro's data folder: a turn inside it runs in a folder the CLI is told to trust. */
+  /** Geniro's data folder, whose work folders the CLI is told to trust. */
   userDataDir?: string;
   /**
    * Where handshake replies survive a daemon restart — see
@@ -2459,7 +2457,7 @@ export class CursorAcpAdapter extends AgentAdapter {
   /** The server's argv for a session in `cwd`: only a folder Geniro made is trusted unasked. */
   private acpArgsIn(cwd: string): string[] {
     const { userDataDir } = this.cursorOptions;
-    return userDataDir !== undefined && isGeniroFolder(cwd, userDataDir)
+    return userDataDir !== undefined && isOwnWorkFolder(cwd, userDataDir)
       ? [...CURSOR_TRUSTED_ACP_ARGS]
       : [...CURSOR_ACP_ARGS];
   }

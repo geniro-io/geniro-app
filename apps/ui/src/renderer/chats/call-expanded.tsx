@@ -20,9 +20,12 @@ import {
 import {
   BlockRequest,
   BlockResult,
+  resultAccent,
   SectionLabel,
   useWorkFold,
 } from './block-shell';
+import { callErrorOf } from './call-error';
+import { ErrorReason } from './error-reason';
 import { formatElapsed } from './live-row';
 import { formatAgo, formatDateTime } from './relative-time';
 import { settlesOnContinuation, teamPassStatus } from './settled-status';
@@ -394,12 +397,15 @@ function CallExchange({
   callee,
   brief,
   result,
+  failure,
   children,
 }: {
   blockId: string;
   callee: string;
   brief: string;
   result: string;
+  /** Why the call failed, as its caller was told; undefined when it did not. */
+  failure: string | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
@@ -419,6 +425,22 @@ function CallExchange({
           status="done"
           memoryKey={`call:${blockId}:result`}
         />
+      )}
+      {failure === undefined ? null : (
+        <div data-slot="call-failed">
+          <SectionLabel>Why it failed</SectionLabel>
+          <div
+            className={cn(
+              'flex min-w-0 flex-wrap gap-y-[4px] rounded-lg px-3 py-2.5 text-[11px] leading-relaxed whitespace-pre-wrap text-foreground',
+              resultAccent('error'),
+            )}>
+            <ErrorReason
+              error={callErrorOf(failure)}
+              slot="call-failure"
+              memoryKey={`call:${blockId}:failure`}
+            />
+          </div>
+        </div>
       )}
     </>
   );
@@ -540,7 +562,12 @@ export function CallRecentMessages({
   const lastOutputAt = callBlockLastOutputAt(block);
   const ownSteps = host === null ? ownStepsOf(block.entries) : [];
   return (
-    <CallExchange blockId={block.id} callee={callee} brief={ask} result={final}>
+    <CallExchange
+      blockId={block.id}
+      callee={callee}
+      brief={ask}
+      result={final}
+      failure={block.status === 'failed' ? block.failure : undefined}>
       {host === null ? (
         <CallSteps
           steps={latestSteps(ownSteps, final)}

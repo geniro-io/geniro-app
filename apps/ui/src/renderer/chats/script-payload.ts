@@ -101,35 +101,6 @@ export function readScriptAnswer(text: string): ScriptAnswer | null {
   };
 }
 
-/** The code the broker puts ahead of a call's reason, for agents to branch on. */
-const CALL_ERROR_CODE = /^[A-Z][A-Z_]+(?:\[[a-z_]+\])?: /;
-
-/**
- * Why an agent call failed, out of the JSON envelope its tool answers with,
- * or null for a message that is no such envelope.
- *
- * TWIN PARSER: the `error` arm of `CallEnvelope` in
- * `apps/daemon/src/v1/teams/teams.types.ts` and `calleeFailedEnvelopeError` in
- * `apps/daemon/src/v1/teams/utils/callee-failure.ts`.
- */
-export function callFailureReason(message: string): string | null {
-  if (!message.startsWith('{')) {
-    return null;
-  }
-  let value: unknown;
-  try {
-    value = JSON.parse(message);
-  } catch {
-    return null;
-  }
-  const envelope = recordOf(value);
-  if (envelope?.status !== 'error' || typeof envelope.error !== 'string') {
-    return null;
-  }
-  const reason = envelope.error.replace(CALL_ERROR_CODE, '').trim();
-  return reason === '' ? null : reason;
-}
-
 function failureOf(value: unknown): ScriptFailure | null {
   const record = recordOf(value);
   if (record === null || typeof record.kind !== 'string') {

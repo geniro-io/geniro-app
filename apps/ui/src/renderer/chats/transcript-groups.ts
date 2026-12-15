@@ -14,6 +14,7 @@ import {
   readActionOutcome,
   readActionPayload,
 } from './action-payload';
+import { callErrorOf } from './call-error';
 import { readableCallTitle } from './call-title';
 import type { MemberCallWait } from './call-waits';
 import { answeredCardOf } from './card-answer-payload';
@@ -374,6 +375,11 @@ export interface CallBlockEntry {
    * what the next ask was answering.
    */
   result: string | null;
+  /**
+   * The error the LATEST call ended with, as its caller was handed it, code and
+   * all; absent unless it failed and a loaded row says why.
+   */
+  failure?: string;
   /**
    * The daemon has said the LATEST call's callee stopped producing: since
    * when, and the tool call it went silent in. Null while it has not.
@@ -1970,6 +1976,8 @@ export function subagentNamed(block: SubagentBlockEntry): boolean {
  * never entered: it has a card and a spinner of its own, and its words are not
  * the callee's.
  *
+ * A call that FAILED says why instead: its last words do not tell that.
+ *
  * Null when the callee has not spoken yet, and never the caller's own ask: that
  * is what the block was ASKED, not where it has got to, and the header already
  * names both ends of the call. A block with no summary is one whose header's
@@ -1997,6 +2005,13 @@ function summaryOf(
 ): { text: string; row: ChatItem | null } | null {
   if (block.result !== null) {
     return { text: block.result, row: null };
+  }
+  if (
+    block.status === 'failed' &&
+    block.failure !== undefined &&
+    !block.calleeWorking
+  ) {
+    return { text: callErrorOf(block.failure).text, row: null };
   }
   if (block.quietSinceWake === true) {
     return null;
@@ -4596,6 +4611,20 @@ function buildCallBlock(
   return block;
 }
 
+/** What a failed call's caller was told, else what the callee's own error row says. */
+function failureIn(
+  rows: readonly ChatItem[],
+  settle: ChatItem | null,
+): string | null {
+  const own = rows.findLast(
+    (row) => row.kind === 'error' && subagentIdOf(row) === null,
+  );
+  return (
+    payloadString(settle?.payload, 'error') ??
+    payloadString(own?.payload, 'message')
+  );
+}
+
 function foldCallBlock(
   callId: string,
   shell: CallShell,
@@ -4727,6 +4756,7 @@ function foldCallBlock(
         payloadString(item.payload, 'status') === 'ok'
       ),
   );
+  const failure = status === 'failed' ? failureIn(inner, settle) : null;
   const handOff = latestPoolHandOff(shell);
   const handOffMessage = payloadString(handOff?.payload, 'message');
   const member = callMemberOf(shell, settle, handOff);
@@ -4756,6 +4786,7 @@ function foldCallBlock(
     ...(folder !== null ? { folder } : {}),
     status,
     result,
+    ...(failure !== null ? { failure } : {}),
     stalled:
       stall === null
         ? null

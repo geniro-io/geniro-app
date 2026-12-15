@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import {
   mkdir,
   mkdtemp,
@@ -15,6 +16,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createPracticeFolder,
+  PRACTICE_DIR_NAME,
+  PRACTICE_SAMPLE_FOLDER_NAME,
   practiceFolderNames,
   practiceFolderPath,
   removePracticeFolder,
@@ -157,5 +160,24 @@ describe('the practice folder', () => {
       await removePracticeFolder(userData, async () => [`${dir}-copy`]),
     ).toBe('removed');
     await expect(stat(dir)).rejects.toThrow();
+  });
+});
+
+describe('the practice folder the daemon knows as geniro’s own', () => {
+  it('is the one main makes', () => {
+    const daemon = readFileSync(
+      join(
+        __dirname,
+        '../../../daemon/src/v1/agents/utils/own-work-folders.ts',
+      ),
+      'utf8',
+    );
+
+    expect(daemon).toContain(
+      `export const PRACTICE_DIR_NAME = '${PRACTICE_DIR_NAME}';`,
+    );
+    expect(daemon).toContain(
+      `export const PRACTICE_SAMPLE_FOLDER_NAME = '${PRACTICE_SAMPLE_FOLDER_NAME}';`,
+    );
   });
 });

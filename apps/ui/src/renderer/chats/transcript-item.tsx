@@ -12,6 +12,7 @@ import {
 import { AnswerLabel } from './answer-label';
 import { messageAttachments } from './attachment-payload';
 import { CallAnswerPairsContext } from './call-answers';
+import { callErrorOf } from './call-error';
 import { CliLoginContext, type RowAccount } from './cli-login-context';
 import { compactionDetail } from './compaction-payload';
 import { DisclosureRow } from './disclosure-row';
@@ -21,6 +22,7 @@ import {
   errorRecoveryOf,
   errorReportText,
 } from './error-payload';
+import { ErrorReason } from './error-reason';
 import { isGeniroCardKind } from './geniro-tool';
 import { KeychainErrorRow } from './keychain-error-row';
 import {
@@ -737,8 +739,14 @@ export const TranscriptItem = memo(function TranscriptItem({
       }
       return (
         <MessageBubble variant="error" role={tag(`✗ call failed ← ${callee}`)}>
-          <div className="whitespace-pre-wrap break-words">
-            {payloadString(item.payload, 'error') ?? 'call failed'}
+          <div className="flex min-w-0 flex-wrap gap-y-[4px] whitespace-pre-wrap">
+            <ErrorReason
+              error={callErrorOf(
+                payloadString(item.payload, 'error') ?? 'call failed',
+              )}
+              slot="call-failure"
+              memoryKey={`call-failure:${item.id}`}
+            />
           </div>
         </MessageBubble>
       );

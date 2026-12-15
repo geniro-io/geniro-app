@@ -1311,6 +1311,43 @@ describe('groupTranscript', () => {
       expect(callBlockSummary(block)).toBe('second thought');
     });
 
+    /** A call whose callee said something, then failed. */
+    const failedCall = (...after: ChatItem[]): CallBlockEntry =>
+      callBlockOf([
+        item('call_started', { callId: 'call-1', calleeNodeId: 'poet' }),
+        item('status', { status: 'running', callId: 'call-1' }, 'poet'),
+        item('message', { text: 'reading', callId: 'call-1' }, 'poet'),
+        item('error', { message: 'its own error', callId: 'call-1' }, 'poet'),
+        item('status', { status: 'failed', callId: 'call-1' }, 'poet'),
+        ...after,
+      ]);
+
+    it('is why the call failed, as its caller was told, without the code', () => {
+      const block = failedCall(
+        item('call_result', {
+          callId: 'call-1',
+          calleeNodeId: 'poet',
+          status: 'error',
+          error: 'CALLEE_FAILED[crashed]: the folder is not trusted',
+        }),
+      );
+      expect(block.status).toBe('failed');
+      expect(callBlockSummary(block)).toBe('the folder is not trusted');
+    });
+
+    it('is the callee’s own error while no result row of a failed call is loaded', () => {
+      expect(callBlockSummary(failedCall())).toBe('its own error');
+    });
+
+    it('is the callee’s words again once it carries on after its call failed', () => {
+      const block = failedCall(
+        item('status', { status: 'running', callId: 'call-1' }, 'poet'),
+        item('message', { text: 'trying again', callId: 'call-1' }, 'poet'),
+      );
+      expect(block.calleeWorking).toBe(true);
+      expect(callBlockSummary(block)).toBe('trying again');
+    });
+
     it('takes no words from a sub-agent of the callee', () => {
       const block = callBlockOf([
         item('call_started', {

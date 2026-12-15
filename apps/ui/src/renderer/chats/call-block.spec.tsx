@@ -528,6 +528,55 @@ describe('CallBlock', () => {
     }
   });
 
+  it('says why a failed call failed on its shut row, and opened with the raw error behind Details', () => {
+    const raw = 'CALLEE_FAILED[crashed]: the folder is not trusted';
+    const [block] = groupTranscript([
+      item(
+        'call_started',
+        { callId: 'call-1', calleeNodeId: 'poet', mode: 'sync' },
+        'orch',
+      ),
+      item('status', { status: 'running', callId: 'call-1' }, 'poet'),
+      item('status', { status: 'failed', callId: 'call-1' }, 'poet'),
+      item(
+        'call_result',
+        {
+          callId: 'call-1',
+          calleeNodeId: 'poet',
+          status: 'error',
+          error: raw,
+        },
+        'orch',
+      ),
+    ]);
+    act(() =>
+      root.render(
+        <TranscriptEntryView entry={block as CallBlockEntry} nodes={NODES} />,
+      ),
+    );
+    expect(stateWords()).toBe('Failed');
+    expect(
+      container.querySelector('[data-slot="block-summary"]')?.textContent,
+    ).toBe('the folder is not trusted');
+
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="work-row-toggle"]')!
+        .click(),
+    );
+    const failure = container.querySelector('[data-slot="call-failed"]');
+    expect(failure?.textContent).toContain('the folder is not trusted');
+    expect(container.textContent).not.toContain('CALLEE_FAILED');
+    act(() =>
+      failure
+        ?.querySelector<HTMLButtonElement>('[data-slot="call-failure-details"]')
+        ?.click(),
+    );
+    expect(
+      failure?.querySelector('[data-slot="call-failure-detail"]')?.textContent,
+    ).toBe(raw);
+  });
+
   it('a CONTINUED conversation is one card: each ask drawn as a brief, in order, and the shut line is the newest call’s', () => {
     // One Poet conversation continued once through `thread` — reported as two
     // cards reading like two Poets at work.
@@ -3784,6 +3833,43 @@ describe("a call's whole conversation", () => {
     expect(text.lastIndexOf(reason)).toBeLessThan(
       text.lastIndexOf('Member two speaks'),
     );
+  });
+
+  it('prints why the call failed, never the code the broker put ahead of it', () => {
+    const [block] = groupTranscript([
+      item(
+        'call_started',
+        { callId: 'call-1', calleeNodeId: 'poet', message: 'Write.' },
+        'orch',
+      ),
+      item('status', { status: 'failed', callId: 'call-1' }, 'poet'),
+      item(
+        'call_result',
+        {
+          callId: 'call-1',
+          calleeNodeId: 'poet',
+          status: 'error',
+          error: 'CALLEE_FAILED[crashed]: the folder is not trusted',
+        },
+        'orch',
+      ),
+    ]);
+    if (block?.type !== 'call-block') {
+      throw new Error('expected a call block');
+    }
+    renderBlock(
+      block,
+      loader({
+        loading: false,
+        failed: false,
+        hasOlder: false,
+        oldestSeq: null,
+      }),
+    );
+    expect(
+      container.querySelector('[data-slot="call-failure"]')?.textContent,
+    ).toBe('the folder is not trusted Details');
+    expect(container.textContent).not.toContain('CALLEE_FAILED');
   });
 
   it('offers a retry after a failed read, and asks nothing by itself', () => {

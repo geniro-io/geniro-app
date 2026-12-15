@@ -465,6 +465,15 @@ describe('CursorAcpAdapter spawn', () => {
       expect(argsIn(project, data)).toEqual(['acp']);
     });
 
+    it('leaves a folder somebody made inside Geniro’s data folder to the user', () => {
+      const data = mkdtempSync(join(tmpdir(), 'geniro-data-spec-'));
+      dirs.push(data);
+      const handMade = join(data, 'userput');
+      mkdirSync(handMade);
+
+      expect(argsIn(handMade, data)).toEqual(['acp']);
+    });
+
     it('reads the command list in a trusted throwaway folder, under a data dir of its own', async () => {
       const { spawn, captured, child } = fakeSpawn();
       const profileDir = mkdtempSync(join(tmpdir(), 'cursor-profiles-spec-'));

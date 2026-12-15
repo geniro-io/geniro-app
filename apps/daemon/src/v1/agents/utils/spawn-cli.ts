@@ -2361,7 +2361,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
     // Ending with its process already told to go (a chat's Stop closes the
     // session): what the CLI still holds queued goes with it, so it is said
     // ahead of the terminal, where every owner matches it.
-    if (groupKilled || turn.heldFollowUps.length > 0) {
+    if (processLeaving || turn.heldFollowUps.length > 0) {
       emitUntakenFollowUps(turn);
     }
     if (opts.stdinLifetime === 'turn') {
@@ -4306,14 +4306,14 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
   }
 
   /**
-   * The group has been told to go — set before the signal, so a terminal the
-   * CLI still prints on its way out (claude answers an interrupt in ~25 ms,
-   * inside the SIGTERM's window) knows the follow-ups it never took die with it
+   * The process serves nothing past this turn — set before the signal, and as
+   * a close starts waiting for the turn's own end, so a terminal the CLI still
+   * prints knows the follow-ups it never took die with it
    * ({@link emitUntakenFollowUps}).
    */
-  let groupKilled = false;
+  let processLeaving = false;
   const killGroup = (): void => {
-    groupKilled = true;
+    processLeaving = true;
     terminator.terminate();
   };
 
@@ -4924,14 +4924,15 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
       if (turn) {
         turn.cancelRequested = true;
       }
-      // A driver that learns a delivered message's fate only from the turn's
-      // own end gets that end before the signal — bounded, and the process
-      // goes either way.
+      // A driver that learns something only from the turn's own end
+      // (`closeGraceMs`) gets that end before the signal — bounded, and the
+      // process goes either way.
       const grace =
         turn && !turn.terminalEmitted
           ? (turn.options.closeGraceMs?.() ?? 0)
           : 0;
       if (turn && grace > 0) {
+        processLeaving = true;
         const deadline = setTimeout(killGroup, grace);
         void turn.done.then(() => {
           clearTimeout(deadline);

@@ -2513,6 +2513,14 @@ export const CLAUDE_LIVE_COST_ASK_INTERVAL_MS = 15_000;
  */
 export const CLAUDE_LIVE_COST_REPLY_TIMEOUT_MS = 30_000;
 
+/**
+ * How long closing the session waits for a STOPPED turn's `result` line, whose
+ * total is the only full reading of what the turn spent: a poll is up to
+ * {@link CLAUDE_LIVE_COST_ASK_INTERVAL_MS} behind it. claude prints that line
+ * ~25 ms after the interrupt, so this bounds only a CLI that never does.
+ */
+export const CLAUDE_STOP_CLOSE_GRACE_MS = 1000;
+
 // ---------------------------------------------------------------------------
 // The command list, with the sentences beside it
 // ---------------------------------------------------------------------------

@@ -4202,9 +4202,9 @@ export interface TurnDriver {
   onQuiet?(): AgentEvent[] | null;
   /**
    * How long closing the session should let a STOPPED turn finish before the
-   * process is signalled — for a driver that will only learn a delivered
-   * message's fate from the turn's own end (codex's steer). 0 or undefined =
-   * signal at once.
+   * process is signalled — for a driver that will only learn something from the
+   * turn's own end: a delivered message's fate (codex's steer), what the turn
+   * spent (claude's `result` line). 0 or undefined = signal at once.
    */
   closeGraceMs?(): number;
   /** Map one parsed stdout line to zero or more normalized events. */

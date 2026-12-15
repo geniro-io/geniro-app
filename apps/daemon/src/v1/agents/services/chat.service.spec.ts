@@ -1278,6 +1278,13 @@ async function finishTurn(agent: {
   await drain();
 }
 
+/** The payload of every assistant message row, oldest first. */
+function assistantMessages(itemDao: FakeItemDao): Record<string, unknown>[] {
+  return itemDao.items
+    .filter((item) => item.kind === 'message' && item.role === 'assistant')
+    .map((item) => JSON.parse(item.payload) as Record<string, unknown>);
+}
+
 async function drain(): Promise<void> {
   for (let i = 0; i < 5; i += 1) {
     await tick();
@@ -14536,6 +14543,70 @@ describe('ChatService — approval modes (parity M1)', () => {
       .map((i) => JSON.parse(i.payload) as Record<string, unknown>)
       .filter((p) => p.partial === true);
     expect(partials).toEqual([{ text: 'half a thou', partial: true }]);
+  });
+
+  it('keeps the words of a message Stop cut off, as one partial row', async () => {
+    const { service, claude, itemDao, deltas } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await service.sendMessage(run.id, 'hi');
+    claude.emit({ type: 'text_delta', text: 'half a thou' });
+    await drain();
+    // The interrupted CLI still has its last lines to print.
+    claude.handles[0]?.cancel.mockImplementation(() => undefined);
+
+    await service.cancel(run.id);
+    claude.emit({ type: 'turn_cancelled' });
+    claude.finish();
+    await drain();
+
+    expect(assistantMessages(itemDao)).toEqual([
+      { text: 'half a thou', partial: true },
+    ]);
+    expect(deltas.at(-1)).toMatchObject({ text: '' });
+  });
+
+  it('adds no partial row beside the message the CLI itself wrote after Stop', async () => {
+    const { service, claude, itemDao } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await service.sendMessage(run.id, 'hi');
+    claude.emit({ type: 'text_delta', text: 'half a thou' });
+    await drain();
+    // The interrupted CLI still has its last lines to print.
+    claude.handles[0]?.cancel.mockImplementation(() => undefined);
+
+    await service.cancel(run.id);
+    claude.emit({ type: 'text', text: 'half a thou' });
+    claude.emit({ type: 'turn_cancelled' });
+    claude.finish();
+    await drain();
+
+    expect(assistantMessages(itemDao)).toEqual([{ text: 'half a thou' }]);
+  });
+
+  it('keeps the words of a continuation Stop cut off between turns, and what it has spent on screen', async () => {
+    const { service, claude, itemDao, deltas } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await service.sendMessage(run.id, 'hi');
+    await finishTurn(claude);
+    const process = claude.sessions[0];
+    process?.onBetweenTurnEvent?.({ type: 'cost_progress', costUsd: 3 });
+    process?.onBetweenTurnEvent?.({
+      type: 'text_delta',
+      text: 'the report says',
+    });
+    await drain();
+
+    await service.cancel(run.id);
+    await drain();
+
+    expect(assistantMessages(itemDao)).toEqual([
+      { text: 'the report says', partial: true },
+    ]);
+    expect(itemDao.items.map((item) => item.kind).slice(-2)).toEqual([
+      'message',
+      'turn_cancelled',
+    ]);
+    expect(deltas.at(-1)).toMatchObject({ text: '', spentCostUsd: 3 });
   });
 
   it('flushes nothing when every streamed word already became durable', async () => {

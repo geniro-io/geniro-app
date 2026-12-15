@@ -19,6 +19,7 @@ import {
   CLAUDE_MCP_READY_STALL_MS,
   CLAUDE_MCP_RECONNECT_FAILED_MESSAGE,
   CLAUDE_MCP_RECONNECTED_MESSAGE,
+  CLAUDE_STOP_CLOSE_GRACE_MS,
 } from './claude.const';
 import type { ClaudeDelegateSettler } from './utils/claude-delegate-spend.utils';
 import {
@@ -682,6 +683,23 @@ export class ClaudeTurnDriver implements TurnDriver {
   /** The CLI said it cannot answer — stop asking for the life of the process. */
   private costRefused = false;
   private sessionId: string | null = null;
+  /** A Stop's interrupt is out, and the `result` line it ends on is not in. */
+  private stopping = false;
+
+  /**
+   * The adapter writes the interrupt itself. The cost question goes ahead of
+   * it: its answer stands in when the CLI never prints the `result` line.
+   */
+  buildInterruptPayload(): undefined {
+    this.stopping = true;
+    if (this.costBaseline !== null && !this.costRefused) {
+      this.askCost('live');
+    }
+  }
+
+  closeGraceMs(): number {
+    return this.stopping ? CLAUDE_STOP_CLOSE_GRACE_MS : 0;
+  }
 
   onSpendRecorded(costUsd: number): void {
     this.costReported = false;
@@ -708,6 +726,9 @@ export class ClaudeTurnDriver implements TurnDriver {
    */
   private trackCost(obj: unknown): AgentEvent[] {
     const line = asRecord(obj);
+    if (line?.type === 'result') {
+      this.stopping = false;
+    }
     if (!line || this.costRefused) {
       return [];
     }

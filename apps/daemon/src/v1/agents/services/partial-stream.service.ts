@@ -1042,6 +1042,21 @@ export class PartialStreamService {
   }
 
   /**
+   * {@link retire}, handing back the words it drops — for an ending that files
+   * them while the owner's spend is still on no row, which {@link takeTail}
+   * would take down too.
+   */
+  retireText(
+    runId: string,
+    ownerKey: string,
+    memberId: string | null,
+  ): string | null {
+    const text = this.tails.get(runId)?.get(ownerKey)?.text ?? '';
+    this.retire(runId, ownerKey, memberId);
+    return text === '' ? null : text;
+  }
+
+  /**
    * Whatever an owner streamed but never got a durable item for — the text to
    * persist as ONE partial-flagged message when a turn cancels or fails. The
    * tail is consumed, so a second call yields nothing and the flush can never

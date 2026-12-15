@@ -11,6 +11,7 @@ import {
   CLAUDE_MCP_READY_STALL_MS,
   CLAUDE_MCP_RECONNECT_FAILED_MESSAGE,
   CLAUDE_MCP_RECONNECTED_MESSAGE,
+  CLAUDE_STOP_CLOSE_GRACE_MS,
 } from './claude.const';
 import { ClaudeTurnDriver } from './claude-turn.driver';
 import {
@@ -1303,6 +1304,34 @@ describe('what a running turn has cost so far', () => {
     expect(driver.onMessage(costReply(lastId(), 61))).toEqual([
       { type: 'cost_progress', costUsd: 1 },
     ]);
+  });
+
+  it('asks for the newest figure as a Stop goes out, inside the interval too', () => {
+    const { driver, asks, lastId } = costing();
+    driver.onMessage(init);
+    driver.onMessage(costReply(lastId(), 0));
+    driver.onMessage(assistant);
+    driver.onMessage(costReply(lastId(), 7));
+
+    driver.buildInterruptPayload();
+
+    expect(asks()).toHaveLength(3);
+    expect(driver.onMessage(costReply(lastId(), 14))).toEqual([
+      { type: 'cost_progress', costUsd: 14 },
+    ]);
+  });
+
+  it('asks for a grace only from a Stop to the result line it ends on', () => {
+    const { driver, lastId } = costing();
+    driver.onMessage(init);
+    driver.onMessage(costReply(lastId(), 0));
+    expect(driver.closeGraceMs()).toBe(0);
+
+    driver.buildInterruptPayload();
+    expect(driver.closeGraceMs()).toBe(CLAUDE_STOP_CLOSE_GRACE_MS);
+
+    driver.onMessage(result(14));
+    expect(driver.closeGraceMs()).toBe(0);
   });
 
   it('drops an answer that arrives after its turn closed', () => {

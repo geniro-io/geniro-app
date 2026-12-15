@@ -473,7 +473,7 @@ describe('TaskCard — the state mark', () => {
     expect(el.getAttribute('aria-label')).toContain('its thread: new reply');
   });
 
-  it("keeps Can't start, with its reason, beside a failed turn nobody has opened", () => {
+  it("keeps Can't start, with its reason, beside a failed turn", () => {
     const el = card({}, { cannotStart: 'waits on GEN-2', wait: 'failed' });
 
     expect(el.textContent).toContain("Can't start");

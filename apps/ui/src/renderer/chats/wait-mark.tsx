@@ -49,8 +49,8 @@ const UNSEEN_DOT: Record<
     tone: 'bg-attention',
   },
   failed: {
-    title: 'Turn failed, not opened since',
-    label: 'turn failed, not seen yet',
+    title: 'Turn failed',
+    label: 'turn failed',
     tone: 'bg-destructive',
   },
 };

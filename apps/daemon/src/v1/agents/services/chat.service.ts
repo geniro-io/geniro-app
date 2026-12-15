@@ -4740,11 +4740,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // A kept process can be running a continuation with no registered turn,
     // or waiting for a delegate to wake it. Stop must end that work too.
     this.closeStoppedSession(runId);
-    await this.persistPartialTail(
-      em,
-      runId,
-      this.partials.retireText(runId, SINGLE_AGENT_NODE, null),
-    );
+    await this.fileUnfinishedMessage(em, runId);
     const writingStatus = this.statusWrites.get(runId);
     if (writingStatus) {
       // An off-turn write can already be in the database when Stop closes
@@ -4816,6 +4812,23 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         `run ${runId} partial-text flush failed: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
+  }
+
+  /**
+   * File the live tail ahead of an ending. The row lands before the live copy
+   * goes, so the words never leave the screen, and the owner's spend stays up:
+   * the ending's own row is what takes it down.
+   */
+  private async fileUnfinishedMessage(
+    em: EntityManager,
+    runId: string,
+  ): Promise<void> {
+    await this.persistPartialTail(
+      em,
+      runId,
+      this.partials.tailText(runId, SINGLE_AGENT_NODE),
+    );
+    this.partials.retire(runId, SINGLE_AGENT_NODE, null);
   }
 
   private ownsSession(runId: string, session: AgentSession | null): boolean {
@@ -9227,11 +9240,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             const ending = terminalStatus(event);
             if (ending !== null && ending !== 'completed') {
               // Ahead of the ending's own row: the words came first.
-              await this.persistPartialTail(
-                em,
-                runId,
-                this.partials.retireText(runId, SINGLE_AGENT_NODE, null),
-              );
+              await this.fileUnfinishedMessage(em, runId);
             }
             if (ending !== null) {
               // Consumed by whichever terminal this turn ends on, so a Stop

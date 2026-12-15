@@ -1041,19 +1041,9 @@ export class PartialStreamService {
     }
   }
 
-  /**
-   * {@link retire}, handing back the words it drops — for an ending that files
-   * them while the owner's spend is still on no row, which {@link takeTail}
-   * would take down too.
-   */
-  retireText(
-    runId: string,
-    ownerKey: string,
-    memberId: string | null,
-  ): string | null {
-    const text = this.tails.get(runId)?.get(ownerKey)?.text ?? '';
-    this.retire(runId, ownerKey, memberId);
-    return text === '' ? null : text;
+  /** The words an owner is streaming, left on the plane; null when none. */
+  tailText(runId: string, ownerKey: string): string | null {
+    return this.tails.get(runId)?.get(ownerKey)?.text || null;
   }
 
   /**

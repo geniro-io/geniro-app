@@ -556,9 +556,8 @@ export function Tasks({
     [apis, activeByTask],
   );
   const cannotStartById = useMemo(
-    () =>
-      new Map((board.queue?.blocked ?? []).map((row) => [row.id, row.reason])),
-    [board.queue],
+    () => new Map(board.blocked.map((row) => [row.id, row.reason])),
+    [board.blocked],
   );
   const cannotStartOf = useLatestCallback(
     (task: TaskDto): string | null => cannotStartById.get(task.id) ?? null,

@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   type ActiveTask,
+  type BlockedTask,
   type CreateProjectDto,
   type CreateTaskDto,
   type ProjectDto,
@@ -16,6 +17,7 @@ import type { DaemonApis } from '../daemon-api';
 import { describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useAutopilotLimitLapse } from '../projects/use-autopilot-limit-lapse';
+import { useProjectQueues } from '../projects/use-project-queues';
 import type { NewTaskAttachments } from './new-task-dialog';
 import { RETRY_READ_SLACK_MS, soonestRetryInMs } from './queue-holds';
 import {
@@ -30,6 +32,9 @@ const NOTHING_STAGED: NewTaskAttachments = {
   files: [],
   uploads: [],
 };
+
+const NO_PROJECT_IDS: readonly string[] = [];
+const NO_BLOCKED: BlockedTask[] = [];
 
 /**
  * The board's columns, left to right.
@@ -188,6 +193,13 @@ export interface BoardApi {
    * daemon's own answer, since `Task.runId` outlives the run it names.
    */
   activeTasks: ActiveTask[];
+  /**
+   * Every card the autopilot skips on the board on view, each with the
+   * daemon's reason: the open project's queue, or on the every-project board
+   * each project's own queue side by side — so a card is marked the same on
+   * both.
+   */
+  blocked: BlockedTask[];
   loading: boolean;
   /** The last failure, in the daemon's own words, until it is dismissed. */
   error: string | null;
@@ -331,6 +343,28 @@ export function useBoard(
 
   useAutopilotLimitLapse(projects, refreshProjects);
 
+  // The every-project board has no single queue, so it reads each project's
+  // own, the way the Projects page does (one read per project, and a project
+  // is read again only after its own change). Sorted, so a re-ordered list
+  // does not read every project again.
+  const everyProjectIds = useMemo(
+    () => projects.map((row) => row.id).sort(),
+    [projects],
+  );
+  const projectQueues = useProjectQueues(
+    apis,
+    client,
+    selectedProjectId === null ? everyProjectIds : NO_PROJECT_IDS,
+  );
+  const everyProjectBlocked = useMemo(
+    () => everyProjectIds.flatMap((id) => projectQueues.get(id)?.blocked ?? []),
+    [everyProjectIds, projectQueues],
+  );
+  const everyProjectActive = useMemo(
+    () => everyProjectIds.flatMap((id) => projectQueues.get(id)?.active ?? []),
+    [everyProjectIds, projectQueues],
+  );
+
   useEffect(() => {
     if (!client) {
       return;
@@ -398,25 +432,21 @@ export function useBoard(
     // Beside the board rather than inside it, and its failure is SWALLOWED:
     // this only decides whether a banner can count, and a board that refused
     // to draw because a count could not be read would trade the whole screen
-    // for a line of it. The every-project board has no single queue: it reads
-    // only the projects holding a card with a run, once the board says which —
-    // a run, not the In progress column, since a card continued after review
-    // or dropped in Done can still have an agent at work.
-    const readQueues = (projectIds: readonly string[]): void => {
-      void Promise.all(
-        projectIds.map((projectId) =>
-          apis.projects.readProjectQueue({ projectId }).catch(() => null),
-        ),
-      ).then((reads) => {
-        if (cancelled) {
-          return;
-        }
-        setQueue(selectedProjectId === null ? null : (reads[0] ?? null));
-        setActiveTasks(reads.flatMap((read) => read?.active ?? []));
-      });
-    };
-    if (selectedProjectId !== null) {
-      readQueues([selectedProjectId]);
+    // for a line of it. The every-project board reads no queue here
+    // (`projectQueues` above).
+    if (selectedProjectId === null) {
+      setQueue(null);
+    } else {
+      void apis.projects
+        .readProjectQueue({ projectId: selectedProjectId })
+        .catch(() => null)
+        .then((read) => {
+          if (cancelled) {
+            return;
+          }
+          setQueue(read);
+          setActiveTasks(read?.active ?? []);
+        });
     }
     // RECONCILE rather than list, and it answers with the board so this is
     // still one call. A run that settled while no window was open announced to
@@ -434,15 +464,6 @@ export function useBoard(
         setTasks(
           rows.map((row) => withEditsInFlight(row, editsInFlight.current)),
         );
-        if (selectedProjectId === null) {
-          readQueues([
-            ...new Set(
-              rows
-                .filter((row) => row.runId !== null)
-                .map((row) => row.projectId),
-            ),
-          ]);
-        }
       })
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -1150,7 +1171,11 @@ export function useBoard(
     projectsError,
     selectedProjectId,
     tasks,
-    activeTasks,
+    activeTasks: selectedProjectId === null ? everyProjectActive : activeTasks,
+    blocked:
+      selectedProjectId === null
+        ? everyProjectBlocked
+        : (queue?.blocked ?? NO_BLOCKED),
     loading,
     error,
     selectProject,

@@ -785,7 +785,7 @@ export class TasksService implements OnModuleInit {
    * re-sending it is not a conflict, and failing it would make a retried
    * request look like a lost race.
    */
-  async moveStatus(
+  moveStatus(
     taskId: string,
     move: TaskStatusMove,
     /**
@@ -794,6 +794,29 @@ export class TasksService implements OnModuleInit {
      * behind GitHub's put the boundary BEFORE the merge that set it, and the
      * re-opened card was ended again by that same merge.
      */
+    doneNoEarlierThan?: Date,
+  ): Promise<TaskWire> {
+    return this.applyMove(taskId, move, null, doneNoEarlierThan);
+  }
+
+  /**
+   * Put a card whose start failed back in the column it was pressed from, at
+   * the place it held there. {@link moveStatus} appends to the end of a
+   * column, which sent a refused card behind every card that had been waiting
+   * after it. Conditional on `move.from` exactly as `moveStatus` is.
+   */
+  moveBack(
+    taskId: string,
+    move: TaskStatusMove,
+    position: number,
+  ): Promise<TaskWire> {
+    return this.applyMove(taskId, move, position);
+  }
+
+  private async applyMove(
+    taskId: string,
+    move: TaskStatusMove,
+    position: number | null,
     doneNoEarlierThan?: Date,
   ): Promise<TaskWire> {
     const em = this.em.fork();
@@ -809,11 +832,9 @@ export class TasksService implements OnModuleInit {
       return this.wireOf(task, em);
     }
 
-    const position = await this.taskDao.nextPositionIn(
-      task.projectId,
-      move.to,
-      em,
-    );
+    const placed =
+      position ??
+      (await this.taskDao.nextPositionIn(task.projectId, move.to, em));
     const at = new Date();
     const doneAt =
       doneNoEarlierThan !== undefined && doneNoEarlierThan > at
@@ -823,7 +844,7 @@ export class TasksService implements OnModuleInit {
       taskId,
       move.from,
       move.to,
-      position,
+      placed,
       at,
       em,
       doneAt,
@@ -839,7 +860,7 @@ export class TasksService implements OnModuleInit {
     // UnitOfWork, so the row the caller is about to be handed back is only
     // correct if these follow it. Nothing flushes this fork afterwards.
     task.status = move.to;
-    task.position = position;
+    task.position = placed;
     task.updatedAt = at;
     if (move.to === 'done') {
       task.lastDoneAt = doneAt;

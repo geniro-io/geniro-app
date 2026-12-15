@@ -28,6 +28,18 @@ describe('followUpDelivery', () => {
     expect(followUpDelivery(IDLE)).toEqual({ action: 'send' });
   });
 
+  it('sends a repeat of a press straight in, whatever the agent is doing or waiting behind', () => {
+    expect(followUpDelivery({ ...WORKING, repeated: true })).toEqual({
+      action: 'send',
+    });
+    expect(
+      followUpDelivery({ ...WORKING, queued: true, repeated: true }),
+    ).toEqual({ action: 'send' });
+    expect(followUpDelivery({ ...WORKING, repeated: false }).action).toBe(
+      'queue',
+    );
+  });
+
   it('queues while the agent is producing its answer — a SYNC sub-agent included', () => {
     // A sync sub-agent is the agent's own tool call: the daemon no longer
     // announces it as background work, so nothing below is set and this is

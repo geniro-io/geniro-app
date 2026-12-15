@@ -126,7 +126,52 @@ describe('rowsShownOnCards', () => {
     expect(rowsShownOnCards(rows).has('failed')).toBe(true);
   });
 
-  it('keeps a failed start of a board card, whose card does not say it failed', () => {
+  const boardStart = () =>
+    startCall('c1', 'Billing cache', {
+      status: 'card_shown',
+      taskId: 'task-1',
+      identifier: 'GEN-4',
+    });
+
+  function whyRow(id: string, taskId = 'task-1'): ChatItem {
+    return row(
+      'system',
+      {
+        severity: 'info',
+        message: 'Could not start "Billing cache": No agent.',
+        woke: false,
+        startFailed: { taskId, title: 'Billing cache', reason: 'No agent.' },
+      },
+      id,
+    );
+  }
+
+  it('hides a board card’s failed start, its reason and its wake, under the card that shows the reason', () => {
+    const rows = [
+      ...boardStart(),
+      whyRow('why'),
+      wake('Could not start "Billing cache"', 'failed'),
+    ];
+
+    expect([...rowsShownOnCards(rows)]).toEqual(['why', 'failed']);
+  });
+
+  it('keeps one line with the reason when the start card is not loaded', () => {
+    const rows = [
+      whyRow('why'),
+      wake('Could not start "Billing cache"', 'failed'),
+    ];
+
+    expect([...rowsShownOnCards(rows)]).toEqual(['failed']);
+  });
+
+  it('keeps the reason of another card than the one loaded', () => {
+    expect(
+      rowsShownOnCards([...boardStart(), whyRow('why', 'task-2')]).has('why'),
+    ).toBe(false);
+  });
+
+  it('keeps a failed start of a board card with no reason row, whose card does not say it failed', () => {
     const rows = [
       ...startCall('c1', 'Billing cache', {
         status: 'card_shown',

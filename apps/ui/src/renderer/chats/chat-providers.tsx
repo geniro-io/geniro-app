@@ -77,6 +77,7 @@ import { RetryContext } from './retry-context';
 import { RowsShownOnCardsContext } from './rows-shown-on-cards';
 import { type RunOutcomes, RunOutcomesContext } from './run-outcome';
 import { RunStagesContext } from './stage-change-row';
+import { type StartFailures, StartFailuresContext } from './start-failures';
 import { SubagentDetailContext } from './subagent-context';
 import { TeamNoteOpenContext } from './team-note-row';
 import {
@@ -167,6 +168,8 @@ export interface TranscriptValues {
   waitingItems?: WaitingItemsStore | null;
   /** Host rows a loaded card already says — see `RowsShownOnCardsContext`. */
   rowsShownOnCards?: ReadonlySet<string>;
+  /** Why each board card's start failed — see `StartFailuresContext`. */
+  startFailures?: StartFailures;
   /** The card rows the dock draws — see `DockedCardsContext`. */
   dockedCards?: ReadonlySet<string>;
 }
@@ -474,6 +477,7 @@ export function ChatProviders({
 }
 
 const NO_THREAD_IDENTITIES: ReadonlyMap<string, ThreadIdentity> = new Map();
+const NO_START_FAILURES: StartFailures = new Map();
 const NO_ROWS_SHOWN_ON_CARDS: ReadonlySet<string> = new Set();
 const NO_DOCKED_CARDS: ReadonlySet<string> = new Set();
 
@@ -502,6 +506,7 @@ export function TranscriptContexts({
   threadReports = null,
   waitingItems = null,
   rowsShownOnCards = NO_ROWS_SHOWN_ON_CARDS,
+  startFailures = NO_START_FAILURES,
   dockedCards = NO_DOCKED_CARDS,
   children,
 }: TranscriptValues & { children: React.ReactNode }): React.JSX.Element {
@@ -538,13 +543,16 @@ export function TranscriptContexts({
                                               value={waitingItems}>
                                               <RowsShownOnCardsContext.Provider
                                                 value={rowsShownOnCards}>
-                                                <DockedCardsContext.Provider
-                                                  value={dockedCards}>
-                                                  <StandingFlagContext.Provider
-                                                    value={standingFlag}>
-                                                    {children}
-                                                  </StandingFlagContext.Provider>
-                                                </DockedCardsContext.Provider>
+                                                <StartFailuresContext.Provider
+                                                  value={startFailures}>
+                                                  <DockedCardsContext.Provider
+                                                    value={dockedCards}>
+                                                    <StandingFlagContext.Provider
+                                                      value={standingFlag}>
+                                                      {children}
+                                                    </StandingFlagContext.Provider>
+                                                  </DockedCardsContext.Provider>
+                                                </StartFailuresContext.Provider>
                                               </RowsShownOnCardsContext.Provider>
                                             </WaitingItemsContext.Provider>
                                           </ThreadReportsContext.Provider>

@@ -13,6 +13,7 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ChatService } from '../../agents/services/chat.service';
 import type { HostWakeBus } from '../../agents/services/host-wake.bus';
 import type { ProfileIdentityService } from '../../agents/services/profile-identity.service';
+import type { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import type { ProjectDao } from '../../projects/dao/project.dao';
@@ -116,6 +117,7 @@ describe('CommandCenterStartsService', () => {
     >
   >;
   let wakePublish: ReturnType<typeof vi.fn<(wake: Wake) => void>>;
+  let noticeInfo: ReturnType<typeof vi.fn<RunNoticeWriter['info']>>;
   let addToRoster: ReturnType<
     typeof vi.fn<
       (
@@ -207,6 +209,7 @@ describe('CommandCenterStartsService', () => {
         ) => void
       >();
     wakePublish = vi.fn<(wake: Wake) => void>();
+    noticeInfo = vi.fn(() => Promise.resolve(true));
     addToRoster = vi.fn(() => Promise.resolve());
     rosterThreads = vi.fn(() => Promise.resolve([]));
     listAll = vi.fn(() => Promise.resolve([project]));
@@ -265,6 +268,7 @@ describe('CommandCenterStartsService', () => {
         new CommandCenterThreadStartDao(db.em),
         profiles,
       ),
+      { info: noticeInfo } as unknown as RunNoticeWriter,
     );
   }
 
@@ -625,11 +629,38 @@ describe('CommandCenterStartsService', () => {
       expect(announcedIds()).toEqual([task.id]);
     });
 
+    it('writes why into the manager chat for the card to show, before the manager is woken', async () => {
+      const task = await seedTask({
+        startRequestedAt: new Date(),
+        startRequestedByRunId: MANAGER,
+        startApprovedAt: new Date(),
+      });
+      const reason =
+        'Project “Web”: team “Dev” settings can’t be read.\n~/overlays/dev/p1.overlay.yaml\nYAML parse error: x';
+
+      await service.failed(task.id, reason);
+
+      expect(noticeInfo).toHaveBeenCalledExactlyOnceWith(
+        MANAGER,
+        'Could not start "Billing cache": Project “Web”: team “Dev” settings can’t be read.',
+        {
+          startFailed: { taskId: task.id, title: 'Billing cache', reason },
+        },
+      );
+      expect(noticeInfo.mock.invocationCallOrder[0]).toBeLessThan(
+        wakePublish.mock.invocationCallOrder[0]!,
+      );
+      expect(wakePublish.mock.calls[0]?.[0].row.message).toBe(
+        'Could not start "Billing cache"',
+      );
+    });
+
     it('tells no one about a card that no manager is waiting on', async () => {
       const task = await seedTask({});
 
       await service.failed(task.id, 'boom');
 
+      expect(noticeInfo).not.toHaveBeenCalled();
       expect(wakePublish).not.toHaveBeenCalled();
     });
   });
@@ -763,6 +794,7 @@ describe('CommandCenterStartsService', () => {
           reason: 'no agent on the project',
         },
       ]);
+      expect(noticeInfo).not.toHaveBeenCalled();
       expect(wakePublish).not.toHaveBeenCalled();
       expect((await taskOf(task.id)).startRequestedByRunId).toBeNull();
     });

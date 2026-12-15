@@ -7460,6 +7460,7 @@ describe('Chats team runs', () => {
   describe('Trust this folder', () => {
     const untrustedFolder = {
       path: '/Users/you/shop',
+      press: 'Trust this folder',
       consequence: 'Cursor will remember this folder as trusted.',
     };
     const asks = [
@@ -7513,6 +7514,14 @@ describe('Chats team runs', () => {
     });
 
     it('starts a team lead’s refused turn again', async () => {
+      teamApi.getTeam.mockResolvedValue({
+        team: {
+          name: 'Review team',
+          members: [{ id: 'orch', agent: 'cursor-agent' }],
+          triggers: [{ kind: 'first-message', member: 'orch' }],
+          instructionBlocks: [],
+        },
+      });
       teamApi.listTeamRuns.mockResolvedValue([{ ...wfRun, status: 'failed' }]);
       api.listRunItems.mockResolvedValue([
         { ...wfItem(1, 'error', 'orch'), ...refusedTurn },

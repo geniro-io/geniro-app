@@ -2489,6 +2489,41 @@ describe('ItemDao (in-memory sqlite)', () => {
       ).toMatch(/^SEARCH i0 USING INDEX items_run_id_kind_seq_index /);
     });
 
+    it('says whether one conversation worked after a row, calls and other members left out', async () => {
+      const at = (
+        seq: number,
+        kind: ItemKind,
+        memberId: string | null,
+        inCall: string,
+      ): Promise<Item> =>
+        dao.create({
+          runId: 'run-a',
+          seq,
+          kind,
+          memberId,
+          inCall,
+          payload: '{}',
+        });
+      await at(0, 'message', 'lead', '');
+      await at(1, 'error', 'lead', '');
+      await at(2, 'system', 'lead', '');
+      await at(3, 'message', 'builder', '');
+      await at(4, 'message', 'lead', 'call-1');
+      const worked = (memberId: string | null, after = 1): Promise<boolean> =>
+        dao.hasOwnRowAfter('run-a', memberId, ['message', 'error'], after);
+
+      expect(await worked('lead')).toBe(false);
+      expect(await worked('lead', 0)).toBe(true);
+      expect(await worked(null)).toBe(false);
+      await at(5, 'message', 'lead', '');
+      await at(6, 'message', null, '');
+      expect(await worked('lead')).toBe(true);
+      expect(await worked(null)).toBe(true);
+      expect(await planOf(() => worked('lead'))).toMatch(
+        /^SEARCH i0 USING INDEX items_run_id_in_call_kind_seq_index /,
+      );
+    });
+
     it('reads the rail’s kinds through the (run, kind, seq) index and answers them in seq order', async () => {
       await insert('run-a', 0, 'message', '{"text":"a"}');
       await insert('run-a', 1, 'reasoning');

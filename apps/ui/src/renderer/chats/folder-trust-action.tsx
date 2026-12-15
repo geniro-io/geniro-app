@@ -53,10 +53,10 @@ export function FolderTrustAction({
         variant="outline"
         size="sm"
         busy={busy}
-        title={`Trust ${folder.path} and try again`}
+        title={`${folder.press} and try again`}
         onClick={press}
-        className="max-sm:h-touch max-sm:w-full max-sm:rounded-[11px] max-sm:text-[15px]">
-        Trust this folder
+        className="max-sm:h-touch max-sm:w-full max-sm:rounded-[11px] max-w-full max-sm:text-[15px]">
+        <span className="min-w-0 truncate leading-normal">{folder.press}</span>
       </Button>
       <div className="flex min-w-0 flex-1 flex-col gap-[2px] max-sm:basis-full">
         {namesFolder ? (

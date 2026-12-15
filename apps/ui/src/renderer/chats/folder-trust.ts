@@ -13,6 +13,8 @@ import { payloadString } from './transcript-payload';
  */
 export interface UntrustedFolder {
   path: string;
+  /** The button's words, naming what becomes trusted when that is wider. */
+  press: string;
   /** What trusting it changes and how to undo it, in the daemon's words. */
   consequence: string;
 }
@@ -25,10 +27,11 @@ function fieldOf(value: unknown, key: string): unknown {
 
 function readFolder(value: unknown): UntrustedFolder | null {
   const path = payloadString(value, 'path');
+  const press = payloadString(value, 'press');
   const consequence = payloadString(value, 'consequence');
-  return path === null || path === '' || consequence === null
+  return path === null || path === '' || press === null || consequence === null
     ? null
-    : { path, consequence };
+    : { path, press, consequence };
 }
 
 /** The folder a failed row says was refused, or null for any other row. */
@@ -73,6 +76,23 @@ export interface FolderTrust extends OpenRefusals {
 export const FolderTrustContext = createContext<FolderTrust | null>(null);
 
 /**
+ * The rows an agent writes when it works on a message or ends its turn. One of
+ * them after a refused turn closes it: another CLI of the agent's pool took the
+ * message, and a press would have it done twice.
+ *
+ * TWIN PARSER: `WORKED_KINDS` in
+ * `apps/daemon/src/v1/agents/utils/folder-trust.ts`.
+ */
+const WORKED_KINDS: ReadonlySet<ChatItem['kind']> = new Set([
+  'message',
+  'reasoning',
+  'tool_call',
+  'turn_complete',
+  'turn_cancelled',
+  'error',
+]);
+
+/**
  * The refusals still open in these rows, by seq ascending. `lead` is the
  * member the user's messages go to, the one whose own turn a press can start;
  * null for a chat.
@@ -96,14 +116,17 @@ export function readOpenRefusals(
       continue;
     }
     const folder = readUntrustedFolder(row);
-    if (folder === null) {
+    const callId = payloadString(row.payload, 'callId');
+    if (
+      WORKED_KINDS.has(row.kind) &&
+      callId === null &&
+      !isCallRow(row) &&
+      row.memberId === lead
+    ) {
+      turnSeq = folder === null ? null : row.seq;
       continue;
     }
-    const callId = payloadString(row.payload, 'callId');
-    if (row.kind === 'error') {
-      if (callId === null && (lead === null || row.memberId === lead)) {
-        turnSeq = row.seq;
-      }
+    if (folder === null || row.kind !== 'call_result') {
       continue;
     }
     const memberId = payloadString(row.payload, 'calleeNodeId');

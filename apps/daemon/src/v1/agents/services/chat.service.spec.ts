@@ -783,6 +783,20 @@ class FakeItemDao {
       this.items.find((row) => row.runId === runId && row.seq === seq) ?? null
     );
   }
+  async hasOwnRowAfter(
+    runId: string,
+    memberId: string | null,
+    kinds: readonly string[],
+    seq: number,
+  ): Promise<boolean> {
+    return this.items.some(
+      (row) =>
+        row.runId === runId &&
+        row.memberId === memberId &&
+        kinds.includes(row.kind) &&
+        row.seq > seq,
+    );
+  }
   async latestUserMessage(
     runId: string,
   ): Promise<Pick<Item, 'seq' | 'payload'> | null> {
@@ -7134,6 +7148,7 @@ describe('ChatService', () => {
     describe('in a folder the user trusts', () => {
       const untrustedFolder = () => ({
         path: dir,
+        press: 'Trust this folder',
         consequence: 'It will be remembered.',
       });
       /** A chat whose first message its CLI refused for the folder. */

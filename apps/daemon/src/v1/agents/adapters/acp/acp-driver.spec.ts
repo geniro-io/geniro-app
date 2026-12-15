@@ -712,7 +712,11 @@ describe('AcpSession session resume', () => {
   });
 
   it('ends the turn on a load refused for its folder, claiming no lost history and asking for no fresh session', () => {
-    const repo = { path: '/repo', consequence: 'It will be remembered.' };
+    const repo = {
+      path: '/repo',
+      press: 'Trust this folder',
+      consequence: 'It will be remembered.',
+    };
     const h = harness({
       ...resuming,
       folderRefusal: (message) =>

@@ -836,6 +836,8 @@ export interface AgentErrorDetail {
 export interface UntrustedFolder {
   /** The folder's real path — the one folder the press agrees to. */
   path: string;
+  /** The button's words, naming what becomes trusted when that is wider. */
+  press: string;
   /** What trusting it changes and how to undo it, as that CLI keeps it. */
   consequence: string;
 }

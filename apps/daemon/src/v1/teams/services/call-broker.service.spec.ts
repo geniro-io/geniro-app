@@ -10828,6 +10828,7 @@ describe('CallBroker — a later report of a settled call', () => {
 describe('a call made again in a folder the user trusted', () => {
   const untrustedFolder = {
     path: '/work/shop',
+    press: 'Trust this folder',
     consequence: 'It will be remembered.',
   };
   const refused = (): ReturnType<typeof harness> =>

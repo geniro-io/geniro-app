@@ -653,6 +653,16 @@ class FakeItemDao {
       this.items.find((row) => row.runId === runId && row.seq === seq) ?? null
     );
   }
+  async hasOwnRowAfter(
+    runId: string,
+    memberId: string | null,
+    kinds: readonly string[],
+    seq: number,
+  ): Promise<boolean> {
+    return this.ofKinds(runId, kinds).some(
+      (row) => row.memberId === memberId && row.seq > seq && !row.inCall,
+    );
+  }
   async latestUserMessage(runId: string): Promise<Item | null> {
     return (
       this.items
@@ -6249,7 +6259,11 @@ describe('TeamExecutorService — a folder the user trusts from a failed row', (
         type: 'error',
         message: 'not trusted',
         detail: {
-          untrustedFolder: { path: dir, consequence: 'It will be remembered.' },
+          untrustedFolder: {
+            path: dir,
+            press: 'Trust this folder',
+            consequence: 'It will be remembered.',
+          },
         },
       });
       turn.finish();
@@ -6281,6 +6295,48 @@ describe('TeamExecutorService — a folder the user trusts from a failed row', (
       errorCode: 'FOLDER_TRUST_STALE',
     });
     expect(claude.starts).toHaveLength(2);
+  });
+
+  it('is closed once another CLI of the lead’s pool answered the same message', async () => {
+    const { service, claude, cursor, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'team',
+      team: {
+        ...TEAM,
+        members: TEAM.members.map((one) => ({
+          ...one,
+          agent: 'cursor-agent' as const,
+          pool: [{ agent: 'claude' as const }],
+        })),
+      },
+      cwd: dir,
+      prompt: 'ship it',
+    });
+    await drain();
+    cursor.starts[0]!.emit({
+      type: 'error',
+      message: 'not trusted',
+      detail: {
+        untrustedFolder: {
+          path: dir,
+          press: 'Trust this folder',
+          consequence: 'It will be remembered.',
+        },
+      },
+    });
+    cursor.starts[0]!.finish();
+    await drain();
+    completeTurn(claude.starts[0]!, 'shipped');
+    await drain();
+    const seq = itemDao.items.find((item) => item.kind === 'error')!.seq;
+
+    await expect(service.trustFolder(run.id, seq)).rejects.toMatchObject({
+      errorCode: 'FOLDER_TRUST_STALE',
+    });
+    await drain();
+    expect(cursor.starts).toHaveLength(1);
+    expect(claude.starts).toHaveLength(1);
+    expect(userTexts(itemDao, run.id)).toEqual(['ship it']);
   });
 
   it('makes a refused call again while its run works, and only once', async () => {

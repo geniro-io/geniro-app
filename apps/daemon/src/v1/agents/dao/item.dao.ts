@@ -2386,6 +2386,30 @@ export class ItemDao extends BaseDao<Item> {
   }
 
   /**
+   * Whether a member's own conversation, or the chat's (null), holds a row of
+   * one of `kinds` after `seq`.
+   */
+  async hasOwnRowAfter(
+    runId: string,
+    memberId: string | null,
+    kinds: readonly ItemKind[],
+    seq: number,
+    txEm?: EntityManager,
+  ): Promise<boolean> {
+    const rows = await this.getRepo(txEm).find(
+      {
+        runId,
+        memberId,
+        kind: { $in: [...kinds] },
+        seq: { $gt: seq },
+        inCall: '',
+      },
+      { limit: 1, fields: ['seq'], disableIdentityMap: true },
+    );
+    return rows.length > 0;
+  }
+
+  /**
    * The newest `limit` rows of EACH of `kinds` in one run, in seq order — of a
    * kind given with `field` / `values`, only rows whose payload field holds one
    * of the values, so rows of the kind that are not wanted never use the limit.

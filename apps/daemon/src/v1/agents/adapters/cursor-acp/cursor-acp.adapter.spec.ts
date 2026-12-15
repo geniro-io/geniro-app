@@ -556,6 +556,7 @@ describe('CursorAcpAdapter spawn', () => {
           cliMessage: said,
           untrustedFolder: {
             path: '/repo',
+            press: 'Trust this folder',
             consequence: expect.stringContaining('will remember this folder'),
           },
         },

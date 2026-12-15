@@ -317,6 +317,7 @@ function teamCallRows(): ItemDto[] {
           "CALLEE_FAILED[crashed]: Cursor does not trust the folder /Users/me/My Work/acme-web yet, so it did not start there. To allow it, press Trust this folder, or run cd '/Users/me/My Work/acme-web' && cursor-agent in Terminal, choose to trust the folder, then try again here.",
         untrustedFolder: {
           path: '/Users/me/My Work/acme-web',
+          press: 'Trust this folder',
           consequence:
             'Cursor will remember this folder, and the folders inside it, as trusted. To undo that later, delete ~/.cursor/projects/Users-me-My-Work-acme-web/.workspace-trusted.',
         },

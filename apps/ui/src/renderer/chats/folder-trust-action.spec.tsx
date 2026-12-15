@@ -23,6 +23,7 @@ stubResizeObserver();
 
 const FOLDER = {
   path: '/Users/you/shop',
+  press: 'Trust this folder',
   consequence: 'Cursor will remember this folder as trusted.',
 };
 const MESSAGE = `Cursor does not trust the folder ${FOLDER.path} yet.`;
@@ -211,6 +212,30 @@ describe('Trust this folder', () => {
     expect(
       container.querySelector('[data-slot="folder-trust-path"]')?.textContent,
     ).toBe(FOLDER.path);
+  });
+
+  it('names on the button what becomes trusted when that is more than this folder', () => {
+    draw(
+      <TranscriptItem
+        item={row(
+          7,
+          'error',
+          {
+            message: MESSAGE,
+            detail: {
+              untrustedFolder: { ...FOLDER, press: 'Trust all of Desktop' },
+            },
+          },
+          null,
+        )}
+      />,
+    );
+
+    expect(buttons('Trust all of Desktop')).toHaveLength(1);
+    expect(buttons('Trust all of Desktop')[0]!.title).toBe(
+      'Trust all of Desktop and try again',
+    );
+    expect(buttons('Trust this folder')).toHaveLength(0);
   });
 
   it('says why a press was refused, and can be pressed again', async () => {

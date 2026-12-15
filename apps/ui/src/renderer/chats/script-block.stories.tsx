@@ -213,6 +213,7 @@ export const AgentCallFailed: Story = {
               memberId: 'qa',
               folder: {
                 path: '/Users/you/shop',
+                press: 'Trust this folder',
                 consequence:
                   'Cursor will remember this folder, and the folders inside it, as trusted. To undo that later, delete ~/.cursor/projects/Users-you-shop/.workspace-trusted.',
               },

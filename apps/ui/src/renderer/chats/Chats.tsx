@@ -470,7 +470,7 @@ import {
   sessionProfiles,
 } from './session-search';
 import { SettingsNoticesScope } from './settings-notices-scope';
-import { settleMomentOf } from './settled-status';
+import { replayTail, settledRunStatus, settleMomentOf } from './settled-status';
 import { groupRunningShells, type ShellRun, shellRuns } from './shell-activity';
 import { ShellOutputDialog } from './shell-output-dialog';
 import { signInResolverFor } from './sign-in-resolver';
@@ -2261,11 +2261,21 @@ export function Chats({
   useEffect(() => {
     awaitingCallsRef.current = awaitingCalls;
   }, [awaitingCalls]);
-  /** Team runs whose Manager has ended its turn — read beside the two above. */
-  const rootsIdleRef = useRef<ReadonlySet<string>>(rootsIdle);
+  /**
+   * Team runs whose Manager has ended its turn — read beside the two above. Not
+   * the open one once its pass has closed: what works there after that, a member
+   * or the lead by itself, is ended by the run's settle, which lets the queue out.
+   */
+  const leadsFree = useMemo(() => {
+    const tail = awayFromTail ? undefined : replayTail(items);
+    return tail !== undefined && settledRunStatus(tail) !== null
+      ? new Set([...rootsIdle].filter((runId) => runId !== tail.runId))
+      : rootsIdle;
+  }, [rootsIdle, items, awayFromTail]);
+  const rootsIdleRef = useRef<ReadonlySet<string>>(leadsFree);
   useEffect(() => {
-    rootsIdleRef.current = rootsIdle;
-  }, [rootsIdle]);
+    rootsIdleRef.current = leadsFree;
+  }, [leadsFree]);
   /**
    * The runs with BACKGROUND work out — sub-agents still out, or a detached
    * command still up. Read on the send path beside the refs above; they park
@@ -9199,7 +9209,7 @@ export function Chats({
           streaming,
           held: holding.has(activeRunId),
           awaitingCalls: awaitingCalls.has(activeRunId),
-          rootsIdle: rootsIdle.has(activeRunId),
+          rootsIdle: leadsFree.has(activeRunId),
           subagentsOut: delegatesOut.has(activeRunId),
           shellsOut: shellsOut.has(activeRunId),
         };

@@ -2311,6 +2311,222 @@ describe('useChatRun', () => {
     );
   });
 
+  describe('a thread its daemon put back to work after its last turn end', () => {
+    const END = '2026-12-16T10:00:00.000Z';
+    const WOKEN = '2026-12-16T10:00:05.000Z';
+    const woken: ChatRun = { ...run1, status: 'running', updatedAt: WOKEN };
+    const ended = (
+      kind: 'turn_complete' | 'turn_cancelled' = 'turn_complete',
+    ): ChatItem[] => [
+      msg('r1', 0, 'user', 'go'),
+      { ...turnEnd('r1', 1, kind), createdAt: END },
+    ];
+    const flushReconnect = async (act_: () => void): Promise<void> =>
+      act(async () => {
+        act_();
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+
+    it.each([
+      ['a team run', { teamId: 'dev-team' }],
+      ['a chat', {}],
+    ])(
+      'opens %s as working, keeps its queue, and lets both go when it settles',
+      async (_name, fields) => {
+        chatApi.listChats.mockResolvedValue([{ ...woken, ...fields }, run2]);
+        chatApi.listRunItems.mockResolvedValue(ended());
+        const { client, emitRunStatus } = makeClient();
+        const harness = await mount(client);
+        harness.queued.add('r1');
+
+        await open(harness, 'r1');
+
+        expect(harness.state().streaming).toBe(true);
+        expect(harness.drain).not.toHaveBeenCalled();
+
+        await act(async () => {
+          emitRunStatus({
+            runId: 'r1',
+            status: 'completed',
+            noTerminalItem: true,
+          });
+        });
+
+        expect(harness.state().streaming).toBe(false);
+        expect(harness.drain).toHaveBeenCalledWith('r1');
+      },
+    );
+
+    it('ends the working state on a settle whose turn end was already in the page it opened on', async () => {
+      chatApi.listChats.mockResolvedValue([woken, run2]);
+      chatApi.listRunItems.mockResolvedValue(ended());
+      const { client, emitRunStatus } = makeClient();
+      const harness = await mount(client);
+      await open(harness, 'r1');
+      expect(harness.state().streaming).toBe(true);
+
+      await act(async () => {
+        emitRunStatus({ runId: 'r1', status: 'completed' });
+      });
+
+      expect(harness.state().streaming).toBe(false);
+    });
+
+    it('reads as working once its row is listed after the open', async () => {
+      const { client } = makeClient();
+      const harness = await mount(client);
+      let list: (runs: ChatRun[]) => void = () => undefined;
+      chatApi.listChats.mockReturnValue(
+        new Promise<ChatRun[]>((resolve) => {
+          list = resolve;
+        }),
+      );
+      chatApi.listRunItems.mockResolvedValue([
+        { ...turnEnd('r3', 1), createdAt: END },
+      ]);
+      await open(harness, 'r3');
+      expect(harness.state().streaming).toBe(false);
+
+      await act(async () => {
+        list([run1, run2, { ...woken, id: 'r3' }]);
+        await Promise.resolve();
+      });
+
+      expect(harness.state().streaming).toBe(true);
+    });
+
+    it('reads as working after a reconnect that missed only the wake', async () => {
+      chatApi.listChats.mockResolvedValue([
+        { ...run1, status: 'completed', updatedAt: END },
+        run2,
+      ]);
+      serveRows(ended());
+      const { client, fireDisconnect, fireReconnect } = makeClient();
+      const harness = await mount(client);
+      await open(harness, 'r1');
+      expect(harness.state().streaming).toBe(false);
+
+      chatApi.listChats.mockResolvedValue([woken, run2]);
+      await flushReconnect(() => {
+        fireDisconnect();
+        fireReconnect();
+      });
+
+      expect(harness.state().streaming).toBe(true);
+    });
+
+    it('keeps Stop and the queue through a reconnect whose replay ends before the wake', async () => {
+      const rows = [msg('r1', 0, 'user', 'go')];
+      chatApi.listChats.mockResolvedValue([run1, run2]);
+      serveRows(rows);
+      const { client, emitRunStatus, fireDisconnect, fireReconnect } =
+        makeClient();
+      const harness = await mount(client);
+      await open(harness, 'r1');
+      harness.queued.add('r1');
+      chatApi.listChats.mockResolvedValue([woken, run2]);
+
+      await act(async () => {
+        emitRunStatus({ runId: 'r1', status: 'running', at: WOKEN });
+      });
+      rows.push({ ...turnEnd('r1', 1), createdAt: END });
+      const drawn = harness.frames().length;
+      await flushReconnect(() => {
+        fireDisconnect();
+        fireReconnect();
+      });
+
+      expect(
+        harness
+          .frames()
+          .slice(drawn)
+          .every((frame) => frame.streaming),
+      ).toBe(true);
+      expect(harness.state().streaming).toBe(true);
+      expect(harness.drain).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['opened past its turn end', true],
+      ['woken while it was open', false],
+    ])(
+      'ends the working state of a thread %s, and releases its queue once, when the drop hid its settle',
+      async (_name, openedWoken) => {
+        chatApi.listChats.mockResolvedValue([
+          openedWoken ? woken : { ...run1, updatedAt: '2026-12-16T09:59:00Z' },
+          run2,
+        ]);
+        const rows = ended();
+        serveRows(openedWoken ? rows : rows.slice(0, 1));
+        const {
+          client,
+          emitItem,
+          emitRunStatus,
+          fireDisconnect,
+          fireReconnect,
+        } = makeClient();
+        const harness = await mount(client);
+        await open(harness, 'r1');
+        if (!openedWoken) {
+          serveRows(rows);
+          await act(async () => {
+            emitItem(rows[1] as ChatItem);
+          });
+          await act(async () => {
+            emitRunStatus({ runId: 'r1', status: 'running', at: WOKEN });
+          });
+        }
+        expect(harness.state().streaming).toBe(true);
+        harness.queued.add('r1');
+        harness.drain.mockImplementation(() => harness.queued.delete('r1'));
+
+        chatApi.listChats.mockResolvedValue([
+          {
+            ...run1,
+            status: 'completed',
+            updatedAt: '2026-12-16T10:00:09.000Z',
+          },
+          run2,
+        ]);
+        await flushReconnect(() => {
+          fireDisconnect();
+          fireReconnect();
+        });
+
+        expect(harness.state().streaming).toBe(false);
+        expect(harness.drain).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('reads a row that said running no later than the turn end as settled', async () => {
+      chatApi.listChats.mockResolvedValue([{ ...woken, updatedAt: END }, run2]);
+      chatApi.listRunItems.mockResolvedValue(ended());
+      const { client } = makeClient();
+      const harness = await mount(client);
+      harness.queued.add('r1');
+
+      await open(harness, 'r1');
+
+      expect(harness.state().streaming).toBe(false);
+      expect(harness.drain).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the queue a Stop left standing', async () => {
+      chatApi.listChats.mockResolvedValue([woken, run2]);
+      chatApi.listRunItems.mockResolvedValue(ended('turn_cancelled'));
+      const { client } = makeClient();
+      const harness = await mount(client);
+      harness.queued.add('r1');
+
+      await open(harness, 'r1');
+
+      expect(harness.state().streaming).toBe(true);
+      expect(harness.drain).not.toHaveBeenCalled();
+    });
+  });
+
   it('updates a BACKGROUND thread’s preview line from the settle it never sees the items of', async () => {
     // REPORTED as "i see last chat message will not be updated (if AI wrote new
     // message) untill i will open this thread". `addItem` writes the preview

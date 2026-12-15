@@ -15897,6 +15897,77 @@ describe('Chats queued messages — a team run', () => {
     expect(teamApi.sendTeamRunMessage).toHaveBeenCalledTimes(3);
   });
 
+  it('offers Stop in a team thread opened while a member works after the pass closed, and queues until the run rests', async () => {
+    teamApi.listTeamRuns.mockResolvedValue([
+      {
+        id: 'w1',
+        status: 'running',
+        rootsWorking: 0,
+        title: null,
+        agentKind: null,
+        teamId: 'review-team',
+        cwd: '/proj',
+        model: null,
+        createdAt: '2026-12-16T10:00:00.000Z',
+        updatedAt: '2026-12-16T10:01:05.000Z',
+        lastMessage: null,
+      },
+    ]);
+    teamApi.listTeams.mockResolvedValue([
+      {
+        slug: 'review-team',
+        name: 'Review team',
+        description: null,
+        memberCount: 2,
+        updatedAt: 'now',
+      },
+    ]);
+    api.listRunItems.mockResolvedValue([
+      {
+        ...msg(1, 'user', 'ship it'),
+        runId: 'w1',
+        createdAt: '2026-12-16T10:00:00.000Z',
+      },
+      {
+        ...msg(2, 'assistant', ''),
+        runId: 'w1',
+        kind: 'turn_complete',
+        role: null,
+        payload: { usage: null, stopReason: 'team_completed' },
+        createdAt: '2026-12-16T10:01:00.000Z',
+      },
+    ]);
+    teamApi.sendTeamRunMessage.mockResolvedValue(
+      msg(3, 'user', 'also the tests'),
+    );
+    const { client, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+    const stop = (): Element | null =>
+      container.querySelector('button[aria-label="Stop"]');
+    expect(stop()).not.toBeNull();
+
+    await type(container, 'also the tests');
+    await clickButton(container, 'Queue');
+    expect(teamApi.sendTeamRunMessage).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-queued-client-id]')).not.toBeNull();
+
+    await act(async () => {
+      emitRunStatus({
+        runId: 'w1',
+        status: 'completed',
+        noTerminalItem: true,
+      });
+    });
+
+    expect(teamApi.sendTeamRunMessage).toHaveBeenCalledTimes(1);
+    expect(teamApi.sendTeamRunMessage.mock.calls[0]?.[0]).toMatchObject({
+      runId: 'w1',
+      sendMessageDto: { text: 'also the tests' },
+    });
+    expect(container.querySelector('[data-queued-client-id]')).toBeNull();
+  });
+
   it('keeps a team run running while its calls work, and announces the reply of its Manager', async () => {
     teamApi.listTeamRuns.mockResolvedValue([
       {

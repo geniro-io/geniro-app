@@ -799,12 +799,7 @@ export class TasksService implements OnModuleInit {
     return this.applyMove(taskId, move, null, doneNoEarlierThan);
   }
 
-  /**
-   * Put a card whose start failed back in the column it was pressed from, at
-   * the place it held there. {@link moveStatus} appends to the end of a
-   * column, which sent a refused card behind every card that had been waiting
-   * after it. Conditional on `move.from` exactly as `moveStatus` is.
-   */
+  /** Conditional on `move.from`, as {@link moveStatus} is. */
   moveBack(
     taskId: string,
     move: TaskStatusMove,

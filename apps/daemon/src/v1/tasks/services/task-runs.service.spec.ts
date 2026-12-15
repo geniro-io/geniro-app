@@ -2337,6 +2337,44 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       );
       expect(failed.map((card) => card.title)).toEqual(['first', 'second']);
     });
+
+    it('sends a card the AUTOPILOT could not start to the end of To do, so the next card is handed out', async () => {
+      const first = await seed({ title: 'first' });
+      await withTwoBehind();
+      createChat.mockRejectedValueOnce(new Error('no such agent'));
+
+      await expect(
+        service.start(first.id, start({ startedBy: 'autopilot' })),
+      ).rejects.toThrow('no such agent');
+
+      expect(await todoOrder()).toEqual(['second', 'third', 'first']);
+    });
+
+    it('sends a card the AUTOPILOT could not continue in its own thread to the end of To do', async () => {
+      const first = await workedOnce();
+      await withTwoBehind();
+      sendMessage.mockRejectedValueOnce(new Error('agent refused'));
+
+      await expect(
+        service.start(first.id, start({ startedBy: 'autopilot' })),
+      ).rejects.toThrow('agent refused');
+
+      expect(await todoOrder()).toEqual(['second', 'third', 'ship it']);
+    });
+
+    it('sends a card the AUTOPILOT could not continue in its own team run to the end of To do', async () => {
+      snapshotApprovals = { 'dev-team': 'auto' };
+      const first = await seed({ title: 'first' });
+      await runTeamAndReturn(first.id);
+      await withTwoBehind();
+      sendTeamMessage.mockRejectedValueOnce(new Error('RUN_BUSY'));
+
+      await expect(
+        service.start(first.id, start({ startedBy: 'autopilot' })),
+      ).rejects.toThrow('RUN_BUSY');
+
+      expect(await todoOrder()).toEqual(['second', 'third', 'first']);
+    });
   });
 
   describe('a card its user STOPPED', () => {
@@ -2544,6 +2582,27 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         'ship it',
         'second',
         'third',
+      ]);
+    });
+
+    it('sends a card the AUTOPILOT could not continue in its attached thread to the end of To do', async () => {
+      const task = await linkedAndFinished('auto');
+      await tasks.moveStatus(task.id, { from: 'in_progress', to: 'todo' });
+      await seed({ title: 'second' });
+      await seed({ title: 'third' });
+      sendMessage.mockRejectedValueOnce(new Error('agent refused'));
+
+      await expect(
+        service.start(task.id, start({ from: 'todo', startedBy: 'autopilot' })),
+      ).rejects.toThrow('agent refused');
+
+      const todo = (await tasks.listForProject(projectId)).filter(
+        (card) => card.status === 'todo',
+      );
+      expect(todo.map((card) => card.title)).toEqual([
+        'second',
+        'third',
+        'ship it',
       ]);
     });
 

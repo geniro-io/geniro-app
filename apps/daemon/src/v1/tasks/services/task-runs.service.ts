@@ -331,7 +331,7 @@ export class TaskRunsService implements OnModuleInit {
       }
       return wire;
     } catch (error) {
-      await this.abandon(task, input.from, runId, target.kind, found);
+      await this.abandon(task, input, runId, target.kind, found);
       throw error;
     }
   }
@@ -579,7 +579,7 @@ export class TaskRunsService implements OnModuleInit {
       await this.chats.sendMessage(run.id, message);
       return wire;
     } catch (error) {
-      await this.returnCard(task, input.from);
+      await this.returnCard(task, input);
       throw error;
     }
   }
@@ -643,7 +643,7 @@ export class TaskRunsService implements OnModuleInit {
       await this.executor.sendMessage(run.id, message);
       return wire;
     } catch (error) {
-      await this.returnCard(task, input.from);
+      await this.returnCard(task, input);
       throw error;
     }
   }
@@ -717,7 +717,7 @@ export class TaskRunsService implements OnModuleInit {
       }
       return await this.tasks.get(task.id);
     } catch (error) {
-      await this.returnCard(task, input.from);
+      await this.returnCard(task, input);
       throw error;
     }
   }
@@ -871,7 +871,7 @@ export class TaskRunsService implements OnModuleInit {
    */
   private async abandon(
     task: Task,
-    from: Task['status'],
+    input: StartTaskRun,
     runId: string | null,
     kind: ResolvedRunTarget['kind'],
     found: RunEdge,
@@ -895,10 +895,10 @@ export class TaskRunsService implements OnModuleInit {
       }
     }
     try {
-      await this.returnCard(task, from);
+      await this.returnCard(task, input);
     } catch (error) {
       this.logger.warn(
-        `could not return task ${task.id} to ${from} after a failed start: ${
+        `could not return task ${task.id} to ${input.from} after a failed start: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );
@@ -919,17 +919,15 @@ export class TaskRunsService implements OnModuleInit {
     }
   }
 
-  /**
-   * Put a card whose start failed back in the column it was pressed from, at
-   * the place it held there: `task` is the card as the press read it, before
-   * the move that reserved it.
-   */
-  private returnCard(task: Task, from: Task['status']): Promise<TaskWire> {
-    return this.tasks.moveBack(
-      task.id,
-      { from: 'in_progress', to: from },
-      task.position,
-    );
+  /** An autopilot start goes to the column's end, so a card it cannot start never holds up the cards behind it. */
+  private returnCard(
+    task: Task,
+    input: Pick<StartTaskRun, 'from' | 'startedBy'>,
+  ): Promise<TaskWire> {
+    const move = { from: 'in_progress' as const, to: input.from };
+    return input.startedBy === 'autopilot'
+      ? this.tasks.moveStatus(task.id, move)
+      : this.tasks.moveBack(task.id, move, task.position);
   }
 
   /** Delete a run a failed start made, best-effort: a failure is logged, never thrown. */

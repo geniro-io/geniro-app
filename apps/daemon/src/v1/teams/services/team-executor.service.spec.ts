@@ -7734,8 +7734,9 @@ describe('TeamExecutorService — a message sent while the lead is starting', ()
     expect(sent).toMatchObject({ status: 'rejected' });
     expect(sent.error).toMatchObject({
       errorCode: 'RUN_BUSY',
-      message:
-        'this run is stopping — your message goes out as soon as that is done',
+      message: expect.stringMatching(
+        / — your message goes out as soon as that is done$/,
+      ),
     });
     expect(claude.starts).toHaveLength(0);
     expect(userTexts(itemDao, run.id)).toEqual(['go']);

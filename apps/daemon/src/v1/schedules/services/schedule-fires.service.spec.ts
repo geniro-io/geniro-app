@@ -1,3 +1,4 @@
+import { BaseException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as environments from '../../../environments';
@@ -591,6 +592,7 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
       expect(await db.fireDao.read(fire.id)).toMatchObject({
         state: 'failed',
         reason: 'no worktree',
+        detail: null,
         runId: null,
       });
       expect((await db.scheduleOf(schedule.id)).failureStreak).toBe(1);
@@ -598,6 +600,30 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
         scheduleId: schedule.id,
         reason: 'settled',
       });
+    });
+
+    it('keeps the file and the parser line of a refused start beside its sentence', async () => {
+      const { schedule, fire } = await claimed();
+      const sentence = 'Project “Web”: team “Dev” settings can’t be read.';
+      const detail = '~/overlays/dev/p1.overlay.yaml\nYAML parse error: x';
+      h.startProjectRun.mockRejectedValueOnce(
+        new BaseException('TEAM_OVERLAY_UNREADABLE', 400, {
+          description: sentence,
+          fields: [{ name: 'detail', path: 'detail', message: detail }],
+        }),
+      );
+
+      await expect(h.fires.start(fire.id, START)).rejects.toThrow(sentence);
+
+      expect(await db.fireDao.read(fire.id)).toMatchObject({
+        state: 'failed',
+        reason: sentence,
+        detail,
+      });
+      const { fires } = await h.fires.page(schedule.id, null, 10);
+      expect(fires).toEqual([
+        expect.objectContaining({ id: fire.id, reason: sentence, detail }),
+      ]);
     });
 
     it('does not clear the missed marker when the start throws', async () => {

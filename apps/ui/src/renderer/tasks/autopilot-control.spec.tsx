@@ -410,6 +410,31 @@ describe('AutopilotControl', () => {
       expect(panelText()).toContain('no agent or team');
     });
 
+    it('keeps the text behind a reason out of sight until Details is pressed', () => {
+      const onOpenTask = vi.fn();
+      openPanel(
+        control(
+          { autopilotEnabled: true },
+          {
+            blocked: [{ ...blocked(1)[0]!, detail: '~/overlays/dev/p1.yaml' }],
+            onOpenTask,
+          },
+        ),
+      );
+      expect(panelText()).not.toContain('~/overlays');
+
+      const press = [...document.body.querySelectorAll('button')].find(
+        (node) => node.textContent === 'Details',
+      )!;
+      act(() => {
+        press.click();
+      });
+
+      expect(panelText()).toContain('~/overlays/dev/p1.yaml');
+      expect(onOpenTask).not.toHaveBeenCalled();
+      expect(press.closest('button:not([aria-expanded])')).toBeNull();
+    });
+
     it('lists every card in a scroll box under the count', () => {
       openPanel(control({ autopilotEnabled: true }, { blocked: blocked(6) }));
 

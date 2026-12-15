@@ -2,7 +2,7 @@ import { CircleAlert, TriangleAlert, X } from 'lucide-react';
 import * as React from 'react';
 
 import { readableDaemonError } from '../daemon-api';
-import { CopyButton } from './copy-button';
+import { CopyableDetails, DetailsToggle } from './error-details';
 import { ErrorText } from './error-text';
 import { Button } from './ui/button';
 import { cn } from './ui/utils';
@@ -108,32 +108,21 @@ export function ErrorBanner({
           {detail === null ? null : (
             <>
               {' '}
-              <button
-                type="button"
+              <DetailsToggle
                 data-slot="error-banner-details"
-                aria-expanded={detailOpen}
-                // The app gives every button its own 15px type; this one sits in a
-                // sentence, so it takes the sentence's and keeps its line height.
-                className="cursor-pointer text-muted-foreground underline underline-offset-2 [font:inherit] focus-outline is-hover:text-foreground"
-                onClick={() => setDetailOpen((open) => !open)}>
-                {detailOpen ? 'Hide details' : 'Details'}
-              </button>
+                open={detailOpen}
+                onClick={() => setDetailOpen((open) => !open)}
+              />
             </>
           )}
         </ErrorText>
         {detail !== null && detailOpen ? (
-          <div className="flex min-w-0 items-start gap-1">
-            <p
-              data-slot="error-banner-detail"
-              className={cn(text, 'type-mono flex-1 text-muted-foreground')}>
-              {detail}
-            </p>
-            <CopyButton
-              text={detail}
-              label="Copy details"
-              className={cn('shrink-0', sm ? 'size-4' : 'size-5')}
-            />
-          </div>
+          <CopyableDetails
+            text={detail}
+            slot="error-banner-detail"
+            textClassName={cn(text, 'text-muted-foreground')}
+            copyClassName={sm ? 'size-4' : 'size-5'}
+          />
         ) : null}
       </div>
       {action !== null ? <span className={slot}>{action}</span> : null}

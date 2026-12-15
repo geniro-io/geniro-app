@@ -36,6 +36,48 @@ export function DecisionGlyph({
   );
 }
 
+/** What the unread mark says the thread reported: a reply, or a turn that failed. */
+export type UnseenKind = 'unseen' | 'failed';
+
+const UNSEEN_DOT: Record<
+  UnseenKind,
+  { title: string; label: string; tone: string }
+> = {
+  unseen: {
+    title: 'Not opened since it last reported',
+    label: 'not seen yet',
+    tone: 'bg-attention',
+  },
+  failed: {
+    title: 'Turn failed',
+    label: 'turn failed',
+    tone: 'bg-destructive',
+  },
+};
+
+/** The unread mark: a thread that has reported since it was last opened. */
+export function UnseenDot({
+  className,
+  kind = 'unseen',
+  title,
+}: {
+  className?: string;
+  kind?: UnseenKind;
+  title?: string;
+}): React.JSX.Element {
+  const meta = UNSEEN_DOT[kind];
+  return (
+    <span
+      data-slot="unseen-dot"
+      data-unseen-kind={kind}
+      title={title ?? meta.title}
+      aria-label={meta.label}
+      role="img"
+      className={cn('size-[6px] shrink-0 rounded-full', meta.tone, className)}
+    />
+  );
+}
+
 export function WaitMark({
   state,
   className,

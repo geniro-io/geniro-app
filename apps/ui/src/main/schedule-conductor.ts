@@ -4,6 +4,7 @@ import {
   daemonPostRead,
   DaemonRefusal,
   messageOf,
+  refusalLineOf,
   reportFailure,
   runSnapshotOf,
   type RunStartDeps,
@@ -180,7 +181,7 @@ export class ScheduleConductor {
       if (!isRefusedForGood(error)) {
         return;
       }
-      await this.reportFailed(handle, fire, messageOf(error));
+      await this.reportFailed(handle, fire, refusalLineOf(error));
       await this.deps
         .discardFireWorktree(fire.fireId)
         .catch((cleanupError: unknown) => {

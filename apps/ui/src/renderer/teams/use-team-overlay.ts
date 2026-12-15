@@ -14,6 +14,7 @@ import { keepIfSame } from '../components/same-read';
 import { useLatestCallback } from '../components/use-latest-callback';
 import {
   daemonErrorCode,
+  daemonErrorTechnical,
   describeDaemonError,
   describeSaveFailure,
 } from '../daemon-api';
@@ -32,6 +33,8 @@ export interface TeamOverlayState {
   orphans: string[];
   loading: boolean;
   error: string | null;
+  /** The text behind `error` for a Details press, from the read that failed. */
+  errorTechnical: string | null;
   /** The file changed elsewhere since it was read: edits are kept, saving holds. */
   stale: boolean;
   /** The save state, for the one line that draws it. */
@@ -112,7 +115,11 @@ export function useTeamOverlay(
     }
   };
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{
+    message: string;
+    technical: string | null;
+  } | null>(null);
+  const error = failure?.message ?? null;
   const errorRef = useRef(error);
   errorRef.current = error;
   /** The error a failed write showed, dropped once that write stops mattering. */
@@ -150,10 +157,13 @@ export function useTeamOverlay(
         autosave.markSaved(snapshotOf(wire.overlay));
         keepOrphans(wire.orphans);
         setStale(false);
-        setError(null);
+        setFailure(null);
       } catch (err) {
         if (keyRef.current === key) {
-          setError(describeDaemonError(err));
+          setFailure({
+            message: describeDaemonError(err),
+            technical: daemonErrorTechnical(err),
+          });
         }
       } finally {
         if (keyRef.current === key) {
@@ -188,7 +198,7 @@ export function useTeamOverlay(
       autosave.markSaved(snapshotOf(sent));
       keepOrphans(wire.orphans);
       if (errorRef.current !== null) {
-        setError(null);
+        setFailure(null);
       }
       announceOverlaySaved(slug, projectId);
       return true;
@@ -201,7 +211,7 @@ export function useTeamOverlay(
             err,
             'the team’s settings for this project',
           );
-          setError(writeError.current);
+          setFailure({ message: writeError.current, technical: null });
         }
       }
       return false;
@@ -217,7 +227,7 @@ export function useTeamOverlay(
     onFailureCleared: () => {
       const failed = writeError.current;
       writeError.current = null;
-      setError((shown) => (shown === failed ? null : shown));
+      setFailure((shown) => (shown?.message === failed ? null : shown));
     },
   });
 
@@ -252,6 +262,7 @@ export function useTeamOverlay(
     orphans,
     loading,
     error,
+    errorTechnical: failure?.technical ?? null,
     stale,
     status: autosave.status,
     edit,

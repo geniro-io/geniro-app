@@ -1,4 +1,5 @@
 import type { DaemonHandle } from '../shared/contracts';
+import { detailOfFields } from '../shared/error-detail';
 import {
   AgentsApi,
   BackgroundJobsApi,
@@ -303,6 +304,11 @@ function saveFailureReason(err: unknown): string {
  * not tell" for a value the daemon sent.
  */
 function errorEnvelopeField(err: unknown, field: string): string | null {
+  const value = errorEnvelope(err)?.[field];
+  return typeof value === 'string' ? value : null;
+}
+
+function errorEnvelope(err: unknown): Record<string, unknown> | null {
   const message = err instanceof Error ? err.message : String(err);
   const body = /^daemon .*? failed \(\d{3}\): (.*)$/s.exec(message)?.[1];
   if (body === undefined) {
@@ -310,14 +316,21 @@ function errorEnvelopeField(err: unknown, field: string): string | null {
   }
   try {
     const parsed: unknown = JSON.parse(body);
-    if (typeof parsed === 'object' && parsed !== null && field in parsed) {
-      const value = (parsed as Record<string, unknown>)[field];
-      return typeof value === 'string' ? value : null;
-    }
+    return typeof parsed === 'object' && parsed !== null
+      ? (parsed as Record<string, unknown>)
+      : null;
   } catch {
     // Not JSON — the daemon did not answer, something in front of it did.
+    return null;
   }
-  return null;
+}
+
+/**
+ * The technical text the daemon sends beside a refusal's sentence, for a
+ * Details press; null when it sent none.
+ */
+export function daemonErrorTechnical(err: unknown): string | null {
+  return detailOfFields(errorEnvelope(err)?.fields);
 }
 
 /**

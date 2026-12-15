@@ -77,6 +77,7 @@ function aFire(over: Partial<ScheduleFire> = {}): ScheduleFire {
     dueAt: '2026-03-02T09:00:00.000Z',
     state: ScheduleFireState.Done,
     reason: null,
+    detail: null,
     runId: 'run-1',
     branch: 'geniro/sched-dependency-check-20260302-0900',
     missedCount: 1,
@@ -821,6 +822,47 @@ describe('a schedule’s runs', () => {
       fires[0]!.querySelector<HTMLElement>('[aria-label^="Open the chat"]'),
     );
     expect(onOpenThread).toHaveBeenCalledWith('run-1');
+  });
+
+  it('keeps the file and the parser line of a failed start behind a Details press', async () => {
+    api.listScheduleFires.mockResolvedValue({
+      fires: [
+        aFire({
+          id: 'f4',
+          state: ScheduleFireState.Failed,
+          reason: 'Project “Web”: team “Dev” settings can’t be read.',
+          detail: '~/overlays/dev/p1.overlay.yaml\nYAML parse error: x',
+          runId: null,
+          branch: null,
+        }),
+        aFire({
+          id: 'f5',
+          state: ScheduleFireState.Failed,
+          reason: 'git could not create the worktree',
+          runId: null,
+          branch: null,
+        }),
+      ],
+      more: false,
+    });
+    const el = await mount();
+    press(byLabel('Dependency check', rowNamed(el, 'Dependency check')));
+    await settle();
+
+    const [broken, plain] = [
+      ...document.body.querySelectorAll('[data-slot="schedule-fire"]'),
+    ];
+    expect(broken!.textContent).not.toContain('YAML parse error');
+    expect(
+      plain!.querySelector('[data-slot="schedule-fire-details"]'),
+    ).toBeNull();
+
+    press(broken!.querySelector('[data-slot="schedule-fire-details"]'));
+    await settle();
+
+    expect(
+      broken!.querySelector('[data-slot="schedule-fire-detail"]')?.textContent,
+    ).toBe('~/overlays/dev/p1.overlay.yaml\nYAML parse error: x');
   });
 
   it('reads every older page on Show all', async () => {

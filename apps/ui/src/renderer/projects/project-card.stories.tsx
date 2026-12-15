@@ -107,7 +107,7 @@ export const CannotStart: Story = {
         blockedCard(
           'GEN-45',
           'Ship the new pricing page',
-          'you stopped its last run — press Run to start it again',
+          'you stopped its last run — the autopilot leaves a stopped task alone; open the task and press Run task to start it again',
         ),
       ],
     },

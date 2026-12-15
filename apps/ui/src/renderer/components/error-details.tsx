@@ -1,6 +1,60 @@
 import type React from 'react';
 
+import { CopyButton } from './copy-button';
 import { cn } from './ui/utils';
+
+/** "Details" beside a plain sentence: it opens the technical text behind it. */
+export function DetailsToggle({
+  open,
+  className,
+  ...props
+}: React.ComponentProps<'button'> & { open: boolean }): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      // The app gives every button its own 15px type; this one sits in a
+      // sentence, so it takes the sentence's and keeps its line height.
+      className={cn(
+        'cursor-pointer text-muted-foreground underline underline-offset-2 [font:inherit] focus-outline is-hover:text-foreground',
+        className,
+      )}
+      {...props}>
+      {open ? 'Hide details' : 'Details'}
+    </button>
+  );
+}
+
+/** The technical text behind a sentence, selectable, with a press that copies it. */
+export function CopyableDetails({
+  text,
+  slot,
+  textClassName,
+  copyClassName,
+}: {
+  text: string;
+  slot?: string;
+  textClassName?: string;
+  copyClassName?: string;
+}): React.JSX.Element {
+  return (
+    <div className="flex min-w-0 items-start gap-1">
+      <p
+        data-slot={slot}
+        className={cn(
+          'type-mono min-w-0 flex-1 break-words whitespace-pre-wrap text-muted-foreground',
+          textClassName,
+        )}>
+        {text}
+      </p>
+      <CopyButton
+        text={text}
+        label="Copy details"
+        className={cn('size-5 shrink-0', copyClassName)}
+      />
+    </div>
+  );
+}
 
 /**
  * A failure's own words in a mono box that wraps inside it: the reason a start

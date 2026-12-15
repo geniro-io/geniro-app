@@ -54,6 +54,7 @@ import {
   RUN_TARGET_PROBLEM_CODE,
   RUN_TARGET_PROBLEM_REASON,
 } from '../utils/run-target';
+import { runTaskStep } from '../utils/run-task-step';
 import {
   parseBlockedBy,
   unfinishedBlockers,
@@ -999,7 +1000,7 @@ export class TaskRunsService implements OnModuleInit {
     if (task.stoppedAt !== null && task.interruptedBy !== null) {
       throw new ConflictException(
         'TASK_INTERRUPTED',
-        `task ${task.id}: ${interruptedReason(task.interruptedBy)}`,
+        `task ${task.id}: ${interruptedReason(task.interruptedBy, runTaskStep(task))}`,
       );
     }
     if (task.stoppedAt !== null) {
@@ -1032,6 +1033,7 @@ export class TaskRunsService implements OnModuleInit {
             title: card.title,
             status: card.status,
           })),
+          runTaskStep(task),
         )}`,
       );
     }

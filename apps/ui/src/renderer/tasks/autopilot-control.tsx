@@ -13,6 +13,7 @@ import {
   autopilotResumesAt,
   FAILURE_BREAKER_THRESHOLD,
 } from '../components/autopilot-mark';
+import { CopyableDetails, DetailsToggle } from '../components/error-details';
 import { Button } from '../components/ui/button';
 import { Chip, ChipChevron } from '../components/ui/chip';
 import { Popover } from '../components/ui/popover';
@@ -367,6 +368,9 @@ export function AutopilotControl({
                         </Button>
                       ) : null}
                     </Row>
+                    {task.detail === undefined ? null : (
+                      <BlockedDetails text={task.detail} />
+                    )}
                   </li>
                 ))}
               </ul>
@@ -374,6 +378,23 @@ export function AutopilotControl({
           ) : null}
         </div>
       </Popover>
+    </div>
+  );
+}
+
+/** Under a blocked card's row, not inside it: the row is itself a press. */
+function BlockedDetails({ text }: { text: string }): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex flex-col gap-[2px] px-[6px] pb-[4px] text-[12px]">
+      <DetailsToggle
+        className="self-start"
+        open={open}
+        onClick={() => setOpen((current) => !current)}
+      />
+      {open ? (
+        <CopyableDetails text={text} textClassName="text-[12px]" />
+      ) : null}
     </div>
   );
 }

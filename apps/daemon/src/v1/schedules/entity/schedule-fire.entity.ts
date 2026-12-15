@@ -27,6 +27,10 @@ export class ScheduleFire extends TimestampsEntity {
   @Property({ type: 'text', nullable: true })
   reason: string | null = null;
 
+  /** The technical text behind {@link reason}, for a Details press. */
+  @Property({ type: 'text', nullable: true })
+  detail: string | null = null;
+
   @Property({ type: 'string', nullable: true, index: true })
   runId: string | null = null;
 

@@ -2,6 +2,7 @@ import * as React from 'react';
 
 import { readableDaemonError } from '../daemon-api';
 import { EmptyState } from './empty-state';
+import { CopyableDetails, DetailsToggle } from './error-details';
 import { Button } from './ui/button';
 import { Spinner } from './ui/spinner';
 import { cn } from './ui/utils';
@@ -40,16 +41,22 @@ export function LoadFailed({
   className,
   what,
   message = '',
+  technical = null,
   onRetry,
   layout = 'block',
   ...props
 }: Omit<React.ComponentProps<'div'>, 'children'> & {
   what: string;
   message?: string;
+  /** The text behind the reason, opened by a Details press (block layout). */
+  technical?: string | null;
   onRetry?: () => void;
   layout?: 'block' | 'inline';
 }): React.JSX.Element {
+  const [technicalOpen, setTechnicalOpen] = React.useState(false);
   const detail = readableDaemonError(message).trim();
+  // Wide enough that the longer "Hide details" stays on the sentence's line.
+  const textWidth = technical === null ? 'max-w-[420px]' : 'max-w-[520px]';
   if (layout === 'inline') {
     return (
       <div
@@ -98,10 +105,27 @@ export function LoadFailed({
       {detail === '' ? null : (
         <p
           data-slot="load-failed-detail"
-          className="w-full max-w-[420px] text-[12px] break-words text-muted-foreground">
+          className={cn(
+            'w-full text-[12px] break-words text-muted-foreground',
+            textWidth,
+          )}>
           {detail}
+          {technical === null ? null : (
+            <>
+              {' '}
+              <DetailsToggle
+                open={technicalOpen}
+                onClick={() => setTechnicalOpen((open) => !open)}
+              />
+            </>
+          )}
         </p>
       )}
+      {technical !== null && technicalOpen ? (
+        <div className={cn('w-full text-left', textWidth)}>
+          <CopyableDetails text={technical} textClassName="text-[12px]" />
+        </div>
+      ) : null}
       {onRetry === undefined ? null : (
         <Button type="button" variant="ghost" size="sm" onClick={onRetry}>
           Retry

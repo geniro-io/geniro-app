@@ -17,6 +17,7 @@ import {
   resolveRunTarget,
   RUN_TARGET_PROBLEM_REASON,
 } from '../utils/run-target';
+import { runTaskStep } from '../utils/run-task-step';
 import {
   parseBlockedBy,
   unfinishedBlockers,
@@ -43,13 +44,17 @@ export function missingTeamReason(slug: string): string {
 }
 
 /** Why the armed autopilot leaves a card alone after its run was stopped. */
-export const STOPPED_BY_USER_REASON =
-  'you stopped its last run — the autopilot leaves a stopped task alone; press Run to start it again';
+export function stoppedByUserReason(step: string): string {
+  return `you stopped its last run — the autopilot leaves a stopped task alone; ${step} to start it again`;
+}
 
 /** Why the armed autopilot leaves alone a card attached to a thread that may ask. */
-export function attachedThreadAsksReason(title: string | null): string {
+export function attachedThreadAsksReason(
+  title: string | null,
+  step: string,
+): string {
   const thread = title === null ? '' : ` "${title}"`;
-  return `its attached thread${thread} may ask for approval — the autopilot leaves it alone; press Run to continue it there`;
+  return `its attached thread${thread} may ask for approval — the autopilot leaves it alone; ${step} to continue it there`;
 }
 
 /**
@@ -63,9 +68,12 @@ export function attachedThreadAsksReason(title: string | null): string {
 export const PREPARE_FAILURE_RETRY_MS = 5 * 60_000;
 
 /** Why a card is held after its worktree could not be prepared. */
-export function worktreeUnpreparedReason(gitLine: string | null): string {
+export function worktreeUnpreparedReason(
+  gitLine: string | null,
+  step: string,
+): string {
   const cause = gitLine === null ? '' : `: ${gitLine}`;
-  return `its worktree could not be prepared${cause} — the autopilot tries again in a few minutes, or press Run once that is fixed`;
+  return `its worktree could not be prepared${cause} — the autopilot tries again in a few minutes, or ${step} once that is fixed`;
 }
 
 /**
@@ -107,8 +115,13 @@ export class TaskQueueService {
     // one and a misconfigured card at the head of the column would starve
     // every runnable card behind it, which is the loop from the other side.
     // Read once per slug per sweep: one board is usually pointed at one team.
-    const overlayRefusals = new Map<string, string | null>();
-    const overlayRefusalOf = async (slug: string): Promise<string | null> => {
+    const overlayRefusals = new Map<
+      string,
+      Awaited<ReturnType<TeamOverlayService['refusalOf']>>
+    >();
+    const overlayRefusalOf = async (
+      slug: string,
+    ): ReturnType<TeamOverlayService['refusalOf']> => {
       if (!overlayRefusals.has(slug)) {
         overlayRefusals.set(
           slug,
@@ -154,8 +167,8 @@ export class TaskQueueService {
           identifier: taskIdentifier(raw.taskKey, task.number),
           reason:
             cause === undefined
-              ? STOPPED_BY_USER_REASON
-              : interruptedReason(cause),
+              ? stoppedByUserReason(runTaskStep(task))
+              : interruptedReason(cause, runTaskStep(task)),
           kind: 'stopped',
           retryInMs: null,
         });
@@ -176,7 +189,10 @@ export class TaskQueueService {
           id: task.id,
           title: task.title,
           identifier: taskIdentifier(raw.taskKey, task.number),
-          reason: attachedThreadAsksReason(attachedRun.title),
+          reason: attachedThreadAsksReason(
+            attachedRun.title,
+            runTaskStep(task),
+          ),
           kind: 'attached',
           retryInMs: null,
         });
@@ -218,7 +234,7 @@ export class TaskQueueService {
           id: task.id,
           title: task.title,
           identifier: taskIdentifier(raw.taskKey, task.number),
-          reason: `This project’s overrides of its team cannot be applied — fix them on the team page: ${overlayRefusal}`,
+          ...overlayRefusal,
           kind: 'overlay',
           retryInMs: null,
         });
@@ -254,6 +270,7 @@ export class TaskQueueService {
                 title: card.title,
                 status: card.status,
               })),
+              runTaskStep(task),
             ),
             kind: 'dependency',
             retryInMs: null,
@@ -277,7 +294,10 @@ export class TaskQueueService {
           id: task.id,
           title: task.title,
           identifier: taskIdentifier(raw.taskKey, task.number),
-          reason: worktreeUnpreparedReason(task.prepareFailedReason),
+          reason: worktreeUnpreparedReason(
+            task.prepareFailedReason,
+            runTaskStep(task),
+          ),
           kind: 'worktree',
           retryInMs: PREPARE_FAILURE_RETRY_MS - (now - failedAt),
         });

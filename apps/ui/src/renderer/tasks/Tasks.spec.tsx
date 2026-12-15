@@ -1782,6 +1782,91 @@ describe('the column surface', () => {
     expect(mocks.readTask).not.toHaveBeenCalled();
   });
 
+  const pickProject = async (el: HTMLElement, name: string): Promise<void> => {
+    await act(async () => {
+      headerTrigger(el).click();
+    });
+    const row = options(el).find((node) =>
+      (node.textContent ?? '').includes(name),
+    )!;
+    await act(async () => {
+      row.click();
+    });
+  };
+
+  const twoProjects = (): void => {
+    mocks.listProjects.mockResolvedValue([
+      aProject({ id: 'p1', name: 'Harness' }),
+      aProject({ id: 'p2', name: 'Atlas' }),
+    ]);
+  };
+
+  it('shows a refusal’s short sentence, with the text behind it kept for Details', async () => {
+    window.geniro.startTaskRun = vi.fn(() =>
+      Promise.resolve({
+        ok: false as const,
+        error: 'The settings can’t be read.',
+        detail: '~/overlays/dev/p1.overlay.yaml\nYAML parse error: x',
+      }),
+    );
+    const el = await board();
+    await openDetail(el);
+    await runTask(el);
+
+    expect(el.textContent).toContain('The settings can’t be read.');
+    expect(el.textContent).not.toContain('p1.overlay.yaml');
+
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>(
+        '[data-slot="error-banner-details"]',
+      )!.click();
+    });
+
+    expect(
+      el.querySelector('[data-slot="error-banner-detail"]')?.textContent,
+    ).toBe('~/overlays/dev/p1.overlay.yaml\nYAML parse error: x');
+  });
+
+  it('keeps a refused Run on its own project’s board, not on another project’s', async () => {
+    twoProjects();
+    window.geniro.startTaskRun = vi.fn(() =>
+      Promise.resolve({ ok: false as const, error: 'broken team settings' }),
+    );
+    const el = await board();
+    await openDetail(el);
+    await runTask(el);
+    expect(el.textContent).toContain('broken team settings');
+
+    await pickProject(el, 'Atlas');
+    expect(el.textContent).not.toContain('broken team settings');
+
+    await pickProject(el, 'Harness');
+    expect(el.textContent).toContain('broken team settings');
+  });
+
+  it('does not draw a refusal that arrives after the user moved to another project’s board', async () => {
+    twoProjects();
+    let answer: (value: { ok: false; error: string }) => void = () => {};
+    window.geniro.startTaskRun = vi.fn(
+      () =>
+        new Promise<{ ok: false; error: string }>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const el = await board();
+    await openDetail(el);
+    await runTask(el);
+    await pickProject(el, 'Atlas');
+
+    await act(async () => {
+      answer({ ok: false, error: 'broken team settings' });
+    });
+
+    expect(el.textContent).not.toContain('broken team settings');
+    await pickProject(el, 'All projects');
+    expect(el.textContent).toContain('broken team settings');
+  });
+
   it('refuses to start a card an agent is already working', async () => {
     mocks.reconcileTasks.mockResolvedValue([
       card({ status: TaskStatus.InProgress, runId: 'run-1' }),

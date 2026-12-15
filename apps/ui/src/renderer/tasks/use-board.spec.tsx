@@ -1383,6 +1383,104 @@ describe('useBoard error text and refresh scope', () => {
     });
   });
 
+  describe('the project a refused write belongs to', () => {
+    const twoProjectBoard = async (
+      over: Parameters<typeof stubApis>[0] = {},
+    ): Promise<{ stub: Stub; board: { current: BoardApi } }> => {
+      const stub = stubApis(over);
+      (
+        stub.apis.projects.listProjects as ReturnType<typeof vi.fn>
+      ).mockResolvedValue([
+        project({ id: 'p1' }),
+        project({ id: 'p2', name: 'Atlas' }),
+      ]);
+      const board = await mount(stub.apis);
+      await act(async () => {
+        board.current.selectProject('p1');
+      });
+      return { stub, board };
+    };
+
+    it('draws a move refused after the user switched projects on the board it was made on, not on the new one', async () => {
+      const refusal = Promise.withResolvers<never>();
+      const { board } = await twoProjectBoard({
+        moveTaskStatus: vi.fn().mockReturnValue(refusal.promise),
+      });
+      let pending: Promise<void> = Promise.resolve();
+      await act(async () => {
+        pending = board.current.moveTask('t1', 'in_progress');
+      });
+      await act(async () => {
+        board.current.selectProject('p2');
+      });
+
+      await act(async () => {
+        refusal.reject(new Error('task t1 is in done, not todo'));
+        await pending;
+      });
+
+      expect(board.current.error).toBeNull();
+      await act(async () => {
+        board.current.selectProject('p1');
+      });
+      expect(board.current.error).toContain('not todo');
+    });
+
+    it('does the same for a delete made on every project, by the card’s own project', async () => {
+      const refusal = Promise.withResolvers<never>();
+      const { board } = await twoProjectBoard({
+        deleteTask: vi.fn().mockReturnValue(refusal.promise),
+      });
+      await act(async () => {
+        board.current.selectProject(null);
+      });
+      let pending: Promise<boolean> = Promise.resolve(false);
+      await act(async () => {
+        pending = board.current.deleteTask('t1');
+      });
+      await act(async () => {
+        board.current.selectProject('p2');
+      });
+
+      await act(async () => {
+        refusal.reject(new Error('the card is being worked'));
+        await pending;
+      });
+
+      expect(board.current.error).toBeNull();
+      await act(async () => {
+        board.current.selectProject('p1');
+      });
+      expect(board.current.error).toContain('the card is being worked');
+    });
+
+    it('does not carry a failure of the project list onto the project it then creates', async () => {
+      const { stub, board } = await twoProjectBoard();
+      (stub.apis.projects as unknown as Record<string, unknown>).createProject =
+        vi.fn().mockResolvedValue(project({ id: 'p3', name: 'New one' }));
+      await act(async () => {
+        board.current.selectProject(null);
+      });
+      (
+        stub.apis.projects.listProjects as ReturnType<typeof vi.fn>
+      ).mockRejectedValueOnce(new Error('the database is busy'));
+      await act(async () => {
+        board.current.refreshProjects();
+      });
+      expect(board.current.error).toContain('the database is busy');
+
+      await act(async () => {
+        await board.current.createProject({
+          name: 'New one',
+          folder: '/work/new',
+        });
+      });
+
+      expect(board.current.selectedProjectId).toBe('p3');
+      expect(board.current.error).toBeNull();
+    });
+  });
+
   it('drops a selection whose project has been deleted', async () => {
     // Settings can delete the project this board is showing, and the screen is
     // latch-mounted so it never remounts to notice. Holding the id would keep

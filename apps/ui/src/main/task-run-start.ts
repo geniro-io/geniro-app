@@ -6,6 +6,7 @@ import {
   type Settings,
   type TaskRunStartResult,
 } from '../shared/contracts';
+import { detailOfFields } from '../shared/error-detail';
 import { gitFailureLine } from './git-failure';
 
 /** How long any one daemon call may take before its caller gives up on it. */
@@ -254,7 +255,7 @@ export async function startCardPress(
   try {
     task = await cardToRun(deps, handle, press);
   } catch (error) {
-    return { ok: false, error: sentenceOf(error) };
+    return refusedPress(error);
   }
   let worktree: Worktree | null = null;
   if (!task.attached) {
@@ -290,8 +291,17 @@ export async function startCardPress(
         );
       });
     }
-    return { ok: false, error: sentenceOf(error) };
+    return refusedPress(error);
   }
+}
+
+function refusedPress(error: unknown): TaskRunStartResult {
+  const detail = error instanceof DaemonRefusal ? error.technical : null;
+  return {
+    ok: false,
+    error: sentenceOf(error),
+    ...(detail === null ? {} : { detail }),
+  };
 }
 
 /**
@@ -349,6 +359,18 @@ function sentenceOf(error: unknown): string {
   return error instanceof DaemonRefusal && error.reason !== null
     ? error.reason
     : messageOf(error);
+}
+
+/**
+ * What the daemon is told about a refused start: the log line of the refusal,
+ * then the text behind its sentence (the file and the parser's first line)
+ * when it sent one, so the manager's wake and the fire's history keep both.
+ */
+export function refusalLineOf(error: unknown): string {
+  const line = messageOf(error);
+  return error instanceof DaemonRefusal && error.technical !== null
+    ? `${line}\n${error.technical}`
+    : line;
 }
 
 /** Tell the daemon a card's worktree could not be made or its start refused. */
@@ -420,6 +442,7 @@ export class DaemonRefusal extends Error {
     readonly status: number,
     readonly code: string | null,
     readonly reason: string | null = null,
+    readonly technical: string | null = null,
   ) {
     super(message);
   }
@@ -526,6 +549,7 @@ async function refusalOf(
     res.status,
     body?.code ?? null,
     body?.reason ?? null,
+    body?.technical ?? null,
   );
 }
 
@@ -540,9 +564,12 @@ async function refusalOf(
  * expected shape falls back to its own text, trimmed to something a log line
  * can hold.
  */
-function bodyOf(
-  body: string,
-): { detail: string; code: string | null; reason: string | null } | null {
+function bodyOf(body: string): {
+  detail: string;
+  code: string | null;
+  reason: string | null;
+  technical: string | null;
+} | null {
   const text = body.trim();
   if (text === '') {
     return null;
@@ -568,6 +595,7 @@ function bodyOf(
           detail: code === null ? message : `${code} — ${message}`,
           code,
           reason: message,
+          technical: detailOfFields(row.fields),
         };
       }
     }
@@ -581,5 +609,6 @@ function bodyOf(
         : text,
     code: null,
     reason: null,
+    technical: null,
   };
 }

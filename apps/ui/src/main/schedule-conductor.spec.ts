@@ -179,6 +179,31 @@ describe('ScheduleConductor', () => {
     expect(d.discardFireWorktree).toHaveBeenCalledWith('f1');
   });
 
+  it('reports the file and the parser line behind a start refused for broken team settings', async () => {
+    const { fetchMock, failures, refuseWith } = daemon([dueFire('f1')]);
+    refuseWith.set('f1', {
+      status: 400,
+      body: JSON.stringify({
+        code: 'TEAM_OVERLAY_UNREADABLE',
+        description: 'Project “Web”: team “Dev” settings can’t be read.',
+        fields: [
+          {
+            name: 'detail',
+            path: 'detail',
+            message: '~/overlays/dev/p1.overlay.yaml\nYAML parse error: x',
+          },
+        ],
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await new ScheduleConductor(deps()).tick();
+
+    expect(String(failures[0]?.reason)).toMatch(
+      /settings can’t be read\.\n~\/overlays\/dev\/p1\.overlay\.yaml\nYAML parse error: x$/,
+    );
+  });
+
   it('leaves a fire another pass took, or one the daemon failed on', async () => {
     const { fetchMock, failures, refuseWith } = daemon([
       dueFire('taken'),

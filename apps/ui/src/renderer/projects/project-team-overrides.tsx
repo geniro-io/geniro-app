@@ -13,6 +13,7 @@ import type {
 import { mcpConfigActions } from '../chats/mcp-config-actions';
 import { CliServerLoginProgress } from '../components/cli-login-progress';
 import { ConfirmActionButton } from '../components/confirm-action-button';
+import { CopyableDetails, DetailsToggle } from '../components/error-details';
 import type { LiveValue } from '../components/live-value';
 import { LoadFailed, LoadingState } from '../components/load-state';
 import { MemberAvatar } from '../components/member-avatar';
@@ -94,6 +95,33 @@ function orphanWords(orphan: string): string {
     return `Overrides for member “${orphan.slice('members.'.length)}”, who is no longer on the team, are ignored.`;
   }
   return `${orphan} names a member the team no longer has.`;
+}
+
+/** A failed read or write of the settings, with the text behind it a Details press away. */
+function OverlayErrorNote({
+  message,
+  technical,
+}: {
+  message: string;
+  technical: string | null;
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  return (
+    <NoteBox className="flex flex-col gap-1 text-destructive">
+      <span>
+        {message}
+        {technical === null ? null : (
+          <>
+            {' '}
+            <DetailsToggle open={open} onClick={() => setOpen((on) => !on)} />
+          </>
+        )}
+      </span>
+      {technical !== null && open ? (
+        <CopyableDetails text={technical} textClassName="text-[12px]" />
+      ) : null}
+    </NoteBox>
+  );
 }
 
 function SetupMark({
@@ -617,8 +645,11 @@ export function ProjectTeamOverrides({
           </Button>
         </NoteBox>
       ) : null}
-      {overlayState.error === null ? null : (
-        <NoteBox className="text-destructive">{overlayState.error}</NoteBox>
+      {overlayState.error === null || overlay === null ? null : (
+        <OverlayErrorNote
+          message={overlayState.error}
+          technical={overlayState.errorTechnical}
+        />
       )}
       {overlayState.orphans.map((orphan) => (
         <NoteBox
@@ -642,7 +673,14 @@ export function ProjectTeamOverrides({
       ))}
 
       {team === null || overlay === null ? (
-        teamError === null ? (
+        overlay === null && overlayState.error !== null ? (
+          <LoadFailed
+            what="this project’s team settings"
+            message={overlayState.error}
+            technical={overlayState.errorTechnical}
+            onRetry={() => void overlayState.reload()}
+          />
+        ) : teamError === null ? (
           <LoadingState>Loading the team…</LoadingState>
         ) : null
       ) : (

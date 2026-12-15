@@ -112,6 +112,7 @@ export function unfinishedBlockers<T extends { status: string }>(
 /** Why the armed autopilot holds a card whose blockers are not all done. */
 export function waitingOnBlockersReason(
   blockers: readonly { key: string | null; title: string; status: string }[],
+  step: string,
 ): string {
   const named = blockers
     .map(
@@ -119,5 +120,5 @@ export function waitingOnBlockersReason(
         `${card.key === null ? '' : `${card.key} `}"${card.title}" (${card.status})`,
     )
     .join(', ');
-  return `it is blocked by ${named} — the autopilot starts it once every card it is blocked by is done; press Run to start it now`;
+  return `it is blocked by ${named} — the autopilot starts it once every card it is blocked by is done; to start it now, ${step}`;
 }

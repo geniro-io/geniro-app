@@ -299,6 +299,31 @@ describe('ThreadStartConductor', () => {
     expect(d.discardWorktree).toHaveBeenCalledWith('t1');
   });
 
+  it('tells the manager the file and the parser line behind a card start refused for broken team settings', async () => {
+    const { fetchMock, failures, refuseWith } = daemon([row('t1')]);
+    refuseWith.set('/v1/tasks/t1/runs', {
+      status: 400,
+      body: JSON.stringify({
+        code: 'TEAM_OVERLAY_UNREADABLE',
+        description: 'Project “Web”: team “Dev” settings can’t be read.',
+        fields: [
+          {
+            name: 'detail',
+            path: 'detail',
+            message: '~/overlays/dev/p1.overlay.yaml\nYAML parse error: x',
+          },
+        ],
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await new ThreadStartConductor(deps()).tick();
+
+    expect(String(failures[0]?.reason)).toMatch(
+      /settings can’t be read\.\n~\/overlays\/dev\/p1\.overlay\.yaml\nYAML parse error: x$/,
+    );
+  });
+
   // A 409 means another start of the card holds it. It is not a failure, so the
   // daemon is not told one, and the request stays for the next tick.
   it('leaves a 409 refusal alone: no failure reported, the request kept for a later tick', async () => {
@@ -462,6 +487,34 @@ describe('ThreadStartConductor', () => {
     expect(failures[0]?.taskId).toBe('s1');
     expect(String(failures[0]?.reason)).toContain(
       'No agent is configured for this project',
+    );
+  });
+
+  it('tells the manager the file and the parser line behind a thread start refused for broken team settings', async () => {
+    const { fetchMock, failures, refuseWith } = daemon([thread('s1')]);
+    refuseWith.set('/v1/command-center/starts/s1/runs', {
+      status: 400,
+      body: JSON.stringify({
+        code: 'TEAM_OVERLAY_UNREADABLE',
+        description: 'Project “Web”: team “Dev” settings can’t be read.',
+        fields: [
+          {
+            name: 'detail',
+            path: 'detail',
+            message: '~/overlays/dev/p1.overlay.yaml\nYAML parse error: x',
+          },
+        ],
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await new ThreadStartConductor(deps()).tick();
+
+    expect(String(failures[0]?.reason)).toContain(
+      'Project “Web”: team “Dev” settings can’t be read.',
+    );
+    expect(String(failures[0]?.reason)).toMatch(
+      /\n~\/overlays\/dev\/p1\.overlay\.yaml\nYAML parse error: x$/,
     );
   });
 

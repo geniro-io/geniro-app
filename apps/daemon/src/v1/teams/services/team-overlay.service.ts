@@ -1,3 +1,6 @@
+import { homedir } from 'node:os';
+import { sep } from 'node:path';
+
 import { EntityManager } from '@mikro-orm/sqlite';
 import {
   Injectable,
@@ -8,6 +11,8 @@ import {
 } from '@nestjs/common';
 import { BaseException, NotFoundException } from '@packages/common';
 
+import { detailField, detailOf } from '../../../utils/error-detail';
+import { clipCardText } from '../../agents/utils/resource-card-values';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
@@ -140,7 +145,10 @@ export class TeamOverlayService
    * overlay (`TEAM_OVERLAY_UNREADABLE` / `TEAM_OVERLAY_INVALID`), or null when
    * it would start.
    */
-  async refusalOf(slug: string, projectId: string): Promise<string | null> {
+  async refusalOf(
+    slug: string,
+    projectId: string,
+  ): Promise<{ reason: string; detail?: string } | null> {
     try {
       await this.effectiveBySlug(slug, projectId);
       return null;
@@ -149,7 +157,11 @@ export class TeamOverlayService
         error instanceof BaseException &&
         error.errorCode.startsWith('TEAM_OVERLAY_')
       ) {
-        return error.message;
+        const detail = detailOf(error);
+        return {
+          reason: error.message,
+          ...(detail === null ? {} : { detail }),
+        };
       }
       throw error;
     }
@@ -398,14 +410,16 @@ export class TeamOverlayService
     if (!(await this.isDefaultTeam(slug, projectId))) {
       return { team, overlay: null };
     }
-    const stored = await this.overlays.get(slug, projectId);
-    if (stored === null) {
-      return { team, overlay: null };
-    }
-    return {
-      team: applyTeamOverlay(team, stored.overlay, projectId).team,
-      overlay: { projectId, hash: stored.hash, overlay: stored.overlay },
-    };
+    return this.namingBroken(slug, team.name, projectId, async () => {
+      const stored = await this.overlays.get(slug, projectId);
+      if (stored === null) {
+        return { team, overlay: null };
+      }
+      return {
+        team: applyTeamOverlay(team, stored.overlay, projectId).team,
+        overlay: { projectId, hash: stored.hash, overlay: stored.overlay },
+      };
+    });
   }
 
   /** {@link effective} for the library's current copy of `slug`. */
@@ -422,7 +436,9 @@ export class TeamOverlayService
       this.store.get(slug),
       this.requireProject(projectId),
     ]);
-    const stored = await this.overlays.get(slug, projectId);
+    const stored = await this.namingBroken(slug, team.name, projectId, () =>
+      this.overlays.get(slug, projectId),
+    );
     const overlay = stored?.overlay ?? {};
     return {
       slug,
@@ -623,6 +639,39 @@ export class TeamOverlayService
     }
   }
 
+  /**
+   * A project's overlay that cannot be read or applied, told in one short
+   * sentence naming the project and team. The file to fix and the first line
+   * of why go beside it, in the error's `detail` field.
+   */
+  private async namingBroken<T>(
+    slug: string,
+    teamName: string,
+    projectId: string,
+    read: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await read();
+    } catch (error) {
+      if (
+        !(error instanceof BaseException) ||
+        !BROKEN_OVERLAY_CODES.has(error.errorCode)
+      ) {
+        throw error;
+      }
+      const { name } = await this.requireProject(projectId);
+      const verb = error.errorCode === 'TEAM_OVERLAY_INVALID' ? 'used' : 'read';
+      throw new BaseException(error.errorCode, 400, {
+        description: `Project “${clipCardText(name, SENTENCE_NAME_MAX)}”: team “${clipCardText(teamName, SENTENCE_NAME_MAX)}” settings can’t be ${verb}.`,
+        fields: [
+          detailField(
+            `${underHome(this.overlays.pathOf(slug, projectId))}\n${firstLineOf(error.message)}`,
+          ),
+        ],
+      });
+    }
+  }
+
   private async teamNames(): Promise<Map<string, string>> {
     const teams = await this.store.list();
     return new Map(teams.map((team) => [team.slug, team.name]));
@@ -642,6 +691,22 @@ export class TeamOverlayService
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** How much of each name the broken-settings sentence keeps, so it stays two lines on a phone. */
+const SENTENCE_NAME_MAX = 12;
+
+const BROKEN_OVERLAY_CODES = new Set([
+  'TEAM_OVERLAY_UNREADABLE',
+  'TEAM_OVERLAY_INVALID',
+]);
+
+/** `path` with the user's home folder written `~`. */
+function underHome(path: string): string {
+  const home = homedir();
+  return path.startsWith(`${home}${sep}`)
+    ? `~${path.slice(home.length)}`
+    : path;
 }
 
 function storedProfiles(

@@ -6,6 +6,7 @@ import {
   mayGiveBack,
   messageOf,
   prepareRunWorktree,
+  refusalLineOf,
   reportFailure,
   runSnapshotOf,
   type RunStartDeps,
@@ -200,7 +201,7 @@ export class ThreadStartConductor {
         `thread start did not begin "${start.title}": ${messageOf(error)}`,
       );
       if (isRefusedForGood(error)) {
-        await this.reportFailed(handle, start, messageOf(error));
+        await this.reportFailed(handle, start, refusalLineOf(error));
       }
       if (worktree.reused) {
         return;
@@ -247,7 +248,7 @@ export class ThreadStartConductor {
         `thread start did not begin "${start.title}": ${messageOf(error)}`,
       );
       if (isRefusedForGood(error)) {
-        await this.reportFailed(handle, start, messageOf(error));
+        await this.reportFailed(handle, start, refusalLineOf(error));
       }
     }
   }

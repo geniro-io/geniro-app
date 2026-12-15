@@ -2057,6 +2057,28 @@ export function Chats({
    * the message still in the box.
    */
   const reReadRowsRef = useRef(new Set<string>());
+  /** The threads whose read of a lost answer is out, and whether another answer was lost meanwhile. */
+  const readingLostRef = useRef(new Map<string, { again: boolean }>());
+  /**
+   * A send's answer was lost: the row it left is told apart from the message
+   * in the box by reading it again, also when an earlier loss of the same send
+   * read it already, or is reading it now.
+   */
+  const answerLost = useLatestCallback((runId: string): void => {
+    lostReadsRef.current.add(runId);
+    const attempt = sendAttempts.of(runId);
+    if (attempt !== null) {
+      for (const asked of reReadRowsRef.current) {
+        if (asked.startsWith(`${attempt.id}:`)) {
+          reReadRowsRef.current.delete(asked);
+        }
+      }
+    }
+    const reading = readingLostRef.current.get(runId);
+    if (reading !== undefined) {
+      reading.again = true;
+    }
+  }, []);
   /** The read of a lost answer is over: its copy is drawn, beside the box that kept the text. */
   const lostReadDone = useLatestCallback((runId: string): void => {
     if (lostReadsRef.current.delete(runId)) {
@@ -2065,6 +2087,9 @@ export function Chats({
   }, []);
   const readBackLostSend = useLatestCallback(
     async (runId: string): Promise<void> => {
+      if (readingLostRef.current.has(runId)) {
+        return;
+      }
       const attempt = sendAttempts.of(runId);
       if (attempt === null || pendingSends.boxes.has(runId)) {
         lostReadDone(runId);
@@ -2080,9 +2105,12 @@ export function Chats({
         return;
       }
       if (reReadRowsRef.current.has(asked)) {
+        lostReadDone(runId);
         return;
       }
       reReadRowsRef.current.add(asked);
+      const reading = { again: false };
+      readingLostRef.current.set(runId, reading);
       try {
         const { items: read } = await readRowsAfter(
           chatApi,
@@ -2097,7 +2125,12 @@ export function Chats({
       } catch {
         reReadRowsRef.current.delete(asked);
       } finally {
-        lostReadDone(runId);
+        readingLostRef.current.delete(runId);
+        if (reading.again) {
+          void readBackLostSend(runId);
+        } else {
+          lostReadDone(runId);
+        }
       }
     },
     [chatApi],
@@ -5643,7 +5676,7 @@ export function Chats({
       if (box === NEW_CHAT_DRAFT) {
         sendAttempts.failed(box, daemonErrorDetail(err) !== null);
       } else if (daemonAnswerLost(err)) {
-        lostReadsRef.current.add(box);
+        answerLost(box);
       }
       const lost = daemonAnswerLost(err) ? sendFailureOf(err) : null;
       const refused = stripFailureOf(err, { action: 'start the chat' });
@@ -5821,7 +5854,7 @@ export function Chats({
           return true;
         }
         if (daemonAnswerLost(err)) {
-          lostReadsRef.current.add(runId);
+          answerLost(runId);
         }
         // Same rule as the other three send paths: show what the daemon said —
         // in the thread it happened in and only there, the rule `drainQueue`

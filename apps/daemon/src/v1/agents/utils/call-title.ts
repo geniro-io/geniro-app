@@ -6,9 +6,9 @@
  */
 
 /** How long a title written from a message may be. */
-export const AUTO_CALL_TITLE_MAX_CHARS = 80;
+const AUTO_CALL_TITLE_MAX_CHARS = 80;
 
-export const UNREADABLE_TITLE_CHARACTERS_ALL = /[\p{Cc}\p{Bidi_Control}]/gu;
+const UNREADABLE_TITLE_CHARACTERS_ALL = /[\p{Cc}\p{Bidi_Control}]/gu;
 
 /** Labels a caller opens a brief with to set the callee up, none of them what the call is about. */
 const SETUP_LABELS = new Set([

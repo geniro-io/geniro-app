@@ -551,12 +551,15 @@ describe('ThreadCard — labels', () => {
 });
 
 describe('ThreadCard — working', () => {
-  it('spins the glyph of a working card and draws no loader, with no looping border or glow', () => {
+  it('spins the glyph of a working card and draws no second spinner beside it, with no looping border or glow', () => {
     const working = render({ attention: 'working' });
     expect(
       working.querySelector('[data-status="running"].spinner-frames'),
     ).not.toBeNull();
-    expect(working.querySelector('[data-slot="spinner"]')).toBeNull();
+    expect(working.querySelectorAll('[data-slot="spinner"]')).toHaveLength(1);
+    expect(working.querySelector('[data-slot="spinner"]')).toBe(
+      working.querySelector('[data-status="running"]'),
+    );
     expect(working.className).not.toMatch(/cc-running-border|cc-breathe/);
     const asking = render({ attention: 'question', onAnswer: vi.fn() });
     expect(asking.className).not.toMatch(/cc-running-border|cc-breathe/);

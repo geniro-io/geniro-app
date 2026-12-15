@@ -1,10 +1,4 @@
-import {
-  Globe,
-  Loader2,
-  RefreshCw,
-  Smartphone,
-  TriangleAlert,
-} from 'lucide-react';
+import { Globe, RefreshCw, Smartphone, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import type { RemoteAccessState } from '../../shared/remote';
@@ -22,6 +16,7 @@ import {
 import { ShowAllButton, useShowAll } from '../components/show-all';
 import { Button } from '../components/ui/button';
 import { Row, RowText } from '../components/ui/row';
+import { Spinner } from '../components/ui/spinner';
 import { Switch } from '../components/ui/switch';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
@@ -181,10 +176,7 @@ function TunnelPanel({
       }
       onClick={open || connecting ? onClose : onOpen}>
       {closing || connecting ? (
-        <Loader2
-          aria-hidden="true"
-          className="size-3.5 shrink-0 animate-spin"
-        />
+        <Spinner className="size-3.5 text-current" />
       ) : (
         <Globe aria-hidden="true" className="size-3.5 shrink-0" />
       )}
@@ -307,12 +299,7 @@ function DeviceRow({
           title={`Revoke ${device.label} — it will have to pair again`}
           disabled={revoking}
           onClick={() => onRevoke(device.id)}>
-          {revoking ? (
-            <Loader2
-              aria-hidden="true"
-              className="size-3.5 shrink-0 animate-spin"
-            />
-          ) : null}
+          {revoking ? <Spinner className="size-3.5 text-current" /> : null}
           Revoke
         </Button>
       </Row>
@@ -725,10 +712,7 @@ export function RemoteAccess({
                         disabled={regenerating}
                         onClick={onRegenerate}>
                         {regenerating ? (
-                          <Loader2
-                            aria-hidden="true"
-                            className="size-3.5 shrink-0 animate-spin"
-                          />
+                          <Spinner className="size-3.5 text-current" />
                         ) : (
                           <RefreshCw
                             aria-hidden="true"

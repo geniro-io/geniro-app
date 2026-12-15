@@ -80,10 +80,7 @@ export function AgentsTile({
           />
         )}
         {activity === 'working' ? (
-          <Spinner
-            pace="frames"
-            className="absolute -top-[10%] -left-[10%] size-[120%]"
-          />
+          <Spinner className="absolute -top-[10%] -left-[10%] size-[120%]" />
         ) : null}
         <MemberAvatar
           size={small ? 20 : 24}

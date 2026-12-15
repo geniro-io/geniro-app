@@ -1,7 +1,6 @@
 import {
   Braces,
   Link2,
-  Loader2,
   Lock,
   LogIn,
   Plus,
@@ -36,6 +35,7 @@ import { type StatusTone } from './status-dot';
 import { Button } from './ui/button';
 import { FoldChevron } from './ui/fold-chevron';
 import { Menu } from './ui/menu';
+import { Spinner } from './ui/spinner';
 import { Switch } from './ui/switch';
 import { cn } from './ui/utils';
 import type { McpSignInClient } from './use-mcp-sign-in';
@@ -441,10 +441,7 @@ function RowAction({
         disabled={signingIn}
         onClick={() => onSignIn(server.name)}>
         {signingIn ? (
-          <Loader2
-            aria-hidden="true"
-            className="size-[12px] shrink-0 animate-spin"
-          />
+          <Spinner className="size-[12px] text-current" />
         ) : (
           <LogIn aria-hidden="true" className="size-[12px] shrink-0" />
         )}

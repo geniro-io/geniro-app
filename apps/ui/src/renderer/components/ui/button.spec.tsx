@@ -98,7 +98,7 @@ describe('Button', () => {
     expect(label.textContent).toBe('Pair this device');
     expect(label.className.split(/\s+/)).toContain('invisible');
     expect(busy.textContent).toBe('Pairing…');
-    expect(busy.firstElementChild?.tagName.toLowerCase()).toBe('svg');
+    expect(busy.firstElementChild?.getAttribute('data-slot')).toBe('spinner');
     for (const layer of [label, busy]) {
       expect(layer.className.split(/\s+/)).toEqual(
         expect.arrayContaining(['col-start-1', 'row-start-1']),

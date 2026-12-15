@@ -18,20 +18,7 @@ export const Sizes: Story = {
       <Spinner className="size-3" />
       <Spinner className="size-4" />
       <Spinner className="size-6" />
-    </div>
-  ),
-};
-
-export const Frames: Story = {
-  args: { pace: 'frames', className: 'size-4' },
-};
-
-export const FramesSizes: Story = {
-  render: () => (
-    <div className="flex items-center gap-3">
-      <Spinner pace="frames" className="size-3" />
-      <Spinner pace="frames" className="size-6" />
-      <Spinner pace="frames" className="size-12" />
+      <Spinner className="size-12" />
     </div>
   ),
 };

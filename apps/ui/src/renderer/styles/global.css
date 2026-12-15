@@ -189,6 +189,11 @@
   --font-mono: var(--font-family-mono);
 }
 
+/* Endless loops move in steps: a smooth one repaints the window on every display frame. */
+@theme {
+  --animate-pulse: pulse 2s steps(8) infinite;
+}
+
 /*
  * Hover and press, matched by a `data-preview` too, so a catalog story can
  * hold a control in that state and show the very classes the app paints.
@@ -395,7 +400,7 @@
 
 /*
  * Reduced motion: whatever travels only fades, in the fast step. The working
- * spinner is the one thing left turning (`.spinner-frames` below).
+ * spinner shows its still arc (`.spinner-frames` below).
  */
 @media (prefers-reduced-motion: reduce) {
   .animate-sheet-in-right,
@@ -1013,7 +1018,7 @@
 
 .glyph-trace {
   stroke-dasharray: 1 1;
-  animation: glyph-trace 1.8s ease-in-out infinite;
+  animation: glyph-trace 1.8s steps(10) infinite;
 }
 
 @keyframes glyph-eyes-scan {
@@ -1034,7 +1039,7 @@
 }
 
 .glyph-eyes-scan {
-  animation: glyph-eyes-scan 2.4s ease-in-out infinite;
+  animation: glyph-eyes-scan 2.4s steps(3) infinite;
 }
 
 @keyframes glyph-typing-dot {
@@ -1051,7 +1056,7 @@
 }
 
 .glyph-typing-dot {
-  animation: glyph-typing-dot 1.2s ease-in-out infinite;
+  animation: glyph-typing-dot 1.2s steps(3) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

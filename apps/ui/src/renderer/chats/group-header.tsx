@@ -534,7 +534,7 @@ export const GroupHeader = memo(function GroupHeader({
             role="img"
             aria-label={`${group.name} has a thread running`}
             className="inline-flex shrink-0">
-            <Spinner pace="frames" className="size-[12px]" />
+            <Spinner className="size-[12px]" />
           </span>
         ) : null}
         {group.collapsed && (unseen || summary.needsInput) ? (

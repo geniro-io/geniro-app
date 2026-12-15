@@ -307,7 +307,10 @@ describe('ThreadCardLayer — the cards over the canvas', () => {
       headGlyph('a', 'running')?.classList.contains('spinner-frames'),
     ).toBe(true);
     expect(headGlyph('b', 'needs-input')).not.toBeNull();
-    expect(container.querySelector('[data-slot="spinner"]')).toBeNull();
+    expect(container.querySelectorAll('[data-slot="spinner"]')).toHaveLength(1);
+    expect(container.querySelector('[data-slot="spinner"]')).toBe(
+      headGlyph('a', 'running'),
+    );
     expect(cardOf('a').className).not.toContain('cc-running-border');
   });
 

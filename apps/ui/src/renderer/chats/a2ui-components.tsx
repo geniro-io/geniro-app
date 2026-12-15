@@ -23,7 +23,6 @@ import {
   House,
   Image as ImageIcon,
   Info,
-  Loader2,
   Lock,
   LockOpen,
   type LucideIcon,
@@ -80,6 +79,7 @@ import { Input } from '../components/ui/input';
 import { OptionList } from '../components/ui/option-list';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Slider } from '../components/ui/slider';
+import { Spinner } from '../components/ui/spinner';
 import { Textarea } from '../components/ui/textarea';
 import { TimeField } from '../components/ui/time-field';
 import { cn } from '../components/ui/utils';
@@ -546,7 +546,7 @@ function MediaView({
             : { backgroundImage: `url(${poster})`, backgroundSize: 'cover' }
         }>
         {open ? (
-          <Loader2 className="size-4 animate-spin" />
+          <Spinner className="size-4 text-current" />
         ) : (
           <Play className="size-4" />
         )}
@@ -1107,7 +1107,7 @@ function ButtonView({
             ),
           );
         }}>
-        {busy ? <Loader2 className="size-3.5 animate-spin" /> : null}
+        {busy ? <Spinner className="size-3.5 text-current" /> : null}
         {label}
       </Button>
       {spent ? (

@@ -28,9 +28,7 @@ export function ManagerStateChip({
           ? 'bg-info-soft text-foreground'
           : 'bg-accent text-muted-foreground',
       )}>
-      {working ? (
-        <Spinner pace="frames" className="size-[10px] text-info" />
-      ) : null}
+      {working ? <Spinner className="size-[10px] text-info" /> : null}
       {STATE_TEXT[state]}
     </span>
   );

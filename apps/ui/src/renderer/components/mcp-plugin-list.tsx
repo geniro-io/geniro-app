@@ -1,4 +1,4 @@
-import { Check, Loader2, Puzzle } from 'lucide-react';
+import { Check, Puzzle } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import type {
@@ -18,6 +18,7 @@ import {
 import { Button } from './ui/button';
 import { Label } from './ui/label';
 import { Select } from './ui/select';
+import { Spinner } from './ui/spinner';
 
 /**
  * Copy one plugin server into the agent's own config. Answers the daemon's
@@ -155,9 +156,7 @@ function PluginServerRow({
                   ? void submit({})
                   : onFormOpenChange(true)
               }>
-              {adding ? (
-                <Loader2 aria-hidden="true" className="animate-spin" />
-              ) : null}
+              {adding ? <Spinner className="size-[14px] text-current" /> : null}
               Add
             </Button>
           ) : null}
@@ -222,9 +221,7 @@ function PluginVariablesForm({
           Cancel
         </Button>
         <Button type="submit" size="sm" disabled={missing || busy}>
-          {busy ? (
-            <Loader2 aria-hidden="true" className="animate-spin" />
-          ) : null}
+          {busy ? <Spinner className="size-[14px] text-current" /> : null}
           Add
         </Button>
       </div>

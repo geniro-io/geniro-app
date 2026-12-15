@@ -34,7 +34,7 @@ export const STATE_GLYPH: Record<
   stopped: { Icon: Square, tone: 'text-hint', word: 'stopped' },
 };
 
-/** A state's glyph alone, in its tone. Only `working` turns, as the stepped {@link Spinner}. */
+/** A state's glyph alone, in its tone. Only `working` turns, as the {@link Spinner}. */
 export function StateGlyph({
   state,
   className,
@@ -44,9 +44,7 @@ export function StateGlyph({
 } & LucideProps): React.JSX.Element {
   const { Icon, tone, spin } = STATE_GLYPH[state];
   if (spin === true) {
-    return (
-      <Spinner pace="frames" className={cn('size-[12px]', tone, className)} />
-    );
+    return <Spinner className={cn('size-[12px]', tone, className)} />;
   }
   return (
     <Icon

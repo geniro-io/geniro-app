@@ -148,6 +148,15 @@ export function isCopyOfSent(
   );
 }
 
+/** Whether the daemon has taken the message a send went out as: its row, stamped or not, is among `rows`. */
+export function holdsCopyOfSent(
+  rows: readonly ChatItem[],
+  sent: { id: string; text: string },
+  afterSeq: number | undefined,
+): boolean {
+  return rows.some((row) => isCopyOfSent(row, sent, afterSeq));
+}
+
 /** The newest user row that reads as the send but carries no id to tell. */
 export function unstampedCopyOf(
   items: readonly ChatItem[],

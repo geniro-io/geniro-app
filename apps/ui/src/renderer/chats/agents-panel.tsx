@@ -108,6 +108,7 @@ import {
   InspectorSection,
 } from './inspector-parts';
 import { formatElapsed } from './live-row';
+import { useFreshLiveItem } from './live-text-store';
 import { THREAD_PULL_REQUESTS_SETTLED_FLAG } from './panel-flags';
 import { PoolSlotControl } from './pool-slot-control';
 import { PromptCacheBadge } from './prompt-cache-badge';
@@ -130,8 +131,8 @@ import { TaskCount, TaskIcon, TaskScrollRows } from './task-list';
 import { type AgentTaskRow, taskProgress } from './task-payload';
 import { leadFirst } from './team-root';
 import { useThreadFlag, useThreadFlags } from './thread-ui-memory';
-import type { WorkflowEntry } from './transcript-groups';
-import type { TranscriptNodeMeta } from './transcript-payload';
+import { firstSaidLine, type WorkflowEntry } from './transcript-groups';
+import { payloadString, type TranscriptNodeMeta } from './transcript-payload';
 import {
   formatDuration,
   type OpenTurn,
@@ -1259,7 +1260,10 @@ function InstanceSummary({
   const standing = standingOf(thread);
   const running = thread.status === 'running';
   const clockMs = useCallClockMs(thread.clocks, running);
-  const rawLatest = thread.latest ?? null;
+  const spoken = useFreshLiveItem(thread.latestRow ?? null);
+  const said = payloadString(spoken?.payload, 'text');
+  const rawLatest =
+    (said === null ? null : firstSaidLine(said)) ?? thread.latest ?? null;
   // Every live delta and status announce re-renders the panel, and these
   // regexes run over a whole message per instance.
   const latest = useMemo(

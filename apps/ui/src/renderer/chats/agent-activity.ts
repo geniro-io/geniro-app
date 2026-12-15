@@ -357,6 +357,11 @@ interface AgentThreadFields {
    */
   latest?: string | null;
   /**
+   * The row {@link latest} reads its words from, when they are a live row's:
+   * the panel reads that row's newest words from the live plane itself.
+   */
+  latestRow?: ChatItem | null;
+  /**
    * For a CALL thread: what that conversation alone has spent — input + output
    * tokens, and cost — summed over its own settled turns. Null means
    * UNMEASURED, never zero, on the rule every figure in the panel follows.

@@ -7053,25 +7053,96 @@ describe('useChatRun — drawing the live plane', () => {
   const storedText = (harness: Harness): string | undefined =>
     [...harness.state().liveStore.get().values()][0]?.text;
 
-  it('keeps a delta that only adds words in the store and draws it on the next redraw', async () => {
+  const pastTheRedrawWait = (): Promise<void> =>
+    act(async () => {
+      await new Promise((settle) => {
+        setTimeout(settle, LIVE_FIGURES_REDRAW_MS + 30);
+      });
+    });
+
+  it('keeps a delta that only adds what a live row reads for itself in the store, and never draws it on its own', async () => {
     const { client, emitLiveText } = makeClient();
     const harness = await mount(client);
     await open(harness, 'r1');
 
     await act(async () => emitLiveText(delta('Hel')));
     expect(drawnText(harness)).toBe('Hel');
+    const drawn = harness.state().liveText;
 
     await act(async () => emitLiveText(delta('Hello there')));
-    expect(storedText(harness)).toBe('Hello there');
-    expect(drawnText(harness)).toBe('Hel');
+    await act(async () =>
+      emitLiveText(
+        delta('Hello there, friend', {
+          thinkingTokens: 40,
+          thinkingText: 'Considering',
+          thinkingSince: 1_000,
+          composingBytes: 4_096,
+        }),
+      ),
+    );
+    expect(storedText(harness)).toBe('Hello there, friend');
 
-    await act(async () => {
-      await new Promise((settle) => {
-        setTimeout(settle, LIVE_FIGURES_REDRAW_MS + 30);
-      });
-    });
-    expect(drawnText(harness)).toBe('Hello there');
+    await pastTheRedrawWait();
+    await pastTheRedrawWait();
+    expect(harness.state().liveText).toBe(drawn);
+    expect(drawnText(harness)).toBe('Hel');
   });
+
+  const restingFigures: Partial<LiveTextEvent> = {
+    contextTokens: 10,
+    contextWindowTokens: 200_000,
+    spentInputTokens: 1,
+    spentOutputTokens: 1,
+    spentCacheReadTokens: 1,
+    spentCostUsd: 0.1,
+  };
+
+  it.each<[string, Partial<LiveTextEvent>]>([
+    ['contextTokens', { contextTokens: 900 }],
+    ['contextWindowTokens', { contextWindowTokens: 1_000_000 }],
+    ['spentInputTokens', { spentInputTokens: 2 }],
+    ['spentOutputTokens', { spentOutputTokens: 2 }],
+    ['spentCacheReadTokens', { spentCacheReadTokens: 2 }],
+    ['spentCostUsd', { spentCostUsd: 0.4 }],
+    ['spentEstimatedCostUsd', { spentEstimatedCostUsd: 0.2 }],
+    [
+      'delegates',
+      {
+        delegates: {
+          toolu_1: {
+            requests: 1,
+            inputTokens: 1,
+            outputTokens: 1,
+            cacheReadTokens: 0,
+            cacheCreationTokens: 0,
+            contextTokens: 1,
+            model: null,
+            costUsd: 0.01,
+            estimatedCostUsd: null,
+          },
+        },
+      },
+    ],
+  ])(
+    'draws a delta that changes %s within LIVE_FIGURES_REDRAW_MS, with the newest words',
+    async (_figure, over) => {
+      const { client, emitLiveText } = makeClient();
+      const harness = await mount(client);
+      await open(harness, 'r1');
+
+      await act(async () => emitLiveText(delta('Hel', restingFigures)));
+      expect(drawnText(harness)).toBe('Hel');
+
+      await act(async () =>
+        emitLiveText(delta('Hello there', { ...restingFigures, ...over })),
+      );
+      expect(drawnText(harness)).toBe('Hel');
+
+      await pastTheRedrawWait();
+      expect(drawnText(harness)).toBe('Hello there');
+      expect([...harness.state().liveText.values()][0]).toMatchObject(over);
+    },
+  );
 
   it('draws at once a delta that changes what the transcript places', async () => {
     const { client, emitLiveText } = makeClient();

@@ -2116,6 +2116,16 @@ export function callBlockSubagentsRunning(block: CallBlockEntry): number {
   return onScreen.length + (block.offWindowSubagents ?? 0);
 }
 
+/** The first line of words a callee said, a leading markdown marker dropped. */
+export function firstSaidLine(said: string): string | null {
+  return (
+    said
+      .split('\n')
+      .map((part) => part.replace(/^\s*(?:#+|[-*>]|\d+\.)\s*/, '').trim())
+      .find((part) => part.length > 0) ?? null
+  );
+}
+
 /**
  * Where one call has got to, as ONE line — what the agents panel's instance row
  * says under the call's ask.
@@ -2129,11 +2139,8 @@ export function callBlockSubagentsRunning(block: CallBlockEntry): number {
 export function callBlockLatest(block: CallBlockEntry): string | null {
   const said = callBlockSummary(block);
   if (said !== null) {
-    const line = said
-      .split('\n')
-      .map((part) => part.replace(/^\s*(?:#+|[-*>]|\d+\.)\s*/, '').trim())
-      .find((part) => part.length > 0);
-    if (line !== undefined) {
+    const line = firstSaidLine(said);
+    if (line !== null) {
       return line;
     }
   }

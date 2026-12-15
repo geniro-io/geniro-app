@@ -1201,4 +1201,48 @@ describe('TurnBlock — a live message', () => {
 
     expect(assistant()).toBe('The sea is wide.');
   });
+
+  it('draws the shut header preview of an earlier part from the live words as each delta lands', () => {
+    const store = createLiveValue<ReadonlyMap<string, LiveState>>(
+      new Map([['fox', live('Reading the draft')]]),
+    );
+    const entries = buildTurnBlocks(
+      groupTranscript([
+        item(
+          'message',
+          { text: 'Reading the draft', liveKey: 'fox' },
+          'fox',
+          'assistant',
+        ),
+        item('message', { text: 'Meanwhile, my part.' }, 'writer', 'assistant'),
+        item('message', { text: 'Reviewed.' }, 'fox', 'assistant'),
+      ]),
+    );
+    act(() => {
+      root.render(
+        <LiveTextStoreContext.Provider value={store}>
+          {entries.map((entry, index) => (
+            <TranscriptEntryView
+              key={index}
+              entry={entry}
+              nodes={NODES}
+              chatAgentName="claude"
+              soloAgent={false}
+            />
+          ))}
+        </LiveTextStoreContext.Provider>,
+      );
+    });
+    const preview = (): string | null | undefined =>
+      container.querySelector('[data-slot="turn-block-preview"]')?.textContent;
+    expect(preview()).toContain('Reading the draft');
+
+    act(() => {
+      store.set(
+        new Map([['fox', live('Reading the draft against the plan.')]]),
+      );
+    });
+
+    expect(preview()).toContain('Reading the draft against the plan.');
+  });
 });

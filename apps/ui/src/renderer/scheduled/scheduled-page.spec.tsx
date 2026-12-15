@@ -79,6 +79,7 @@ function aFire(over: Partial<ScheduleFire> = {}): ScheduleFire {
     reason: null,
     detail: null,
     runId: 'run-1',
+    chatDeleted: false,
     branch: 'geniro/sched-dependency-check-20260302-0900',
     missedCount: 1,
     createdAt: '2026-03-02T09:00:01.000Z',

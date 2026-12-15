@@ -32,6 +32,7 @@ export function ScheduleFireRow({
   const [detailOpen, setDetailOpen] = React.useState(false);
   const mark = fireMark(fire.state);
   const when = formatWhen(fire.dueAt);
+  const opensChat = fire.runId !== null || fire.chatDeleted;
   const sentence =
     fire.state === ScheduleFireState.Skipped
       ? 'Skipped — previous run still working'
@@ -80,11 +81,9 @@ export function ScheduleFireRow({
           textClassName="text-[12px]"
         />
       ) : null}
-      {RAN.includes(fire.state) ? (
+      {RAN.includes(fire.state) && (opensChat || fire.branch !== null) ? (
         <div className="flex min-w-0 items-center gap-[8px]">
-          {fire.runId === null ? (
-            <span className="text-[12.5px] text-hint">Chat deleted</span>
-          ) : (
+          {fire.runId !== null ? (
             <Button
               type="button"
               variant="link"
@@ -94,7 +93,9 @@ export function ScheduleFireRow({
               onClick={() => onOpenThread(fire.runId!)}>
               Open chat
             </Button>
-          )}
+          ) : fire.chatDeleted ? (
+            <span className="text-[12.5px] text-hint">Chat deleted</span>
+          ) : null}
           {fire.branch === null ? null : (
             <span className="flex min-w-0 flex-1 items-center gap-[4px]">
               <code className="min-w-0 flex-1 truncate type-mono text-muted-foreground">

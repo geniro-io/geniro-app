@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { EntityManager } from '@mikro-orm/sqlite';
@@ -64,11 +64,22 @@ export interface BoardProject {
   autopilotLimitUntil?: Date;
 }
 
+/**
+ * The folder of a seeded board project, inside the stand's own profile: a
+ * folder in the checkout the stand runs from would hand a card's or a
+ * schedule's worktree to the checkout's own repository.
+ */
+export function standProjectFolder(userDataDir: string, key: string): string {
+  return join(userDataDir, 'stand-folders', key);
+}
+
+/** A project row for a board, and its folder on disk: a project whose folder is missing refuses every run. */
 export function writeBoardProject(
   em: EntityManager,
   spec: BoardProject,
   at: Date,
 ): Project {
+  mkdirSync(spec.folder, { recursive: true });
   return em.create(Project, {
     id: fixtureId(`stand-board-project-${spec.key}`),
     name: spec.name,

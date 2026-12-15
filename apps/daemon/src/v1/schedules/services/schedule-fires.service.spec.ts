@@ -691,6 +691,46 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
     });
   });
 
+  describe('page', () => {
+    it('says a fire opened a chat only when the chat is gone, never for one that opened none', async () => {
+      const schedule = await db.seedSchedule(project.id);
+      const neverStarted = await db.seedFire(schedule.id, {
+        state: 'failed',
+        reason: 'git failed',
+        dueAt: at(11, 1),
+      });
+      const notLinkedYet = await db.seedFire(schedule.id, {
+        state: 'started',
+        runId: null,
+        dueAt: at(11, 2),
+      });
+      await db.seedRun('live-run');
+      const live = await db.seedFire(schedule.id, {
+        state: 'done',
+        runId: 'live-run',
+        dueAt: at(11, 3),
+      });
+      const deleted = await db.seedFire(schedule.id, {
+        state: 'failed',
+        runId: 'deleted-run',
+        dueAt: at(11, 4),
+      });
+
+      const { fires } = await h.fires.page(schedule.id, null, 10);
+
+      expect(
+        Object.fromEntries(
+          fires.map((fire) => [fire.id, [fire.runId, fire.chatDeleted]]),
+        ),
+      ).toEqual({
+        [neverStarted.id]: [null, false],
+        [notLinkedYet.id]: [null, false],
+        [live.id]: ['live-run', false],
+        [deleted.id]: [null, true],
+      });
+    });
+  });
+
   describe('finishedWorktrees', () => {
     it('reports a fire finished once it is not claimed and has no live chat', async () => {
       const schedule = await db.seedSchedule(project.id);

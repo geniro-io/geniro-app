@@ -432,6 +432,7 @@ export class ScheduleFiresService {
     fire: ScheduleFire,
     liveRuns: ReadonlySet<string>,
   ): ScheduleFireWire {
+    const chatLives = fire.runId !== null && liveRuns.has(fire.runId);
     return {
       id: fire.id,
       scheduleId: fire.scheduleId,
@@ -439,8 +440,8 @@ export class ScheduleFiresService {
       state: fire.state,
       reason: fire.reason,
       detail: fire.detail,
-      runId:
-        fire.runId !== null && liveRuns.has(fire.runId) ? fire.runId : null,
+      runId: chatLives ? fire.runId : null,
+      chatDeleted: fire.runId !== null && !chatLives,
       branch: fire.branch,
       missedCount: fire.missedCount,
       createdAt: fire.createdAt.toISOString(),

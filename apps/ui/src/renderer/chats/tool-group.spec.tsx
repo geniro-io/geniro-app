@@ -74,7 +74,7 @@ function render(
 
 /** The header spinner — shown only while a call is believed to be in flight. */
 function spinning(): boolean {
-  return container.querySelector('.animate-spin') !== null;
+  return container.querySelector('[data-slot="spinner"]') !== null;
 }
 
 it.each([

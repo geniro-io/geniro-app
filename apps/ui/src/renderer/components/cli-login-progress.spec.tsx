@@ -445,7 +445,7 @@ describe('CliLoginProgress', () => {
 
     expect(container.textContent).toContain('Sign-in did not complete');
     expect(container.textContent).toContain('OAuth failed');
-    expect(container.querySelector('.animate-spin')).toBeNull();
+    expect(container.querySelector('[data-slot="spinner"]')).toBeNull();
   });
 
   it('keeps an inline ending on one line: the CLI’s line beside the headline, and none that only repeats it', () => {

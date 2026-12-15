@@ -290,7 +290,7 @@ describe('BlockShell', () => {
 });
 
 describe('BlockPendingLine', () => {
-  // Pinned on the Spinner primitive's own marker (`svg.animate-spin`).
+  // Pinned on the Spinner primitive's own marker (`data-slot="spinner"`).
   it('carries a spinner beside the text, by default', () => {
     act(() =>
       root.render(
@@ -298,7 +298,7 @@ describe('BlockPendingLine', () => {
       ),
     );
     expect(container.textContent).toContain('Engineer is running Bash');
-    expect(container.querySelector('svg.animate-spin')).not.toBeNull();
+    expect(container.querySelector('[data-slot="spinner"]')).not.toBeNull();
   });
 
   it('drops the spinner when the line is told not to pulse', () => {
@@ -309,7 +309,7 @@ describe('BlockPendingLine', () => {
         </BlockPendingLine>,
       ),
     );
-    expect(container.querySelector('svg.animate-spin')).toBeNull();
+    expect(container.querySelector('[data-slot="spinner"]')).toBeNull();
   });
 
   it('keeps the clamp classes on the TEXT the spinner sits beside', () => {

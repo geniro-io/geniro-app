@@ -18956,7 +18956,7 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     expect(button(container, 'Send')).toBeNull();
     expect(button(container, 'Stop')).toBeNull();
     expect(
-      button(container, 'Sending…')?.querySelector('svg.animate-spin'),
+      button(container, 'Sending…')?.querySelector('[data-slot="spinner"]'),
     ).not.toBeNull();
 
     await press(container, 'Sending…');

@@ -1012,7 +1012,7 @@ describe('TaskListChip', () => {
     await press(el, 'open-tasks');
 
     const panel = document.querySelector('[aria-label="Task list"]')!;
-    expect(panel.querySelector('svg.animate-spin')).toBeNull();
+    expect(panel.querySelector('[data-slot="spinner"]')).toBeNull();
     // And the present-continuous label goes with it: "writing the adapter"
     // about a list nobody is advancing states an edit that is not under way.
     expect(panel.textContent).toContain('write the adapter');

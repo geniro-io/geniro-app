@@ -493,7 +493,7 @@ describe('CallBlock', () => {
     ].map((line) => line.textContent);
     expect(quiet).toEqual(['Waves rise and retreat']);
     // Live sub-turn: spinner + running chip + thinking line, no status rows.
-    expect(container.querySelector('svg.animate-spin')).not.toBeNull();
+    expect(container.querySelector('[data-slot="spinner"]')).not.toBeNull();
     expect(stateWords()).toBe('Working');
     expect(container.textContent).toContain('Poet is thinking...');
     expect(container.textContent).not.toContain('Poet started');

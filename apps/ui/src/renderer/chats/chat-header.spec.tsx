@@ -89,7 +89,12 @@ describe('ChatHeader', () => {
     const el = render(<ChatHeader {...baseProps} />);
     expect(el.querySelector('h2')?.textContent).toBe('Review team');
     expect(el.textContent).toContain('Working');
-    expect(el.querySelector('svg.animate-spin')).not.toBeNull();
+    expect(
+      el.querySelector(
+        '[data-slot="thread-status"] [data-slot="spinner"].spinner-frames',
+      ),
+    ).not.toBeNull();
+    expect(el.querySelector('.animate-spin')).toBeNull();
     expect(el.textContent).not.toContain('1m');
     // The working directory moved to the composer's folder chip — the header
     // carries no cwd line anymore.
@@ -154,7 +159,8 @@ describe('ChatHeader', () => {
   it('shows the activity time once settled', () => {
     const el = render(<ChatHeader {...baseProps} status="completed" />);
     expect(el.textContent).toContain('1m');
-    expect(el.querySelector('svg.animate-spin')).toBeNull();
+    expect(el.querySelector('[data-slot="spinner"]')).toBeNull();
+    expect(el.querySelector('.animate-spin')).toBeNull();
   });
 
   it('carries no side-panel control, and no counter, at all', () => {
@@ -1590,6 +1596,20 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
         el.querySelector('[data-slot="chat-header-status-line"]')!.textContent,
       ).toContain(words);
     }
+  });
+
+  it('draws the working glyph on the phone status line from the animated picture, with no CSS animation', () => {
+    stubPhoneViewport();
+    const el = render(<ChatHeader {...baseProps} />);
+    const line = el.querySelector('[data-slot="chat-header-status-line"]')!;
+
+    expect(
+      line.querySelector('[data-slot="spinner"].spinner-frames'),
+    ).not.toBeNull();
+    expect(el.querySelector('.animate-spin')).toBeNull();
+
+    const settled = render(<ChatHeader {...baseProps} status="completed" />);
+    expect(settled.querySelector('[data-slot="spinner"]')).toBeNull();
   });
 
   it('keeps the live word on the phone status line and marks a standing flag with its glyph alone', () => {

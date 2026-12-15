@@ -668,7 +668,7 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
       busy: true,
     });
     const spins = (label: string): boolean =>
-      byLabel(el, label).querySelector('.animate-spin') !== null;
+      byLabel(el, label).querySelector('[data-slot="spinner"]') !== null;
     expect(spins('Sign in to Personal')).toBe(true);
     expect(spins('Sign in to Work')).toBe(false);
   });

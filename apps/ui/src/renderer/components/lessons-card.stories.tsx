@@ -45,7 +45,7 @@ function LessonsDemo({
   const titleOf = (proposalId: string): string =>
     lessons.find((lesson) => lesson.id === proposalId)?.title ?? proposalId;
   return (
-    <div className="w-[600px]">
+    <div className="w-full max-w-[600px]">
       <LessonsCard
         look={LOOK}
         lessons={lessons}
@@ -156,6 +156,24 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Proposed: Story = {};
+
+export const TeamDestinations: Story = {
+  args: {
+    places: { ...PROJECT_PLACES, teamSlug: 'reviewers', overlay: true },
+    lessons: [
+      {
+        ...LESSON_MEMBER_RULE,
+        target: { kind: 'overlay_instructions', memberId: 'member-reviewer' },
+        dedup: {
+          verdict: 'new',
+          handle: null,
+          reviewReason:
+            'Possible overlap with project instructions. Compare conditions and exceptions before saving.',
+        },
+      },
+    ],
+  },
+};
 
 export const WithCheck: Story = {
   args: {

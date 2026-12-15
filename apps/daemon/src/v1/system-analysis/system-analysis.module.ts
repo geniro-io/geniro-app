@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { AgentsModule } from '../agents/agents.module';
+import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { LessonsModule } from '../lessons/lessons.module';
 import { MemoryModule } from '../memory/memory.module';
 import { ProjectsModule } from '../projects/projects.module';
@@ -28,6 +29,7 @@ import { SystemDigestService } from './services/system-digest.service';
     AgentsModule,
     StatsModule,
     LessonsModule,
+    KnowledgeModule,
     TasksModule,
     ProjectsModule,
     MemoryModule,

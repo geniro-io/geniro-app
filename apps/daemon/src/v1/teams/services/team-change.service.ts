@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises';
 
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConflictException } from '@packages/common';
 
 import type {
@@ -10,6 +10,7 @@ import type {
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { containsRule } from '../../agents/utils/instruction-policy';
 import {
   appliedCardOf,
   appliesOf,
@@ -19,8 +20,10 @@ import {
   unappliedRefusal,
 } from '../../agents/utils/recommendations-card';
 import { sizedUserInstructionFiles } from '../../agents/utils/user-instruction-files';
+import { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import type { AgentKind } from '../../runs/runs.types';
 import {
+  type InstructionBlock,
   type Team,
   type TeamOverlaySnapshot,
   TeamOverlaySnapshotSchema,
@@ -184,6 +187,7 @@ export class TeamChangeService {
     private readonly changeLog: TeamChangeLogService,
     private readonly overlays: TeamOverlayService,
     private readonly freshSessionBases: FreshSessionBaseService,
+    @Optional() private readonly knowledge?: KnowledgeService,
   ) {}
 
   /**
@@ -297,6 +301,7 @@ export class TeamChangeService {
         apply,
         change.ids,
         this.em.fork(),
+        this.knowledge,
       ));
     if (refusal !== null) {
       return refuse(refusal.error, refusal.message);
@@ -621,6 +626,143 @@ export class TeamChangeService {
       : { ok: true, edits: edits ?? [] };
   }
 
+  async appendBlockLesson(input: {
+    slug: string;
+    projectId: string | null;
+    memberId?: string;
+    line: string;
+    proposalId: string;
+    sourceRunId: string;
+    summary: string;
+  }): Promise<Answer> {
+    const { slug, projectId, memberId, line, summary } = input;
+    const current = await this.readCurrent(slug);
+    if (!current) {
+      return refuse('TEAM_GONE', 'The team is no longer available.');
+    }
+    if (memberId && !current.team.members.some((m) => m.id === memberId)) {
+      return refuse(
+        'MEMBER_GONE',
+        'The target member is no longer on the team.',
+      );
+    }
+    if (
+      projectId !== null &&
+      !(await this.overlays.isDefaultTeam(slug, projectId))
+    ) {
+      return refuse(
+        'OVERLAY_INACTIVE',
+        'The project no longer uses this team by default.',
+      );
+    }
+    const stored =
+      projectId === null
+        ? null
+        : await this.overlays.storedOverlay(slug, projectId);
+    const blocks =
+      projectId === null
+        ? current.team.instructionBlocks
+        : (stored?.overlay.instructionBlocks ?? []);
+    const readers = current.team.members.filter(
+      (m) => !memberId || m.id === memberId,
+    );
+    if (
+      readers.some(
+        (m) =>
+          containsRule(m.instructions ?? '', line) ||
+          [
+            ...current.team.instructionBlocks,
+            ...(stored?.overlay.instructionBlocks ?? []),
+          ].some(
+            (b) =>
+              (b.audience === 'everyone' || b.audience.includes(m.id)) &&
+              containsRule(b.text, line),
+          ),
+      )
+    ) {
+      return refuse(
+        'ALREADY_PRESENT',
+        'At least one recipient already receives this rule. Refine the existing rule or narrow its audience.',
+      );
+    }
+    const audience = memberId ? [memberId] : ('everyone' as const);
+    const id = memberId ? 'lessons-' + memberId : 'lessons';
+    const found = blocks.find((b) => b.id === id);
+    if (
+      found &&
+      (memberId
+        ? found.audience === 'everyone' ||
+          found.audience.length !== 1 ||
+          found.audience[0] !== memberId
+        : found.audience !== 'everyone')
+    ) {
+      return refuse(
+        'AUDIENCE_MISMATCH',
+        'The lessons block has a different audience.',
+      );
+    }
+    const block: InstructionBlock = {
+      id,
+      title: found?.title ?? 'Lessons',
+      audience,
+      text: [found?.text.trimEnd(), line].filter(Boolean).join('\n'),
+    };
+    if (projectId === null) {
+      return this.save({
+        slug,
+        dryRun: false,
+        edits: [
+          {
+            path: found ? 'instructionBlocks/' + id : 'instructionBlocks/-',
+            value: block,
+          },
+        ],
+        authority: {
+          kind: 'lesson',
+          proposalId: input.proposalId,
+          sourceRunId: input.sourceRunId,
+          baseHash: current.hash,
+          summary,
+        },
+      });
+    }
+    const overlay = {
+      ...stored?.overlay,
+      instructionBlocks: found
+        ? blocks.map((b) => (b.id === id ? block : b))
+        : [...blocks, block],
+    };
+    const fromHash = stored?.hash ?? null;
+    const prepared = await this.overlays.prepareChange(
+      slug,
+      current.team,
+      projectId,
+      overlay,
+    );
+    if (!prepared.ok) {
+      return refuse(prepared.code, prepared.message);
+    }
+    const written = await this.overlays.writeOverlay(
+      slug,
+      projectId,
+      prepared.overlay,
+      fromHash,
+    );
+    await this.changeLog.recordOverlay({
+      slug,
+      projectId,
+      source: 'lesson',
+      fromHash,
+      toHash: written.hash,
+      summary,
+      recommendationIds: [],
+      chatRunId: input.sourceRunId,
+      cardSeq: null,
+      backup: written.backup,
+    });
+    return { saved: true, hash: written.hash };
+  }
+
   /**
    * A lesson the user saved into one member's private instructions: `line`
    * appended at their end, against the version read here, backed up and
@@ -658,6 +800,19 @@ export class TeamChangeService {
       );
     }
     const before = (member.instructions ?? '').trimEnd();
+    if (
+      containsRule(before, input.line) ||
+      team.instructionBlocks.some(
+        (b) =>
+          (b.audience === 'everyone' || b.audience.includes(input.memberId)) &&
+          containsRule(b.text, input.line),
+      )
+    ) {
+      return refuse(
+        'ALREADY_PRESENT',
+        'This member already receives that rule.',
+      );
+    }
     return this.save({
       slug: input.slug,
       dryRun: false,
@@ -739,6 +894,7 @@ export class TeamChangeService {
         apply,
         authority.ids,
         this.em.fork(),
+        this.knowledge,
       ));
     return refusal === null ? null : refuse(refusal.error, refusal.message);
   }

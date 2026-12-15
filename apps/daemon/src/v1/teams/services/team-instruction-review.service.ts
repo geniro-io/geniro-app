@@ -24,9 +24,11 @@ import {
   textEditsOf,
 } from '../utils/card-edits';
 import { editTeam } from '../utils/edit-team';
+import { instructionAudit } from '../utils/instruction-audit';
 import { readTeamSource } from '../utils/team-backup';
 import { diffTeams } from '../utils/team-diff';
 import { applyTeamEdits, type TeamEdit } from '../utils/team-edits';
+import { parseTeamSnapshot } from '../utils/team-snapshot';
 import {
   notEnglishFields,
   repeatsIn,
@@ -96,6 +98,7 @@ export class TeamInstructionReviewService {
   async read(
     slug: string,
     instructions: AnalysedTeamRef['instructions'],
+    snapshot?: string | null,
   ): Promise<Record<string, unknown>> {
     const library = await this.library(slug);
     if (library === null) {
@@ -106,14 +109,28 @@ export class TeamInstructionReviewService {
     }
     const { team, hash } = library;
     const fields = teamTextFields(team);
+    const started = parseTeamSnapshot(snapshot ?? null);
+    const settings = instructionSettingsOf(instructions);
+    const effective = started.state === 'readable' ? started.team : null;
+    const startedMembers = effective
+      ? this.sizes.measure({ team: effective, ...settings }).members
+      : [];
     return {
+      instructionHealth: {
+        library: instructionAudit(team, null),
+        snapshot: effective ? instructionAudit(effective, instructions) : null,
+        snapshotState: started.state,
+      },
       slug,
       hash,
       scope: this.scopeOf(team),
       members: this.sizes
-        .measure({ team, ...instructionSettingsOf(instructions) })
+        .measure({ team, ...settings })
         .members.map((member) => ({
           memberId: member.memberId,
+          snapshotChars:
+            startedMembers.find((m) => m.memberId === member.memberId)
+              ?.totalChars ?? null,
           totalChars: member.totalChars,
           approxTokens: member.approxTokens,
           receivesInOrder: member.parts.map((part) => ({

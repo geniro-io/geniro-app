@@ -244,8 +244,28 @@ describe('moveOrderRefusal', () => {
         'analysis',
         apply,
         ['R-1'],
+        undefined,
+        { destinationAvailable: async () => true },
       ),
     ).resolves.toBeNull();
+    const destinationAvailable = vi.fn(async () => false);
+    await expect(
+      moveOrderRefusal(
+        dao({
+          items: [PROJECT, { ...ADD, movesWith: 'P-1' }],
+          marks: [[{ id: 'K-1', status: 'applied' }]],
+        }),
+        'analysis',
+        apply,
+        ['P-1'],
+        undefined,
+        { destinationAvailable },
+      ),
+    ).resolves.toMatchObject({ error: 'MOVE_DOCUMENT_UNAVAILABLE' });
+    expect(destinationAvailable).toHaveBeenCalledWith(
+      expect.objectContaining({ place: 'global', body: ADD.change }),
+      { projectId: 'p1', teamSlug: null },
+    );
   });
 
   it('leaves alone an item no document moves with, and the source of a retire', async () => {
@@ -261,7 +281,7 @@ describe('moveOrderRefusal', () => {
     ).resolves.toBeNull();
   });
 
-  it('names no move on a card it cannot read, leaving that to the write', async () => {
+  it('keeps the source if the original card cannot be read', async () => {
     await expect(
       moveOrderRefusal(
         { rowAtSeq: async () => null } as unknown as ItemDao,
@@ -269,6 +289,6 @@ describe('moveOrderRefusal', () => {
         apply,
         ['R-1'],
       ),
-    ).resolves.toBeNull();
+    ).resolves.toMatchObject({ error: 'RECOMMENDATIONS_NOT_FOUND' });
   });
 });

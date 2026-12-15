@@ -19,6 +19,7 @@ import { parseDocument } from 'yaml';
 
 import { environment } from '../../../environments';
 import { atomicCreate, atomicWrite } from '../../../utils/atomic-file';
+import { checkRepeatedBlocks } from '../../agents/utils/instruction-policy';
 import type { AgentKind } from '../../runs/runs.types';
 import {
   SLUG_RE,
@@ -291,6 +292,7 @@ export class TeamStoreService {
    */
   async create(team: Team, slug?: string): Promise<TeamWire> {
     assertValidTeam(team);
+    checkRepeatedBlocks(team.instructionBlocks);
     await mkdir(this.dir, { recursive: true });
     const content = serializeTeamYaml(team);
     if (slug) {
@@ -378,6 +380,9 @@ export class TeamStoreService {
           : `Team '${slug}' changed since this copy was read — reload it before saving`,
       );
     }
+    checkRepeatedBlocks(team.instructionBlocks, () =>
+      existing === null ? [] : parseTeamYaml(existing).instructionBlocks,
+    );
     const content = serializeTeamYaml(team, existing);
     await atomicWrite(path, content);
     const kept = avatarIdsIn(content);

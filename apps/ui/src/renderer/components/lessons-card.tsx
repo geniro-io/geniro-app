@@ -27,6 +27,7 @@ import { SplitButton } from './split-button';
 import { TranscriptCard, TranscriptCardBody } from './transcript-card';
 import { Button } from './ui/button';
 import { Menu, type MenuGroup, type MenuItem } from './ui/menu';
+import { MenuAnchorContext } from './ui/menu-anchor';
 import {
   NearDuplicateError,
   similarEntriesMessage,
@@ -48,7 +49,7 @@ export interface LessonView {
   signalKind: LessonSignalKind;
   evidence: { seq: number; quote: string };
   target: LessonTarget;
-  dedup: { verdict: LessonDedupVerdict; handle: string | null };
+  dedup: LessonDedup;
 }
 
 export type LessonOutcomeStatus =
@@ -75,13 +76,15 @@ export interface LessonOutcomeView {
 }
 
 export interface LessonKnowledgeDocument {
+  place?: 'team' | 'project';
   handle: string;
   title: string;
 }
 
-/** The project's active knowledge documents, read when a target picker opens. */
+/** The active documents at one destination, read when the picker opens. */
 export type LessonDocumentsReader = (
-  projectId: string,
+  id: string,
+  place?: 'team' | 'project',
 ) => Promise<readonly LessonKnowledgeDocument[]>;
 
 /** Handles a near-duplicate refusal named that the user pressed again past. */
@@ -211,6 +214,10 @@ function targetReach(target: LessonTarget): string {
           : 'Agents in any chat find it by searching.';
     case 'project_instructions':
       return 'Every agent in this project reads it each chat.';
+    case 'team_instructions':
+      return 'Every member reads this in every project using this team.';
+    case 'overlay_instructions':
+      return 'Only this team in this project receives this exception.';
     case 'member_instructions':
       return 'Only this team member reads it.';
     case 'knowledge':
@@ -227,9 +234,18 @@ function targetWords(target: LessonTarget, places: LessonPlaces): string {
       return scopeLabel(target.scope);
     case 'project_instructions':
       return 'Project instructions';
+    case 'team_instructions':
+      return 'Whole team · all projects';
+    case 'overlay_instructions':
+      return target.memberId
+        ? 'This project · ' + memberName(target.memberId, places)
+        : 'Whole team · this project only';
     case 'member_instructions':
       return `Instructions of ${memberName(target.memberId, places)}`;
     case 'knowledge':
+      if (target.place === 'team') {
+        return 'Team knowledge · ' + (target.handle ?? 'new document');
+      }
       return target.handle === null
         ? 'Knowledge · new document'
         : `Knowledge · ${target.handle}`;
@@ -242,12 +258,19 @@ function targetKey(target: LessonTarget): string {
       return `memory:${target.scope}`;
     case 'project_instructions':
       return 'project_instructions';
+    case 'team_instructions':
+      return target.kind;
+    case 'overlay_instructions':
+      return target.kind + ':' + (target.memberId ?? '');
     case 'member_instructions':
       return `member:${target.memberId}`;
     case 'knowledge':
       return target.handle === null
-        ? 'knowledge:new'
-        : `knowledge:doc:${target.handle}`;
+        ? target.place === 'team'
+          ? 'team:knowledge:new'
+          : 'knowledge:new'
+        : (target.place === 'team' ? 'team:' : '') +
+            `knowledge:doc:${target.handle}`;
   }
 }
 
@@ -258,6 +281,8 @@ function targetGroupOf(target: LessonTarget): TargetGroup {
     case 'memory':
       return 'Memory';
     case 'project_instructions':
+    case 'team_instructions':
+    case 'overlay_instructions':
     case 'member_instructions':
       return 'Instructions';
     case 'knowledge':
@@ -308,6 +333,18 @@ export function unavailableReason(
         : null;
     case 'project_instructions':
       return places.project ? null : 'this thread belongs to no project';
+    case 'team_instructions':
+      return places.team ? null : 'this thread is not a team run';
+    case 'overlay_instructions':
+      if (!places.overlay) {
+        return 'this team is not the project default';
+      }
+      return target.memberId === undefined
+        ? null
+        : unavailableReason(
+            { kind: 'member_instructions', memberId: target.memberId },
+            places,
+          );
     case 'member_instructions':
       if (!places.team) {
         return 'this thread is not a team run';
@@ -317,6 +354,9 @@ export function unavailableReason(
         ? null
         : `${target.memberId} is not a member of this team run`;
     case 'knowledge':
+      if (target.place === 'team') {
+        return places.teamSlug ? null : 'this thread is not a team run';
+      }
       return places.projectId === null
         ? 'this thread belongs to no project'
         : null;
@@ -344,19 +384,33 @@ function choicesFor(
       (scope): LessonTarget => ({ kind: 'memory', scope, type }),
     ),
     ...(places.project ? [{ kind: 'project_instructions' } as const] : []),
+    ...(places.teamSlug
+      ? [
+          { kind: 'team_instructions' } as const,
+          { kind: 'knowledge', place: 'team', handle: null } as const,
+        ]
+      : []),
+    ...(places.overlay
+      ? [
+          { kind: 'overlay_instructions' } as const,
+          ...places.members.map((m): LessonTarget => ({
+            kind: 'overlay_instructions',
+            memberId: m.id,
+          })),
+        ]
+      : []),
     ...places.members.map((member): LessonTarget => ({
       kind: 'member_instructions',
       memberId: member.id,
     })),
     ...(places.projectId === null
       ? []
-      : [
-          { kind: 'knowledge', handle: null } as const,
-          ...(documents ?? []).map((document): LessonTarget => ({
-            kind: 'knowledge',
-            handle: document.handle,
-          })),
-        ]),
+      : [{ kind: 'knowledge', handle: null } as const]),
+    ...(documents ?? []).map((doc): LessonTarget => ({
+      kind: 'knowledge',
+      handle: doc.handle,
+      ...(doc.place === 'team' ? { place: 'team' } : {}),
+    })),
   ];
   const choices: TargetChoice[] = targets.map((target) => ({
     key: targetKey(target),
@@ -380,7 +434,11 @@ function choicesFor(
     if (choice.target.kind === 'knowledge' && choice.target.handle !== null) {
       return {
         ...choice,
-        label: documentLabel(choice.target.handle, documents),
+        label: documentLabel(
+          choice.target.handle,
+          documents,
+          choice.target.place,
+        ),
       };
     }
     if (choice.target.kind !== 'project_instructions') {
@@ -399,11 +457,16 @@ function choicesFor(
 function documentLabel(
   handle: string,
   documents: readonly LessonKnowledgeDocument[] | null,
+  place: 'team' | 'project' = 'project',
 ): string {
   const title = documents?.find(
-    (document) => document.handle === handle,
+    (document) =>
+      document.handle === handle && (document.place ?? 'project') === place,
   )?.title;
-  return title === undefined ? handle : `${handle} · ${title}`;
+  return (
+    (place === 'team' ? 'Team · ' : '') +
+    (title === undefined ? handle : `${handle} · ${title}`)
+  );
 }
 
 function pickerGroups(choices: readonly TargetChoice[]): MenuGroup[] {
@@ -1041,9 +1104,19 @@ function savedStatusText(
         : `Saved to memory · ${target.scope}`;
     case 'project_instructions':
       return 'Saved to project instructions';
+    case 'team_instructions':
+      return 'Saved to shared team instructions';
+    case 'overlay_instructions':
+      return 'Saved to this project’s team instructions';
     case 'member_instructions':
       return `Saved to ${memberName(target.memberId, places)} instructions`;
     case 'knowledge':
+      if (target.place === 'team') {
+        return (
+          'Saved to team knowledge' +
+          (outcome.resultRef ? ' · ' + outcome.resultRef : '')
+        );
+      }
       return outcome.resultRef === null
         ? 'Saved to knowledge'
         : `Saved to knowledge · ${outcome.resultRef}`;
@@ -1255,10 +1328,11 @@ export function LessonRow({
       : choice === MOVE_UP_CHOICE && moveUp !== null
         ? 'moveUp'
         : 'save';
-  const selected =
-    usable.find((option) => option.key === choice) ??
-    usable.find((option) => option.key === targetKey(lesson.target)) ??
-    usable[0];
+  const destination =
+    choice === MOVE_UP_CHOICE && moveUp === null
+      ? targetKey(lesson.target)
+      : choice;
+  const selected = usable.find((option) => option.key === destination);
   const menuValue =
     action === 'update'
       ? UPDATE_CHOICE
@@ -1294,16 +1368,22 @@ export function LessonRow({
   const loadDocuments = (): void => {
     if (
       readDocuments === null ||
-      places.projectId === null ||
+      (places.projectId === null && !places.teamSlug) ||
       documents !== null ||
       loadingDocuments
     ) {
       return;
     }
     setLoadingDocuments(true);
-    void readDocuments(places.projectId).then(
-      (next) => {
-        setDocuments(next);
+    void Promise.all([
+      places.projectId === null ? [] : readDocuments(places.projectId),
+      places.teamSlug ? readDocuments(places.teamSlug, 'team') : [],
+    ]).then(
+      ([project, team]) => {
+        setDocuments([
+          ...project,
+          ...team.map((d) => ({ ...d, place: 'team' as const })),
+        ]);
         setLoadingDocuments(false);
       },
       (err: unknown) => {
@@ -1386,22 +1466,38 @@ export function LessonRow({
   const menuDisabled =
     busy || (onSave === undefined && !refines && moveUp === null);
 
+  const placement = (
+    <>
+      {lesson.dedup.reviewReason && (
+        <p className="m-0 text-xs text-muted-foreground">
+          {lesson.dedup.reviewReason}
+        </p>
+      )}
+      {proposedUnavailable !== null && (
+        <p className="m-0 text-xs text-muted-foreground">{`Proposed for ${targetWords(lesson.target, places)}, which is unavailable: ${proposedUnavailable}.`}</p>
+      )}
+    </>
+  );
   const primary = (
-    <SplitButton
-      variant={compact ? 'secondary' : 'default'}
-      groups={actionGroups(choices, updateLabel, moveUp)}
-      value={menuValue}
-      menuLabel="Choose where it goes"
-      disabled={primaryDisabled}
-      menuDisabled={menuDisabled}
-      onClick={runPrimary}
-      onSelect={(next) => {
-        vouch.drop();
-        setChoice(next);
-      }}
-      onMenuOpen={loadDocuments}>
-      {compact && action === 'save' && request === null ? 'Save' : primaryLabel}
-    </SplitButton>
+    <MenuAnchorContext.Provider value="viewport">
+      <SplitButton
+        variant={compact ? 'secondary' : 'default'}
+        groups={actionGroups(choices, updateLabel, moveUp)}
+        value={menuValue}
+        menuLabel="Choose where it goes"
+        disabled={primaryDisabled}
+        menuDisabled={menuDisabled}
+        onClick={runPrimary}
+        onSelect={(next) => {
+          vouch.drop();
+          setChoice(next);
+        }}
+        onMenuOpen={loadDocuments}>
+        {compact && action === 'save' && request === null
+          ? 'Save'
+          : primaryLabel}
+      </SplitButton>
+    </MenuAnchorContext.Provider>
   );
 
   const wayOut =
@@ -1612,11 +1708,7 @@ export function LessonRow({
           <span>{selected?.label ?? targetWords(lesson.target, places)}</span>
         </div>
         <LessonWhy lesson={lesson} onShowInThread={onShowInThread} />
-        {proposedUnavailable === null ? null : (
-          <p className="m-0 text-xs text-muted-foreground">
-            {`Proposed for ${targetWords(lesson.target, places)}, which is unavailable: ${proposedUnavailable}.`}
-          </p>
-        )}
+        {placement}
         {rejecting ? (
           <div className="flex min-w-0 flex-col gap-2">
             <LiveInput
@@ -1700,10 +1792,9 @@ export function LessonRow({
           </div>
         </div>
         <LessonWhy lesson={lesson} onShowInThread={onShowInThread} />
-        {proposedUnavailable === null ? null : (
-          <p className="m-0 text-xs text-muted-foreground">
-            {`Proposed for ${targetWords(lesson.target, places)}, which is unavailable: ${proposedUnavailable}.`}
-          </p>
+        {placement}
+        {action === 'save' && selected && (
+          <p className="m-0 text-xs text-muted-foreground">{selected.label}</p>
         )}
         {errorPart}
       </div>
@@ -1755,11 +1846,7 @@ export function LessonRow({
         </div>
       )}
       <LessonWhy lesson={lesson} onShowInThread={onShowInThread} />
-      {proposedUnavailable === null ? null : (
-        <p className="m-0 text-xs text-muted-foreground">
-          {`Proposed for ${targetWords(lesson.target, places)}, which is unavailable: ${proposedUnavailable}.`}
-        </p>
-      )}
+      {placement}
       {rejecting ? (
         <div className="flex min-w-0 flex-col gap-2">
           <LiveInput

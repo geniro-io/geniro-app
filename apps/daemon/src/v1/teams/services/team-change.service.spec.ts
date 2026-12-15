@@ -668,6 +668,43 @@ describe('TeamChangeService', () => {
       summary: 'Lesson for builder: Check the cache',
     };
 
+    it('appends to a shared block once and refuses a duplicate for a member who receives it', async () => {
+      const shared = { ...LESSON, projectId: null, memberId: undefined };
+      expect(await service.appendBlockLesson(shared)).toMatchObject({
+        saved: true,
+      });
+      expect(await service.appendBlockLesson(shared)).toMatchObject({
+        error: 'ALREADY_PRESENT',
+      });
+      expect(await service.appendMemberLine(LESSON)).toMatchObject({
+        error: 'ALREADY_PRESENT',
+      });
+      expect(
+        (await store.get('dev-team')).team.instructionBlocks,
+      ).toContainEqual({
+        id: 'lessons',
+        title: 'Lessons',
+        text: LESSON.line,
+        audience: 'everyone',
+      });
+    });
+    it('targets a single member in the project overlay and leaves the library untouched', async () => {
+      const hash = (await store.get('dev-team')).hash;
+      expect(
+        await service.appendBlockLesson({ ...LESSON, projectId: 'p1' }),
+      ).toMatchObject({ saved: true });
+      expect(
+        (await overlayStore.get('dev-team', 'p1'))?.overlay.instructionBlocks,
+      ).toEqual([
+        expect.objectContaining({ text: LESSON.line, audience: ['builder'] }),
+      ]);
+      expect((await store.get('dev-team')).hash).toBe(hash);
+      expect(await overlayStore.get('dev-team', 'p2')).toBeNull();
+      expect(
+        await service.appendBlockLesson({ ...LESSON, projectId: 'p1' }),
+      ).toMatchObject({ error: 'ALREADY_PRESENT' });
+      expect(logged).toMatchObject([{ source: 'lesson', projectId: 'p1' }]);
+    });
     it("appends the line after the member's own instructions, backing the file up first", async () => {
       await store.save('dev-team', {
         ...WF,

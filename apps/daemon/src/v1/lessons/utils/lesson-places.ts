@@ -9,6 +9,7 @@ import type { LessonPlaces } from '../lessons.types';
 export function placesOfRun(
   place: { projectId: string | null; teamSlug: string | null },
   source: Pick<Run, 'teamSnapshot' | 'teamBaseSnapshot'> | null,
+  defaultTeam?: string | null,
 ): LessonPlaces {
   const reading =
     source === null || place.teamSlug === null
@@ -18,6 +19,14 @@ export function placesOfRun(
     project: place.projectId !== null,
     team: place.teamSlug !== null,
     projectId: place.projectId,
+    ...(place.teamSlug === null
+      ? {}
+      : {
+          teamSlug: place.teamSlug,
+          ...(place.projectId !== null && place.teamSlug === defaultTeam
+            ? { overlay: true }
+            : {}),
+        }),
     members:
       reading?.state === 'readable'
         ? reading.team.members.map(({ id, name }) => ({ id, name }))

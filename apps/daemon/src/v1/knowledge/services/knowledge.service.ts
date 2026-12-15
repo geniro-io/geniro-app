@@ -151,6 +151,39 @@ export class KnowledgeService implements OnModuleInit {
     this.embeddings?.registerDocuments(this.embeddingSource());
   }
 
+  async destinationAvailable(
+    write: KnowledgeItemWrite,
+    reader: RunPlace,
+  ): Promise<boolean> {
+    if (!this.enabled || write.kind === 'retire') {
+      return false;
+    }
+    const em = this.em.fork();
+    const candidates = (await this.visibleHeads(reader, em)).filter(
+      (head) =>
+        head.placeKey === write.place &&
+        (write.handle === undefined || head.handle === write.handle) &&
+        (write.title === undefined || head.title === write.title) &&
+        (write.whenToRead === undefined ||
+          head.whenToRead === write.whenToRead),
+    );
+    for (const candidate of candidates) {
+      const row = await this.documents.getById(candidate.id, em);
+      if (
+        row?.status === 'active' &&
+        row.placeKey === write.place &&
+        row.body === write.body
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async activitySince(since: Date) {
+    return this.enabled ? this.documents.activitySince(since) : null;
+  }
+
   get enabled(): boolean {
     return this.config.enabled;
   }
@@ -559,7 +592,10 @@ export class KnowledgeService implements OnModuleInit {
   }
 
   /** The user's own new document, filed where the user chose. */
-  create(raw: KnowledgeCreateInput): Promise<KnowledgeSaveOutcome> {
+  create(
+    raw: KnowledgeCreateInput,
+    origin: 'user' | 'lesson' = 'user',
+  ): Promise<KnowledgeSaveOutcome> {
     return this.serialize(async () => {
       const em = this.em.fork();
       const input = withoutHiddenCharacters(raw);
@@ -574,6 +610,17 @@ export class KnowledgeService implements OnModuleInit {
       const unknown = await this.refuseUnknownPlace(place, em);
       if (unknown) {
         return unknown;
+      }
+      if (origin === 'lesson') {
+        const duplicate = await this.duplicateDocument(
+          input.place,
+          input,
+          null,
+          em,
+        );
+        if (duplicate) {
+          return duplicate;
+        }
       }
       const taken = await this.documents.handlesIn(input.place, em);
       const handle = input.handle?.trim();
@@ -1117,6 +1164,21 @@ export class KnowledgeService implements OnModuleInit {
     };
   }
 
+  private async duplicateDocument(
+    place: string,
+    text: KnowledgeText,
+    exclude: string | null,
+    em: EntityManager,
+  ): Promise<KnowledgeRefusal | null> {
+    const handle = await this.documents.identicalIn(place, text, exclude, em);
+    return handle === null
+      ? null
+      : refused(
+          'INVALID_DOCUMENT',
+          'An identical document already exists in this place. Search before saving another copy.',
+        );
+  }
+
   private async createRow(
     actor: KnowledgeActor,
     text: KnowledgeText,
@@ -1126,6 +1188,13 @@ export class KnowledgeService implements OnModuleInit {
     em: EntityManager,
     approved = false,
   ): Promise<KnowledgeSaveOutcome> {
+    const duplicate =
+      actor.kind === 'user'
+        ? null
+        : await this.duplicateDocument(placeKey, text, null, em);
+    if (duplicate) {
+      return duplicate;
+    }
     const place = placeOfKey(placeKey) ?? { projectId: null, teamSlug: null };
     const review =
       !approved &&
@@ -1181,6 +1250,17 @@ export class KnowledgeService implements OnModuleInit {
     restored: KnowledgeRevision | null = null,
     approved = false,
   ): Promise<KnowledgeSaveOutcome> {
+    if (restored === null) {
+      const duplicate = await this.duplicateDocument(
+        row.placeKey,
+        text,
+        row.id,
+        em,
+      );
+      if (duplicate) {
+        return duplicate;
+      }
+    }
     const nextRev = row.rev + 1;
     const revision = revisionOf(
       row,

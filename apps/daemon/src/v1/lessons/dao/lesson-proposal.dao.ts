@@ -62,6 +62,23 @@ export class LessonProposalDao extends BaseDao<LessonProposal> {
     });
   }
 
+  instructionSample(
+    since: Date,
+    until: Date,
+    limit: number,
+    em: EntityManager,
+  ) {
+    return this.getRepo(em).find(
+      { createdAt: { $gte: since, $lte: until } },
+      {
+        fields: ['target', 'rule', 'status', 'dedup', 'teamSlug', 'projectId'],
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        limit,
+        disableIdentityMap: true,
+      },
+    );
+  }
+
   countIn(
     statuses: readonly LessonProposalStatus[],
     txEm?: EntityManager,

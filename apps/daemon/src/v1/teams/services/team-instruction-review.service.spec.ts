@@ -177,6 +177,46 @@ describe('TeamInstructionReviewService', () => {
     const view = () =>
       service.read('dev-team', null) as Promise<Record<string, any>>;
 
+    it('shows cross-source duplication and effective per-member size without adding source text to health', async () => {
+      const snapshot = {
+        ...TEAM,
+        instructionBlocks: [
+          ...TEAM.instructionBlocks,
+          {
+            id: 'project:p1:extra',
+            title: 'Extra',
+            text: 'Review changes on a second device before approval.',
+            audience: ['builder'],
+          },
+        ],
+      };
+      const answer = await service.read(
+        'dev-team',
+        {
+          projectInstructions: SUITE,
+          customInstructions: null,
+          replyLanguage: null,
+          memoryIndex: null,
+          knowledgeIndex: null,
+          taskInstructions: null,
+        },
+        JSON.stringify(snapshot),
+      );
+      expect(answer.instructionHealth).toMatchObject({
+        snapshotState: 'readable',
+        snapshot: { crossSourceRepeats: 1 },
+      });
+      expect(JSON.stringify(answer.instructionHealth)).not.toContain(SUITE);
+      const rows = answer.members as {
+        memberId: string;
+        totalChars: number;
+        snapshotChars: number;
+      }[];
+      const builder = rows.find((row) => row.memberId === 'builder')!;
+      expect(builder.snapshotChars).toBeGreaterThan(builder.totalChars);
+      const reviewer = rows.find((row) => row.memberId === 'reviewer')!;
+      expect(reviewer.snapshotChars).toBe(reviewer.totalChars);
+    });
     it('lists every instruction field with its path, readers and size', async () => {
       const answer = await view();
 

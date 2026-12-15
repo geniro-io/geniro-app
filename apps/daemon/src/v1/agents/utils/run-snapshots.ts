@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
 
+import type { Run } from '../../runs/entity/run.entity';
 import { isTerminalRunStatus } from '../../runs/runs.types';
 import type { AnalysedRun } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
@@ -10,6 +11,7 @@ export interface RunSnapshotReaders {
   em: EntityManager;
   runDao: RunDao;
   itemDao: ItemDao;
+  captured?: (run: Run) => void;
 }
 
 /**
@@ -30,6 +32,9 @@ export async function runSnapshotOf(
     const run = await readers.runDao.getById(runId, readers.em.fork());
     const after = await readers.itemDao.maxSeq(runId, em);
     if (after === before || attempt >= 4) {
+      if (run) {
+        readers.captured?.(run);
+      }
       return {
         snapshotSeq: after,
         working: run !== null && !isTerminalRunStatus(run.status),

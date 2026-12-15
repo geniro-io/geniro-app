@@ -5,6 +5,10 @@ import {
   HOST_RUN_TEAM_TOOL,
   HOST_TEAM_CHANGE_TOOL,
 } from '../../../agents/chat.types';
+import {
+  BEFORE_WRITING,
+  PLACEMENT,
+} from '../../../agents/utils/instruction-policy';
 import { OVERLAY_FORMAT } from '../../../teams/utils/team-chat-instructions';
 import type { ProposeTeamAudience } from './propose-team.schema';
 
@@ -24,6 +28,9 @@ const IN_THIS_CHAT: Record<ProposeTeamAudience, string | null> = {
 export function proposeTeamInstructions(audience: ProposeTeamAudience): string {
   const inThisChat = IN_THIS_CHAT[audience];
   return [
+    PLACEMENT.team,
+    PLACEMENT.overlay,
+    BEFORE_WRITING,
     "Propose a geniro team — CLI agents as members who may call each other — or a change to one in the library, on a card the user approves. The daemon checks it and, only on the user's Approve, writes it to their team library (backing up a file it replaces). You never write the file yourself.",
     `Use it when the user asks you to SAVE a team of agents in their library — build one for later, or change one the library holds — whichever chat you are in. A request to build a team to do a job now ("build a team", "собери команду") that says nothing of saving it is NOT this tool: where ${HOST_RUN_TEAM_TOOL} is offered, use it — this chat becomes that team, saved nowhere. Read the library first with ${HOST_READ_TEAMS_TOOL}. A new team goes whole in \`team\`. To change a team the library holds, send only the EDITS with \`replaces\` set to its slug and a one-line \`summary\` and \`reason\` — never the whole team, which runs to hundreds of kilobytes: read the parts you change with ${HOST_READ_TEAMS_TOOL} (\`members\`, \`blocks\`, \`search\`) and copy each \`find\` from the text between a field's \`===\` markers. The card shows the exact difference. Put everything one request needs on one card.`,
     ...(inThisChat === null ? [] : [inThisChat]),

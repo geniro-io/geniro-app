@@ -6,6 +6,7 @@ import { BadRequestException, ConflictException } from '@packages/common';
 
 import { environment } from '../../../environments';
 import { atomicWrite } from '../../../utils/atomic-file';
+import { checkRepeatedBlocks } from '../../agents/utils/instruction-policy';
 import { SLUG_RE, type TeamOverlay } from '../teams.types';
 import { backUpFile } from '../utils/team-backup';
 import { teamFileHash } from '../utils/team-hash';
@@ -100,6 +101,11 @@ export class TeamOverlayStoreService {
       const path = this.pathOf(slug, projectId);
       const existing = await this.readSource(path);
       this.assertBase(slug, existing, baseHash);
+      checkRepeatedBlocks(overlay.instructionBlocks ?? [], () =>
+        existing === null
+          ? []
+          : (parseTeamOverlayYaml(existing).instructionBlocks ?? []),
+      );
       const content = serializeTeamOverlayYaml(overlay);
       const backup =
         existing === null ? null : await this.backUp(slug, projectId, existing);

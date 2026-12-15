@@ -181,7 +181,11 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
           analyzedThreadResultText(
             instructionsAnswer(
               maskedAnswer(
-                await this.teamText.read(team.slug, team.instructions),
+                await this.teamText.read(
+                  team.slug,
+                  team.instructions,
+                  team.snapshot,
+                ),
               ),
               read.query,
             ),

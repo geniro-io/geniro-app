@@ -19,6 +19,10 @@ import {
   matchEveryWordElseAny,
 } from '../../agents/utils/chat-text-query';
 import { hasHiddenText } from '../../agents/utils/hidden-text';
+import {
+  instructionPlace,
+  samePlace,
+} from '../../agents/utils/instruction-policy';
 import { redactSecrets } from '../../diagnostics/utils/redact';
 import {
   type DocumentSourceProvider,
@@ -1237,6 +1241,11 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     handle: string,
     change: MemoryLessonChange,
     viewer: RunPlace,
+    scope: NonNullable<MemorySaveInput['scope']> = viewer.projectId !== null
+      ? 'project'
+      : viewer.teamSlug !== null
+        ? 'team'
+        : 'global',
   ): Promise<MemoryLessonApplied> {
     return this.serialize(async () => {
       if (this.underReview(actor)) {
@@ -1255,6 +1264,12 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
       const row = await this.findVisible(handle, viewer, em);
       if (!row || row.status !== 'active') {
         return notApplied(`${handle} is not an active entry`);
+      }
+      const expected = instructionPlace(scope, viewer);
+      if (!expected || !samePlace(expected, row)) {
+        return notApplied(
+          'the entry belongs to a different scope than the proposed lesson',
+        );
       }
       if (change.kind === 'index' && indexable(row)) {
         return notApplied(`${handle} is already in the memory index`);
@@ -1788,6 +1803,12 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
             'this run works in no project, so the entry can only be global — save it with scope: global',
           );
     }
+    if (existing && isAgent(actor) && !samePlace(existing, target)) {
+      return refused(
+        'INVALID_ENTRY',
+        'An agent cannot move an existing entry to another scope. Update it in its own scope or ask the user to move it.',
+      );
+    }
     return this.writeRow(actor, input, target, existing, em, {
       viewer: place,
     });
@@ -2292,7 +2313,7 @@ function notApplied(reason: string): MemoryLessonApplied {
 
 /**
  * Where the entry is filed: the scope asked for, else where it already is,
- * else the writer's project when it has one. Undefined when a project scope
+ * else the writer's project, then team, then Global. Undefined when a project scope
  * was asked for by a writer with no project, or a team scope by a writer with
  * no team.
  */
@@ -2301,22 +2322,20 @@ function targetPlace(
   existing: Memory | null,
   place: RunPlace,
 ): RunPlace | undefined {
-  if (input.scope === 'global') {
-    return { projectId: null, teamSlug: null };
+  if (input.scope !== undefined) {
+    return instructionPlace(input.scope, place);
   }
-  if (input.scope === 'project') {
-    return place.projectId === null
-      ? undefined
-      : { projectId: place.projectId, teamSlug: null };
+  if (existing) {
+    return { projectId: existing.projectId, teamSlug: existing.teamSlug };
   }
-  if (input.scope === 'team') {
-    return place.teamSlug === null
-      ? undefined
-      : { projectId: null, teamSlug: place.teamSlug };
-  }
-  return existing
-    ? { projectId: existing.projectId, teamSlug: existing.teamSlug }
-    : { projectId: place.projectId, teamSlug: null };
+  return instructionPlace(
+    place.projectId !== null
+      ? 'project'
+      : place.teamSlug !== null
+        ? 'team'
+        : 'global',
+    place,
+  );
 }
 
 /** Read the text for a stated limit and the repo paths it names. */

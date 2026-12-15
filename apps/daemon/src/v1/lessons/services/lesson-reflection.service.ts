@@ -302,7 +302,7 @@ export class LessonReflectionService implements OnModuleInit, OnModuleDestroy {
           toSeq: snapshotSeq,
           signals,
           rejected,
-          places: placesOfRun(place, source),
+          places: placesOfRun(place, source, project?.teamSlug),
           seenEntries,
         }),
       );

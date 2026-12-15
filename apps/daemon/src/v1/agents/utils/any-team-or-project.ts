@@ -22,5 +22,4 @@ export const ANY_TEAM_OR_PROJECT = `Nothing limits you to what this chat was ope
 - Text moving between a team and a project that runs it: the team's \`edits\` with \`overlay\` and \`overlayProjectId\`, or with \`project\`, on ONE \`${HOST_PROPOSE_TEAM_TOOL}\` card, so one approval writes both.
 Each change waits on a card the user answers, and a new proposal replaces the one standing, so send the next target only after the verdict on the last. Change only what the user asked for.`;
 
-/** What belongs in instructions and what in a knowledge document. */
-export const WHAT_GOES_WHERE = `What goes where: a long procedure, recipe or reference an agent needs only for some tasks belongs in a knowledge document, leaving in the instructions one line that names the document and when to read it, because instructions are paid for on every turn. What must hold on every turn belongs in instructions, because a document is read only when something points at it. A rule agents keep missing because it sits in a document belongs in instructions; text most turns never use belongs in a document.`;
+export { WHAT_GOES_WHERE } from './instruction-policy';

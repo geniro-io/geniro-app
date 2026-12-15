@@ -82,14 +82,12 @@ describe('lessonsCheckBrief', () => {
 });
 
 describe('lessonsCheckGuide', () => {
-  it('says only a new memory lesson is saved at once, and the others wait for the user', () => {
+  it('distinguishes automatic same-scope memory actions from destinations awaiting Save', () => {
     const guide = lessonsCheckGuide(true);
 
     expect(guide).toContain(
-      'Each new memory lesson you keep is saved to the shared memory',
+      'refine an entry or promote it into the index within the same scope.',
     );
-    expect(guide).toContain(
-      'The others still wait for the user, who sees your verdict.',
-    );
+    expect(guide).toContain('Instructions and Knowledge always wait for Save.');
   });
 });

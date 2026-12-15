@@ -477,7 +477,7 @@ describe('LessonProposalRow row layout', () => {
     expect(readDocuments).toHaveBeenCalledWith('proj-1');
   });
 
-  it('says before the press that a line past the project instructions’ bound does not fit, and saves to memory instead', async () => {
+  it('requires an explicit destination when a lesson exceeds the project instructions limit', async () => {
     const api = lessonsApiMock([]);
     const row = await renderRow(api, 'row', {
       target: { kind: 'project_instructions' },
@@ -487,8 +487,9 @@ describe('LessonProposalRow row layout', () => {
     expect(row.textContent).toContain(
       'Proposed for Project instructions, which is unavailable: it would hold 20,178 of 20,000 characters, 178 over.',
     );
-    expect(buttonNamed(row, 'Save').title).toBe('Save to Memory · project');
-    await press(buttonNamed(row, 'Save'));
+    expect(buttonNamed(row, 'Save').disabled).toBe(true);
+    expect(api.saveLesson).not.toHaveBeenCalled();
+    await pressMemoryRowAction(row, 'Save to Memory · project');
 
     expect(api.saveLesson).toHaveBeenCalledWith({
       proposalId: 'p-1',

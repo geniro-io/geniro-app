@@ -5,6 +5,7 @@ import type { AnalysisTurn } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { hasHiddenText } from '../../agents/utils/hidden-text';
+import { instructionPlace } from '../../agents/utils/instruction-policy';
 import { quoteIn } from '../../agents/utils/memory-check-prompt';
 import { librarySlugOf } from '../../agents/utils/run-kind';
 import { redactSecrets } from '../../diagnostics/utils/redact';
@@ -41,6 +42,7 @@ import {
   type LessonsPayload,
   type LessonTarget,
 } from '../lessons.types';
+import { lessonPlacement } from '../utils/lesson-placement';
 import { placesOfRun } from '../utils/lesson-places';
 import { lessonTextProblems } from '../utils/lesson-text';
 import { placesOf } from './lesson-proposal.service';
@@ -183,6 +185,7 @@ export class LessonFilingService {
       const dedup = JSON.parse(row.dedup) as LessonDedup;
       if (
         target.kind !== 'memory' ||
+        dedup.reviewReason !== undefined ||
         dedup.handle === null ||
         (dedup.verdict !== 'refines' && dedup.verdict !== 'broken_again')
       ) {
@@ -194,6 +197,7 @@ export class LessonFilingService {
         dedup.handle,
         dedup.verdict,
         reflection,
+        target.scope,
       );
       if (outcome === null) {
         continue;
@@ -270,7 +274,7 @@ export class LessonFilingService {
       projectId: project?.id ?? null,
       teamSlug: librarySlugOf(source.teamId),
     };
-    const places = placesOfRun(place, source);
+    const places = placesOfRun(place, source, project?.teamSlug);
     const visible = await this.memory.listVisible(place);
     const seen = new Set(
       effects.length === 0
@@ -400,8 +404,15 @@ export class LessonFilingService {
       lessons.length > 0 &&
       this.checkStarter !== null &&
       this.config.checkChoice() !== null;
-    const rows = lessons.map((lesson) =>
-      Object.assign(new LessonProposal(), {
+    const placement = lessonPlacement(
+      source,
+      this.knowledge.enabled && lessons.length > 0
+        ? await this.knowledge.visibleHeads(place, em)
+        : [],
+    );
+    const rows = lessons.map((lesson) => {
+      const reviewReason = placement(lesson.title, lesson.rule);
+      return Object.assign(new LessonProposal(), {
         sourceRunId: source.id,
         sourceTitle: source.title,
         reflectionRunId: turn.analysisRunId,
@@ -415,11 +426,14 @@ export class LessonFilingService {
         evidenceSeq: lesson.evidence.seq,
         evidenceQuote: lesson.evidence.quote,
         target: JSON.stringify(lesson.target),
-        dedup: JSON.stringify(lesson.dedup),
+        dedup: JSON.stringify({
+          ...lesson.dedup,
+          ...(reviewReason ? { reviewReason } : {}),
+        }),
         places: JSON.stringify(places),
         status: checking ? ('checking' as const) : ('proposed' as const),
-      }),
-    );
+      });
+    });
     const status =
       rows.length === 0 ? 'empty' : checking ? 'checking' : 'reflected';
     await em.transactional(async (tx) => {
@@ -514,6 +528,38 @@ export class LessonFilingService {
       rows[0] === undefined
         ? null
         : await this.runDao.getById(rows[0].reflectionRunId, em);
+    const rewritten = rows.find((row) => row.checkVerdict === 'rewrite');
+    if (rewritten) {
+      const source = await this.runDao.getById(segment.runId, em);
+      const placement =
+        source &&
+        lessonPlacement(
+          source,
+          this.knowledge.enabled
+            ? await this.knowledge.visibleHeads(
+                {
+                  projectId: rewritten.projectId,
+                  teamSlug: rewritten.teamSlug,
+                },
+                em,
+              )
+            : [],
+        );
+      for (const row of rows) {
+        if (row.checkVerdict !== 'rewrite') {
+          continue;
+        }
+        const reviewReason = placement
+          ? placement(row.title, row.rule)
+          : 'The source thread is unavailable. Check the destination before saving.';
+        if (reviewReason) {
+          row.dedup = JSON.stringify({
+            ...(JSON.parse(row.dedup) as LessonDedup),
+            reviewReason,
+          });
+        }
+      }
+    }
     const outcomes: LessonOutcomePayload[] = [];
     for (const row of rows) {
       if (row.status === 'dropped_by_check') {
@@ -535,6 +581,7 @@ export class LessonFilingService {
           resultRef: row.resultRef,
           title: row.title,
           rule: row.rule,
+          dedup: row.dedup,
           decidedAt: row.decidedAt,
           autoApplied: row.autoApplied,
         },
@@ -596,28 +643,32 @@ export class LessonFilingService {
   ): Promise<LessonOutcomePayload | null> {
     const target = JSON.parse(row.target) as LessonTarget;
     const dedup = JSON.parse(row.dedup) as LessonDedup;
+    if (dedup.reviewReason !== undefined) {
+      row.status = 'proposed';
+      return null;
+    }
     if (
       target.kind === 'memory' &&
       dedup.handle !== null &&
       (dedup.verdict === 'refines' || dedup.verdict === 'broken_again')
     ) {
-      return this.applyToNote(row, dedup.handle, dedup.verdict, reflection);
+      return this.applyToNote(
+        row,
+        dedup.handle,
+        dedup.verdict,
+        reflection,
+        target.scope,
+      );
     }
     if (target.kind !== 'memory' || dedup.verdict !== 'new') {
       row.status = 'proposed';
       return null;
     }
-    const place =
-      target.scope === 'global'
-        ? { projectId: null, teamSlug: null }
-        : target.scope === 'project'
-          ? row.projectId === null
-            ? null
-            : { projectId: row.projectId, teamSlug: null }
-          : row.teamSlug === null
-            ? null
-            : { projectId: null, teamSlug: row.teamSlug };
-    if (place === null) {
+    const place = instructionPlace(target.scope, {
+      projectId: row.projectId,
+      teamSlug: row.teamSlug,
+    });
+    if (place === undefined) {
       row.status = 'proposed';
       return null;
     }
@@ -670,6 +721,7 @@ export class LessonFilingService {
     handle: string,
     verdict: 'refines' | 'broken_again',
     reflection: ReflectionFacts | null,
+    scope: Extract<LessonTarget, { kind: 'memory' }>['scope'],
   ): Promise<LessonOutcomePayload | null> {
     const applied = await this.memory.applyLesson(
       lessonActorOf(row, reflection),
@@ -682,6 +734,7 @@ export class LessonFilingService {
           }
         : { kind: 'index' },
       { projectId: row.projectId, teamSlug: row.teamSlug },
+      scope,
     );
     if (applied.kind !== 'applied') {
       row.status = 'proposed';
@@ -727,9 +780,10 @@ export class LessonFilingService {
           ? placesOfRun(
               {
                 projectId: project?.id ?? null,
-                teamSlug: source?.teamId ?? null,
+                teamSlug: librarySlugOf(source?.teamId ?? null),
               },
               source,
+              project?.teamSlug,
             )
           : placesOf(rows[0]),
       check,
@@ -742,15 +796,30 @@ export class LessonFilingService {
     target: LessonTarget,
     places: LessonPlaces,
   ): Promise<{ code: LessonRefusalCode; reason: string } | null> {
+    const missing = (reason: string) => ({
+      code: 'NO_PLACE_FOR_TARGET' as const,
+      reason,
+    });
     if (target.kind === 'memory') {
       return null;
     }
-    if (target.kind === 'member_instructions') {
+    if (target.kind === 'team_instructions') {
+      return places.team ? null : missing('No library team owns this run.');
+    }
+    if (target.kind === 'overlay_instructions' && !places.overlay) {
+      return missing('This project does not use this team as its default.');
+    }
+    if (
+      target.kind === 'member_instructions' ||
+      target.kind === 'overlay_instructions'
+    ) {
+      if (target.memberId === undefined) {
+        return null;
+      }
       if (!places.team) {
         return {
           code: 'NO_PLACE_FOR_TARGET',
-          reason:
-            'this thread is not a team run — a lesson for how a role works goes to memory instead',
+          reason: 'This thread is not a team run. Omit the lesson.',
         };
       }
       return places.members.some(({ id }) => id === target.memberId)
@@ -760,15 +829,18 @@ export class LessonFilingService {
             reason: `${target.memberId} is not a member of this team run — its members are ${places.members.map(({ id }) => id).join(', ') || 'unreadable'}`,
           };
     }
-    if (places.projectId === null) {
-      return {
-        code: 'NO_PLACE_FOR_TARGET',
-        reason: `this thread belongs to no project — ${target.kind === 'knowledge' ? 'a procedure' : 'a rule'} without a project goes to global memory instead`,
-      };
+    const place = instructionPlace(
+      target.kind === 'knowledge' ? (target.place ?? 'project') : 'project',
+      { projectId: places.projectId, teamSlug: places.teamSlug ?? null },
+    );
+    if (!place) {
+      return missing(
+        'No matching place for this lesson. Do not substitute global memory.',
+      );
     }
     if (target.kind === 'knowledge' && target.handle !== null) {
       const { documents } = await this.knowledge.list({
-        place: placeKeyOf({ projectId: places.projectId, teamSlug: null }),
+        place: placeKeyOf(place),
         handle: target.handle,
         status: 'active',
         limit: 1,
@@ -776,7 +848,7 @@ export class LessonFilingService {
       if (documents.length === 0) {
         return {
           code: 'UNKNOWN_DOCUMENT',
-          reason: `the project has no active document ${target.handle} — name one knowledge_search found, or null for a new document`,
+          reason: `no active document ${target.handle} in that place — choose an existing handle there or null for a new document`,
         };
       }
     }

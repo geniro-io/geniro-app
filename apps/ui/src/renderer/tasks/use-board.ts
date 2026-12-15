@@ -321,13 +321,20 @@ export function useBoard(
   const setError = useLatestCallback(
     (
       message: string,
-      projectId: string | null = selectedRef.current,
+      projectId: string | null,
       detail: string | null = null,
     ): void => {
       setFailure({ message, detail, projectId });
     },
     [],
   );
+  const selectProject = useLatestCallback((projectId: string | null) => {
+    setSelectedProjectId(projectId);
+    setFailure((current) => (current?.projectId === null ? null : current));
+  }, []);
+  /** The project a card's write is made on: the card's own, else the board on view at the press. */
+  const projectOfCard = (taskId: string): string | null =>
+    tasks.find((row) => row.id === taskId)?.projectId ?? selectedRef.current;
   const shownFailure =
     failure !== null &&
     (failure.projectId === null ||
@@ -407,7 +414,7 @@ export function useBoard(
           return;
         }
         if (projectsLoaded) {
-          setError(describeDaemonError(err));
+          setError(describeDaemonError(err), null);
         } else {
           setProjectsError(describeDaemonError(err));
         }
@@ -477,7 +484,7 @@ export function useBoard(
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(describeDaemonError(err));
+          setError(describeDaemonError(err), selectedProjectId);
         }
       })
       .finally(() => {
@@ -603,15 +610,16 @@ export function useBoard(
       if (!apis) {
         return null;
       }
+      const openedOn = selectedRef.current;
       try {
         const project = await apis.projects.createProject({
           createProjectDto: dto,
         });
         setProjects((current) => [...current, project]);
-        setSelectedProjectId(project.id);
+        selectProject(project.id);
         return project;
       } catch (err: unknown) {
-        setError(describeDaemonError(err));
+        setError(describeDaemonError(err), openedOn);
         return null;
       }
     },
@@ -653,7 +661,7 @@ export function useBoard(
           },
         });
       } catch (err: unknown) {
-        setError(describeDaemonError(err));
+        setError(describeDaemonError(err), dto.projectId);
         return null;
       }
       const created = task;
@@ -732,6 +740,7 @@ export function useBoard(
       if (failures.length > 0) {
         setError(
           `The task was created, but not everything staged for it could be attached: ${failures[0]}`,
+          dto.projectId,
         );
       }
       return final;
@@ -762,6 +771,7 @@ export function useBoard(
       if (!apis) {
         return null;
       }
+      const cardsProject = projectOfCard(taskId);
       lastEditId.current += 1;
       const id = lastEditId.current;
       const inFlight = editsInFlight.current;
@@ -818,7 +828,7 @@ export function useBoard(
               : row,
           ),
         );
-        setError(describeDaemonError(err));
+        setError(describeDaemonError(err), cardsProject);
         return null;
       }
     },
@@ -842,6 +852,7 @@ export function useBoard(
       if (!apis) {
         return;
       }
+      const cardsProject = projectOfCard(taskId);
       try {
         for (const path of paths) {
           const task = await apis.tasks.attachTaskFile({
@@ -857,7 +868,7 @@ export function useBoard(
           );
         }
       } catch (err: unknown) {
-        setError(describeDaemonError(err));
+        setError(describeDaemonError(err), cardsProject);
       }
     },
     [apis],
@@ -873,6 +884,7 @@ export function useBoard(
       if (!apis) {
         return;
       }
+      const cardsProject = projectOfCard(taskId);
       try {
         for (const file of files) {
           const task = await apis.tasks.uploadTaskFile({
@@ -891,7 +903,7 @@ export function useBoard(
           );
         }
       } catch (err: unknown) {
-        setError(describeDaemonError(err));
+        setError(describeDaemonError(err), cardsProject);
       }
     },
     [apis],
@@ -902,6 +914,7 @@ export function useBoard(
       if (!apis) {
         return;
       }
+      const cardsProject = projectOfCard(taskId);
       try {
         const task = await apis.tasks.detachTaskFile({ taskId, attachmentId });
         setTasks((current) =>
@@ -912,7 +925,7 @@ export function useBoard(
           ),
         );
       } catch (err: unknown) {
-        setError(describeDaemonError(err));
+        setError(describeDaemonError(err), cardsProject);
       }
     },
     [apis],
@@ -960,7 +973,7 @@ export function useBoard(
             row.id === taskId && row.status === to ? before : row,
           ),
         );
-        setError(describeDaemonError(err));
+        setError(describeDaemonError(err), before.projectId);
       }
     },
     [apis, tasks],
@@ -980,10 +993,11 @@ export function useBoard(
       if (!apis) {
         return false;
       }
+      const cardsProject = projectOfCard(taskId);
       try {
         await apis.tasks.deleteTask({ taskId });
       } catch (err: unknown) {
-        setError(describeDaemonError(err));
+        setError(describeDaemonError(err), cardsProject);
         return false;
       }
       setTasks((current) => current.filter((row) => row.id !== taskId));
@@ -1037,17 +1051,12 @@ export function useBoard(
           ),
         );
       } catch (err: unknown) {
-        setError(describeDaemonError(err));
+        setError(describeDaemonError(err), before.projectId);
         reload();
       }
     },
     [apis, tasks, reload],
   );
-
-  const selectProject = useLatestCallback((projectId: string | null) => {
-    setSelectedProjectId(projectId);
-    setFailure((current) => (current?.projectId === null ? null : current));
-  }, []);
 
   /**
    * Press Run: main makes the card's worktree and starts its agent there
@@ -1146,7 +1155,7 @@ export function useBoard(
           current.map((row) => (row.id === saved.id ? saved : row)),
         );
       } catch (err: unknown) {
-        setError(describeDaemonError(err));
+        setError(describeDaemonError(err), projectId);
       }
     },
     [apis],
@@ -1168,7 +1177,7 @@ export function useBoard(
           current.map((row) => (row.id === saved.id ? saved : row)),
         );
       } catch (err: unknown) {
-        setError(describeDaemonError(err));
+        setError(describeDaemonError(err), projectId);
       }
     },
     [apis],

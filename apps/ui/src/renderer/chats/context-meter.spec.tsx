@@ -1265,15 +1265,10 @@ describe('the expanded readout the meter opens onto', () => {
     );
   }
 
-  it('never shows the last-request figure and then swaps it for the /context one', async () => {
-    // The reported jump: the summary is the prompt side of the LAST REQUEST,
-    // the panel header is the agent's own `/context` reply, and putting the
-    // first in the spot the second is about to take reads as one figure
-    // correcting itself a beat later. One reading is shown, or none.
-    //
-    // Asserted across BOTH frames of one open — while the reading is in
-    // flight, and once it has landed — because the defect is only visible as
-    // the transition between them.
+  it('shows no figure while the reading is in flight, then the ring’s own figure beside the agent’s count', async () => {
+    // The first frame carries the loader alone, so no figure is swapped for
+    // another in the same spot; the second states the ring's figure, which the
+    // card row says too, and the agent's own count as a second, tagged one.
     let settle: (metrics: typeof METRICS) => void = () => undefined;
     renderDivergent(
       () =>
@@ -1291,10 +1286,16 @@ describe('the expanded readout the meter opens onto', () => {
       settle(METRICS);
     });
 
-    // Frame two: the breakdown's figure, and still not the summary's.
-    expect(container.textContent).toContain('62.4k');
-    expect(container.textContent).not.toContain('340.3k');
+    expect(headline()).toBe('340.3kof 1M · 34%62.4k now');
   });
+
+  /** The panel's headline row: the figure, its window, and the agent's own count when it differs. */
+  function headline(): string | null {
+    return (
+      container.querySelector('[data-slot="context-breakdown"] > div')
+        ?.textContent ?? null
+    );
+  }
 
   it('keeps the summary when no breakdown is coming — a failed fetch', async () => {
     // The counterweight to the suppression above: with the reading settled and

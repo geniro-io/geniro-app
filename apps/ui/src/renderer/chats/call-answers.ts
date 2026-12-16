@@ -19,7 +19,7 @@ export interface PairedCallAnswer {
 /** Each loaded question's answer row, and the rows a question card now shows. */
 export interface CallAnswerPairs {
   /**
-   * By the question's key: a `call_question` row's id, or `askedEventKey` for
+   * By the question's key: a `call_question` row's id, or `callEventKey` for
    * a told or woken 'asked' event of a `system` row.
    */
   byQuestion: ReadonlyMap<string, PairedCallAnswer>;
@@ -34,20 +34,26 @@ export interface CallAnswerPairs {
    * and options, since that card is the one the user answers.
    */
   passedOn: ReadonlySet<string>;
+  /**
+   * The woken 'finished' events (by `callEventKey`) whose same ending an earlier
+   * row already shows in full.
+   */
+  repeatedEndings: ReadonlySet<string>;
 }
 
 export const NO_CALL_ANSWER_PAIRS: CallAnswerPairs = {
   byQuestion: new Map(),
   shownOnQuestion: new Set(),
   passedOn: new Set(),
+  repeatedEndings: new Set(),
 };
 
 /**
- * The key of a told or woken 'asked' event in `byQuestion` and `passedOn`: the
- * id of the `system` row carrying it, and the call's id, so a row naming several
- * calls keys each one apart.
+ * The key of a told or woken event in `byQuestion`, `passedOn` and
+ * `repeatedEndings`: the id of the `system` row carrying it, and the call's id,
+ * so a row naming several calls keys each one apart.
  */
-export function askedEventKey(rowId: string, callId: string): string {
+export function callEventKey(rowId: string, callId: string): string {
   return `${rowId}:${callId}`;
 }
 
@@ -87,6 +93,16 @@ function askedEventsOf(item: ChatItem): AgentCallEvent[] {
   return (readAgentCallEvents(item.payload) ?? []).filter(
     (event) => event.kind === 'asked',
   );
+}
+
+function finishedEventsOf(item: ChatItem): AgentCallEvent[] {
+  return (readAgentCallEvents(item.payload) ?? []).filter(
+    (event) => event.kind === 'finished',
+  );
+}
+
+function endingOf(event: AgentCallEvent): string {
+  return JSON.stringify([event.callId, event.status, event.result]);
 }
 
 function conversationOf(item: ChatItem): string | null {
@@ -138,11 +154,14 @@ function markOrphaned(
  * before or after its answer row, unless that question was answered.
  *
  * A told or woken 'asked' event of a `system` row is a question too, keyed by
- * `askedEventKey`. It is settled by the call's answer row, or by an answer_agent
+ * `callEventKey`. It is settled by the call's answer row, or by an answer_agent
  * call its caller made in the same conversation. A question card its caller
  * raises while a question is open marks it as passed on to the user; a
  * `call_question` is marked by any card of its caller, an event only by one
  * in the same conversation.
+ *
+ * A caller told mid-turn that a call finished is woken for it too when it ends
+ * its turn without collecting: that wake is marked as repeating the ending.
  */
 export function pairCallAnswers(rows: readonly ChatItem[]): CallAnswerPairs {
   const open = new Map<string, OpenQuestion>();
@@ -152,6 +171,8 @@ export function pairCallAnswers(rows: readonly ChatItem[]): CallAnswerPairs {
   const byQuestion = new Map<string, PairedCallAnswer>();
   const shownOnQuestion = new Set<string>();
   const passedOn = new Set<string>();
+  const shownEndings = new Set<string>();
+  const repeatedEndings = new Set<string>();
   for (const item of [...rows].sort((a, b) => a.seq - b.seq)) {
     if (item.kind === 'system') {
       const orphan = orphanOf(item);
@@ -166,10 +187,17 @@ export function pairCallAnswers(rows: readonly ChatItem[]): CallAnswerPairs {
           shownOnQuestion.add(item.id);
         }
       }
+      for (const event of finishedEventsOf(item)) {
+        const ending = endingOf(event);
+        if (event.delivery === 'woke' && shownEndings.has(ending)) {
+          repeatedEndings.add(callEventKey(item.id, event.callId));
+        }
+        shownEndings.add(ending);
+      }
       const caller = item.memberId;
       if (caller !== null) {
         for (const event of askedEventsOf(item)) {
-          const questionId = askedEventKey(item.id, event.callId);
+          const questionId = callEventKey(item.id, event.callId);
           openTold.set(event.callId, {
             questionId,
             isCaller: (row) =>
@@ -241,9 +269,11 @@ export function pairCallAnswers(rows: readonly ChatItem[]): CallAnswerPairs {
     }
     shownOnQuestion.add(item.id);
   }
-  return byQuestion.size === 0 && passedOn.size === 0
+  return byQuestion.size === 0 &&
+    passedOn.size === 0 &&
+    repeatedEndings.size === 0
     ? NO_CALL_ANSWER_PAIRS
-    : { byQuestion, shownOnQuestion, passedOn };
+    : { byQuestion, shownOnQuestion, passedOn, repeatedEndings };
 }
 
 export const CallAnswerPairsContext =

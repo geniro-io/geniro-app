@@ -82,6 +82,7 @@ import {
   foldTaskList,
   readTaskAnnouncement,
 } from './task-payload';
+import { readTeamNotePayload, savedTeamNoteSeq } from './team-note-payload';
 import {
   isAgentToolName,
   toolKindOf,
@@ -242,6 +243,23 @@ export interface ToolGroupEntry {
    * was.
    */
   standalone?: boolean;
+}
+
+/**
+ * Team notes written one after another, folded to one line ("5 team notes").
+ * No agent's own row, as a single note's is not: they may be several agents'.
+ */
+export interface TeamNotesEntry {
+  type: 'team-notes';
+  /** The first note's row id. */
+  id: string;
+  /** The newest note's: when anyone last spoke here. */
+  createdAt: string;
+  /** The first note's. */
+  seq: number;
+  memberId: null;
+  parentToolUseId: string | null;
+  notes: [ChatItem, ...ChatItem[]];
 }
 
 export interface ItemEntry {
@@ -1111,7 +1129,8 @@ export type TranscriptEntry =
   | PairCardEntry
   | ArtifactEntry
   | ActionEntry
-  | WorkflowEntry;
+  | WorkflowEntry
+  | TeamNotesEntry;
 
 /**
  * A CARD entry: a folded row that stands on its own — not a raw item, not a
@@ -1148,7 +1167,8 @@ export type CardEntry =
   | PairCardEntry
   | ArtifactEntry
   | ActionEntry
-  | WorkflowEntry;
+  | WorkflowEntry
+  | TeamNotesEntry;
 
 /** The geniro tools drawn as a {@link PairCardEntry}, and the card each draws. */
 const PAIR_CARD_OF: ReadonlyMap<string, PairCardType> = new Map([
@@ -1180,7 +1200,8 @@ export function isCardEntry(entry: TranscriptEntry): entry is CardEntry {
     isPairCardEntry(entry) ||
     entry.type === 'artifact' ||
     entry.type === 'action' ||
-    entry.type === 'workflow'
+    entry.type === 'workflow' ||
+    entry.type === 'team-notes'
   );
 }
 
@@ -1245,7 +1266,9 @@ const SCRIPT_LINK_KINDS = new Set([
  * Geniro's own rows written for a script's calls (`payload.scriptCallId`, the
  * call's own `tool_call` row id), by that id: the rows to move into the
  * script's card, and the cards that stay in the flow, for its link lines. A row
- * whose call is not in these rows claims nothing and stays where it is.
+ * whose call is not in these rows claims nothing and stays where it is. A team
+ * note stored before rows named their call is matched by its number in the
+ * call's own receipt.
  *
  * TWIN PARSER: `RowOrigin` in apps/daemon/src/v1/agents/chat.types.ts.
  */
@@ -1254,11 +1277,22 @@ function scriptElementRowsOf(
   scriptCallRows: ReadonlyMap<string, ChatItem[]>,
 ): { moved: Map<string, string>; links: Map<string, ScriptCallLink> } {
   const innerIds = new Set<string>();
+  const callOfNote = new Map<number, string>();
   for (const rows of scriptCallRows.values()) {
     for (const row of rows) {
       const id = payloadString(row.payload, 'id');
-      if (row.kind === 'tool_call' && id !== null) {
+      if (id === null) {
+        continue;
+      }
+      if (row.kind === 'tool_call') {
         innerIds.add(id);
+      } else if (row.kind === 'tool_result') {
+        const noteSeq = savedTeamNoteSeq(
+          toolResultText(recordOf(row.payload)?.result),
+        );
+        if (noteSeq !== null) {
+          callOfNote.set(noteSeq, id);
+        }
       }
     }
   }
@@ -1268,7 +1302,9 @@ function scriptElementRowsOf(
     return { moved, links };
   }
   for (const item of items) {
-    const callId = payloadString(item.payload, 'scriptCallId');
+    const callId =
+      payloadString(item.payload, 'scriptCallId') ??
+      (item.kind === 'team_note' ? (callOfNote.get(item.seq) ?? null) : null);
     if (callId === null || !innerIds.has(callId)) {
       continue;
     }
@@ -1426,6 +1462,9 @@ function ownerOf(entry: TranscriptEntry): EntryOwner | typeof NO_OWNER {
   }
   if (entry.type === 'turn-block') {
     return { memberId: entry.memberId, subagentId: null };
+  }
+  if (entry.type === 'team-notes') {
+    return NO_OWNER;
   }
   if (isCardEntry(entry)) {
     return { memberId: entry.memberId, subagentId: entry.parentToolUseId };
@@ -1747,6 +1786,9 @@ export function entryEndSeq(entry: TranscriptEntry): number | null {
   if (isPairCardEntry(entry)) {
     return Math.max(entry.seq, entry.pair.result?.seq ?? entry.seq);
   }
+  if (entry.type === 'team-notes') {
+    return entry.notes.at(-1)!.seq;
+  }
   if (isCardEntry(entry)) {
     return entry.seq;
   }
@@ -1775,6 +1817,10 @@ function maxSeqOf(list: readonly TranscriptEntry[]): number {
     }
     if (isPairCardEntry(entry)) {
       max = Math.max(max, entry.pair.result?.seq ?? entry.seq);
+      continue;
+    }
+    if (entry.type === 'team-notes') {
+      max = Math.max(max, entry.notes.at(-1)!.seq);
       continue;
     }
     if (isCardEntry(entry)) {
@@ -4174,11 +4220,58 @@ export function groupTranscript(
     card.latest = true;
   }
   const flow = moveScriptElements(entries, scriptElements);
-  return anchorIds === undefined || anchorIds.size === 0
-    ? flow
-    : flow.filter(
-        (entry) => entry.type !== 'item' || !anchorIds.has(entry.item.id),
-      );
+  return foldTeamNotes(
+    anchorIds === undefined || anchorIds.size === 0
+      ? flow
+      : flow.filter(
+          (entry) => entry.type !== 'item' || !anchorIds.has(entry.item.id),
+        ),
+  );
+}
+
+/** Each run of team notes with nothing drawn between them, as one entry; a note on its own stays a row. */
+function foldTeamNotes(entries: TranscriptEntry[]): TranscriptEntry[] {
+  const out: TranscriptEntry[] = [];
+  for (const entry of entries) {
+    const note = teamNoteOf(entry);
+    const previous = out.at(-1);
+    const thread = note === null ? null : subagentIdOf(note);
+    if (note === null || previous === undefined) {
+      out.push(entry);
+      continue;
+    }
+    if (previous.type === 'team-notes') {
+      if (previous.parentToolUseId === thread) {
+        previous.notes.push(note);
+        previous.createdAt = note.createdAt;
+        continue;
+      }
+    } else {
+      const first = teamNoteOf(previous);
+      if (first !== null && subagentIdOf(first) === thread) {
+        out[out.length - 1] = {
+          type: 'team-notes',
+          id: first.id,
+          createdAt: note.createdAt,
+          seq: first.seq,
+          memberId: null,
+          parentToolUseId: thread,
+          notes: [first, note],
+        };
+        continue;
+      }
+    }
+    out.push(entry);
+  }
+  return out;
+}
+
+function teamNoteOf(entry: TranscriptEntry): ChatItem | null {
+  return entry.type === 'item' &&
+    entry.item.kind === 'team_note' &&
+    readTeamNotePayload(entry.item.payload) !== null
+    ? entry.item
+    : null;
 }
 
 /**

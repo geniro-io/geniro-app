@@ -35,7 +35,6 @@ import { openSystemChat, teamChatSubject } from '../chats/system-chat';
 import { useChangeChat } from '../chats/use-change-chat';
 import { SEARCH_DEBOUNCE_MS } from '../chats/use-chat-search';
 import { useFollowedChat } from '../chats/use-followed-chat';
-import { CliServerLoginProgress } from '../components/cli-login-progress';
 import { usePendingTexts } from '../components/committed-text';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { ErrorText } from '../components/error-text';
@@ -81,7 +80,6 @@ import { starterTeam, type TeamLaunch } from '../onboarding/first-launch';
 import { useProjectRefs } from '../projects/use-projects';
 import { currentRunSettings } from '../run-settings';
 import { useSharedCapabilities } from '../use-capabilities';
-import { useCliLogin } from '../use-cli-login';
 import { AgentPoolEditor } from './agent-pool-editor';
 import { HeldProblems } from './held-problems';
 import { InstructionsCard } from './instructions-card';
@@ -162,6 +160,7 @@ import {
   type MemberMcpOpen,
   useMemberFixes,
 } from './use-member-fixes';
+import { useMemberMcpSignIn } from './use-member-mcp-sign-in';
 import { useMemberProfileSources } from './use-member-profile-sources';
 import { useMemberRegistryServers, useNodeMcp } from './use-node-mcp';
 import { useSignInHealth } from './use-sign-in-health';
@@ -1430,25 +1429,9 @@ export function Teams({
     client,
   );
 
-  /**
-   * Signing a member's MCP server in. No `cwd`: the daemon signs in where it
-   * took the listing. The app's one sign-in controller — one challenge at a
-   * time.
-   */
-  const login = useCliLogin(apis, (settled) => {
-    if (settled.server !== null) {
-      memberMcp.refresh();
-      setPoolMcpSettled((token) => token + 1);
-    }
+  const mcpSignIn = useMemberMcpSignIn(apis, {
+    onSettled: () => memberMcp.refresh(),
   });
-  // Which pool member's CLI + profile the sign-in in flight belongs to — null
-  // for the member's own — and a counter its settle bumps.
-  const [poolMcpScope, setPoolMcpScope] = useState<{
-    agent: AgentKind;
-    configDir: string | null;
-  } | null>(null);
-  const [poolMcpSettled, setPoolMcpSettled] = useState(0);
-  const mcpLoginPanel = <CliServerLoginProgress login={login} />;
   const openMember = (memberId: string): void => {
     setFocusNameOf(null);
     setSelection({ kind: 'member', id: memberId });
@@ -1462,8 +1445,7 @@ export function Teams({
     setFocusNameOf(null);
     setSelection({ kind: 'member', id: memberId, mcpOpen: true });
     if (server !== null) {
-      setPoolMcpScope(null);
-      void login.startMcp({ kind: agent, server, configDir });
+      mcpSignIn.own.start(agent, server, configDir);
     }
   };
   const connectorPrefixOf = (agent: CliKind): string | null =>
@@ -2248,23 +2230,16 @@ export function Teams({
                 ),
               })
             }
-            onSignIn={(server) => {
-              setPoolMcpScope(null);
-              void login.startMcp({
-                kind: selected.agent,
+            onSignIn={(server) =>
+              mcpSignIn.own.start(
+                selected.agent,
                 server,
-                configDir: selected.configDir ?? null,
-              });
-            }}
-            signingIn={
-              poolMcpScope === null
-                ? (login.starting?.server ?? login.login?.server ?? null)
-                : null
+                selected.configDir ?? null,
+              )
             }
-            loginServer={
-              poolMcpScope === null ? (login.login?.server ?? null) : null
-            }
-            loginPanel={poolMcpScope === null ? mcpLoginPanel : null}
+            signingIn={mcpSignIn.own.signingIn}
+            loginServer={mcpSignIn.own.loginServer}
+            loginPanel={mcpSignIn.own.loginPanel}
             configActions={
               apis
                 ? mcpConfigActions(apis.agents, {
@@ -2295,17 +2270,7 @@ export function Teams({
         recentConfigDirs={recentConfigDirs}
         configProfiles={configProfiles}
         pickFolder={() => window.geniro.pickProjectFolder()}
-        mcpSignIn={{
-          start: (agent, server, configDir) => {
-            setPoolMcpScope({ agent, configDir });
-            void login.startMcp({ kind: agent, server, configDir });
-          },
-          scope: poolMcpScope,
-          signingIn: login.starting?.server ?? login.login?.server ?? null,
-          loginServer: login.login?.server ?? null,
-          loginPanel: mcpLoginPanel,
-          settledToken: poolMcpSettled,
-        }}
+        mcpSignIn={mcpSignIn.pool}
         onChange={(pool) => patchSelected({ pool })}
         pendingTexts={pendingTexts}
       />

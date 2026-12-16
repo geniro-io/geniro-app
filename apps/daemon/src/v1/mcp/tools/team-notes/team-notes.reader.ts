@@ -16,10 +16,14 @@ import {
 } from '../../../agents/chat.types';
 import type { HostSinkUnavailable } from '../../../agents/services/host-sink.broker';
 import { randomFenceTag } from '../../../agents/utils/fence-tag';
+import { readTeamNoteSubject } from '../../../agents/utils/team-note-subject';
 import { fencedTeamNotes } from '../../../agents/utils/team-note-text';
 import { readToolArgs } from '../tool-args';
 
-export const TEAM_NOTES_SYNONYMS: ArgSynonyms = { after: 'since' };
+export const TEAM_NOTES_SYNONYMS: ArgSynonyms = {
+  after: 'since',
+  about: 'subject',
+};
 
 const TEAM_NOTES_CALL =
   'call team_notes({}) for the notes you have not read, or team_notes({since: 0}) for every note.';
@@ -29,6 +33,7 @@ const TeamNotesArgsSchema = z
     // One kind is read as a list of one: a model often sends the bare string.
     kind: z.union([TeamNoteKindSchema, z.array(TeamNoteKindSchema)]).optional(),
     author: z.string().trim().min(1).optional(),
+    subject: z.string().trim().min(1).optional(),
     since: z.number().int().min(0).optional(),
     before: z.number().int().min(1).optional(),
     limit: z.number().int().min(1).max(TEAM_NOTES_MAX_LIMIT).optional(),
@@ -47,14 +52,20 @@ export function readTeamNotes(
   const {
     kind,
     author,
+    subject,
     since,
     before,
     limit,
     include_superseded: includeSuperseded,
   } = read.query;
+  const about = subject === undefined ? null : readTeamNoteSubject(subject, []);
+  if (about !== null && 'error' in about) {
+    return { error: leadWithCall(TEAM_NOTES_CALL, about.error) };
+  }
   return {
     kinds: kind === undefined ? [] : Array.isArray(kind) ? kind : [kind],
     author: author ?? null,
+    subject: about?.subject ?? null,
     since: since ?? null,
     before: before ?? null,
     limit: limit ?? TEAM_NOTES_DEFAULT_LIMIT,
@@ -62,6 +73,7 @@ export function readTeamNotes(
     unreadOnly:
       kind === undefined &&
       author === undefined &&
+      subject === undefined &&
       since === undefined &&
       before === undefined &&
       includeSuperseded === undefined,
@@ -73,7 +85,7 @@ function readNotesArgs(args: Record<string, unknown>) {
     return {
       ok: false as const,
       error:
-        'team_notes has no word search — narrow it by kind, author, since or before',
+        'team_notes has no word search — narrow it by subject, kind, author, since or before',
     };
   }
   if (
@@ -116,6 +128,7 @@ function nextPageCall(
     query.since === null ? null : `since: ${query.since}`,
     query.kinds.length === 0 ? null : `kind: ${JSON.stringify(query.kinds)}`,
     query.author === null ? null : `author: ${JSON.stringify(query.author)}`,
+    query.subject === null ? null : `subject: ${JSON.stringify(query.subject)}`,
     query.includeSuperseded ? 'include_superseded: true' : null,
     query.limit === TEAM_NOTES_DEFAULT_LIMIT ? null : `limit: ${query.limit}`,
     nextBefore === null ? null : `before: ${nextBefore}`,

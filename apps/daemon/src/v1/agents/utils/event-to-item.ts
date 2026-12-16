@@ -469,10 +469,12 @@ function mapEventBody(event: AgentEvent): MappedItem | null {
         // `settled-status.ts`, which must not settle a run on such a row, and
         // `answeredByContinuation` by `transcript-item.tsx` and
         // `turn-duration.ts`, which draw no second footer for it.
+        // `billsStopped` is read by `stopped-bill.ts`.
         payload: {
           usage: event.usage,
           stopReason: event.stopReason,
           ...(event.insideTurn === true ? { insideTurn: true } : {}),
+          ...(event.billsStopped === true ? { billsStopped: true } : {}),
           ...(event.answeredByContinuation === true
             ? { answeredByContinuation: true }
             : {}),

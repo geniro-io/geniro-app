@@ -157,7 +157,7 @@ export function Projects({
         : (projects?.map((project) => project.id) ?? []),
     [openId, projects],
   );
-  const queues = useProjectQueues(apis, client, queuedIds);
+  const queues = useProjectQueues(apis, client, queuedIds, openId);
 
   const shown =
     openId === null

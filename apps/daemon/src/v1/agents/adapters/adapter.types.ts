@@ -1229,6 +1229,12 @@ type AgentEventBody =
        */
       insideTurn?: boolean;
       /**
+       * True when this only bills work the user's Stop cut off: the process
+       * closed before the CLI printed a result of its own. Set by `spawn-cli`
+       * alone.
+       */
+      billsStopped?: boolean;
+      /**
        * True when this ends a turn whose prompt was answered INSIDE a
        * continuation — the CLI emitted no result of its own for it, so the turn
        * settles on the continuation's (see `spawn-cli`'s

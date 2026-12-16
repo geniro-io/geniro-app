@@ -534,6 +534,51 @@ export const MemberEventCard = memo(function MemberEventCard({
   );
 });
 
+/**
+ * A member's event whose report an earlier card already shows, as the event
+ * line alone.
+ */
+export function MemberEventLine({
+  kind,
+  memberId,
+  callId,
+  text,
+}: {
+  kind: MemberEventKind;
+  memberId: string | null;
+  callId: string;
+  /** What the line says after the call's id. */
+  text: string;
+}): React.JSX.Element {
+  const reveal = useContext(RevealCallContext);
+  const open = reveal?.(callId) ?? null;
+  const meta = KIND_META[kind];
+  return (
+    <AgentEventCard
+      kind={kind}
+      slot="agent-event"
+      line={
+        <EventLine
+          icon={meta.icon}
+          tone={meta.tone}
+          label={meta.label}
+          slot="agent-event"
+          handle={callId}
+          member={text}
+        />
+      }
+      actions={
+        open === null ? null : <OpenCallButton callId={callId} open={open} />
+      }
+      data={{
+        'data-member': memberId ?? undefined,
+        'data-call': callId,
+        'data-repeat': '',
+      }}
+    />
+  );
+}
+
 /** How a monitor's command ended, in the words a reader expects. */
 export function monitorEndText(end: MonitorEnd): string {
   switch (end.kind) {

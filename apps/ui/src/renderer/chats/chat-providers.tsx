@@ -80,6 +80,11 @@ import { type RunOutcomes, RunOutcomesContext } from './run-outcome';
 import { RunStagesContext } from './stage-change-row';
 import { type StartFailures, StartFailuresContext } from './start-failures';
 import {
+  NO_STOPPED_BILLS,
+  type StoppedBills,
+  StoppedBillsContext,
+} from './stopped-bill';
+import {
   type StoppedMonitors,
   StoppedMonitorsContext,
 } from './stopped-monitor-strip';
@@ -146,6 +151,8 @@ export interface TranscriptValues {
   runOutcomes: RunOutcomes;
   /** The messages marked as the answer — see `MarkedAnswersContext`. */
   markedAnswers?: ReadonlySet<string>;
+  /** What each Stop line states of the work it cut off — see `StoppedBillsContext`. */
+  stoppedBills?: StoppedBills;
   /** The open run's standing flag — see `StandingFlagContext`. */
   standingFlag?: StandingFlag | null;
   runStages: StageProgress | null;
@@ -508,6 +515,7 @@ export function TranscriptContexts({
   openSubagentDetail,
   runOutcomes,
   markedAnswers = NO_MARKED_ANSWERS,
+  stoppedBills = NO_STOPPED_BILLS,
   standingFlag = null,
   runStages,
   openTeamNote,
@@ -567,10 +575,15 @@ export function TranscriptContexts({
                                                     value={dockedCards}>
                                                     <StandingFlagContext.Provider
                                                       value={standingFlag}>
-                                                      <StoppedMonitorsContext.Provider
-                                                        value={stoppedMonitors}>
-                                                        {children}
-                                                      </StoppedMonitorsContext.Provider>
+                                                      <StoppedBillsContext.Provider
+                                                        value={stoppedBills}>
+                                                        <StoppedMonitorsContext.Provider
+                                                          value={
+                                                            stoppedMonitors
+                                                          }>
+                                                          {children}
+                                                        </StoppedMonitorsContext.Provider>
+                                                      </StoppedBillsContext.Provider>
                                                     </StandingFlagContext.Provider>
                                                   </DockedCardsContext.Provider>
                                                 </StartFailuresContext.Provider>

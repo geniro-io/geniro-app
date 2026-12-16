@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { HOST_READ_TEAMS_TOOL } from '../../../agents/chat.types';
 import {
+  MAX_UNCROPPED_AVATAR_BYTES,
   TEAM_REASON_MAX,
   TEAM_SUMMARY_MAX,
   TeamOverlaySchema,
@@ -10,12 +11,16 @@ import {
 import { CONFIG_DIR_TOKEN_PREFIX } from '../../../teams/utils/config-dir-redaction';
 import { editsField } from '../team-edit-args';
 import { toolInputSchema } from '../tool-args';
-import { ProjectHalfSchema, TEAM_EDITS_READ_COPY } from './propose-team.reader';
+import {
+  PicturesField,
+  ProjectHalfSchema,
+  TEAM_EDITS_READ_COPY,
+} from './propose-team.reader';
 
 /** Which chat is listing the tool: it decides only what a call naming no target means. */
 export type ProposeTeamAudience = 'chat' | 'builder' | 'project' | 'analysis';
 
-const REASON_DESCRIPTION = `Why, for the card, at most ${TEAM_REASON_MAX} characters: what the user asked for or what you found that this answers. Required with \`edits\`, \`overlay\` or \`project\`.`;
+const REASON_DESCRIPTION = `Why, for the card, at most ${TEAM_REASON_MAX} characters: what the user asked for or what you found that this answers. Required with \`edits\`, \`pictures\`, \`overlay\` or \`project\`.`;
 
 /** The JSON Schema of one zod schema, without its dialect line. */
 function jsonSchemaOf(schema: z.ZodType): Record<string, unknown> {
@@ -36,6 +41,7 @@ export function proposeTeamSchema(
   const changes = toolInputSchema(
     z.object({
       edits: editsField(TEAM_EDITS_READ_COPY),
+      pictures: PicturesField,
       project: ProjectHalfSchema,
     }),
   ).properties as Record<string, unknown>;
@@ -47,6 +53,10 @@ export function proposeTeamSchema(
         description: `A NEW team, whole, as the library file would hold it. Every member states its own \`approval\`. To change a team the library holds, send \`edits\` with \`replaces\` instead — never the whole team. A \`configDir\` read from ${HOST_READ_TEAMS_TOOL} as "${CONFIG_DIR_TOKEN_PREFIX}…>" is sent back as that token; never guess a path.`,
       },
       edits: changes.edits,
+      pictures: {
+        ...(changes.pictures as Record<string, unknown>),
+        description: `Local image files to set as members' faces: each member's id and its file's absolute path, as {"advisor": "/tmp/advisor.jpg"}. Beside \`team\` or \`edits\`, or alone with \`replaces\`. A member the same call adds counts. PNG, JPEG, WebP or GIF, at most ${MAX_UNCROPPED_AVATAR_BYTES / 1024 / 1024} MB, from this chat's folder or the temp directory (/tmp) — copy a file from elsewhere there first. Cropped to a square from the centre once approved.`,
+      },
       replaces: {
         type: 'string',
         description:
@@ -76,7 +86,7 @@ export function proposeTeamSchema(
       },
       summary: {
         type: 'string',
-        description: `One line for the card, at most ${TEAM_SUMMARY_MAX} characters: what this team does, or what the change does. Required with \`edits\`, \`overlay\` or \`project\`.`,
+        description: `One line for the card, at most ${TEAM_SUMMARY_MAX} characters: what this team does, or what the change does. Required with \`edits\`, \`pictures\`, \`overlay\` or \`project\`.`,
       },
       reason: {
         type: 'string',

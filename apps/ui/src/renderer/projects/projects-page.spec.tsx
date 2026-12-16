@@ -52,6 +52,9 @@ const projectsApi = vi.hoisted(() => ({
 const agentsApi = vi.hoisted(() => ({
   listAgentMcpServers: vi.fn(),
 }));
+const cliAuthApi = vi.hoisted(() => ({
+  startMcpLogin: vi.fn(),
+}));
 const knowledgeApi = vi.hoisted(() => ({
   knowledgeCounts: vi.fn(),
 }));
@@ -80,7 +83,19 @@ vi.mock('../daemon-api', async (importOriginal) => {
       knowledge: knowledgeApi,
       chats: chatsApi,
       teams: teamsApi,
-      capabilities: { getCapabilities: async () => ({}) },
+      capabilities: {
+        getCapabilities: async () => ({
+          agents: [],
+          approvals: [],
+          configDirs: [{ agent: 'claude', unavailableReason: null }],
+          mcpAllowLists: [],
+          modelEfforts: [],
+          options: [],
+          followUps: [],
+          interactiveTerminals: [],
+        }),
+      },
+      cliAuth: cliAuthApi,
       mcpRegistry: {
         listMcpRegistryServers: async () => ({
           servers: [],
@@ -544,6 +559,34 @@ describe('Projects page', () => {
     expect(pageTitle(el)).toBe('Projects');
     expect(rows(el)).toHaveLength(2);
     expect(shown).toHaveBeenLastCalledWith(null);
+  });
+
+  it('reads the queue again when the only project’s page is opened and when the gallery is opened again', async () => {
+    projectsApi.listProjects.mockResolvedValue([
+      aProject({ id: 'p1', name: 'One' }),
+    ]);
+    let queue = aQueue('p1', 0, 2);
+    projectsApi.readProjectQueue.mockImplementation(async () => queue);
+    const el = await mount();
+    const cardQueue = (): string | undefined =>
+      el.querySelector('[data-slot="project-card-queue"]')?.textContent ?? '';
+    const pageQueue = (): string | undefined =>
+      el.querySelector('[data-slot="project-queue"]')?.textContent ?? '';
+    expect(cardQueue()).toBe('2 waiting');
+
+    queue = aQueue('p1', 0, 0, 2);
+    await act(async () => {
+      buttonNamed('Open One').click();
+    });
+    await settle();
+    expect(pageQueue()).toBe('2 cannot start');
+
+    queue = aQueue('p1', 0, 1);
+    await act(async () => {
+      buttonNamed('Back to projects').click();
+    });
+    await settle();
+    expect(cardQueue()).toBe('1 waiting');
   });
 
   it('offers the page’s ⋯ on a gallery card: Rename opens the page on its name field', async () => {
@@ -2066,6 +2109,88 @@ describe('Projects page', () => {
             .click();
         });
       };
+
+      it('names the member’s profile and each pool member’s on their model chips', async () => {
+        teamsApi.getTeam.mockResolvedValue({
+          slug: 'crew',
+          hash: 'team-1',
+          team: {
+            ...CREW,
+            members: [
+              {
+                ...CREW.members[0],
+                configDir: '/Users/me/.claude-manifest',
+                pool: [{ agent: 'claude' }],
+              },
+            ],
+          },
+        });
+        const el = await mountOpen();
+        const sheet = await openMember(el);
+        await afterDebounce();
+
+        expect(
+          [
+            ...sheet.querySelectorAll(
+              '[aria-label="Model and its settings"] [data-slot="chip-profile"]',
+            ),
+          ].map((profile) => profile.textContent),
+        ).toEqual(['·.claude-manifest', '·default profile']);
+      });
+
+      it('offers Sign in on a pool member’s own server, under its profile and the project’s folder', async () => {
+        teamsApi.getTeam.mockResolvedValue({
+          slug: 'crew',
+          hash: 'team-1',
+          team: {
+            ...CREW,
+            members: [
+              {
+                ...CREW.members[0],
+                pool: [
+                  { agent: 'claude', configDir: '/Users/me/.claude-manifest' },
+                ],
+              },
+            ],
+          },
+        });
+        agentsApi.listAgentMcpServers.mockResolvedValue({
+          servers: [{ ...(mcpRow('linear') as object), status: 'needs_auth' }],
+          plugins: [],
+          unavailableReason: null,
+          interactiveOnlyNote: null,
+          pending: false,
+        });
+        cliAuthApi.startMcpLogin.mockReturnValue(new Promise(() => {}));
+        const el = await mountOpen();
+        const sheet = await openMember(el);
+        await afterDebounce();
+
+        await act(async () => {
+          sheet
+            .querySelector<HTMLButtonElement>(
+              '[data-slot="agent-pool-member"] button[aria-label="MCP servers"]',
+            )!
+            .click();
+        });
+        await settle();
+        await act(async () => {
+          [
+            ...document.body.querySelectorAll<HTMLButtonElement>(
+              '[role="dialog"] button',
+            ),
+          ]
+            .find((button) => button.textContent?.trim() === 'Sign in')!
+            .click();
+        });
+
+        expect(cliAuthApi.startMcpLogin).toHaveBeenCalledWith({
+          agent: 'claude',
+          server: 'linear',
+          cwd: '/w',
+          configDir: '/Users/me/.claude-manifest',
+        });
+      });
 
       it('lists the servers of the profile the project gives the member, and a switch there is this project’s own', async () => {
         teamsApi.getTeamOverlay.mockResolvedValue(

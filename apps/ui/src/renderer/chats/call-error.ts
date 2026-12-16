@@ -19,6 +19,15 @@ export function callErrorOf(error: string): PlainError {
     : { text: reason, detail: error };
 }
 
+/** What a cancel says when nobody gave a reason. TWIN PARSER: `toEnvelope` in the daemon's `call-broker.service.ts`. */
+const NO_STOP_REASON = 'the callee turn was cancelled';
+
+/** Who or what stopped a call, out of the error its result carries, or null when it says no more than that it stopped. */
+export function callStopReasonOf(error: string | null): string | null {
+  const reason = callErrorOf(error ?? '').text.replace(/^interrupted — /, '');
+  return reason === '' || reason === NO_STOP_REASON ? null : reason;
+}
+
 /**
  * Why an agent call failed, and which one, out of the JSON envelope its tool
  * answers with, or null for a message that is no such envelope.

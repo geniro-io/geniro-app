@@ -485,6 +485,7 @@ import {
 } from './skill-autocomplete';
 import { SkillMenu } from './skill-menu';
 import { startFailuresOf } from './start-failures';
+import { useStoppedBills } from './stopped-bill';
 import { SubagentDetail } from './subagent-block';
 import type { AgentSubagentGroup } from './subagent-list';
 import { subagentIdOf } from './subagent-payload';
@@ -7148,6 +7149,7 @@ export function Chats({
     [activeRunPullRequests, resolvedThreadPullRequests],
   );
   const markedAnswers = useMarkedAnswers(transcriptRows);
+  const stoppedBills = useStoppedBills(transcriptRows);
   /** The ONE pull request each sidebar row names ({@link rowPullRequestOf}). */
   const rowPullRequestByRun = useMemo(() => {
     const byRun = new Map<string, PullRequestInfo>();
@@ -13641,6 +13643,7 @@ export function Chats({
                             callAnswerPairs={callAnswerPairs}
                             runOutcomes={activeRunOutcomes}
                             markedAnswers={markedAnswers}
+                            stoppedBills={stoppedBills}
                             standingFlag={standingFlag}
                             runStages={activeRun?.stages ?? null}
                             openTeamNote={

@@ -68,6 +68,7 @@ import {
   stageChangeSuperseded,
   stageTitleOf,
 } from './stage-change-row';
+import { billsStoppedWork, StoppedBillsContext } from './stopped-bill';
 import { NestedThreadContext } from './subagent-context';
 import { subagentIdOf } from './subagent-payload';
 import { unsentMessageIds } from './system-payload';
@@ -216,6 +217,7 @@ export const TranscriptItem = memo(function TranscriptItem({
   const nested = useContext(NestedThreadContext);
   const memberTurnEnds = useContext(MemberTurnEndsContext);
   const durations = useContext(TurnDurationContext);
+  const stoppedBills = useContext(StoppedBillsContext);
   const runOutcomes = useContext(RunOutcomesContext);
   const answerPairs = useContext(CallAnswerPairsContext);
   const nodeName = (id: string | null): string | null =>
@@ -460,7 +462,7 @@ export const TranscriptItem = memo(function TranscriptItem({
                 ? 'Interrupted'
                 : 'Stopped by you'
             }
-            item={item}
+            item={stoppedBills.byStop.get(item.id) ?? item}
             worked={durations.get(item.id)}
           />
         </TurnEndLine>
@@ -478,6 +480,13 @@ export const TranscriptItem = memo(function TranscriptItem({
       // `settlesOnContinuation`.
       if (settlesOnContinuation(item)) {
         return null;
+      }
+      if (billsStoppedWork(item)) {
+        return stoppedBills.stated.has(item.id) ? null : (
+          <TurnEndLine tone="stopped">
+            <TurnEndFigures label="Stopped" item={item} worked={undefined} />
+          </TurnEndLine>
+        );
       }
       const stop = teamPassStatus(payloadString(item.payload, 'stopReason'));
       if (stop === 'failed') {

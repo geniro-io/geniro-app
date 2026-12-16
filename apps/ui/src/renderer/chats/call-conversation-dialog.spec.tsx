@@ -300,3 +300,20 @@ describe('CallConversationDialog of a call the user stopped', () => {
     },
   );
 });
+
+describe('the agent window never scrolls sideways', () => {
+  it('clips the x axis of its own scroller and breaks long words', async () => {
+    const view = setup({ 'call-5': { items: [], anchors: [] } });
+    view.draw(null);
+    await settle();
+
+    const classes = document
+      .querySelector(
+        '[data-slot="call-conversation-dialog"] > div:nth-child(2)',
+      )!
+      .className.split(' ');
+    expect(classes).toContain('overflow-x-hidden');
+    expect(classes).toContain('overflow-y-auto');
+    expect(classes).toContain('break-words');
+  });
+});

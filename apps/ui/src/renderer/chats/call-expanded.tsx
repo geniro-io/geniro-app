@@ -27,11 +27,12 @@ import {
 import { callErrorOf } from './call-error';
 import { ErrorReason } from './error-reason';
 import { formatElapsed } from './live-row';
+import { PathText } from './path-text';
 import { formatAgo, formatDateTime } from './relative-time';
 import { settlesOnContinuation, teamPassStatus } from './settled-status';
 import { ToolCallIcon } from './tool-icon';
 import { isAgentToolName } from './tool-kind';
-import { formatToolName } from './tool-render';
+import { formatToolName, titleNamesPath, titleSays } from './tool-render';
 import {
   type CallBlockEntry,
   callBlockLastOutputAt,
@@ -109,15 +110,20 @@ function firstLine(text: string): string {
 }
 
 function toolStepOf(item: ChatItem, name: string): CallStep {
-  const text = oneLine(toolCallSummary(item));
+  const summary = oneLine(toolCallSummary(item));
+  const said = titleSays(oneLine(name), summary);
   // Cursor titles a command call with the command itself, in backticks.
-  const titledByText = text !== '' && oneLine(name) === `\`${text}\``;
+  const titledByText = said && oneLine(name) === `\`${summary}\``;
+  const text = said && !titledByText ? '' : summary;
+  // A path row takes the whole path, which the line cuts to its width.
+  const tool =
+    text === '' && titleNamesPath(name) ? oneLine(name) : formatToolName(name);
   return {
     id: item.id,
     seq: item.seq,
     at: item.createdAt,
     kind: 'tool',
-    tool: titledByText ? '' : formatToolName(name),
+    tool: titledByText ? '' : tool,
     text,
     payload: item.payload,
   };
@@ -281,7 +287,13 @@ const CallStepLine = memo(function CallStepLine({
         <span data-slot="call-step-text" className="min-w-0 flex-1 truncate">
           {step.kind === 'tool' ? (
             <>
-              <span className="text-muted-foreground">{step.tool}</span>
+              <span className="text-muted-foreground">
+                {step.text === '' && titleNamesPath(step.tool ?? '') ? (
+                  <PathText text={step.tool ?? ''} />
+                ) : (
+                  step.tool
+                )}
+              </span>
               {step.text === '' ? null : (
                 <span
                   className={cn(

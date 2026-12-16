@@ -1,6 +1,7 @@
 import { CodeBlock } from '../components/ui/code-block';
 import { DiffView } from './diff-view';
-import { shortenPath, type ToolBody } from './tool-render';
+import { PathText } from './path-text';
+import type { ToolBody } from './tool-render';
 
 /**
  * One rendering of a {@link ToolBody} — a captioned diff, or a highlighted code
@@ -23,13 +24,10 @@ export function ToolBodyView({
     return (
       <>
         {body.caption ? (
-          // Shortened from the FRONT with the whole thing on hover: a diff's
-          // caption is a path, and CSS truncation cuts off the filename — the one
-          // part of it that identifies what changed.
           <div
             title={body.caption}
             className="truncate font-mono text-xs text-muted-foreground">
-            {shortenPath(body.caption)}
+            <PathText text={body.caption} />
           </div>
         ) : null}
         <DiffView

@@ -413,6 +413,30 @@ describe('WorkflowCard', () => {
     ]);
   });
 
+  it('gives what an agent spent its own line on a phone, so its label keeps the row', () => {
+    render(
+      cardOf([
+        item('tool_call', { id: 'toolu_wf', name: 'Workflow', input: {} }),
+        info({
+          agents: [agent(1, { model: 'claude-sonnet-5-5', toolCalls: 8 })],
+        }),
+      ]),
+    );
+    act(() => container.querySelector('button')?.click());
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="workflow-step"]')
+        ?.click(),
+    );
+    const row = container.querySelector('[data-slot="workflow-agent"]')!;
+    const spend = row.querySelector('[data-slot="workflow-agent-spend"]')!;
+
+    expect(row.className.split(' ')).toContain('max-sm:flex-wrap');
+    expect(spend.className.split(' ')).toEqual(
+      expect.arrayContaining(['max-sm:basis-full', 'min-w-0', 'sm:truncate']),
+    );
+  });
+
   it('captions the roster once per phase, not once per agent', () => {
     render(
       cardOf([

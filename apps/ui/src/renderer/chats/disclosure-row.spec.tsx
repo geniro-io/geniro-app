@@ -38,6 +38,18 @@ describe('DisclosureRow', () => {
     expect(container.textContent).not.toContain('full stderr line 2');
   });
 
+  it('lets a caption longer than the row give way instead of widening it', () => {
+    act(() =>
+      root.render(
+        <DisclosureRow caption={'x'.repeat(400)} message="m" tone="warning" />,
+      ),
+    );
+    const caption = container.querySelector('button > span')!;
+
+    expect(caption.className.split(' ')).toContain('truncate');
+    expect(caption.className.split(' ')).toContain('max-w-[80%]');
+  });
+
   it('a click expands the FULL message; a second click collapses it again', () => {
     act(() =>
       root.render(<DisclosureRow caption="flaky · error" message={MESSAGE} />),

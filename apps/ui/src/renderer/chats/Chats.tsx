@@ -417,6 +417,7 @@ import {
 } from './run-state-readouts';
 import {
   displayRunStatus,
+  endedOnStoppedMonitor,
   heldActivityOf,
   isSettledRunStatus,
   isWorkingFilterStatus,
@@ -994,7 +995,13 @@ const OLDER_PAGES_PER_PRESS = 5;
 /** What a thread's row state is read from — the list's row, or a search hit's thread. */
 type StatusRun = Pick<
   ChatRun,
-  'id' | 'status' | 'awaiting' | 'monitorsOpen' | 'callsWaiting'
+  | 'id'
+  | 'status'
+  | 'awaiting'
+  | 'monitorsOpen'
+  | 'monitorsStopped'
+  | 'outcome'
+  | 'callsWaiting'
 >;
 
 /** The identity of the top entry on screen, or null when there is none. */
@@ -8275,6 +8282,7 @@ export function Chats({
             // change when the user looked away.
             subagentsOut: delegatesOut.has(activeRun.id),
             monitorsRunning: activeRun.monitorsOpen > 0,
+            monitorStopped: endedOnStoppedMonitor(activeRun),
             callsWaiting: activeRun.callsWaiting,
           })
         : 'pending',
@@ -9149,6 +9157,29 @@ export function Chats({
     [activeRunId, chatApi, refreshRunState, setError],
   );
 
+  const tellStoppedMonitor = useLatestCallback(
+    async (monitorId: string): Promise<void> => {
+      if (activeRunId === null) {
+        return;
+      }
+      try {
+        await chatApi.tellStoppedMonitor({ runId: activeRunId, monitorId });
+      } catch (err) {
+        throw new Error(
+          stripFailureOf(err, { action: 'tell the agent' }).message,
+          { cause: err },
+        );
+      } finally {
+        refreshRunState();
+      }
+    },
+    [activeRunId, chatApi, refreshRunState],
+  );
+  const stoppedMonitors = useMemo(
+    () => ({ owed: runState.stoppedMonitors, tell: tellStoppedMonitor }),
+    [runState.stoppedMonitors, tellStoppedMonitor],
+  );
+
   /**
    * What the header states about the thread as a WHOLE — the daemon's answer
    * where it has one, this component's fold where it does not.
@@ -9585,6 +9616,9 @@ export function Chats({
         ).length,
         shells: runState.shells,
         monitors: runState.monitors,
+        stoppedMonitors: endedOnStoppedMonitor(activeRun)
+          ? runState.stoppedMonitors
+          : [],
         nameOf: (id) =>
           id === null ? 'a called agent' : (nodeMeta.get(id)?.name ?? id),
       });
@@ -11327,6 +11361,7 @@ export function Chats({
         shellsRunning: shellsOut.has(run.id),
         subagentsOut: delegatesOut.has(run.id),
         monitorsRunning: run.monitorsOpen > 0,
+        monitorStopped: endedOnStoppedMonitor(run),
         callsWaiting: run.callsWaiting,
         // Row-carried for every run, not just the focused one: seeded from the
         // run list's own `holdingFor` and then kept current by the live
@@ -13666,6 +13701,7 @@ export function Chats({
                             threadDoneDismissals={threadDoneDismissals}
                             rowsShownOnCards={shownOnCards}
                             startFailures={startFailures}
+                            stoppedMonitors={stoppedMonitors}
                             threadArchived={threadArchived}
                             threadReports={hosted?.threadReports ?? null}
                             waitingItems={waitingItems}

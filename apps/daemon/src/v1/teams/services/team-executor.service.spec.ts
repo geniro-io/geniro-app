@@ -1414,7 +1414,7 @@ function refuseConfigDirs(adapter: FakeAdapter): void {
 
 /** A monitor registry with one monitor running on every run. */
 const ONE_MONITOR_RUNNING = {
-  list: () => [{ id: 'm1' }],
+  stillRunning: () => [{ id: 'm1' }],
   stopRun: () => undefined,
   stopConversation: () => undefined,
   isRunningFor: () => true,

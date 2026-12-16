@@ -33,6 +33,7 @@ import { ApprovalRegistry } from './approval-registry';
 import { ChatShellsService } from './chat-shells.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
 import { MonitorRegistry } from './monitor.registry';
+import { MonitorStopNotes } from './monitor-stop-notes.service';
 import { RunHoldRegistry } from './run-hold.registry';
 import { RunKindRowsCache } from './run-kind-rows.cache';
 import { SurfaceService } from './surface.service';
@@ -70,6 +71,7 @@ export class RunStateService {
     private readonly kindRows: RunKindRowsCache,
     private readonly holds: RunHoldRegistry,
     @Optional() private readonly surfaces?: SurfaceService,
+    @Optional() private readonly monitorStops?: MonitorStopNotes,
   ) {}
 
   /**
@@ -281,7 +283,8 @@ export class RunStateService {
       workflowRows,
       artifactRows,
       shells: (await this.shells.read(runId)).shells,
-      monitors: this.monitors.list(runId).map(openMonitor),
+      monitors: this.monitors.stillRunning(runId).map(openMonitor),
+      stoppedMonitors: this.monitorStops?.list(runId) ?? [],
       actions: foldActions(
         await this.kindRows.rowsOf(
           runId,

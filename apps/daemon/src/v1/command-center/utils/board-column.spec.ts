@@ -13,6 +13,7 @@ type BoardRun = Pick<
   | 'shellsOpen'
   | 'subagentsOut'
   | 'monitorsOpen'
+  | 'monitorsStopped'
   | 'newestShellOpenedAt'
   | 'flag'
 >;
@@ -260,6 +261,15 @@ describe('boardColumnOf', () => {
     expect(boardColumnOf(run({ awaiting: 'question', flag: FLAG }), null)).toBe(
       'waiting',
     );
+  });
+
+  it('never calls a flagged thread done on a monitor the user stopped before its agent heard', () => {
+    expect(boardColumnOf(run({ flag: FLAG, monitorsStopped: 1 }), null)).toBe(
+      'idle',
+    );
+    expect(
+      boardColumnOf(run({ outcome: OUTCOME, monitorsStopped: 1 }), null),
+    ).toBe('done');
   });
 
   it('places a settled thread with a flag and nothing left running in done', () => {

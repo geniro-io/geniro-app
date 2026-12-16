@@ -2,6 +2,7 @@ import type {
   CallActivity,
   OpenMonitor,
   OpenShell,
+  OwedMonitorStop,
   RunAwaiting,
   RunCallState,
   RunDto,
@@ -297,6 +298,7 @@ export function ownStanding({
   subagents,
   shells,
   monitors,
+  stoppedMonitors,
   nameOf,
 }: {
   memberId: string;
@@ -313,6 +315,8 @@ export function ownStanding({
   subagents: number;
   shells: readonly OpenShell[];
   monitors: readonly OpenMonitor[];
+  /** Monitors the user stopped that no agent was told about; none once the run recorded how it ended. */
+  stoppedMonitors: readonly OwedMonitorStop[];
   nameOf: (memberId: string | null) => string;
 }): AgentStanding {
   if (asks !== null) {
@@ -357,24 +361,26 @@ export function ownStanding({
   const commands = shells.filter(
     (shell) => shell.memberId === memberId && shell.callId === null,
   );
+  const waits: AgentWait[] = [
+    ...callWaits(out.map(({ calleeMemberId }) => calleeMemberId)),
+    ...(subagents === 0
+      ? []
+      : [{ kind: 'sub-agents' as const, what: '', count: subagents }]),
+    ...(commands.length === 0 ? [] : [commandsWait(commands)]),
+    ...monitors
+      .filter(
+        (monitor) => monitor.memberId === memberId && monitor.callId === null,
+      )
+      .map(({ description }) => ({
+        kind: 'monitor' as const,
+        what: description,
+        count: null,
+      })),
+  ];
+  const stopped = stoppedMonitors.some((stop) => stop.memberId === memberId);
   return agentStanding({
-    status,
-    waits: [
-      ...callWaits(out.map(({ calleeMemberId }) => calleeMemberId)),
-      ...(subagents === 0
-        ? []
-        : [{ kind: 'sub-agents' as const, what: '', count: subagents }]),
-      ...(commands.length === 0 ? [] : [commandsWait(commands)]),
-      ...monitors
-        .filter(
-          (monitor) => monitor.memberId === memberId && monitor.callId === null,
-        )
-        .map(({ description }) => ({
-          kind: 'monitor' as const,
-          what: description,
-          count: null,
-        })),
-    ],
+    status: stopped && waits.length === 0 ? 'monitor-stopped' : status,
+    waits,
   });
 }
 
@@ -392,7 +398,7 @@ const COUNT_WORDS: readonly (readonly [string, readonly RunStatusKind[]])[] = [
   ['queued', ['queued']],
   ['done', ['completed']],
   ['failed', ['failed']],
-  ['stopped', ['cancelled', 'skipped']],
+  ['stopped', ['cancelled', 'monitor-stopped', 'skipped']],
 ];
 
 /** "2 working · 1 waiting · 3 done", leaving out what there is none of. */

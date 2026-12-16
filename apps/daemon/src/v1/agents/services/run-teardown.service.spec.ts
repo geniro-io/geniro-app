@@ -65,6 +65,7 @@ import type { AttachmentStoreService } from './attachment-store.service';
 import type { ChatUploadStoreService } from './chat-upload-store.service';
 import type { ItemSeqAllocator } from './item-seq.allocator';
 import { MonitorRegistry } from './monitor.registry';
+import type { MonitorStopNotes } from './monitor-stop-notes.service';
 import type { PartialStreamService } from './partial-stream.service';
 import { ProcessRegistry } from './process-registry';
 import type { RunProcessReaper } from './run-process-reaper.service';
@@ -92,6 +93,7 @@ describe('RunTeardownService (in-memory sqlite)', () => {
   let surfaceDao: UiSurfaceDao;
   let reviewDao: ReviewCommentDao;
   let readingDao: SessionContextReadingDao;
+  let forgottenStops: string[];
   let referencedTexts: string[][] = [];
   let removedArtifactRuns: string[];
   /** The run's CLIs closing and its detached processes being reaped, in order. */
@@ -157,6 +159,7 @@ describe('RunTeardownService (in-memory sqlite)', () => {
   beforeEach(async () => {
     await orm.schema.clear();
     removedArtifactRuns = [];
+    forgottenStops = [];
     processEnds = [];
     inboxCancels = [];
     commands = new ActionCommandRegistry();
@@ -243,6 +246,11 @@ describe('RunTeardownService (in-memory sqlite)', () => {
       surfaceDao,
       reviewDao,
       readingDao,
+      {
+        forgetRun: async (runId: string) => {
+          forgottenStops.push(runId);
+        },
+      } as unknown as MonitorStopNotes,
     );
   });
 
@@ -526,6 +534,12 @@ describe('RunTeardownService (in-memory sqlite)', () => {
 
     expect(await nodeStateDao.listByRun('run-a')).toHaveLength(0);
     expect(await runDao.getById('run-a', orm.em.fork())).toBeNull();
+  });
+
+  it('drops what the run’s agents were not told of their stopped monitors', async () => {
+    await seedRun('run-a');
+    await teardown.purge(orm.em.fork(), 'run-a', undefined);
+    expect(forgottenStops).toEqual(['run-a']);
   });
 
   it('destroys the run’s wall-measured turns, and only that run’s', async () => {

@@ -548,11 +548,14 @@ function useDetachedStop(
         </p>
       ) : null}
       {monitors.length === 1 ? (
-        <p>This stops the monitor. The agent will be told it was stopped.</p>
+        <p>
+          This stops the monitor. The agent is not woken; it hears on its next
+          turn. An agent answering a call is told at once.
+        </p>
       ) : monitors.length > 1 ? (
         <p>
-          This stops {monitors.length} monitors. The agent will be told they
-          were stopped.
+          This stops {monitors.length} monitors. The agent is not woken; it
+          hears on its next turn. An agent answering a call is told at once.
         </p>
       ) : null}
       <ul className="mt-2 list-disc pl-4">

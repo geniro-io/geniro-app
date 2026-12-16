@@ -6,12 +6,15 @@ import {
   type MonitorRowOwner,
   MonitorRowWriter,
 } from '../../agents/services/monitor-row.writer';
+import { MonitorStopNotes } from '../../agents/services/monitor-stop-notes.service';
 import {
   holdMonitorMessage,
+  isQuietStop,
   type MonitorMessage,
   monitorMessageOf,
   monitorWake,
   promptNamingRunning,
+  takeHeldInto,
 } from '../../agents/utils/monitor-text';
 import { TeamExecutorService } from './team-executor.service';
 
@@ -38,6 +41,7 @@ export class MonitorGraphDelivery implements OnModuleInit {
     private readonly monitors: MonitorRegistry,
     private readonly executor: TeamExecutorService,
     private readonly rows: MonitorRowWriter,
+    private readonly stopNotes: MonitorStopNotes,
   ) {}
 
   onModuleInit(): void {
@@ -59,13 +63,19 @@ export class MonitorGraphDelivery implements OnModuleInit {
     );
   }
 
-  private receive(event: MonitorEvent): void {
+  private receive(event: MonitorEvent): void | Promise<void> {
     const { monitor } = event;
     const { runId, caller, target } = monitor.owner;
     if (target !== 'team' || event.type === 'start') {
       return;
     }
     const key = heldKey(runId, caller);
+    if (isQuietStop(event)) {
+      return this.stopNotes.record(
+        monitor.owner,
+        takeHeldInto(this.held.get(key)?.messages, monitorMessageOf(event)),
+      );
+    }
     if (event.type === 'end' && !event.wake) {
       this.held.get(key)?.messages.delete(monitor.id);
       // A callee held only for this monitor may settle now.
@@ -111,7 +121,10 @@ export class MonitorGraphDelivery implements OnModuleInit {
       }
       const later = this.held.get(key);
       const messages = new Map<string, MonitorMessage>();
-      for (const message of [...sent, ...(later?.messages.values() ?? [])]) {
+      for (const message of [
+        ...sent.filter((m) => !this.stopNotes.takeBack(runId, m)),
+        ...(later?.messages.values() ?? []),
+      ]) {
         holdMonitorMessage(messages, message);
       }
       this.held.set(key, { owner: held.owner, messages });

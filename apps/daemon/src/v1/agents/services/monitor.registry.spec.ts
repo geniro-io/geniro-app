@@ -244,9 +244,9 @@ describe('MonitorRegistry', () => {
     ]);
   });
 
-  it('stops the whole group on a user stop, ending stopped and waking the agent', async () => {
+  it("stops the whole group of a callee's monitor on a user stop, ending stopped and waking it", async () => {
     registry.start({
-      owner,
+      owner: { ...owner, caller: 'agent::call-1', conversationId: 'call-1' },
       command: `sh -c '${FOREVER}' & ${FOREVER}`,
       description: 'loop',
       timeoutMs: 10_000,
@@ -258,13 +258,68 @@ describe('MonitorRegistry', () => {
       status: 'stopped',
     });
     const end = await ended;
-    expect(end.end).toEqual({ kind: 'stopped' });
+    expect(end.end).toEqual({ kind: 'stopped', by: 'user' });
     expect(end.wake).toBe(true);
     expect(await groupGone(pgid)).toBe(true);
     expect(registry.stop(owner.runId, 'm1', 'user')).toEqual({
       status: 'ended',
-      end: 'stopped',
+      end: 'stopped by the user',
     });
+  });
+
+  it("ends a conversation's own monitor the moment the user stops it, waking nobody and handing over what it printed", async () => {
+    const events: MonitorEvent[] = [];
+    registry.subscribe((event) => {
+      events.push(event);
+    });
+    registry.start({
+      owner,
+      // Outlives its Stop: the end must not wait for the process.
+      command: `trap '' TERM; echo started; ${FOREVER}`,
+      description: 'stubborn',
+      timeoutMs: 10_000,
+    });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 600);
+    });
+    events.length = 0;
+
+    expect(registry.stop(owner.runId, 'm1', 'user')).toEqual({
+      status: 'stopped',
+    });
+
+    expect(events).toEqual([
+      expect.objectContaining({
+        type: 'end',
+        end: { kind: 'stopped', by: 'user' },
+        wake: false,
+        stoppedBy: 'user',
+      }),
+    ]);
+    expect(registry.stillRunning(owner.runId)).toEqual([]);
+    await registry.settled(owner.runId, 5000);
+    expect(events).toHaveLength(1);
+  });
+
+  it("answers the user's stop only once its listeners have written it", async () => {
+    let written = false;
+    registry.subscribe(async (event) => {
+      if (event.type === 'end') {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 50);
+        });
+        written = true;
+      }
+    });
+    registry.start({
+      owner,
+      command: FOREVER,
+      description: 'loop',
+      timeoutMs: 10_000,
+    });
+    expect(await registry.stopForUser(owner.runId, 'm1')).toBe(true);
+    expect(written).toBe(true);
+    expect(await registry.stopForUser(owner.runId, 'm1')).toBe(false);
   });
 
   it('answers a stop of a monitor that ended on its own with how it ended, and refuses an id it never ran', async () => {

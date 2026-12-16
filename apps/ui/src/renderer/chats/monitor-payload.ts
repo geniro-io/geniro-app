@@ -15,6 +15,8 @@ export interface MonitorEnd {
   kind: (typeof END_KINDS)[number];
   code?: number;
   signal?: string;
+  /** `stopped` only: the user's own Stop. */
+  by?: 'user';
 }
 
 /** One monitor's part in a notice. */
@@ -54,7 +56,7 @@ function readEnd(value: unknown): MonitorEnd | null | undefined {
   if (!value || typeof value !== 'object') {
     return undefined;
   }
-  const { kind, code, signal } = value as Record<string, unknown>;
+  const { kind, code, signal, by } = value as Record<string, unknown>;
   if (!isOneOf(END_KINDS, kind)) {
     return undefined;
   }
@@ -64,6 +66,9 @@ function readEnd(value: unknown): MonitorEnd | null | undefined {
   }
   if (typeof signal === 'string' && signal !== '') {
     end.signal = signal;
+  }
+  if (by === 'user') {
+    end.by = by;
   }
   return end;
 }

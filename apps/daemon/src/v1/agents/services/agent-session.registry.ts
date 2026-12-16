@@ -243,6 +243,14 @@ function mergeStale(current: StaleMark | null, next: StaleMark): StaleMark {
     : { reasons: [...current.reasons, ...added], cause: 'mcp' };
 }
 
+/** Notes kept elsewhere than in memory, which a conversation's next turn carries. */
+export interface OwedNoteSource {
+  /** What the conversation under this session key is owed, read as its turn starts. */
+  promptsFor(key: string): string[];
+  /** A turn carried them. */
+  carried(key: string): void;
+}
+
 interface KeptSession {
   key: string;
   agent: string;
@@ -382,6 +390,7 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
    */
   private readonly runUsedAt = new Map<string, number>();
   private shuttingDown = false;
+  private owedNotes: OwedNoteSource | null = null;
   /** Every process {@link closeAll} has signalled, until the daemon is gone. */
   private readonly endingForShutdown = new Set<SessionEntry>();
   /** When {@link closeAll} stops waiting for them; set by its first call. */
@@ -553,6 +562,11 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
     owed.prompts.push(prompt);
     this.stopped.set(key, owed);
     return true;
+  }
+
+  /** Installed by the source of notes that outlive the daemon. */
+  carryNotesOf(source: OwedNoteSource): void {
+    this.owedNotes = source;
   }
 
   /**
@@ -1471,7 +1485,10 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
     deferred?: string,
   ): AgentTurnInput {
     const lines = [
-      ...owedKeys(runId).flatMap((key) => this.stopped.get(key)?.prompts ?? []),
+      ...owedKeys(runId).flatMap((key) => [
+        ...(this.stopped.get(key)?.prompts ?? []),
+        ...(this.owedNotes?.promptsFor(key) ?? []),
+      ]),
       ...(deferred === undefined ? [] : [deferred]),
     ];
     return lines.length === 0
@@ -1501,6 +1518,9 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
     onEvent: (event: AgentEvent) => void,
   ): void {
     for (const key of owedKeys(runId)) {
+      if (carried) {
+        this.owedNotes?.carried(key);
+      }
       const owed = this.stopped.get(key);
       if (owed === undefined) {
         continue;

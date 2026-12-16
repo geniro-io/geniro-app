@@ -370,6 +370,7 @@ import { MilestoneBroker } from './milestone.broker';
 import { ModelParametersService } from './model-parameters.service';
 import { MonitorBroker, type MonitorSink } from './monitor.broker';
 import { MonitorRegistry } from './monitor.registry';
+import { MonitorStopNotes } from './monitor-stop-notes.service';
 import { NotifyBroker } from './notify.broker';
 import { PartialStreamService } from './partial-stream.service';
 import { PlanBroker } from './plan.broker';
@@ -1096,6 +1097,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly signIns?: AccountSignIns,
     /** What the chat answered, for its settle's words and whether it was news. */
     @Optional() private readonly threadAnswers?: ThreadAnswerService,
+    /** Stopped monitors its agent was not told about. Optional for the positional specs. */
+    @Optional() private readonly monitorStops?: MonitorStopNotes,
   ) {}
 
   /**
@@ -2255,7 +2258,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     if (atPress && this.registry.has(runId)) {
       causes.push('a turn of this chat is still running');
     }
-    const monitors = this.monitors?.list(runId).length ?? 0;
+    const monitors = this.monitors?.stillRunning(runId).length ?? 0;
     if (monitors > 0) {
       causes.push(
         `${monitors} monitor${monitors === 1 ? ' is' : 's are'} still running — stop ${monitors === 1 ? 'it' : 'them'} with stop_monitor`,
@@ -9385,7 +9388,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 hostTurn:
                   options.hostRow !== undefined &&
                   wakesOnMonitorProgress(options.hostRow) &&
-                  (this.monitors?.list(runId).length ?? 0) > 0,
+                  (this.monitors?.stillRunning(runId).length ?? 0) > 0,
               });
               // Spent — the tally describes ONE turn, so anything arriving
               // after this ending is counted from zero rather than inheriting
@@ -10797,12 +10800,14 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       0,
       0,
       reads.wallMs,
-      this.monitors?.list(run.id).length ?? 0,
+      this.monitors?.stillRunning(run.id).length ?? 0,
       reads.projectName,
       reads.sessionStarted,
       this.heldRuns.get(run.id)?.unit ?? null,
       this.bus.activityOf(run.id),
       this.backgroundWork.newestShellOpenedAt(run.id),
+      null,
+      this.monitorStops?.count(run.id) ?? 0,
     );
   }
 

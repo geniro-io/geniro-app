@@ -23,6 +23,7 @@ import { GoalsService } from '../../agents/services/goals.service';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { MonitorRegistry } from '../../agents/services/monitor.registry';
+import { MonitorStopNotes } from '../../agents/services/monitor-stop-notes.service';
 import { RunWriteQueue } from '../../agents/services/run-write.queue';
 import { parseJsonColumn } from '../../agents/utils/json-util';
 import { messageText } from '../../agents/utils/message-preview';
@@ -85,6 +86,7 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
     private readonly writes: RunWriteQueue,
     @Optional() private readonly monitors?: MonitorRegistry,
     @Optional() private readonly goals?: GoalsService,
+    @Optional() private readonly monitorStops?: MonitorStopNotes,
   ) {}
 
   onModuleInit(): void {
@@ -156,7 +158,10 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
     return (
       readPersistedResetWakes(run.resetWakes).length > 0 ||
       readRestartContinuation(run.restartContinuation) !== null ||
-      this.monitors?.isRunning(runId) === true
+      this.monitors?.isRunning(runId) === true ||
+      // The user stopped what the lead waited on: a reminder would start the
+      // turn that Stop does not.
+      (this.monitorStops?.count(runId) ?? 0) > 0
     );
   }
 

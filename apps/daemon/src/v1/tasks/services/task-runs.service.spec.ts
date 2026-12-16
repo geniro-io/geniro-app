@@ -170,6 +170,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     shellsOpen: 0,
     subagentsOut: 0,
     monitorsOpen: 0,
+    monitorsStopped: 0,
     callsWaiting: null,
     newestShellOpenedAt: null,
     title: null,

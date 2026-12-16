@@ -12,6 +12,7 @@ type BoardRun = Pick<
   | 'shellsOpen'
   | 'subagentsOut'
   | 'monitorsOpen'
+  | 'monitorsStopped'
   | 'newestShellOpenedAt'
   | 'flag'
 >;
@@ -54,7 +55,8 @@ function commandStartedAfterFinish(run: BoardRun): boolean {
  * the finish, or one whose finish time is not known, leaves it done. A flag its
  * agent raised for the user (`notify_user`) makes a settled thread done only
  * once nothing it started is still out: a flag never moves a thread out of
- * working, so its monitor or command keeps showing beside the flag.
+ * working, so its monitor or command keeps showing beside the flag; nor does it
+ * make a thread done whose monitor the user stopped before its agent heard of it.
  */
 export function boardColumnOf(
   run: BoardRun,
@@ -76,7 +78,11 @@ export function boardColumnOf(
   if (run.status === 'completed' && commandRunning(run)) {
     return 'working';
   }
-  if (run.status === 'completed' && (run.flag ?? null) !== null) {
+  if (
+    run.status === 'completed' &&
+    (run.flag ?? null) !== null &&
+    (run.monitorsStopped ?? 0) === 0
+  ) {
     return 'done';
   }
   if (

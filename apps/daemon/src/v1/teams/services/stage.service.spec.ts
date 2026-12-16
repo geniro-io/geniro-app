@@ -15,6 +15,7 @@ import type { GoalsService } from '../../agents/services/goals.service';
 import type { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import type { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import type { MonitorRegistry } from '../../agents/services/monitor.registry';
+import type { MonitorStopNotes } from '../../agents/services/monitor-stop-notes.service';
 import { RunWriteQueue } from '../../agents/services/run-write.queue';
 import { readRunStageProgress } from '../../agents/utils/stage-progress';
 import { member, teamOf } from '../__tests__/team-builders';
@@ -67,6 +68,7 @@ function setUp(
     deletedDuringRead?: boolean;
     resetWakes?: string | null;
     monitorRunning?: boolean;
+    monitorsStopped?: number;
     withLead?: boolean;
     team?: Team;
     goals?: number;
@@ -213,6 +215,9 @@ function setUp(
             id: `g${i + 1}`,
           })),
       } as unknown as GoalsService,
+      {
+        count: () => options.monitorsStopped ?? 0,
+      } as unknown as MonitorStopNotes,
     );
   harness.service = build();
   harness.service.onModuleInit();
@@ -790,7 +795,7 @@ describe('StageService.isWaiting', () => {
     },
   ]);
 
-  it('is true for an archived run, a scheduled usage-limit continue and a running monitor', async () => {
+  it('is true for an archived run, a scheduled usage-limit continue, a running monitor and one the user stopped unannounced', async () => {
     expect(
       await setUp(STAGES, { archived: true }).service.isWaiting('run-1'),
     ).toBe(true);
@@ -799,6 +804,9 @@ describe('StageService.isWaiting', () => {
     ).toBe(true);
     expect(
       await setUp(STAGES, { monitorRunning: true }).service.isWaiting('run-1'),
+    ).toBe(true);
+    expect(
+      await setUp(STAGES, { monitorsStopped: 1 }).service.isWaiting('run-1'),
     ).toBe(true);
   });
 

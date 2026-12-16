@@ -35,6 +35,7 @@ const state = (calls: number): RunStateDto => ({
   artifactRows: [],
   shells: [],
   monitors: [],
+  stoppedMonitors: [],
   actions: [],
   surfaces: [],
   openToolCalls: [],

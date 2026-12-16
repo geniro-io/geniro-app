@@ -3281,6 +3281,20 @@ describe('TeamExecutorService', () => {
         }),
       }),
     ]);
+
+    completeTurn(leadTurn, 'still writing');
+    await drain();
+    expect(claude.starts).toHaveLength(5);
+    expect(claude.starts[4]!.input.prompt).toContain('call-2');
+    const woken = itemDao.items
+      .filter((row) => row.runId === run.id && row.kind === 'system')
+      .map((row) => JSON.parse(String(row.payload)) as { wake?: unknown })
+      .flatMap((payload) => payload.wake ?? []);
+    expect(woken.at(-1)).toMatchObject({
+      callId: 'call-2',
+      status: 'completed',
+      result: 'reviewed it',
+    });
   });
 
   it('delivers a tell again once the turn that dropped it has ended, and writes no unsent row', async () => {

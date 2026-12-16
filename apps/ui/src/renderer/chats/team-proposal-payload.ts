@@ -111,9 +111,14 @@ interface ProposalCommon {
   autoAgents: string[];
 }
 
+/** What a card calls a CLI profile, by its folder. */
+export type ProfileNames = Readonly<Record<string, string>>;
+
 /** A propose_team card: a new library team, or a replacement of a saved one. */
 export interface ParsedLibraryProposal extends ProposalCommon {
   mode: 'create' | 'replace';
+  /** The name of each CLI profile folder the card may show; a card raised before it carried them has none. */
+  profiles: ProfileNames;
   /** Replace only: the name of the team being overwritten. */
   replacesName: string | null;
   /** Replace only; null on a new team. */
@@ -728,6 +733,19 @@ function trimmedText(value: unknown): string | null {
   return isString(value) && value.trim() !== '' ? value.trim() : null;
 }
 
+function readProfiles(raw: unknown): ProfileNames {
+  return Object.fromEntries(
+    (Array.isArray(raw) ? raw : []).flatMap((entry: unknown) => {
+      const profile = record(entry);
+      return profile !== null &&
+        isString(profile.configDir) &&
+        isString(profile.name)
+        ? [[profile.configDir, profile.name]]
+        : [];
+    }),
+  );
+}
+
 /**
  * The proposal on a card, or null to draw the permission body instead. A card
  * raised before the rename holds its team under `workflow` and its diff's own
@@ -757,6 +775,7 @@ export function readTeamProposal(input: unknown): ParsedTeamProposal | null {
     return {
       ...common,
       mode: 'create',
+      profiles: readProfiles(proposal.profiles),
       replacesName: null,
       diff: null,
       overlay: null,
@@ -773,6 +792,7 @@ export function readTeamProposal(input: unknown): ParsedTeamProposal | null {
   return {
     ...common,
     mode: 'replace',
+    profiles: readProfiles(proposal.profiles),
     replacesName: proposal.replacesName,
     diff,
     overlay: readOverlay(proposal.overlay),
@@ -837,6 +857,7 @@ function scanPartsOf(proposal: ParsedTeamProposal): unknown[] {
     case 'replace':
       return [
         proposal.diff,
+        proposal.profiles,
         proposal.replacesName,
         proposal.overlay,
         proposal.project,

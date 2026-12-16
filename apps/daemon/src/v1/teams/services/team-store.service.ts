@@ -502,9 +502,18 @@ export class TeamStoreService {
     }
   }
 
-  /** Whether the library holds a team under `slug`; false for a slug no file can have. */
+  /**
+   * Whether the library holds a team under exactly `slug`. Read off the file
+   * names, since the Mac's disk opens `dev-team` for `Dev-Team` too.
+   */
   async has(slug: string): Promise<boolean> {
-    return SLUG_RE.test(slug) && this.exists(this.fileFor(slug));
+    const files = await readdir(this.dir).catch((error: unknown): string[] => {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return [];
+      }
+      throw error;
+    });
+    return SLUG_RE.test(slug) && files.includes(`${slug}${TEAM_SUFFIX}`);
   }
 
   private async exists(path: string): Promise<boolean> {

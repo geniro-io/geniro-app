@@ -3944,6 +3944,42 @@ describe('ChatService', () => {
       await settle(claude);
     });
 
+    it.each([
+      ['the user started', {}, true],
+      [
+        'the autopilot or a schedule started',
+        { startedUnattended: true },
+        false,
+      ],
+      [
+        'a schedule started before that was recorded',
+        { scheduleId: 's1' },
+        false,
+      ],
+      [
+        'an analysis',
+        { analysisSourceRunId: 'r', analysisSourceSeq: 0 },
+        false,
+      ],
+    ])(
+      "lets a chat %s name a team's knowledge: %o → %s",
+      async (_, facts: Partial<Run>, named) => {
+        const { service, runDao, teamProposals } = setup();
+        const chat = await service.createChat({
+          agentKind: 'claude',
+          cwd: dir,
+          startedUnattended: facts.startedUnattended === true,
+        });
+        Object.assign(runDao.runs.get(chat.id)!, facts);
+
+        await service.sendMessage(chat.id, 'hello');
+
+        expect(teamProposals.mayNameTeam(chat.id, SINGLE_AGENT_NODE)).toBe(
+          named,
+        );
+      },
+    );
+
     it('offers the project-instructions card to every kind of chat, a builder chat with no runs included', async () => {
       const { service, claude, runDao, projectCards } = setup();
       const ordinary = await service.createChat({

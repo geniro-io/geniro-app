@@ -1044,6 +1044,11 @@ export const TeamProposalProjectSchema = z.object({
 });
 export type TeamProposalProject = z.infer<typeof TeamProposalProjectSchema>;
 
+/** What a library card calls each CLI profile folder its team, or the team it replaces, names. */
+const ProposalProfilesSchema = z
+  .array(z.object({ configDir: z.string(), name: z.string() }))
+  .optional();
+
 const TeamProposalBaseSchema = z.object({
   team: TeamSchema,
   /** The library file the approval writes, fixed when the card was raised. */
@@ -1079,10 +1084,12 @@ const TeamProposalBaseSchema = z.object({
  */
 const CreateTeamProposalSchema = TeamProposalBaseSchema.extend({
   mode: z.literal('create'),
+  profiles: ProposalProfilesSchema,
 });
 
 const ReplaceTeamProposalSchema = TeamProposalBaseSchema.extend({
   mode: z.literal('replace'),
+  profiles: ProposalProfilesSchema,
   replacesName: z.string(),
   baseHash: z.string(),
   diff: z.custom<TeamDiff>(

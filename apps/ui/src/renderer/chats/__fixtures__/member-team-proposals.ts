@@ -666,6 +666,9 @@ const BIG_CHANGE_MEMBERS = [
 /** A replacement of the eight-agent team: members changed past the sixth row, one removed, the stage order changed, one approval made automatic. */
 export const BIG_TEAM_CHANGE: unknown = {
   'mode': 'replace',
+  'profiles': [
+    { 'configDir': '/Users/me/work/claude', 'name': 'Work account' },
+  ],
   'autoAgents': ['Scribe (scribe)'],
   'summary':
     'Retires the legacy bot and gate, and lets the scribe run without asking.',

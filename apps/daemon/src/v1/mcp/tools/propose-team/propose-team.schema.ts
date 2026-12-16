@@ -44,7 +44,7 @@ export function proposeTeamSchema(
     properties: {
       team: {
         ...jsonSchemaOf(TeamSchema),
-        description: `A NEW team, whole, as the library file would hold it. Every member states its own \`approval\`. To change a team the library holds, send \`edits\` with \`replaces\` instead — never the whole team. A \`configDir\` read from ${HOST_READ_TEAMS_TOOL} as "${CONFIG_DIR_TOKEN_PREFIX}…>" is sent back as that token; never guess a path.`,
+        description: `A NEW team, whole, as the library file would hold it. Every member states its own \`approval\`. To change a team the library holds, send \`edits\` with \`replaces\` instead — never the whole team. A \`configDir\` is a CLI profile, sent as its "${CONFIG_DIR_TOKEN_PREFIX}…>" token: one ${HOST_READ_TEAMS_TOOL} shows, or one board_vocabulary lists under \`profiles\` for that agent's CLI; never guess a path.`,
       },
       edits: changes.edits,
       replaces: {

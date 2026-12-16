@@ -1,3 +1,7 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import type { MikroORM } from '@mikro-orm/sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -10,6 +14,8 @@ import type { KnowledgeService } from '../../knowledge/services/knowledge.servic
 import { make } from '../../memory/__tests__/memory-db';
 import { Project } from '../../projects/entity/project.entity';
 import { Run } from '../../runs/entity/run.entity';
+import { member, teamOf } from '../../teams/__tests__/team-builders';
+import { TeamStoreService } from '../../teams/services/team-store.service';
 import { describeFunction, offeredFunctions } from '../code-mode/api-catalog';
 import type { McpCallContext } from '../mcp.types';
 import {
@@ -59,6 +65,7 @@ describe("a team's knowledge from an ordinary chat", () => {
     for (const run of [
       { id: 'chat', projectId: 'p1', projectSource: 'card' as const },
       { id: 'no-project' },
+      { id: 'background', projectId: 'p1', projectSource: 'card' as const },
       { id: 'run-a', teamId: 'team-a' },
       { id: 'run-b', teamId: 'team-b' },
     ]) {
@@ -90,6 +97,7 @@ describe("a team's knowledge from an ordinary chat", () => {
       gates.teamGate.register(run, CALL.memberId, {
         runId: run,
         runTeam: 'start',
+        ...(run === 'background' ? {} : { namesTeams: true as const }),
       });
     }
     const tool = toolsOf(gates).find((candidate) => candidate.name === name);
@@ -179,6 +187,45 @@ describe("a team's knowledge from an ordinary chat", () => {
         text: expect.stringContaining('NOT_FOUND') as string,
       });
     }
+  });
+
+  it('takes no team from a chat no user started, which keeps its own places', async () => {
+    for (const [name, args] of [
+      ['knowledge_save', DOCUMENT],
+      ['knowledge_search', { query: 'release' }],
+      ['knowledge_read', { handle: 'release-steps' }],
+    ] as const) {
+      expect(
+        await call('background', name, { ...args, team: 'team-a' }),
+      ).toMatchObject({
+        isError: true,
+        text: expect.stringContaining('INVALID_ARGS') as string,
+      });
+    }
+    expect(await all()).toEqual([]);
+
+    await call('background', 'knowledge_save', DOCUMENT);
+    expect((await all()).map(({ place }) => place)).toEqual(['project:p1']);
+  });
+
+  it('refuses a team named in another letter case, and writes nothing', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'teams-'));
+    const store = new TeamStoreService({ teamsDir: dir });
+    await store.create(
+      teamOf([member('lead')], { name: 'QA team' }),
+      'qa-team',
+    );
+    knowledge.useTeamLookup((slug) => store.has(slug));
+
+    expect(
+      await call('chat', 'knowledge_save', { ...DOCUMENT, team: 'QA-Team' }),
+    ).toEqual({ isError: true, text: 'NO_TEAM: no team QA-Team' });
+    expect(await all()).toEqual([]);
+    expect(
+      (await call('chat', 'knowledge_save', { ...DOCUMENT, team: 'qa-team' }))
+        .isError,
+    ).toBe(false);
+    await rm(dir, { recursive: true, force: true });
   });
 
   it("files nothing in a project's default team, or any team, when the call names none", async () => {

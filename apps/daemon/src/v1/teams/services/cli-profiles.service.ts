@@ -9,8 +9,15 @@ import { ResourceCardService } from '../../agents/services/resource-card.service
 import { resolveValidConfigDir } from '../../agents/utils/resolve-config-dir';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { AgentKind } from '../../runs/runs.types';
-import { TaskDao } from '../../tasks/dao/task.dao';
-import { configDirToken } from '../utils/config-dir-redaction';
+import type { Team, TeamOverlay } from '../teams.types';
+import {
+  type ConfigDirSwap,
+  configDirToken,
+  profilesOf,
+  swapConfigDirs,
+  swapOverlayConfigDirs,
+} from '../utils/config-dir-redaction';
+import { underHome } from '../utils/under-home';
 
 /** One CLI profile Geniro already knows. */
 export interface CliProfile {
@@ -21,13 +28,18 @@ export interface CliProfile {
 }
 
 export type CliProfileAnswer =
-  | { ok: true; profile: CliProfile }
-  | { ok: false; code: string; message: string };
+  { ok: true; profile: CliProfile } | CliProfileRefusal;
+
+interface CliProfileRefusal {
+  ok: false;
+  code: string;
+  message: string;
+}
 
 /**
  * The CLI profiles an agent may name for another agent: those the user named in
- * Settings and those a project or a card already runs on. Any other folder is
- * refused, so an agent cannot point a CLI at a folder the user never chose.
+ * Settings and those a project runs on, which only the user's own press writes.
+ * A board card is never a source: an agent writes a card's profile itself.
  */
 @Injectable()
 export class CliProfilesService {
@@ -35,24 +47,13 @@ export class CliProfilesService {
     private readonly em: EntityManager,
     private readonly resources: ResourceCardService,
     private readonly projects: ProjectDao,
-    private readonly tasks: TaskDao,
     private readonly adapters: AgentAdapterRegistry,
   ) {}
 
   /** Every known profile, the user's own names first, one entry per CLI and folder. */
   async list(): Promise<CliProfile[]> {
-    const em = this.em.fork();
-    const projects = await this.projects.listAll(em);
-    const agentOf = new Map(
-      projects.map((project) => [project.id, project.agentKind]),
-    );
-    const recorded = [
-      ...projects,
-      ...(await this.tasks.listBoardFacts(em)).map((task) => ({
-        agentKind: task.agentKind ?? agentOf.get(task.projectId) ?? null,
-        configDir: task.configDir,
-      })),
-    ];
+    const named = this.resources.configProfiles();
+    const projects = await this.projects.listAll(this.em.fork());
     const known = new Map<string, CliProfile>();
     const add = (agentKind: AgentKind, configDir: string): void => {
       const key = `${agentKind}\n${folderOf(configDir)}`;
@@ -60,19 +61,117 @@ export class CliProfilesService {
         known.set(key, { agentKind, configDir, name: this.nameOf(configDir) });
       }
     };
-    for (const { agentKind, configDir } of this.resources.configProfiles()) {
+    for (const { agentKind, configDir } of named) {
       add(agentKind, configDir);
     }
-    for (const { agentKind, configDir } of recorded) {
-      if (agentKind !== null && configDir !== null) {
+    for (const { agentKind, configDir } of projects) {
+      if (
+        agentKind !== null &&
+        configDir !== null &&
+        !named.some((profile) => sameFolder(profile.configDir, configDir))
+      ) {
         add(agentKind, configDir);
       }
     }
     return [...known.values()];
   }
 
-  nameOf(configDir: string): string {
+  private nameOf(configDir: string): string {
     return this.resources.profileName(configDir);
+  }
+
+  /**
+   * What a card calls a profile, for the person deciding on it: the user's name
+   * for it, with its folder beside a name two profiles share; a folder nobody
+   * named is shown as that folder, never under its last part alone.
+   */
+  cardNameOf(configDir: string): string {
+    const profiles = this.resources.configProfiles();
+    const named = profiles.find((profile) =>
+      sameFolder(profile.configDir, configDir),
+    );
+    const folder = underHome(configDir);
+    if (named === undefined) {
+      return `${folder} (unnamed)`;
+    }
+    const shared = profiles.some(
+      (profile) =>
+        profile.name.trim().toLowerCase() === named.name.trim().toLowerCase() &&
+        !sameFolder(profile.configDir, configDir),
+    );
+    return shared ? `${named.name} (${folder})` : named.name;
+  }
+
+  /**
+   * `team` with the folder behind every `configDir` it names: a profile one of
+   * the `recorded` teams already runs an agent of that CLI on, else a known
+   * one. Anything else refuses the team.
+   */
+  resolveTeam(
+    team: Team,
+    recorded: readonly Team[],
+  ): Promise<{ ok: true; value: Team } | CliProfileRefusal> {
+    return this.resolve((swap) => swapConfigDirs(team, swap), recorded);
+  }
+
+  /** {@link resolveTeam} for a project's overlay of `team`. */
+  resolveOverlay(
+    overlay: TeamOverlay,
+    team: Team,
+    recorded: readonly Team[],
+  ): Promise<{ ok: true; value: TeamOverlay } | CliProfileRefusal> {
+    return this.resolve(
+      (swap) => swapOverlayConfigDirs(overlay, team, swap),
+      recorded,
+    );
+  }
+
+  private async resolve<T>(
+    swapped: (swap: ConfigDirSwap) => T,
+    recorded: readonly Team[],
+  ): Promise<{ ok: true; value: T } | CliProfileRefusal> {
+    const asked: { agent: AgentKind | null; configDir: string }[] = [];
+    swapped((agent, configDir) => {
+      asked.push({ agent, configDir });
+      return configDir;
+    });
+    const kept = recorded.flatMap(profilesOf);
+    const folders = new Map<string, string>();
+    for (const { agent, configDir } of asked) {
+      const held = kept.find(
+        ({ path, agent: cli }) =>
+          cli === agent &&
+          (configDirToken(path) === configDir || sameFolder(path, configDir)),
+      );
+      if (held !== undefined) {
+        folders.set(keyOf(agent, configDir), held.path);
+        continue;
+      }
+      const found =
+        agent === null
+          ? unknownProfile(configDir)
+          : await this.find(agent, configDir);
+      if (!found.ok) {
+        // The folder may come from the file, not from the agent that asked.
+        return {
+          ...found,
+          message: found.message
+            .split(configDir)
+            .join(
+              kept.some(({ path }) => path === configDir)
+                ? configDirToken(configDir)
+                : configDir,
+            ),
+        };
+      }
+      folders.set(keyOf(agent, configDir), found.profile.configDir);
+    }
+    return {
+      ok: true,
+      value: swapped(
+        (agent, configDir) => folders.get(keyOf(agent, configDir)) ?? configDir,
+      ),
+    };
   }
 
   /** The known profile `agentKind` runs on when an agent names `value`: its token or its folder. */
@@ -80,21 +179,17 @@ export class CliProfilesService {
     const wanted = value.trim();
     const named = (await this.list()).filter(
       ({ configDir }) =>
-        configDirToken(configDir) === wanted ||
-        folderOf(configDir) === folderOf(wanted),
+        configDirToken(configDir) === wanted || sameFolder(configDir, wanted),
     );
     const cli = this.adapters.for(agentKind).getConfig();
     const profile = named.find((known) => known.agentKind === agentKind);
     if (profile === undefined) {
       const other = named[0];
       return other === undefined
-        ? refused(
-            'CONFIG_DIR_UNKNOWN',
-            `configDir "${wanted}" is no CLI profile Geniro knows: pass one board_vocabulary lists under \`profiles\`; the user adds a new one in Settings → Agents`,
-          )
+        ? unknownProfile(wanted)
         : refused(
             'CONFIG_DIR_OTHER_CLI',
-            `the profile "${other.name}" belongs to ${this.adapters.for(other.agentKind).getConfig().identity.displayName}, and this agent runs ${cli.identity.displayName}`,
+            `the profile "${other.name}" belongs to ${this.adapters.for(other.agentKind).getConfig().identity.displayName}, and this agent runs ${cli.identity.displayName}: leave configDir out or name one of its own`,
           );
     }
     if (cli.configDir.unavailableReason !== null) {
@@ -119,6 +214,21 @@ function folderOf(path: string): string {
   return normalize(expanded).replace(/(?<=.)\/+$/, '');
 }
 
-function refused(code: string, message: string): CliProfileAnswer {
+function sameFolder(one: string, other: string): boolean {
+  return folderOf(one) === folderOf(other);
+}
+
+function keyOf(agent: AgentKind | null, configDir: string): string {
+  return `${agent ?? ''}\n${configDir}`;
+}
+
+function unknownProfile(configDir: string): CliProfileRefusal {
+  return refused(
+    'CONFIG_DIR_UNKNOWN',
+    `configDir "${configDir}" is no CLI profile Geniro knows: pass one board_vocabulary lists under \`profiles\`, or leave it out; the user adds a new one in Settings → Agents`,
+  );
+}
+
+function refused(code: string, message: string): CliProfileRefusal {
   return { ok: false, code, message };
 }

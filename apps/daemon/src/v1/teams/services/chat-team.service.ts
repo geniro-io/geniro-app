@@ -269,7 +269,7 @@ export class ChatTeamService {
           fields.push({
             field: 'profile',
             before: this.profileNameOf(target),
-            after: found.profile.name,
+            after: this.profiles.cardNameOf(found.profile.configDir),
           });
           target.configDir = found.profile.configDir;
         }
@@ -553,7 +553,7 @@ export class ChatTeamService {
   private profileNameOf(member: Pick<TeamMember, 'configDir'>): string | null {
     return member.configDir === undefined
       ? null
-      : this.profiles.nameOf(member.configDir);
+      : this.profiles.cardNameOf(member.configDir);
   }
 
   /** A member as it would run, or why the profile it names cannot be used. */

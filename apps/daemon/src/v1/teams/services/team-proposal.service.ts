@@ -61,8 +61,9 @@ import {
 import { appliedEditsOf } from '../utils/card-edits';
 import {
   firstLineOf,
+  nameConfigDirLines,
+  profilesOf,
   redactConfigDirText,
-  restoreConfigDirs,
 } from '../utils/config-dir-redaction';
 import { editTeam, TEAM_FILE_EDIT_COPY } from '../utils/edit-team';
 import { fromLegacyPendingProposal } from '../utils/legacy-proposal';
@@ -72,6 +73,7 @@ import { diffTeams } from '../utils/team-diff';
 import { parseTeamYaml } from '../utils/team-yaml';
 import { agentsThatRunAuto } from '../utils/unattended';
 import { ChatTeamService } from './chat-team.service';
+import { CliProfilesService } from './cli-profiles.service';
 import { TeamCardsService } from './team-cards.service';
 import { TeamChangeLogService } from './team-change-log.service';
 import { TeamExecutorService } from './team-executor.service';
@@ -147,6 +149,7 @@ export class TeamProposalService {
     private readonly changeLog: TeamChangeLogService,
     private readonly overlays: TeamOverlayService,
     private readonly projects: ProjectsService,
+    private readonly cliProfiles: CliProfilesService,
     /** A team run's cards; optional only so specs that build no team run need not supply it. */
     @Optional() private readonly teamCards?: TeamCardsService,
     /** `run_team`'s cards; optional for the same reason. */
@@ -650,20 +653,22 @@ export class TeamProposalService {
         return refusalOf(error, 'TEAM_NOT_FOUND', firstLineOf);
       }
     }
-    const restored = restoreConfigDirs(checked.team, current?.team ?? null);
-    if (!restored.ok) {
-      return {
-        ok: false,
-        code: 'CONFIG_DIR_UNKNOWN',
-        message: restored.message,
-      };
+    const resolved = await this.cliProfiles.resolveTeam(
+      checked.team,
+      current === null ? [] : [current.team],
+    );
+    if (!resolved.ok) {
+      return resolved;
     }
-    const team = restored.team;
+    const team = resolved.value;
     const notRunnable = await this.runnableRefusal(team);
     if (notRunnable !== null) {
       return notRunnable;
     }
-    const summarized = summarizedFor(team, request);
+    const summarized = {
+      ...summarizedFor(team, request),
+      ...this.profilesShownOf(team, current?.team),
+    };
     if (current === null) {
       return {
         ok: true,
@@ -748,11 +753,15 @@ export class TeamProposalService {
     const edited =
       asked.edits.length === 0
         ? ({ ok: true, team: current } as const)
-        : editTeam(current, asked.edits, TEAM_FILE_EDIT_COPY, true);
+        : editTeam(current, asked.edits, TEAM_FILE_EDIT_COPY);
     if (!edited.ok) {
       return { ok: false, code: edited.error, message: edited.message };
     }
-    const team = edited.team;
+    const resolved = await this.cliProfiles.resolveTeam(edited.team, [current]);
+    if (!resolved.ok) {
+      return resolved;
+    }
+    const team = resolved.value;
     const diff = diffTeams(current, team);
     const overlay = await this.overlayHalf(request, team);
     if ('code' in overlay) {
@@ -774,6 +783,7 @@ export class TeamProposalService {
       proposal: {
         mode: 'replace',
         ...summarizedFor(overlay.effective, request),
+        ...this.profilesShownOf(team, current),
         slug: request.slug,
         replacesName: current.name,
         diff,
@@ -866,6 +876,25 @@ export class TeamProposalService {
             message: hidePaths(error.message).slice(0, MAX_REFUSAL_LENGTH),
           };
     }
+  }
+
+  /** What the card calls each profile folder its teams name; nothing when they name none. */
+  private profilesShownOf(
+    ...teams: (Team | undefined)[]
+  ): Pick<LibraryTeamProposal, 'profiles'> {
+    const folders = new Set(
+      teams.flatMap((team) =>
+        team === undefined ? [] : profilesOf(team).map(({ path }) => path),
+      ),
+    );
+    return folders.size === 0
+      ? {}
+      : {
+          profiles: [...folders].map((configDir) => ({
+            configDir,
+            name: this.cliProfiles.cardNameOf(configDir),
+          })),
+        };
   }
 
   /** The projects that run `slug` by default — whose instructions a card may change beside the team. */
@@ -967,7 +996,10 @@ export class TeamProposalService {
       team,
       projectId,
       request.overlay,
-      { tokens: true },
+      {
+        resolveProfiles: (overlay, recorded) =>
+          this.cliProfiles.resolveOverlay(overlay, team, recorded),
+      },
     );
     if (!prepared.ok) {
       return {
@@ -985,7 +1017,9 @@ export class TeamProposalService {
         projectName,
         overlay: next,
         baseHash: current?.hash ?? null,
-        diffText,
+        diffText: nameConfigDirLines(diffText, (configDir) =>
+          this.cliProfiles.cardNameOf(configDir),
+        ),
       },
       effective,
     };

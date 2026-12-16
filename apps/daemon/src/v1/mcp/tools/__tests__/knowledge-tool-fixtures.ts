@@ -49,6 +49,7 @@ export function ordinaryChat(): KnowledgeToolGates {
   gates.teamGate.register(CALL.runId, CALL.memberId, {
     runId: CALL.runId,
     runTeam: 'start',
+    namesTeams: true,
   });
   return gates;
 }

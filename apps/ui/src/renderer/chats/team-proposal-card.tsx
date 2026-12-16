@@ -288,6 +288,7 @@ function LibraryTeamCard({
           <TeamChangeList
             changes={changes}
             team={team}
+            profiles={proposal.profiles}
             folds={changeFolds}
             flashKey={flashKey}
           />
@@ -295,6 +296,7 @@ function LibraryTeamCard({
       ) : (
         <TeamPortrait
           team={team}
+          profiles={proposal.profiles}
           changes={changes}
           memoryKey={memoryKey}
           flashKey={flashKey}

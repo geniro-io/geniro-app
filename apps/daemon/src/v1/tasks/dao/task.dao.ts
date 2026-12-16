@@ -91,23 +91,11 @@ export class TaskDao extends BaseDao<Task> {
   async listBoardFacts(
     txEm?: EntityManager,
   ): Promise<
-    Pick<
-      Task,
-      'id' | 'projectId' | 'status' | 'labels' | 'agentKind' | 'configDir'
-    >[]
+    Pick<Task, 'id' | 'projectId' | 'status' | 'labels' | 'configDir'>[]
   > {
     return this.getAll(
       {},
-      {
-        fields: [
-          'id',
-          'projectId',
-          'status',
-          'labels',
-          'agentKind',
-          'configDir',
-        ],
-      },
+      { fields: ['id', 'projectId', 'status', 'labels', 'configDir'] },
       txEm,
     );
   }

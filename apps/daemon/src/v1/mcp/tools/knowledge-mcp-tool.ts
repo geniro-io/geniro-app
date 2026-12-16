@@ -45,7 +45,7 @@ export interface KnowledgeToolGates extends ThreadToolGates {
  * on, and refused at call time once it is off — a kept CLI keeps its tool
  * list. The caller's identity is looked up here, never taken from the
  * arguments, and so is the run's place, unless an analysis, builder or project
- * chat names another with `project` or `team`, or an ordinary chat names a team.
+ * chat names another with `project` or `team`, or an ordinary chat the user started names a team.
  */
 export abstract class KnowledgeMcpTool extends BaseMcpTool {
   constructor(
@@ -60,11 +60,7 @@ export abstract class KnowledgeMcpTool extends BaseMcpTool {
       return 'any';
     }
     const { runId, memberId, conversationId } = context;
-    return this.gates.teamGate.runTeamFormOf(
-      runId,
-      memberId,
-      conversationId,
-    ) === 'start'
+    return this.gates.teamGate.mayNameTeam(runId, memberId, conversationId)
       ? 'team'
       : null;
   }

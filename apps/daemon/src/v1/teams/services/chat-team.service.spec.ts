@@ -214,7 +214,7 @@ function build() {
 
   const worked = new Set<string>();
   const profiles = {
-    nameOf: (configDir: string) =>
+    cardNameOf: (configDir: string) =>
       configDir === MANIFEST.configDir ? MANIFEST.name : 'folder',
     find: vi.fn(async (agent: string, value: string) =>
       value === MANIFEST.configDir && agent === MANIFEST.agentKind

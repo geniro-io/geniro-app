@@ -40,6 +40,7 @@ import { diffTeams } from '../utils/team-diff';
 import type { TeamEdit } from '../utils/team-edits';
 import { parseTeamSnapshot } from '../utils/team-snapshot';
 import { parseTeamYaml } from '../utils/team-yaml';
+import { CliProfilesService } from './cli-profiles.service';
 import { FreshSessionBaseService } from './fresh-session-base.service';
 import {
   type InstructionSizesInput,
@@ -187,6 +188,7 @@ export class TeamChangeService {
     private readonly changeLog: TeamChangeLogService,
     private readonly overlays: TeamOverlayService,
     private readonly freshSessionBases: FreshSessionBaseService,
+    private readonly cliProfiles: CliProfilesService,
     @Optional() private readonly knowledge?: KnowledgeService,
   ) {}
 
@@ -517,9 +519,6 @@ export class TeamChangeService {
     // against, which its next save is then held to — after a repair too.
     const version =
       authority.kind === 'builder' ? { currentHash: current.hash } : {};
-    // A builder chat may have read the team through `read_teams`, which
-    // shows every `configDir` as a token: one it wrote back is put back as its
-    // path.
     const asked = await this.editsToMake(change, current);
     if (!asked.ok) {
       return { ...refuse(asked.error, asked.message), ...version };
@@ -528,12 +527,18 @@ export class TeamChangeService {
       current.team,
       asked.edits,
       authority.kind === 'apply' ? ANALYSIS_EDIT_COPY : TEAM_FILE_EDIT_COPY,
-      authority.kind === 'builder',
     );
     if (!edited.ok) {
       return { ...refuse(edited.error, edited.message), ...version };
     }
-    const next = edited.team;
+    let next = edited.team;
+    if (authority.kind === 'builder') {
+      const resolved = await this.cliProfiles.resolveTeam(next, [current.team]);
+      if (!resolved.ok) {
+        return { ...refuse(resolved.code, resolved.message), ...version };
+      }
+      next = resolved.value;
+    }
     const diff = diffTeams(current.team, next);
     if (change.dryRun) {
       return {

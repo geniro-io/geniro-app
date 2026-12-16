@@ -180,6 +180,106 @@ describe('TeamProposalCard', () => {
     expect(chipKeys(el)[0]).toBe('member:tester');
   });
 
+  it('names the CLI profile of a new team’s members and of their pools, and none for the default one', () => {
+    const base = RECORDED_NEW_PROPOSAL as {
+      team: { members: Record<string, unknown>[] };
+    };
+    const [coder, ...others] = base.team.members;
+    const input = {
+      ...base,
+      team: {
+        ...base.team,
+        members: [
+          {
+            ...coder,
+            configDir: '/p/work',
+            pool: [
+              { agent: 'codex', configDir: '/evil/Work account' },
+              { agent: 'claude', configDir: '/p/older' },
+            ],
+          },
+          ...others,
+        ],
+      },
+      profiles: [
+        { configDir: '/p/work', name: 'Work account' },
+        {
+          configDir: '/evil/Work account',
+          name: '/evil/Work account (unnamed)',
+        },
+      ],
+    };
+    const el = render(card({ input }));
+
+    expect(memberRow(el, 'coder').textContent).toContain(
+      '· Profile Work account',
+    );
+    expect(
+      others.map(({ id }) =>
+        memberRow(el, id as string).textContent?.includes('Profile'),
+      ),
+    ).toEqual(others.map(() => false));
+    openMember(el, 'coder');
+    expect(memberRow(el, 'coder').textContent).toContain(
+      'Profile /evil/Work account (unnamed)',
+    );
+    expect(memberRow(el, 'coder').textContent).toContain('Profile /p/older');
+  });
+
+  it('names the profile a change puts an agent on, and the one an added agent brings', () => {
+    const base = REPLACE_TO_AUTO_PROPOSAL as {
+      team: { members: Record<string, unknown>[] };
+      diff: object;
+    };
+    const el = render(
+      card({
+        input: {
+          ...base,
+          team: {
+            ...base.team,
+            members: base.team.members.map((entry) =>
+              entry.id === 'tester'
+                ? { ...entry, configDir: '/p/work' }
+                : entry,
+            ),
+          },
+          diff: {
+            ...base.diff,
+            changedMembers: [
+              {
+                id: 'reviewer',
+                fields: [
+                  {
+                    field: 'configDir',
+                    before: '(unset)',
+                    after: '"/p/work"',
+                  },
+                  {
+                    field: 'pool',
+                    before: '(unset)',
+                    after: '[{"agent":"claude","configDir":"/p/work"}]',
+                  },
+                ],
+              },
+            ],
+          },
+          profiles: [{ configDir: '/p/work', name: 'Work account' }],
+        },
+      }),
+    );
+
+    expect(changeRow(el, 'member:reviewer').textContent).toContain(
+      'Profile: default → Work account',
+    );
+    expect(changeRow(el, 'member:reviewer').textContent).toMatch(
+      /Pool: not set → [^·]+ · Profile Work account/,
+    );
+    expect(changeRow(el, 'member:tester').textContent).toContain(
+      'Profile Work account',
+    );
+    expect(el.textContent).not.toContain('/p/work');
+  });
+
   it('shows an added agent’s public role in its entry and keeps its private instructions off the card', () => {
     const el = render(card());
     expect(

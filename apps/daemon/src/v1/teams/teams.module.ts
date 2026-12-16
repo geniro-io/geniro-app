@@ -8,7 +8,6 @@ import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { MemoryModule } from '../memory/memory.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { ProjectResourceCards } from '../projects/services/project-resource-cards';
-import { TaskDao } from '../tasks/dao/task.dao';
 import { CapabilitiesController } from './controllers/capabilities.controller';
 import { HeldRunsController } from './controllers/held-runs.controller';
 import { ProjectChatController } from './controllers/project-chat.controller';
@@ -146,7 +145,6 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     TeamCardsService,
     ChatTeamService,
     TeamHealthService,
-    TaskDao,
     CliProfilesService,
   ],
   // `TeamExecutorService` is exported for `TasksModule`, whose cards may name

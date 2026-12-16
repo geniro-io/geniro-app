@@ -638,9 +638,11 @@ describe('what a stopped claude turn is recorded at', () => {
     // $8 of the $20 was the turn's own.
     expect(
       between.flatMap((event) =>
-        event.type === 'turn_complete' ? [event.usage?.costUsd] : [],
+        event.type === 'turn_complete'
+          ? [[event.usage?.costUsd, event.billsStopped, event.insideTurn]]
+          : [],
       ),
-    ).toEqual([12]);
+    ).toEqual([[12, true, true]]);
     expect(
       between.flatMap((event) => (event.type === 'text' ? [event.text] : [])),
     ).toEqual(['the report is in']);

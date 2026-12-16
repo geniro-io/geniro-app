@@ -3,7 +3,12 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AvatarPicker, squareCropRect } from './avatar-picker';
+import {
+  AvatarPicker,
+  squareCropRect,
+  squareOfDataUrl,
+  squarePicture,
+} from './avatar-picker';
 import { type AvatarLook, avatarToneOf } from './member-avatar';
 
 (
@@ -22,12 +27,16 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function paint(
   value: AvatarLook | undefined,
   onChange: (next: AvatarLook | undefined) => void,
   upload: (base64: string) => Promise<string> = async () => 'stored.png',
+  preparePicture: (file: File) => Promise<string> = async () =>
+    'cropped-base64',
 ): void {
   act(() =>
     root.render(
@@ -37,7 +46,7 @@ function paint(
         value={value}
         onChange={onChange}
         upload={upload}
-        preparePicture={async () => 'cropped-base64'}
+        preparePicture={preparePicture}
       />,
     ),
   );
@@ -69,6 +78,63 @@ describe('squareCropRect', () => {
   it('takes the centred square of a landscape and a portrait image', () => {
     expect(squareCropRect(400, 200)).toEqual({ x: 100, y: 0, size: 200 });
     expect(squareCropRect(120, 300)).toEqual({ x: 0, y: 90, size: 120 });
+  });
+});
+
+/** A browser as Chromium is: an `<img>` loads a cut-off file, only a full decode refuses it. */
+function stubDecoder(decode: (picture: Blob) => Promise<unknown>): void {
+  vi.stubGlobal(
+    'Image',
+    class {
+      naturalWidth = 4;
+      naturalHeight = 2;
+      onload: (() => void) | null = null;
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    },
+  );
+  vi.stubGlobal('createImageBitmap', vi.fn(decode));
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    drawImage: vi.fn(),
+  } as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+    'data:image/png;base64,U1FVQVJF',
+  );
+}
+
+const cutOff = async (): Promise<never> => {
+  throw new DOMException(
+    'The source image could not be decoded.',
+    'InvalidStateError',
+  );
+};
+
+describe('a picture cut square', () => {
+  it('decodes the bytes of a data URL and lets the decoded picture go', async () => {
+    const close = vi.fn();
+    const seen: string[] = [];
+    stubDecoder(async (picture) => {
+      seen.push(await picture.text());
+      return { width: 4, height: 2, close };
+    });
+
+    await expect(
+      squareOfDataUrl(`data:image/png;base64,${btoa('the bytes')}`),
+    ).resolves.toBe('U1FVQVJF');
+    expect(seen).toEqual(['the bytes']);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('refuses a file cut off after its header, from a card and from the picker', async () => {
+    stubDecoder(cutOff);
+
+    await expect(
+      squareOfDataUrl(`data:image/jpeg;base64,${btoa('half')}`),
+    ).rejects.toThrow('may be damaged');
+    await expect(squarePicture(new File(['half'], 'face.png'))).rejects.toThrow(
+      'may be damaged',
+    );
   });
 });
 
@@ -122,6 +188,22 @@ describe('AvatarPicker', () => {
         .querySelector('input[type="file"]')
         ?.getAttribute('aria-describedby'),
     ).toBe(error?.id);
+  });
+
+  it('keeps the avatar and uploads nothing when the picked file is cut off', async () => {
+    stubDecoder(cutOff);
+    const onChange = vi.fn();
+    const upload = vi.fn(async () => 'abc.png');
+    paint(undefined, onChange, upload, squarePicture);
+    act(() => button('Picture').click());
+    await chooseFile();
+    await vi.waitFor(() =>
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        'may be damaged',
+      ),
+    );
+    expect(upload).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it('removes the avatar back to the default', () => {

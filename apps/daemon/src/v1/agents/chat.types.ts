@@ -475,6 +475,8 @@ export type TeamProposalVerdict =
       overlayProject?: string;
       /** The approval wrote only that overlay or those instructions, never the team file. */
       teamUnchanged?: true;
+      /** Each proposed picture's id, and the id of the crop saved in its place. */
+      pictures?: Record<string, string>;
     }
   | { kind: 'declined'; note: string | null }
   | {
@@ -486,7 +488,7 @@ export type TeamProposalVerdict =
 
 /** Why an approved `propose_team` card wrote nothing. */
 export type TeamNotSavedCause =
-  'changed' | 'exists' | 'gone' | 'not-closed' | 'write-failed';
+  'changed' | 'exists' | 'gone' | 'picture' | 'not-closed' | 'write-failed';
 
 /**
  * What became of an APPROVED `propose_team` card, on its verdict row: the
@@ -497,7 +499,7 @@ export type TeamNotSavedCause =
  * `apps/ui/src/renderer/chats/team-proposal-payload.ts`.
  */
 export type TeamProposalOutcome =
-  | { kind: 'saved'; slug: string }
+  | { kind: 'saved'; slug: string; pictures?: Record<string, string> }
   | { kind: 'not-saved'; cause: TeamNotSavedCause }
   /** A `run_team` start card: this chat became the team. */
   | { kind: 'started' }

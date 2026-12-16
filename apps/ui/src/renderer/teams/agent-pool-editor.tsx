@@ -419,6 +419,7 @@ function PoolMemberRow({
             onChange({ ...member, autoCompactPercent: percent ?? undefined })
           }
           onBrowseConfigDir={() => void onBrowse()}
+          showProfile
           allowCustom
           pending={pendingTexts}
         />

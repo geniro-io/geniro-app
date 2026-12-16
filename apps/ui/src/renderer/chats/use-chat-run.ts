@@ -186,6 +186,8 @@ const CALL_ROW_PAGES = 8;
  */
 const JUMP_CONTEXT_AFTER = 50;
 
+const CATCH_UP_RETRY_MS = [5_000, 15_000, 30_000, 60_000];
+
 /**
  * A TEAM run that is `running` while every agent a message goes to has
  * ended its turn — the run is carried by calls those agents started. A
@@ -2913,6 +2915,26 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     refreshRuns();
     replay();
   }, []);
+
+  const catchUpRetriesRef = useRef(0);
+  useEffect(() => {
+    if (catchUp === null) {
+      catchUpRetriesRef.current = 0;
+      return;
+    }
+    if (catchUp.phase !== 'failed') {
+      return;
+    }
+    const wait =
+      CATCH_UP_RETRY_MS[
+        Math.min(catchUpRetriesRef.current, CATCH_UP_RETRY_MS.length - 1)
+      ];
+    const timer = setTimeout(() => {
+      catchUpRetriesRef.current += 1;
+      retryCatchUp();
+    }, wait);
+    return () => clearTimeout(timer);
+  }, [catchUp, retryCatchUp]);
 
   const handleActivateRun = useLatestCallback(
     (runId: string): void => void activateRun(runId),

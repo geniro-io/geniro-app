@@ -613,18 +613,11 @@ async function press(label: string): Promise<void> {
  * canvas that answers a fixed PNG stand in, so the picker's own crop runs.
  */
 function stubPictureDrawing(): ReturnType<typeof vi.fn> {
-  vi.stubGlobal(
-    'Image',
-    class {
-      naturalWidth = 4;
-      naturalHeight = 2;
-      onload: (() => void) | null = null;
-      onerror: (() => void) | null = null;
-      set src(_value: string) {
-        queueMicrotask(() => this.onload?.());
-      }
-    },
-  );
+  vi.stubGlobal('createImageBitmap', async () => ({
+    width: 4,
+    height: 2,
+    close: () => undefined,
+  }));
   const drawImage = vi.fn();
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
     drawImage,

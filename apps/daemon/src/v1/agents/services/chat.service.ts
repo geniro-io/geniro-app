@@ -9373,7 +9373,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   ? await this.threadAnswers?.endingOf(runId)
                   : undefined;
               const said =
-                lastAgentText === null ? null : (ending?.text ?? lastAgentText);
+                status === 'cancelled' || lastAgentText === null
+                  ? null
+                  : (ending?.text ?? lastAgentText);
               await this.setRunStatus(em, runId, status, {
                 summary: event.type === 'error' ? event.message : said,
                 housekeeping:

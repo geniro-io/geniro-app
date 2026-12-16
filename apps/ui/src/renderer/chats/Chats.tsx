@@ -226,6 +226,7 @@ import { DOCK_COLUMN_GUTTER, TRANSCRIPT_COLUMN_GUTTER } from './chat-column';
 import {
   chatContextFigures,
   type ContextFigures,
+  freshestFigures,
   useContextRing,
 } from './chat-context';
 import { chatExportBaseName } from './chat-export-name';
@@ -484,6 +485,7 @@ import {
 } from './skill-autocomplete';
 import { SkillMenu } from './skill-menu';
 import { startFailuresOf } from './start-failures';
+import { useStoppedBills } from './stopped-bill';
 import { SubagentDetail } from './subagent-block';
 import type { AgentSubagentGroup } from './subagent-list';
 import { subagentIdOf } from './subagent-payload';
@@ -7149,6 +7151,7 @@ export function Chats({
     [activeRunPullRequests, resolvedThreadPullRequests],
   );
   const markedAnswers = useMarkedAnswers(transcriptRows);
+  const stoppedBills = useStoppedBills(transcriptRows);
   /** The ONE pull request each sidebar row names ({@link rowPullRequestOf}). */
   const rowPullRequestByRun = useMemo(() => {
     const byRun = new Map<string, PullRequestInfo>();
@@ -9822,12 +9825,9 @@ export function Chats({
       ];
     };
     /**
-     * WHICH reading a node's CARD states — resolved as ONE source per rank, so
-     * a count from one turn is not drawn over a window from another. The count
-     * and the window can still come from different PLANES within one call
-     * thread (`callThreadsOf` prefers live per figure), which is safe because a
-     * window is a property of the model and does not move between that call's
-     * turns.
+     * WHICH conversation a node's CARD states — one per rank, never a count
+     * from one conversation over the window of another. Within it each figure
+     * comes from the newest source that has it (`freshestFigures`).
      *
      * The node's own key is a DAG-scheduled turn, and LIVE beats durable for
      * the reason the 1:1 branch above gives: a delta reports the node's context
@@ -9850,14 +9850,11 @@ export function Chats({
       memberId: string,
       nodeActivity: AgentActivity | undefined,
       callThreads: readonly AgentThread[],
-    ): {
-      contextTokens?: number | null;
-      contextWindowTokens?: number | null;
-      contextEstimated?: boolean;
-    } => {
+    ): ContextFigures => {
+      const row = nodeReadings.get(memberId);
       const own = liveText.get(memberId);
       if ((own?.contextTokens ?? null) !== null) {
-        return own!;
+        return freshestFigures([own, row, nodeActivity]);
       }
       // Asked of the live plane DIRECTLY rather than of the thread's own
       // figure, which now falls back to the durable row: without that the two
@@ -9871,7 +9868,7 @@ export function Chats({
               ?.contextTokens ?? null) !== null,
         );
       if (liveThread !== undefined) {
-        return liveThread;
+        return freshestFigures([liveThread]);
       }
       // Then the newest call thread carrying a DURABLE reading — but only for a
       // node that runs nothing BUT calls. `node_state` is written on every
@@ -9886,7 +9883,7 @@ export function Chats({
             .reverse()
             .find((thread) => (thread.contextTokens ?? null) !== null);
       if (durableThread !== undefined) {
-        return durableThread;
+        return freshestFigures([durableThread]);
       }
       // The daemon's own `node_state` row, which outranks the transcript for
       // the reason the run row outranks it on a chat: it moves with every
@@ -9894,11 +9891,7 @@ export function Chats({
       // per SETTLED turn. This is the source that makes a reloaded window — or
       // a node parked in `await_agent`, which emits nothing for minutes — draw
       // a ring at all.
-      const row = nodeReadings.get(memberId);
-      if (row !== undefined && row.contextTokens !== null) {
-        return row;
-      }
-      return nodeActivity ?? {};
+      return freshestFigures([row, nodeActivity]);
     };
     const known = wfNodes.agents.map((node): AgentDisplay => {
       const nodeActivity = activity.get(node.id);
@@ -9935,9 +9928,7 @@ export function Chats({
         status,
         standing: cardStanding(node.id, status, callThreads),
         activeTurns: nodeActivity?.activeTurns ?? 0,
-        contextTokens: nodeContext?.contextTokens ?? null,
-        contextEstimated: nodeContext?.contextEstimated === true,
-        contextWindowTokens: nodeContext?.contextWindowTokens ?? null,
+        ...agentContextFields(nodeContext),
         ...nodeSpendOf(node.id, nodeActivity),
         threads: [...callThreads, ...(subagentThreads.get(node.id) ?? [])],
       };
@@ -9972,9 +9963,7 @@ export function Chats({
           status,
           standing: cardStanding(memberId, status, callThreads),
           activeTurns: nodeActivity.activeTurns,
-          contextTokens: nodeContext.contextTokens ?? null,
-          contextEstimated: nodeContext.contextEstimated === true,
-          contextWindowTokens: nodeContext.contextWindowTokens ?? null,
+          ...agentContextFields(nodeContext),
           ...nodeSpendOf(memberId, nodeActivity),
           threads: [...callThreads, ...(subagentThreads.get(memberId) ?? [])],
         };
@@ -13658,6 +13647,7 @@ export function Chats({
                             callAnswerPairs={callAnswerPairs}
                             runOutcomes={activeRunOutcomes}
                             markedAnswers={markedAnswers}
+                            stoppedBills={stoppedBills}
                             standingFlag={standingFlag}
                             runStages={activeRun?.stages ?? null}
                             openTeamNote={

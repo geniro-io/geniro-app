@@ -165,8 +165,7 @@ export function unsentReason(payload: unknown): string | null {
  * MCP server it could not use: `mcpNotes` lists each server.
  *
  * TWIN PARSER: `apps/daemon/src/v1/agents/utils/mcp-gateway.ts` (`gatewayNotesRow`)
- * writes the `mcpNotes` key this reads, and each note's `project` that
- * `mcpNotesPlaces` reads.
+ * writes the `mcpNotes` key this reads, and each note that `readMcpNotes` reads.
  */
 export function isMcpNotesRow(payload: unknown): boolean {
   if (payload === null || typeof payload !== 'object') {
@@ -182,35 +181,71 @@ export interface McpNoteProject {
   name: string;
 }
 
-/** Where an `mcpNotes` row's servers live: each project named once, and whether a global server is named. */
-export interface McpNotesPlaces {
-  projects: McpNoteProject[];
-  global: boolean;
+/** The servers of one list an `mcpNotes` row names: a project's own, or the global list. */
+export interface McpNotesPlace {
+  /** The project whose own servers these are; null for the global list. */
+  project: McpNoteProject | null;
+  /** Each server once, with the reason of its first note. */
+  servers: string[];
+}
+
+export interface McpNotesSummary {
+  /** Projects first, then the global list. */
+  places: McpNotesPlace[];
+  /** The servers whose CLI copy stays on, each once. */
+  kept: string[];
 }
 
 /**
- * The projects and the global list an `mcpNotes` row names. A note with no
- * `project`, or one whose `project` is malformed, names a global server; a row
- * from before projects names only global servers.
+ * The lists and servers an `mcpNotes` row names. A note with no `project`, or
+ * one whose `project` is malformed, names a global server; a row from before
+ * projects names only global servers. A note with no server name is skipped.
  *
  * TWIN PARSER: `apps/daemon/src/v1/agents/utils/mcp-gateway.ts` (`gatewayNotesRow`)
- * writes each note's `project` this reads.
+ * writes the notes this reads.
  */
-export function mcpNotesPlaces(payload: unknown): McpNotesPlaces {
-  const places: McpNotesPlaces = { projects: [], global: false };
+export function readMcpNotes(payload: unknown): McpNotesSummary {
+  const summary: McpNotesSummary = { places: [], kept: [] };
   if (!isMcpNotesRow(payload)) {
-    return places;
+    return summary;
   }
-  const notes = (payload as { mcpNotes: unknown[] }).mcpNotes;
-  for (const note of notes) {
+  const projects: McpNotesPlace[] = [];
+  const global: McpNotesPlace = { project: null, servers: [] };
+  const named = new Set<string>();
+  for (const note of (payload as { mcpNotes: unknown[] }).mcpNotes) {
+    const { server, reason, copy } = (note ?? {}) as {
+      server?: unknown;
+      reason?: unknown;
+      copy?: unknown;
+    };
+    if (typeof server !== 'string' || server === '') {
+      continue;
+    }
     const project = projectOfNote(note);
-    if (project === null) {
-      places.global = true;
-    } else if (!places.projects.some((known) => known.id === project.id)) {
-      places.projects.push(project);
+    let place = global;
+    if (project !== null) {
+      let own = projects.find((known) => known.project?.id === project.id);
+      if (own === undefined) {
+        own = { project, servers: [] };
+        projects.push(own);
+      }
+      place = own;
+    }
+    const key = JSON.stringify([project?.id ?? null, server]);
+    if (!named.has(key)) {
+      named.add(key);
+      place.servers.push(
+        typeof reason === 'string' && reason !== ''
+          ? `${server} (${reason})`
+          : server,
+      );
+    }
+    if (typeof copy === 'string' && !summary.kept.includes(server)) {
+      summary.kept.push(server);
     }
   }
-  return places;
+  summary.places = global.servers.length > 0 ? [...projects, global] : projects;
+  return summary;
 }
 
 function projectOfNote(note: unknown): McpNoteProject | null {

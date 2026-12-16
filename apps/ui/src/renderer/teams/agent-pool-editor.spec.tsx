@@ -7,6 +7,7 @@ import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import {
   findSettingRow,
+  modelChip,
   openModelChip,
   pageOptionTexts,
   press as pressNode,
@@ -528,6 +529,63 @@ describe('AgentPoolEditor', () => {
         },
       }),
       false,
+    );
+  });
+
+  it.each([
+    {
+      name: 'a saved profile, in its colour',
+      member: { agent: 'claude', configDir: '/profiles/manifest' },
+      reads: '·Claude Manifest',
+      color: 'orange',
+    },
+    {
+      name: 'an unsaved folder, by its name',
+      member: { agent: 'claude', configDir: '/profiles/.claude-lab' },
+      reads: '·.claude-lab',
+      color: undefined,
+    },
+    {
+      name: 'no profile as the CLI’s default',
+      member: { agent: 'claude' },
+      reads: '·default profile',
+      color: undefined,
+    },
+    {
+      name: 'nothing for a CLI that takes no profile',
+      member: { agent: 'codex' },
+      reads: undefined,
+      color: undefined,
+    },
+  ] as const)('names $name on a member’s chip', ({ member, reads, color }) => {
+    renderEditor([member], null, undefined, {
+      capabilities: {
+        ...CAPABILITIES,
+        configDirs: [
+          { agent: 'claude', unavailableReason: null },
+          { agent: 'codex', unavailableReason: 'no profiles' },
+        ],
+      },
+      configProfiles: [
+        {
+          id: 'm',
+          name: 'Claude Manifest',
+          agent: 'claude',
+          dir: '/profiles/manifest',
+          color: 'orange',
+        },
+      ],
+    });
+    const chip = modelChip();
+
+    expect(
+      chip.querySelector('[data-slot="chip-profile"]')?.textContent,
+    ).toBe(reads);
+    expect(
+      chip.querySelector<HTMLElement>('[data-color]')?.dataset.color,
+    ).toBe(color);
+    expect(chip.getAttribute('title')?.includes('Profile:')).toBe(
+      reads !== undefined,
     );
   });
 

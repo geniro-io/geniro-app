@@ -27,6 +27,7 @@ import type { MenuGroup, MenuItem } from '../components/ui/menu';
 import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
+import { PaletteDot } from '../components/ui/palette-dot';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { formatTokens } from './agent-activity';
 import { approvalOptions } from './approval-mode-select';
@@ -49,6 +50,7 @@ import {
   withSelectedModel,
 } from './model-options';
 import { parameterLockReason } from './model-parameters';
+import { configDirName } from './settings-attention';
 
 /**
  * The one row that means "send this axis no value at all" — a distinct token
@@ -219,6 +221,8 @@ export interface ModelSettingsSelectProps {
   onConfigDirChange?: (configDir: string | null) => void;
   /** Open the native directory dialog. Absent hides the axis. */
   onBrowseConfigDir?: () => void;
+  /** Name the profile on the chip itself, not only in its menu. */
+  showProfile?: boolean;
   /** Offers a "Custom…" model row; absent hides it. */
   onCustomModel?: () => void;
   /** Free-text entry is open, so the "Custom…" row is the checked one. */
@@ -257,6 +261,15 @@ export interface InheritedModelSettings {
 /**
  * The rows of the model-and-settings control: one first-level row per axis, each carrying its values as a second level.
  */
+/** The profile axis stands for a CLI that takes one, on a surface that writes it. */
+function offersProfile(p: ModelSettingsSelectProps): boolean {
+  return (
+    p.configDirUnavailableReason === null &&
+    p.onConfigDirChange !== undefined &&
+    p.onBrowseConfigDir !== undefined
+  );
+}
+
 export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
   const {
     models,
@@ -277,9 +290,6 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
     configDir = null,
     recentConfigDirs = EMPTY_RECENTS,
     configProfiles = EMPTY_PROFILES,
-    configDirUnavailableReason,
-    onConfigDirChange,
-    onBrowseConfigDir,
     settingsLoading = false,
     inherited,
     onCustomModel,
@@ -399,11 +409,7 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
    * itself and the row now decides the same way.
    */
   const profileRow = ((): MenuItem | null => {
-    if (
-      configDirUnavailableReason !== null ||
-      onConfigDirChange === undefined ||
-      onBrowseConfigDir === undefined
-    ) {
+    if (!offersProfile(p)) {
       return null;
     }
     // The current one leads even before it is among the persisted recents,
@@ -415,7 +421,6 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
         ? [configDir, ...recentConfigDirs]
         : recentConfigDirs
     ).filter((path) => !configProfiles.some((profile) => profile.dir === path));
-    const current = configProfiles.find((profile) => profile.dir === configDir);
     return {
       value: 'axis:profile:',
       icon: <IdCard />,
@@ -428,7 +433,7 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
       hint:
         configDir === null
           ? 'default'
-          : (current?.name ?? folderName(configDir)),
+          : configDirName(configDir, configProfiles),
       submenu: [
         // FIRST, and unconditional on the recents. Rows here used to come from
         // `recentConfigDirs` alone — an MRU that only grows when a directory
@@ -863,6 +868,7 @@ export function ModelSettingsSelect(
     configDirUnavailableReason,
     onConfigDirChange,
     onBrowseConfigDir,
+    showProfile = false,
     loading = false,
     settingsLoading = false,
     nextTurnOnly = false,
@@ -960,15 +966,44 @@ export function ModelSettingsSelect(
   }
 
   const pick = (next: string): void => modelSettingsPick(props, next);
-  const triggerLabel =
+  const modelText =
     model !== null
       ? optionLabel(models, model)
       : inherited?.model
         ? optionLabel(models, inherited.model)
         : 'default model';
-  const title = nextTurnOnly
-    ? 'Model and its settings — apply to your next message'
-    : 'Model and its settings';
+  const chipProfile =
+    showProfile && offersProfile(props)
+      ? {
+          name:
+            configDir === null
+              ? 'default profile'
+              : configDirName(configDir, configProfiles),
+          color: configProfiles.find((entry) => entry.dir === configDir)?.color,
+        }
+      : null;
+  const triggerLabel =
+    chipProfile === null ? (
+      modelText
+    ) : (
+      <span className="flex min-w-0 items-center gap-1">
+        <span className="min-w-0 truncate">{modelText}</span>
+        <span
+          data-slot="chip-profile"
+          className="flex min-w-0 items-center gap-1 text-muted-foreground">
+          <span aria-hidden="true">·</span>
+          {chipProfile.color === undefined ? null : (
+            <PaletteDot color={chipProfile.color} size="sm" />
+          )}
+          <span className="min-w-0 truncate">{chipProfile.name}</span>
+        </span>
+      </span>
+    );
+  const title = `${
+    nextTurnOnly
+      ? 'Model and its settings — apply to your next message'
+      : 'Model and its settings'
+  }${chipProfile === null ? '' : ` · Profile: ${chipProfile.name}`}`;
 
   if (phone) {
     return (
@@ -994,7 +1029,7 @@ export function ModelSettingsSelect(
           )}
           onClick={() => setSheetOpen((current) => !current)}>
           <Sparkles />
-          <span className="truncate">{triggerLabel}</span>
+          <span className="min-w-0 truncate">{triggerLabel}</span>
           <ChipChevron />
         </button>
         <ComposerPanel
@@ -1019,9 +1054,8 @@ export function ModelSettingsSelect(
       // NO search at the FIRST level: it holds five rows at most, and a filter
       // over them would hide the axes it exists to make visible. The model's
       // own level carries one.
-      // The chip names the MODEL and nothing else. Every other setting is one
-      // press away and would not fit here — the row this control replaced was
-      // reported for being too wide.
+      // The chip names the MODEL, and its profile where `showProfile` asks.
+      // Every other setting is one press away and would not fit here.
       triggerLabel={triggerLabel}
       value={null}
       groups={modelSettingsMenuGroups(rows)}

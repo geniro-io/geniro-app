@@ -33,9 +33,10 @@ function readsTheSame(a: ProjectQueueReading, b: ProjectQueueReading): boolean {
 /**
  * Each listed project's queue as the daemon reads it: tasks with a live run,
  * tasks the autopilot would start, and tasks that cannot start, by project id.
- * A project is read again after its own task changes (the daemon announces a
- * card whose own run starts or settles, too), after any change to it but a
- * text edit, and once a card's timed hold (`retryInMs`) has run out, which
+ * A project is read again when the screen passes another `view` (opening or
+ * leaving a project's page, even with the same ids), after its own task
+ * changes (the daemon announces a card whose own run starts or settles, too),
+ * after any change to it but a text edit, and once a card's timed hold (`retryInMs`) has run out, which
  * nothing announces; every project after a reconnect. A queue never read is
  * left out rather than shown as zero; a re-read that fails keeps the last
  * reading, and only the daemon's 404 (the project is gone) drops it.
@@ -44,6 +45,7 @@ export function useProjectQueues(
   apis: DaemonApis | null,
   client: DaemonClient | null,
   projectIds: readonly string[],
+  view: string | null = null,
 ): ReadonlyMap<string, ProjectQueueReading> {
   const [queues, setQueues] =
     useState<ReadonlyMap<string, ProjectQueueReading>>(NO_QUEUES);
@@ -110,7 +112,7 @@ export function useProjectQueues(
 
   useEffect(() => {
     read('all');
-  }, [read]);
+  }, [read, view]);
 
   useEffect(() => {
     const listed = new Set(key === '' ? [] : key.split('\n'));

@@ -1,14 +1,10 @@
 import { Check } from 'lucide-react';
 import { useContext } from 'react';
 
-import {
-  TranscriptCard,
-  TranscriptCardBody,
-  TranscriptCardHeader,
-} from '../components/transcript-card';
+import { Tag } from '../components/ui/tag';
 import { MarkedAnswersContext } from './answer-mark';
 
-/** The block around a message its agent named as the answer; any other message is drawn as it is. */
+/** The green bar and label along a message its agent named as the answer; any other message is drawn as it is. */
 export function AnswerBlock({
   itemId,
   children,
@@ -20,21 +16,26 @@ export function AnswerBlock({
     return <>{children}</>;
   }
   return (
-    <TranscriptCard
+    <div
       role="group"
       aria-label="Answer"
       data-slot="answer-block"
-      className="w-full border border-border">
-      <TranscriptCardHeader
-        icon={<Check aria-hidden="true" />}
-        title={
-          <span title="The agent marked this message as the answer. It is what the thread's card shows.">
-            Answer
-          </span>
-        }
-        className="bg-success-soft [&>[data-slot=card-kind-icon]]:text-success"
+      className="relative min-w-0 pl-[15px]">
+      <span
+        aria-hidden="true"
+        data-slot="answer-bar"
+        className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-success"
       />
-      <TranscriptCardBody className="pt-[12px]">{children}</TranscriptCardBody>
-    </TranscriptCard>
+      <div className="mb-[8px] flex">
+        <Tag
+          variant="kind"
+          hue="green"
+          icon={<Check aria-hidden="true" />}
+          title="The agent marked this message as the answer. It is what the thread's card shows.">
+          Answer
+        </Tag>
+      </div>
+      {children}
+    </div>
   );
 }

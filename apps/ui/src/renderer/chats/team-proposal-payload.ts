@@ -89,7 +89,13 @@ export interface ProposalProject {
   diffText: string;
 }
 
-const RUN_CHANGE_FIELDS = ['role', 'instructions', 'model', 'effort'] as const;
+const RUN_CHANGE_FIELDS = [
+  'role',
+  'instructions',
+  'model',
+  'effort',
+  'profile',
+] as const;
 
 /** What every card carries, whatever its mode. */
 interface ProposalCommon {
@@ -126,6 +132,8 @@ export interface RunCardMember {
   agent: AgentKind;
   /** null: the CLI's default model. */
   model: string | null;
+  /** The CLI profile it runs on, by name; null: the CLI's default one. */
+  profile: string | null;
   approval: ApprovalMode;
 }
 
@@ -613,12 +621,14 @@ function readRunMember(raw: unknown): RunCardMember | null {
     return null;
   }
   const { agent, approval, model } = member;
+  const profile = member.profile ?? null;
   if (
     !isString(member.memberId) ||
     !isString(member.name) ||
     !isString(member.role) ||
     !oneOf(AgentKind, agent) ||
     !nullableString(model) ||
+    !nullableString(profile) ||
     !oneOf(ApprovalMode, approval)
   ) {
     return null;
@@ -629,6 +639,7 @@ function readRunMember(raw: unknown): RunCardMember | null {
     role: member.role,
     agent,
     model,
+    profile,
     approval,
   };
 }

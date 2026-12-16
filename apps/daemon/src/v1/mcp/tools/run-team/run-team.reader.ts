@@ -19,6 +19,7 @@ import { readToolArgs } from '../tool-args';
 export const RUN_TEAM_TASK_MAX = 4000;
 export const RUN_TEAM_TEXT_MAX = 20_000;
 export const RUN_TEAM_PLAN_LINE_MAX = 300;
+const PROFILE_MAX = 4096;
 
 const visible = (max: number) =>
   z.string().min(1).max(max).refine(argvSafe, 'must not contain NUL');
@@ -43,6 +44,7 @@ const MemberArgsSchema = z
     agent: AgentKindSchema,
     model: visible(200).optional(),
     effort: visible(40).optional(),
+    configDir: visible(PROFILE_MAX).optional(),
   })
   .strict();
 
@@ -75,6 +77,7 @@ const EditArgsSchema = z.discriminatedUnion('op', [
       instructions: visible(RUN_TEAM_TEXT_MAX).optional(),
       model: visible(200).optional(),
       effort: visible(40).optional(),
+      configDir: visible(PROFILE_MAX).optional(),
     })
     .strict(),
 ]);

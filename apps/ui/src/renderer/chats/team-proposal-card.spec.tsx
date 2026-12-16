@@ -1424,7 +1424,10 @@ describe('run_team cards', () => {
       'Task Change the parser and the card',
     );
     expect(memberRow(el, 'coder').textContent).toContain('claude · sonnet');
-    expect(memberRow(el, 'reviewer').textContent).toContain('codex · default');
+    expect(memberRow(el, 'reviewer').textContent).toContain(
+      'codex · default · Profile Manifest lab',
+    );
+    expect(memberRow(el, 'coder').textContent).not.toContain('Profile');
     expect(memberRow(el, 'reviewer').textContent).toContain(
       'Runs without asking',
     );
@@ -1540,6 +1543,7 @@ describe('run_team cards', () => {
               name: 'Coder',
               fields: [
                 { field: 'model', before: 'sonnet', after: 'opus' },
+                { field: 'profile', before: null, after: 'Manifest lab' },
                 { field: 'instructions', before, after },
               ],
               task: null,
@@ -1550,6 +1554,9 @@ describe('run_team cards', () => {
     );
     expect(memberRow(el, 'coder').textContent).toContain(
       'Model: sonnet → opus',
+    );
+    expect(memberRow(el, 'coder').textContent).toContain(
+      'Profile: not set → Manifest lab',
     );
     openMember(el, 'coder');
     expect(memberRow(el, 'coder').textContent).toContain('Ask first.');

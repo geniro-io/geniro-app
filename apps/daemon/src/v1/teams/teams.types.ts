@@ -1101,6 +1101,8 @@ export const RunTeamCardMemberSchema = z.object({
   role: z.string(),
   agent: AgentKindSchema,
   model: z.string().nullable(),
+  /** The name of the CLI profile it runs on; null is the CLI's default one, and a card raised before the field existed. */
+  profile: z.string().nullable().default(null),
   approval: ApprovalModeSchema,
 });
 export type RunTeamCardMember = z.infer<typeof RunTeamCardMemberSchema>;
@@ -1120,7 +1122,7 @@ export const RunTeamChangeSchema = z.discriminatedUnion('op', [
     /** Each changed field as it reads now and as the change writes it. */
     fields: z.array(
       z.object({
-        field: z.enum(['role', 'instructions', 'model', 'effort']),
+        field: z.enum(['role', 'instructions', 'model', 'effort', 'profile']),
         before: z.string().nullable(),
         after: z.string().nullable(),
       }),
@@ -1195,6 +1197,8 @@ export interface RunTeamMemberRequest {
   agent: AgentKind;
   model?: string;
   effort?: string;
+  /** A known CLI profile, as its token or its folder. */
+  configDir?: string;
 }
 
 /** `run_team`'s start form: this chat becomes a team with these agents. */
@@ -1217,6 +1221,7 @@ export type RunTeamEdit =
       instructions?: string;
       model?: string;
       effort?: string;
+      configDir?: string;
     };
 
 /** `run_team`'s change form: the running team, changed for this run only. */

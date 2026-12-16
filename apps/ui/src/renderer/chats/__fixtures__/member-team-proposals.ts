@@ -397,6 +397,7 @@ export const RUN_START_PROPOSAL: unknown = {
         'role': 'Reads the diff',
         'agent': 'codex',
         'model': null,
+        'profile': 'Manifest lab',
         'approval': 'auto',
       },
       'task': 'Read the diff and run the specs',

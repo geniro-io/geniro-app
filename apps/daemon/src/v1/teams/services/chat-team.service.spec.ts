@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { OwnedCardHost } from '../../agents/chat.types';
 import type { ItemDao } from '../../agents/dao/item.dao';
+import type { NodeStateDao } from '../../agents/dao/node-state.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
 import type { ChatService } from '../../agents/services/chat.service';
 import type { Run } from '../../runs/entity/run.entity';
@@ -16,6 +17,7 @@ import type {
 } from '../teams.types';
 import { runTeamHashOf } from '../utils/team-snapshot';
 import { ChatTeamService } from './chat-team.service';
+import type { CliProfilesService } from './cli-profiles.service';
 import type { RunTeamService } from './run-team.service';
 import type { TeamExecutorService } from './team-executor.service';
 import type { TeamHealthService } from './team-health.service';
@@ -37,6 +39,21 @@ const dev = {
   task: 'Build it',
   instructions: 'Be exact',
   agent: 'claude' as const,
+};
+
+const MANIFEST = {
+  agentKind: 'codex' as const,
+  configDir: '/profiles/manifest',
+  name: 'Manifest',
+};
+
+const reviewer = {
+  ...dev,
+  id: 'reviewer',
+  name: 'Reviewer',
+  agent: 'codex' as const,
+  model: 'gpt-6.3-astra',
+  configDir: MANIFEST.configDir,
 };
 
 function chatRun(overrides: Partial<Run> = {}): Run {
@@ -104,6 +121,7 @@ function startProposal(): RunTeamProposal {
       role: '',
       agent: 'claude',
       model: 'sonnet',
+      profile: null,
       approval: 'ask',
     },
     members: [
@@ -114,6 +132,7 @@ function startProposal(): RunTeamProposal {
           role: 'Writes the code',
           agent: 'claude',
           model: null,
+          profile: null,
           approval: 'ask',
         },
         task: 'Build it',
@@ -193,6 +212,27 @@ function build() {
     deliverOwnedCardVerdict: ReturnType<typeof vi.fn>;
   };
 
+  const worked = new Set<string>();
+  const profiles = {
+    nameOf: (configDir: string) =>
+      configDir === MANIFEST.configDir ? MANIFEST.name : 'folder',
+    find: vi.fn(async (agent: string, value: string) =>
+      value === MANIFEST.configDir && agent === MANIFEST.agentKind
+        ? { ok: true, profile: MANIFEST }
+        : {
+            ok: false,
+            code: 'CONFIG_DIR_UNKNOWN',
+            message: `no profile ${value}`,
+          },
+    ),
+  } as unknown as CliProfilesService;
+  const nodeStates = {
+    getByRunNode: vi.fn(async (_runId: string, memberId: string) => ({
+      agentSessionId: null,
+      sessionIds: worked.has(memberId) ? '["session-1"]' : null,
+    })),
+  } as unknown as NodeStateDao;
+
   const service = new ChatTeamService(
     em,
     runDao,
@@ -201,9 +241,12 @@ function build() {
     executor,
     runTeams,
     health,
+    profiles,
+    nodeStates,
   );
   return {
     service,
+    worked,
     runs,
     rows,
     held,
@@ -997,6 +1040,198 @@ describe('ChatTeamService.applyRemarkChange', () => {
     await startedWithNote(t);
 
     expect(await t.service.applyRemarkChange('run-1', addRequest)).toBeNull();
+    expect(t.executor.changeRunTeam).not.toHaveBeenCalled();
+  });
+});
+
+describe('ChatTeamService — the CLI profile of an agent', () => {
+  const onProfile = { id: 'reviewer', configDir: MANIFEST.configDir };
+  const change = (
+    ...edits: RunTeamChangeRequest['edits']
+  ): RunTeamChangeRequest => ({ summary: 's', reason: 'r', edits });
+  const teamWithCodex = (): Team =>
+    teamOf([lead, member('reviewer', { name: 'Reviewer', agent: 'codex' })]);
+
+  it('starts a member on the profile it names, and the card names that profile', async () => {
+    const t = build();
+    t.runs.set('run-1', chatRun());
+
+    const result = await t.service.prepareStart('run-1', {
+      ...startRequest,
+      team: { name: 'Builders', members: [dev, reviewer] },
+    });
+
+    if (!result.ok || result.proposal.mode !== 'run-start') {
+      throw new Error('no start card');
+    }
+    expect(
+      result.proposal.members.map(({ member: shown }) => shown.profile),
+    ).toEqual([null, 'Manifest']);
+    await t.service.carryOutVerdict(
+      'run-1',
+      'card-1',
+      result.proposal,
+      true,
+      undefined,
+      t.cards,
+    );
+    await t.held[0]!();
+    const started = t.executor.promoteChat!.mock.calls[0]![1] as Team;
+    expect(started.members.at(-1)).toMatchObject(onProfile);
+    expect(started.members[1]).not.toHaveProperty('configDir');
+  });
+
+  it("names the chat's own profile on a member that takes it over", async () => {
+    const t = build();
+    t.runs.set(
+      'run-1',
+      chatRun({ agentKind: 'codex', configDir: MANIFEST.configDir }),
+    );
+    const { configDir: _unnamed, ...plain } = reviewer;
+
+    const result = await t.service.prepareStart('run-1', {
+      ...startRequest,
+      team: { name: 'Builders', members: [plain] },
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      proposal: {
+        lead: { profile: 'Manifest' },
+        members: [{ member: { profile: 'Manifest' } }],
+      },
+    });
+  });
+
+  it('refuses a profile Geniro does not know, in a start, an add and an update, with no card', async () => {
+    const t = build();
+    t.runs.set('run-1', chatRun());
+    const unknown = { ...reviewer, configDir: '/etc' };
+
+    expect(
+      await t.service.prepareStart('run-1', {
+        ...startRequest,
+        team: { name: 'Builders', members: [unknown] },
+      }),
+    ).toEqual({
+      ok: false,
+      code: 'CONFIG_DIR_UNKNOWN',
+      message: 'Reviewer: no profile /etc',
+    });
+
+    t.setTeam(teamWithCodex());
+    t.runs.set('run-1', teamRunOf('run-1', teamWithCodex()));
+    for (const edit of [
+      { op: 'add' as const, member: { ...unknown, id: 'second' } },
+      { op: 'update' as const, memberId: 'reviewer', configDir: '/etc' },
+    ]) {
+      expect(
+        await t.service.prepareChange('run-1', change(edit)),
+      ).toMatchObject({ ok: false, code: 'CONFIG_DIR_UNKNOWN' });
+    }
+  });
+
+  it('puts an added agent and one that has not worked yet on the profile, each named on the card', async () => {
+    const t = build();
+    t.setTeam(teamWithCodex());
+    t.runs.set('run-1', teamRunOf('run-1', teamWithCodex()));
+
+    const result = await t.service.prepareChange(
+      'run-1',
+      change(
+        { op: 'add', member: { ...reviewer, id: 'second' } },
+        {
+          op: 'update',
+          memberId: 'reviewer',
+          configDir: MANIFEST.configDir,
+        },
+      ),
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      proposal: {
+        changes: [
+          { op: 'add', member: { memberId: 'second', profile: 'Manifest' } },
+          {
+            op: 'update',
+            memberId: 'reviewer',
+            fields: [{ field: 'profile', before: null, after: 'Manifest' }],
+          },
+        ],
+      },
+    });
+    if (!result.ok) {
+      throw new Error('no change card');
+    }
+    expect(
+      result.proposal.team.members
+        .filter(({ id }) => id !== 'agent')
+        .map(({ configDir }) => configDir),
+    ).toEqual([MANIFEST.configDir, MANIFEST.configDir]);
+  });
+
+  it('keeps an agent that has worked on its profile, on the card and at the press', async () => {
+    const t = build();
+    t.setTeam(teamWithCodex());
+    t.runs.set('run-1', teamRunOf('run-1', teamWithCodex()));
+    const move = change({
+      op: 'update',
+      memberId: 'reviewer',
+      configDir: MANIFEST.configDir,
+    });
+    const prepared = await t.service.prepareChange('run-1', move);
+    if (!prepared.ok) {
+      throw new Error('no change card');
+    }
+
+    t.worked.add('reviewer');
+
+    expect(await t.service.prepareChange('run-1', move)).toMatchObject({
+      ok: false,
+      code: 'PROFILE_IN_USE',
+    });
+    await t.service.carryOutVerdict(
+      'run-1',
+      'card-1',
+      prepared.proposal as RunTeamProposal,
+      true,
+      undefined,
+      t.cards,
+    );
+    expect(t.executor.changeRunTeam).not.toHaveBeenCalled();
+    expect(t.cards.deliverOwnedCardVerdict).toHaveBeenCalledWith(
+      'run-1',
+      'card-1',
+      true,
+      expect.stringContaining('Not applied'),
+      undefined,
+      {
+        kind: 'not-changed',
+        reason: expect.stringContaining('has already worked') as string,
+      },
+    );
+  });
+
+  it('never applies a change naming a profile without its card, even right after a start with a note', async () => {
+    const t = build();
+    t.runs.set('run-1', chatRun());
+    await t.service.carryOutVerdict(
+      'run-1',
+      'card-1',
+      startProposal(),
+      true,
+      'add a reviewer on Manifest',
+      t.cards,
+    );
+    await t.held[0]!();
+
+    expect(
+      await t.service.applyRemarkChange(
+        'run-1',
+        change({ op: 'add', member: reviewer }),
+      ),
+    ).toBeNull();
     expect(t.executor.changeRunTeam).not.toHaveBeenCalled();
   });
 });

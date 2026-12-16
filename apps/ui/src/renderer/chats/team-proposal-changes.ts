@@ -527,6 +527,7 @@ const RUN_FIELD_LABEL: Record<RunChangeField, string> = {
   instructions: 'Instructions',
   model: 'Model',
   effort: 'Effort',
+  profile: 'Profile',
 };
 
 /** How much unchanged text an excerpt keeps on each side of a change. */

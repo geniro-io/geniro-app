@@ -7652,12 +7652,26 @@ export class TeamExecutorService
         callContext?.folder === undefined
           ? cwd
           : callTurnFolder(cwd, callContext.folder);
-      // Until this member has a reading of its own, its model's known window
-      // arms the FIRST turn — see `firstTurnWindow`. Asked only of a member that
+      // A member a pass starts owns a separate conversation. Its call
+      // turns must never overwrite that conversation's session or context.
+      // A call-only member keeps pool member 1's readings on its member row.
+      const turnPoolMember = extras.poolMember ?? callContext?.poolMember;
+      const otherPoolMember =
+        callContext?.poolMember !== undefined && callContext.poolMember !== 1;
+      const separateCallState =
+        otherPoolMember ||
+        (callContext !== undefined && !onDemand.has(node.id));
+      // The member's own reading, which a separate call never takes: it runs
+      // another conversation, on another pool member's model at times.
+      const ownWindow = separateCallState
+        ? null
+        : (nodeWindows.get(node.id) ?? null);
+      // Without one, its model's known window arms the turn — see
+      // `firstTurnWindow`. Asked only of a member that
       // has a threshold, since resolving a model may probe the CLI, and ahead
       // of the stop check below so a Stop during the probe is still honoured.
       const firstWindow =
-        node.autoCompactPercent && !nodeWindows.has(node.id)
+        node.autoCompactPercent && ownWindow === null
           ? await untilStopped(
               firstTurnWindow(
                 adapter,
@@ -7992,15 +8006,6 @@ export class TeamExecutorService
         );
       };
 
-      // A member a pass starts owns a separate conversation. Its call
-      // turns must never overwrite that conversation's session or context.
-      // A call-only member keeps pool member 1's readings on its member row.
-      const turnPoolMember = extras.poolMember ?? callContext?.poolMember;
-      const otherPoolMember =
-        callContext?.poolMember !== undefined && callContext.poolMember !== 1;
-      const separateCallState =
-        otherPoolMember ||
-        (callContext !== undefined && !onDemand.has(node.id));
       const stampUsage =
         otherPoolMember ||
         extras.poolMember !== undefined ||
@@ -8063,9 +8068,7 @@ export class TeamExecutorService
        */
       const questionCapable = adapter.getConfig().questionToolName !== null;
       const approval = resolveApproval(node).mode;
-      const nodeWindow = separateCallState
-        ? null
-        : (nodeWindows.get(node.id) ?? firstWindow);
+      const nodeWindow = ownWindow ?? firstWindow;
       // Asked of the adapter, never inferred from the agent kind — the team
       // twin of `ChatService`'s probe, and the answer is per INSTALLED binary
       // (an older claude rejects the flag on argv). Without it a member never
@@ -8226,10 +8229,8 @@ export class TeamExecutorService
         // The member's threshold handed to the CLI ITSELF, so a turn that fills
         // the window compacts inside itself rather than running to the end and
         // being judged by `compactIfDue` when it is already too late. The same
-        // percent both rules read, so the two can only ever agree; absent while
-        // no window is known for this member or its model, and absent for good on
-        // a CLI with no such control — `compactIfDue` remains the threshold there.
-        ...(nodeWindow !== null && node.autoCompactPercent
+        // percent both rules read, so the two can only ever agree.
+        ...(node.autoCompactPercent
           ? {
               autoCompact: {
                 percent: node.autoCompactPercent,
@@ -8984,6 +8985,13 @@ export class TeamExecutorService
           ) {
             if (event.phase === 'started') {
               this.partials.retire(runId, ownerKey, node.id);
+            }
+            if (event.phase === 'finished') {
+              // Every reading so far is of the conversation it replaced:
+              // `compactIfDue` judges the new one by its own, from here on.
+              firstContextTokens = null;
+              lastContextTokens = event.postTokens || null;
+              this.compactionBaselines.set(sessionKey, 'pending');
             }
             if (callContext === undefined) {
               announceCompacting(event.phase === 'started');

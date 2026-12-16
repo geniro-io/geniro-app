@@ -4003,6 +4003,303 @@ describe('AcpSession off-protocol context reading', () => {
   });
 });
 
+describe('AcpSession — compacting inside a running turn', () => {
+  const SUMMARY_PROMPT = 'Summarise the conversation.';
+  const WINDOW = 1_000_000;
+  let used = 0;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    used = 50_000;
+  });
+  afterEach(() => vi.useRealTimers());
+
+  /** A turn at 70% on a live session `s-1`, its own prompt (id 3) out. */
+  function running(overrides: Partial<AcpDriverOptions> = {}): Harness {
+    const h = harness({
+      input: {
+        ...BASE_INPUT,
+        systemPrompt: 'be careful',
+        autoCompact: { percent: 70, windowTokens: null },
+      },
+      readContext: () => ({
+        usedTokens: used,
+        windowTokens: WINDOW,
+        model: null,
+      }),
+      compactionPrompt: SUMMARY_PROMPT,
+      ...overrides,
+    });
+    h.feed(initializeReply(1));
+    h.feed({ id: 2, result: { sessionId: 's-1' } });
+    return h;
+  }
+
+  /** One tool call, opened and answered, with the window read again after it. */
+  function step(h: Harness, id: string, result = `${id}-out`): AgentEvent[] {
+    vi.advanceTimersByTime(5_000);
+    h.feed(
+      update({
+        sessionUpdate: 'tool_call',
+        toolCallId: id,
+        title: 'Shell',
+        kind: 'execute',
+        status: 'in_progress',
+        rawInput: { command: `run ${id}` },
+      }),
+    );
+    vi.advanceTimersByTime(5_000);
+    return h.feed(
+      update({
+        sessionUpdate: 'tool_call_update',
+        toolCallId: id,
+        status: 'completed',
+        rawOutput: { stdout: result },
+      }),
+    );
+  }
+
+  function prompts(h: Harness): { sessionId: string; text: string }[] {
+    return h.sentAll('session/prompt').map((frame) => {
+      const params = frame.params as {
+        sessionId: string;
+        prompt: { text: string }[];
+      };
+      return {
+        sessionId: params.sessionId,
+        text: params.prompt.map((block) => block.text).join('\n'),
+      };
+    });
+  }
+
+  /** Past the threshold, stopped at the agent's next words. */
+  function stopped(h: Harness): AgentEvent[] {
+    used = 720_000;
+    step(h, 't-1');
+    const events = h.feed(chunk('agent_message_chunk', 'Next I will'));
+    h.feed({ id: 3, result: { stopReason: 'cancelled' } });
+    return events;
+  }
+
+  it('compacts between two steps and goes on with the task in a new session, as one turn', () => {
+    const h = running();
+    const started = stopped(h);
+
+    expect(h.sentAll('session/cancel')).toHaveLength(1);
+    expect(started).toContainEqual(
+      expect.objectContaining({ type: 'context_compacted', phase: 'started' }),
+    );
+    expect(prompts(h)[1]).toEqual({ sessionId: 's-1', text: SUMMARY_PROMPT });
+
+    expect(
+      h.feed(chunk('agent_message_chunk', 'NOTES: step one done')),
+    ).not.toContainEqual(expect.objectContaining({ type: 'text_delta' }));
+    h.feed({ id: 4, result: { stopReason: 'end_turn' } });
+    expect(h.sentAll('session/new')).toHaveLength(2);
+
+    used = 30_000;
+    const opened = h.feed({ id: 5, result: { sessionId: 's-2' } });
+    expect(opened).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'context_compacted',
+          phase: 'finished',
+          preTokens: 720_000,
+        }),
+        { type: 'notice', origin: 'cli', message: 'NOTES: step one done' },
+        { type: 'session', sessionId: 's-2' },
+      ]),
+    );
+    const goesOn = prompts(h)[2];
+    expect(goesOn?.sessionId).toBe('s-2');
+    expect(goesOn?.text).toContain('NOTES: step one done');
+    expect(goesOn?.text).toContain(BASE_INPUT.prompt);
+    expect(goesOn?.text).toContain(hostBlock('be careful'));
+
+    h.feed(chunk('agent_message_chunk', 'All done'));
+    const ended = h.feed({ id: 6, result: { stopReason: 'end_turn' } });
+    expect(ended).toContainEqual(
+      expect.objectContaining({
+        type: 'turn_complete',
+        finalText: 'All done',
+        usage: expect.objectContaining({ contextTokens: 30_000 }),
+      }),
+    );
+  });
+
+  it('leaves a turn under its threshold, and one with no threshold, alone', () => {
+    const under = running();
+    used = 690_000;
+    step(under, 't-1');
+    under.feed(chunk('agent_message_chunk', 'going on'));
+    expect(under.sentAll('session/cancel')).toHaveLength(0);
+
+    used = 50_000;
+    const unset = running({ input: BASE_INPUT });
+    used = 900_000;
+    step(unset, 't-1');
+    unset.feed(chunk('agent_message_chunk', 'going on'));
+    expect(unset.sentAll('session/cancel')).toHaveLength(0);
+  });
+
+  it('never stops the turn that writes a compaction’s own summary', () => {
+    const h = running({
+      input: {
+        ...BASE_INPUT,
+        prompt: SUMMARY_PROMPT,
+        autoCompact: { percent: 70, windowTokens: WINDOW },
+      },
+    });
+    used = 900_000;
+    step(h, 't-1');
+    h.feed(chunk('agent_message_chunk', 'the summary'));
+    expect(h.sentAll('session/cancel')).toHaveLength(0);
+  });
+
+  it('never stops a call that is still running', () => {
+    const h = running();
+    used = 720_000;
+    h.feed(
+      update({
+        sessionUpdate: 'tool_call',
+        toolCallId: 'long',
+        title: 'Shell',
+        status: 'in_progress',
+        rawInput: { command: 'build' },
+      }),
+    );
+    step(h, 't-1');
+    h.feed(chunk('agent_message_chunk', 'while that builds'));
+    expect(h.sentAll('session/cancel')).toHaveLength(0);
+  });
+
+  it('stops an agent that never speaks between its calls, and hands over the results it would lose', () => {
+    const h = running();
+    used = 720_000;
+    step(h, 't-1');
+    step(h, 't-2');
+    expect(h.sentAll('session/cancel')).toHaveLength(0);
+    step(h, 't-3', 'the last answer');
+    expect(h.sentAll('session/cancel')).toHaveLength(1);
+
+    h.feed({ id: 3, result: { stopReason: 'cancelled' } });
+    expect(prompts(h)[1]?.text).toContain('run t-3');
+    expect(prompts(h)[1]?.text).toContain('the last answer');
+  });
+
+  it('holds a message sent meanwhile for the new session', () => {
+    const h = running();
+    stopped(h);
+    expect(
+      h.driver.sendFollowUp({ text: 'use port 8080', deliveryId: 'd-1' }),
+    ).toBe(true);
+    h.feed(chunk('agent_message_chunk', 'NOTES'));
+    h.feed({ id: 4, result: { stopReason: 'end_turn' } });
+    h.feed({ id: 5, result: { sessionId: 's-2' } });
+    expect(prompts(h)).toHaveLength(3);
+    expect(prompts(h)[2]?.text).toContain('use port 8080');
+  });
+
+  it('restates a correction the agent was given earlier in the turn', () => {
+    const h = running();
+    h.driver.sendFollowUp({ text: 'never touch main' });
+    h.feed({ id: 3, result: { stopReason: 'cancelled' } });
+    used = 720_000;
+    step(h, 't-1');
+    h.feed(chunk('agent_message_chunk', 'ok'));
+    h.feed({ id: 4, result: { stopReason: 'cancelled' } });
+    h.feed(chunk('agent_message_chunk', 'NOTES'));
+    h.feed({ id: 5, result: { stopReason: 'end_turn' } });
+    h.feed({ id: 6, result: { sessionId: 's-2' } });
+    expect(prompts(h).at(-1)?.text).toContain('never touch main');
+  });
+
+  it('carries on in the same session when no summary comes, and does not try again at once', () => {
+    const h = running();
+    stopped(h);
+    const events = h.feed({ id: 4, error: { code: -32603, message: 'boom' } });
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'context_compacted', phase: 'failed' }),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'notice',
+        severity: 'warning',
+        message: expect.stringContaining('boom'),
+      }),
+    );
+    expect(events.some((event) => event.type === 'error')).toBe(false);
+    expect(h.sentAll('session/new')).toHaveLength(1);
+    expect(prompts(h)[2]?.sessionId).toBe('s-1');
+
+    step(h, 't-2');
+    h.feed(chunk('agent_message_chunk', 'still going'));
+    expect(h.sentAll('session/cancel')).toHaveLength(1);
+
+    used = 830_000;
+    step(h, 't-3');
+    h.feed(chunk('agent_message_chunk', 'still going'));
+    expect(h.sentAll('session/cancel')).toHaveLength(2);
+  });
+
+  it('carries on in the same session when the new one is refused', () => {
+    const h = running();
+    stopped(h);
+    h.feed(chunk('agent_message_chunk', 'NOTES'));
+    h.feed({ id: 4, result: { stopReason: 'end_turn' } });
+    const events = h.feed({ id: 5, error: { code: -32603, message: 'no' } });
+    expect(events.some((event) => event.type === 'error')).toBe(false);
+    expect(prompts(h)[2]?.sessionId).toBe('s-1');
+  });
+
+  it('does not compact the new session for what it weighs when fresh', () => {
+    const h = running({
+      input: {
+        ...BASE_INPUT,
+        autoCompact: { percent: 10, windowTokens: null },
+      },
+    });
+    stopped(h);
+    h.feed(chunk('agent_message_chunk', 'NOTES'));
+    h.feed({ id: 4, result: { stopReason: 'end_turn' } });
+    used = 120_000;
+    h.feed({ id: 5, result: { sessionId: 's-2' } });
+    step(h, 't-2');
+    h.feed(chunk('agent_message_chunk', 'x'));
+    expect(h.sentAll('session/cancel')).toHaveLength(1);
+    used = 221_000;
+    step(h, 't-3');
+    h.feed(chunk('agent_message_chunk', 'x'));
+    expect(h.sentAll('session/cancel')).toHaveLength(2);
+  });
+
+  it('ends on a Stop pressed while it waits for the new session, keeping the old one', () => {
+    const h = running();
+    stopped(h);
+    h.feed(chunk('agent_message_chunk', 'NOTES'));
+    h.feed({ id: 4, result: { stopReason: 'end_turn' } });
+    h.driver.sendFollowUp({ text: 'late', deliveryId: 'd-9' });
+
+    expect(h.driver.withdrawHeldPrompt()).toBe(true);
+    expect(h.emitted).toContainEqual({
+      type: 'follow_up_dropped',
+      deliveryIds: ['d-9'],
+    });
+    expect(h.feed({ id: 5, result: { sessionId: 's-2' } })).toEqual([]);
+    expect(prompts(h)).toHaveLength(2);
+    expect(h.driver.sessionId).toBe('s-1');
+  });
+
+  it('ends on a Stop pressed while the summary is being written', () => {
+    const h = running();
+    stopped(h);
+    h.driver.buildInterruptPayload();
+    const events = h.feed({ id: 4, result: { stopReason: 'cancelled' } });
+    expect(events).toContainEqual({ type: 'turn_cancelled' });
+    expect(h.sentAll('session/new')).toHaveLength(1);
+  });
+});
+
 describe('AcpSession — a parameter the turn must not start without', () => {
   /** A session already on the turn's model, offering a `context` axis. */
   function sessionOfferingContext(): Record<string, unknown> {

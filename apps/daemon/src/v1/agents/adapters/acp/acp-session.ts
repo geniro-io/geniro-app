@@ -185,6 +185,15 @@ export class AcpSession implements TurnDriver {
    */
   deliveredInstructions: string | null = null;
   /**
+   * What the conversation held right after its last compaction inside a turn
+   * (or the attempt that failed), or null before one. It is compacted again
+   * only once it has grown past this (`autoCompactDue`), so a threshold under
+   * a fresh session's own weight never compacts in a loop.
+   */
+  contextBaseline: number | null = null;
+  /** A compaction opened this session: its first reading sets {@link contextBaseline}. */
+  contextBaselineOwed = false;
+  /**
    * The mode the session started in — the agent's own default, from the
    * session reply's `modes.currentModeId`.
    *

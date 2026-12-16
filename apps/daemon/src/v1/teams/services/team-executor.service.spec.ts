@@ -16838,6 +16838,57 @@ describe('TeamExecutorService — agent calls', () => {
       await drain();
     });
 
+    it('arms a call another pool member runs with that member’s own threshold and its own model’s window', async () => {
+      const harness = setup(undefined, {
+        contextWindows: {
+          [FakeContextWindowStore.key('claude', 'claude-haiku-5-5')]: 1_000_000,
+        },
+        resolutions: { haiku: 'claude-haiku-5-5' },
+      });
+      const run = await harness.service.startRun({
+        slug: 'pool-threshold',
+        team: {
+          ...CALL_WF,
+          members: CALL_WF.members.map((node) =>
+            node.id === 'helper'
+              ? {
+                  ...node,
+                  autoCompactPercent: 50,
+                  pool: [
+                    {
+                      agent: 'claude' as const,
+                      model: 'haiku',
+                      autoCompactPercent: 70,
+                    },
+                  ],
+                }
+              : node,
+          ),
+        },
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const { claude, callBroker } = harness;
+
+      const envelope = callBroker.callAgent(run.id, 'orch', {
+        title: 'long work',
+        agent: 'helper',
+        message: 'x',
+        member: 2,
+      });
+      await drain();
+      expect(claude.starts[1]!.input.model).toBe('haiku');
+      expect(claude.starts[1]!.input.autoCompact).toEqual({
+        percent: 70,
+        windowTokens: 1_000_000,
+      });
+      completeTurn(claude.starts[1]!, 'ok');
+      await envelope;
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+    });
+
     it('compacts a call another member ran AS that member, leaving member 1’s row alone', async () => {
       // Both members are claude, so the compaction turn lands on the same
       // fake — what tells them apart is the model member 2 runs.
@@ -25314,6 +25365,72 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     );
   });
 
+  it('does not compact again after a turn that compacted itself and reported nothing since', async () => {
+    const { service, claude, runDao } = setup();
+    const run = await service.startRun({
+      slug: 'chain',
+      team: CHAIN,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const turn = turnsOf(claude, 'role-a')[0]!;
+    turn.emit({
+      type: 'context_progress',
+      contextTokens: 170_000,
+      contextWindowTokens: 200_000,
+    });
+    turn.emit({
+      type: 'context_compacted',
+      phase: 'finished',
+      trigger: 'auto',
+      preTokens: 170_000,
+      postTokens: null,
+    });
+    completeTurn(turn, 'A done');
+    await drain();
+
+    expect(promptsOf(claude)).not.toContain('/compact');
+    expect(runDao.runs.get(run.id)?.status).toBe('completed');
+  });
+
+  it('measures a turn that compacted itself against what that left behind', async () => {
+    const { service, claude } = setup();
+    const run = await service.startRun({
+      slug: 'chain',
+      team: CHAIN,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const turn = turnsOf(claude, 'role-a')[0]!;
+    for (const contextTokens of [170_000, 105_000]) {
+      turn.emit({
+        type: 'context_progress',
+        contextTokens,
+        contextWindowTokens: 200_000,
+      });
+      if (contextTokens === 170_000) {
+        turn.emit({
+          type: 'context_compacted',
+          phase: 'finished',
+          trigger: 'auto',
+          preTokens: 170_000,
+          postTokens: null,
+        });
+      }
+    }
+    fillAndComplete(turn, 110_000, 'A done');
+    await drain();
+    expect(promptsOf(claude)).not.toContain('/compact');
+
+    await service.sendMessage(run.id, 'more');
+    await drain();
+    fillAndComplete(turnsOf(claude, 'role-a')[1]!, 130_000, 'A again');
+    await drain();
+    expect(promptsOf(claude)).toContain('/compact');
+  });
+
   it('leaves a member under its threshold alone', async () => {
     const { service, claude, runDao } = setup();
     const run = await service.startRun({
@@ -25845,7 +25962,10 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     });
     await drain();
     const first = turnsOf(claude, 'role-a')[0]!;
-    expect(first.input.autoCompact).toBeUndefined();
+    expect(first.input.autoCompact).toEqual({
+      percent: 50,
+      windowTokens: null,
+    });
     fillAndComplete(first, 10_000, 'A done');
     await drain();
 
@@ -26028,7 +26148,10 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
       ),
     });
 
-    expect(first.input.autoCompact).toBeUndefined();
+    expect(first.input.autoCompact).toEqual({
+      percent: 50,
+      windowTokens: null,
+    });
     await settleAs(harness, first, 'claude-haiku-5-5', 1_000_000);
   });
 
@@ -26225,7 +26348,10 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
   it('arms the next run’s first turn from the window its model measured in this one', async () => {
     const harness = setup(undefined, { resolutions: RESOLVES });
     const first = await firstTurnOfA(harness, HAIKU_CHAIN);
-    expect(first.input.autoCompact).toBeUndefined();
+    expect(first.input.autoCompact).toEqual({
+      percent: 50,
+      windowTokens: null,
+    });
     await settleAs(harness, first, 'claude-haiku-5-5', 200_000);
 
     const next = await firstTurnOfA(harness, HAIKU_CHAIN, 'again');

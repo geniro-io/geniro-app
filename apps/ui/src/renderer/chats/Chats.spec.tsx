@@ -18598,7 +18598,7 @@ describe('Chats sidebar list', () => {
     ).toBeNull();
   });
 
-  it('draws the COMPOSER ring from the team’s root agent', async () => {
+  it('draws the COMPOSER ring from the team’s root agent, a live count with no window included', async () => {
     // A team run has no single context of its own, so the composer ring was
     // withheld outright. It now draws the ROOT node's — the one the user
     // prompted — while `agents[0]` stays refused, being whichever node happens
@@ -18657,7 +18657,7 @@ describe('Chats sidebar list', () => {
         error: null,
       },
     ]);
-    const { client } = makeClient();
+    const { client, emitLiveText } = makeClient();
     const container = await mount(client);
     setInspectorOpen('w1', true);
     await clickRun(container, 'Big team');
@@ -18667,6 +18667,32 @@ describe('Chats sidebar list', () => {
     expect(
       container.querySelectorAll(
         'button[aria-label="Context 9% full — 90k of 1M"]',
+      ),
+    ).toHaveLength(2);
+
+    await act(async () => {
+      emitLiveText({
+        runId: 'w1',
+        memberId: 'w-a',
+        text: '',
+        ownerKey: null,
+        thinkingTokens: null,
+        thinkingText: null,
+        thinkingSince: null,
+        thinkingStretch: null,
+        composingTool: null,
+        composingBytes: null,
+        contextTokens: 305_843,
+        contextWindowTokens: null,
+        spentInputTokens: null,
+        spentOutputTokens: null,
+        spentCacheReadTokens: null,
+        spentCostUsd: null,
+      });
+    });
+    expect(
+      container.querySelectorAll(
+        'button[aria-label="Context 31% full — 305.8k of 1M"]',
       ),
     ).toHaveLength(2);
   });

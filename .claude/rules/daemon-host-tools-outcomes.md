@@ -1,24 +1,24 @@
 ---
 description: Host tools — record_outcome (thread and pull-request outcomes), goals, the team-note store, flag_issue, milestone steps and the thread timeline
 paths:
-  - 'apps/daemon/src/v1/agents/**/*goals*'
-  - 'apps/daemon/src/v1/agents/**/goal-writers.broker*'
-  - 'apps/daemon/src/v1/agents/**/team-note*'
-  - 'apps/daemon/src/v1/agents/**/chat-team-notes*'
-  - 'apps/daemon/src/v1/agents/**/run-outcome*'
-  - 'apps/daemon/src/v1/agents/**/chat-run-outcomes*'
-  - 'apps/daemon/src/v1/mcp/tools/record-outcome/**'
-  - 'apps/daemon/src/v1/mcp/tools/goals/**'
-  - 'apps/daemon/src/v1/mcp/tools/team-note/**'
-  - 'apps/daemon/src/v1/mcp/tools/team-notes/**'
-  - 'apps/daemon/src/v1/mcp/tools/flag-issue/**'
-  - 'apps/daemon/src/v1/agents/**/flag.broker*'
-  - 'apps/daemon/src/v1/agents/**/agent-flag*'
-  - 'apps/daemon/src/v1/agents/**/host-flag-issue*'
-  - 'apps/daemon/src/v1/mcp/tools/milestone/**'
-  - 'apps/daemon/src/v1/agents/**/milestone*'
-  - 'apps/daemon/src/v1/agents/**/chat-timeline*'
-  - 'apps/daemon/src/v1/agents/**/timeline-events*'
+  - "apps/daemon/src/v1/agents/**/*goals*"
+  - "apps/daemon/src/v1/agents/**/goal-writers.broker*"
+  - "apps/daemon/src/v1/agents/**/team-note*"
+  - "apps/daemon/src/v1/agents/**/chat-team-notes*"
+  - "apps/daemon/src/v1/agents/**/run-outcome*"
+  - "apps/daemon/src/v1/agents/**/chat-run-outcomes*"
+  - "apps/daemon/src/v1/mcp/tools/record-outcome/**"
+  - "apps/daemon/src/v1/mcp/tools/goals/**"
+  - "apps/daemon/src/v1/mcp/tools/team-note/**"
+  - "apps/daemon/src/v1/mcp/tools/team-notes/**"
+  - "apps/daemon/src/v1/mcp/tools/flag-issue/**"
+  - "apps/daemon/src/v1/agents/**/flag.broker*"
+  - "apps/daemon/src/v1/agents/**/agent-flag*"
+  - "apps/daemon/src/v1/agents/**/host-flag-issue*"
+  - "apps/daemon/src/v1/mcp/tools/milestone/**"
+  - "apps/daemon/src/v1/agents/**/milestone*"
+  - "apps/daemon/src/v1/agents/**/chat-timeline*"
+  - "apps/daemon/src/v1/agents/**/timeline-events*"
 ---
 
 # Host tools — outcomes, goals, team notes, flags, milestones and the thread timeline

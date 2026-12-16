@@ -1,23 +1,23 @@
 ---
 description: Chats page — thread UI memory, the thread inspector, browser pane and side panes, what looks redundant but is not, and what not to reintroduce (command center included)
 paths:
-  - 'apps/ui/src/renderer/chats/thread-ui-memory*'
-  - 'apps/ui/src/renderer/chats/panel-flags*'
-  - 'apps/ui/src/renderer/chats/agents-panel*'
-  - 'apps/ui/src/renderer/chats/browser/**'
-  - 'apps/ui/src/renderer/chats/timeline-tab*'
-  - 'apps/ui/src/renderer/chats/notes-dialog*'
-  - 'apps/ui/src/renderer/chats/composer-shelf*'
-  - 'apps/ui/src/renderer/chats/shelf-*'
-  - 'apps/ui/src/renderer/chats/waiting-messages-strip*'
-  - 'apps/ui/src/renderer/chats/thread-inspector*'
-  - 'apps/ui/src/renderer/chats/chat-list-item*'
-  - 'apps/ui/src/renderer/chats/subagent-block*'
-  - 'apps/ui/src/renderer/chats/task-list*'
-  - 'apps/ui/src/renderer/chats/scroll-follow*'
-  - 'apps/ui/src/renderer/command-center/**'
-  - 'apps/ui/src/renderer/components/browser-occlusion*'
-  - 'apps/ui/src/renderer/components/color-rename-menu*'
+  - "apps/ui/src/renderer/chats/thread-ui-memory*"
+  - "apps/ui/src/renderer/chats/panel-flags*"
+  - "apps/ui/src/renderer/chats/agents-panel*"
+  - "apps/ui/src/renderer/chats/browser/**"
+  - "apps/ui/src/renderer/chats/timeline-tab*"
+  - "apps/ui/src/renderer/chats/notes-dialog*"
+  - "apps/ui/src/renderer/chats/composer-shelf*"
+  - "apps/ui/src/renderer/chats/shelf-*"
+  - "apps/ui/src/renderer/chats/waiting-messages-strip*"
+  - "apps/ui/src/renderer/chats/thread-inspector*"
+  - "apps/ui/src/renderer/chats/chat-list-item*"
+  - "apps/ui/src/renderer/chats/subagent-block*"
+  - "apps/ui/src/renderer/chats/task-list*"
+  - "apps/ui/src/renderer/chats/scroll-follow*"
+  - "apps/ui/src/renderer/command-center/**"
+  - "apps/ui/src/renderer/components/browser-occlusion*"
+  - "apps/ui/src/renderer/components/color-rename-menu*"
 ---
 
 # Chats — layout, thread UI memory and the command center

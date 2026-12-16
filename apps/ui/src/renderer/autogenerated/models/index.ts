@@ -4131,6 +4131,18 @@ export interface ChatSearchThread {
      */
     monitorsOpen: number;
     /**
+     * Monitors the user stopped that their agents have not been told about yet; 0 when there are none
+     * @type {number}
+     * @memberof ChatSearchThread
+     */
+    monitorsStopped: number;
+    /**
+     * 
+     * @type {ThreadOutcome}
+     * @memberof ChatSearchThread
+     */
+    outcome: ThreadOutcome | null;
+    /**
      * 
      * @type {RunCallsWait}
      * @memberof ChatSearchThread
@@ -4823,6 +4835,12 @@ export interface CommandCenterCardRun {
      * @memberof CommandCenterCardRun
      */
     monitorsOpen: number;
+    /**
+     * Monitors the user stopped that their agents have not been told about yet; 0 when there are none
+     * @type {number}
+     * @memberof CommandCenterCardRun
+     */
+    monitorsStopped: number;
     /**
      * 
      * @type {RunCallsWait}
@@ -16211,6 +16229,31 @@ export interface OpenShell {
 /**
  * 
  * @export
+ * @interface OwedMonitorStop
+ */
+export interface OwedMonitorStop {
+    /**
+     * the monitor, e.g. `m1`
+     * @type {string}
+     * @memberof OwedMonitorStop
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof OwedMonitorStop
+     */
+    memberId: string | null;
+    /**
+     * the user asked to tell the agent now, and its turn has not started yet
+     * @type {boolean}
+     * @memberof OwedMonitorStop
+     */
+    telling: boolean;
+}
+/**
+ * 
+ * @export
  * @interface PausedSpan
  */
 export interface PausedSpan {
@@ -18992,6 +19035,12 @@ export interface RunDto {
      */
     monitorsOpen: number;
     /**
+     * Monitors the user stopped that their agents have not been told about yet; 0 when there are none
+     * @type {number}
+     * @memberof RunDto
+     */
+    monitorsStopped: number;
+    /**
      * 
      * @type {RunCallsWait}
      * @memberof RunDto
@@ -20106,6 +20155,12 @@ export interface RunStateDto {
      * @memberof RunStateDto
      */
     monitors: Array<OpenMonitor>;
+    /**
+     * the monitors the user stopped that their agents have not been told about yet
+     * @type {Array<OwedMonitorStop>}
+     * @memberof RunStateDto
+     */
+    stoppedMonitors: Array<OwedMonitorStop>;
     /**
      * the buttons agents published that can still be pressed, newest first
      * @type {Array<LiveAction>}
@@ -23503,7 +23558,7 @@ export interface StopDetachedProcessesDto {
      */
     pids?: Array<number>;
     /**
-     * monitors to stop; each ends `stopped` and wakes its agent
+     * monitors to stop; each ends `stopped`, and its agent hears of it on its next turn — a called agent is woken with it
      * @type {Array<string>}
      * @memberof StopDetachedProcessesDto
      */
@@ -26880,6 +26935,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      */
     monitorsOpen: number;
     /**
+     * Monitors the user stopped that their agents have not been told about yet; 0 when there are none
+     * @type {number}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    monitorsStopped: number;
+    /**
      * 
      * @type {RunCallsWait}
      * @memberof ThreadOverviewDtoAnalysisAnalysis
@@ -27326,6 +27387,12 @@ export interface ThreadOverviewDtoState {
      */
     monitors: Array<OpenMonitor>;
     /**
+     * the monitors the user stopped that their agents have not been told about yet
+     * @type {Array<OwedMonitorStop>}
+     * @memberof ThreadOverviewDtoState
+     */
+    stoppedMonitors: Array<OwedMonitorStop>;
+    /**
      * the buttons agents published that can still be pressed, newest first
      * @type {Array<LiveAction>}
      * @memberof ThreadOverviewDtoState
@@ -27429,6 +27496,19 @@ export interface ThreadOverviewDtoTotals {
      * @memberof ThreadOverviewDtoTotals
      */
     pausedSpans: Array<PausedSpan>;
+}
+/**
+ * 
+ * @export
+ * @interface ToldMonitorStopDto
+ */
+export interface ToldMonitorStopDto {
+    /**
+     * false when the agent has already been told, so nothing is left to say
+     * @type {boolean}
+     * @memberof ToldMonitorStopDto
+     */
+    telling: boolean;
 }
 /**
  * 
@@ -28651,6 +28731,12 @@ export interface UploadTeamAvatarDto {
      * @memberof UploadTeamAvatarDto
      */
     data: string;
+    /**
+     * The id of the proposed picture this one was cropped from, which approving its card saves in its place
+     * @type {string}
+     * @memberof UploadTeamAvatarDto
+     */
+    cropOf?: string;
 }
 /**
  * 

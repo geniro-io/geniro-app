@@ -1,0 +1,396 @@
+// @vitest-environment jsdom
+import type * as ReactModule from 'react';
+import type React from 'react';
+import type * as ReactDomClientModule from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type * as ApprovalCardModule from './approval-card';
+import type * as ThreadUiMemoryModule from './thread-ui-memory';
+
+vi.setConfig({ testTimeout: 30_000 });
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+const QUESTIONS = [
+  {
+    question: 'Keep the letter rule?',
+    header: 'Letter',
+    options: [{ label: 'Keep it' }, { label: 'Refuse such a letter' }],
+  },
+  {
+    question: 'Is the answer date required?',
+    header: 'Date',
+    options: [{ label: 'Everywhere' }, { label: 'Only by hand' }],
+  },
+  {
+    question: 'What else?',
+    header: 'Else',
+    options: [{ label: 'Nothing' }, { label: 'Something' }],
+  },
+];
+
+let thread = 0;
+
+interface CardOptions {
+  runId?: string;
+  requestId?: string;
+  questions?: unknown;
+  verdict?: boolean | null;
+  expired?: boolean;
+  onRespond?: React.ComponentProps<
+    typeof ApprovalCardModule.ApprovalCard
+  >['onRespond'];
+  relayedAs?: string;
+}
+
+function requestOf({
+  runId = `run-${thread}`,
+  requestId = 'req-1',
+  questions = QUESTIONS,
+  relayedAs,
+}: CardOptions): Pick<
+  React.ComponentProps<typeof ApprovalCardModule.ApprovalCard>,
+  'toolName' | 'input' | 'questions' | 'runId' | 'requestId'
+> {
+  return relayedAs === undefined
+    ? {
+        toolName: 'ask_user_question',
+        input: null,
+        questions,
+        runId,
+        requestId,
+      }
+    : {
+        toolName: 'thread_question',
+        input: {
+          threadRunId: runId,
+          threadRequestId: requestId,
+          handle: 'thread-1',
+          threadTitle: 'Letters',
+          toolName: 'ask_user_question',
+          input: null,
+          questions,
+        },
+        runId: 'manager-run',
+        requestId: relayedAs,
+      };
+}
+
+interface AppSession {
+  show: (card: CardOptions | null) => HTMLElement;
+  act: (work: () => void | Promise<void>) => Promise<void>;
+  forgetThread: (runId: string) => void;
+  close: () => void;
+}
+
+let session: AppSession | null = null;
+
+async function restartApp(): Promise<AppSession> {
+  vi.resetModules();
+  return startApp();
+}
+
+async function startApp(): Promise<AppSession> {
+  session?.close();
+  const react: typeof ReactModule = await import('react');
+  const { createRoot }: typeof ReactDomClientModule =
+    await import('react-dom/client');
+  const { ApprovalCard }: typeof ApprovalCardModule =
+    await import('./approval-card');
+  const { forgetThread }: typeof ThreadUiMemoryModule =
+    await import('./thread-ui-memory');
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  session = {
+    show: (card) => {
+      react.act(() => {
+        root.render(
+          card === null
+            ? null
+            : react.createElement(ApprovalCard, {
+                key: card.relayedAs ?? card.requestId ?? 'req-1',
+                ...requestOf(card),
+                verdict: card.verdict ?? null,
+                expired: card.expired ?? false,
+                onRespond: card.onRespond ?? vi.fn(),
+              }),
+        );
+      });
+      return container;
+    },
+    act: async (work) => {
+      await react.act(async () => {
+        await work();
+      });
+    },
+    forgetThread,
+    close: () => {
+      react.act(() => root.unmount());
+      container.remove();
+    },
+  };
+  return session;
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  thread += 1;
+});
+
+afterEach(() => {
+  session?.close();
+  session = null;
+});
+
+const fieldOf = (el: HTMLElement): HTMLTextAreaElement | HTMLInputElement =>
+  el.querySelector<HTMLTextAreaElement | HTMLInputElement>(
+    '[data-slot="question-card-panel"] textarea, [data-slot="question-card-panel"] input[type="password"]',
+  )!;
+
+const tabOf = (el: HTMLElement, label: string): HTMLButtonElement =>
+  [...el.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+    (tab) => tab.textContent?.trim() === label,
+  )!;
+
+const controlOf = (el: HTMLElement, label: string): HTMLElement =>
+  [...el.querySelectorAll<HTMLElement>('button')].find(
+    (node) => node.textContent?.trim() === label,
+  )!;
+
+const answeredTabs = (el: HTMLElement): (string | undefined)[] =>
+  [...el.querySelectorAll<HTMLElement>('[role="tab"]')].map(
+    (tab) => tab.dataset.answered,
+  );
+
+async function type(
+  app: AppSession,
+  el: HTMLElement,
+  value: string,
+): Promise<void> {
+  await app.act(() => {
+    const field = fieldOf(el);
+    Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(field) as object,
+      'value',
+    )!.set!.call(field, value);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+async function press(app: AppSession, target: HTMLElement): Promise<void> {
+  await app.act(() => target.click());
+}
+
+async function pastePicture(
+  app: AppSession,
+  el: HTMLElement,
+  bytes: number,
+): Promise<void> {
+  await app.act(() => {
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', {
+      value: {
+        files: [
+          new File([new Uint8Array(bytes)], 'shot.png', { type: 'image/png' }),
+        ],
+        types: ['Files'],
+        getData: () => '',
+      },
+    });
+    fieldOf(el).dispatchEvent(paste);
+  });
+  await app.act(() =>
+    vi.waitFor(() => expect(el.querySelectorAll('img')).toHaveLength(1)),
+  );
+}
+
+async function answerTwo(app: AppSession, el: HTMLElement): Promise<void> {
+  await press(app, controlOf(el, 'Keep it'));
+  await type(app, el, 'only in the manual form');
+}
+
+async function expectAnswersKept(
+  app: AppSession,
+  el: HTMLElement,
+): Promise<void> {
+  expect(answeredTabs(el)).toEqual(['true', 'true', 'false']);
+  expect(tabOf(el, 'Date').getAttribute('aria-selected')).toBe('true');
+  expect(fieldOf(el).value).toBe('only in the manual form');
+  const onRespond = vi.fn();
+  app.show({ onRespond });
+  await press(app, tabOf(el, 'Else'));
+  await press(app, controlOf(el, 'Nothing'));
+  await press(app, controlOf(el, 'Submit answers'));
+  expect(onRespond).toHaveBeenCalledTimes(1);
+  const answer = String(onRespond.mock.calls[0]![1]);
+  expect(answer).toContain('Keep it');
+  expect(answer).toContain('only in the manual form');
+  expect(answer).toContain('Nothing');
+}
+
+describe('an unsent answer on a question card', () => {
+  it('is still there after the card leaves the screen and comes back', async () => {
+    const app = await startApp();
+    const el = app.show({});
+    await answerTwo(app, el);
+
+    app.show(null);
+    expect(el.querySelector('[data-slot="question-card"]')).toBeNull();
+    app.show({});
+
+    await expectAnswersKept(app, el);
+  });
+
+  it('is still there after the app restarts', async () => {
+    const before = await startApp();
+    await answerTwo(before, before.show({}));
+
+    const app = await restartApp();
+
+    await expectAnswersKept(app, app.show({}));
+  });
+
+  it('moves to the same questions asked again under a new request', async () => {
+    const before = await startApp();
+    await answerTwo(before, before.show({ requestId: 'req-1' }));
+
+    const app = await restartApp();
+    app.show({ requestId: 'req-1', expired: true });
+    const el = app.show({ requestId: 'req-2' });
+
+    expect(answeredTabs(el)).toEqual(['true', 'true', 'false']);
+    expect(fieldOf(el).value).toBe('only in the manual form');
+  });
+
+  it('never reaches a card with other questions, the same questions of another thread, or options that mean something else', async () => {
+    const app = await startApp();
+    await answerTwo(app, app.show({}));
+    const others: CardOptions[] = [
+      {
+        requestId: 'other-question',
+        questions: [
+          { ...QUESTIONS[0], question: 'Drop the letter rule?' },
+          ...QUESTIONS.slice(1),
+        ],
+      },
+      { requestId: 'other-thread', runId: 'another-run' },
+      {
+        requestId: 'other-meaning',
+        questions: [
+          {
+            ...QUESTIONS[0],
+            options: [
+              { label: 'Keep it', description: 'and delete the old letters' },
+              { label: 'Refuse such a letter' },
+            ],
+          },
+          ...QUESTIONS.slice(1),
+        ],
+      },
+    ];
+    for (const other of others) {
+      const el = app.show(other);
+      expect(answeredTabs(el)).toEqual(['false', 'false', 'false']);
+      expect(fieldOf(el).value).toBe('');
+    }
+  });
+
+  it('is gone once the card is answered, so the same questions asked later start empty', async () => {
+    const app = await startApp();
+    await answerTwo(app, app.show({ requestId: 'req-1' }));
+    app.show({ requestId: 'req-1', verdict: true });
+
+    const el = app.show({ requestId: 'req-2' });
+
+    expect(answeredTabs(el)).toEqual(['false', 'false', 'false']);
+    const again = await restartApp();
+    expect(answeredTabs(again.show({ requestId: 'req-3' }))).toEqual([
+      'false',
+      'false',
+      'false',
+    ]);
+  });
+
+  it('outlives an earlier card with the same questions that is already answered', async () => {
+    const app = await startApp();
+    await answerTwo(app, app.show({ requestId: 'req-2' }));
+
+    app.show({ requestId: 'req-1', verdict: true });
+
+    expect(answeredTabs(app.show({ requestId: 'req-2' }))).toEqual([
+      'true',
+      'true',
+      'false',
+    ]);
+  });
+
+  it('keeps a pasted picture with the question it was pasted into', async () => {
+    const app = await startApp();
+    const el = app.show({});
+    await pastePicture(app, el, 10);
+    expect(answeredTabs(el)).toEqual(['true', 'false', 'false']);
+
+    const again = await restartApp();
+
+    expect(answeredTabs(again.show({}))).toEqual(['true', 'false', 'false']);
+  });
+
+  it('says a pasted picture was too large to keep, and to paste it again', async () => {
+    const app = await startApp();
+    await pastePicture(app, app.show({}), 2_500_000);
+
+    const again = await restartApp();
+    const el = again.show({});
+
+    expect(answeredTabs(el)).toEqual(['false', 'false', 'false']);
+    expect(el.textContent).toContain(
+      'A pasted picture was too large to keep. Paste it again.',
+    );
+    await pastePicture(again, el, 10);
+    expect(el.textContent).not.toContain('too large to keep');
+  });
+
+  it('is one answer in the thread and on the manager chat card relayed from it', async () => {
+    const app = await startApp();
+    await answerTwo(app, app.show({}));
+
+    const el = app.show({ relayedAs: 'manager-request' });
+    expect(answeredTabs(el)).toEqual(['true', 'true', 'false']);
+
+    app.show({ relayedAs: 'manager-request', verdict: true });
+    expect(answeredTabs(app.show({ requestId: 'req-2' }))).toEqual([
+      'false',
+      'false',
+      'false',
+    ]);
+  });
+
+  it('never writes a card with a secret question to the disk, yet keeps it while the app runs', async () => {
+    const app = await startApp();
+    const secret = [{ question: 'The password?', options: [], secret: true }];
+    const el = app.show({ questions: secret });
+    await type(app, el, 'hunter2');
+    app.show(null);
+
+    expect(fieldOf(app.show({ questions: secret })).value).toBe('hunter2');
+    expect(JSON.stringify({ ...localStorage })).not.toContain('hunter2');
+    const again = await restartApp();
+    expect(fieldOf(again.show({ questions: secret })).value).toBe('');
+  });
+
+  it('goes with its thread once the thread is deleted', async () => {
+    const app = await startApp();
+    await answerTwo(app, app.show({}));
+    app.show(null);
+
+    app.forgetThread(`run-${thread}`);
+
+    expect(JSON.stringify({ ...localStorage })).not.toContain(
+      'only in the manual form',
+    );
+    expect(answeredTabs(app.show({}))).toEqual(['false', 'false', 'false']);
+  });
+});

@@ -14545,10 +14545,11 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(partials).toEqual([{ text: 'half a thou', partial: true }]);
   });
 
-  it('keeps the words of a message Stop cut off, as one partial row', async () => {
-    const { service, claude, itemDao, deltas } = setup();
+  it('keeps the words of a message Stop cut off as one partial row, the last the thread’s preview is told of', async () => {
+    const { service, claude, itemDao, deltas, statuses } = setup();
     const run = await service.createChat({ agentKind: 'claude', cwd: dir });
     await service.sendMessage(run.id, 'hi');
+    claude.emit({ type: 'text', text: 'a whole message' });
     claude.emit({ type: 'text_delta', text: 'half a thou' });
     await drain();
     // The interrupted CLI still has its last lines to print.
@@ -14560,6 +14561,7 @@ describe('ChatService — approval modes (parity M1)', () => {
     await drain();
 
     expect(assistantMessages(itemDao)).toEqual([
+      { text: 'a whole message' },
       { text: 'half a thou', partial: true },
     ]);
     expect(itemDao.items.map((item) => item.kind).slice(-2)).toEqual([
@@ -14567,6 +14569,15 @@ describe('ChatService — approval modes (parity M1)', () => {
       'turn_cancelled',
     ]);
     expect(deltas.at(-1)).toMatchObject({ text: '' });
+    expect(
+      statuses
+        .flatMap(({ preview, summary }) => preview ?? summary ?? [])
+        .at(-1),
+    ).toBe('half a thou');
+    expect(statuses.at(-1)).toMatchObject({
+      status: 'cancelled',
+      summary: null,
+    });
   });
 
   it('files the words of a failed turn ahead of its error', async () => {
@@ -21155,7 +21166,7 @@ describe('ChatService — turns geniro starts for a monitor', () => {
   });
 
   const ONE_MONITOR_RUNNING = {
-    list: () => [{ id: 'm1' }],
+    stillRunning: () => [{ id: 'm1' }],
     stopRun: () => undefined,
     stopConversation: () => undefined,
   } as unknown as MonitorRegistry;
@@ -21723,7 +21734,7 @@ describe('ChatService — a chat on its way to becoming a team', () => {
   it('names an open monitor, counted, and says how to stop it', async () => {
     let open: { id: string }[] = [{ id: 'm1' }];
     const monitors = {
-      list: () => open,
+      stillRunning: () => open,
       stopRun: () => undefined,
     } as unknown as MonitorRegistry;
     const { service } = setup({ monitors });

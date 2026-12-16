@@ -120,17 +120,19 @@ describe('agentSlotsOf', () => {
     expect(slots.entries[1]).toMatchObject({ kind: 'armed', free: 0 });
   });
 
-  it('puts autopilot projects first, then ones with a card started by hand, then idle ones', () => {
+  it('puts autopilot projects first, then ones with a card started by hand, and none without a run', () => {
     const slots = agentSlotsOf(
       [
         project('idle', { autopilotEnabled: false }),
         project('manual', { autopilotEnabled: false }),
+        project('empty'),
         project('armed'),
       ],
       new Map([
         ['idle', queue('idle', { enabled: false })],
         ['manual', queue('manual', { enabled: false, active: [live('m')] })],
-        ['armed', queue('armed')],
+        ['empty', queue('empty')],
+        ['armed', queue('armed', { active: [live('a')] })],
       ]),
     );
 
@@ -139,9 +141,30 @@ describe('agentSlotsOf', () => {
     ).toEqual([
       ['armed', 'armed'],
       ['manual', 'manual'],
-      ['idle', 'idle'],
     ]);
-    expect(slots.anyArmed).toBe(true);
+    expect(slots).toMatchObject({ anyArmed: true, busy: 1, capacity: 2 });
+  });
+
+  it('lists a project whose cards wait while none runs and nothing pauses it, and no idle one', () => {
+    const slots = agentSlotsOf(
+      [project('web'), project('api'), project('docs')],
+      new Map([
+        ['web', queue('web', { active: [live('a')] })],
+        ['api', queue('api', { waiting: 7 })],
+        ['docs', queue('docs')],
+      ]),
+    );
+
+    expect(slots.entries.map((entry) => entry.project.id)).toEqual([
+      'web',
+      'api',
+    ]);
+    expect(slots).toMatchObject({
+      busy: 1,
+      capacity: 4,
+      waiting: 7,
+      tone: 'info',
+    });
   });
 
   it('takes the waiting count from the daemon, cards it will start included', () => {
@@ -151,6 +174,7 @@ describe('agentSlotsOf', () => {
         [
           'web',
           queue('web', {
+            active: [live('a')],
             waiting: 3,
             eligible: [card('1')],
             queued: [card('1'), card('2'), card('3')],
@@ -231,6 +255,7 @@ describe('agentSlotsOf', () => {
     );
 
     expect(slots.tone).toBe('none');
+    expect(slots.entries).toEqual([]);
   });
 
   it('ignores the queue of a project with autopilot off', () => {
@@ -259,7 +284,7 @@ describe('agentSlotsOf', () => {
   it('leaves out a project whose queue is not read yet', () => {
     const slots = agentSlotsOf(
       [project('web'), project('api')],
-      new Map([['api', queue('api')]]),
+      new Map([['api', queue('api', { active: [live('a')] })]]),
     );
 
     expect(slots.entries.map((entry) => entry.project.id)).toEqual(['api']);

@@ -79,7 +79,11 @@ function MonitorRow({
             variant="ghost"
             size="sm"
             className="shrink-0 text-destructive hover:bg-destructive-soft hover:text-destructive"
-            title={`Stop this monitor. The agent is told it was stopped (${monitor.description})`}
+            title={`Stop this monitor. ${
+              monitor.callId === null
+                ? 'The agent is not woken; it hears on its next turn'
+                : 'Its agent is told at once, so its call goes on'
+            } (${monitor.description})`}
             aria-label={`Stop monitor ${monitor.id}`}
             disabled={stopping}
             onClick={() => {

@@ -528,6 +528,8 @@ export interface RunStatusEvent {
    * a thread waiting on a monitor.
    */
   monitorsOpen?: number;
+  /** Monitors the user stopped that their agents were not told about yet, beside {@link monitorsOpen}. */
+  monitorsStopped?: number;
   /**
    * What this team run waits on while nobody in it works, null once somebody
    * does, or absent when the event says nothing about it.
@@ -797,6 +799,7 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     spendUpdatedAt,
     monitorsChangedAt,
     monitorsOpen,
+    monitorsStopped,
     callsWaiting,
     pullRequests,
     taskList,
@@ -925,6 +928,9 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
       : {}),
     ...(typeof monitorsOpen === 'number' && Number.isFinite(monitorsOpen)
       ? { monitorsOpen: Math.max(0, Math.trunc(monitorsOpen)) }
+      : {}),
+    ...(typeof monitorsStopped === 'number' && Number.isFinite(monitorsStopped)
+      ? { monitorsStopped: Math.max(0, Math.trunc(monitorsStopped)) }
       : {}),
     ...(callsWaiting === null || isCallsWait(callsWaiting)
       ? { callsWaiting }

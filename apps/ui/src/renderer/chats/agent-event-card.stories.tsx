@@ -9,6 +9,7 @@ import {
 } from './agent-event-card';
 import { RevealCallContext } from './call-block';
 import type { MonitorEntry } from './monitor-payload';
+import { StoppedMonitorsContext } from './stopped-monitor-strip';
 
 const CLAUDE: AgentIdentityCapability = {
   agent: 'claude',
@@ -235,6 +236,29 @@ export const MonitorStopped: Story = {
       agent="Manager"
       memoryKey="story-monitor-stopped"
     />
+  ),
+};
+
+const STOPPED_BY_USER: MonitorEntry = {
+  ...DEV_SERVER,
+  event: 'end',
+  end: { kind: 'stopped', by: 'user' },
+};
+
+export const MonitorStoppedByUser: Story = {
+  render: () => (
+    <StoppedMonitorsContext.Provider
+      value={{
+        owed: [{ id: STOPPED_BY_USER.id, memberId: null, telling: false }],
+        tell: async () => undefined,
+      }}>
+      <MonitorEventCard
+        entry={STOPPED_BY_USER}
+        woke={false}
+        agent={null}
+        memoryKey="story-monitor-stopped-by-user"
+      />
+    </StoppedMonitorsContext.Provider>
   ),
 };
 

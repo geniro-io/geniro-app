@@ -236,6 +236,8 @@ export function runToWire(
   newestShellOpenedAt: number | null = null,
   /** What the team waits on (`CallBroker.callsWaiting`). */
   callsWaiting: RunCallsWait | null = null,
+  /** Monitors the user stopped that their agents were not told about (`MonitorStopNotes.count`). */
+  monitorsStopped = 0,
 ): RunWire {
   return {
     id: run.id,
@@ -249,6 +251,7 @@ export function runToWire(
     shellsOpen,
     subagentsOut,
     monitorsOpen,
+    monitorsStopped,
     callsWaiting,
     newestShellOpenedAt:
       newestShellOpenedAt === null

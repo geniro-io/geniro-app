@@ -78,6 +78,7 @@ const run1: ChatRun = {
   shellsOpen: 0,
   subagentsOut: 0,
   monitorsOpen: 0,
+  monitorsStopped: 0,
   callsWaiting: null,
   newestShellOpenedAt: null,
   title: 'My chat',
@@ -3920,6 +3921,54 @@ describe('useChatRun', () => {
     );
   });
 
+  it('takes from the listing every live reading an announce in flight did not name', async () => {
+    chatApi.listChats.mockResolvedValue([
+      { ...run1, monitorsOpen: 1, updatedAt: '2026-09-27T10:00:00.000Z' },
+      run2,
+    ]);
+    const { client, emitRunStatus, fireDisconnect, fireReconnect } =
+      makeClient();
+    const harness = await mount(client);
+    let list: (runs: ChatRun[]) => void = () => undefined;
+    chatApi.listChats.mockReturnValue(
+      new Promise<ChatRun[]>((resolve) => {
+        list = resolve;
+      }),
+    );
+    await act(async () => {
+      fireDisconnect();
+      fireReconnect();
+    });
+    await act(async () => {
+      emitRunStatus({
+        runId: 'r1',
+        status: null,
+        awaiting: 'question',
+        at: '2026-09-27T10:00:05.000Z',
+      });
+    });
+
+    // The daemon was restarted meanwhile, which ended the monitor.
+    await act(async () => {
+      list([
+        {
+          ...run1,
+          monitorsOpen: 0,
+          monitorsStopped: 1,
+          updatedAt: '2026-09-27T10:00:00.000Z',
+        },
+        run2,
+      ]);
+      await Promise.resolve();
+    });
+
+    expect(harness.state().runs.find((r) => r.id === 'r1')).toMatchObject({
+      awaiting: 'question',
+      monitorsOpen: 0,
+      monitorsStopped: 1,
+    });
+  });
+
   it('takes a row’s pin, group and colour from the listing even when its own copy is fresher', async () => {
     // The daemon renumbers a band without moving `updatedAt`, so "fresher" says
     // nothing about the arrangement: keeping the held copy's stale pin beside
@@ -7619,6 +7668,43 @@ describe('the newest messages after a drop', () => {
 
     expect(seqs(harness)).toEqual(range(0, 5));
     expect(harness.state().catchUp).toBeNull();
+  });
+
+  it('reads the missed rows again by itself, waiting longer after each failure, until they land', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const rows = [0, 1].map(own);
+      const { net, socket, harness } = await failedReplay(rows, [own(2)]);
+      const wait = (ms: number): Promise<void> =>
+        act(async () => {
+          await vi.advanceTimersByTimeAsync(ms);
+        });
+      net.down = true;
+      const reads = (): number => chatApi.listRunItems.mock.calls.length;
+      const before = reads();
+
+      await wait(4_999);
+      expect(reads()).toBe(before);
+      await wait(1);
+      expect(reads()).toBe(before + 1);
+      expect(harness.state().catchUp).toEqual({ runId: 'r1', phase: 'failed' });
+      rows.push(own(3));
+      await press(() => socket.emitItem(own(3)));
+      expect(harness.state().catchUp).toEqual({ runId: 'r1', phase: 'failed' });
+
+      net.down = false;
+      await wait(14_999);
+      expect(reads()).toBe(before + 1);
+      await wait(1);
+
+      expect(seqs(harness)).toEqual([0, 1, 2, 3]);
+      expect(harness.state().catchUp).toBeNull();
+      const settled = reads();
+      await wait(120_000);
+      expect(reads()).toBe(settled);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('never swaps the window under a reader who scrolled up when Retry reads more than a page', async () => {

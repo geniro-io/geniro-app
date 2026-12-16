@@ -475,6 +475,8 @@ export type TeamProposalVerdict =
       overlayProject?: string;
       /** The approval wrote only that overlay or those instructions, never the team file. */
       teamUnchanged?: true;
+      /** Each proposed picture's id, and the id of the crop saved in its place. */
+      pictures?: Record<string, string>;
     }
   | { kind: 'declined'; note: string | null }
   | {
@@ -486,7 +488,7 @@ export type TeamProposalVerdict =
 
 /** Why an approved `propose_team` card wrote nothing. */
 export type TeamNotSavedCause =
-  'changed' | 'exists' | 'gone' | 'not-closed' | 'write-failed';
+  'changed' | 'exists' | 'gone' | 'picture' | 'not-closed' | 'write-failed';
 
 /**
  * What became of an APPROVED `propose_team` card, on its verdict row: the
@@ -497,7 +499,7 @@ export type TeamNotSavedCause =
  * `apps/ui/src/renderer/chats/team-proposal-payload.ts`.
  */
 export type TeamProposalOutcome =
-  | { kind: 'saved'; slug: string }
+  | { kind: 'saved'; slug: string; pictures?: Record<string, string> }
   | { kind: 'not-saved'; cause: TeamNotSavedCause }
   /** A `run_team` start card: this chat became the team. */
   | { kind: 'started' }
@@ -5371,7 +5373,9 @@ export const StopDetachedProcessesSchema = z
       .array(z.string().regex(/^m\d+$/))
       .max(RUN_PROCESS_CAP)
       .optional()
-      .describe('monitors to stop; each ends `stopped` and wakes its agent'),
+      .describe(
+        'monitors to stop; each ends `stopped`, and its agent hears of it on its next turn — a called agent is woken with it',
+      ),
   })
   .refine(
     (body) => (body.pids?.length ?? 0) + (body.monitorIds?.length ?? 0) > 0,
@@ -5663,6 +5667,33 @@ export const OpenMonitorSchema = z
   })
   .meta({ id: 'OpenMonitor' });
 export type OpenMonitor = z.infer<typeof OpenMonitorSchema>;
+
+/** A monitor the user stopped that its agent has not been told about yet. */
+export const OwedMonitorStopSchema = z
+  .object({
+    id: z.string().describe('the monitor, e.g. `m1`'),
+    memberId: z
+      .string()
+      .nullable()
+      .describe('which team member started it; null for a 1:1 chat'),
+    telling: z
+      .boolean()
+      .describe(
+        'the user asked to tell the agent now, and its turn has not started yet',
+      ),
+  })
+  .meta({ id: 'OwedMonitorStop' });
+export type OwedMonitorStop = z.infer<typeof OwedMonitorStopSchema>;
+
+/** What asking to tell an agent about a stopped monitor came to. */
+export const ToldMonitorStopSchema = z.object({
+  telling: z
+    .boolean()
+    .describe(
+      'false when the agent has already been told, so nothing is left to say',
+    ),
+});
+export type ToldMonitorStop = z.infer<typeof ToldMonitorStopSchema>;
 
 /**
  * Every command the run still has running, over the WHOLE conversation.
@@ -7218,6 +7249,8 @@ export interface MonitorEnd {
   code?: number;
   /** `signal` only. */
   signal?: string;
+  /** `stopped` only: the user's Stop. */
+  by?: 'user';
 }
 
 /**
@@ -7784,6 +7817,13 @@ export interface HostWake {
    * since what it reads is the database; the wake is then dropped unsettled.
    */
   stale?: () => Promise<boolean>;
+  /** Told when no turn could be started for a wake whose {@link note} is null. */
+  onDropped?: () => void;
+  /**
+   * The user pressed for this turn: a team run no pass of this launch drives is
+   * continued through its lead for it, at the press and never later.
+   */
+  reopens?: true;
 }
 
 /** One running monitor, as `list_monitors` and the process panel see it. */
@@ -7809,7 +7849,8 @@ export interface MonitorBatch {
 /**
  * Why a monitor was stopped before its command ended.
  *
- * - `user` — Stop in the process panel: the agent is woken with `stopped`.
+ * - `user` — the user's Stop on the monitor: a callee is woken with `stopped`,
+ *   any other conversation hears of it on its next turn (`MonitorStopNotes`).
  * - `agent` — the agent's own `stop_monitor`: it already knows.
  * - `thread-stop` — the thread's Stop: the user is stopping the agent too.
  * - `teardown` — archive or delete.
@@ -8109,6 +8150,11 @@ export const RunStateWireSchema = z.object({
   monitors: z
     .array(OpenMonitorSchema)
     .describe("every conversation's monitors still running, in start order"),
+  stoppedMonitors: z
+    .array(OwedMonitorStopSchema)
+    .describe(
+      'the monitors the user stopped that their agents have not been told about yet',
+    ),
   actions: z
     .array(LiveActionSchema)
     .describe(
@@ -9323,6 +9369,8 @@ export interface RunStatusEvent {
    * thread whose agent waits on a monitor reads as waiting in every window.
    */
   monitorsOpen?: number;
+  /** {@link RunWire.monitorsStopped}, sent beside {@link monitorsOpen}. */
+  monitorsStopped?: number;
   /**
    * What this team run waits on now (`RunWire.callsWaiting`), or `undefined`
    * when this event says nothing about it.
@@ -10358,6 +10406,13 @@ export const RunWireSchema = z.object({
     .int()
     .min(0)
     .describe('Monitors this run has running; 0 when none are'),
+  monitorsStopped: z
+    .number()
+    .int()
+    .min(0)
+    .describe(
+      'Monitors the user stopped that their agents have not been told about yet; 0 when there are none',
+    ),
   callsWaiting: RunCallsWaitSchema.nullable().describe(
     'What this team run waits on while no member of it works: sub-agents, a monitor, a background command, or agents that stalled or wait on something else; null while a member works, and for a chat',
   ),
@@ -11268,6 +11323,8 @@ export const ChatSearchThreadSchema = RunWireSchema.pick({
   status: true,
   awaiting: true,
   monitorsOpen: true,
+  monitorsStopped: true,
+  outcome: true,
   callsWaiting: true,
   rootsWorking: true,
   title: true,

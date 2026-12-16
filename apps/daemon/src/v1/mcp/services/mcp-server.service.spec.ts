@@ -6019,6 +6019,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
     expect(Object.keys(schemaOf(HOST_PROPOSE_TEAM_TOOL).properties)).toEqual([
       'team',
       'edits',
+      'pictures',
       'replaces',
       'overlay',
       'overlayProjectId',

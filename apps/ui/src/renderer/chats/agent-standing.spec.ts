@@ -97,6 +97,7 @@ const own = (
     subagents: 0,
     shells: [],
     monitors: [],
+    stoppedMonitors: [],
     nameOf: (id) => (id === 'tony' ? 'Tony Stark' : (id ?? 'a called agent')),
     ...over,
   });
@@ -160,6 +161,13 @@ describe('a thread and an agent in the same state say the same words', () => {
       'Needs your approval',
       { status: 'running', awaiting: 'approval' },
       askingStanding('approval'),
+    ],
+    [
+      'Monitor stopped',
+      { monitorsStopped: 1 },
+      own({
+        stoppedMonitors: [{ id: 'm1', memberId: 'lead', telling: false }],
+      }),
     ],
     ['Done', {}, agentStanding({ status: 'completed' })],
     ['Failed', { status: 'failed' }, agentStanding({ status: 'failed' })],

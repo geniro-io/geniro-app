@@ -144,6 +144,31 @@ describe('a thread’s status reads the same in the command center and in Chats'
       }),
       'On 2 monitors',
     ],
+    [
+      'finished its turn on a monitor the user stopped',
+      boardCard('idle', { monitorsStopped: 1 }),
+      'Monitor stopped',
+    ],
+    [
+      'a stopped monitor on a card dragged to Done',
+      boardCard('done', { monitorsStopped: 1 }),
+      'Monitor stopped',
+    ],
+    [
+      'one of two monitors stopped',
+      boardCard('working', { monitorsOpen: 1, monitorsStopped: 1 }),
+      'On a monitor',
+    ],
+    [
+      'a thread that recorded how it ended, its monitor stopped after',
+      boardCard('done', {
+        monitorsStopped: 1,
+        outcome: {
+          kind: 'success',
+        } as unknown as CommandCenterCard['run']['outcome'],
+      }),
+      'Done',
+    ],
     ['done', boardCard('done', {}), 'Done'],
     ['finished, not on Done', boardCard('in_review', {}), 'Done'],
     ['failed', boardCard('idle', { status: 'failed' }), 'Failed'],

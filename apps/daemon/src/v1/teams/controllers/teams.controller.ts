@@ -480,7 +480,7 @@ export class TeamsController {
     @Body() dto: UploadTeamAvatarDto,
   ): Promise<{ id: string }> {
     return {
-      id: await this.avatars.save(Buffer.from(dto.data, 'base64')),
+      id: await this.avatars.save(Buffer.from(dto.data, 'base64'), dto.cropOf),
     };
   }
 

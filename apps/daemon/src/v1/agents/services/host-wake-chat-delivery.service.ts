@@ -199,12 +199,13 @@ export class HostWakeChatDelivery implements OnModuleInit {
     this.held.delete(runId);
     this.forgetFailures(runId);
     for (const wake of unwithdrawn(held?.values() ?? [])) {
+      if (wake.note === null) {
+        wake.onDropped?.();
+        continue;
+      }
       // Settled only when the note was kept: one dropped at shutdown leaves
       // the share owed, for the next boot to send.
-      if (
-        wake.note !== null &&
-        this.sessions.oweKeyNote(hostWakeSessionKey(wake.owner), wake.note)
-      ) {
+      if (this.sessions.oweKeyNote(hostWakeSessionKey(wake.owner), wake.note)) {
         wake.onDelivered();
       }
     }

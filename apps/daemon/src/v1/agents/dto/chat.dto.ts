@@ -67,6 +67,7 @@ import {
   THREAD_OVERVIEW_PARTS,
   ThreadAnalysisWireSchema,
   ThreadOverviewWireSchema,
+  ToldMonitorStopSchema,
   WaitingMessageSchema,
 } from '../chat.types';
 import {
@@ -980,6 +981,8 @@ export class RunProcessesDto extends createZodDto(RunProcessesWireSchema) {}
 export class StopDetachedProcessesDto extends createZodDto(
   StopDetachedProcessesSchema,
 ) {}
+export class ToldMonitorStopDto extends createZodDto(ToldMonitorStopSchema) {}
+
 export class StoppedDetachedProcessesDto extends createZodDto(
   StoppedDetachedProcessesSchema,
 ) {}

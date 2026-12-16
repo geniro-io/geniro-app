@@ -522,6 +522,7 @@ const run1: ChatRun = {
   shellsOpen: 0,
   subagentsOut: 0,
   monitorsOpen: 0,
+  monitorsStopped: 0,
   callsWaiting: null,
   newestShellOpenedAt: null,
   title: 'My chat',
@@ -4640,6 +4641,49 @@ describe('Chats — the system notifications a thread earns', () => {
   });
 });
 
+describe('Chats — the shelf’s pull requests', () => {
+  it('opens the side panel on its Pull requests tab from Show in the panel', async () => {
+    api.listChats.mockResolvedValue([
+      {
+        ...run1,
+        status: 'completed',
+        pullRequests: [87, 88].map((number) => ({
+          owner: 'acme',
+          repo: 'platform',
+          number,
+          url: `https://github.com/acme/platform/pull/${number}`,
+          seq: number,
+          opened: true,
+        })),
+      },
+    ]);
+    const container = await mount(makeClient().client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="thread-pull-requests"] button',
+        )!
+        .click();
+    });
+    expect(
+      container.querySelector('[data-slot="thread-inspector"]'),
+    ).toBeNull();
+
+    await act(async () => {
+      [...document.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Show in the panel')!
+        .click();
+    });
+
+    expect(
+      container.querySelector(
+        '[data-slot="thread-inspector"] [data-slot="thread-inspector-tab"][data-tab="pulls"]',
+      ),
+    ).not.toBeNull();
+  });
+});
+
 describe('Chats — the changes chip', () => {
   it('reads with the thread’s open pull request, and says when the read was cut short', async () => {
     const startSha = 'e'.repeat(40);
@@ -7128,6 +7172,7 @@ describe('Chats team runs', () => {
     shellsOpen: 0,
     subagentsOut: 0,
     monitorsOpen: 0,
+    monitorsStopped: 0,
     callsWaiting: null,
     newestShellOpenedAt: null,
     title: 'Review team',
@@ -10431,6 +10476,7 @@ describe('Chats — handing a conversation to the user', () => {
       shellsOpen: 0,
       subagentsOut: 0,
       monitorsOpen: 0,
+      monitorsStopped: 0,
       callsWaiting: null,
       newestShellOpenedAt: null,
       title: 'Review team',
@@ -18666,7 +18712,7 @@ describe('Chats sidebar list', () => {
     ).toBeNull();
   });
 
-  it('draws the COMPOSER ring from the team’s root agent', async () => {
+  it('draws the COMPOSER ring from the team’s root agent, a live count with no window included', async () => {
     // A team run has no single context of its own, so the composer ring was
     // withheld outright. It now draws the ROOT node's — the one the user
     // prompted — while `agents[0]` stays refused, being whichever node happens
@@ -18725,7 +18771,7 @@ describe('Chats sidebar list', () => {
         error: null,
       },
     ]);
-    const { client } = makeClient();
+    const { client, emitLiveText } = makeClient();
     const container = await mount(client);
     setInspectorOpen('w1', true);
     await clickRun(container, 'Big team');
@@ -18735,6 +18781,32 @@ describe('Chats sidebar list', () => {
     expect(
       container.querySelectorAll(
         'button[aria-label="Context 9% full — 90k of 1M"]',
+      ),
+    ).toHaveLength(2);
+
+    await act(async () => {
+      emitLiveText({
+        runId: 'w1',
+        memberId: 'w-a',
+        text: '',
+        ownerKey: null,
+        thinkingTokens: null,
+        thinkingText: null,
+        thinkingSince: null,
+        thinkingStretch: null,
+        composingTool: null,
+        composingBytes: null,
+        contextTokens: 305_843,
+        contextWindowTokens: null,
+        spentInputTokens: null,
+        spentOutputTokens: null,
+        spentCacheReadTokens: null,
+        spentCostUsd: null,
+      });
+    });
+    expect(
+      container.querySelectorAll(
+        'button[aria-label="Context 31% full — 305.8k of 1M"]',
       ),
     ).toHaveLength(2);
   });

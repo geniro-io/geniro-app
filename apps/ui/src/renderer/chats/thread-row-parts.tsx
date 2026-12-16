@@ -64,7 +64,7 @@ export function RunStatusGlyph({
 
 /**
  * Whether a thread's title is drawn quiet: it has settled (completed,
- * cancelled, skipped) or is archived. A thread whose state is unknown is
+ * cancelled, its monitor stopped, skipped) or is archived. A thread whose state is unknown is
  * quiet only when archived.
  */
 export function isQuietThread(
@@ -75,6 +75,7 @@ export function isQuietThread(
     archived ||
     status === 'completed' ||
     status === 'cancelled' ||
+    status === 'monitor-stopped' ||
     status === 'skipped'
   );
 }

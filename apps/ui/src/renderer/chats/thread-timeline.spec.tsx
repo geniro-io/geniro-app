@@ -362,3 +362,68 @@ describe('ThreadTimeline', () => {
     ).toContain('Nothing has happened yet');
   });
 });
+
+describe('a long timeline', () => {
+  const steps = (count: number): ChatTimelineEvent[] =>
+    Array.from({ length: count }, (_, index) =>
+      event({
+        kind: 'stage',
+        seq: index + 1,
+        at: ago(count - index),
+        detail: 'complete',
+        text: `Step ${index + 1}`,
+      }),
+    );
+  const showAll = (): HTMLButtonElement | null =>
+    document.querySelector('[data-slot="show-all"]');
+
+  it('draws the newest ten until Show all is pressed, remembered for the thread', () => {
+    render({ timeline: state({ events: steps(25) }) });
+
+    expect(rows()).toHaveLength(10);
+    expect(rows()[0]!.textContent).toContain('Step 25');
+    expect(rows()[9]!.textContent).toContain('Step 16');
+    expect(showAll()?.textContent).toBe('Show all 25 events');
+
+    act(() => showAll()!.click());
+
+    expect(rows()).toHaveLength(25);
+    expect(showAll()?.textContent).toBe('Show fewer');
+    expect(readThreadFlag('run-1', 'timeline:all')).toBe(true);
+  });
+
+  it('heads only the days that still hold a row, and keeps what the daemon left out said', () => {
+    const old = steps(3).map((step, index) => ({
+      ...step,
+      id: `old:${index}`,
+      seq: 100 + index,
+      at: ago(60 * 24 * 3 + index),
+    }));
+    render({
+      timeline: state({
+        events: [...old, ...steps(10)],
+        eventsPartialReason: 'Older events were not read.',
+      }),
+    });
+
+    expect(rows()).toHaveLength(10);
+    expect(
+      document.querySelectorAll('[data-slot="timeline-day"]'),
+    ).toHaveLength(1);
+    expect(
+      document.querySelector('[data-slot="timeline-partial"]')?.textContent,
+    ).toBe('Older events were not read.');
+
+    act(() => showAll()!.click());
+    expect(
+      document.querySelectorAll('[data-slot="timeline-day"]'),
+    ).toHaveLength(2);
+  });
+
+  it('offers no press for ten', () => {
+    render({ timeline: state({ events: steps(10) }) });
+
+    expect(rows()).toHaveLength(10);
+    expect(showAll()).toBeNull();
+  });
+});

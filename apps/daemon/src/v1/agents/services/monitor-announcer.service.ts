@@ -1,7 +1,9 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 
+import { isQuietStop } from '../utils/monitor-text';
 import { AgentEventBus } from './agent-events.bus';
 import { MonitorRegistry } from './monitor.registry';
+import { MonitorStopNotes } from './monitor-stop-notes.service';
 
 /**
  * Tells clients the moment a run's set of running monitors changes, so run
@@ -14,20 +16,27 @@ export class MonitorAnnouncer implements OnModuleInit {
   constructor(
     private readonly monitors: MonitorRegistry,
     private readonly bus: AgentEventBus,
+    private readonly stops: MonitorStopNotes,
   ) {}
 
   onModuleInit(): void {
     this.monitors.subscribe((event) => {
-      if (event.type === 'batch') {
-        return;
+      // A quiet stop is announced by its note, so no window reads the thread
+      // as done in between.
+      if (event.type !== 'batch' && !isQuietStop(event)) {
+        this.announce(event.monitor.owner.runId);
       }
-      const { runId } = event.monitor.owner;
-      this.bus.publishRunStatus({
-        runId,
-        status: null,
-        monitorsChangedAt: Date.now(),
-        monitorsOpen: this.monitors.list(runId).length,
-      });
+    });
+    this.stops.onChanged((runId) => this.announce(runId));
+  }
+
+  private announce(runId: string): void {
+    this.bus.publishRunStatus({
+      runId,
+      status: null,
+      monitorsChangedAt: Date.now(),
+      monitorsOpen: this.monitors.stillRunning(runId).length,
+      monitorsStopped: this.stops.count(runId),
     });
   }
 }

@@ -44,7 +44,11 @@ export class HostWakeGraphDelivery implements OnModuleInit {
       const held = this.held.get(key) ?? new Map<string, HostWake>();
       held.set(wake.key, wake);
       this.held.set(key, held);
-      this.release(wake.owner.runId, wake.owner.caller);
+      this.release(
+        wake.owner.runId,
+        wake.owner.caller,
+        wake.reopens === true ? wake : null,
+      );
     });
     this.executor.onConversationTurnEnded((runId, caller) => {
       const key = heldKey(runId, caller);
@@ -66,7 +70,12 @@ export class HostWakeGraphDelivery implements OnModuleInit {
     );
   }
 
-  private release(runId: string, caller: string): void {
+  /** `pressed` is the wake the user just asked for, which may continue a run no pass drives. */
+  private release(
+    runId: string,
+    caller: string,
+    pressed: HostWake | null = null,
+  ): void {
     const key = heldKey(runId, caller);
     const held = this.held.get(key);
     if (held === undefined || held.size === 0 || this.inFlight.has(key)) {
@@ -103,7 +112,19 @@ export class HostWakeGraphDelivery implements OnModuleInit {
     }
     this.held.delete(key);
     if (woke === 'refused') {
-      this.owe(wakes);
+      if (pressed === null) {
+        this.owe(wakes);
+        return;
+      }
+      this.inFlight.set(key, wakes);
+      void this.executor
+        .continueAsHost(runId, pressed.owner.memberId, prompt, { ...row })
+        .then((continued) => {
+          if (!continued) {
+            this.inFlight.delete(key);
+            this.owe(wakes);
+          }
+        });
       return;
     }
     this.inFlight.set(key, wakes);
@@ -112,12 +133,13 @@ export class HostWakeGraphDelivery implements OnModuleInit {
   /** The wakes' last attempt, which settles them: a boot never sends them again. */
   private owe(wakes: readonly HostWake[]): void {
     for (const wake of unwithdrawn(wakes)) {
+      if (wake.note === null) {
+        wake.onDropped?.();
+        continue;
+      }
       // Settled only when the note was kept: one dropped at shutdown leaves
       // the share owed, for the next boot to send.
-      if (
-        wake.note !== null &&
-        this.sessions.oweKeyNote(hostWakeSessionKey(wake.owner), wake.note)
-      ) {
+      if (this.sessions.oweKeyNote(hostWakeSessionKey(wake.owner), wake.note)) {
         wake.onDelivered();
       }
     }

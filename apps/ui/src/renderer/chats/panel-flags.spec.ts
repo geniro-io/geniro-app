@@ -93,13 +93,14 @@ describe('setInspectorOpen', () => {
 });
 
 describe('revealThreadPullRequests', () => {
-  it('opens the inspector on its Timeline tab and opens the settled fold too', () => {
+  it('opens the inspector on its Pull requests tab and opens the settled fold too', () => {
     writeThreadFlag(RUN, AGENTS_PANEL_COLLAPSED_FLAG, true);
     revealInspectorTab(RUN, 'agents');
 
     revealThreadPullRequests(RUN);
 
-    expect(readThreadFlag(RUN, inspectorTabFlag('timeline'))).toBe(true);
+    expect(readThreadFlag(RUN, inspectorTabFlag('pulls'))).toBe(true);
+    expect(readThreadFlag(RUN, inspectorTabFlag('timeline'))).toBe(false);
     expect(readThreadFlag(RUN, inspectorTabFlag('agents'))).toBe(false);
     expect(readThreadFlag(RUN, inspectorTabFlag('notes'))).toBe(false);
     expect(readThreadFlag(RUN, AGENTS_PANEL_COLLAPSED_FLAG)).toBe(false);

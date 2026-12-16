@@ -12,7 +12,6 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
-  useReducer,
   useRef,
   useState,
 } from 'react';
@@ -227,6 +226,7 @@ import { DOCK_COLUMN_GUTTER, TRANSCRIPT_COLUMN_GUTTER } from './chat-column';
 import {
   chatContextFigures,
   type ContextFigures,
+  freshestFigures,
   useContextRing,
 } from './chat-context';
 import { chatExportBaseName } from './chat-export-name';
@@ -344,6 +344,7 @@ import {
 import { OlderMessagesControl } from './older-messages-control';
 import {
   AGENTS_PANEL_COLLAPSED_FLAG,
+  INSPECTOR_FLAGS,
   INSPECTOR_TABS,
   inspectorTabFlag,
   revealInspectorTab,
@@ -416,6 +417,7 @@ import {
 } from './run-state-readouts';
 import {
   displayRunStatus,
+  endedOnStoppedMonitor,
   heldActivityOf,
   isSettledRunStatus,
   isWorkingFilterStatus,
@@ -484,6 +486,7 @@ import {
 } from './skill-autocomplete';
 import { SkillMenu } from './skill-menu';
 import { startFailuresOf } from './start-failures';
+import { useStoppedBills } from './stopped-bill';
 import { SubagentDetail } from './subagent-block';
 import type { AgentSubagentGroup } from './subagent-list';
 import { subagentIdOf } from './subagent-payload';
@@ -530,6 +533,7 @@ import {
   forgetThread,
   readThreadFlag,
   useThreadFlag,
+  useWatchedThreadFlags,
   writeThreadFlag,
 } from './thread-ui-memory';
 import { TimelineChip } from './timeline-tab';
@@ -992,7 +996,13 @@ const OLDER_PAGES_PER_PRESS = 5;
 /** What a thread's row state is read from — the list's row, or a search hit's thread. */
 type StatusRun = Pick<
   ChatRun,
-  'id' | 'status' | 'awaiting' | 'monitorsOpen' | 'callsWaiting'
+  | 'id'
+  | 'status'
+  | 'awaiting'
+  | 'monitorsOpen'
+  | 'monitorsStopped'
+  | 'outcome'
+  | 'callsWaiting'
 >;
 
 /** The identity of the top entry on screen, or null when there is none. */
@@ -7148,6 +7158,7 @@ export function Chats({
     [activeRunPullRequests, resolvedThreadPullRequests],
   );
   const markedAnswers = useMarkedAnswers(transcriptRows);
+  const stoppedBills = useStoppedBills(transcriptRows);
   /** The ONE pull request each sidebar row names ({@link rowPullRequestOf}). */
   const rowPullRequestByRun = useMemo(() => {
     const byRun = new Map<string, PullRequestInfo>();
@@ -8272,6 +8283,7 @@ export function Chats({
             // change when the user looked away.
             subagentsOut: delegatesOut.has(activeRun.id),
             monitorsRunning: activeRun.monitorsOpen > 0,
+            monitorStopped: endedOnStoppedMonitor(activeRun),
             callsWaiting: activeRun.callsWaiting,
           })
         : 'pending',
@@ -8846,7 +8858,7 @@ export function Chats({
    * The inspector and the tab it shows. Kept here rather than in the
    * shelf, which renders under two parents and would reset it on a remount.
    */
-  const [, bumpInspector] = useReducer((count: number) => count + 1, 0);
+  useWatchedThreadFlags(activeRunId, INSPECTOR_FLAGS);
   const inspectorTab: InspectorTab =
     activeRunId === null
       ? 'agents'
@@ -8894,7 +8906,6 @@ export function Chats({
         return;
       }
       revealInspectorTab(activeRunId, tab);
-      bumpInspector();
     },
     [activeRunId],
   );
@@ -8904,7 +8915,6 @@ export function Chats({
         return;
       }
       setInspectorOpen(activeRunId, open);
-      bumpInspector();
     },
     [activeRunId],
   );
@@ -9145,6 +9155,29 @@ export function Chats({
       }
     },
     [activeRunId, chatApi, refreshRunState, setError],
+  );
+
+  const tellStoppedMonitor = useLatestCallback(
+    async (monitorId: string): Promise<void> => {
+      if (activeRunId === null) {
+        return;
+      }
+      try {
+        await chatApi.tellStoppedMonitor({ runId: activeRunId, monitorId });
+      } catch (err) {
+        throw new Error(
+          stripFailureOf(err, { action: 'tell the agent' }).message,
+          { cause: err },
+        );
+      } finally {
+        refreshRunState();
+      }
+    },
+    [activeRunId, chatApi, refreshRunState],
+  );
+  const stoppedMonitors = useMemo(
+    () => ({ owed: runState.stoppedMonitors, tell: tellStoppedMonitor }),
+    [runState.stoppedMonitors, tellStoppedMonitor],
   );
 
   /**
@@ -9583,6 +9616,9 @@ export function Chats({
         ).length,
         shells: runState.shells,
         monitors: runState.monitors,
+        stoppedMonitors: endedOnStoppedMonitor(activeRun)
+          ? runState.stoppedMonitors
+          : [],
         nameOf: (id) =>
           id === null ? 'a called agent' : (nodeMeta.get(id)?.name ?? id),
       });
@@ -9824,12 +9860,9 @@ export function Chats({
       ];
     };
     /**
-     * WHICH reading a node's CARD states — resolved as ONE source per rank, so
-     * a count from one turn is not drawn over a window from another. The count
-     * and the window can still come from different PLANES within one call
-     * thread (`callThreadsOf` prefers live per figure), which is safe because a
-     * window is a property of the model and does not move between that call's
-     * turns.
+     * WHICH conversation a node's CARD states — one per rank, never a count
+     * from one conversation over the window of another. Within it each figure
+     * comes from the newest source that has it (`freshestFigures`).
      *
      * The node's own key is a DAG-scheduled turn, and LIVE beats durable for
      * the reason the 1:1 branch above gives: a delta reports the node's context
@@ -9852,14 +9885,11 @@ export function Chats({
       memberId: string,
       nodeActivity: AgentActivity | undefined,
       callThreads: readonly AgentThread[],
-    ): {
-      contextTokens?: number | null;
-      contextWindowTokens?: number | null;
-      contextEstimated?: boolean;
-    } => {
+    ): ContextFigures => {
+      const row = nodeReadings.get(memberId);
       const own = liveText.get(memberId);
       if ((own?.contextTokens ?? null) !== null) {
-        return own!;
+        return freshestFigures([own, row, nodeActivity]);
       }
       // Asked of the live plane DIRECTLY rather than of the thread's own
       // figure, which now falls back to the durable row: without that the two
@@ -9873,7 +9903,7 @@ export function Chats({
               ?.contextTokens ?? null) !== null,
         );
       if (liveThread !== undefined) {
-        return liveThread;
+        return freshestFigures([liveThread]);
       }
       // Then the newest call thread carrying a DURABLE reading — but only for a
       // node that runs nothing BUT calls. `node_state` is written on every
@@ -9888,7 +9918,7 @@ export function Chats({
             .reverse()
             .find((thread) => (thread.contextTokens ?? null) !== null);
       if (durableThread !== undefined) {
-        return durableThread;
+        return freshestFigures([durableThread]);
       }
       // The daemon's own `node_state` row, which outranks the transcript for
       // the reason the run row outranks it on a chat: it moves with every
@@ -9896,11 +9926,7 @@ export function Chats({
       // per SETTLED turn. This is the source that makes a reloaded window — or
       // a node parked in `await_agent`, which emits nothing for minutes — draw
       // a ring at all.
-      const row = nodeReadings.get(memberId);
-      if (row !== undefined && row.contextTokens !== null) {
-        return row;
-      }
-      return nodeActivity ?? {};
+      return freshestFigures([row, nodeActivity]);
     };
     const known = wfNodes.agents.map((node): AgentDisplay => {
       const nodeActivity = activity.get(node.id);
@@ -9937,9 +9963,7 @@ export function Chats({
         status,
         standing: cardStanding(node.id, status, callThreads),
         activeTurns: nodeActivity?.activeTurns ?? 0,
-        contextTokens: nodeContext?.contextTokens ?? null,
-        contextEstimated: nodeContext?.contextEstimated === true,
-        contextWindowTokens: nodeContext?.contextWindowTokens ?? null,
+        ...agentContextFields(nodeContext),
         ...nodeSpendOf(node.id, nodeActivity),
         threads: [...callThreads, ...(subagentThreads.get(node.id) ?? [])],
       };
@@ -9974,9 +9998,7 @@ export function Chats({
           status,
           standing: cardStanding(memberId, status, callThreads),
           activeTurns: nodeActivity.activeTurns,
-          contextTokens: nodeContext.contextTokens ?? null,
-          contextEstimated: nodeContext.contextEstimated === true,
-          contextWindowTokens: nodeContext.contextWindowTokens ?? null,
+          ...agentContextFields(nodeContext),
           ...nodeSpendOf(memberId, nodeActivity),
           threads: [...callThreads, ...(subagentThreads.get(memberId) ?? [])],
         };
@@ -11339,6 +11361,7 @@ export function Chats({
         shellsRunning: shellsOut.has(run.id),
         subagentsOut: delegatesOut.has(run.id),
         monitorsRunning: run.monitorsOpen > 0,
+        monitorStopped: endedOnStoppedMonitor(run),
         callsWaiting: run.callsWaiting,
         // Row-carried for every run, not just the focused one: seeded from the
         // run list's own `holdingFor` and then kept current by the live
@@ -13473,6 +13496,8 @@ export function Chats({
                                   runLead !== null && agent.id !== runLead,
                               }))}
                               onOpenAgents={() => openInspector('agents')}
+                              pullRequestCount={openedByActiveThread.length}
+                              onOpenPullRequests={() => openInspector('pulls')}
                               changesCount={
                                 (changesHost === null
                                   ? chatChanges.summary
@@ -13658,6 +13683,7 @@ export function Chats({
                             callAnswerPairs={callAnswerPairs}
                             runOutcomes={activeRunOutcomes}
                             markedAnswers={markedAnswers}
+                            stoppedBills={stoppedBills}
                             standingFlag={standingFlag}
                             runStages={activeRun?.stages ?? null}
                             openTeamNote={
@@ -13677,6 +13703,7 @@ export function Chats({
                             threadDoneDismissals={threadDoneDismissals}
                             rowsShownOnCards={shownOnCards}
                             startFailures={startFailures}
+                            stoppedMonitors={stoppedMonitors}
                             threadArchived={threadArchived}
                             threadReports={hosted?.threadReports ?? null}
                             waitingItems={waitingItems}

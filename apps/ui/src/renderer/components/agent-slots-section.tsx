@@ -429,8 +429,8 @@ function KeptBlock({
 }
 
 /**
- * The top of the title bar's usage panel: every project's autopilot slots —
- * each busy one with the thread holding it, each free one, and how many cards
+ * The title bar's usage panel below its division: the projects with a run —
+ * each busy slot with the thread holding it, each free one, and how many cards
  * wait for one — then the agent CLIs geniro keeps between turns against
  * Settings' limit. Busy and kept rows open their thread.
  */
@@ -455,7 +455,7 @@ export const AgentSlotsSection = memo(function AgentSlotsSection({
         <RowText className="text-[12px] font-semibold text-foreground">
           Agent slots
         </RowText>
-        {slots.anyArmed ? (
+        {slots.capacity > 0 ? (
           <span
             data-slot="agent-slots-figures"
             className="ml-auto shrink-0 text-[11px] text-muted-foreground tabular-nums">
@@ -470,6 +470,9 @@ export const AgentSlotsSection = memo(function AgentSlotsSection({
           No project runs on autopilot: nothing here is limited.
         </p>
       )}
+      {slots.anyArmed && slots.entries.length === 0 ? (
+        <p className="m-0 px-[6px] text-[11px] text-hint">No slot is in use.</p>
+      ) : null}
       {slots.entries.map((entry) =>
         entry.kind === 'armed' ? (
           <ArmedBlock
@@ -478,17 +481,13 @@ export const AgentSlotsSection = memo(function AgentSlotsSection({
             now={now}
             onOpenThread={onOpenThread}
           />
-        ) : entry.kind === 'manual' ? (
+        ) : (
           <ManualBlock
             key={entry.project.id}
             entry={entry}
             now={now}
             onOpenThread={onOpenThread}
           />
-        ) : (
-          <div key={entry.project.id} data-slot="agent-slots-idle">
-            <ProjectHead entry={entry} tag="Autopilot off · nothing running" />
-          </div>
         ),
       )}
       {kept === null ? null : (

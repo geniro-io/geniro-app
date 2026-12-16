@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { useContext, useEffect, useRef } from 'react';
 
+import { ShowAllButton, useShowAll } from '../components/show-all';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { revealWithinBox } from '../scroll-to-bottom';
@@ -14,6 +15,7 @@ import { SectionLabel } from './block-shell';
 import { RunSettledContext } from './live-row';
 import {
   type AgentTaskRow,
+  orderTasksByStatus,
   taskProgress,
   type TaskStatus,
 } from './task-payload';
@@ -316,6 +318,8 @@ export function TaskIcon({
   );
 }
 
+const CARD_TASKS_SHOWN = 10;
+
 /**
  * The transcript card: the list as it stood after one burst of work on it.
  *
@@ -347,6 +351,11 @@ export function TaskListCard({
   entry: TaskListEntry;
 }): React.JSX.Element | null {
   const runSettledAt = useContext(RunSettledContext);
+  const { shown, expanded, setExpanded } = useShowAll(
+    orderTasksByStatus(entry.tasks),
+    CARD_TASKS_SHOWN,
+    `tasks:all:${entry.memberId}:${entry.callId}:${entry.parentToolUseId}`,
+  );
   if (entry.tasks.length === 0) {
     return null;
   }
@@ -367,8 +376,16 @@ export function TaskListCard({
       toggleTitle={currentLabel ?? undefined}
       memoryKey={`tasks:${entry.id}`}
       defaultOpen={entry.latest}>
-      <div className="px-[12px] pb-[12px]">
-        <TaskRows tasks={entry.tasks} live={live} />
+      <div className="flex flex-col px-[12px] pb-[12px]">
+        <TaskRows tasks={shown} live={live} />
+        <ShowAllButton
+          total={entry.tasks.length}
+          limit={CARD_TASKS_SHOWN}
+          expanded={expanded}
+          onToggle={() => setExpanded(!expanded)}
+          noun="tasks"
+          className="mt-[4px] -ml-[8px]"
+        />
       </div>
     </WorkFoldCard>
   );

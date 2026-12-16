@@ -198,6 +198,26 @@ export function teamRootsIdle(run: ChatRun): boolean {
 }
 
 /**
+ * The status a replay's last row ended the run with, or null when it ended
+ * nothing. Null too when the run's row said `running` later than that ending:
+ * work between turns, a team member's or the CLI's own, writes no row that
+ * reopens the run, so its row is the only witness.
+ */
+function replayedEnding(
+  run: ChatRun | undefined,
+  last: ChatItem | undefined,
+): ChatRun['status'] | null {
+  if (
+    last === undefined ||
+    (run?.status === 'running' &&
+      Date.parse(run.updatedAt) > Date.parse(last.createdAt))
+  ) {
+    return null;
+  }
+  return settledRunStatus(last);
+}
+
+/**
  * The listing, with every row this window holds that the daemon wrote LATER
  * than the listing read it kept in place of the listed copy.
  *
@@ -370,13 +390,13 @@ function queueMayDrainAfterReplay(
   }
   const tailSettledAs =
     lastItem === undefined ? null : settledRunStatus(lastItem);
+  const endedOnTerminal = replayedEnding(run, lastItem) !== null;
   if (
     !owedAfterStop &&
     (!settleReleasesQueue(tailSettledAs) || !settleReleasesQueue(run.status))
   ) {
     return false;
   }
-  const endedOnTerminal = tailSettledAs !== null;
   // A HELD run counts as drainable even though its status is `running` and its
   // transcript has no terminal row — the daemon is DEFERRING that row until the
   // last delegate reports, which is why neither of the other two readings can
@@ -1056,6 +1076,25 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    * the reading below answers.
    */
   const workingUnknownRef = useRef<string | null>(null);
+  /**
+   * The open thread raised to working over a turn end it had only read back
+   * ({@link replayedEnding}). Its settle then ends that state and releases the
+   * queue, unless a live row says more first.
+   */
+  const workingPastEndRef = useRef<string | null>(null);
+  /**
+   * The open thread whose working state rests on its run's row alone: no announce
+   * or turn end has been heard since it was opened or joined again. Its settle may
+   * have gone unheard, with no row that says so, so a row that reads settled ends
+   * that state. `read` once the rows of that open or replay are in: they may hold
+   * the turn end themselves. `released` once those rows let the queue out, so the
+   * settle does not let out a second message.
+   */
+  const workingByRowRef = useRef<{
+    runId: string;
+    read: boolean;
+    released: boolean;
+  } | null>(null);
   /** Moved by a listing or a replay: each brings half of that answer. */
   const [workingAsks, setWorkingAsks] = useState(0);
   const askWorking = useLatestCallback(
@@ -1295,8 +1334,11 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         if (settledStatus !== null) {
           liveTurnEndedRef.current = true;
           workingUnknownRef.current = null;
+          workingPastEndRef.current = null;
+          workingByRowRef.current = null;
         } else if (!isAfterTurnBookkeeping(item, itemsRef.current)) {
           liveTurnEndedRef.current = false;
+          workingPastEndRef.current = null;
         }
       }
       if (settledStatus !== null) {
@@ -1389,6 +1431,12 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         return;
       }
       workingUnknownRef.current = runId;
+      if (
+        runRowOf(runId)?.status === 'running' ||
+        workingByRowRef.current?.runId === runId
+      ) {
+        workingByRowRef.current = { runId, read: false, released: false };
+      }
       setCatchUp({ runId, phase: 'loading' });
     },
     onMissed: (runId, rows) => {
@@ -1402,25 +1450,32 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         : rows;
       // A replay is not live: the tail decides the working state, and the
       // queue is drained only when the run's own status says it is owed one.
+      const run = runRowOf(runId);
       reconcileFromTail(runId, tail);
       const last = replayTail(tail);
       // What the replay ended on stands in for the live rows it replaced.
       if (activeRunIdRef.current === runId && last !== undefined) {
         liveTurnEndedRef.current = settledRunStatus(last) !== null;
       }
-      if (
-        activeRunIdRef.current === runId &&
-        last !== undefined &&
-        settledRunStatus(last) !== null
-      ) {
+      const ended = replayedEnding(run, last) !== null;
+      if (activeRunIdRef.current === runId && ended) {
+        workingPastEndRef.current = null;
+        workingByRowRef.current = null;
         setStreaming(false);
       }
+      const byRow = workingByRowRef.current;
+      if (byRow?.runId === runId) {
+        byRow.read = true;
+      }
       askWorking();
-      const run = runRowOf(runId);
       if (
+        !endUnheardSettle() &&
         queueMayDrainAfterReplay(run, last, queueOwedAfterStop(runId)) &&
         hasQueuedMessages(runId)
       ) {
+        if (byRow?.runId === runId) {
+          byRow.released = true;
+        }
         drainQueueRef.current(runId);
       }
       if (reopened) {
@@ -1499,11 +1554,10 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       if (lastItem === undefined) {
         return;
       }
-      const settled = settledRunStatus(lastItem);
       const lastMessage = previewMessageOf(own);
       const previewText =
         lastMessage === undefined ? null : previewTextOf(lastMessage.payload);
-      if (settled === null && previewText === null) {
+      if (settledRunStatus(lastItem) === null && previewText === null) {
         return;
       }
       setRuns((prev) =>
@@ -1512,16 +1566,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
             return run;
           }
           const next = { ...run };
-          // …and only when that ending is NEWER than the row's own last word. A
-          // row the daemon restated as `running` after it — the CLI thinking
-          // off-turn, which writes no transcript row — is fresher than any tail
-          // replayed here, and overwriting it put `completed` on the header,
-          // the composer and the sidebar of an agent that was still working.
-          if (
-            settled !== null &&
-            run.status === 'running' &&
-            !(Date.parse(run.updatedAt) > Date.parse(lastItem.createdAt))
-          ) {
+          const settled = replayedEnding(run, lastItem);
+          if (settled !== null && run.status === 'running') {
             next.status = settled;
           }
           if (previewText !== null) {
@@ -1727,9 +1773,54 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     [askWorking],
   );
 
+  /**
+   * A settle no live row stands behind: the working state ends and the queue goes,
+   * unless it was `released` already.
+   */
+  const endWorking = useLatestCallback(
+    (runId: string, status: ChatRun['status'], released = false): void => {
+      workingPastEndRef.current = null;
+      workingByRowRef.current = null;
+      setStreaming(false);
+      onTurnEndRef?.current(runId);
+      if (
+        !released &&
+        queueReleasedBy(runId, status) &&
+        hasQueuedMessages(runId)
+      ) {
+        drainQueueRef.current(runId);
+      }
+    },
+    [],
+  );
+
+  /**
+   * Ends a working state {@link workingByRowRef} holds once the row reads settled.
+   * Answers whether it did; the queue's release is then its own.
+   */
+  const endUnheardSettle = useLatestCallback((): boolean => {
+    const byRow = workingByRowRef.current;
+    const status = byRow === null ? undefined : runRowOf(byRow.runId)?.status;
+    if (
+      byRow === null ||
+      !byRow.read ||
+      byRow.runId !== activeRunIdRef.current ||
+      status === undefined ||
+      !isSettledRunStatus(status)
+    ) {
+      return false;
+    }
+    workingUnknownRef.current = null;
+    endWorking(byRow.runId, status, byRow.released);
+    return true;
+  }, [endWorking]);
+
   // The row and the tail that answer {@link workingUnknownRef} land apart, so
   // they are read once committed.
   useEffect(() => {
+    if (endUnheardSettle()) {
+      return;
+    }
     const runId = workingUnknownRef.current;
     if (runId === null || runId !== activeRunIdRef.current) {
       return;
@@ -1737,15 +1828,19 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     const tail = awayFromTailRef.current
       ? undefined
       : replayTail(itemsRef.current);
+    const run = runRowOf(runId);
+    const pastEnd = tail !== undefined && settledRunStatus(tail) !== null;
     if (
-      runRowOf(runId)?.status === 'running' &&
-      !liveTurnEndedRef.current &&
-      (tail === undefined || settledRunStatus(tail) === null)
+      run?.status === 'running' &&
+      replayedEnding(run, tail) === null &&
+      (pastEnd || !liveTurnEndedRef.current)
     ) {
       workingUnknownRef.current = null;
+      workingPastEndRef.current = pastEnd ? runId : null;
+      workingByRowRef.current ??= { runId, read: true, released: false };
       setStreaming(true);
     }
-  }, [workingAsks, runRowOf]);
+  }, [workingAsks, runRowOf, endUnheardSettle]);
 
   /** The listing in flight per scope, and whether it was asked for again meanwhile. */
   const listingRef = useRef<{
@@ -2436,8 +2531,6 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     const run = runRowOf(runId);
     workingUnknownRef.current = run === undefined ? runId : null;
     const last = replayTail(rows);
-    const endedOnTerminal =
-      last !== undefined && settledRunStatus(last) !== null;
     // The replay's ONE reading of its own tail — only the LAST item can say
     // what the run is now, which is why no individual replayed row is allowed
     // to (see `addItem`). It covers the turn that ended while the user was
@@ -2447,8 +2540,11 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     if (
       run?.status === 'running' &&
       !sawLiveTerminalRef.current &&
-      !endedOnTerminal
+      replayedEnding(run, last) === null
     ) {
+      workingPastEndRef.current =
+        last !== undefined && settledRunStatus(last) !== null ? runId : null;
+      workingByRowRef.current = { runId, read: true, released: false };
       setStreaming(true);
     }
     // NOT an `else` to the branch above, and the one case where the two
@@ -2467,6 +2563,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // at another one, so the queue is owed its send. While the run is
       // still `running` and not HELD nothing is sent — Steer is the only
       // way into a live turn.
+      if (workingByRowRef.current?.runId === runId) {
+        workingByRowRef.current.released = true;
+      }
       drainQueueRef.current(runId);
     }
   };
@@ -2669,6 +2768,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       sawTerminalRef.current = false;
       sawLiveTerminalRef.current = false;
       liveTurnEndedRef.current = false;
+      workingPastEndRef.current = null;
+      workingByRowRef.current = null;
       pendingScrollRef.current = true;
       setActiveRunId(runId);
       setRestoredRunId(cached === undefined ? null : runId);
@@ -3217,6 +3318,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // until its last row has landed.
       if (event.runId === activeRunIdRef.current && status !== null) {
         workingUnknownRef.current = null;
+        workingByRowRef.current = null;
         if (status === 'running') {
           setStreaming(true);
         }
@@ -3240,18 +3342,12 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // to end it, so without it Stop stays up and the queue waits for good.
       if (
         event.runId === activeRunIdRef.current &&
-        event.noTerminalItem === true &&
+        (event.noTerminalItem === true ||
+          workingPastEndRef.current === event.runId) &&
         status !== null &&
         isSettledRunStatus(status)
       ) {
-        setStreaming(false);
-        onTurnEndRef?.current(event.runId);
-        if (
-          queueReleasedBy(event.runId, status) &&
-          hasQueuedMessages(event.runId)
-        ) {
-          drainQueueRef.current(event.runId);
-        }
+        endWorking(event.runId, status);
       }
       // A queue in a thread the user is NOT looking at is released HERE, and
       // nowhere else. Live items are delivered to the run's own room and the

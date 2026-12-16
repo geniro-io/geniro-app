@@ -1,7 +1,7 @@
 import { CodeBlock } from '../components/ui/code-block';
 import { DiffView } from './diff-view';
 import { PathText } from './path-text';
-import { shortenPath, type ToolBody } from './tool-render';
+import type { ToolBody } from './tool-render';
 
 /**
  * One rendering of a {@link ToolBody} — a captioned diff, or a highlighted code
@@ -27,7 +27,7 @@ export function ToolBodyView({
           <div
             title={body.caption}
             className="truncate font-mono text-xs text-muted-foreground">
-            <PathText text={shortenPath(body.caption)} />
+            <PathText text={body.caption} />
           </div>
         ) : null}
         <DiffView

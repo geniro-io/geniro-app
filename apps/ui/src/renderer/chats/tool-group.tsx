@@ -16,7 +16,6 @@ import { ToolCallIcon, ToolOperationIcon, toolRowAccent } from './tool-icon';
 import { liftedToolElementOf, ToolPairElementView } from './tool-pair-element';
 import {
   formatToolName,
-  shortenPath,
   titleNamesPath,
   titleSays,
   type ToolBody,
@@ -114,9 +113,13 @@ function lineChanges(
 const TOOL_NAME_CLASS = 'min-w-0 truncate';
 const SHARED_NAME_CLASS = 'max-w-[70%]';
 
+// A path row takes the whole path: shortened first, it would be cut twice.
 function ToolName({ name }: { name: string }): React.JSX.Element {
-  const shown = formatToolName(name);
-  return titleNamesPath(name) ? <PathText text={shown} /> : <>{shown}</>;
+  return titleNamesPath(name) ? (
+    <PathText text={name} />
+  ) : (
+    <>{formatToolName(name)}</>
+  );
 }
 
 /** A tool row's result, as far as the call itself states it; null when it does not. */
@@ -334,7 +337,7 @@ function FileChangeBlock({
         <span
           className="min-w-0 flex-1 truncate font-mono"
           title={beside === '' ? undefined : beside}>
-          <PathText text={shortenPath(beside)} />
+          <PathText text={beside} />
         </span>
         {outcome?.kind === 'changed' ? (
           <span

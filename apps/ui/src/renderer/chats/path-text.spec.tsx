@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { PathText } from './path-text';
 import { ToolBodyView } from './tool-body-view';
-import { shortenPath } from './tool-render';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -65,7 +64,7 @@ describe('PathText', () => {
     expect(container.textContent).toBe('Read File');
   });
 
-  it('keeps the file name of a diff’s caption', () => {
+  it('keeps the file name of a diff’s caption, given the whole path to cut once', () => {
     const path =
       '/Users/dev/Projects/acme/apps/web/src/features/case/panel.tsx';
     act(() =>
@@ -77,6 +76,6 @@ describe('PathText', () => {
     );
 
     expect(tail()?.textContent).toBe('/panel.tsx');
-    expect(tail()?.parentElement?.textContent).toBe(shortenPath(path));
+    expect(tail()?.parentElement?.textContent).toBe(path);
   });
 });

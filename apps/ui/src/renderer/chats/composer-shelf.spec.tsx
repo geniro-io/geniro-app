@@ -1677,7 +1677,11 @@ describe('TeamNotesChip', () => {
   });
 
   it('counts the notes that stand of all, and lists only those', () => {
-    mount([note(9), { ...note(4), supersededBy: 9 }, note(2)]);
+    mount([
+      { ...note(9), subject: 'ticket:SHOP-4' },
+      { ...note(4), supersededBy: 9 },
+      note(2),
+    ]);
     const trigger = container.querySelector('[data-slot="team-notes"] button')!;
     expect(trigger.textContent).toBe('2 of 3');
     expect(trigger.getAttribute('title')).toBe(
@@ -1689,6 +1693,7 @@ describe('TeamNotesChip', () => {
       .filter((text) => text.includes('Engineer · Call 2'));
     expect(listed).toHaveLength(2);
     expect(listed.join()).not.toContain('note 4');
+    expect(listed[0]).toContain('SHOP-4');
   });
 
   it('opens all notes on no note from its panel, and no longer sends the reader to the agents panel', () => {

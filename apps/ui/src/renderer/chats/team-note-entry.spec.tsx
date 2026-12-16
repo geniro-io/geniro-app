@@ -36,9 +36,9 @@ describe('TeamNoteEntry', () => {
   it('puts the kind, subject, author and time on one meta line above the text, with the actions under it', () => {
     mount(
       <TeamNoteEntry
-        note={note()}
+        note={note({ subject: 'pr:acme/web#971' })}
         author="Nick Fury · Manager"
-        subject="PR #971"
+        subjectLabel="PR #971"
         selected
         onSelect={() => {}}
         onJump={() => {}}

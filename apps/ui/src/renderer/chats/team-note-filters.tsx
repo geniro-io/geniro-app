@@ -169,7 +169,7 @@ export function TeamNotesFilter({
     groups.push({ items: [{ value: CLEAR, label: 'Clear filters' }] });
   }
   return (
-    <span className="relative inline-flex">
+    <span className="relative inline-flex shrink-0">
       <Chip
         asChild
         interactive

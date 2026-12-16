@@ -165,9 +165,9 @@ function TeamNotesSection({
         aria-label="Team notes"
         className="flex min-h-0 flex-1 flex-col gap-2">
         <div className="flex min-w-0 items-center justify-between gap-2">
-          <h3 className="m-0 flex items-baseline gap-2 type-group-title">
+          <h3 className="m-0 flex min-w-0 items-baseline gap-2 type-group-title whitespace-nowrap">
             Team notes
-            <span className="type-meta font-normal text-hint tabular-nums">
+            <span className="min-w-0 truncate type-meta font-normal text-hint tabular-nums">
               {active === total ? figure : `${figure} current`}
               {narrowed ? ` · ${matching.length} shown` : null}
             </span>
@@ -196,7 +196,7 @@ function TeamNotesSection({
             size="sm"
             data-slot="team-notes-replaced"
             aria-pressed={showReplaced}
-            className="self-start"
+            className="self-start max-sm:h-touch"
             onClick={() => setShowReplaced(!showReplaced)}>
             {showReplaced
               ? `Hide ${total - active} replaced`
@@ -219,7 +219,7 @@ function TeamNotesSection({
                 key={note.seq}
                 note={note}
                 author={teamNoteAuthor(note, agentName)}
-                subject={subjectOf(note)}
+                subjectLabel={subjectOf(note)}
                 selected={note.seq === selected}
                 onSelect={select}
                 onJump={onJump}

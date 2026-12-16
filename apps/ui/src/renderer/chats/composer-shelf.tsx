@@ -82,7 +82,8 @@ import {
 import type { AgentTaskRow } from './task-payload';
 import { teamNoteAuthor } from './team-note-author';
 import { isActiveTeamNote, teamNoteCount } from './team-note-count';
-import { TeamNoteKindBadge } from './team-note-kind';
+import { TeamNoteKindBadge, TeamNoteSubjectTag } from './team-note-kind';
+import { teamNoteSubjectLabels } from './team-note-subject';
 import { waitingMessageReasonWords } from './thread-message-payload';
 import { ThreadUiMemoryContext, useThreadFlag } from './thread-ui-memory';
 import type { WorkflowEntry } from './transcript-groups';
@@ -1067,6 +1068,7 @@ export function TeamNotesChip({
   }
   const count = teamNoteCount(notes);
   const current = notes.filter(isActiveTeamNote);
+  const subjectLabels = teamNoteSubjectLabels(notes);
   return (
     <HoverPopover
       slot="team-notes"
@@ -1105,6 +1107,12 @@ export function TeamNotesChip({
                     <span className="flex min-w-0 items-center gap-1.5">
                       <span className="truncate font-medium">{author}</span>
                       <TeamNoteKindBadge kind={note.kind} />
+                      {note.subject === null ? null : (
+                        <TeamNoteSubjectTag
+                          subject={note.subject}
+                          label={subjectLabels.get(note.subject) ?? null}
+                        />
+                      )}
                       <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
                         {formatRelativeTime(note.createdAt)}
                       </span>

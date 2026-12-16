@@ -249,8 +249,8 @@ describe('NotesBody — team notes', () => {
   it('marks a superseded note as such in its heading', () => {
     mount();
     press('Show 1 replaced');
-    expect(heading(4).textContent).toContain('superseded');
-    expect(heading(7).textContent).not.toContain('superseded');
+    expect(heading(4).textContent).toContain('replaced');
+    expect(heading(7).textContent).not.toContain('replaced');
   });
 
   it('opens on a superseded note though the rest are left out, and moves to the one replacing it and back, clearing a search that hides it', () => {

@@ -6,6 +6,7 @@ import { getLoadablePath } from 'sqlite-vec';
 
 import {
   type ChatScore,
+  DOCUMENT_SOURCES,
   type DocumentSource,
   EMBEDDING_CHAT_MIN_SIMILARITY,
   EMBEDDING_DIM,
@@ -16,6 +17,7 @@ import {
   type EmbeddingsDatabase,
   type EmbeddingSource,
   type SourceScore,
+  TEAM_NOTES_SOURCE,
 } from '../embeddings.types';
 import { kyselyOverNodeSqlite } from './node-sqlite-dialect';
 
@@ -406,6 +408,14 @@ export class EmbeddingStore {
       deleted += await this.deleteChatRows(this.db, { runIds: ids });
     }
     await this.noteChatDeletions(deleted);
+    for (const runId of runIds) {
+      const notes = await this.db
+        .deleteFrom('vectors')
+        .where('source', '=', TEAM_NOTES_SOURCE)
+        .where('source_id', 'like', `${runId}/%`)
+        .executeTakeFirst();
+      deleted += Number(notes.numDeletedRows);
+    }
     return deleted;
   }
 
@@ -416,25 +426,39 @@ export class EmbeddingStore {
       .select('run_id')
       .distinct()
       .execute();
-    const gone = present
-      .map((row) => row.run_id)
-      .filter((runId) => !keep.has(runId));
+    const noted = await this.db
+      .selectFrom('vectors')
+      .select('source_id')
+      .where('source', '=', TEAM_NOTES_SOURCE)
+      .distinct()
+      .execute();
+    const gone = [
+      ...new Set([
+        ...present.map((row) => row.run_id),
+        ...noted.map((row) => row.source_id.split('/')[0]!),
+      ]),
+    ].filter((runId) => !keep.has(runId));
     return gone.length === 0 ? 0 : this.deleteRuns(gone);
   }
 
   /** Every vector of one source; for chats, their walk cursors too, so switching chats back on walks the history again. */
   async dropSource(source: EmbeddingSource): Promise<number> {
     if (source !== 'chats') {
-      const result = await this.db
-        .deleteFrom('vectors')
-        .where('source', '=', source)
-        .executeTakeFirst();
-      return Number(result.numDeletedRows);
+      return this.dropVectors(source);
     }
+    await this.dropVectors(TEAM_NOTES_SOURCE);
     const deleted = await this.deleteChatRows(this.db, {});
     await this.db.deleteFrom('meta').where('key', 'like', 'chats:%').execute();
     await this.noteChatDeletions(deleted);
     return deleted;
+  }
+
+  private async dropVectors(source: DocumentSource): Promise<number> {
+    const result = await this.db
+      .deleteFrom('vectors')
+      .where('source', '=', source)
+      .executeTakeFirst();
+    return Number(result.numDeletedRows);
   }
 
   async deleteChatsBefore(createdBefore: number): Promise<number> {
@@ -561,7 +585,7 @@ export class EmbeddingStore {
     if (queued.length === 0) {
       return;
     }
-    for (const source of ['memory', 'knowledge'] as const) {
+    for (const source of DOCUMENT_SOURCES) {
       const ids = queued
         .filter((row) => row.source === source && row.source_id !== null)
         .map((row) => row.source_id as string);

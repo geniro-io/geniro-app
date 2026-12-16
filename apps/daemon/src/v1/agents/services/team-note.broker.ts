@@ -22,10 +22,20 @@ import {
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { KeyedChain } from '../utils/keyed-chain';
-import type { PullRequestIdentity } from '../utils/pull-request-ref';
 import { originFields } from '../utils/row-origin';
 import { foldTeamNotes } from '../utils/team-note-fold';
 import { orderForTask } from '../utils/team-note-order';
+import { searchTeamNotes } from '../utils/team-note-search';
+import {
+  pullRequestsOfNotes,
+  standsNow,
+  withSettledPointers,
+} from '../utils/team-note-settled';
+import {
+  type RunPullRequestRow,
+  teamNotesSheet,
+  teamNotesSheetText,
+} from '../utils/team-note-sheet';
 import {
   readTeamNoteSubject,
   replacesSubject,
@@ -33,6 +43,8 @@ import {
   taskSubjects,
 } from '../utils/team-note-subject';
 import { HostSinkBroker, type HostSinkUnavailable } from './host-sink.broker';
+import { PullRequestStandings } from './pull-request-standings';
+import { TeamNoteEmbeddingSource } from './team-note-embedding-source.service';
 
 /** The conversation behind a call: who writes a note, and who reads them. */
 export interface TeamNoteWriter {
@@ -60,7 +72,7 @@ export interface TeamNoteSink {
   writer(caller: string): TeamNoteWriter;
   agentName(memberId: string): string;
   /** The run's pull requests, opened and touched: whose `pr:971` a bare number is. */
-  pullRequests(): Promise<readonly PullRequestIdentity[]>;
+  pullRequests(): Promise<readonly RunPullRequestRow[]>;
 }
 
 /** A pointer that names a subject, as the replacement rule needs it. */
@@ -83,6 +95,8 @@ interface RunNoteIndex {
    * replacement is the note to read, so it never counts as unread.
    */
   superseded: Set<number>;
+  /** Pointers whose pull request had ended when the notes were last read: left out like a superseded note. */
+  settled: Set<number>;
 }
 
 /** A per-note allowance for what a reply prints around the text. */
@@ -92,6 +106,7 @@ const UNREAD_QUERY: TeamNotesQuery = {
   kinds: [],
   author: null,
   subject: null,
+  query: null,
   since: null,
   before: null,
   limit: TEAM_NOTES_MAX_LIMIT,
@@ -176,12 +191,16 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
   private readonly shown = new Map<string, Map<string, Set<number>>>();
   /** Per run, per author key: the session id its CLI last reported. */
   private readonly sessions = new Map<string, Map<string, string>>();
+  /** Per run, the author keys whose context holds the sheet of where things are. */
+  private readonly sheetShown = new Map<string, Set<string>>();
   /** Per run, the tail of its write chain. */
   private readonly writes = new KeyedChain();
 
   constructor(
     private readonly em: EntityManager,
     private readonly itemDao: ItemDao,
+    private readonly standings: PullRequestStandings,
+    private readonly meaning: TeamNoteEmbeddingSource,
   ) {
     super();
   }
@@ -193,11 +212,22 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
 
   /**
    * Load the run's note index ahead of the first unread figure — the figure
-   * is read synchronously on wake paths, and reads 0 until this settles.
+   * is read synchronously on wake paths, and reads 0 until this settles. With
+   * a member whose sink stands, the pull requests the notes name are asked for
+   * now, so the pass's first sheet can say where they stand.
    */
-  async prime(runId: string): Promise<void> {
+  async prime(runId: string, memberId?: string): Promise<void> {
     try {
-      await this.indexOf(runId);
+      const index = await this.indexOf(runId);
+      this.meaning.keep(
+        runId,
+        [...index.seqs].filter((seq) => !index.superseded.has(seq)),
+      );
+      const sink =
+        memberId === undefined ? undefined : this.sinkOf(runId, memberId);
+      if (sink !== undefined && index.seqs.size > 0) {
+        await this.notesNow(runId, sink);
+      }
     } catch (err) {
       this.loadLog.warn(
         `run ${runId} could not load its team notes: ${err instanceof Error ? err.message : String(err)}`,
@@ -260,6 +290,47 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
     );
   }
 
+  /**
+   * The sheet of where things are, for a turn that opens a context holding
+   * none: null once that conversation's context has one, and when there is
+   * nothing to say. Counts as held only after {@link markSheetShown}.
+   */
+  async sheetFor(
+    runId: string,
+    memberId: string,
+    caller: string,
+    prompt: string,
+  ): Promise<string | null> {
+    const sink = this.sinkOf(runId, memberId);
+    if (sink === undefined) {
+      return null;
+    }
+    const writer = sink.writer(caller);
+    if (
+      this.sheetShown
+        .get(runId)
+        ?.has(authorKey(writer.memberId, writer.conversationId)) === true
+    ) {
+      return null;
+    }
+    const { notes, pullRequests } = await this.notesNow(runId, sink);
+    return this.sheetText(
+      notes,
+      pullRequests,
+      sink,
+      taskSubjects(prompt, notes, pullRequests),
+    );
+  }
+
+  markSheetShown(
+    runId: string,
+    writer: { memberId: string; conversationId: string | null },
+  ): void {
+    const shown = this.sheetShown.get(runId) ?? new Set();
+    shown.add(authorKey(writer.memberId, writer.conversationId));
+    this.sheetShown.set(runId, shown);
+  }
+
   /** The notes `seqs` reached this conversation outside a `team_notes` reply. */
   markShown(
     runId: string,
@@ -295,7 +366,18 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
     );
   }
 
-  /** A conversation's context was reset: its next no-filter read shows every note it did not write. */
+  /** A conversation's context was compacted or replaced: it holds neither the notes it was shown nor the sheet. */
+  contextReset(
+    runId: string,
+    writer: { memberId: string; conversationId: string | null },
+  ): void {
+    this.forgetShown(runId, writer);
+    this.sheetShown
+      .get(runId)
+      ?.delete(authorKey(writer.memberId, writer.conversationId));
+  }
+
+  /** What a conversation read may not have reached it: its next no-filter read shows every note it did not write. */
   forgetShown(
     runId: string,
     writer: { memberId: string; conversationId: string | null },
@@ -324,7 +406,7 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
     const previous = bySession.get(author);
     bySession.set(author, sessionId);
     if (previous !== undefined && previous !== sessionId) {
-      this.forgetShown(runId, writer);
+      this.contextReset(runId, writer);
     }
   }
 
@@ -333,6 +415,7 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
     this.loading.delete(runId);
     this.shown.delete(runId);
     this.sessions.delete(runId);
+    this.sheetShown.delete(runId);
     this.writes.forget(runId);
   }
 
@@ -405,6 +488,7 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
       ...originFields(origin),
     };
     const item = await sink.persistItem(memberId, 'team_note', null, payload);
+    this.meaning.keep(runId, [item.seq]);
     const author = authorKey(writer.memberId, writer.conversationId);
     index.seqs.add(item.seq);
     index.notes.push({ seq: item.seq, author });
@@ -437,7 +521,7 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
     index: RunNoteIndex,
     memberId: string,
     subject: string,
-    pullRequests: readonly PullRequestIdentity[],
+    pullRequests: readonly RunPullRequestRow[],
   ): number | null {
     return (
       index.pointers.findLast(
@@ -461,14 +545,9 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
     brief: string,
     sink: TeamNoteSink,
   ): Promise<TeamNotesBrief> {
-    const { matching, author, ...facts } = await this.select(
-      runId,
-      caller,
-      UNREAD_QUERY,
-      sink,
-    );
-    const pullRequests = matching.length === 0 ? [] : await sink.pullRequests();
-    const named = taskSubjects(brief, matching, pullRequests);
+    const { matching, author, notes, pullRequests, ...facts } =
+      await this.select(runId, caller, UNREAD_QUERY, sink);
+    const named = taskSubjects(brief, notes, pullRequests);
     const subjectsBySeq = new Map(
       matching.map((note) => [
         note.seq,
@@ -500,6 +579,7 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
       ...facts,
       taskSubjects: named.filter((subject) => unreadAbout.has(subject)),
       taskRemaining: [...left].map(([subject, count]) => ({ subject, count })),
+      sheet: this.sheetText(notes, pullRequests, sink, named, shownSeqs),
     };
   }
 
@@ -509,12 +589,8 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
     query: TeamNotesQuery,
     sink: TeamNoteSink,
   ): Promise<TeamNotesReadOutcome> {
-    const { matching, author, ...facts } = await this.select(
-      runId,
-      caller,
-      query,
-      sink,
-    );
+    const { matching, author, notes, pullRequests, ...facts } =
+      await this.select(runId, caller, query, sink);
     const shown = fitted(matching, query.limit, TOOL_READ);
     const seen = this.shownTo(runId, author);
     for (const note of shown) {
@@ -525,10 +601,65 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
       status: 'read',
       notes: this.entries(shown, sink),
       olderRemaining,
-      nextBefore: olderRemaining > 0 ? (shown.at(-1)?.seq ?? null) : null,
+      nextBefore:
+        olderRemaining > 0 && query.query === null
+          ? (shown.at(-1)?.seq ?? null)
+          : null,
       unread: this.unreadIn(await this.indexOf(runId), runId, author),
       ...facts,
+      sheet:
+        query.unreadOnly && shown.length === 0
+          ? this.sheetText(notes, pullRequests, sink, [])
+          : null,
     };
+  }
+
+  private sheetText(
+    notes: readonly TeamNote[],
+    pullRequests: readonly RunPullRequestRow[],
+    sink: TeamNoteSink,
+    subjects: readonly string[],
+    quoted: ReadonlySet<number> = new Set(),
+  ): string | null {
+    return teamNotesSheetText(
+      teamNotesSheet(notes, pullRequests, (row) => this.standings.of(row)),
+      {
+        agentName: (memberId) => sink.agentName(memberId),
+        taskSubjects: subjects,
+        quoted,
+        now: Date.now(),
+      },
+    );
+  }
+
+  /**
+   * Every note of the run as it stands now, oldest first, and the run's pull
+   * requests. Asks for the state of each pull request they name, and keeps
+   * the index's settled set, which the synchronous unread figure reads.
+   */
+  private async notesNow(
+    runId: string,
+    sink: TeamNoteSink,
+  ): Promise<{
+    notes: TeamNote[];
+    pullRequests: readonly RunPullRequestRow[];
+  }> {
+    const index = await this.indexOf(runId);
+    const written = foldTeamNotes(
+      await this.itemDao.teamNoteRows(runId, this.em.fork()),
+    );
+    const pullRequests = await sink.pullRequests();
+    this.standings.watch([
+      ...pullRequests,
+      ...pullRequestsOfNotes(written, pullRequests),
+    ]);
+    const notes = withSettledPointers(written, pullRequests, (row) =>
+      this.standings.of(row),
+    );
+    index.settled = new Set(
+      notes.filter((note) => note.settled !== null).map((note) => note.seq),
+    );
+    return { notes, pullRequests };
   }
 
   private entries(
@@ -541,54 +672,82 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
     }));
   }
 
-  /** Every note a query matches for the reading conversation, newest first. */
+  /** Every note a query matches for the reading conversation: newest first, a word search's best match first. */
   private async select(
     runId: string,
     caller: string,
     query: TeamNotesQuery,
     sink: TeamNoteSink,
-  ): Promise<{
-    matching: TeamNote[];
-    author: string;
-    unreadOnly: boolean;
-    seenLeftOut: number;
-  }> {
+  ): Promise<
+    Pick<
+      TeamNotesReadOutcome,
+      'unreadOnly' | 'seenLeftOut' | 'hidden' | 'matched'
+    > & {
+      matching: TeamNote[];
+      author: string;
+      notes: TeamNote[];
+      pullRequests: readonly RunPullRequestRow[];
+    }
+  > {
     const writer = sink.writer(caller);
     const author = authorKey(writer.memberId, writer.conversationId);
-    await this.indexOf(runId);
+    const { notes, pullRequests } = await this.notesNow(runId, sink);
     const wanted = query.author?.trim().toLowerCase() ?? null;
-    const about =
-      query.subject === null
-        ? null
-        : { subject: query.subject, pullRequests: await sink.pullRequests() };
     const seen = this.shownTo(runId, author);
-    const found = foldTeamNotes(
-      await this.itemDao.teamNoteRows(runId, this.em.fork()),
-    ).filter(
+    const narrowed = notes.filter(
       (note) =>
-        (query.includeSuperseded || note.supersededBy === null) &&
         (query.kinds.length === 0 || query.kinds.includes(note.kind)) &&
         (query.since === null || note.seq > query.since) &&
         (query.before === null || note.seq < query.before) &&
         (wanted === null ||
           note.memberId.toLowerCase() === wanted ||
           sink.agentName(note.memberId).toLowerCase() === wanted) &&
-        (about === null ||
-          subjectsOfNote(note, [about.subject], about.pullRequests).length > 0),
+        (query.subject === null ||
+          subjectsOfNote(note, [query.subject], pullRequests).length > 0),
     );
-    const matching = found
-      .filter(
-        (note) =>
-          !query.unreadOnly ||
-          (authorKey(note.memberId, note.conversationId) !== author &&
-            !seen.has(note.seq)),
-      )
-      .reverse();
+    const shows = (note: TeamNote): boolean =>
+      query.includeSuperseded || standsNow(note);
+    const listed = narrowed.filter(shows);
+    const unlisted = narrowed.filter((note) => !shows(note));
+    const words = query.query;
+    const authorOf = (note: TeamNote): string => sink.agentName(note.memberId);
+    const { found, matched } =
+      words === null
+        ? { found: listed.toReversed(), matched: null }
+        : searchTeamNotes(
+            listed,
+            words,
+            authorOf,
+            await this.meaning.nearest(
+              runId,
+              words,
+              listed.map((note) => note.seq),
+            ),
+          );
+    const unlistedFound =
+      words === null ? null : searchTeamNotes(unlisted, words, authorOf);
+    const hidden =
+      unlistedFound === null
+        ? unlisted
+        : unlistedFound.matched === 'every-word'
+          ? unlistedFound.found
+          : [];
+    const matching = found.filter(
+      (note) =>
+        !query.unreadOnly ||
+        (authorKey(note.memberId, note.conversationId) !== author &&
+          !seen.has(note.seq)),
+    );
+    const replaced = hidden.filter((note) => note.supersededBy !== null).length;
     return {
       matching,
       author,
+      notes,
+      pullRequests,
+      matched,
       unreadOnly: query.unreadOnly,
       seenLeftOut: found.length - matching.length,
+      hidden: { replaced, settled: hidden.length - replaced },
     };
   }
 
@@ -599,6 +758,7 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
       if (
         note.author !== author &&
         !index.superseded.has(note.seq) &&
+        !index.settled.has(note.seq) &&
         seen?.has(note.seq) !== true
       ) {
         unread += 1;
@@ -650,6 +810,7 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
             ? [{ seq, memberId, subject }]
             : [],
         ),
+        settled: new Set(),
         subjects: new Set(
           notes.flatMap(({ subject }) => (subject === null ? [] : [subject])),
         ),

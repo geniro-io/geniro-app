@@ -286,7 +286,6 @@ import {
   type ConversationSpend,
   readPolledSpendLedger,
 } from '../../agents/utils/polled-spend-ledger';
-import { readRunPullRequests } from '../../agents/utils/pull-request-capture';
 import { resolveValidConfigDir } from '../../agents/utils/resolve-config-dir';
 import { resolveValidCwd } from '../../agents/utils/resolve-cwd';
 import { originFields } from '../../agents/utils/row-origin';
@@ -297,6 +296,7 @@ import {
   chatTeamIdOf,
   type TeamRun,
 } from '../../agents/utils/run-kind';
+import { runPullRequestRows } from '../../agents/utils/run-pull-request-rows';
 import {
   readPersistedResetWakes,
   resetWakesWire,
@@ -685,6 +685,8 @@ async function approvalSupportByKind(
 interface CallOpeningContext {
   text: string;
   noteSeqs: number[];
+  /** Whether `text` holds the sheet of where things are. */
+  sheet: boolean;
 }
 
 interface ParkedLeadTurn {
@@ -3938,6 +3940,26 @@ export class TeamExecutorService
     return loaded === null ? null : stageNotice(loaded.stages, loaded.progress);
   }
 
+  /** Where things are now, for a turn whose conversation holds no sheet yet; null when it has one or there is nothing to say. */
+  private async notesSheetOf(
+    runId: string,
+    memberId: string,
+    caller: string,
+    prompt: string,
+  ): Promise<string | null> {
+    try {
+      return (
+        (await this.teamNotes?.sheetFor(runId, memberId, caller, prompt)) ??
+        null
+      );
+    } catch (err) {
+      this.logger.warn(
+        `team run ${runId} could not read where things are for ${memberId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    }
+  }
+
   /**
    * What a call's opening message carries after its brief, so the callee
    * starts without a `team_notes` or `memory_search` round trip: the notes
@@ -3963,6 +3985,9 @@ export class TeamExecutorService
         parts.push(text);
         noteSeqs = notes.notes.map((note) => note.seq);
       }
+      if (notes.sheet !== null) {
+        parts.push(notes.sheet);
+      }
     }
     if (newConversation) {
       try {
@@ -3976,7 +4001,13 @@ export class TeamExecutorService
         );
       }
     }
-    return parts.length === 0 ? null : { text: parts.join('\n\n'), noteSeqs };
+    return parts.length === 0
+      ? null
+      : {
+          text: parts.join('\n\n'),
+          noteSeqs,
+          sheet: notes?.status === 'read' && notes.sheet !== null,
+        };
   }
 
   /**
@@ -4299,16 +4330,13 @@ export class TeamExecutorService
               runId,
               this.em.fork(),
             );
-            return [
-              ...readRunPullRequests(run?.pullRequests),
-              ...readRunPullRequests(run?.touchedPullRequests),
-            ];
+            return runPullRequestRows(run);
           },
         }),
       );
     }
     this.teamNoteDisposers.set(runId, disposers);
-    void broker.prime(runId);
+    void broker.prime(runId, hostToolNodes[0]?.id);
   }
 
   /**
@@ -7672,7 +7700,7 @@ export class TeamExecutorService
           event.phase === 'finished' &&
           event.parentToolUseId === undefined
         ) {
-          this.teamNotes?.forgetShown(runId, noteConversation);
+          this.teamNotes?.contextReset(runId, noteConversation);
         }
       };
       const forgetNoteReadsLeftOpen = (): void => {
@@ -7690,6 +7718,11 @@ export class TeamExecutorService
         : null;
       const stageLine =
         plainTurn && stageMap !== null ? await this.stageNoticeOf(runId) : null;
+      // A call's opening notes carry the sheet themselves.
+      const notesSheet =
+        plainTurn && !callContext?.opening
+          ? await this.notesSheetOf(runId, node.id, caller, prompt)
+          : null;
       let deliveryNoticeAcknowledged = false;
       const threadMessages =
         plainTurn && callContext === undefined && leadIds.has(node.id)
@@ -8139,6 +8172,9 @@ export class TeamExecutorService
       const openingContext = plainTurn ? (callContext?.opening ?? null) : null;
       let openingNotesShown = false;
       const markOpeningNotesShown = (): void => {
+        if (notesSheet !== null || openingContext?.sheet === true) {
+          this.teamNotes?.markSheetShown(runId, noteConversation);
+        }
         if (openingContext !== null && openingContext.noteSeqs.length > 0) {
           this.teamNotes?.markShown(
             runId,
@@ -8160,6 +8196,7 @@ export class TeamExecutorService
             deliveryNotice?.prompt ?? null,
             prompt,
             openingContext?.text ?? null,
+            notesSheet,
             threadMessages.length === 0
               ? null
               : threadMessagesPrompt(threadMessages),
@@ -8488,7 +8525,11 @@ export class TeamExecutorService
             return;
           }
           // Session creation alone does not mean the CLI took its prompt.
-          if (openingContext !== null && !openingNotesShown && promptTaken) {
+          if (
+            (openingContext !== null || notesSheet !== null) &&
+            !openingNotesShown &&
+            promptTaken
+          ) {
             openingNotesShown = true;
             markOpeningNotesShown();
           }

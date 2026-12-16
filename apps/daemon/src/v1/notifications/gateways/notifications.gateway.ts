@@ -28,6 +28,7 @@ import {
   CardReportsService,
 } from '../../agents/services/card-reports.service';
 import { PartialStreamService } from '../../agents/services/partial-stream.service';
+import { PullRequestStandings } from '../../agents/services/pull-request-standings';
 import { ResourceAlertEventBus } from '../../agents/services/resource-alert-events.bus';
 import { SubagentRecoveryService } from '../../agents/services/subagent-recovery.service';
 import {
@@ -210,6 +211,7 @@ export class NotificationsGateway
   private teamLibrarySubscription?: Subscription;
   private resourceAlertSubscription?: Subscription;
   private stopSignInsChanged?: () => void;
+  private stopStandingsChanged?: () => void;
   /**
    * Debug fan-out failures, counted rather than logged.
    *
@@ -247,6 +249,7 @@ export class NotificationsGateway
     @Optional() private readonly mcpRegistry?: McpRegistryEventBus,
     @Optional() private readonly accountSignIns?: AccountSignIns,
     @Optional() private readonly teamLibrary?: TeamLibraryEventBus,
+    @Optional() private readonly pullRequestStandings?: PullRequestStandings,
   ) {}
 
   afterInit(server: Server): void {
@@ -702,6 +705,20 @@ export class NotificationsGateway
         );
       }
     });
+    // No payload: an open team thread re-reads its notes, whose sheet and
+    // settled pointers these decide.
+    //
+    // TWIN PARSER: `onPullRequestStandingsChanged` in
+    // apps/ui/src/renderer/daemon-client.ts listens for this event name.
+    this.stopStandingsChanged = this.pullRequestStandings?.onChanged(() => {
+      try {
+        server.emit('pull_request_standings_changed', {});
+      } catch (err) {
+        this.logger.error(
+          `failed to broadcast pull_request_standings_changed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    });
     this.usageSubscription = this.usage.all().subscribe({
       next: (event) => {
         try {
@@ -772,6 +789,7 @@ export class NotificationsGateway
     this.changedSubscription?.unsubscribe();
     this.groupsSubscription?.unsubscribe();
     this.stopSignInsChanged?.();
+    this.stopStandingsChanged?.();
     this.debugSubscription?.unsubscribe();
     this.usageSubscription?.unsubscribe();
   }

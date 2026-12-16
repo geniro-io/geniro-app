@@ -4107,7 +4107,6 @@ describe('AcpSession — compacting inside a running turn', () => {
           preTokens: 720_000,
         }),
         { type: 'notice', origin: 'cli', message: 'NOTES: step one done' },
-        { type: 'session', sessionId: 's-2' },
       ]),
     );
     const goesOn = prompts(h)[2];
@@ -4116,7 +4115,10 @@ describe('AcpSession — compacting inside a running turn', () => {
     expect(goesOn?.text).toContain(BASE_INPUT.prompt);
     expect(goesOn?.text).toContain(hostBlock('be careful'));
 
-    h.feed(chunk('agent_message_chunk', 'All done'));
+    expect(h.feed(chunk('agent_message_chunk', 'All done'))).toContainEqual({
+      type: 'session',
+      sessionId: 's-2',
+    });
     const ended = h.feed({ id: 6, result: { stopReason: 'end_turn' } });
     expect(ended).toContainEqual(
       expect.objectContaining({
@@ -4288,6 +4290,61 @@ describe('AcpSession — compacting inside a running turn', () => {
     expect(h.feed({ id: 5, result: { sessionId: 's-2' } })).toEqual([]);
     expect(prompts(h)).toHaveLength(2);
     expect(h.driver.sessionId).toBe('s-1');
+  });
+
+  it('goes back to the old session when the new one is stopped before the agent saved it', () => {
+    const h = running({
+      readContext: (sessionId) =>
+        sessionId === 's-2'
+          ? null
+          : { usedTokens: used, windowTokens: WINDOW, model: null },
+    });
+    stopped(h);
+    h.feed(chunk('agent_message_chunk', 'NOTES'));
+    h.feed({ id: 4, result: { stopReason: 'end_turn' } });
+    const events = [
+      ...h.feed({ id: 5, result: { sessionId: 's-2' } }),
+      ...h.feed(chunk('agent_thought_chunk', 'hm')),
+    ];
+    h.driver.buildInterruptPayload();
+    events.push(...h.feed({ id: 6, result: { stopReason: 'cancelled' } }));
+    expect(events).not.toContainEqual({ type: 'session', sessionId: 's-2' });
+
+    h.openTurn({ ...BASE_INPUT, prompt: 'go on' });
+    expect(prompts(h).at(-1)).toMatchObject({ sessionId: 's-1' });
+
+    expect(h.emitted).toContainEqual({ type: 'session', sessionId: 's-1' });
+  });
+
+  it('keeps the old session when a Stop lands while the new one is being set up', () => {
+    const h = running({
+      input: {
+        ...BASE_INPUT,
+        model: 'other',
+        autoCompact: { percent: 70, windowTokens: null },
+      },
+      promptAwaitsConfig: true,
+    });
+    const modelFrame = (): unknown => h.sentAll('session/set_model').at(-1)?.id;
+    h.feed({ id: modelFrame(), result: {} });
+    used = 720_000;
+    step(h, 't-1');
+    h.feed(chunk('agent_message_chunk', 'x'));
+    const ids = (): unknown => h.sent.at(-1)?.id;
+    h.feed({
+      id: h.sentAll('session/prompt')[0]?.id,
+      result: { stopReason: 'cancelled' },
+    });
+    h.feed(chunk('agent_message_chunk', 'NOTES'));
+    h.feed({ id: ids(), result: { stopReason: 'end_turn' } });
+    h.feed({ id: ids(), result: { sessionId: 's-2' } });
+    expect(h.sent.at(-1)?.method).toBe('session/set_model');
+
+    expect(h.driver.withdrawHeldPrompt()).toBe(true);
+    h.feed({ id: modelFrame(), result: {} });
+    expect(prompts(h)).toHaveLength(2);
+    h.openTurn({ ...BASE_INPUT, prompt: 'go on' });
+    expect(prompts(h).at(-1)).toMatchObject({ sessionId: 's-1' });
   });
 
   it('ends on a Stop pressed while the summary is being written', () => {

@@ -85,6 +85,20 @@ const DELEGATE_ENDING_POLL_MS = 5_000;
  */
 const DELEGATE_RECORD_MISS_LIMIT = 6;
 
+/** What of an {@link AcpSession} belongs to one conversation. */
+type ConversationState = Pick<
+  AcpSession,
+  | 'sessionId'
+  | 'deliveredInstructions'
+  | 'currentModelId'
+  | 'lastSessionReply'
+  | 'lastConfigReply'
+  | 'defaultModeId'
+  | 'currentModeId'
+  | 'contextBaseline'
+  | 'contextBaselineOwed'
+>;
+
 /**
  * ONE `cursor-agent acp`-style process, and the turns run on it.
  *
@@ -193,6 +207,14 @@ export class AcpSession implements TurnDriver {
   contextBaseline: number | null = null;
   /** A compaction opened this session: its first reading sets {@link contextBaseline}. */
   contextBaselineOwed = false;
+  /**
+   * The conversation a compaction inside a turn replaced, until the agent is
+   * seen to have SAVED the new one: cursor keeps a prompt only from its first
+   * checkpoint on, so a turn stopped or failed before that leaves the new
+   * session empty. The owner is told the new id on the same terms, and the next
+   * turn goes back to this one.
+   */
+  private replaced: ConversationState | null = null;
   /**
    * The mode the session started in — the agent's own default, from the
    * session reply's `modes.currentModeId`.
@@ -426,6 +448,10 @@ export class AcpSession implements TurnDriver {
    * and says the same thing to the user.
    */
   openTurn(io: TurnIo, input: AgentTurnInput): void {
+    if (this.replaced !== null) {
+      Object.assign(this, this.replaced);
+      this.replaced = null;
+    }
     this.io = io;
     this.turnCompleted = false;
     this.delegateWaiter = null;
@@ -539,6 +565,28 @@ export class AcpSession implements TurnDriver {
    */
   isCurrentTurn(turn: AcpTurnDriver): boolean {
     return this.turn === turn;
+  }
+
+  /** A new session is about to take this conversation over. */
+  holdReplaced(): void {
+    this.replaced = {
+      sessionId: this.sessionId,
+      deliveredInstructions: this.deliveredInstructions,
+      currentModelId: this.currentModelId,
+      lastSessionReply: this.lastSessionReply,
+      lastConfigReply: this.lastConfigReply,
+      defaultModeId: this.defaultModeId,
+      currentModeId: this.currentModeId,
+      contextBaseline: this.contextBaseline,
+      contextBaselineOwed: false,
+    };
+  }
+
+  /** The new session is saved — true the once, when there was one to let go. */
+  releaseReplaced(): boolean {
+    const held = this.replaced !== null;
+    this.replaced = null;
+    return held;
   }
 
   /** False once the process is known to be gone; true while it may be alive. */

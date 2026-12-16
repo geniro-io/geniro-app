@@ -1328,8 +1328,6 @@ export class AcpTurnDriver {
     preTokens: number | null;
     summary: string[];
   } | null = null;
-  /** The summary the new session's first prompt owes. */
-  private carriedSummary: string | null = null;
   /** What this turn asks for: its prompt, or the one a compaction goes on with. */
   private promptText: string;
   /** Messages the agent was given during this turn, in order. */
@@ -2058,14 +2056,14 @@ export class AcpTurnDriver {
       if (minted === null) {
         return this.abandonCompaction('the agent returned no new session');
       }
-      this.finishCompaction(events);
+      this.adoptCompactedSession();
     }
     // `session/new` mints an id; `session/load` returns none, because the id is
     // the one we just sent.
     this.session.sessionId =
       minted ?? this.options.input.resumeSessionId?.trim() ?? null;
     this.session.contextBaseline = null;
-    this.session.contextBaselineOwed = this.carriedSummary !== null;
+    this.session.contextBaselineOwed = this.compaction !== null;
     // What a successful load replayed is what the conversation holds; a fresh
     // session holds nothing, and this is null for one.
     this.session.deliveredInstructions = this.replayedInstructions;
@@ -2080,7 +2078,9 @@ export class AcpTurnDriver {
         },
       ];
     }
-    events.push({ type: 'session', sessionId: this.session.sessionId });
+    if (this.compaction === null) {
+      events.push({ type: 'session', sessionId: this.session.sessionId });
+    }
     // The mode the agent OPENED in, and therefore the one a later turn that
     // wants no particular mode has to ask to be put back into.
     const openedIn = asString(asRecord(root?.modes)?.currentModeId);
@@ -2233,8 +2233,7 @@ export class AcpTurnDriver {
     }
     this.conversationAtPrompt =
       this.readSavedConversation(Number.MAX_SAFE_INTEGER)?.messages ?? null;
-    const waiting =
-      this.carriedSummary === null ? [] : this.takeCarriedPrompt();
+    const waiting = this.compaction === null ? [] : this.takeCarriedPrompt();
     const id = this.session.sendRequest(
       ACP_AGENT_METHODS.sessionPrompt,
       {
@@ -2253,6 +2252,7 @@ export class AcpTurnDriver {
       if (this.promptInstructions !== null) {
         this.session.deliveredInstructions = this.promptInstructions;
       }
+      this.finishCompaction(events);
     } else {
       events.unshift(...this.dropped(waiting));
     }
@@ -2552,21 +2552,9 @@ export class AcpTurnDriver {
     return events;
   }
 
-  /** The new session is open: the old conversation and its figures are over. */
-  private finishCompaction(events: AgentEvent[]): void {
-    const summary = this.compaction?.summary.join('') ?? '';
-    events.push(
-      {
-        type: 'context_compacted',
-        phase: 'finished',
-        trigger: 'auto',
-        preTokens: this.compaction?.preTokens ?? null,
-        postTokens: null,
-      },
-      { type: 'notice', origin: 'cli', message: summary },
-    );
-    this.compaction = null;
-    this.carriedSummary = summary;
+  /** The new session is open: nothing of the old conversation describes it. */
+  private adoptCompactedSession(): void {
+    this.session.holdReplaced();
     this.replayedInstructions = null;
     this.session.resumed = false;
     this.session.currentModelId = null;
@@ -2575,6 +2563,32 @@ export class AcpTurnDriver {
     this.requestProgressed = false;
     this.unconsumedDelegates.clear();
     this.unseenCalls.length = 0;
+  }
+
+  /** The prompt that carries the summary is out: the compaction happened. */
+  private finishCompaction(events: AgentEvent[]): void {
+    if (this.compaction === null) {
+      return;
+    }
+    const { preTokens, summary } = this.compaction;
+    events.push(
+      {
+        type: 'context_compacted',
+        phase: 'finished',
+        trigger: 'auto',
+        preTokens,
+        postTokens: null,
+      },
+      { type: 'notice', origin: 'cli', message: summary.join('') },
+    );
+    this.compaction = null;
+  }
+
+  /** Tell the owner which conversation it holds, now that the agent saved it. */
+  private announceCompactedSession(events: AgentEvent[]): void {
+    if (this.session.sessionId !== null && this.session.releaseReplaced()) {
+      events.push({ type: 'session', sessionId: this.session.sessionId });
+    }
   }
 
   /**
@@ -2621,12 +2635,11 @@ export class AcpTurnDriver {
     const waiting = this.queuedFollowUps.splice(0);
     const texts = waiting.map((message) => message.text);
     this.promptText = compactionContinuationPrompt({
-      summary: this.carriedSummary ?? '',
+      summary: this.compaction?.summary.join('') ?? '',
       task: this.options.input.prompt,
       delivered: this.deliveredMessages,
       waiting: texts,
     });
-    this.carriedSummary = null;
     this.deliveredMessages.push(...texts);
     this.imageBlocks.push(
       ...waiting.flatMap((message) => buildAcpImageBlocks(message.images)),
@@ -2965,9 +2978,12 @@ export class AcpTurnDriver {
       return true;
     }
     if (this.compaction?.phase === 'opening') {
-      // The summary has answered and the new session has not: the old one is
-      // still this conversation's, whole.
+      // The summary has answered and the prompt that carries it is not out:
+      // the old session is still this conversation's, whole.
       this.stopRequested = true;
+      this.promptHeld = false;
+      this.withdrawn = true;
+      this.configSteps.length = 0;
       this.dropWaitingMessages();
       return true;
     }
@@ -2977,7 +2993,6 @@ export class AcpTurnDriver {
     this.promptHeld = false;
     this.withdrawn = true;
     this.configSteps.length = 0;
-    this.dropWaitingMessages();
     return true;
   }
 
@@ -3681,6 +3696,7 @@ export class AcpTurnDriver {
     // context reading rides is cleared on settle, so one emitted after it would
     // be published into a state the client has already been told to drop.
     this.emitContextReading(events);
+    this.announceCompactedSession(events);
     // Ahead of it for the same reason: a delegate nothing can watch is closed
     // with the turn that launched it, and a close after the settle would put
     // the run back to work in the client's eyes.
@@ -5027,6 +5043,10 @@ export class AcpTurnDriver {
     // re-reading for; during a `session/load` replay `sessionId` is not yet
     // set, so the reading cannot fire against the previous turn's figures.
     this.emitContextReading(events, CONTEXT_REREAD_MS);
+    if (this.compaction === null && this.contextReading !== null) {
+      // A figure of its own is written with the session's first checkpoint.
+      this.announceCompactedSession(events);
+    }
     if (this.endedToolCalls > endedBefore && this.compactionDue()) {
       this.silentCallsPastThreshold += 1;
       if (this.silentCallsPastThreshold >= COMPACTION_SPEECH_PATIENCE) {

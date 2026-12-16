@@ -269,6 +269,9 @@ class FakeRunDao {
   async getById(id: string): Promise<Run | null> {
     return this.runs.get(id) ?? null;
   }
+  async outcomeContextOf(id: string): Promise<Run | null> {
+    return this.runs.get(id) ?? null;
+  }
   /**
    * Read by every SETTLE announce (`writeRunStatus`), which is why a team
    * run needs it at all: a team keeps its figures per MEMBER, so both come
@@ -3227,6 +3230,73 @@ describe('TeamExecutorService', () => {
       completeTurn(woken, 'read it');
       await drain();
       expect(threadInbox.markDelivered).toHaveBeenCalledWith(run.id, ['m1']);
+    });
+  });
+
+  it('tells a lead working in a reopened run that a call of its finished, as it does in a pass', async () => {
+    const { service, claude, callBroker, itemDao, runDao } = setup();
+    const run = await service.startRun({
+      slug: 'calls',
+      team: teamOf([member('a'), member('callee')], { name: 'calls' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    expect(runDao.runs.get(run.id)?.status).toBe('completed');
+
+    void callBroker.callAgent(run.id, 'a', {
+      title: 'one',
+      agent: 'callee',
+      message: 'build it',
+      mode: 'async',
+    });
+    await drain();
+    completeTurn(claude.starts[1]!, 'built it');
+    await drain();
+    const leadTurn = claude.starts[2]!;
+    expect(leadTurn.settled).toBe(false);
+
+    void callBroker.callAgent(run.id, 'a', {
+      title: 'two',
+      agent: 'callee',
+      message: 'review it',
+      mode: 'async',
+    });
+    await drain();
+    completeTurn(claude.starts[3]!, 'reviewed it');
+    await drain();
+
+    expect(leadTurn.settled).toBe(false);
+    expect(leadTurn.sendUserMessage).toHaveBeenCalledTimes(1);
+    const told = itemDao.items
+      .filter((row) => row.runId === run.id && row.kind === 'system')
+      .map((row) => JSON.parse(String(row.payload)) as Record<string, unknown>)
+      .filter((payload) => 'toldWorking' in payload);
+    expect(told).toEqual([
+      expect.objectContaining({
+        toldWorking: expect.objectContaining({
+          callId: 'call-2',
+          reason: 'finished',
+          status: 'completed',
+          result: 'reviewed it',
+        }),
+      }),
+    ]);
+
+    completeTurn(leadTurn, 'still writing');
+    await drain();
+    expect(claude.starts).toHaveLength(5);
+    expect(claude.starts[4]!.input.prompt).toContain('call-2');
+    const woken = itemDao.items
+      .filter((row) => row.runId === run.id && row.kind === 'system')
+      .map((row) => JSON.parse(String(row.payload)) as { wake?: unknown })
+      .flatMap((payload) => payload.wake ?? []);
+    expect(woken.at(-1)).toMatchObject({
+      callId: 'call-2',
+      status: 'completed',
+      result: 'reviewed it',
     });
   });
 
@@ -10201,6 +10271,7 @@ describe('TeamExecutorService — agent calls', () => {
     const read = await teamNotes.read(run.id, 'b', 'b', {
       kinds: [],
       author: null,
+      subject: null,
       since: null,
       before: null,
       limit: 50,
@@ -10223,6 +10294,7 @@ describe('TeamExecutorService — agent calls', () => {
     const UNREAD_NOTES = {
       kinds: [],
       author: null,
+      subject: null,
       since: null,
       before: null,
       limit: 50,
@@ -10382,6 +10454,7 @@ describe('TeamExecutorService — agent calls', () => {
     const UNREAD_NOTES = {
       kinds: [],
       author: null,
+      subject: null,
       since: null,
       before: null,
       limit: 50,
@@ -10465,6 +10538,47 @@ describe('TeamExecutorService — agent calls', () => {
       expect(teamNotes.unreadCount(run.id, helper)).toBe(0);
       completeTurn(turn, 'booted');
       await drain();
+    });
+
+    it('puts the notes about the pull request the brief names first, its repository read off the run', async () => {
+      const { claude, callBroker, run, runDao, teamNotes } =
+        await callingHelper();
+      runDao.runs.get(run.id)!.pullRequests = JSON.stringify([
+        {
+          owner: 'acme',
+          repo: 'web',
+          number: 971,
+          url: 'https://github.com/acme/web/pull/971',
+          seq: 1,
+        },
+      ]);
+      await teamNotes.write(run.id, 'orch', 'orch', {
+        kind: 'pointer',
+        subject: 'pr:971',
+        text: 'screenshots are in /shots',
+      });
+      await teamNotes.write(run.id, 'orch', 'orch', {
+        kind: 'decision',
+        text: 'use gRPC',
+      });
+      void callBroker.callAgent(run.id, 'orch', {
+        title: 'review',
+        agent: 'helper',
+        message: 'review #971',
+        mode: 'async',
+      });
+      await drain();
+
+      const { prompt } = claude.starts.at(-1)!.input;
+      const places = [
+        'Those about your task (pr:acme/web#971) come first',
+        'pointer · about pr:acme/web#971',
+        'screenshots are in /shots',
+        'use gRPC',
+        'the fixture folder is read-only',
+      ].map((words) => prompt.indexOf(words));
+      expect(places).not.toContain(-1);
+      expect(places).toEqual(places.toSorted((a, b) => a - b));
     });
 
     it('still opens the call with its notes when the memory match fails', async () => {

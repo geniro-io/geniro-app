@@ -505,6 +505,7 @@ import {
   taskProgress,
 } from './task-payload';
 import { agentNameOf } from './team-note-author';
+import { teamNoteCount } from './team-note-count';
 import { rootAgentOf } from './team-root';
 import {
   doneRowFates,
@@ -8992,7 +8993,7 @@ export function Chats({
     joinedRunId,
     arrived.artifactSeq,
   ).artifacts;
-  const jumpFromProgress = useLatestCallback(
+  const jumpFromInspector = useLatestCallback(
     (seq: number): void => {
       if (inspectorPlacement !== 'column') {
         toggleInspector(false);
@@ -13498,7 +13499,9 @@ export function Chats({
                               onProcesses={() => openRunPopup('processes')}
                               onNotes={() => openNotes(null)}
                               notesCount={
-                                teamNotes.length > 0 ? teamNotes.length : null
+                                teamNotes.length > 0
+                                  ? teamNoteCount(teamNotes).figure
+                                  : null
                               }
                               onExport={() => handleExportRun(activeRun.id)}
                               onAnalyze={
@@ -14475,7 +14478,7 @@ export function Chats({
                             timeline: {
                               timeline,
                               inProgress: isWorkingRunStatus(activeRunStatus),
-                              onJump: jumpFromProgress,
+                              onJump: jumpFromInspector,
                             },
                           }}
                           pullRequests={{
@@ -14492,7 +14495,7 @@ export function Chats({
                             teamNotes,
                             agentName: shelfAgentName,
                             initialSelected: notesSelected,
-                            onJump: jumpToSeq,
+                            onJump: jumpFromInspector,
                           }}
                         />
                       ) : null}

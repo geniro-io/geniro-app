@@ -20,6 +20,7 @@ import {
   subagentRef,
 } from './subagent-payload';
 import { readTeamNotePayload } from './team-note-payload';
+import { teamNoteSubjectLabel } from './team-note-subject';
 import { readThreadOutcomePayload } from './thread-outcome-payload';
 import { isAgentToolName } from './tool-kind';
 import {
@@ -273,6 +274,9 @@ const RENDERERS: Partial<Record<string, Renderer>> = {
       `**📝 team note · ${note.kind}** — ${speaker(item, agent)}`,
       `note ${item.seq}`,
     ];
+    if (note.subject !== null) {
+      parts.push(`about ${teamNoteSubjectLabel(note.subject)}`);
+    }
     if (note.supersedes !== null) {
       parts.push(`replaces note ${note.supersedes}`);
     }

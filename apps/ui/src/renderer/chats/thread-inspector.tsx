@@ -17,6 +17,7 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { AgentsTab, ThreadPullRequestsSection } from './agents-panel';
 import { NotesBody } from './notes-dialog';
 import { PluginBlocks, type PluginNeed } from './plugin-blocks';
+import { teamNoteCount } from './team-note-count';
 import { TimelineTab } from './timeline-tab';
 
 export type InspectorTab =
@@ -109,14 +110,14 @@ function pluginsTab(
  */
 function tabsFor(
   tab: InspectorTab,
-  counts: Partial<Record<InspectorTab, number>>,
+  counts: Partial<Record<InspectorTab, number | string>>,
   pluginCount: number,
   needs: PluginNeeds,
 ): TabStripTab<InspectorTab>[] {
   const shown = TABS.filter(
     (item) =>
       (item.id !== 'plugins' || pluginCount > 0) &&
-      (item.id !== 'pulls' || (counts.pulls ?? 0) > 0),
+      (item.id !== 'pulls' || Boolean(counts.pulls)),
   );
   const compact = shown.length > 3;
   return shown.map((item) =>
@@ -196,10 +197,10 @@ export function ThreadInspector({
     (tab === 'pulls' && pullCount === 0)
       ? 'agents'
       : tab;
-  const counts: Partial<Record<InspectorTab, number>> = {
+  const counts: Partial<Record<InspectorTab, number | string>> = {
     agents: agents.agents.length,
     pulls: pullCount,
-    notes: notes.teamNotes.length,
+    notes: teamNoteCount(notes.teamNotes).figure,
   };
   const tabs = tabsFor(
     shown,

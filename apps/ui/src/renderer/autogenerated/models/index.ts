@@ -25179,6 +25179,12 @@ export interface TeamNote {
      */
     text: string;
     /**
+     * 
+     * @type {string}
+     * @memberof TeamNote
+     */
+    subject: string | null;
+    /**
      * the agent that wrote it
      * @type {string}
      * @memberof TeamNote

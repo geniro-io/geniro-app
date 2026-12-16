@@ -14,6 +14,7 @@ function note(overrides: Partial<TeamNoteEntry>): TeamNoteEntry {
     seq: 10,
     kind: 'fact',
     text: 'CI runs on ubuntu-22.04',
+    subject: null,
     memberId: 'engineer',
     conversationId: null,
     callId: null,
@@ -38,6 +39,7 @@ describe('readTeamNotes', () => {
     expect(readTeamNotes({})).toEqual({
       kinds: [],
       author: null,
+      subject: null,
       since: null,
       before: null,
       limit: TEAM_NOTES_DEFAULT_LIMIT,
@@ -56,6 +58,7 @@ describe('readTeamNotes', () => {
   it.each([
     ['a kind', { kind: 'fact' }],
     ['an author', { author: 'Engineer' }],
+    ['a subject', { subject: 'pr:971' }],
     ['since, even 0', { since: 0 }],
     ['before', { before: 90 }],
     ['include_superseded, even false', { include_superseded: false }],
@@ -68,6 +71,7 @@ describe('readTeamNotes', () => {
       readTeamNotes({
         kind: 'pitfall',
         author: ' Reviewer ',
+        subject: '#971',
         since: 4,
         before: 90,
         limit: 10,
@@ -76,6 +80,7 @@ describe('readTeamNotes', () => {
     ).toEqual({
       kinds: ['pitfall'],
       author: 'Reviewer',
+      subject: 'pr:971',
       since: 4,
       before: 90,
       limit: 10,

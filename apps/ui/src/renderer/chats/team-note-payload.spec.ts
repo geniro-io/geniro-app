@@ -14,6 +14,7 @@ describe('readTeamNotePayload', () => {
     ).toEqual({
       kind: 'decision',
       text: 'use gRPC',
+      subject: null,
       supersedes: null,
       nodeId: 'engineer',
       conversationId: null,
@@ -27,8 +28,10 @@ describe('readTeamNotePayload', () => {
         conversationId: 'call-2',
         callId: 'call-2',
         supersedes: 7,
+        subject: 'pr:971',
       }),
     ).toMatchObject({
+      subject: 'pr:971',
       supersedes: 7,
       conversationId: 'call-2',
       callId: 'call-2',

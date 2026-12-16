@@ -5,22 +5,25 @@ import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { MarkdownContent } from './markdown-content';
 import { formatClockTime, formatDateTime } from './relative-time';
-import { TeamNoteKindBadge } from './team-note-kind';
+import { TeamNoteKindBadge, TeamNoteSubjectTag } from './team-note-kind';
 
 /**
- * One team note as a row of a pickable list: one meta line (its kind, author
- * and time), its first three lines until it is picked (then every word), and
+ * One team note as a row of a pickable list: one meta line (its kind, subject,
+ * author and time), its first three lines until it is picked (then every word), and
  * the ways on from it, all on one left edge.
  */
 export function TeamNoteEntry({
   note,
   author,
+  subjectLabel,
   selected,
   onSelect,
   onJump,
 }: {
   note: TeamNote;
   author: string;
+  /** The label of what the note is about; null draws its stored form. */
+  subjectLabel: string | null;
   selected: boolean;
   /** Pick this note, or another one it names (the newer or the earlier note). */
   onSelect: (seq: number) => void;
@@ -55,8 +58,11 @@ export function TeamNoteEntry({
           onClick={() => onSelect(note.seq)}
           aria-expanded={selected}
           aria-label={`${note.kind} note by ${author}`}
-          className="flex min-w-0 items-center gap-1.5 self-start rounded-sm text-left type-meta text-hint focus-outline">
+          className="flex max-w-full min-w-0 items-center gap-1.5 self-start rounded-sm text-left type-meta text-hint focus-outline">
           <TeamNoteKindBadge kind={note.kind} />
+          {note.subject === null ? null : (
+            <TeamNoteSubjectTag subject={note.subject} label={subjectLabel} />
+          )}
           <span className="truncate">{author}</span>
           <span aria-hidden>·</span>
           <time
@@ -67,7 +73,7 @@ export function TeamNoteEntry({
           </time>
           {superseded ? (
             <span title="A newer note replaces this one" className="shrink-0">
-              · superseded
+              · replaced
             </span>
           ) : null}
         </button>

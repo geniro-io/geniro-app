@@ -30,6 +30,16 @@ const block = (
 ): TranscriptEntry => ({ type, id, entries }) as unknown as TranscriptEntry;
 
 describe('foldsHolding', () => {
+  it('opens a folded run of team notes for a hit in any of them', () => {
+    const note = (seq: number): ChatItem =>
+      row(seq, 'team_note', { kind: 'fact', text: `n${seq}`, nodeId: 'a' });
+    const entries = groupTranscript([note(1), note(2), note(3)]);
+
+    expect(foldsHolding(entries, 1)).toEqual(['notes-run:i1']);
+    expect(foldsHolding(entries, 3)).toEqual(['notes-run:i1']);
+    expect(foldsHolding(entries, 4)).toEqual([]);
+  });
+
   it("opens a command's group and its row for a hit in the command's result", () => {
     const entries = groupTranscript([
       row(1, 'tool_call', { id: 't1', name: 'Bash', input: { command: 'ls' } }),

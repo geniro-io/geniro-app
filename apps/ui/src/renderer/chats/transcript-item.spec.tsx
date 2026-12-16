@@ -15,6 +15,7 @@ import { formatClockTime } from './relative-time';
 import { RunOutcomesContext } from './run-outcome';
 import { signInResolverFor } from './sign-in-resolver';
 import { RunStagesContext } from './stage-change-row';
+import { StoppedBillsContext, stoppedBillsOf } from './stopped-bill';
 import { TeamNoteOpenContext } from './team-note-row';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 import {
@@ -190,6 +191,53 @@ describe('TranscriptItem — agent-call rows', () => {
     expect(
       el?.querySelector('[data-slot="call-failure-detail"]')?.textContent,
     ).toBe('CALLEE_FAILED[crashed]: the folder is not trusted');
+  });
+
+  const ended = (error: string) =>
+    item('call_result', {
+      callId: 'call-1',
+      calleeNodeId: 'helper',
+      status: 'error',
+      error,
+    });
+
+  it('ends a call the user stopped on a quiet Stopped line, never as a failure', () => {
+    render(
+      <TranscriptItem
+        item={ended('CALLEE_CANCELLED: the callee turn was cancelled')}
+      />,
+    );
+    const line = container.querySelector('[data-slot="turn-end"]');
+    expect(line?.getAttribute('data-tone')).toBe('stopped');
+    expect(container.textContent).toBe('Stopped');
+    expect(container.querySelector('[data-role="error"]')).toBeNull();
+  });
+
+  it.each([
+    [
+      'CALLEE_CANCELLED: Helper was stopped by the user — it had produced nothing for 10m',
+      'Helper was stopped by the user — it had produced nothing for 10m',
+    ],
+    [
+      'CALLEE_FAILED: interrupted — the app was quit before the call finished',
+      'the app was quit before the call finished',
+    ],
+  ])(
+    'says who or what stopped a call when its ending names it: %s',
+    (error, reason) => {
+      render(<TranscriptItem item={ended(error)} />);
+      expect(container.textContent).toBe(`Stopped${reason}`);
+      expect(container.querySelector('[data-role="error"]')).toBeNull();
+    },
+  );
+
+  it.each([
+    'CALLEE_FAILED[crashed]: the process exited',
+    'CALLEE_FAILED[daemon_restart]: the daemon restarted twice',
+  ])('keeps a call that failed red: %s', (error) => {
+    render(<TranscriptItem item={ended(error)} />);
+    expect(container.querySelector('[data-role="error"]')).not.toBeNull();
+    expect(container.querySelector('[data-slot="turn-end"]')).toBeNull();
   });
 
   it('renders await_collected as NOTHING — broker pickup bookkeeping is not a message', () => {
@@ -1288,6 +1336,64 @@ describe('turn_complete — how long the turn worked', () => {
     expect(container.querySelector('[data-slot="turn-end"]')?.textContent).toBe(
       'Stopped by you \u00b7 7.6s \u00b7 $0.18',
     );
+  });
+
+  const bill = {
+    ...item(
+      'turn_complete',
+      {
+        usage: { costUsd: 14, durationMs: null },
+        stopReason: null,
+        insideTurn: true,
+        billsStopped: true,
+      },
+      null,
+    ),
+    id: 'bill-1',
+  };
+
+  it('states the last bill of work stopped between turns on the Stop line, with no Turn done under it', () => {
+    const stop = {
+      ...item('turn_cancelled', { reason: 'cancelled' }, null),
+      id: 'stop-1',
+    };
+    render(
+      <StoppedBillsContext.Provider value={stoppedBillsOf([stop, bill])}>
+        <TranscriptItem item={stop} />
+        <TranscriptItem item={bill} />
+      </StoppedBillsContext.Provider>,
+    );
+    expect(
+      [...container.querySelectorAll('[data-slot="turn-end"]')].map(
+        (line) => line.textContent,
+      ),
+    ).toEqual(['Stopped by you · $14.00']);
+  });
+
+  it('keeps a later Stop, and a Stop the user has answered, apart from an earlier bill', () => {
+    const stop = { ...item('turn_cancelled', {}, null), id: 'stop-1' };
+    const asked = {
+      ...item('message', { text: 'go on' }, null),
+      id: 'u1',
+      role: 'user' as const,
+    };
+    expect(stoppedBillsOf([stop, asked, bill]).stated.size).toBe(0);
+    const priced = {
+      ...item('turn_cancelled', { usage: { costUsd: 1 } }, null),
+      id: 'stop-2',
+    };
+    expect(stoppedBillsOf([priced, bill]).stated.size).toBe(0);
+  });
+
+  it('ends a stopped member’s own conversation as stopped, never done', () => {
+    render(
+      <MemberTurnEndsContext.Provider value>
+        <TranscriptItem item={{ ...bill, memberId: 'tess' }} />
+      </MemberTurnEndsContext.Provider>,
+    );
+    const line = container.querySelector('[data-slot="turn-end"]');
+    expect(line?.getAttribute('data-tone')).toBe('stopped');
+    expect(line?.textContent).toBe('Stopped · $14.00');
   });
 
   it('names a turn Geniro’s own stop cut off an interruption, with what it spent', () => {

@@ -22,6 +22,7 @@ import {
 import { useDurableTranscript } from './durable-transcript';
 import { mergeAnchorRows } from './history-anchors';
 import { foldsHolding } from './jump-folds';
+import { StoppedBillsContext, useStoppedBills } from './stopped-bill';
 import {
   callBlockOfConversation,
   callBlockPath,
@@ -163,6 +164,7 @@ function ConversationBody({
     collapseToolSteps,
     delegateState,
   });
+  const stoppedBills = useStoppedBills(rows);
   const block = useMemo(
     () => callBlockOfConversation(indexCallBlocks(entries), row.callIds),
     [entries, row.callIds],
@@ -307,12 +309,14 @@ function ConversationBody({
                 ) : null}
               </>
             ) : (
-              <CallConversationBody
-                block={block}
-                callee={row.callee}
-                nodes={nodes}
-                chatAgentName={chatAgentName}
-              />
+              <StoppedBillsContext.Provider value={stoppedBills}>
+                <CallConversationBody
+                  block={block}
+                  callee={row.callee}
+                  nodes={nodes}
+                  chatAgentName={chatAgentName}
+                />
+              </StoppedBillsContext.Provider>
             )}
           </CallConversationContext.Provider>
         </JumpMarkContext.Provider>

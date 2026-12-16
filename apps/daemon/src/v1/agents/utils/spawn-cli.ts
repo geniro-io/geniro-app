@@ -4005,7 +4005,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
       publishOffTurnLiveCost();
       opts.onBetweenTurnEvent?.(
         settle(
-          continued && !current
+          continued && !current && closeCause !== 'user-stop'
             ? continued
             : {
                 ...(continued ?? {
@@ -4015,6 +4015,7 @@ export function runCliSession(opts: CliSessionOptions): CliSession {
                   finalText: null,
                 }),
                 insideTurn: true,
+                ...(closeCause === 'user-stop' ? { billsStopped: true } : {}),
               },
         ),
       );

@@ -938,6 +938,23 @@ export class RunDao extends BaseDao<Run> {
     return out;
   }
 
+  /** What says whether a chat still works or waits, without its team copies. */
+  async holdFactsOf(
+    runId: string,
+    txEm?: EntityManager,
+  ): Promise<Pick<
+    Run,
+    'id' | 'status' | 'pendingQuestion' | 'archivedAt'
+  > | null> {
+    return this.getRepo(txEm).findOne(
+      { id: runId },
+      {
+        fields: ['id', 'status', 'pendingQuestion', 'archivedAt'],
+        disableIdentityMap: true,
+      },
+    );
+  }
+
   /**
    * Forget the snapshotted custom instructions on every run still holding any,
    * and report how many were cleared.

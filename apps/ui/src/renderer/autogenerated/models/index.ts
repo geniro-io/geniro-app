@@ -21280,6 +21280,18 @@ export interface Schedule {
     lastRun: ScheduleLastRun | null;
     /**
      * 
+     * @type {ScheduleBusy}
+     * @memberof Schedule
+     */
+    busy: ScheduleBusy | null;
+    /**
+     * 
+     * @type {ScheduleBusyRun}
+     * @memberof Schedule
+     */
+    busyRun: ScheduleBusyRun | null;
+    /**
+     * 
      * @type {string}
      * @memberof Schedule
      */
@@ -21293,6 +21305,37 @@ export interface Schedule {
 }
 
 
+
+/**
+ * 
+ * @export
+ */
+export const ScheduleBusy = {
+    Starting: 'starting',
+    Working: 'working',
+    Waiting: 'waiting'
+} as const;
+export type ScheduleBusy = typeof ScheduleBusy[keyof typeof ScheduleBusy];
+
+/**
+ * 
+ * @export
+ * @interface ScheduleBusyRun
+ */
+export interface ScheduleBusyRun {
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleBusyRun
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleBusyRun
+     */
+    at: string;
+}
 /**
  * 
  * @export

@@ -410,7 +410,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     return withJson(
       'Labels already on the board (a label with `instructionsFor` hands those instructions to every agent run on a card ' +
         'carrying it), saved teams, the CLI agents (a null `version` means that CLI did not answer — it is probably ' +
-        'not installed), config directories already in use, and the CLI profiles `run_team` takes as `configDir`.' +
+        'not installed), config directories already in use, and the CLI profiles `run_team` and `propose_team` take as `configDir`.' +
         (agentKind === null
           ? ' Pass `agentKind` to list that CLI’s model ids and effort levels, per profile.'
           : ''),

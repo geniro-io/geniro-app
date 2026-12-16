@@ -339,7 +339,7 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
       'used on the board (and which carry instructions for the agent), the saved teams (slugs), the CLI agents ' +
       'installed with the approval modes each offers, the config directories already in use, and — when you pass ' +
       '`agentKind` — that CLI’s model ids and effort levels, for its default profile and for each named one. `profiles` names ' +
-      'the CLI profiles (accounts) Geniro knows, for the `configDir` of an agent in `run_team`. Use it when you are about to set labels, a model, an ' +
+      'the CLI profiles (accounts) Geniro knows, for the `configDir` of an agent in `run_team` or `propose_team`. Use it when you are about to set labels, a model, an ' +
       'effort, a team or a config directory on a card and need the exact spelling. Do not use it for anything ' +
       'the tool schemas already enumerate (columns, priorities, approval modes).',
     inputSchema: {

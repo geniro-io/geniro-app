@@ -48,6 +48,31 @@ const READING: AppProcessesDto = {
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
+/** Thread 1 holds the most memory, the last one the most CPU. */
+const readingWithThreads = (count: number): AppProcessesDto => ({
+  ...READING,
+  threads: Array.from({ length: count }, (_, index) => ({
+    runId: `run-${index + 1}`,
+    title: `Thread ${index + 1}`,
+    agentKinds: ['claude'],
+    agents: 1,
+    detachedProcesses: 0,
+    figures: {
+      processes: 1,
+      cpuPercent: index + 1,
+      rssBytes: (count - index) * MB,
+    },
+  })),
+});
+
+const threadRows = (): string[] =>
+  [...document.querySelectorAll('[data-slot="app-usage-thread"]')].map(
+    (row) => row.querySelector('.font-medium')?.textContent ?? '',
+  );
+
+const showAll = (): HTMLButtonElement | null =>
+  document.querySelector<HTMLButtonElement>('[data-slot="show-all"]');
+
 function mount(props: Partial<Parameters<typeof AppUsageButton>[0]>): {
   el: HTMLDivElement;
   onOpenChange: ReturnType<typeof vi.fn>;
@@ -103,6 +128,48 @@ describe('AppUsageButton', () => {
     expect(
       document.querySelector('[data-slot="app-usage-total"]')?.textContent,
     ).toContain('1000.0 MB');
+  });
+
+  it('lists the ten heaviest threads and unfolds the rest on Show all', () => {
+    mount({ data: readingWithThreads(26) });
+
+    expect(threadRows()).toHaveLength(10);
+    expect(threadRows()[0]).toBe('Thread 1');
+    expect(threadRows()[9]).toBe('Thread 10');
+    expect(
+      document.querySelector('[data-slot="app-usage-geniro"]'),
+    ).not.toBeNull();
+    expect(
+      document.querySelectorAll('[data-slot="share-segment"]'),
+    ).toHaveLength(27);
+    expect(showAll()?.textContent).toBe('Show all 26 threads');
+
+    act(() => showAll()?.click());
+    expect(threadRows()).toHaveLength(26);
+    expect(showAll()?.textContent).toBe('Show fewer');
+
+    act(() => showAll()?.click());
+    expect(threadRows()).toHaveLength(10);
+  });
+
+  it('keeps the ten heaviest by the figure the division is drawn by', () => {
+    mount({ data: readingWithThreads(26) });
+    act(() =>
+      [...document.querySelectorAll<HTMLButtonElement>('button')]
+        .find((button) => button.textContent === 'CPU')
+        ?.click(),
+    );
+
+    expect(threadRows()).toHaveLength(10);
+    expect(threadRows()[0]).toBe('Thread 26');
+    expect(threadRows()[9]).toBe('Thread 17');
+  });
+
+  it('draws no Show all while ten threads or fewer run', () => {
+    mount({ data: readingWithThreads(10) });
+
+    expect(threadRows()).toHaveLength(10);
+    expect(showAll()).toBeNull();
   });
 
   it('re-divides — and re-sorts — by CPU on the switch, keeping each thread’s colour', () => {
@@ -211,16 +278,16 @@ describe('AppUsageButton', () => {
   });
 
   describe('with agent slots', () => {
-    it('puts the slots section above the division', () => {
+    it('puts the memory and CPU division above the slots section', () => {
       mount({ slots: slotsScenario('busy').slots });
       const section = document.querySelector('[data-slot="agent-slots"]');
       const division = document.querySelector('[data-slot="share-stack"]');
 
-      expect(section).not.toBeNull();
+      expect(division).not.toBeNull();
       expect(
         section !== null &&
           division !== null &&
-          section.compareDocumentPosition(division) &
+          division.compareDocumentPosition(section) &
             Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
     });
@@ -247,6 +314,27 @@ describe('AppUsageButton', () => {
       expect(trigger?.getAttribute('aria-label')).toBe(
         'App usage — 2 tasks waiting',
       );
+    });
+
+    it('lists in the window the cards the glyph says are waiting, while none runs', () => {
+      const web = slotsProject('acme-web');
+      mount({
+        slots: {
+          projects: [web],
+          queues: new Map([[web.id, slotsQueue(web.id, { waiting: 7 })]]),
+        },
+      });
+
+      expect(
+        document
+          .querySelector('[data-slot="app-usage-trigger"]')
+          ?.getAttribute('aria-label'),
+      ).toBe('App usage — 7 tasks waiting');
+      expect(
+        document.querySelector('[data-slot="agent-slots-waiting"]')
+          ?.textContent,
+      ).toBe('7 waiting for a slot');
+      expect(document.body.textContent).not.toContain('No slot is in use.');
     });
 
     it('lights no mark for a card that cannot start', () => {

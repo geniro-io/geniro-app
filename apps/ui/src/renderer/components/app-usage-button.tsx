@@ -22,11 +22,14 @@ import {
   type ShareSegment,
   ShareStack,
 } from './process-figures';
+import { ShowAllButton, useShowAll } from './show-all';
 import { TITLE_BAR_CONTROL } from './title-bar';
 import { Popover } from './ui/popover';
 import { SegmentedControl } from './ui/segmented-control';
 import { cn } from './ui/utils';
 import { useSecondNow } from './use-second-tick';
+
+const THREADS_SHOWN = 10;
 
 /** Which figure the division is drawn by. */
 export type UsageMetric = 'memory' | 'cpu';
@@ -87,11 +90,12 @@ interface UsageRow {
  * conversation it works for — with geniro's own share beside them. One bar is
  * the division (by memory or by CPU, the reader's pick), each row carries the
  * dot of its stretch and its share in words, and a thread row opens that
- * thread, where its own Processes section breaks it down further.
+ * thread, where its own Processes section breaks it down further. The ten
+ * heaviest threads are listed, the rest behind Show all.
  *
- * Above the division, the agent slots: each project's autopilot slots with
- * the thread on each, how many cards wait for one, and the agent CLIs kept
- * between turns.
+ * Below the division, the agent slots: the autopilot slots of each project
+ * at work with the thread on each, how many cards wait for one, and the agent
+ * CLIs kept between turns.
  *
  * The trigger is a glyph and nothing else: the bar is for the window's own
  * business, and a figure that moved every three seconds there would be the
@@ -146,7 +150,7 @@ export function AppUsageButton({
             : `App usage — ${waiting} ${waiting === 1 ? 'task' : 'tasks'} waiting`
         }
         aria-expanded={open}
-        title="Agent slots, and how the app's CPU and memory divide across threads"
+        title="How the app's CPU and memory divide across threads, and the agent slots"
         onClick={() => onOpenChange(!open)}
         className={cn(
           TITLE_BAR_CONTROL,
@@ -191,8 +195,20 @@ export function AppUsageButton({
             ) : null}
           </div>
           <div className="min-h-0 overflow-y-auto px-3 py-2.5">
+            <AppUsageBody
+              data={data}
+              loading={loading}
+              error={error}
+              metric={metric}
+              onMetricChange={setMetric}
+              canOpen={onOpenThread !== undefined}
+              onOpenThread={(runId) => {
+                onOpenThread?.(runId);
+                close();
+              }}
+            />
             {agentSlots === null ? null : (
-              <div className="mb-3 border-b border-border pb-3">
+              <div className="mt-3 border-t border-border pt-3">
                 <AgentSlotsSection
                   slots={agentSlots}
                   kept={kept}
@@ -204,18 +220,6 @@ export function AppUsageButton({
                 />
               </div>
             )}
-            <AppUsageBody
-              data={data}
-              loading={loading}
-              error={error}
-              metric={metric}
-              onMetricChange={setMetric}
-              canOpen={onOpenThread !== undefined}
-              onOpenThread={(runId) => {
-                onOpenThread?.(runId);
-                onOpenChange(false);
-              }}
-            />
           </div>
         </div>
       </Popover>
@@ -245,9 +249,12 @@ function AppUsageBody({
   // Colours follow the thread, not its rank: they are assigned in the order
   // the daemon lists threads (heaviest memory first), so switching the metric
   // re-sorts the rows without repainting a thread in its neighbour's colour.
-  const rows = useMemo((): UsageRow[] => {
+  const { threads, others } = useMemo((): {
+    threads: UsageRow[];
+    others: UsageRow[];
+  } => {
     if (data === null) {
-      return [];
+      return { threads: [], others: [] };
     }
     const threads = data.threads.map((thread, index) => ({
       key: thread.runId,
@@ -274,23 +281,21 @@ function AppUsageBody({
         colorClass: LEFTOVER_SEGMENT_CLASS,
       });
     }
-    return data.geniro === null
-      ? [...threads, ...gone]
-      : [
-          ...threads,
-          ...gone,
-          {
-            key: 'geniro',
-            runId: null,
-            slot: 'app-usage-geniro',
-            hint: 'The window, the daemon and the terminal panel’s shells',
-            title: 'Geniro',
-            meta: `app, daemon and terminals · ${data.geniro.processes} processes`,
-            figures: data.geniro,
-            colorClass: NEUTRAL_SEGMENT_CLASS,
-          },
-        ];
+    if (data.geniro !== null) {
+      gone.push({
+        key: 'geniro',
+        runId: null,
+        slot: 'app-usage-geniro',
+        hint: 'The window, the daemon and the terminal panel’s shells',
+        title: 'Geniro',
+        meta: `app, daemon and terminals · ${data.geniro.processes} processes`,
+        figures: data.geniro,
+        colorClass: NEUTRAL_SEGMENT_CLASS,
+      });
+    }
+    return { threads, others: gone };
   }, [data, identities, metric]);
+  const { shown, expanded, setExpanded } = useShowAll(threads, THREADS_SHOWN);
 
   if (data === null) {
     return (
@@ -308,13 +313,66 @@ function AppUsageBody({
   }
 
   const whole = metricOf(data.total, metric);
-  const segments: ShareSegment[] = rows.map((row) => ({
+  const segments: ShareSegment[] = [...threads, ...others].map((row) => ({
     key: row.key,
     label: row.title,
     value: metricOf(row.figures, metric),
     colorClass: row.colorClass,
   }));
   const metricWord = metric === 'memory' ? 'memory' : 'CPU';
+
+  const renderRow = (row: UsageRow): React.JSX.Element => {
+    const fraction = whole > 0 ? metricOf(row.figures, metric) / whole : 0;
+    const body = (
+      <>
+        <span className="flex w-full items-baseline gap-1.5 text-xs">
+          <span className="flex min-w-0 flex-1 items-center gap-1.5">
+            <ShareDot colorClass={row.colorClass} />
+            <span className="min-w-0 truncate font-medium text-foreground">
+              {row.title}
+            </span>
+          </span>
+          <ProcessFigureCells
+            cpuPercent={row.figures.cpuPercent}
+            rssBytes={row.figures.rssBytes}
+            strong
+          />
+        </span>
+        <span className="flex w-full items-baseline gap-1.5 pl-3.5 text-[11px] text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate">{row.meta}</span>
+          <span data-slot="app-usage-share" className="shrink-0 tabular-nums">
+            {formatShare(fraction)} of {metricWord}
+          </span>
+        </span>
+      </>
+    );
+    return (
+      <li
+        key={row.key}
+        className={cn(
+          row.runId === null && 'mt-1 border-t border-border pt-1',
+        )}>
+        {row.runId === null ? (
+          <div
+            data-slot={row.slot}
+            title={row.hint}
+            className="flex flex-col gap-0.5 px-1.5 py-1.5">
+            {body}
+          </div>
+        ) : (
+          <button
+            type="button"
+            data-slot="app-usage-thread"
+            disabled={!canOpen}
+            onClick={() => onOpenThread(row.runId as string)}
+            title={canOpen ? 'Open this thread' : undefined}
+            className="flex w-full flex-col gap-0.5 rounded-md px-1.5 py-1.5 text-left outline-none enabled:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50">
+            {body}
+          </button>
+        )}
+      </li>
+    );
+  };
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -338,65 +396,23 @@ function AppUsageBody({
           no agent is running right now
         </p>
       ) : null}
-      <ul
-        aria-label="Threads"
-        className="m-0 flex list-none flex-col gap-0.5 p-0">
-        {rows.map((row) => {
-          const fraction =
-            whole > 0 ? metricOf(row.figures, metric) / whole : 0;
-          const body = (
-            <>
-              <span className="flex w-full items-baseline gap-1.5 text-xs">
-                <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <ShareDot colorClass={row.colorClass} />
-                  <span className="min-w-0 truncate font-medium text-foreground">
-                    {row.title}
-                  </span>
-                </span>
-                <ProcessFigureCells
-                  cpuPercent={row.figures.cpuPercent}
-                  rssBytes={row.figures.rssBytes}
-                  strong
-                />
-              </span>
-              <span className="flex w-full items-baseline gap-1.5 pl-3.5 text-[11px] text-muted-foreground">
-                <span className="min-w-0 flex-1 truncate">{row.meta}</span>
-                <span
-                  data-slot="app-usage-share"
-                  className="shrink-0 tabular-nums">
-                  {formatShare(fraction)} of {metricWord}
-                </span>
-              </span>
-            </>
-          );
-          return (
-            <li
-              key={row.key}
-              className={cn(
-                row.runId === null && 'mt-1 border-t border-border pt-1',
-              )}>
-              {row.runId === null ? (
-                <div
-                  data-slot={row.slot}
-                  title={row.hint}
-                  className="flex flex-col gap-0.5 px-1.5 py-1.5">
-                  {body}
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  data-slot="app-usage-thread"
-                  disabled={!canOpen}
-                  onClick={() => onOpenThread(row.runId as string)}
-                  title={canOpen ? 'Open this thread' : undefined}
-                  className="flex w-full flex-col gap-0.5 rounded-md px-1.5 py-1.5 text-left outline-none enabled:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50">
-                  {body}
-                </button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      <div className="flex flex-col gap-0.5">
+        <ul
+          aria-label="Threads"
+          className="m-0 flex list-none flex-col gap-0.5 p-0">
+          {shown.map(renderRow)}
+        </ul>
+        <ShowAllButton
+          total={threads.length}
+          limit={THREADS_SHOWN}
+          expanded={expanded}
+          onToggle={() => setExpanded(!expanded)}
+          noun="threads"
+        />
+        <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+          {others.map(renderRow)}
+        </ul>
+      </div>
       {error === null ? null : (
         <p className="text-[11px] text-muted-foreground">{error}</p>
       )}

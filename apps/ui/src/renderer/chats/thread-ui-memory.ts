@@ -185,6 +185,23 @@ export function forgetThread(runId: string): void {
 
 const noSubscription = (): (() => void) => () => {};
 
+/** Re-renders the caller when one of `keys` changes in thread `runId`, whoever wrote it. */
+export function useWatchedThreadFlags(
+  runId: string | null,
+  keys: readonly string[],
+): void {
+  const subscribeToRun = useLatestCallback(
+    (notify: () => void) =>
+      runId === null ? noSubscription() : subscribe(runId, notify),
+    [runId],
+  );
+  useSyncExternalStore(subscribeToRun, () =>
+    runId === null
+      ? ''
+      : keys.map((key) => String(readThreadFlag(runId, key))).join(),
+  );
+}
+
 /**
  * The reader's own press on one fold of the open thread, or null when they have
  * not pressed it — the OVERRIDE half of the folds that derive their default

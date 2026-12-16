@@ -1,22 +1,23 @@
-import { useState } from 'react';
-
+import { useThreadFlag } from '../chats/thread-ui-memory';
 import { Button } from './ui/button';
 import { FoldChevron } from './ui/fold-chevron';
 import { cn } from './ui/utils';
 
 /**
  * The first `limit` of a list that grows with use, and whether the rest are
- * shown. A `limit` of 0 hides the whole list until it is asked for.
+ * shown. A `limit` of 0 hides the whole list until it is asked for. A
+ * `memoryKey` keeps the choice with the open thread.
  */
 export function useShowAll<T>(
   items: readonly T[],
   limit: number,
+  memoryKey?: string,
 ): {
   shown: readonly T[];
   expanded: boolean;
   setExpanded: (next: boolean) => void;
 } {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useThreadFlag(memoryKey, false);
   return {
     shown: expanded || items.length <= limit ? items : items.slice(0, limit),
     expanded,

@@ -8,6 +8,7 @@ import {
 } from 'react';
 
 import { useLatestCallback } from '../components/use-latest-callback';
+import { forgetQuestionDrafts } from './question-draft';
 
 /**
  * The thread whose UI state the components below are remembering — the open
@@ -172,6 +173,7 @@ export function writeThreadFlag(
  * its folds are only storage — the same rule `forgetContextReading` follows.
  */
 export function forgetThread(runId: string): void {
+  forgetQuestionDrafts(runId);
   localStorage.removeItem(storageKey(runId));
   parsed.delete(runId);
   localStorage.setItem(

@@ -114,6 +114,11 @@ interface ProposalCommon {
 /** What a card calls a CLI profile, by its folder. */
 export type ProfileNames = Readonly<Record<string, string>>;
 
+export interface ProposedPicture {
+  memberId: string;
+  id: string;
+}
+
 /** A propose_team card: a new library team, or a replacement of a saved one. */
 export interface ParsedLibraryProposal extends ProposalCommon {
   mode: 'create' | 'replace';
@@ -127,6 +132,8 @@ export interface ParsedLibraryProposal extends ProposalCommon {
   overlay: ProposalOverlay | null;
   /** Replace only; null when the card leaves every project's instructions alone. */
   project: ProposalProject | null;
+  /** The members whose picture came as a file, each with the id `team` names it by while the card stands. */
+  pictures: ProposedPicture[];
 }
 
 /** One agent a run_team card names: the daemon's own row for it. */
@@ -192,6 +199,7 @@ const NOT_SAVED_CAUSES = [
   'changed',
   'exists',
   'gone',
+  'picture',
   'not-closed',
   'write-failed',
 ] as const;
@@ -199,7 +207,8 @@ const NOT_SAVED_CAUSES = [
 export type NotSavedCause = (typeof NOT_SAVED_CAUSES)[number];
 
 export type ProposalOutcome =
-  | { kind: 'saved'; slug: string }
+  /** `pictures`: each proposed picture's id, and the id saved in its place. */
+  | { kind: 'saved'; slug: string; pictures?: Record<string, string> }
   /** `cause` null: a cause this build does not know. */
   | { kind: 'not-saved'; cause: NotSavedCause | null }
   | { kind: 'started' }
@@ -729,6 +738,13 @@ function readRunProposal(
   return changes === null ? null : { ...common, mode: 'run-change', changes };
 }
 
+function readPicture(raw: unknown): ProposedPicture | null {
+  const picture = record(raw);
+  return picture !== null && isString(picture.memberId) && isString(picture.id)
+    ? { memberId: picture.memberId, id: picture.id }
+    : null;
+}
+
 function trimmedText(value: unknown): string | null {
   return isString(value) && value.trim() !== '' ? value.trim() : null;
 }
@@ -771,9 +787,17 @@ export function readTeamProposal(input: unknown): ParsedTeamProposal | null {
   if (proposal.mode === 'run-start' || proposal.mode === 'run-change') {
     return readRunProposal(proposal, common);
   }
+  const pictures =
+    proposal.pictures === undefined
+      ? []
+      : readList(proposal.pictures, readPicture);
+  if (pictures === null) {
+    return null;
+  }
   if (proposal.mode === 'create') {
     return {
       ...common,
+      pictures,
       mode: 'create',
       profiles: readProfiles(proposal.profiles),
       replacesName: null,
@@ -791,6 +815,7 @@ export function readTeamProposal(input: unknown): ParsedTeamProposal | null {
   }
   return {
     ...common,
+    pictures,
     mode: 'replace',
     profiles: readProfiles(proposal.profiles),
     replacesName: proposal.replacesName,
@@ -807,7 +832,20 @@ export function readProposalOutcome(raw: unknown): ProposalOutcome | null {
     return null;
   }
   if (outcome.kind === 'saved' && isString(outcome.slug)) {
-    return { kind: 'saved', slug: outcome.slug };
+    const pictures = record(outcome.pictures);
+    return {
+      kind: 'saved',
+      slug: outcome.slug,
+      ...(pictures === null
+        ? {}
+        : {
+            pictures: Object.fromEntries(
+              Object.entries(pictures).filter(
+                (entry): entry is [string, string] => isString(entry[1]),
+              ),
+            ),
+          }),
+    };
   }
   if (outcome.kind === 'not-saved') {
     return {

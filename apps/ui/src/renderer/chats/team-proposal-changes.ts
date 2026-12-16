@@ -233,7 +233,15 @@ function poolWords(value: unknown, namer: Namer): string | null {
     .join(', ');
 }
 
-function avatarWords(value: unknown): string | null {
+function isPicture(json: string): boolean {
+  const read = parsed(json);
+  return (
+    typeof read === 'object' &&
+    (read.value as { kind?: unknown } | null)?.kind === 'picture'
+  );
+}
+
+function avatarWords(value: unknown, before?: string): string | null {
   const look =
     typeof value === 'object' && value !== null
       ? (value as Record<string, unknown>)
@@ -242,7 +250,9 @@ function avatarWords(value: unknown): string | null {
     return null;
   }
   if (look.kind === 'picture') {
-    return 'a picture';
+    return before !== undefined && isPicture(before)
+      ? 'a new picture'
+      : 'a picture';
   }
   return typeof look.value === 'string' && look.value !== ''
     ? look.value
@@ -276,6 +286,8 @@ function valueWords(
   field: string,
   json: string,
   namer: Namer,
+  /** The quoted old value, when `json` is the new one. */
+  before?: string,
 ): string {
   const read = parsed(json);
   if (read === 'unset') {
@@ -300,7 +312,7 @@ function valueWords(
       case 'member.pool':
         return poolWords(value, namer);
       case 'member.avatar':
-        return avatarWords(value);
+        return avatarWords(value, before);
       case 'member.autoCompactPercent':
         return typeof value === 'number' ? `${value}%` : null;
       case 'stage.responsible':
@@ -471,7 +483,7 @@ export function phraseLibraryChanges(
             scope,
             field,
             valueWords(scope, field, before, namer),
-            valueWords(scope, field, after, namer),
+            valueWords(scope, field, after, namer, before),
             autoField.has(`${key}:${field}`),
           ),
         ),

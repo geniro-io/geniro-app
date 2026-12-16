@@ -299,6 +299,17 @@ export type MemberAvatar = z.infer<typeof MemberAvatarSchema>;
 /** The most a member's uploaded picture may weigh, in bytes. */
 export const MAX_AVATAR_BYTES = 1_048_576;
 
+/**
+ * The most a picture file may weigh before it is cropped, in bytes.
+ *
+ * TWIN LIMIT: `MAX_PICKED_FILE_BYTES` in
+ * `apps/ui/src/renderer/components/avatar-picker.tsx`.
+ */
+export const MAX_UNCROPPED_AVATAR_BYTES = 8 * 1_048_576;
+
+/** How many pictures one `propose_team` call may set. */
+export const MAX_PROPOSED_PICTURES = 20;
+
 /** How many members a library card's portrait row draws. */
 export const TEAM_PORTRAIT_SIZE = 6;
 
@@ -988,6 +999,13 @@ export const TeamAvatarUploadSchema = z.object({
     .min(1)
     .max(Math.ceil(MAX_AVATAR_BYTES / 3) * 4)
     .describe('The picture’s bytes, base64-encoded'),
+  cropOf: z
+    .string()
+    .max(MAX_AVATAR_VALUE_LENGTH)
+    .optional()
+    .describe(
+      'The id of the proposed picture this one was cropped from, which approving its card saves in its place',
+    ),
 });
 
 export const TeamAvatarIdSchema = z.object({
@@ -1069,6 +1087,14 @@ const TeamProposalBaseSchema = z.object({
    * may leave one out.
    */
   autoAgents: z.array(z.string()),
+  /**
+   * The members whose picture the agent sent as a file, each with the id its
+   * uncropped copy is held under while the card stands: `team` names that id,
+   * and an approval saves the crop the approving window made of it instead.
+   */
+  pictures: z
+    .array(z.object({ memberId: z.string(), id: z.string() }))
+    .optional(),
 });
 
 /**
@@ -1245,9 +1271,13 @@ export function isRunTeamProposal(
   return proposal.mode === 'run-start' || proposal.mode === 'run-change';
 }
 
+/** The local picture files an agent proposes as members' faces, by member id. */
+export type PictureRequest = Readonly<Record<string, string>>;
+
 /** What an agent sends `propose_team`. */
 export interface TeamProposalRequest {
   team: unknown;
+  pictures?: PictureRequest;
   /** The library slug this proposal replaces; absent for a new team. */
   replaces?: string;
   summary?: string;
@@ -1261,6 +1291,7 @@ export interface TeamProposalRequest {
 export interface TeamChangeProposalRequest {
   slug: string;
   edits: TeamEdit[];
+  pictures?: PictureRequest;
   /** The whole overlay document of `projectId`, as the agent sends it. */
   overlay?: unknown;
   /** The project `overlay` belongs to, which must default to this team. */

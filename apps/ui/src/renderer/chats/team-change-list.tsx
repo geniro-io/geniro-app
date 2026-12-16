@@ -16,6 +16,7 @@ import {
   DiffSides,
   jumpKeyOf,
   profileWords,
+  ProposedPortrait,
   teamTarget,
   useOpenRows,
 } from './team-portrait';
@@ -317,6 +318,12 @@ function ChangeEntry({
   const short = change.lines.filter((line) => !line.long);
   const long = change.lines.filter((line) => line.long);
   const removed = change.kind === 'removed';
+  const pictured =
+    change.scope === 'member' &&
+    (change.kind === 'added' ||
+      change.lines.some((line) => line.field === 'avatar'))
+      ? team.members.find((member) => member.id === change.id)
+      : undefined;
   return (
     <li
       data-slot="team-change-entry"
@@ -363,6 +370,9 @@ function ChangeEntry({
       </button>
       {folded ? null : (
         <div className="flex min-w-0 flex-col gap-[8px] pl-[22px]">
+          {pictured === undefined ? null : (
+            <ProposedPortrait member={pictured} />
+          )}
           <ChangeLines lines={short} />
           {long.map((line) => (
             <TextChange key={line.field} line={line} />

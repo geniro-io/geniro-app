@@ -999,8 +999,8 @@ export function ChatHeader({
   onWaterfall?: () => void;
   onProcesses?: () => void;
   onNotes?: () => void;
-  /** The count of thread notes, drawn beside Thread notes. */
-  notesCount?: number | null;
+  /** The team notes' figure (`teamNoteCount`), drawn beside Thread notes. */
+  notesCount?: string | null;
   onExport?: () => void;
   onAnalyze?: () => void;
   /** What the thread's analysis stands at: the Analyze row opens it once it exists. */
@@ -1100,7 +1100,7 @@ export function ChatHeader({
       label: 'Thread notes',
       icon: NotebookPen,
       run: onNotes,
-      hint: notesCount === null ? undefined : String(notesCount),
+      hint: notesCount ?? undefined,
     },
     {
       value: 'export',
@@ -1221,7 +1221,7 @@ export function ChatHeader({
     {
       icon: NotebookPen,
       label: 'Notes',
-      value: notesCount === null ? null : String(notesCount),
+      value: notesCount,
       run: onNotes,
     },
     {

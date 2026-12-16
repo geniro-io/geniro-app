@@ -6020,6 +6020,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
     expect(Object.keys(schemaOf(HOST_PROPOSE_TEAM_TOOL).properties)).toEqual([
       'team',
       'edits',
+      'pictures',
       'replaces',
       'overlay',
       'overlayProjectId',
@@ -7737,6 +7738,7 @@ describe('McpServerService — the team-note tools', () => {
       callId: null,
     }),
     agentName: (memberId) => (memberId === 'agent' ? 'Writer' : 'Reader'),
+    pullRequests: () => Promise.resolve([]),
   });
 
   const teamService = (teamNotes: TeamNoteBroker): McpServerService =>
@@ -8173,6 +8175,7 @@ describe('team_notes through the MCP endpoint', () => {
           callId: null,
         }),
         agentName: (id) => id,
+        pullRequests: () => Promise.resolve([]),
       });
     }
     endpoint = new McpServerService(

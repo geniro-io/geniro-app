@@ -286,6 +286,7 @@ import {
   type ConversationSpend,
   readPolledSpendLedger,
 } from '../../agents/utils/polled-spend-ledger';
+import { readRunPullRequests } from '../../agents/utils/pull-request-capture';
 import { resolveValidConfigDir } from '../../agents/utils/resolve-config-dir';
 import { resolveValidCwd } from '../../agents/utils/resolve-cwd';
 import { originFields } from '../../agents/utils/row-origin';
@@ -3940,7 +3941,7 @@ export class TeamExecutorService
   /**
    * What a call's opening message carries after its brief, so the callee
    * starts without a `team_notes` or `memory_search` round trip: the notes
-   * its conversation has not read and, for a conversation with no session yet,
+   * its conversation has not read, the brief's own subjects first, and, for a conversation with no session yet,
    * the shared-memory entries the brief matches. `noteSeqs` are the notes
    * shown, to count as read once the CLI took the message.
    */
@@ -3954,7 +3955,7 @@ export class TeamExecutorService
     const parts: string[] = [];
     let noteSeqs: number[] = [];
     const notes = this.teamNotes?.canUse(runId, memberId)
-      ? await this.teamNotes.unreadForBrief(runId, memberId, caller)
+      ? await this.teamNotes.unreadForBrief(runId, memberId, caller, brief)
       : null;
     if (notes?.status === 'read') {
       const text = teamNotesBriefText(notes);
@@ -4293,6 +4294,16 @@ export class TeamExecutorService
             callId: this.callBroker.callAnsweredBy(runId, caller),
           }),
           agentName: (memberId) => names.get(memberId) ?? memberId,
+          pullRequests: async () => {
+            const run = await this.runDao.outcomeContextOf(
+              runId,
+              this.em.fork(),
+            );
+            return [
+              ...readRunPullRequests(run?.pullRequests),
+              ...readRunPullRequests(run?.touchedPullRequests),
+            ];
+          },
         }),
       );
     }
@@ -12340,7 +12351,7 @@ export class TeamExecutorService
       if (
         node === null ||
         cancelRequested ||
-        runFinished ||
+        (runFinished && !reopened) ||
         !liveConversations.has(caller) ||
         this.adapterFor(node.agent).getConfig().followUp.interrupts
       ) {

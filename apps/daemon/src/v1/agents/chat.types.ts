@@ -475,6 +475,8 @@ export type TeamProposalVerdict =
       overlayProject?: string;
       /** The approval wrote only that overlay or those instructions, never the team file. */
       teamUnchanged?: true;
+      /** Each proposed picture's id, and the id of the crop saved in its place. */
+      pictures?: Record<string, string>;
     }
   | { kind: 'declined'; note: string | null }
   | {
@@ -486,7 +488,7 @@ export type TeamProposalVerdict =
 
 /** Why an approved `propose_team` card wrote nothing. */
 export type TeamNotSavedCause =
-  'changed' | 'exists' | 'gone' | 'not-closed' | 'write-failed';
+  'changed' | 'exists' | 'gone' | 'picture' | 'not-closed' | 'write-failed';
 
 /**
  * What became of an APPROVED `propose_team` card, on its verdict row: the
@@ -497,7 +499,7 @@ export type TeamNotSavedCause =
  * `apps/ui/src/renderer/chats/team-proposal-payload.ts`.
  */
 export type TeamProposalOutcome =
-  | { kind: 'saved'; slug: string }
+  | { kind: 'saved'; slug: string; pictures?: Record<string, string> }
   | { kind: 'not-saved'; cause: TeamNotSavedCause }
   /** A `run_team` start card: this chat became the team. */
   | { kind: 'started' }
@@ -5999,7 +6001,10 @@ export type TeamNoteKind = z.infer<typeof TeamNoteKindSchema>;
 export const TeamNotePayloadSchema = z.object({
   kind: TeamNoteKindSchema,
   text: z.string(),
+  subject: z.string().optional(),
   supersedes: z.number().int().optional(),
+  /** The writer's earlier pointer about this subject, when `supersedes` names another note. */
+  alsoSupersedes: z.number().int().optional(),
   nodeId: z.string(),
   conversationId: z.string().nullable(),
   callId: z.string().optional(),
@@ -6013,6 +6018,12 @@ export const TeamNoteSchema = z
     seq: z.number().int().describe('the row that holds it; its id'),
     kind: TeamNoteKindSchema,
     text: z.string(),
+    subject: z
+      .string()
+      .nullable()
+      .describe(
+        'what it is about, like `pr:owner/repo#971` or `ticket:ABC-12`; null when its writer did not say',
+      ),
     memberId: z.string().describe('the agent that wrote it'),
     conversationId: z
       .string()
@@ -6053,6 +6064,8 @@ export type RunTeamNotesWire = z.infer<typeof RunTeamNotesWireSchema>;
 export interface TeamNoteWriteInput {
   kind: TeamNoteKind;
   text: string;
+  /** As the call wrote it; a pointer without one is refused. */
+  subject?: string;
   supersedes?: number;
 }
 
@@ -6062,6 +6075,8 @@ export interface TeamNotesQuery {
   kinds: TeamNoteKind[];
   /** An agent's name or member id; null = every author. */
   author: string | null;
+  /** Only notes about this subject, in its stored form; null = about anything. */
+  subject: string | null;
   /** Only notes after this seq. */
   since: number | null;
   /** Only notes before this seq — the paging cursor a reply hands back. */
@@ -6073,7 +6088,15 @@ export interface TeamNotesQuery {
 }
 
 export type TeamNoteWriteOutcome =
-  | { status: 'written'; seq: number; unread: number }
+  | {
+      status: 'written';
+      seq: number;
+      unread: number;
+      /** The subject in its stored form; null when the note names none. */
+      subject: string | null;
+      /** The writer's earlier pointer about the same subject this one replaced by itself. */
+      replaced: number | null;
+    }
   | { status: 'refused'; reason: string };
 
 /** A note as a reader is shown it: who wrote it, by name. */
@@ -6094,6 +6117,14 @@ export interface TeamNotesReadOutcome {
   unreadOnly: boolean;
   /** Notes an unread-only read left out because this conversation was shown them or wrote them. */
   seenLeftOut: number;
+}
+
+/** The unread notes a call's opening message carries, picked for its task. */
+export interface TeamNotesBrief extends TeamNotesReadOutcome {
+  /** What the brief names that an unread note is about. */
+  taskSubjects: string[];
+  /** Of `olderRemaining`, how many are about each of those; a subject with none is left out. */
+  taskRemaining: { subject: string; count: number }[];
 }
 
 /** geniro's own tool any agent records a problem that cost work or met the user's disagreement with. */

@@ -436,6 +436,24 @@ export function memberFace(member: {
   );
 }
 
+/** A proposed picture at a size it can be judged at, beside the member it is for. */
+export function ProposedPortrait({
+  member,
+}: {
+  member: Pick<TeamMember, 'id' | 'name' | 'avatar'>;
+}): React.JSX.Element | null {
+  return member.avatar?.kind === 'picture' ? (
+    <span data-slot="team-proposed-portrait" className="block py-[4px]">
+      <MemberAvatar
+        name={member.name}
+        avatar={member.avatar}
+        colorKey={member.id}
+        size={64}
+      />
+    </span>
+  ) : null;
+}
+
 /** One member of a library card, opening onto what its row leaves out. */
 function LibraryMemberRow({
   member,
@@ -486,7 +504,12 @@ function LibraryMemberRow({
         </>
       }
       role={member.role}
-      lines={<ChangeLines lines={lines} longInside />}
+      lines={
+        <>
+          <ProposedPortrait member={member} />
+          <ChangeLines lines={lines} longInside />
+        </>
+      }
       run={agentLine(identities, member, profiles)}
       approval={<ApprovalText mode={member.approval} />}
       open={open}

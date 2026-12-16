@@ -965,6 +965,52 @@ describe('TeamNoteBroker', () => {
       expect(items.rows.get('run-a')).toBeUndefined();
     });
 
+    it('asks which repository a bare number means once the notes name it in two, and touches neither pointer', async () => {
+      const { broker, items } = setUp();
+      register(broker, items, 'run-a', ['manager', 'engineer']);
+      const web = written(
+        await pointer(broker, 'manager', 'manager', 'acme/web#101'),
+      );
+      const api = written(
+        await pointer(broker, 'manager', 'manager', 'acme/api#101'),
+      );
+      expect(
+        await pointer(broker, 'manager', 'manager', 'pr:101'),
+      ).toMatchObject({
+        status: 'refused',
+        reason: expect.stringContaining(
+          '"pr:acme/web#101" or "pr:acme/api#101"',
+        ),
+      });
+      expect(await standing(broker)).toEqual([api.seq, web.seq]);
+    });
+
+    it('gives a bare number the one repository the notes name it in, another agent’s included', async () => {
+      const { broker, items } = setUp();
+      register(broker, items, 'run-a', ['manager', 'engineer']);
+      await pointer(broker, 'engineer', 'engineer', 'acme/api#101');
+      const bare = await pointer(broker, 'manager', 'manager', 'pr:101');
+      expect(bare).toMatchObject({
+        subject: 'pr:acme/api#101',
+        replaced: null,
+      });
+      const other = await pointer(broker, 'manager', 'manager', 'acme/web#101');
+      expect(other).toMatchObject({ replaced: null });
+      expect(await standing(broker)).toHaveLength(3);
+    });
+
+    it('leaves a pointer written by bare number standing once the number is in two repositories', async () => {
+      const { broker, items } = setUp();
+      register(broker, items, 'run-a', ['manager', 'engineer']);
+      const bare = written(
+        await pointer(broker, 'manager', 'manager', 'pr:101'),
+      );
+      await pointer(broker, 'engineer', 'engineer', 'acme/web#101');
+      const api = await pointer(broker, 'manager', 'manager', 'acme/api#101');
+      expect(api).toMatchObject({ status: 'written', replaced: null });
+      expect(await standing(broker)).toContain(bare.seq);
+    });
+
     it("replaces the same member's earlier pointer about it, from any of its conversations, and says which", async () => {
       const { broker, items } = setUp();
       register(broker, items, 'run-a', ['manager', 'engineer']);

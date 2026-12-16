@@ -75,28 +75,39 @@ function subjectOfPullRequest(row: PullRequestIdentity): string {
     : `pr:${ref.path}#${ref.number}`.toLowerCase();
 }
 
-/** The run's own pull requests with this number: whose `#971` a bare number is. */
+/**
+ * The pull requests with this number the run knows of, its own and those its
+ * notes already name with a repository: whose `#971` a bare number is.
+ */
 function known(
   number: number,
   pullRequests: readonly PullRequestIdentity[],
+  noteSubjects: Iterable<string> = [],
 ): string[] {
+  const named = [...noteSubjects].filter((subject) => {
+    const read = pullRequestSubject(subject);
+    return read !== null && read.repo !== null && read.number === number;
+  });
   return [
-    ...new Set(
-      pullRequests
+    ...new Set([
+      ...pullRequests
         .filter((row) => row.number === number)
         .map(subjectOfPullRequest),
-    ),
+      ...named.map((subject) => subject.toLowerCase()),
+    ]),
   ];
 }
 
 /**
  * The subject a `team_note` call names, in its one stored form, or what is
  * wrong with it. A bare pull request number takes its repository from the
- * run's own list, and is refused when that list holds it in two.
+ * run's own list and the subjects its notes already name, and is refused when
+ * those hold it in two.
  */
 export function readTeamNoteSubject(
   raw: string,
   pullRequests: readonly PullRequestIdentity[],
+  noteSubjects: Iterable<string> = [],
 ): { subject: string } | { error: string } {
   const text = raw.trim().replace(/\s+/g, ' ');
   if (text.length === 0) {
@@ -119,7 +130,7 @@ export function readTeamNoteSubject(
   const bare = PULL_REQUEST_WORDS.exec(text);
   if (bare !== null) {
     const number = Number(bare[1]);
-    const owners = known(number, pullRequests);
+    const owners = known(number, pullRequests, noteSubjects);
     return owners.length > 1
       ? {
           error: `pull request ${number} is in more than one repository of this run — say which: ${owners.map((subject) => JSON.stringify(subject)).join(' or ')}`,
@@ -162,6 +173,30 @@ export function sameTeamNoteSubject(a: string, b: string): boolean {
     (left.repo === null ||
       right.repo === null ||
       (left.repo === right.repo && left.sign === right.sign))
+  );
+}
+
+/**
+ * Whether a newer pointer about `newer` is about the same thing as one that
+ * stands about `standing`: as {@link sameTeamNoteSubject}, except that a
+ * number one of them gives no repository for matches only while the run knows
+ * that number in no second repository.
+ */
+export function replacesSubject(
+  newer: string,
+  standing: string,
+  pullRequests: readonly PullRequestIdentity[],
+  noteSubjects: Iterable<string>,
+): boolean {
+  if (newer.toLowerCase() === standing.toLowerCase()) {
+    return true;
+  }
+  const read = pullRequestSubject(newer);
+  return (
+    sameTeamNoteSubject(newer, standing) &&
+    (read === null ||
+      known(read.number, pullRequests, [...noteSubjects, newer, standing])
+        .length < 2)
   );
 }
 

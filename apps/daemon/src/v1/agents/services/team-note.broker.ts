@@ -28,7 +28,7 @@ import { foldTeamNotes } from '../utils/team-note-fold';
 import { orderForTask } from '../utils/team-note-order';
 import {
   readTeamNoteSubject,
-  sameTeamNoteSubject,
+  replacesSubject,
   subjectsOfNote,
   taskSubjects,
 } from '../utils/team-note-subject';
@@ -76,6 +76,8 @@ interface RunNoteIndex {
   notes: { seq: number; author: string }[];
   /** Pointers naming a subject, oldest first. */
   pointers: SubjectPointer[];
+  /** Every subject a note of the run names, replaced notes included. */
+  subjects: Set<string>;
   /**
    * Notes a newer note replaced. A default read never shows one, and its
    * replacement is the note to read, so it never counts as unread.
@@ -366,10 +368,12 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
         reason: `this run already holds ${TEAM_NOTES_PER_RUN} team notes, the limit`,
       };
     }
+    const pullRequests =
+      input.subject === undefined ? [] : await sink.pullRequests();
     const named =
       input.subject === undefined
         ? null
-        : readTeamNoteSubject(input.subject, await sink.pullRequests());
+        : readTeamNoteSubject(input.subject, pullRequests, index.subjects);
     if (named !== null && 'error' in named) {
       return { status: 'refused', reason: named.error };
     }
@@ -384,7 +388,7 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
     const writer = sink.writer(caller);
     const replaced =
       input.kind === 'pointer' && subject !== null
-        ? this.standingPointer(index, writer.memberId, subject)
+        ? this.standingPointer(index, writer.memberId, subject, pullRequests)
         : null;
     const supersedes = input.supersedes ?? replaced ?? undefined;
     const alsoSupersedes =
@@ -404,6 +408,9 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
     const author = authorKey(writer.memberId, writer.conversationId);
     index.seqs.add(item.seq);
     index.notes.push({ seq: item.seq, author });
+    if (subject !== null) {
+      index.subjects.add(subject);
+    }
     if (input.kind === 'pointer' && subject !== null) {
       index.pointers.push({
         seq: item.seq,
@@ -430,13 +437,19 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
     index: RunNoteIndex,
     memberId: string,
     subject: string,
+    pullRequests: readonly PullRequestIdentity[],
   ): number | null {
     return (
       index.pointers.findLast(
         (pointer) =>
           pointer.memberId === memberId &&
           !index.superseded.has(pointer.seq) &&
-          sameTeamNoteSubject(pointer.subject, subject),
+          replacesSubject(
+            subject,
+            pointer.subject,
+            pullRequests,
+            index.subjects,
+          ),
       )?.seq ?? null
     );
   }
@@ -636,6 +649,9 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
           kind === 'pointer' && subject !== null
             ? [{ seq, memberId, subject }]
             : [],
+        ),
+        subjects: new Set(
+          notes.flatMap(({ subject }) => (subject === null ? [] : [subject])),
         ),
         superseded: new Set(
           notes.filter((note) => note.supersededBy !== null).map((n) => n.seq),

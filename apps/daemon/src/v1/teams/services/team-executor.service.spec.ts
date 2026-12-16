@@ -3230,6 +3230,73 @@ describe('TeamExecutorService', () => {
     });
   });
 
+  it('tells a lead working in a reopened run that a call of its finished, as it does in a pass', async () => {
+    const { service, claude, callBroker, itemDao, runDao } = setup();
+    const run = await service.startRun({
+      slug: 'calls',
+      team: teamOf([member('a'), member('callee')], { name: 'calls' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    expect(runDao.runs.get(run.id)?.status).toBe('completed');
+
+    void callBroker.callAgent(run.id, 'a', {
+      title: 'one',
+      agent: 'callee',
+      message: 'build it',
+      mode: 'async',
+    });
+    await drain();
+    completeTurn(claude.starts[1]!, 'built it');
+    await drain();
+    const leadTurn = claude.starts[2]!;
+    expect(leadTurn.settled).toBe(false);
+
+    void callBroker.callAgent(run.id, 'a', {
+      title: 'two',
+      agent: 'callee',
+      message: 'review it',
+      mode: 'async',
+    });
+    await drain();
+    completeTurn(claude.starts[3]!, 'reviewed it');
+    await drain();
+
+    expect(leadTurn.settled).toBe(false);
+    expect(leadTurn.sendUserMessage).toHaveBeenCalledTimes(1);
+    const told = itemDao.items
+      .filter((row) => row.runId === run.id && row.kind === 'system')
+      .map((row) => JSON.parse(String(row.payload)) as Record<string, unknown>)
+      .filter((payload) => 'toldWorking' in payload);
+    expect(told).toEqual([
+      expect.objectContaining({
+        toldWorking: expect.objectContaining({
+          callId: 'call-2',
+          reason: 'finished',
+          status: 'completed',
+          result: 'reviewed it',
+        }),
+      }),
+    ]);
+
+    completeTurn(leadTurn, 'still writing');
+    await drain();
+    expect(claude.starts).toHaveLength(5);
+    expect(claude.starts[4]!.input.prompt).toContain('call-2');
+    const woken = itemDao.items
+      .filter((row) => row.runId === run.id && row.kind === 'system')
+      .map((row) => JSON.parse(String(row.payload)) as { wake?: unknown })
+      .flatMap((payload) => payload.wake ?? []);
+    expect(woken.at(-1)).toMatchObject({
+      callId: 'call-2',
+      status: 'completed',
+      result: 'reviewed it',
+    });
+  });
+
   it('delivers a tell again once the turn that dropped it has ended, and writes no unsent row', async () => {
     const { service, claude, callBroker, itemDao } = setup();
     const register = vi.spyOn(callBroker, 'registerRun');

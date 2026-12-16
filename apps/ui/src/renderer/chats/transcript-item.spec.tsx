@@ -2805,3 +2805,63 @@ describe('TranscriptItem — a Geniro MCP server a turn could not use', () => {
     expect(container.querySelector('a[href="#/settings/mcp"]')).not.toBeNull();
   });
 });
+
+describe('TranscriptItem — an ending its caller was told and then woken for', () => {
+  const ending = (status: 'completed' | 'failed') => ({
+    callId: 'call-2',
+    callee: 'Epilogue',
+    calleeNodeId: 'epilogue',
+    reason: 'finished',
+    status,
+    ...(status === 'completed' ? { result: 'REPORT: all green.' } : {}),
+  });
+  const draw = (status: 'completed' | 'failed'): HTMLElement[] => {
+    const told = {
+      ...item('system', {
+        severity: 'info',
+        message:
+          'Told this agent that Epilogue finished call-2 while it was working.',
+        toldWorking: ending(status),
+      }),
+      id: 'told-1',
+      seq: 1,
+    };
+    const woke = {
+      ...item('system', {
+        severity: 'info',
+        message: 'Picked back up — Epilogue finished call-2.',
+        wake: [ending(status)],
+      }),
+      id: 'woke-1',
+      seq: 2,
+    };
+    render(
+      <CallAnswerPairsContext.Provider value={pairCallAnswers([told, woke])}>
+        <TranscriptItem item={told} nodes={NODES} />
+        <TranscriptItem item={woke} nodes={NODES} />
+      </CallAnswerPairsContext.Provider>,
+    );
+    return [
+      ...container.querySelectorAll<HTMLElement>(
+        '[data-slot="agent-event-card"]',
+      ),
+    ];
+  };
+
+  it('draws the report once and the wake as one line naming who was woken', () => {
+    const [full, line, ...rest] = draw('completed');
+    expect(rest).toEqual([]);
+    expect(container.textContent.split('REPORT: all green.')).toHaveLength(2);
+    expect(full?.textContent).toContain('REPORT: all green.');
+    expect(line?.hasAttribute('data-repeat')).toBe(true);
+    expect(line?.textContent).toMatch(
+      /^Donecall-2· woke .+ after Epilogue finished$/,
+    );
+  });
+
+  it('says a failed call failed on its line', () => {
+    const [, line] = draw('failed');
+    expect(line?.getAttribute('data-kind')).toBe('failed');
+    expect(line?.textContent).toMatch(/after Epilogue failed$/);
+  });
+});

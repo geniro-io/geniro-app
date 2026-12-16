@@ -109,13 +109,16 @@ function firstLine(text: string): string {
 }
 
 function toolStepOf(item: ChatItem, name: string): CallStep {
+  const text = oneLine(toolCallSummary(item));
+  // Cursor titles a command call with the command itself, in backticks.
+  const titledByText = text !== '' && oneLine(name) === `\`${text}\``;
   return {
     id: item.id,
     seq: item.seq,
     at: item.createdAt,
     kind: 'tool',
-    tool: formatToolName(name),
-    text: oneLine(toolCallSummary(item)),
+    tool: titledByText ? '' : formatToolName(name),
+    text,
     payload: item.payload,
   };
 }
@@ -280,7 +283,11 @@ const CallStepLine = memo(function CallStepLine({
             <>
               <span className="text-muted-foreground">{step.tool}</span>
               {step.text === '' ? null : (
-                <span className="ml-[6px] font-mono text-[12px] text-foreground">
+                <span
+                  className={cn(
+                    'font-mono text-[12px] text-foreground',
+                    step.tool !== '' && 'ml-[6px]',
+                  )}>
                   {compactStepText(step.text)}
                 </span>
               )}

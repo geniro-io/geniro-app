@@ -182,6 +182,7 @@ export function ContextPanel({
         <LoadFailed
           layout="inline"
           data-slot="context-load-failed"
+          className="pt-[4px]"
           what="the agent’s context and plan limits"
           message={error}
           onRetry={onRefresh}

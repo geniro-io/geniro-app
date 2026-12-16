@@ -443,6 +443,26 @@ describe('the latest steps of a working call', () => {
     ]);
   });
 
+  it('states a command once when the CLI titles the call with the command itself', async () => {
+    const { host } = hostWith([
+      inCall(
+        item(
+          'tool_call',
+          {
+            id: 't1',
+            name: '`git show main:a.ts`',
+            input: { command: 'git show main:a.ts' },
+            callId: 'c1',
+          },
+          'tess',
+        ),
+      ),
+    ]);
+    await openWith(host);
+
+    expect(lines()).toEqual([{ kind: 'tool', text: 'git show main:a.ts' }]);
+  });
+
   it('cuts a step’s long paths to their last part, so commands that share one read apart', async () => {
     const { host } = hostWith([
       inCall(

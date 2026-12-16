@@ -63,7 +63,7 @@ paths:
 - A team's composer ring is its lead's (`rootAgentOf`, the trigger's member). Otherwise it is null.
 - A member's ring order is `cardContextOf`. The nodes route is fetched on run open, on reconnect (`reconnectNonce`) and when a turn's end arrives (`arrivalMarks`), and its map is cleared on entry.
 - A geniro-performed compaction (cursor) invalidates earlier readings. It resets the fold (`endsContextHistory`), clears the live plane and the mirrored row, and the ring shows empty with `awaitingReading`.
-- The ring and its figures are neutral below 70%, `attention` from 70% and `destructive` from 90%, judged by the rounded percentage they state, on every surface (`contextTone` in `context-meter.tsx`, user decision 2026-12-16). The auto-compact hint shows from 90%.
+- The ring (and the composer's figures beside it) is neutral below 70%, `attention` from 70% and `destructive` from 90%, judged by the rounded percentage they state, on every surface (`contextTone` in `context-meter.tsx`, user decision 2026-12-16). The auto-compact hint shows from 90%.
 - A first read of the context panel that fails says so with Retry, and a live re-read keeps that message rather than the loader.
 - The context panel is fetched on open and never polled. On a team run every readout branch carries `memberId`.
 - Category colours are assigned by position, never by name.

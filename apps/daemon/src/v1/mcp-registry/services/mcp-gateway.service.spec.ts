@@ -45,7 +45,7 @@ import { McpSecretsService } from './mcp-secrets.service';
 import type { McpServerListsStore } from './mcp-server-lists.store';
 import { McpServerProcesses } from './mcp-server-processes.service';
 import { McpServerRuntime } from './mcp-server-runtime.service';
-import { McpServerStoreService } from './mcp-server-store.service';
+import { mcpServerId, McpServerStoreService } from './mcp-server-store.service';
 
 const LINEAR = {
   kind: 'remote',
@@ -941,6 +941,8 @@ describe('McpGatewayService.forTurn — right after a Move', () => {
       ],
     });
 
+    h.gateway.firstContactWaitMs = 5_000;
+
     void h.runtime.check(null, 'linear');
 
     expect(await h.gateway.forTurn(turnOf())).toMatchObject({
@@ -948,6 +950,227 @@ describe('McpGatewayService.forTurn — right after a Move', () => {
       cliOff: ['linear'],
     });
   });
+});
+
+describe('McpGatewayService.forTurn — a server whose last connection failed', () => {
+  const COPY = {
+    cli: 'claude',
+    profile: null,
+    scope: 'user',
+    name: 'linear',
+  };
+
+  it.each([
+    ['a global server', null, [COPY]],
+    ['a global server with no CLI copy', null, []],
+    ["a project's own server", 'p-1', [COPY]],
+  ] as const)(
+    'tries %s once more before warning, and says nothing when it answers',
+    async (_, projectId, movedFrom) => {
+      const h = harness(
+        projectId === null ? {} : { [projectId]: tempDir('mcp-gateway-p-') },
+      );
+      const port = await freePort();
+      await putServer(h.store, projectId, 'linear', {
+        ...LINEAR,
+        url: `http://127.0.0.1:${port}/mcp`,
+        movedFrom,
+      });
+      await h.runtime.check(projectId, 'linear');
+      await serve({ port, tools: ['echo'] });
+
+      expect(await h.gateway.forTurn(turnOf({ projectId }))).toMatchObject({
+        servers: ['linear'],
+        cliOff: movedFrom.map((source) => source.name),
+        notes: [],
+      });
+    },
+  );
+
+  it('tries once more a server whose very first connection failed in this turn', async () => {
+    const live = await serve({ tools: ['echo'], unavailable: 1 });
+    const h = harness();
+    h.gateway.firstContactWaitMs = 5_000;
+    await putServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [COPY],
+    });
+
+    expect(await h.gateway.forTurn(turnOf())).toMatchObject({
+      servers: ['linear'],
+      cliOff: ['linear'],
+      notes: [],
+    });
+  });
+
+  it.each([
+    ['a global server', null],
+    ["a project's own server", 'p-1'],
+  ] as const)(
+    'warns once about %s when the second try fails too, and tries one that refused no more for that run',
+    async (_, projectId) => {
+      const live = await serve({ tools: ['echo'], drops: 'tools/list' });
+      const h = harness(
+        projectId === null ? {} : { [projectId]: tempDir('mcp-gateway-p-') },
+      );
+      await putServer(h.store, projectId, 'linear', {
+        ...LINEAR,
+        url: live.url,
+      });
+      await h.runtime.check(projectId, 'linear');
+      expect(live.connects()).toBe(1);
+
+      expect((await h.gateway.forTurn(turnOf({ projectId }))).notes).toEqual([
+        expect.objectContaining({ server: 'linear', copy: null }),
+      ]);
+      expect(live.connects()).toBe(2);
+
+      expect((await h.gateway.forTurn(turnOf({ projectId }))).notes).toEqual(
+        [],
+      );
+      expect(live.connects()).toBe(2);
+    },
+  );
+
+  it('tries a silent server again behind every turn, a warned run included, and warns once', async () => {
+    const silent = await startSilentServer();
+    try {
+      const h = harness();
+      h.pool.connectTimeoutMs = 200;
+      await putServer(h.store, null, 'linear', {
+        ...LINEAR,
+        url: silent.url,
+      });
+      await h.runtime.check(null, 'linear');
+      const id = mcpServerId(null, 'linear');
+
+      expect((await h.gateway.forTurn(turnOf())).notes).toEqual([
+        expect.objectContaining({
+          server: 'linear',
+          reason: 'no answer in 0.2 s',
+        }),
+      ]);
+      await h.runtime.checkEnded(id);
+      expect(silent.requests()).toHaveLength(2);
+
+      expect((await h.gateway.forTurn(turnOf())).notes).toEqual([]);
+      await h.runtime.checkEnded(id);
+      expect(silent.requests()).toHaveLength(3);
+    } finally {
+      await silent.close();
+    }
+  });
+
+  it('never waits on a server that did not answer last time, for any run of it', async () => {
+    const silent = await startSilentServer();
+    try {
+      const h = harness();
+      h.pool.connectTimeoutMs = 200;
+      await putServer(h.store, null, 'linear', {
+        ...LINEAR,
+        url: silent.url,
+        movedFrom: [COPY],
+      });
+      await h.runtime.check(null, 'linear');
+      h.pool.connectTimeoutMs = 10_000;
+
+      for (const runId of ['run-1', 'run-2', 'run-1']) {
+        const started = Date.now();
+        await h.gateway.forTurn(turnOf({ runId }));
+        expect(Date.now() - started).toBeLessThan(1_000);
+      }
+      // One try is out at a time, so the three turns share it.
+      expect(silent.requests()).toHaveLength(2);
+    } finally {
+      await silent.close();
+    }
+  });
+
+  it('tries such a server behind the turn, and the next turn takes what it answered', async () => {
+    const offers: LoopbackMcpOffers = { tools: ['echo'], delayMs: 1_000 };
+    const live = await serve(offers);
+    const h = harness();
+    h.pool.connectTimeoutMs = 100;
+    await putServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [COPY],
+    });
+    await h.runtime.check(null, 'linear');
+    h.pool.connectTimeoutMs = 10_000;
+    offers.delayMs = 500;
+
+    expect(await h.gateway.forTurn(turnOf())).toMatchObject({
+      cliOff: [],
+      notes: [expect.objectContaining({ server: 'linear' })],
+    });
+
+    await h.runtime.checkEnded(mcpServerId(null, 'linear'));
+    expect(await h.gateway.forTurn(turnOf())).toMatchObject({
+      cliOff: ['linear'],
+      notes: [],
+    });
+  });
+
+  it('does not wait on a server that was silent in the last launch', async () => {
+    const silent = await startSilentServer();
+    try {
+      const launch = {
+        root: tempDir('mcp-gateway-root-'),
+        lists: tempDir('mcp-gateway-lists-'),
+      };
+      const before = harness({}, launch);
+      before.pool.connectTimeoutMs = 200;
+      await putServer(before.store, null, 'linear', {
+        ...LINEAR,
+        url: silent.url,
+        movedFrom: [COPY],
+      });
+      await before.runtime.check(null, 'linear');
+      await before.lists.flushed();
+      const after = harness({}, launch);
+
+      const started = Date.now();
+      expect((await after.gateway.forTurn(turnOf())).notes).toEqual([
+        expect.objectContaining({ server: 'linear', copy: 'linear' }),
+      ]);
+      expect(Date.now() - started).toBeLessThan(1_000);
+    } finally {
+      await silent.close();
+    }
+  });
+
+  it.each([
+    ['one no check is under way for', false],
+    ['one a Move is checking', true],
+  ])(
+    'holds a turn only briefly on a silent server nothing is known of, %s',
+    async (_, moveChecks) => {
+      const silent = await startSilentServer();
+      try {
+        const h = harness();
+        await putServer(h.store, null, 'linear', {
+          ...LINEAR,
+          url: silent.url,
+          movedFrom: [COPY],
+        });
+        if (moveChecks) {
+          void h.runtime.check(null, 'linear');
+        }
+
+        const started = Date.now();
+        expect(await h.gateway.forTurn(turnOf())).toMatchObject({
+          servers: ['linear'],
+          cliOff: [],
+          notes: [],
+        });
+        expect(Date.now() - started).toBeLessThan(1_000);
+      } finally {
+        await silent.close();
+      }
+    },
+  );
 });
 
 describe('McpGatewayService.tools', () => {

@@ -21,6 +21,8 @@ export interface LoopbackMcpOffers {
   delayMs?: number;
   /** A request without `Authorization: Bearer <key>` answers 401. */
   key?: string;
+  /** This many requests are answered 503 first; everything after is answered. */
+  unavailable?: number;
   /** `legacy` speaks only the 2025 protocol; the default serves both eras. */
   era?: 'legacy' | 'both';
   /** Every tool call from a client that declares the Tasks extension is answered with an McpTask. */
@@ -78,6 +80,7 @@ export async function startLoopbackMcpServer(
 ): Promise<LoopbackMcpServer> {
   let connects = 0;
   let discovers = 0;
+  let unavailable = offers.unavailable ?? 0;
   const projectHeaders: (string | null)[] = [];
   const tasks = new LoopbackTasks(offers.tasks);
   const factory = () => offeredServer(offers, tasks);
@@ -91,6 +94,12 @@ export async function startLoopbackMcpServer(
       request.headers.authorization !== `Bearer ${offers.key}`
     ) {
       response.writeHead(401).end();
+      return;
+    }
+    if (unavailable > 0) {
+      unavailable -= 1;
+      request.resume();
+      response.writeHead(503).end();
       return;
     }
     if (offers.noKeepAlive === true) {

@@ -279,6 +279,67 @@ describe('knowledge_read', () => {
   });
 });
 
+describe('a team the call named', () => {
+  const TEAM_LINE =
+    '\nPlace: team `dev`. Document: `commit-format`, rev 1, active, unreviewed.';
+
+  it('names the team on a search, a read and a save, and keeps reading each result', () => {
+    draw(
+      pair(
+        'knowledge_search',
+        { query: 'release', team: 'dev' },
+        {
+          text: [
+            TWO_DOCUMENTS,
+            COMMIT_FORMAT,
+            RELEASE_CHECKLIST_UNREVIEWED,
+            'Looked in: team `dev`, then Global.',
+          ].join('\n'),
+        },
+      ),
+    );
+    expect(line()).toBe(
+      'Searched knowledge in team dev — “release” · 2 documents',
+    );
+
+    draw(
+      pair(
+        'knowledge_read',
+        { handle: 'commit-format', team: 'dev' },
+        {
+          text: `Knowledge document written or approved by the user for this team:\n${COMMIT_FORMAT}\nPlace: team \`dev\`. Status: active, approved.\n\n\nBody`,
+        },
+      ),
+    );
+    expect(line()).toBe('Read knowledge in team dev — Commit format');
+
+    draw(
+      pair(
+        'knowledge_save',
+        { title: 'Commit format', whenToRead: 'w', body: 'b', team: 'dev' },
+        {
+          text: `Saved \`commit-format\` at rev 1. Agents read it now, marked unreviewed.${TEAM_LINE}`,
+        },
+      ),
+    );
+    expect(line()).toBe('Saved commit-format in team dev — Commit format');
+  });
+
+  it('names the team a refused save was meant for, with the reason', () => {
+    draw(
+      pair(
+        'knowledge_save',
+        { title: 'Commit format', whenToRead: 'w', body: 'b', team: 'ghost' },
+        { text: 'NO_TEAM: no team ghost', isError: true },
+      ),
+      { status: 'error' },
+    );
+    expect(line()).toBe(
+      'Knowledge not saved in team ghost — Commit format · no team ghost',
+    );
+  });
+});
+
 describe('knowledge_save', () => {
   it('shows a document saved directly, with its title', () => {
     draw(

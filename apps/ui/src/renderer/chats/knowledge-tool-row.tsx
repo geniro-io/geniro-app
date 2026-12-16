@@ -446,6 +446,12 @@ function saveLabel(entry: SaveEntry, running: boolean): string {
 }
 
 function labelOf(entry: KnowledgeToolEntry, running: boolean): string {
+  const label = actionLabel(entry, running);
+  const team = entry.elsewhere?.team ?? null;
+  return team === null ? label : `${label} in team ${team}`;
+}
+
+function actionLabel(entry: KnowledgeToolEntry, running: boolean): string {
   switch (entry.tool) {
     case 'knowledge_search':
       return running ? 'Searching knowledge' : 'Searched knowledge';

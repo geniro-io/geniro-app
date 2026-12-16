@@ -10,7 +10,8 @@ import {
 } from '../../../knowledge/knowledge.types';
 import { levelOfKey } from '../../../knowledge/utils/knowledge-text';
 import type { ToolArgs } from '../../mcp.types';
-import { knowledgeHitLine } from '../knowledge-mcp-tool';
+import { knowledgeHitLine, knowledgePlaceWords } from '../knowledge-mcp-tool';
+import type { NameablePlaces } from '../knowledge-place-args';
 import { pagedText } from '../paged-text';
 import { readToolArgs } from '../tool-args';
 
@@ -57,18 +58,22 @@ export function readKnowledgeReadArgs(
       };
 }
 
+/** How to read a document of a place the run does not see, where the chat may name one. */
+const NAMING_A_PLACE: Record<Exclude<NameablePlaces, null>, string> = {
+  any: ' A document of another project or team is read by naming that place: `project` (its id, as list_projects names it) or `team` (its slug, as read_teams names it).',
+  team: " A team's document is read by naming that team: `team` (its slug, as read_teams names it).",
+};
+
 export function knowledgeMissingText(
   handle: string,
   similar: readonly string[],
-  mayNameAnotherPlace = false,
+  nameable: NameablePlaces = null,
 ): string {
   const named =
     similar.length > 0
       ? ` Did you mean ${similar.map((name) => `\`${name}\``).join(', ')}?`
       : ` ${HOST_KNOWLEDGE_SEARCH_TOOL} lists what this run sees.`;
-  const elsewhere = mayNameAnotherPlace
-    ? ' A document of another project or team is read by naming that place: `project` (its id, as list_projects names it) or `team` (its slug, as read_teams names it).'
-    : '';
+  const elsewhere = nameable === null ? '' : NAMING_A_PLACE[nameable];
   return `NOT_FOUND: this run sees no knowledge document \`${handle}\`.${named}${elsewhere}`;
 }
 
@@ -132,6 +137,9 @@ export function knowledgeReadResultText(
     whenToRead: document.whenToRead,
     reviewed: document.approvedAt !== null,
   });
+  const where = elsewhere
+    ? `\nPlace: ${knowledgePlaceWords(document.place)}. Status: ${document.status}, ${document.approvedAt === null ? 'unreviewed' : 'approved'}.`
+    : '';
   const wrap =
     document.approvedAt === null
       ? (chunk: string) => `<${fence}>\n${chunk}\n</${fence}>`
@@ -143,7 +151,7 @@ export function knowledgeReadResultText(
   const lead =
     outline.length > 0 && wrap ? `\n${wrap(outline.trim())}\n` : outline;
   return pagedText(
-    `${prefaceOf(document, elsewhere)}\n${line}${lead}\n`,
+    `${prefaceOf(document, elsewhere)}\n${line}${where}${lead}\n`,
     document.body,
     offset,
     `Quote rev ${document.rev} on the next read.`,

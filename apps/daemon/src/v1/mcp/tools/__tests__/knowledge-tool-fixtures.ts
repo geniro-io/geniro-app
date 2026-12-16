@@ -2,13 +2,14 @@ import { AnalysisBroker } from '../../../agents/services/analysis.broker';
 import { CommandCenterBroker } from '../../../agents/services/command-center.broker';
 import { ProjectChatBroker } from '../../../agents/services/project-chat.broker';
 import { TeamBuilderBroker } from '../../../agents/services/team-builder.broker';
+import { TeamProposalBroker } from '../../../agents/services/team-proposal.broker';
 import type {
   KnowledgeCallScope,
   KnowledgeDocumentDto,
   KnowledgeHeadDto,
 } from '../../../knowledge/knowledge.types';
 import type { McpCallContext } from '../../mcp.types';
-import type { ThreadToolGates } from '../thread-tools-offer';
+import type { KnowledgeToolGates } from '../knowledge-mcp-tool';
 
 export const AGENT_SCOPE: KnowledgeCallScope = {
   place: { projectId: 'p1', teamSlug: null },
@@ -31,9 +32,10 @@ export const CALL: McpCallContext = {
   whileCancellable: (call) => call(new AbortController().signal),
 };
 
-/** The gates of a chat that is none of the app's own. */
-export function ordinaryChat(): ThreadToolGates {
+/** The gates of a caller that may name no place: a team's member, say. */
+export function ownPlacesOnly(): KnowledgeToolGates {
   return {
+    teamGate: new TeamProposalBroker(),
     analysis: new AnalysisBroker(),
     teamBuilders: new TeamBuilderBroker(),
     projectChats: new ProjectChatBroker(),
@@ -41,9 +43,19 @@ export function ordinaryChat(): ThreadToolGates {
   };
 }
 
+/** The gates of {@link CALL}'s turn when it is the user's ordinary chat. */
+export function ordinaryChat(): KnowledgeToolGates {
+  const gates = ownPlacesOnly();
+  gates.teamGate.register(CALL.runId, CALL.memberId, {
+    runId: CALL.runId,
+    runTeam: 'start',
+  });
+  return gates;
+}
+
 /** The gates of {@link CALL}'s turn when it is a project's own chat. */
-export function projectChat(): ThreadToolGates {
-  const gates = ordinaryChat();
+export function projectChat(): KnowledgeToolGates {
+  const gates = ownPlacesOnly();
   gates.projectChats.register(CALL.runId, CALL.memberId, { projectId: 'p1' });
   return gates;
 }

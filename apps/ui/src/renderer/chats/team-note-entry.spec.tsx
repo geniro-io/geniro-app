@@ -33,11 +33,12 @@ afterEach(() => {
 });
 
 describe('TeamNoteEntry', () => {
-  it('puts the kind, author and time on one meta line above the text, with the actions under it', () => {
+  it('puts the kind, subject, author and time on one meta line above the text, with the actions under it', () => {
     mount(
       <TeamNoteEntry
         note={note()}
         author="Nick Fury · Manager"
+        subject="PR #971"
         selected
         onSelect={() => {}}
         onJump={() => {}}
@@ -54,6 +55,7 @@ describe('TeamNoteEntry', () => {
     const meta = body.firstElementChild as HTMLElement;
     expect(meta.matches('button[aria-expanded]')).toBe(true);
     expect(meta.textContent).toContain('decision');
+    expect(meta.textContent).toContain('PR #971');
     expect(meta.textContent).toContain('Nick Fury · Manager');
     expect(meta.querySelector('time')).not.toBeNull();
     const [, text, actions] = [...body.children] as HTMLElement[];

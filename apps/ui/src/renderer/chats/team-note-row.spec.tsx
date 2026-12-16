@@ -21,7 +21,10 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function render(openNote: ((seq: number) => void) | null): HTMLElement {
+function render(
+  openNote: ((seq: number) => void) | null,
+  subject: string | null = null,
+): HTMLElement {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -36,6 +39,7 @@ function render(openNote: ((seq: number) => void) | null): HTMLElement {
             kind: TeamNoteKind.Fact,
             text: 'A note long enough to run past its row',
             supersedes: null,
+            subject,
             nodeId: 'orch',
             conversationId: null,
             callId: null,
@@ -58,5 +62,12 @@ describe('TeamNoteRow', () => {
     );
     act(() => (press as HTMLButtonElement).click());
     expect(openNote).toHaveBeenCalledWith(12);
+  });
+
+  it('says what the note is about beside its kind', () => {
+    expect(render(null, 'pr:acme/web#971').textContent).toContain(
+      'fact about PR #971: A note',
+    );
+    expect(render(null).textContent).toContain('fact: A note');
   });
 });

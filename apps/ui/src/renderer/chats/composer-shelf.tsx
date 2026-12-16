@@ -81,6 +81,7 @@ import {
 } from './task-list';
 import type { AgentTaskRow } from './task-payload';
 import { teamNoteAuthor } from './team-note-author';
+import { isActiveTeamNote, teamNoteCount } from './team-note-count';
 import { TeamNoteKindBadge } from './team-note-kind';
 import { waitingMessageReasonWords } from './thread-message-payload';
 import { ThreadUiMemoryContext, useThreadFlag } from './thread-ui-memory';
@@ -1044,8 +1045,8 @@ export function ThreadProjectChip({
 }
 
 /**
- * The run's team notes as a shelf chip: a count, and on a press the newest
- * few, each a press away from the notes popup opened on it, and the way
+ * The run's team notes as a shelf chip: how many stand of how many were
+ * written, and on a press the newest few that stand, each a press away from the notes popup opened on it, and the way
  * to the whole list there. Durable like the task list — a note outlives the
  * turn that wrote it — so it sits beside the task list at the durable end of
  * the status cluster. Hidden at zero.
@@ -1064,31 +1065,33 @@ export function TeamNotesChip({
   if (notes.length === 0) {
     return null;
   }
+  const count = teamNoteCount(notes);
+  const current = notes.filter(isActiveTeamNote);
   return (
     <HoverPopover
       slot="team-notes"
       openOn="click"
-      label={`${notes.length} team ${notes.length === 1 ? 'note' : 'notes'}`}
-      title={`Team notes · ${notes.length}`}
+      label={count.words}
+      title={`Team notes · ${count.words}`}
       panelLabel="Team notes"
       side="top"
       align="end"
       className={SHELF_CHIP_WRAPPER_CLASS}
       triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName="w-[22rem]"
-      trigger={<StatusFigure icon={NotebookPen}>{notes.length}</StatusFigure>}>
+      trigger={<StatusFigure icon={NotebookPen}>{count.figure}</StatusFigure>}>
       {(close) => (
         <div className="flex flex-col gap-1 text-xs">
           <ShelfPanelHeader
             title="Team notes"
             summary={
-              notes.length > TEAM_NOTES_PREVIEW
-                ? `newest ${TEAM_NOTES_PREVIEW} of ${notes.length}`
-                : `${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`
+              current.length > TEAM_NOTES_PREVIEW
+                ? `${count.figure} · newest ${TEAM_NOTES_PREVIEW}`
+                : count.figure
             }
           />
           <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
-            {notes.slice(0, TEAM_NOTES_PREVIEW).map((note) => {
+            {current.slice(0, TEAM_NOTES_PREVIEW).map((note) => {
               const author = teamNoteAuthor(note, agentName);
               return (
                 <li key={note.seq}>
@@ -1098,10 +1101,7 @@ export function TeamNotesChip({
                       close();
                       onOpen(note.seq);
                     }}
-                    className={cn(
-                      'flex w-full min-w-0 flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent',
-                      note.supersededBy !== null && 'opacity-60',
-                    )}>
+                    className="flex w-full min-w-0 flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent">
                     <span className="flex min-w-0 items-center gap-1.5">
                       <span className="truncate font-medium">{author}</span>
                       <TeamNoteKindBadge kind={note.kind} />

@@ -505,6 +505,7 @@ import {
   taskProgress,
 } from './task-payload';
 import { agentNameOf } from './team-note-author';
+import { teamNoteCount } from './team-note-count';
 import { rootAgentOf } from './team-root';
 import {
   doneRowFates,
@@ -13497,7 +13498,9 @@ export function Chats({
                               onProcesses={() => openRunPopup('processes')}
                               onNotes={() => openNotes(null)}
                               notesCount={
-                                teamNotes.length > 0 ? teamNotes.length : null
+                                teamNotes.length > 0
+                                  ? teamNoteCount(teamNotes).figure
+                                  : null
                               }
                               onExport={() => handleExportRun(activeRun.id)}
                               onAnalyze={

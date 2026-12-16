@@ -5,6 +5,7 @@ import { EventRow } from '../components/transcript-card';
 import { ROW_TEXT_PRESS_CLASS } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
 import type { TeamNotePayload } from './team-note-payload';
+import { teamNoteSubjectLabel } from './team-note-subject';
 
 /**
  * Open the run's notes popup with one note picked, by the seq of the row
@@ -44,7 +45,10 @@ export function TeamNoteRow({
     <>
       <b>{author === null ? 'Team note' : `${author} · team note`}</b>
       {' — '}
-      {note.kind}: {firstLineOf(note.text)}
+      {note.subject === null
+        ? note.kind
+        : `${note.kind} about ${teamNoteSubjectLabel(note.subject)}`}
+      : {firstLineOf(note.text)}
       {note.supersedes === null ? null : <>{' · '}replaces an earlier note</>}
     </>
   );

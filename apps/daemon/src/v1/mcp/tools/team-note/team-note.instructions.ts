@@ -11,7 +11,12 @@ export function teamNoteInstructions(): string {
     '`fact` — something you verified that the code does not make obvious (a version, where a ' +
     'setting is really read, a command that works); `pitfall` — what you tried, why it failed and ' +
     'what worked instead; `pointer` — where a result lives (a file, a pull request, a page) instead ' +
-    'of the result itself. Do not use it for progress reports, "I am stuck" or questions — your ' +
+    'of the result itself. Name what the note is about in `subject` (`pr:971`, `ticket:ABC-12`, ' +
+    '`stand:checkout-fix`): an agent called to work on that subject gets its notes first. A pointer ' +
+    'must name one, and your newer pointer about a subject replaces your earlier one by itself, so ' +
+    'write in it everything the earlier one said that still holds, or use a narrower subject ' +
+    "(`file:report.md`) for a separate result. Other kinds, and other agents' pointers, are never " +
+    'replaced that way. Do not use it for progress reports, "I am stuck" or questions — your ' +
     'caller hears those from your reply, ask or message_agent — nor for whole outputs, nor for what ' +
     'the code, AGENTS.md or the task already says. A run with stages records finishing one with ' +
     "move_stage, not a note; a step the user should see on the thread's timeline is milestone. " +

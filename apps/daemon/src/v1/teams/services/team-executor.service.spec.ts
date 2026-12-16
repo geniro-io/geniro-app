@@ -10201,6 +10201,7 @@ describe('TeamExecutorService — agent calls', () => {
     const read = await teamNotes.read(run.id, 'b', 'b', {
       kinds: [],
       author: null,
+      subject: null,
       since: null,
       before: null,
       limit: 50,
@@ -10223,6 +10224,7 @@ describe('TeamExecutorService — agent calls', () => {
     const UNREAD_NOTES = {
       kinds: [],
       author: null,
+      subject: null,
       since: null,
       before: null,
       limit: 50,
@@ -10382,6 +10384,7 @@ describe('TeamExecutorService — agent calls', () => {
     const UNREAD_NOTES = {
       kinds: [],
       author: null,
+      subject: null,
       since: null,
       before: null,
       limit: 50,

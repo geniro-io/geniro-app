@@ -21,6 +21,11 @@ export function teamNotesSchema(): Record<string, unknown> {
           type: 'string',
           description: 'Only notes by this agent — its name as you know it.',
         },
+        subject: {
+          type: 'string',
+          description:
+            'Only notes about this: "pr:971", "ticket:ABC-12" or "type:name". A note that names no subject still matches when its text names that pull request or ticket by number.',
+        },
         since: {
           type: 'integer',
           minimum: 0,

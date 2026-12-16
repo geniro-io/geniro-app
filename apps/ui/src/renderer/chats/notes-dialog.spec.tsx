@@ -15,6 +15,7 @@ function note(seq: number, over: Partial<TeamNote> = {}): TeamNote {
     seq,
     kind: 'fact',
     text: `note ${seq}`,
+    subject: null,
     memberId: 'backend',
     conversationId: null,
     callId: null,
@@ -113,6 +114,12 @@ const type = (text: string): void => {
 };
 const rows = (): string[] =>
   [...dialog().querySelectorAll('li')].map((li) => li.textContent ?? '');
+const press = (label: string): void => {
+  act(() => buttonIn(dialog(), label)!.click());
+};
+const count = (): string | undefined =>
+  dialog().querySelector('section[aria-label="Team notes"] h3 span')
+    ?.textContent ?? undefined;
 const card = (seq: number): HTMLElement =>
   dialog().querySelector<HTMLElement>(`li[data-note-seq="${seq}"]`)!;
 const body = (seq: number): HTMLElement =>
@@ -152,16 +159,67 @@ afterEach(() => {
 describe('NotesBody — team notes', () => {
   it('lists every note by its first three lines, with its author and call, and no Show more', () => {
     mount();
+    press('Show 1 replaced');
     expect(rows()).toHaveLength(3);
     expect(body(9).className).toContain('line-clamp-3');
     expect(heading(9).getAttribute('aria-expanded')).toBe('false');
     expect(dialog().textContent).not.toContain('Show more');
     expect(rows()[2]).toContain('Backend · Call 3');
-    expect(
-      dialog().querySelector('section[aria-label="Team notes"] h3')
-        ?.textContent,
-    ).toBe('Team notes3');
     expect(dialog().textContent).toContain('All kinds');
+  });
+
+  it('leaves the replaced notes out until asked for, and counts those that stand of all', () => {
+    mount();
+    expect(rows()).toHaveLength(2);
+    expect(card(4)).toBeNull();
+    expect(count()).toBe('2 of 3 current');
+
+    press('Show 1 replaced');
+    expect(rows()).toHaveLength(3);
+    expect(count()).toBe('2 of 3 current');
+
+    press('Hide 1 replaced');
+    expect(rows()).toHaveLength(2);
+  });
+
+  it('counts plainly and offers no toggle while nothing was replaced', () => {
+    draw({ teamNotes: [note(2), note(1)] });
+    expect(count()).toBe('2');
+    expect(
+      dialog().querySelector('[data-slot="team-notes-replaced"]'),
+    ).toBeNull();
+  });
+
+  it('names what each note is about, and narrows to one subject', () => {
+    draw({
+      teamNotes: [
+        note(3, { subject: 'pr:acme/web#971' }),
+        note(2, { subject: 'ticket:SHOP-4' }),
+        note(1),
+      ],
+    });
+    expect(
+      [...dialog().querySelectorAll('[data-slot="team-note-subject"]')].map(
+        (tag) => tag.textContent,
+      ),
+    ).toEqual(['PR #971', 'SHOP-4']);
+
+    act(() =>
+      dialog()
+        .querySelector<HTMLButtonElement>('[aria-label="Filter team notes"]')!
+        .click(),
+    );
+    act(() =>
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((option) => option.textContent?.includes('PR #971'))!
+        .click(),
+    );
+    expect(rows()).toHaveLength(1);
+    expect(card(3)).not.toBeNull();
+    expect(count()).toBe('3 · 1 shown');
+    expect(
+      dialog().querySelector('[aria-label="Filter team notes"]')?.textContent,
+    ).toBe('PR #971');
   });
 
   it('shows a note whole on a press anywhere on it, and folds it back on a second press', () => {
@@ -190,15 +248,17 @@ describe('NotesBody — team notes', () => {
 
   it('marks a superseded note as such in its heading', () => {
     mount();
+    press('Show 1 replaced');
     expect(heading(4).textContent).toContain('superseded');
     expect(heading(7).textContent).not.toContain('superseded');
   });
 
-  it('moves from a superseded note to the one replacing it, and back, clearing a search that hides it', () => {
+  it('opens on a superseded note though the rest are left out, and moves to the one replacing it and back, clearing a search that hides it', () => {
     mount(vi.fn(), 4);
+    expect(rows()).toHaveLength(3);
     act(() => buttonIn(card(4), 'Show the newer note')!.click());
     expect(card(7).dataset.selected).toBe('true');
-    expect(card(4).dataset.selected).toBeUndefined();
+    expect(card(4)).toBeNull();
 
     search('page by cursor');
     expect(rows()).toHaveLength(1);
@@ -212,10 +272,10 @@ describe('NotesBody — team notes', () => {
     search('cursor');
     expect(rows()).toHaveLength(1);
     expect(rows()[0]).toContain('page by cursor');
-    expect(dialog().textContent).toContain('1 of 3');
+    expect(count()).toBe('2 of 3 current · 1 shown');
 
     search('backend');
-    expect(rows()).toHaveLength(2);
+    expect(rows()).toHaveLength(1);
   });
 
   it('says when nothing matches, and Clear filters brings every note back', () => {
@@ -228,7 +288,7 @@ describe('NotesBody — team notes', () => {
         .find((button) => button.textContent === 'Clear filters')
         ?.click();
     });
-    expect(rows()).toHaveLength(3);
+    expect(rows()).toHaveLength(2);
   });
 
   it('opens a picked note in the transcript from Open in chat', () => {
@@ -272,7 +332,7 @@ describe('NotesBody — the user’s own notes', () => {
   it('draws no field when it is not handed a way to save', () => {
     draw({ threadNotes: null });
     expect(notesField()).toBeNull();
-    expect(rows()).toHaveLength(3);
+    expect(rows()).toHaveLength(2);
   });
 
   it('saves the owed text when the field is unmounted before the pause ends', () => {

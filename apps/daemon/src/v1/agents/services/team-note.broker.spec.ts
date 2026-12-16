@@ -76,6 +76,13 @@ class FakeItems {
   }
 }
 
+/** The thread's own list: #12 is in both of its repositories, #971 in one. */
+const RUN_PULL_REQUESTS = [
+  { owner: 'acme', repo: 'web', number: 971 },
+  { owner: 'acme', repo: 'web', number: 12 },
+  { owner: 'acme', repo: 'api', number: 12 },
+];
+
 const NAMES: Record<string, string> = {
   manager: 'Manager',
   engineer: 'Backend Engineer',
@@ -98,6 +105,7 @@ function sinkFor(items: FakeItems, runId: string, delayMs = 0): TeamNoteSink {
       items.persist(runId, payload, delayMs),
     writer: writerOf,
     agentName: (memberId) => NAMES[memberId] ?? memberId,
+    pullRequests: () => Promise.resolve(RUN_PULL_REQUESTS),
   };
 }
 
@@ -123,6 +131,7 @@ function register(
 const QUERY: TeamNotesQuery = {
   kinds: [],
   author: null,
+  subject: null,
   since: null,
   before: null,
   limit: 50,
@@ -731,7 +740,12 @@ describe('TeamNoteBroker', () => {
       );
 
       const opening = read(
-        await broker.unreadForBrief('run-a', 'engineer', 'engineer/c1'),
+        await broker.unreadForBrief(
+          'run-a',
+          'engineer',
+          'engineer/c1',
+          'go on',
+        ),
       );
       expect(opening.notes.map((note) => note.text)).toEqual([
         'flaky spec',
@@ -763,7 +777,12 @@ describe('TeamNoteBroker', () => {
       );
       broker.sessionOpened('run-a', engineerCall, 's1');
       const seqs = read(
-        await broker.unreadForBrief('run-a', 'engineer', 'engineer/c1'),
+        await broker.unreadForBrief(
+          'run-a',
+          'engineer',
+          'engineer/c1',
+          'go on',
+        ),
       ).notes.map((note) => note.seq);
       broker.markShown('run-a', engineerCall, seqs);
 
@@ -776,7 +795,7 @@ describe('TeamNoteBroker', () => {
       ).toEqual([]);
     });
 
-    it('quotes whole notes newest first within its budget and counts the rest, never a note larger than the budget', async () => {
+    it('quotes whole notes newest first within its budget and counts the rest, passing over a note larger than the budget', async () => {
       const { broker, items } = setUp();
       register(broker, items, 'run-a', ['manager', 'engineer']);
       for (const letter of ['a', 'b', 'c', 'd']) {
@@ -789,7 +808,12 @@ describe('TeamNoteBroker', () => {
       }
 
       const opening = read(
-        await broker.unreadForBrief('run-a', 'engineer', 'engineer/c1'),
+        await broker.unreadForBrief(
+          'run-a',
+          'engineer',
+          'engineer/c1',
+          'go on',
+        ),
       );
       expect(opening.notes.map((note) => note.text[0])).toEqual(['d', 'c']);
       expect(opening.olderRemaining).toBe(2);
@@ -801,10 +825,266 @@ describe('TeamNoteBroker', () => {
         }),
       );
       const tooLong = read(
-        await broker.unreadForBrief('run-a', 'engineer', 'engineer/c1'),
+        await broker.unreadForBrief(
+          'run-a',
+          'engineer',
+          'engineer/c1',
+          'go on',
+        ),
       );
-      expect(tooLong.notes).toEqual([]);
-      expect(tooLong.olderRemaining).toBe(5);
+      expect(tooLong.notes.map((note) => note.text[0])).toEqual(['d', 'c']);
+      expect(tooLong.olderRemaining).toBe(3);
+    });
+
+    const textsFor = async (
+      broker: TeamNoteBroker,
+      brief: string,
+    ): Promise<{ texts: string[]; about: string[]; left: unknown }> => {
+      const opening = await broker.unreadForBrief(
+        'run-a',
+        'engineer',
+        'engineer/c1',
+        brief,
+      );
+      if (opening.status !== 'read') {
+        throw new Error('expected a read');
+      }
+      return {
+        texts: opening.notes.map((note) => note.text),
+        about: opening.taskSubjects,
+        left: opening.taskRemaining,
+      };
+    };
+
+    it('puts the notes about what the brief names first, then decisions and pitfalls, then the rest', async () => {
+      const { broker, items } = setUp();
+      register(broker, items, 'run-a', ['manager', 'engineer', 'reviewer']);
+      const notes: Parameters<TeamNoteBroker['write']>[3][] = [
+        { kind: 'pointer', subject: '#971', text: 'shots of the panel' },
+        { kind: 'fact', text: 'PR #971 needs the JVM to build' },
+        { kind: 'decision', text: 'use gRPC' },
+        { kind: 'pitfall', text: 'flaky spec' },
+        { kind: 'pointer', subject: 'ticket:SHOP-4', text: 'the spec page' },
+        { kind: 'fact', text: 'node 24' },
+      ];
+      for (const note of notes) {
+        written(await broker.write('run-a', 'manager', 'manager', note));
+      }
+
+      const named = await textsFor(
+        broker,
+        'Review https://github.com/acme/web/pull/971 again',
+      );
+      expect(named.texts).toEqual([
+        'PR #971 needs the JVM to build',
+        'shots of the panel',
+        'flaky spec',
+        'use gRPC',
+        'node 24',
+        'the spec page',
+      ]);
+      expect(named.about).toEqual(['pr:acme/web#971']);
+      expect((await textsFor(broker, 'Pick up SHOP-4')).texts[0]).toBe(
+        'the spec page',
+      );
+      expect((await textsFor(broker, 'go on')).texts[0]).toBe('flaky spec');
+      expect((await textsFor(broker, 'go on')).about).toEqual([]);
+    });
+
+    it('counts the notes about the task it had no room for, by subject', async () => {
+      const { broker, items } = setUp();
+      register(broker, items, 'run-a', ['manager', 'engineer']);
+      for (let i = 0; i < 4; i += 1) {
+        written(
+          await broker.write('run-a', 'manager', 'manager', {
+            kind: 'fact',
+            subject: 'pr:971',
+            text: 'x'.repeat(3_000),
+          }),
+        );
+      }
+      expect((await textsFor(broker, 'fix #971')).left).toEqual([
+        { subject: 'pr:acme/web#971', count: 2 },
+      ]);
+    });
+
+    it('reads a stand or a file as the task when the brief says its name', async () => {
+      const { broker, items } = setUp();
+      register(broker, items, 'run-a', ['manager', 'engineer']);
+      for (const note of [
+        { subject: 'stand:checkout-fix', text: 'port 47635' },
+        { subject: 'stand:other-fix', text: 'port 47645' },
+      ]) {
+        written(
+          await broker.write('run-a', 'manager', 'manager', {
+            kind: 'pointer',
+            ...note,
+          }),
+        );
+      }
+      const opening = await textsFor(broker, 'Open the checkout-fix stand');
+      expect(opening.about).toEqual(['stand:checkout-fix']);
+      expect(opening.texts[0]).toBe('port 47635');
+    });
+  });
+
+  describe('a note with a subject', () => {
+    const pointer = (
+      broker: TeamNoteBroker,
+      memberId: string,
+      caller: string,
+      subject: string,
+      over: { supersedes?: number } = {},
+    ) =>
+      broker.write('run-a', memberId, caller, {
+        kind: 'pointer',
+        subject,
+        text: `by ${caller}`,
+        ...over,
+      });
+    const standing = async (broker: TeamNoteBroker): Promise<number[]> =>
+      read(await broker.read('run-a', 'manager', 'manager', QUERY)).notes.map(
+        (note) => note.seq,
+      );
+
+    it('refuses a pointer that names none, and one whose number is in two repositories', async () => {
+      const { broker, items } = setUp();
+      register(broker, items, 'run-a', ['manager']);
+      const none = await broker.write('run-a', 'manager', 'manager', {
+        kind: 'pointer',
+        text: 'the page',
+      });
+      expect(none).toMatchObject({
+        status: 'refused',
+        reason: expect.stringContaining('a pointer needs `subject`'),
+      });
+      expect(await pointer(broker, 'manager', 'manager', '#12')).toMatchObject({
+        status: 'refused',
+        reason: expect.stringContaining('"pr:acme/web#12" or "pr:acme/api#12"'),
+      });
+      expect(items.rows.get('run-a')).toBeUndefined();
+    });
+
+    it("replaces the same member's earlier pointer about it, from any of its conversations, and says which", async () => {
+      const { broker, items } = setUp();
+      register(broker, items, 'run-a', ['manager', 'engineer']);
+      const first = written(
+        await pointer(broker, 'engineer', 'engineer/c1', 'pr:971'),
+      );
+      const second = await pointer(
+        broker,
+        'engineer',
+        'engineer/c2',
+        'https://github.com/acme/web/pull/971',
+      );
+      expect(second).toMatchObject({
+        status: 'written',
+        subject: 'pr:acme/web#971',
+        replaced: first.seq,
+      });
+      expect(await standing(broker)).toEqual([written(second).seq]);
+
+      broker.forgetRun('run-a');
+      expect(
+        await pointer(broker, 'engineer', 'engineer/c1', '971'),
+      ).toMatchObject({ replaced: written(second).seq });
+    });
+
+    it('leaves the pointers of other members and about other subjects standing', async () => {
+      const { broker, items } = setUp();
+      register(broker, items, 'run-a', ['manager', 'engineer', 'reviewer']);
+      const seqs = [
+        await pointer(broker, 'engineer', 'engineer', 'pr:971'),
+        await pointer(broker, 'reviewer', 'reviewer', 'pr:971'),
+        await pointer(broker, 'engineer', 'engineer', 'acme/api#12'),
+        await pointer(broker, 'engineer', 'engineer', 'acme/web#12'),
+      ].map((outcome) => written(outcome).seq);
+      expect(await standing(broker)).toEqual(seqs.toReversed());
+    });
+
+    it.each(['decision', 'fact', 'pitfall', 'contract'] as const)(
+      'never replaces a %s, by a pointer or by a newer one of its kind',
+      async (kind) => {
+        const { broker, items } = setUp();
+        register(broker, items, 'run-a', ['manager', 'engineer']);
+        const note = { kind, subject: 'pr:971', text: 'kept' };
+        const first = written(
+          await broker.write('run-a', 'engineer', 'engineer', note),
+        );
+        const second = await broker.write(
+          'run-a',
+          'engineer',
+          'engineer',
+          note,
+        );
+        const third = await pointer(broker, 'engineer', 'engineer', 'pr:971');
+        expect([second, third]).toMatchObject([
+          { replaced: null },
+          { replaced: null },
+        ]);
+        expect(await standing(broker)).toEqual([
+          written(third).seq,
+          written(second).seq,
+          first.seq,
+        ]);
+      },
+    );
+
+    it('replaces both the note it names and the earlier pointer', async () => {
+      const { broker, items } = setUp();
+      register(broker, items, 'run-a', ['manager', 'engineer']);
+      const fact = written(
+        await broker.write('run-a', 'engineer', 'engineer', {
+          kind: 'fact',
+          text: 'no page yet',
+        }),
+      );
+      const old = written(
+        await pointer(broker, 'engineer', 'engineer', 'pr:971'),
+      );
+      const newest = await pointer(broker, 'engineer', 'engineer', 'pr:971', {
+        supersedes: fact.seq,
+      });
+      expect(newest).toMatchObject({ replaced: old.seq });
+      expect(await standing(broker)).toEqual([written(newest).seq]);
+      broker.forgetRun('run-a');
+      await broker.prime('run-a');
+      expect(
+        broker.unreadCount('run-a', {
+          memberId: 'manager',
+          conversationId: null,
+        }),
+      ).toBe(1);
+    });
+
+    it('is read by subject, with a note of no subject that names the number', async () => {
+      const { broker, items } = setUp();
+      register(broker, items, 'run-a', ['manager', 'engineer']);
+      const own = written(
+        await pointer(broker, 'engineer', 'engineer', 'pr:971'),
+      );
+      const mention = written(
+        await broker.write('run-a', 'engineer', 'engineer', {
+          kind: 'fact',
+          text: 'CI of PR 971 is red',
+        }),
+      );
+      written(
+        await broker.write('run-a', 'engineer', 'engineer', {
+          kind: 'fact',
+          text: 'CI of PR 972 is red, 971 lines',
+        }),
+      );
+      const found = read(
+        await broker.read('run-a', 'manager', 'manager', {
+          ...QUERY,
+          subject: 'pr:971',
+        }),
+      );
+      expect(found.notes.map((note) => note.seq)).toEqual([
+        mention.seq,
+        own.seq,
+      ]);
     });
   });
 });

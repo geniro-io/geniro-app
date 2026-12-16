@@ -65,6 +65,7 @@ function sinkFor(items: FakeItems, runId: string): TeamNoteSink {
       items.persist(runId, payload),
     writer: writerOf,
     agentName: (memberId) => NAMES[memberId] ?? memberId,
+    pullRequests: () => Promise.resolve([]),
   };
 }
 

@@ -8,12 +8,16 @@ import { TEAM_NOTE_KINDS } from './team-note-kind';
 const CLEAR = 'clear';
 const kindValue = (kind: TeamNoteKind): string => `kind:${kind}`;
 const authorValue = (name: string): string => `author:${name}`;
+const subjectValue = (label: string): string => `subject:${label}`;
 
-/** The kind and author filters over a set of team notes. */
+/** The kind, subject and author filters over a set of team notes. */
 export interface TeamNoteFilters {
   kinds: readonly TeamNoteKind[];
+  /** The notes' subjects in words, the newest note's first. */
+  subjects: readonly string[];
   authors: readonly string[];
   pickedKinds: ReadonlySet<TeamNoteKind>;
+  pickedSubjects: ReadonlySet<string>;
   pickedAuthors: ReadonlySet<string>;
   narrowed: boolean;
   passes: (note: TeamNote) => boolean;
@@ -24,8 +28,12 @@ export interface TeamNoteFilters {
 export function useTeamNoteFilters(
   notes: readonly TeamNote[],
   agentName: (memberId: string) => string,
+  subjectLabels: ReadonlyMap<string, string>,
 ): TeamNoteFilters {
   const [pickedKinds, setPickedKinds] = useState<ReadonlySet<TeamNoteKind>>(
+    () => new Set(),
+  );
+  const [pickedSubjects, setPickedSubjects] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
   const [pickedAuthors, setPickedAuthors] = useState<ReadonlySet<string>>(
@@ -34,6 +42,10 @@ export function useTeamNoteFilters(
   const authors = useMemo(
     () => [...new Set(notes.map((note) => agentName(note.memberId)))].sort(),
     [notes, agentName],
+  );
+  const subjects = useMemo(
+    () => [...new Set(subjectLabels.values())],
+    [subjectLabels],
   );
   const kinds = useMemo(
     () => TEAM_NOTE_KINDS.filter((kind) => notes.some((n) => n.kind === kind)),
@@ -48,17 +60,26 @@ export function useTeamNoteFilters(
   };
   return {
     kinds,
+    subjects,
     authors,
     pickedKinds,
+    pickedSubjects,
     pickedAuthors,
-    narrowed: pickedKinds.size > 0 || pickedAuthors.size > 0,
+    narrowed:
+      pickedKinds.size > 0 || pickedSubjects.size > 0 || pickedAuthors.size > 0,
     passes: (note) =>
       (pickedKinds.size === 0 || pickedKinds.has(note.kind)) &&
+      (pickedSubjects.size === 0 ||
+        (note.subject !== null &&
+          pickedSubjects.has(subjectLabels.get(note.subject) ?? ''))) &&
       (pickedAuthors.size === 0 || pickedAuthors.has(agentName(note.memberId))),
     toggle: (value) => {
       if (value.startsWith('kind:')) {
         const kind = value.slice('kind:'.length) as TeamNoteKind;
         setPickedKinds((was) => flip(was, kind));
+      } else if (value.startsWith('subject:')) {
+        const label = value.slice('subject:'.length);
+        setPickedSubjects((was) => flip(was, label));
       } else if (value.startsWith('author:')) {
         const name = value.slice('author:'.length);
         setPickedAuthors((was) => flip(was, name));
@@ -66,20 +87,32 @@ export function useTeamNoteFilters(
     },
     clear: () => {
       setPickedKinds(new Set());
+      setPickedSubjects(new Set());
       setPickedAuthors(new Set());
     },
   };
 }
 
-function kindsWords(picked: ReadonlySet<TeamNoteKind>): string {
-  if (picked.size === 0) {
+/** The trigger's words: the one thing picked, else how many. */
+function pickedWords({
+  pickedKinds,
+  pickedSubjects,
+  pickedAuthors,
+}: TeamNoteFilters): string {
+  const picked = [...pickedKinds, ...pickedSubjects, ...pickedAuthors];
+  if (picked.length === 0) {
     return 'All kinds';
   }
-  return picked.size === 1 ? [...picked][0]! : `${picked.size} kinds`;
+  if (picked.length === 1) {
+    return picked[0]!;
+  }
+  return picked.length === pickedKinds.size
+    ? `${picked.length} kinds`
+    : `${picked.length} filters`;
 }
 
 /**
- * Narrow the notes by kind and by author — a "All kinds" chip opening checked
+ * Narrow the notes by kind, by subject and by author — a "All kinds" chip opening checked
  * rows, on `ChatScopeFilter`'s pattern, in ink while anything is narrowed.
  */
 export function TeamNotesFilter({
@@ -91,7 +124,15 @@ export function TeamNotesFilter({
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const { kinds, authors, pickedKinds, pickedAuthors, narrowed } = filters;
+  const {
+    kinds,
+    subjects,
+    authors,
+    pickedKinds,
+    pickedSubjects,
+    pickedAuthors,
+    narrowed,
+  } = filters;
   const onToggle = filters.toggle;
   const onClear = filters.clear;
   const groups: { label?: string; items: MenuItem[] }[] = [
@@ -103,6 +144,18 @@ export function TeamNotesFilter({
         checked: pickedKinds.has(kind),
       })),
     },
+    ...(subjects.length === 0
+      ? []
+      : [
+          {
+            label: 'Subject',
+            items: subjects.map((label) => ({
+              value: subjectValue(label),
+              label,
+              checked: pickedSubjects.has(label),
+            })),
+          },
+        ]),
     {
       label: 'Author',
       items: authors.map((name) => ({
@@ -133,7 +186,7 @@ export function TeamNotesFilter({
             narrowed ? 'Filter team notes · narrowed' : 'Filter team notes'
           }
           onClick={() => setOpen((wasOpen) => !wasOpen)}>
-          {kindsWords(pickedKinds)}
+          <span className="max-w-[10rem] truncate">{pickedWords(filters)}</span>
           <ChipChevron />
         </button>
       </Chip>

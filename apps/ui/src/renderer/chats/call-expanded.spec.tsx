@@ -388,6 +388,27 @@ describe('the latest steps of a working call', () => {
     );
   }
 
+  it('says the steps did not load and draws them once Retry brings them', async () => {
+    const { host, listCallMessages } = hostWith([
+      inCall(item('message', { text: 'Tests pass.', callId: 'c1' }, 'tess')),
+    ]);
+    listCallMessages.mockRejectedValueOnce(new Error('timed out'));
+    await openWith(host);
+    const failed = (): Element | null =>
+      container.querySelector('[data-slot="call-recent-failed"]');
+    expect(failed()?.textContent).toContain('Couldn’t load the latest steps.');
+    expect(
+      container.querySelector('[data-slot="call-recent-loading"]'),
+    ).toBeNull();
+
+    await act(async () => {
+      failed()!.querySelector('button')!.click();
+    });
+
+    expect(failed()).toBeNull();
+    expect(lines()).toEqual([{ kind: 'message', text: 'Tests pass.' }]);
+  });
+
   it('draws a reasoning step by its first line, a tool call by the transcript’s own label, and a message as it is, oldest first', async () => {
     const { host } = hostWith([
       inCall(

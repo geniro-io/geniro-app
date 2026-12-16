@@ -28,6 +28,10 @@ export const WorkingOnAMillionWindow: Story = {
   args: { contextTokens: 156_000, contextWindowTokens: 1_000_000 },
 };
 
+export const Filling: Story = {
+  args: { contextTokens: 144_000, contextWindowTokens: 200_000 },
+};
+
 export const NearLimit: Story = {
   args: { contextTokens: 182_000, contextWindowTokens: 200_000 },
   render: (args) => (

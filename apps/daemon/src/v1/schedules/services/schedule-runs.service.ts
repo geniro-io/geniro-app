@@ -9,10 +9,16 @@ import { RunLiveWork } from '../../agents/services/run-live-work.service';
 import type { Run } from '../../runs/entity/run.entity';
 import { isTerminalRunStatus } from '../../runs/runs.types';
 import { ScheduleFireDao } from '../dao/schedule-fire.dao';
-import { SCHEDULE_KEPT_CHATS, type ScheduleBusy } from '../schedules.types';
+import {
+  SCHEDULE_KEPT_CHATS,
+  type ScheduleBusy,
+  type ScheduleWire,
+} from '../schedules.types';
 import { ScheduleEventBus } from './schedule-events.bus';
 
 type ChatHold = Exclude<ScheduleBusy, 'starting'>;
+
+type BusyWire = Pick<ScheduleWire, 'busy' | 'busyRun'>;
 
 /**
  * What a schedule asks of the chats it opened: whether the last one is still
@@ -68,8 +74,8 @@ export class ScheduleRunsService implements OnModuleInit {
    * What holds the schedule's next run back, as a client draws it. A reader is
    * told (`schedules_changed`) once the answer it was given stops being true.
    */
-  async busyOf(scheduleId: string): Promise<ScheduleBusy | null> {
-    const { runId, busy } = await this.readBusy(scheduleId);
+  async busyOf(scheduleId: string): Promise<BusyWire> {
+    const { runId, busy, busyRun } = await this.readBusy(scheduleId);
     const entry = this.told.get(scheduleId);
     if (runId === null) {
       this.told.delete(scheduleId);
@@ -78,7 +84,7 @@ export class ScheduleRunsService implements OnModuleInit {
     } else {
       this.told.set(scheduleId, { runId, answers: new Set([busy]) });
     }
-    return busy;
+    return { busy, busyRun };
   }
 
   /** Run the start of a schedule's claimed fire, busy from its first write to its last. */
@@ -117,27 +123,31 @@ export class ScheduleRunsService implements OnModuleInit {
   private async previousRun(
     scheduleId: string,
     em: EntityManager,
-  ): Promise<{ runId: string | null; hold: ChatHold | null }> {
+  ): Promise<{ last: BusyWire['busyRun']; hold: ChatHold | null }> {
     const fire = await this.fireDao.latestWithRun(scheduleId, em);
     if (fire === null || fire.runId === null) {
-      return { runId: null, hold: null };
+      return { last: null, hold: null };
     }
     const run = await this.runDao.holdFactsOf(fire.runId, em);
     return {
-      runId: fire.runId,
+      last: { runId: fire.runId, at: fire.dueAt.toISOString() },
       hold: run === null || run.archivedAt !== null ? null : this.holdOf(run),
     };
   }
 
   private async readBusy(
     scheduleId: string,
-  ): Promise<{ runId: string | null; busy: ScheduleBusy | null }> {
+  ): Promise<BusyWire & { runId: string | null }> {
     const em = this.em.fork();
-    const { runId, hold } = await this.previousRun(scheduleId, em);
+    const { last, hold } = await this.previousRun(scheduleId, em);
     const starting =
       this.starting.has(scheduleId) ||
       (await this.fireDao.claimedOf(scheduleId, em)) !== null;
-    return { runId, busy: starting ? 'starting' : hold };
+    return {
+      runId: last?.runId ?? null,
+      busy: starting ? 'starting' : hold,
+      busyRun: starting || hold === null ? null : last,
+    };
   }
 
   private recheck(runId: string): void {

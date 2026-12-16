@@ -24,7 +24,7 @@ import { MorePage } from '../components/more-page';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useScheduleNotifications } from '../notifications/use-schedule-notifications';
-import { attentionCount } from './schedule-model';
+import { attentionCount, formatWhen } from './schedule-model';
 import { Scheduled } from './Scheduled';
 import { useSchedules } from './use-schedules';
 
@@ -65,6 +65,7 @@ function aSchedule(over: Partial<Schedule> = {}): Schedule {
     pausedNotifiedAt: null,
     lastRun: null,
     busy: null,
+    busyRun: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...over,
@@ -612,10 +613,19 @@ describe('Run now while a run is at work', () => {
     return settle();
   };
   const started = { fireId: 'f1', runId: 'run-1', state: 'started' } as const;
+  const ranAt = '2026-03-02T09:00:00.000Z';
   const running = aSchedule({
     busy: 'working',
-    lastRun: { ...started, at: '2026-03-02T09:00:00.000Z' },
+    busyRun: { runId: 'run-1', at: ranAt },
+    lastRun: { ...started, at: ranAt },
   });
+  const openRuns = async (el: HTMLDivElement): Promise<Element[]> => {
+    press(byLabel('Dependency check', rowNamed(el, 'Dependency check')));
+    await settle();
+    return [...document.body.querySelectorAll('[data-slot="schedule-fire"]')];
+  };
+  const markOf = (node: Element): string | null | undefined =>
+    node.querySelector('[data-slot="state-mark"]')?.textContent;
 
   it('spins and holds the press for a run at work, and leaves Pause and other schedules alone', async () => {
     api.listSchedules.mockResolvedValue({
@@ -687,6 +697,76 @@ describe('Run now while a run is at work', () => {
       'Waiting on you',
     );
   });
+
+  it('reads Running while work outlives the turn that completed', async () => {
+    api.listSchedules.mockResolvedValue({
+      schedules: [
+        {
+          ...running,
+          lastRun: { ...started, state: 'done', at: ranAt },
+        },
+      ],
+    });
+    api.listScheduleFires.mockResolvedValue({
+      fires: [aFire(), aFire({ id: 'f0', runId: 'run-0' })],
+      more: false,
+    });
+    const el = await mount();
+
+    expect(markOf(rowNamed(el, 'Dependency check'))).toBe('Running');
+
+    const [held, earlier] = await openRuns(el);
+    expect(markOf(held!)).toBe('Running');
+    expect(markOf(earlier!)).toBe('Completed');
+  });
+
+  it.each([
+    ['working', 'Running'],
+    ['waiting', 'Waiting on you'],
+  ] as const)(
+    'reads the %s run, not the skip recorded over it',
+    async (busy, word) => {
+      const skippedAt = '2026-03-02T11:30:00.000Z';
+      api.listSchedules.mockResolvedValue({
+        schedules: [
+          {
+            ...running,
+            busy,
+            lastRun: {
+              fireId: 'f2',
+              runId: null,
+              state: 'skipped',
+              at: skippedAt,
+            },
+          },
+        ],
+      });
+      api.listScheduleFires.mockResolvedValue({
+        fires: [
+          aFire({
+            id: 'f2',
+            state: ScheduleFireState.Skipped,
+            runId: null,
+            branch: null,
+          }),
+          aFire({ state: ScheduleFireState.Started }),
+        ],
+        more: false,
+      });
+      const el = await mount();
+
+      const row = rowNamed(el, 'Dependency check');
+      expect(markOf(row)).toBe(word);
+      expect(row.textContent).toContain(formatWhen(ranAt));
+      expect(row.textContent).not.toContain(formatWhen(skippedAt));
+
+      const [skip, held] = await openRuns(el);
+      expect(skip!.textContent).toContain(
+        'Skipped — previous run still working',
+      );
+      expect(markOf(held!)).toBe(word);
+    },
+  );
 
   it('holds the missed row, the detail head and a missed run in the history alike', async () => {
     api.listSchedules.mockResolvedValue({

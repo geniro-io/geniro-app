@@ -349,9 +349,11 @@ export class SchedulesService implements OnModuleInit {
       fire.runId === null ? [] : [fire.runId],
     );
     const live = await this.runDao.existingIds(runIds);
-    const busy = await Promise.all(rows.map((row) => this.runs.busyOf(row.id)));
+    const holding = await Promise.all(
+      rows.map((row) => this.runs.busyOf(row.id)),
+    );
     return rows.map((row, index) =>
-      this.toWire(row, latest.get(row.id), live, busy[index]!),
+      this.toWire(row, latest.get(row.id), live, holding[index]!),
     );
   }
 
@@ -359,7 +361,7 @@ export class SchedulesService implements OnModuleInit {
     row: Schedule,
     last: ScheduleFire | undefined,
     liveRuns: ReadonlySet<string>,
-    busy: ScheduleWire['busy'],
+    { busy, busyRun }: Pick<ScheduleWire, 'busy' | 'busyRun'>,
   ): ScheduleWire {
     return {
       id: row.id,
@@ -394,6 +396,7 @@ export class SchedulesService implements OnModuleInit {
               at: last.dueAt.toISOString(),
             },
       busy,
+      busyRun,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };

@@ -43,13 +43,19 @@ describe('ScheduleRunsService busy (in-memory sqlite)', () => {
     });
 
   it('is free for a schedule that has opened no chat', async () => {
-    await expect(h.runs.busyOf(scheduleId)).resolves.toBeNull();
+    await expect(h.runs.busyOf(scheduleId)).resolves.toEqual({
+      busy: null,
+      busyRun: null,
+    });
   });
 
   it('is starting while a claimed fire waits for its chat', async () => {
     await db.seedFire(scheduleId, { state: 'claimed' });
 
-    await expect(h.runs.busyOf(scheduleId)).resolves.toBe('starting');
+    await expect(h.runs.busyOf(scheduleId)).resolves.toEqual({
+      busy: 'starting',
+      busyRun: null,
+    });
   });
 
   it.each([
@@ -60,17 +66,41 @@ describe('ScheduleRunsService busy (in-memory sqlite)', () => {
   ])('reads %s off the last chat', async (busy, over) => {
     await lastRun(over);
 
-    await expect(h.runs.busyOf(scheduleId)).resolves.toBe(busy);
+    await expect(h.runs.busyOf(scheduleId)).resolves.toMatchObject({ busy });
   });
 
   it('waits on an approval, and works on work held past the turn', async () => {
     await lastRun({ status: 'completed' });
     h.approvalRuns.add('r1');
-    await expect(h.runs.busyOf(scheduleId)).resolves.toBe('waiting');
+    await expect(h.runs.busyOf(scheduleId)).resolves.toMatchObject({
+      busy: 'waiting',
+    });
 
     h.approvalRuns.clear();
     h.live.hold('r1', 'monitor');
-    await expect(h.runs.busyOf(scheduleId)).resolves.toBe('working');
+    await expect(h.runs.busyOf(scheduleId)).resolves.toMatchObject({
+      busy: 'working',
+    });
+  });
+
+  it('names the chat that holds the schedule after a later fire was skipped', async () => {
+    await db.seedRun('r1', { scheduleId, status: 'running' });
+    const fire = await db.seedFire(scheduleId, {
+      state: 'started',
+      runId: 'r1',
+      dueAt: new Date(2030, 0, 15, 9),
+    });
+    await expect(h.fires.runNow(scheduleId)).rejects.toMatchObject({
+      errorCode: 'SCHEDULE_RUN_ACTIVE',
+    });
+
+    const [listed] = await h.schedules.list();
+
+    expect(listed!.lastRun).toMatchObject({ state: 'skipped', runId: null });
+    expect(listed!.busyRun).toEqual({
+      runId: 'r1',
+      at: fire.dueAt.toISOString(),
+    });
   });
 
   it('refuses Run now for exactly the chats it reads as busy', async () => {
@@ -101,7 +131,10 @@ describe('ScheduleRunsService busy (in-memory sqlite)', () => {
 
   it('tells readers when a finished chat takes up a turn again', async () => {
     await lastRun({ status: 'completed' });
-    await expect(h.runs.busyOf(scheduleId)).resolves.toBeNull();
+    await expect(h.runs.busyOf(scheduleId)).resolves.toEqual({
+      busy: null,
+      busyRun: null,
+    });
 
     await update({ status: 'running' });
     h.live.announce('r1');

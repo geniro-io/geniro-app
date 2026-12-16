@@ -242,12 +242,33 @@ export interface FireMark {
   word: string;
 }
 
-/** A run's mark: the fire's own, or that the chat it opened waits on the user. */
-export function runMark(state: ScheduleFireState, waiting: boolean): FireMark {
-  return waiting &&
-    (state === ScheduleFireState.Started || state === ScheduleFireState.Done)
-    ? { state: 'needs-you', word: 'Waiting on you' }
-    : fireMark(state);
+/** A run's mark: what its chat does while it holds the schedule, else how its fire ended. */
+export function runMark(
+  state: ScheduleFireState,
+  hold: ScheduleBusy | null,
+): FireMark {
+  if (hold === ScheduleBusy.Waiting) {
+    return { state: 'needs-you', word: 'Waiting on you' };
+  }
+  return fireMark(
+    hold === ScheduleBusy.Working ? ScheduleFireState.Started : state,
+  );
+}
+
+/** The Last run column: the chat that holds the schedule, else the newest fire. */
+export function lastRunOf(
+  schedule: Schedule,
+): { mark: FireMark; at: string } | null {
+  const { busy, busyRun, lastRun } = schedule;
+  if (busyRun !== null) {
+    return {
+      mark: runMark(ScheduleFireState.Started, busy),
+      at: busyRun.at,
+    };
+  }
+  return lastRun === null
+    ? null
+    : { mark: fireMark(lastRun.state), at: lastRun.at };
 }
 
 export function fireMark(state: ScheduleFireState): FireMark {

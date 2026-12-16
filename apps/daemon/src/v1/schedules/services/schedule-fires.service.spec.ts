@@ -499,14 +499,16 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
       const { schedule, fire } = await claimed();
       const seen: unknown[] = [];
       h.startProjectRun.mockImplementationOnce(async () => {
-        seen.push(await h.runs.busyOf(schedule.id));
+        seen.push((await h.runs.busyOf(schedule.id)).busy);
         return { runId: 'started-run-1' };
       });
 
       await h.fires.start(fire.id, START);
 
       expect(seen).toEqual(['starting']);
-      await expect(h.runs.busyOf(schedule.id)).resolves.toBeNull();
+      await expect(h.runs.busyOf(schedule.id)).resolves.toMatchObject({
+        busy: null,
+      });
     });
 
     it('refuses a fire that does not exist', async () => {

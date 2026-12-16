@@ -982,16 +982,30 @@ export function ModelSettingsSelect(
           color: configProfiles.find((entry) => entry.dir === configDir)?.color,
         }
       : null;
+  // A phone's chip has no room for both on one line: the profile takes a second.
   const triggerLabel =
     chipProfile === null ? (
       modelText
     ) : (
-      <span className="flex min-w-0 items-center gap-1">
-        <span className="max-w-[55%] shrink-0 truncate">{modelText}</span>
+      <span
+        className={cn(
+          'flex min-w-0',
+          phone ? 'flex-col items-start leading-[15px]' : 'items-center gap-1',
+        )}>
+        <span
+          className={cn(
+            'truncate',
+            phone ? 'max-w-full' : 'max-w-[55%] shrink-0',
+          )}>
+          {modelText}
+        </span>
         <span
           data-slot="chip-profile"
-          className="flex min-w-0 items-center gap-1 text-muted-foreground">
-          <span aria-hidden="true">·</span>
+          className={cn(
+            'flex min-w-0 items-center gap-1 text-muted-foreground',
+            phone && 'max-w-full',
+          )}>
+          {phone ? null : <span aria-hidden="true">·</span>}
           {chipProfile.color === undefined ? null : (
             <PaletteDot color={chipProfile.color} size="sm" />
           )}
@@ -1024,6 +1038,7 @@ export function ModelSettingsSelect(
           className={cn(
             chipVariants({ interactive: true, tone: 'active' }),
             'max-w-full',
+            chipProfile !== null && 'h-auto min-h-control py-[3px]',
             flexible && 'w-full min-w-0',
             className,
           )}

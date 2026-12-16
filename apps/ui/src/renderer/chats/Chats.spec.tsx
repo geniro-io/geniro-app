@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import {
   type GeniroApi,
@@ -9747,6 +9755,63 @@ describe('Chats — opening a team run reads its whole-run lists once', () => {
     expect(reads()).toEqual({ ...before, notes: before.notes + 1 });
   });
 
+  it('Open in chat on a team note shuts the Notes page and marks the note’s row', async () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    api.listRunItems.mockResolvedValue([
+      teamRow(1, 'message', { role: 'user', payload: { text: 'brief' } }),
+      teamRow(2, 'team_note', {
+        payload: {
+          kind: 'fact',
+          text: 'The totals live in cart.ts',
+          nodeId: 'mgr',
+        },
+      }),
+    ]);
+    api.readRunTeamNotes.mockResolvedValue({
+      notes: [
+        {
+          seq: 2,
+          kind: 'fact',
+          text: 'The totals live in cart.ts',
+          memberId: 'mgr',
+          conversationId: null,
+          callId: null,
+          subject: null,
+          supersedes: null,
+          supersededBy: null,
+          createdAt: '2026-08-01T10:00:00.000Z',
+        },
+      ],
+    });
+    const { client } = makeClient();
+    setInspectorOpen('w9', true);
+    const container = await openDevTeam(client);
+    await flushChats();
+    const buttonStarting = (text: string): HTMLButtonElement =>
+      [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          '[data-slot="thread-inspector"] button',
+        ),
+      ].find((button) => button.textContent?.trim().startsWith(text))!;
+    await clickEl(buttonStarting('Notes'));
+    await clickEl(document.querySelector('[data-slot="team-note-meta"]')!);
+    await clickEl(buttonStarting('Open in chat'));
+
+    expect(document.querySelector('[data-slot="thread-inspector"]')).toBeNull();
+    const marked = [...container.querySelectorAll('[data-slot="transcript"] *')]
+      .filter((el) => classesOf(el).includes('bg-accent/60'))
+      .map((el) => el.textContent);
+    expect(marked).toHaveLength(1);
+    expect(marked[0]).toContain('The totals live in cart.ts');
+  });
+
   it('re-reads the nodes and the totals once when a turn ends live, and not the timeline while no window shows it', async () => {
     api.listRunItems.mockResolvedValue(FIRST_PAGE);
     const { client, emitItem } = makeClient();
@@ -18598,7 +18663,7 @@ describe('Chats sidebar list', () => {
     ).toBeNull();
   });
 
-  it('draws the COMPOSER ring from the team’s root agent', async () => {
+  it('draws the COMPOSER ring from the team’s root agent, a live count with no window included', async () => {
     // A team run has no single context of its own, so the composer ring was
     // withheld outright. It now draws the ROOT node's — the one the user
     // prompted — while `agents[0]` stays refused, being whichever node happens
@@ -18657,7 +18722,7 @@ describe('Chats sidebar list', () => {
         error: null,
       },
     ]);
-    const { client } = makeClient();
+    const { client, emitLiveText } = makeClient();
     const container = await mount(client);
     setInspectorOpen('w1', true);
     await clickRun(container, 'Big team');
@@ -18667,6 +18732,32 @@ describe('Chats sidebar list', () => {
     expect(
       container.querySelectorAll(
         'button[aria-label="Context 9% full — 90k of 1M"]',
+      ),
+    ).toHaveLength(2);
+
+    await act(async () => {
+      emitLiveText({
+        runId: 'w1',
+        memberId: 'w-a',
+        text: '',
+        ownerKey: null,
+        thinkingTokens: null,
+        thinkingText: null,
+        thinkingSince: null,
+        thinkingStretch: null,
+        composingTool: null,
+        composingBytes: null,
+        contextTokens: 305_843,
+        contextWindowTokens: null,
+        spentInputTokens: null,
+        spentOutputTokens: null,
+        spentCacheReadTokens: null,
+        spentCostUsd: null,
+      });
+    });
+    expect(
+      container.querySelectorAll(
+        'button[aria-label="Context 31% full — 305.8k of 1M"]',
       ),
     ).toHaveLength(2);
   });

@@ -99,8 +99,9 @@ export function gatewaySameServerPrompt(
  * connection failed, or kept beside the CLI's own copy. One line names each
  * server with its reason, once; `mcpNotes` keeps every note for the renderer.
  *
- * TWIN PARSER: `apps/ui/src/renderer/chats/system-payload.ts` (`mcpNotesPlaces`,
- * beside `isMcpNotesRow`) reads the `mcpNotes` key this writes, and each note's `project`.
+ * TWIN PARSER: `apps/ui/src/renderer/chats/system-payload.ts` (`readMcpNotes`,
+ * beside `isMcpNotesRow`) reads the `mcpNotes` key this writes, each note's
+ * `server`, `reason`, `copy` and `project`.
  */
 export function gatewayNotesRow(
   notes: readonly McpGatewayTurnNote[],

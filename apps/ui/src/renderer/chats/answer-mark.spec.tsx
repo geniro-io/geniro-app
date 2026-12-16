@@ -154,8 +154,8 @@ describe('markedAnswerIds', () => {
   });
 });
 
-describe('the Answer label', () => {
-  it('stands over the marked message alone, and the mark draws no row of its own', () => {
+describe('the Answer block', () => {
+  it('holds the whole marked message and no other, and the mark draws no row of its own', () => {
     const items = [
       ask(),
       mark('final'),
@@ -183,14 +183,11 @@ describe('the Answer label', () => {
       ),
     );
 
-    const labels = container.querySelectorAll('[data-slot="answer-label"]');
-    expect(labels).toHaveLength(1);
-    expect(labels[0]!.parentElement?.textContent).toContain(
-      'It adds the badge.',
-    );
-    expect(labels[0]!.parentElement?.textContent).not.toContain(
-      'Stage closed.',
-    );
+    const blocks = container.querySelectorAll('[data-slot="answer-block"]');
+    expect([...blocks].map((block) => block.textContent)).toEqual([
+      'AnswerIt adds the badge.',
+    ]);
+    expect(container.textContent).toContain('Stage closed.');
     expect(container.textContent).not.toContain('answer_mark');
     act(() => root.unmount());
   });

@@ -73,6 +73,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   allowCustom = false,
   pending = null,
   onBrowseConfigDir,
+  showProfile = false,
 }: {
   value: T;
   onChange: (next: T) => void;
@@ -93,6 +94,8 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   pending?: PendingTexts | null;
   /** The caller's own folder dialog for the profile; absent opens one in the chosen profile. */
   onBrowseConfigDir?: () => void;
+  /** Name the profile on the chip itself, as a team member's chip does. */
+  showProfile?: boolean;
 }): React.JSX.Element {
   const { agent: agentKind, model, configDir } = value;
   const runModel = model ?? inherited?.model ?? null;
@@ -194,6 +197,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       )}
       onConfigDirChange={(next) => patch({ configDir: next })}
       onBrowseConfigDir={onBrowseConfigDir ?? (() => void pickConfigDir())}
+      showProfile={showProfile}
       loading={models.loading}
       autoCompactPercent={autoCompactPercent ?? null}
       onAutoCompactChange={onAutoCompactChange}

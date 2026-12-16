@@ -162,6 +162,7 @@ export function MemberModelGroup({
             onPatch({ autoCompactPercent: percent ?? undefined })
           }
           onBrowseConfigDir={onBrowseConfigDir}
+          showProfile
           allowCustom
           pending={pendingTexts}
         />

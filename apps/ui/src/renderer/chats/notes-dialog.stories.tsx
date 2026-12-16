@@ -14,6 +14,7 @@ function note(seq: number, over: Partial<TeamNote>): TeamNote {
     seq,
     kind: 'fact',
     text: '',
+    subject: null,
     memberId: 'backend',
     conversationId: null,
     callId: null,
@@ -50,6 +51,7 @@ const NOTES: TeamNote[] = [
   }),
   note(171, {
     kind: 'pointer',
+    subject: 'pr:acme/web#412',
     text: 'The API contract lives in `docs/orders-api.md`; PR #412 has the first draft.',
   }),
   note(150, {

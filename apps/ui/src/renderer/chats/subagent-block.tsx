@@ -97,6 +97,7 @@ const OPENS_BLOCK = {
   // Never filed under a delegate — see the `action` arm of `groupTranscript`.
   action: false,
   workflow: true,
+  'team-notes': false,
 } as const satisfies Record<CardEntry['type'], boolean>;
 
 /**
@@ -145,6 +146,7 @@ const CARD_NOUN = {
   artifact: 'a page',
   action: 'a button',
   workflow: 'a workflow',
+  'team-notes': 'team notes',
 } as const satisfies Record<CardEntry['type'], string>;
 
 /**

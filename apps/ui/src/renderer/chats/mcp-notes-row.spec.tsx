@@ -4,11 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { McpNotesRow } from './mcp-notes-row';
-import {
-  isMcpNotesRow,
-  type McpNotesPlaces,
-  mcpNotesPlaces,
-} from './system-payload';
+import { isMcpNotesRow, readMcpNotes } from './system-payload';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -24,19 +20,30 @@ afterEach(() => {
   container?.remove();
   root = null;
   container = null;
+  window.location.hash = '';
 });
 
-const GLOBAL_ONLY: McpNotesPlaces = { projects: [], global: true };
+const MANIFEST = { id: 'p-1', name: 'ManifestOS' };
 
-function renderRow(
-  message: string,
-  places: McpNotesPlaces = GLOBAL_ONLY,
-): HTMLElement {
+function note(
+  server: string,
+  reason: string,
+  extra: { copy?: string; project?: { id: string; name: string } } = {},
+): Record<string, unknown> {
+  return { server, reason, copy: null, ...extra };
+}
+
+function renderRow(notes: unknown[], message = 'm'): HTMLElement {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
   act(() => {
-    root!.render(<McpNotesRow message={message} places={places} />);
+    root!.render(
+      <McpNotesRow
+        message={message}
+        notes={readMcpNotes({ message, mcpNotes: notes })}
+      />,
+    );
   });
   const row = container.querySelector<HTMLElement>(
     '[data-slot="mcp-notes-row"]',
@@ -44,6 +51,10 @@ function renderRow(
   expect(row).not.toBeNull();
   return row!;
 }
+
+const places = (row: HTMLElement): HTMLElement[] => [
+  ...row.querySelectorAll<HTMLElement>('[data-slot="mcp-notes-place"]'),
+];
 
 describe('isMcpNotesRow', () => {
   it('recognises the note a turn writes for a Geniro server it left out or kept beside the CLI copy', () => {
@@ -64,39 +75,44 @@ describe('isMcpNotesRow', () => {
   });
 });
 
-describe('mcpNotesPlaces', () => {
-  it('names each project whose own server a note names, once, and global when a note names a global server', () => {
-    const project = { id: 'p-1', name: 'ManifestOS' };
-
+describe('readMcpNotes', () => {
+  it('groups the servers by the list they are in, projects first, each server once with its first reason', () => {
     expect(
-      mcpNotesPlaces({
+      readMcpNotes({
         message: 'm',
         mcpNotes: [
-          {
-            server: 'codegraph',
-            copy: null,
-            reason: 'command not found',
-            project,
-          },
-          {
-            server: 'datadog-mcp',
+          note('linear', 'not signed in'),
+          note('codegraph', 'command not found', { project: MANIFEST }),
+          note('datadog-mcp', 'not signed in yet', {
+            project: MANIFEST,
             copy: 'datadog-mcp',
-            reason: 'not signed in yet',
-            project,
-          },
-          { server: 'linear', copy: null, reason: 'not signed in' },
+          }),
+          note('linear', 'not signed in', { copy: 'linear-work' }),
+          note('linear', 'not signed in', { copy: 'linear' }),
         ],
       }),
-    ).toEqual({ projects: [project], global: true });
+    ).toEqual({
+      places: [
+        {
+          project: MANIFEST,
+          servers: [
+            'codegraph (command not found)',
+            'datadog-mcp (not signed in yet)',
+          ],
+        },
+        { project: null, servers: ['linear (not signed in)'] },
+      ],
+      kept: ['datadog-mcp', 'linear'],
+    });
   });
 
-  it('reads an old row, with no project on any note, as global only', () => {
+  it('reads an old row, with no project on any note, as global, and names a reasonless server alone', () => {
     expect(
-      mcpNotesPlaces({
-        message: 'm',
-        mcpNotes: [{ server: 'linear', copy: null, reason: 'not signed in' }],
-      }),
-    ).toEqual({ projects: [], global: true });
+      readMcpNotes({ message: 'm', mcpNotes: [note('linear', '')] }),
+    ).toEqual({
+      places: [{ project: null, servers: ['linear'] }],
+      kept: [],
+    });
   });
 
   it('reads a malformed project as none', () => {
@@ -106,40 +122,94 @@ describe('mcpNotesPlaces', () => {
       { id: 'p-1', name: '' },
     ]) {
       expect(
-        mcpNotesPlaces({
+        readMcpNotes({
           message: 'm',
           mcpNotes: [{ server: 'codegraph', copy: null, reason: 'x', project }],
-        }),
-      ).toEqual({ projects: [], global: true });
+        }).places,
+      ).toEqual([{ project: null, servers: ['codegraph (x)'] }]);
     }
   });
 
-  it('names nothing for a row with no notes', () => {
-    expect(mcpNotesPlaces({ message: 'm' })).toEqual({
-      projects: [],
-      global: false,
-    });
-    expect(mcpNotesPlaces(null)).toEqual({ projects: [], global: false });
+  it('names nothing for a row with no notes, or with notes that name no server', () => {
+    const none = { places: [], kept: [] };
+    expect(readMcpNotes({ message: 'm' })).toEqual(none);
+    expect(readMcpNotes(null)).toEqual(none);
+    expect(readMcpNotes({ message: 'm', mcpNotes: [{}, 'x'] })).toEqual(none);
   });
 });
 
 describe('McpNotesRow', () => {
-  it('draws the daemon’s line as one compact service row, with a link to Settings → MCP servers', () => {
-    const row = renderRow(
-      'Not working this turn: codegraph (not signed in), neo4j-local (command not found).',
-    );
+  it('says which list each server is in, with that list’s link on the same line', () => {
+    const row = renderRow([
+      note('playwright', 'no answer in 30 s', { copy: 'playwright' }),
+      note('google-docs', 'no answer in 30 s', {
+        copy: 'google-docs',
+        project: MANIFEST,
+      }),
+    ]);
 
-    expect(row.querySelector('[data-slot="mcp-notes-row"]')).toBeNull();
-    expect(row.textContent).toContain(
-      'Not working this turn: codegraph (not signed in), neo4j-local (command not found).',
+    expect(row.textContent).toContain('Not working this turn:');
+    const [project, global] = places(row);
+    expect(project?.textContent).toBe(
+      'ManifestOS project: google-docs (no answer in 30 s). Open ManifestOS MCP servers',
     );
-    const link = row.querySelector('a');
-    expect(link?.getAttribute('href')).toBe('#/settings/mcp');
-    expect(link?.textContent).toBe('Open MCP servers');
+    expect(global?.textContent).toBe(
+      'Global: playwright (no answer in 30 s). Open global MCP servers',
+    );
+    expect(project?.querySelector('a')?.getAttribute('href')).toBe(
+      '#/projects/p-1/settings',
+    );
+    expect(global?.querySelector('a')?.getAttribute('href')).toBe(
+      '#/settings/mcp',
+    );
+    expect(row.textContent).toContain(
+      'The CLI’s own copy stays on for playwright, google-docs.',
+    );
+    act(() => {
+      global?.querySelector('a')?.click();
+    });
+    expect(window.location.hash).toBe('#/settings/mcp');
+  });
+
+  it('says nothing of the CLI copy when none stays on', () => {
+    const row = renderRow([note('linear', 'not signed in')]);
+
+    expect(row.textContent).not.toContain('stays on');
+    expect(places(row)).toHaveLength(1);
+  });
+
+  it('keeps each link in the sentence’s flow, wrapping by words, never on a line of its own or cut', () => {
+    const long = 'A very long project name that would widen the row on a phone';
+    const row = renderRow([
+      note('codegraph', 'command not found', {
+        project: { id: 'a/b c', name: long },
+      }),
+      note('linear', 'not signed in'),
+    ]);
+
+    const links = [...row.querySelectorAll('a')];
+    expect(links).toHaveLength(2);
+    expect(links[0]?.getAttribute('href')).toBe(
+      '#/projects/a%2Fb%20c/settings',
+    );
+    for (const link of links) {
+      expect(link.className).not.toMatch(
+        /\bblock\b|whitespace-nowrap|truncate/,
+      );
+      expect(link.className).toContain('is-hover:decoration-primary');
+      expect(link.className).toContain('focus-outline');
+    }
+  });
+
+  it('draws the daemon’s own line when the notes name no server', () => {
+    const row = renderRow([{}], 'Some servers need you.');
+
+    expect(row.textContent).toBe('Some servers need you.');
+    expect(row.querySelector('a')).toBeNull();
   });
 
   it('puts the attention colour on the glyph only, and draws no box around the row', () => {
-    const row = renderRow('Not working this turn: linear (not signed in).');
+    const row = renderRow([note('linear', 'not signed in')]);
 
     expect(row.querySelector('svg')?.getAttribute('class')).toContain(
       'text-warning',
@@ -148,89 +218,5 @@ describe('McpNotesRow', () => {
     expect(text?.className).not.toContain('text-warning');
     expect(row.className).not.toContain('border');
     expect(row.className).not.toContain('bg-warning');
-  });
-
-  it('keeps one link, a real anchor that opens Settings → MCP servers, however long the line', () => {
-    const row = renderRow(
-      'Not working this turn: a2-dead (connection refused), a2-hang (no answer in 30 s), a2-slow (slow to answer), a2-none (key missing), a2-stdio (command not found). The CLI’s own copy stays on for a2-dead.',
-    );
-
-    expect(row.querySelectorAll('a')).toHaveLength(1);
-    const link = row.querySelector('a');
-    expect(link?.getAttribute('href')).toBe('#/settings/mcp');
-    act(() => {
-      link?.click();
-    });
-    expect(window.location.hash).toBe('#/settings/mcp');
-    window.location.hash = '';
-  });
-
-  it('links a project server to its project’s Settings tab, labelled with the project', () => {
-    const row = renderRow(
-      'Not working this turn: codegraph in ManifestOS (command not found).',
-      { projects: [{ id: 'p-1', name: 'ManifestOS' }], global: false },
-    );
-
-    const links = row.querySelectorAll('a');
-    expect(links).toHaveLength(1);
-    expect(links[0]?.getAttribute('href')).toBe('#/projects/p-1/settings');
-    expect(links[0]?.textContent).toBe('Open ManifestOS MCP servers');
-    act(() => {
-      links[0]?.click();
-    });
-    expect(window.location.hash).toBe('#/projects/p-1/settings');
-    window.location.hash = '';
-  });
-
-  it('encodes the project id in the link', () => {
-    const row = renderRow('Not working this turn: codegraph in a/b c.', {
-      projects: [{ id: 'a/b c', name: 'a/b c' }],
-      global: false,
-    });
-
-    expect(row.querySelector('a')?.getAttribute('href')).toBe(
-      '#/projects/a%2Fb%20c/settings',
-    );
-  });
-
-  it('draws the project’s link first and the global one after it, when a row names both', () => {
-    const row = renderRow(
-      'Not working this turn: linear (not signed in), codegraph in ManifestOS (command not found).',
-      { projects: [{ id: 'p-1', name: 'ManifestOS' }], global: true },
-    );
-
-    const links = row.querySelectorAll('a');
-    expect(links).toHaveLength(2);
-    expect(links[0]?.getAttribute('href')).toBe('#/projects/p-1/settings');
-    expect(links[1]?.getAttribute('href')).toBe('#/settings/mcp');
-    expect(links[1]?.textContent).toBe('Open MCP servers');
-  });
-
-  it('gives every link a hover tone and a focus ring, the global one and each project’s alike', () => {
-    const row = renderRow(
-      'Not working this turn: linear (not signed in), codegraph in ManifestOS (command not found).',
-      { projects: [{ id: 'p-1', name: 'ManifestOS' }], global: true },
-    );
-
-    const links = [...row.querySelectorAll('a')];
-    expect(links).toHaveLength(2);
-    for (const link of links) {
-      expect(link.className).toContain('is-hover:decoration-primary');
-      expect(link.className).toContain('decoration-primary/40');
-      expect(link.className).toContain('focus-outline');
-    }
-  });
-
-  it('cuts a long project name to one line, its full label in the title', () => {
-    const name = 'A very long project name that would widen the row on a phone';
-    const row = renderRow('Not working this turn: codegraph in A very long.', {
-      projects: [{ id: 'p-1', name }],
-      global: false,
-    });
-
-    const link = row.querySelector('a');
-    expect(link?.getAttribute('title')).toBe(`Open ${name} MCP servers`);
-    expect(link?.className).toContain('truncate');
-    expect(link?.className).toContain('whitespace-nowrap');
   });
 });

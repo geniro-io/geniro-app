@@ -240,3 +240,63 @@ describe('CallConversationDialog jumps', () => {
     expect(seqOfMark(hits[0]!)).toBe('20');
   });
 });
+
+describe('CallConversationDialog of a call the user stopped', () => {
+  const bill = item(22, 'turn_complete', 'call-5', {
+    callId: 'call-5',
+    usage: { costUsd: 3 },
+    billsStopped: true,
+  });
+  const ended = item(
+    23,
+    'call_result',
+    '',
+    {
+      callId: 'call-5',
+      calleeNodeId: 'helper',
+      status: 'error',
+      error: 'CALLEE_CANCELLED: the callee turn was cancelled',
+    },
+    'orch',
+  );
+  const lines = (): (string | null)[] =>
+    [...document.querySelectorAll('[data-slot="turn-end"]')].map(
+      (line) => line.textContent,
+    );
+  const open = async (items: ChatItem[]): Promise<void> => {
+    const { draw } = setup({
+      'call-5': { items, anchors: [started(10, 'call-5', '')] },
+    });
+    draw(null);
+    await settle();
+  };
+
+  it('ends on one Stopped line, with no failure under it', async () => {
+    await open([
+      item(15, 'status', 'call-5', { status: 'running', callId: 'call-5' }),
+      message(20, 'half a sent', 'call-5'),
+      item(21, 'turn_cancelled', 'call-5', { callId: 'call-5' }),
+      ended,
+    ]);
+
+    expect(lines()).toEqual(['Stopped']);
+    expect(document.body.textContent).toContain('half a sent');
+    expect(document.body.textContent).not.toContain('call failed');
+  });
+
+  it.each([
+    ['before', [bill, ended]],
+    ['after', [ended, { ...bill, seq: 24 }]],
+  ])(
+    'states a bill that arrives %s the ending on that one line',
+    async (_, rows) => {
+      await open([
+        item(15, 'status', 'call-5', { status: 'running', callId: 'call-5' }),
+        message(20, 'indexing', 'call-5'),
+        ...rows,
+      ]);
+
+      expect(lines()).toEqual(['Stopped · $3.00']);
+    },
+  );
+});

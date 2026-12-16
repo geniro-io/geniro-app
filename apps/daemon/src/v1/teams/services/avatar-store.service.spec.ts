@@ -6,6 +6,7 @@ import {
   readdir,
   rm,
   stat,
+  symlink,
   utimes,
   writeFile,
 } from 'node:fs/promises';
@@ -31,7 +32,7 @@ import {
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { RunDao } from '../../agents/dao/run.dao';
 import { Run } from '../../runs/entity/run.entity';
-import { MAX_AVATAR_BYTES } from '../teams.types';
+import { MAX_AVATAR_BYTES, MAX_UNCROPPED_AVATAR_BYTES } from '../teams.types';
 import { TEAM_BACKUP_DIR } from '../utils/team-backup';
 import {
   AVATAR_SWEEP_GRACE_MS,
@@ -273,6 +274,112 @@ describe('AvatarStoreService', () => {
     expect(await service.sweepAll()).toBe(1);
     expect((await stored()).sort()).toEqual([fresh, named].sort());
     expect(await stored()).not.toContain(neverSaved);
+  });
+
+  it('keeps a proposed picture for as long as its card stands, then lets it go', async () => {
+    const id = await savedLongAgo('proposed');
+    const run = new Run();
+    run.pendingTeamProposal = JSON.stringify({
+      proposal: { pictures: [{ memberId: 'advisor', id }] },
+    });
+    const em = orm.em.fork();
+    await em.persist(run).flush();
+
+    expect(await service.sweepAll()).toBe(0);
+    expect(await stored()).toEqual([id]);
+
+    run.pendingTeamProposal = null;
+    await em.flush();
+    expect(await service.sweepAll()).toBe(1);
+  });
+
+  describe('holding a picture an agent proposes', () => {
+    const JPEG = Buffer.concat([
+      Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
+      Buffer.from('portrait'),
+    ]);
+    let folder: string;
+
+    beforeEach(async () => {
+      folder = await mkdtemp(
+        join(process.cwd(), 'node_modules', '.geniro-hold-'),
+      );
+    });
+
+    afterEach(async () => {
+      await rm(folder, { recursive: true, force: true });
+    });
+
+    it('reads a file of the run’s folder, typed by its bytes rather than its name', async () => {
+      const path = join(folder, 'portrait.png');
+      await writeFile(path, JPEG);
+
+      const id = await service.hold(path, folder);
+
+      expect(id).toBe(idOf(JPEG, 'jpg'));
+      expect(await service.read(id)).toEqual({
+        mediaType: 'image/jpeg',
+        base64: JPEG.toString('base64'),
+      });
+    });
+
+    it('refuses a file outside the run’s folder, and a link leading out of it', async () => {
+      const path = join(folder, 'portrait.jpg');
+      await writeFile(path, JPEG);
+      const inner = join(folder, 'work');
+      await mkdir(inner);
+      await symlink(path, join(inner, 'link.jpg'));
+
+      for (const asked of [path, join(inner, 'link.jpg')]) {
+        await expect(service.hold(asked, inner)).rejects.toMatchObject({
+          code: 'IMAGE_OUTSIDE_ALLOWED_FOLDERS',
+        });
+      }
+      await expect(service.hold(path, null)).rejects.toMatchObject({
+        code: 'IMAGE_OUTSIDE_ALLOWED_FOLDERS',
+      });
+      await expect(stored()).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
+    it('refuses a missing file, one that is no picture, and one over 8 MB', async () => {
+      const text = join(folder, 'notes.png');
+      await writeFile(text, 'not a picture');
+      const exact = join(folder, 'exact.jpg');
+      await writeFile(
+        exact,
+        Buffer.concat([
+          JPEG,
+          Buffer.alloc(MAX_UNCROPPED_AVATAR_BYTES - JPEG.byteLength),
+        ]),
+      );
+      const over = join(folder, 'over.jpg');
+      await writeFile(
+        over,
+        Buffer.concat([JPEG, Buffer.alloc(MAX_UNCROPPED_AVATAR_BYTES)]),
+      );
+
+      await expect(
+        service.hold(join(folder, 'gone.png'), folder),
+      ).rejects.toMatchObject({ code: 'IMAGE_NOT_FOUND' });
+      await expect(service.hold(text, folder)).rejects.toMatchObject({
+        code: 'AVATAR_NOT_AN_IMAGE',
+      });
+      await expect(service.hold(over, folder)).rejects.toMatchObject({
+        code: 'AVATAR_TOO_LARGE',
+      });
+      await expect(service.hold(exact, folder)).resolves.toMatch(/\.jpg$/);
+    });
+  });
+
+  it('answers the crop uploaded for a proposed picture, and none once its file is gone', async () => {
+    const proposed = await service.save(pngBytes('whole'));
+    expect(await service.cropOf(proposed)).toBeNull();
+
+    const crop = await service.save(pngBytes('square'), proposed);
+
+    expect(await service.cropOf(proposed)).toBe(crop);
+    await rm(join(dir, 'avatars', crop));
+    expect(await service.cropOf(proposed)).toBeNull();
   });
 
   it('walks nothing and throws nothing when no picture was ever stored', async () => {

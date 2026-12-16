@@ -13,10 +13,34 @@ export interface ContextFigures {
 }
 
 /** One place a reading can come from, with the window it was taken against. */
-interface ReadingSource {
-  contextTokens: number | null;
-  contextWindowTokens: number | null;
+export interface ReadingSource {
+  contextTokens?: number | null;
+  contextWindowTokens?: number | null;
   contextEstimated?: boolean;
+}
+
+/**
+ * The count of the newest source that has one, against the window of the newest
+ * source that has one: a live reading may carry a count alone, and the window
+ * belongs to the model, so an older source still states it. The window is read
+ * with no count too, since a compaction clears every count and keeps it.
+ */
+export function freshestFigures(
+  newestFirst: readonly (ReadingSource | null | undefined)[],
+): ContextFigures {
+  const counted = newestFirst.find(
+    (source) =>
+      source?.contextTokens !== null && source?.contextTokens !== undefined,
+  );
+  const window =
+    newestFirst
+      .map((source) => source?.contextWindowTokens ?? null)
+      .find((value) => value !== null) ?? null;
+  return {
+    tokens: counted?.contextTokens ?? null,
+    window,
+    ...(counted?.contextEstimated === true ? { estimated: true } : {}),
+  };
 }
 
 export interface ChatContextSources {
@@ -49,29 +73,17 @@ export interface ChatContextSources {
 export function chatContextFigures(
   sources: ChatContextSources,
 ): ContextFigures {
-  const { live, run, transcript } = sources;
-  // The estimate mark belongs to whichever source supplied the count.
-  const counted = [live, run, transcript].find(
-    (source) =>
-      source?.contextTokens !== null && source?.contextTokens !== undefined,
-  );
-  const tokens = counted?.contextTokens ?? null;
-  // The window is read whether or not there is a count. A compaction clears
-  // every count and keeps the window, which belongs to the model, and the empty
-  // ring drawn afterwards needs that denominator to be a gauge at all.
-  const windowTokens =
-    live?.contextWindowTokens ??
-    run?.contextWindowTokens ??
-    transcript?.contextWindowTokens ??
-    null;
-  if (tokens !== null) {
-    return counted?.contextEstimated === true
-      ? { tokens, window: windowTokens, estimated: true }
-      : { tokens, window: windowTokens };
+  const figures = freshestFigures([
+    sources.live,
+    sources.run,
+    sources.transcript,
+  ]);
+  if (figures.tokens !== null) {
+    return figures;
   }
   const recalled = sources.itemsLoaded ? null : sources.recall();
   if (recalled === null) {
-    return { tokens: null, window: windowTokens };
+    return figures;
   }
   return recalled.estimated === true
     ? { tokens: recalled.tokens, window: recalled.window, estimated: true }

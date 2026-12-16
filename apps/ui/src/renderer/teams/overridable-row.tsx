@@ -111,14 +111,17 @@ export function OverridableRow({
       data-slot="overridable-row"
       data-overridden={scope.overridden || undefined}>
       <SettingRow width="compact" label={label}>
-        <div className="flex min-w-0 items-center gap-[6px]">
+        {/* A control too wide to stand beside the tag takes the line under it. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-[6px]">
           <ScopeTag label={label} {...scope} />
-          <div
-            className="min-w-0 flex-1"
-            aria-describedby={scope.overridden ? teamId : undefined}>
-            {children}
+          <div className="flex min-w-0 flex-auto items-center gap-[6px]">
+            <div
+              className="min-w-0 flex-1 [&>*]:max-w-full"
+              aria-describedby={scope.overridden ? teamId : undefined}>
+              {children}
+            </div>
+            {scope.overridden ? <ScopeReset label={label} {...scope} /> : null}
           </div>
-          {scope.overridden ? <ScopeReset label={label} {...scope} /> : null}
         </div>
         {scope.overridden ? (
           <span id={teamId} className="sr-only">

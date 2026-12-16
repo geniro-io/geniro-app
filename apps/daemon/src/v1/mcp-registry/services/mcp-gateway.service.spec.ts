@@ -950,6 +950,121 @@ describe('McpGatewayService.forTurn — right after a Move', () => {
   });
 });
 
+describe('McpGatewayService.forTurn — a server whose last connection failed', () => {
+  const COPY = {
+    cli: 'claude',
+    profile: null,
+    scope: 'user',
+    name: 'linear',
+  };
+
+  it.each([
+    ['a global server', null, [COPY]],
+    ['a global server with no CLI copy', null, []],
+    ["a project's own server", 'p-1', [COPY]],
+  ] as const)(
+    'tries %s once more before warning, and says nothing when it answers',
+    async (_, projectId, movedFrom) => {
+      const h = harness(
+        projectId === null ? {} : { [projectId]: tempDir('mcp-gateway-p-') },
+      );
+      const port = await freePort();
+      await putServer(h.store, projectId, 'linear', {
+        ...LINEAR,
+        url: `http://127.0.0.1:${port}/mcp`,
+        movedFrom,
+      });
+      await h.runtime.check(projectId, 'linear');
+      await serve({ port, tools: ['echo'] });
+
+      expect(await h.gateway.forTurn(turnOf({ projectId }))).toMatchObject({
+        servers: ['linear'],
+        cliOff: movedFrom.map((source) => source.name),
+        notes: [],
+      });
+    },
+  );
+
+  it('tries once more a server whose very first connection failed in this turn', async () => {
+    const live = await serve({ tools: ['echo'], unavailable: 1 });
+    const h = harness();
+    await putServer(h.store, null, 'linear', {
+      ...LINEAR,
+      url: live.url,
+      movedFrom: [COPY],
+    });
+
+    expect(await h.gateway.forTurn(turnOf())).toMatchObject({
+      servers: ['linear'],
+      cliOff: ['linear'],
+      notes: [],
+    });
+  });
+
+  it.each([
+    ['a global server', null],
+    ["a project's own server", 'p-1'],
+  ] as const)(
+    'warns once about %s when the second try fails too, and tries it no more for that run',
+    async (_, projectId) => {
+      const silent = await startSilentServer();
+      try {
+        const h = harness(
+          projectId === null ? {} : { [projectId]: tempDir('mcp-gateway-p-') },
+        );
+        h.pool.connectTimeoutMs = 200;
+        await putServer(h.store, projectId, 'linear', {
+          ...LINEAR,
+          url: silent.url,
+        });
+        await h.runtime.check(projectId, 'linear');
+        expect(silent.requests()).toHaveLength(1);
+
+        expect((await h.gateway.forTurn(turnOf({ projectId }))).notes).toEqual([
+          expect.objectContaining({
+            server: 'linear',
+            copy: null,
+            reason: 'no answer in 0.2 s',
+          }),
+        ]);
+        expect(silent.requests()).toHaveLength(2);
+
+        expect((await h.gateway.forTurn(turnOf({ projectId }))).notes).toEqual(
+          [],
+        );
+        expect(silent.requests()).toHaveLength(2);
+      } finally {
+        await silent.close();
+      }
+    },
+  );
+
+  it('does not hold a turn, its own or a later one, for a second try that hangs', async () => {
+    const silent = await startSilentServer();
+    try {
+      const h = harness();
+      h.pool.connectTimeoutMs = 200;
+      await putServer(h.store, null, 'linear', {
+        ...LINEAR,
+        url: silent.url,
+        movedFrom: [COPY],
+      });
+      await h.runtime.check(null, 'linear');
+      h.pool.connectTimeoutMs = 10_000;
+      h.gateway.cliOffWaitMs = 200;
+
+      for (const runId of ['run-1', 'run-2', 'run-1']) {
+        const started = Date.now();
+        await h.gateway.forTurn(turnOf({ runId }));
+        expect(Date.now() - started).toBeLessThan(1_500);
+      }
+      expect(silent.requests()).toHaveLength(2);
+    } finally {
+      await silent.close();
+    }
+  });
+});
+
 describe('McpGatewayService.tools', () => {
   it('keeps the tools a server listed last once it stops answering, and a call to it says why', async () => {
     const port = await freePort();

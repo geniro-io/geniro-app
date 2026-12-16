@@ -91,6 +91,12 @@ export const isUnreached = (
   isOfferedStatus(state.status) &&
   (state.remembered || state.status === 'not_checked');
 
+/** The last connection of this launch failed: a second try may get an answer. */
+export const connectionFailed = (
+  state: Pick<McpServerState, 'status' | 'outcome' | 'remembered'>,
+): boolean =>
+  state.status === 'failed' && state.outcome?.ok === false && !state.remembered;
+
 /** Keychain reads behind a turn's server list are kept this long. */
 const SECRETS_CACHE_MS = 30_000;
 

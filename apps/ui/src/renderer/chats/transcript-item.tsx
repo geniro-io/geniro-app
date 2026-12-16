@@ -582,7 +582,7 @@ export const TranscriptItem = memo(function TranscriptItem({
         return <SettingsNoticeCard row={view.row} />;
       }
       if (view.kind === 'mcp-notes') {
-        return <McpNotesRow message={view.message} places={view.places} />;
+        return <McpNotesRow message={view.message} notes={view.notes} />;
       }
       // Anything between this thread and another one: one card, not the
       // sentence the daemon wrote for it.

@@ -335,3 +335,19 @@ describe('mcpToolParts', () => {
     expect(mcpToolParts('Bash')).toBeNull();
   });
 });
+
+describe('formatToolName — a title an ACP agent sends', () => {
+  const path =
+    '/Users/dev/Projects/acme/.claude/worktrees/ci-1546-phase-filing-receipts-web/apps/web/src/features/case-workflow/widgets/case-phase-panel.tsx';
+
+  it('shortens the path inside it from the front, so the filename survives a cut', () => {
+    expect(formatToolName(`Edit \`${path}\``)).toBe(
+      `Edit \`${shortenPath(path)}\``,
+    );
+  });
+
+  it('leaves a short path and a built-in name as they stand', () => {
+    expect(formatToolName('Edit `/proj/a.ts`')).toBe('Edit `/proj/a.ts`');
+    expect(formatToolName('Bash')).toBe('Bash');
+  });
+});

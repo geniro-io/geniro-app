@@ -575,6 +575,7 @@ import {
 import {
   JUMP_MARK_CLASS,
   skipOffscreenRows,
+  TRANSCRIPT_SCROLL_CLASS,
   TranscriptRow,
 } from './transcript-row';
 import {
@@ -13727,7 +13728,10 @@ export function Chats({
                               <div
                                 data-slot="transcript"
                                 style={TRANSCRIPT_COLUMN_GUTTER}
-                                className="flex min-h-[40px] flex-1 flex-col gap-2.5 overflow-x-hidden overflow-y-auto py-4 [overflow-anchor:none] [&>*:first-child]:mt-auto">
+                                className={cn(
+                                  TRANSCRIPT_SCROLL_CLASS,
+                                  'flex min-h-[40px] flex-1 flex-col gap-2.5 py-4 [overflow-anchor:none] [&>*:first-child]:mt-auto',
+                                )}>
                                 {/* A chat opens on its newest 1,000 items, so a long one
                     begins part-way through itself. SAID, rather than left as a
                     conversation that appears to start mid-sentence — and it is

@@ -1701,7 +1701,9 @@ function PermissionCard({
   const headerMeta =
     resourceHeader?.meta ??
     (headerTitle === `${requester ?? 'Agent'} wants to run a tool` ? (
-      <Tag>{toolName}</Tag>
+      <Tag className="min-w-0 max-w-full shrink" title={toolName}>
+        <span className="truncate">{toolName}</span>
+      </Tag>
     ) : undefined);
   const headerAside =
     diff === null ? undefined : (

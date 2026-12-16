@@ -153,3 +153,24 @@ describe('PinnedRequests with a card that has its own buttons', () => {
     expect(footer.className.split(' ')).toContain('-bottom-(--dock-foot,0px)');
   });
 });
+
+describe('PinnedRequests never scrolls sideways', () => {
+  it('clips the x axis of its card scroller and breaks long words', () => {
+    act(() => {
+      root.render(
+        <PinnedRequests
+          requests={[question]}
+          renderCard={() => <div>card</div>}
+          askerOf={() => null}
+        />,
+      );
+    });
+
+    const classes = container
+      .querySelector('[data-slot="pinned-request-cards"]')!
+      .className.split(' ');
+    expect(classes).toContain('overflow-x-hidden');
+    expect(classes).toContain('overflow-y-auto');
+    expect(classes).toContain('break-words');
+  });
+});

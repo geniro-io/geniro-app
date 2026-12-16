@@ -1618,6 +1618,7 @@ describe('Chats transcript — no sideways scroll', () => {
       el.className.includes('overflow-y-auto'),
     )!;
     expect(classesOf(scroller)).toContain('overflow-x-hidden');
+    expect(classesOf(scroller)).toContain('break-words');
   });
 });
 

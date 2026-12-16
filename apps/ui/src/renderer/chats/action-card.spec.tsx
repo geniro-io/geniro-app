@@ -227,6 +227,14 @@ describe('ActionCard', () => {
     expect(toggle?.getAttribute('aria-expanded')).toBe('true');
   });
 
+  it('keeps the message a press sends inside the card, whatever it holds', () => {
+    const container = render(entry(1, null, { text: 'x'.repeat(400) }), {});
+    const message = container.querySelector('[data-slot="action-message"]')!;
+
+    expect(message.className.split(' ')).toContain('max-w-full');
+    expect(message.className.split(' ')).toContain('break-words');
+  });
+
   it('lists the processes a stop press ends, and says when they had already stopped', () => {
     const targets = [
       { pid: 48211, command: 'python3 -m http.server 8765' },

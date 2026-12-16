@@ -397,7 +397,7 @@ function ActionMessage({
       <p
         data-slot="action-message"
         className={cn(
-          'text-[12.5px] leading-snug whitespace-pre-wrap text-muted-foreground',
+          'max-w-full text-[12.5px] leading-snug break-words whitespace-pre-wrap text-muted-foreground',
           long && !expanded && 'line-clamp-3',
         )}>
         <span className="font-medium">Sends: </span>

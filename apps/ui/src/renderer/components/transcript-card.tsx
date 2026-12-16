@@ -140,7 +140,7 @@ export function TranscriptCardHeader({
         </span>
       )}
       {meta === undefined || meta === null ? null : (
-        <span className="shrink-0 text-[12px] whitespace-nowrap text-hint">
+        <span className="max-w-1/2 min-w-0 shrink-0 truncate text-[12px] text-hint">
           {meta}
         </span>
       )}

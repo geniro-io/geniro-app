@@ -107,6 +107,9 @@ function lineChanges(
   return { added, removed };
 }
 
+// An ACP agent names a call by a whole title, path and all.
+const TOOL_NAME_CLASS = 'min-w-0 max-w-[70%] truncate';
+
 /** A tool row's result, as far as the call itself states it; null when it does not. */
 type ToolRowResult =
   { kind: 'failed' } | { kind: 'changed'; added: number; removed: number };
@@ -195,8 +198,10 @@ function ToolRow({
         <FoldChevron open={open} className="size-3" />
         <ToolCallIcon payload={payload} status={status} className="size-3.5" />
         <span
+          data-slot="tool-row-name"
+          title={name}
           className={cn(
-            'shrink-0',
+            TOOL_NAME_CLASS,
             status === 'error'
               ? 'font-medium text-destructive'
               : 'text-muted-foreground',
@@ -299,8 +304,11 @@ function FileChangeBlock({
       <span className="flex items-center gap-2 text-xs text-muted-foreground">
         <ToolCallIcon payload={payload} status={status} className="size-3.5" />
         <span
+          data-slot="tool-row-name"
+          title={name}
           className={cn(
-            'shrink-0 font-mono',
+            TOOL_NAME_CLASS,
+            'font-mono',
             status === 'error' ? 'font-semibold text-destructive' : undefined,
           )}>
           {formatToolName(name)}

@@ -8994,7 +8994,7 @@ export function Chats({
     joinedRunId,
     arrived.artifactSeq,
   ).artifacts;
-  const jumpFromProgress = useLatestCallback(
+  const jumpFromInspector = useLatestCallback(
     (seq: number): void => {
       if (inspectorPlacement !== 'column') {
         toggleInspector(false);
@@ -14477,7 +14477,7 @@ export function Chats({
                             timeline: {
                               timeline,
                               inProgress: isWorkingRunStatus(activeRunStatus),
-                              onJump: jumpFromProgress,
+                              onJump: jumpFromInspector,
                             },
                           }}
                           pullRequests={{
@@ -14494,7 +14494,7 @@ export function Chats({
                             teamNotes,
                             agentName: shelfAgentName,
                             initialSelected: notesSelected,
-                            onJump: jumpToSeq,
+                            onJump: jumpFromInspector,
                           }}
                         />
                       ) : null}

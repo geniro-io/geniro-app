@@ -45,6 +45,7 @@ import { CallContextDao } from './dao/call-context.dao';
 import { ChatSearchIndexDao } from './dao/chat-search-index.dao';
 import { GoalDao } from './dao/goal.dao';
 import { ItemDao } from './dao/item.dao';
+import { MonitorStopNoteDao } from './dao/monitor-stop-note.dao';
 import { NodeStateDao } from './dao/node-state.dao';
 import { ProfileIdentityDao } from './dao/profile-identity.dao';
 import { ReviewCommentDao } from './dao/review-comment.dao';
@@ -148,6 +149,7 @@ import { MonitorAnnouncer } from './services/monitor-announcer.service';
 import { MonitorChatDelivery } from './services/monitor-chat-delivery.service';
 import { MonitorOutcomeSweep } from './services/monitor-outcome-sweep.service';
 import { MonitorRowWriter } from './services/monitor-row.writer';
+import { MonitorStopNotes } from './services/monitor-stop-notes.service';
 import { NotifyBroker } from './services/notify.broker';
 import { OllamaService } from './services/ollama.service';
 import { OneShotAskService } from './services/one-shot-ask.service';
@@ -368,6 +370,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     ActionOutcomeSweep,
     MonitorRegistry,
     MonitorRowWriter,
+    MonitorStopNoteDao,
+    MonitorStopNotes,
     MonitorAnnouncer,
     MonitorChatDelivery,
     MonitorOutcomeSweep,
@@ -862,6 +866,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     RunOutcomeHistoryService,
     // For the team delivery, which records the end of output it drops.
     MonitorRowWriter,
+    // For the team delivery, the stages and the team listing.
+    MonitorStopNotes,
     // For the share service, which wakes the agent that asked once a share
     // waiting on the user's sign-in lands, and the team delivery of it.
     HostWakeBus,

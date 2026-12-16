@@ -57,7 +57,7 @@ export function describeMonitorEnd(end: MonitorEnd): string {
     case 'timeout':
       return 'timed out';
     case 'stopped':
-      return 'stopped';
+      return end.by === 'user' ? 'stopped by the user' : 'stopped';
     case 'flooded':
       return 'flooded';
     case 'interrupted':
@@ -138,9 +138,10 @@ export function monitorMessageText(message: MonitorMessage): string {
   ].join(' · ');
   const open = `<message from="${from}" monitor="${message.id}">`;
   const notes: string[] = [];
-  // Of every stop, only the user's from the process panel wakes the agent.
   if (message.end?.kind === 'stopped') {
-    notes.push('The user stopped it from the process panel.');
+    notes.push(
+      'The user stopped it. Do not start it again unless the user asks for it.',
+    );
   }
   if (message.end?.kind === 'interrupted' && message.stopped !== undefined) {
     notes.push(
@@ -294,6 +295,24 @@ export function promptNamingRunning(
   return `${prompt}\n\n[geniro] Still running: ${named}. Printing does not end a monitor: it has ended only when a message of its says how, and until then it runs to its timeout. If you have what you were waiting for, stop it with stop_monitor.`;
 }
 
+/** What a conversation's next turn is told of a monitor the user stopped. */
+export function stoppedByUserNote(message: MonitorMessage): string {
+  return `[geniro] The user stopped your monitor ${message.id}; you were not woken for it.\n${monitorMessageText(message)}`;
+}
+
+/** Two messages of one monitor as one, `earlier` printed first. */
+export function mergeMonitorMessages(
+  earlier: MonitorMessage,
+  later: MonitorMessage,
+): MonitorMessage {
+  const end = later.end ?? earlier.end;
+  return {
+    ...later,
+    batch: mergeMonitorBatch(earlier.batch, later.batch),
+    ...(end === undefined ? {} : { end }),
+  };
+}
+
 /**
  * Fold one batch, or a monitor's end, into the messages a conversation holds —
  * ONE per monitor, a later batch merged into the one already waiting.
@@ -305,16 +324,31 @@ export function holdMonitorMessage(
   const waiting = held.get(message.id);
   held.set(
     message.id,
-    waiting === undefined
-      ? message
-      : {
-          ...message,
-          batch: mergeMonitorBatch(waiting.batch, message.batch),
-          ...((message.end ?? waiting.end)
-            ? { end: message.end ?? waiting.end }
-            : {}),
-        },
+    waiting === undefined ? message : mergeMonitorMessages(waiting, message),
   );
+}
+
+/** A monitor's last message with whatever was held for it, which is held no more. */
+export function takeHeldInto(
+  held: Map<string, MonitorMessage> | undefined,
+  message: MonitorMessage,
+): MonitorMessage {
+  const waiting = held?.get(message.id);
+  held?.delete(message.id);
+  return waiting === undefined
+    ? message
+    : mergeMonitorMessages(waiting, message);
+}
+
+/** A monitor the user stopped whose agent is not woken for it. */
+export function isQuietStop(event: MonitorEvent): event is Extract<
+  MonitorEvent,
+  { type: 'end' }
+> & {
+  wake: false;
+  stoppedBy: 'user';
+} {
+  return event.type === 'end' && !event.wake && event.stoppedBy === 'user';
 }
 
 /** The message a batch or an end event carries for its agent. */

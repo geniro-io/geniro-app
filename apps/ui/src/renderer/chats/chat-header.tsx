@@ -354,7 +354,10 @@ function pillReadingOf({
     glyphClass: meta.className,
     spin: meta.spin,
     ground: STATUS_GROUND[status] ?? null,
-    settled: status === 'completed' || status === 'cancelled',
+    settled:
+      status === 'completed' ||
+      status === 'cancelled' ||
+      status === 'monitor-stopped',
   };
 }
 

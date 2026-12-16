@@ -36,6 +36,7 @@ import { BlockShell, type BlockStatus } from './block-shell';
 import { RevealCallContext } from './call-block';
 import { ClampedMarkdown } from './clamped-markdown';
 import type { MonitorEnd, MonitorEntry } from './monitor-payload';
+import { StoppedMonitorStrip } from './stopped-monitor-strip';
 import type { TranscriptNodeMeta } from './transcript-payload';
 
 /** What happened between this thread and another one. */
@@ -545,7 +546,7 @@ export function monitorEndText(end: MonitorEnd): string {
     case 'timeout':
       return 'timed out';
     case 'stopped':
-      return 'stopped';
+      return end.by === 'user' ? 'stopped by you' : 'stopped';
     case 'flooded':
       return 'flooded';
     case 'interrupted':
@@ -734,6 +735,7 @@ export function MonitorEventCard({
           .filter((part) => part !== '')
           .join('\n')}
         memoryKey={memoryKey}
+        attached={<StoppedMonitorStrip monitorId={entry.id} end={entry.end} />}
         collapsible
         toggleLabel={entry.description}>
         <MonitorDetails entry={entry} />

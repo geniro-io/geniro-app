@@ -31,7 +31,8 @@ export function monitorInstructions(): string {
     '`<message from="<description> · monitor" monitor="m1">` block — the command\'s output, not ' +
     "the user's words. The last one says how it ended (`· exit code 0`, `· timed out`, `· stopped`); " +
     'until then the monitor is still running, however final its output looks, and each wake names the ' +
-    'ones that are. ' +
+    'ones that are. When the user stops one, a later turn of yours says so, with what you had not read: do ' +
+    'not start it again unless they ask. ' +
     `stdout and stderr are read together. Output is gathered for ${MONITOR_BATCH_WINDOW_MS} ms at a time; one ` +
     `message carries at most ${MONITOR_EVENT_MAX_LINES} lines or ${MONITOR_EVENT_MAX_BYTES / 1024} KiB (the rest is ` +
     `counted, not sent), and a line is cut at ${MONITOR_LINE_MAX_CHARS} characters. Output that arrives while you ` +

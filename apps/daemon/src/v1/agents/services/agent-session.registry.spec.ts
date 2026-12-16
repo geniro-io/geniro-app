@@ -1444,6 +1444,32 @@ describe('AgentSessionRegistry — telling that a run went unused', () => {
   });
 });
 
+describe('AgentSessionRegistry.carryNotesOf', () => {
+  it('asks the source as each turn starts, and tells it only of a turn that carried its notes', () => {
+    const registry = new AgentSessionRegistry(CEILING);
+    const { adapter, sessions } = fakeAdapter();
+    const carried: string[] = [];
+    const key = nodeSessionKey('run-1', 'a');
+    registry.carryNotesOf({
+      promptsFor: (asked) =>
+        asked === key && !carried.includes(key) ? ['m1 was stopped'] : [],
+      carried: (told) => carried.push(told),
+    });
+
+    registry.startTurn(key, adapter, { ...INPUT, resumeOnly: true }, noop);
+    expect(carried).toEqual([]);
+
+    registry.startTurn(nodeSessionKey('run-1', 'b'), adapter, INPUT, noop);
+    expect(at(at(sessions, 1).inputs, 0).prompt).toBe('p');
+    expect(carried).toEqual([]);
+
+    registry.closeRun('run-1');
+    registry.startTurn(key, adapter, INPUT, noop);
+    expect(at(at(sessions, 2).inputs, 0).prompt).toContain('m1 was stopped');
+    expect(carried).toContain(key);
+  });
+});
+
 describe('AgentSessionRegistry.oweRunNote', () => {
   it('carries a run’s note on the next turn of its chat, once', async () => {
     const registry = new AgentSessionRegistry(CEILING);

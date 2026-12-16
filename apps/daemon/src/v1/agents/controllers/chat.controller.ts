@@ -51,6 +51,7 @@ import type {
   SurfaceWire,
   ThreadAnalysisWire,
   ThreadOverviewWire,
+  ToldMonitorStop,
 } from '../chat.types';
 import {
   ActionPressDto,
@@ -112,6 +113,7 @@ import {
   ThreadAnalysisDto,
   ThreadOverviewDto,
   ThreadOverviewQueryDto,
+  ToldMonitorStopDto,
   TrustFolderDto,
   UpdateChatSettingsDto,
   UploadChatFileDto,
@@ -134,6 +136,7 @@ import { ChatTimelineService } from '../services/chat-timeline.service';
 import { ChatUploadStoreService } from '../services/chat-upload-store.service';
 import { ChatWaterfallService } from '../services/chat-waterfall.service';
 import { LocalImageService } from '../services/local-image.service';
+import { MonitorStopNotes } from '../services/monitor-stop-notes.service';
 import { RecommendationsApplyService } from '../services/recommendations-apply.service';
 import { RunNamedPathsService } from '../services/run-named-paths.service';
 import { RunProcessesService } from '../services/run-processes.service';
@@ -180,6 +183,7 @@ export class ChatController {
     private readonly recommendations: RecommendationsApplyService,
     private readonly actionPresses: ActionPressService,
     private readonly surfaces: SurfaceService,
+    private readonly monitorStops: MonitorStopNotes,
     @Optional()
     private readonly archiveLessons?: ArchiveLessonsRegistry,
   ) {}
@@ -522,6 +526,17 @@ export class ChatController {
     @Body() dto: StopDetachedProcessesDto,
   ): Promise<StoppedDetachedProcesses> {
     return this.processes.stopDetached(runId, dto);
+  }
+
+  /** The user asks for a monitor they stopped to be told to its agent now, rather than on its next turn. */
+  @Post(':runId/monitors/:monitorId/tell')
+  @ApiOperation({ operationId: 'tellStoppedMonitor' })
+  @ZodResponse({ status: 200, type: ToldMonitorStopDto })
+  async tellStoppedMonitor(
+    @Param('runId') runId: string,
+    @Param('monitorId') monitorId: string,
+  ): Promise<ToldMonitorStop> {
+    return { telling: await this.monitorStops.tell(runId, monitorId) };
   }
 
   /**

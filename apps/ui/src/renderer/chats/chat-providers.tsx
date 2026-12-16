@@ -79,6 +79,10 @@ import { RowsShownOnCardsContext } from './rows-shown-on-cards';
 import { type RunOutcomes, RunOutcomesContext } from './run-outcome';
 import { RunStagesContext } from './stage-change-row';
 import { type StartFailures, StartFailuresContext } from './start-failures';
+import {
+  type StoppedMonitors,
+  StoppedMonitorsContext,
+} from './stopped-monitor-strip';
 import { SubagentDetailContext } from './subagent-context';
 import { TeamNoteOpenContext } from './team-note-row';
 import {
@@ -173,6 +177,8 @@ export interface TranscriptValues {
   startFailures?: StartFailures;
   /** The card rows the dock draws — see `DockedCardsContext`. */
   dockedCards?: ReadonlySet<string>;
+  /** The monitors the user stopped unannounced — see `StoppedMonitorsContext`. */
+  stoppedMonitors?: StoppedMonitors | null;
 }
 
 /**
@@ -519,6 +525,7 @@ export function TranscriptContexts({
   rowsShownOnCards = NO_ROWS_SHOWN_ON_CARDS,
   startFailures = NO_START_FAILURES,
   dockedCards = NO_DOCKED_CARDS,
+  stoppedMonitors = null,
   children,
 }: TranscriptValues & { children: React.ReactNode }): React.JSX.Element {
   return (
@@ -560,7 +567,10 @@ export function TranscriptContexts({
                                                     value={dockedCards}>
                                                     <StandingFlagContext.Provider
                                                       value={standingFlag}>
-                                                      {children}
+                                                      <StoppedMonitorsContext.Provider
+                                                        value={stoppedMonitors}>
+                                                        {children}
+                                                      </StoppedMonitorsContext.Provider>
                                                     </StandingFlagContext.Provider>
                                                   </DockedCardsContext.Provider>
                                                 </StartFailuresContext.Provider>

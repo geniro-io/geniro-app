@@ -39,6 +39,7 @@ import { HostWakeChatDelivery } from './v1/agents/services/host-wake-chat-delive
 import { InterruptedSpendService } from './v1/agents/services/interrupted-spend.service';
 import { ItemCallIndexService } from './v1/agents/services/item-call-index.service';
 import { MonitorChatDelivery } from './v1/agents/services/monitor-chat-delivery.service';
+import { MonitorStopNotes } from './v1/agents/services/monitor-stop-notes.service';
 import { PartialStreamService } from './v1/agents/services/partial-stream.service';
 import { PayloadRefsSweepService } from './v1/agents/services/payload-refs-sweep.service';
 import { ProfileIdentityService } from './v1/agents/services/profile-identity.service';
@@ -379,6 +380,8 @@ bootstrapper.addExtension(
       // and monitors a prior daemon left open: their ordinary writers run
       // in-process, so a SIGKILL leaves them open forever. No session can
       // exist this early, so every one still open on disk is stranded.
+      // A monitor the user stopped is not one of them, so those are read first.
+      await app.get(MonitorStopNotes).restore();
       await app.get(StrandedWorkReconcileService).reconcile(stopCause);
 
       // Put every STANDING question card back in the approval registry. Unlike

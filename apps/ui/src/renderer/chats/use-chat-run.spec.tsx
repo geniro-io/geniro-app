@@ -78,6 +78,7 @@ const run1: ChatRun = {
   shellsOpen: 0,
   subagentsOut: 0,
   monitorsOpen: 0,
+  monitorsStopped: 0,
   callsWaiting: null,
   newestShellOpenedAt: null,
   title: 'My chat',
@@ -3918,6 +3919,54 @@ describe('useChatRun', () => {
     expect(harness.state().runs.find((r) => r.id === 'r1')?.awaiting).toBe(
       'question',
     );
+  });
+
+  it('takes from the listing every live reading an announce in flight did not name', async () => {
+    chatApi.listChats.mockResolvedValue([
+      { ...run1, monitorsOpen: 1, updatedAt: '2026-09-27T10:00:00.000Z' },
+      run2,
+    ]);
+    const { client, emitRunStatus, fireDisconnect, fireReconnect } =
+      makeClient();
+    const harness = await mount(client);
+    let list: (runs: ChatRun[]) => void = () => undefined;
+    chatApi.listChats.mockReturnValue(
+      new Promise<ChatRun[]>((resolve) => {
+        list = resolve;
+      }),
+    );
+    await act(async () => {
+      fireDisconnect();
+      fireReconnect();
+    });
+    await act(async () => {
+      emitRunStatus({
+        runId: 'r1',
+        status: null,
+        awaiting: 'question',
+        at: '2026-09-27T10:00:05.000Z',
+      });
+    });
+
+    // The daemon was restarted meanwhile, which ended the monitor.
+    await act(async () => {
+      list([
+        {
+          ...run1,
+          monitorsOpen: 0,
+          monitorsStopped: 1,
+          updatedAt: '2026-09-27T10:00:00.000Z',
+        },
+        run2,
+      ]);
+      await Promise.resolve();
+    });
+
+    expect(harness.state().runs.find((r) => r.id === 'r1')).toMatchObject({
+      awaiting: 'question',
+      monitorsOpen: 0,
+      monitorsStopped: 1,
+    });
   });
 
   it('takes a row’s pin, group and colour from the listing even when its own copy is fresher', async () => {

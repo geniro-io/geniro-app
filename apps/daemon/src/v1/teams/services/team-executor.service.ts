@@ -142,6 +142,7 @@ import { MessageSendService } from '../../agents/services/message-send.service';
 import { MilestoneBroker } from '../../agents/services/milestone.broker';
 import { MonitorBroker } from '../../agents/services/monitor.broker';
 import { MonitorRegistry } from '../../agents/services/monitor.registry';
+import { MonitorStopNotes } from '../../agents/services/monitor-stop-notes.service';
 import { NotifyBroker } from '../../agents/services/notify.broker';
 import {
   partialOwnerKey,
@@ -1240,6 +1241,8 @@ export class TeamExecutorService
     @Optional() private readonly signIns?: AccountSignIns,
     /** What the run answered, for its ending's words and whether it was news. */
     @Optional() private readonly threadAnswers?: ThreadAnswerService,
+    /** Stopped monitors no agent was told about. Optional for the positional specs. */
+    @Optional() private readonly monitorStops?: MonitorStopNotes,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -2485,7 +2488,7 @@ export class TeamExecutorService
    * finished the work they watched, and its ending is announced.
    */
   private stillMonitoring(runId: string): boolean {
-    return (this.monitors?.list(runId).length ?? 0) > 0;
+    return (this.monitors?.stillRunning(runId).length ?? 0) > 0;
   }
 
   /**
@@ -4914,13 +4917,14 @@ export class TeamExecutorService
         this.callBroker.awaitingCalls(run.id),
         this.workingRoots.get(run.id)?.size ?? 0,
         null,
-        this.monitors?.list(run.id).length ?? 0,
+        this.monitors?.stillRunning(run.id).length ?? 0,
         projectNames.get(run.projectId ?? '') ?? null,
         false,
         null,
         null,
         this.backgroundWork.newestShellOpenedAt(run.id),
         this.callBroker.callsWaiting(run.id),
+        this.monitorStops?.count(run.id) ?? 0,
       ),
     );
   }

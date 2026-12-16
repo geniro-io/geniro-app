@@ -484,7 +484,7 @@ describe('RunProcesses — monitors', () => {
     expect(el.textContent).not.toContain('no agent process is running');
   });
 
-  it('stops a monitor by its id, after saying the agent will be told', async () => {
+  it('stops a monitor by its id, after saying the agent is not woken for it', async () => {
     const stop = vi.fn(async () => undefined);
     const el = mountMonitors({}, stop);
     act(() =>
@@ -496,7 +496,7 @@ describe('RunProcesses — monitors', () => {
     );
     const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
     expect(dialog.textContent).toContain(
-      'This stops the monitor. The agent will be told it was stopped.',
+      'This stops the monitor. The agent is not woken; it hears on its next turn.',
     );
     expect(stop).not.toHaveBeenCalled();
     await act(async () => {

@@ -123,7 +123,7 @@ describe('RunStateService (in-memory sqlite)', () => {
       adapters,
       seqs,
       {
-        list: (runId: string) =>
+        stillRunning: (runId: string) =>
           running.filter((monitor) => monitor.owner.runId === runId),
       } as unknown as MonitorRegistry,
       recordingCache(),

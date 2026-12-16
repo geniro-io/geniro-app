@@ -236,7 +236,7 @@ function replayedEnding(
  * kept a pin position the daemon had since renumbered, beside rows the
  * listing did renumber, and two pinned threads came to share a slot.
  *
- * And except, when `listedLiveReadings` says so, for the row's LIVE READINGS
+ * And except, when `listedReading` says so, for the row's LIVE READINGS
  * ({@link liveReadingsOf}): what the run is parked on and what it still has
  * out. The daemon reads those from its in-memory registries as it answers, and
  * no database write stamps them, so `updatedAt` cannot say which copy is newer.
@@ -250,7 +250,7 @@ function replayedEnding(
 function keepFresherRows(
   listed: readonly ChatRun[],
   held: readonly ChatRun[],
-  listedLiveReadings: (runId: string) => boolean = () => false,
+  listedReading: (runId: string, reading: LiveReading) => boolean = () => false,
 ): ChatRun[] {
   const heldById = new Map(held.map((run) => [run.id, run] as const));
   return listed.map((row) => {
@@ -263,7 +263,7 @@ function keepFresherRows(
     if (Date.parse(mine.updatedAt) > Date.parse(row.updatedAt)) {
       return {
         ...mine,
-        ...(listedLiveReadings(row.id) ? liveReadingsOf(row) : {}),
+        ...liveReadingsOf(row, (reading) => listedReading(row.id, reading)),
         pinnedPosition: row.pinnedPosition,
         groupId: row.groupId,
         archivedAt: row.archivedAt,
@@ -316,43 +316,31 @@ function laterBump(
  * The run-row fields the daemon reads from its live registries rather than
  * the run's own row — every one also carried by a `run_status` announce.
  */
+const LIVE_READINGS = [
+  'awaiting',
+  'holdingFor',
+  'shellsOpen',
+  'subagentsOut',
+  'monitorsOpen',
+  'monitorsStopped',
+  'callsWaiting',
+  'awaitingCalls',
+  'rootsWorking',
+] as const satisfies readonly (keyof ChatRun & keyof RunStatusEvent)[];
+
+type LiveReading = (typeof LIVE_READINGS)[number];
+
 function liveReadingsOf(
   run: ChatRun,
-): Pick<
-  ChatRun,
-  | 'awaiting'
-  | 'holdingFor'
-  | 'shellsOpen'
-  | 'subagentsOut'
-  | 'monitorsOpen'
-  | 'callsWaiting'
-  | 'awaitingCalls'
-  | 'rootsWorking'
-> {
-  return {
-    awaiting: run.awaiting,
-    holdingFor: run.holdingFor,
-    shellsOpen: run.shellsOpen,
-    subagentsOut: run.subagentsOut,
-    monitorsOpen: run.monitorsOpen,
-    callsWaiting: run.callsWaiting,
-    awaitingCalls: run.awaitingCalls,
-    rootsWorking: run.rootsWorking,
-  };
+  taken: (reading: LiveReading) => boolean,
+): Partial<Pick<ChatRun, LiveReading>> {
+  return Object.fromEntries(
+    LIVE_READINGS.filter(taken).map((reading) => [reading, run[reading]]),
+  );
 }
 
-/** Does this announce carry any of the fields {@link liveReadingsOf} names? */
-function announcesLiveReading(event: RunStatusEvent): boolean {
-  return (
-    event.awaiting !== undefined ||
-    event.holdingFor !== undefined ||
-    event.shellsOpen !== undefined ||
-    event.subagentsOut !== undefined ||
-    event.monitorsOpen !== undefined ||
-    event.callsWaiting !== undefined ||
-    event.awaitingCalls !== undefined ||
-    event.rootsWorking !== undefined
-  );
+function liveReadingKey(runId: string, reading: LiveReading): string {
+  return `${runId} ${reading}`;
 }
 
 /**
@@ -878,9 +866,11 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    */
   const refreshGenerationRef = useRef(0);
   /**
-   * Which announce last told this window a run's live readings, as a count of
-   * such announces — read by {@link refreshRuns} to decide whose copy of those
-   * readings to keep (`keepFresherRows`).
+   * Which announce last told this window each of a run's live readings, as a
+   * count of such announces — read by {@link refreshRuns} to decide whose copy
+   * of that reading to keep (`keepFresherRows`). Kept per reading: an announce
+   * of one says nothing about the others, whose held copy may be older than the
+   * daemon itself (a monitor a restart ended).
    *
    * Counted rather than timed, because the question is only one of order: an
    * announce that ARRIVED before a listing was asked for is older than the
@@ -889,6 +879,11 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
    */
   const liveAnnounceCountRef = useRef(0);
   const liveAnnouncedAtRef = useRef(new Map<string, number>());
+  const listedSince =
+    (askedAfter: number) =>
+    (runId: string, reading: LiveReading): boolean =>
+      (liveAnnouncedAtRef.current.get(liveReadingKey(runId, reading)) ?? 0) <=
+      askedAfter;
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   /**
    * The loaded window may not reach the start of the conversation.
@@ -1874,7 +1869,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         const [row] = keepFresherRows(
           [opened],
           runsRef.current,
-          (runId) => (liveAnnouncedAtRef.current.get(runId) ?? 0) <= askedAfter,
+          listedSince(askedAfter),
         );
         if (row === undefined) {
           return;
@@ -1995,7 +1990,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
             (row) => !deleted.has(row.id),
           ),
           known,
-          (runId) => (liveAnnouncedAtRef.current.get(runId) ?? 0) <= askedAfter,
+          listedSince(askedAfter),
         );
         const listedDepth =
           chatWanted === null || runWanted === null
@@ -2183,11 +2178,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
             };
           }
           const replace = (rows: readonly ChatRun[]): ChatRun[] => [
-            ...keepFresherRows(
-              [row],
-              rows,
-              () => (liveAnnouncedAtRef.current.get(runId) ?? 0) <= askedAfter,
-            ),
+            ...keepFresherRows([row], rows, listedSince(askedAfter)),
             ...rows.filter((run) => run.id !== runId),
           ];
           if (inScope(row, chatScopeRef.current, activityWindowRef.current)) {
@@ -2972,11 +2963,17 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       if (event.status !== null || event.activity !== undefined) {
         adoptUnknownRun(event.runId);
       }
-      if (announcesLiveReading(event)) {
-        liveAnnouncedAtRef.current.set(
-          event.runId,
-          ++liveAnnounceCountRef.current,
-        );
+      const announced = LIVE_READINGS.filter(
+        (reading) => event[reading] !== undefined,
+      );
+      if (announced.length > 0) {
+        const count = ++liveAnnounceCountRef.current;
+        for (const reading of announced) {
+          liveAnnouncedAtRef.current.set(
+            liveReadingKey(event.runId, reading),
+            count,
+          );
+        }
       }
       const status = event.status;
       // An activity-only announce carries no status and must not touch the
@@ -3502,23 +3499,30 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       }
       // The monitors twin: only an explicit count moves it, onto the row the
       // badge reads.
-      if (event.monitorsOpen !== undefined) {
-        const count = event.monitorsOpen;
+      if (
+        event.monitorsOpen !== undefined ||
+        event.monitorsStopped !== undefined
+      ) {
+        const withCounts = (row: ChatRun): ChatRun => ({
+          ...row,
+          monitorsOpen: event.monitorsOpen ?? row.monitorsOpen,
+          monitorsStopped: event.monitorsStopped ?? row.monitorsStopped,
+        });
         setRuns((prev) =>
-          prev.some(
-            (row) => row.id === event.runId && row.monitorsOpen !== count,
-          )
+          prev.some((row) => {
+            const next = withCounts(row);
+            return (
+              row.id === event.runId &&
+              (row.monitorsOpen !== next.monitorsOpen ||
+                row.monitorsStopped !== next.monitorsStopped)
+            );
+          })
             ? prev.map((row) =>
-                row.id === event.runId ? { ...row, monitorsOpen: count } : row,
+                row.id === event.runId ? withCounts(row) : row,
               )
             : prev,
         );
-        setOffScopeRuns((prev) =>
-          patchKeptRow(prev, event.runId, (row) => ({
-            ...row,
-            monitorsOpen: count,
-          })),
-        );
+        setOffScopeRuns((prev) => patchKeptRow(prev, event.runId, withCounts));
       }
       if (event.callsWaiting !== undefined) {
         const callsWaiting = event.callsWaiting;

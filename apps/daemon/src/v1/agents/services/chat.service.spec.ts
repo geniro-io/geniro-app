@@ -21155,7 +21155,7 @@ describe('ChatService — turns geniro starts for a monitor', () => {
   });
 
   const ONE_MONITOR_RUNNING = {
-    list: () => [{ id: 'm1' }],
+    stillRunning: () => [{ id: 'm1' }],
     stopRun: () => undefined,
     stopConversation: () => undefined,
   } as unknown as MonitorRegistry;
@@ -21723,7 +21723,7 @@ describe('ChatService — a chat on its way to becoming a team', () => {
   it('names an open monitor, counted, and says how to stop it', async () => {
     let open: { id: string }[] = [{ id: 'm1' }];
     const monitors = {
-      list: () => open,
+      stillRunning: () => open,
       stopRun: () => undefined,
     } as unknown as MonitorRegistry;
     const { service } = setup({ monitors });

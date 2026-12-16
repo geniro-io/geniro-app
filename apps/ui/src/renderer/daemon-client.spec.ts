@@ -678,6 +678,12 @@ describe('parseRunStatus — the run_status twin', () => {
     expect(
       parseRunStatus({ runId: 'r1', status: null, monitorsOpen: 'two' }),
     ).not.toHaveProperty('monitorsOpen');
+    expect(
+      parseRunStatus({ runId: 'r1', status: null, monitorsStopped: 1 }),
+    ).toMatchObject({ monitorsStopped: 1 });
+    expect(
+      parseRunStatus({ runId: 'r1', status: null, monitorsStopped: 'one' }),
+    ).not.toHaveProperty('monitorsStopped');
   });
 
   it('carries what a team waits on, nothing included, and drops a kind it does not know', () => {

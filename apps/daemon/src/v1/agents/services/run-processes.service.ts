@@ -415,8 +415,8 @@ export class RunProcessesService {
 
   /**
    * Stop what the user picked in the panel: detached processes through the
-   * reaper's checks, monitors through their registry — a monitor stopped here
-   * ends `stopped` and wakes its agent to say so.
+   * reaper's checks, monitors through their registry, whose agents hear of it
+   * on their next turn (`MonitorStopNotes`).
    */
   async stopDetached(
     runId: string,
@@ -430,9 +430,11 @@ export class RunProcessesService {
     const pids = selection.pids ?? [];
     const stoppedPids =
       pids.length === 0 ? [] : await this.reaper.stopDetached(runId, pids);
-    const stoppedMonitorIds = (selection.monitorIds ?? []).filter(
-      (id) => this.monitors.stop(runId, id, 'user').status === 'stopped',
+    const monitorIds = selection.monitorIds ?? [];
+    const stopped = await Promise.all(
+      monitorIds.map((id) => this.monitors.stopForUser(runId, id)),
     );
+    const stoppedMonitorIds = monitorIds.filter((_, index) => stopped[index]);
     return { stoppedPids, stoppedMonitorIds };
   }
 }

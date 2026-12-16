@@ -12,6 +12,7 @@ import {
   MonitorChatDelivery,
 } from './monitor-chat-delivery.service';
 import type { MonitorRowOwner, MonitorRowWriter } from './monitor-row.writer';
+import type { MonitorStopNotes } from './monitor-stop-notes.service';
 import { ProcessRegistry } from './process-registry';
 import type { RunNoticeWriter } from './run-notice.writer';
 
@@ -113,6 +114,8 @@ describe('MonitorChatDelivery', () => {
   function delivery(chat: ReturnType<typeof fakeChat>, listening = true) {
     const { rows, ends } = fakeRows();
     const oweKeyNote = vi.fn();
+    const record = vi.fn<MonitorStopNotes['record']>(async () => undefined);
+    const takeBack = vi.fn<MonitorStopNotes['takeBack']>(() => false);
     const warnings: { message: string; owedWhenWritten: boolean }[] = [];
     let service: MonitorChatDelivery | null = null;
     const notices = {
@@ -129,12 +132,13 @@ describe('MonitorChatDelivery', () => {
       rows,
       { oweKeyNote } as unknown as AgentSessionRegistry,
       notices,
+      { record, takeBack } as unknown as MonitorStopNotes,
     );
     service.onModuleInit();
     if (listening) {
       service.startDelivering();
     }
-    return { service, ends, oweKeyNote, warnings };
+    return { service, ends, oweKeyNote, record, takeBack, warnings };
   }
 
   it('starts an own turn on an idle chat whose opening row is the monitor row, not a user message', async () => {
@@ -212,6 +216,62 @@ describe('MonitorChatDelivery', () => {
     chat.settle();
     await until(() => chat.sendMessage.mock.calls.length === 2);
     expect(chat.sendMessage.mock.calls[1]![1]).toContain('hi');
+  });
+
+  it("starts no turn for the user's Stop, and hands over the output the agent never got", async () => {
+    const chat = fakeChat();
+    chat.setHold('wait');
+    const { service, record } = delivery(chat);
+    registry.start({
+      owner,
+      command: `echo unread; ${FOREVER}`,
+      description: 'CI',
+      timeoutMs: 60_000,
+    });
+    await until(() => service.owesOutput(owner.runId));
+
+    await registry.stopForUser(owner.runId, 'm1');
+    chat.setHold(null);
+    chat.settle();
+    await registry.settled(owner.runId, 5000);
+
+    expect(chat.sendMessage).not.toHaveBeenCalled();
+    expect(service.owesOutput(owner.runId)).toBe(false);
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record.mock.calls[0]![1]).toMatchObject({
+      id: 'm1',
+      end: { kind: 'stopped', by: 'user' },
+      batch: { lines: ['unread'], omitted: 0 },
+    });
+  });
+
+  it('does not hold output again for a monitor stopped while its send was refused', async () => {
+    const chat = fakeChat();
+    let refuse: (err: Error) => void = () => undefined;
+    chat.sendMessage.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = reject;
+        }),
+    );
+    const { service, takeBack } = delivery(chat);
+    registry.start({
+      owner,
+      command: `echo late; ${FOREVER}`,
+      description: 'CI',
+      timeoutMs: 60_000,
+    });
+    await until(() => chat.sendMessage.mock.calls.length === 1);
+    await registry.stopForUser(owner.runId, 'm1');
+    takeBack.mockReturnValue(true);
+
+    refuse(new ConflictException('RUN_BUSY', 'a turn is running'));
+    await until(() => takeBack.mock.calls.length === 1);
+    chat.settle();
+
+    expect(takeBack.mock.calls[0]![1].batch.lines).toEqual(['late']);
+    expect(service.owesOutput(owner.runId)).toBe(false);
+    expect(chat.sendMessage).toHaveBeenCalledTimes(1);
   });
 
   it('tells the agent a monitor that printed has not ended, and names its others', async () => {

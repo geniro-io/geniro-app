@@ -2,8 +2,8 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import { AnswerBlock } from './answer-block';
 import { MarkedAnswersContext } from './answer-mark';
-import { MarkdownContent } from './markdown-content';
-import { MESSAGE_TEXT_CLASS, MessageBubble } from './message-bubble';
+import { MarkdownContent, MESSAGE_TEXT_CLASS } from './markdown-content';
+import { MessageBubble } from './message-bubble';
 
 const SHORT =
   'The rule is saved in the project instructions (revision 38). The builder goes on with the task.';

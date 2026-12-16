@@ -89,9 +89,9 @@ interface UsageRow {
  * dot of its stretch and its share in words, and a thread row opens that
  * thread, where its own Processes section breaks it down further.
  *
- * Above the division, the agent slots: each project's autopilot slots with
- * the thread on each, how many cards wait for one, and the agent CLIs kept
- * between turns.
+ * Below the division, the agent slots: the autopilot slots of each project
+ * at work with the thread on each, how many cards wait for one, and the agent
+ * CLIs kept between turns.
  *
  * The trigger is a glyph and nothing else: the bar is for the window's own
  * business, and a figure that moved every three seconds there would be the
@@ -146,7 +146,7 @@ export function AppUsageButton({
             : `App usage — ${waiting} ${waiting === 1 ? 'task' : 'tasks'} waiting`
         }
         aria-expanded={open}
-        title="Agent slots, and how the app's CPU and memory divide across threads"
+        title="How the app's CPU and memory divide across threads, and the agent slots"
         onClick={() => onOpenChange(!open)}
         className={cn(
           TITLE_BAR_CONTROL,
@@ -191,8 +191,20 @@ export function AppUsageButton({
             ) : null}
           </div>
           <div className="min-h-0 overflow-y-auto px-3 py-2.5">
+            <AppUsageBody
+              data={data}
+              loading={loading}
+              error={error}
+              metric={metric}
+              onMetricChange={setMetric}
+              canOpen={onOpenThread !== undefined}
+              onOpenThread={(runId) => {
+                onOpenThread?.(runId);
+                close();
+              }}
+            />
             {agentSlots === null ? null : (
-              <div className="mb-3 border-b border-border pb-3">
+              <div className="mt-3 border-t border-border pt-3">
                 <AgentSlotsSection
                   slots={agentSlots}
                   kept={kept}
@@ -204,18 +216,6 @@ export function AppUsageButton({
                 />
               </div>
             )}
-            <AppUsageBody
-              data={data}
-              loading={loading}
-              error={error}
-              metric={metric}
-              onMetricChange={setMetric}
-              canOpen={onOpenThread !== undefined}
-              onOpenThread={(runId) => {
-                onOpenThread?.(runId);
-                onOpenChange(false);
-              }}
-            />
           </div>
         </div>
       </Popover>

@@ -14,6 +14,7 @@ import {
   FolderGit2,
   FolderOpen,
   GitBranch,
+  GitPullRequest,
   Globe,
   History,
   IdCard,
@@ -885,6 +886,8 @@ export function ChatHeader({
   actions = null,
   members = EMPTY_MEMBERS,
   onOpenAgents,
+  pullRequestCount = 0,
+  onOpenPullRequests,
   changesCount = null,
   changesTruncated = false,
   unsentComments = 0,
@@ -971,6 +974,9 @@ export function ChatHeader({
   members?: readonly HeaderMember[];
   /** Opens the inspector's Agents tab; absent leaves the faces unpressable. */
   onOpenAgents?: () => void;
+  /** The phone sheet's Pull requests row, drawn while the thread has one. */
+  pullRequestCount?: number;
+  onOpenPullRequests?: () => void;
   /** The phone sheet's Changes value: the changed files; null shows none. */
   changesCount?: number | null;
   changesTruncated?: boolean;
@@ -1211,6 +1217,12 @@ export function ChatHeader({
       label: 'Timeline',
       value: progressSummary,
       run: onOpenProgress,
+    },
+    {
+      icon: GitPullRequest,
+      label: 'Pull requests',
+      value: String(pullRequestCount),
+      run: pullRequestCount > 0 ? onOpenPullRequests : undefined,
     },
     {
       icon: FileDiff,

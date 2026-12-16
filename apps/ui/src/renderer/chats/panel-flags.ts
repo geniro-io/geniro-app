@@ -22,8 +22,15 @@ export function inspectorTabFlag(tab: InspectorTab): string {
 export const INSPECTOR_TABS: readonly InspectorTab[] = [
   'agents',
   'timeline',
+  'pulls',
   'notes',
   'plugins',
+];
+
+/** Every flag that says whether the inspector is open and on which tab. */
+export const INSPECTOR_FLAGS: readonly string[] = [
+  AGENTS_PANEL_COLLAPSED_FLAG,
+  ...INSPECTOR_TABS.map(inspectorTabFlag),
 ];
 
 /** The "Merged & closed" fold under the thread's own pull requests. */
@@ -32,7 +39,7 @@ export const THREAD_PULL_REQUESTS_SETTLED_FLAG =
 
 /**
  * Show the whole list of this thread's pull requests — in the inspector's
- * Timeline tab, which is the surface that can hold thirty-one of them.
+ * Pull requests tab, which is the surface that can hold thirty-one of them.
  *
  * Called from the shelf above the composer, where only the current one is
  * drawn. It opens the inspector and its settled fold as well, on purpose: most
@@ -45,7 +52,7 @@ export function revealThreadPullRequests(runId: string | null): void {
   if (runId === null) {
     return;
   }
-  revealInspectorTab(runId, 'timeline');
+  revealInspectorTab(runId, 'pulls');
   writeThreadFlag(runId, THREAD_PULL_REQUESTS_SETTLED_FLAG, true);
 }
 

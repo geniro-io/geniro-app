@@ -1305,6 +1305,42 @@ describe('ChatHeader — the phone sheet and the desktop header’s changes', ()
     expect(rows.some((row) => row.includes('Context'))).toBe(false);
   });
 
+  it('lists Pull requests in the phone sheet with their count, and only for a thread that has some', () => {
+    stubPhoneViewport();
+    const openPullRequests = vi.fn();
+    const sheetRows = (el: HTMLElement): HTMLButtonElement[] => {
+      act(() => {
+        el.querySelector<HTMLButtonElement>(
+          '[data-slot="chat-header-menu"]',
+        )!.click();
+      });
+      return [...document.querySelectorAll<HTMLButtonElement>('li > button')];
+    };
+    const without = sheetRows(
+      render(
+        <ChatHeader {...baseProps} agentKind="claude" onNotes={vi.fn()} />,
+      ),
+    );
+    expect(
+      without.some((row) => row.textContent?.includes('Pull requests')),
+    ).toBe(false);
+
+    const row = sheetRows(
+      render(
+        <ChatHeader
+          {...baseProps}
+          agentKind="claude"
+          pullRequestCount={28}
+          onOpenPullRequests={openPullRequests}
+        />,
+      ),
+    ).find((candidate) => candidate.textContent?.includes('Pull requests'))!;
+    expect(row.textContent).toContain('28');
+
+    act(() => row.click());
+    expect(openPullRequests).toHaveBeenCalledTimes(1);
+  });
+
   it('adds the comments not sent to the phone sheet Changes row', () => {
     stubPhoneViewport();
     const el = render(

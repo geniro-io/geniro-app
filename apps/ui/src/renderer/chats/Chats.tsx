@@ -12,7 +12,6 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
-  useReducer,
   useRef,
   useState,
 } from 'react';
@@ -344,6 +343,7 @@ import {
 import { OlderMessagesControl } from './older-messages-control';
 import {
   AGENTS_PANEL_COLLAPSED_FLAG,
+  INSPECTOR_FLAGS,
   INSPECTOR_TABS,
   inspectorTabFlag,
   revealInspectorTab,
@@ -529,6 +529,7 @@ import {
   forgetThread,
   readThreadFlag,
   useThreadFlag,
+  useWatchedThreadFlags,
   writeThreadFlag,
 } from './thread-ui-memory';
 import { TimelineChip } from './timeline-tab';
@@ -8845,7 +8846,7 @@ export function Chats({
    * The inspector and the tab it shows. Kept here rather than in the
    * shelf, which renders under two parents and would reset it on a remount.
    */
-  const [, bumpInspector] = useReducer((count: number) => count + 1, 0);
+  useWatchedThreadFlags(activeRunId, INSPECTOR_FLAGS);
   const inspectorTab: InspectorTab =
     activeRunId === null
       ? 'agents'
@@ -8893,7 +8894,6 @@ export function Chats({
         return;
       }
       revealInspectorTab(activeRunId, tab);
-      bumpInspector();
     },
     [activeRunId],
   );
@@ -8903,7 +8903,6 @@ export function Chats({
         return;
       }
       setInspectorOpen(activeRunId, open);
-      bumpInspector();
     },
     [activeRunId],
   );
@@ -13471,6 +13470,8 @@ export function Chats({
                                   runLead !== null && agent.id !== runLead,
                               }))}
                               onOpenAgents={() => openInspector('agents')}
+                              pullRequestCount={openedByActiveThread.length}
+                              onOpenPullRequests={() => openInspector('pulls')}
                               changesCount={
                                 (changesHost === null
                                   ? chatChanges.summary

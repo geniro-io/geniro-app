@@ -4631,6 +4631,49 @@ describe('Chats — the system notifications a thread earns', () => {
   });
 });
 
+describe('Chats — the shelf’s pull requests', () => {
+  it('opens the side panel on its Pull requests tab from Show in the panel', async () => {
+    api.listChats.mockResolvedValue([
+      {
+        ...run1,
+        status: 'completed',
+        pullRequests: [87, 88].map((number) => ({
+          owner: 'acme',
+          repo: 'platform',
+          number,
+          url: `https://github.com/acme/platform/pull/${number}`,
+          seq: number,
+          opened: true,
+        })),
+      },
+    ]);
+    const container = await mount(makeClient().client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="thread-pull-requests"] button',
+        )!
+        .click();
+    });
+    expect(
+      container.querySelector('[data-slot="thread-inspector"]'),
+    ).toBeNull();
+
+    await act(async () => {
+      [...document.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Show in the panel')!
+        .click();
+    });
+
+    expect(
+      container.querySelector(
+        '[data-slot="thread-inspector"] [data-slot="thread-inspector-tab"][data-tab="pulls"]',
+      ),
+    ).not.toBeNull();
+  });
+});
+
 describe('Chats — the changes chip', () => {
   it('reads with the thread’s open pull request, and says when the read was cut short', async () => {
     const startSha = 'e'.repeat(40);

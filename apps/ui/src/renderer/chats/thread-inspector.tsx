@@ -1,5 +1,6 @@
 import {
   ChevronLeft,
+  GitPullRequest,
   History,
   NotebookPen,
   Puzzle,
@@ -18,7 +19,8 @@ import { NotesBody } from './notes-dialog';
 import { PluginBlocks, type PluginNeed } from './plugin-blocks';
 import { TimelineTab } from './timeline-tab';
 
-export type InspectorTab = 'agents' | 'timeline' | 'notes' | 'plugins';
+export type InspectorTab =
+  'agents' | 'timeline' | 'pulls' | 'notes' | 'plugins';
 
 /**
  * Where the inspector stands: beside the thread as a column of its own, or as
@@ -29,6 +31,7 @@ export type InspectorPlacement = 'column' | 'page';
 const TABS: readonly TabStripTab<InspectorTab>[] = [
   { id: 'agents', label: 'Agents', icon: UsersRound },
   { id: 'timeline', label: 'Timeline', icon: History },
+  { id: 'pulls', label: 'Pull requests', icon: GitPullRequest },
   { id: 'notes', label: 'Notes', icon: NotebookPen },
   { id: 'plugins', label: 'Plugins', icon: Puzzle },
 ];
@@ -43,7 +46,7 @@ export interface ThreadInspectorProps {
   onClose: () => void;
   agents: ComponentProps<typeof AgentsTab>;
   timeline: ComponentProps<typeof TimelineTab>;
-  /** The thread's pull requests with their outcome history, over the timeline. */
+  /** The thread's pull requests with their outcome history, in their own tab. */
   pullRequests: ComponentProps<typeof ThreadPullRequestsSection>;
   notes: ComponentProps<typeof NotesBody>;
   /** The thread's plugin blocks; with none the Plugins tab is left out. */
@@ -101,8 +104,8 @@ function pluginsTab(
 }
 
 /**
- * The strip's tabs. With the Plugins tab it holds four, which do not fit the
- * 360px column with every label, so the tabs not shown draw their glyph alone.
+ * The strip's tabs. Past three they do not fit the 360px column with every
+ * label, so the tabs not shown draw their glyph alone.
  */
 function tabsFor(
   tab: InspectorTab,
@@ -110,26 +113,24 @@ function tabsFor(
   pluginCount: number,
   needs: PluginNeeds,
 ): TabStripTab<InspectorTab>[] {
-  const compact = pluginCount > 0;
-  return TABS.flatMap((item) => {
-    if (item.id === 'plugins') {
-      return pluginCount === 0
-        ? []
-        : [
-            {
-              ...pluginsTab(item, pluginCount, needs),
-              iconOnly: tab !== 'plugins',
-            },
-          ];
-    }
-    return [
-      {
-        ...item,
-        count: item.id === tab ? (counts[item.id] ?? null) : null,
-        iconOnly: compact && item.id !== tab,
-      },
-    ];
-  });
+  const shown = TABS.filter(
+    (item) =>
+      (item.id !== 'plugins' || pluginCount > 0) &&
+      (item.id !== 'pulls' || (counts.pulls ?? 0) > 0),
+  );
+  const compact = shown.length > 3;
+  return shown.map((item) =>
+    item.id === 'plugins'
+      ? {
+          ...pluginsTab(item, pluginCount, needs),
+          iconOnly: tab !== 'plugins',
+        }
+      : {
+          ...item,
+          count: item.id === tab ? (counts[item.id] ?? null) : null,
+          iconOnly: compact && item.id !== tab,
+        },
+  );
 }
 
 function InspectorBody({
@@ -152,9 +153,7 @@ function InspectorBody({
       data-slot="thread-inspector-tab"
       data-tab={tab}
       className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
-      {tab === 'timeline' && pullRequests.results.length > 0 ? (
-        <ThreadPullRequestsSection {...pullRequests} />
-      ) : null}
+      {tab === 'pulls' ? <ThreadPullRequestsSection {...pullRequests} /> : null}
       {tab === 'timeline' ? <TimelineTab {...timeline} /> : null}
       {tab === 'notes' ? <NotesBody {...notes} /> : null}
     </div>
@@ -163,7 +162,8 @@ function InspectorBody({
 
 /**
  * The thread's one side panel: tabs over the thread's agents, its timeline
- * (goals, stages and what happened), its notes and its plugin blocks.
+ * (goals, stages and what happened), its pull requests, its notes and its
+ * plugin blocks.
  *
  * The plugin blocks stay mounted, hidden, while another tab is shown, so each
  * keeps its refresh timer and its state for the tab's mark while the panel is
@@ -190,10 +190,15 @@ export function ThreadInspector({
     [],
   );
   const pluginCount = plugins.blocks.length;
+  const pullCount = pullRequests.results.length;
   const shown: InspectorTab =
-    tab === 'plugins' && pluginCount === 0 ? 'agents' : tab;
+    (tab === 'plugins' && pluginCount === 0) ||
+    (tab === 'pulls' && pullCount === 0)
+      ? 'agents'
+      : tab;
   const counts: Partial<Record<InspectorTab, number>> = {
     agents: agents.agents.length,
+    pulls: pullCount,
     notes: notes.teamNotes.length,
   };
   const tabs = tabsFor(

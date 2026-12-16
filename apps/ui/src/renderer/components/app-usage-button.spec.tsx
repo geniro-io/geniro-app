@@ -211,16 +211,16 @@ describe('AppUsageButton', () => {
   });
 
   describe('with agent slots', () => {
-    it('puts the slots section above the division', () => {
+    it('puts the memory and CPU division above the slots section', () => {
       mount({ slots: slotsScenario('busy').slots });
       const section = document.querySelector('[data-slot="agent-slots"]');
       const division = document.querySelector('[data-slot="share-stack"]');
 
-      expect(section).not.toBeNull();
+      expect(division).not.toBeNull();
       expect(
         section !== null &&
           division !== null &&
-          section.compareDocumentPosition(division) &
+          division.compareDocumentPosition(section) &
             Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
     });

@@ -1,19 +1,32 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PathText } from './path-text';
 import { ToolBodyView } from './tool-body-view';
+
+vi.mock('../components/text-width', () => ({
+  textWidth: (text: string) => text.length * 10,
+}));
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+const path =
+  '/Users/dev/acme/apps/web/src/features/case-workflow/widgets/case-phase-panel/index.ts';
+
 let container: HTMLDivElement;
 let root: Root;
+let width = 0;
 
 beforeEach(() => {
+  width = 450;
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get: () => width,
+  });
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -22,51 +35,41 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
 });
 
-const tail = (): HTMLElement | null =>
-  container.querySelector('[data-slot="path-tail"]');
+const drawn = (): HTMLElement | null =>
+  container.querySelector('[data-slot="path-text"]');
 
 describe('PathText', () => {
-  it('holds the last part of a path apart, so only what stands before it is cut', () => {
-    act(() => root.render(<PathText text="Edit `/proj/src/panel.tsx`" />));
+  it('draws a path cut from its start to its width, and is sized by the whole text', () => {
+    act(() => root.render(<PathText text={`Read \`${path}\``} />));
 
-    expect(tail()?.textContent).toBe('/panel.tsx`');
-    expect(tail()?.className.split(' ')).toContain('shrink-0');
-    expect(tail()?.previousElementSibling?.textContent).toBe('Edit `/proj/src');
-    expect(tail()?.previousElementSibling?.className.split(' ')).toContain(
-      'text-ellipsis',
+    expect(drawn()?.textContent).toBe(
+      'Read `…/widgets/case-phase-panel/index.ts`',
     );
-    expect(container.textContent).toBe('Edit `/proj/src/panel.tsx`');
+    expect(drawn()?.getAttribute('data-full')).toBe(`Read \`${path}\``);
+    expect(drawn()?.className.split(' ')).toContain(
+      'before:content-[attr(data-full)]',
+    );
   });
 
-  it('cuts the middle of a long file name, leaving room for what stands before it', () => {
-    const text = 'Edit `/proj/src/case-phase-filing-receipts-panel.tsx`';
-    act(() => root.render(<PathText text={text} />));
+  it('draws the whole text while nothing has measured it', () => {
+    width = 0;
+    act(() => root.render(<PathText text={path} />));
 
-    expect(tail()?.textContent).toBe('eceipts-panel.tsx`');
-    expect(tail()?.previousElementSibling?.className.split(' ')).toContain(
-      'min-w-[3ch]',
-    );
-    expect(container.textContent).toBe(text);
-  });
-
-  it('keeps a directory’s name, not its trailing slash, apart', () => {
-    act(() => root.render(<PathText text="/proj/src/widgets/" />));
-
-    expect(tail()?.textContent).toBe('/widgets/');
+    expect(drawn()?.textContent).toBe(path);
   });
 
   it('draws a text with no folder as it stands', () => {
     act(() => root.render(<PathText text="Read File" />));
 
-    expect(tail()).toBeNull();
+    expect(drawn()).toBeNull();
     expect(container.textContent).toBe('Read File');
   });
 
-  it('keeps the file name of a diff’s caption, given the whole path to cut once', () => {
-    const path =
-      '/Users/dev/Projects/acme/apps/web/src/features/case/panel.tsx';
+  it('cuts a diff’s caption the same way', () => {
+    width = 360;
     act(() =>
       root.render(
         <ToolBodyView
@@ -75,7 +78,6 @@ describe('PathText', () => {
       ),
     );
 
-    expect(tail()?.textContent).toBe('/panel.tsx');
-    expect(tail()?.parentElement?.textContent).toBe(path);
+    expect(drawn()?.textContent).toBe('…/widgets/case-phase-panel/index.ts');
   });
 });

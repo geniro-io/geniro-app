@@ -114,13 +114,17 @@ function toolStepOf(item: ChatItem, name: string): CallStep {
   const said = titleSays(oneLine(name), summary);
   // Cursor titles a command call with the command itself, in backticks.
   const titledByText = said && oneLine(name) === `\`${summary}\``;
+  const text = said && !titledByText ? '' : summary;
+  // A path row takes the whole path, which the line cuts to its width.
+  const tool =
+    text === '' && titleNamesPath(name) ? oneLine(name) : formatToolName(name);
   return {
     id: item.id,
     seq: item.seq,
     at: item.createdAt,
     kind: 'tool',
-    tool: titledByText ? '' : formatToolName(name),
-    text: said && !titledByText ? '' : summary,
+    tool: titledByText ? '' : tool,
+    text,
     payload: item.payload,
   };
 }

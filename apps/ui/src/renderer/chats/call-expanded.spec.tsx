@@ -11,7 +11,6 @@ import {
   CallDetailHostContext,
   compactStepText,
 } from './call-expanded';
-import { shortenPath } from './tool-render';
 import {
   buildSubagentBlocks,
   type CallBlockEntry,
@@ -699,11 +698,9 @@ describe('the latest steps of a working call', () => {
       ...container.querySelectorAll('[data-slot="call-step-text"]'),
     ];
 
-    expect(edit?.querySelector('[data-slot="path-tail"]')?.textContent).toBe(
-      '/case-phase-panel.tsx`',
-    );
-    expect(edit?.textContent).toBe(`Edit \`${shortenPath(path)}\``);
-    expect(run?.querySelector('[data-slot="path-tail"]')).toBeNull();
+    expect(edit?.querySelector('[data-slot="path-text"]')).not.toBeNull();
+    expect(edit?.textContent).toBe(`Edit \`${path}\``);
+    expect(run?.querySelector('[data-slot="path-text"]')).toBeNull();
     expect(run?.textContent).toBe(compactStepText(command));
   });
 

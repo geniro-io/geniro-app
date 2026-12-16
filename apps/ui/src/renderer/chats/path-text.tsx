@@ -1,37 +1,47 @@
-import { cn } from '../components/ui/utils';
+import { useMemo } from 'react';
 
-// A file name longer than this keeps only its end, so its extension still shows.
-const WHOLE_NAME_CHARS = 24;
-const NAME_END_CHARS = 18;
-const HEAD_CHARS = 3;
+import { textWidth } from '../components/text-width';
+import { useElementSize } from '../components/use-element-size';
+import { fitPath } from './fit-path';
 
-/**
- * A path on one line, cut in its middle: the file name stays, or its end when
- * the name alone is long.
- */
+/** The canvas and the layout round a width differently. */
+const ROUNDING_PX = 1;
+
+function fitted(
+  element: HTMLElement | null,
+  width: number,
+  text: string,
+): string {
+  if (element === null || width === 0) {
+    return text;
+  }
+  const style = getComputedStyle(element);
+  const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  return fitPath(text, (candidate) => {
+    const wide = textWidth(candidate, font);
+    const room = candidate === text ? ROUNDING_PX : -ROUNDING_PX;
+    return wide === null || wide <= width + room;
+  });
+}
+
+/** A path on one line, cut from its start to the width it has. */
 export function PathText({ text }: { text: string }): React.JSX.Element {
-  const folder = text.lastIndexOf('/', text.length - 2);
-  if (folder <= 0) {
+  const [measure, { width }, element] = useElementSize<HTMLSpanElement>();
+  const shown = useMemo(
+    () => fitted(element, width, text),
+    [element, width, text],
+  );
+  if (text.lastIndexOf('/', text.length - 2) <= 0) {
     return <>{text}</>;
   }
-  const cut =
-    text.length - folder <= WHOLE_NAME_CHARS
-      ? folder
-      : text.length - NAME_END_CHARS;
   return (
-    <span data-slot="path-text" className="flex min-w-0">
-      <span
-        className={cn(
-          'overflow-hidden text-ellipsis whitespace-pre',
-          cut > HEAD_CHARS ? 'min-w-[3ch]' : 'shrink-0',
-        )}>
-        {text.slice(0, cut)}
-      </span>
-      <span
-        data-slot="path-tail"
-        className="max-w-[calc(100%-3ch)] shrink-0 overflow-hidden text-ellipsis whitespace-pre">
-        {text.slice(cut)}
-      </span>
+    // The hidden copy of the whole text sizes the box, so cutting never narrows it.
+    <span
+      ref={measure}
+      data-slot="path-text"
+      data-full={text}
+      className="block min-w-0 overflow-hidden text-ellipsis whitespace-pre before:invisible before:block before:h-0 before:overflow-hidden before:content-[attr(data-full)]">
+      {shown}
     </span>
   );
 }

@@ -903,10 +903,10 @@ function CallTotals({
 /**
  * One call's stats — the agent and model it ran on, its clock, its context ring
  * and its spend — drawn on its own row of the team activity block: the agent on
- * the title line and the readings on the detail line, both at the row's right
- * edge; on a phone they share a line under the title, wrapping when too wide.
- * The clock leads its line, so its digits growing move nothing to its right and
- * it needs no reserved width.
+ * the title line beside the state, the readings on the detail line under both;
+ * on a phone they share a line under the title, wrapping when too wide. The
+ * clock ends its line at the row's right edge, so the context and the spend
+ * arriving never move it.
  */
 function CallStatsCluster({
   block,
@@ -966,14 +966,14 @@ function CallStatsCluster({
     <span
       data-slot="call-header-figures"
       className={cn(
-        'flex shrink-0 flex-col items-end gap-[5px] max-sm:flex-row max-sm:items-center max-sm:gap-[8px]',
+        'contents max-sm:flex max-sm:shrink-0 max-sm:items-center max-sm:gap-[8px]',
         // Two 16px lines on a phone, so a model that does not fit adds 12px, not a whole line.
         modelName !== null &&
           'max-sm:min-h-[20px] max-sm:min-w-0 max-sm:shrink max-sm:flex-wrap max-sm:content-center max-sm:justify-end max-sm:gap-y-0',
       )}>
       <span
         data-slot="call-header-agent-line"
-        className="flex h-[1lh] items-center text-[13px] max-sm:contents">
+        className="flex h-[1lh] items-center justify-self-end text-[13px] max-sm:contents">
         {chipDrawn ? (
           <WorkChip
             title={chipTitle}
@@ -998,15 +998,15 @@ function CallStatsCluster({
         <span
           data-slot="call-header-readings"
           className={cn(
-            'flex items-center gap-[8px] text-[12px] text-hint',
+            'col-span-2 flex items-center gap-[8px] justify-self-end text-[12px] text-hint',
             modelName !== null && 'max-sm:h-[16px]',
           )}>
+          {readings.contextFigures}
           <CallClock
             slot="call-summary"
             clockMs={readings.clockMs}
             clockRunning={readings.clockRunning}
           />
-          {readings.contextFigures}
         </span>
       ) : null}
     </span>
@@ -1312,6 +1312,7 @@ const CallRow = memo(function CallRow({
         </>
       }
       figures={<CallStatsCluster block={block} nodes={nodes} />}
+      figuresUnderState
       state={<CallStateMark standing={standing} title={stateTitle} />}
       notice={
         stall === null ? (

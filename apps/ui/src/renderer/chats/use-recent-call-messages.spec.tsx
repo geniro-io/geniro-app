@@ -50,6 +50,7 @@ async function mountHook(steps: boolean): Promise<{
       Promise.resolve({
         messages: [row('message', { text: 'Started.' })],
         hasOlder: false,
+        latestTool: null,
       }),
     ),
   };

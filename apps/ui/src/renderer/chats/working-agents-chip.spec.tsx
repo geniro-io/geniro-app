@@ -34,17 +34,23 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function doubles(messages: ItemDto[] = []) {
+function doubles(messages: ItemDto[] = [], latestTool: ItemDto | null = null) {
   const listCallMessages = vi.fn(async (): Promise<CallMessagesReply> => ({
     messages,
     hasOlder: false,
+    latestTool,
   }));
+  let onItem: ((item: ItemDto) => void) | null = null;
   const api: Pick<ChatsApi, 'listCallMessages'> = { listCallMessages };
   const client: Pick<DaemonClient, 'onItem' | 'onReconnect'> = {
-    onItem: () => () => undefined,
+    onItem: (handler) => {
+      onItem = handler;
+      return () => undefined;
+    },
     onReconnect: () => () => undefined,
   };
-  return { api, client, listCallMessages };
+  const emit = (item: ItemDto): void => act(() => onItem?.(item));
+  return { api, client, listCallMessages, emit };
 }
 
 function mount(element: React.ReactElement): HTMLElement {
@@ -61,8 +67,9 @@ function renderChip(
   rows: readonly WorkingAgentRow[],
   messages: ItemDto[] = [],
   thread = 'thread-1',
+  latestTool: ItemDto | null = null,
 ) {
-  const spies = doubles(messages);
+  const spies = doubles(messages, latestTool);
   const onOpenConversation = vi.fn();
   const el = mount(
     <ThreadUiMemoryContext.Provider value={thread}>
@@ -148,6 +155,72 @@ const message = (seq: number, text: string): ItemDto => ({
   payload: { text, callId: 'call-1' },
   createdAt: '2026-11-08T12:00:00.000Z',
   inCall: 'call-1',
+});
+
+const toolCall = (
+  seq: number,
+  name: string,
+  command: string,
+  payload: Record<string, unknown> = {},
+): ItemDto => ({
+  ...message(seq, ''),
+  kind: 'tool_call',
+  payload: { id: `t${seq}`, name, input: { command }, ...payload },
+});
+
+describe('the tool an agent in the panel called last', () => {
+  const toolLine = (): string | undefined =>
+    slot(panelOf()!, 'latest-tool')?.querySelector(
+      '[data-slot="call-step-text"]',
+    )?.textContent;
+
+  it('stands in place of “No messages yet.” while the agent has written none, and follows its next call live', async () => {
+    const { el, emit } = renderChip(
+      [named('call-1', 'Engineer', 'running')],
+      [],
+      'thread-1',
+      toolCall(5, 'Bash', 'pnpm test'),
+    );
+    await press(toggleOf(el));
+    await settle();
+
+    expect(panelOf()!.textContent).not.toContain('No messages yet.');
+    expect(toolLine()).toBe('Bashpnpm test');
+
+    emit(toolCall(6, 'Bash', 'git diff --stat'));
+    expect(toolLine()).toBe('Bashgit diff --stat');
+
+    emit(toolCall(7, 'Grep', 'other', { parentToolUseId: 'agent-1' }));
+    emit({ ...toolCall(8, 'Bash', 'ls'), inCall: 'call-2' });
+    expect(toolLine()).toBe('Bashgit diff --stat');
+  });
+
+  it('stands under the last message', async () => {
+    const { el } = renderChip(
+      [named('call-1', 'Engineer', 'running')],
+      [message(3, 'Scoped it.'), message(4, 'Handler is in.')],
+      'thread-1',
+      toolCall(5, 'Bash', 'pnpm test'),
+    );
+    await press(toggleOf(el));
+    await settle();
+
+    const messages = slot(panelOf()!, 'working-agent-messages')!;
+    expect(
+      messages.querySelectorAll('[data-slot="working-agent-message"]'),
+    ).toHaveLength(2);
+    expect(messages.lastElementChild).toBe(slot(panelOf()!, 'latest-tool'));
+    expect(messages.textContent).toContain('Handler is in.');
+  });
+
+  it('leaves “No messages yet.” to an agent that has done nothing', async () => {
+    const { el } = renderChip([named('call-1', 'Engineer', 'running')]);
+    await press(toggleOf(el));
+    await settle();
+
+    expect(panelOf()!.textContent).toContain('No messages yet.');
+    expect(slot(panelOf()!, 'latest-tool')).toBeNull();
+  });
 });
 
 describe('WorkingAgentsChip', () => {

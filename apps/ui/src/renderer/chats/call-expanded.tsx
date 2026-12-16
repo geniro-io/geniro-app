@@ -108,6 +108,21 @@ function firstLine(text: string): string {
   );
 }
 
+function toolStepOf(item: ChatItem, name: string): CallStep {
+  const text = oneLine(toolCallSummary(item));
+  // Cursor titles a command call with the command itself, in backticks.
+  const titledByText = text !== '' && oneLine(name) === `\`${text}\``;
+  return {
+    id: item.id,
+    seq: item.seq,
+    at: item.createdAt,
+    kind: 'tool',
+    tool: titledByText ? '' : formatToolName(name),
+    text,
+    payload: item.payload,
+  };
+}
+
 function stepOf(item: ChatItem): CallStep | null {
   const base = { id: item.id, seq: item.seq, at: item.createdAt };
   if (item.kind === 'message') {
@@ -126,15 +141,7 @@ function stepOf(item: ChatItem): CallStep | null {
     // steps; one without has no such row, so it stays a step.
     const delegated =
       isAgentToolName(name) && payloadString(item.payload, 'id') !== null;
-    return name === '' || delegated
-      ? null
-      : {
-          ...base,
-          kind: 'tool',
-          tool: formatToolName(name),
-          text: oneLine(toolCallSummary(item)),
-          payload: item.payload,
-        };
+    return name === '' || delegated ? null : toolStepOf(item, name);
   }
   if (item.kind === 'turn_complete') {
     return endsTurnDone(item)
@@ -276,7 +283,11 @@ const CallStepLine = memo(function CallStepLine({
             <>
               <span className="text-muted-foreground">{step.tool}</span>
               {step.text === '' ? null : (
-                <span className="ml-[6px] font-mono text-[12px] text-foreground">
+                <span
+                  className={cn(
+                    'font-mono text-[12px] text-foreground',
+                    step.tool !== '' && 'ml-[6px]',
+                  )}>
                   {compactStepText(step.text)}
                 </span>
               )}
@@ -302,6 +313,20 @@ const CallStepLine = memo(function CallStepLine({
     </li>
   );
 });
+
+/** The tool an agent called last, in the line its call's latest steps give it. */
+export function LatestToolLine({
+  item,
+}: {
+  item: ChatItem;
+}): React.JSX.Element {
+  const name = (payloadString(item.payload, 'name') ?? '').trim();
+  return (
+    <ol data-slot="latest-tool" className="m-0 list-none p-0">
+      <CallStepLine step={toolStepOf(item, name)} running={false} />
+    </ol>
+  );
+}
 
 /**
  * The callee's newest steps, one line each: open while the call works, folded

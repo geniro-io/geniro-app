@@ -193,6 +193,53 @@ describe('TranscriptItem — agent-call rows', () => {
     ).toBe('CALLEE_FAILED[crashed]: the folder is not trusted');
   });
 
+  const ended = (error: string) =>
+    item('call_result', {
+      callId: 'call-1',
+      calleeNodeId: 'helper',
+      status: 'error',
+      error,
+    });
+
+  it('ends a call the user stopped on a quiet Stopped line, never as a failure', () => {
+    render(
+      <TranscriptItem
+        item={ended('CALLEE_CANCELLED: the callee turn was cancelled')}
+      />,
+    );
+    const line = container.querySelector('[data-slot="turn-end"]');
+    expect(line?.getAttribute('data-tone')).toBe('stopped');
+    expect(container.textContent).toBe('Stopped');
+    expect(container.querySelector('[data-role="error"]')).toBeNull();
+  });
+
+  it.each([
+    [
+      'CALLEE_CANCELLED: Helper was stopped by the user — it had produced nothing for 10m',
+      'Helper was stopped by the user — it had produced nothing for 10m',
+    ],
+    [
+      'CALLEE_FAILED: interrupted — the app was quit before the call finished',
+      'the app was quit before the call finished',
+    ],
+  ])(
+    'says who or what stopped a call when its ending names it: %s',
+    (error, reason) => {
+      render(<TranscriptItem item={ended(error)} />);
+      expect(container.textContent).toBe(`Stopped${reason}`);
+      expect(container.querySelector('[data-role="error"]')).toBeNull();
+    },
+  );
+
+  it.each([
+    'CALLEE_FAILED[crashed]: the process exited',
+    'CALLEE_FAILED[daemon_restart]: the daemon restarted twice',
+  ])('keeps a call that failed red: %s', (error) => {
+    render(<TranscriptItem item={ended(error)} />);
+    expect(container.querySelector('[data-role="error"]')).not.toBeNull();
+    expect(container.querySelector('[data-slot="turn-end"]')).toBeNull();
+  });
+
   it('renders await_collected as NOTHING — broker pickup bookkeeping is not a message', () => {
     render(
       <TranscriptItem item={item('await_collected', { callId: 'call-2' })} />,

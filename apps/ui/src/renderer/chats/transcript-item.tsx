@@ -12,7 +12,7 @@ import {
 import { AnswerBlock } from './answer-block';
 import { messageAttachments } from './attachment-payload';
 import { CallAnswerPairsContext } from './call-answers';
-import { callErrorOf } from './call-error';
+import { callErrorOf, callStopReasonOf } from './call-error';
 import { CliLoginContext, type RowAccount } from './cli-login-context';
 import { compactionDetail } from './compaction-payload';
 import { DisclosureRow } from './disclosure-row';
@@ -90,6 +90,7 @@ import {
   toolLocationsBody,
   toolResultBody,
 } from './tool-render';
+import { callResultStatus } from './transcript-groups';
 import {
   isDeliveryAcknowledgement,
   payloadBoolean,
@@ -769,6 +770,25 @@ export const TranscriptItem = memo(function TranscriptItem({
           <MessageBubble variant="note">
             {tag(`✓ result from ${callee}`)}
           </MessageBubble>
+        );
+      }
+      if (callResultStatus(item.payload) === 'cancelled') {
+        const reason = callStopReasonOf(payloadString(item.payload, 'error'));
+        return (
+          <div data-slot="call-stopped" className="flex min-w-0 flex-col">
+            <TurnEndLine tone="stopped">
+              <TurnEndFigures
+                label="Stopped"
+                item={stoppedBills.byStop.get(item.id) ?? item}
+                worked={undefined}
+              />
+            </TurnEndLine>
+            {reason === null ? null : (
+              <p className="m-0 pl-[21px] text-[12px] break-words text-hint">
+                {reason}
+              </p>
+            )}
+          </div>
         );
       }
       const failedCallId = payloadString(item.payload, 'callId');

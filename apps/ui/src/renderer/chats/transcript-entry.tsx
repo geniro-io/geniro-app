@@ -264,7 +264,16 @@ export const TranscriptEntryView = memo(function TranscriptEntryView({
     );
   }
   if (isCardEntry(entry)) {
-    return <EntryCard entry={entry} nodes={nodes} />;
+    const card = <EntryCard entry={entry} nodes={nodes} />;
+    return entry.type === 'team-notes' && inMemberColumn ? (
+      <div
+        data-slot="member-column"
+        style={{ paddingLeft: MEMBER_COLUMN_INSET }}>
+        {card}
+      </div>
+    ) : (
+      card
+    );
   }
 
   if (entry.continuedIn !== undefined) {

@@ -24,6 +24,12 @@ export interface TeamNotePayload {
   callId: string | null;
 }
 
+/** The number a `team_note` call's receipt gives its note ("Saved as note 128."), which is its row's seq. */
+export function savedTeamNoteSeq(receipt: string): number | null {
+  const match = /^Saved as note (\d+)\b/.exec(receipt);
+  return match === null ? null : Number(match[1]);
+}
+
 const KINDS: ReadonlySet<string> = new Set(Object.values(TeamNoteKind));
 
 function isTeamNoteKind(value: unknown): value is TeamNoteKind {
@@ -56,4 +62,9 @@ export function readTeamNotePayload(payload: unknown): TeamNotePayload | null {
       typeof bag.conversationId === 'string' ? bag.conversationId : null,
     callId: typeof bag.callId === 'string' ? bag.callId : null,
   };
+}
+
+/** The thread-memory key of a folded run of notes, by its first note's row id. */
+export function teamNotesFoldKey(firstId: string): string {
+  return `notes-run:${firstId}`;
 }

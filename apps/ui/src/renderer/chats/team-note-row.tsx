@@ -2,10 +2,20 @@ import { NotebookPen } from 'lucide-react';
 import { createContext, useContext } from 'react';
 
 import { EventRow } from '../components/transcript-card';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { ROW_TEXT_PRESS_CLASS } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
-import type { TeamNotePayload } from './team-note-payload';
+import { jumpAnchorProps } from './jump-target';
+import {
+  readTeamNotePayload,
+  type TeamNotePayload,
+  teamNotesFoldKey,
+} from './team-note-payload';
 import { teamNoteSubjectLabel } from './team-note-subject';
+import { useThreadFlag } from './thread-ui-memory';
+import type { TeamNotesEntry } from './transcript-groups';
+import { JUMP_MARK_CLASS } from './transcript-row';
+import { JumpMarkContext } from './use-transcript-jump';
 
 /**
  * Open the run's notes popup with one note picked, by the seq of the row
@@ -88,5 +98,73 @@ export function TeamNoteRow({
         </button>
       )}
     </EventRow>
+  );
+}
+
+/**
+ * Team notes written one after another, as one quiet line ("5 team notes") and
+ * who wrote them. A press opens the notes' own lines under it, each of which
+ * opens in the thread's Notes.
+ */
+export function TeamNotesRun({
+  entry,
+  authorOf,
+}: {
+  entry: TeamNotesEntry;
+  authorOf: (memberId: string | null) => string | null;
+}): React.JSX.Element {
+  const [open, setOpen] = useThreadFlag(teamNotesFoldKey(entry.id), false);
+  const mark = useContext(JumpMarkContext);
+  const authors = [
+    ...new Set(entry.notes.map((note) => authorOf(note.memberId))),
+  ].filter((author): author is string => author !== null);
+  return (
+    <div data-role="team-notes-run" className="flex min-w-0 flex-col">
+      <EventRow
+        icon={<NotebookPen aria-hidden="true" />}
+        className="cursor-pointer hover:text-foreground"
+        onClick={(event) => {
+          if ((event.target as Element).closest('button') === null) {
+            setOpen(!open);
+          }
+        }}>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className={cn(
+            ROW_TEXT_PRESS_CLASS,
+            'inline-flex items-center gap-[6px] hover:text-foreground focus-outline',
+          )}>
+          <span className="min-w-0 truncate">
+            <b>{entry.notes.length} team notes</b>
+            {authors.length === 0 ? null : <> — {authors.join(', ')}</>}
+          </span>
+          <FoldChevron open={open} className="size-3" />
+        </button>
+      </EventRow>
+      {open ? (
+        <div className="flex min-w-0 flex-col pl-[22px]">
+          {entry.notes.map((row) => {
+            const note = readTeamNotePayload(row.payload);
+            return note === null ? null : (
+              <div
+                key={row.id}
+                className={cn(
+                  'min-w-0',
+                  mark?.key === `note:${row.seq}` && JUMP_MARK_CLASS,
+                )}
+                {...jumpAnchorProps('row', row.seq, `note:${row.seq}`)}>
+                <TeamNoteRow
+                  seq={row.seq}
+                  note={note}
+                  author={authorOf(row.memberId)}
+                />
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
   );
 }

@@ -41,15 +41,13 @@ export type SlotsEntry = ArmedSlots | ManualSlots;
 export type HeldTone = 'none' | 'info' | 'attention';
 
 export interface AgentSlots {
-  /** The projects holding a slot, a run started by hand, or cards a pause holds back. */
+  /** The projects with a run, or with cards waiting for a slot. */
   entries: readonly SlotsEntry[];
   /** Whether any project runs on autopilot — the only ones the figures count. */
   anyArmed: boolean;
   /** Slots in use across the listed autopilot projects, never past each one's cap. */
   busy: number;
   capacity: number;
-  /** Cards waiting in the listed projects; `waiting` counts every autopilot project, for the glyph. */
-  listedWaiting: number;
   waiting: number;
   tone: HeldTone;
 }
@@ -111,8 +109,8 @@ export function keptCells(
  * The slots section from the project list and each project's queue read.
  * Projects whose queue is not read yet are left out, so they light nothing.
  * Autopilot projects come first, paused ones included, then projects with
- * a card started by hand. A project with nothing running is left out of
- * `entries`, unless a paused autopilot holds its waiting cards.
+ * a card started by hand. A project with nothing running and no card waiting
+ * is left out of `entries`.
  */
 export function agentSlotsOf(
   projects: readonly ProjectDto[],
@@ -148,11 +146,11 @@ export function agentSlotsOf(
     });
   }
   const waiting = armed.reduce((sum, entry) => sum + entry.waiting, 0);
-  const holdsCards = (entry: ArmedSlots): boolean =>
-    entry.paused !== null && entry.waiting > 0;
-  const pausedHolding = armed.some(holdsCards);
+  const pausedHolding = armed.some(
+    (entry) => entry.paused !== null && entry.waiting > 0,
+  );
   const listed = armed.filter(
-    (entry) => entry.running.length > 0 || holdsCards(entry),
+    (entry) => entry.running.length > 0 || entry.waiting > 0,
   );
   return {
     entries: [...listed, ...manual],
@@ -162,7 +160,6 @@ export function agentSlotsOf(
       0,
     ),
     capacity: listed.reduce((sum, entry) => sum + entry.cap, 0),
-    listedWaiting: listed.reduce((sum, entry) => sum + entry.waiting, 0),
     waiting,
     tone: pausedHolding ? 'attention' : waiting > 0 ? 'info' : 'none',
   };

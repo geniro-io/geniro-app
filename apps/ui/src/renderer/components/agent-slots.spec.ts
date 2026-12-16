@@ -145,20 +145,24 @@ describe('agentSlotsOf', () => {
     expect(slots).toMatchObject({ anyArmed: true, busy: 1, capacity: 2 });
   });
 
-  it('counts the panel figures over the projects it lists, and the glyph over every one', () => {
+  it('lists a project whose cards wait while none runs and nothing pauses it, and no idle one', () => {
     const slots = agentSlotsOf(
-      [project('web'), project('api')],
+      [project('web'), project('api'), project('docs')],
       new Map([
-        ['web', queue('web', { active: [live('a')], waiting: 1 })],
-        ['api', queue('api', { waiting: 2 })],
+        ['web', queue('web', { active: [live('a')] })],
+        ['api', queue('api', { waiting: 7 })],
+        ['docs', queue('docs')],
       ]),
     );
 
+    expect(slots.entries.map((entry) => entry.project.id)).toEqual([
+      'web',
+      'api',
+    ]);
     expect(slots).toMatchObject({
       busy: 1,
-      capacity: 2,
-      listedWaiting: 1,
-      waiting: 3,
+      capacity: 4,
+      waiting: 7,
       tone: 'info',
     });
   });

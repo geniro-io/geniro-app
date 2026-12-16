@@ -86,7 +86,23 @@ describe('AgentSlotsSection', () => {
     expect(document.body.textContent).not.toContain('No slot is in use.');
   });
 
-  it('draws no project that holds no slot, and says none is in use', () => {
+  it('draws a project whose cards wait while none runs, with the count', () => {
+    mount('free', ({ slots }) => {
+      Object.assign(slots.queues.get('acme-web') ?? {}, { waiting: 7 });
+    });
+
+    expect(all('agent-slots-project')).toHaveLength(1);
+    expect(document.body.textContent).toContain('0 of 3 running');
+    expect(all('agent-slots-figures')[0]?.textContent).toBe(
+      '0 of 3 busy · 7 waiting',
+    );
+    expect(all('agent-slots-waiting')[0]?.textContent).toBe(
+      '7 waiting for a slot',
+    );
+    expect(document.body.textContent).not.toContain('No slot is in use.');
+  });
+
+  it('draws no project with nothing running or waiting, and says no slot is in use', () => {
     mount('free');
 
     expect(all('agent-slots-project')).toHaveLength(0);

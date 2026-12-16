@@ -316,6 +316,27 @@ describe('AppUsageButton', () => {
       );
     });
 
+    it('lists in the window the cards the glyph says are waiting, while none runs', () => {
+      const web = slotsProject('acme-web');
+      mount({
+        slots: {
+          projects: [web],
+          queues: new Map([[web.id, slotsQueue(web.id, { waiting: 7 })]]),
+        },
+      });
+
+      expect(
+        document
+          .querySelector('[data-slot="app-usage-trigger"]')
+          ?.getAttribute('aria-label'),
+      ).toBe('App usage — 7 tasks waiting');
+      expect(
+        document.querySelector('[data-slot="agent-slots-waiting"]')
+          ?.textContent,
+      ).toBe('7 waiting for a slot');
+      expect(document.body.textContent).not.toContain('No slot is in use.');
+    });
+
     it('lights no mark for a card that cannot start', () => {
       const web = slotsProject('acme-web');
       mount({

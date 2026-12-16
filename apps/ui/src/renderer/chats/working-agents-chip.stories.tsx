@@ -42,6 +42,16 @@ const api: Pick<ChatsApi, 'listCallMessages'> = {
   listCallMessages: () =>
     Promise.resolve({
       hasOlder: false,
+      latestTool: {
+        ...message(9, ''),
+        id: 't9',
+        kind: 'tool_call',
+        payload: {
+          id: 't9',
+          name: 'Bash',
+          input: { command: 'pnpm test --filter ui export-button' },
+        },
+      },
       messages: [
         message(
           3,

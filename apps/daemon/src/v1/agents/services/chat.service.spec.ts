@@ -3944,6 +3944,42 @@ describe('ChatService', () => {
       await settle(claude);
     });
 
+    it.each([
+      ['the user started', {}, true],
+      [
+        'the autopilot or a schedule started',
+        { startedUnattended: true },
+        false,
+      ],
+      [
+        'a schedule started before that was recorded',
+        { scheduleId: 's1' },
+        false,
+      ],
+      [
+        'an analysis',
+        { analysisSourceRunId: 'r', analysisSourceSeq: 0 },
+        false,
+      ],
+    ])(
+      "lets a chat %s name a team's knowledge: %o → %s",
+      async (_, facts: Partial<Run>, named) => {
+        const { service, runDao, teamProposals } = setup();
+        const chat = await service.createChat({
+          agentKind: 'claude',
+          cwd: dir,
+          startedUnattended: facts.startedUnattended === true,
+        });
+        Object.assign(runDao.runs.get(chat.id)!, facts);
+
+        await service.sendMessage(chat.id, 'hello');
+
+        expect(teamProposals.mayNameTeam(chat.id, SINGLE_AGENT_NODE)).toBe(
+          named,
+        );
+      },
+    );
+
     it('offers the project-instructions card to every kind of chat, a builder chat with no runs included', async () => {
       const { service, claude, runDao, projectCards } = setup();
       const ordinary = await service.createChat({
@@ -6384,6 +6420,41 @@ describe('ChatService', () => {
       expect(prompts.filter((prompt) => prompt === '/compact')).toHaveLength(1);
     });
 
+    it('does not compact after a turn that compacted itself down to the threshold', async () => {
+      const { service, claude } = setup();
+      const run = await service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+        autoCompactPercent: 10,
+      });
+      await service.sendMessage(run.id, 'read it all');
+      claude.emit({
+        type: 'context_progress',
+        contextTokens: 60_000,
+        contextWindowTokens: 200_000,
+      });
+      claude.emit({
+        type: 'context_compacted',
+        phase: 'finished',
+        trigger: 'auto',
+        preTokens: 60_000,
+        postTokens: null,
+      });
+      claude.emit({
+        type: 'context_progress',
+        contextTokens: 30_000,
+        contextWindowTokens: 200_000,
+      });
+      await turn(claude, 'read it');
+      await drain();
+
+      expect(
+        claude.start.mock.calls.map(
+          (call) => (call[0] as AgentTurnInput).prompt,
+        ),
+      ).toEqual(['read it all']);
+    });
+
     it('measures what a compaction left from the next reading, even while no threshold is set', async () => {
       // The reported thread: a manual /compact, then a long turn with no
       // threshold that grew to 80%, then the threshold switched on. The check
@@ -6548,7 +6619,7 @@ describe('ChatService', () => {
       await service.sendMessage(first.id, 'hello');
       expect(
         (claude.start.mock.calls[0]?.[0] as AgentTurnInput).autoCompact,
-      ).toBeUndefined();
+      ).toEqual({ percent: 80, windowTokens: null });
       claude.emit({ type: 'turn_model', model: 'claude-sonnet-5-5' });
       await turn(claude, 'hi', {
         type: 'turn_complete',

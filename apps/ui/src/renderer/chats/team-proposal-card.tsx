@@ -321,6 +321,7 @@ function LibraryTeamCard({
           <TeamChangeList
             changes={changes}
             team={team}
+            profiles={proposal.profiles}
             folds={changeFolds}
             flashKey={flashKey}
           />
@@ -328,6 +329,7 @@ function LibraryTeamCard({
       ) : (
         <TeamPortrait
           team={team}
+          profiles={proposal.profiles}
           changes={changes}
           memoryKey={memoryKey}
           flashKey={flashKey}
@@ -724,7 +726,7 @@ function RunMemberRow({
 }: {
   /** What the row knows of the agent: a removed or changed one is known only through the run's team. */
   member: Pick<RunCardMember, 'memberId'> &
-    Partial<Pick<RunCardMember, 'agent' | 'model' | 'approval'>> & {
+    Partial<Pick<RunCardMember, 'agent' | 'model' | 'profile' | 'approval'>> & {
       role: string | null;
     };
   face: TeamMember | undefined;
@@ -778,6 +780,7 @@ function RunMemberRow({
             run: [
               agentShortName(identities, member.agent),
               member.model ?? 'default',
+              ...(member.profile ? [`Profile ${member.profile}`] : []),
             ].join(' · '),
           })}
       {...(member.approval === undefined

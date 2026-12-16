@@ -120,6 +120,7 @@ import {
   CURSOR_ALWAYS_ANSWER_SCOPE,
   CURSOR_API_HOST,
   CURSOR_ASK_QUESTION_METHOD,
+  CURSOR_COMPACT_PROMPT,
   CURSOR_CONFIG_DIR_ENV,
   CURSOR_CONTEXT_WINDOW_PARAMETER_ID,
   CURSOR_CREATE_PLAN_METHOD,
@@ -422,15 +423,15 @@ export class CursorAcpAdapter extends AgentAdapter {
        * workspace, add-dir, plugin-dir, worktree-base, skip-worktree-setup),
        * and ACP's `session/new` has no field for one either.
        *
-       * So a conversation on this CLI keeps geniro's own between-turn rule as
-       * its only threshold, with that rule's known limit: a turn that fills the
-       * window on its own is only noticed once it has ended. Re-check the flag
-       * list when this CLI is upgraded.
+       * Re-checked on 2026.12.14-b001b4d, whose bundle sends its private
+       * `summarizeAction` from the TUI alone. So geniro compacts this CLI's
+       * conversations itself: between two steps of a running turn
+       * (`AcpSessionOptions.compactionPrompt`) and between turns.
        */
       autoCompact: {
         kind: 'unavailable',
         reason:
-          'cursor-agent offers no auto-compaction window control — neither a CLI flag nor an ACP session field (measured 2026-09-22)',
+          'cursor-agent offers no auto-compaction window control — neither a CLI flag nor an ACP session field (measured 2026-12-16)',
       },
       /**
        * Baseline ACP has permission requests and no question channel, but
@@ -787,13 +788,7 @@ export class CursorAcpAdapter extends AgentAdapter {
            * no per-tool permission channel and no image blocks — so it would
            * trade this app's approval cards and attachments for nothing.
            */
-          prompt:
-            'Summarise this entire conversation so far. Write the summary as ' +
-            'the handover notes a fresh agent would need to carry the work on ' +
-            'with nothing else to go on: what was asked, what was decided and ' +
-            'why, what has been done, which files and commands matter, and ' +
-            'what is still open. Prefer specifics — names, paths, versions, ' +
-            'measurements — over description. Reply with the summary alone.',
+          prompt: CURSOR_COMPACT_PROMPT,
           /**
            * True: the summary is only worth writing because the session it
            * summarises is dropped once it lands. This CLI holds no process
@@ -3739,6 +3734,7 @@ export class CursorAcpAdapter extends AgentAdapter {
                 model: usage.model,
               };
         },
+        compactionPrompt: CURSOR_COMPACT_PROMPT,
         sessionSavedNothing: (sessionId) => this.sessionSavedNothing(sessionId),
         folderRefusal: (message) =>
           cursorFolderRefusal(message, { homeDir: this.cursorOptions.homeDir }),

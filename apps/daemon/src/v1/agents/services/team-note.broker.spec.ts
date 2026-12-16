@@ -2,6 +2,11 @@ import type { EntityManager } from '@mikro-orm/sqlite';
 import { describe, expect, it } from 'vitest';
 
 import {
+  asEmbeddingIndex,
+  FakeEmbeddingIndex,
+} from '../../embeddings/__tests__/fake-embedding-index';
+import { teamNoteBrokerOver } from '../__tests__/team-note-broker';
+import {
   type ItemWire,
   TEAM_NOTE_MAX_CHARS,
   TEAM_NOTES_BRIEF_BUDGET_CHARS,
@@ -12,11 +17,9 @@ import {
 } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { HostSinkUnavailable } from './host-sink.broker';
-import {
-  TeamNoteBroker,
-  type TeamNoteSink,
-  type TeamNoteWriter,
-} from './team-note.broker';
+import { PullRequestStandings } from './pull-request-standings';
+import type { TeamNoteBroker } from './team-note.broker';
+import { type TeamNoteSink, type TeamNoteWriter } from './team-note.broker';
 
 interface Row {
   seq: number;
@@ -78,9 +81,9 @@ class FakeItems {
 
 /** The thread's own list: #12 is in both of its repositories, #971 in one. */
 const RUN_PULL_REQUESTS = [
-  { owner: 'acme', repo: 'web', number: 971 },
-  { owner: 'acme', repo: 'web', number: 12 },
-  { owner: 'acme', repo: 'api', number: 12 },
+  { owner: 'acme', repo: 'web', number: 971, opened: true },
+  { owner: 'acme', repo: 'web', number: 12, opened: true },
+  { owner: 'acme', repo: 'api', number: 12, opened: false },
 ];
 
 const NAMES: Record<string, string> = {
@@ -109,10 +112,13 @@ function sinkFor(items: FakeItems, runId: string, delayMs = 0): TeamNoteSink {
   };
 }
 
-function setUp(): { broker: TeamNoteBroker; items: FakeItems } {
+function setUp(deps: Parameters<typeof teamNoteBrokerOver>[2] = {}): {
+  broker: TeamNoteBroker;
+  items: FakeItems;
+} {
   const items = new FakeItems();
   const em = { fork: () => em } as unknown as EntityManager;
-  return { broker: new TeamNoteBroker(em, items.dao()), items };
+  return { broker: teamNoteBrokerOver(em, items.dao(), deps), items };
 }
 
 /** Register every named member of `runId` on the broker. */
@@ -132,6 +138,7 @@ const QUERY: TeamNotesQuery = {
   kinds: [],
   author: null,
   subject: null,
+  query: null,
   since: null,
   before: null,
   limit: 50,
@@ -1131,6 +1138,203 @@ describe('TeamNoteBroker', () => {
         mention.seq,
         own.seq,
       ]);
+    });
+  });
+
+  describe('a pointer about a pull request that ended', () => {
+    const ENDED = { state: 'merged', draft: false, checks: null } as const;
+    const MANAGER = { memberId: 'manager', conversationId: null };
+
+    async function withPointer(endedAt: string | null) {
+      const standings = new PullRequestStandings();
+      const { broker, items } = setUp({ standings });
+      register(broker, items, 'run-a', ['manager', 'engineer']);
+      const pointer = written(
+        await broker.write('run-a', 'engineer', 'engineer', {
+          kind: 'pointer',
+          subject: 'pr:971',
+          text: 'screenshots in /shots',
+        }),
+      );
+      const decision = written(
+        await broker.write('run-a', 'engineer', 'engineer', {
+          kind: 'decision',
+          subject: 'pr:971',
+          text: 'use gRPC',
+        }),
+      );
+      const report = (): void =>
+        standings.report([
+          {
+            pullRequest: RUN_PULL_REQUESTS[0]!,
+            standing: { ...ENDED, endedAt },
+          },
+        ]);
+      const standingSeqs = async (
+        over: Partial<TeamNotesQuery> = {},
+      ): Promise<number[]> =>
+        read(
+          await broker.read('run-a', 'manager', 'manager', {
+            ...QUERY,
+            ...over,
+          }),
+        ).notes.map((note) => note.seq);
+      return { broker, standings, pointer, decision, report, standingSeqs };
+    }
+
+    it('leaves the default read, the opening notes and the unread figure; a decision about it stays', async () => {
+      const { broker, pointer, decision, report, standingSeqs } =
+        await withPointer('2026-12-16T10:00:00Z');
+      expect(await standingSeqs({ unreadOnly: false, limit: 1 })).toEqual([
+        decision.seq,
+      ]);
+      report();
+      const brief = read(
+        await broker.unreadForBrief('run-a', 'manager', 'manager:x', 'go'),
+      );
+      expect(brief.notes.map((note) => note.seq)).toEqual([decision.seq]);
+      expect(await standingSeqs()).toEqual([decision.seq]);
+      expect(broker.unreadCount('run-a', MANAGER)).toBe(0);
+      expect(await standingSeqs({ includeSuperseded: true })).toEqual([
+        decision.seq,
+        pointer.seq,
+      ]);
+    });
+
+    it('says how many a filtered read left out', async () => {
+      const { broker, report } = await withPointer('2026-12-16T10:00:00Z');
+      report();
+      const about = read(
+        await broker.read('run-a', 'manager', 'manager', {
+          ...QUERY,
+          subject: 'pr:971',
+        }),
+      );
+      expect(about.hidden).toEqual({ replaced: 0, settled: 1 });
+    });
+
+    it.each([
+      ['nobody could say where it stands', null, false],
+      ['its end time is not known', null, true],
+      ['it was written after the end', '1969-12-31T23:00:00Z', true],
+    ])('stays while %s', async (_name, endedAt, reported) => {
+      const { pointer, decision, report, standingSeqs } =
+        await withPointer(endedAt);
+      if (reported) {
+        report();
+      }
+      expect(await standingSeqs()).toEqual([decision.seq, pointer.seq]);
+    });
+  });
+
+  describe('the sheet of where things are', () => {
+    const ENGINEER = { memberId: 'engineer', conversationId: null };
+
+    async function noted() {
+      const { broker, items } = setUp();
+      register(broker, items, 'run-a', ['manager', 'engineer']);
+      written(
+        await broker.write('run-a', 'manager', 'manager', {
+          kind: 'pointer',
+          subject: 'stand:checkout-fix',
+          text: 'port 47625',
+        }),
+      );
+      return {
+        broker,
+        sheet: () => broker.sheetFor('run-a', 'engineer', 'engineer', 'go on'),
+      };
+    }
+
+    it('is handed out until a turn took it, and again once the context is compacted or replaced', async () => {
+      const { broker, sheet } = await noted();
+      expect(await sheet()).toContain('stand:checkout-fix');
+      expect(await sheet()).toContain('port 47625');
+      broker.markSheetShown('run-a', ENGINEER);
+      expect(await sheet()).toBeNull();
+      broker.contextReset('run-a', ENGINEER);
+      expect(await sheet()).toContain('port 47625');
+
+      broker.markSheetShown('run-a', ENGINEER);
+      broker.sessionOpened('run-a', ENGINEER, 's1');
+      expect(await sheet()).toBeNull();
+      broker.sessionOpened('run-a', ENGINEER, 's2');
+      expect(await sheet()).not.toBeNull();
+    });
+
+    it('answers a read with nothing unread', async () => {
+      const { broker } = await noted();
+      const first = read(
+        await broker.read('run-a', 'engineer', 'engineer', UNREAD),
+      );
+      expect(first.sheet).toBeNull();
+      const second = read(
+        await broker.read('run-a', 'engineer', 'engineer', UNREAD),
+      );
+      expect(second.notes).toEqual([]);
+      expect(second.sheet).toContain('port 47625');
+    });
+
+    it('is null for a run with no pointer', async () => {
+      const { broker, items } = setUp();
+      register(broker, items, 'run-a', ['engineer']);
+      expect(
+        await broker.sheetFor('run-a', 'engineer', 'engineer', 'go'),
+      ).toBeNull();
+    });
+  });
+
+  describe('a word search', () => {
+    async function searchable(deps: Parameters<typeof setUp>[0] = {}) {
+      const { broker, items } = setUp(deps);
+      register(broker, items, 'run-a', ['manager', 'engineer']);
+      const seqs: number[] = [];
+      for (const text of [
+        'the stand boots with boot.mjs',
+        'screenshots are in /shots',
+        'never edit the generated client by hand',
+      ]) {
+        seqs.push(
+          written(
+            await broker.write('run-a', 'engineer', 'engineer', {
+              kind: 'fact',
+              text,
+            }),
+          ).seq,
+        );
+      }
+      const search = async (query: string) =>
+        read(
+          await broker.read('run-a', 'manager', 'manager', { ...QUERY, query }),
+        );
+      return { seqs, search };
+    }
+
+    it('finds a note by its words and hands back no page cursor', async () => {
+      const { seqs, search } = await searchable();
+      const found = await search('boot stand');
+      expect(found.notes.map((note) => note.seq)).toEqual([seqs[0]]);
+      expect(found).toMatchObject({ matched: 'every-word', nextBefore: null });
+    });
+
+    it('adds the notes near it in meaning when search by meaning answers, and asks only about this run', async () => {
+      const fake = new FakeEmbeddingIndex();
+      const { seqs, search } = await searchable({
+        embeddings: asEmbeddingIndex(fake),
+      });
+      expect(fake.enqueued).toContainEqual({
+        source: 'team_notes',
+        sourceIds: [`run-a/${seqs[0]}`],
+      });
+      fake.answerScores = () => [
+        { sourceId: `run-a/${seqs[1]}`, similarity: 0.8 },
+      ];
+      const found = await search('pictures');
+      expect(found.notes.map((note) => note.seq)).toEqual([seqs[1]]);
+      expect(found.matched).toBe('meaning');
+      expect(fake.scoreCalls.at(-1)?.sourceIds).toEqual(
+        seqs.map((seq) => `run-a/${seq}`),
+      );
     });
   });
 });

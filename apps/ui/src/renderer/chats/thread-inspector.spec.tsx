@@ -199,6 +199,7 @@ describe('ThreadInspector tabs', () => {
       createdAt: '2026-12-16T09:00:00.000Z',
       supersedes: null,
       supersededBy,
+      settled: null,
     });
     const el = render(
       inspector({
@@ -299,7 +300,7 @@ describe('ThreadInspector tabs', () => {
   });
 });
 
-describe('the Timeline tab’s pull requests', () => {
+describe('the Pull requests tab', () => {
   const PULL_REQUEST = {
     ref: {
       owner: 'acme',
@@ -309,29 +310,59 @@ describe('the Timeline tab’s pull requests', () => {
     },
     pullRequest: null,
   };
+  const WITH_ONE = {
+    pullRequests: { results: [PULL_REQUEST], outcomes: [] },
+  };
+  const tabIds = (el: HTMLElement): (string | null)[] =>
+    Array.from(el.querySelectorAll('[role="tab"]')).map((tab) =>
+      tab.getAttribute('aria-controls'),
+    );
+  const body = (el: HTMLElement): HTMLElement =>
+    el.querySelector<HTMLElement>('[data-slot="thread-inspector-tab"]')!;
 
-  it('lists the thread’s pull requests above the timeline', () => {
-    const el = render(
-      inspector({
-        tab: 'timeline',
-        pullRequests: { results: [PULL_REQUEST], outcomes: [] },
-      }),
-    );
-    const body = el.querySelector('[data-slot="thread-inspector-tab"]');
-    expect(body?.textContent).toContain('Pull requests');
-    expect(body?.textContent).toContain('87');
-    const section = Array.from(body?.children ?? []);
-    const timelineAt = section.findIndex(
-      (child) => child.getAttribute('data-slot') === 'timeline-tab',
-    );
-    expect(timelineAt).toBeGreaterThan(0);
+  it('stands between Timeline and Notes for a thread with pull requests, with their count', () => {
+    const el = render(inspector({ tab: 'pulls', ...WITH_ONE }));
+
+    expect(tabIds(el)).toEqual([
+      'thread-inspector-panel-agents',
+      'thread-inspector-panel-timeline',
+      'thread-inspector-panel-pulls',
+      'thread-inspector-panel-notes',
+    ]);
+    const tab = el.querySelector(
+      '[aria-controls="thread-inspector-panel-pulls"]',
+    )!;
+    expect(tab.textContent).toBe('Pull requests1');
+    expect(tab.getAttribute('aria-selected')).toBe('true');
+    expect(body(el).textContent).toContain('87');
   });
 
-  it('draws no pull-request section for a thread that opened none', () => {
-    const el = render(inspector({ tab: 'timeline' }));
+  it('leaves the Timeline tab without them', () => {
+    const el = render(inspector({ tab: 'timeline', ...WITH_ONE }));
+
+    expect(body(el).textContent).not.toContain('87');
+    expect(body(el).textContent).not.toContain('Pull requests');
+  });
+
+  it('draws the tabs not shown as their glyph alone, four labels not fitting the column', () => {
+    const el = render(inspector({ tab: 'pulls', ...WITH_ONE }));
+    const tabs = Array.from(el.querySelectorAll<HTMLElement>('[role="tab"]'));
+
     expect(
-      el.querySelector('[data-slot="thread-inspector-tab"]')?.textContent,
-    ).not.toContain('Pull requests');
+      tabs.map((tab) => tab.querySelector('span.sr-only') !== null),
+    ).toEqual([true, true, false, true]);
+  });
+
+  it('has no tab for a thread that opened none, and shows Agents when that was the remembered one', () => {
+    const el = render(inspector({ tab: 'pulls' }));
+
+    expect(tabIds(el)).not.toContain('thread-inspector-panel-pulls');
+    expect(
+      el
+        .querySelector('[aria-controls="thread-inspector-panel-agents"]')!
+        .getAttribute('aria-selected'),
+    ).toBe('true');
+    expect(el.textContent).toContain('No agents in this run');
   });
 });
 

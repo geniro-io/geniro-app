@@ -2815,6 +2815,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
      * halves of it already. See `Run.taskIdentifier`.
      */
     taskIdentifier?: string;
+    /** The autopilot or a schedule opens this chat, not the user. See `Run.startedUnattended`. */
+    startedUnattended?: boolean;
     /**
      * Which group to file this chat under, when the caller knows better than
      * the folder rule below.
@@ -2955,6 +2957,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         groupId,
         taskId: input.taskId ?? null,
         taskIdentifier: input.taskIdentifier ?? null,
+        startedUnattended: input.startedUnattended === true ? true : null,
         analysisSourceRunId: input.analysisSource?.runId ?? null,
         analysisSourceSeq: input.analysisSource?.seq ?? null,
         analysisSourceWorking: input.analysisSource?.working ?? null,
@@ -8351,7 +8354,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             isProjectChat(run) ||
             isCommandCenterChat(run)
               ? {}
-              : { runTeam: 'start' as const }),
+              : {
+                  runTeam: 'start' as const,
+                  ...(run.startedUnattended || run.scheduleId
+                    ? {}
+                    : { namesTeams: true as const }),
+                }),
           })
         : null;
       const editsTeamSlug = run.editsTeamSlug;
@@ -8889,6 +8897,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 compactionRows += 1;
               }
               if (event.phase === 'finished') {
+                this.compactionBaselines.set(runId, 'pending');
                 // A compaction that said what it left behind has already
                 // published it (the driver synthesizes a `context_progress`
                 // from `postTokens`, which files itself on the row above). One
@@ -9886,9 +9895,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * The window is this conversation's own last reading, live first and the row
    * behind it — the same pair {@link autoCompactIfDue} judges on, so the two
    * rules can never disagree about how full the window is. Before any turn has
-   * reported one, the model's known window stands in (`firstTurnWindow`). Null
-   * only when nothing knows it, where the between-turn rule below covers the
-   * first turn.
+   * reported one, the model's known window stands in (`firstTurnWindow`), or
+   * null when nothing knows it.
    */
   private async turnAutoCompact(
     run: Run,
@@ -9910,10 +9918,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         configDir,
         contextWindow,
       ));
-    if (window === null || window <= 0) {
-      return null;
-    }
-    return { percent: run.autoCompactPercent, windowTokens: window };
+    return {
+      percent: run.autoCompactPercent,
+      windowTokens: window !== null && window > 0 ? window : null,
+    };
   }
 
   /**

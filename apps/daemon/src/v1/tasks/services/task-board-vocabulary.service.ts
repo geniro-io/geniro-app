@@ -11,7 +11,12 @@ import { ProcessRegistry } from '../../agents/services/process-registry';
 import { childProcessHandle } from '../../agents/utils/child-handle';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { AgentKind } from '../../runs/runs.types';
+import {
+  type CliProfile,
+  CliProfilesService,
+} from '../../teams/services/cli-profiles.service';
 import { TeamStoreService } from '../../teams/services/team-store.service';
+import { configDirToken } from '../../teams/utils/config-dir-redaction';
 import { LabelInstructionDao } from '../dao/label-instruction.dao';
 import { TaskDao } from '../dao/task.dao';
 import type { BoardVocabulary } from '../tasks.types';
@@ -40,6 +45,7 @@ export class TaskBoardVocabularyService {
     private readonly processes: ProcessRegistry,
     private readonly models: ModelsService,
     private readonly efforts: EffortsService,
+    private readonly profiles: CliProfilesService,
   ) {}
 
   async read(
@@ -87,6 +93,8 @@ export class TaskBoardVocabularyService {
       }
     }
 
+    const profiles = await this.profiles.list();
+
     // Independent and each possibly slow (a `--version` spawn, a CLI
     // handshake for the models), so they are awaited together.
     const [teams, agents, models] = await Promise.all([
@@ -108,7 +116,7 @@ export class TaskBoardVocabularyService {
           };
         }),
       ),
-      agentKind === null ? null : this.modelsOf(agentKind, model),
+      agentKind === null ? null : this.modelsOf(agentKind, model, profiles),
     ]);
 
     return {
@@ -127,6 +135,10 @@ export class TaskBoardVocabularyService {
       })),
       agents,
       configDirs: [...configDirs].sort(),
+      profiles: profiles.map(({ configDir, ...profile }) => ({
+        ...profile,
+        configDir: configDirToken(configDir),
+      })),
       ...(models === null ? {} : { models }),
     };
   }
@@ -134,17 +146,46 @@ export class TaskBoardVocabularyService {
   private async modelsOf(
     agentKind: AgentKind,
     model: string | null,
+    profiles: readonly CliProfile[],
   ): Promise<NonNullable<BoardVocabulary['models']>> {
-    const [models, efforts] = await Promise.all([
-      this.models.list(agentKind),
-      this.efforts.list(agentKind, model),
+    const offered = async (configDir: string | null) => {
+      const [models, efforts] = await Promise.all([
+        this.models.list(agentKind, configDir),
+        this.efforts.list(agentKind, model, configDir),
+      ]);
+      return { models: models.map(named), efforts };
+    };
+    const [{ models, efforts }, ...others] = await Promise.all([
+      offered(null),
+      ...profiles
+        .filter((profile) => profile.agentKind === agentKind)
+        .map(async ({ configDir, name }) => ({
+          configDir: configDirToken(configDir),
+          name,
+          ...(await offered(configDir)),
+        })),
     ]);
+    const ids = (list: readonly { id: string }[]): string =>
+      JSON.stringify(list.map(({ id }) => id));
     return {
       agentKind,
-      models: models.map(({ id, label }) => ({ id, label })),
-      efforts: efforts.efforts.map(({ id, label }) => ({ id, label })),
+      models,
+      profiles: others.map((other) => ({
+        configDir: other.configDir,
+        name: other.name,
+        ...(ids(other.models) === ids(models) ? {} : { models: other.models }),
+        efforts: other.efforts.efforts.map(named),
+      })),
+      efforts: efforts.efforts.map(named),
       effortsFor: model,
       effortsUnavailableReason: efforts.unavailableReason,
     };
   }
+}
+
+function named({ id, label }: { id: string; label: string }): {
+  id: string;
+  label: string;
+} {
+  return { id, label };
 }

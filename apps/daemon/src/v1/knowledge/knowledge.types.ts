@@ -135,6 +135,8 @@ export interface KnowledgeCallScope {
   actor: KnowledgeActor;
   /** The call named another place than the run's own. */
   elsewhere?: true;
+  /** A write reaches the named team's own documents alone, never Global. */
+  teamOnly?: true;
 }
 
 /** The longest project id or team slug a knowledge call may name. */

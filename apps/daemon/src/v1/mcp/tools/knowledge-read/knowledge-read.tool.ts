@@ -2,7 +2,6 @@ import { HOST_KNOWLEDGE_READ_TOOL } from '../../../agents/chat.types';
 import type { KnowledgeCallScope } from '../../../knowledge/knowledge.types';
 import type { McpCallContext, McpToolResult } from '../../mcp.types';
 import { knowledgeFence, KnowledgeMcpTool } from '../knowledge-mcp-tool';
-import { isAppOwnChat } from '../thread-tools-offer';
 import { knowledgeReadInstructions } from './knowledge-read.instructions';
 import {
   knowledgeMissingText,
@@ -38,7 +37,7 @@ export class KnowledgeReadTool extends KnowledgeMcpTool {
         knowledgeMissingText(
           read.query.handle,
           found.similar,
-          elsewhere !== true && isAppOwnChat(this.gates, context),
+          elsewhere === true ? null : this.nameablePlaces(context),
         ),
         true,
       );

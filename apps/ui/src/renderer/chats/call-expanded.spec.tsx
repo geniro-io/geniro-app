@@ -189,6 +189,7 @@ describe('an opened call row', () => {
           item('message', { text: 'From the daemon.', callId: 'c1' }, 'tess'),
         ],
         hasOlder: false,
+        latestTool: null,
       }),
     );
     const host: CallDetailHost = {
@@ -275,6 +276,7 @@ describe('an opened call row', () => {
           item('message', { text: 'It passes now.', callId: 'c2' }, 'tess'),
         ],
         hasOlder: false,
+        latestTool: null,
       }),
     );
     const host: CallDetailHost = {
@@ -337,7 +339,7 @@ describe('the latest steps of a working call', () => {
   } {
     let onItem: ((row: ChatItem) => void) | null = null;
     const listCallMessages = vi.fn(() =>
-      Promise.resolve({ messages, hasOlder: false }),
+      Promise.resolve({ messages, hasOlder: false, latestTool: null }),
     );
     return {
       listCallMessages,
@@ -388,6 +390,27 @@ describe('the latest steps of a working call', () => {
     );
   }
 
+  it('says the steps did not load and draws them once Retry brings them', async () => {
+    const { host, listCallMessages } = hostWith([
+      inCall(item('message', { text: 'Tests pass.', callId: 'c1' }, 'tess')),
+    ]);
+    listCallMessages.mockRejectedValueOnce(new Error('timed out'));
+    await openWith(host);
+    const failed = (): Element | null =>
+      container.querySelector('[data-slot="call-recent-failed"]');
+    expect(failed()?.textContent).toContain('Couldn’t load the latest steps.');
+    expect(
+      container.querySelector('[data-slot="call-recent-loading"]'),
+    ).toBeNull();
+
+    await act(async () => {
+      failed()!.querySelector('button')!.click();
+    });
+
+    expect(failed()).toBeNull();
+    expect(lines()).toEqual([{ kind: 'message', text: 'Tests pass.' }]);
+  });
+
   it('draws a reasoning step by its first line, a tool call by the transcript’s own label, and a message as it is, oldest first', async () => {
     const { host } = hostWith([
       inCall(
@@ -418,6 +441,26 @@ describe('the latest steps of a working call', () => {
       { kind: 'tool', text: 'Bashpnpm test --filter ui' },
       { kind: 'message', text: 'Tests pass.' },
     ]);
+  });
+
+  it('states a command once when the CLI titles the call with the command itself', async () => {
+    const { host } = hostWith([
+      inCall(
+        item(
+          'tool_call',
+          {
+            id: 't1',
+            name: '`git show main:a.ts`',
+            input: { command: 'git show main:a.ts' },
+            callId: 'c1',
+          },
+          'tess',
+        ),
+      ),
+    ]);
+    await openWith(host);
+
+    expect(lines()).toEqual([{ kind: 'tool', text: 'git show main:a.ts' }]);
   });
 
   it('cuts a step’s long paths to their last part, so commands that share one read apart', async () => {
@@ -721,7 +764,7 @@ describe('the latest steps of a finished call', () => {
       runId: 'run-1',
       api: {
         listCallMessages: vi.fn(() =>
-          Promise.resolve({ messages, hasOlder: false }),
+          Promise.resolve({ messages, hasOlder: false, latestTool: null }),
         ),
       },
       client: {

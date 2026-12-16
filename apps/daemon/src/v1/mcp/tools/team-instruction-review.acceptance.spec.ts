@@ -64,6 +64,7 @@ import { WallTurn } from '../../runs/entity/wall-turn.entity';
 import type { ItemKind } from '../../runs/runs.types';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { Task } from '../../tasks/entity/task.entity';
+import { knownCliProfiles } from '../../teams/__tests__/known-cli-profiles';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
 import type { TeamChangeLogDao } from '../../teams/dao/team-change-log.dao';
 import type { FreshSessionBaseService } from '../../teams/services/fresh-session-base.service';
@@ -449,6 +450,7 @@ describe('team instruction review, end to end', () => {
       changeLog,
       new TeamOverlayService(overlayStore, store, new ProjectDao(em), em),
       {} as FreshSessionBaseService,
+      knownCliProfiles(),
     );
     reports = new AnalysisReportsService(
       orm.em,
@@ -1006,6 +1008,7 @@ describe('team instruction review, end to end', () => {
       } as unknown as TeamChangeLogDao),
       new TeamOverlayService(overlayStore, store, new ProjectDao(em), em),
       {} as ProjectsService,
+      knownCliProfiles(),
     );
     const propose = new ProposeTeamTool(
       { canPropose: () => true } as never,

@@ -16,6 +16,9 @@ export function teamNoteHeader(note: TeamNoteEntry): string {
   if (note.supersededBy !== null) {
     parts.push(`superseded by note ${note.supersededBy}`);
   }
+  if (note.settled !== null) {
+    parts.push(`its pull request was ${note.settled} since`);
+  }
   return parts.join(' · ');
 }
 

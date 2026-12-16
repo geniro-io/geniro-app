@@ -5,6 +5,7 @@ import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { MarkdownContent } from './markdown-content';
 import { formatClockTime, formatDateTime } from './relative-time';
+import { isActiveTeamNote } from './team-note-count';
 import { TeamNoteKindBadge, TeamNoteSubjectTag } from './team-note-kind';
 
 /**
@@ -32,6 +33,7 @@ export function TeamNoteEntry({
   const newer = note.supersededBy;
   const earlier = note.supersedes;
   const superseded = newer !== null;
+  const over = !isActiveTeamNote(note);
   return (
     <li
       data-slot="team-note"
@@ -49,7 +51,7 @@ export function TeamNoteEntry({
       className={cn(
         'group rounded-lg border-b border-border px-3 py-2.5 last:border-b-0 motion-safe:transition-colors',
         selected ? 'bg-accent' : 'cursor-pointer hover:bg-accent',
-        superseded && !selected && 'opacity-60',
+        over && !selected && 'opacity-60',
       )}>
       <div data-slot="team-note-body" className="flex min-w-0 flex-col gap-1.5">
         <button
@@ -76,13 +78,20 @@ export function TeamNoteEntry({
               · replaced
             </span>
           ) : null}
+          {note.settled === null ? null : (
+            <span
+              title={`Its pull request was ${note.settled} after this was written`}
+              className="shrink-0">
+              · {note.settled}
+            </span>
+          )}
         </button>
         <MarkdownContent
           content={note.text}
           className={cn(
             'min-w-0 text-[13px] leading-[1.45]',
             !selected && 'line-clamp-3',
-            superseded && 'line-through decoration-muted-foreground/50',
+            over && 'line-through decoration-muted-foreground/50',
           )}
         />
         {selected ? (

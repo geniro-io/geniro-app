@@ -8,6 +8,7 @@ import {
   MOVE_TO_PROJECT_PROPOSAL,
   NEW_PICTURED_PROPOSAL,
   OVERLAY_ONLY_PROPOSAL,
+  PICTURE_AND_PROFILE_PROPOSAL,
   PICTURE_PROPOSAL,
   RECORDED_NEW_PROPOSAL,
   RECORDED_REPLACE_PROPOSAL,
@@ -92,6 +93,12 @@ export const PendingPicture: Story = {
 /** A new team, one member with a picture. */
 export const PendingNewWithPicture: Story = {
   args: { input: NEW_PICTURED_PROPOSAL },
+  decorators: withPortrait,
+};
+
+/** One change gives a member both a picture and a CLI profile. */
+export const PendingPictureAndProfile: Story = {
+  args: { input: PICTURE_AND_PROFILE_PROPOSAL },
   decorators: withPortrait,
 };
 

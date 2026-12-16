@@ -542,6 +542,26 @@ describe('TeamStoreService', () => {
     await expect(store.get('team')).rejects.toBeInstanceOf(NotFoundException);
   });
 
+  it('has a team under its exact slug only, though the disk opens it under another letter case', async () => {
+    await store.create(
+      teamOf([member('lead')], { name: 'QA team' }),
+      'qa-team',
+    );
+
+    expect(
+      await Promise.all(
+        ['qa-team', 'QA-Team', 'QA-TEAM', 'qa', '../qa-team'].map((slug) =>
+          store.has(slug),
+        ),
+      ),
+    ).toEqual([true, false, false, false, false]);
+    expect(
+      await new TeamStoreService({ teamsDir: join(dir, 'none') }).has(
+        'qa-team',
+      ),
+    ).toBe(false);
+  });
+
   it('rejects a path-traversal slug', async () => {
     await expect(store.get('../evil')).rejects.toBeInstanceOf(
       BadRequestException,

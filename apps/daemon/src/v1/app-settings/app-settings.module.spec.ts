@@ -43,7 +43,7 @@ describe('AppSettingsModule', () => {
     snapshots.replace({ revision: 'rev-1', settings });
 
     expect(resources.configProfiles()).toEqual([
-      { name: 'Home', configDir: '/profiles/home' },
+      { name: 'Home', configDir: '/profiles/home', agentKind: 'claude' },
     ]);
     expect(resources.profileName('/profiles/home')).toBe('Home');
   });

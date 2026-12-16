@@ -630,6 +630,13 @@ export class Run extends TimestampsEntity {
   scheduleFireId: string | null = null;
 
   /**
+   * True for a chat the autopilot or a schedule opened, for good: whoever writes
+   * into it later, no user started it. Null for every other run.
+   */
+  @Property({ type: 'boolean', nullable: true })
+  startedUnattended: boolean | null = null;
+
+  /**
    * The run this chat was started to ANALYSE ("Analyze thread"), or null for
    * every other chat.
    *

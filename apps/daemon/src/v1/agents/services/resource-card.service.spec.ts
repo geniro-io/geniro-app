@@ -101,7 +101,11 @@ describe('ResourceCardService — CLI profiles on a card', () => {
   it("names a profile the way the user's settings name it", () => {
     const service = new ResourceCardService();
     service.useConfigProfiles(() => [
-      { name: 'Work', configDir: '/Users/me/.claude-work' },
+      {
+        name: 'Work',
+        configDir: '/Users/me/.claude-work',
+        agentKind: 'claude',
+      },
     ]);
 
     expect(service.profileName('/Users/me/.claude-work')).toBe('Work');

@@ -1231,8 +1231,8 @@ describe('AgentsTab', () => {
         terminalReasons={TERMINALS}
         agents={[
           withContext('calm', 45_200), // 23% → neutral
-          withContext('hot', 150_000), // 75% → neutral
-          withContext('critical', 185_000), // 92.5% → attention
+          withContext('hot', 150_000), // 75% → yellow
+          withContext('critical', 185_000), // 92.5% → red
         ]}
         onOpenThread={vi.fn()}
       />,
@@ -1244,8 +1244,8 @@ describe('AgentsTab', () => {
         `button[aria-label^="Context ${percent}% full"] svg`,
       )!;
     expect(ring(23).classList.contains('text-primary')).toBe(true);
-    expect(ring(75).classList.contains('text-primary')).toBe(true);
-    expect(ring(93).classList.contains('text-attention')).toBe(true);
+    expect(ring(75).classList.contains('text-attention')).toBe(true);
+    expect(ring(93).classList.contains('text-destructive')).toBe(true);
   });
 
   it('puts the status on the name’s line, where the name gives way and the status never does', () => {
@@ -4884,5 +4884,51 @@ describe('ThreadPullRequestsSection — a merge request glab could not read', ()
     const detail = el.querySelector('[data-slot="pull-request-list-detail"]');
     expect(detail?.textContent).toBe('!42');
     expect(detail?.classList.contains('text-foreground')).toBe(true);
+  });
+});
+
+describe('ThreadPullRequestsSection — a thread whose pull requests are all finished', () => {
+  const merged = (number: number) => ({
+    ref: {
+      owner: 'acme',
+      repo: 'platform',
+      number,
+      url: `https://github.com/acme/platform/pull/${number}`,
+    },
+    pullRequest: {
+      number,
+      title: `Change ${number}`,
+      state: 'merged' as const,
+      isDraft: false,
+      headRefName: 'feature/x',
+      isCrossRepository: false,
+      headRepositoryOwner: 'acme',
+      author: 'someone',
+      url: `https://github.com/acme/platform/pull/${number}`,
+      updatedAt: '2026-11-06T00:00:00Z',
+      added: null,
+      removed: null,
+      changedFiles: null,
+    },
+  });
+  const toggle = (el: HTMLElement): HTMLButtonElement =>
+    [...el.querySelectorAll('button')].find((button) =>
+      button.textContent?.startsWith('Merged & closed'),
+    )!;
+
+  it('keeps the settled fold shut until it is pressed, even with nothing else to list', () => {
+    const el = render(
+      <ThreadPullRequestsSection
+        outcomes={[]}
+        results={[1, 2, 3, 4, 5, 6].map(merged)}
+      />,
+    );
+    expect(toggle(el).getAttribute('aria-expanded')).toBe('false');
+    expect(el.textContent).not.toContain('Change 6');
+
+    act(() => toggle(el).click());
+
+    expect(toggle(el).getAttribute('aria-expanded')).toBe('true');
+    expect(el.textContent).toContain('Change 6');
   });
 });

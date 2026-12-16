@@ -9,7 +9,8 @@ export interface SchedulesList {
   /** Null until the first answer. */
   schedules: Schedule[] | null;
   error: string | null;
-  reload: () => void;
+  /** Settles once a read at least as new as this one is on screen. */
+  reload: () => Promise<void>;
 }
 
 /** Every schedule of every project, read again on each `schedules_changed` and after a reconnect. */
@@ -20,12 +21,16 @@ export function useSchedules(
   const [schedules, setSchedules] = useState<Schedule[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
+  const waiting = useRef<(() => void)[]>([]);
 
-  const reload = useLatestCallback(() => {
+  const reload = useLatestCallback((): Promise<void> => {
     if (apis === null) {
-      return;
+      return Promise.resolve();
     }
     const mine = ++generation.current;
+    const settled = new Promise<void>((resolve) => {
+      waiting.current.push(resolve);
+    });
     void apis.schedules
       .listSchedules({})
       .then((answer) => {
@@ -38,14 +43,25 @@ export function useSchedules(
         if (mine === generation.current) {
           setError(describeDaemonError(err));
         }
+      })
+      .finally(() => {
+        if (mine === generation.current) {
+          for (const resolve of waiting.current.splice(0)) {
+            resolve();
+          }
+        }
       });
+    return settled;
   }, [apis]);
 
   useEffect(() => {
-    reload();
+    void reload();
   }, [reload]);
-  useEffect(() => client?.onSchedulesChanged(() => reload()), [client, reload]);
-  useEffect(() => client?.onReconnect(() => reload()), [client, reload]);
+  useEffect(
+    () => client?.onSchedulesChanged(() => void reload()),
+    [client, reload],
+  );
+  useEffect(() => client?.onReconnect(() => void reload()), [client, reload]);
 
   return { schedules, error, reload };
 }

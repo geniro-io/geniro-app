@@ -54,7 +54,8 @@ export function ScheduleDetail({
   projectName,
   who,
   history,
-  busy,
+  pressed,
+  pending,
   onClose,
   onEdit,
   onRunNow,
@@ -65,7 +66,8 @@ export function ScheduleDetail({
   projectName: string;
   who: string;
   history: ScheduleFires;
-  busy: boolean;
+  pressed: boolean;
+  pending: boolean;
   onClose: () => void;
   onEdit: (schedule: Schedule) => void;
   onRunNow: (schedule: Schedule) => void;
@@ -96,7 +98,8 @@ export function ScheduleDetail({
           <>
             <ScheduleButtons
               schedule={schedule}
-              busy={busy}
+              pressed={pressed}
+              pending={pending}
               onRunNow={onRunNow}
               onToggle={onToggle}
             />
@@ -146,9 +149,11 @@ export function ScheduleDetail({
                     <ScheduleFireRow
                       key={fire.id}
                       fire={fire}
-                      busy={busy}
+                      schedule={schedule}
+                      pressed={pressed}
+                      pending={pending}
                       onOpenThread={onOpenThread}
-                      onRunNow={() => onRunNow(schedule)}
+                      onRunNow={onRunNow}
                     />
                   ))}
                 </ul>

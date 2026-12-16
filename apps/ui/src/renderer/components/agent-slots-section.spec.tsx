@@ -3,7 +3,11 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { type SlotsScenario, slotsScenario } from '../__fixtures__/agent-slots';
+import {
+  type SlotsFixture,
+  type SlotsScenario,
+  slotsScenario,
+} from '../__fixtures__/agent-slots';
 import { agentSlotsOf, keptSlotsOf } from './agent-slots';
 import { AgentSlotsSection } from './agent-slots-section';
 
@@ -14,10 +18,15 @@ import { AgentSlotsSection } from './agent-slots-section';
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
-function mount(scenario: SlotsScenario): {
+function mount(
+  scenario: SlotsScenario,
+  tweak: (fixture: SlotsFixture) => void = () => undefined,
+): {
   onOpenThread: ReturnType<typeof vi.fn>;
 } {
-  const { slots, kept } = slotsScenario(scenario);
+  const fixture = slotsScenario(scenario);
+  tweak(fixture);
+  const { slots, kept } = fixture;
   const model = agentSlotsOf(slots.projects, slots.queues);
   const onOpenThread = vi.fn();
   host = document.createElement('div');
@@ -48,7 +57,7 @@ afterEach(() => {
 });
 
 describe('AgentSlotsSection', () => {
-  it('counts busy slots against every autopilot slot, with the cards waiting', () => {
+  it('counts busy slots against the slots of the listed projects, with the cards waiting', () => {
     mount('longQueue');
 
     expect(all('agent-slots-figures')[0]?.textContent).toBe(
@@ -69,11 +78,38 @@ describe('AgentSlotsSection', () => {
     expect(onOpenThread).toHaveBeenCalledWith('run-WEB-44');
   });
 
-  it('draws a free slot for each one nobody holds', () => {
+  it('draws a free slot for each one nobody holds in a project at work', () => {
+    mount('emptyQueue');
+
+    expect(all('agent-slot-free')).toHaveLength(2);
+    expect(all('agent-slots-figures')[0]?.textContent).toBe('3 of 5 busy');
+    expect(document.body.textContent).not.toContain('No slot is in use.');
+  });
+
+  it('draws a project whose cards wait while none runs, with the count', () => {
+    mount('free', ({ slots }) => {
+      Object.assign(slots.queues.get('acme-web') ?? {}, { waiting: 7 });
+    });
+
+    expect(all('agent-slots-project')).toHaveLength(1);
+    expect(document.body.textContent).toContain('0 of 3 running');
+    expect(all('agent-slots-figures')[0]?.textContent).toBe(
+      '0 of 3 busy · 7 waiting',
+    );
+    expect(all('agent-slots-waiting')[0]?.textContent).toBe(
+      '7 waiting for a slot',
+    );
+    expect(document.body.textContent).not.toContain('No slot is in use.');
+  });
+
+  it('draws no project with nothing running or waiting, and says no slot is in use', () => {
     mount('free');
 
-    expect(all('agent-slot-free')).toHaveLength(5);
-    expect(all('agent-slots-figures')[0]?.textContent).toBe('0 of 5 busy');
+    expect(all('agent-slots-project')).toHaveLength(0);
+    expect(document.body.textContent).not.toContain('acme-web');
+    expect(all('agent-slots-figures')).toHaveLength(0);
+    expect(document.body.textContent).toContain('No slot is in use.');
+    expect(all('kept-agents')).toHaveLength(1);
   });
 
   it('says how many cards wait for a slot in one line, and lists none of them', () => {
@@ -89,7 +125,7 @@ describe('AgentSlotsSection', () => {
   });
 
   it('draws no waiting line when no card waits', () => {
-    mount('free');
+    mount('emptyQueue');
 
     expect(all('agent-slots-waiting')).toHaveLength(0);
   });
@@ -102,16 +138,32 @@ describe('AgentSlotsSection', () => {
     expect(document.body.textContent).not.toContain('Waits on WEB-41');
   });
 
-  it('says why a paused autopilot starts nothing', () => {
+  it('says why a paused autopilot starts nothing, holding no slot while cards wait', () => {
     mount('paused');
 
     expect(document.body.textContent).toContain('Paused · 0 of 2 running');
     expect(document.body.textContent).toContain(
       'Autopilot hit your usage limit',
     );
+    expect(document.body.textContent).toContain('3 waiting for a slot');
+    expect(all('agent-slots-project')).toHaveLength(2);
+    expect(document.body.textContent).not.toContain('No slot is in use.');
   });
 
-  it('draws a project with autopilot off as its running threads, or one line when idle', () => {
+  it('draws no block for a paused project that holds no slot and has nothing waiting', () => {
+    mount('paused', ({ slots }) => {
+      Object.assign(slots.queues.get('acme-api') ?? {}, {
+        waiting: 0,
+        queued: [],
+      });
+    });
+
+    expect(document.body.textContent).not.toContain('acme-api');
+    expect(all('agent-slots-project')).toHaveLength(1);
+    expect(all('agent-slots-figures')[0]?.textContent).toBe('1 of 3 busy');
+  });
+
+  it('draws a project with autopilot off as its running threads, and no other', () => {
     mount('noAutopilot');
 
     expect(document.body.textContent).toContain(
@@ -120,11 +172,9 @@ describe('AgentSlotsSection', () => {
     expect(document.body.textContent).toContain(
       'Autopilot off · 1 running · no limit',
     );
-    expect(all('agent-slots-idle').map((line) => line.textContent)).toEqual([
-      'acme-webAutopilot off · nothing running',
-      'acme-apiAutopilot off · nothing running',
-      'infraAutopilot off · nothing running',
-    ]);
+    expect(all('agent-slots-project')).toHaveLength(1);
+    expect(document.body.textContent).not.toContain('nothing running');
+    expect(document.body.textContent).not.toContain('acme-web');
   });
 
   it('shows kept agents per thread against the limit, a team by how many of its agents work', () => {

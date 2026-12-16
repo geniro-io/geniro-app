@@ -235,9 +235,9 @@ describe('phraseLibraryChanges', () => {
         after: 'reasoning: high',
       }),
       expect.objectContaining({
-        label: 'Config folder',
-        before: 'not set',
-        after: '/Users/me/work/claude',
+        label: 'Profile',
+        before: 'default',
+        after: 'Work account',
       }),
     ]);
   });

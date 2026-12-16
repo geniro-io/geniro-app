@@ -5,6 +5,17 @@ import { describe, expect, it } from 'vitest';
 import type { ItemDao } from '../dao/item.dao';
 import type { RunDao } from '../dao/run.dao';
 import { ChatTeamNotesService } from './chat-team-notes.service';
+import { PullRequestStandings } from './pull-request-standings';
+
+const PULL_REQUESTS = JSON.stringify([
+  {
+    owner: 'acme',
+    repo: 'web',
+    number: 971,
+    url: 'https://github.com/acme/web/pull/971',
+    seq: 1,
+  },
+]);
 
 interface Row {
   seq: number;
@@ -30,15 +41,24 @@ function note(
 }
 
 /** Rows oldest first, exactly as `ItemDao.teamNoteRows` orders them. */
-function build(rows: Row[], runExists = true): ChatTeamNotesService {
+function build(
+  rows: Row[],
+  runExists = true,
+  standings = new PullRequestStandings(),
+): ChatTeamNotesService {
   const em = { fork: () => em } as unknown as EntityManager;
   const runDao = {
-    getById: () => Promise.resolve(runExists ? { id: 'run' } : null),
+    outcomeContextOf: () =>
+      Promise.resolve(
+        runExists
+          ? { pullRequests: PULL_REQUESTS, touchedPullRequests: null }
+          : null,
+      ),
   } as unknown as RunDao;
   const itemDao = {
     teamNoteRows: () => Promise.resolve(rows),
   } as unknown as ItemDao;
-  return new ChatTeamNotesService(em, runDao, itemDao);
+  return new ChatTeamNotesService(em, runDao, itemDao, standings);
 }
 
 describe('ChatTeamNotesService', () => {
@@ -76,6 +96,45 @@ describe('ChatTeamNotesService', () => {
     ]).read('run');
 
     expect(notes.map((n) => n.text)).toEqual(['kept']);
+  });
+
+  it('marks a pointer whose pull request was merged since, keeps it listed, and drops it from the sheet', async () => {
+    const standings = new PullRequestStandings();
+    const rows = [
+      row(10, note('pointer', 'shots in /tmp', { subject: 'pr:971' })),
+      row(20, note('pointer', 'port 47625', { subject: 'stand:fix' })),
+    ];
+    const before = await build(rows, true, standings).read('run');
+    expect(before.notes.map((n) => n.settled)).toEqual([null, null]);
+    expect(before.sheet.map((line) => line.subject)).toEqual([
+      'stand:fix',
+      'pr:acme/web#971',
+    ]);
+    const due = standings.due();
+    expect(due.map((ref) => ref.number)).toEqual([971]);
+
+    standings.report([
+      {
+        pullRequest: due[0]!,
+        standing: {
+          state: 'merged',
+          draft: false,
+          checks: null,
+          endedAt: new Date(15_000).toISOString(),
+        },
+      },
+    ]);
+    const after = await build(rows, true, standings).read('run');
+    expect(after.notes.map((n) => [n.seq, n.settled])).toEqual([
+      [20, null],
+      [10, 'merged'],
+    ]);
+    expect(
+      after.sheet.map((line) => [line.subject, line.pointers.length]),
+    ).toEqual([
+      ['stand:fix', 1],
+      ['pr:acme/web#971', 0],
+    ]);
   });
 
   it('refuses a run that does not exist', async () => {

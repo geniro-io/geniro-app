@@ -55,7 +55,13 @@ export const EMBEDDING_DAY_MS = 24 * 60 * 60_000;
 
 export const EMBEDDING_SOURCES = ['memory', 'knowledge', 'chats'] as const;
 export type EmbeddingSource = (typeof EMBEDDING_SOURCES)[number];
-export type DocumentSource = Exclude<EmbeddingSource, 'chats'>;
+/**
+ * What is embedded as whole documents. A team's notes are part of its thread,
+ * so the chats switch covers them; their ids are `<run id>/<note number>`.
+ */
+export const DOCUMENT_SOURCES = ['memory', 'knowledge', 'team_notes'] as const;
+export type DocumentSource = (typeof DOCUMENT_SOURCES)[number];
+export const TEAM_NOTES_SOURCE = 'team_notes' satisfies DocumentSource;
 
 export const EmbeddingModelRefSchema = z
   .object({
@@ -180,10 +186,10 @@ export interface ChatScore {
 
 export type ModelSlot = 'active' | 'pending';
 
-/** A module whose rows are embedded: memory or knowledge. Registered at its module init. */
+/** A module whose rows are embedded: memory, knowledge or team notes. Registered at its module init. */
 export interface DocumentSourceProvider {
   readonly source: DocumentSource;
-  /** Every live document's id and current text hash, for the backfill and the totals. */
+  /** Every live document's id and current text hash, for the backfill and the totals; empty for a source embedded only as it is asked for. */
   inventory(): Promise<{ sourceId: string; textHash: string }[]>;
   /** The current text of these ids; an id missing from the answer has no text any more. */
   documents(sourceIds: readonly string[]): Promise<EmbedDocument[]>;

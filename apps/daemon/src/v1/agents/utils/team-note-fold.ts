@@ -47,6 +47,7 @@ export function foldTeamNotes(rows: readonly TeamNoteRow[]): TeamNote[] {
       supersedes:
         replaced !== undefined && replaced.seq < row.seq ? replaced.seq : null,
       supersededBy: null,
+      settled: null,
     };
     if (note.supersedes !== null && replaced !== undefined) {
       replaced.supersededBy = row.seq;

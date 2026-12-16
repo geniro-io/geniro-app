@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  pullRequestOfSubject,
   readTeamNoteSubject,
   sameTeamNoteSubject,
   subjectsNamedIn,
@@ -100,5 +101,49 @@ describe('taskSubjects', () => {
     expect(
       taskSubjects('Open the Checkout-Fix stand for #971', notes, RUN),
     ).toEqual(['pr:acme/web#971', 'stand:checkout-fix']);
+  });
+});
+describe('pullRequestOfSubject', () => {
+  const web = { owner: 'Acme', repo: 'web', number: 12 };
+  const api = { owner: 'acme', repo: 'api', number: 12 };
+
+  it('answers the run’s own row for a full subject and for a number only one repository has', () => {
+    expect(pullRequestOfSubject('pr:acme/web#12', [web, api], [])).toBe(web);
+    expect(pullRequestOfSubject('pr:12', [web], [])).toBe(web);
+  });
+
+  it('answers none for a number two repositories share or none has, and for another kind of subject', () => {
+    expect(pullRequestOfSubject('pr:12', [web, api], [])).toBeNull();
+    expect(pullRequestOfSubject('pr:13', [web], [])).toBeNull();
+    expect(pullRequestOfSubject('ticket:SHOP-12', [web], [])).toBeNull();
+  });
+
+  it('reads the notes’ own subjects for a bare number, and gives up once they name it in two repositories', () => {
+    const notes = (...subjects: string[]) =>
+      subjects.map((subject) => ({ subject }));
+    expect(
+      pullRequestOfSubject('pr:7', [], notes('pr:7', 'pr:acme/docs#7')),
+    ).toEqual({ owner: 'acme', repo: 'docs', number: 7 });
+    expect(
+      pullRequestOfSubject('pr:12', [web], notes('pr:12', 'pr:acme/api#12')),
+    ).toBeNull();
+  });
+
+  it('builds one the run never held from its full subject', () => {
+    expect(pullRequestOfSubject('pr:acme/docs#3', [web], [])).toEqual({
+      owner: 'acme',
+      repo: 'docs',
+      number: 3,
+    });
+    expect(
+      pullRequestOfSubject('pr:git.acme.dev/shop/apps/web!42', [], []),
+    ).toEqual({
+      owner: 'shop/apps',
+      repo: 'web',
+      number: 42,
+      kind: 'gitlab',
+      host: 'git.acme.dev',
+      path: 'shop/apps/web',
+    });
   });
 });

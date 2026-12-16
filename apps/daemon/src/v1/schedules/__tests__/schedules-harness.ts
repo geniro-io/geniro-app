@@ -42,6 +42,17 @@ export function buildSchedules(db: Awaited<ReturnType<typeof schedulesDb>>) {
     all: () => new Map([['claude', adapterReadingLimits]]),
   } as unknown as AgentAdapterRegistry;
 
+  const bus = new AgentEventBus();
+  const runs = new ScheduleRunsService(
+    db.em,
+    db.runDao,
+    db.fireDao,
+    approvals,
+    live.liveWork,
+    chats,
+    bus,
+    events,
+  );
   const schedules = new SchedulesService(
     db.em,
     db.scheduleDao,
@@ -50,14 +61,7 @@ export function buildSchedules(db: Awaited<ReturnType<typeof schedulesDb>>) {
     db.runDao,
     projectEvents,
     events,
-  );
-  const runs = new ScheduleRunsService(
-    db.em,
-    db.runDao,
-    db.fireDao,
-    approvals,
-    live.liveWork,
-    chats,
+    runs,
   );
   const fires = new ScheduleFiresService(
     db.em,
@@ -71,7 +75,7 @@ export function buildSchedules(db: Awaited<ReturnType<typeof schedulesDb>>) {
   );
   const settle = new ScheduleSettleService(
     db.em,
-    new AgentEventBus(),
+    bus,
     db.runDao,
     db.itemDao,
     adapters,
@@ -87,6 +91,7 @@ export function buildSchedules(db: Awaited<ReturnType<typeof schedulesDb>>) {
     live,
     approvalRuns,
     archive,
+    bus,
     startProjectRun,
     schedules,
     runs,

@@ -145,6 +145,7 @@ function teamNote(seq: number, text: string): TeamNote {
     createdAt: '2026-10-26T09:00:00.000Z',
     supersedes: null,
     supersededBy: null,
+    settled: null,
   };
 }
 

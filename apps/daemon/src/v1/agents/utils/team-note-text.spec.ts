@@ -15,6 +15,7 @@ function note(seq: number, text: string): TeamNoteEntry {
     createdAt: '2026-12-06T10:00:00.000Z',
     supersedes: null,
     supersededBy: null,
+    settled: null,
     author: 'Thanos · QA',
   };
 }
@@ -35,6 +36,9 @@ function outcome(
     unread: notes.length + olderRemaining,
     unreadOnly: true,
     seenLeftOut: 0,
+    hidden: { replaced: 0, settled: 0 },
+    matched: null,
+    sheet: null,
     ...task,
   };
 }

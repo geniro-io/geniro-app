@@ -214,12 +214,7 @@ export class TeamInstructionReviewService {
     if (!picked.ok) {
       return unavailable(picked.message);
     }
-    const edited = editTeam(
-      library.team,
-      picked.edits,
-      ANALYSIS_EDIT_COPY,
-      false,
-    );
+    const edited = editTeam(library.team, picked.edits, ANALYSIS_EDIT_COPY);
     return edited.ok
       ? {
           textChange: this.textChange(
@@ -248,7 +243,7 @@ export class TeamInstructionReviewService {
           `NOT_ENGLISH — ${label}: team instructions are written in English, and this would write "${foreign}": send the same rule in English, a literal phrase in quotes or backticks excepted`,
         );
       }
-      const edited = editTeam(team, variant.edits, ANALYSIS_EDIT_COPY, false);
+      const edited = editTeam(team, variant.edits, ANALYSIS_EDIT_COPY);
       if (!edited.ok) {
         problems.push(`${label}: ${edited.error} — ${edited.message}`);
         continue;
@@ -410,7 +405,6 @@ function clashOf(
     team,
     [...first.edits, ...second.edits],
     ANALYSIS_EDIT_COPY,
-    false,
   );
   return both.ok ? null : both.message;
 }

@@ -21,6 +21,7 @@ import { AvatarStoreService } from './services/avatar-store.service';
 import { CallBroker } from './services/call-broker.service';
 import { CapabilitiesService } from './services/capabilities.service';
 import { ChatTeamService } from './services/chat-team.service';
+import { CliProfilesService } from './services/cli-profiles.service';
 import { FreshSessionBaseService } from './services/fresh-session-base.service';
 import { HostWakeGraphDelivery } from './services/host-wake-graph-delivery.service';
 import { InstructionSizesService } from './services/instruction-sizes.service';
@@ -144,6 +145,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     TeamCardsService,
     ChatTeamService,
     TeamHealthService,
+    CliProfilesService,
   ],
   // `TeamExecutorService` is exported for `TasksModule`, whose cards may name
   // a team instead of an agent — the team twin of the `ChatService` export
@@ -179,6 +181,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     TeamProposalService,
     TeamCardsService,
     ChatTeamService,
+    CliProfilesService,
   ],
 })
 export class TeamsModule implements OnModuleInit {

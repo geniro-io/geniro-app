@@ -22,6 +22,8 @@ export interface TeamNoteFilters {
   narrowed: boolean;
   passes: (note: TeamNote) => boolean;
   toggle: (value: string) => void;
+  /** Narrow to one subject by its label, or let it go. */
+  toggleSubject: (label: string) => void;
   clear: () => void;
 }
 
@@ -44,8 +46,14 @@ export function useTeamNoteFilters(
     [notes, agentName],
   );
   const subjects = useMemo(
-    () => [...new Set(subjectLabels.values())],
-    [subjectLabels],
+    () => [
+      ...new Set(
+        notes.flatMap(({ subject }) =>
+          subject === null ? [] : [subjectLabels.get(subject) ?? subject],
+        ),
+      ),
+    ],
+    [notes, subjectLabels],
   );
   const kinds = useMemo(
     () => TEAM_NOTE_KINDS.filter((kind) => notes.some((n) => n.kind === kind)),
@@ -85,6 +93,7 @@ export function useTeamNoteFilters(
         setPickedAuthors((was) => flip(was, name));
       }
     },
+    toggleSubject: (label) => setPickedSubjects((was) => flip(was, label)),
     clear: () => {
       setPickedKinds(new Set());
       setPickedSubjects(new Set());

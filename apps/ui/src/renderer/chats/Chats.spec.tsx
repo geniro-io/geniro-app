@@ -635,6 +635,7 @@ function makeClient(): {
     },
     onPluginsChanged: () => () => undefined,
     onMcpRegistryChanged: () => () => undefined,
+    onPullRequestStandingsChanged: () => () => undefined,
     onSignInsChanged: (l: () => void) => {
       signInsChangedListeners.add(l);
       return () => {
@@ -1303,7 +1304,7 @@ beforeEach(() => {
     );
   api.updateChatSettings.mockReset();
   api.readRunArtifacts.mockReset().mockResolvedValue({ artifacts: [] });
-  api.readRunTeamNotes.mockReset().mockResolvedValue({ notes: [] });
+  api.readRunTeamNotes.mockReset().mockResolvedValue({ notes: [], sheet: [] });
   sharesApi.listShares.mockReset().mockResolvedValue({ shares: [] });
   api.readRunOutcomes.mockReset().mockResolvedValue({ pullRequests: [] });
   api.listWaitingMessages.mockReset().mockResolvedValue([]);
@@ -4638,6 +4639,49 @@ describe('Chats — the system notifications a thread earns', () => {
       ...container.querySelectorAll<HTMLElement>('li[draggable="true"]'),
     ].find((row) => row.querySelector('[aria-current="true"]'));
     expect(active?.textContent).toContain('Second chat');
+  });
+});
+
+describe('Chats — the shelf’s pull requests', () => {
+  it('opens the side panel on its Pull requests tab from Show in the panel', async () => {
+    api.listChats.mockResolvedValue([
+      {
+        ...run1,
+        status: 'completed',
+        pullRequests: [87, 88].map((number) => ({
+          owner: 'acme',
+          repo: 'platform',
+          number,
+          url: `https://github.com/acme/platform/pull/${number}`,
+          seq: number,
+          opened: true,
+        })),
+      },
+    ]);
+    const container = await mount(makeClient().client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="thread-pull-requests"] button',
+        )!
+        .click();
+    });
+    expect(
+      container.querySelector('[data-slot="thread-inspector"]'),
+    ).toBeNull();
+
+    await act(async () => {
+      [...document.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Show in the panel')!
+        .click();
+    });
+
+    expect(
+      container.querySelector(
+        '[data-slot="thread-inspector"] [data-slot="thread-inspector-tab"][data-tab="pulls"]',
+      ),
+    ).not.toBeNull();
   });
 });
 
@@ -9789,9 +9833,11 @@ describe('Chats — opening a team run reads its whole-run lists once', () => {
           subject: null,
           supersedes: null,
           supersededBy: null,
+          settled: null,
           createdAt: '2026-08-01T10:00:00.000Z',
         },
       ],
+      sheet: [],
     });
     const { client } = makeClient();
     setInspectorOpen('w9', true);

@@ -1257,7 +1257,14 @@ export function parseTeamsChanged(data: unknown): TeamsChangedEvent | null {
 
 /** What a schedule write was. */
 export type ScheduleChangeReason =
-  'saved' | 'deleted' | 'fired' | 'skipped' | 'missed' | 'paused' | 'settled';
+  | 'saved'
+  | 'deleted'
+  | 'fired'
+  | 'skipped'
+  | 'missed'
+  | 'paused'
+  | 'settled'
+  | 'busy';
 
 const SCHEDULE_CHANGE_REASONS: readonly string[] = [
   'saved',
@@ -1267,9 +1274,10 @@ const SCHEDULE_CHANGE_REASONS: readonly string[] = [
   'missed',
   'paused',
   'settled',
+  'busy',
 ];
 
-/** One schedule written, fired, skipped, missed, paused or settled; null id = many. */
+/** One schedule written, fired, skipped, missed, paused, settled or newly (un)busy; null id = many. */
 export interface SchedulesChangedEvent {
   scheduleId: string | null;
   reason: ScheduleChangeReason;
@@ -1742,6 +1750,7 @@ export class DaemonClient {
   private readonly runsChangedListeners = new Set<(runs: RunDto[]) => void>();
   private readonly groupsChangedListeners = new Set<() => void>();
   private readonly signInsChangedListeners = new Set<() => void>();
+  private readonly standingsChangedListeners = new Set<() => void>();
   private readonly resourceAlertsChangedListeners = new Set<() => void>();
   private readonly taskChangedListeners = new Set<
     (event: TaskChangedEvent) => void
@@ -1980,6 +1989,13 @@ export class DaemonClient {
         // TWIN PARSER of `notifications.gateway.ts`'s `sign_ins_changed`
         // emit: no payload — the listener re-reads the sign-ins it needs.
         for (const listener of this.signInsChangedListeners) {
+          listener();
+        }
+      }
+      if (event === 'pull_request_standings_changed') {
+        // TWIN PARSER of `notifications.gateway.ts`'s emit: no payload — the
+        // listener re-reads what it draws from them.
+        for (const listener of this.standingsChangedListeners) {
           listener();
         }
       }
@@ -2253,6 +2269,14 @@ export class DaemonClient {
     this.signInsChangedListeners.add(listener);
     return () => {
       this.signInsChangedListeners.delete(listener);
+    };
+  }
+
+  /** Subscribe to changes in where the team threads' pull requests stand on their hosts. */
+  onPullRequestStandingsChanged(listener: () => void): () => void {
+    this.standingsChangedListeners.add(listener);
+    return () => {
+      this.standingsChangedListeners.delete(listener);
     };
   }
 

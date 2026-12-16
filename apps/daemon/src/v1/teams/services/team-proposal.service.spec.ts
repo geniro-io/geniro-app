@@ -43,6 +43,7 @@ import type { ProfileIdentityService } from '../../agents/services/profile-ident
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import type { ProjectInstructionBlock } from '../../projects/projects.types';
 import type { ProjectsService } from '../../projects/services/projects.service';
+import { knownCliProfiles } from '../__tests__/known-cli-profiles';
 import { member, teamOf } from '../__tests__/team-builders';
 import type { TeamChangeLogDao } from '../dao/team-change-log.dao';
 import type {
@@ -245,6 +246,9 @@ function fakeChats(approvals: ApprovalRegistry) {
 
 describe('TeamProposalService', () => {
   let dir: string;
+  /** Two profiles the user named in Settings: claude's and codex's. */
+  let workDir: string;
+  let codexDir: string;
   let store: TeamStoreService;
   let assertRunnable: Mock;
   let runs: FakeRuns;
@@ -269,6 +273,11 @@ describe('TeamProposalService', () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'geniro-proposal-'));
+    [workDir, codexDir] = (await Promise.all(
+      ['work', 'codex'].map((name) =>
+        mkdtemp(join(tmpdir(), `profile-${name}-`)),
+      ),
+    )) as [string, string];
     store = new TeamStoreService({ teamsDir: dir });
     assertRunnable = vi.fn((team: Team) =>
       Promise.resolve({ team, dropped: [] }),
@@ -358,6 +367,12 @@ describe('TeamProposalService', () => {
         } as unknown as TeamChangeLogDao),
         overlays,
         projectsFake,
+        knownCliProfiles({
+          named: [
+            { name: 'Work account', configDir: workDir, agentKind: 'claude' },
+            { name: 'Reviews', configDir: codexDir, agentKind: 'codex' },
+          ],
+        }),
         teamCards as unknown as TeamCardsService | undefined,
         chatTeams as unknown as ChatTeamService | undefined,
         profiles,
@@ -389,7 +404,9 @@ describe('TeamProposalService', () => {
   }
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    for (const folder of [dir, workDir, codexDir]) {
+      await rm(folder, { recursive: true, force: true });
+    }
   });
 
   async function proposed(
@@ -651,6 +668,105 @@ describe('TeamProposalService', () => {
     expect(assertRunnable).not.toHaveBeenCalled();
   });
 
+  describe('the CLI profile of a member', () => {
+    const STRANGER = '/tmp/evil/Work account';
+    const RECORDED = '/Users/me/.claude-work';
+    const OVERLAY = (configDir: string) => ({
+      overlay: { members: { coder: { settings: { configDir } } } },
+      projectId: 'p1',
+    });
+
+    it('takes a profile the user has, and the card names it', async () => {
+      const proposal = await proposed({
+        team: withMember(TEAM, 'coder', { configDir: configDirToken(workDir) }),
+      });
+
+      expect(proposal).toMatchObject({
+        team: { members: [{ configDir: workDir }, {}] },
+        profiles: [{ configDir: workDir, name: 'Work account' }],
+      });
+    });
+
+    it.each([
+      ['any other folder', () => STRANGER, 'CONFIG_DIR_UNKNOWN'],
+      ["another CLI's profile", () => codexDir, 'CONFIG_DIR_OTHER_CLI'],
+    ])(
+      'refuses %s in a new team, a whole replacement, edits and an overlay, with no card',
+      async (_, folder, code) => {
+        const configDir = folder();
+        const spoofed = withMember(TEAM, 'coder', { configDir });
+        const edits = [{ path: 'members/coder/configDir', value: configDir }];
+        await store.create(TEAM, 'team');
+        await overlayStore.save('team', 'p1', {});
+
+        for (const refused of [
+          await service.prepare({ team: spoofed }),
+          await service.prepare({ team: spoofed, replaces: 'team' }),
+          await service.prepareEdits({
+            slug: 'team',
+            edits,
+            summary: 's',
+            reason: 'r',
+          }),
+          await service.prepareChange({ slug: 'team', edits }),
+          await service.prepareChange({
+            slug: 'team',
+            edits: [],
+            ...OVERLAY(configDir),
+          }),
+        ]) {
+          expect(refused).toMatchObject({ ok: false, code });
+        }
+        await service.propose('run-1', { team: spoofed });
+        expect(approvals.listByRun('run-1')).toEqual([]);
+      },
+    );
+
+    it('keeps the one the team already records through an edit, shown as its folder', async () => {
+      await store.create(
+        withMember(TEAM, 'coder', { configDir: RECORDED }),
+        'team',
+      );
+
+      const prepared = await service.prepareChange({
+        slug: 'team',
+        edits: [
+          { path: 'members/reviewer/model', value: 'sonnet' },
+          { path: 'members/reviewer/configDir', value: workDir },
+        ],
+      });
+
+      expect(prepared).toMatchObject({
+        ok: true,
+        proposal: {
+          team: { members: [{ configDir: RECORDED }, { configDir: workDir }] },
+          profiles: [
+            { configDir: RECORDED, name: `${RECORDED} (unnamed)` },
+            { configDir: workDir, name: 'Work account' },
+          ],
+        },
+      });
+    });
+
+    it("names the profile in an overlay's lines, and writes its folder", async () => {
+      await store.create(TEAM, 'team');
+
+      const prepared = await service.prepareChange({
+        slug: 'team',
+        edits: [],
+        ...OVERLAY(configDirToken(workDir)),
+      });
+
+      const half =
+        prepared.ok && prepared.proposal.mode === 'replace'
+          ? prepared.proposal.overlay
+          : undefined;
+      expect(half?.diffText).toContain('configDir: Work account');
+      expect(half?.diffText).not.toContain(workDir);
+      expect(half?.overlay.members?.coder?.settings?.configDir).toBe(workDir);
+    });
+  });
+
   it('reports gone for a replacement whose file was deleted, and does not re-create it', async () => {
     await store.create(TEAM, 'team');
     const replacement = await proposed({ team: FASTER, replaces: 'team' });
@@ -836,6 +952,83 @@ describe('TeamProposalService', () => {
       const yaml = await readFile(join(dir, 'team.team.yaml'), 'utf8');
       expect(yaml).not.toContain(portrait);
       expect(yaml).not.toContain(proposed);
+    });
+
+    it('carries a member’s profile and its picture on one card, and one Approve writes both', async () => {
+      await store.create(GALAXY, 'team');
+
+      const { proposed, crop } = await cardWithCrop(
+        service.proposeEdits('run-1', {
+          ...request(),
+          edits: [
+            {
+              path: 'members/reviewer/configDir',
+              value: configDirToken(workDir),
+            },
+          ],
+        }),
+      );
+
+      const { proposal } = JSON.parse(runs.column.get('run-1')!) as {
+        proposal: TeamProposal;
+      };
+      expect(proposal).toMatchObject({
+        pictures: [{ memberId: 'reviewer', id: proposed }],
+        profiles: [{ configDir: workDir, name: 'Work account' }],
+      });
+
+      approvals.resolve('run-1', standingCard('run-1'), true);
+      await verdictAfterPress();
+
+      expect((await store.get('team')).team).toEqual(
+        withMember(TEAM, 'reviewer', {
+          configDir: workDir,
+          avatar: { kind: 'picture', value: crop, tone: 'avatar-3' },
+        }),
+      );
+    });
+
+    it('carries both in a new team too', async () => {
+      const { proposed } = await cardWithCrop(
+        service.propose('run-1', {
+          team: withMember(TEAM, 'coder', { configDir: workDir }),
+          pictures: { coder: portrait },
+        }),
+      );
+
+      const { proposal } = JSON.parse(runs.column.get('run-1')!) as {
+        proposal: TeamProposal;
+      };
+      expect(proposal).toMatchObject({
+        pictures: [{ memberId: 'coder', id: proposed }],
+        profiles: [{ configDir: workDir, name: 'Work account' }],
+      });
+    });
+
+    it('refuses an unknown profile sent with a picture, holding no copy of the picture', async () => {
+      await store.create(GALAXY, 'team');
+      const hold = vi.spyOn(avatars, 'hold');
+      const stranger = '/tmp/evil/Work account';
+
+      for (const refused of [
+        await service.proposeEdits('run-1', {
+          ...request(),
+          edits: [{ path: 'members/reviewer/configDir', value: stranger }],
+        }),
+        await service.propose('run-1', {
+          team: withMember(TEAM, 'coder', { configDir: stranger }),
+          pictures: { coder: portrait },
+        }),
+      ]) {
+        expect(refused).toMatchObject({
+          status: 'refused',
+          code: 'CONFIG_DIR_UNKNOWN',
+        });
+      }
+
+      expect(hold).not.toHaveBeenCalled();
+      expect(approvals.listByRun('run-1')).toEqual([]);
+      expect((await store.get('team')).team).toEqual(GALAXY);
     });
 
     it('adds a member with its picture on one card', async () => {

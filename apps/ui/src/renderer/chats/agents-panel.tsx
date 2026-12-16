@@ -1949,7 +1949,7 @@ export function ThreadPullRequestsSection({
     false,
   );
   return (
-    <InspectorSection label="Pull requests" count={results.length}>
+    <section aria-label="Pull requests" className="flex shrink-0 flex-col">
       {open.length > 0 ? (
         <ThreadPullRequestList
           results={open}
@@ -1978,7 +1978,7 @@ export function ThreadPullRequestsSection({
           ) : null}
         </>
       ) : null}
-    </InspectorSection>
+    </section>
   );
 }
 

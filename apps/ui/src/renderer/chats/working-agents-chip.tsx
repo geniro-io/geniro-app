@@ -12,6 +12,7 @@ import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import type { DaemonClient } from '../daemon-client';
 import { plainMarkdownText } from './brief-text';
+import { LatestToolLine } from './call-expanded';
 import {
   ConversationWorkChips,
   type ConversationWorkSource,
@@ -122,14 +123,16 @@ function RecentMessages({
   api: Pick<ChatsApi, 'listCallMessages'>;
   client: Pick<DaemonClient, 'onItem' | 'onReconnect'>;
 }): React.JSX.Element {
-  const { messages, loading, failed, retry } = useRecentCallMessages({
-    api,
-    client,
-    runId,
-    callId: row.callId,
-    callIds: row.callIds,
-  });
-  if (failed && messages.length === 0) {
+  const { messages, latestTool, loading, failed, retry } =
+    useRecentCallMessages({
+      api,
+      client,
+      runId,
+      callId: row.callId,
+      callIds: row.callIds,
+    });
+  const nothingHeld = messages.length === 0 && latestTool === null;
+  if (failed && nothingHeld) {
     return (
       <LoadFailed
         layout="inline"
@@ -139,7 +142,7 @@ function RecentMessages({
       />
     );
   }
-  if (loading && messages.length === 0) {
+  if (loading && nothingHeld) {
     return (
       <div
         role="status"
@@ -152,7 +155,7 @@ function RecentMessages({
   }
   return (
     <div data-slot="working-agent-messages" className="flex flex-col gap-3">
-      {messages.length === 0 ? (
+      {nothingHeld ? (
         <p className="m-0 text-[11px] text-muted-foreground">
           No messages yet.
         </p>
@@ -185,6 +188,7 @@ function RecentMessages({
           </div>
         );
       })}
+      {latestTool === null ? null : <LatestToolLine item={latestTool} />}
     </div>
   );
 }

@@ -24,12 +24,20 @@ import {
   type PlanPress,
 } from './context-panel';
 
-/**
- * The fraction at which the ring turns amber and the auto-compact note appears.
- * Below it the ring is neutral: colour is kept for what needs the user, and a
- * window that is filling up is not a failure, so it never turns red.
- */
-const NEAR_LIMIT_AT = 0.9;
+const FILLING_FROM_PERCENT = 70;
+const NEARLY_FULL_FROM_PERCENT = 90;
+
+function contextPercent(fraction: number): number {
+  return Math.round(fraction * 100);
+}
+
+function contextTone(percent: number): string | null {
+  return percent >= NEARLY_FULL_FROM_PERCENT
+    ? 'text-destructive'
+    : percent >= FILLING_FROM_PERCENT
+      ? 'text-attention'
+      : null;
+}
 
 /**
  * How often an OPEN readout re-reads while the agent is working.
@@ -146,7 +154,8 @@ function MeterReadout({
           keeps the previous breakdown on screen (`ContextPanel`). The summary
           is the whole content only where no breakdown is coming — no loader,
           no run, a CLI with none to give, or a fetch that failed. */}
-      {metrics === null || (!metrics.loading && !metrics.data?.context)
+      {metrics === null ||
+      (!metrics.data?.context && (!metrics.loading || metrics.error !== null))
         ? children
         : null}
       {metrics ? (
@@ -272,6 +281,9 @@ export function useChatMetrics(
   // The request still out, so a live tick never drops an answer on its way:
   // codex can take longer than LIVE_REREAD_MS to answer.
   const inFlight = useRef<object | null>(null);
+  // Set by the live timer: a tick must not put the loader back over a first
+  // read that failed, or an unanswering daemon reads as loading for good.
+  const ticked = useRef(false);
   const requestRefresh = useLatestCallback((pending: PendingRefresh) => {
     refreshPending.current = pending;
     setNonce((value) => value + 1);
@@ -302,6 +314,7 @@ export function useChatMetrics(
     }
     const timer = setInterval(() => {
       if (inFlight.current === null) {
+        ticked.current = true;
         setNonce((value) => value + 1);
       }
     }, LIVE_REREAD_MS);
@@ -328,12 +341,19 @@ export function useChatMetrics(
     const pressed = press !== null ? 1 : 0;
     refreshPending.current = null;
     carriedPress.current = null;
+    const keepsFailure = ticked.current && !refreshing;
+    ticked.current = false;
     setState((previous) =>
       // Re-reading the SAME chat keeps what is already on screen, so a refetch
       // costs no blank panel. A DIFFERENT chat keeps nothing: those figures
       // describe a conversation the user has left.
       previous.target === target
-        ? { ...previous, loading: true, error: null }
+        ? {
+            ...previous,
+            loading: true,
+            error:
+              keepsFailure && previous.data === null ? previous.error : null,
+          }
         : { target, ...NO_READING, loading: true },
     );
     const request = {};
@@ -705,7 +725,8 @@ export function ContextMeter({
   }
 
   const fraction = contextTokens / windowTokens;
-  const percent = Math.round(fraction * 100);
+  const percent = contextPercent(fraction);
+  const tone = contextTone(percent);
   return (
     <MeterReadout
       side={side}
@@ -740,17 +761,14 @@ export function ContextMeter({
             size={14}
             // No `label`: the button around it already carries the reading as its
             // accessible name.
-            className={cn(
-              'shrink-0',
-              fraction >= NEAR_LIMIT_AT ? 'text-attention' : 'text-primary',
-            )}
+            className={cn('shrink-0', tone ?? 'text-primary')}
           />
           {withFigures ? (
             <span
               className={cn(
                 'tabular-nums whitespace-nowrap',
                 withFigures && 'min-w-0 truncate',
-                fraction >= NEAR_LIMIT_AT ? 'text-attention' : 'text-hint',
+                tone ?? 'text-hint',
               )}>
               {markContextEstimate(
                 `${formatTokens(contextTokens)} / ${formatTokens(windowTokens)}`,
@@ -777,8 +795,8 @@ export function ContextMeter({
 
 /**
  * The note under the composer once the window nears its limit: the percentage
- * the run compacts at, and what compacting does. Null while the ring is neutral
- * or when the run does not compact automatically.
+ * the run compacts at, and what compacting does. Null until the ring is red, or
+ * when the run does not compact automatically.
  */
 export function AutoCompactHint({
   fraction,
@@ -787,7 +805,10 @@ export function AutoCompactHint({
   fraction: number;
   autoCompactPercent: number | null;
 }): React.JSX.Element | null {
-  if (fraction < NEAR_LIMIT_AT || autoCompactPercent === null) {
+  if (
+    contextPercent(fraction) < NEARLY_FULL_FROM_PERCENT ||
+    autoCompactPercent === null
+  ) {
     return null;
   }
   return (

@@ -1,22 +1,40 @@
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 
 import { RunDao } from '../../agents/dao/run.dao';
+import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ChatService } from '../../agents/services/chat.service';
 import { RunLiveWork } from '../../agents/services/run-live-work.service';
 import type { Run } from '../../runs/entity/run.entity';
 import { isTerminalRunStatus } from '../../runs/runs.types';
 import { ScheduleFireDao } from '../dao/schedule-fire.dao';
-import { SCHEDULE_KEPT_CHATS } from '../schedules.types';
+import {
+  SCHEDULE_KEPT_CHATS,
+  type ScheduleBusy,
+  type ScheduleWire,
+} from '../schedules.types';
+import { ScheduleEventBus } from './schedule-events.bus';
+
+type ChatHold = Exclude<ScheduleBusy, 'starting'>;
+
+type BusyWire = Pick<ScheduleWire, 'busy' | 'busyRun'>;
 
 /**
  * What a schedule asks of the chats it opened: whether the last one is still
  * at work, and which old ones to put away.
  */
 @Injectable()
-export class ScheduleRunsService {
+export class ScheduleRunsService implements OnModuleInit {
   private readonly logger = new Logger(ScheduleRunsService.name);
+  /** Schedules whose claimed fire is being turned into a chat right now. */
+  private readonly starting = new Set<string>();
+  /** Every `busy` a reader was given of a schedule, and the chat it came from. */
+  private readonly told = new Map<
+    string,
+    { runId: string; answers: Set<ScheduleBusy | null> }
+  >();
+  private readonly rechecks = new Set<string>();
 
   constructor(
     private readonly em: EntityManager,
@@ -25,21 +43,23 @@ export class ScheduleRunsService {
     private readonly approvals: ApprovalRegistry,
     private readonly liveWork: RunLiveWork,
     private readonly chats: ChatService,
+    private readonly bus: AgentEventBus,
+    private readonly events: ScheduleEventBus,
   ) {}
 
-  /**
-   * Whether a run is still working or waiting on the user: not settled, still
-   * holding work outside a turn, or holding a question or an approval nobody
-   * has answered. `RunStatus` has no waiting value, so the waiting halves are
-   * asked of the row and the registry.
-   */
-  isBusy(run: Run): boolean {
-    return (
-      !isTerminalRunStatus(run.status) ||
-      this.liveWork.heldBy(run.id) !== null ||
-      run.pendingQuestion !== null ||
-      this.approvals.listByRun(run.id).length > 0
-    );
+  onModuleInit(): void {
+    this.liveWork.changes().subscribe((runId) => this.recheck(runId));
+    this.bus.allDeleted().subscribe((runId) => this.recheck(runId));
+    this.bus.allChanged().subscribe((runs) => {
+      for (const run of runs) {
+        this.recheck(run.id);
+      }
+    });
+  }
+
+  /** Whether a run is still working or waiting on the user. */
+  isBusy(run: Pick<Run, 'id' | 'status' | 'pendingQuestion'>): boolean {
+    return this.holdOf(run) !== null;
   }
 
   /** Whether the chat a schedule opened last is still at work. */
@@ -47,12 +67,117 @@ export class ScheduleRunsService {
     scheduleId: string,
     em: EntityManager = this.em.fork(),
   ): Promise<boolean> {
+    return (await this.previousRun(scheduleId, em)).hold !== null;
+  }
+
+  /**
+   * What holds the schedule's next run back, as a client draws it. A reader is
+   * told (`schedules_changed`) once the answer it was given stops being true.
+   */
+  async busyOf(scheduleId: string): Promise<BusyWire> {
+    const { runId, busy, busyRun } = await this.readBusy(scheduleId);
+    const entry = this.told.get(scheduleId);
+    if (runId === null) {
+      this.told.delete(scheduleId);
+    } else if (entry?.runId === runId) {
+      entry.answers.add(busy);
+    } else {
+      this.told.set(scheduleId, { runId, answers: new Set([busy]) });
+    }
+    return { busy, busyRun };
+  }
+
+  /** Run the start of a schedule's claimed fire, busy from its first write to its last. */
+  async whileStarting<T>(
+    scheduleId: string,
+    start: () => Promise<T>,
+  ): Promise<T> {
+    this.starting.add(scheduleId);
+    try {
+      return await start();
+    } finally {
+      this.starting.delete(scheduleId);
+    }
+  }
+
+  /**
+   * The one rule behind a skipped fire, a refused Run now and `Schedule.busy`.
+   * `RunStatus` has no waiting value, so waiting is asked of the row and the
+   * registry.
+   */
+  private holdOf(
+    run: Pick<Run, 'id' | 'status' | 'pendingQuestion'>,
+  ): ChatHold | null {
+    if (
+      run.pendingQuestion !== null ||
+      this.approvals.listByRun(run.id).length > 0
+    ) {
+      return 'waiting';
+    }
+    return !isTerminalRunStatus(run.status) ||
+      this.liveWork.heldBy(run.id) !== null
+      ? 'working'
+      : null;
+  }
+
+  private async previousRun(
+    scheduleId: string,
+    em: EntityManager,
+  ): Promise<{ last: BusyWire['busyRun']; hold: ChatHold | null }> {
     const fire = await this.fireDao.latestWithRun(scheduleId, em);
     if (fire === null || fire.runId === null) {
-      return false;
+      return { last: null, hold: null };
     }
-    const run = await this.runDao.getById(fire.runId, em);
-    return run !== null && run.archivedAt === null && this.isBusy(run);
+    const run = await this.runDao.holdFactsOf(fire.runId, em);
+    return {
+      last: { runId: fire.runId, at: fire.dueAt.toISOString() },
+      hold: run === null || run.archivedAt !== null ? null : this.holdOf(run),
+    };
+  }
+
+  private async readBusy(
+    scheduleId: string,
+  ): Promise<BusyWire & { runId: string | null }> {
+    const em = this.em.fork();
+    const { last, hold } = await this.previousRun(scheduleId, em);
+    const starting =
+      this.starting.has(scheduleId) ||
+      (await this.fireDao.claimedOf(scheduleId, em)) !== null;
+    return {
+      runId: last?.runId ?? null,
+      busy: starting ? 'starting' : hold,
+      busyRun: starting || hold === null ? null : last,
+    };
+  }
+
+  private recheck(runId: string): void {
+    for (const [scheduleId, entry] of this.told) {
+      if (entry.runId !== runId || this.rechecks.has(scheduleId)) {
+        continue;
+      }
+      this.rechecks.add(scheduleId);
+      // Past the writes an announce stands for: a card's column is cleared after its row.
+      setImmediate(() => {
+        this.rechecks.delete(scheduleId);
+        void this.announceChange(scheduleId).catch((error: unknown) => {
+          this.logger.warn(
+            `could not tell whether schedule ${scheduleId} is still busy: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
+      });
+    }
+  }
+
+  private async announceChange(scheduleId: string): Promise<void> {
+    const entry = this.told.get(scheduleId);
+    if (entry === undefined) {
+      return;
+    }
+    const { busy } = await this.readBusy(scheduleId);
+    if ([...entry.answers].some((told) => told !== busy)) {
+      entry.answers = new Set([busy]);
+      this.events.publish({ scheduleId, reason: 'busy' });
+    }
   }
 
   /**

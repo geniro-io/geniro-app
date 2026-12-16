@@ -6,8 +6,9 @@ import {
 
 import mikroOrmConfig from '../../../db/mikro-orm.config';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
-import { CLAUDE_CODE_MODE_CALL_ID_PREFIX } from '../../agents/adapters/claude/claude.const';
+import { ClaudeAdapter } from '../../agents/adapters/claude/claude.adapter';
 import { claudeToolCallMetric } from '../../agents/adapters/claude/utils/claude-mcp-tool-name.utils';
+import { CodexAdapter } from '../../agents/adapters/codex/codex.adapter';
 import { codexToolCallMetric } from '../../agents/adapters/codex/utils/codex-items.utils';
 import { cursorToolCallMetric } from '../../agents/adapters/cursor-acp/utils/cursor-tool-metric.utils';
 import type { ItemWire } from '../../agents/chat.types';
@@ -52,6 +53,12 @@ const METRICS: Record<
   grok: (name) => ({ tool: name, server: null }),
 };
 
+/** The CLIs with a code mode of their own, asked as the daemon asks them. */
+const CODE_MODE_ADAPTERS = {
+  claude: new ClaudeAdapter(),
+  codex: new CodexAdapter(),
+} as const;
+
 /** The ledger service over an in-memory database, with helpers to feed it rows. */
 export async function metricLedgerDb() {
   const orm = await MikroORM.init(
@@ -83,7 +90,8 @@ export async function metricLedgerDb() {
     toolCallMetric: (name: string, toolKind: string | null) =>
       METRICS[kind](name, toolKind),
     isCodeModeCall: (callId: string) =>
-      kind === 'claude' && callId.startsWith(CLAUDE_CODE_MODE_CALL_ID_PREFIX),
+      (kind === 'claude' || kind === 'codex') &&
+      CODE_MODE_ADAPTERS[kind].isCodeModeCall(callId),
   });
   const adapters = {
     for: adapterOf,

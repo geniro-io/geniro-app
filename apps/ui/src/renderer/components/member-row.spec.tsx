@@ -196,6 +196,21 @@ describe('MemberDisclosureRow', () => {
     ).toBe('Character: careful');
   });
 
+  it('wraps a long run line in its part of the row, so the name keeps its place', () => {
+    const host = mount(
+      <MemberDisclosureRow
+        avatar={null}
+        name="Mira"
+        run="claude · Profile ~/a/very/long/folder (unnamed)"
+      />,
+    );
+    const run = [...host.querySelectorAll('span')].find((span) =>
+      span.textContent?.startsWith('claude'),
+    )!;
+    expect(run.classList.contains('max-w-[60%]')).toBe(true);
+    expect(run.classList.contains('[overflow-wrap:anywhere]')).toBe(true);
+  });
+
   it('draws a gone row dimmed, with its name struck', () => {
     const host = mount(
       <MemberDisclosureRow avatar={null} name="Legacy bot" gone />,

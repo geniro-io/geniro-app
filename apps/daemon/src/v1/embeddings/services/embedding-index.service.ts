@@ -10,6 +10,7 @@ import {
   type ChatScore,
   type ChatSourceProvider,
   DEFAULT_EMBEDDING_CONFIG,
+  DOCUMENT_SOURCES,
   type DocumentSource,
   type DocumentSourceProvider,
   EMBEDDING_BATCH_TIMEOUT_MS,
@@ -38,7 +39,12 @@ import { kyselyOverNodeSqlite } from '../worker/node-sqlite-dialect';
 import { EmbeddingProcessService } from './embedding-process.service';
 
 const DOCUMENT_BATCH = 16;
-const DOCUMENT_SOURCES: readonly DocumentSource[] = ['memory', 'knowledge'];
+/** The switch in Settings → Search that covers a document source. */
+const SWITCH_OF: Record<DocumentSource, EmbeddingSource> = {
+  memory: 'memory',
+  knowledge: 'knowledge',
+  team_notes: 'chats',
+};
 const SLOTS: readonly ModelSlot[] = ['active', 'pending'];
 const RESUME_MARGIN_MS = 100;
 const SOURCE_WORDS: Record<EmbeddingSource, string> = {
@@ -247,11 +253,7 @@ export class EmbeddingIndexService implements OnApplicationShutdown {
   }
 
   enqueue(source: DocumentSource, sourceIds: readonly string[]): void {
-    if (
-      !this.enabled ||
-      !this.config.sources[source] ||
-      sourceIds.length === 0
-    ) {
+    if (!this.enabled || !this.reads(source) || sourceIds.length === 0) {
       return;
     }
     const queue = this.jobs.get(source);
@@ -318,7 +320,7 @@ export class EmbeddingIndexService implements OnApplicationShutdown {
   ): Promise<SourceScore[] | null> {
     if (
       !this.enabled ||
-      !this.config.sources[source] ||
+      !this.reads(source) ||
       (sourceIds !== null && sourceIds.length === 0)
     ) {
       return null;
@@ -625,12 +627,12 @@ export class EmbeddingIndexService implements OnApplicationShutdown {
   ): Promise<boolean> {
     for (const source of DOCUMENT_SOURCES) {
       const provider = this.documentProviders.get(source);
-      if (!provider || !this.config.sources[source]) {
+      if (!provider || !this.reads(source)) {
         continue;
       }
       if (!progress.backfilled.has(source)) {
         const inventory = await provider.inventory();
-        this.totals[source] = inventory.length;
+        this.setTotal(source, inventory.length);
         const missing = await this.process.request(
           { op: 'missing', source, slot, items: inventory },
           EMBEDDING_BATCH_TIMEOUT_MS,
@@ -912,9 +914,10 @@ export class EmbeddingIndexService implements OnApplicationShutdown {
     for (const source of DOCUMENT_SOURCES) {
       const provider = this.documentProviders.get(source);
       if (provider) {
-        this.totals[source] = this.config.sources[source]
-          ? (await provider.inventory()).length
-          : 0;
+        this.setTotal(
+          source,
+          this.reads(source) ? (await provider.inventory()).length : 0,
+        );
       }
     }
     if (this.chatProvider) {
@@ -932,7 +935,7 @@ export class EmbeddingIndexService implements OnApplicationShutdown {
     const documentsDone = DOCUMENT_SOURCES.every(
       (source) =>
         !this.documentProviders.has(source) ||
-        !this.config.sources[source] ||
+        !this.reads(source) ||
         progress.backfilled.has(source),
     );
     const chatsDone =
@@ -940,6 +943,17 @@ export class EmbeddingIndexService implements OnApplicationShutdown {
       !this.config.sources.chats ||
       progress.chatsDone;
     return documentsDone && chatsDone && this.backlog() === 0;
+  }
+
+  private reads(source: DocumentSource): boolean {
+    return this.config.sources[SWITCH_OF[source]];
+  }
+
+  /** Team notes have no count of their own on the Search page. */
+  private setTotal(source: DocumentSource, total: number): void {
+    if (source !== 'team_notes') {
+      this.totals[source] = total;
+    }
   }
 
   private backlog(): number {
@@ -1090,9 +1104,9 @@ export class EmbeddingIndexService implements OnApplicationShutdown {
   /** What a push changes at once in memory; the vectors it leaves out go in {@link purgeExcluded}, the next work's first step. */
   private applySources(): void {
     for (const source of DOCUMENT_SOURCES) {
-      if (!this.config.sources[source]) {
+      if (!this.reads(source)) {
         this.jobs.get(source)?.clear();
-        this.totals[source] = 0;
+        this.setTotal(source, 0);
         for (const slot of SLOTS) {
           this.progress[slot]?.backfilled.delete(source);
         }

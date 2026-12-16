@@ -252,6 +252,7 @@ export function WorkRow({
   detail,
   chips,
   figures,
+  figuresUnderState = false,
   state,
   actions,
   notice,
@@ -271,6 +272,11 @@ export function WorkRow({
    * take a line of their own under the title.
    */
   figures?: React.ReactNode;
+  /**
+   * On a desktop the figures and the state share a two-column grid: the
+   * figures' first line stands beside the state, a `col-span-2` line under both.
+   */
+  figuresUnderState?: boolean;
   state?: React.ReactNode;
   /** Buttons at the row's end, beside the state. Never with `fold`. */
   actions?: React.ReactNode;
@@ -343,6 +349,32 @@ export function WorkRow({
     fold === undefined
       ? actions !== undefined && actions !== null
       : jump !== null || Boolean(fold.headerAction);
+  const figuresCell = hasFigures ? (
+    <span
+      data-slot="work-row-figures"
+      className={cn(
+        'flex min-w-0 shrink-0 items-center gap-[8px] text-[12px] text-hint sm:self-start max-sm:order-3 max-sm:ml-auto max-sm:shrink',
+        figuresUnderState && 'sm:contents',
+      )}>
+      {figures}
+    </span>
+  ) : null;
+  const endsCell = hasEnds ? (
+    <span className="flex h-[1lh] shrink-0 items-center gap-[6px] self-start max-sm:order-1">
+      {ends}
+    </span>
+  ) : null;
+  const stateCell =
+    state === undefined || state === null ? null : (
+      <span
+        data-slot="work-row-state"
+        className={cn(
+          'flex h-[1lh] shrink-0 items-center self-start max-sm:order-1',
+          figuresUnderState && 'sm:col-start-2 sm:row-start-1',
+        )}>
+        {state}
+      </span>
+    );
   return (
     <div
       ref={fold?.rootRef}
@@ -373,24 +405,22 @@ export function WorkRow({
             {content}
           </button>
         )}
-        {hasFigures ? (
-          <span
-            data-slot="work-row-figures"
-            className="flex min-w-0 shrink-0 items-center gap-[8px] text-[12px] text-hint sm:self-start max-sm:order-3 max-sm:ml-auto max-sm:shrink">
-            {figures}
-          </span>
-        ) : null}
-        {hasEnds ? (
-          <span className="flex h-[1lh] shrink-0 items-center gap-[6px] self-start max-sm:order-1">
-            {ends}
-          </span>
-        ) : null}
-        {state === undefined || state === null ? null : (
-          <span
-            data-slot="work-row-state"
-            className="flex h-[1lh] shrink-0 items-center self-start max-sm:order-1">
-            {state}
-          </span>
+        {figuresUnderState ? (
+          <>
+            {endsCell}
+            <span
+              data-slot="work-row-aside"
+              className="grid shrink-0 grid-cols-[1fr_auto] gap-x-[12px] gap-y-[5px] self-start max-sm:contents">
+              {figuresCell}
+              {stateCell}
+            </span>
+          </>
+        ) : (
+          <>
+            {figuresCell}
+            {endsCell}
+            {stateCell}
+          </>
         )}
         {hasFigures ? <PhoneLineBreak className="max-sm:order-2" /> : null}
       </div>

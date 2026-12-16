@@ -33,7 +33,7 @@ import type {
  * names, so the row reader is the same for both.
  */
 const PULL_REQUEST_SELECTION =
-  'number title state isDraft headRefName headRefOid baseRefName isCrossRepository headRepositoryOwner { login } author { login } url updatedAt mergedAt additions deletions changedFiles commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { totalCount nodes { __typename ... on CheckRun { conclusion status } ... on StatusContext { state } } } } } } }';
+  'number title state isDraft headRefName headRefOid baseRefName isCrossRepository headRepositoryOwner { login } author { login } url updatedAt mergedAt closedAt additions deletions changedFiles commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { totalCount nodes { __typename ... on CheckRun { conclusion status } ... on StatusContext { state } } } } } } }';
 
 /**
  * GitHub's `StatusState`, which a head commit's rollup and a status context
@@ -202,6 +202,8 @@ function readPullRequestRow(entry: unknown): PullRequestInfo | null {
   }
   const mergedAt =
     state === 'merged' ? timeOrUndefined(row.mergedAt) : undefined;
+  const closedAt =
+    state === 'closed' ? timeOrUndefined(row.closedAt) : undefined;
   return {
     number: row.number,
     title: row.title,
@@ -217,6 +219,7 @@ function readPullRequestRow(entry: unknown): PullRequestInfo | null {
     // whatever gh put in the field. Left out rather than set to undefined, so
     // the key's absence is the whole of "no merge time".
     ...(mergedAt === undefined ? {} : { mergedAt }),
+    ...(closedAt === undefined ? {} : { closedAt }),
     // OPTIONAL, unlike everything above: a row that does not carry them is a
     // pull request without its size, never a row to drop. gh omits them on an
     // older version, so requiring them would make one gh upgrade the difference

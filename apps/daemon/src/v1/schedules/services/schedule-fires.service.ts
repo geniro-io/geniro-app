@@ -97,7 +97,18 @@ export class ScheduleFiresService {
     fireId: string,
     input: StartScheduleFireInput,
   ): Promise<ScheduleFireWire> {
-    return this.serialized(() => this.startNow(fireId, input));
+    return this.serialized(async () => {
+      const fire = await this.fireDao.read(fireId);
+      if (fire === null) {
+        throw new NotFoundException(
+          'SCHEDULE_FIRE_NOT_FOUND',
+          `no fire ${fireId}`,
+        );
+      }
+      return this.runs.whileStarting(fire.scheduleId, () =>
+        this.startNow(fire, input),
+      );
+    });
   }
 
   /** Main could not cut the fire's worktree: the fire fails and counts against the schedule. */
@@ -282,16 +293,10 @@ export class ScheduleFiresService {
   }
 
   private async startNow(
-    fireId: string,
+    fire: ScheduleFire,
     input: StartScheduleFireInput,
   ): Promise<ScheduleFireWire> {
-    const fire = await this.fireDao.read(fireId);
-    if (fire === null) {
-      throw new NotFoundException(
-        'SCHEDULE_FIRE_NOT_FOUND',
-        `no fire ${fireId}`,
-      );
-    }
+    const fireId = fire.id;
     if (
       !(await this.fireDao.transition(fireId, 'claimed', {
         state: 'started',

@@ -325,6 +325,19 @@ describe('a team the call named', () => {
     expect(line()).toBe('Saved commit-format in team dev — Commit format');
   });
 
+  it('ends a saved change that names no title at the team, with no dash after it', () => {
+    draw(
+      pair(
+        'knowledge_save',
+        { handle: 'commit-format', rev: 1, edits: [], team: 'dev' },
+        {
+          text: `Saved \`commit-format\` at rev 2. Agents read it now, marked unreviewed.${TEAM_LINE}`,
+        },
+      ),
+    );
+    expect(line()).toBe('Saved commit-format in team dev');
+  });
+
   it('names the team a refused save was meant for, with the reason', () => {
     draw(
       pair(

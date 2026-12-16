@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
-import { redactSecrets } from '../../diagnostics/utils/redact';
 import type { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
+import { redactSecrets } from '../../diagnostics/utils/redact';
 import type {
   KnowledgeCallScope,
   KnowledgeHit,

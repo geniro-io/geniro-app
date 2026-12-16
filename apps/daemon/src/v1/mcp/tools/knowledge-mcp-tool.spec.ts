@@ -12,13 +12,13 @@ import {
   ownPlacesOnly,
   projectChat,
 } from './__tests__/knowledge-tool-fixtures';
-import { KnowledgeReadTool } from './knowledge-read/knowledge-read.tool';
-import { KnowledgeSaveTool } from './knowledge-save/knowledge-save.tool';
-import { KnowledgeSearchTool } from './knowledge-search/knowledge-search.tool';
 import type {
   KnowledgeMcpTool,
   KnowledgeToolGates,
 } from './knowledge-mcp-tool';
+import { KnowledgeReadTool } from './knowledge-read/knowledge-read.tool';
+import { KnowledgeSaveTool } from './knowledge-save/knowledge-save.tool';
+import { KnowledgeSearchTool } from './knowledge-search/knowledge-search.tool';
 
 const OTHER: RunPlace = { projectId: 'p2', teamSlug: null };
 

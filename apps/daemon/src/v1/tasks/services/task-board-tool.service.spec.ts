@@ -45,8 +45,8 @@ import {
 import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { RunGroup } from '../../runs/entity/run-group.entity';
-import { TaskBoardBroker } from '../../teams/services/task-board.broker';
 import type { CliProfile } from '../../teams/services/cli-profiles.service';
+import { TaskBoardBroker } from '../../teams/services/task-board.broker';
 import type { TeamStoreService } from '../../teams/services/team-store.service';
 import { configDirToken } from '../../teams/utils/config-dir-redaction';
 import { fakeLiveWork } from '../__tests__/fake-live-work';

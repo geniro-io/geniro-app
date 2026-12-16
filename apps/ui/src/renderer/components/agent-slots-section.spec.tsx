@@ -57,7 +57,7 @@ afterEach(() => {
 });
 
 describe('AgentSlotsSection', () => {
-  it('counts busy slots against every autopilot slot, with the cards waiting', () => {
+  it('counts busy slots against the slots of the listed projects, with the cards waiting', () => {
     mount('longQueue');
 
     expect(all('agent-slots-figures')[0]?.textContent).toBe(
@@ -91,7 +91,7 @@ describe('AgentSlotsSection', () => {
 
     expect(all('agent-slots-project')).toHaveLength(0);
     expect(document.body.textContent).not.toContain('acme-web');
-    expect(all('agent-slots-figures')[0]?.textContent).toBe('0 of 5 busy');
+    expect(all('agent-slots-figures')).toHaveLength(0);
     expect(document.body.textContent).toContain('No slot is in use.');
     expect(all('kept-agents')).toHaveLength(1);
   });
@@ -144,6 +144,7 @@ describe('AgentSlotsSection', () => {
 
     expect(document.body.textContent).not.toContain('acme-api');
     expect(all('agent-slots-project')).toHaveLength(1);
+    expect(all('agent-slots-figures')[0]?.textContent).toBe('1 of 3 busy');
   });
 
   it('draws a project with autopilot off as its running threads, and no other', () => {

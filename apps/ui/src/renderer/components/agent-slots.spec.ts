@@ -142,7 +142,25 @@ describe('agentSlotsOf', () => {
       ['armed', 'armed'],
       ['manual', 'manual'],
     ]);
-    expect(slots).toMatchObject({ anyArmed: true, busy: 1, capacity: 4 });
+    expect(slots).toMatchObject({ anyArmed: true, busy: 1, capacity: 2 });
+  });
+
+  it('counts the panel figures over the projects it lists, and the glyph over every one', () => {
+    const slots = agentSlotsOf(
+      [project('web'), project('api')],
+      new Map([
+        ['web', queue('web', { active: [live('a')], waiting: 1 })],
+        ['api', queue('api', { waiting: 2 })],
+      ]),
+    );
+
+    expect(slots).toMatchObject({
+      busy: 1,
+      capacity: 2,
+      listedWaiting: 1,
+      waiting: 3,
+      tone: 'info',
+    });
   });
 
   it('takes the waiting count from the daemon, cards it will start included', () => {

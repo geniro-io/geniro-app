@@ -110,6 +110,27 @@ export const Reading: Story = {
   args: { data: null, loading: true },
 };
 
+/** More threads than the list shows: the rest behind Show all. */
+export const ManyThreads: Story = {
+  args: {
+    data: {
+      ...READING,
+      threads: Array.from({ length: 26 }, (_, index) => ({
+        runId: `run-${index + 1}`,
+        title: `Step ${index + 1} of the migration plan`,
+        agentKinds: ['claude' as const],
+        agents: 1,
+        detachedProcesses: 0,
+        figures: {
+          processes: 3,
+          cpuPercent: (index % 5) * 2.5,
+          rssBytes: (900 - index * 30) * MB,
+        },
+      })),
+    },
+  },
+};
+
 /** The agent slots above the division: busy slots, a long queue, kept agents over the limit. */
 export const WithAgentSlots: Story = {
   args: {

@@ -455,13 +455,15 @@ export const AgentSlotsSection = memo(function AgentSlotsSection({
         <RowText className="text-[12px] font-semibold text-foreground">
           Agent slots
         </RowText>
-        {slots.anyArmed ? (
+        {slots.capacity > 0 ? (
           <span
             data-slot="agent-slots-figures"
             className="ml-auto shrink-0 text-[11px] text-muted-foreground tabular-nums">
             <span className="font-semibold text-foreground">{slots.busy}</span>
             {` of ${slots.capacity} busy`}
-            {slots.waiting > 0 ? ` · ${slots.waiting} waiting` : null}
+            {slots.listedWaiting > 0
+              ? ` · ${slots.listedWaiting} waiting`
+              : null}
           </span>
         ) : null}
       </Row>

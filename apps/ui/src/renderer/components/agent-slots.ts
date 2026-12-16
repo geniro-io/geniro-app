@@ -41,13 +41,15 @@ export type SlotsEntry = ArmedSlots | ManualSlots;
 export type HeldTone = 'none' | 'info' | 'attention';
 
 export interface AgentSlots {
-  /** The projects holding a slot, a run started by hand, or cards a pause holds back; the figures below count every autopilot slot. */
+  /** The projects holding a slot, a run started by hand, or cards a pause holds back. */
   entries: readonly SlotsEntry[];
   /** Whether any project runs on autopilot — the only ones the figures count. */
   anyArmed: boolean;
-  /** Slots in use across armed projects, never past each one's cap. */
+  /** Slots in use across the listed autopilot projects, never past each one's cap. */
   busy: number;
   capacity: number;
+  /** Cards waiting in the listed projects; `waiting` counts every autopilot project, for the glyph. */
+  listedWaiting: number;
   waiting: number;
   tone: HeldTone;
 }
@@ -110,8 +112,7 @@ export function keptCells(
  * Projects whose queue is not read yet are left out, so they light nothing.
  * Autopilot projects come first, paused ones included, then projects with
  * a card started by hand. A project with nothing running is left out of
- * `entries`, unless a paused autopilot holds its waiting cards; its autopilot
- * slots count either way.
+ * `entries`, unless a paused autopilot holds its waiting cards.
  */
 export function agentSlotsOf(
   projects: readonly ProjectDto[],
@@ -150,17 +151,18 @@ export function agentSlotsOf(
   const holdsCards = (entry: ArmedSlots): boolean =>
     entry.paused !== null && entry.waiting > 0;
   const pausedHolding = armed.some(holdsCards);
+  const listed = armed.filter(
+    (entry) => entry.running.length > 0 || holdsCards(entry),
+  );
   return {
-    entries: [
-      ...armed.filter((entry) => entry.running.length > 0 || holdsCards(entry)),
-      ...manual,
-    ],
+    entries: [...listed, ...manual],
     anyArmed: armed.length > 0,
-    busy: armed.reduce(
+    busy: listed.reduce(
       (sum, entry) => sum + Math.min(entry.running.length, entry.cap),
       0,
     ),
-    capacity: armed.reduce((sum, entry) => sum + entry.cap, 0),
+    capacity: listed.reduce((sum, entry) => sum + entry.cap, 0),
+    listedWaiting: listed.reduce((sum, entry) => sum + entry.waiting, 0),
     waiting,
     tone: pausedHolding ? 'attention' : waiting > 0 ? 'info' : 'none',
   };

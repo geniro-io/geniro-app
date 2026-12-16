@@ -59,7 +59,12 @@ const EMOJI = [
   '☕',
 ] as const;
 
-/** The largest file the picker reads; it is scaled down before it is sent. */
+/**
+ * The largest file the picker reads; it is scaled down before it is sent.
+ *
+ * TWIN LIMIT: `MAX_UNCROPPED_AVATAR_BYTES` in
+ * `apps/daemon/src/v1/teams/teams.types.ts`.
+ */
 const MAX_PICKED_FILE_BYTES = 8 * 1024 * 1024;
 const PICTURE_EDGE = 256;
 const ACCEPTED = 'image/png,image/jpeg,image/webp,image/gif';
@@ -102,7 +107,12 @@ function decode(src: string): Promise<HTMLImageElement> {
  * only show `data:` images, so the file is read as one rather than a blob URL.
  */
 export async function squarePicture(file: File): Promise<string> {
-  const image = await decode(await readAsDataUrl(file));
+  return squareOfDataUrl(await readAsDataUrl(file));
+}
+
+/** {@link squarePicture} for a picture already read as a `data:` URL. */
+export async function squareOfDataUrl(src: string): Promise<string> {
+  const image = await decode(src);
   const crop = squareCropRect(image.naturalWidth, image.naturalHeight);
   const edge = Math.min(PICTURE_EDGE, crop.size);
   const canvas = document.createElement('canvas');

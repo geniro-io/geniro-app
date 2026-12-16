@@ -58,6 +58,7 @@ import {
 import { TEAM_BACKUP_DIR } from '../utils/team-backup';
 import type { TeamEdit } from '../utils/team-edits';
 import { teamVersionOf } from '../utils/team-version';
+import { AvatarStoreService } from './avatar-store.service';
 import type { ChatTeamService } from './chat-team.service';
 import type { TeamCardsService } from './team-cards.service';
 import { TeamChangeLogService } from './team-change-log.service';
@@ -96,6 +97,8 @@ class FakeRuns {
   readonly edits = new Map<string, string>();
   /** The runs that are team runs. */
   readonly teamRuns = new Set<string>();
+  /** The folder each chat works in, by run. */
+  readonly folders = new Map<string, string>();
   readonly writes: { runId: string; value: string | null }[] = [];
   /** Set by a test to watch what was on disk at the moment of a write. */
   onWrite: ((value: string | null) => void) | null = null;
@@ -108,11 +111,13 @@ class FakeRuns {
     pendingTeamProposal: string | null;
     editsTeamSlug: string | null;
     teamId: string | null;
+    cwd: string | null;
   }> {
     return Promise.resolve({
       pendingTeamProposal: this.column.get(id) ?? null,
       editsTeamSlug: this.edits.get(id) ?? null,
       teamId: this.teamRuns.has(id) ? 'team' : null,
+      cwd: this.folders.get(id) ?? null,
     });
   }
   setPendingTeamProposal(id: string, value: string | null): Promise<void> {
@@ -260,6 +265,7 @@ describe('TeamProposalService', () => {
   ) => TeamProposalService;
   let projectRows: Map<string, FakeProject>;
   let projectsFake: ProjectsService;
+  let avatars: AvatarStoreService;
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'geniro-proposal-'));
@@ -315,6 +321,10 @@ describe('TeamProposalService', () => {
       ],
     ]);
     projectsFake = fakeProjects(projectRows);
+    avatars = new AvatarStoreService({} as RunDao, {
+      root: join(dir, 'avatars'),
+      teamsDir: dir,
+    });
     build = (teamCards, chatTeams, profiles) =>
       new TeamProposalService(
         store,
@@ -351,6 +361,8 @@ describe('TeamProposalService', () => {
         teamCards as unknown as TeamCardsService | undefined,
         chatTeams as unknown as ChatTeamService | undefined,
         profiles,
+        undefined,
+        avatars,
       );
     service = build();
   });
@@ -746,6 +758,209 @@ describe('TeamProposalService', () => {
       const { outcome: verdict } = await verdictAfterPress();
       expect(verdict).toMatchObject({ kind: 'saved', slug: 'team' });
       expect((await store.get('team')).team).toEqual(FASTER);
+    });
+  });
+
+  describe('pictures an agent sends as files', () => {
+    const JPEG = Buffer.concat([
+      Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
+      Buffer.from('a wide portrait'),
+    ]);
+    const SQUARE = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.from('square'),
+    ]);
+    const GALAXY = withMember(TEAM, 'reviewer', {
+      avatar: { kind: 'emoji', value: '🌌', tone: 'avatar-3' },
+    });
+    let portrait: string;
+    const request = () => ({
+      slug: 'team',
+      edits: [] as TeamEdit[],
+      pictures: { reviewer: portrait } as Record<string, string>,
+      summary: 'A portrait for the reviewer',
+      reason: 'The user asked for this portrait.',
+    });
+
+    beforeEach(async () => {
+      portrait = join(dir, 'portrait.jpg');
+      await writeFile(portrait, JPEG);
+      runs.folders.set('run-1', dir);
+    });
+
+    /** Raise the card, then upload the square the approving window would cut. */
+    async function cardWithCrop(
+      raise: Promise<Awaited<ReturnType<TeamProposalService['proposeEdits']>>>,
+    ): Promise<{ proposed: string; crop: string }> {
+      const outcome = await raise;
+      if (outcome.status !== 'shown') {
+        throw new Error(`refused: ${outcome.code} ${outcome.message}`);
+      }
+      const proposed = outcome.proposal.pictures![0]!.id;
+      return { proposed, crop: await avatars.save(SQUARE, proposed) };
+    }
+
+    it('cards the held picture, then saves only its crop’s id on Approve, every other field as it was', async () => {
+      await store.create(GALAXY, 'team');
+
+      const { proposed, crop } = await cardWithCrop(
+        service.proposeEdits('run-1', request()),
+      );
+
+      const { proposal } = JSON.parse(runs.column.get('run-1')!) as {
+        proposal: TeamProposal;
+      };
+      expect(proposal.pictures).toEqual([
+        { memberId: 'reviewer', id: proposed },
+      ]);
+      expect(proposal.team).toEqual(
+        withMember(TEAM, 'reviewer', {
+          avatar: { kind: 'picture', value: proposed, tone: 'avatar-3' },
+        }),
+      );
+      expect(runs.column.get('run-1')).not.toContain(portrait);
+      expect((await store.get('team')).team).toEqual(GALAXY);
+
+      approvals.resolve('run-1', standingCard('run-1'), true);
+
+      expect((await verdictAfterPress()).outcome).toEqual({
+        kind: 'saved',
+        slug: 'team',
+        pictures: { [proposed]: crop },
+      });
+      expect((await store.get('team')).team).toEqual(
+        withMember(TEAM, 'reviewer', {
+          avatar: { kind: 'picture', value: crop, tone: 'avatar-3' },
+        }),
+      );
+      const yaml = await readFile(join(dir, 'team.team.yaml'), 'utf8');
+      expect(yaml).not.toContain(portrait);
+      expect(yaml).not.toContain(proposed);
+    });
+
+    it('adds a member with its picture on one card', async () => {
+      await store.create(TEAM, 'team');
+      const advisor = member('advisor');
+
+      const { crop } = await cardWithCrop(
+        service.proposeEdits('run-1', {
+          ...request(),
+          edits: [{ path: 'members', value: [...TEAM.members, advisor] }],
+          pictures: { advisor: portrait },
+        }),
+      );
+      approvals.resolve('run-1', standingCard('run-1'), true);
+      await verdictAfterPress();
+
+      expect((await store.get('team')).team.members).toEqual([
+        ...TEAM.members,
+        { ...advisor, avatar: { kind: 'picture', value: crop } },
+      ]);
+    });
+
+    it('creates a team whose member has the picture', async () => {
+      const { crop } = await cardWithCrop(
+        service.propose('run-1', {
+          team: TEAM,
+          pictures: { coder: portrait },
+        }),
+      );
+      approvals.resolve('run-1', standingCard('run-1'), true);
+      const { outcome } = await verdictAfterPress();
+
+      expect(outcome).toMatchObject({ kind: 'saved', slug: 'review-team' });
+      expect((await store.get('review-team')).team).toEqual(
+        withMember(TEAM, 'coder', {
+          avatar: { kind: 'picture', value: crop },
+        }),
+      );
+    });
+
+    it('keeps the face the team had when the card is declined', async () => {
+      await store.create(GALAXY, 'team');
+      await cardWithCrop(service.proposeEdits('run-1', request()));
+
+      approvals.resolve('run-1', standingCard('run-1'), false);
+
+      expect((await verdictAfterPress()).allow).toBe(false);
+      expect((await store.get('team')).team).toEqual(GALAXY);
+    });
+
+    it('writes nothing when the approval came with no crop of the picture', async () => {
+      await store.create(GALAXY, 'team');
+      await service.proposeEdits('run-1', request());
+
+      approvals.resolve('run-1', standingCard('run-1'), true);
+
+      expect((await verdictAfterPress()).outcome).toEqual({
+        kind: 'not-saved',
+        cause: 'picture',
+      });
+      expect((await store.get('team')).team).toEqual(GALAXY);
+      await expect(readdir(join(dir, TEAM_BACKUP_DIR))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+    });
+
+    it('refuses a picture it cannot take with the reason, raising no card', async () => {
+      await store.create(GALAXY, 'team');
+      const notes = join(dir, 'notes.jpg');
+      await writeFile(notes, 'not a picture');
+      const refused = async (
+        change: Partial<ReturnType<typeof request>>,
+      ): Promise<unknown> =>
+        service.proposeEdits('run-1', { ...request(), ...change });
+
+      expect(
+        await refused({
+          pictures: { reviewer: '/etc/hosts' },
+        }),
+      ).toMatchObject({
+        status: 'refused',
+        code: 'IMAGE_OUTSIDE_ALLOWED_FOLDERS',
+      });
+      expect(
+        await refused({
+          pictures: { reviewer: join(dir, 'gone.jpg') },
+        }),
+      ).toMatchObject({ status: 'refused', code: 'IMAGE_NOT_FOUND' });
+      expect(await refused({ pictures: { reviewer: notes } })).toMatchObject({
+        status: 'refused',
+        code: 'AVATAR_NOT_AN_IMAGE',
+      });
+      expect(await refused({ pictures: { ghost: portrait } })).toMatchObject({
+        status: 'refused',
+        code: 'UNKNOWN_MEMBER',
+      });
+      expect(approvals.listByRun('run-1')).toEqual([]);
+      expect((await store.get('team')).team).toEqual(GALAXY);
+    });
+
+    it('refuses a path written as a member’s avatar, but not one the team already holds', async () => {
+      const held = withMember(TEAM, 'coder', {
+        avatar: { kind: 'picture', value: 'an-old-value' },
+      });
+      await store.create(held, 'team');
+
+      await expect(
+        service.prepareEdits({
+          ...request(),
+          pictures: undefined,
+          edits: [
+            {
+              path: 'members/reviewer/avatar',
+              value: { kind: 'picture', value: portrait },
+            },
+          ],
+        }),
+      ).resolves.toMatchObject({ ok: false, code: 'PICTURE_NOT_STORED' });
+      await expect(
+        service.prepareEdits({
+          ...request(),
+          pictures: undefined,
+          edits: [{ path: 'members/reviewer/model', value: 'sonnet' }],
+        }),
+      ).resolves.toMatchObject({ ok: true });
     });
   });
 

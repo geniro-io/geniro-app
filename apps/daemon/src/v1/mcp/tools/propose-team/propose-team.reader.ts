@@ -7,6 +7,8 @@ import {
 import { hasHiddenText } from '../../../agents/utils/hidden-text';
 import {
   isRunTeamProposal,
+  MAX_PROPOSED_PICTURES,
+  type PictureRequest,
   type ProposalOutcome,
   TEAM_REASON_MAX,
   TEAM_SUMMARY_MAX,
@@ -40,6 +42,13 @@ export const reasonField = z
 export const TEAM_EDITS_READ_COPY =
   'the team as read_teams answers it — copy a `find` from the text between a field’s `===` markers';
 
+export const PicturesField = z
+  .record(z.string().min(1).max(200), z.string().min(1).max(4096))
+  .refine((pictures) => {
+    const count = Object.keys(pictures).length;
+    return count > 0 && count <= MAX_PROPOSED_PICTURES;
+  }, `pictures names between 1 and ${MAX_PROPOSED_PICTURES} members`);
+
 /** A change to the instructions of a project that runs the team, on the team's card. */
 export const ProjectHalfSchema = z
   .object({
@@ -69,6 +78,7 @@ const ProposeTeamArgsSchema = z
     team: z.record(z.string(), z.unknown()).optional(),
     replaces: z.string().min(1).optional(),
     edits: editsField(TEAM_EDITS_READ_COPY).optional(),
+    pictures: PicturesField.optional(),
     overlay: z
       .record(z.string(), z.unknown())
       .optional()
@@ -93,6 +103,7 @@ const ProposeTeamArgsSchema = z
 /** A whole team: a new one, or a replacement of the slug named. */
 export interface WholeTeamProposal {
   team: Record<string, unknown>;
+  pictures?: PictureRequest;
   replaces?: string;
   summary?: string;
   reason?: string;
@@ -102,6 +113,7 @@ export interface WholeTeamProposal {
 export interface TeamChangeProposal {
   replaces?: string;
   edits: TeamEdit[];
+  pictures?: PictureRequest;
   overlay?: Record<string, unknown>;
   overlayProjectId?: string;
   project?: z.infer<typeof ProjectHalfSchema>;
@@ -125,8 +137,15 @@ export function readProposeTeamArgs(
   if (!read.ok) {
     return read;
   }
-  const { team, replaces, edits, overlay, overlayProjectId, project } =
-    read.query;
+  const {
+    team,
+    replaces,
+    edits,
+    pictures,
+    overlay,
+    overlayProjectId,
+    project,
+  } = read.query;
   const { summary, reason, recommendation_ids: recommendationIds } = read.query;
   if (team !== undefined) {
     if (
@@ -146,6 +165,7 @@ export function readProposeTeamArgs(
       ok: true,
       query: {
         team,
+        ...(pictures === undefined ? {} : { pictures }),
         ...(replaces === undefined ? {} : { replaces }),
         ...(summary === undefined ? {} : { summary }),
         ...(reason === undefined ? {} : { reason }),
@@ -154,6 +174,7 @@ export function readProposeTeamArgs(
   }
   if (
     edits === undefined &&
+    pictures === undefined &&
     overlay === undefined &&
     project === undefined &&
     !carriesTeamItems(recommendationIds)
@@ -161,7 +182,7 @@ export function readProposeTeamArgs(
     return {
       ok: false,
       error:
-        "send `team` for a new team, `edits` for a change to one, `overlay` for a project's overlay, or `project` beside `replaces`",
+        "send `team` for a new team, `edits` or `pictures` for a change to one, `overlay` for a project's overlay, or `project` beside `replaces`",
     };
   }
   if (overlayProjectId !== undefined && overlay === undefined) {
@@ -183,6 +204,7 @@ export function readProposeTeamArgs(
       edits: edits ?? [],
       summary,
       reason,
+      ...(pictures === undefined ? {} : { pictures }),
       ...(replaces === undefined ? {} : { replaces }),
       ...(overlay === undefined ? {} : { overlay }),
       ...(overlayProjectId === undefined ? {} : { overlayProjectId }),
@@ -216,6 +238,7 @@ export function proposalTargetOf(
   }
   const changesTeam =
     change.edits.length > 0 ||
+    change.pictures !== undefined ||
     change.project !== undefined ||
     carriesTeamItems(change.recommendationIds);
   const slug =

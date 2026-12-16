@@ -1,11 +1,14 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn } from 'storybook/test';
 
+import { AvatarPicturesProvider } from '../components/avatar-images';
 import {
   BIG_TEAM_CHANGE,
   BIG_TEAM_PROPOSAL,
   MOVE_TO_PROJECT_PROPOSAL,
+  NEW_PICTURED_PROPOSAL,
   OVERLAY_ONLY_PROPOSAL,
+  PICTURE_PROPOSAL,
   RECORDED_NEW_PROPOSAL,
   RECORDED_REPLACE_PROPOSAL,
   REPLACE_TO_AUTO_PROPOSAL,
@@ -65,6 +68,31 @@ export const PendingOverlayOnly: Story = {
 /** Text moves from the team into a project's instructions, written by the same Approve. */
 export const PendingMoveToProject: Story = {
   args: { input: MOVE_TO_PROJECT_PROPOSAL },
+};
+
+const PORTRAIT =
+  'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64"><rect width="96" height="64" fill="teal"/><circle cx="48" cy="28" r="14" fill="wheat"/><rect x="26" y="46" width="44" height="18" rx="9" fill="navy"/></svg>';
+
+const withPortrait: Story['decorators'] = [
+  (story) => (
+    <AvatarPicturesProvider
+      load={async () => PORTRAIT}
+      uploadCrop={async () => undefined}>
+      {story()}
+    </AvatarPicturesProvider>
+  ),
+];
+
+/** A member's emoji replaced by a picture the agent sent as a file. */
+export const PendingPicture: Story = {
+  args: { input: PICTURE_PROPOSAL },
+  decorators: withPortrait,
+};
+
+/** A new team, one member with a picture. */
+export const PendingNewWithPicture: Story = {
+  args: { input: NEW_PICTURED_PROPOSAL },
+  decorators: withPortrait,
 };
 
 export const SettledSaved: Story = {

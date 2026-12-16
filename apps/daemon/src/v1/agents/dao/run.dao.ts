@@ -46,7 +46,12 @@ import {
 const WHOLE_RUNS_PER_READ = 20;
 
 interface RunSnapshotDatabase {
-  runs: { id: string; deleted_at: number | null; team_snapshot: string | null };
+  runs: {
+    id: string;
+    deleted_at: number | null;
+    team_snapshot: string | null;
+    pending_team_proposal: string | null;
+  };
 }
 
 @Injectable()
@@ -61,6 +66,19 @@ export class RunDao extends BaseDao<Run> {
       this.em,
       this.snapshotsMentioning(text).limit(1),
     );
+    return found.length > 0;
+  }
+
+  /** Whether a standing `propose_team` card contains `text` (a stored file's id). */
+  async pendingTeamProposalMentions(text: string): Promise<boolean> {
+    const found = await this.em
+      .fork()
+      .getKysely<RunSnapshotDatabase>({ convertValues: false })
+      .selectFrom('runs')
+      .select('id')
+      .where('pending_team_proposal', 'like', `%${text}%`)
+      .limit(1)
+      .execute();
     return found.length > 0;
   }
 

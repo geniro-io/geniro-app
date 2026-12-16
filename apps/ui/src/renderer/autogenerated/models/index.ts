@@ -28308,6 +28308,12 @@ export interface UploadTeamAvatarDto {
      * @memberof UploadTeamAvatarDto
      */
     data: string;
+    /**
+     * The id of the proposed picture this one was cropped from, which approving its card saves in its place
+     * @type {string}
+     * @memberof UploadTeamAvatarDto
+     */
+    cropOf?: string;
 }
 /**
  * 

@@ -235,6 +235,22 @@ describe('ActionCard', () => {
     expect(message.className.split(' ')).toContain('break-words');
   });
 
+  it('wraps a long command of a stop press, keeping its process number whole beside it', () => {
+    const command = `node vite ${'/Users/dev/Projects/acme/'.repeat(8)}`;
+    const container = render(
+      entry(5, null, { kind: 'stop', targets: [{ pid: 48211, command }] }),
+      { actions: [live(5)] },
+    );
+    const code = container.querySelector('[data-slot="action-targets"] code')!;
+
+    expect(code.textContent).toBe(command);
+    expect(code.closest('.whitespace-nowrap')).toBeNull();
+    expect(
+      container.querySelector('[data-slot="action-targets"] .whitespace-nowrap')
+        ?.textContent,
+    ).toBe('(pid 48211)');
+  });
+
   it('lists the processes a stop press ends, and says when they had already stopped', () => {
     const targets = [
       { pid: 48211, command: 'python3 -m http.server 8765' },

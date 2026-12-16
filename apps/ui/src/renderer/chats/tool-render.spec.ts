@@ -5,6 +5,8 @@ import {
   mcpToolParts,
   shortenPath,
   stripLineNumbers,
+  titleNamesPath,
+  titleSays,
   toolInputBody,
   toolLocationsBody,
   toolResultBody,
@@ -336,6 +338,23 @@ describe('mcpToolParts', () => {
   });
 });
 
+describe('titleNamesPath and titleSays', () => {
+  it('reads a backticked path after a verb as a path, never a command', () => {
+    expect(titleNamesPath('Edit `/proj/src/a.ts`')).toBe(true);
+    expect(titleNamesPath('Edit `src/a.ts`')).toBe(true);
+    expect(titleNamesPath('`/bin/ls /tmp`')).toBe(false);
+    expect(titleNamesPath('Run `rm -rf build/out`')).toBe(false);
+    expect(titleNamesPath('Bash')).toBe(false);
+  });
+
+  it('says whether a title already holds a text', () => {
+    expect(titleSays('Edit `/proj/a.ts`', '/proj/a.ts')).toBe(true);
+    expect(titleSays('`rm -rf build`', 'rm -rf build')).toBe(true);
+    expect(titleSays('Read File', 'File')).toBe(false);
+    expect(titleSays('Edit `/proj/a.ts`', '')).toBe(false);
+  });
+});
+
 describe('formatToolName — a title an ACP agent sends', () => {
   const path =
     '/Users/dev/Projects/acme/.claude/worktrees/ci-1546-phase-filing-receipts-web/apps/web/src/features/case-workflow/widgets/case-phase-panel.tsx';
@@ -344,6 +363,17 @@ describe('formatToolName — a title an ACP agent sends', () => {
     expect(formatToolName(`Edit \`${path}\``)).toBe(
       `Edit \`${shortenPath(path)}\``,
     );
+  });
+
+  it('never shortens a command, whatever paths it holds', () => {
+    for (const title of [
+      `\`/bin/rm -rf ${path}\``,
+      `\`/opt/homebrew/bin/terraform destroy -var-file=${path}\``,
+      `\`${path}\``,
+      `Run \`/bin/rm -rf ${path}\``,
+    ]) {
+      expect(formatToolName(title)).toBe(title);
+    }
   });
 
   it('leaves a short path and a built-in name as they stand', () => {

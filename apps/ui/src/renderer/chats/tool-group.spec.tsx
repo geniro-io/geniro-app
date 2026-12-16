@@ -1170,4 +1170,97 @@ describe('a tool whose name is a whole title, as an ACP agent sends it', () => {
     expect(rowName().textContent).toBe(`Edit ${shown}`);
     expect(rowName().getAttribute('title')).toBe(title);
   });
+
+  const openGroup = (): void =>
+    act(() => container.querySelector('button')!.click());
+  const summary = (): HTMLElement =>
+    container.querySelector('[data-slot="tool-row-summary"]')!;
+  const capped = (): boolean =>
+    rowName().className.split(' ').includes('max-w-[70%]');
+
+  it('keeps the file name of a title apart, and gives it the whole row when nothing stands beside it', () => {
+    render(
+      makeGroup([
+        toolItem('tool_call', { id: 'r', name: `Read \`${path}\`` }),
+        toolItem('tool_result', { id: 'r', result: 'ok', isError: false }),
+      ]),
+    );
+    openGroup();
+
+    expect(
+      rowName().querySelector('[data-slot="path-tail"]')?.textContent,
+    ).toBe('/case-phase-panel.tsx`');
+    expect(capped()).toBe(false);
+  });
+
+  it('caps the name only while something else stands beside it', () => {
+    render(
+      makeGroup([
+        toolItem('tool_call', {
+          id: 'b',
+          name: 'Bash',
+          input: { command: 'pnpm test' },
+        }),
+        toolItem('tool_result', { id: 'b', result: 'ok', isError: false }),
+      ]),
+    );
+    openGroup();
+
+    expect(summary().textContent).toBe('pnpm test');
+    expect(capped()).toBe(true);
+  });
+
+  it('does not say beside the name what the title already says, a command whole included', () => {
+    const command = `/bin/rm -rf ${path}`;
+    render(
+      makeGroup([
+        toolItem('tool_call', {
+          id: 'x',
+          name: `\`${command}\``,
+          input: { command },
+        }),
+        toolItem('tool_result', { id: 'x', result: 'ok', isError: false }),
+      ]),
+    );
+    openGroup();
+
+    expect(rowName().textContent).toBe(`\`${command}\``);
+    expect(rowName().querySelector('[data-slot="path-tail"]')).toBeNull();
+    expect(summary().textContent).toBe('');
+    expect(capped()).toBe(false);
+  });
+
+  it('keeps the file name of a path standing beside a plain name', () => {
+    render(
+      makeGroup([
+        toolItem('tool_call', {
+          id: 'c',
+          name: 'Read',
+          input: { file_path: path },
+        }),
+        toolItem('tool_result', { id: 'c', result: 'ok', isError: false }),
+      ]),
+    );
+    openGroup();
+
+    expect(
+      summary().querySelector('[data-slot="path-tail"]')?.textContent,
+    ).toBe('/case-phase-panel.tsx');
+  });
+
+  it('says a lifted file change’s path once, in the title that already holds it', () => {
+    render(
+      makeGroup([
+        toolItem('tool_call', { id: 'f', name: `Edit \`${path}\`` }),
+        toolItem('tool_result', {
+          id: 'f',
+          result: { diffs: [{ path, oldText: 'a', newText: 'b' }] },
+          isError: false,
+        }),
+      ]),
+    );
+
+    expect(rowName().nextElementSibling?.textContent).toBe('');
+    expect(capped()).toBe(false);
+  });
 });

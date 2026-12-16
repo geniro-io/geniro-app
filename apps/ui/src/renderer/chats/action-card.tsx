@@ -304,10 +304,10 @@ function ActionStopTargets({
       <span className="break-all">
         Stops:{' '}
         {targets.map((target, index) => (
-          <span key={target.pid} className="whitespace-nowrap">
+          <span key={target.pid}>
             {index === 0 ? null : ', '}
-            <code className="font-mono">{target.command}</code> (pid{' '}
-            {target.pid})
+            <code className="font-mono">{target.command}</code>{' '}
+            <span className="whitespace-nowrap">(pid {target.pid})</span>
           </span>
         ))}{' '}
         and what it started.

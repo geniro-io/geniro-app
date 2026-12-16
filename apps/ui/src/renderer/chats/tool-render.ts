@@ -436,12 +436,24 @@ export function stripLineNumbers(text: string): string {
   return stripped.join('\n');
 }
 
-const TITLE_PATH = /`(\/[^`]+)`/g;
+// A command is titled by itself alone, or holds spaces.
+const TITLE_PATH = /(?<=\S )`(\/[^`\s]+)`/g;
+const TITLE_NAMING_PATH = /\S `[^`\s]*\/[^`\s]+`/;
+
+/** Whether a title is a verb and a path, rather than a command or a plain name. */
+export function titleNamesPath(toolName: string): boolean {
+  return TITLE_NAMING_PATH.test(toolName);
+}
+
+/** Whether a title already holds a text, so a row need not say it twice. */
+export function titleSays(toolName: string, text: string): boolean {
+  return text !== '' && toolName.includes(`\`${text}\``);
+}
 
 /**
  * A tool identifier as a reader should see it: `mcp__linear__get_issue` →
- * "Linear: Get issue". An absolute path inside a title is shortened from the
- * front, so a row that cuts the title still names the file.
+ * "Linear: Get issue". An absolute path a title names after its verb is
+ * shortened from the front; a command is never shortened.
  *
  * Ported from geniro web's `formatToolName` (`components/ui/thread-blocks.tsx`)
  * so a tool row reads the same in both apps. Only the MCP triple-underscore

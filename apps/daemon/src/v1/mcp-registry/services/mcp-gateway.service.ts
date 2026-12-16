@@ -16,7 +16,7 @@ import {
 import { noteReason } from '../../agents/utils/mcp-gateway';
 import { ProjectsService } from '../../projects/services/projects.service';
 import type { McpMovedFrom, McpServerStatus } from '../mcp-registry.types';
-import { connectionProblem } from '../utils/connection-problem';
+import { connectionProblem, gotNoAnswer } from '../utils/connection-problem';
 import { discoveredKeyOf } from '../utils/mcp-cli-definition';
 import {
   LIST_LINGER_MS,
@@ -64,12 +64,15 @@ interface Offered {
 export const MCP_LIST_WAIT_MS = 1_500;
 
 /**
- * How long a turn waits, in all, on the servers it reaches before it starts: a
+ * How long a turn waits, at most, on the servers it reaches before it starts: a
  * moved one not reached since the daemon started, so a turn that finds it ready
  * already runs without its CLI copy, and one whose last connection failed,
  * tried once more before the run is warned about it.
  */
 export const MCP_CLI_OFF_WAIT_MS = MCP_LIST_WAIT_MS;
+
+/** How long a turn waits on a server nothing is known of yet: too short to be noticed. */
+export const MCP_FIRST_CONTACT_WAIT_MS = 300;
 
 /**
  * How long the lists of a server Geniro knows none of may take: one window per
@@ -99,6 +102,7 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
   private readonly firstWaits = new Map<string, number>();
   firstListWaitMs = MCP_FIRST_LIST_WAIT_MS;
   cliOffWaitMs = MCP_CLI_OFF_WAIT_MS;
+  firstContactWaitMs = MCP_FIRST_CONTACT_WAIT_MS;
 
   constructor(
     private readonly directory: McpGatewayDirectory,
@@ -210,15 +214,9 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     const offPlace = (projectId: string | null, name: string): boolean =>
       query.memberDisabled.includes(mcpServerId(projectId, name)) ||
       (projectId === null && projectDisabled.has(name));
-    const reached =
-      options.reach === null
-        ? new Set<string>()
-        : await this.reachFirst(
-            query,
-            options.reach.runId,
-            candidates,
-            offPlace,
-          );
+    if (options.reach !== null) {
+      await this.reachFirst(query, options.reach.runId, candidates, offPlace);
+    }
     const servers = new Map<string, string | null>();
     const switching: SwitchedCopy[] = [];
     const notes: McpGatewayTurnNote[] = [];
@@ -229,12 +227,11 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
       const id = mcpServerId(projectId, name);
       const switchedOff = offPlace(projectId, name);
       if (
+        options.reach === null &&
         !switchedOff &&
-        !reached.has(id) &&
         (stored.value?.movedFrom?.length ?? 0) > 0
       ) {
-        // A Move starts a check: its answer decides whether this turn already
-        // runs without the CLI's own copy.
+        // A Move starts a check: the team's health names what it finds.
         await this.runtime.checkEnded(id);
       }
       const state = await this.runtime.stateOf(projectId, stored);
@@ -355,11 +352,14 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
   }
 
   /**
-   * Reach, for at most {@link cliOffWaitMs} in all, each moved server whose CLI
-   * copy this turn would load and that was not reached since this launch — the
-   * first turn after the app starts again — and try once more each server whose
-   * last connection failed and that this run has not been warned about. A slow
-   * one goes on behind the turn. The ids the turn does not wait for again.
+   * Before the turn starts, reach each moved server whose CLI copy it would
+   * load and that was not reached since this launch — the first turn after the
+   * app starts again, or right after a Move — and try again each server whose
+   * last connection failed: one that refused only while this run has not been
+   * warned about it, one that gave no answer on every turn.
+   * The turn waits no longer than {@link patienceFor} allows, counted from when
+   * the check began, and {@link cliOffWaitMs} in all; a check not done by then
+   * goes on behind it, and a later turn reads what it found.
    */
   private async reachFirst(
     query: McpGatewayPlaceQuery,
@@ -369,29 +369,29 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
       { projectId: string | null; stored: StoredMcpServer }
     >,
     offPlace: (projectId: string | null, name: string) => boolean,
-  ): Promise<Set<string>> {
+  ): Promise<void> {
     const until = Date.now() + this.cliOffWaitMs;
-    const reached = new Set<string>();
     const triedAgain = new Set<string>();
     // The second round tries again what the first one reached and failed.
     for (const round of [1, 2]) {
-      const checks: Promise<void>[] = [];
+      const waits: Promise<void>[] = [];
       for (const [name, { projectId, stored }] of candidates) {
         const id = mcpServerId(projectId, name);
         if (triedAgain.has(id) || offPlace(projectId, name)) {
           continue;
         }
         const state = await this.runtime.stateOf(projectId, stored);
-        const underWay = this.runtime.checking(id);
         if (connectionFailed(state)) {
           triedAgain.add(id);
-          reached.add(id);
-          if (this.wasTold(runId, name, reasonOf(state))) {
+          // A silent server costs a turn nothing, so every turn tries it again.
+          if (
+            !gotNoAnswer(state.outcome?.error ?? null) &&
+            this.wasTold(runId, name, reasonOf(state))
+          ) {
             continue;
           }
         } else if (
           round === 2 ||
-          underWay ||
           !isUnreached(state) ||
           !(stored.value?.movedFrom ?? []).some(
             (source) => source.on !== true && sourceRunsHere(source, query),
@@ -399,18 +399,30 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
         ) {
           continue;
         }
-        reached.add(id);
-        checks.push(
-          underWay
-            ? this.runtime.checkEnded(id)
-            : this.runtime
+        const since = this.runtime.checkingSince(id);
+        const check =
+          since === undefined
+            ? this.runtime
                 .check(projectId, name, query.cwd)
-                .catch(() => undefined),
+                .catch(() => undefined)
+            : this.runtime.checkEnded(id);
+        waits.push(
+          waitUntil(
+            check,
+            Math.min(until, (since ?? Date.now()) + this.patienceFor(state)),
+          ),
         );
       }
-      await waitUntil(checks, until);
+      await Promise.all(waits);
     }
-    return reached;
+  }
+
+  /** How long, from the start of its check, a turn waits on a server in this state. */
+  private patienceFor(state: McpServerState): number {
+    if (state.outcome === null) {
+      return this.firstContactWaitMs;
+    }
+    return gotNoAnswer(state.outcome.error) ? 0 : this.cliOffWaitMs;
   }
 
   /** Whether a member of this run was already told this server fails this way. */
@@ -652,19 +664,17 @@ function reasonOf(state: Pick<McpServerState, 'status' | 'detail'>): string {
   return noteReason(state.detail ?? statusWords(state.status));
 }
 
-/** Wait for the checks until `until`; one not done by then goes on without the caller. */
-async function waitUntil(
-  checks: readonly Promise<void>[],
-  until: number,
-): Promise<void> {
-  if (checks.length === 0) {
+/** Wait for a check until `until`; one not done by then goes on without the caller. */
+async function waitUntil(check: Promise<void>, until: number): Promise<void> {
+  const left = until - Date.now();
+  if (left <= 0) {
     return;
   }
   let timer: NodeJS.Timeout | undefined;
   await Promise.race([
-    Promise.all(checks),
+    check,
     new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, Math.max(until - Date.now(), 0));
+      timer = setTimeout(resolve, left);
     }),
   ]);
   clearTimeout(timer);

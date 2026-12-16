@@ -121,6 +121,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     { revision: string; inventory: McpServerInventory }
   >();
   private readonly checks = new Map<string, Promise<void>>();
+  private readonly checkStarts = new Map<string, number>();
   private readonly bundles = new Map<
     string,
     { at: number; read: Promise<StoredSecrets> }
@@ -443,6 +444,9 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   ): Promise<void> {
     const id = mcpServerId(projectId, name);
     const running = this.checks.get(id);
+    if (running === undefined) {
+      this.checkStarts.set(id, Date.now());
+    }
     const own = (): Promise<void> => this.runCheck(projectId, name, folder);
     const next =
       running === undefined
@@ -455,6 +459,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     const check: Promise<void> = next.finally(() => {
       if (this.checks.get(id) === check) {
         this.checks.delete(id);
+        this.checkStarts.delete(id);
         this.events.publish({
           scope: projectId ?? 'global',
           reason: 'changed',
@@ -468,6 +473,11 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   /** Whether a check of this server is under way. */
   checking(id: string): boolean {
     return this.checks.has(id);
+  }
+
+  /** When the check of this server under way began; undefined when none is. */
+  checkingSince(id: string): number | undefined {
+    return this.checkStarts.get(id);
   }
 
   /** Settles once a check of this server under way has ended; at once when none is. */

@@ -272,10 +272,7 @@ export class AvatarStoreService
         if (texts.some((text) => text.includes(id))) {
           continue;
         }
-        if (await this.runs.pendingTeamProposalMentions(id)) {
-          continue;
-        }
-        if (await this.runs.teamSnapshotMentions(id)) {
+        if (await this.runs.teamSnapshotOrProposalMentions(id)) {
           continue;
         }
         // An upload of the same picture since the check restarts its grace.

@@ -60,25 +60,22 @@ export class RunDao extends BaseDao<Run> {
     super(em, Run);
   }
 
-  /** Whether any run's frozen copy of its team contains `text` (a stored file's id), deleted runs included. */
-  async teamSnapshotMentions(text: string): Promise<boolean> {
+  /**
+   * Whether any run's frozen copy of its team, or its standing `propose_team`
+   * card, contains `text` (a stored file's id), deleted runs included.
+   */
+  async teamSnapshotOrProposalMentions(text: string): Promise<boolean> {
     const found = await readOffThread(
       this.em,
-      this.snapshotsMentioning(text).limit(1),
+      this.runsTable()
+        .where((eb) =>
+          eb.or([
+            eb('team_snapshot', 'like', `%${text}%`),
+            eb('pending_team_proposal', 'like', `%${text}%`),
+          ]),
+        )
+        .limit(1),
     );
-    return found.length > 0;
-  }
-
-  /** Whether a standing `propose_team` card contains `text` (a stored file's id). */
-  async pendingTeamProposalMentions(text: string): Promise<boolean> {
-    const found = await this.em
-      .fork()
-      .getKysely<RunSnapshotDatabase>({ convertValues: false })
-      .selectFrom('runs')
-      .select('id')
-      .where('pending_team_proposal', 'like', `%${text}%`)
-      .limit(1)
-      .execute();
     return found.length > 0;
   }
 
@@ -118,12 +115,15 @@ export class RunDao extends BaseDao<Run> {
   }
 
   private snapshotsMentioning(text: string) {
+    return this.runsTable().where('team_snapshot', 'like', `%${text}%`);
+  }
+
+  private runsTable() {
     return this.em
       .fork()
       .getKysely<RunSnapshotDatabase>({ convertValues: false })
       .selectFrom('runs')
-      .select('id')
-      .where('team_snapshot', 'like', `%${text}%`);
+      .select('id');
   }
 
   /**

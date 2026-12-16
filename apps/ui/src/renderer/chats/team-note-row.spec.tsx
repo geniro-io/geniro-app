@@ -29,6 +29,7 @@ afterEach(() => {
 function render(
   openNote: ((seq: number) => void) | null,
   subject: string | null = null,
+  text = 'A note long enough to run past its row',
 ): HTMLElement {
   const container = document.createElement('div');
   document.body.appendChild(container);
@@ -42,7 +43,7 @@ function render(
           author="Peter"
           note={{
             kind: TeamNoteKind.Fact,
-            text: 'A note long enough to run past its row',
+            text,
             supersedes: null,
             subject,
             nodeId: 'orch',
@@ -74,6 +75,26 @@ describe('TeamNoteRow', () => {
       'fact about PR #971: A note',
     );
     expect(render(null).textContent).toContain('fact: A note');
+  });
+
+  it('gives the words the row on a phone, where what the note is about steps aside', () => {
+    const about = [
+      ...render(null, 'stand:checkout-fix').querySelectorAll('span'),
+    ].find((span) => span.textContent === ' about stand checkout-fix');
+    expect(about?.className).toBe('max-sm:hidden');
+  });
+
+  it('keeps the number sign of a pull request, and drops a heading’s', () => {
+    expect(render(null, null, '## Shots of PR #101').textContent).toContain(
+      'fact: Shots of PR #101',
+    );
+  });
+
+  it('lets its press show a whole focus ring: the text around it stops clipping', () => {
+    const text = render(vi.fn()).querySelector('[data-slot="row-text"]')!;
+    expect(text.className).toContain(
+      'has-[>button:focus-visible]:overflow-visible',
+    );
   });
 });
 
@@ -126,6 +147,11 @@ describe('TeamNotesRun', () => {
       '4',
       '6',
       '9',
+    ]);
+    expect(lines.map((line) => line.querySelector('b')!.textContent)).toEqual([
+      'Peter',
+      'Tony',
+      'Peter',
     ]);
     act(() => lines[1]!.querySelector('button')!.click());
     expect(openNote).toHaveBeenCalledExactlyOnceWith(6);

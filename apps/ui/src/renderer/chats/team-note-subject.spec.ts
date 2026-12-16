@@ -31,4 +31,12 @@ describe('teamNoteSubjectLabels', () => {
       ['pr:acme/web#971', 'PR #971'],
     ]);
   });
+
+  it('gives two spellings of one subject one label, as the daemon counts them', () => {
+    const labels = teamNoteSubjectLabels([
+      { subject: 'stand:Slot 2' },
+      { subject: 'stand:slot 2' },
+    ]);
+    expect([...new Set(labels.values())]).toEqual(['stand Slot 2']);
+  });
 });

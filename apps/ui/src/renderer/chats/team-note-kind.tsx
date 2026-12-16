@@ -29,7 +29,7 @@ export function TeamNoteSubjectTag({
       data-slot="team-note-subject"
       title={`About ${subject}`}
       className="max-w-[45%] min-w-0 shrink">
-      <span className="truncate">{label ?? subject}</span>
+      <span className="truncate leading-[16px]">{label ?? subject}</span>
     </Tag>
   );
 }

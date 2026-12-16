@@ -182,6 +182,33 @@ describe('NotesBody — team notes', () => {
     expect(rows()).toHaveLength(2);
   });
 
+  it('counts the replaced ones among the notes it is narrowed to, and offers no toggle where there is none', () => {
+    const about = (seq: number, subject: string, supersededBy: number | null) =>
+      note(seq, { subject, supersededBy });
+    draw({
+      teamNotes: [
+        about(4, 'ticket:SHOP-4', null),
+        about(3, 'stand:a', null),
+        about(2, 'ticket:SHOP-4', 4),
+        about(1, 'ticket:SHOP-4', 2),
+      ],
+    });
+    const toggle = (): string | undefined =>
+      dialog().querySelector('[data-slot="team-notes-replaced"]')?.textContent;
+    expect(toggle()).toBe('Show 2 replaced');
+    act(() =>
+      dialog()
+        .querySelector<HTMLButtonElement>('[aria-label="Filter team notes"]')!
+        .click(),
+    );
+    act(() =>
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((option) => option.textContent?.includes('stand a'))!
+        .click(),
+    );
+    expect(toggle()).toBeUndefined();
+  });
+
   it('counts plainly and offers no toggle while nothing was replaced', () => {
     draw({ teamNotes: [note(2), note(1)] });
     expect(count()).toBe('2');

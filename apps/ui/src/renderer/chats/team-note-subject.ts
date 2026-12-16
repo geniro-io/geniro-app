@@ -28,7 +28,8 @@ export function teamNoteSubjectLabel(
 
 /**
  * Each subject's label over a thread's notes: a number two of its
- * repositories share says which one.
+ * repositories share says which one, and spellings that differ only in case,
+ * one subject to the daemon, share the first one's label.
  */
 export function teamNoteSubjectLabels(
   notes: readonly Pick<TeamNote, 'subject'>[],
@@ -44,13 +45,18 @@ export function teamNoteSubjectLabels(
       repositories.set(label, (repositories.get(label) ?? new Set()).add(path));
     }
   }
+  const labels = new Map<string, string>();
   return new Map(
-    [...subjects].map((subject) => [
-      subject,
-      teamNoteSubjectLabel(
-        subject,
-        (repositories.get(teamNoteSubjectLabel(subject))?.size ?? 0) > 1,
-      ),
-    ]),
+    [...subjects].map((subject) => {
+      const key = subject.toLowerCase();
+      const label =
+        labels.get(key) ??
+        teamNoteSubjectLabel(
+          subject,
+          (repositories.get(teamNoteSubjectLabel(subject))?.size ?? 0) > 1,
+        );
+      labels.set(key, label);
+      return [subject, label];
+    }),
   );
 }

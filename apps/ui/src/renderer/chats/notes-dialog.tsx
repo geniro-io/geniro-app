@@ -135,6 +135,7 @@ function TeamNotesSection({
   const matching = passing.filter(
     (note) => showReplaced || isActiveTeamNote(note) || note.seq === selected,
   );
+  const replaced = passing.filter((note) => !isActiveTeamNote(note)).length;
   const narrowed = filters.narrowed || words !== '';
   const clear = (): void => {
     filters.clear();
@@ -189,7 +190,7 @@ function TeamNotesSection({
             />
           </div>
         </div>
-        {active === total ? null : (
+        {replaced === 0 ? null : (
           <Button
             type="button"
             variant="ghost"
@@ -198,9 +199,7 @@ function TeamNotesSection({
             aria-pressed={showReplaced}
             className="self-start max-sm:h-touch"
             onClick={() => setShowReplaced(!showReplaced)}>
-            {showReplaced
-              ? `Hide ${total - active} replaced`
-              : `Show ${total - active} replaced`}
+            {`${showReplaced ? 'Hide' : 'Show'} ${replaced} replaced`}
           </Button>
         )}
         {matching.length === 0 ? (

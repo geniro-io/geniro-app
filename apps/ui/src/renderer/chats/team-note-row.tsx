@@ -28,7 +28,11 @@ export const TeamNoteOpenContext = createContext<
 /** A note's first line as plain words, for the one line a note takes in the transcript. */
 function firstLineOf(text: string): string {
   const line = text.split('\n').find((part) => part.trim() !== '') ?? '';
-  return line.replace(/[*_`#>[\]]/g, '').trim();
+  return line
+    .trim()
+    .replace(/^#{1,6}\s+/, '')
+    .replace(/[*_`>[\]]/g, '')
+    .trim();
 }
 
 /**
@@ -42,6 +46,7 @@ export function TeamNoteRow({
   note,
   author,
   time = null,
+  inRun = false,
 }: {
   seq: number;
   note: TeamNotePayload;
@@ -49,15 +54,26 @@ export function TeamNoteRow({
   author: string | null;
   /** The row's clock time, `HH:MM`. */
   time?: string | null;
+  /** Drawn under a `TeamNotesRun`, whose own line already says these are team notes. */
+  inRun?: boolean;
 }): React.JSX.Element {
   const openNote = useContext(TeamNoteOpenContext);
   const words = (
     <>
-      <b>{author === null ? 'Team note' : `${author} · team note`}</b>
+      <b>
+        {author === null
+          ? 'Team note'
+          : inRun
+            ? author
+            : `${author} · team note`}
+      </b>
       {' — '}
-      {note.subject === null
-        ? note.kind
-        : `${note.kind} about ${teamNoteSubjectLabel(note.subject)}`}
+      {note.kind}
+      {note.subject === null ? null : (
+        <span className="max-sm:hidden">
+          {` about ${teamNoteSubjectLabel(note.subject)}`}
+        </span>
+      )}
       : {firstLineOf(note.text)}
       {note.supersedes === null ? null : <>{' · '}replaces an earlier note</>}
     </>
@@ -159,6 +175,7 @@ export function TeamNotesRun({
                   seq={row.seq}
                   note={note}
                   author={authorOf(row.memberId)}
+                  inRun
                 />
               </div>
             );

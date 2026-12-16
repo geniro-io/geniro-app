@@ -137,7 +137,7 @@ describe('team avatar routes', () => {
       TeamsController.prototype,
     ) as TeamsController;
     Object.assign(controller, { avatars });
-    return { controller, root };
+    return { controller, root, avatars };
   }
 
   it('refuses a non-image by bytes and a file over 1 MB', async () => {
@@ -163,6 +163,18 @@ describe('team avatar routes', () => {
     await expect(readdir(join(root, 'avatars'))).rejects.toMatchObject({
       code: 'ENOENT',
     });
+  });
+
+  it('files an upload as the crop of the proposed picture it names', async () => {
+    const { controller, avatars } = await avatarController();
+    const proposed = `${'a'.repeat(64)}.jpg`;
+
+    const { id } = await controller.uploadAvatar({
+      data: PNG.toString('base64'),
+      cropOf: proposed,
+    });
+
+    expect(await avatars.cropOf(proposed)).toBe(id);
   });
 
   it('returns a data URI for a stored avatar', async () => {

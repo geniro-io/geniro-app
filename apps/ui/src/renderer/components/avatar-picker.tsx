@@ -59,7 +59,12 @@ const EMOJI = [
   '☕',
 ] as const;
 
-/** The largest file the picker reads; it is scaled down before it is sent. */
+/**
+ * The largest file the picker reads; it is scaled down before it is sent.
+ *
+ * TWIN LIMIT: `MAX_UNCROPPED_AVATAR_BYTES` in
+ * `apps/daemon/src/v1/teams/teams.types.ts`.
+ */
 const MAX_PICKED_FILE_BYTES = 8 * 1024 * 1024;
 const PICTURE_EDGE = 256;
 const ACCEPTED = 'image/png,image/jpeg,image/webp,image/gif';
@@ -77,53 +82,58 @@ export function squareCropRect(
   };
 }
 
-function readAsDataUrl(file: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error('The file could not be read.'));
-    reader.readAsDataURL(file);
-  });
-}
-
-function decode(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => resolve(image);
-    image.onerror = () =>
-      reject(new Error('That file is not a picture this app can read.'));
-    image.src = src;
-  });
+/**
+ * Every pixel of a picture, or a refusal. An `<img>` loads a file cut off after
+ * its header and draws what it has; this decode does not.
+ */
+async function decode(picture: Blob): Promise<ImageBitmap> {
+  try {
+    return await createImageBitmap(picture);
+  } catch {
+    throw new Error(
+      'That picture could not be opened; the file may be damaged.',
+    );
+  }
 }
 
 /**
  * The picture as the daemon will store it: square-cropped from the centre and
- * scaled to {@link PICTURE_EDGE} pixels, PNG-encoded, as base64. The page may
- * only show `data:` images, so the file is read as one rather than a blob URL.
+ * scaled to {@link PICTURE_EDGE} pixels, PNG-encoded, as base64.
  */
-export async function squarePicture(file: File): Promise<string> {
-  const image = await decode(await readAsDataUrl(file));
-  const crop = squareCropRect(image.naturalWidth, image.naturalHeight);
-  const edge = Math.min(PICTURE_EDGE, crop.size);
-  const canvas = document.createElement('canvas');
-  canvas.width = edge;
-  canvas.height = edge;
-  const context = canvas.getContext('2d');
-  if (context === null) {
-    throw new Error('This window cannot draw pictures.');
+export async function squarePicture(picture: Blob): Promise<string> {
+  const image = await decode(picture);
+  try {
+    const crop = squareCropRect(image.width, image.height);
+    const edge = Math.min(PICTURE_EDGE, crop.size);
+    const canvas = document.createElement('canvas');
+    canvas.width = edge;
+    canvas.height = edge;
+    const context = canvas.getContext('2d');
+    if (context === null) {
+      throw new Error('This window cannot draw pictures.');
+    }
+    context.drawImage(
+      image,
+      crop.x,
+      crop.y,
+      crop.size,
+      crop.size,
+      0,
+      0,
+      edge,
+      edge,
+    );
+    return canvas.toDataURL('image/png').replace(/^data:[^,]*,/, '');
+  } finally {
+    image.close();
   }
-  context.drawImage(
-    image,
-    crop.x,
-    crop.y,
-    crop.size,
-    crop.size,
-    0,
-    0,
-    edge,
-    edge,
-  );
-  return canvas.toDataURL('image/png').replace(/^data:[^,]*,/, '');
+}
+
+/** {@link squarePicture} for a picture read as a base64 `data:` URL, which the page's CSP does not let it fetch. */
+export async function squareOfDataUrl(src: string): Promise<string> {
+  const base64 = src.slice(src.indexOf(',') + 1);
+  const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+  return squarePicture(new Blob([bytes]));
 }
 
 /**

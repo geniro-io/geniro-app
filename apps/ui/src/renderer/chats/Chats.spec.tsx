@@ -9761,7 +9761,9 @@ describe('Chats — opening a team run reads its whole-run lists once', () => {
       addEventListener: () => undefined,
       removeEventListener: () => undefined,
     }));
-    onTestFinished(() => vi.unstubAllGlobals());
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
     api.listRunItems.mockResolvedValue([
       teamRow(1, 'message', { role: 'user', payload: { text: 'brief' } }),
       teamRow(2, 'team_note', {

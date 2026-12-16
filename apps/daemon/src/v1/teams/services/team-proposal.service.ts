@@ -73,7 +73,7 @@ import { checkTeam } from '../utils/team-check';
 import { diffTeams } from '../utils/team-diff';
 import { parseTeamYaml } from '../utils/team-yaml';
 import { agentsThatRunAuto } from '../utils/unattended';
-import { AvatarStoreService, isAvatarId } from './avatar-store.service';
+import { AvatarStoreService } from './avatar-store.service';
 import { ChatTeamService } from './chat-team.service';
 import { TeamCardsService } from './team-cards.service';
 import { TeamChangeLogService } from './team-change-log.service';
@@ -881,8 +881,8 @@ export class TeamProposalService {
 
   /**
    * The proposed team with each picture file held in the avatar store and named
-   * on its member. A face naming anything but a stored picture is refused, so
-   * no path ever reaches a team file.
+   * on its member. A face naming anything but a stored picture, or one the team
+   * already names, is refused, so no path ever reaches a team file.
    */
   private async pictured(
     team: Team,
@@ -893,19 +893,21 @@ export class TeamProposalService {
     | { ok: true; team: Team; held: Pick<TeamProposal, 'pictures'> }
     | Extract<PreparedProposal, { ok: false }>
   > {
-    const unstored = team.members.find(
-      ({ id, avatar }) =>
-        avatar?.kind === 'picture' &&
-        !isAvatarId(avatar.value ?? '') &&
-        avatar.value !==
-          current?.members.find((member) => member.id === id)?.avatar?.value,
+    const already = new Set(
+      current?.members.map(({ avatar }) => avatar?.value) ?? [],
     );
-    if (unstored !== undefined) {
-      return {
-        ok: false,
-        code: 'PICTURE_NOT_STORED',
-        message: `the \`avatar\` of '${unstored.id}' names no stored picture — send the image file in \`pictures\` instead and leave \`avatar\` out`,
-      };
+    for (const { id, avatar } of team.members) {
+      if (
+        avatar?.kind === 'picture' &&
+        !already.has(avatar.value) &&
+        !(await this.avatars?.holds(avatar.value ?? ''))
+      ) {
+        return {
+          ok: false,
+          code: 'PICTURE_NOT_STORED',
+          message: `the \`avatar\` of '${id}' names no stored picture — send the image file in \`pictures\` instead and leave \`avatar\` out`,
+        };
+      }
     }
     if (pictures === undefined) {
       return { ok: true, team, held: {} };

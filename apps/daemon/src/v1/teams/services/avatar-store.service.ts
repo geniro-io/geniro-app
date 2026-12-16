@@ -64,11 +64,6 @@ const PICTURE_FILES: ArtifactFileKind = {
   drawnBy: 'a team card',
 };
 
-/** Whether `value` has the form of a stored picture's id. */
-export function isAvatarId(value: string): boolean {
-  return AVATAR_ID.test(value);
-}
-
 /** Every stored-picture id a team file's text names. */
 export function avatarIdsIn(text: string | null): Set<string> {
   return new Set(text === null ? [] : text.match(AVATAR_IDS_IN_TEXT));
@@ -185,12 +180,17 @@ export class AvatarStoreService
   /** The crop made of a proposed picture, its sweep grace restarted, or null when none is stored. */
   async cropOf(id: string): Promise<string | null> {
     const crop = this.crops.get(id);
-    if (crop === undefined) {
-      return null;
+    return crop !== undefined && (await this.holds(crop)) ? crop : null;
+  }
+
+  /** Whether `id` names a picture stored here, its sweep grace restarted when it does. */
+  async holds(id: string): Promise<boolean> {
+    if (!AVATAR_ID.test(id)) {
+      return false;
     }
-    const touch = this.sweeping.then(() => this.touch(this.pathOf(crop)));
+    const touch = this.sweeping.then(() => this.touch(this.pathOf(id)));
     this.sweeping = touch.catch(() => undefined);
-    return (await touch) ? crop : null;
+    return touch;
   }
 
   private async store(bytes: Buffer): Promise<string> {

@@ -962,6 +962,50 @@ describe('TeamProposalService', () => {
         }),
       ).resolves.toMatchObject({ ok: true });
     });
+
+    it('refuses an avatar of the right form that names no stored picture, and takes one that is stored', async () => {
+      await store.create(GALAXY, 'team');
+      const naming = (value: string) =>
+        service.prepareEdits({
+          ...request(),
+          pictures: undefined,
+          edits: [
+            {
+              path: 'members/reviewer/avatar',
+              value: { kind: 'picture', value },
+            },
+          ],
+        });
+
+      await expect(naming(`${'a'.repeat(64)}.png`)).resolves.toMatchObject({
+        ok: false,
+        code: 'PICTURE_NOT_STORED',
+      });
+      await expect(naming(await avatars.save(SQUARE))).resolves.toMatchObject({
+        ok: true,
+      });
+    });
+
+    it('lets a member be renamed whose picture an imported team names but this Mac never had', async () => {
+      const avatar = {
+        kind: 'picture' as const,
+        value: `${'b'.repeat(64)}.png`,
+      };
+      await store.create(withMember(TEAM, 'reviewer', { avatar }), 'team');
+
+      await expect(
+        service.prepareEdits({
+          ...request(),
+          pictures: undefined,
+          edits: [
+            {
+              path: 'members',
+              value: [TEAM.members[0]!, { ...member('critic'), avatar }],
+            },
+          ],
+        }),
+      ).resolves.toMatchObject({ ok: true });
+    });
   });
 
   describe("a chat's edits with what moves beside them", () => {

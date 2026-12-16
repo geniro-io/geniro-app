@@ -12340,7 +12340,7 @@ export class TeamExecutorService
       if (
         node === null ||
         cancelRequested ||
-        runFinished ||
+        (runFinished && !reopened) ||
         !liveConversations.has(caller) ||
         this.adapterFor(node.agent).getConfig().followUp.interrupts
       ) {

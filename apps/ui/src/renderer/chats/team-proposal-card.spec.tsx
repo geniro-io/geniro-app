@@ -243,6 +243,19 @@ describe('a card that sets a picture', () => {
     expect(uploadCrop).not.toHaveBeenCalled();
   });
 
+  it('keeps the actions in the card’s footer, and the opened picture when its row is read again', async () => {
+    const el = await shown();
+    expect(
+      approve(el).closest('[data-slot="transcript-card-footer"]'),
+    ).not.toBeNull();
+
+    rerender(pictured({ input: structuredClone(PICTURE_PROPOSAL) }));
+
+    expect(approve(el).disabled).toBe(false);
+    await settle();
+    expect(squareOfDataUrl).toHaveBeenCalledOnce();
+  });
+
   it('holds Approve over a damaged picture, naming the member, until it opens', async () => {
     squareOfDataUrl.mockRejectedValueOnce(new Error('not a picture'));
     const el = await shown();

@@ -36,6 +36,8 @@ export function useProposedPictures(
   const [attempt, setAttempt] = useState(0);
   const [prepared, setPrepared] = useState<Prepared>({ status: 'preparing' });
   const needed = standing && pictures.length > 0;
+  // By content: a card read again from its row is a new array of the same pictures.
+  const asked = JSON.stringify(pictures);
 
   useEffect(() => {
     if (!needed || loader === null) {
@@ -44,7 +46,7 @@ export function useProposedPictures(
     let live = true;
     setPrepared({ status: 'preparing' });
     void Promise.all(
-      pictures.map(async ({ memberId, id }) => {
+      (JSON.parse(asked) as ProposedPicture[]).map(async ({ memberId, id }) => {
         try {
           const square = await squareOfDataUrl(await loadOnce(loader, id));
           return { memberId, id, square };
@@ -74,7 +76,7 @@ export function useProposedPictures(
     return () => {
       live = false;
     };
-  }, [pictures, needed, loader, attempt]);
+  }, [asked, needed, loader, attempt]);
 
   const retry = useLatestCallback(() => setAttempt((count) => count + 1), []);
   const send = useLatestCallback(async (): Promise<void> => {

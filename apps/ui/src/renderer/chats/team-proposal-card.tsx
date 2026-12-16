@@ -8,7 +8,10 @@ import { ErrorText } from '../components/error-text';
 import { AvatarStack } from '../components/member-avatar';
 import { MemberDisclosureRow } from '../components/member-row';
 import { SettingsList } from '../components/settings-panel';
-import { TranscriptCard } from '../components/transcript-card';
+import {
+  TranscriptCard,
+  TranscriptCardFooter,
+} from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
@@ -679,7 +682,7 @@ function VerdictForm({
           onCheckedChange={gate.setAcknowledged}
         />
       ) : null}
-      <div className="flex flex-wrap items-center gap-[8px]">
+      <TranscriptCardFooter className="px-0 pb-0">
         <Button
           type="button"
           className={PHONE_BUTTON_CLASS}
@@ -696,10 +699,12 @@ function VerdictForm({
           disabled={note.tooLong || declineHeld}>
           Decline
         </Button>
-      </div>
-      {approveHint === null ? null : (
-        <p className="m-0 text-xs text-muted-foreground">{approveHint}</p>
-      )}
+        {approveHint === null ? null : (
+          <p className="m-0 w-full text-xs text-muted-foreground">
+            {approveHint}
+          </p>
+        )}
+      </TranscriptCardFooter>
     </div>
   );
 }

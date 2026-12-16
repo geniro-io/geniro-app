@@ -2535,6 +2535,106 @@ describe('CURSOR_UNREACHABLE_FAILURE_PATTERN', () => {
   });
 });
 
+/** Cursor's store for session `s`, its root blob stating how full the window is. */
+function saveContext(
+  sessionStoreDir: string,
+  used: number,
+  window: number,
+): void {
+  const varint = (value: number): number[] =>
+    value < 0x80
+      ? [value]
+      : [(value & 0x7f) | 0x80, ...varint(Math.floor(value / 0x80))];
+  const field = (number: number, payload: number[]): number[] => [
+    (number << 3) | 2,
+    ...varint(payload.length),
+    ...payload,
+  ];
+  const text = (value: string): number[] => [...Buffer.from(value)];
+  const breakdown = [
+    0x08,
+    ...varint(used),
+    0x10,
+    ...varint(window),
+    ...field(3, [
+      ...field(1, text('conversation')),
+      ...field(2, text('Conversation')),
+      0x18,
+      ...varint(used),
+    ]),
+  ];
+  mkdirSync(join(sessionStoreDir, 's'), { recursive: true });
+  const db = new DatabaseSync(join(sessionStoreDir, 's', 'store.db'));
+  db.exec('CREATE TABLE meta (value TEXT)');
+  db.exec('CREATE TABLE blobs (id TEXT PRIMARY KEY, data BLOB)');
+  db.prepare('INSERT INTO meta (value) VALUES (?)').run(
+    Buffer.from(JSON.stringify({ latestRootBlobId: 'root' })).toString('hex'),
+  );
+  db.prepare('INSERT INTO blobs (id, data) VALUES (?, ?)').run(
+    'root',
+    new Uint8Array(field(5, breakdown)),
+  );
+  db.close();
+}
+
+describe('CursorAcpAdapter — a threshold passed inside a running turn', () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }));
+  afterEach(() => vi.useRealTimers());
+
+  it('asks the running agent for a summary, on the figures of its own store', () => {
+    const sessionStoreDir = mkdtempSync(join(tmpdir(), 'cursor-compact-'));
+    dirs.push(sessionStoreDir);
+    const { spawn, child } = fakeSpawn();
+    const adapter = new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      spawn,
+      sessionStoreDir,
+    });
+    adapter.start(
+      { ...BASE, autoCompact: { percent: 70, windowTokens: null } },
+      () => {},
+    );
+    handshake(child);
+    saveContext(sessionStoreDir, 858_400, 1_000_000);
+    vi.advanceTimersByTime(5_000);
+    for (const update of [
+      {
+        sessionUpdate: 'tool_call',
+        toolCallId: 't-1',
+        title: 'Shell',
+        status: 'in_progress',
+        rawInput: { command: 'ls' },
+      },
+      {
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 't-1',
+        status: 'completed',
+      },
+      {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: 'Next' },
+      },
+    ]) {
+      child.stdout.emitData(sessionUpdate(update));
+    }
+    expect(framesOn(child).at(-1)?.method).toBe('session/cancel');
+
+    child.stdout.emitData(
+      stdoutLine({
+        jsonrpc: '2.0',
+        id: 3,
+        result: { stopReason: 'cancelled' },
+      }),
+    );
+    expect(framesOn(child).at(-1)).toMatchObject({
+      method: 'session/prompt',
+      params: {
+        prompt: [{ text: adapter.geniroCommandFor('/compact')?.prompt }],
+      },
+    });
+  });
+});
+
 describe('CursorAcpAdapter — the notice for a failure, and for a refused load', () => {
   const NAME_LOOKUP_FAILED =
     '\n\nError: RetriableError: [unavailable] getaddrinfo ENOTFOUND agentn.global.api5.cursor.sh';

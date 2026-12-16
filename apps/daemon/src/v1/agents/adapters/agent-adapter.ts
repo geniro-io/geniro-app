@@ -2945,6 +2945,7 @@ export abstract class AgentAdapter {
     }
     const { percent, windowTokens } = wanted;
     if (
+      windowTokens === null ||
       !Number.isFinite(percent) ||
       !Number.isFinite(windowTokens) ||
       percent <= 0 ||

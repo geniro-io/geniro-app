@@ -8897,6 +8897,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 compactionRows += 1;
               }
               if (event.phase === 'finished') {
+                this.compactionBaselines.set(runId, 'pending');
                 // A compaction that said what it left behind has already
                 // published it (the driver synthesizes a `context_progress`
                 // from `postTokens`, which files itself on the row above). One
@@ -9894,9 +9895,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * The window is this conversation's own last reading, live first and the row
    * behind it — the same pair {@link autoCompactIfDue} judges on, so the two
    * rules can never disagree about how full the window is. Before any turn has
-   * reported one, the model's known window stands in (`firstTurnWindow`). Null
-   * only when nothing knows it, where the between-turn rule below covers the
-   * first turn.
+   * reported one, the model's known window stands in (`firstTurnWindow`), or
+   * null when nothing knows it.
    */
   private async turnAutoCompact(
     run: Run,
@@ -9918,10 +9918,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         configDir,
         contextWindow,
       ));
-    if (window === null || window <= 0) {
-      return null;
-    }
-    return { percent: run.autoCompactPercent, windowTokens: window };
+    return {
+      percent: run.autoCompactPercent,
+      windowTokens: window !== null && window > 0 ? window : null,
+    };
   }
 
   /**

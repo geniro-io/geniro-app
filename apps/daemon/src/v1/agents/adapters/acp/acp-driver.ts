@@ -1332,6 +1332,8 @@ export class AcpTurnDriver {
   private promptText: string;
   /** Messages the agent was given during this turn, in order. */
   private readonly deliveredMessages: string[] = [];
+  /** Their pictures, until a compaction carries them with the turn's own. */
+  private readonly deliveredImages: AcpImageBlock[] = [];
   /** Calls that ended since the agent last spoke or thought, oldest first. */
   private readonly unseenCalls: AcpFinishedCall[] = [];
   /** Tool calls this turn has seen end. */
@@ -2318,7 +2320,7 @@ export class AcpTurnDriver {
       const events: AgentEvent[] = [];
       const sent = this.sendFollowUpPrompt([message], events);
       if (sent) {
-        this.deliveredMessages.push(message.text);
+        this.noteDelivered([message]);
       }
       for (const event of events) {
         this.session.emit(event);
@@ -2474,6 +2476,7 @@ export class AcpTurnDriver {
       return false;
     }
     this.silentCallsPastThreshold = 0;
+    this.emitContextReading(events);
     this.compaction = {
       phase: 'stopping',
       preTokens: this.contextReading?.usedTokens ?? null,
@@ -2621,7 +2624,7 @@ export class AcpTurnDriver {
     if (
       this.sendFollowUpPrompt([{ text: CARRY_ON_PROMPT }, ...waiting], sent)
     ) {
-      this.deliveredMessages.push(...waiting.map((message) => message.text));
+      this.noteDelivered(waiting);
       return [...events, ...sent];
     }
     return [...events, ...this.dropped(waiting), ...sent];
@@ -2633,18 +2636,23 @@ export class AcpTurnDriver {
    */
   private takeCarriedPrompt(): FollowUpMessage[] {
     const waiting = this.queuedFollowUps.splice(0);
-    const texts = waiting.map((message) => message.text);
     this.promptText = compactionContinuationPrompt({
       summary: this.compaction?.summary.join('') ?? '',
       task: this.options.input.prompt,
       delivered: this.deliveredMessages,
-      waiting: texts,
+      waiting: waiting.map((message) => message.text),
     });
-    this.deliveredMessages.push(...texts);
-    this.imageBlocks.push(
-      ...waiting.flatMap((message) => buildAcpImageBlocks(message.images)),
-    );
+    this.noteDelivered(waiting);
+    this.imageBlocks.push(...this.deliveredImages.splice(0));
     return waiting;
+  }
+
+  /** What a later compaction restates: the new session holds none of it. */
+  private noteDelivered(messages: readonly FollowUpMessage[]): void {
+    for (const message of messages) {
+      this.deliveredMessages.push(message.text);
+      this.deliveredImages.push(...buildAcpImageBlocks(message.images));
+    }
   }
 
   /**
@@ -2847,7 +2855,7 @@ export class AcpTurnDriver {
     const waiting = this.queuedFollowUps.splice(0);
     const events: AgentEvent[] = [];
     if (this.sendFollowUpPrompt(waiting, events)) {
-      this.deliveredMessages.push(...waiting.map((message) => message.text));
+      this.noteDelivered(waiting);
       return events;
     }
     return [...this.dropped(waiting), ...events];

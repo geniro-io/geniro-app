@@ -4216,6 +4216,73 @@ describe('AcpSession — compacting inside a running turn', () => {
     expect(prompts(h).at(-1)?.text).toContain('never touch main');
   });
 
+  it('carries the pictures of every message of the turn into each new session, once', () => {
+    const dir = tempDir('acp-compaction-images-');
+    const picture = (name: string): { path: string; mediaType: string } => {
+      const path = join(dir, name);
+      writeFileSync(path, name);
+      return { path, mediaType: 'image/png' };
+    };
+    const h = harness({
+      input: {
+        ...BASE_INPUT,
+        images: [picture('task')],
+        autoCompact: { percent: 70, windowTokens: null },
+      },
+      readContext: () => ({
+        usedTokens: used,
+        windowTokens: WINDOW,
+        model: null,
+      }),
+      compactionPrompt: SUMMARY_PROMPT,
+    });
+    h.feed(initializeReply(1, { image: true }));
+    h.feed({ id: 2, result: { sessionId: 's-1' } });
+    const lastId = (): unknown => h.sent.findLast((frame) => 'id' in frame)?.id;
+    const picturesOfLastPrompt = (): string[] =>
+      (
+        h.sentAll('session/prompt').at(-1)?.params as {
+          prompt: { type: string; data?: string }[];
+        }
+      ).prompt
+        .filter((block) => block.type === 'image')
+        .map((block) => Buffer.from(block.data ?? '', 'base64').toString());
+    const compact = (call: string, session: string): void => {
+      used = 720_000;
+      step(h, call);
+      h.feed(chunk('agent_message_chunk', 'x'));
+      h.feed({ id: lastId(), result: { stopReason: 'cancelled' } });
+      h.feed(chunk('agent_message_chunk', 'NOTES'));
+      h.feed({ id: lastId(), result: { stopReason: 'end_turn' } });
+      used = 30_000;
+      h.feed({ id: lastId(), result: { sessionId: session } });
+    };
+
+    h.driver.sendFollowUp({ text: 'like this', images: [picture('sketch')] });
+    h.feed({ id: lastId(), result: { stopReason: 'cancelled' } });
+    compact('t-1', 's-2');
+    expect(picturesOfLastPrompt()).toEqual(['task', 'sketch']);
+
+    h.driver.sendFollowUp({ text: 'and this', images: [picture('detail')] });
+    h.feed({ id: lastId(), result: { stopReason: 'cancelled' } });
+    compact('t-2', 's-3');
+    expect(picturesOfLastPrompt()).toEqual(['task', 'sketch', 'detail']);
+  });
+
+  it('states the size the conversation has when it is compacted, not the last one shown', () => {
+    const h = running();
+    used = 720_000;
+    step(h, 't-1');
+    used = 790_000;
+    h.feed(chunk('agent_message_chunk', 'x'));
+    h.feed({ id: 3, result: { stopReason: 'cancelled' } });
+    h.feed(chunk('agent_message_chunk', 'NOTES'));
+    h.feed({ id: 4, result: { stopReason: 'end_turn' } });
+    expect(h.feed({ id: 5, result: { sessionId: 's-2' } })).toContainEqual(
+      expect.objectContaining({ phase: 'finished', preTokens: 790_000 }),
+    );
+  });
+
   it('carries on in the same session when no summary comes, and does not try again at once', () => {
     const h = running();
     stopped(h);

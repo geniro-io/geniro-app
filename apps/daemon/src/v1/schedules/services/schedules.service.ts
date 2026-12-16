@@ -30,6 +30,7 @@ import { nextFireAfter } from '../utils/next-fire';
 import { currentTimeZone } from '../utils/schedule-names';
 import { normalizedRepeat, repeatProblem } from '../utils/schedule-repeat';
 import { ScheduleEventBus } from './schedule-events.bus';
+import { ScheduleRunsService } from './schedule-runs.service';
 
 /** A schedule's own settings, read back as the repeat `nextFireAfter` takes. */
 export function repeatOf(row: Schedule): ScheduleRepeat {
@@ -94,6 +95,7 @@ export class SchedulesService implements OnModuleInit {
     private readonly runDao: RunDao,
     private readonly projectEvents: ProjectEventBus,
     private readonly events: ScheduleEventBus,
+    private readonly runs: ScheduleRunsService,
   ) {}
 
   onModuleInit(): void {
@@ -347,13 +349,17 @@ export class SchedulesService implements OnModuleInit {
       fire.runId === null ? [] : [fire.runId],
     );
     const live = await this.runDao.existingIds(runIds);
-    return rows.map((row) => this.toWire(row, latest.get(row.id), live));
+    const busy = await Promise.all(rows.map((row) => this.runs.busyOf(row.id)));
+    return rows.map((row, index) =>
+      this.toWire(row, latest.get(row.id), live, busy[index]!),
+    );
   }
 
   private toWire(
     row: Schedule,
     last: ScheduleFire | undefined,
     liveRuns: ReadonlySet<string>,
+    busy: ScheduleWire['busy'],
   ): ScheduleWire {
     return {
       id: row.id,
@@ -387,6 +393,7 @@ export class SchedulesService implements OnModuleInit {
               state: last.state,
               at: last.dueAt.toISOString(),
             },
+      busy,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };

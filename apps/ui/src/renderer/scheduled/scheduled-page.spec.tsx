@@ -64,6 +64,7 @@ function aSchedule(over: Partial<Schedule> = {}): Schedule {
     missed: null,
     pausedNotifiedAt: null,
     lastRun: null,
+    busy: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...over,
@@ -592,6 +593,136 @@ describe('Run now and Pause', () => {
       scheduleId: 's1',
       updateScheduleDto: { enabled: false },
     });
+  });
+});
+
+describe('Run now while a run is at work', () => {
+  const button = (label: string): HTMLButtonElement =>
+    byLabel(label) as HTMLButtonElement;
+  const spinning = (node: HTMLButtonElement): boolean =>
+    node.disabled &&
+    node.getAttribute('aria-busy') === 'true' &&
+    node.querySelector('[data-slot="spinner"]') !== null;
+  const fired = (scheduleId = 's1'): Promise<void> => {
+    act(() => {
+      for (const listener of changed) {
+        listener({ scheduleId, reason: 'busy' });
+      }
+    });
+    return settle();
+  };
+  const started = { fireId: 'f1', runId: 'run-1', state: 'started' } as const;
+  const running = aSchedule({
+    busy: 'working',
+    lastRun: { ...started, at: '2026-03-02T09:00:00.000Z' },
+  });
+
+  it('spins and holds the press for a run at work, and leaves Pause and other schedules alone', async () => {
+    api.listSchedules.mockResolvedValue({
+      schedules: [running, aSchedule({ id: 's2', name: 'Release notes' })],
+    });
+    await mount();
+
+    expect(spinning(button('Run Dependency check now'))).toBe(true);
+    expect(button('Pause Dependency check').disabled).toBe(false);
+    expect(button('Run Release notes now').disabled).toBe(false);
+  });
+
+  it('is busy from the press, once per double press, and free again only when the daemon says so', async () => {
+    let answer: (fire: ScheduleFire) => void = () => undefined;
+    api.runScheduleNow.mockReturnValue(
+      new Promise<ScheduleFire>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await mount();
+
+    press(button('Run Dependency check now'));
+    press(button('Run Dependency check now'));
+    expect(api.runScheduleNow).toHaveBeenCalledTimes(1);
+    expect(spinning(button('Run Dependency check now'))).toBe(true);
+
+    let reread: (list: { schedules: Schedule[] }) => void = () => undefined;
+    api.listSchedules.mockReturnValue(
+      new Promise<{ schedules: Schedule[] }>((resolve) => {
+        reread = resolve;
+      }),
+    );
+    answer(aFire());
+    await settle();
+    expect(spinning(button('Run Dependency check now'))).toBe(true);
+
+    api.listSchedules.mockResolvedValue({
+      schedules: [aSchedule({ busy: 'starting' })],
+    });
+    reread({ schedules: [aSchedule({ busy: 'starting' })] });
+    await settle();
+    expect(spinning(button('Run Dependency check now'))).toBe(true);
+
+    api.listSchedules.mockResolvedValue({ schedules: [aSchedule()] });
+    await fired();
+    expect(button('Run Dependency check now').disabled).toBe(false);
+  });
+
+  it('is pressable again after a request that failed', async () => {
+    api.runScheduleNow.mockRejectedValue(new Error('offline'));
+    await mount();
+
+    press(button('Run Dependency check now'));
+    await settle();
+
+    expect(button('Run Dependency check now').disabled).toBe(false);
+  });
+
+  it('holds without a spinner while the run waits on the user, and says so', async () => {
+    api.listSchedules.mockResolvedValue({
+      schedules: [{ ...running, busy: 'waiting' }],
+    });
+    const el = await mount();
+
+    const held = button('Run Dependency check now');
+    expect(held.disabled).toBe(true);
+    expect(held.getAttribute('aria-busy')).toBeNull();
+    expect(rowNamed(el, 'Dependency check').textContent).toContain(
+      'Waiting on you',
+    );
+  });
+
+  it('holds the missed row, the detail head and a missed run in the history alike', async () => {
+    api.listSchedules.mockResolvedValue({
+      schedules: [
+        {
+          ...running,
+          missed: {
+            dueAt: '2026-03-02T09:00:00.000Z',
+            count: 1,
+            notifiedAt: '2026-03-02T09:05:00.000Z',
+          },
+        },
+      ],
+    });
+    api.listScheduleFires.mockResolvedValue({
+      fires: [
+        aFire({
+          id: 'f2',
+          state: ScheduleFireState.Missed,
+          runId: null,
+          branch: null,
+        }),
+      ],
+      more: false,
+    });
+    const el = await mount();
+
+    expect(spinning(button('Run missed Dependency check now'))).toBe(true);
+    press(byLabel('Dependency check', rowNamed(el, 'Dependency check')));
+    await settle();
+
+    const all = [
+      ...document.body.querySelectorAll<HTMLButtonElement>('button'),
+    ].filter((node) => node.textContent?.includes('Run now'));
+    expect(all).toHaveLength(4);
+    expect(all.every(spinning)).toBe(true);
   });
 });
 

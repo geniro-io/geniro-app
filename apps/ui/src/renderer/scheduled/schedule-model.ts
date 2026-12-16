@@ -4,6 +4,7 @@ import {
   ChatApprovalMode,
   type CreateScheduleDto,
   type Schedule,
+  ScheduleBusy,
   ScheduleFireState,
   type ScheduleRepeat,
   ScheduleRepeatKind,
@@ -22,6 +23,21 @@ export function attentionOf(schedule: Schedule): ScheduleAttention | null {
     return 'paused';
   }
   return schedule.lastRun?.state === ScheduleFireState.Failed ? 'failed' : null;
+}
+
+/** Whether Run now may be pressed: not while a run is on its way, at work or waiting on the user. */
+export function runNowState(
+  schedule: Schedule,
+  pressed: boolean,
+): 'ready' | 'loading' | 'held' {
+  if (
+    pressed ||
+    schedule.busy === ScheduleBusy.Starting ||
+    schedule.busy === ScheduleBusy.Working
+  ) {
+    return 'loading';
+  }
+  return schedule.busy === ScheduleBusy.Waiting ? 'held' : 'ready';
 }
 
 export function attentionCount(schedules: readonly Schedule[] | null): number {
@@ -224,6 +240,14 @@ export function formatWhen(iso: string, now: Date = new Date()): string {
 export interface FireMark {
   state: MarkState;
   word: string;
+}
+
+/** A run's mark: the fire's own, or that the chat it opened waits on the user. */
+export function runMark(state: ScheduleFireState, waiting: boolean): FireMark {
+  return waiting &&
+    (state === ScheduleFireState.Started || state === ScheduleFireState.Done)
+    ? { state: 'needs-you', word: 'Waiting on you' }
+    : fireMark(state);
 }
 
 export function fireMark(state: ScheduleFireState): FireMark {

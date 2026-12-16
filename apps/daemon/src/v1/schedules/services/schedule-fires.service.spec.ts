@@ -495,6 +495,20 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
       });
     });
 
+    it('reads the schedule as starting until the chat is linked', async () => {
+      const { schedule, fire } = await claimed();
+      const seen: unknown[] = [];
+      h.startProjectRun.mockImplementationOnce(async () => {
+        seen.push(await h.runs.busyOf(schedule.id));
+        return { runId: 'started-run-1' };
+      });
+
+      await h.fires.start(fire.id, START);
+
+      expect(seen).toEqual(['starting']);
+      await expect(h.runs.busyOf(schedule.id)).resolves.toBeNull();
+    });
+
     it('refuses a fire that does not exist', async () => {
       await expect(h.fires.start('nope', START)).rejects.toMatchObject({
         errorCode: 'SCHEDULE_FIRE_NOT_FOUND',

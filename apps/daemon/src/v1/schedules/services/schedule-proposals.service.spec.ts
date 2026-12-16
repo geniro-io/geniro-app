@@ -3,15 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DeferredCardResponder } from '../../agents/chat.types';
 import type { ChatService } from '../../agents/services/chat.service';
-import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import { schedulesDb } from '../__tests__/schedules-db';
+import { buildSchedules } from '../__tests__/schedules-harness';
 import type { ScheduleRepeat } from '../schedules.types';
-import { ScheduleEventBus } from './schedule-events.bus';
 import {
   type ScheduleProposalRequest,
   ScheduleProposalsService,
 } from './schedule-proposals.service';
-import { SchedulesService } from './schedules.service';
+import type { SchedulesService } from './schedules.service';
 
 const daily: ScheduleRepeat = {
   kind: 'daily',
@@ -34,15 +33,7 @@ describe('ScheduleProposalsService (in-memory sqlite)', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2030, 0, 15, 12));
     db = await schedulesDb();
-    schedules = new SchedulesService(
-      db.em,
-      db.scheduleDao,
-      db.fireDao,
-      db.projectDao,
-      db.runDao,
-      new ProjectEventBus(),
-      new ScheduleEventBus(),
-    );
+    schedules = buildSchedules(db).schedules;
     respond = null;
     raiseOwnedCard.mockReset();
     raiseOwnedCard.mockImplementation(

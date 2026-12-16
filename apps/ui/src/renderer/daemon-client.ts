@@ -1251,7 +1251,14 @@ export function parseTeamsChanged(data: unknown): TeamsChangedEvent | null {
 
 /** What a schedule write was. */
 export type ScheduleChangeReason =
-  'saved' | 'deleted' | 'fired' | 'skipped' | 'missed' | 'paused' | 'settled';
+  | 'saved'
+  | 'deleted'
+  | 'fired'
+  | 'skipped'
+  | 'missed'
+  | 'paused'
+  | 'settled'
+  | 'busy';
 
 const SCHEDULE_CHANGE_REASONS: readonly string[] = [
   'saved',
@@ -1261,9 +1268,10 @@ const SCHEDULE_CHANGE_REASONS: readonly string[] = [
   'missed',
   'paused',
   'settled',
+  'busy',
 ];
 
-/** One schedule written, fired, skipped, missed, paused or settled; null id = many. */
+/** One schedule written, fired, skipped, missed, paused, settled or newly (un)busy; null id = many. */
 export interface SchedulesChangedEvent {
   scheduleId: string | null;
   reason: ScheduleChangeReason;

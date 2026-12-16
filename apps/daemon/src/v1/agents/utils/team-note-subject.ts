@@ -68,7 +68,8 @@ function pullRequestSubject(subject: string): PullRequestSubject | null {
       };
 }
 
-function subjectOfPullRequest(row: PullRequestIdentity): string {
+/** A pull request in the stored form of a subject. */
+export function subjectOfPullRequest(row: PullRequestIdentity): string {
   const ref = pullRequestRefOf(row);
   return ref.kind === 'gitlab'
     ? `pr:${ref.host}/${ref.path}!${ref.number}`.toLowerCase()
@@ -96,6 +97,56 @@ function known(
       ...named.map((subject) => subject.toLowerCase()),
     ]),
   ];
+}
+
+/**
+ * The pull request a stored subject names, or null when it names something
+ * else. A number with no repository is the one the run knows, and null when
+ * its pull requests and notes hold that number in no repository or in two.
+ */
+export function pullRequestOfSubject(
+  subject: string,
+  pullRequests: readonly PullRequestIdentity[],
+  notes: readonly { subject: string | null }[],
+): PullRequestIdentity | null {
+  const named = pullRequestSubject(subject);
+  if (named === null) {
+    return null;
+  }
+  if (named.repo === null) {
+    const owners = known(
+      named.number,
+      pullRequests,
+      notes.flatMap((note) => (note.subject === null ? [] : [note.subject])),
+    );
+    return owners.length === 1
+      ? pullRequestOfSubject(owners[0]!, pullRequests, notes)
+      : null;
+  }
+  const own = pullRequests.find(
+    (row) => subjectOfPullRequest(row) === subject.toLowerCase(),
+  );
+  if (own !== undefined) {
+    return own;
+  }
+  const cut = named.repo.lastIndexOf('/');
+  const ref = {
+    owner: named.repo.slice(0, cut),
+    repo: named.repo.slice(cut + 1),
+    number: named.number,
+  };
+  if (named.sign === '#') {
+    return ref;
+  }
+  const host = named.repo.slice(0, named.repo.indexOf('/'));
+  const path = named.repo.slice(host.length + 1);
+  return {
+    ...ref,
+    owner: path.slice(0, path.lastIndexOf('/')),
+    kind: 'gitlab',
+    host,
+    path,
+  };
 }
 
 /**

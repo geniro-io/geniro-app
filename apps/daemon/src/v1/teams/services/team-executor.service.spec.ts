@@ -37,6 +37,7 @@ import { NO_CALL_INDEX } from '../../agents/__tests__/no-call-index';
 import { NO_COMMANDS } from '../../agents/__tests__/no-commands';
 import { NO_STOPS } from '../../agents/__tests__/no-stops';
 import { notifyBrokerForSpecs } from '../../agents/__tests__/notify-broker';
+import { teamNoteBrokerOver } from '../../agents/__tests__/team-note-broker';
 import { freshVocabularyStore } from '../../agents/adapters/__tests__/fresh-vocabulary-store';
 import type {
   AdapterConfig,
@@ -151,7 +152,7 @@ import type {
   SurfaceRowSink,
   SurfaceService,
 } from '../../agents/services/surface.service';
-import { TeamNoteBroker } from '../../agents/services/team-note.broker';
+import type { TeamNoteBroker } from '../../agents/services/team-note.broker';
 import { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
 import type { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
@@ -1829,7 +1830,7 @@ function setup(
       };
     },
   } as unknown as SurfaceService;
-  const teamNotes = new TeamNoteBroker(em, itemDao as unknown as ItemDao);
+  const teamNotes = teamNoteBrokerOver(em, itemDao as unknown as ItemDao);
   const milestones = new MilestoneBroker(em, {
     newestRowsOfKinds: async (runId: string) =>
       itemDao.items.filter(
@@ -10272,6 +10273,7 @@ describe('TeamExecutorService — agent calls', () => {
       kinds: [],
       author: null,
       subject: null,
+      query: null,
       since: null,
       before: null,
       limit: 50,
@@ -10295,6 +10297,7 @@ describe('TeamExecutorService — agent calls', () => {
       kinds: [],
       author: null,
       subject: null,
+      query: null,
       since: null,
       before: null,
       limit: 50,
@@ -10450,11 +10453,56 @@ describe('TeamExecutorService — agent calls', () => {
     });
   });
 
+  it('opens the lead’s next turn with the sheet once, and again after its context was compacted', async () => {
+    const { service, claude, teamNotes } = setup();
+    const run = await service.startRun({
+      slug: 'c',
+      team: CALL_WF,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const first = claude.starts.at(-1)!;
+    expect(first.input.prompt).not.toContain('Where things are now');
+    first.emit({ type: 'session', sessionId: 's-lead' });
+    await teamNotes.write(run.id, 'helper', 'helper', {
+      kind: 'pointer',
+      subject: 'stand:checkout-fix',
+      text: 'port 47625',
+    });
+    completeTurn(first, 'done');
+    await drain();
+
+    const turnOn = async (prompt: string, compacts = false) => {
+      await service.sendMessage(run.id, prompt);
+      await drain();
+      const turn = claude.starts.at(-1)!;
+      turn.emit({ type: 'session', sessionId: 's-lead' });
+      turn.emit({ type: 'text', text: 'on it' });
+      if (compacts) {
+        turn.emit({
+          type: 'context_compacted',
+          phase: 'finished',
+          trigger: 'auto',
+          preTokens: 900_000,
+          postTokens: 20_000,
+        });
+      }
+      completeTurn(turn, 'done');
+      await drain();
+      return turn.input.prompt;
+    };
+    expect(await turnOn('second')).toContain('port 47625');
+    expect(await turnOn('third', true)).not.toContain('Where things are now');
+    expect(await turnOn('fourth')).toContain('port 47625');
+  });
+
   describe("a call's opening message", () => {
     const UNREAD_NOTES = {
       kinds: [],
       author: null,
       subject: null,
+      query: null,
       since: null,
       before: null,
       limit: 50,
@@ -10536,6 +10584,54 @@ describe('TeamExecutorService — agent calls', () => {
       turn.emit({ type: 'text', text: 'booting' });
       await drain();
       expect(teamNotes.unreadCount(run.id, helper)).toBe(0);
+      completeTurn(turn, 'booted');
+      await drain();
+    });
+
+    it('carries the sheet of where things are after the notes, and a later turn of that conversation only after a compaction', async () => {
+      const { claude, callBroker, run, teamNotes } = await callingHelper();
+      await teamNotes.write(run.id, 'orch', 'orch', {
+        kind: 'pointer',
+        subject: 'stand:checkout-fix',
+        text: 'port 47625',
+      });
+      const call = (thread?: string) =>
+        void callBroker.callAgent(run.id, 'orch', {
+          title: 'stand',
+          agent: 'helper',
+          message: 'boot the stand',
+          mode: 'async',
+          ...(thread === undefined ? {} : { thread }),
+        });
+      call();
+      await drain();
+      const turn = claude.starts.at(-1)!;
+      const { prompt } = turn.input;
+      const sheetAt = prompt.indexOf('[geniro] Where things are now');
+      expect(sheetAt).toBeGreaterThan(prompt.indexOf('[geniro] Team notes'));
+      expect(prompt.slice(sheetAt)).toMatch(
+        /- stand:checkout-fix · orch: note \d+ above/,
+      );
+      turn.emit({ type: 'session', sessionId: 's-helper' });
+      turn.emit({ type: 'text', text: 'booting' });
+      await drain();
+      const sheetNow = () =>
+        teamNotes.sheetFor(
+          run.id,
+          'helper',
+          callerKey('helper', 'call-1'),
+          'go on',
+        );
+      expect(await sheetNow()).toBeNull();
+      turn.emit({
+        type: 'context_compacted',
+        phase: 'finished',
+        trigger: 'auto',
+        preTokens: 900_000,
+        postTokens: 20_000,
+      });
+      await drain();
+      expect(await sheetNow()).toContain('port 47625');
       completeTurn(turn, 'booted');
       await drain();
     });

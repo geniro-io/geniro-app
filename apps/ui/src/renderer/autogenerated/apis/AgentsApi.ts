@@ -27,12 +27,14 @@ import type {
   AgentSkillDto,
   AgentVocabularyDto,
   CopyPluginMcpServerDto,
+  DuePullRequestDto,
   GeniroToolsConfigDto,
   GeniroToolsConfigDtoOutput,
   KeptSessionConfigDto,
   KeptSessionConfigStateDto,
   ModelPriceAnswerDto,
   RecheckMcpServerDto,
+  ReportPullRequestStandingsDto,
   SetMcpServerEnabledDto,
   WriteMcpConfigDto,
 } from '../models/index';
@@ -84,6 +86,10 @@ export interface AgentsApiReadAgentMcpConfigRequest {
 
 export interface AgentsApiRecheckAgentMcpServerRequest {
     recheckMcpServerDto: RecheckMcpServerDto;
+}
+
+export interface AgentsApiReportPullRequestStandingsRequest {
+    reportPullRequestStandingsDto: ReportPullRequestStandingsDto;
 }
 
 export interface AgentsApiSetAgentMcpServerEnabledRequest {
@@ -621,6 +627,43 @@ export class AgentsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async listPullRequestsDueRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<Array<DuePullRequestDto>>> {
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/pull-requests/due`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async listPullRequestsDue(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Array<DuePullRequestDto>> {
+        const response = await this.listPullRequestsDueRaw(initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async readAgentMcpConfigRaw(requestParameters: AgentsApiReadAgentMcpConfigRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AgentMcpConfigDto>> {
         if (requestParameters['agent'] == null) {
             throw new runtime.RequiredError(
@@ -715,6 +758,52 @@ export class AgentsApi extends runtime.BaseAPI {
     async recheckAgentMcpServer(requestParameters: AgentsApiRecheckAgentMcpServerRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AgentMcpListingDto> {
         const response = await this.recheckAgentMcpServerRaw(requestParameters, initOverrides);
         return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async reportPullRequestStandingsRaw(requestParameters: AgentsApiReportPullRequestStandingsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['reportPullRequestStandingsDto'] == null) {
+            throw new runtime.RequiredError(
+                'reportPullRequestStandingsDto',
+                'Required parameter "reportPullRequestStandingsDto" was null or undefined when calling reportPullRequestStandings().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/pull-requests/standings`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['reportPullRequestStandingsDto'],
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async reportPullRequestStandings(requestParameters: AgentsApiReportPullRequestStandingsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.reportPullRequestStandingsRaw(requestParameters, initOverrides);
     }
 
     /**

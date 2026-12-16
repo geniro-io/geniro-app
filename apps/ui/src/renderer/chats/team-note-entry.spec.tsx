@@ -17,6 +17,7 @@ const note = (over: Partial<TeamNote> = {}): TeamNote =>
     createdAt: new Date(2026, 11, 3, 16, 30).toISOString(),
     supersedes: 3,
     supersededBy: null,
+    settled: null,
     ...over,
   }) as TeamNote;
 

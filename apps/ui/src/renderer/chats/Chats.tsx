@@ -9050,12 +9050,13 @@ export function Chats({
     pluginEvents,
     activeRun?.id ?? null,
   );
-  const { notes: teamNotes } = useRunTeamNotes(
+  const { notes: teamNotes, sheet: teamNotesSheet } = useRunTeamNotes(
     chatApi,
     activeRun?.teamId !== null && activeRun?.teamId !== undefined
       ? joinedRunId
       : null,
     arrived.teamNoteSeq,
+    client,
   );
   const latestShowArtifactResult = useMemo(
     () =>
@@ -14519,6 +14520,7 @@ export function Chats({
                                 handleSetRunNotes(activeRun.id, text),
                             },
                             teamNotes,
+                            teamNotesSheet,
                             agentName: shelfAgentName,
                             initialSelected: notesSelected,
                             onJump: jumpFromInspector,

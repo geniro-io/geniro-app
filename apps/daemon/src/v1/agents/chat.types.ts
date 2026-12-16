@@ -6013,7 +6013,49 @@ export const TEAM_NOTES_MAX_LIMIT = 200;
 export const TEAM_NOTES_REPLY_BUDGET_CHARS = 60_000;
 /** What a call's opening message spends on the notes its conversation has not read. */
 export const TEAM_NOTES_BRIEF_BUDGET_CHARS = 8_000;
+export const TEAM_NOTES_QUERY_MAX_CHARS = 300;
+/** Characters of the "where things are now" sheet a turn's opening message carries, apart from the notes' own budget. */
+export const TEAM_NOTES_SHEET_BUDGET_CHARS = 2_000;
+/** A pointer's words in the sheet; the note holds the rest. */
+export const TEAM_NOTES_SHEET_POINTER_CHARS = 180;
 export const TEAM_NOTES_PER_RUN = 5_000;
+
+/** How a pull request ended. */
+export const PullRequestEndingSchema = z
+  .enum(['merged', 'closed'])
+  .meta({ id: 'PullRequestEnding' });
+export type PullRequestEnding = z.infer<typeof PullRequestEndingSchema>;
+
+/**
+ * Where a pull request stands, as Electron main read it through the user's own
+ * `gh` or `glab`. Held in memory only, never stored.
+ *
+ * TWIN PARSER: `standingOf` in `apps/ui/src/main/pull-request-state-watcher.ts`.
+ */
+export const PullRequestStandingSchema = z
+  .object({
+    state: z.enum(['open', ...PullRequestEndingSchema.options]),
+    draft: z.boolean(),
+    checks: z.enum(['passing', 'running', 'failing']).nullable(),
+    endedAt: z.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe('when it was merged or closed; null while open or not told'),
+  })
+  .meta({ id: 'PullRequestStanding' });
+export type PullRequestStanding = z.infer<typeof PullRequestStandingSchema>;
+
+/** A standing with when Electron main read it, ISO-8601. */
+export interface ReadPullRequestStanding extends PullRequestStanding {
+  readAt: string;
+}
+
+/** How long an open or closed pull request's standing is used before it is asked for again. */
+export const PULL_REQUEST_STANDING_FRESH_MS = 5 * 60_000;
+/** How long after the last thread that asked about it a pull request is still read. */
+export const PULL_REQUEST_WATCH_MS = 60 * 60_000;
+/** At most this many pull requests in one answer to Electron main. */
+export const PULL_REQUESTS_DUE_MAX = 60;
 
 /** What a team note is about — the only five things worth writing down for the team. */
 export const TeamNoteKindSchema = z
@@ -6076,9 +6118,37 @@ export const TeamNoteSchema = z
       .int()
       .nullable()
       .describe('the newest note that replaces this one'),
+    settled: PullRequestEndingSchema.nullable().describe(
+      'a pointer whose pull request was merged or closed after it was written; null for every other note, and while the state of the pull request is not known',
+    ),
   })
   .meta({ id: 'TeamNote' });
 export type TeamNote = z.infer<typeof TeamNoteSchema>;
+
+/**
+ * One line of "where things are now": a subject, where its pull request stands
+ * as the host last said, and each agent's latest pointer about it.
+ */
+export const TeamNotesSheetLineSchema = z
+  .object({
+    subject: z.string(),
+    pullRequest: PullRequestStandingSchema.extend({
+      readAt: z.string().describe('ISO-8601, when the host was last asked'),
+    })
+      .nullable()
+      .describe(
+        'null for a subject that is no pull request, and for one whose state is not known',
+      ),
+    pointers: z.array(
+      z.object({
+        seq: z.number().int(),
+        memberId: z.string(),
+        text: z.string(),
+      }),
+    ),
+  })
+  .meta({ id: 'TeamNotesSheetLine' });
+export type TeamNotesSheetLine = z.infer<typeof TeamNotesSheetLineSchema>;
 
 /**
  * Every team note of one run, newest first, superseded ones included and
@@ -6089,6 +6159,9 @@ export type TeamNote = z.infer<typeof TeamNoteSchema>;
  */
 export const RunTeamNotesWireSchema = z.object({
   notes: z.array(TeamNoteSchema),
+  sheet: z
+    .array(TeamNotesSheetLineSchema)
+    .describe('where things are now, the newest pointer first'),
 });
 export type RunTeamNotesWire = z.infer<typeof RunTeamNotesWireSchema>;
 
@@ -6109,6 +6182,8 @@ export interface TeamNotesQuery {
   author: string | null;
   /** Only notes about this subject, in its stored form; null = about anything. */
   subject: string | null;
+  /** Words to look for; the best match comes first. Null = no search. */
+  query: string | null;
   /** Only notes after this seq. */
   since: number | null;
   /** Only notes before this seq — the paging cursor a reply hands back. */
@@ -6149,6 +6224,12 @@ export interface TeamNotesReadOutcome {
   unreadOnly: boolean;
   /** Notes an unread-only read left out because this conversation was shown them or wrote them. */
   seenLeftOut: number;
+  /** Notes a filtered read matches and does not show: replaced by a newer one, or pointers about a pull request that has ended. */
+  hidden: { replaced: number; settled: number };
+  /** For a word search, how many of its words the best notes hold: every one, or only some. */
+  matched: 'every-word' | 'any-word' | 'meaning' | null;
+  /** Where things are now, as `teamNotesSheetText` words it: in a call's opening notes, and in a read with nothing unread to show. */
+  sheet: string | null;
 }
 
 /** The unread notes a call's opening message carries, picked for its task. */

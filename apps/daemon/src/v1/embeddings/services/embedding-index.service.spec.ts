@@ -81,6 +81,7 @@ class FakeEmbeddingProcess {
   readonly stored: Record<DocumentSource, Map<string, string>> = {
     memory: new Map(),
     knowledge: new Map(),
+    team_notes: new Map(),
   };
   readonly chats = new Map<string, string>();
   readonly chatCreated = new Map<string, number>();

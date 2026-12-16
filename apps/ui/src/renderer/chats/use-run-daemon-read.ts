@@ -24,7 +24,7 @@ export interface RunDaemonRead<T> {
 export function useRunDaemonRead<Api, T>(
   api: Api | null,
   runId: string | null,
-  trigger: number,
+  trigger: number | string,
   read: (api: Api, runId: string) => Promise<T>,
   empty: T,
 ): RunDaemonRead<T> {

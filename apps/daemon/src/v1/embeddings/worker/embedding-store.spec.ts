@@ -467,6 +467,33 @@ describe('EmbeddingStore', () => {
       expect(await store.getMeta('schema_version')).not.toBeNull();
     });
 
+    it('drops a team thread’s notes with the thread, and every note with the chats switch', async () => {
+      const notesLeft = async (): Promise<string[]> =>
+        (
+          await store.scoreDocuments('team_notes', MODEL, unit(71), null, 10)
+        ).map((hit) => hit.sourceId);
+      const storeNotes = () =>
+        store.storeDocuments(
+          'team_notes',
+          MODEL,
+          ['r1/4', 'r1/9', 'r10/4'].map((sourceId) => ({
+            sourceId,
+            textHash: sourceId,
+            vectors: [unit(71)],
+          })),
+        );
+      await storeNotes();
+      expect(await store.deleteRuns(['r1'])).toBe(2);
+      expect(await notesLeft()).toEqual(['r10/4']);
+
+      await storeNotes();
+      expect(await store.keepRuns(['r1'])).toBe(1);
+      expect((await notesLeft()).toSorted()).toEqual(['r1/4', 'r1/9']);
+
+      await store.dropSource('chats');
+      expect(await notesLeft()).toEqual([]);
+    });
+
     it('drops one document source and leaves the other and the chats', async () => {
       await store.storeDocuments('memory', MODEL, [
         { sourceId: 'm1', textHash: 'h1', vectors: [unit(61)] },

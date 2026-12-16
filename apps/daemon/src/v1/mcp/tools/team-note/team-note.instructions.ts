@@ -16,7 +16,8 @@ export function teamNoteInstructions(): string {
     'must name one, and your newer pointer about a subject replaces your earlier one by itself, so ' +
     'write in it everything the earlier one said that still holds, or use a narrower subject ' +
     "(`file:report.md`) for a separate result. Other kinds, and other agents' pointers, are never " +
-    'replaced that way. Do not use it for progress reports, "I am stuck" or questions — your ' +
+    'replaced that way. A pointer about a pull request leaves the standing notes once that pull request is merged or closed, ' +
+    'so write what must outlive it as a fact or a decision. Do not use it for progress reports, "I am stuck" or questions — your ' +
     'caller hears those from your reply, ask or message_agent — nor for whole outputs, nor for what ' +
     'the code, AGENTS.md or the task already says. A run with stages records finishing one with ' +
     "move_stage, not a note; a step the user should see on the thread's timeline is milestone. " +

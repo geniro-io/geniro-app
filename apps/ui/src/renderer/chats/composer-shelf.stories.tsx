@@ -43,6 +43,7 @@ function note(seq: number, over: Partial<TeamNote>): TeamNote {
     createdAt: new Date(Date.now() - (300 - seq) * 60_000).toISOString(),
     supersedes: null,
     supersededBy: null,
+    settled: null,
     ...over,
   };
 }

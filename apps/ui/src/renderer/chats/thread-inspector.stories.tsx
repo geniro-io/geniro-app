@@ -311,6 +311,7 @@ function note(seq: number, over: Partial<TeamNote>): TeamNote {
     createdAt: minutesAgo(300 - seq),
     supersedes: null,
     supersededBy: null,
+    settled: null,
     ...over,
   };
 }

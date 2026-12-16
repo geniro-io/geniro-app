@@ -723,10 +723,20 @@ export interface BoardVocabulary {
     approvalModes: ChatApprovalMode[];
   }[];
   configDirs: string[];
+  /** The CLI profiles an agent may name for another agent (`run_team`), each folder as its token. */
+  profiles: { agentKind: AgentKind; configDir: string; name: string }[];
   /** Present only when `agentKind` was asked for. */
   models?: {
     agentKind: AgentKind;
+    /** What the CLI offers on its default profile. */
     models: { id: string; label: string }[];
+    /** What each profile of that CLI offers; `models` is left out where it is the default profile's list. */
+    profiles: {
+      configDir: string;
+      name: string;
+      models?: { id: string; label: string }[];
+      efforts: { id: string; label: string }[];
+    }[];
     efforts: { id: string; label: string }[];
     effortsFor: string | null;
     /** Why there are no efforts, when there are none. */

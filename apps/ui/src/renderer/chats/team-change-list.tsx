@@ -15,6 +15,7 @@ import {
   ChangeTag,
   DiffSides,
   jumpKeyOf,
+  profileWords,
   ProposedPortrait,
   teamTarget,
   useOpenRows,
@@ -26,6 +27,7 @@ import {
   type PhrasedChange,
   type PhrasedChanges,
 } from './team-proposal-changes';
+import type { ProfileNames } from './team-proposal-payload';
 
 /** Every agent a block's audience may name: the team's, and those the change removes. */
 function audienceNames(
@@ -176,7 +178,9 @@ function AddedBody({
   change,
   team,
   changes,
+  profiles,
 }: {
+  profiles: ProfileNames;
   change: PhrasedChange;
   team: Team;
   changes: PhrasedChanges;
@@ -198,6 +202,9 @@ function AddedBody({
         )}
         <span className="text-[12px] text-hint">
           <ApprovalText mode={member.approval} />
+          {member.configDir === undefined ? null : (
+            <> · {profileWords(member.configDir, profiles)}</>
+          )}
         </span>
       </div>
     );
@@ -294,10 +301,12 @@ function ChangeEntry({
   change,
   changes,
   team,
+  profiles,
   folded,
   onToggle,
   flash,
 }: {
+  profiles: ProfileNames;
   change: PhrasedChange;
   changes: PhrasedChanges;
   team: Team;
@@ -369,7 +378,12 @@ function ChangeEntry({
             <TextChange key={line.field} line={line} />
           ))}
           {change.kind === 'added' ? (
-            <AddedBody change={change} team={team} changes={changes} />
+            <AddedBody
+              change={change}
+              team={team}
+              changes={changes}
+              profiles={profiles}
+            />
           ) : null}
           {removed ? (
             <RemovedBody change={change} changes={changes} team={team} />
@@ -389,9 +403,11 @@ function ChangeEntry({
 export const TeamChangeList = memo(function TeamChangeList({
   changes,
   team,
+  profiles,
   folds,
   flashKey,
 }: {
+  profiles: ProfileNames;
   changes: PhrasedChanges;
   team: Team;
   /** {@link useChangeFolds}, held by the card so a chip can unfold an entry. */
@@ -415,6 +431,7 @@ export const TeamChangeList = memo(function TeamChangeList({
           change={change}
           changes={changes}
           team={team}
+          profiles={profiles}
           folded={folds.isOpen(change.key)}
           onToggle={() => folds.toggle(change.key)}
           flash={flashKey === jumpKeyOf(change)}

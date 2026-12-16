@@ -15,6 +15,8 @@ const MEMBER_FIELDS: Record<string, string> = {
   agent: 'The CLI it runs — an installed one; pick the one that fits the work',
   model: 'A model that CLI knows; leave it out for the CLI default',
   effort: 'Reasoning effort that CLI takes; leave it out for its default',
+  configDir:
+    "The CLI profile (the account) it runs on, when the user names one: the `configDir` board_vocabulary lists under `profiles` for that CLI. Leave it out for this chat's own profile where the agent runs this chat's CLI, else the CLI's default one",
 };
 
 /** Puts each field's description on a generated schema's properties. */
@@ -47,7 +49,7 @@ export function runTeamSchema(): Record<string, unknown> {
     reason: 'Why, for the card: what the user asked for',
     plan: `To START a team from an ordinary chat: the plan, one short step per line, at most ${MAX_RUN_TEAM_PLAN_LINES}. Never sent by a team's lead`,
     team: `To START a team from an ordinary chat: a short name, and the agents who join this chat (at most ${MAX_CHAT_TEAM_MEMBERS}). This chat leads them; do not list it. Never sent by a team's lead`,
-    edits: `To CHANGE the team you lead: one edit per agent — {op: 'add', member} with the same fields a team member takes; {op: 'remove', memberId}; {op: 'update', memberId, role?, task?, instructions?, model?, effort?} with only the fields that change. Ids are the ones your "May call" block names. Never sent from an ordinary chat`,
+    edits: `To CHANGE the team you lead: one edit per agent — {op: 'add', member} with the same fields a team member takes; {op: 'remove', memberId}; {op: 'update', memberId, role?, task?, instructions?, model?, effort?, configDir?} with only the fields that change; configDir only for an agent that has not worked yet. Ids are the ones your "May call" block names. Never sent from an ordinary chat`,
   });
   const team = (schema.properties as Record<string, Record<string, unknown>>)
     .team as Record<string, unknown>;

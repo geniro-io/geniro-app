@@ -5,9 +5,9 @@ import type { Team, TeamMember } from '../teams.types';
 import {
   configDirToken,
   firstLineOf,
+  nameConfigDirLines,
   redactConfigDirs,
   redactConfigDirText,
-  restoreConfigDirs,
 } from './config-dir-redaction';
 
 const WORK = '/Users/me/.claude-work';
@@ -27,10 +27,6 @@ const CURRENT: Team = teamOf([
 
 const coderOf = (team: Team): TeamMember => team.members[0]!;
 
-function proposing(overrides: Partial<TeamMember>): Team {
-  return { ...CURRENT, members: [{ ...coderOf(CURRENT), ...overrides }] };
-}
-
 describe('config-dir redaction', () => {
   it('shows every agent and pool-member profile as the token naming its path', () => {
     const shown = redactConfigDirs(CURRENT);
@@ -47,69 +43,28 @@ describe('config-dir redaction', () => {
     expect(configDirToken(WORK)).not.toBe(configDirToken(SPARE));
   });
 
-  it('puts every real path back where a replacement kept its token', () => {
-    expect(restoreConfigDirs(redactConfigDirs(CURRENT), CURRENT)).toEqual({
-      ok: true,
-      team: CURRENT,
-    });
-  });
+  it('names the profile on each configDir line of an overlay diff, and leaves every other line', () => {
+    const diff = [
+      '@@ -1,3 +1,5 @@',
+      ' allMembers:',
+      '   claude:',
+      `-    configDir: ${WORK}`,
+      `+    configDir: "${SPARE}"`,
+      `+      - configDir: ${CODEX}`,
+      `+    extraInstructions: keep ${WORK}`,
+    ].join('\n');
 
-  it('follows a token wherever the edit moved its agent', () => {
-    // The spare claude account promoted to the member, the member's own moved into
-    // the pool, the codex member dropped: positions all changed.
-    const promoted = proposing({
-      configDir: configDirToken(SPARE),
-      pool: [{ agent: 'claude', configDir: configDirToken(WORK) }],
-    });
-
-    const restored = restoreConfigDirs(promoted, CURRENT);
-
-    expect(restored).toMatchObject({
-      ok: true,
-      team: {
-        members: [{ configDir: SPARE, pool: [{ configDir: WORK }] }],
-      },
-    });
-  });
-
-  it('refuses a token moved onto an agent of another CLI', () => {
-    const switched = proposing({
-      agent: 'codex',
-      configDir: configDirToken(WORK),
-      pool: undefined,
-    });
-
-    expect(restoreConfigDirs(switched, CURRENT)).toEqual({
-      ok: false,
-      message: expect.stringContaining('this agent runs codex'),
-    });
-  });
-
-  it('refuses a token in a new team, which replaces none', () => {
-    const copied = redactConfigDirs(CURRENT);
-
-    expect(restoreConfigDirs(copied, null)).toEqual({
-      ok: false,
-      message: expect.stringContaining('a new team replaces none'),
-    });
-  });
-
-  it('refuses a token the replaced team does not name', () => {
-    const unknown = proposing({ configDir: '<set>', pool: undefined });
-
-    expect(restoreConfigDirs(unknown, CURRENT)).toEqual({
-      ok: false,
-      message: expect.stringContaining('names no profile'),
-    });
-  });
-
-  it('leaves a profile the agent named itself as it is', () => {
-    const named = proposing({ configDir: '/Users/me/.other' });
-
-    expect(restoreConfigDirs(named, CURRENT)).toMatchObject({
-      ok: true,
-      team: { members: [{ configDir: '/Users/me/.other' }] },
-    });
+    expect(nameConfigDirLines(diff, (path) => `<${path.slice(-5)}>`)).toBe(
+      [
+        '@@ -1,3 +1,5 @@',
+        ' allMembers:',
+        '   claude:',
+        '-    configDir: <-work>',
+        '+    configDir: <spare>',
+        '+      - configDir: <dex-b>',
+        `+    extraInstructions: keep ${WORK}`,
+      ].join('\n'),
+    );
   });
 
   it('shows each path of a refusal as its token', () => {

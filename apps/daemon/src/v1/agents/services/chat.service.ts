@@ -2815,6 +2815,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
      * halves of it already. See `Run.taskIdentifier`.
      */
     taskIdentifier?: string;
+    /** The autopilot or a schedule opens this chat, not the user. See `Run.startedUnattended`. */
+    startedUnattended?: boolean;
     /**
      * Which group to file this chat under, when the caller knows better than
      * the folder rule below.
@@ -2955,6 +2957,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         groupId,
         taskId: input.taskId ?? null,
         taskIdentifier: input.taskIdentifier ?? null,
+        startedUnattended: input.startedUnattended === true ? true : null,
         analysisSourceRunId: input.analysisSource?.runId ?? null,
         analysisSourceSeq: input.analysisSource?.seq ?? null,
         analysisSourceWorking: input.analysisSource?.working ?? null,
@@ -8351,7 +8354,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             isProjectChat(run) ||
             isCommandCenterChat(run)
               ? {}
-              : { runTeam: 'start' as const }),
+              : {
+                  runTeam: 'start' as const,
+                  ...(run.startedUnattended || run.scheduleId
+                    ? {}
+                    : { namesTeams: true as const }),
+                }),
           })
         : null;
       const editsTeamSlug = run.editsTeamSlug;

@@ -45,6 +45,7 @@ import {
 import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { RunGroup } from '../../runs/entity/run-group.entity';
+import type { CliProfile } from '../../teams/services/cli-profiles.service';
 import { TaskBoardBroker } from '../../teams/services/task-board.broker';
 import type { TeamStoreService } from '../../teams/services/team-store.service';
 import { configDirToken } from '../../teams/utils/config-dir-redaction';
@@ -105,6 +106,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
   let pastedIds: string[] = [];
   let pastedFolder: string | null = null;
   let changes: TaskChangedEvent[];
+  let profiles: CliProfile[] = [];
   let project: Project;
 
   beforeAll(async () => {
@@ -177,7 +179,10 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       { resolve: async () => '2.1.300' } as never,
       { register: () => undefined } as never,
       {
-        list: async () => [{ id: 'opus', label: 'Opus', source: 'cli' }],
+        list: async (_agent: string, configDir: string | null) =>
+          configDir === '/profiles/lab'
+            ? [{ id: 'astra', label: 'Astra', source: 'cli' }]
+            : [{ id: 'opus', label: 'Opus', source: 'cli' }],
       } as never,
       {
         list: async (_agent: string, model: string | null) => ({
@@ -189,6 +194,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
           exact: true,
         }),
       } as never,
+      { list: async () => [...profiles] } as never,
     );
     broker = new TaskBoardBroker();
     service = new TaskBoardToolService(
@@ -1706,6 +1712,41 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
         efforts: [{ id: 'high', label: 'High' }],
       },
     });
+  });
+
+  it('lists the profiles a card or a member can run on, and the models of one that has its own', async () => {
+    profiles = [
+      { agentKind: 'claude', configDir: '/profiles/lab', name: 'Lab' },
+      { agentKind: 'claude', configDir: '/profiles/same', name: 'Same' },
+      { agentKind: 'codex', configDir: '/profiles/other', name: 'Other' },
+    ];
+
+    const answer = jsonOf(
+      (await call('board_vocabulary', { agentKind: 'claude' })).text,
+    ) as { profiles: object[]; models: object };
+
+    expect(answer).toMatchObject({
+      profiles: [
+        {
+          agentKind: 'claude',
+          configDir: configDirToken('/profiles/lab'),
+          name: 'Lab',
+        },
+        { agentKind: 'claude', name: 'Same' },
+        { agentKind: 'codex', name: 'Other' },
+      ],
+      models: {
+        models: [{ id: 'opus', label: 'Opus' }],
+        profiles: [
+          { name: 'Lab', models: [{ id: 'astra', label: 'Astra' }] },
+          { name: 'Same' },
+        ],
+      },
+    });
+    expect(JSON.stringify([answer.profiles, answer.models])).not.toContain(
+      '/profiles/',
+    );
+    profiles = [];
   });
 
   it('deletes a card by key through the board’s own delete — chats released, card gone, change announced', async () => {

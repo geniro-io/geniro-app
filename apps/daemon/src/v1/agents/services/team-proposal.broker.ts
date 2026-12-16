@@ -15,6 +15,8 @@ export interface TeamProposalSink {
    * chat, `change` to a team run's lead; absent offers neither.
    */
   runTeam?: 'start' | 'change';
+  /** Set in an ordinary chat the user started: its knowledge tools may name a team. */
+  namesTeams?: true;
 }
 
 /**
@@ -44,5 +46,17 @@ export class TeamProposalBroker extends HostSinkBroker<TeamProposalSink> {
       return null;
     }
     return this.sinkOf(runId, memberId)?.runTeam ?? null;
+  }
+
+  /** Whether this turn's knowledge tools may name a library team. */
+  mayNameTeam(
+    runId: string,
+    memberId: string,
+    conversationId: string | null = null,
+  ): boolean {
+    return (
+      this.offers(runId, memberId, conversationId) &&
+      this.sinkOf(runId, memberId)?.namesTeams === true
+    );
   }
 }

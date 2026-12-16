@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 
 import { ProjectResourceCards } from '../../projects/services/project-resource-cards';
+import type { AgentKind } from '../../runs/runs.types';
 import type {
   HostResourceCard,
   HostResourceCardTool,
@@ -16,6 +17,8 @@ import type {
 export interface ConfigProfileRef {
   name: string;
   configDir: string;
+  /** The CLI whose profile it is. */
+  agentKind: AgentKind;
 }
 
 /** Who is asking for a card: the run, and the member whose turn calls the tool. */

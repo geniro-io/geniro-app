@@ -110,7 +110,7 @@ const LABELS: Record<ChangeScope, Readonly<Record<string, string>>> = {
     mcpDisabled: 'MCP servers off',
     mcpAllowed: 'MCP servers allowed',
     modelParameters: 'Model parameters',
-    configDir: 'Config folder',
+    configDir: 'Profile',
     contextWindow: 'Context window',
     autoCompactPercent: 'Auto-compact',
   },
@@ -183,6 +183,7 @@ interface Namer {
   member: (id: string) => string;
   stage: (id: string) => string;
   agent: (agent: string) => string;
+  profile: (configDir: string) => string;
 }
 
 function approvalWords(value: unknown): string {
@@ -219,6 +220,9 @@ function poolWords(value: unknown, namer: Namer): string | null {
         typeof seat.agent === 'string' ? namer.agent(seat.agent) : null,
         typeof seat.model === 'string' ? seat.model : null,
         typeof seat.effort === 'string' ? seat.effort : null,
+        typeof seat.configDir === 'string'
+          ? `Profile ${namer.profile(seat.configDir)}`
+          : null,
       ]
         .filter((part): part is string => part !== null)
         .join(' · ');
@@ -287,7 +291,11 @@ function valueWords(
 ): string {
   const read = parsed(json);
   if (read === 'unset') {
-    return field === 'maxActiveTurns' ? 'no limit' : NOT_SET;
+    return field === 'maxActiveTurns'
+      ? 'no limit'
+      : field === 'configDir'
+        ? 'default'
+        : NOT_SET;
   }
   if (read === 'cut') {
     return shown(json);
@@ -299,6 +307,8 @@ function valueWords(
         return approvalWords(value);
       case 'member.agent':
         return typeof value === 'string' ? namer.agent(value) : null;
+      case 'member.configDir':
+        return typeof value === 'string' ? namer.profile(value) : null;
       case 'member.pool':
         return poolWords(value, namer);
       case 'member.avatar':
@@ -405,10 +415,11 @@ function inDisplayOrder(changes: PhrasedChange[]): PhrasedChanges['list'] {
  * versions dialog uses too.
  */
 export function phraseLibraryChanges(
-  proposal: Pick<ParsedLibraryProposal, 'diff' | 'team'>,
+  proposal: Pick<ParsedLibraryProposal, 'diff' | 'team'> &
+    Partial<Pick<ParsedLibraryProposal, 'profiles'>>,
   agentName: (agent: string) => string,
 ): PhrasedChanges {
-  const { diff, team } = proposal;
+  const { diff, team, profiles = {} } = proposal;
   if (diff === null) {
     return NO_CHANGES;
   }
@@ -434,6 +445,7 @@ export function phraseLibraryChanges(
     member: (id) => memberNames.get(id) ?? id,
     stage: (id) => stageTitles.get(id) ?? id,
     agent: agentName,
+    profile: (configDir) => profiles[configDir] ?? configDir,
   };
   const nameOf = (scope: Exclude<ChangeScope, 'team'>, id: string): string =>
     (scope === 'member'
@@ -539,6 +551,7 @@ const RUN_FIELD_LABEL: Record<RunChangeField, string> = {
   instructions: 'Instructions',
   model: 'Model',
   effort: 'Effort',
+  profile: 'Profile',
 };
 
 /** How much unchanged text an excerpt keeps on each side of a change. */

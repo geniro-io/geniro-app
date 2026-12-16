@@ -26,12 +26,18 @@ const NamedPlaceSchema = z.object({
     ),
 });
 
-/** The two arguments as a listing shows them. */
-export function knowledgePlaceProperties(): Record<string, unknown> {
-  return toolInputSchema(NamedPlaceSchema).properties as Record<
+/** The places a chat may name: any, a team alone, or none but its own. */
+export type NameablePlaces = 'any' | 'team' | null;
+
+/** The arguments as a listing shows them, `team` alone where only a team may be named. */
+export function knowledgePlaceProperties(
+  nameable: Exclude<NameablePlaces, null>,
+): Record<string, unknown> {
+  const properties = toolInputSchema(NamedPlaceSchema).properties as Record<
     string,
     unknown
   >;
+  return nameable === 'any' ? properties : { team: properties.team };
 }
 
 export interface KnowledgePlaceArgs {
@@ -41,11 +47,20 @@ export interface KnowledgePlaceArgs {
   rest: Record<string, unknown>;
 }
 
-/** Takes `project` and `team` out of a call's arguments. Never throws. */
+/**
+ * Takes the places a chat may name out of a call's arguments, leaving any other
+ * for the tool's own reader to refuse as unknown. Never throws.
+ */
 export function readKnowledgePlaceArgs(
   args: Record<string, unknown>,
+  nameable: Exclude<NameablePlaces, null>,
 ): ToolArgs<KnowledgePlaceArgs> {
-  const { project, team, ...rest } = args;
+  const { project: projectArg, team, ...others } = args;
+  const project = nameable === 'any' ? projectArg : undefined;
+  const rest =
+    nameable === 'any' || projectArg === undefined
+      ? others
+      : { ...others, project: projectArg };
   const read = readToolArgs(NamedPlaceSchema, { project, team });
   if (!read.ok) {
     return read;

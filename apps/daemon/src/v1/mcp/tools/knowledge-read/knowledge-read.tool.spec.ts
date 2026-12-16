@@ -8,6 +8,7 @@ import {
   CALL,
   documentOf,
   ordinaryChat,
+  ownPlacesOnly,
   projectChat,
 } from '../__tests__/knowledge-tool-fixtures';
 import { KnowledgeReadTool } from './knowledge-read.tool';
@@ -84,7 +85,7 @@ describe('KnowledgeReadTool', () => {
       kind: 'missing',
       similar: ['release-check'],
     });
-    const result = await new KnowledgeReadTool(service, ordinaryChat()).call(
+    const result = await new KnowledgeReadTool(service, ownPlacesOnly()).call(
       'knowledge_read',
       { handle: 'release' },
       CALL,

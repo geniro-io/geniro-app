@@ -3,15 +3,15 @@ import { createHash } from 'node:crypto';
 import { isScalar, parseDocument, visit } from 'yaml';
 
 import type { AgentKind } from '../../runs/runs.types';
-import type { Team, TeamMember, TeamOverlay } from '../teams.types';
+import type { Team, TeamOverlay } from '../teams.types';
 
 /**
  * How `read_teams` shows an agent's `configDir`: the path of a profile
  * folder under the user's home never goes to the model's provider, so each
  * path is shown as a token naming it — `<set:` plus a short hash of the path,
  * `>`. The same path always reads as the same token, so a proposal that keeps
- * a token keeps that profile wherever it moves the agent ({@link
- * restoreConfigDirs}).
+ * a token keeps that profile wherever it moves the agent
+ * (`CliProfilesService.resolveTeam`).
  */
 export const CONFIG_DIR_TOKEN_PREFIX = '<set:';
 
@@ -23,15 +23,7 @@ export function configDirToken(path: string): string {
 
 /** The team with every member's and pool member's `configDir` tokenized. */
 export function redactConfigDirs(team: Team): Team {
-  return {
-    ...team,
-    members: team.members.map((member) => ({
-      ...withToken(member),
-      ...(member.pool === undefined
-        ? {}
-        : { pool: member.pool.map(withToken) }),
-    })),
-  };
+  return swapConfigDirs(team, (_agent, configDir) => configDirToken(configDir));
 }
 
 /**
@@ -85,106 +77,36 @@ export function firstLineOf(message: string): string {
   return message.split('\n', 1)[0]!.replace(/:\s*$/, '');
 }
 
-export type RestoredConfigDirs =
-  { ok: true; team: Team } | { ok: false; message: string };
+/** What a `configDir` becomes for an agent of `agent`; null when no agent of the team has the id an overlay names. */
+export type ConfigDirSwap = (
+  agent: AgentKind | null,
+  configDir: string,
+) => string;
 
-/**
- * Put the real `configDir` back wherever a proposal kept a token: the path the
- * token names among the profiles of the team it replaces, matched by the
- * token alone — never by member id or pool position, which an edit moves — and
- * only for an agent of a CLI that profile served there. A token with nothing
- * behind it (a new team, an unknown token) or one moved onto another CLI
- * refuses the proposal rather than guessing, so the agent can tell the user.
- */
-export function restoreConfigDirs(
-  team: Team,
-  current: Team | null,
-): RestoredConfigDirs {
-  const known = new Map<string, { path: string; agents: Set<AgentKind> }>();
-  for (const { path, agent } of current === null ? [] : profilesOf(current)) {
-    const token = configDirToken(path);
-    const entry = known.get(token) ?? { path, agents: new Set<AgentKind>() };
-    entry.agents.add(agent);
-    known.set(token, entry);
-  }
-  let refusal: string | null = null;
-  const restore = <T extends { agent: AgentKind; configDir?: string }>(
-    holder: T,
-  ): T => {
-    // `<set` and not the whole prefix: a token the agent mangled is refused
-    // like an unknown one, never handed on as a path.
-    if (!holder.configDir?.startsWith(CONFIG_DIR_TOKEN_PREFIX.slice(0, -1))) {
-      return holder;
-    }
-    const entry = known.get(holder.configDir);
-    if (entry === undefined) {
-      refusal ??=
-        current === null
-          ? `configDir "${holder.configDir}" keeps a profile of a library team, and a new team replaces none: leave configDir out, or replace that team`
-          : `configDir "${holder.configDir}" names no profile of the team this replaces`;
-      return holder;
-    }
-    if (!entry.agents.has(holder.agent)) {
-      refusal ??= `configDir "${holder.configDir}" is a profile of ${[...entry.agents].join('/')} there, and this agent runs ${holder.agent}: leave configDir out`;
-      return holder;
-    }
-    return { ...holder, configDir: entry.path };
-  };
-  const restored: Team = {
+/** The team with every member's and pool member's `configDir` replaced. */
+export function swapConfigDirs(team: Team, swap: ConfigDirSwap): Team {
+  return {
     ...team,
     members: team.members.map((member) => ({
-      ...restore(member),
-      ...(member.pool === undefined ? {} : { pool: member.pool.map(restore) }),
+      ...swapped(member, member.agent, swap),
+      ...(member.pool === undefined
+        ? {}
+        : {
+            pool: member.pool.map((entry) => swapped(entry, entry.agent, swap)),
+          }),
     })),
   };
-  return refusal === null
-    ? { ok: true, team: restored }
-    : { ok: false, message: refusal };
 }
 
-export type RestoredOverlayConfigDirs =
-  { ok: true; overlay: TeamOverlay } | { ok: false; message: string };
-
-/**
- * {@link restoreConfigDirs} for a project's overlay of `team`: a token is put
- * back from the profiles `known` name (the shared team, the overlay as
- * stored), for an agent of a CLI that profile served there, and any other
- * token refuses the overlay.
- */
-export function restoreOverlayConfigDirs(
+/** {@link swapConfigDirs} for a project's overlay of `team`. */
+export function swapOverlayConfigDirs(
   overlay: TeamOverlay,
   team: Team,
-  known: Team[],
-): RestoredOverlayConfigDirs {
-  const paths = new Map<string, { path: string; agents: Set<AgentKind> }>();
-  for (const { path, agent } of known.flatMap(profilesOf)) {
-    const token = configDirToken(path);
-    const entry = paths.get(token) ?? { path, agents: new Set<AgentKind>() };
-    entry.agents.add(agent);
-    paths.set(token, entry);
-  }
-  let refusal: string | null = null;
-  const restore = <T extends { configDir?: string }>(
-    holder: T,
-    agent: AgentKind | undefined,
-  ): T => {
-    if (!holder.configDir?.startsWith(CONFIG_DIR_TOKEN_PREFIX.slice(0, -1))) {
-      return holder;
-    }
-    const entry = paths.get(holder.configDir);
-    if (
-      entry === undefined ||
-      agent === undefined ||
-      !entry.agents.has(agent)
-    ) {
-      refusal ??= `configDir "${holder.configDir}" names no ${agent ?? ''} profile of this team or its overlay: leave configDir out, or name the folder`;
-      return holder;
-    }
-    return { ...holder, configDir: entry.path };
-  };
-  const agentOf = (id: string): AgentKind | undefined =>
-    team.members.find((member) => member.id === id)?.agent;
-  const restored: TeamOverlay = {
+  swap: ConfigDirSwap,
+): TeamOverlay {
+  const agentOf = (id: string): AgentKind | null =>
+    team.members.find((member) => member.id === id)?.agent ?? null;
+  return {
     ...overlay,
     ...(overlay.allMembers === undefined
       ? {}
@@ -194,7 +116,7 @@ export function restoreOverlayConfigDirs(
               agent,
               defaults === undefined
                 ? defaults
-                : restore(defaults, agent as AgentKind),
+                : swapped(defaults, agent as AgentKind, swap),
             ]),
           ),
         }),
@@ -209,16 +131,17 @@ export function restoreOverlayConfigDirs(
                 ...(member.settings === undefined
                   ? {}
                   : {
-                      settings: restore(
+                      settings: swapped(
                         member.settings,
                         member.settings.agent ?? agentOf(id),
+                        swap,
                       ),
                     }),
                 ...(member.pool === undefined
                   ? {}
                   : {
                       pool: member.pool.map((entry) =>
-                        restore(entry, entry.agent),
+                        swapped(entry, entry.agent, swap),
                       ),
                     }),
               },
@@ -226,13 +149,34 @@ export function restoreOverlayConfigDirs(
           ),
         }),
   };
-  return refusal === null
-    ? { ok: true, overlay: restored }
-    : { ok: false, message: refusal };
+}
+
+function swapped<T extends { configDir?: string }>(
+  holder: T,
+  agent: AgentKind | null,
+  swap: ConfigDirSwap,
+): T {
+  return holder.configDir === undefined
+    ? holder
+    : { ...holder, configDir: swap(agent, holder.configDir) };
+}
+
+/** An overlay's diff with the folder on each `configDir:` line replaced by what `nameOf` calls it. */
+export function nameConfigDirLines(
+  diffText: string,
+  nameOf: (configDir: string) => string,
+): string {
+  return diffText.replace(
+    /^([ +-]\s*(?:- )?configDir: )(.+)$/gm,
+    (_line, lead: string, scalar: string) => {
+      const value: unknown = parseDocument(scalar).toJS();
+      return `${lead}${typeof value === 'string' ? nameOf(value) : scalar}`;
+    },
+  );
 }
 
 /** Every profile a team names, with the CLI that runs under it. */
-function profilesOf(team: Team): { path: string; agent: AgentKind }[] {
+export function profilesOf(team: Team): { path: string; agent: AgentKind }[] {
   return team.members.flatMap((member) =>
     [member, ...(member.pool ?? [])].flatMap((holder) =>
       holder.configDir === undefined
@@ -240,10 +184,4 @@ function profilesOf(team: Team): { path: string; agent: AgentKind }[] {
         : [{ path: holder.configDir, agent: holder.agent }],
     ),
   );
-}
-
-function withToken<T extends Pick<TeamMember, 'configDir'>>(holder: T): T {
-  return holder.configDir === undefined
-    ? holder
-    : { ...holder, configDir: configDirToken(holder.configDir) };
 }

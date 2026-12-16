@@ -578,12 +578,12 @@ describe('AgentPoolEditor', () => {
     });
     const chip = modelChip();
 
-    expect(
-      chip.querySelector('[data-slot="chip-profile"]')?.textContent,
-    ).toBe(reads);
-    expect(
-      chip.querySelector<HTMLElement>('[data-color]')?.dataset.color,
-    ).toBe(color);
+    expect(chip.querySelector('[data-slot="chip-profile"]')?.textContent).toBe(
+      reads,
+    );
+    expect(chip.querySelector<HTMLElement>('[data-color]')?.dataset.color).toBe(
+      color,
+    );
     expect(chip.getAttribute('title')?.includes('Profile:')).toBe(
       reads !== undefined,
     );

@@ -24,10 +24,10 @@ import { MODEL_PRICE_UNITS } from '../components/model-price';
 import { ChipChevron, chipVariants } from '../components/ui/chip';
 import { LoadingChip } from '../components/ui/loading-chip';
 import type { MenuGroup, MenuItem } from '../components/ui/menu';
+import { PaletteDot } from '../components/ui/palette-dot';
 import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
-import { PaletteDot } from '../components/ui/palette-dot';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { formatTokens } from './agent-activity';
 import { approvalOptions } from './approval-mode-select';
@@ -987,7 +987,7 @@ export function ModelSettingsSelect(
       modelText
     ) : (
       <span className="flex min-w-0 items-center gap-1">
-        <span className="min-w-0 truncate">{modelText}</span>
+        <span className="max-w-[55%] shrink-0 truncate">{modelText}</span>
         <span
           data-slot="chip-profile"
           className="flex min-w-0 items-center gap-1 text-muted-foreground">

@@ -112,6 +112,7 @@ async function openCard(
               ['message', 'tool_call', 'turn_complete'].includes(item.kind),
           ),
           hasOlder: false,
+          latestTool: null,
         }),
     },
     client: {

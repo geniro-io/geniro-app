@@ -580,6 +580,7 @@ function SquadHarness({
                   ),
                 ],
                 hasOlder: false,
+                latestTool: null,
               }),
           },
           client: {

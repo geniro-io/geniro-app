@@ -577,7 +577,11 @@ export const AgentsChipAlwaysShown: Story = {
               runId="story-run"
               api={{
                 listCallMessages: () =>
-                  Promise.resolve({ hasOlder: false, messages: [] }),
+                  Promise.resolve({
+                    hasOlder: false,
+                    latestTool: null,
+                    messages: [],
+                  }),
               }}
               client={{ onItem: () => () => {}, onReconnect: () => () => {} }}
               onOpenConversation={() => {}}

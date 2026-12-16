@@ -3244,7 +3244,76 @@ export interface CallMessagesDto {
      * @memberof CallMessagesDto
      */
     hasOlder: boolean;
+    /**
+     * 
+     * @type {CallMessagesDtoLatestTool}
+     * @memberof CallMessagesDto
+     */
+    latestTool: CallMessagesDtoLatestTool | null;
 }
+/**
+ * 
+ * @export
+ * @interface CallMessagesDtoLatestTool
+ */
+export interface CallMessagesDtoLatestTool {
+    /**
+     * 
+     * @type {string}
+     * @memberof CallMessagesDtoLatestTool
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CallMessagesDtoLatestTool
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CallMessagesDtoLatestTool
+     */
+    memberId: string | null;
+    /**
+     * Monotonic per-run sequence — the replay cursor
+     * @type {number}
+     * @memberof CallMessagesDtoLatestTool
+     */
+    seq: number;
+    /**
+     * 
+     * @type {ItemKind}
+     * @memberof CallMessagesDtoLatestTool
+     */
+    kind: ItemKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof CallMessagesDtoLatestTool
+     */
+    role: string | null;
+    /**
+     * 
+     * @type {any}
+     * @memberof CallMessagesDtoLatestTool
+     */
+    payload: any | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CallMessagesDtoLatestTool
+     */
+    createdAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CallMessagesDtoLatestTool
+     */
+    inCall?: string | null;
+}
+
+
 /**
  * 
  * @export
@@ -24060,10 +24129,10 @@ export type SystemApplyOutcomeStatusEnum = typeof SystemApplyOutcomeStatusEnum[k
 export interface SystemApplyResultDto {
     /**
      * 
-     * @type {SystemApplyResultDtoApply}
+     * @type {CallMessagesDtoLatestTool}
      * @memberof SystemApplyResultDto
      */
-    apply: SystemApplyResultDtoApply | null;
+    apply: CallMessagesDtoLatestTool | null;
     /**
      * 
      * @type {Array<SystemApplyOutcome>}
@@ -24071,69 +24140,6 @@ export interface SystemApplyResultDto {
      */
     outcomes: Array<SystemApplyOutcome>;
 }
-/**
- * 
- * @export
- * @interface SystemApplyResultDtoApply
- */
-export interface SystemApplyResultDtoApply {
-    /**
-     * 
-     * @type {string}
-     * @memberof SystemApplyResultDtoApply
-     */
-    id: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof SystemApplyResultDtoApply
-     */
-    runId: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof SystemApplyResultDtoApply
-     */
-    memberId: string | null;
-    /**
-     * Monotonic per-run sequence — the replay cursor
-     * @type {number}
-     * @memberof SystemApplyResultDtoApply
-     */
-    seq: number;
-    /**
-     * 
-     * @type {ItemKind}
-     * @memberof SystemApplyResultDtoApply
-     */
-    kind: ItemKind;
-    /**
-     * 
-     * @type {string}
-     * @memberof SystemApplyResultDtoApply
-     */
-    role: string | null;
-    /**
-     * 
-     * @type {any}
-     * @memberof SystemApplyResultDtoApply
-     */
-    payload: any | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof SystemApplyResultDtoApply
-     */
-    createdAt: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof SystemApplyResultDtoApply
-     */
-    inCall?: string | null;
-}
-
-
 
 /**
  * 

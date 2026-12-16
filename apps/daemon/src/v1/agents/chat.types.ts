@@ -4444,6 +4444,9 @@ export const CallMessagesWireSchema = z.object({
   hasOlder: z
     .boolean()
     .describe('Whether the callee wrote more messages than these'),
+  latestTool: ItemWireSchema.nullable().describe(
+    'The newest tool call the callee itself made, or null when it made none',
+  ),
 });
 export type CallMessagesWire = z.infer<typeof CallMessagesWireSchema>;
 

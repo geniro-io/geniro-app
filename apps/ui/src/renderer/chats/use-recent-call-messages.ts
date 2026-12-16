@@ -100,6 +100,8 @@ function withToolRow(held: SocketToolCalls, item: ChatItem): SocketToolCalls {
 
 export interface RecentCallMessages {
   messages: readonly ChatItem[];
+  /** The newest tool the callee itself called, null when it called none. */
+  latestTool: ChatItem | null;
   /** Kept only when reading steps. */
   toolCalls: SocketToolCalls;
   hasOlder: boolean;
@@ -111,6 +113,13 @@ export interface RecentCallMessages {
 interface HeldMessages {
   messages: readonly ChatItem[];
   hasOlder: boolean;
+}
+
+function newerOf(
+  held: ChatItem | null,
+  item: ChatItem | null,
+): ChatItem | null {
+  return held === null || (item !== null && item.seq >= held.seq) ? item : held;
 }
 
 function withMessages(
@@ -154,6 +163,7 @@ export function useRecentCallMessages({
     messages: [],
     hasOlder: false,
   });
+  const [latestTool, setLatestTool] = useState<ChatItem | null>(null);
   const [toolCalls, setToolCalls] = useState(NO_SOCKET_TOOL_CALLS);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -177,6 +187,7 @@ export function useRecentCallMessages({
           setHeld((prev) =>
             withMessages(prev, page.messages, page.hasOlder, count),
           );
+          setLatestTool((prev) => newerOf(prev, page.latestTool));
           setLoading(false);
         }
       })
@@ -196,6 +207,9 @@ export function useRecentCallMessages({
       if (steps) {
         setToolCalls((prev) => withToolRow(prev, item));
       }
+      if (item.kind === 'tool_call' && isOwnStep(item)) {
+        setLatestTool((prev) => newerOf(prev, item));
+      }
       if (isCalleeRow(item, steps)) {
         setHeld((prev) => withMessages(prev, [item], false, count));
       }
@@ -211,5 +225,5 @@ export function useRecentCallMessages({
       offReconnect();
     };
   }, [client, runId, read, steps, count]);
-  return { ...held, toolCalls, loading, failed, retry: read };
+  return { ...held, latestTool, toolCalls, loading, failed, retry: read };
 }

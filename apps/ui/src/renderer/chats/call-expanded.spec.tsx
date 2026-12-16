@@ -189,6 +189,7 @@ describe('an opened call row', () => {
           item('message', { text: 'From the daemon.', callId: 'c1' }, 'tess'),
         ],
         hasOlder: false,
+        latestTool: null,
       }),
     );
     const host: CallDetailHost = {
@@ -275,6 +276,7 @@ describe('an opened call row', () => {
           item('message', { text: 'It passes now.', callId: 'c2' }, 'tess'),
         ],
         hasOlder: false,
+        latestTool: null,
       }),
     );
     const host: CallDetailHost = {
@@ -337,7 +339,7 @@ describe('the latest steps of a working call', () => {
   } {
     let onItem: ((row: ChatItem) => void) | null = null;
     const listCallMessages = vi.fn(() =>
-      Promise.resolve({ messages, hasOlder: false }),
+      Promise.resolve({ messages, hasOlder: false, latestTool: null }),
     );
     return {
       listCallMessages,
@@ -742,7 +744,7 @@ describe('the latest steps of a finished call', () => {
       runId: 'run-1',
       api: {
         listCallMessages: vi.fn(() =>
-          Promise.resolve({ messages, hasOlder: false }),
+          Promise.resolve({ messages, hasOlder: false, latestTool: null }),
         ),
       },
       client: {

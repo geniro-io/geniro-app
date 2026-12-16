@@ -108,6 +108,18 @@ function firstLine(text: string): string {
   );
 }
 
+function toolStepOf(item: ChatItem, name: string): CallStep {
+  return {
+    id: item.id,
+    seq: item.seq,
+    at: item.createdAt,
+    kind: 'tool',
+    tool: formatToolName(name),
+    text: oneLine(toolCallSummary(item)),
+    payload: item.payload,
+  };
+}
+
 function stepOf(item: ChatItem): CallStep | null {
   const base = { id: item.id, seq: item.seq, at: item.createdAt };
   if (item.kind === 'message') {
@@ -126,15 +138,7 @@ function stepOf(item: ChatItem): CallStep | null {
     // steps; one without has no such row, so it stays a step.
     const delegated =
       isAgentToolName(name) && payloadString(item.payload, 'id') !== null;
-    return name === '' || delegated
-      ? null
-      : {
-          ...base,
-          kind: 'tool',
-          tool: formatToolName(name),
-          text: oneLine(toolCallSummary(item)),
-          payload: item.payload,
-        };
+    return name === '' || delegated ? null : toolStepOf(item, name);
   }
   if (item.kind === 'turn_complete') {
     return endsTurnDone(item)
@@ -302,6 +306,20 @@ const CallStepLine = memo(function CallStepLine({
     </li>
   );
 });
+
+/** The tool an agent called last, in the line its call's latest steps give it. */
+export function LatestToolLine({
+  item,
+}: {
+  item: ChatItem;
+}): React.JSX.Element {
+  const name = (payloadString(item.payload, 'name') ?? '').trim();
+  return (
+    <ol data-slot="latest-tool" className="m-0 list-none p-0">
+      <CallStepLine step={toolStepOf(item, name)} running={false} />
+    </ol>
+  );
+}
 
 /**
  * The callee's newest steps, one line each: open while the call works, folded

@@ -1637,6 +1637,7 @@ describe('TeamNotesChip', () => {
     createdAt: new Date().toISOString(),
     supersedes: null,
     supersededBy: null,
+    settled: null,
   });
 
   function mount(notes: TeamNote[], onOpen = vi.fn()) {

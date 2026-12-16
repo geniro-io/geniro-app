@@ -634,6 +634,7 @@ function makeClient(): {
     },
     onPluginsChanged: () => () => undefined,
     onMcpRegistryChanged: () => () => undefined,
+    onPullRequestStandingsChanged: () => () => undefined,
     onSignInsChanged: (l: () => void) => {
       signInsChangedListeners.add(l);
       return () => {
@@ -1302,7 +1303,7 @@ beforeEach(() => {
     );
   api.updateChatSettings.mockReset();
   api.readRunArtifacts.mockReset().mockResolvedValue({ artifacts: [] });
-  api.readRunTeamNotes.mockReset().mockResolvedValue({ notes: [] });
+  api.readRunTeamNotes.mockReset().mockResolvedValue({ notes: [], sheet: [] });
   sharesApi.listShares.mockReset().mockResolvedValue({ shares: [] });
   api.readRunOutcomes.mockReset().mockResolvedValue({ pullRequests: [] });
   api.listWaitingMessages.mockReset().mockResolvedValue([]);
@@ -9786,9 +9787,11 @@ describe('Chats — opening a team run reads its whole-run lists once', () => {
           subject: null,
           supersedes: null,
           supersededBy: null,
+          settled: null,
           createdAt: '2026-08-01T10:00:00.000Z',
         },
       ],
+      sheet: [],
     });
     const { client } = makeClient();
     setInspectorOpen('w9', true);

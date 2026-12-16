@@ -7248,6 +7248,66 @@ export type DisplayedPullRequestKindEnum = typeof DisplayedPullRequestKindEnum[k
 /**
  * 
  * @export
+ * @interface DuePullRequestDto
+ */
+export interface DuePullRequestDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof DuePullRequestDto
+     */
+    owner: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof DuePullRequestDto
+     */
+    repo: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof DuePullRequestDto
+     */
+    number: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof DuePullRequestDto
+     */
+    url: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof DuePullRequestDto
+     */
+    kind?: DuePullRequestDtoKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof DuePullRequestDto
+     */
+    host?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof DuePullRequestDto
+     */
+    path?: string;
+}
+
+
+/**
+ * @export
+ */
+export const DuePullRequestDtoKindEnum = {
+    Github: 'github',
+    Gitlab: 'gitlab'
+} as const;
+export type DuePullRequestDtoKindEnum = typeof DuePullRequestDtoKindEnum[keyof typeof DuePullRequestDtoKindEnum];
+
+/**
+ * 
+ * @export
  * @interface DueScheduleFire
  */
 export interface DueScheduleFire {
@@ -17464,6 +17524,17 @@ export const PromptCacheTtlReason = {
 } as const;
 export type PromptCacheTtlReason = typeof PromptCacheTtlReason[keyof typeof PromptCacheTtlReason];
 
+
+/**
+ * 
+ * @export
+ */
+export const PullRequestEnding = {
+    Merged: 'merged',
+    Closed: 'closed'
+} as const;
+export type PullRequestEnding = typeof PullRequestEnding[keyof typeof PullRequestEnding];
+
 /**
  * 
  * @export
@@ -17845,6 +17916,151 @@ export interface ReportPullRequestMergedDto {
      */
     mergedAt: string | null;
 }
+/**
+ * 
+ * @export
+ * @interface ReportPullRequestStandingsDto
+ */
+export interface ReportPullRequestStandingsDto {
+    /**
+     * 
+     * @type {Array<ReportPullRequestStandingsDtoReadingsInner>}
+     * @memberof ReportPullRequestStandingsDto
+     */
+    readings: Array<ReportPullRequestStandingsDtoReadingsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface ReportPullRequestStandingsDtoPullRequestStanding
+ */
+export interface ReportPullRequestStandingsDtoPullRequestStanding {
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestStandingsDtoPullRequestStanding
+     */
+    state: ReportPullRequestStandingsDtoPullRequestStandingStateEnum;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof ReportPullRequestStandingsDtoPullRequestStanding
+     */
+    draft: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestStandingsDtoPullRequestStanding
+     */
+    checks: ReportPullRequestStandingsDtoPullRequestStandingChecksEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestStandingsDtoPullRequestStanding
+     */
+    endedAt: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const ReportPullRequestStandingsDtoPullRequestStandingStateEnum = {
+    Open: 'open',
+    Merged: 'merged',
+    Closed: 'closed'
+} as const;
+export type ReportPullRequestStandingsDtoPullRequestStandingStateEnum = typeof ReportPullRequestStandingsDtoPullRequestStandingStateEnum[keyof typeof ReportPullRequestStandingsDtoPullRequestStandingStateEnum];
+
+/**
+ * @export
+ */
+export const ReportPullRequestStandingsDtoPullRequestStandingChecksEnum = {
+    Passing: 'passing',
+    Running: 'running',
+    Failing: 'failing'
+} as const;
+export type ReportPullRequestStandingsDtoPullRequestStandingChecksEnum = typeof ReportPullRequestStandingsDtoPullRequestStandingChecksEnum[keyof typeof ReportPullRequestStandingsDtoPullRequestStandingChecksEnum];
+
+/**
+ * 
+ * @export
+ * @interface ReportPullRequestStandingsDtoReadingsInner
+ */
+export interface ReportPullRequestStandingsDtoReadingsInner {
+    /**
+     * 
+     * @type {ReportPullRequestStandingsDtoReadingsInnerPullRequest}
+     * @memberof ReportPullRequestStandingsDtoReadingsInner
+     */
+    pullRequest: ReportPullRequestStandingsDtoReadingsInnerPullRequest;
+    /**
+     * 
+     * @type {ReportPullRequestStandingsDtoPullRequestStanding}
+     * @memberof ReportPullRequestStandingsDtoReadingsInner
+     */
+    standing: ReportPullRequestStandingsDtoPullRequestStanding | null;
+}
+/**
+ * 
+ * @export
+ * @interface ReportPullRequestStandingsDtoReadingsInnerPullRequest
+ */
+export interface ReportPullRequestStandingsDtoReadingsInnerPullRequest {
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestStandingsDtoReadingsInnerPullRequest
+     */
+    owner: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestStandingsDtoReadingsInnerPullRequest
+     */
+    repo: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof ReportPullRequestStandingsDtoReadingsInnerPullRequest
+     */
+    number: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestStandingsDtoReadingsInnerPullRequest
+     */
+    url: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestStandingsDtoReadingsInnerPullRequest
+     */
+    kind?: ReportPullRequestStandingsDtoReadingsInnerPullRequestKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestStandingsDtoReadingsInnerPullRequest
+     */
+    host?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestStandingsDtoReadingsInnerPullRequest
+     */
+    path?: string;
+}
+
+
+/**
+ * @export
+ */
+export const ReportPullRequestStandingsDtoReadingsInnerPullRequestKindEnum = {
+    Github: 'github',
+    Gitlab: 'gitlab'
+} as const;
+export type ReportPullRequestStandingsDtoReadingsInnerPullRequestKindEnum = typeof ReportPullRequestStandingsDtoReadingsInnerPullRequestKindEnum[keyof typeof ReportPullRequestStandingsDtoReadingsInnerPullRequestKindEnum];
+
 /**
  * 
  * @export
@@ -20106,6 +20322,12 @@ export interface RunTeamNotesDto {
      * @memberof RunTeamNotesDto
      */
     notes: Array<TeamNote>;
+    /**
+     * where things are now, the newest pointer first
+     * @type {Array<TeamNotesSheetLine>}
+     * @memberof RunTeamNotesDto
+     */
+    sheet: Array<TeamNotesSheetLine>;
 }
 /**
  * 
@@ -25220,6 +25442,12 @@ export interface TeamNote {
      * @memberof TeamNote
      */
     supersededBy: number | null;
+    /**
+     * 
+     * @type {PullRequestEnding}
+     * @memberof TeamNote
+     */
+    settled: PullRequestEnding | null;
 }
 
 
@@ -25236,6 +25464,115 @@ export const TeamNoteKind = {
     Pointer: 'pointer'
 } as const;
 export type TeamNoteKind = typeof TeamNoteKind[keyof typeof TeamNoteKind];
+
+/**
+ * 
+ * @export
+ * @interface TeamNotesSheetLine
+ */
+export interface TeamNotesSheetLine {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamNotesSheetLine
+     */
+    subject: string;
+    /**
+     * 
+     * @type {TeamNotesSheetLinePullRequest}
+     * @memberof TeamNotesSheetLine
+     */
+    pullRequest: TeamNotesSheetLinePullRequest | null;
+    /**
+     * 
+     * @type {Array<TeamNotesSheetLinePointersInner>}
+     * @memberof TeamNotesSheetLine
+     */
+    pointers: Array<TeamNotesSheetLinePointersInner>;
+}
+/**
+ * 
+ * @export
+ * @interface TeamNotesSheetLinePointersInner
+ */
+export interface TeamNotesSheetLinePointersInner {
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamNotesSheetLinePointersInner
+     */
+    seq: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamNotesSheetLinePointersInner
+     */
+    memberId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamNotesSheetLinePointersInner
+     */
+    text: string;
+}
+/**
+ * 
+ * @export
+ * @interface TeamNotesSheetLinePullRequest
+ */
+export interface TeamNotesSheetLinePullRequest {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamNotesSheetLinePullRequest
+     */
+    state: TeamNotesSheetLinePullRequestStateEnum;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof TeamNotesSheetLinePullRequest
+     */
+    draft: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamNotesSheetLinePullRequest
+     */
+    checks: TeamNotesSheetLinePullRequestChecksEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamNotesSheetLinePullRequest
+     */
+    endedAt: string | null;
+    /**
+     * ISO-8601, when the host was last asked
+     * @type {string}
+     * @memberof TeamNotesSheetLinePullRequest
+     */
+    readAt: string;
+}
+
+
+/**
+ * @export
+ */
+export const TeamNotesSheetLinePullRequestStateEnum = {
+    Open: 'open',
+    Merged: 'merged',
+    Closed: 'closed'
+} as const;
+export type TeamNotesSheetLinePullRequestStateEnum = typeof TeamNotesSheetLinePullRequestStateEnum[keyof typeof TeamNotesSheetLinePullRequestStateEnum];
+
+/**
+ * @export
+ */
+export const TeamNotesSheetLinePullRequestChecksEnum = {
+    Passing: 'passing',
+    Running: 'running',
+    Failing: 'failing'
+} as const;
+export type TeamNotesSheetLinePullRequestChecksEnum = typeof TeamNotesSheetLinePullRequestChecksEnum[keyof typeof TeamNotesSheetLinePullRequestChecksEnum];
 
 /**
  * 

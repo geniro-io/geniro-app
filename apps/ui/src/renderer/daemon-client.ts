@@ -1736,6 +1736,7 @@ export class DaemonClient {
   private readonly runsChangedListeners = new Set<(runs: RunDto[]) => void>();
   private readonly groupsChangedListeners = new Set<() => void>();
   private readonly signInsChangedListeners = new Set<() => void>();
+  private readonly standingsChangedListeners = new Set<() => void>();
   private readonly resourceAlertsChangedListeners = new Set<() => void>();
   private readonly taskChangedListeners = new Set<
     (event: TaskChangedEvent) => void
@@ -1974,6 +1975,13 @@ export class DaemonClient {
         // TWIN PARSER of `notifications.gateway.ts`'s `sign_ins_changed`
         // emit: no payload — the listener re-reads the sign-ins it needs.
         for (const listener of this.signInsChangedListeners) {
+          listener();
+        }
+      }
+      if (event === 'pull_request_standings_changed') {
+        // TWIN PARSER of `notifications.gateway.ts`'s emit: no payload — the
+        // listener re-reads what it draws from them.
+        for (const listener of this.standingsChangedListeners) {
           listener();
         }
       }
@@ -2247,6 +2255,14 @@ export class DaemonClient {
     this.signInsChangedListeners.add(listener);
     return () => {
       this.signInsChangedListeners.delete(listener);
+    };
+  }
+
+  /** Subscribe to changes in where the team threads' pull requests stand on their hosts. */
+  onPullRequestStandingsChanged(listener: () => void): () => void {
+    this.standingsChangedListeners.add(listener);
+    return () => {
+      this.standingsChangedListeners.delete(listener);
     };
   }
 

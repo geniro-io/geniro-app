@@ -1504,6 +1504,21 @@ describe('parseSchedulesChanged — the schedules_changed twin', () => {
     expect(seen).toBe(1);
   });
 
+  it('tells its listeners a pull request’s standing moved until they unsubscribe', () => {
+    const client = new DaemonClient(handle, {});
+    let seen = 0;
+    const off = client.onPullRequestStandingsChanged(() => {
+      seen += 1;
+    });
+    client.connect();
+
+    mocks.ref.any?.('pull_request_standings_changed', {});
+    off();
+    mocks.ref.any?.('pull_request_standings_changed', {});
+
+    expect(seen).toBe(1);
+  });
+
   it('hands a schedules_changed event to every schedules listener', () => {
     const client = new DaemonClient(handle, {});
     const seen: (string | null)[] = [];

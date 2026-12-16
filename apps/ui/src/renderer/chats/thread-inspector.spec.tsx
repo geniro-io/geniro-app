@@ -199,6 +199,7 @@ describe('ThreadInspector tabs', () => {
       createdAt: '2026-12-16T09:00:00.000Z',
       supersedes: null,
       supersededBy,
+      settled: null,
     });
     const el = render(
       inspector({

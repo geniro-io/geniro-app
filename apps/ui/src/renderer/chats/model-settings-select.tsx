@@ -258,9 +258,6 @@ export interface InheritedModelSettings {
   parameterValues: Record<string, string>;
 }
 
-/**
- * The rows of the model-and-settings control: one first-level row per axis, each carrying its values as a second level.
- */
 /** The profile axis stands for a CLI that takes one, on a surface that writes it. */
 function offersProfile(p: ModelSettingsSelectProps): boolean {
   return (
@@ -270,6 +267,9 @@ function offersProfile(p: ModelSettingsSelectProps): boolean {
   );
 }
 
+/**
+ * The rows of the model-and-settings control: one first-level row per axis, each carrying its values as a second level.
+ */
 export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
   const {
     models,

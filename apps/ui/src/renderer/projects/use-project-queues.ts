@@ -36,10 +36,11 @@ function readsTheSame(a: ProjectQueueReading, b: ProjectQueueReading): boolean {
  * A project is read again when the screen passes another `view` (opening or
  * leaving a project's page, even with the same ids), after its own task
  * changes (the daemon announces a card whose own run starts or settles, too),
- * after any change to it but a text edit, and once a card's timed hold (`retryInMs`) has run out, which
- * nothing announces; every project after a reconnect. A queue never read is
- * left out rather than shown as zero; a re-read that fails keeps the last
- * reading, and only the daemon's 404 (the project is gone) drops it.
+ * after any change to it but a text edit, and once a card's timed hold
+ * (`retryInMs`) has run out, which nothing announces; every project after a
+ * reconnect. A queue never read is left out rather than shown as zero; a
+ * re-read that fails keeps the last reading, and only the daemon's 404 (the
+ * project is gone) drops it.
  */
 export function useProjectQueues(
   apis: DaemonApis | null,

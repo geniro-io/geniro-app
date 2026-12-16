@@ -480,6 +480,33 @@ describe('the Scheduled list', () => {
     expect(row.textContent).toContain('Failed');
   });
 
+  it.each(['working', 'waiting'] as const)(
+    'drops the failed start while an earlier run is %s, counter included',
+    async (busy) => {
+      const failedStart = aSchedule({
+        lastRun: {
+          fireId: 'f2',
+          runId: null,
+          state: ScheduleFireState.Failed,
+          at: '2026-03-02T11:00:00.000Z',
+        },
+      });
+      const carriedOn: Schedule = {
+        ...failedStart,
+        busy,
+        busyRun: { runId: 'run-1', at: '2026-03-02T09:00:00.000Z' },
+      };
+      api.listSchedules.mockResolvedValue({ schedules: [carriedOn] });
+      const el = await mount();
+      const row = rowNamed(el, 'Dependency check');
+
+      expect(row.textContent).not.toContain('Last run failed');
+      expect(row.getAttribute('data-attention')).toBeNull();
+      expect(attentionCount([carriedOn])).toBe(0);
+      expect(attentionCount([failedStart])).toBe(1);
+    },
+  );
+
   it('counts the schedules that need attention', () => {
     expect(
       attentionCount([

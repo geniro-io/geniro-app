@@ -22,7 +22,11 @@ export function attentionOf(schedule: Schedule): ScheduleAttention | null {
   if (schedule.pausedReason === 'failures') {
     return 'paused';
   }
-  return schedule.lastRun?.state === ScheduleFireState.Failed ? 'failed' : null;
+  // A run that holds the schedule is what Last run shows, so an older failed start is not.
+  return schedule.busyRun === null &&
+    schedule.lastRun?.state === ScheduleFireState.Failed
+    ? 'failed'
+    : null;
 }
 
 /** Whether Run now may be pressed: not while a run is on its way, at work or waiting on the user. */

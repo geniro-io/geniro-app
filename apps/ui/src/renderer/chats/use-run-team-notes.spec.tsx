@@ -15,6 +15,7 @@ function note(seq: number, text: string): TeamNote {
     seq,
     kind: 'fact',
     text,
+    subject: null,
     memberId: 'engineer',
     conversationId: null,
     callId: null,

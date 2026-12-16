@@ -55,6 +55,7 @@ const note = (seq: number, callId: string | null): TeamNote => ({
   seq,
   kind: 'fact',
   text: `note ${seq}`,
+  subject: null,
   memberId: 'engineer',
   conversationId: null,
   callId,

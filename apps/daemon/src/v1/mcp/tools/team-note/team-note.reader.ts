@@ -20,6 +20,8 @@ export const TEAM_NOTE_SYNONYMS: ArgSynonyms = {
   note: 'text',
   heading: 'title',
   type: 'kind',
+  about: 'subject',
+  topic: 'subject',
 };
 
 /** What a first call puts in `action` when it means "write this note". */
@@ -33,7 +35,7 @@ export const TEAM_NOTE_WRITE_ACTIONS = [
 ] as const;
 
 const TEAM_NOTE_CALL =
-  'call team_note({kind: "fact", text: "<the note>"}) — team_notes reads them.';
+  'call team_note({kind: "pointer", subject: "pr:971", text: "<the note>"}) (a pointer always takes a subject, any other kind may) — team_notes reads them.';
 
 /** Refused rather than cut: a note cut short can say the opposite of what was meant. */
 const TeamNoteArgsSchema = z
@@ -47,6 +49,7 @@ const TeamNoteArgsSchema = z
         TEAM_NOTE_MAX_CHARS,
         `text is over ${TEAM_NOTE_MAX_CHARS} characters — write the essentials and point to where the rest lives`,
       ),
+    subject: z.string().trim().min(1, 'subject is empty').optional(),
     supersedes: z.number().int().min(1).optional(),
   })
   .strict();
@@ -62,6 +65,9 @@ export function readTeamNote(
   return {
     kind: read.query.kind,
     text: read.query.text,
+    ...(read.query.subject === undefined
+      ? {}
+      : { subject: read.query.subject }),
     ...(read.query.supersedes === undefined
       ? {}
       : { supersedes: read.query.supersedes }),
@@ -114,7 +120,12 @@ export function teamNoteResultText(
   if (outcome.status === 'unavailable') {
     return `Not saved: ${outcome.reason}.`;
   }
-  const saved = `Saved as note ${outcome.seq}.`;
+  const about = outcome.subject === null ? '' : ` about ${outcome.subject}`;
+  const replaced =
+    outcome.replaced === null
+      ? ''
+      : ` It replaces note ${outcome.replaced}, your earlier pointer about the same subject, which readers no longer see.`;
+  const saved = `Saved as note ${outcome.seq}${about}.${replaced}`;
   return outcome.unread === 0
     ? saved
     : `${saved} ${outcome.unread} team ${outcome.unread === 1 ? 'note' : 'notes'} by others you have not read yet — read them with team_notes.`;

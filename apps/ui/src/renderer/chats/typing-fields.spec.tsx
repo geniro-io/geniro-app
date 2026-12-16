@@ -138,6 +138,7 @@ function teamNote(seq: number, text: string): TeamNote {
     seq,
     kind: 'fact',
     text,
+    subject: null,
     memberId: 'backend',
     conversationId: null,
     callId: null,

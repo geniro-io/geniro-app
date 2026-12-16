@@ -36,6 +36,7 @@ function note(seq: number, over: Partial<TeamNote>): TeamNote {
     seq,
     kind: 'fact',
     text: '',
+    subject: null,
     memberId: 'backend',
     conversationId: null,
     callId: null,

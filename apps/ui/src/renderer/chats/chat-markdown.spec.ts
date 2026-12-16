@@ -215,6 +215,7 @@ describe('chatToMarkdown', () => {
     const note = nodeRow('engineer', 'team_note', {
       kind: 'pitfall',
       text: '`npm ci` fails here — use `pnpm install`.',
+      subject: 'pr:acme/web#971',
       supersedes: 3,
       nodeId: 'engineer',
       conversationId: null,
@@ -222,7 +223,7 @@ describe('chatToMarkdown', () => {
     const out = chatToMarkdown(teamDoc([note]));
 
     expect(out).toContain(
-      `**📝 team note · pitfall** — engineer — note ${note.seq} — replaces note 3`,
+      `**📝 team note · pitfall** — engineer — note ${note.seq} — about PR #971 — replaces note 3`,
     );
     expect(out).toContain('`npm ci` fails here — use `pnpm install`.');
     // A note in words, never the payload dumped as JSON.

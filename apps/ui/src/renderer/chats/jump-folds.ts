@@ -1,5 +1,6 @@
 import { agentActionOf } from '../components/agent-action-block';
 import { reasoningRunFoldKey, withReasoningRuns } from './reasoning-runs';
+import { teamNotesFoldKey } from './team-note-payload';
 import {
   isCardEntry,
   type ToolGroupEntry,
@@ -17,6 +18,7 @@ import {
  * per run of plain calls between agent actions), `tool:<call item id>`
  * (`ToolRow`), `thinking:<item id>` (`ThinkingDisclosure`),
  * `thinking-run:<first item id>` (`ReasoningRunFold`, `reasoning-runs.ts`),
+ * `notes-run:<first note's row id>` (`TeamNotesRun`),
  * `subagent:<block id>` (`SubagentBlock`), `call:<block id>` (`CallBlock`).
  */
 export function foldsHolding(
@@ -47,6 +49,11 @@ function foldsIn(entry: TranscriptEntry, seq: number): string[] | null {
   }
   if (entry.type === 'tools') {
     return foldsInTools(entry, seq);
+  }
+  if (entry.type === 'team-notes') {
+    return entry.notes.some((note) => note.seq === seq)
+      ? [teamNotesFoldKey(entry.id)]
+      : null;
   }
   if (isCardEntry(entry)) {
     return entry.seq === seq ? [] : null;

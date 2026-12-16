@@ -14,6 +14,26 @@ const KIND_TONE: Readonly<Record<TeamNoteKind, TagTone>> = {
 export const TEAM_NOTE_KINDS: readonly TeamNoteKind[] =
   Object.values(TeamNoteKind);
 
+/** What a team note is about, cut to its place, with the stored form in its tooltip. */
+export function TeamNoteSubjectTag({
+  subject,
+  label,
+}: {
+  subject: string;
+  /** From `teamNoteSubjectLabels`; null draws the stored form. */
+  label: string | null;
+}): React.JSX.Element {
+  return (
+    <Tag
+      variant="neutral"
+      data-slot="team-note-subject"
+      title={`About ${subject}`}
+      className="max-w-[45%] min-w-0 shrink">
+      <span className="truncate leading-[16px]">{label ?? subject}</span>
+    </Tag>
+  );
+}
+
 /** A team note's kind as a badge — the word always shown, never colour alone. */
 export function TeamNoteKindBadge({
   kind,

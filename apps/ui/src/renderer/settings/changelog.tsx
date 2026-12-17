@@ -108,7 +108,7 @@ export function changelogParts(
     rest.find((release) => release.version !== null)?.version ?? null;
   return {
     beta:
-      current !== null && isPrerelease(current) && betas.length > 0
+      current && isPrerelease(current) && betas.length > 0
         ? {
             version: current,
             since,

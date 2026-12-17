@@ -149,8 +149,10 @@ export interface ToolRowRun {
 
 /**
  * The group's calls, with each stretch of the very same call — same tool, same
- * input — made one after another folded into one run: a script that polls a
- * process ten times reads as one row made ten times, not ten rows.
+ * input, same answer — made one after another folded into one run: a script
+ * that polls a process ten times reads as one row made ten times, not ten rows.
+ * A call whose answer differs, failed or has not come back yet keeps a row of
+ * its own, so folding never hides what any one of them said.
  */
 export function toolRowRuns(pairs: readonly ToolPair[]): ToolRowRun[] {
   const runs: ToolRowRun[] = [];
@@ -174,8 +176,17 @@ function sameCall(a: ToolPair, b: ToolPair): boolean {
     left.name === right?.name &&
     left.input !== undefined &&
     JSON.stringify(actionOf(left.input)) ===
-      JSON.stringify(actionOf(right.input))
+      JSON.stringify(actionOf(right.input)) &&
+    a.result !== null &&
+    b.result !== null &&
+    JSON.stringify(answerOf(a.result.payload)) ===
+      JSON.stringify(answerOf(b.result.payload))
   );
+}
+
+function answerOf(payload: unknown): unknown {
+  const answer = payload as { result?: unknown; isError?: unknown } | null;
+  return [answer?.result ?? null, answer?.isError === true];
 }
 
 /** A call's input without the agent's note on why it makes it, which the row does not show. */
@@ -258,7 +269,7 @@ function ToolRow({
         data-slot="tool-row"
         onClick={() => setOverride(!open)}
         className={cn(
-          'flex min-h-[26px] w-full items-center gap-2 pl-2 text-left text-[12.5px] text-muted-foreground transition-colors hover:text-foreground',
+          'flex min-h-[26px] w-full items-center gap-2 pl-2 text-left text-[12.5px] text-muted-foreground transition-colors focus-outline-inset hover:text-foreground',
           toolRowAccent(payload, status === 'error'),
         )}>
         <FoldChevron open={open} className="size-3" />
@@ -277,7 +288,7 @@ function ToolRow({
         </span>
         <span
           data-slot="tool-row-summary"
-          className="min-w-0 flex-1 truncate font-mono text-[12px] text-foreground">
+          className="min-w-0 truncate font-mono text-[12px] text-foreground">
           {besidePath ? <PathText text={beside} /> : beside}
         </span>
         {repeats > 1 ? (
@@ -291,13 +302,13 @@ function ToolRow({
         {outcome === null ? null : outcome.kind === 'failed' ? (
           <span
             data-slot="tool-row-result"
-            className="shrink-0 text-destructive">
+            className="ml-auto shrink-0 pl-2 text-destructive">
             failed
           </span>
         ) : (
           <span
             data-slot="tool-row-result"
-            className="shrink-0 font-mono text-[12px] tabular-nums">
+            className="ml-auto shrink-0 pl-2 font-mono text-[12px] tabular-nums">
             <span className="text-success">+{outcome.added}</span>{' '}
             <span className="text-destructive">−{outcome.removed}</span>
           </span>

@@ -1,7 +1,7 @@
 ### Improved
 
 - **Screenshots in questions:** a question card shows a screenshot its agent named only by its path as the picture itself, and agents are told to put screenshots into a question as pictures
-- **Repeated steps:** the same call made several times in a row, such as a script checking a process until it ends, reads as one step marked ×N
+- **Repeated steps:** the same call made several times in a row with the same answer, such as a script checking a process until it ends, reads as one step marked ×N; a call whose answer changed or failed keeps its own step
 - **Waiting on long commands:** agents answering a call are told to wait on a long command with a monitor, which keeps their call open, instead of checking it in a loop
 - **Team leads' task lists:** when a call finishes, the lead is reminded which of its calls are still running and to keep its task list matching them
 

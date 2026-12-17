@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+import {
+  type ArgSynonyms,
+  withSynonymProperties,
+} from '../../../../utils/tool-arg-synonyms';
 import { toolInputSchema } from '../tool-args';
 
 /** How long the line `description` may be: a title, not a report. */
@@ -24,6 +28,12 @@ export const ExecuteArgsSchema = z.object({
 });
 export type ExecuteArgs = z.infer<typeof ExecuteArgsSchema>;
 
+/** Names agents send the script under instead of `code`. */
+export const EXECUTE_SYNONYMS: ArgSynonyms = { script: 'code' };
+
 export function executeSchema(): Record<string, unknown> {
-  return toolInputSchema(ExecuteArgsSchema);
+  return withSynonymProperties(
+    toolInputSchema(ExecuteArgsSchema),
+    EXECUTE_SYNONYMS,
+  );
 }

@@ -38,6 +38,9 @@ import { taskIdentifier } from '../utils/project-key';
 @Injectable()
 export class ProjectQueueService {
   private holdsSlotBetweenTurns: (runId: string) => boolean = () => false;
+  private decisionsStanding: (
+    runIds: readonly string[],
+  ) => Promise<ReadonlySet<string>> = () => Promise.resolve(new Set());
 
   constructor(
     private readonly em: EntityManager,
@@ -55,6 +58,17 @@ export class ProjectQueueService {
    */
   useSlotHoldsBetweenTurns(reader: (runId: string) => boolean): void {
     this.holdsSlotBetweenTurns = reader;
+  }
+
+  /**
+   * Which of these settled runs' threads wait on the user's decision, as the
+   * Inbox and the header read it. Installed by `v1/command-center`, which
+   * owns that reading.
+   */
+  useDecisionHolds(
+    reader: (runIds: readonly string[]) => Promise<ReadonlySet<string>>,
+  ): void {
+    this.decisionsStanding = reader;
   }
 
   async readRaw(projectId: string): Promise<ProjectQueueRaw> {
@@ -182,10 +196,20 @@ export class ProjectQueueService {
       return { active: [], stopped: [], finished: [], attached: new Map() };
     }
     const runs = await this.runDao.queueFactsOf([...byRunId.keys()], em);
-    const holding = runs.filter((run) => {
+    const candidates = runs.filter((run) => {
       const task = byRunId.get(run.id);
-      return task !== undefined && this.holdsSlot(run, task);
+      return task !== undefined && this.mayHoldSlot(run, task);
     });
+    const heldBetweenTurns = (run: QueueRunFacts): boolean =>
+      !isTerminalRunStatus(run.status) || this.holdsSlotBetweenTurns(run.id);
+    const unheld = candidates
+      .filter((run) => !heldBetweenTurns(run))
+      .map((run) => run.id);
+    const deciding =
+      unheld.length === 0 ? new Set() : await this.decisionsStanding(unheld);
+    const holding = candidates.filter(
+      (run) => heldBetweenTurns(run) || deciding.has(run.id),
+    );
     const lastGivenWork = await this.itemDao.lastUserMessageAt(
       holding.map((run) => run.id),
       em,
@@ -231,24 +255,21 @@ export class ProjectQueueService {
   }
 
   /**
-   * Whether a card's run takes one of the project's slots. An archived run
-   * holds none, whatever its status: a pending one would otherwise hold it for
-   * good; nor does an attached thread that has never had a turn. A run whose
-   * turn ended keeps the slot while it waits on the user or its work is still
-   * out, until its card reaches a column that hands the slot back.
+   * Whether a card's run may take one of the project's slots. None does once
+   * its card reaches a column that hands the slot back, whatever the run still
+   * does; nor does an archived run, whatever its status — a pending one would
+   * otherwise hold it for good — or an attached thread that has never had a
+   * turn. A live run takes it; a completed one only while it waits on the user
+   * or its work is still out.
    */
-  private holdsSlot(run: QueueRunFacts, task: Task): boolean {
-    if (run.archivedAt !== null) {
+  private mayHoldSlot(run: QueueRunFacts, task: Task): boolean {
+    if (run.archivedAt !== null || SLOT_RELEASING_STATUSES.has(task.status)) {
       return false;
     }
     if (!isTerminalRunStatus(run.status)) {
       return !(run.status === 'pending' && isRunAttached(task, false));
     }
-    return (
-      run.status === 'completed' &&
-      !SLOT_RELEASING_STATUSES.has(task.status) &&
-      this.holdsSlotBetweenTurns(run.id)
-    );
+    return run.status === 'completed';
   }
 
   /** The attached cards' threads whole: `mayAsk` reads their team copy, and no other card's run needs more than its facts. */

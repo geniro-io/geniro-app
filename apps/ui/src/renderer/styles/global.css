@@ -614,93 +614,131 @@
    refractor emits plain `token <type>` class names with no colours of its own.
    Scoped to [data-slot='code-block'] and the review screen's diff
    ([data-slot='review-diff']) so nothing else can pick them up. */
+[data-slot='code-block'] .token,
+[data-slot='review-diff'] .token,
+[data-slot='file-source'] .token {
+  display: inline;
+}
+
 [data-slot='code-block'] .token.comment,
 [data-slot='review-diff'] .token.comment,
+[data-slot='file-source'] .token.comment,
 [data-slot='code-block'] .token.prolog,
 [data-slot='review-diff'] .token.prolog,
+[data-slot='file-source'] .token.prolog,
 [data-slot='code-block'] .token.doctype,
 [data-slot='review-diff'] .token.doctype,
+[data-slot='file-source'] .token.doctype,
 [data-slot='code-block'] .token.cdata,
-[data-slot='review-diff'] .token.cdata {
+[data-slot='review-diff'] .token.cdata,
+[data-slot='file-source'] .token.cdata {
   color: var(--code-comment);
   font-style: italic;
 }
 [data-slot='code-block'] .token.punctuation,
-[data-slot='review-diff'] .token.punctuation {
+[data-slot='review-diff'] .token.punctuation,
+[data-slot='file-source'] .token.punctuation {
   color: var(--code-punctuation);
 }
 [data-slot='code-block'] .token.keyword,
 [data-slot='review-diff'] .token.keyword,
+[data-slot='file-source'] .token.keyword,
 [data-slot='code-block'] .token.atrule,
 [data-slot='review-diff'] .token.atrule,
+[data-slot='file-source'] .token.atrule,
 [data-slot='code-block'] .token.rule,
 [data-slot='review-diff'] .token.rule,
+[data-slot='file-source'] .token.rule,
 [data-slot='code-block'] .token.important,
 [data-slot='review-diff'] .token.important,
+[data-slot='file-source'] .token.important,
 [data-slot='code-block'] .token.selector,
-[data-slot='review-diff'] .token.selector {
+[data-slot='review-diff'] .token.selector,
+[data-slot='file-source'] .token.selector {
   color: var(--code-keyword);
 }
 [data-slot='code-block'] .token.string,
 [data-slot='review-diff'] .token.string,
+[data-slot='file-source'] .token.string,
 [data-slot='code-block'] .token.char,
 [data-slot='review-diff'] .token.char,
+[data-slot='file-source'] .token.char,
 [data-slot='code-block'] .token.attr-value,
 [data-slot='review-diff'] .token.attr-value,
+[data-slot='file-source'] .token.attr-value,
 [data-slot='code-block'] .token.regex,
-[data-slot='review-diff'] .token.regex {
+[data-slot='review-diff'] .token.regex,
+[data-slot='file-source'] .token.regex {
   color: var(--code-string);
 }
 [data-slot='code-block'] .token.number,
 [data-slot='review-diff'] .token.number,
+[data-slot='file-source'] .token.number,
 [data-slot='code-block'] .token.boolean,
 [data-slot='review-diff'] .token.boolean,
+[data-slot='file-source'] .token.boolean,
 [data-slot='code-block'] .token.constant,
 [data-slot='review-diff'] .token.constant,
+[data-slot='file-source'] .token.constant,
 [data-slot='code-block'] .token.symbol,
-[data-slot='review-diff'] .token.symbol {
+[data-slot='review-diff'] .token.symbol,
+[data-slot='file-source'] .token.symbol {
   color: var(--code-number);
 }
 [data-slot='code-block'] .token.function,
 [data-slot='review-diff'] .token.function,
+[data-slot='file-source'] .token.function,
 [data-slot='code-block'] .token.class-name,
 [data-slot='review-diff'] .token.class-name,
+[data-slot='file-source'] .token.class-name,
 [data-slot='code-block'] .token.tag,
-[data-slot='review-diff'] .token.tag {
+[data-slot='review-diff'] .token.tag,
+[data-slot='file-source'] .token.tag {
   color: var(--code-function);
 }
 [data-slot='code-block'] .token.operator,
 [data-slot='review-diff'] .token.operator,
+[data-slot='file-source'] .token.operator,
 [data-slot='code-block'] .token.entity,
 [data-slot='review-diff'] .token.entity,
+[data-slot='file-source'] .token.entity,
 [data-slot='code-block'] .token.url,
-[data-slot='review-diff'] .token.url {
+[data-slot='review-diff'] .token.url,
+[data-slot='file-source'] .token.url {
   color: var(--code-operator);
 }
 [data-slot='code-block'] .token.property,
 [data-slot='review-diff'] .token.property,
+[data-slot='file-source'] .token.property,
 [data-slot='code-block'] .token.attr-name,
 [data-slot='review-diff'] .token.attr-name,
+[data-slot='file-source'] .token.attr-name,
 [data-slot='code-block'] .token.variable,
 [data-slot='review-diff'] .token.variable,
+[data-slot='file-source'] .token.variable,
 [data-slot='code-block'] .token.parameter,
-[data-slot='review-diff'] .token.parameter {
+[data-slot='review-diff'] .token.parameter,
+[data-slot='file-source'] .token.parameter {
   color: var(--code-variable);
 }
 [data-slot='code-block'] .token.deleted,
-[data-slot='review-diff'] .token.deleted {
+[data-slot='review-diff'] .token.deleted,
+[data-slot='file-source'] .token.deleted {
   color: var(--destructive);
 }
 [data-slot='code-block'] .token.inserted,
-[data-slot='review-diff'] .token.inserted {
+[data-slot='review-diff'] .token.inserted,
+[data-slot='file-source'] .token.inserted {
   color: var(--success);
 }
 [data-slot='code-block'] .token.bold,
-[data-slot='review-diff'] .token.bold {
+[data-slot='review-diff'] .token.bold,
+[data-slot='file-source'] .token.bold {
   font-weight: 600;
 }
 [data-slot='code-block'] .token.italic,
-[data-slot='review-diff'] .token.italic {
+[data-slot='review-diff'] .token.italic,
+[data-slot='file-source'] .token.italic {
   font-style: italic;
 }
 

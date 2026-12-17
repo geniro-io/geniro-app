@@ -13,8 +13,13 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
-import type { LocalImageWire } from '../../agents/chat.types';
-import { LocalImageDto } from '../../agents/dto/chat.dto';
+import type { LocalFileWire, LocalImageWire } from '../../agents/chat.types';
+import {
+  LocalFileDto,
+  LocalFileQueryDto,
+  LocalImageDto,
+} from '../../agents/dto/chat.dto';
+import { LocalFileService } from '../../agents/services/local-file.service';
 import {
   AddTaskAttachmentDto,
   AttachTaskFileDto,
@@ -67,6 +72,7 @@ export class TasksController {
     private readonly taskRuns: TaskRunsService,
     private readonly settle: TaskSettleService,
     private readonly merges: TaskMergeService,
+    private readonly localFiles: LocalFileService,
   ) {}
 
   /**
@@ -318,5 +324,25 @@ export class TasksController {
     @Query() query: TaskImageQueryDto,
   ): Promise<LocalImageWire> {
     return this.images.read(taskId, query.path);
+  }
+
+  /**
+   * A local file the description or report links, for the file viewer: its
+   * text at once inside the card's folders (`TaskImageService.rootsOf`), else
+   * only after the user confirms. `LocalFileService` holds the rules.
+   */
+  @Get(':taskId/file')
+  @ApiOperation({ operationId: 'readTaskFile' })
+  @ZodResponse({ status: 200, type: LocalFileDto })
+  async readFile(
+    @Param('taskId') taskId: string,
+    @Query() query: LocalFileQueryDto,
+  ): Promise<LocalFileWire> {
+    return this.localFiles.read(
+      `task:${taskId}`,
+      query.path,
+      await this.images.rootsOf(taskId),
+      { confirm: query.confirm, head: query.head },
+    );
   }
 }

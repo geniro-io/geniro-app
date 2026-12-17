@@ -3128,9 +3128,66 @@ export interface HostArtifactFields {
  * knows its update landed on the page it meant.
  */
 export type HostArtifactOutcome =
-  | { status: 'published'; artifactId: string; version: number; title: string }
+  | {
+      status: 'published';
+      artifactId: string;
+      version: number;
+      title: string;
+      /** What the markup check found, for a version of the component format. */
+      markup?: PublishedArtifactMarkup;
+    }
   | { status: 'rejected'; reason: string; failure?: HostToolFailure }
   | { status: 'unavailable'; reason: string; failure?: HostToolFailure };
+
+/** What a warning of the publish-time markup check is about. */
+export type ArtifactMarkupRule =
+  | 'style-element'
+  | 'stylesheet-link'
+  | 'style-attribute'
+  | 'class'
+  | 'inline-script'
+  | 'inline-handler'
+  | 'layout-container'
+  | 'bare-table'
+  | 'bare-image'
+  | 'bare-media'
+  | 'bare-list'
+  | 'drawing'
+  | 'control'
+  | 'code-block'
+  | 'disclosure'
+  | 'unknown-component'
+  | 'misplaced-component'
+  | 'outside-set';
+
+/** One element outside the component set: where it starts, how, and what to write instead. */
+export interface ArtifactMarkupWarning {
+  line: number;
+  snippet: string;
+  rule: ArtifactMarkupRule;
+  replacement: string;
+}
+
+/** What the publish-time check found on one page (`artifact-markup-check.ts`). */
+export interface ArtifactMarkupReport {
+  warnings: ArtifactMarkupWarning[];
+  /** `<g-custom>` blocks, whose contents are free and not checked. */
+  customBlocks: number;
+  /** The share of the page's body those blocks take, 0 to 1, by characters. */
+  customShare: number;
+}
+
+/**
+ * The check's report on a published version of the component format, with the
+ * warnings the version before it had too — repeated to the agent on every
+ * version until they are fixed.
+ */
+export interface PublishedArtifactMarkup extends ArtifactMarkupReport {
+  /** The version whose warnings were compared, or null when it had none to compare. */
+  previousVersion: number | null;
+  /** 1-based positions in `warnings` of those the previous version had too. */
+  carried: number[];
+}
 
 /**
  * The row `show_artifact` writes, and the whole of what the renderer is told.
@@ -3892,6 +3949,70 @@ export const LocalImageWireSchema = z.object({
 // No `.meta({ id })`: this is a response DTO ROOT — same rule, and same reason,
 // as `ChatMetricsWireSchema` below.
 export type LocalImageWire = z.infer<typeof LocalImageWireSchema>;
+
+/** The largest file the viewer shows whole; a larger one is offered by its head. */
+export const MAX_FILE_VIEW_BYTES = 2 * 1024 * 1024;
+
+/** How much of a file too large to show whole its head reads. */
+export const FILE_VIEW_HEAD_BYTES = 256 * 1024;
+
+/**
+ * What the viewer can show of a file: its text, a question first (it lies
+ * outside the run's folders or looks like a secret), only its size (past
+ * {@link MAX_FILE_VIEW_BYTES}), or nothing as text (bytes that are not UTF-8
+ * text, a folder).
+ */
+export const FILE_VIEW_STATES = [
+  'text',
+  'confirm',
+  'too-large',
+  'binary',
+  'folder',
+] as const;
+
+/**
+ * Why a file is shown only once the user confirms: it lies outside the thread's
+ * folders, its name says it holds a secret, or it is a hard link, whose
+ * contents may also live outside them.
+ */
+export const FILE_VIEW_CONFIRM_REASONS = [
+  'outside',
+  'sensitive',
+  'linked',
+] as const;
+
+/** One local file as the viewer reads it. */
+export const LocalFileWireSchema = z.object({
+  path: z.string().describe('the path as it was asked for'),
+  state: z.enum(FILE_VIEW_STATES),
+  size: z
+    .number()
+    .int()
+    .nullable()
+    .describe('the file size in bytes; null for a folder'),
+  text: z
+    .string()
+    .nullable()
+    .describe(
+      'the text, or its head when truncated; null unless the state is text',
+    ),
+  truncated: z
+    .boolean()
+    .describe('whether the text is only the head of a larger file'),
+  confirmReason: z.enum(FILE_VIEW_CONFIRM_REASONS).nullable(),
+  confirmToken: z
+    .string()
+    .nullable()
+    .describe(
+      'set with state confirm: sent back as confirm, it lets this one file be read once while it is still the same file',
+    ),
+  limitBytes: z
+    .number()
+    .int()
+    .describe('the largest file shown whole, in bytes'),
+});
+// No `.meta({ id })`: a response DTO ROOT, as LocalImageWireSchema above.
+export type LocalFileWire = z.infer<typeof LocalFileWireSchema>;
 
 /**
  * How much of a background command's output file is served at once.

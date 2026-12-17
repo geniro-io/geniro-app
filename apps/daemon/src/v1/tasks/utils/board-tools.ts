@@ -189,6 +189,13 @@ function filesArg(adds: boolean): Record<string, unknown> {
  * there `null` clears a field (and hands a run-configuration field back to the
  * project), where create simply omits it.
  */
+/**
+ * How a card's text names a local file, the same rule the preamble's file-link
+ * sentence gives (TWIN: `GENIRO_UI_PREAMBLE` in `agents/utils/agent-instructions.ts`).
+ */
+const FILE_LINK_HINT =
+  "Name a local file with a link to its full path, `[name](/full/path)`; `open:` or `reveal:` before the path chooses whether a click opens it in the app's file viewer or shows it in Finder.";
+
 function cardFieldArgs(nullable: boolean): Record<string, unknown> {
   const clear = (what: string) =>
     nullable ? ` Pass null to ${what}; omit to leave it as it is.` : '';
@@ -207,7 +214,8 @@ function cardFieldArgs(nullable: boolean): Record<string, unknown> {
       description:
         `The brief, as markdown, at most ${TASK_DESCRIPTION_MAX} characters — what the agent or person working ` +
         'the card is given, so write everything needed to do it without asking: the problem, the goal, ' +
-        'constraints, and how to verify.' +
+        'constraints, and how to verify. ' +
+        FILE_LINK_HINT +
         (nullable
           ? ' Pass null to clear it; omit to leave it as it is.'
           : ' Optional.'),
@@ -503,7 +511,9 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
               'report REPLACES the previous one, so send the whole account. Reference screenshots as markdown images ' +
               'with ABSOLUTE paths — `![what it shows](/abs/path.png)` — and each is copied onto the card and the ' +
               `report pointed at the copy, at most ${MAX_REPORT_IMAGES} images per report, ${COPY_FOLDERS}. ` +
-              'An image that cannot be copied is named in the answer with its reason. Omit to leave the report as it is.',
+              'An image that cannot be copied is named in the answer with its reason. ' +
+              FILE_LINK_HINT +
+              ' Omit to leave the report as it is.',
           },
         },
         additionalProperties: false,

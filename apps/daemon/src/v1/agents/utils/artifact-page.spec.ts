@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { ARTIFACT_COMPONENT_STYLE } from './artifact-components';
 import {
   ARTIFACT_FRAME_SOURCE,
   ARTIFACT_HOST_SOURCE,
@@ -10,7 +11,10 @@ import {
   renderArtifactPage,
   withInlineImages,
 } from './artifact-page';
-import { ARTIFACT_PALETTE_SCRIPT } from './artifact-palette';
+import {
+  ARTIFACT_COMPONENTS_PALETTE_SCRIPT,
+  ARTIFACT_PALETTE_SCRIPT,
+} from './artifact-palette';
 import {
   ARTIFACT_BREAK_STYLE,
   ARTIFACT_LAYER_ORDER,
@@ -1035,5 +1039,52 @@ describe('the injected wrapper script', () => {
       href: 'https://example.com/a',
     });
     expect(posted.some((m) => m.type === 'picture')).toBe(false);
+  });
+});
+
+describe('a version of the component format', () => {
+  const PAGE =
+    '<g-header><h1>Plan</h1></g-header><g-custom><style>p{color:red}</style><p>own</p></g-custom>';
+  const houseOf = (page: string): string =>
+    /<style data-geniro="house">([\s\S]*?)<\/style>/.exec(page)![1]!;
+
+  it('gets the component sheet, the component runtime and the component palette in both readings, a legacy one none of them', () => {
+    for (const render of [renderArtifactPage, renderArtifactDocument]) {
+      const legacy = render(PAGE, 'report');
+      const components = render(PAGE, 'report', 'components');
+
+      expect(legacy).toBe(render(PAGE, 'report', 'legacy'));
+      expect(legacy).not.toContain(ARTIFACT_COMPONENT_STYLE);
+      expect(legacy).not.toContain('---- Components ----');
+      expect(legacy).toContain(ARTIFACT_PALETTE_SCRIPT);
+      expect(legacy).not.toContain('g-custom *');
+      expect(components).toContain(ARTIFACT_COMPONENT_STYLE);
+      expect(components).toContain('---- Components ----');
+      expect(components).toContain(ARTIFACT_COMPONENTS_PALETTE_SCRIPT);
+    }
+  });
+
+  it('leaves everything inside a g-custom block out of every house rule, and sets g-code in the monospace', () => {
+    const house = houseOf(renderArtifactPage(PAGE, 'report', 'components'));
+    const rules = house
+      .split('\n')
+      .filter((line) => line.startsWith(':where('));
+    expect(rules.length).toBeGreaterThan(10);
+    for (const rule of rules) {
+      expect(rule, rule).toContain(':where(:not(g-custom *)) {');
+    }
+    expect(house).toMatch(/, g-code, :is\(/);
+    expect(houseOf(renderArtifactPage(PAGE, 'report'))).not.toContain('g-code');
+  });
+
+  it('keeps the component sheet on a prototype, which still gets no house style', () => {
+    const mockup = renderArtifactPage(PAGE, 'prototype', 'components');
+
+    expect(mockup).toContain(ARTIFACT_COMPONENT_STYLE);
+    expect(mockup).not.toContain('data-geniro="house"');
+  });
+
+  it('serves the page the agent wrote, components and g-custom included, as written', () => {
+    expect(renderArtifactPage(PAGE, 'report', 'components')).toContain(PAGE);
   });
 });

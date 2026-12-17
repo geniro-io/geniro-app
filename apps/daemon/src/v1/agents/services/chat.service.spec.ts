@@ -3686,6 +3686,13 @@ describe('ChatService', () => {
         artifactId: 'plan',
         version: 1,
         title: 'Migration plan',
+        markup: {
+          warnings: [],
+          customBlocks: 0,
+          customShare: 0,
+          previousVersion: null,
+          carried: [],
+        },
       });
       const rows = itemDao.items.filter(
         (item) => item.kind === 'show_artifact',
@@ -3744,6 +3751,13 @@ describe('ChatService', () => {
         artifactId: 'plan',
         version: 2,
         title: 'Migration plan (revised)',
+        markup: {
+          warnings: [],
+          customBlocks: 0,
+          customShare: 0,
+          previousVersion: 1,
+          carried: [],
+        },
       });
       const rows = itemDao.items.filter(
         (item) => item.kind === 'show_artifact',

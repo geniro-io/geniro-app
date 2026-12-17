@@ -1107,6 +1107,112 @@ describe('ArtifactStoreService', () => {
     });
   });
 
+  describe('component format', () => {
+    const metaOf = (id = 'plan') =>
+      JSON.parse(readFileSync(join(root, RUN, id, 'meta.json'), 'utf8')) as {
+        formatFrom?: number;
+      };
+    const edits = (baseVersion: number, oldString: string, newString: string) =>
+      store.publish(RUN, {
+        id: 'plan',
+        title: 'Plan',
+        patch: {
+          baseVersion,
+          edits: [{ oldString, newString, replaceAll: false }],
+        },
+      });
+    /** A page as an older build left it: every version legacy. */
+    const legacyPage = async (html: string): Promise<string> => {
+      const first = await publish({ id: 'plan', html });
+      if (!first.ok) {
+        throw new Error(first.reason);
+      }
+      const path = join(root, RUN, 'plan', 'meta.json');
+      const { formatFrom: _dropped, ...meta } = metaOf();
+      writeFileSync(path, JSON.stringify(meta));
+      return first.stored.key;
+    };
+
+    it('starts the component format at the first whole publish and keeps it on later versions and edits', async () => {
+      const first = await publish({ id: 'plan', html: '<p>one</p>' });
+      await publish({ id: 'plan', html: '<p>two</p>' });
+      const edited = await edits(2, 'two', 'three');
+
+      expect(edited.ok).toBe(true);
+      expect(metaOf().formatFrom).toBe(1);
+      const key = first.ok ? first.stored.key : '';
+      for (const version of [1, 2, 3]) {
+        expect(store.format(RUN, 'plan', key, version)).toBe('components');
+      }
+    });
+
+    it('checks no edit of a page published before the set, and starts the format at its next whole publish', async () => {
+      const key = await legacyPage('<p>one</p>');
+
+      const edited = await edits(
+        1,
+        '<p>one</p>',
+        '<div style="color:red">one</div>',
+      );
+      expect(edited.ok && edited.stored.markup).toBeNull();
+      expect(metaOf().formatFrom).toBeUndefined();
+      expect(store.format(RUN, 'plan', key, 2)).toBe('legacy');
+
+      const whole = await publish({ id: 'plan', html: '<div>two</div>' });
+      expect(whole.ok && whole.stored.markup?.warnings).toHaveLength(1);
+      expect(metaOf().formatFrom).toBe(3);
+      expect(store.format(RUN, 'plan', key, 2)).toBe('legacy');
+      expect(store.format(RUN, 'plan', key, 3)).toBe('components');
+    });
+
+    it('publishes markup outside the set as written, warns on it, and names what the version before had too', async () => {
+      const html =
+        '<div style="display:grid;grid-template-columns:1fr 1fr 1fr"><p>a</p></div>\n<table><tr><td>1</td></tr></table>';
+      const first = await publish({ id: 'plan', html });
+      expect(first.ok).toBe(true);
+      if (!first.ok) {
+        return;
+      }
+      expect(store.read(RUN, 'plan', 1, first.stored.key)).toBe(html);
+      expect(first.stored.markup).toMatchObject({
+        previousVersion: null,
+        carried: [],
+        warnings: [
+          {
+            line: 1,
+            rule: 'layout-container',
+            replacement: '<g-grid cols="3">…</g-grid>',
+          },
+          { line: 2, rule: 'bare-table' },
+        ],
+      });
+
+      const fixed = await edits(
+        1,
+        '<table><tr><td>1</td></tr></table>',
+        '<g-table><table><tr><td>1</td></tr></table></g-table>',
+      );
+
+      expect(fixed.ok && fixed.stored.markup).toMatchObject({
+        previousVersion: 1,
+        carried: [1],
+        warnings: [{ rule: 'layout-container' }],
+      });
+    });
+
+    it('counts a g-custom block and leaves what is inside it unchecked', async () => {
+      const result = await publish({
+        id: 'plan',
+        html: '<g-section><p>a</p></g-section><g-custom><div style="display:flex"><svg></svg></div></g-custom>',
+      });
+
+      expect(result.ok && result.stored.markup).toMatchObject({
+        warnings: [],
+        customBlocks: 1,
+      });
+    });
+  });
+
   describe('patch', () => {
     const edit = (
       oldString: string,
@@ -1149,6 +1255,13 @@ describe('ArtifactStoreService', () => {
           title: 'Plan',
           key,
           kind: null,
+          markup: {
+            warnings: [],
+            customBlocks: 0,
+            customShare: 0,
+            previousVersion: 1,
+            carried: [],
+          },
         },
       });
       expect(store.read(RUN, 'plan', 2, key)).toBe(

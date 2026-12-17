@@ -42,6 +42,7 @@ import type {
   GlobalChatSearchResultDto,
   ItemDto,
   KeepRecommendationsDto,
+  LocalFileDto,
   LocalImageDto,
   NamedPathsDto,
   NamedPathsResultDto,
@@ -263,6 +264,13 @@ export interface ChatsApiReadChatTimelineRequest {
 
 export interface ChatsApiReadChatTotalsRequest {
     runId: string;
+}
+
+export interface ChatsApiReadLocalFileRequest {
+    runId: string;
+    path: string;
+    confirm?: string;
+    head?: string;
 }
 
 export interface ChatsApiReadLocalImageRequest {
@@ -2326,6 +2334,70 @@ export class ChatsApi extends runtime.BaseAPI {
      */
     async readChatTotals(requestParameters: ChatsApiReadChatTotalsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ChatTotalsDto> {
         const response = await this.readChatTotalsRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async readLocalFileRaw(requestParameters: ChatsApiReadLocalFileRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<LocalFileDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling readLocalFile().'
+            );
+        }
+
+        if (requestParameters['path'] == null) {
+            throw new runtime.RequiredError(
+                'path',
+                'Required parameter "path" was null or undefined when calling readLocalFile().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['path'] != null) {
+            queryParameters['path'] = requestParameters['path'];
+        }
+
+        if (requestParameters['confirm'] != null) {
+            queryParameters['confirm'] = requestParameters['confirm'];
+        }
+
+        if (requestParameters['head'] != null) {
+            queryParameters['head'] = requestParameters['head'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/file`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readLocalFile(requestParameters: ChatsApiReadLocalFileRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<LocalFileDto> {
+        const response = await this.readLocalFileRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

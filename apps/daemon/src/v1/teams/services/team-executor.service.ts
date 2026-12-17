@@ -109,6 +109,7 @@ import { ArtifactBroker } from '../../agents/services/artifact.broker';
 import {
   ArtifactStoreService,
   hostArtifactRowOf,
+  publishedOutcomeOf,
 } from '../../agents/services/artifact-store.service';
 import { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import {
@@ -4093,12 +4094,7 @@ export class TeamExecutorService
               );
               return failedInside('the transcript row could not be written');
             }
-            return {
-              status: 'published',
-              artifactId: stored.stored.artifactId,
-              version: stored.stored.version,
-              title: stored.stored.title,
-            };
+            return publishedOutcomeOf(stored.stored);
           },
         ),
       );

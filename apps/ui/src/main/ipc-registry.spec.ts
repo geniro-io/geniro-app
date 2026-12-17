@@ -198,6 +198,7 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'openInTerminal',
   'revealPath',
   'showInFinder',
+  'openInTextEditor',
   'getAppStorage',
   'removeStorageWorktree',
   'clearBrowserCache',

@@ -1,4 +1,10 @@
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 
@@ -60,7 +66,10 @@ import {
   readTeamSnapshot,
   teamSnapshotOf,
 } from '../../v1/teams/utils/team-snapshot';
-import { ARTIFACT_LOOK_PAGES } from './artifact-looks-pages';
+import {
+  ARTIFACT_COMPONENT_PAGES,
+  ARTIFACT_LOOK_PAGES,
+} from './artifact-looks-pages';
 import { writeChangesRepo } from './fixture-changes-repo';
 import {
   finishReadme,
@@ -171,6 +180,7 @@ export const STAND_SCENARIO_NAMES = [
   'crowded-threads',
   'pinned-cards',
   'artifact-looks',
+  'file-links',
   'long-lists',
   'team-analysis-runs',
   'changes-by-pr',
@@ -427,6 +437,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'crowded-threads': writeCrowdedThreads,
   'pinned-cards': writePinnedCards,
   'artifact-looks': writeArtifactLooks,
+  'file-links': writeFileLinks,
   'long-lists': writeLongLists,
   'changes-by-pr': writeChangesByPullRequest,
   readme: writeReadme,
@@ -2529,12 +2540,14 @@ function writeSeededPage(
   pageId: string,
   html: string,
   kind: ArtifactKind,
+  formatFrom?: number,
 ): string {
   const key = mintToken();
   writePage(join(userDataDir, 'artifacts', runId, pageId), html, {
     key,
     version: 1,
     kind,
+    ...(formatFrom === undefined ? {} : { formatFrom }),
   });
   return key;
 }
@@ -2876,14 +2889,17 @@ function writeInboxCards(
 
 /**
  * One finished thread publishing the same kind of content in three looks, and
- * the journal once more as a prototype, for judging the house style side by side.
+ * the journal once more as a prototype, for judging the house style side by side;
+ * then three pages of the component format (`formatFrom: 1`, as the store marks
+ * a whole page published once the set existed): every component with long
+ * content, every one empty, and the five-column release table.
  */
 function writeArtifactLooks(
   em: EntityManager,
   cwd: string,
   userDataDir: string,
 ): void {
-  const pages: [string, string, string, ArtifactKind][] = [
+  const pages: [string, string, string, ArtifactKind, number?][] = [
     ['looks-journal', 'Quarterly notes', ARTIFACT_LOOK_PAGES.journal, 'report'],
     ['looks-neon', 'Deploy 142', ARTIFACT_LOOK_PAGES.neon, 'report'],
     [
@@ -2898,6 +2914,27 @@ function writeArtifactLooks(
       ARTIFACT_LOOK_PAGES.journal,
       'prototype',
     ],
+    [
+      'components-catalog',
+      'Каталог компонентов',
+      ARTIFACT_COMPONENT_PAGES.catalog,
+      'report',
+      1,
+    ],
+    [
+      'components-empty',
+      'Каталог — пусто',
+      ARTIFACT_COMPONENT_PAGES.empty,
+      'report',
+      1,
+    ],
+    [
+      'components-release',
+      'Проверка релиза',
+      ARTIFACT_COMPONENT_PAGES.release,
+      'acceptance',
+      1,
+    ],
   ];
   writeFinishedThread(em, cwd, {
     id: 'stand-artifact-looks',
@@ -2908,14 +2945,23 @@ function writeArtifactLooks(
       say(
         'Publish the quarterly notes, the deploy status and the sprint board.',
       ),
-      ...pages.map(([id, title, html, kind]) =>
+      ...pages.map(([id, title, html, kind, formatFrom]) =>
         pageRow(
           id,
           title,
-          kind === 'prototype'
-            ? 'The journal look, kept as a mockup.'
-            : 'Written in a look of its own.',
-          writeSeededPage(userDataDir, ARTIFACT_LOOKS_RUN_ID, id, html, kind),
+          formatFrom !== undefined
+            ? 'Built from the page components.'
+            : kind === 'prototype'
+              ? 'The journal look, kept as a mockup.'
+              : 'Written in a look of its own.',
+          writeSeededPage(
+            userDataDir,
+            ARTIFACT_LOOKS_RUN_ID,
+            id,
+            html,
+            kind,
+            formatFrom,
+          ),
           kind,
         ),
       ),
@@ -2924,6 +2970,195 @@ function writeArtifactLooks(
     needsYou: '',
     report: 'The three pages are up, with the journal once more as a mockup.',
   });
+}
+
+/** A system file outside every seeded folder, plain text and harmless, for the viewer's question. */
+const FILE_LINKS_OUTSIDE = '/etc/shells';
+
+/**
+ * One finished thread whose last reply links a file of every kind the viewer
+ * draws or hands to Finder, in its own folder, and a Done card on a board
+ * whose report links the same report: Markdown, code, JSON, YAML, CSV, a log,
+ * a diff, HTML, SVG, a picture, a video, a folder, an `.env`, a file past
+ * the viewer's size limit, a missing file and one outside the folders.
+ */
+function writeFileLinks(
+  em: EntityManager,
+  _cwd: string,
+  userDataDir: string,
+): void {
+  const at = new Date();
+  const folder = standProjectFolder(userDataDir, 'file-links');
+  const file = writeFileLinkFiles(folder);
+  const project = writeBoardProject(
+    em,
+    {
+      key: 'files',
+      name: 'Release notes',
+      taskKey: 'REL',
+      folder,
+      taskCounter: 1,
+      autopilotEnabled: false,
+    },
+    at,
+  );
+  const links = [
+    '## Release 4.2 — files',
+    '',
+    `- [Release report](${file('release report.md')})`,
+    `- [Gateway client](${file('src/gateway-client.ts')})`,
+    `- [Retry settings](${file('config/retry.json')})`,
+    `- [Deploy config](${file('config/deploy.yaml')})`,
+    `- [Latency table](${file('data/latency.csv')})`,
+    `- [Test run log](${file('logs/test-run.log')})`,
+    `- [Patch](${file('changes.diff')})`,
+    `- [Preview page](${file('preview/index.html')})`,
+    `- [Logo](${file('assets/logo.svg')})`,
+    `- [Sign-in screenshot](${file('assets/sign-in.png')})`,
+    `- [Old screenshot](${file('assets/old-screenshot.png')})`,
+    `- [Demo video](${file('assets/demo.mp4')})`,
+    `- [Assets folder](${file('assets')}/)`,
+    `- [Full trace, in the app](open:${file('logs/trace.log')})`,
+    `- [Server log, 1.9 MB](${file('logs/server.log')})`,
+    `- [Release notes, 250 KB](${file('docs/release-notes.md')})`,
+    `- [Long release notes, 1.9 MB](${file('docs/release-notes-long.md')})`,
+    `- [Report, in Finder](reveal:${join(folder, 'release report.md')})`,
+    `- [Environment](${file('.env')})`,
+    `- [Old notes](${file('notes/removed.md')})`,
+    `- [Shells list](open:${FILE_LINKS_OUTSIDE})`,
+    `- [Geniro settings](${join(userDataDir, 'settings.json')})`,
+  ].join('\n');
+  writeChat(em, {
+    id: 'stand-board-files',
+    title: 'Release 4.2 files',
+    minutesAgo: 3,
+    cwd: folder,
+    items: [
+      say('Write the release report and link every file you made.'),
+      reply(links),
+      turnComplete(),
+    ],
+  });
+  writeBoardCard(
+    em,
+    project,
+    {
+      key: 'files',
+      number: 1,
+      title: 'Write the release 4.2 report',
+      status: 'done',
+      report: {
+        markdown: `The report is written: [release report](${file('release report.md')}), with the [test run log](${file('logs/test-run.log')}) and the [demo video](${file('assets/demo.mp4')}).`,
+        reportedAt: new Date(at.getTime() - 2 * 60_000),
+      },
+    },
+    at,
+  );
+}
+
+/** Writes the linked files into `folder`; answers each one's path, the angle-bracket form for one with a space. */
+/** `sections` Markdown sections of release notes, about 220 bytes each, for the viewer's long-file checks. */
+function releaseNotes(sections: number): string {
+  return Array.from({ length: sections }, (_, index) =>
+    [
+      `## Change ${index + 1}`,
+      '',
+      'The gateway client **retries** on 429 and 503 with backoff, and logs each wait.',
+      '',
+      '- one retry policy for every endpoint',
+      '- waits of 1, 4 and 16 seconds',
+      '',
+      '```ts',
+      'await client.send(request, { retries: 3 });',
+      '```',
+      '',
+    ].join('\n'),
+  ).join('\n');
+}
+
+function writeFileLinkFiles(folder: string): (name: string) => string {
+  const files: Record<string, string | Buffer> = {
+    'release report.md': [
+      '# Release 4.2',
+      '',
+      'The gateway client now **retries** on 429 with backoff.',
+      '',
+      '## Checks',
+      '',
+      '| Check | Result |',
+      '| --- | --- |',
+      '| Unit tests | 412 passed |',
+      '| Smoke run | green |',
+      '',
+      '```ts',
+      'await client.send(request, { retries: 3 });',
+      '```',
+      '',
+    ].join('\n'),
+    'src/gateway-client.ts': [
+      "import { setTimeout as wait } from 'node:timers/promises';",
+      '',
+      'export async function send(request: Request, retries = 3): Promise<Response> {',
+      '  for (let attempt = 0; ; attempt += 1) {',
+      '    const response = await fetch(request);',
+      '    if (response.status !== 429 || attempt === retries) {',
+      '      return response;',
+      '    }',
+      '    await wait(1000 * 4 ** attempt);',
+      '  }',
+      '}',
+      '',
+    ].join('\n'),
+    'config/retry.json': `${JSON.stringify({ retries: 3, backoffMs: [1000, 4000, 16000], on: [429, 503] }, null, 2)}\n`,
+    'config/deploy.yaml':
+      'service: gateway\nreplicas: 3\nprobe:\n  path: /health\n  intervalSeconds: 10\n',
+    'data/latency.csv':
+      'endpoint,p50_ms,p95_ms\n/v1/send,42,118\n/v1/status,8,21\n',
+    'logs/test-run.log': Array.from(
+      { length: 60 },
+      (_, index) =>
+        `2026-12-17T10:${String(index).padStart(2, '0')}:00Z info suite ${index + 1} passed`,
+    ).join('\n'),
+    'logs/trace.log': `${'trace line with nothing secret in it\n'.repeat(80_000)}`,
+    'logs/server.log': Array.from(
+      { length: 34_000 },
+      (_, index) =>
+        `2026-12-17T10:00:00Z info request ${index + 1} /v1/send 200 42ms`,
+    ).join('\n'),
+    'docs/release-notes.md': releaseNotes(1_150),
+    'docs/release-notes-long.md': releaseNotes(9_000),
+    'changes.diff': [
+      '--- a/src/gateway-client.ts',
+      '+++ b/src/gateway-client.ts',
+      '@@ -1,3 +1,4 @@',
+      "+import { setTimeout as wait } from 'node:timers/promises';",
+      ' export async function send(request: Request): Promise<Response> {',
+      '-  return fetch(request);',
+      '+  return retry(request);',
+      ' }',
+      '',
+    ].join('\n'),
+    'preview/index.html':
+      '<!doctype html>\n<title>Preview</title>\n<script>document.title = "ran"</script>\n<p>Release 4.2</p>\n',
+    'assets/logo.svg':
+      '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10"/></svg>\n',
+    'assets/sign-in.png': syntheticScreenshot(480, 300),
+    'assets/demo.mp4': Buffer.from([0, 0, 0, 24, 102, 116, 121, 112]),
+    '.env': 'API_KEY=demo-not-a-real-key\n',
+  };
+  for (const [name, contents] of Object.entries(files)) {
+    const path = join(folder, name);
+    mkdirSync(join(path, '..'), { recursive: true });
+    writeFileSync(path, contents);
+  }
+  rmSync(join(folder, 'notes'), { recursive: true, force: true });
+  const notAPicture = join(folder, 'assets', 'old-screenshot.png');
+  rmSync(notAPicture, { force: true });
+  symlinkSync(join(folder, 'logs', 'test-run.log'), notAPicture);
+  return (name) => {
+    const path = join(folder, name);
+    return /\s/.test(path) ? `<${path}>` : path;
+  };
 }
 
 /** A `show_artifact` row announcing a page of a solo thread, with the kind it was published as. */
@@ -5307,8 +5542,13 @@ function writeRelayThread(em: EntityManager, cwd: string): void {
   });
 }
 
-/** What `meta.json` holds beside a page's version: its key, its version and, when it has one, its kind. */
-type PageMeta = { key: string; version: number; kind?: ArtifactKind };
+/** What `meta.json` holds beside a page's version: its key, its version, its kind and the version its component format starts from, when it has them. */
+type PageMeta = {
+  key: string;
+  version: number;
+  kind?: ArtifactKind;
+  formatFrom?: number;
+};
 
 function writePage(dir: string, html: string, meta: PageMeta): void {
   mkdirSync(dir, { recursive: true });

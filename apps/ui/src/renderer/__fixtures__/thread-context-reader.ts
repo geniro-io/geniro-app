@@ -48,6 +48,8 @@ export function stubThreadContextReader(
     loadImage:
       options.loadImage ??
       (() => () => Promise.reject(new Error('no picture loader in this stub'))),
+    readFile: () => () =>
+      Promise.reject(new Error('no file reader in this stub')),
     answers: options.answers ?? memoryAnswersStore,
   };
 }

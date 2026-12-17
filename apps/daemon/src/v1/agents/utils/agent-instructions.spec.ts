@@ -227,7 +227,25 @@ describe('GENIRO_UI_PREAMBLE', () => {
     expect(imageBullet).toContain(
       'Only a picture file (png, jpg, gif or webp) goes in `![]()`',
     );
-    expect(imageBullet).toContain('[name](/full/path/to/page.html)');
+    expect(imageBullet).toContain('[name](/full/path/to/report.md)');
+  });
+
+  it('says where a file link opens, and the open: and reveal: prefixes that choose', () => {
+    const imageBullet = lineStartingWith('- Images');
+    expect(imageBullet).toContain("in this app's file viewer");
+    expect(imageBullet).toContain('in Finder');
+    expect(imageBullet).toContain('[run log](open:/full/path/run.log)');
+    expect(imageBullet).toContain('[demo](reveal:/full/path/demo.mp4)');
+  });
+
+  it('says a paired phone copies the path and a page with no file viewer shows Finder', () => {
+    const imageBullet = lineStartingWith('- Images');
+    expect(imageBullet).toContain(
+      'on a paired phone, which has no Finder, that click copies the path instead',
+    );
+    expect(imageBullet).toContain(
+      'on a page with no file viewer (a knowledge document) every file link shows the file in Finder',
+    );
   });
 
   it('asks for the FULL path, and says what a relative one is measured against', () => {

@@ -141,6 +141,7 @@ import {
   GENIRO_UI_PREAMBLE,
   GENIRO_UI_PREAMBLE_CODE_MODE,
 } from '../../agents/utils/agent-instructions';
+import { ARTIFACT_COMPONENT_TAGS } from '../../agents/utils/artifact-components';
 import {
   MAX_ARTIFACT_IMAGE_BYTES,
   MAX_ARTIFACT_PAGE_IMAGE_BYTES,
@@ -233,7 +234,10 @@ import { createMcpTools, type McpToolDeps } from '../tools/mcp-tools';
 import { MoveStageTool } from '../tools/move-stage/move-stage.tool';
 import { NotifyUserTool } from '../tools/notify-user/notify-user.tool';
 import { proposePlanInstructions } from '../tools/propose-plan/propose-plan.instructions';
-import { showArtifactInstructions } from '../tools/show-artifact/show-artifact.instructions';
+import {
+  SHOW_ARTIFACT_CATALOG,
+  showArtifactInstructions,
+} from '../tools/show-artifact/show-artifact.instructions';
 import { ShowArtifactTool } from '../tools/show-artifact/show-artifact.tool';
 import { showUiInstructions } from '../tools/show-ui/show-ui.instructions';
 import { ShowUiTool } from '../tools/show-ui/show-ui.tool';
@@ -6923,7 +6927,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
     expect(description).toContain("geniro.chart('#el', option)");
   });
 
-  it('names only tokens, kit classes and Tailwind colours the page runtime defines', async () => {
+  it('names every component and only tokens, components, kit classes and Tailwind colours the page runtime defines', async () => {
     // Read OUT of the description, so a name it promises and nothing defines
     // — a renamed class, a dropped token — fails here instead of leaving an
     // agent's page silently unstyled.
@@ -6952,32 +6956,27 @@ describe('McpServerService — what the descriptions tell a model', () => {
       );
     }
 
-    const classes = [...description.matchAll(/\bg-[a-z]+(?:-[a-z]+)*/g)].map(
+    // A tag (`<g-table>`) must be a component; a bare word (`g-badge`) a
+    // component or a class the kit still styles for pages written before them.
+    const tags = [...description.matchAll(/<(g-[a-z]+(?:-[a-z]+)*)/g)].map(
+      (m) => m[1]!,
+    );
+    expect(new Set(tags).size).toBe(ARTIFACT_COMPONENT_TAGS.length);
+    for (const tag of tags) {
+      expect(ARTIFACT_COMPONENT_TAGS, `<${tag}>`).toContain(tag);
+    }
+    const names = [...description.matchAll(/\bg-[a-z]+(?:-[a-z]+)*/g)].map(
       (m) => m[0],
     );
-    expect(classes.length).toBeGreaterThan(15);
-    for (const name of classes) {
-      expect(ARTIFACT_KIT_STYLE, `.${name}`).toMatch(
-        new RegExp(`\\.${name}(?![a-z-])`),
+    for (const name of names) {
+      const component = (ARTIFACT_COMPONENT_TAGS as readonly string[]).includes(
+        name,
       );
-    }
-    // Variants are written as suffixes (`g-badge (+ -success, …)`), which the
-    // class scan above cannot see — so they are read out of the description
-    // too, for every class that lists them, rather than checked against a list
-    // written here.
-    const variants = [
-      ...description.matchAll(/\b(g-[a-z-]+) \(\+ ([^)]*)\)/g),
-    ].flatMap(([, base, list]) =>
-      list!
-        .split(/,\s*/)
-        .map((v) => v.trim())
-        .filter((v) => v.startsWith('-'))
-        .map((v) => `${base}${v}`),
-    );
-    expect(variants).toContain('g-badge-success');
-    expect(variants).toContain('g-callout-danger');
-    for (const variant of variants) {
-      expect(ARTIFACT_KIT_STYLE, `.${variant}`).toContain(`.${variant})`);
+      if (!component) {
+        expect(ARTIFACT_KIT_STYLE, `.${name}`).toMatch(
+          new RegExp(`\\.${name}(?![a-z-])`),
+        );
+      }
     }
 
     const tailwind = description.slice(
@@ -7000,15 +6999,12 @@ describe('McpServerService — what the descriptions tell a model', () => {
   it('states one house style the app applies, and invites no look of an agent’s own', async () => {
     const description = find(await everyHostTool(), HOST_ARTIFACT_TOOL);
     expect(description).toContain(
-      'HOUSE STYLE: the app applies it to every page but a prototype, over any CSS the page writes',
+      'HOUSE STYLE: the app applies it to every page but a prototype, over any CSS the page writes outside <g-custom>',
     );
     expect(description).toMatch(
       /A look the brief names \("editorial", "paper", "journal"\) shapes the composition only, never the house style\./,
     );
     expect(description).toContain('Pages differ by composition');
-    expect(description).toContain(
-      'It also maps every colour the page’s own CSS and style attributes write to the theme token for its role',
-    );
     for (const invitation of [
       'Choose a specific visual direction',
       'Preserve a requested aesthetic',
@@ -7054,6 +7050,20 @@ describe('McpServerService — what the descriptions tell a model', () => {
         `${url} is not admitted by ${directive}`,
       ).toBe(true);
     }
+  });
+
+  it('opens with the whole component catalog inside the first 4096 characters, where classic claude cuts a description', async () => {
+    const description = find(await everyHostTool(), HOST_ARTIFACT_TOOL);
+    const head = description.slice(0, 4096);
+    expect(description.startsWith(SHOW_ARTIFACT_CATALOG)).toBe(true);
+    for (const tag of ARTIFACT_COMPONENT_TAGS) {
+      expect(head, `<${tag}> past the cut`).toContain(`<${tag}`);
+    }
+    expect(head).toContain('Build it ONLY from the Geniro components below');
+    expect(head).toContain(
+      'a receipt with warnings means the page is NOT finished',
+    );
+    expect(description).not.toContain('not a mandatory layout');
   });
 
   it('tells the agent how to revise a page rather than publish a second one', async () => {

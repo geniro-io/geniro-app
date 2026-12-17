@@ -7,7 +7,7 @@ type HighlightedTree = ReturnType<typeof refractor.highlight>;
 type TreeNode = HighlightedTree['children'][number];
 type TokenNode = Extract<TreeNode, { type: 'element' }>;
 
-type RenderText = (text: string) => ReactNode;
+export type RenderText = (text: string) => ReactNode;
 
 const plain: RenderText = (text) => text;
 

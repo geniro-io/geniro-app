@@ -1,8 +1,5 @@
 import { themeVar } from './artifact-runtime';
 
-/** Room a `g-code` block keeps at its right for the copy button over it. */
-export const CODE_COPY_ROOM = '104px';
-
 /**
  * The components a page of the new format is built from, each a custom element
  * the agent writes as a tag. Styled by {@link ARTIFACT_COMPONENT_STYLE}, upgraded
@@ -155,6 +152,7 @@ export const ARTIFACT_COMPONENT_STYLE = `
 :where(g-card g-card) { padding: 0; background: none; border: 0; border-radius: 0; }
 :where(g-callout) { display: block; min-width: 0; padding: 10px 12px; background: ${surface}; border: 1px solid ${border}; border-left: 3px solid ${info}; border-radius: ${radius}; overflow-wrap: break-word; }
 ${TONES.map(([tone, colour]) => `:where(g-callout[tone="${tone}"]) { border-left-color: ${colour}; }`).join('\n')}
+:where(g-callout:empty) { display: none; }
 :where(g-callout) > :where(* + *) { margin-top: 4px; }
 :where(g-callout > :is(b, strong):first-child) { display: block; margin-bottom: 2px; }
 :where(g-kv) { display: block; min-width: 0; }
@@ -210,17 +208,15 @@ ${TONES.slice(1)
   .join('\n')}
 :where(g-chart) { display: block; min-width: 0; }
 :where(g-chart [data-g="canvas"]) { width: 100%; }
-:where(g-chart [data-g="state"]) { font-size: 13px; color: ${muted}; }
+:where(g-chart [data-g="state"]) { display: flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 12px; text-align: center; font-size: 13px; color: ${muted}; border: 1px dashed ${border}; border-radius: ${radius}; }
 :where(g-figure) { display: block; min-width: 0; margin: 0; }
 :where(g-figure img) { display: block; max-width: 100%; height: auto; border: 1px solid ${border}; border-radius: ${radius}; }
 :where(g-figure figcaption) { margin-top: 6px; font-size: 13px; color: ${muted}; }
-:where(g-code) { position: relative; display: block; min-width: 0; }
+:where(g-code) { display: block; min-width: 0; }
 :where(g-code:not([data-g-ready])) { overflow-x: auto; white-space: pre; font-family: ${mono}; font-size: 12px; }
 :where(g-code pre) { margin: 0; padding: 10px 12px; overflow-x: auto; font-size: 12px; line-height: 1.55; background: ${subtle}; border-radius: ${radius}; }
-@media screen {
-  :where(g-code[data-g-ready] > pre) { padding-right: ${CODE_COPY_ROOM}; }
-}
-:where(g-code [data-g="copy"]) { position: absolute; top: 6px; right: 6px; padding: 2px 8px; font: inherit; font-size: 12px; color: ${fg}; background: ${surface}; border: 1px solid ${border}; border-radius: calc(${radius} - 2px); cursor: pointer; }
+:where(g-code[data-g-ready]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; background: ${subtle}; border-radius: ${radius}; }
+:where(g-code [data-g="copy"]) { margin: 6px 6px 0 0; padding: 2px 8px; font: inherit; font-size: 12px; color: ${fg}; background: ${surface}; border: 1px solid ${border}; border-radius: calc(${radius} - 2px); cursor: pointer; }
 :where(g-compare) { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); min-width: 0; }
 @container (min-width: 640px) { :where(g-compare) { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); } }
 :where(g-option) { display: block; min-width: 0; padding: 12px; background: ${surface}; border: 1px solid ${border}; border-radius: ${radius}; container-type: inline-size; overflow-wrap: break-word; }
@@ -242,6 +238,9 @@ ${TONES.slice(1)
 :where(g-button) { display: inline-block; max-width: 100%; vertical-align: middle; }
 :where(g-button) > :where(a, button) { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 32px; padding: 6px 12px; font: inherit; font-size: 14px; font-weight: 500; text-decoration: none; color: ${primaryFg}; background: ${primary}; border: 1px solid transparent; border-radius: calc(${radius} - 2px); cursor: pointer; }
 :where(g-button[variant="secondary"]) > :where(a, button) { color: ${fg}; background: ${surface}; border-color: ${border}; }
+:where(g-button + g-button) { margin-inline-start: 8px; }
+:where(g-button:has(+ g-button), g-button + g-button) { margin-block: 4px; }
+:where(g-row > g-button) { margin: 0; }
 :where(g-media) { display: block; min-width: 0; }
 :where(g-media) :where(audio, video) { display: block; width: 100%; }
 :where(g-media video) { border-radius: ${radius}; }
@@ -254,7 +253,7 @@ ${TONES.slice(1)
 :where(${ARTIFACT_COMPONENT_TAGS.join(', ')})[hidden] { display: none !important; }
 @media print {
   :where(g-tabs [data-g="tablist"], g-code [data-g="copy"]) { display: none !important; }
-  :where(g-tabs > g-tab[hidden]) { display: block !important; }
+  :where(g-tabs > g-tab)[hidden] { display: block !important; }
   :where(g-tabs > g-tab)::before { content: attr(label); display: block; margin-bottom: 6px; font-weight: 600; }
   :where(g-table [data-g="scroll"]) { overflow: visible; -webkit-mask-image: none; mask-image: none; }
 }

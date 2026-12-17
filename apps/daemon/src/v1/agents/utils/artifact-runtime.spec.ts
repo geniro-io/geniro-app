@@ -2132,6 +2132,81 @@ describe('the component pass', () => {
     expect(document.activeElement).toBe(tabs[0]);
   });
 
+  describe('the words of the components', () => {
+    const PAGE =
+      '<g-table><table><thead><tr><th>A</th></tr></thead></table></g-table><g-code lang="text">x</g-code><g-compare><g-option title="One" pick></g-option></g-compare><g-chart></g-chart>';
+    const wordsOn = async (lang: string | null): Promise<string[]> => {
+      document.documentElement.removeAttribute('lang');
+      document.body.innerHTML = PAGE;
+      (
+        new Function(
+          artifactRuntimeScript('report', 'components'),
+        ) as () => void
+      )();
+      if (lang !== null) {
+        document.documentElement.setAttribute('lang', lang);
+      }
+      await flush();
+      await flush();
+      return [
+        document.querySelector('g-table [data-g="note"]')!.textContent,
+        document.querySelector('g-code [data-g="copy"]')!.textContent,
+        document.querySelector('g-option g-badge')!.textContent,
+        document.querySelector('g-chart [data-g="state"]')!.textContent,
+      ];
+    };
+
+    afterEach(() => {
+      document.documentElement.removeAttribute('lang');
+    });
+
+    it('follows the page’s lang, read once the page is parsed, so a lang the parser meets after the runtime still counts', async () => {
+      expect(await wordsOn('ru')).toEqual([
+        'Строк пока нет',
+        'Копировать',
+        'Рекомендую',
+        'График не загрузился',
+      ]);
+    });
+
+    it('is English for a language it has no words for, and for a page with no lang, whatever the browser’s language', async () => {
+      vi.spyOn(navigator, 'language', 'get').mockReturnValue('ru-RU');
+      const english = [
+        'No rows yet',
+        'Copy',
+        'Recommended',
+        'The chart could not load',
+      ];
+      expect(await wordsOn('de')).toEqual(english);
+      expect(await wordsOn(null)).toEqual(english);
+    });
+  });
+
+  it('keeps a chart’s height when it cannot be drawn, so the page does not jump', async () => {
+    await run(
+      '<g-chart height="200"><script type="application/json">{not json</script></g-chart><g-chart></g-chart>',
+    );
+
+    const states = Array.from(
+      document.querySelectorAll<HTMLElement>('g-chart [data-g="state"]'),
+    );
+    expect(states.map((state) => state.style.height)).toEqual([
+      '200px',
+      '240px',
+    ]);
+    expect(document.querySelector('g-chart [data-g="canvas"]')).toBeNull();
+  });
+
+  it('empties a callout that holds only white space, so it matches :empty and is not drawn, and leaves one with words', async () => {
+    await run(
+      '<g-callout id="blank">\n   \n</g-callout><g-callout id="said"><b>Note</b></g-callout><g-callout id="plain">Text</g-callout>',
+    );
+
+    expect(document.querySelector('#blank')!.matches(':empty')).toBe(true);
+    expect(document.querySelector('#said')!.textContent).toBe('Note');
+    expect(document.querySelector('#plain')!.textContent).toBe('Text');
+  });
+
   it('saves a g-choice pick as a page answer, and fills a kept one in', async () => {
     const saved: unknown[] = [];
     const hear = (event: Event): void => {

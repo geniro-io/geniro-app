@@ -26,7 +26,7 @@ export const SHOW_ARTIFACT_CATALOG =
   'with its replacement: a receipt with warnings means the page is NOT finished — fix them.\n' +
   'COMPONENTS — write the tags straight into <body>; the page itself is the shell (no wrapper element, ' +
   'no <style>, no style= or class=). Text inside them is h1–h4, p, ul, ol, li, a, strong, b, em, i, ' +
-  'code, kbd, br, hr, blockquote, span, small, sup, sub, mark.\n' +
+  'code, kbd, br, hr, blockquote, span, small, sup, sub, mark. Put the page\'s language on <html lang="…">: the components\' own words (Copy, an empty table) follow it, English otherwise.\n' +
   '<g-header><h1>Title</h1><g-badge tone="warning">Status</g-badge><span>Version 3</span></g-header> — the page head: the first heading is the title, the rest a meta row.\n' +
   '<g-section><h2>Heading</h2><p>…</p></g-section> — one section of the page.\n' +
   '<g-stats><g-stat label="Open" value="42" delta="+3" tone="good|bad|neutral" note="…"></g-stat>…</g-stats> — headline figures, 2 per row on a phone, 4 on a desktop.\n' +

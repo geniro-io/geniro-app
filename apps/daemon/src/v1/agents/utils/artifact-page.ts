@@ -1,8 +1,5 @@
 import type { ArtifactKind } from '../chat.types';
-import {
-  ARTIFACT_COMPONENT_STYLE,
-  CODE_COPY_ROOM,
-} from './artifact-components';
+import { ARTIFACT_COMPONENT_STYLE } from './artifact-components';
 import {
   ARTIFACT_IMAGE_FILE,
   ARTIFACT_IMAGES_DIR,
@@ -763,14 +760,7 @@ body { font-size: ${BODY_FONT_SIZE} !important; line-height: ${BODY_LINE_HEIGHT}
 :where(h2) { font-size: ${HEADING_SIZE.h2} !important; }
 :where(h3) { font-size: ${HEADING_SIZE.h3} !important; }
 :where(h4) { font-size: ${HEADING_SIZE.h4} !important; }
-${important(ARTIFACT_CODE_STYLE)}${
-    components
-      ? `
-@media screen {
-:where(g-code[data-g-ready] > pre) { padding-right: ${CODE_COPY_ROOM} !important; }
-}`
-      : ''
-  }
+${important(ARTIFACT_CODE_STYLE)}
 `.trim();
   const css = components ? outsideCustom(rules) : rules;
   const palette = components

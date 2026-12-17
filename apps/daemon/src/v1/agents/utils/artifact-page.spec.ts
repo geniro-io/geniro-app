@@ -1,10 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  ARTIFACT_COMPONENT_STYLE,
-  CODE_COPY_ROOM,
-} from './artifact-components';
+import { ARTIFACT_COMPONENT_STYLE } from './artifact-components';
 import {
   ARTIFACT_FRAME_SOURCE,
   ARTIFACT_HOST_SOURCE,
@@ -1065,16 +1062,6 @@ describe('a version of the component format', () => {
       expect(components).toContain('---- Components ----');
       expect(components).toContain(ARTIFACT_COMPONENTS_PALETTE_SCRIPT);
     }
-  });
-
-  it('keeps room at the right of a code block for its copy button on screen, over the house code padding', () => {
-    const house = houseOf(renderArtifactPage(PAGE, 'report', 'components'));
-    const legacy = houseOf(renderArtifactPage(PAGE, 'report'));
-
-    expect(house).toContain(
-      `@media screen {\n:where(g-code[data-g-ready] > pre):where(:not(g-custom *)) { padding-right: ${CODE_COPY_ROOM} !important; }\n}`,
-    );
-    expect(legacy).not.toContain('g-code');
   });
 
   it('leaves everything inside a g-custom block out of every house rule, and sets g-code in the monospace', () => {

@@ -33,6 +33,28 @@ describe('ARTIFACT_COMPONENT_STYLE', () => {
     }
   });
 
+  it('shows every tab when printed, over the rule that hides a hidden component', () => {
+    const rules = ARTIFACT_COMPONENT_STYLE.split('\n').map((line) =>
+      line.trim(),
+    );
+    const hides = rules.findIndex((line) =>
+      /^:where\([^)]*g-tab[,)][^)]*\)\[hidden\] \{ display: none !important; \}$/.test(
+        line,
+      ),
+    );
+    const print = rules.indexOf('@media print {');
+    const shows = rules.findIndex(
+      (line, at) =>
+        at > print &&
+        line ===
+          ':where(g-tabs > g-tab)[hidden] { display: block !important; }',
+    );
+
+    expect(hides).toBeGreaterThan(-1);
+    expect(print).toBeGreaterThan(hides);
+    expect(shows).toBeGreaterThan(print);
+  });
+
   it('styles every component it lists', () => {
     for (const tag of ARTIFACT_COMPONENT_TAGS) {
       expect(ARTIFACT_COMPONENT_STYLE, tag).toMatch(

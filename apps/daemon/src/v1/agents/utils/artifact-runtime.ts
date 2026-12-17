@@ -1126,8 +1126,8 @@ function componentsPass(): string {
   // once their children are parsed, in the light DOM, so answers, links,
   // folder buttons and pictures keep working through the same paths.
   (function () {
-    var RU = /^ru\\b/i.test(root.getAttribute('lang') || navigator.language || '');
-    var WORDS = RU
+    function wordsFor(lang) {
+      return /^ru\\b/i.test(lang)
       ? {
           noRows: 'Строк пока нет',
           empty: 'Пусто',
@@ -1155,6 +1155,11 @@ function componentsPass(): string {
             return n + ' more column' + (n === 1 ? '' : 's') + ' to the right — scroll sideways →';
           }
         };
+    }
+    function pageLang() {
+      return root.getAttribute('lang') || (document.body && document.body.getAttribute('lang')) || '';
+    }
+    var WORDS = wordsFor(pageLang());
     var LIBRARIES = ${JSON.stringify(ARTIFACT_LIBRARY_URLS)};
     var READY = 'data-g-ready';
     var NUMBER = /^[-+−~≈]?\\s?[$€£¥₽]?\\s?\\d[\\d\\s,.]*(?:%|‰|[kKmMbBxх×]|ms|s|h|[$€£¥₽])?$/;
@@ -1479,14 +1484,23 @@ function componentsPass(): string {
       var label = attr(node, 'label') || (typeof named === 'string' ? named : '');
       if (label) canvas.setAttribute('aria-label', label);
       node.appendChild(canvas);
+      function fail() {
+        var state = part('div', 'state', WORDS.chartFailed);
+        state.style.height = canvas.style.height;
+        canvas.replaceWith(state);
+      }
       if (!option || typeof option !== 'object') {
-        canvas.replaceWith(part('div', 'state', WORDS.chartFailed));
+        fail();
         return;
       }
       library('echarts', function (failed) {
-        if (failed) canvas.replaceWith(part('div', 'state', WORDS.chartFailed));
+        if (failed) fail();
         else chart(canvas, option);
       });
+    }
+
+    function upgradeCallout(node) {
+      if (!node.children.length && !(node.textContent || '').trim()) node.textContent = '';
     }
 
     function copyText(text, button, pre) {
@@ -1730,6 +1744,7 @@ function componentsPass(): string {
     var UPGRADES = [
       ['g-custom', upgradeCustom],
       ['g-tabs', upgradeTabs],
+      ['g-callout', upgradeCallout],
       ['g-stat', upgradeStat],
       ['g-step', upgradeStep],
       ['g-details', upgradeDetails],
@@ -1774,6 +1789,7 @@ function componentsPass(): string {
     }
     ready(function () {
       parsed = true;
+      WORDS = wordsFor(pageLang());
       upgradeAll();
     });
   })();`;

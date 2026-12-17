@@ -1,0 +1,51 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
+import { aKnowledgeDocument } from '../__fixtures__/knowledge';
+import { AgentIdentityContext } from '../agent-identity';
+import { KnowledgeMeta } from './knowledge-document-view';
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+describe('KnowledgeMeta', () => {
+  it('names the agent that last changed the document by its published short name', () => {
+    const document = aKnowledgeDocument({
+      source: {
+        actor: 'agent',
+        runId: 'run-1',
+        agentKind: 'cursor-agent',
+        model: null,
+      },
+    });
+    act(() =>
+      root.render(
+        <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+          <KnowledgeMeta document={document} />
+        </AgentIdentityContext.Provider>,
+      ),
+    );
+
+    const meta = container.querySelector('[data-slot="knowledge-meta"]');
+    expect(meta?.textContent).toContain(' by Cursor');
+    expect(meta?.textContent).not.toContain('cursor-agent');
+  });
+});

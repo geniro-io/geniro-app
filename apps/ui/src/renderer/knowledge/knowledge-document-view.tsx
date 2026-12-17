@@ -1,3 +1,6 @@
+import { useContext } from 'react';
+
+import { AgentIdentityContext } from '../agent-identity';
 import type {
   KnowledgeDocumentDetailDto,
   KnowledgeRevisionDetailDto,
@@ -55,6 +58,7 @@ export function KnowledgeMeta({
 }: {
   document: KnowledgeDocumentDetailDto;
 }): React.JSX.Element {
+  const identities = useContext(AgentIdentityContext);
   const state = indexStateOf(document);
   const stateText = INDEX_STATE_TEXT[state];
   return (
@@ -75,7 +79,7 @@ export function KnowledgeMeta({
       </span>
       <span>
         {state === 'archived' ? 'archived' : 'changed'}{' '}
-        {timeAgo(document.updatedAt)} by {whoOf(document.source)}
+        {timeAgo(document.updatedAt)} by {whoOf(document.source, identities)}
       </span>
       {document.lastReadAt === null ? null : (
         <span>last read {timeAgo(document.lastReadAt)}</span>

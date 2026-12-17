@@ -1035,6 +1035,7 @@ export function ChatHeader({
   onShowList?: () => void;
 }): React.JSX.Element {
   const phone = useNarrowViewport();
+  const identities = React.useContext(AgentIdentityContext);
   const [measureHeader, headerSize] = useElementSize<HTMLElement>();
   const narrow = headerSize.width > 0 && headerSize.width < NARROW_HEADER_PX;
   const compact = headerSize.width > 0 && headerSize.width <= COMPACT_HEADER_PX;
@@ -1080,7 +1081,12 @@ export function ChatHeader({
   const metricsShown = !narrow && systemKind === null;
   const panelShown = surface && !phone;
   const whereText = [
-    project?.name ?? (cwd === null ? agentKind : folderName(worktreeOf ?? cwd)),
+    project?.name ??
+      (cwd === null
+        ? agentKind === null
+          ? null
+          : agentShortName(identities, agentKind)
+        : folderName(worktreeOf ?? cwd)),
     branch,
   ]
     .filter((part): part is string => part !== null && part !== undefined)

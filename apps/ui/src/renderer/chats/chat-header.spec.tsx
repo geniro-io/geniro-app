@@ -355,6 +355,34 @@ describe('ChatHeader', () => {
     );
   });
 
+  it('names the agent by its short name in the narrow menu’s where note when the thread has no folder', () => {
+    const widthSpy = vi
+      .spyOn(Element.prototype, 'clientWidth', 'get')
+      .mockReturnValue(480);
+    try {
+      const el = render(
+        <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+          <ChatHeader
+            {...baseProps}
+            isTeam={false}
+            agentKind="cursor-agent"
+            onSearch={vi.fn()}
+          />
+        </AgentIdentityContext.Provider>,
+      );
+      act(() => {
+        el.querySelector<HTMLButtonElement>(
+          '[data-slot="chat-header-menu"]',
+        )!.click();
+      });
+      const menu = document.body.textContent ?? '';
+      expect(menu).toContain('Cursor');
+      expect(menu).not.toContain('cursor-agent');
+    } finally {
+      widthSpy.mockRestore();
+    }
+  });
+
   it('names the folder in the where readout and keeps the full path out of the bar', () => {
     const el = render(
       <ChatHeader

@@ -105,6 +105,23 @@ describe('SettingsGroup', () => {
     ).toBeTruthy();
   });
 
+  it('keeps a wrapped line of the title row 11px below the line above it on a phone, clear of the "?" reach box', () => {
+    act(() => {
+      root.render(
+        <SettingsGroup
+          title="Servers"
+          help="What the list holds."
+          actions={<button type="button">Add server</button>}>
+          <p>rows</p>
+        </SettingsGroup>,
+      );
+    });
+
+    const header = container.querySelector('header')!;
+    expect(header.className).toContain('max-sm:gap-y-[11px]');
+    expect(header.className).toContain('gap-[8px]');
+  });
+
   it('lets the group actions wrap inside their own box, so a row wider than the page wraps instead of overflowing', () => {
     act(() => {
       root.render(

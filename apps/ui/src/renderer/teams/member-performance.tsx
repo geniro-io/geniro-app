@@ -11,9 +11,11 @@ import {
   Wallet,
   Wrench,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
+  AgentIdentityCapability,
   FigureSpread,
   MemberAssessmentEntry,
   MemberAssessmentEntryItemsInnerStatusEnum,
@@ -302,11 +304,14 @@ function FigureGrid({
   );
 }
 
-function judgeText(judge: MemberAssessmentEntry['judge']): string | null {
+function judgeText(
+  judge: MemberAssessmentEntry['judge'],
+  identities: readonly AgentIdentityCapability[],
+): string | null {
   if (judge.agent === null) {
     return null;
   }
-  return `judged by ${judge.agent}${judge.model === null ? '' : ` · ${judge.model}`}`;
+  return `judged by ${agentShortName(identities, judge.agent)}${judge.model === null ? '' : ` · ${judge.model}`}`;
 }
 
 function AssessmentDetail({
@@ -315,7 +320,8 @@ function AssessmentDetail({
   entry: MemberAssessmentEntry;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
-  const judge = judgeText(entry.judge);
+  const identities = useContext(AgentIdentityContext);
+  const judge = judgeText(entry.judge, identities);
   return (
     <div data-slot="member-assessment" className="flex flex-col gap-2">
       <div className="flex flex-col gap-1">

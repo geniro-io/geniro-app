@@ -4,7 +4,7 @@
 
 **What a thread has cost.** The thread's header, its agents' cards and the context readout show one running total: every finished turn plus what the running ones have spent so far. It only grows: a turn you stopped is counted up to the moment you stopped it, and a crash, an app update or a price change does not take back what was already counted, and a turn Geniro's own restart cut off shows as **Interrupted** with what it spent. Stats counts a turn once it ends, so a thread at rest reads the same there. A figure with ≈ includes turns Geniro priced itself from the public catalog.
 
-**Model prices.** A model's list price per million tokens — input, then output — shows in every model picker, on each agent's card and pool slot in the inspector's Agents tab, in the context readout (beside the model, or with the plan limits when the reading names no model), in the hover text of each model in **Stats → Where it went**, and in **Where the run went → By model**. Hover a price, or a picker row, for the cache read and write rates and any long-context rates. cursor-agent's models show their maker's price; Cursor's own models (Composer, Auto), local Ollama models and a model the catalog does not list show none.
+**Model prices.** A model's list price per million tokens — input, then output — shows in every model picker, on each agent's card and pool slot in the inspector's Agents tab, in the context readout (beside the model, or with the plan limits when the reading names no model), in the hover text of each model in **Stats → Where it went**, and in **Where the run went → By model**. Hover a price, or a picker row, for the cache read and write rates and any long-context rates. The models Cursor offers from other makers show their maker's price; Cursor's own models (Composer, Auto), local Ollama models and a model the catalog does not list show none.
 
 **Where the run went.** Opens as a sequence diagram of the run: a column per agent with its turns, time running down, a numbered arrow for every call and a dashed one back for each answer its caller waited on, calls made at once framed together and long idle stretches cut short. **Lanes** switches to the waterfall of every agent's turns on one clock, with its call links, sideways scroll and zoom. Both have the critical path, cost tables and "open in chat" on any span.
 
@@ -26,7 +26,7 @@
 <table>
 <tr>
 <td width="38%" valign="top"><img src="../screenshots/app-usage.png" alt="The title-bar usage meter: 10 processes using 1.21 GB, memory split across three threads, each with its CPU and memory, then the agent slots and three kept agents"></td>
-<td width="62%" valign="top"><img src="../screenshots/processes.png" alt="One thread's processes: the claude agent, its two MCP servers, and a detached node dev server with Stop and Stop all"></td>
+<td width="62%" valign="top"><img src="../screenshots/processes.png" alt="One thread's processes: the Claude agent, its two MCP servers, and a detached node dev server with Stop and Stop all"></td>
 </tr>
 <tr>
 <td align="center"><b>Usage, split by thread</b></td>

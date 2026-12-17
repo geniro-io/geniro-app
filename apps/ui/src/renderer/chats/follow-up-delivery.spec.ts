@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
+import { agentShortName } from '../agent-identity';
 import {
   followUpButton,
   followUpDelivery,
@@ -212,12 +214,16 @@ describe('steerReadiness', () => {
   };
 
   it('allows Send-now when every agent has the channel, and says whether it interrupts', () => {
-    expect(steerReadiness([claude], ['claude'])).toEqual({
+    expect(steerReadiness([claude], ['claude'], (agent) => agent)).toEqual({
       reason: null,
       interrupts: false,
     });
     expect(
-      steerReadiness([claude, cursor], ['claude', 'cursor-agent']),
+      steerReadiness(
+        [claude, cursor],
+        ['claude', 'cursor-agent'],
+        (agent) => agent,
+      ),
     ).toEqual({ reason: null, interrupts: true });
   });
 
@@ -227,19 +233,22 @@ describe('steerReadiness', () => {
       unavailableReason: 'codex takes no message mid-turn',
       interrupts: false,
     };
-    expect(steerReadiness([claude, codex], ['claude', 'codex']).reason).toBe(
-      'codex takes no message mid-turn',
-    );
+    expect(
+      steerReadiness([claude, codex], ['claude', 'codex'], (agent) => agent)
+        .reason,
+    ).toBe('codex takes no message mid-turn');
   });
 
   it('says it is still checking before the capability report arrives', () => {
-    expect(steerReadiness([], ['claude']).reason).toBe(
-      'Checking whether claude can take a message mid-turn…',
-    );
+    expect(
+      steerReadiness([], ['claude'], (agent) =>
+        agentShortName(PUBLISHED_IDENTITIES, agent),
+      ).reason,
+    ).toBe('Checking whether Claude can take a message mid-turn…');
   });
 
   it('refuses a run with no agent to take it', () => {
-    expect(steerReadiness([claude], []).reason).toBe(
+    expect(steerReadiness([claude], [], (agent) => agent).reason).toBe(
       'This run has no agent that could take a message mid-turn',
     );
   });

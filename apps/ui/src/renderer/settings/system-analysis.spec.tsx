@@ -8,12 +8,15 @@ import {
   DEFAULT_SETTINGS,
   type Settings,
 } from '../../shared/contracts';
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import { expectGroupHelp } from '../__tests__/group-help';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { AgentIdentityContext } from '../agent-identity';
 import {
   type AgentFlagRunKind,
+  type AgentIdentityCapability,
   type CommandCenterCardRun,
   type DigestThread,
   FetchError,
@@ -233,21 +236,24 @@ async function settle(ms = 0): Promise<void> {
 
 async function renderPage(
   props: Partial<SystemAnalysisPageProps> = {},
+  identities: readonly AgentIdentityCapability[] = [],
 ): Promise<void> {
   await act(async () => {
     root.render(
-      <SystemAnalysisPage
-        api={asApi(fakeApi())}
-        client={null}
-        agentsApi={agentsApiStub()}
-        statsApi={statsApiStub()}
-        cliDetections={null}
-        capabilities={null}
-        capabilitiesLoading={false}
-        onOpenReport={vi.fn()}
-        remote={false}
-        {...props}
-      />,
+      <AgentIdentityContext.Provider value={identities}>
+        <SystemAnalysisPage
+          api={asApi(fakeApi())}
+          client={null}
+          agentsApi={agentsApiStub()}
+          statsApi={statsApiStub()}
+          cliDetections={null}
+          capabilities={null}
+          capabilitiesLoading={false}
+          onOpenReport={vi.fn()}
+          remote={false}
+          {...props}
+        />
+      </AgentIdentityContext.Provider>,
     );
   });
   await settle();
@@ -629,6 +635,41 @@ describe('SystemAnalysisPage', () => {
     });
     expect(pastRowIds()).toEqual(['a', 'b', 'c', 'd']);
     expect(findButton('Show all')).toBeUndefined();
+  });
+
+  it('names the agent of a working and of a past analysis by its published short name', async () => {
+    const withAgent = (
+      row: SystemAnalysisRow,
+      agentKind: 'claude' | 'cursor-agent',
+    ): SystemAnalysisRow => ({
+      ...row,
+      run: { ...row.run, agentKind },
+    });
+    const api = fakeApi(undefined, () => ({
+      analyses: [
+        withAgent(
+          analysisRow('w', '2026-11-22T09:00:00.000Z', { status: 'running' }),
+          'cursor-agent',
+        ),
+        withAgent(
+          analysisRow('p', '2026-11-20T09:00:00.000Z', { threadsRead: 11 }),
+          'claude',
+        ),
+      ],
+      next: null,
+    }));
+    await renderPage({ api: asApi(api) }, PUBLISHED_IDENTITIES);
+
+    const working = container.querySelector(
+      '[data-slot="system-analysis-running"]',
+    )?.textContent;
+    expect(working).toContain('· Cursor');
+    expect(working).not.toContain('cursor-agent');
+    const past = container.querySelector(
+      '[data-slot="system-analysis-row"][data-run-id="p"]',
+    )?.textContent;
+    expect(past).toContain('11 threads · 1 proposal · Claude');
+    expect(past).not.toContain('claude');
   });
 
   it('reads the past analyses again when a system analysis changes, and stops once unmounted', async () => {

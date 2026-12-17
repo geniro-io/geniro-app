@@ -320,12 +320,51 @@ describe('FileViewerDialog — what is never shown, and pictures the image route
     expect(slot('file-viewer-picture')?.textContent).toContain(
       'This picture can’t be shown here',
     );
-    expect(slot('file-viewer-picture')?.textContent).toContain(
+    expect(slot('file-viewer-picture')?.textContent).not.toContain(
+      'outside the folders this card may read',
+    );
+
+    await press('Details');
+
+    expect(slot('file-viewer-picture-details')?.textContent).toContain(
       'outside the folders this card may read',
     );
     expect(document.body.textContent).not.toContain('Not a text file');
     expect(button('Show in Finder')).toBeDefined();
     expect(read).not.toHaveBeenCalled();
+  });
+
+  it('draws every action of the header in one look', async () => {
+    await open('/repo/report.md', () =>
+      Promise.resolve(answer({ text: '# Report' })),
+    );
+
+    const looks = ['Copy contents', 'Show in Finder', 'Open in editor'].map(
+      (label) =>
+        [...document.querySelectorAll('button')].find(
+          (entry) =>
+            entry.textContent?.trim() === label ||
+            entry.getAttribute('aria-label') === label,
+        )?.className,
+    );
+    expect(looks.every((look) => look !== undefined)).toBe(true);
+    expect(new Set(looks).size).toBe(1);
+  });
+
+  it('marks a missing and a large file with an icon, as every other state', async () => {
+    await open('/repo/gone.md', () =>
+      Promise.reject(
+        new Error(
+          'daemon GET /v1/chats/r/file failed (404): {"code":"FILE_NOT_FOUND"}',
+        ),
+      ),
+    );
+    expect(slot('file-viewer-missing')?.querySelector('svg')).not.toBeNull();
+
+    await open('/repo/big.log', () =>
+      Promise.resolve(answer({ state: 'too-large', size: 5_000_000 })),
+    );
+    expect(slot('file-viewer-too-large')?.querySelector('svg')).not.toBeNull();
   });
 
   it('says a hard link may also live outside the folders', async () => {

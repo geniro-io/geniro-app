@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -11,6 +17,7 @@ let data: string;
 beforeEach(() => {
   data = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-data-')));
   mkdirSync(join(data, 'worktrees', 'card-1'), { recursive: true });
+  mkdirSync(join(data, 'stand-folders', 'thread'), { recursive: true });
 });
 
 afterEach(() => {
@@ -40,16 +47,57 @@ describe('isGeniroOwnData', () => {
     }
   });
 
-  it('leaves a work folder under the data folder readable, but never the data folder itself', () => {
-    const worktree = join(data, 'worktrees', 'card-1');
+  it("leaves the thread's own work folder under the data folder readable, but never the data folder itself", () => {
+    const folder = join(data, 'stand-folders', 'thread');
 
-    expect(isGeniroOwnData(join(worktree, 'report.md'), data, [worktree])).toBe(
+    expect(isGeniroOwnData(join(folder, 'report.md'), data, [folder])).toBe(
       false,
     );
+    expect(isGeniroOwnData(join(folder, 'report.md'), data, [])).toBe(true);
     expect(isGeniroOwnData(join(data, 'daemon.json'), data, [data])).toBe(true);
-    expect(isGeniroOwnData(join(data, 'daemon.json'), data, [worktree])).toBe(
+    expect(isGeniroOwnData(join(data, 'daemon.json'), data, [folder])).toBe(
       true,
     );
+  });
+
+  it("does not count another card's worktree or the practice project as Geniro's own data", () => {
+    expect(
+      isGeniroOwnData(join(data, 'worktrees', 'card-1', 'a.txt'), data, []),
+    ).toBe(false);
+    expect(
+      isGeniroOwnData(
+        join(data, 'practice', 'shop-website', 'README.md'),
+        data,
+        [],
+      ),
+    ).toBe(false);
+    expect(
+      isGeniroOwnData(join(data, 'plugins', 'a.plugin.yaml'), data, []),
+    ).toBe(true);
+  });
+
+  it('reads a work folder the same under another spelling of the data folder', () => {
+    const alias = join(
+      realpathSync(mkdtempSync(join(tmpdir(), 'geniro-alias-'))),
+      'data',
+    );
+    symlinkSync(data, alias);
+    const folder = join(data, 'stand-folders', 'thread');
+
+    try {
+      expect(
+        isGeniroOwnData(
+          join(alias, 'stand-folders', 'thread', 'a.txt'),
+          alias,
+          [folder],
+        ),
+      ).toBe(false);
+      expect(isGeniroOwnData(join(alias, 'daemon.json'), alias, [folder])).toBe(
+        true,
+      );
+    } finally {
+      rmSync(join(alias, '..'), { recursive: true, force: true });
+    }
   });
 
   it('says nothing of a path outside the data folder', () => {

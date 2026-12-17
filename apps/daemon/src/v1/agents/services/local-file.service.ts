@@ -9,7 +9,7 @@ import {
   type Stats,
   statSync,
 } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
@@ -156,7 +156,7 @@ export class LocalFileService {
       const confirmReason =
         isSensitivePath(asked) || isSensitivePath(real)
           ? 'sensitive'
-          : !isWithinFolders(asked, roots) || !isWithinFolders(real, roots)
+          : !isWrittenWithin(asked, roots) || !isWithinFolders(real, roots)
             ? 'outside'
             : stat.nlink > 1
               ? 'linked'
@@ -313,6 +313,25 @@ function answer(
     limitBytes: MAX_FILE_VIEW_BYTES,
     ...fields,
   };
+}
+
+/**
+ * Whether a path, as written, lies inside `roots`: its folder is read on its
+ * real path (`/var` is `/private/var` on macOS) and its last step as it is,
+ * so a link at that step still counts as where it is written.
+ */
+function isWrittenWithin(asked: string, roots: readonly string[]): boolean {
+  if (isWithinFolders(asked, roots)) {
+    return true;
+  }
+  try {
+    return isWithinFolders(
+      join(realpathSync(dirname(resolve(asked))), basename(asked)),
+      roots,
+    );
+  } catch {
+    return false;
+  }
 }
 
 function refusalOf(

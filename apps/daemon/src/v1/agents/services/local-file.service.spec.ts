@@ -388,6 +388,53 @@ describe("LocalFileService.read — Geniro's own data folder", () => {
   });
 });
 
+describe("LocalFileService.read — the user's work inside the data folder", () => {
+  it("asks before another thread's worktree file, as for any file outside the thread", () => {
+    const folder = join(dataFolder, 'worktrees', 'other-card');
+    mkdirSync(folder, { recursive: true });
+    const path = join(folder, 'a.txt');
+    writeFileSync(path, 'work');
+
+    expect(service().read('run:a', path, [inside])).toMatchObject({
+      state: 'confirm',
+      confirmReason: 'outside',
+      text: null,
+    });
+  });
+
+  it('still refuses the launch token through a link inside the worktrees folder', () => {
+    writeFileSync(join(dataFolder, 'daemon.json'), '{"token":"launch"}');
+    writeFileSync(join(dataFolder, 'settings.json'), '{}');
+    const folder = join(dataFolder, 'worktrees', 'other-card');
+    mkdirSync(folder, { recursive: true });
+    symlinkSync(join(dataFolder, 'daemon.json'), join(folder, 'handle.json'));
+    symlinkSync(join(dataFolder, 'settings.json'), join(folder, 'prefs.json'));
+
+    for (const name of ['handle.json', 'prefs.json']) {
+      expect(() =>
+        service().read('run:a', join(folder, name), [inside]),
+      ).toThrow(/Geniro's own data folder/);
+    }
+  });
+
+  it("opens the thread's own file asked under another spelling of its folder", () => {
+    const aliasParent = realpathSync(
+      mkdtempSync(join(tmpdir(), 'file-view-alias-')),
+    );
+    const alias = join(aliasParent, 'link');
+    symlinkSync(inside, alias);
+    writeFileSync(join(inside, 'notes.md'), 'mine');
+
+    try {
+      expect(
+        service().read('run:a', join(alias, 'notes.md'), [inside]),
+      ).toMatchObject({ state: 'text', text: 'mine' });
+    } finally {
+      rmSync(aliasParent, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('LocalFileService.readForRun — the temp folders', () => {
   it('reads a scratch file in the system temp folder without a question', async () => {
     mediaRoots.system = [outside];

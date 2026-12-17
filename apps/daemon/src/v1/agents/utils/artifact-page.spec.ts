@@ -522,6 +522,16 @@ describe('withInlineImages', () => {
     expect(asks).toBe(1);
   });
 
+  it('still writes a stored picture into a script string of a version stored before scripts were skipped', () => {
+    const out = withInlineImages(
+      `<script>box.innerHTML = '<img src="images/${FILE}">';</script>`,
+      () => ({ mediaType: 'image/png', bytes: PICTURE }),
+    );
+    expect(out).toBe(
+      `<script>box.innerHTML = '<img src="${uriOf(PICTURE)}">';</script>`,
+    );
+  });
+
   it('asks only about a name this store writes, and leaves every other source as written', () => {
     const asked: string[] = [];
     const html = [

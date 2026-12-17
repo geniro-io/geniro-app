@@ -366,6 +366,43 @@ describe('ArtifactStoreService', () => {
       expect(existsSync(join(root, RUN, 'plan'))).toBe(false);
     });
 
+    it('publishes a page whose script writes an <img tag as text, and still copies the pictures beside it', async () => {
+      const bytes = pngNamed('beside');
+      const shot = imageFile('beside.png', bytes);
+      const script =
+        '<script>box.innerHTML = \'<img src="\' + url + \'">\'; const half = \'<img alt="\' + label; const tpl = `<img src="${url}">`;</script><!-- <img src="/etc/hosts"> -->';
+
+      const result = await publish({
+        id: 'plan',
+        html: `<img src="${shot}">${script}`,
+      });
+
+      expect(result.ok).toBe(true);
+      if (!result.ok) {
+        return;
+      }
+      expect(store.read(RUN, 'plan', 1, result.stored.key)).toBe(
+        `<img src="images/${sha256(bytes)}.png">${script}`,
+      );
+      expect(readdirSync(join(root, RUN, 'plan', 'images'))).toEqual([
+        `${sha256(bytes)}.png`,
+      ]);
+    });
+
+    it('still refuses a real picture outside the allowed folders on a page that has such a script', async () => {
+      const result = await publish({
+        id: 'plan',
+        html: '<script>box.innerHTML = \'<img src="\' + url + \'">\';</script><img src="/etc/hosts">',
+      });
+
+      expect(result.ok).toBe(false);
+      if (result.ok) {
+        return;
+      }
+      expect(result.reason).toContain('outside the folders');
+      expect(existsSync(join(root, RUN, 'plan'))).toBe(false);
+    });
+
     it('refuses a page whose image tag never closes, and writes nothing', async () => {
       // The picture sits in a tag that has no `>`, so a browser would not show it.
       // The page is refused rather than stored without the picture and no word of why.

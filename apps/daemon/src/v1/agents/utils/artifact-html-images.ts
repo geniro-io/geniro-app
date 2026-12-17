@@ -115,6 +115,28 @@ const MEDIA_TAG = /<(?:audio|video|source)(?=[\s/>])[^>]*>/gi;
 const MEDIA_OPENING = /<(?:audio|video|source)(?=[\s/]|$)/i;
 
 /**
+ * What a browser reads as text, not as tags: an HTML comment, and the body of a
+ * `<script>` or `<style>`. An `<img` there is a string or a note, never a picture.
+ * An unclosed one runs to the end of the page, as the browser reads it. Left to
+ * right, so a `<script` inside a comment and a `<!--` inside a script are text too.
+ */
+const NOT_MARKUP =
+  /<!--[\s\S]*?(?:-->|$)|<(script|style)(?=[\s/>])[^>]*>[\s\S]*?(?:<\/\1(?=[\s/>])[^>]*>|$)/gi;
+
+/**
+ * The page with every byte of {@link NOT_MARKUP} a space, so each offset still points
+ * at the same place in the page. Only the part up to the page's last `>` is read,
+ * where every opener finds a `>` to end on and the scan stays linear.
+ */
+function markupOf(html: string): string {
+  const end = html.lastIndexOf('>') + 1;
+  return (
+    html.slice(0, end).replace(NOT_MARKUP, (text) => ' '.repeat(text.length)) +
+    html.slice(end)
+  );
+}
+
+/**
  * The first `src` attribute of a tag that has a value. The leading `(^|\s)` keeps
  * `data-src` out. The attribute's own spelling and the spacing round its `=` are
  * captured so they are written back as they were. An unquoted value runs to
@@ -185,10 +207,11 @@ function rewriteTag(tag: string, map: (src: string) => string): string {
 }
 
 /**
- * Every `<img>` source in a page, passed through `map`, which returns what the
- * source should say instead. Nothing else is touched: the other attributes, the
- * quoting of a source that is not changed, and every byte outside an image tag are
- * written back exactly as they were.
+ * Every `<img>` source in a page's markup, passed through `map`, which returns what
+ * the source should say instead. Nothing else is touched: the other attributes, the
+ * quoting of a source that is not changed, every byte outside an image tag, and
+ * every comment, script and style (an `<img` there is text) are written back
+ * exactly as they were.
  *
  * Only the part up to the page's last `>` is scanned. Every tag there closes, so each
  * match ends with its own tag and the scan stays linear. What follows is an unclosed
@@ -198,7 +221,20 @@ export function mapImageSources(
   html: string,
   map: (src: string) => string,
 ): string {
-  return mapTagSources(html, IMG_TAG, map);
+  return mapTagSources(html, IMG_TAG, map, false);
+}
+
+/**
+ * Every `<img>` source of a stored page, a comment, script or style included:
+ * serving needs it, since a version stored before they were skipped may hold a
+ * stored picture's name in a script string, which the page still shows through
+ * its data URI.
+ */
+export function mapStoredImageSources(
+  html: string,
+  map: (src: string) => string,
+): string {
+  return mapTagSources(html, IMG_TAG, map, true);
 }
 
 /** Every `<audio>`, `<video>` and `<source>` source, as {@link mapImageSources} maps an image's. */
@@ -206,25 +242,41 @@ export function mapMediaSources(
   html: string,
   map: (src: string) => string,
 ): string {
-  return mapTagSources(html, MEDIA_TAG, map);
+  return mapTagSources(html, MEDIA_TAG, map, false);
+}
+
+/** Every `<audio>`, `<video>` and `<source>` source of a stored page, as {@link mapStoredImageSources} reads an image's. */
+export function mapStoredMediaSources(
+  html: string,
+  map: (src: string) => string,
+): string {
+  return mapTagSources(html, MEDIA_TAG, map, true);
 }
 
 function mapTagSources(
   html: string,
   tags: RegExp,
   map: (src: string) => string,
+  everywhere: boolean,
 ): string {
-  const end = html.lastIndexOf('>') + 1;
-  return (
-    html.slice(0, end).replace(tags, (tag) => rewriteTag(tag, map)) +
-    html.slice(end)
-  );
+  const markup = everywhere ? html : markupOf(html);
+  const end = markup.lastIndexOf('>') + 1;
+  let out = '';
+  let copied = 0;
+  for (const found of markup.slice(0, end).matchAll(tags)) {
+    const start = found.index;
+    const stop = start + found[0].length;
+    out += html.slice(copied, start) + rewriteTag(html.slice(start, stop), map);
+    copied = stop;
+  }
+  return out + html.slice(copied);
 }
 
 /**
- * Whether every `<img` in a page closes the way a browser reads it: no unclosed tag
- * at the end, and every tag's quotes close before its `>`. A page that fails is
- * refused with that reason. A `>` inside an attribute value is written as `&gt;`.
+ * Whether every `<img` in a page's markup closes the way a browser reads it: no
+ * unclosed tag at the end, and every tag's quotes close before its `>`. A page that
+ * fails is refused with that reason. A `>` inside an attribute value is written as
+ * `&gt;`. An `<img` in a comment, a script or a style is text and is not asked.
  */
 export function imageTagsAreWhole(html: string): boolean {
   return tagsAreWhole(html, IMG_OPENING, IMG_TAG);
@@ -236,11 +288,12 @@ export function mediaTagsAreWhole(html: string): boolean {
 }
 
 function tagsAreWhole(html: string, opening: RegExp, tags: RegExp): boolean {
-  const end = html.lastIndexOf('>') + 1;
-  if (opening.test(html.slice(end))) {
+  const markup = markupOf(html);
+  const end = markup.lastIndexOf('>') + 1;
+  if (opening.test(markup.slice(end))) {
     return false;
   }
-  return (html.slice(0, end).match(tags) ?? []).every(quotesClose);
+  return (markup.slice(0, end).match(tags) ?? []).every(quotesClose);
 }
 
 /**

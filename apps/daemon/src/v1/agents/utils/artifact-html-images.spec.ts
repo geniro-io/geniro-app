@@ -7,6 +7,8 @@ import {
   isLocalSource,
   mapImageSources,
   mapMediaSources,
+  mapStoredImageSources,
+  mapStoredMediaSources,
   mediaTagsAreWhole,
 } from './artifact-html-images';
 
@@ -243,6 +245,146 @@ describe('imageTagsAreWhole', () => {
 
     expect(whole).toBe(true);
     expect(elapsed).toBeLessThan(2000);
+  });
+});
+
+describe('an <img inside a script, a style or a comment', () => {
+  const SCRIPT_STRINGS =
+    '<script>' +
+    "const row = '<img src=\"' + url + '\">';" +
+    'const card = `<img src="${url}" alt="x">`;' +
+    "const half = '<img alt=\"' + label;" +
+    '</script>';
+
+  it('is text: no source is read from it and nothing in it is rewritten', () => {
+    const html = `${SCRIPT_STRINGS}<style>.x::after { content: '<img src="/tmp/s.png">'; }</style><!-- <img src="/tmp/c.png"> -->`;
+    const seen: string[] = [];
+
+    const out = mapImageSources(html, (src) => {
+      seen.push(src);
+      return 'images/x.png';
+    });
+
+    expect(seen).toEqual([]);
+    expect(out).toBe(html);
+  });
+
+  it('is not asked to close, where the same tag in the markup is', () => {
+    expect(imageTagsAreWhole(SCRIPT_STRINGS)).toBe(true);
+    expect(imageTagsAreWhole('<!-- <img src="/tmp/a.png -->')).toBe(true);
+    expect(imageTagsAreWhole(`${SCRIPT_STRINGS}<img src="/tmp/a.png`)).toBe(
+      false,
+    );
+    expect(imageTagsAreWhole('<img alt="a > b" src="/tmp/x.png">')).toBe(false);
+  });
+
+  it('leaves the real pictures around it to be read, in the order the page has them', () => {
+    const html = `<img src="/tmp/a.png">${SCRIPT_STRINGS}<!-- <img src="/tmp/n.png"> --><p><img src="/tmp/b.png"></p>`;
+    const seen: string[] = [];
+
+    const out = mapImageSources(html, (src) => {
+      seen.push(src);
+      return `images/${seen.length}.png`;
+    });
+
+    expect(seen).toEqual(['/tmp/a.png', '/tmp/b.png']);
+    expect(out).toBe(
+      `<img src="images/1.png">${SCRIPT_STRINGS}<!-- <img src="/tmp/n.png"> --><p><img src="images/2.png"></p>`,
+    );
+  });
+
+  it('reads the picture after a script closes, however the script is cased and spaced', () => {
+    const seen: string[] = [];
+
+    mapImageSources(
+      '<SCRIPT type="module">x = \'<img src="/tmp/in.png">\'</SCRIPT ><img src="/tmp/out.png">',
+      (src) => {
+        seen.push(src);
+        return src;
+      },
+    );
+
+    expect(seen).toEqual(['/tmp/out.png']);
+  });
+
+  it('does not take <scripts, <styles or a tag named like them for a script', () => {
+    const seen: string[] = [];
+
+    mapImageSources(
+      '<scripts><img src="/tmp/a.png"></scripts><styled><img src="/tmp/b.png"></styled>',
+      (src) => {
+        seen.push(src);
+        return src;
+      },
+    );
+
+    expect(seen).toEqual(['/tmp/a.png', '/tmp/b.png']);
+  });
+
+  it('takes a script that never closes, as a browser does, for text to the end of the page', () => {
+    const seen: string[] = [];
+
+    mapImageSources(
+      '<img src="/tmp/a.png"><script>x = \'<img src="/tmp/b.png">\'',
+      (src) => {
+        seen.push(src);
+        return src;
+      },
+    );
+
+    expect(seen).toEqual(['/tmp/a.png']);
+  });
+
+  it('is read again by the stored-page variants, as serving a stored page does', () => {
+    const html =
+      '<script>x = \'<img src="images/a.png"><video src="media/b.mp4">\'</script>';
+    const images: string[] = [];
+    const media: string[] = [];
+
+    mapStoredImageSources(html, (src) => {
+      images.push(src);
+      return src;
+    });
+    mapStoredMediaSources(html, (src) => {
+      media.push(src);
+      return src;
+    });
+
+    expect(images).toEqual(['images/a.png']);
+    expect(media).toEqual(['media/b.mp4']);
+  });
+
+  it('reads a page of many unclosed openers in linear time', () => {
+    const started = performance.now();
+    for (const html of [
+      '<script '.repeat(60_000),
+      `${'<script '.repeat(60_000)}>`,
+      '<!--'.repeat(120_000),
+      `${'<style '.repeat(60_000)}>`,
+    ]) {
+      mapImageSources(html, () => 'images/a.png');
+      imageTagsAreWhole(html);
+    }
+
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+});
+
+describe('mapMediaSources and mediaTagsAreWhole on text', () => {
+  it('read no source out of a script string and do not ask it to close', () => {
+    const html =
+      "<script>const v = '<video src=\"' + url + '\">'; const a = '<audio alt=\"' + label;</script>";
+    const seen: string[] = [];
+
+    const out = mapMediaSources(html, (src) => {
+      seen.push(src);
+      return 'media/x.mp4';
+    });
+
+    expect(seen).toEqual([]);
+    expect(out).toBe(html);
+    expect(mediaTagsAreWhole(html)).toBe(true);
+    expect(mediaTagsAreWhole(`${html}<audio src="/tmp/a.mp3`)).toBe(false);
   });
 });
 

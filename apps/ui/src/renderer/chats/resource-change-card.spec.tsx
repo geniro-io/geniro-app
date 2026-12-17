@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
@@ -8,6 +7,7 @@ import type {
   SettingsChangeResult,
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { openFold, pressFold, verdictOf } from '../__tests__/receipt';
 import type { VerdictAck } from '../daemon-client';
 import { setThemePreference } from '../theme/apply-theme';
@@ -32,28 +32,11 @@ vi.mock('../remote/remote-session', async (importOriginal) => ({
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-let root: Root | null = null;
-let container: HTMLDivElement | null = null;
-
-function render(element: React.ReactElement): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
-  act(() => {
-    root!.render(element);
-  });
-  return container;
-}
-
 afterEach(() => {
   vi.unstubAllGlobals();
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
 });
+
+const render = mountIntoDocument();
 
 beforeEach(() => {
   remote.phone = false;

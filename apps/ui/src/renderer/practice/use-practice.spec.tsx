@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import {
   afterEach,
   beforeEach,
@@ -21,6 +21,7 @@ import {
   type SettingsDeepPatch,
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   AgentKind,
   type ProjectDto,
@@ -117,12 +118,9 @@ beforeEach(() => {
 
 afterEach(async () => {
   vi.unstubAllGlobals();
-  if (root) {
-    await act(async () => root?.unmount());
-    root = null;
-  }
-  container.remove();
 });
+
+const openRoot = mountRoots();
 
 const apis = {
   chats: {
@@ -270,9 +268,7 @@ async function mount(
   fallback: (typeof AgentKind)[keyof typeof AgentKind] | null = null,
   daemon = true,
 ): Promise<void> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   await act(async () => {
     root?.render(
       daemon ? <Probe fallback={fallback} /> : <ProbeWithoutDaemon />,

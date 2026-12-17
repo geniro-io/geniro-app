@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type {
@@ -12,6 +12,7 @@ import {
   memoryRowActions,
   pressMemoryRowAction,
 } from '../__tests__/memory-row-menu';
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   addConfigProfile,
   ConfigProfileList,
@@ -40,9 +41,7 @@ function render(
   agent: CliKind = 'claude',
   compact = false,
 ): { el: HTMLElement; changes: ConfigProfile[][] } {
-  container = document.createElement('div');
-  document.body.append(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   const changes: ConfigProfile[][] = [];
   act(() => {
     root.render(
@@ -59,17 +58,15 @@ function render(
 }
 
 afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
   vi.restoreAllMocks();
 });
+
+const openRoot = mountRoots();
 
 describe('ConfigProfileList — a new configuration', () => {
   it('offers signing in to a new configuration beside adding a folder, only when it can', () => {
     const onCreateNew = vi.fn();
-    container = document.createElement('div');
-    document.body.append(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     act(() => {
       root.render(
         <ConfigProfileList
@@ -448,9 +445,7 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
     signOuts: string[];
     changes: ConfigProfile[][];
   } {
-    container = document.createElement('div');
-    document.body.append(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     const signIns: string[] = [];
     const signOuts: string[] = [];
     const changes: ConfigProfile[][] = [];

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   type Schedule,
   type ScheduleFire,
@@ -34,7 +35,7 @@ let host: HTMLElement | null = null;
 async function rowOf(fire: Partial<ScheduleFire>): Promise<HTMLElement> {
   host = document.createElement('ul');
   document.body.append(host);
-  root = createRoot(host);
+  root = openRoot(host).root;
   await act(async () => {
     root!.render(
       <ScheduleFireRow
@@ -50,12 +51,7 @@ async function rowOf(fire: Partial<ScheduleFire>): Promise<HTMLElement> {
   return host.querySelector<HTMLElement>('[data-slot="schedule-fire"]')!;
 }
 
-afterEach(async () => {
-  await act(async () => root?.unmount());
-  host?.remove();
-  root = null;
-  host = null;
-});
+const openRoot = mountRoots();
 
 describe('a schedule run in the history', () => {
   it('says the chat was deleted for a run whose chat is gone', async () => {

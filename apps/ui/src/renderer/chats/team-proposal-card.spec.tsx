@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   RECORDED_NEW_PROPOSAL as LEGACY_NEW_PROPOSAL,
   REPLACE_TO_AUTO_PROPOSAL as LEGACY_REPLACE_TO_AUTO_PROPOSAL,
 } from '../__fixtures__/team-proposals';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { openFold, pressFold, verdictOf } from '../__tests__/receipt';
 import {
   type AvatarCropUploader,
@@ -40,6 +41,8 @@ import { formatClockTime } from './relative-time';
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+const openRoot = mountRoots();
+
 const { squareOfDataUrl } = vi.hoisted(() => ({
   squareOfDataUrl: vi.fn<(src: string) => Promise<string>>(),
 }));
@@ -52,9 +55,7 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 function render(element: React.ReactElement): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(element);
   });

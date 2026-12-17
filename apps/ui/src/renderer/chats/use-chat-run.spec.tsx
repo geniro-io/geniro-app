@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import type * as ReactModule from 'react';
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { withHistoryPages } from '../__tests__/history-page';
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   FetchError,
   type ListRunItemsConversationEnum,
@@ -421,7 +422,6 @@ const teamApi = vi.hoisted(() => ({ listTeamRuns: vi.fn() }));
 const pagedChatApi = withHistoryPages(chatApi);
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
 beforeEach(() => {
   chatApi.listChats.mockReset().mockResolvedValue([run1, run2]);
@@ -429,14 +429,7 @@ beforeEach(() => {
   teamApi.listTeamRuns.mockReset().mockResolvedValue([]);
 });
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 interface Harness {
   state: () => ChatRunState;
@@ -496,9 +489,7 @@ async function mount(
     frames.push(latest);
     return null;
   }
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  root = openRoot().root;
   await act(async () => {
     root?.render(<Probe />);
   });

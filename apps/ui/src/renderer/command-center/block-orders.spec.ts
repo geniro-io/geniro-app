@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   BLOCK_ORDERS_KEY,
   type BlockOrders,
@@ -37,18 +38,14 @@ function storedOrders(): unknown {
 
 beforeEach(() => {
   localStorage.clear();
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
 });
 
 afterEach(() => {
-  act(() => {
-    root.unmount();
-  });
-  container.remove();
   localStorage.clear();
 });
+
+const openRoot = mountRoots();
 
 describe('orderedWithin — the order of the threads in one block', () => {
   it('stands the threads in the automatic order while no order is stored', () => {
@@ -121,7 +118,7 @@ describe('useBlockOrders — the orders the user set, kept on this device', () =
     act(() => {
       root.unmount();
     });
-    root = createRoot(container);
+    root = openRoot(container).root;
 
     mount();
 

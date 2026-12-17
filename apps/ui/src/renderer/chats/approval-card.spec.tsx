@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   answerButtonsOf,
   openFold,
@@ -46,23 +47,14 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 function render(element: React.ReactElement): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(element);
   });
   return container;
 }
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 /** TWIN LIMIT: mirrors approval-card.tsx / the daemon's chat.types.ts. */
 const MAX_ANSWER_LENGTH = 32_768;

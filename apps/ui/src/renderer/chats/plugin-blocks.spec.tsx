@@ -1,16 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  type Mock,
-  vi,
-} from 'vitest';
+import type { Root } from 'react-dom/client';
+import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   PluginBlock,
   PluginDetailDto,
@@ -157,15 +150,10 @@ let root: Root;
 
 beforeEach(() => {
   localStorage.clear();
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
 });
 
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-});
+const openRoot = mountRoots();
 
 function renderBlock(
   block: PluginBlock,
@@ -223,7 +211,7 @@ function buttonLabelled(label: string): HTMLButtonElement {
 
 function remount(): void {
   act(() => root.unmount());
-  root = createRoot(container);
+  root = openRoot(container).root;
 }
 
 function menuItem(text: string): HTMLElement {

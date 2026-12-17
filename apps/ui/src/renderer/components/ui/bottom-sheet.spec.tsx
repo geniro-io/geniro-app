@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import * as React from 'react';
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../../__tests__/mount-into-document';
 import { closeOverlays } from '../overlay-closers';
 import { BottomSheet, BottomSheetOptions } from './bottom-sheet';
 import { Dialog } from './dialog';
@@ -17,23 +18,14 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 function render(element: React.ReactElement): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(element);
   });
   return container;
 }
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 const OPTIONS = [
   { value: 'forever', label: 'Keep for ever' },
@@ -168,7 +160,7 @@ describe('BottomSheet — the phone tab bar', () => {
       const el = document.createElement('div');
       document.body.appendChild(el);
       container = el;
-      root = createRoot(el);
+      root = openRoot(el).root;
       const field = document.createElement('textarea');
       document.body.appendChild(field);
       act(() => {

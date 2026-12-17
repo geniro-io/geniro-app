@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, StrictMode } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
@@ -9,6 +9,7 @@ import type {
   TerminalExitEvent,
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { randomId } from '../random-id';
 import type { TerminalEnding } from './terminal-view';
 
@@ -162,12 +163,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => root?.unmount());
-  root = null;
   document.body.innerHTML = '';
   document.documentElement.removeAttribute('data-theme');
   vi.unstubAllGlobals();
 });
+
+const openRoot = mountRoots();
 
 async function mount(
   views: {
@@ -175,9 +176,7 @@ async function mount(
     onEnded?: (ending: TerminalEnding) => void;
   }[],
 ): Promise<string[]> {
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  root = openRoot().root;
   await act(async () => {
     root!.render(
       <>
@@ -272,9 +271,7 @@ describe('TerminalView', () => {
     xterm.fit.mockImplementation(() =>
       xterm.instances.at(-1)!.setSize(1400, 60),
     );
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    root = openRoot().root;
     withBoxSize(10_000, 800, () => {
       act(() => {
         root!.render(
@@ -383,9 +380,7 @@ describe('TerminalView', () => {
   });
 
   it('starts a fresh shell when StrictMode runs the effect twice, hanging up only the first', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    root = openRoot().root;
     await act(async () => {
       root!.render(
         <StrictMode>
@@ -491,9 +486,7 @@ describe('TerminalView', () => {
     vi.useFakeTimers({ toFake: ['requestAnimationFrame'] });
     const extra: Root[] = [];
     const showAnother = async (cwd: string): Promise<void> => {
-      const container = document.createElement('div');
-      document.body.appendChild(container);
-      const next = createRoot(container);
+      const next = openRoot().root;
       extra.push(next);
       await act(async () => {
         next.render(<TerminalView cwd={cwd} shown onEnded={() => undefined} />);

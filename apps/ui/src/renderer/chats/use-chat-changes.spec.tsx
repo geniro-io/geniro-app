@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type {
@@ -8,6 +8,7 @@ import type {
   GitChange,
   GitChanges,
 } from '../../shared/contracts';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { type ChatChanges, useChatChanges } from './use-chat-changes';
 
 const RUN_FOLDER = '/repo';
@@ -33,15 +34,12 @@ const reading = (changes: GitChange[]): GitChanges => ({
 });
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
 afterEach(() => {
-  act(() => root?.unmount());
-  container?.remove();
-  root = null;
-  container = null;
   vi.unstubAllGlobals();
 });
+
+const openRoot = mountRoots();
 
 /** Mounts the hook and hands back its latest answer. */
 async function readHook(
@@ -52,9 +50,7 @@ async function readHook(
     latest = useChatChanges(...args);
     return null;
   }
-  container = document.createElement('div');
-  document.body.append(container);
-  root = createRoot(container);
+  root = openRoot().root;
   await act(async () => {
     root?.render(<Probe />);
   });
@@ -131,9 +127,7 @@ describe('useChatChanges', () => {
       latest = useChatChanges(RUN_FOLDER, START_SHA, [AGENT_WORKTREE], prs);
       return null;
     }
-    container = document.createElement('div');
-    document.body.append(container);
-    root = createRoot(container);
+    root = openRoot().root;
     await act(async () => {
       root?.render(<Probe prs={[]} />);
     });
@@ -173,9 +167,7 @@ describe('useChatChanges', () => {
       useChatChanges(RUN_FOLDER, START_SHA, [], prs);
       return null;
     }
-    container = document.createElement('div');
-    document.body.append(container);
-    root = createRoot(container);
+    root = openRoot().root;
     await act(async () => {
       root?.render(<Probe prs={list()} />);
     });
@@ -204,9 +196,7 @@ describe('useChatChanges', () => {
       latest = useChatChanges(RUN_FOLDER, START_SHA, folders);
       return null;
     }
-    container = document.createElement('div');
-    document.body.append(container);
-    root = createRoot(container);
+    root = openRoot().root;
     const settle = async (): Promise<void> => {
       await act(async () => {
         releases.splice(0).forEach((release) => release());
@@ -380,9 +370,7 @@ describe('useChatChanges', () => {
       latest = useChatChanges(RUN_FOLDER, START_SHA, folders);
       return null;
     }
-    container = document.createElement('div');
-    document.body.append(container);
-    root = createRoot(container);
+    root = openRoot().root;
     await act(async () => {
       root?.render(<Probe folders={[AGENT_WORKTREE]} />);
     });
@@ -432,9 +420,7 @@ describe('useChatChanges', () => {
       latest = useChatChanges(RUN_FOLDER, START_SHA, folders);
       return null;
     }
-    container = document.createElement('div');
-    document.body.append(container);
-    root = createRoot(container);
+    root = openRoot().root;
     await act(async () => {
       root?.render(<Probe folders={[]} />);
     });

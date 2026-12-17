@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CliKind } from '../../shared/contracts';
 import { aRegistryServer } from '../__fixtures__/mcp-registry';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { subagentBlock } from '../__tests__/subagent-block-fixture';
 import { pinWholeSecond } from '../__tests__/whole-second';
 import type {
@@ -55,9 +56,7 @@ function render(element: React.ReactElement): HTMLDivElement {
     root?.unmount();
   });
   container?.remove();
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(element);
   });
@@ -108,16 +107,12 @@ function openMcpList(el: HTMLDivElement, name?: string): void {
 }
 
 afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
   localStorage.clear();
   expect(document.body.childElementCount).toBe(0);
   vi.useRealTimers();
 });
+
+const openRoot = mountRoots();
 
 function click(el: Element | null): void {
   act(() => {

@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   DEFAULT_PRACTICE,
   type PracticeProgress,
 } from '../../shared/contracts';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type { PracticeController } from '../practice/use-practice';
 import { PracticeSettingsRow } from './practice-settings-row';
 
@@ -49,9 +50,7 @@ async function mount(
   handlers: { onStart?: () => void; onContinue?: () => void } = {},
 ): Promise<{ controller: PracticeController; labels: () => string[] }> {
   const controller = controllerOf(practice);
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   await act(async () => {
     root?.render(
       <PracticeSettingsRow
@@ -79,11 +78,7 @@ function press(label: string): Promise<void> {
   });
 }
 
-afterEach(async () => {
-  await act(async () => root?.unmount());
-  root = null;
-  container?.remove();
-});
+const openRoot = mountRoots();
 
 describe('PracticeSettingsRow', () => {
   it('offers Start and nothing to remove before the practice began', async () => {

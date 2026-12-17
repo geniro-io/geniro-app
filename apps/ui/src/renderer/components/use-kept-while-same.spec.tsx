@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { useKeptEachWhileSame } from './use-kept-while-same';
 
 (
@@ -17,10 +18,7 @@ const sameLabel = (next: Item, kept: Item): boolean =>
 
 let root: Root | null = null;
 
-afterEach(() => {
-  act(() => root?.unmount());
-  root = null;
-});
+const openRoot = mountRoots();
 
 function renderKept(): {
   show: (items: readonly Item[]) => void;
@@ -31,7 +29,7 @@ function renderKept(): {
     last = useKeptEachWhileSame(items, idOf, sameLabel);
     return null;
   }
-  root = createRoot(document.createElement('div'));
+  root = openRoot(document.createElement('div')).root;
   return {
     show: (items) => act(() => root!.render(<Probe items={items} />)),
     seen: () => last,

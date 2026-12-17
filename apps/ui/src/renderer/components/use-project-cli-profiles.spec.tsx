@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import type { DaemonClient, ProjectsChangedEvent } from '../daemon-client';
 import { announceOverlaySaved } from '../teams/team-write-signals';
 import type { McpProjectProfiles } from './mcp-migration-groups';
@@ -37,12 +38,10 @@ async function settle(): Promise<void> {
 }
 
 afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  root = null;
   seen = null;
 });
+
+const openRoot = mountRoots();
 
 describe('useProjectCliProfiles', () => {
   it('reads a project’s profiles, drops them on another project until its own read lands, and reads again when its overlay is saved', async () => {
@@ -56,7 +55,7 @@ describe('useProjectCliProfiles', () => {
         profiles: [{ agentKind: 'claude', dir: '/u/.claude-a' }],
       });
     const teams = { listProjectCliProfiles };
-    root = createRoot(document.createElement('div'));
+    root = openRoot(document.createElement('div')).root;
     await act(async () => {
       root?.render(<Probe teams={teams} projectId="p-a" />);
     });
@@ -101,7 +100,7 @@ describe('useProjectCliProfiles', () => {
         return () => undefined;
       },
     };
-    root = createRoot(document.createElement('div'));
+    root = openRoot(document.createElement('div')).root;
     await act(async () => {
       root?.render(
         <Probe

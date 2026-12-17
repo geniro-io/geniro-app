@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 import { KeyRound, Settings } from 'lucide-react';
-import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { NoticeCard } from './notice-card';
@@ -12,27 +11,7 @@ import { NoticeCard } from './notice-card';
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-let root: Root | null = null;
-let container: HTMLDivElement | null = null;
-
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
-
-function draw(node: React.ReactElement): HTMLElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
-  act(() => {
-    root!.render(node);
-  });
-  return container;
-}
+const draw = mountIntoDocument();
 
 function signInCard(onDismiss: () => void): React.ReactElement {
   return (

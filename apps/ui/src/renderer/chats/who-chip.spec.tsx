@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CLI_KINDS, type CliDetection } from '../../shared/contracts';
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
 import type {
   AgentApprovalCapability,
@@ -148,9 +149,7 @@ let container: HTMLDivElement | null = null;
 function render(
   props: Partial<React.ComponentProps<typeof WhoChip>> = {},
 ): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(
       <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
@@ -177,14 +176,7 @@ async function settle(): Promise<void> {
   });
 }
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 const chip = (el: HTMLElement): HTMLButtonElement =>
   el.querySelector<HTMLButtonElement>('[data-slot="who-chip"]')!;

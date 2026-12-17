@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
@@ -10,6 +10,7 @@ import type {
   ReadFileLinesRequest,
 } from '../../shared/contracts';
 import { afterPopstate } from '../__tests__/after-popstate';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type * as buttonModule from '../components/ui/button';
 import { ChangesReviewDialog } from './changes-review-dialog';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
@@ -33,6 +34,8 @@ vi.mock('../components/ui/button', async (importOriginal) => {
 });
 
 type DialogProps = Parameters<typeof ChangesReviewDialog>[0];
+
+const openRoot = mountRoots();
 
 const FOLDER = '/work/shop';
 const THREAD = 'run-1';
@@ -209,9 +212,7 @@ async function update(props: DialogProps): Promise<void> {
 }
 
 async function mount(props: DialogProps): Promise<void> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   await update(props);
 }
 

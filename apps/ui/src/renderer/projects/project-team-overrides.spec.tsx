@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type * as daemonApiModule from '../daemon-api';
 import { ProjectPageSlotsContext } from './project-page-slots';
 
@@ -138,15 +139,13 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => root?.unmount());
-  container?.remove();
   sheet?.remove();
-  root = null;
-  container = null;
   sheet = null;
   vi.useRealTimers();
   vi.clearAllMocks();
 });
+
+const openRoot = mountRoots();
 
 async function settle(): Promise<void> {
   await act(async () => {
@@ -167,7 +166,7 @@ async function mountWith(
   container = document.createElement('div');
   sheet = document.createElement('div');
   document.body.append(container, sheet);
-  root = createRoot(container);
+  root = openRoot(container).root;
   await act(async () => {
     root!.render(
       <ProjectPageSlotsContext.Provider value={{ sheet }}>
@@ -411,7 +410,7 @@ describe('ProjectTeamOverrides — before the team is read', () => {
     container = document.createElement('div');
     sheet = document.createElement('div');
     document.body.append(container, sheet);
-    root = createRoot(container);
+    root = openRoot(container).root;
     await act(async () => {
       root!.render(
         <ProjectPageSlotsContext.Provider value={{ sheet }}>
@@ -453,7 +452,7 @@ describe('ProjectTeamOverrides — settings that cannot be read', () => {
     container = document.createElement('div');
     sheet = document.createElement('div');
     document.body.append(container, sheet);
-    root = createRoot(container);
+    root = openRoot(container).root;
     await act(async () => {
       root!.render(
         <ProjectPageSlotsContext.Provider value={{ sheet }}>
@@ -586,7 +585,7 @@ describe('ProjectTeamOverrides — the save state the page reads', () => {
     container = document.createElement('div');
     sheet = document.createElement('div');
     document.body.append(container, sheet);
-    root = createRoot(container);
+    root = openRoot(container).root;
     const draw = (): Promise<void> =>
       act(async () => {
         root!.render(

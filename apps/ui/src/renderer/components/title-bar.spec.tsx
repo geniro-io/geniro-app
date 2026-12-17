@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import type { ReactNode } from 'react';
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it } from 'vitest';
 
 import {
   TITLEBAR_CONTENT_INSET,
@@ -11,6 +11,7 @@ import {
   UPDATE_COMMAND,
   type UpdateState,
 } from '../../shared/contracts';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { footerUpdate } from '../updates/update-status';
 import { TitleBar } from './title-bar';
 
@@ -21,14 +22,7 @@ import { TitleBar } from './title-bar';
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 function bar(
   options: {
@@ -44,9 +38,7 @@ function bar(
     usage?: ReactNode;
   } = {},
 ): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(
       <TitleBar

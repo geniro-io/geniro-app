@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   type LiveAction,
   type OpenMonitor,
@@ -65,9 +66,7 @@ function render(shells: ShellRun[]): {
   el: HTMLElement;
   opened: ShellRun[];
 } {
-  container = document.createElement('div');
-  document.body.append(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   const opened: ShellRun[] = [];
   act(() => {
     root.render(
@@ -78,13 +77,13 @@ function render(shells: ShellRun[]): {
 }
 
 afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
   vi.restoreAllMocks();
   // The sub-agent panel's finished-delegates fold is persisted, so a test that
   // opens it would otherwise decide the starting state of every test after it.
   localStorage.clear();
 });
+
+const openRoot = mountRoots();
 
 describe('RunningShellChips', () => {
   it('draws nothing while no command is running', () => {
@@ -176,9 +175,7 @@ const COUNTER_MARKS = [
 const ACTION_MARKS = ['h-[24px]', 'rounded-md', 'bg-accent', 'font-medium'];
 
 function mount(element: React.ReactElement): HTMLElement {
-  container = document.createElement('div');
-  document.body.append(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root.render(element);
   });
@@ -1641,9 +1638,7 @@ describe('TeamNotesChip', () => {
   });
 
   function mount(notes: TeamNote[], onOpen = vi.fn()) {
-    container = document.createElement('div');
-    document.body.append(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     act(() => {
       root.render(
         <TeamNotesChip
@@ -1734,9 +1729,7 @@ describe('WaitingMessagesChip', () => {
     messages: WaitingMessageDto[],
     onRemove = vi.fn(async () => {}),
   ): typeof onRemove {
-    container = document.createElement('div');
-    document.body.append(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     act(() => {
       root.render(
         <WaitingMessagesChip messages={messages} onRemove={onRemove} />,

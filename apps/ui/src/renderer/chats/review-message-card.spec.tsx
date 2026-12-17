@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   OpenReviewCommentContext,
   ReviewMessageCard,
@@ -15,14 +16,7 @@ import {
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-afterEach(async () => {
-  await act(async () => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 const REVIEW = {
   note: 'Please look at both.',
@@ -51,9 +45,7 @@ const REVIEW = {
 };
 
 async function mount(open: ((number: number) => void) | null): Promise<void> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   await act(async () => {
     root!.render(
       <OpenReviewCommentContext.Provider value={open}>

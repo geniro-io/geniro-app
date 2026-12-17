@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   forgetThread,
   MAX_FLAGS_PER_THREAD,
@@ -22,12 +23,11 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 afterEach(() => {
-  act(() => root?.unmount());
-  container?.remove();
   root = null;
-  container = null;
   localStorage.clear();
 });
+
+const openRoot = mountRoots();
 
 /** A fold reading one flag, so its value is observable in the DOM. */
 function Fold({ memoryKey }: { memoryKey?: string }): React.JSX.Element {
@@ -58,9 +58,7 @@ function DerivedFold({ derived }: { derived: boolean }): React.JSX.Element {
 
 function render(node: React.ReactElement): void {
   if (root === null) {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
   }
   act(() => root!.render(node));
 }

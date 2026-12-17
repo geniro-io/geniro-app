@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   ChatsApi,
   ChatTimelineDto,
@@ -54,7 +55,6 @@ interface Props {
 }
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 let seen: ChatTimelineState | null = null;
 
 const previews = (): string[] => (seen?.markers ?? []).map((m) => m.preview);
@@ -83,9 +83,7 @@ function mount(
     );
     return null;
   }
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  root = openRoot().root;
   act(() => {
     root!.render(<Probe {...initial} />);
   });
@@ -97,14 +95,10 @@ function mount(
 }
 
 afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
   seen = null;
 });
+
+const openRoot = mountRoots();
 
 const BASE: Props = {
   runId: 'r1',

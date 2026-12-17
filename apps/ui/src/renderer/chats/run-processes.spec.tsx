@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   RunMonitor,
   RunProcess,
@@ -85,19 +86,12 @@ let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
 function mount(props: Parameters<typeof RunProcesses>[0]): HTMLDivElement {
-  host = document.createElement('div');
-  document.body.append(host);
-  root = createRoot(host);
+  ({ root, container: host } = openRoot());
   act(() => root?.render(<RunProcesses {...props} />));
   return host;
 }
 
-afterEach(() => {
-  act(() => root?.unmount());
-  host?.remove();
-  root = null;
-  host = null;
-});
+const openRoot = mountRoots();
 
 describe('RunProcesses', () => {
   it('groups one agent’s processes by role, each with its CPU and memory', () => {

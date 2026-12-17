@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   ATTENTION_CHIP_CLASS,
   ATTENTION_CHIP_HOVER_CLASS,
@@ -30,9 +31,7 @@ function render(
     root?.unmount();
   });
   host?.remove();
-  host = document.createElement('div');
-  document.body.append(host);
-  root = createRoot(host);
+  ({ root, container: host } = openRoot());
   act(() => {
     root?.render(
       <WaitingStatus readings={readings} onJump={onJump} compact={compact} />,
@@ -41,12 +40,7 @@ function render(
   return host;
 }
 
-afterEach(() => {
-  act(() => root?.unmount());
-  host?.remove();
-  root = null;
-  host = null;
-});
+const openRoot = mountRoots();
 
 describe('WaitingStatus', () => {
   it('says one total of every wait on the user, in the attention colour, leaving working threads out', () => {

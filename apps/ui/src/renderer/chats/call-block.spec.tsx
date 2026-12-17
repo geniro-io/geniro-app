@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { pinWholeSecond } from '../__tests__/whole-second';
 import { AgentIdentityContext } from '../agent-identity';
 import type {
@@ -163,16 +164,14 @@ const standingFacts = (): string | undefined =>
   container.querySelector('[data-slot="agent-standing-facts"]')?.textContent;
 
 beforeEach(() => {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
   vi.useRealTimers();
 });
+
+const openRoot = mountRoots();
 
 const realMatchMedia = window.matchMedia;
 
@@ -2894,7 +2893,7 @@ describe('CallBlock', () => {
     expect(container.querySelector('[aria-expanded="false"]')).not.toBeNull();
 
     act(() => root.unmount());
-    root = createRoot(container);
+    root = openRoot(container).root;
     renderRows([started, previous, handOff], new Set([handOff.id]));
     expect(
       container.querySelector('[data-slot="work-chip"]')?.textContent,

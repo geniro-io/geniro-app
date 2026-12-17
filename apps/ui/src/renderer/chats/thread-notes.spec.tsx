@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The real editor is far heavier than this spec needs — a controlled textarea.
@@ -23,6 +23,7 @@ vi.mock('../components/ui/md-editor', () => ({
   ),
 }));
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   MAX_THREAD_NOTES_LENGTH,
   notesPreview,
@@ -37,9 +38,7 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 function render(element: React.ReactElement): HTMLTextAreaElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(element);
   });
@@ -67,14 +66,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
   vi.useRealTimers();
 });
+
+const openRoot = mountRoots();
 
 describe('ThreadNotes', () => {
   it('shows the stored notes and saves an edit once typing pauses', async () => {

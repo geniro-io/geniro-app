@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { beforeEach, describe, expect, it } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { CardLayoutProvider } from '../components/transcript-card';
 import {
   SettledCardHeader,
@@ -46,15 +47,10 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
 });
 
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-});
+const openRoot = mountRoots();
 
 const toggleOf = (): HTMLButtonElement | null =>
   container.querySelector<HTMLButtonElement>(
@@ -145,7 +141,7 @@ describe('useSettledFold and SettledCardHeader', () => {
     act(() => root.render(inThread(true)));
     pressToggle();
     act(() => root.unmount());
-    root = createRoot(container);
+    root = openRoot(container).root;
     act(() => root.render(inThread(true)));
     expect(toggleOf()?.getAttribute('aria-expanded')).toBe('true');
     expect(container.querySelector('[data-slot="card-body"]')).not.toBeNull();

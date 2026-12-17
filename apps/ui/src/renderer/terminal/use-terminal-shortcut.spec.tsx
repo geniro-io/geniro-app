@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { useTerminalShortcut } from './use-terminal-shortcut';
 
 (
@@ -12,10 +13,10 @@ import { useTerminalShortcut } from './use-terminal-shortcut';
 let root: Root | null = null;
 
 afterEach(() => {
-  act(() => root?.unmount());
-  root = null;
   document.body.innerHTML = '';
 });
+
+const openRoot = mountRoots();
 
 function Harness({ onToggle }: { onToggle: () => void }): React.JSX.Element {
   useTerminalShortcut(onToggle);
@@ -23,9 +24,8 @@ function Harness({ onToggle }: { onToggle: () => void }): React.JSX.Element {
 }
 
 async function mount(onToggle: () => void): Promise<HTMLTextAreaElement> {
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  const { root: opened, container } = openRoot();
+  root = opened;
   await act(async () => {
     root!.render(<Harness onToggle={onToggle} />);
   });

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { useNextWaitingShortcut } from './use-next-waiting-shortcut';
 
 (
@@ -12,10 +13,10 @@ import { useNextWaitingShortcut } from './use-next-waiting-shortcut';
 let root: Root | null = null;
 
 afterEach(() => {
-  act(() => root?.unmount());
-  root = null;
   document.body.innerHTML = '';
 });
+
+const openRoot = mountRoots();
 
 function Harness({ onJump }: { onJump: () => void }): React.JSX.Element {
   useNextWaitingShortcut(onJump);
@@ -33,9 +34,8 @@ function Harness({ onJump }: { onJump: () => void }): React.JSX.Element {
 }
 
 async function mount(onJump: () => void): Promise<HTMLElement> {
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  const { root: opened, container } = openRoot();
+  root = opened;
   await act(async () => {
     root!.render(<Harness onJump={onJump} />);
   });

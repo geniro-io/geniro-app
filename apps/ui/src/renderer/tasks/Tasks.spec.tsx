@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import {
   afterEach,
   beforeEach,
@@ -21,6 +21,7 @@ import {
   settingRow,
   valueRow,
 } from '../__tests__/model-chip';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   ProjectDto,
   ProjectQueueDto,
@@ -179,15 +180,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
   mocks.capabilities = undefined;
   vi.clearAllMocks();
 });
+
+const openRoot = mountRoots();
 
 async function board(
   client: DaemonClient | null = null,
@@ -195,9 +192,7 @@ async function board(
   onOpenProjectPage?: (projectId: string, tab?: ProjectTab) => void,
   projectQueues?: ReadonlyMap<string, ProjectQueueDto>,
 ): Promise<HTMLDivElement> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   await act(async () => {
     root!.render(
       <Tasks
@@ -694,9 +689,7 @@ describe('Tasks board', () => {
     // child processes and two authenticated network calls for a list that is
     // only ever consumed inside pickers the user has not opened yet.
     window.geniro.detectClis = vi.fn(window.geniro.detectClis);
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     await act(async () => {
       root!.render(<Tasks handle={handle} client={null} active={false} />);
     });
@@ -2229,9 +2222,7 @@ describe('a card another screen asks the board to open', () => {
     taskId?: string;
   }): Promise<ReturnType<typeof vi.fn>> {
     const handled = vi.fn();
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     await act(async () => {
       root!.render(
         <Tasks

@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import {
   MEMORY_IMPORT_PREVIEW,
   MEMORY_PROJECTS,
 } from '../__fixtures__/memories';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { AgentIdentityContext } from '../agent-identity';
 import { MemoryImportDialog } from './memory-import-dialog';
 import type * as dialogModule from './ui/dialog';
@@ -30,16 +31,8 @@ vi.mock('./ui/dialog', async (importOriginal) => {
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 function typeInto(field: HTMLInputElement, value: string): void {
   const setter = Object.getOwnPropertyDescriptor(
@@ -54,9 +47,7 @@ function typeInto(field: HTMLInputElement, value: string): void {
 
 describe('MemoryImportDialog — typing in Search notes redraws the list, not the dialog', () => {
   it('leaves the dialog alone while the search is typed, and filters the list', () => {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    root = openRoot().root;
     act(() => {
       root!.render(
         <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>

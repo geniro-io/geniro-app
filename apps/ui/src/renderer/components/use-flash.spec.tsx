@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { FLASH_WINDOW_MS, useFlash } from './use-flash';
 
 (
@@ -20,17 +21,15 @@ function Probe(): React.JSX.Element {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => root.render(<Probe />));
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
   vi.useRealTimers();
 });
+
+const openRoot = mountRoots();
 
 function shown(): string {
   return container.textContent ?? '';
@@ -73,6 +72,6 @@ describe('useFlash', () => {
     expect(vi.getTimerCount()).toBe(0);
     show('failed');
     expect(vi.getTimerCount()).toBe(0);
-    root = createRoot(container);
+    root = openRoot(container).root;
   });
 });

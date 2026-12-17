@@ -329,6 +329,9 @@ describe('FileViewerDialog — what is never shown, and pictures the image route
     expect(slot('file-viewer-picture-details')?.textContent).toContain(
       'outside the folders this card may read',
     );
+    const technical = slot('file-viewer-picture-details')?.className.split(' ');
+    expect(technical).toContain('wrap-anywhere');
+    expect(technical).not.toContain('break-all');
     expect(document.body.textContent).not.toContain('Not a text file');
     expect(button('Show in Finder')).toBeDefined();
     expect(read).not.toHaveBeenCalled();
@@ -391,10 +394,10 @@ describe('FileViewerDialog — what is never shown, and pictures the image route
         ),
       ),
     );
-    takesAFinger('Details', 'max-sm:min-h-touch', 'underline');
+    takesAFinger('Details', 'max-sm:pt-[14px]', 'underline');
     await press('Details');
-    takesAFinger('Hide details', 'max-sm:min-h-touch', 'underline');
-    takesAFinger('Copy details', 'max-sm:size-touch', 'size-5');
+    takesAFinger('Hide details', 'max-sm:pt-[14px]', 'underline');
+    takesAFinger('Copy details', 'max-sm:after:h-touch', 'size-5');
   });
 
   it('draws the Rendered and Source switch at the phone size on a phone only', async () => {

@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { ErrorDetails } from './error-details';
+import { CopyableDetails, DetailsToggle, ErrorDetails } from './error-details';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -36,5 +36,57 @@ describe('ErrorDetails', () => {
     expect(box?.className).toContain('overflow-auto');
     expect(box?.className).toContain('break-words');
     expect(box?.className).toContain('whitespace-pre-wrap');
+  });
+});
+
+describe('the presses behind a plain sentence take a finger on a phone', () => {
+  const reach = [
+    'max-sm:after:absolute',
+    'max-sm:after:h-touch',
+    'max-sm:after:min-w-touch',
+  ];
+
+  const textReach = [
+    'max-sm:pt-[14px]',
+    'max-sm:pb-[11px]',
+    'max-sm:-mt-[14px]',
+    'max-sm:-mb-[11px]',
+    'max-sm:px-[2px]',
+    'max-sm:-mx-[2px]',
+  ];
+
+  it('stretches Details and Hide details by padding the margin takes back, not by a box over their neighbours', () => {
+    act(() =>
+      root.render(
+        <p>
+          It failed. <DetailsToggle open={false} />
+        </p>,
+      ),
+    );
+    const toggle = container.querySelector('button');
+    expect(toggle?.className.split(' ')).toEqual(
+      expect.arrayContaining(textReach),
+    );
+    expect(toggle?.className.split(' ')).not.toContain('max-sm:after:absolute');
+    expect(toggle?.className.split(' ')).not.toContain('relative');
+
+    act(() =>
+      root.render(
+        <p>
+          It failed. <DetailsToggle open />
+        </p>,
+      ),
+    );
+    expect(container.querySelector('button')?.textContent).toBe('Hide details');
+    expect(container.querySelector('button')?.className.split(' ')).toEqual(
+      expect.arrayContaining(textReach),
+    );
+  });
+
+  it('stretches Copy details by an invisible box and keeps its desktop size', () => {
+    act(() => root.render(<CopyableDetails text="ECONNREFUSED" />));
+    const copy = container.querySelector('button[aria-label="Copy details"]');
+    expect(copy?.className.split(' ')).toEqual(expect.arrayContaining(reach));
+    expect(copy?.className.split(' ')).toContain('size-5');
   });
 });

@@ -381,8 +381,7 @@ function RefusedState({
             <CopyableDetails
               text={reason}
               slot={`${slot}-details`}
-              textClassName="text-left break-all"
-              copyClassName={DETAILS_COPY_CLASS}
+              textClassName="text-left wrap-anywhere"
             />
           </div>
         ) : undefined
@@ -390,7 +389,6 @@ function RefusedState({
       {sentence}{' '}
       <DetailsToggle
         open={open}
-        className={DETAILS_TOGGLE_CLASS}
         onClick={() => {
           setOpen(!open);
         }}
@@ -521,9 +519,6 @@ function FileBody({
 
 /** The header's actions wear the copy control's look, so Copy, Finder and the editor read as one row; a phone's take a finger. */
 const PANEL_ACTION_CLASS = 'text-muted-foreground max-sm:h-touch';
-const DETAILS_TOGGLE_CLASS =
-  'max-sm:inline-flex max-sm:min-h-touch max-sm:items-center max-sm:align-middle';
-const DETAILS_COPY_CLASS = 'max-sm:size-touch';
 
 /** Show in Finder and Open in text editor on the Mac; Copy path on a phone. */
 function FileActions({

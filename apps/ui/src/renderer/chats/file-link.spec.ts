@@ -4,6 +4,7 @@ import {
   fileKindOf,
   fileLinkOf,
   isPrefixedFileLink,
+  needsContentProbe,
   opensInApp,
 } from './file-link';
 
@@ -87,6 +88,33 @@ describe('opensInApp — by type', () => {
     '/r/node_modules',
   ])('shows %s in Finder', (path) => {
     expect(opensInApp({ path, intent: 'auto' })).toBe(false);
+  });
+});
+
+describe('needsContentProbe — a name with no extension', () => {
+  it.each([
+    '/etc/shells',
+    '/r/bin/foo',
+    '/home/me/.ssh/id_rsa',
+    '/r/node_modules',
+  ])('reads %s before choosing', (path) => {
+    expect(needsContentProbe({ path, intent: 'auto' })).toBe(true);
+  });
+
+  it.each(['/r/out/', '/r/Makefile', '/r/.env', '/r/a.md', '/r/a.qqq'])(
+    'leaves %s to its name',
+    (path) => {
+      expect(needsContentProbe({ path, intent: 'auto' })).toBe(false);
+    },
+  );
+
+  it('leaves a path the agent chose for to its prefix', () => {
+    expect(needsContentProbe({ path: '/etc/shells', intent: 'open' })).toBe(
+      false,
+    );
+    expect(needsContentProbe({ path: '/etc/shells', intent: 'reveal' })).toBe(
+      false,
+    );
   });
 });
 

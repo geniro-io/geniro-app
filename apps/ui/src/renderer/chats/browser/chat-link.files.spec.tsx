@@ -112,6 +112,40 @@ async function click(): Promise<boolean> {
   return notPrevented;
 }
 
+function rightClick(): boolean {
+  let notPrevented = true;
+  act(() => {
+    notPrevented = anchor().dispatchEvent(
+      new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+        clientX: 40,
+        clientY: 50,
+      }),
+    );
+  });
+  return notPrevented;
+}
+
+function menuLabels(): string[] {
+  return [...document.querySelectorAll('[role="option"]')].map(
+    (option) => option.textContent ?? '',
+  );
+}
+
+function chooseMenu(label: string): void {
+  const option = [
+    ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+  ].find((entry) => entry.textContent === label);
+  if (option === undefined) {
+    throw new Error(`no menu option "${label}"`);
+  }
+  act(() => {
+    option.click();
+  });
+}
+
 function viewer(): HTMLElement | null {
   return document.querySelector('[data-slot="file-viewer"]');
 }
@@ -176,6 +210,202 @@ describe('ChatLink — a file link in a chat or on a card', () => {
     expect(viewer()).not.toBeNull();
   });
 
+  it('reads a name with no extension first: a file opens in the viewer', async () => {
+    await render(<ChatLink href="/etc/shells">shells</ChatLink>);
+
+    expect(anchor().title).toBe('Open');
+    expect(
+      anchor()
+        .querySelector('[data-slot="file-link-icon"]')
+        ?.getAttribute('data-kind'),
+    ).toBe('unknown');
+    await click();
+
+    expect(read).toHaveBeenCalledWith('/etc/shells', {});
+    expect(viewer()).not.toBeNull();
+    expect(showInFinder).not.toHaveBeenCalled();
+  });
+
+  it('shows a name with no extension in Finder when it is a folder', async () => {
+    read.mockResolvedValueOnce({
+      path: '/repo/dist',
+      state: 'folder',
+      size: null,
+      text: null,
+      truncated: false,
+      confirmReason: null,
+      confirmToken: null,
+      limitBytes: 2 * 1024 * 1024,
+    });
+    await render(<ChatLink href="/repo/dist">dist</ChatLink>);
+    await click();
+
+    expect(showInFinder.mock.calls).toEqual([['/repo/dist']]);
+    expect(viewer()).toBeNull();
+  });
+
+  it('shows a name with no extension in Finder when it is a binary file', async () => {
+    read.mockResolvedValueOnce({
+      path: '/repo/bin/server',
+      state: 'binary',
+      size: 4096,
+      text: null,
+      truncated: false,
+      confirmReason: null,
+      confirmToken: null,
+      limitBytes: 2 * 1024 * 1024,
+    });
+    await render(<ChatLink href="/repo/bin/server">server</ChatLink>);
+    await click();
+
+    expect(showInFinder.mock.calls).toEqual([['/repo/bin/server']]);
+    expect(viewer()).toBeNull();
+  });
+
+  it('opens the viewer at once on a phone, where a path read first would be copied outside the tap', async () => {
+    remote.isRemote = true;
+    await render(<ChatLink href="/repo/dist">dist</ChatLink>);
+    expect(anchor().title).toBe('Open in Geniro');
+
+    act(() => {
+      anchor().dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }),
+      );
+    });
+
+    expect(viewer()).not.toBeNull();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(clipboard.writeClipboard).not.toHaveBeenCalled();
+  });
+
+  it('says so when the path cannot be copied on a phone', async () => {
+    remote.isRemote = true;
+    clipboard.writeClipboard.mockRejectedValueOnce(new Error('refused'));
+    await render(<ChatLink href="/repo/demo.mp4">demo</ChatLink>);
+    await click();
+
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      'Couldn’t copy the path',
+    );
+  });
+
+  it('opens a file with no extension in the viewer on a phone', async () => {
+    remote.isRemote = true;
+    await render(<ChatLink href="/etc/shells">shells</ChatLink>);
+    await click();
+
+    expect(viewer()).not.toBeNull();
+    expect(clipboard.writeClipboard).not.toHaveBeenCalled();
+  });
+
+  it('falls back to Finder when the path cannot be read at all', async () => {
+    read.mockRejectedValueOnce(new Error('daemon down'));
+    await render(<ChatLink href="/repo/dist">dist</ChatLink>);
+    await click();
+
+    expect(showInFinder.mock.calls).toEqual([['/repo/dist']]);
+    expect(viewer()).toBeNull();
+  });
+
+  it('does not read a path the agent already chose for, or one that ends in a slash', async () => {
+    await render(<ChatLink href="reveal:/etc/shells">shells</ChatLink>);
+    await click();
+    expect(read).not.toHaveBeenCalled();
+    expect(showInFinder.mock.calls).toEqual([['/etc/shells']]);
+
+    await render(<ChatLink href="/repo/out/">out</ChatLink>);
+    await click();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('offers where to open on a right-click, whatever the click would do', async () => {
+    await render(<ChatLink href="/repo/notes.md">notes</ChatLink>);
+
+    expect(rightClick()).toBe(false);
+    expect(menuLabels()).toEqual([
+      'Open in Geniro',
+      'Show in Finder',
+      'Copy path',
+    ]);
+    expect(viewer()).toBeNull();
+    expect(showInFinder).not.toHaveBeenCalled();
+  });
+
+  it('opens the viewer from the menu, for a folder too, without reading the path first', async () => {
+    await render(<ChatLink href="/repo/dist">dist</ChatLink>);
+
+    rightClick();
+    chooseMenu('Open in Geniro');
+
+    expect(viewer()).not.toBeNull();
+    expect(showInFinder).not.toHaveBeenCalled();
+    expect(menuLabels()).toEqual([]);
+  });
+
+  it('shows the file in Finder from the menu, a text file included', async () => {
+    await render(<ChatLink href="/repo/notes.md">notes</ChatLink>);
+
+    rightClick();
+    chooseMenu('Show in Finder');
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(showInFinder.mock.calls).toEqual([['/repo/notes.md']]);
+    expect(viewer()).toBeNull();
+  });
+
+  it('copies the path from the menu', async () => {
+    await render(<ChatLink href="/repo/demo.mp4">demo</ChatLink>);
+
+    rightClick();
+    chooseMenu('Copy path');
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(clipboard.writeClipboard).toHaveBeenCalledWith('/repo/demo.mp4');
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      'Path copied',
+    );
+  });
+
+  it('keeps the question for a file that may hold a secret: the menu only opens the viewer', async () => {
+    read.mockResolvedValue({
+      path: '/home/me/.ssh/id_rsa',
+      state: 'confirm',
+      size: 1700,
+      text: null,
+      truncated: false,
+      confirmReason: 'sensitive',
+      confirmToken: 'token',
+      limitBytes: 2 * 1024 * 1024,
+    });
+    await render(<ChatLink href="/home/me/.ssh/id_rsa">key</ChatLink>);
+
+    rightClick();
+    chooseMenu('Open in Geniro');
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(
+      document.querySelector('[data-slot="file-viewer-confirm"]'),
+    ).not.toBeNull();
+  });
+
+  it('offers no Finder on a phone, where it is out of reach', async () => {
+    remote.isRemote = true;
+    await render(<ChatLink href="/repo/notes.md">notes</ChatLink>);
+
+    rightClick();
+
+    expect(menuLabels()).toEqual(['Open in Geniro', 'Copy path']);
+  });
+
   it('keeps showing the path in Finder where nothing reads files (the knowledge pages)', async () => {
     await render(<ChatLink href="open:/repo/notes.md">notes</ChatLink>, false);
 
@@ -199,15 +429,20 @@ describe('MarkdownContent — a prefixed file link', () => {
     expect(hrefs).toEqual(['open:/tmp/my%20run/a.log', 'reveal:/tmp/clip.mp4']);
   });
 
-  it('still blanks a script address', async () => {
+  it('still blanks a script address, and draws it as a link that opens nothing', async () => {
     await render(<MarkdownContent content="[x](javascript:alert(1))" />);
 
-    expect(container.querySelector('a')?.getAttribute('href')).toBe('');
+    const link = container.querySelector('a');
+    expect(link?.hasAttribute('href')).toBe(false);
+    expect(link?.hasAttribute('target')).toBe(false);
+    expect(link?.hasAttribute('rel')).toBe(false);
   });
 
-  it('blanks a prefix before a host, which names no file', async () => {
+  it('blanks a prefix before a host, which names no file, and opens no tab for it', async () => {
     await render(<MarkdownContent content="[x](open://evil.example/a)" />);
 
-    expect(container.querySelector('a')?.getAttribute('href')).toBe('');
+    const link = container.querySelector('a');
+    expect(link?.hasAttribute('href')).toBe(false);
+    expect(link?.hasAttribute('target')).toBe(false);
   });
 });

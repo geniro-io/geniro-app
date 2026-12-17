@@ -142,6 +142,9 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
+          # No pnpm in this job: without this, setup-node reads `packageManager`
+          # and tries to cache pnpm's store, failing on the missing executable.
+          package-manager-cache: false
 
       - name: A new release note since the last stable
         run: |

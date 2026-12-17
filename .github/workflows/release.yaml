@@ -153,6 +153,9 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
+          # No pnpm in this job: without this, setup-node reads `packageManager`
+          # and tries to cache pnpm's store, failing on the missing executable.
+          package-manager-cache: false
 
       # The body is the text the app shows: a stable's release note with its
       # changes folded by kind, a beta's own changes. Read from git tags, so
@@ -529,6 +532,9 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
+          # No pnpm in this job: without this, setup-node reads `packageManager`
+          # and tries to cache pnpm's store, failing on the missing executable.
+          package-manager-cache: false
 
       - name: Delete older beta releases
         env:

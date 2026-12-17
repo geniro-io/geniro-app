@@ -78,6 +78,7 @@ import { AgentVocabularyService } from './services/agent-vocabulary.service';
 import { AnalysisBroker } from './services/analysis.broker';
 import { AnalysisReportsService } from './services/analysis-reports.service';
 import { ApprovalRegistry } from './services/approval-registry';
+import { AutopilotSlotHolds } from './services/autopilot-slot-holds.service';
 import { ArchiveLessonsRegistry } from './services/archive-lessons.registry';
 import { ArtifactBroker } from './services/artifact.broker';
 import { ArtifactPageService } from './services/artifact-page.service';
@@ -422,6 +423,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     RunNoticeWriter,
     WriteFailureNotices,
     RunLiveWork,
+    AutopilotSlotHolds,
     ArtifactPageService,
     PlanBroker,
     NotifyBroker,

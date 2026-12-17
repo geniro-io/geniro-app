@@ -4,7 +4,7 @@ import { NotFoundException } from '@packages/common';
 
 import { environment } from '../../../environments';
 import { ItemDao } from '../../agents/dao/item.dao';
-import { RunDao } from '../../agents/dao/run.dao';
+import { type QueueRunFacts, RunDao } from '../../agents/dao/run.dao';
 import { librarySlugOf } from '../../agents/utils/run-kind';
 import type { Run } from '../../runs/entity/run.entity';
 import { isTerminalRunStatus } from '../../runs/runs.types';
@@ -37,6 +37,8 @@ import { taskIdentifier } from '../utils/project-key';
  */
 @Injectable()
 export class ProjectQueueService {
+  private holdsSlotBetweenTurns: (runId: string) => boolean = () => false;
+
   constructor(
     private readonly em: EntityManager,
     private readonly projectDao: ProjectDao,
@@ -44,6 +46,16 @@ export class ProjectQueueService {
     private readonly runDao: RunDao,
     private readonly itemDao: ItemDao,
   ) {}
+
+  /**
+   * What says a run whose turn ended still holds its card's slot: a card of
+   * it waits on the user, or work it left running (a monitor, a background
+   * command or sub-agent) is still out. Installed by `v1/agents`, which this
+   * module may not import.
+   */
+  useSlotHoldsBetweenTurns(reader: (runId: string) => boolean): void {
+    this.holdsSlotBetweenTurns = reader;
+  }
 
   async readRaw(projectId: string): Promise<ProjectQueueRaw> {
     const em = this.em.fork();
@@ -170,11 +182,15 @@ export class ProjectQueueService {
       return { active: [], stopped: [], finished: [], attached: new Map() };
     }
     const runs = await this.runDao.queueFactsOf([...byRunId.keys()], em);
-    const live = runs.filter((run) => !isTerminalRunStatus(run.status));
+    const holding = runs.filter((run) => {
+      const task = byRunId.get(run.id);
+      return task !== undefined && this.holdsSlot(run, task);
+    });
     const lastGivenWork = await this.itemDao.lastUserMessageAt(
-      live.map((run) => run.id),
+      holding.map((run) => run.id),
       em,
     );
+    const holdingIds = new Set(holding.map((run) => run.id));
     const active: RawActiveTask[] = [];
     const stopped: string[] = [];
     const finished: string[] = [];
@@ -194,13 +210,7 @@ export class ProjectQueueService {
       if (run.status === 'completed') {
         finished.push(taskId);
       }
-      // An archived run holds no slot, whatever its status: a pending one
-      // would otherwise hold it for good.
-      if (isTerminalRunStatus(run.status) || run.archivedAt !== null) {
-        continue;
-      }
-      // An attached thread that has never had a turn is not working the card.
-      if (run.status === 'pending' && isRunAttached(task, false)) {
+      if (!holdingIds.has(run.id)) {
         continue;
       }
       // The RUN's own kind, not the card's: the card may have been re-pointed
@@ -218,6 +228,30 @@ export class ProjectQueueService {
     }
     const attached = await this.attachedRows(attachedRunIds, byRunId, em);
     return { active, stopped, finished, attached };
+  }
+
+  /**
+   * Whether a card's run takes one of the project's slots. An archived run
+   * holds none, whatever its status: a pending one would otherwise hold it for
+   * good; nor does an attached thread that has never had a turn. A run whose
+   * turn ended keeps the slot while it waits on the user or its work is still
+   * out, until its card reaches a column that hands the slot back.
+   */
+  private holdsSlot(
+    run: QueueRunFacts,
+    task: Task,
+  ): boolean {
+    if (run.archivedAt !== null) {
+      return false;
+    }
+    if (!isTerminalRunStatus(run.status)) {
+      return !(run.status === 'pending' && isRunAttached(task, false));
+    }
+    return (
+      run.status === 'completed' &&
+      !SLOT_RELEASING_STATUSES.has(task.status) &&
+      this.holdsSlotBetweenTurns(run.id)
+    );
   }
 
   /** The attached cards' threads whole: `mayAsk` reads their team copy, and no other card's run needs more than its facts. */
@@ -250,6 +284,12 @@ export class ProjectQueueService {
     return project;
   }
 }
+
+const SLOT_RELEASING_STATUSES: ReadonlySet<TaskStatus> = new Set<TaskStatus>([
+  'in_review',
+  'done',
+  'failed',
+]);
 
 function countByStatus(
   tasks: readonly { status: TaskStatus }[],

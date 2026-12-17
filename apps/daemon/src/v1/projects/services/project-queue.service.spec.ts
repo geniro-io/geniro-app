@@ -223,6 +223,98 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
     expect(queue.handOutWork).toBe(true);
   });
 
+  describe('a run whose turn ended', () => {
+    let held: Set<string>;
+
+    beforeEach(() => {
+      held = new Set();
+      service.useSlotHoldsBetweenTurns((runId) => held.has(runId));
+    });
+
+    async function fillThreeSlots(
+      teamId: string | null,
+    ): Promise<{ runs: Run[]; tasks: Task[] }> {
+      await arm({ autopilotMaxConcurrent: 3 });
+      const runs: Run[] = [];
+      const tasks: Task[] = [];
+      for (const [index, title] of ['one', 'two', 'three'].entries()) {
+        const run = await addRun('running', teamId === null ? 'claude' : null);
+        run.teamId = teamId;
+        await em.flush();
+        tasks.push(await addTask(title, 'in_progress', index, run.id));
+        runs.push(run);
+      }
+      await addTask('fourth', 'todo', 0);
+      return { runs, tasks };
+    }
+
+    it.each([
+      ['a chat', null],
+      ['a team run', 'dev-team'],
+    ])(
+      'keeps the slot of %s waiting on the user, and gives it back once answered and finished',
+      async (_kind, teamId) => {
+        const {
+          runs: [asking],
+        } = await fillThreeSlots(teamId);
+        asking.status = 'completed';
+        await em.flush();
+        held.add(asking.id);
+
+        const waiting = await service.readRaw(projectId);
+
+        expect(waiting.running).toBe(3);
+        expect(waiting.active.map((active) => active.runId)).toContain(
+          asking.id,
+        );
+        expect(waiting.freeSlots).toBe(0);
+        expect(waiting.handOutWork).toBe(false);
+
+        held.delete(asking.id);
+
+        const answered = await service.readRaw(projectId);
+
+        expect(answered.running).toBe(2);
+        expect(answered.freeSlots).toBe(1);
+        expect(answered.handOutWork).toBe(true);
+      },
+    );
+
+    it('gives the slot back once its card reaches a column that releases it, work still out', async () => {
+      const {
+        runs: [left],
+        tasks: [task],
+      } = await fillThreeSlots(null);
+      left.status = 'completed';
+      await em.flush();
+      held.add(left.id);
+      for (const status of ['in_review', 'done', 'failed'] as const) {
+        task.status = status;
+        await em.flush();
+
+        const queue = await service.readRaw(projectId);
+
+        expect(queue.running).toBe(2);
+      }
+    });
+
+    it('holds no slot when it failed, was stopped or was archived, whatever is held', async () => {
+      const {
+        runs: [failed, stopped, archived],
+      } = await fillThreeSlots(null);
+      failed.status = 'failed';
+      stopped.status = 'cancelled';
+      archived.status = 'completed';
+      archived.archivedAt = new Date();
+      await em.flush();
+      held.add(failed.id).add(stopped.id).add(archived.id);
+
+      const queue = await service.readRaw(projectId);
+
+      expect(queue.running).toBe(0);
+    });
+  });
+
   describe('the cards that are actually working', () => {
     it('names each one, its run, the CLI running it and the thread it is', async () => {
       await arm({ taskKey: 'WEB' });

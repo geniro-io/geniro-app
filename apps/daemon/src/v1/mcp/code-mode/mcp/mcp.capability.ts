@@ -286,23 +286,24 @@ export class McpCapability implements ScriptCapability {
       sendsLater: true,
       run: async (scope, sent) => {
         let mayHaveRun = false;
+        let unsettled = false;
+        let result: CallToolResult;
         try {
-          return await this.on(caller, server, scope, async (client) => {
-            const value = toolValue(
-              await callRegistryTool(
-                client,
-                { name: tool, arguments: args },
-                {
-                  signal: scope.signal,
-                  onSend: sent,
-                  onUnsettled: () => {
-                    mayHaveRun = true;
-                  },
+          result = await this.on(caller, server, scope, async (client) => {
+            const answer = await callRegistryTool(
+              client,
+              { name: tool, arguments: args },
+              {
+                signal: scope.signal,
+                onSend: sent,
+                onUnsettled: () => {
+                  mayHaveRun = true;
+                  unsettled = true;
                 },
-              ),
+              },
             );
             mayHaveRun = true;
-            return value;
+            return answer;
           });
         } catch (err) {
           if (mayHaveRun && err instanceof ScriptCapabilityError) {
@@ -310,6 +311,7 @@ export class McpCapability implements ScriptCapability {
           }
           throw err;
         }
+        return toolValue(result, unsettled ? 'unknown' : 'failed');
       },
     };
   }
@@ -339,13 +341,13 @@ export class McpCapability implements ScriptCapability {
     };
   }
 
-  private async on(
+  private async on<T>(
     caller: ScriptCapabilityCaller,
     server: string,
     scope: ScriptCallScope,
-    work: Work,
-  ): Promise<unknown> {
-    let served: { value: unknown } | null;
+    work: (client: Client) => Promise<T>,
+  ): Promise<T> {
+    let served: { value: T } | null;
     try {
       served = await this.gateway.use(
         caller.runId,
@@ -381,13 +383,16 @@ function notOffered(servers: readonly string[], name: string): string {
   return `${name} is not one of this agent's Geniro MCP servers: ${servers.join(', ')}`;
 }
 
-/** What a script gets back from a tool: its structured result, else its text; an error result throws. */
-function toolValue(result: CallToolResult): unknown {
+/** What a script gets back from a tool: its structured result, else its text; an error result throws with `outcome`. */
+function toolValue(
+  result: CallToolResult,
+  outcome: ScriptCapabilityError['outcome'],
+): unknown {
   const text = result.content
     .map((part) => (part.type === 'text' ? part.text : `[${part.type}]`))
     .join('\n');
   if (result.isError === true) {
-    throw new ScriptCapabilityError(text || 'the tool failed');
+    throw new ScriptCapabilityError(text || 'the tool failed', outcome);
   }
   return result.structuredContent ?? text;
 }

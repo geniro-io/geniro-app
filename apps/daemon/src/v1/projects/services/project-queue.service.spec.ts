@@ -231,21 +231,29 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
       service.useSlotHoldsBetweenTurns((runId) => held.has(runId));
     });
 
+    async function working(
+      teamId: string | null,
+      title: string,
+      position: number,
+    ): Promise<{ run: Run; task: Task }> {
+      const run = await addRun('running', teamId === null ? 'claude' : null);
+      run.teamId = teamId;
+      await em.flush();
+      return { run, task: await addTask(title, 'in_progress', position, run.id) };
+    }
+
     async function fillThreeSlots(
       teamId: string | null,
-    ): Promise<{ runs: Run[]; tasks: Task[] }> {
+    ): Promise<{ runs: [Run, Run, Run]; tasks: [Task, Task, Task] }> {
       await arm({ autopilotMaxConcurrent: 3 });
-      const runs: Run[] = [];
-      const tasks: Task[] = [];
-      for (const [index, title] of ['one', 'two', 'three'].entries()) {
-        const run = await addRun('running', teamId === null ? 'claude' : null);
-        run.teamId = teamId;
-        await em.flush();
-        tasks.push(await addTask(title, 'in_progress', index, run.id));
-        runs.push(run);
-      }
+      const one = await working(teamId, 'one', 0);
+      const two = await working(teamId, 'two', 1);
+      const three = await working(teamId, 'three', 2);
       await addTask('fourth', 'todo', 0);
-      return { runs, tasks };
+      return {
+        runs: [one.run, two.run, three.run],
+        tasks: [one.task, two.task, three.task],
+      };
     }
 
     it.each([

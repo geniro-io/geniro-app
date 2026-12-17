@@ -35,6 +35,7 @@ describe('AutopilotSlotHolds', () => {
       input: {},
       question: true,
       deferred: true,
+      respond: () => true,
     });
 
     expect(installed()?.('run-1')).toBe(true);

@@ -270,7 +270,7 @@ describe('useReviewComments — sending the outdated drafts', () => {
       await seen!.send('note');
     });
 
-    const calls = api.sendChatReview.mock.calls as unknown as [
+    const calls = vi.mocked(api.sendChatReview).mock.calls as unknown as [
       { sendReviewDto: Record<string, unknown> },
     ][];
     const dtos = calls.map(([request]) => request.sendReviewDto);

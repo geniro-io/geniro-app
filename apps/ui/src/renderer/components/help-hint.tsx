@@ -1,10 +1,14 @@
 import { HelpCircle } from 'lucide-react';
 
 import { HINT_PANEL_CLASS, HoverPopover } from './hover-popover';
+import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
+import { cn } from './ui/utils';
 
 /**
  * A "?" beside a setting or a button, with the longer explanation behind it:
- * shown on hover or keyboard focus, pinned by a press.
+ * shown on hover or keyboard focus, pinned by a press. Below `sm` an invisible
+ * 40px box stretches its press target, so the glyph and the line around it
+ * keep their size.
  */
 export function HelpHint({
   subject,
@@ -25,7 +29,10 @@ export function HelpHint({
       panelLabel={subject}
       side="bottom"
       align={align}
-      triggerClassName="text-hint transition-colors duration-fast ease-standard is-hover:text-foreground"
+      triggerClassName={cn(
+        PHONE_TOUCH_REACH_CLASS,
+        'text-hint transition-colors duration-fast ease-standard is-hover:text-foreground',
+      )}
       panelClassName={HINT_PANEL_CLASS}
       trigger={
         <HelpCircle aria-hidden="true" className="size-[14px] shrink-0" />

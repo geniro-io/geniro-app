@@ -243,21 +243,86 @@ describe('ARTIFACT_PALETTE_SCRIPT on custom properties and translucent fills', (
     ).toContain('--geniro-subtle');
   });
 
-  it('leaves the text on a kept dark veil as written, on the veil itself and on what stands in it', () => {
+  it.each(['#ffffff', '#f3f4f6', '#faf6ec'])(
+    'keeps a black veil of every weight translucent over a %s page',
+    (ground) => {
+      const alphas = ['.3', '.4', '.45', '.75'];
+      const sheet = page(
+        `body { background: ${ground}; } ${alphas.map((a) => `.v${a.slice(1)} { background: rgba(0,0,0,${a}); }`).join(' ')}`,
+        alphas.map((a) => `<div class="v${a.slice(1)}"></div>`).join(''),
+      );
+      run();
+
+      for (const alpha of alphas) {
+        expect(
+          ruleOf(sheet, `.v${alpha.slice(1)}`).getPropertyValue(
+            'background-color',
+          ),
+        ).toBe(`rgba(0, 0, 0, ${alpha.startsWith('.') ? `0${alpha}` : alpha})`);
+      }
+    },
+  );
+
+  it.each(['#ffffff', '#f3f4f6'])(
+    'leaves the text on a kept dark veil as written over a %s page, on the veil itself and on what stands in it',
+    (ground) => {
+      const sheet = page(
+        `body { background: ${ground}; color: #111111; } .tip { background: rgba(0,0,0,.75); color: #ffffff; } .tip b { color: #fde68a; }`,
+        '<div class="tip">a <b>b</b></div>',
+      );
+      run();
+
+      expect(ruleOf(sheet, '.tip').getPropertyValue('background-color')).toBe(
+        'rgba(0, 0, 0, 0.75)',
+      );
+      expect(ruleOf(sheet, '.tip').getPropertyValue('color')).toBe(
+        'rgb(255, 255, 255)',
+      );
+      expect(ruleOf(sheet, '.tip b').getPropertyValue('color')).toBe(
+        'rgb(253, 230, 138)',
+      );
+    },
+  );
+
+  it.each(['#0f172a', '#111111'])(
+    'keeps a black veil with no text on it over a dark %s page, and maps a dark panel that holds text, whose light text would vanish on a light theme',
+    (ground) => {
+      const sheet = page(
+        `body { background: ${ground}; color: #e2e8f0; } .scrim { background: rgba(0,0,0,.45); } .heavy { background: rgba(0,0,0,.6); } .panel { background: rgba(0,0,0,.3); color: #e2e8f0; }`,
+        '<div class="scrim"></div><div class="heavy"></div><div class="panel">code</div>',
+      );
+      run();
+
+      expect(ruleOf(sheet, '.scrim').getPropertyValue('background-color')).toBe(
+        'rgba(0, 0, 0, 0.45)',
+      );
+      expect(ruleOf(sheet, '.heavy').getPropertyValue('background-color')).toBe(
+        'rgba(0, 0, 0, 0.6)',
+      );
+      expect(
+        ruleOf(sheet, '.panel').getPropertyValue('background-color'),
+      ).toMatch(/^(transparent|var\(--geniro-(surface|subtle), )/);
+      expect(ruleOf(sheet, '.panel').getPropertyValue('color')).toMatch(
+        /^var\(--geniro-(fg|muted), /,
+      );
+    },
+  );
+
+  it('keeps the veil that wraps a dialog on a dark page, where the text stands on the dialog and not on the veil', () => {
     const sheet = page(
-      'body { background: #ffffff; color: #111111; } .tip { background: rgba(0,0,0,.75); color: #ffffff; } .tip b { color: #fde68a; }',
-      '<div class="tip">a <b>b</b></div>',
+      'body { background: #0f172a; color: #e2e8f0; } .overlay { background: rgba(0,0,0,.5); } .modal { background: #1e293b; color: #ffffff; }',
+      '<div class="overlay"><div class="modal">Sure?</div></div>',
     );
     run();
 
-    expect(ruleOf(sheet, '.tip').getPropertyValue('background-color')).toBe(
-      'rgba(0, 0, 0, 0.75)',
+    expect(ruleOf(sheet, '.overlay').getPropertyValue('background-color')).toBe(
+      'rgba(0, 0, 0, 0.5)',
     );
-    expect(ruleOf(sheet, '.tip').getPropertyValue('color')).toBe(
-      'rgb(255, 255, 255)',
-    );
-    expect(ruleOf(sheet, '.tip b').getPropertyValue('color')).toBe(
-      'rgb(253, 230, 138)',
+    expect(
+      ruleOf(sheet, '.modal').getPropertyValue('background-color'),
+    ).toMatch(/^var\(--geniro-(surface|subtle), /);
+    expect(ruleOf(sheet, '.modal').getPropertyValue('color')).toMatch(
+      /^var\(--geniro-fg, /,
     );
   });
 

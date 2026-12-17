@@ -77,6 +77,10 @@ import {
 import { RetryContext } from './retry-context';
 import { RowsShownOnCardsContext } from './rows-shown-on-cards';
 import { type RunOutcomes, RunOutcomesContext } from './run-outcome';
+import {
+  type RunningMonitors,
+  RunningMonitorsContext,
+} from './running-monitors-context';
 import { RunStagesContext } from './stage-change-row';
 import { type StartFailures, StartFailuresContext } from './start-failures';
 import {
@@ -238,6 +242,7 @@ export function ChatProviders({
   threadStartReader = null,
   threadContext = null,
   surfaceHost = null,
+  runningMonitors = null,
   children,
 }: {
   /**
@@ -362,6 +367,8 @@ export function ChatProviders({
   threadContext?: ThreadContextReader | null;
   /** The open run's agent cards and how they reach the daemon — see `SurfaceHostContext`. */
   surfaceHost?: SurfaceHost | null;
+  /** The monitors the daemon lists running — see `RunningMonitorsContext`. */
+  runningMonitors?: RunningMonitors | null;
   children: React.ReactNode;
 }): React.JSX.Element {
   const liveDelegates = useLiveDelegates(liveText);
@@ -437,9 +444,14 @@ export function ChatProviders({
                                                                         value={
                                                                           folderTrust
                                                                         }>
-                                                                        {
-                                                                          children
-                                                                        }
+                                                                        <RunningMonitorsContext.Provider
+                                                                          value={
+                                                                            runningMonitors
+                                                                          }>
+                                                                          {
+                                                                            children
+                                                                          }
+                                                                        </RunningMonitorsContext.Provider>
                                                                       </FolderTrustContext.Provider>
                                                                     </RecommendationsMeasureContext.Provider>
                                                                   </RecommendationsKeepContext.Provider>

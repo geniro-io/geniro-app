@@ -704,6 +704,64 @@ describe('the latest steps of a working call', () => {
     expect(run?.textContent).toBe(compactStepText(command));
   });
 
+  it('keeps the folders beside a file, so two index.ts reads read apart', async () => {
+    const paths = ['alpha', 'beta'].map(
+      (feature) => `/Users/dev/acme/apps/web/src/features/${feature}/index.ts`,
+    );
+    const { host } = hostWith(
+      paths.map((path, index) =>
+        inCall(
+          item(
+            'tool_call',
+            {
+              id: `t${index}`,
+              name: 'Read',
+              input: { file_path: path },
+              callId: 'c1',
+            },
+            'tess',
+          ),
+        ),
+      ),
+    );
+    await openWith(host);
+
+    const drawn = [
+      ...container.querySelectorAll('[data-slot="call-step-text"]'),
+    ].map((step) => [
+      step.textContent,
+      step.querySelector('[data-slot="path-text"]')?.getAttribute('data-full'),
+    ]);
+    expect(drawn).toEqual(paths.map((path) => [`Read${path}`, path]));
+    // Baseline alignment would hang the verb above the path's own block.
+    expect(
+      container.querySelector('[data-slot="call-step-text"]')?.className,
+    ).toContain('items-center');
+  });
+
+  it('shows the file of a patch that names it only as its location', async () => {
+    const path = '/Users/dev/acme/apps/web/src/features/alpha/index.ts';
+    const { host } = hostWith([
+      inCall(
+        item(
+          'tool_call',
+          {
+            id: 't1',
+            name: 'apply_patch',
+            input: { paths: [path] },
+            locations: [{ path, line: null }],
+            callId: 'c1',
+          },
+          'tess',
+        ),
+      ),
+    ]);
+    await openWith(host);
+
+    const step = container.querySelector('[data-slot="call-step-text"]');
+    expect(step?.textContent).toBe(`apply_patch${path}`);
+  });
+
   it('keeps each step on one line cut with an ellipsis, never wrapping or fading', async () => {
     const { host } = hostWith([
       inCall(

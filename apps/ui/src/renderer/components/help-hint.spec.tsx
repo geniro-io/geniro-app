@@ -45,13 +45,17 @@ describe('HelpHint on a phone', () => {
       root.render(
         <div className="flex items-center gap-2">
           <span>Agents kept running</span>
-          <HelpHint subject="Agents kept running">How many stay loaded.</HelpHint>
+          <HelpHint subject="Agents kept running">
+            How many stay loaded.
+          </HelpHint>
         </div>,
       ),
     );
     const button = trigger('Agents kept running');
     expect(button.className.split(' ')).toEqual(expect.arrayContaining(reach));
-    expect(button.className).not.toMatch(/(^| )(p[xytblr]?|m[xytblr]?|size|h|w|min-h|min-w)-/);
+    expect(button.className).not.toMatch(
+      /(^| )(p[xytblr]?|m[xytblr]?|size|h|w|min-h|min-w)-/,
+    );
     const glyph = button.querySelector('svg');
     expect(glyph?.getAttribute('class')).toContain('size-[14px]');
   });
@@ -62,7 +66,9 @@ describe('HelpHint on a phone', () => {
         <div>
           <SettingsGroup title="Runs on" help="Tried in order.">
             <SettingsPanel>
-              <SettingsPanelRow label="Idle minutes" hint="How long a CLI is kept.">
+              <SettingsPanelRow
+                label="Idle minutes"
+                hint="How long a CLI is kept.">
                 <span>60</span>
               </SettingsPanelRow>
             </SettingsPanel>
@@ -90,6 +96,8 @@ describe('HelpHint on a phone', () => {
       document.body.querySelector('[data-slot="popover-panel"]')?.textContent,
     ).toContain('Where the agent works.');
     act(() => button.click());
-    expect(document.body.querySelector('[data-slot="popover-panel"]')).toBeNull();
+    expect(
+      document.body.querySelector('[data-slot="popover-panel"]'),
+    ).toBeNull();
   });
 });

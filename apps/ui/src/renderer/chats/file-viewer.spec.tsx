@@ -394,9 +394,9 @@ describe('FileViewerDialog — what is never shown, and pictures the image route
         ),
       ),
     );
-    takesAFinger('Details', 'max-sm:py-[11px]', 'underline');
+    takesAFinger('Details', 'max-sm:pt-[14px]', 'underline');
     await press('Details');
-    takesAFinger('Hide details', 'max-sm:py-[11px]', 'underline');
+    takesAFinger('Hide details', 'max-sm:pt-[14px]', 'underline');
     takesAFinger('Copy details', 'max-sm:after:h-touch', 'size-5');
   });
 

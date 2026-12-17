@@ -8,4 +8,4 @@ export const PHONE_TOUCH_REACH_CLASS =
 
 /** On a phone a press inside a sentence reaches 40px by padding that a negative margin takes back, so the line keeps its height and a press standing after it still lies above it. */
 export const PHONE_TEXT_REACH_CLASS =
-  'max-sm:-mx-[2px] max-sm:-my-[11px] max-sm:px-[2px] max-sm:py-[11px]';
+  'max-sm:-mx-[2px] max-sm:-mt-[14px] max-sm:-mb-[11px] max-sm:px-[2px] max-sm:pt-[14px] max-sm:pb-[11px]';

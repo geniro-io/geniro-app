@@ -32,6 +32,7 @@ import type { PolledSpendService } from '../../v1/agents/services/polled-spend.s
 import type { RunKindRowsCache } from '../../v1/agents/services/run-kind-rows.cache';
 import { ThreadAnswerService } from '../../v1/agents/services/thread-answer.service';
 import { foldActions } from '../../v1/agents/utils/action-fold';
+import { checkArtifactMarkup } from '../../v1/agents/utils/artifact-markup-check';
 import { readPendingQuestion } from '../../v1/agents/utils/pending-question';
 import { parseRecommendationsPayload } from '../../v1/agents/utils/recommendations-card';
 import { readRunOutcomes } from '../../v1/agents/utils/run-outcomes';
@@ -1553,7 +1554,7 @@ describe('StandScenariosSeeder', () => {
   });
 
   describe('artifact-looks', () => {
-    it('publishes one content in three looks and the journal again as a prototype, each page on disk with its kind', async () => {
+    it('publishes one content in three looks, the journal again as a prototype and three component pages, each on disk with its kind and format', async () => {
       await seed(['artifact-looks']);
       const rows = (await itemsOf(ARTIFACT_LOOKS_RUN_ID))
         .filter((row) => row.kind === 'show_artifact')
@@ -1566,6 +1567,9 @@ describe('StandScenariosSeeder', () => {
         ['looks-neon', 'report'],
         ['looks-tailwind', 'report'],
         ['looks-prototype', 'prototype'],
+        ['components-catalog', 'report'],
+        ['components-empty', 'report'],
+        ['components-release', 'acceptance'],
       ]);
       for (const row of rows) {
         const page = join(
@@ -1574,10 +1578,19 @@ describe('StandScenariosSeeder', () => {
           ARTIFACT_LOOKS_RUN_ID,
           row.artifactId,
         );
-        expect(readFileSync(join(page, 'v1.html'), 'utf8')).toContain('<body');
-        expect(
-          JSON.parse(readFileSync(join(page, 'meta.json'), 'utf8')),
-        ).toMatchObject({ version: 1, kind: row.kind });
+        const html = readFileSync(join(page, 'v1.html'), 'utf8');
+        expect(html).toContain('<body');
+        const meta = JSON.parse(
+          readFileSync(join(page, 'meta.json'), 'utf8'),
+        ) as { formatFrom?: number };
+        expect(meta).toMatchObject({ version: 1, kind: row.kind });
+        const components = row.artifactId.startsWith('components-');
+        expect(meta.formatFrom).toBe(components ? 1 : undefined);
+        if (components) {
+          expect(checkArtifactMarkup(html).warnings, row.artifactId).toEqual(
+            [],
+          );
+        }
       }
     });
   });

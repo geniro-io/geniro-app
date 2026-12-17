@@ -28,12 +28,14 @@ import {
   type ArtifactPatch,
   type HostArtifact,
   type HostArtifactFields,
+  type HostArtifactOutcome,
   type HostArtifactRow,
   type HostToolFailure,
   type KeptArtifactAnswers,
   MAX_ARTIFACT_ANSWERS_BYTES,
   MAX_ARTIFACT_HTML_BYTES,
   MAX_ARTIFACT_ID_LENGTH,
+  type PublishedArtifactMarkup,
 } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { RunDao } from '../dao/run.dao';
@@ -59,6 +61,7 @@ import {
   megabytes,
   readArtifactImage,
 } from '../utils/artifact-image-policy';
+import { checkArtifactMarkup } from '../utils/artifact-markup-check';
 import {
   copyPageMedia,
   type MediaBase,
@@ -68,6 +71,7 @@ import {
   withStoredMedia,
 } from '../utils/artifact-page-media';
 import { readArtifactRow } from '../utils/artifact-row';
+import type { ArtifactFormat } from '../utils/artifact-runtime';
 import { fsErrorCode } from '../utils/fs-error-code';
 import { localMediaRoots, systemMediaRoots } from '../utils/local-media-roots';
 
@@ -97,6 +101,21 @@ export interface StoredArtifact {
   key: string;
   /** The page's kind: the one this publish named, else the one its previous version kept. */
   kind: ArtifactKind | null;
+  /** What the markup check found, for a version of the component format; null for a legacy one. */
+  markup: PublishedArtifactMarkup | null;
+}
+
+/** What a stored page tells the agent that published it. */
+export function publishedOutcomeOf(
+  stored: StoredArtifact,
+): HostArtifactOutcome {
+  return {
+    status: 'published',
+    artifactId: stored.artifactId,
+    version: stored.version,
+    title: stored.title,
+    ...(stored.markup === null ? {} : { markup: stored.markup }),
+  };
 }
 
 /** The transcript row that announces a stored page. */
@@ -132,6 +151,12 @@ interface ArtifactMeta {
   key: string;
   version: number;
   kind?: ArtifactKind;
+  /**
+   * The first version published as a whole page once the component set existed:
+   * it and every later version are of the component format. Absent, every
+   * version is legacy, and so is every edit of the page.
+   */
+  formatFrom?: number;
 }
 
 /** One distinct image a page references, read and named by the hash of its bytes. */
@@ -297,6 +322,10 @@ export class ArtifactStoreService {
         ),
       };
     }
+    // Before the one await: a version's check reads the version before it, which
+    // a publish landing in between would replace.
+    const earlier = this.readMeta(dir);
+    const markup = this.markupOf(dir, source, earlier, base !== null);
     const copied = await this.copyMedia(runId, dir, media);
     if (!copied.ok) {
       return copied;
@@ -327,10 +356,14 @@ export class ArtifactStoreService {
       }
     }
     const kind = artifact.kind ?? previous?.kind;
+    const version = (previous?.version ?? 0) + 1;
+    const formatFrom =
+      previous?.formatFrom ?? (base === null ? version : undefined);
     const meta: ArtifactMeta = {
       key: previous?.key ?? mintToken(),
-      version: (previous?.version ?? 0) + 1,
+      version,
       ...(kind === undefined ? {} : { kind }),
+      ...(formatFrom === undefined ? {} : { formatFrom }),
     };
     // Registered at the one place this credential comes into existence, which
     // is the rule `CallTokenRegistry.issue` follows for the same reason: the
@@ -360,6 +393,11 @@ export class ArtifactStoreService {
     // would mint a fresh key and restart at v1 — orphaning every transcript
     // row of that artifact, since each carries the old key.
     atomicWriteSync(join(dir, 'meta.json'), JSON.stringify(meta));
+    if (markup !== null) {
+      this.logger.log(
+        `artifact markup check: version ${meta.version}, ${markup.warnings.length} warnings, ${markup.carried.length} carried, ${markup.customBlocks} custom blocks`,
+      );
+    }
     return {
       ok: true,
       stored: {
@@ -368,7 +406,45 @@ export class ArtifactStoreService {
         title,
         key: meta.key,
         kind: meta.kind ?? null,
+        markup,
       },
+    };
+  }
+
+  /**
+   * The markup check of a version about to be published, or null for one of the
+   * legacy format: an edit of a page whose versions all predate the component
+   * set (user decision: partial edits follow the old rules). A whole page is
+   * always of the component format. The previous version's warnings are read
+   * again from its source, so the ones still open are named as carried.
+   */
+  private markupOf(
+    dir: string,
+    source: string,
+    earlier: ArtifactMeta | null,
+    edit: boolean,
+  ): PublishedArtifactMarkup | null {
+    if (edit && earlier?.formatFrom === undefined) {
+      return null;
+    }
+    const report = checkArtifactMarkup(source);
+    const previous =
+      earlier !== null &&
+      formatOfVersion(earlier, earlier.version) === 'components'
+        ? this.readVersionSource(dir, earlier.version)
+        : null;
+    if (earlier === null || previous === null) {
+      return { ...report, previousVersion: null, carried: [] };
+    }
+    const open = new Set(
+      checkArtifactMarkup(previous).warnings.map(warningKey),
+    );
+    return {
+      ...report,
+      previousVersion: earlier.version,
+      carried: report.warnings.flatMap((warning, index) =>
+        open.has(warningKey(warning)) ? [index + 1] : [],
+      ),
     };
   }
 
@@ -435,10 +511,11 @@ export class ArtifactStoreService {
       return null;
     }
     const meta = this.readMeta(dir);
-    if (meta !== null) {
-      registerSecret(meta.key, 'artifact key');
+    if (meta === null) {
+      return null;
     }
-    return meta;
+    registerSecret(meta.key, 'artifact key');
+    return { version: meta.version, key: meta.key };
   }
 
   /**
@@ -448,6 +525,22 @@ export class ArtifactStoreService {
   kind(runId: string, artifactId: string, key: string): ArtifactKind | null {
     const dir = this.locate(runId, artifactId, key);
     return dir === null ? null : (this.readMeta(dir)?.kind ?? null);
+  }
+
+  /**
+   * The format one version of a page is read in: `components` from the
+   * artifact's `formatFrom` on, `legacy` before it, for an artifact without one
+   * and when the request names nothing this store holds under that key.
+   */
+  format(
+    runId: string,
+    artifactId: string,
+    key: string,
+    version: number,
+  ): ArtifactFormat {
+    const dir = this.locate(runId, artifactId, key);
+    const meta = dir === null ? null : this.readMeta(dir);
+    return meta === null ? 'legacy' : formatOfVersion(meta, version);
   }
 
   /**
@@ -957,7 +1050,10 @@ export class ArtifactStoreService {
       if (typeof parsed !== 'object' || parsed === null) {
         return null;
       }
-      const { key, version, kind } = parsed as Record<string, unknown>;
+      const { key, version, kind, formatFrom } = parsed as Record<
+        string,
+        unknown
+      >;
       if (typeof key !== 'string' || key.length === 0) {
         return null;
       }
@@ -969,11 +1065,25 @@ export class ArtifactStoreService {
         key,
         version: version as number,
         ...(known.success ? { kind: known.data } : {}),
+        ...(Number.isInteger(formatFrom) && (formatFrom as number) >= 1
+          ? { formatFrom: formatFrom as number }
+          : {}),
       };
     } catch {
       return null;
     }
   }
+}
+
+function formatOfVersion(meta: ArtifactMeta, version: number): ArtifactFormat {
+  return meta.formatFrom !== undefined && version >= meta.formatFrom
+    ? 'components'
+    : 'legacy';
+}
+
+/** What makes two warnings the same one across versions: its rule and the tag it quotes, not its line. */
+function warningKey(warning: { rule: string; snippet: string }): string {
+  return `${warning.rule}\u0000${warning.snippet}`;
 }
 
 function sourceFile(version: number): string {

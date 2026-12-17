@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  ARTIFACT_COMPONENT_STYLE,
+  ARTIFACT_COMPONENT_TAGS,
+} from './artifact-components';
+
+describe('ARTIFACT_COMPONENT_STYLE', () => {
+  it('reads every --geniro- token with its fallback, so a token broken on the root still yields one', () => {
+    const reads = [
+      ...ARTIFACT_COMPONENT_STYLE.matchAll(/var\(\s*--geniro-[^)]*\)/g),
+    ].map((m) => m[0]);
+    expect(reads.length).toBeGreaterThan(40);
+    for (const read of reads) {
+      expect(read, read).toMatch(/^var\(--geniro-[a-z0-9-]+, [^)]+\)$/);
+    }
+  });
+
+  it('has zero specificity on every rule, so a g-custom block’s own scoped rules win', () => {
+    const selectors = ARTIFACT_COMPONENT_STYLE.split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.endsWith('}') && !line.startsWith('}'))
+      .map((line) => line.replace(/^@(media|container)[^{]*\{\s*/, ''))
+      .map((line) => line.slice(0, line.indexOf('{')).trim());
+    expect(selectors.length).toBeGreaterThan(60);
+    for (const selector of selectors) {
+      expect(selector, selector).toMatch(/^:where\(/);
+      const outside = selector
+        .replace(/:where\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g, '')
+        .replace(/::[a-z-]+$/, '')
+        .replace(/^\[hidden\]$/, '');
+      expect(outside, selector).toMatch(/^[\s>]*$/);
+    }
+  });
+
+  it('styles every component it lists', () => {
+    for (const tag of ARTIFACT_COMPONENT_TAGS) {
+      expect(ARTIFACT_COMPONENT_STYLE, tag).toMatch(
+        new RegExp(`[(,\\s]${tag}[\\s\\[>:),]`),
+      );
+    }
+  });
+});

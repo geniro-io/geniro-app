@@ -60,7 +60,10 @@ import {
   readTeamSnapshot,
   teamSnapshotOf,
 } from '../../v1/teams/utils/team-snapshot';
-import { ARTIFACT_LOOK_PAGES } from './artifact-looks-pages';
+import {
+  ARTIFACT_COMPONENT_PAGES,
+  ARTIFACT_LOOK_PAGES,
+} from './artifact-looks-pages';
 import {
   finishReadme,
   README_RELEASE_RUN_ID,
@@ -2525,12 +2528,14 @@ function writeSeededPage(
   pageId: string,
   html: string,
   kind: ArtifactKind,
+  formatFrom?: number,
 ): string {
   const key = mintToken();
   writePage(join(userDataDir, 'artifacts', runId, pageId), html, {
     key,
     version: 1,
     kind,
+    ...(formatFrom === undefined ? {} : { formatFrom }),
   });
   return key;
 }
@@ -2872,14 +2877,17 @@ function writeInboxCards(
 
 /**
  * One finished thread publishing the same kind of content in three looks, and
- * the journal once more as a prototype, for judging the house style side by side.
+ * the journal once more as a prototype, for judging the house style side by side;
+ * then three pages of the component format (`formatFrom: 1`, as the store marks
+ * a whole page published once the set existed): every component with long
+ * content, every one empty, and the five-column release table.
  */
 function writeArtifactLooks(
   em: EntityManager,
   cwd: string,
   userDataDir: string,
 ): void {
-  const pages: [string, string, string, ArtifactKind][] = [
+  const pages: [string, string, string, ArtifactKind, number?][] = [
     ['looks-journal', 'Quarterly notes', ARTIFACT_LOOK_PAGES.journal, 'report'],
     ['looks-neon', 'Deploy 142', ARTIFACT_LOOK_PAGES.neon, 'report'],
     [
@@ -2894,6 +2902,27 @@ function writeArtifactLooks(
       ARTIFACT_LOOK_PAGES.journal,
       'prototype',
     ],
+    [
+      'components-catalog',
+      'Каталог компонентов',
+      ARTIFACT_COMPONENT_PAGES.catalog,
+      'report',
+      1,
+    ],
+    [
+      'components-empty',
+      'Каталог — пусто',
+      ARTIFACT_COMPONENT_PAGES.empty,
+      'report',
+      1,
+    ],
+    [
+      'components-release',
+      'Проверка релиза',
+      ARTIFACT_COMPONENT_PAGES.release,
+      'acceptance',
+      1,
+    ],
   ];
   writeFinishedThread(em, cwd, {
     id: 'stand-artifact-looks',
@@ -2904,14 +2933,23 @@ function writeArtifactLooks(
       say(
         'Publish the quarterly notes, the deploy status and the sprint board.',
       ),
-      ...pages.map(([id, title, html, kind]) =>
+      ...pages.map(([id, title, html, kind, formatFrom]) =>
         pageRow(
           id,
           title,
-          kind === 'prototype'
-            ? 'The journal look, kept as a mockup.'
-            : 'Written in a look of its own.',
-          writeSeededPage(userDataDir, ARTIFACT_LOOKS_RUN_ID, id, html, kind),
+          formatFrom !== undefined
+            ? 'Built from the page components.'
+            : kind === 'prototype'
+              ? 'The journal look, kept as a mockup.'
+              : 'Written in a look of its own.',
+          writeSeededPage(
+            userDataDir,
+            ARTIFACT_LOOKS_RUN_ID,
+            id,
+            html,
+            kind,
+            formatFrom,
+          ),
           kind,
         ),
       ),
@@ -5248,8 +5286,13 @@ function writeRelayThread(em: EntityManager, cwd: string): void {
   });
 }
 
-/** What `meta.json` holds beside a page's version: its key, its version and, when it has one, its kind. */
-type PageMeta = { key: string; version: number; kind?: ArtifactKind };
+/** What `meta.json` holds beside a page's version: its key, its version, its kind and the version its component format starts from, when it has them. */
+type PageMeta = {
+  key: string;
+  version: number;
+  kind?: ArtifactKind;
+  formatFrom?: number;
+};
 
 function writePage(dir: string, html: string, meta: PageMeta): void {
   mkdirSync(dir, { recursive: true });

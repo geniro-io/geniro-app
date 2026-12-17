@@ -91,6 +91,26 @@ export function takesHouseStyle(kind: ArtifactKind | null): boolean {
   return kind !== 'prototype';
 }
 
+/**
+ * How a stored version's markup is read when it is served. `components`: a
+ * version published as a whole page once the component set existed, written in
+ * its `<g-*>` tags (`artifact-components.ts`). `legacy`: every version before
+ * it, and every edit of a page that predates it, rendered exactly as before.
+ */
+export type ArtifactFormat = 'legacy' | 'components';
+
+/**
+ * The pinned builds a component loads when the page has not loaded the library
+ * itself, and the URLs the `show_artifact` description names.
+ */
+export const ARTIFACT_LIBRARY_URLS = {
+  echarts:
+    'https://cdnjs.cloudflare.com/ajax/libs/echarts/6.1.0/echarts.min.js',
+  mermaid:
+    'https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.15.0/mermaid.min.js',
+  hljs: 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.2/highlight.min.js',
+} as const;
+
 /** Set on a table that does not fit the box around it, with the width it may take. */
 const WIDE_TABLE_ATTRIBUTE = 'data-geniro-wide';
 const TABLE_ROOM_PROPERTY = '--geniro-table-room';
@@ -166,7 +186,11 @@ export const ARTIFACT_BREAK_STYLE = `
  * markers: it also ships in the RAW document a saved file is built from, which
  * carries none of the frame plumbing.
  */
-export function artifactRuntimeScript(kind: ArtifactKind | null): string {
+export function artifactRuntimeScript(
+  kind: ArtifactKind | null,
+  format: ArtifactFormat = 'legacy',
+): string {
+  const components = format === 'components';
   return `
 (function () {
   if (window.geniro) return;
@@ -656,7 +680,7 @@ export function artifactRuntimeScript(kind: ArtifactKind | null): string {
 
   function fitTable(table) {
     var parent = table.parentElement;
-    if (table.hasAttribute(WIDE) || table.offsetWidth === 0 || !parent || parent.closest('table')) return;
+    if (table.hasAttribute(WIDE) || table.offsetWidth === 0 || !parent || parent.closest('table')${components ? " || table.closest('g-table')" : ''}) return;
     var room = roomFor(table);
     if (room === Infinity) return;
     var width = table.offsetWidth;
@@ -1078,9 +1102,681 @@ export function artifactRuntimeScript(kind: ArtifactKind | null): string {
       return copyOf(answers);
     },
     onAnswers: onAnswers
-  };
+  };${components ? componentsPass() : ''}
 })();
 `.trim();
+}
+
+/**
+ * The page runtime's component pass, for a version of the new format: spliced
+ * INSIDE {@link artifactRuntimeScript}'s closure, so it reads that closure's
+ * helpers by name — `ready`, `attempt`, `chart`, `theme`, `renderMermaid`,
+ * and the answers' `answers`, `restoring`, `controlsNamed` and
+ * `writeControls`, so a `g-choice` or `g-field` saves and is filled through the
+ * same path as any `data-geniro-answer` control.
+ *
+ * It writes no colour, radius or translucent fill into a `style` attribute: the
+ * look is the components sheet's alone, which the house palette never rewrites.
+ */
+function componentsPass(): string {
+  return `
+  // ---- Components ----
+  // A page of the new format is built from <g-*> tags. Each is styled by the
+  // components sheet; the ones that need markup or behaviour are upgraded here
+  // once their children are parsed, in the light DOM, so answers, links,
+  // folder buttons and pictures keep working through the same paths.
+  (function () {
+    var RU = /^ru\\b/i.test(root.getAttribute('lang') || navigator.language || '');
+    var WORDS = RU
+      ? {
+          noRows: 'Строк пока нет',
+          empty: 'Пусто',
+          copy: 'Копировать',
+          copied: 'Скопировано',
+          copyFailed: 'Выделено — нажмите ⌘C',
+          pick: 'Рекомендую',
+          chartFailed: 'График не загрузился',
+          diagramFailed: 'Схема не загрузилась',
+          more: function (n) {
+            var word = n % 10 === 1 && n % 100 !== 11 ? 'колонка' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'колонки' : 'колонок';
+            return 'Ещё ' + n + ' ' + word + ' справа — прокрутите вбок →';
+          }
+        }
+      : {
+          noRows: 'No rows yet',
+          empty: 'Empty',
+          copy: 'Copy',
+          copied: 'Copied',
+          copyFailed: 'Selected — press ⌘C',
+          pick: 'Recommended',
+          chartFailed: 'The chart could not load',
+          diagramFailed: 'The diagram could not load',
+          more: function (n) {
+            return n + ' more column' + (n === 1 ? '' : 's') + ' to the right — scroll sideways →';
+          }
+        };
+    var LIBRARIES = ${JSON.stringify(ARTIFACT_LIBRARY_URLS)};
+    var READY = 'data-g-ready';
+    var NUMBER = /^[-+−~≈]?\\s?[$€£¥₽]?\\s?\\d[\\d\\s,.]*(?:%|‰|[kKmMbBxх×]|ms|s|h|[$€£¥₽])?$/;
+    var uid = 0;
+
+    function part(tag, name, text) {
+      var node = document.createElement(tag);
+      if (name) node.setAttribute('data-g', name);
+      if (text !== undefined && text !== null) node.textContent = text;
+      return node;
+    }
+    function attr(node, name) {
+      var value = node.getAttribute(name);
+      return value === null ? '' : value.trim();
+    }
+    function moveChildren(from, to) {
+      while (from.firstChild) to.appendChild(from.firstChild);
+      return to;
+    }
+    function ownChildren(node, tag) {
+      return Array.prototype.filter.call(node.children, function (child) {
+        return child.localName === tag;
+      });
+    }
+    function nextId(prefix) {
+      uid += 1;
+      return 'g-' + prefix + '-' + uid;
+    }
+    // A native title attribute would show its text again as a tooltip.
+    function takeTitle(node) {
+      var title = attr(node, 'title');
+      if (node.hasAttribute('title')) {
+        node.setAttribute('data-g-title', title);
+        node.removeAttribute('title');
+      }
+      return title;
+    }
+
+    // A component's library, from the pinned build, when the page has not loaded it.
+    var loads = {};
+    function library(name, done) {
+      if (window[name]) {
+        done(null);
+        return;
+      }
+      var url = LIBRARIES[name];
+      var entry = loads[url];
+      if (!entry) {
+        entry = loads[url] = { waiting: [], result: undefined };
+        var script = document.createElement('script');
+        script.src = url;
+        script.onload = function () {
+          settle(entry, window[name] ? null : new Error(url));
+        };
+        script.onerror = function () {
+          settle(entry, new Error(url));
+        };
+        (document.head || root).appendChild(script);
+      }
+      if (entry.result !== undefined) done(entry.result);
+      else entry.waiting.push(done);
+    }
+    function settle(entry, result) {
+      entry.result = result;
+      var waiting = entry.waiting;
+      entry.waiting = [];
+      waiting.forEach(function (done) {
+        attempt('a component', function () {
+          done(result);
+        });
+      });
+    }
+
+    function upgradeStat(node) {
+      var value = attr(node, 'value');
+      var label = attr(node, 'label');
+      if (value === '' && label === '') return;
+      var delta = attr(node, 'delta');
+      var note = attr(node, 'note');
+      node.textContent = '';
+      if (label) node.appendChild(part('span', 'label', label));
+      node.appendChild(part('span', 'value', value));
+      if (delta) node.appendChild(part('span', 'delta', delta));
+      if (note) node.appendChild(part('span', 'note', note));
+      if (value.length > 9) node.setAttribute('data-g-long', '');
+    }
+
+    function headerRow(table) {
+      if (table.tHead && table.tHead.rows.length > 0) return table.tHead.rows[table.tHead.rows.length - 1];
+      var first = table.rows[0];
+      if (!first || first.cells.length === 0) return null;
+      for (var i = 0; i < first.cells.length; i++) {
+        if (first.cells[i].tagName !== 'TH') return null;
+      }
+      return first;
+    }
+
+    function upgradeTable(box) {
+      var table = box.querySelector('table');
+      if (!table) return;
+      var scroll = part('div', 'scroll');
+      table.parentNode.insertBefore(scroll, table);
+      scroll.appendChild(table);
+      var head = headerRow(table);
+      var labels = [];
+      if (head) {
+        for (var h = 0; h < head.cells.length; h++) labels.push((head.cells[h].textContent || '').replace(/\\s+/g, ' ').trim());
+      }
+      var rows = Array.prototype.filter.call(table.rows, function (row) {
+        return row !== head && !(row.parentNode && row.parentNode.localName === 'thead');
+      });
+      var numbers = [];
+      var words = [];
+      rows.forEach(function (row) {
+        for (var i = 0; i < row.cells.length; i++) {
+          var cell = row.cells[i];
+          if (i === 0) cell.setAttribute('data-g-key', '');
+          if (labels[i]) cell.setAttribute('data-g-label', labels[i]);
+          var text = (cell.textContent || '').trim();
+          if (text === '') continue;
+          if (NUMBER.test(text)) numbers[i] = (numbers[i] || 0) + 1;
+          else words[i] = true;
+        }
+      });
+      for (var column = 1; column < numbers.length; column++) {
+        if (!numbers[column] || words[column]) continue;
+        rows.concat(head ? [head] : []).forEach(function (row) {
+          if (row.cells[column]) row.cells[column].setAttribute('data-g-num', '');
+        });
+      }
+      if (rows.length === 0) {
+        box.setAttribute('data-g-empty', '');
+        box.appendChild(part('div', 'note', WORDS.noRows));
+      }
+      fitBox(box);
+      scroll.addEventListener('scroll', function () {
+        showCue(box);
+      }, { passive: true });
+      if (typeof ResizeObserver === 'function') {
+        var width = box.clientWidth;
+        new ResizeObserver(function () {
+          if (box.clientWidth === width) return;
+          width = box.clientWidth;
+          fitBox(box);
+        }).observe(box);
+      }
+    }
+
+    // A table that fits stays a table. One that does not becomes a card per row,
+    // or, marked matrix, scrolls sideways with its first column pinned and a
+    // line saying how many columns are out of sight.
+    function fitBox(box) {
+      var scroll = box.querySelector('[data-g="scroll"]');
+      var table = scroll && scroll.querySelector('table');
+      if (!table || box.clientWidth === 0) return;
+      box.removeAttribute('data-g-mode');
+      box.removeAttribute('data-g-wrap');
+      box.removeAttribute('data-g-end');
+      var cue = box.querySelector('[data-g="cue"]');
+      if (cue) cue.remove();
+      if (table.scrollWidth <= scroll.clientWidth + 1) return;
+      if (!box.hasAttribute('matrix') || box.hasAttribute('data-g-empty')) {
+        box.setAttribute('data-g-mode', 'cards');
+        return;
+      }
+      box.setAttribute('data-g-mode', 'scroll');
+      var first = table.rows[0] && table.rows[0].cells[0];
+      if (first && first.offsetWidth > box.clientWidth * 0.4) box.setAttribute('data-g-wrap', '');
+      box.appendChild(part('div', 'cue'));
+      showCue(box);
+    }
+
+    function showCue(box) {
+      var cue = box.querySelector('[data-g="cue"]');
+      var scroll = box.querySelector('[data-g="scroll"]');
+      var table = scroll && scroll.querySelector('table');
+      if (!cue || !table || !table.rows[0]) return;
+      var edge = scroll.getBoundingClientRect().right + 1;
+      var cells = table.rows[0].cells;
+      var hidden = 0;
+      for (var i = 0; i < cells.length; i++) {
+        if (cells[i].getBoundingClientRect().right > edge) hidden++;
+      }
+      cue.textContent = hidden > 0 ? WORDS.more(hidden) : '';
+      cue.hidden = hidden === 0;
+      if (hidden === 0) box.setAttribute('data-g-end', '');
+      else box.removeAttribute('data-g-end');
+    }
+
+    function upgradeTabs(node) {
+      var panels = ownChildren(node, 'g-tab');
+      if (panels.length === 0) return;
+      var list = part('div', 'tablist');
+      list.setAttribute('role', 'tablist');
+      if (attr(node, 'label')) list.setAttribute('aria-label', attr(node, 'label'));
+      var tabs = panels.map(function (panel, i) {
+        var tab = part('button', null, attr(panel, 'label') || String(i + 1));
+        tab.type = 'button';
+        tab.id = nextId('tab');
+        tab.setAttribute('role', 'tab');
+        if (!panel.id) panel.id = nextId('panel');
+        tab.setAttribute('aria-controls', panel.id);
+        panel.setAttribute('role', 'tabpanel');
+        panel.setAttribute('aria-labelledby', tab.id);
+        tab.addEventListener('click', function () {
+          select(i, false);
+        });
+        list.appendChild(tab);
+        return tab;
+      });
+      function select(index, focus) {
+        tabs.forEach(function (tab, i) {
+          var on = i === index;
+          tab.setAttribute('aria-selected', String(on));
+          tab.tabIndex = on ? 0 : -1;
+          panels[i].hidden = !on;
+        });
+        var shown = tabs[index].getBoundingClientRect();
+        var strip = list.getBoundingClientRect();
+        if (shown.left < strip.left || shown.right > strip.right) list.scrollLeft += shown.left - strip.left - 16;
+        if (focus) tabs[index].focus();
+      }
+      list.addEventListener('keydown', function (event) {
+        var at = tabs.indexOf(document.activeElement);
+        if (at < 0) return;
+        var next = event.key === 'ArrowRight' ? (at + 1) % tabs.length
+          : event.key === 'ArrowLeft' ? (at - 1 + tabs.length) % tabs.length
+          : event.key === 'Home' ? 0
+          : event.key === 'End' ? tabs.length - 1
+          : -1;
+        if (next < 0) return;
+        event.preventDefault();
+        select(next, true);
+      });
+      node.insertBefore(list, node.firstChild);
+      var initial = 0;
+      panels.forEach(function (panel, i) {
+        if (panel.hasAttribute('selected')) initial = i;
+      });
+      select(initial, false);
+      function more() {
+        if (list.scrollLeft + list.clientWidth < list.scrollWidth - 1) node.setAttribute('data-g-over', '');
+        else node.removeAttribute('data-g-over');
+      }
+      list.addEventListener('scroll', more, { passive: true });
+      if (typeof ResizeObserver === 'function') new ResizeObserver(more).observe(list);
+      more();
+    }
+
+    function upgradeStep(node) {
+      var index = node.parentElement ? ownChildren(node.parentElement, 'g-step').indexOf(node) : 0;
+      var state = attr(node, 'state');
+      var title = takeTitle(node);
+      var detail = moveChildren(node, part('div', 'detail'));
+      var body = part('div', 'body');
+      if (title) body.appendChild(part('span', 'title', title));
+      if ((detail.textContent || '').trim() !== '' || detail.children.length > 0) body.appendChild(detail);
+      var mark = part('span', 'mark', state === 'done' ? '✓' : String(index + 1));
+      mark.setAttribute('aria-hidden', 'true');
+      node.appendChild(mark);
+      node.appendChild(body);
+      if (state === 'now') node.setAttribute('aria-current', 'step');
+    }
+
+    function upgradeDetails(node) {
+      var details = document.createElement('details');
+      var summary = document.createElement('summary');
+      summary.textContent = attr(node, 'summary');
+      details.appendChild(summary);
+      details.appendChild(moveChildren(node, part('div', 'body')));
+      if (node.hasAttribute('open')) details.open = true;
+      node.appendChild(details);
+    }
+
+    function upgradeColumn(node) {
+      var title = takeTitle(node);
+      var items = ownChildren(node, 'g-item');
+      var empty = node.children.length === 0 && (node.textContent || '').trim() === '';
+      var head = part('div', 'head');
+      head.appendChild(part('span', null, title));
+      head.appendChild(part('span', null, String(items.length)));
+      node.insertBefore(head, node.firstChild);
+      if (empty) node.appendChild(part('div', 'empty', WORDS.empty));
+    }
+
+    function upgradeProgress(node) {
+      var max = parseFloat(attr(node, 'max'));
+      if (!(max > 0)) max = 100;
+      var value = parseFloat(attr(node, 'value'));
+      if (!isFinite(value)) value = 0;
+      var share = Math.max(0, Math.min(1, value / max));
+      var label = part('div', 'label');
+      label.appendChild(part('span', null, attr(node, 'label')));
+      label.appendChild(part('span', null, attr(node, 'note') || Math.round(share * 100) + '%'));
+      var bar = part('div', 'bar');
+      bar.setAttribute('role', 'progressbar');
+      bar.setAttribute('aria-valuemin', '0');
+      bar.setAttribute('aria-valuemax', String(max));
+      bar.setAttribute('aria-valuenow', String(value));
+      if (attr(node, 'label')) bar.setAttribute('aria-label', attr(node, 'label'));
+      var fill = part('span', 'fill');
+      fill.style.width = share * 100 + '%';
+      bar.appendChild(fill);
+      node.textContent = '';
+      node.appendChild(label);
+      node.appendChild(bar);
+    }
+
+    function upgradeChart(node) {
+      var source = node.querySelector('script[type="application/json"]');
+      var option = null;
+      try {
+        option = source ? JSON.parse(source.textContent || '') : null;
+      } catch (err) {
+        option = null;
+      }
+      var height = parseInt(attr(node, 'height'), 10);
+      var canvas = part('div', 'canvas');
+      canvas.style.height = (height > 0 ? height : 240) + 'px';
+      canvas.setAttribute('role', 'img');
+      var named = option && option.title && !Array.isArray(option.title) ? option.title.text : '';
+      var label = attr(node, 'label') || (typeof named === 'string' ? named : '');
+      if (label) canvas.setAttribute('aria-label', label);
+      node.appendChild(canvas);
+      if (!option || typeof option !== 'object') {
+        canvas.replaceWith(part('div', 'state', WORDS.chartFailed));
+        return;
+      }
+      library('echarts', function (failed) {
+        if (failed) canvas.replaceWith(part('div', 'state', WORDS.chartFailed));
+        else chart(canvas, option);
+      });
+    }
+
+    function copyText(text, button, pre) {
+      function said(word) {
+        button.textContent = word;
+        setTimeout(function () {
+          button.textContent = WORDS.copy;
+        }, 1600);
+      }
+      function select() {
+        var range = document.createRange();
+        range.selectNodeContents(pre);
+        var selection = window.getSelection();
+        if (selection) {
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+      }
+      function fallback() {
+        select();
+        var copied = false;
+        try {
+          copied = document.execCommand('copy');
+        } catch (err) {
+          copied = false;
+        }
+        said(copied ? WORDS.copied : WORDS.copyFailed);
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+          said(WORDS.copied);
+        }, fallback);
+      } else {
+        fallback();
+      }
+    }
+
+    function upgradeCode(node) {
+      var text = (node.textContent || '').replace(/^\\r?\\n/, '').replace(/\\s+$/, '');
+      var lang = attr(node, 'lang');
+      var pre = document.createElement('pre');
+      var code = document.createElement('code');
+      if (lang) code.className = 'language-' + lang;
+      code.textContent = text;
+      pre.appendChild(code);
+      var copy = part('button', 'copy', WORDS.copy);
+      copy.type = 'button';
+      copy.addEventListener('click', function () {
+        copyText(text, copy, pre);
+      });
+      node.textContent = '';
+      node.appendChild(pre);
+      node.appendChild(copy);
+      if (!lang || /^(text|plain|txt)$/i.test(lang)) return;
+      library('hljs', function (failed) {
+        if (!failed && window.hljs.highlightElement) window.hljs.highlightElement(code);
+      });
+    }
+
+    var drawing = false;
+    function upgradeDiagram(node) {
+      var pre = document.createElement('pre');
+      pre.className = 'mermaid';
+      pre.textContent = (node.textContent || '').trim();
+      node.textContent = '';
+      node.appendChild(pre);
+      library('mermaid', function (failed) {
+        if (failed) {
+          node.appendChild(part('div', 'state', WORDS.diagramFailed));
+          return;
+        }
+        if (drawing) return;
+        drawing = true;
+        setTimeout(function () {
+          drawing = false;
+          attempt('mermaid', function () {
+            renderMermaid(theme());
+          });
+        }, 0);
+      });
+    }
+
+    function fillAnswer(name) {
+      if (!name || !Object.prototype.hasOwnProperty.call(answers, name)) return;
+      restoring = true;
+      try {
+        writeControls(controlsNamed(name), answers[name]);
+      } finally {
+        restoring = false;
+      }
+    }
+
+    function upgradeChoice(node) {
+      var name = attr(node, 'name');
+      var group = nextId('choice');
+      var set = document.createElement('fieldset');
+      if (attr(node, 'label')) set.appendChild(part('legend', null, attr(node, 'label')));
+      ownChildren(node, 'option').forEach(function (option) {
+        var row = part('label', 'option');
+        var input = document.createElement('input');
+        input.type = node.hasAttribute('multiple') ? 'checkbox' : 'radio';
+        input.name = group;
+        var value = option.getAttribute('value');
+        input.value = value === null ? (option.textContent || '').trim() : value;
+        if (name) input.setAttribute('data-geniro-answer', name);
+        if (option.hasAttribute('disabled')) input.disabled = true;
+        row.appendChild(input);
+        row.appendChild(moveChildren(option, part('span', 'text')));
+        set.appendChild(row);
+        option.remove();
+      });
+      node.insertBefore(set, node.firstChild);
+      fillAnswer(name);
+    }
+
+    function upgradeField(node) {
+      var name = attr(node, 'name');
+      var type = attr(node, 'type');
+      var field = part('label', 'field');
+      field.appendChild(part('span', 'label', attr(node, 'label')));
+      var control = document.createElement(type === 'textarea' ? 'textarea' : 'input');
+      if (type !== 'textarea') control.type = type === 'number' ? 'number' : 'text';
+      if (attr(node, 'placeholder')) control.placeholder = attr(node, 'placeholder');
+      if (name) control.setAttribute('data-geniro-answer', name);
+      field.appendChild(control);
+      node.textContent = '';
+      node.appendChild(field);
+      fillAnswer(name);
+    }
+
+    function upgradeButton(node) {
+      var href = attr(node, 'href');
+      var inner = document.createElement(href ? 'a' : 'button');
+      if (href) inner.setAttribute('href', href);
+      else inner.type = 'button';
+      if (attr(node, 'open')) inner.setAttribute('data-geniro-open', attr(node, 'open'));
+      if (attr(node, 'name')) {
+        inner.setAttribute('data-geniro-answer', attr(node, 'name'));
+        if (node.hasAttribute('value')) inner.setAttribute('value', node.getAttribute('value'));
+      }
+      node.appendChild(moveChildren(node, inner));
+    }
+
+    function upgradeOption(node) {
+      var title = takeTitle(node);
+      if (!title && !node.hasAttribute('pick')) return;
+      var head = part('div', 'title');
+      if (title) head.appendChild(part('span', null, title));
+      if (node.hasAttribute('pick')) {
+        var badge = document.createElement('g-badge');
+        badge.setAttribute('tone', 'success');
+        badge.textContent = attr(node, 'pick') || WORDS.pick;
+        head.appendChild(badge);
+      }
+      node.insertBefore(head, node.firstChild);
+    }
+
+    // A g-custom block's own <style> is held off until its rules are scoped to
+    // the block, so it never styles the page around it.
+    var PAGE_SELECTOR = /^(?:(?::root|html)(?![\\w-]))?\\s*(?:>\\s*)?(?:body(?![\\w-]))?/;
+    function selectors(text) {
+      var found = [];
+      var depth = 0;
+      var start = 0;
+      var quote = '';
+      for (var i = 0; i < text.length; i++) {
+        var c = text.charAt(i);
+        if (quote) {
+          if (c === '\\\\') i++;
+          else if (c === quote) quote = '';
+        } else if (c === '"' || c === "'") quote = c;
+        else if (c === '(' || c === '[') depth++;
+        else if (c === ')' || c === ']') depth--;
+        else if (c === ',' && depth === 0) {
+          found.push(text.slice(start, i).trim());
+          start = i + 1;
+        }
+      }
+      found.push(text.slice(start).trim());
+      return found.filter(Boolean);
+    }
+    function scoped(text, scope) {
+      return selectors(text).map(function (one) {
+        var lead = PAGE_SELECTOR.exec(one)[0];
+        if (lead.replace(/[\\s>]/g, '') === '') return scope + ' ' + one;
+        var rest = one.slice(lead.length);
+        return rest === '' || !/[\\s>]$/.test(lead) ? scope + rest : scope + ' ' + rest;
+      }).join(', ');
+    }
+    function scopeRules(rules, scope) {
+      for (var i = 0; i < rules.length; i++) {
+        var rule = rules[i];
+        if (typeof CSSStyleRule === 'function' && rule instanceof CSSStyleRule) {
+          rule.selectorText = scoped(rule.selectorText, scope);
+        } else if (rule.cssRules && !(typeof CSSKeyframesRule === 'function' && rule instanceof CSSKeyframesRule)) {
+          scopeRules(rule.cssRules, scope);
+        }
+      }
+    }
+    function holdStyle(style) {
+      if (style.hasAttribute('data-g-held') || style.hasAttribute('data-g-scoped')) return;
+      style.setAttribute('data-g-held', style.getAttribute('media') || '');
+      style.setAttribute('media', 'not all');
+    }
+    function holdIn(node) {
+      if (node.nodeType !== 1) return;
+      if (node.localName === 'style') {
+        if (node.parentElement && node.parentElement.closest('g-custom')) holdStyle(node);
+        return;
+      }
+      var inside = node.querySelectorAll('g-custom style');
+      for (var i = 0; i < inside.length; i++) holdStyle(inside[i]);
+    }
+    function scopeStyles(node) {
+      var scope = 'g-custom[data-g-scope="' + node.getAttribute('data-g-scope') + '"]';
+      var styles = node.querySelectorAll('style');
+      for (var i = 0; i < styles.length; i++) {
+        var style = styles[i];
+        if (style.closest('g-custom') !== node || style.hasAttribute('data-g-scoped')) continue;
+        style.setAttribute('data-g-scoped', '');
+        if (style.sheet) {
+          scopeRules(style.sheet.cssRules, scope);
+          style.textContent = Array.prototype.map.call(style.sheet.cssRules, function (rule) {
+            return rule.cssText;
+          }).join('\\n');
+        }
+        var media = style.getAttribute('data-g-held');
+        style.removeAttribute('data-g-held');
+        if (media) style.setAttribute('media', media);
+        else style.removeAttribute('media');
+      }
+    }
+    var scopes = 0;
+    function upgradeCustom(node) {
+      scopes += 1;
+      node.setAttribute('data-g-scope', String(scopes));
+      scopeStyles(node);
+      if (attr(node, 'label')) node.insertBefore(part('span', 'tag', attr(node, 'label')), node.firstChild);
+    }
+
+    var UPGRADES = [
+      ['g-custom', upgradeCustom],
+      ['g-tabs', upgradeTabs],
+      ['g-stat', upgradeStat],
+      ['g-step', upgradeStep],
+      ['g-details', upgradeDetails],
+      ['g-column', upgradeColumn],
+      ['g-progress', upgradeProgress],
+      ['g-option', upgradeOption],
+      ['g-choice', upgradeChoice],
+      ['g-field', upgradeField],
+      ['g-button', upgradeButton],
+      ['g-code', upgradeCode],
+      ['g-diagram', upgradeDiagram],
+      ['g-chart', upgradeChart],
+      ['g-table', upgradeTable]
+    ];
+    function upgradeAll() {
+      UPGRADES.forEach(function (entry) {
+        var found = document.querySelectorAll(entry[0] + ':not([' + READY + '])');
+        for (var i = 0; i < found.length; i++) {
+          var node = found[i];
+          node.setAttribute(READY, '');
+          attempt(entry[0], function () {
+            entry[1](node);
+          });
+        }
+      });
+    }
+
+    var parsed = false;
+    var queued = false;
+    if (typeof MutationObserver === 'function') {
+      new MutationObserver(function (records) {
+        for (var i = 0; i < records.length; i++) {
+          for (var j = 0; j < records[i].addedNodes.length; j++) holdIn(records[i].addedNodes[j]);
+        }
+        if (!parsed || queued) return;
+        queued = true;
+        setTimeout(function () {
+          queued = false;
+          upgradeAll();
+        }, 0);
+      }).observe(root, { childList: true, subtree: true });
+    }
+    ready(function () {
+      parsed = true;
+      upgradeAll();
+    });
+  })();`;
 }
 
 /**
@@ -1252,16 +1948,26 @@ function inOpenComment(text: string): boolean {
   return text.lastIndexOf('<!--') > text.lastIndexOf('-->');
 }
 
-/** The agent's document with geniro's runtime, kit and Tailwind bridge in front of it. */
+/**
+ * The agent's document with geniro's runtime, kit and Tailwind bridge in front
+ * of it. `components` is the components sheet (`ARTIFACT_COMPONENT_STYLE`) for a
+ * version of the new format, which then also gets the runtime's component pass;
+ * null keeps a legacy version's blocks byte for byte.
+ */
 export function withArtifactRuntime(
   html: string,
   kind: ArtifactKind | null = null,
+  components: string | null = null,
 ): string {
+  const kit =
+    components === null
+      ? ARTIFACT_KIT_STYLE
+      : `${ARTIFACT_KIT_STYLE}\n${components}`;
   return atHeadStart(
     html,
-    `<style data-geniro="kit">${ARTIFACT_LAYER_ORDER}\n@layer geniro {\n${ARTIFACT_KIT_STYLE}\n}</style>` +
+    `<style data-geniro="kit">${ARTIFACT_LAYER_ORDER}\n@layer geniro {\n${kit}\n}</style>` +
       `<style type="text/tailwindcss" data-geniro="tailwind">${ARTIFACT_TAILWIND_THEME}</style>` +
-      `<script data-geniro="runtime">${artifactRuntimeScript(kind)}</script>`,
+      `<script data-geniro="runtime">${artifactRuntimeScript(kind, components === null ? 'legacy' : 'components')}</script>`,
   );
 }
 

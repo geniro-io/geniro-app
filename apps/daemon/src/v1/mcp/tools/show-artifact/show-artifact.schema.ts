@@ -23,9 +23,9 @@ export function showArtifactSchema(
         type: 'string',
         description:
           'The whole document — or leave it out and pass edits to change a page you already published. ' +
-          'Inline <style>/<script>, libraries only from the CDN URLs above, and no ' +
-          'fetch of any kind. A picture on this machine goes in as its absolute path in <img src>, not as a ' +
-          'data: URI. ' +
+          'Built from the <g-*> components above; your own <style>, <script> and markup only inside <g-custom>, ' +
+          'libraries only from the CDN URLs above, and no fetch of any kind. A picture on this machine goes in ' +
+          'as its absolute path in <img src> inside <g-figure>, not as a data: URI. ' +
           `At most ${Math.floor(MAX_ARTIFACT_HTML_BYTES / 1024)}KB of HTML: a picture named by its path adds only ` +
           'the path, and an oversize page is REFUSED rather than cut short, so write a smaller one.',
       },

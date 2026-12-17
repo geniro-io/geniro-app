@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ARTIFACT_PALETTE_SCRIPT } from './artifact-palette';
+import {
+  ARTIFACT_COMPONENTS_PALETTE_SCRIPT,
+  ARTIFACT_PALETTE_SCRIPT,
+} from './artifact-palette';
 
 const run = (): void => {
   const script = new Function(ARTIFACT_PALETTE_SCRIPT) as () => void;
@@ -299,5 +302,75 @@ describe('ARTIFACT_PALETTE_SCRIPT on dark warm colours and status fills', () => 
     expect(ruleOf(sheet, '.badge').getPropertyValue('color')).toMatch(
       /^var\(--geniro-primary, /,
     );
+  });
+});
+
+describe('ARTIFACT_COMPONENTS_PALETTE_SCRIPT', () => {
+  const runComponents = (): void => {
+    (new Function(ARTIFACT_COMPONENTS_PALETTE_SCRIPT) as () => void)();
+  };
+  const COMPONENTS_SHEET = [
+    ':root { --geniro-radius: 8px; --geniro-card-radius: 8px; }',
+    ':where(g-card) { border-radius: var(--geniro-radius, 8px); background: var(--geniro-surface, #ffffff); }',
+    ':where(g-scrim) { background: rgb(0 0 0 / .45); }',
+    ':where(g-badge[tone="success"]) { background: color-mix(in srgb, var(--geniro-success, #0f8546) 16%, transparent); }',
+  ].join('\n');
+  const texts = (sheet: CSSStyleSheet): string[] =>
+    Array.from(sheet.cssRules, (rule) => rule.cssText);
+
+  it('leaves the components’ own sheet — a card radius, a dark translucent scrim, a tint and every --geniro- property — exactly as written, in both themes', () => {
+    for (const ground of ['#fcfcfc', '#121212']) {
+      document.head.innerHTML = `<style data-geniro="kit">${COMPONENTS_SHEET}</style>`;
+      document.body.innerHTML =
+        '<g-card data-w="300" data-h="120"><h3>Card</h3><g-badge tone="success">Done</g-badge></g-card><g-scrim></g-scrim>';
+      document.body.style.background = ground;
+      const kit = (
+        document.querySelector('style[data-geniro="kit"]') as HTMLStyleElement
+      ).sheet!;
+      const before = texts(kit);
+
+      runComponents();
+
+      expect(texts(kit)).toEqual(before);
+      const rule = (selector: string): CSSStyleDeclaration =>
+        (
+          Array.from(kit.cssRules).find(
+            (found) => (found as CSSStyleRule).selectorText === selector,
+          ) as CSSStyleRule
+        ).style;
+      expect(rule(':where(g-card)').getPropertyValue('border-radius')).toBe(
+        'var(--geniro-radius, 8px)',
+      );
+      expect(rule(':where(g-scrim)').getPropertyValue('background')).toBe(
+        'rgba(0, 0, 0, 0.45)',
+      );
+      expect(rule(':root').getPropertyValue('--geniro-radius').trim()).toBe(
+        '8px',
+      );
+      expect(document.querySelectorAll('[style]')).toHaveLength(1);
+      document.body.removeAttribute('style');
+    }
+  });
+
+  it('leaves a g-custom block’s own sheet and style attributes as written, where the legacy palette rewrites them', () => {
+    const custom =
+      '<g-custom><style id="own">.x { color: #dc2626; background: #ffffff; }</style><p class="x" id="inline" style="color: #dc2626">x</p></g-custom>';
+    const ownRule = (): CSSStyleDeclaration =>
+      (
+        (document.getElementById('own') as HTMLStyleElement).sheet!
+          .cssRules[0] as CSSStyleRule
+      ).style;
+
+    page(PAPER, `${PAPER_BODY}${custom}`);
+    runComponents();
+    expect(ownRule().getPropertyValue('color')).not.toContain('--geniro-');
+    expect(
+      (document.getElementById('inline') as HTMLElement).style.color,
+    ).not.toContain('--geniro-');
+
+    observers.splice(0).forEach((observer) => observer.disconnect());
+    page(PAPER, `${PAPER_BODY}${custom}`);
+    run();
+    expect(ownRule().getPropertyValue('color')).toContain('--geniro-');
   });
 });

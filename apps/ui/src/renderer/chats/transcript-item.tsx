@@ -628,6 +628,7 @@ export const TranscriptItem = memo(function TranscriptItem({
             notice={view.notice}
             agent={nodeName(item.memberId)}
             memoryKey={`monitor:${item.id}`}
+            seq={item.seq}
           />
         );
       }

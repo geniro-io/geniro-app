@@ -78,6 +78,16 @@ export function filePathOf(input: unknown): string | null {
   );
 }
 
+/** Whether a call's one-line summary is the path of a file it names. */
+export function summaryIsFilePath(input: unknown, summary: string): boolean {
+  const record = asRecord(input);
+  return (
+    record !== null &&
+    summary !== '' &&
+    (summary === record.file_path || summary === record.path)
+  );
+}
+
 /**
  * The shell command a tool is running, under any of the spellings in use.
  *

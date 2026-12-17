@@ -30,12 +30,14 @@ import type { ThreadLabelsView } from '../components/thread-labels';
 import { AnsiText } from '../components/ui/ansi-text';
 import { OptionList } from '../components/ui/option-list';
 import { cn } from '../components/ui/utils';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { WarnPill } from '../components/warn-pill';
 import { formatDuration } from '../stats/stats-format';
 import { BlockShell, type BlockStatus } from './block-shell';
 import { RevealCallContext } from './call-block';
 import { ClampedMarkdown } from './clamped-markdown';
 import type { MonitorEnd, MonitorEntry } from './monitor-payload';
+import { useMonitorStillRunning } from './running-monitors-context';
 import { StoppedMonitorStrip } from './stopped-monitor-strip';
 import type { TranscriptNodeMeta } from './transcript-payload';
 
@@ -613,7 +615,7 @@ function monitorKindOf(entry: MonitorEntry, woke: boolean): MemberEventKind {
     : 'monitor-stopped';
 }
 
-/** Where the monitor stood when this row was written, as its card's status chip says it. */
+/** A monitor's state by its ending, as its card's status chip says it. */
 export function monitorStatusOf(end: MonitorEnd | null): ThreadStatusView {
   if (end === null) {
     return { attention: 'working', text: 'running' };
@@ -743,6 +745,7 @@ export function MonitorEventCard({
   woke,
   agent,
   memoryKey,
+  seq,
 }: {
   entry: MonitorEntry;
   /** Whether the batch started a turn of the agent's own. */
@@ -750,11 +753,20 @@ export function MonitorEventCard({
   /** The agent the monitor reports to. */
   agent: string | null;
   memoryKey: string;
+  /** The row's own seq. */
+  seq?: number;
 }): React.JSX.Element {
   const kind = monitorKindOf(entry, woke);
   const meta = KIND_META[kind];
   const Icon = meta.icon;
-  const status = monitorStatusOf(entry.end);
+  const narrow = useNarrowViewport();
+  const stillRunning = useMonitorStillRunning(entry.id, seq);
+  const facts = <MonitorMeta entry={entry} agent={agent} />;
+  const status =
+    entry.end !== null || stillRunning ? monitorStatusOf(entry.end) : null;
+  const tip = [`${meta.label}: ${entry.description}`, entry.command ?? '']
+    .filter((part) => part !== '')
+    .join('\n');
   return (
     <div
       data-slot="monitor-event-card"
@@ -769,16 +781,25 @@ export function MonitorEventCard({
             className={cn('size-[14px]', ICON_TONE[meta.tone])}
           />
         }
-        title={<span data-slot="monitor-event-title">{entry.description}</span>}
-        meta={<MonitorMeta entry={entry} agent={agent} />}
-        status={MONITOR_BLOCK_STATUS[status.attention]}
-        statusTime={<span data-slot="monitor-event-status">{status.text}</span>}
-        statusTitle={[
-          `${meta.label}: ${entry.description}`,
-          entry.command ?? '',
-        ]
-          .filter((part) => part !== '')
-          .join('\n')}
+        title={
+          <span
+            data-slot="monitor-event-title"
+            title={status === null ? tip : undefined}>
+            {entry.description}
+          </span>
+        }
+        meta={narrow ? undefined : facts}
+        // A phone's line has no room for both: the facts take a second one.
+        figures={narrow ? facts : undefined}
+        status={
+          status === null ? undefined : MONITOR_BLOCK_STATUS[status.attention]
+        }
+        statusTime={
+          status === null ? undefined : (
+            <span data-slot="monitor-event-status">{status.text}</span>
+          )
+        }
+        statusTitle={tip}
         memoryKey={memoryKey}
         attached={<StoppedMonitorStrip monitorId={entry.id} end={entry.end} />}
         collapsible

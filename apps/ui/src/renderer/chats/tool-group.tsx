@@ -16,6 +16,7 @@ import { ToolCallIcon, ToolOperationIcon, toolRowAccent } from './tool-icon';
 import { liftedToolElementOf, ToolPairElementView } from './tool-pair-element';
 import {
   formatToolName,
+  summaryIsFilePath,
   titleNamesPath,
   titleSays,
   type ToolBody,
@@ -167,9 +168,7 @@ function ToolRow({
   const summary = toolCallSummary(pair.call);
   const input = (payload as { input?: unknown } | null)?.input;
   const beside = titleSays(name, summary) ? '' : summary;
-  const fields = input as { file_path?: unknown; path?: unknown } | null;
-  const besidePath =
-    beside !== '' && (beside === fields?.file_path || beside === fields?.path);
+  const besidePath = summaryIsFilePath(input, beside);
   // Falls back to the files the call NAMED: an ACP agent discloses no
   // arguments, so the row would otherwise render empty.
   const body = toolInputBody(name, input) ?? toolLocationsBody(payload);

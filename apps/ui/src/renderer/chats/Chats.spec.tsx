@@ -4102,6 +4102,115 @@ describe('Chats — the system notifications a thread earns', () => {
     });
   });
 
+  function monitorRow(
+    seq: number,
+    monitor: string,
+    event: 'batch' | 'end',
+    end?: { kind: 'exit'; code: number } | { kind: 'stopped'; by: 'user' },
+  ): ChatItem {
+    return {
+      ...msg(seq, 'assistant', ''),
+      kind: 'system',
+      role: null,
+      payload: {
+        message: `monitor ${monitor}`,
+        woke: false,
+        monitors: [
+          {
+            id: monitor,
+            description: `watch ${monitor}`,
+            event,
+            ...(end === undefined ? {} : { end }),
+            lines: ['tick'],
+            omitted: 0,
+          },
+        ],
+      },
+    };
+  }
+
+  const openMonitor = (id: string): OpenMonitor => ({
+    id,
+    description: `watch ${id}`,
+    command: 'gh run watch',
+    memberId: null,
+    callId: null,
+    startedAt: '2026-12-17T10:00:00.000Z',
+    endsAt: '2026-12-17T11:00:00.000Z',
+  });
+
+  const monitorStates = (scope: ParentNode): (string | null)[][] =>
+    [...scope.querySelectorAll('[data-slot="monitor-event-card"]')].map(
+      (card) => [
+        card.getAttribute('data-monitor'),
+        card.querySelector('[data-slot="monitor-event-status"]')?.textContent ??
+          null,
+      ],
+    );
+
+  it('says running on a monitor’s earlier card only while the daemon lists that monitor', async () => {
+    api.listRunItems.mockResolvedValue([
+      monitorRow(1, 'm1', 'batch'),
+      monitorRow(2, 'm2', 'batch'),
+      monitorRow(3, 'm1', 'end', { kind: 'exit', code: 0 }),
+    ]);
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      monitors: [openMonitor('m2')],
+      throughSeq: 3,
+    });
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(monitorStates(container)).toEqual([
+      ['m1', null],
+      ['m2', 'running'],
+      ['m1', 'finished'],
+    ]);
+  });
+
+  it('drops running from a monitor’s cards once it is stopped, and leaves another monitor’s', async () => {
+    api.listRunItems.mockResolvedValue([
+      monitorRow(1, 'm1', 'batch'),
+      monitorRow(2, 'm2', 'batch'),
+    ]);
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      monitors: [openMonitor('m1'), openMonitor('m2')],
+      throughSeq: 2,
+    });
+    const { client, emitItem, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    expect(monitorStates(container)).toEqual([
+      ['m1', 'running'],
+      ['m2', 'running'],
+    ]);
+
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      monitors: [openMonitor('m2')],
+      throughSeq: 3,
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await act(async () => {
+      emitItem(monitorRow(3, 'm1', 'end', { kind: 'stopped', by: 'user' }));
+      emitRunStatus({ runId: 'r1', status: null, monitorsChangedAt: 1 });
+      await vi.advanceTimersByTimeAsync(REREAD_DELAY_MS);
+    });
+    await act(async () => {
+      emitItem(monitorRow(4, 'm3', 'batch'));
+    });
+
+    expect(monitorStates(container)).toEqual([
+      ['m1', null],
+      ['m2', 'running'],
+      ['m1', 'stopped by you'],
+      ['m3', 'running'],
+    ]);
+  });
+
   it('badges a background thread waiting on its monitor, and still announces the turn ending', async () => {
     twoChats();
     const { client, emitRunStatus } = makeClient();
@@ -8084,6 +8193,74 @@ describe('Chats team runs', () => {
     expect(
       document.querySelector('[data-slot="call-conversation-dialog"]'),
     ).not.toBeNull();
+  });
+
+  it('says no running on an ended monitor’s card in a call’s popup', async () => {
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    api.readRunState.mockResolvedValue({ ...emptyRunState(), throughSeq: 9 });
+    const start = {
+      ...wfItem(5, 'call_started', 'orch'),
+      payload: {
+        callId: 'call-5',
+        calleeNodeId: 'helper',
+        mode: 'async',
+        message: 'look into it',
+      },
+      inCall: '',
+    };
+    const running = {
+      ...wfItem(6, 'status', 'helper'),
+      payload: { nodeId: 'helper', status: 'running', callId: 'call-5' },
+      inCall: 'call-5',
+    };
+    const reported = {
+      ...wfItem(7, 'system', 'helper'),
+      payload: {
+        message: 'monitor m1',
+        woke: true,
+        callId: 'call-5',
+        monitors: [
+          {
+            id: 'm1',
+            description: 'CI run',
+            event: 'batch',
+            lines: ['pending'],
+            omitted: 0,
+          },
+        ],
+      },
+      inCall: 'call-5',
+    };
+    api.listRunItems.mockImplementation(async (req) =>
+      req.call === 'call-5'
+        ? { items: [start, running, reported], anchors: [] }
+        : [start, running],
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+    const row = container.querySelector<HTMLElement>(
+      '[data-role="call-block"]',
+    )!;
+    await act(async () => {
+      row.querySelector<HTMLButtonElement>('button[aria-expanded]')?.click();
+    });
+    await act(async () => {
+      row
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="call-show-conversation"]',
+        )!
+        .click();
+    });
+
+    const popup = document.querySelector<HTMLElement>(
+      '[data-slot="call-conversation-dialog"]',
+    )!;
+    const cards = popup.querySelectorAll('[data-slot="monitor-event-card"]');
+    expect(cards).toHaveLength(1);
+    expect(
+      popup.querySelector('[data-slot="monitor-event-status"]'),
+    ).toBeNull();
   });
 
   it('keeps the popup’s state in step with its call: opened while it works, it reads finished once the call ends', async () => {

@@ -32,7 +32,13 @@ import { formatAgo, formatDateTime } from './relative-time';
 import { settlesOnContinuation, teamPassStatus } from './settled-status';
 import { ToolCallIcon } from './tool-icon';
 import { isAgentToolName } from './tool-kind';
-import { formatToolName, titleNamesPath, titleSays } from './tool-render';
+import {
+  formatToolName,
+  summaryIsFilePath,
+  titleNamesPath,
+  titleSays,
+  toolLocations,
+} from './tool-render';
 import {
   type CallBlockEntry,
   callBlockLastOutputAt,
@@ -74,6 +80,8 @@ export interface CallStep {
   at: string;
   /** A tool call's own name, as the transcript's tool row reads it. */
   tool?: string;
+  /** The file a tool call's line names, drawn whole and cut to the width. */
+  path?: string | null;
   payload?: unknown;
   /** A finished turn's own row, whose figures its end line states. */
   item?: ChatItem;
@@ -109,6 +117,20 @@ function firstLine(text: string): string {
   );
 }
 
+function stepPathOf(payload: unknown, summary: string): string | null {
+  const input = (payload as { input?: unknown } | null)?.input;
+  if (summaryIsFilePath(input, summary)) {
+    return summary;
+  }
+  // A patch may name its file only as a location, its summary the raw input.
+  const [only, ...more] = toolLocations(payload);
+  return only !== undefined &&
+    more.length === 0 &&
+    summary === JSON.stringify(input)
+    ? only.path
+    : null;
+}
+
 function toolStepOf(item: ChatItem, name: string): CallStep {
   const summary = oneLine(toolCallSummary(item));
   const said = titleSays(oneLine(name), summary);
@@ -125,6 +147,7 @@ function toolStepOf(item: ChatItem, name: string): CallStep {
     kind: 'tool',
     tool: titledByText ? '' : tool,
     text,
+    path: stepPathOf(item.payload, text),
     payload: item.payload,
   };
 }
@@ -284,8 +307,24 @@ const CallStepLine = memo(function CallStepLine({
     <li data-slot="call-step" data-kind={step.kind} title={whole}>
       <Row gap={2} className="h-[22px] text-[12.5px]">
         <StepIcon step={step} running={running} />
-        <span data-slot="call-step-text" className="min-w-0 flex-1 truncate">
-          {step.kind === 'tool' ? (
+        <span
+          data-slot="call-step-text"
+          className={cn(
+            'min-w-0 flex-1',
+            step.path ? 'flex items-center' : 'truncate',
+          )}>
+          {step.path ? (
+            <>
+              {step.tool === '' ? null : (
+                <span className="mr-[6px] max-w-[60%] shrink-0 truncate text-muted-foreground">
+                  {step.tool}
+                </span>
+              )}
+              <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-foreground">
+                <PathText text={step.path} />
+              </span>
+            </>
+          ) : step.kind === 'tool' ? (
             <>
               <span className="text-muted-foreground">
                 {step.text === '' && titleNamesPath(step.tool ?? '') ? (

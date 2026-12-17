@@ -9180,6 +9180,13 @@ export function Chats({
     () => ({ owed: runState.stoppedMonitors, tell: tellStoppedMonitor }),
     [runState.stoppedMonitors, tellStoppedMonitor],
   );
+  const runningMonitors = useMemo(
+    () => ({
+      ids: new Set(runState.monitors.map((monitor) => monitor.id)),
+      throughSeq: runState.throughSeq,
+    }),
+    [runState.monitors, runState.throughSeq],
+  );
 
   /**
    * What the header states about the thread as a WHOLE — the daemon's answer
@@ -12520,7 +12527,8 @@ export function Chats({
           taskReader={taskReader}
           threadStartReader={threadStartReader}
           threadContext={threadContext}
-          surfaceHost={surfaceHost}>
+          surfaceHost={surfaceHost}
+          runningMonitors={runningMonitors}>
           <AttachmentLoaderContext.Provider value={loadAttachment}>
             <ChatMetricsLoaderContext.Provider value={loadChatMetrics}>
               <LocalImageLoaderContext.Provider value={loadMarkdownImage}>

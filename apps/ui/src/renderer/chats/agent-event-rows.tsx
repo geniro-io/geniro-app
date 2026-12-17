@@ -240,10 +240,13 @@ export function MonitorEventRow({
   notice,
   agent,
   memoryKey,
+  seq,
 }: {
   notice: MonitorNotice;
   agent: string | null;
   memoryKey: string;
+  /** The notice row's own seq. */
+  seq: number;
 }): React.JSX.Element | null {
   const shown = drawnMonitorEntries(notice);
   if (shown.length === 0) {
@@ -258,6 +261,7 @@ export function MonitorEventRow({
           woke={notice.woke}
           agent={agent}
           memoryKey={`${memoryKey}:${index}`}
+          seq={seq}
         />
       ))}
     </AgentEventStack>

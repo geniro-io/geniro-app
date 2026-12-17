@@ -720,7 +720,7 @@ function FileBody({
         aria-label={`Comment on ${side} line ${line}`}
         title="Comment on this line — Shift-click another to cover a range"
         className={cn(
-          'cursor-pointer pr-2 text-right text-muted-foreground select-none hover:text-primary focus-visible:text-primary focus-visible:outline-none',
+          'cursor-pointer rounded-sm pr-2 text-right text-muted-foreground select-none focus-outline-inset hover:text-primary focus-visible:text-primary',
           picked && 'bg-primary/15 text-primary',
         )}
         onClick={(event) => pick(side, line, event.shiftKey)}>

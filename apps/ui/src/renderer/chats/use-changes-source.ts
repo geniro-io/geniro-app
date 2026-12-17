@@ -64,7 +64,7 @@ export function pullRequestHeading(ref: PullRequestRef): string {
   return `${pullRequestRefOf(ref).path}${pullRequestLabel(ref)}`;
 }
 
-function requestNounOf(ref: PullRequestRef): string {
+export function requestNounOf(ref: PullRequestRef): string {
   return hostNameOf(ref) === 'GitLab' ? 'merge request' : 'pull request';
 }
 

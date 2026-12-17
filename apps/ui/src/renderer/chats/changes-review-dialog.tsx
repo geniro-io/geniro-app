@@ -66,6 +66,7 @@ import {
   hostNameOf,
   planNounOf,
   pullRequestHeading,
+  requestNounOf,
   rootFiguresOf,
 } from './use-changes-source';
 import { usePullRequestChanges } from './use-pull-request-changes';
@@ -651,6 +652,49 @@ export function ChangesReviewDialog({
   const selected =
     files.find((file) => file.key === current) ?? files[0] ?? null;
   const selectedIndex = selected === null ? -1 : files.indexOf(selected);
+  const groupFolderOf = (group: ReviewGroup): string =>
+    group.root.kind === 'folder'
+      ? group.root.reading.folder
+      : group.root.local !== null
+        ? group.root.local.folder
+        : `${PULL_REQUEST_PLACE}${pullRequestKey(group.root.result.ref)}`;
+  const shownGroupKeys = new Set(
+    groups
+      .filter(
+        (group) =>
+          framed &&
+          (!narrow ||
+            group.files.length === 0 ||
+            (selected !== null && selected.group === group.key)),
+      )
+      .map((group) => group.key),
+  );
+  const goneIn = (group: ReviewGroup): ReviewComment[] =>
+    shownGroupKeys.has(group.key)
+      ? gone.filter((comment) => comment.folder === groupFolderOf(group))
+      : [];
+  const looseGone = gone.filter(
+    (comment) =>
+      !groups.some(
+        (group) =>
+          shownGroupKeys.has(group.key) &&
+          comment.folder === groupFolderOf(group),
+      ),
+  );
+  const goneBlock = (group: ReviewGroup): React.ReactNode => {
+    const here = goneIn(group);
+    return here.length === 0 ? null : (
+      <GoneComments
+        title={
+          group.root.kind === 'pull-request'
+            ? `No longer in this ${requestNounOf(group.root.result.ref)}`
+            : 'No longer changed'
+        }
+        comments={here}
+        review={review}
+      />
+    );
+  };
 
   const card = (file: ReviewFile): React.JSX.Element => {
     const viewed = viewedOf(file);
@@ -942,6 +986,7 @@ export function ChangesReviewDialog({
                           failure={hostFailure(group)}
                           onRetry={fromHost.refresh}
                         />
+                        {goneBlock(group)}
                       </GroupFrame>
                     );
                   }
@@ -961,6 +1006,7 @@ export function ChangesReviewDialog({
                         pullRequests={plan.hasPullRequests}
                         onToggle={() => setFold(group.key, !shown)}>
                         {only}
+                        {goneBlock(group)}
                       </GroupFrame>
                     ) : (
                       <Fragment key={group.key}>{shown ? only : null}</Fragment>
@@ -1001,29 +1047,16 @@ export function ChangesReviewDialog({
                       onToggle={() => setFold(group.key, !opened)}>
                       {note}
                       {cards}
+                      {goneBlock(group)}
                     </GroupFrame>
                   );
                 })}
-                {gone.length > 0 ? (
-                  <section className="flex flex-col gap-2 rounded-lg border border-border p-3">
-                    <h3 className="text-sm font-medium">No longer changed</h3>
-                    {gone.map((comment) => (
-                      <div key={comment.id} className="flex flex-col gap-1">
-                        <p className="font-mono text-xs text-muted-foreground">
-                          {comment.path}
-                        </p>
-                        <ReviewCommentThread
-                          comment={comment}
-                          outdated
-                          onEdit={(body) => review.edit(comment.id, body)}
-                          onDelete={() => review.remove(comment.id)}
-                          onStatus={(status) =>
-                            review.setStatus(comment.id, status)
-                          }
-                        />
-                      </div>
-                    ))}
-                  </section>
+                {looseGone.length > 0 ? (
+                  <GoneComments
+                    title="No longer changed"
+                    comments={looseGone}
+                    review={review}
+                  />
                 ) : null}
               </div>
             </SearchResultList>
@@ -1113,6 +1146,38 @@ function groupSource(group: ReviewGroup, pullRequests: boolean): string {
     return `From this Mac · ${folderName(root.local.folder)}`;
   }
   return `From ${hostNameOf(root.result.ref)}`;
+}
+
+function GoneComments({
+  title,
+  comments,
+  review,
+}: {
+  title: string;
+  comments: readonly ReviewComment[];
+  review: ReviewController;
+}): React.JSX.Element {
+  return (
+    <section
+      data-slot="review-gone-comments"
+      className="flex flex-col gap-2 rounded-lg border border-border p-3">
+      <h3 className="text-sm font-medium">{title}</h3>
+      {comments.map((comment) => (
+        <div key={comment.id} className="flex flex-col gap-1">
+          <p className="font-mono text-xs text-muted-foreground">
+            {comment.path}
+          </p>
+          <ReviewCommentThread
+            comment={comment}
+            outdated
+            onEdit={(body) => review.edit(comment.id, body)}
+            onDelete={() => review.remove(comment.id)}
+            onStatus={(status) => review.setStatus(comment.id, status)}
+          />
+        </div>
+      ))}
+    </section>
+  );
 }
 
 function GroupFrame({

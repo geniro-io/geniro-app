@@ -2634,3 +2634,71 @@ describe('ChangesReviewDialog — QA round five', () => {
     expect(ctl.send).toHaveBeenCalledWith(null, ['old']);
   });
 });
+
+describe('ChangesReviewDialog — QA round six', () => {
+  const REF: PullRequestRef = {
+    owner: 'acme',
+    repo: 'web',
+    number: 2,
+    url: 'https://github.com/acme/web/pull/2',
+  };
+  const plan = (): ChangesPlan => ({
+    roots: [
+      {
+        kind: 'pull-request',
+        key: pullRequestRootKey(REF),
+        result: { ref: REF, pullRequest: infoTitled(REF, 'Framed') },
+        answered: true,
+        local: {
+          folder: FOLDER,
+          primary: true,
+          changes: [FILE_A],
+          upstreamBase: null,
+          pullRequest: { repository: 'acme/web', headRefName: 'feat/2' },
+        },
+      },
+    ],
+    omitted: 0,
+    hasPullRequests: true,
+  });
+
+  it('rings the focused line number with the shared focus outline', async () => {
+    await mount(screen({ changes: [FILE_A] }));
+
+    const number = document.querySelector<HTMLElement>(
+      '[aria-label="Comment on new line 21"]',
+    )!;
+    expect(number.classList).toContain('focus-outline-inset');
+    expect(number.classList).not.toContain('focus-visible:outline-none');
+  });
+
+  it('shows a comment on a file the pull request no longer holds inside that pull request’s frame, once, with its controls', async () => {
+    const ctl = review({
+      comments: [
+        comment({ id: 'gone', path: 'src/gone.ts', body: 'Was here' }),
+      ],
+    });
+    await mount(screen({ plan: plan(), review: ctl }));
+
+    const frame = document.querySelector<HTMLElement>(
+      '[data-slot="review-group"]',
+    )!;
+    const block = frame.querySelector<HTMLElement>(
+      '[data-slot="review-gone-comments"]',
+    )!;
+    expect(block.textContent).toContain('No longer in this pull request');
+    expect(block.textContent).toContain('src/gone.ts');
+    expect(block.textContent).toContain('Was here');
+    expect(
+      document.querySelectorAll('[data-slot="review-gone-comments"]'),
+    ).toHaveLength(1);
+    expect(text()).not.toContain('No longer changed');
+
+    await press(
+      [...block.querySelectorAll<HTMLElement>('button')].find(
+        (button) => button.textContent?.trim() === 'Delete',
+      )!,
+    );
+    expect(ctl.remove).toHaveBeenCalledWith('gone');
+  });
+});
